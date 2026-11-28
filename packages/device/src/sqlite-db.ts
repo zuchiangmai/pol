@@ -1,9 +1,3 @@
-// SQLite-backed `PagedRecordDb` implementation for Node.js / CLI devices (`@pol/device/sqlite`).
-//
-// Kept on a dedicated subpath export so browser bundles (`@pol/web`) never pull in `node:sqlite`.
-// Delegates all schema, binary-CID B-tree indexing, causal `resolvePath` winner maintenance,
-// and paginated query pushdown to `SqliteCore` (`sqlite-core.ts`).
-
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { NegentropyItem } from "@pol/zu";
 import type {

@@ -1,6 +1,3 @@
-// Pure projection unit for @pol/client/ui-city: incrementally folds city/role and city/invite governance records
-// into CityState via orderChain + cityState (matching @pol/contract/city's readCity).
-
 import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/contract/city";
 import type { Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";

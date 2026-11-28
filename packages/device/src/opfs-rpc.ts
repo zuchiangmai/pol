@@ -1,6 +1,3 @@
-// Shared RPC protocol and dispatcher between `OpfsRecordDb` (main thread,
-// Leader or Follower tab) and `record-db.worker.ts` (`SqliteCore`).
-
 import type { PagedQuery, SetFilter, Slice, StoredBatch, StoredRecord, StoredSet } from "./record-db.ts";
 import type { SqliteCore } from "./sqlite-core.ts";
 

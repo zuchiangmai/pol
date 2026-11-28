@@ -1,9 +1,3 @@
-// Where the device keeps an app's own data between visits (data.ts):
-// IndexedDB in a browser, plain memory elsewhere (a test, a page whose
-// browser gives it no storage). One database per space. It holds the space's
-// key, which cannot be taken out of the browser, and the items as they are
-// sealed with it: only an item's type and key are in the clear.
-
 /** One item as it is kept: only the type and key are in the clear. */
 export interface Sealed {
   readonly type: string;
@@ -74,8 +68,6 @@ export class IndexedDataDb implements DataDb {
       if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
       if (!db.objectStoreNames.contains(ITEMS)) db.createObjectStore(ITEMS);
     };
-    // Another page deleting or upgrading this database waits until every connection to it is closed. This one
-    // closes when asked, so that a page left open cannot hold every later open of the database up for good.
     this.db = done(open).then((db) => {
       db.onversionchange = () => db.close();
       return db;
@@ -86,8 +78,6 @@ export class IndexedDataDb implements DataDb {
     const db = await this.db;
     const kept = await done(db.transaction(META, "readonly").objectStore(META).get(KEY) as IDBRequest<CryptoKey | undefined>);
     if (kept) return kept;
-    // Made outside the transaction (a transaction does not wait for it), then kept only if another page
-    // has not kept one meanwhile: both pages end with the same key.
     const fresh = await make();
     const tx = db.transaction(META, "readwrite");
     const store = tx.objectStore(META);

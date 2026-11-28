@@ -1,17 +1,3 @@
-// Where the device's record store keeps what it holds between visits
-// (records.ts). The store works on a copy in memory and writes each change
-// through to one of these: IndexedDB in a browser, plain memory elsewhere (a
-// test, a page whose browser gives it no storage).
-//
-// Three kinds of things are kept: record headers, as the bytes that were
-// signed, each with how its delivery stands; bodies, by their CID; and the
-// sets this device has read from its host in full, or begun to (sync.ts).
-//
-// A header is kept with what it says beside its bytes (its signer, type, key,
-// city, time and body), and the records are indexed by them: the store reads
-// the part of the records a question is about, not all of them, and matches a
-// record without reading its header (records.ts "What is held in memory").
-
 import { asHeader, Cid, DRISL, decode, type Header, type NegentropyItem } from "@pol/zu";
 import { mayKeepOpfs, type OpfsEnv, OpfsRecordDb } from "./opfs-db.ts";
 
@@ -301,28 +287,17 @@ const RECORDS = "records";
 const BODIES = "bodies";
 const SETS = "sets";
 
-/**
- * The shape of the database. 1: headers by CID alone, read whole when the store opened. 2: each header kept with
- * what it says, and indexed by it.
- *
- * A later shape only adds to this one (a store, an index, a field of a row): it keeps every store, index and field
- * this code reads, so this code works on it as it is. A database is therefore opened at the version it is at, and
- * brought up only when that is below this one (`connect`). The step from 1 to 2 was not made this way: a page from
- * before it asks for version 1 by number, and the browser refuses to open a database that is at 2.
- */
 const SCHEMA = 2;
 const BY_TYPE = "type";
 const BY_PATH = "path";
 const BY_BODY = "body";
 const BY_DELIVERY = "delivery";
 const BY_TIME = "time";
-/** The indexes of the records, each with the fields it orders them by. A record with no `delivery` is not in that one. */
 const INDEXES: readonly (readonly [name: string, keyPath: string | string[]])[] = [
   [BY_TYPE, "type"],
   [BY_PATH, ["by", "type", "key"]],
   [BY_BODY, "body"],
   [BY_DELIVERY, "delivery"],
-  // One signer's records in the order of their `at`. An `at` beyond 2^53 is not a key, and such a record is not here.
   [BY_TIME, ["by", "at"]],
 ];
 
@@ -340,7 +315,6 @@ export function readColumns(cid: string, header: Uint8Array): Columns | undefine
   }
 }
 
-/** Brings a database to this shape, inside the transaction that opens it at a new version. */
 function upgrade(db: IDBDatabase, tx: IDBTransaction | null, from: number): void {
   if (!db.objectStoreNames.contains(RECORDS)) db.createObjectStore(RECORDS, { keyPath: "cid" });
   if (!db.objectStoreNames.contains(BODIES)) db.createObjectStore(BODIES);
@@ -349,9 +323,6 @@ function upgrade(db: IDBDatabase, tx: IDBTransaction | null, from: number): void
   const records = tx.objectStore(RECORDS);
   for (const [name, keyPath] of INDEXES) if (!records.indexNames.contains(name)) records.createIndex(name, keyPath);
   if (from < 1 || from >= 2) return;
-  // From shape 1: each record is given what its header says, once. One that does not read is left as it is, and
-  // is in no index. The rows are read together and written a lot at a time; between two lots a request is waited
-  // for, which keeps the upgrade's transaction open and lets the page draw.
   const all = records.getAll() as IDBRequest<Pick<StoredRecord, "cid" | "header">[]>;
   all.onsuccess = () => {
     const rows = all.result;
@@ -368,15 +339,9 @@ function upgrade(db: IDBDatabase, tx: IDBTransaction | null, from: number): void
   };
 }
 
-/** How many records the upgrade from shape 1 fills in before it lets the page have a turn. */
 const FILL_LOT = 200;
 
-/**
- * Opens the database as it is kept, and brings it to this code's shape only when it is at an earlier one. A
- * database that a later page brought further is used as it is: it holds everything this code reads (`SCHEMA`).
- */
 async function connect(name: string): Promise<IDBDatabase> {
-  // With no version named the browser opens what is there at the version it is at, or makes it at version 1.
   const kept = await done(indexedDB.open(name));
   if (kept.version >= SCHEMA) return kept;
   kept.close();
@@ -412,8 +377,6 @@ export class IndexedDb implements RecordDb {
         .request(idbLockName(name), { mode: "shared" }, () => new Promise<void>((release) => (this.releaseLock = release)))
         .catch(() => undefined);
     }
-    // Another page deleting or upgrading this database waits until every connection to it is closed. This one
-    // closes when asked, so that a page left open cannot hold every later open of the database up for good.
     this.db = connect(name).then((db) => {
       db.onversionchange = () => db.close();
       return db;
@@ -428,8 +391,6 @@ export class IndexedDb implements RecordDb {
   async open(): Promise<{ ids: string[]; sets: StoredSet[]; waiting: StoredRecord[] }> {
     const tx = (await this.db).transaction([RECORDS, SETS], "readonly");
     const records = tx.objectStore(RECORDS);
-    // The CIDs come from an index, which holds only the records kept with what their header says: bytes that did
-    // not read as a header when this database was brought to this shape are in none, and are left alone.
     const [ids, sets, waiting] = await Promise.all([
       done(records.index(BY_TYPE).getAllKeys() as IDBRequest<string[]>),
       done(tx.objectStore(SETS).getAll() as IDBRequest<StoredSet[]>),
@@ -439,7 +400,6 @@ export class IndexedDb implements RecordDb {
   }
   async slices(parts: readonly Slice[]): Promise<StoredRecord[]> {
     if (parts.length === 0) return [];
-    // One transaction for them all: a page of records that arrive names a path each.
     const records = await this.store(RECORDS, "readonly");
     return (await Promise.all(parts.map((part) => this.slice(records, part)))).flat();
   }
@@ -452,8 +412,6 @@ export class IndexedDb implements RecordDb {
     const prefix = type === undefined ? undefined : prefixOf(type);
     let rows: StoredRecord[];
     if (by !== undefined) {
-      // One signer's records lie together in the path index: all of them, those of a type, those under a prefix
-      // of types, or one path. An empty array sorts after every string, so it closes a range of longer keys.
       const range =
         type === undefined
           ? IDBKeyRange.bound([by], [by, []])
@@ -469,7 +427,6 @@ export class IndexedDb implements RecordDb {
     } else {
       rows = await done(records.index(BY_TYPE).getAll() as IDBRequest<StoredRecord[]>);
     }
-    // The range is the index's best cut; what it leaves in beyond the part (a key with no signer named) goes here.
     return key === undefined || (by !== undefined && type !== undefined && prefix === undefined)
       ? rows
       : rows.filter((r) => inSlice(part, r));
@@ -495,7 +452,6 @@ export class IndexedDb implements RecordDb {
     this.channel?.postMessage(record.cid);
   }
   async putAll(batch: StoredBatch): Promise<void> {
-    // One transaction over both stores: IndexedDB commits all of its writes or none of them.
     const tx = (await this.db).transaction([RECORDS, BODIES], "readwrite");
     const committed = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
@@ -508,7 +464,6 @@ export class IndexedDb implements RecordDb {
       const records = tx.objectStore(RECORDS);
       for (const record of batch.records) records.put(record);
     } catch (err) {
-      // A write that could not be asked for: the ones asked for before it are not kept either.
       committed.catch(() => undefined);
       tx.abort();
       throw err;

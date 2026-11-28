@@ -1,39 +1,31 @@
 [
   {
-    "file": "apps/cli/src/main.ts",
-    "max": 5
-  },
-  {
-    "file": "apps/cli/src/profiles.ts",
-    "max": 4
-  },
-  {
     "file": "apps/cli/test/appoint.test.ts",
     "max": 42
   },
   {
     "file": "apps/cli/test/city.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "apps/cli/test/closed-city.test.tsx",
-    "max": 16
+    "max": 15
   },
   {
     "file": "apps/cli/test/desk-login.test.tsx",
-    "max": 10
+    "max": 9
   },
   {
     "file": "apps/cli/test/desk.test.tsx",
-    "max": 21
+    "max": 20
   },
   {
     "file": "apps/cli/test/layout.test.tsx",
-    "max": 24
+    "max": 23
   },
   {
     "file": "apps/cli/test/notes.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "apps/cli/test/offline.test.ts",
@@ -41,11 +33,11 @@
   },
   {
     "file": "apps/cli/test/old-bundle.test.tsx",
-    "max": 35
+    "max": 34
   },
   {
     "file": "apps/cli/test/page.test.tsx",
-    "max": 21
+    "max": 20
   },
   {
     "file": "apps/cli/test/places.test.ts",
@@ -57,43 +49,35 @@
   },
   {
     "file": "apps/cli/test/root.test.tsx",
-    "max": 36
+    "max": 35
   },
   {
     "file": "apps/cli/test/samples.test.tsx",
-    "max": 22
+    "max": 21
   },
   {
     "file": "apps/cli/test/workshop.test.ts",
     "max": 14
   },
   {
-    "file": "apps/web/src/config.ts",
-    "max": 4
-  },
-  {
-    "file": "apps/web/src/main.ts",
-    "max": 37
-  },
-  {
     "file": "apps/web/test/boot-guard.test.ts",
-    "max": 18
+    "max": 17
   },
   {
     "file": "apps/web/test/chunks.test.ts",
-    "max": 10
-  },
-  {
-    "file": "apps/web/test/landing-exit.test.ts",
     "max": 8
   },
   {
+    "file": "apps/web/test/landing-exit.test.ts",
+    "max": 7
+  },
+  {
     "file": "apps/web/test/shell-reserved-names.test.ts",
-    "max": 20
+    "max": 19
   },
   {
     "file": "apps/web/test/shell-words.test.ts",
-    "max": 17
+    "max": 16
   },
   {
     "file": "apps/web/test/sw.test.ts",
@@ -137,7 +121,7 @@
   },
   {
     "file": "market/archive/src/client/index.ts",
-    "max": 31
+    "max": 29
   },
   {
     "file": "market/archive/src/client/layer.tsx",
@@ -205,7 +189,7 @@
   },
   {
     "file": "market/archive/src/client/page.tsx",
-    "max": 43
+    "max": 42
   },
   {
     "file": "market/archive/src/client/parts.tsx",
@@ -229,7 +213,7 @@
   },
   {
     "file": "market/archive/src/client/space.tsx",
-    "max": 12
+    "max": 11
   },
   {
     "file": "market/archive/src/client/tidy.tsx",
@@ -245,7 +229,7 @@
   },
   {
     "file": "market/archive/src/fold.ts",
-    "max": 54
+    "max": 53
   },
   {
     "file": "market/archive/src/index.ts",
@@ -277,7 +261,7 @@
   },
   {
     "file": "market/archive/test/client.test.tsx",
-    "max": 31
+    "max": 30
   },
   {
     "file": "market/archive/test/files.test.ts",
@@ -285,7 +269,7 @@
   },
   {
     "file": "market/archive/test/page.test.tsx",
-    "max": 93
+    "max": 92
   },
   {
     "file": "market/archive/test/pick.test.ts",
@@ -293,7 +277,7 @@
   },
   {
     "file": "market/archive/test/screens.test.tsx",
-    "max": 19
+    "max": 18
   },
   {
     "file": "market/archive/test/screens/archive.ts",
@@ -369,15 +353,15 @@
   },
   {
     "file": "market/bulletin/test/client.test.tsx",
-    "max": 7
+    "max": 6
   },
   {
     "file": "market/bulletin/test/page.test.tsx",
-    "max": 7
+    "max": 6
   },
   {
     "file": "market/bulletin/test/screens.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/bulletin/test/screens/data.ts",
@@ -393,7 +377,7 @@
   },
   {
     "file": "market/clock/src/client/page.tsx",
-    "max": 13
+    "max": 11
   },
   {
     "file": "market/clock/src/client/perf.ts",
@@ -417,7 +401,7 @@
   },
   {
     "file": "market/clock/test/client.test.tsx",
-    "max": 11
+    "max": 10
   },
   {
     "file": "market/clock/test/log.test.ts",
@@ -425,7 +409,7 @@
   },
   {
     "file": "market/clock/test/screens.test.tsx",
-    "max": 9
+    "max": 8
   },
   {
     "file": "market/clock/test/screens/data.ts",
@@ -441,7 +425,7 @@
   },
   {
     "file": "market/curate/src/client/hosts.tsx",
-    "max": 3
+    "max": 1
   },
   {
     "file": "market/curate/src/client/icons.tsx",
@@ -473,7 +457,7 @@
   },
   {
     "file": "market/curate/src/client/parts.tsx",
-    "max": 6
+    "max": 4
   },
   {
     "file": "market/curate/src/client/sheets.tsx",
@@ -501,7 +485,7 @@
   },
   {
     "file": "market/curate/test/client.test.tsx",
-    "max": 17
+    "max": 16
   },
   {
     "file": "market/curate/test/face.tsx",
@@ -509,15 +493,15 @@
   },
   {
     "file": "market/curate/test/model.test.ts",
-    "max": 17
+    "max": 13
   },
   {
     "file": "market/curate/test/page.test.tsx",
-    "max": 17
+    "max": 15
   },
   {
     "file": "market/curate/test/screens.test.tsx",
-    "max": 15
+    "max": 14
   },
   {
     "file": "market/curate/test/screens/data.ts",
@@ -549,7 +533,7 @@
   },
   {
     "file": "market/echo/src/client/index.ts",
-    "max": 7
+    "max": 2
   },
   {
     "file": "market/echo/src/client/lib/card.ts",
@@ -612,16 +596,12 @@
     "max": 3
   },
   {
-    "file": "market/echo/test/client.test.tsx",
-    "max": 5
-  },
-  {
     "file": "market/echo/test/model.test.ts",
     "max": 20
   },
   {
     "file": "market/echo/test/page.test.tsx",
-    "max": 12
+    "max": 11
   },
   {
     "file": "market/embassy/src/card.ts",
@@ -697,7 +677,7 @@
   },
   {
     "file": "market/embassy/src/embassy.ts",
-    "max": 56
+    "max": 55
   },
   {
     "file": "market/embassy/src/history.ts",
@@ -729,11 +709,11 @@
   },
   {
     "file": "market/embassy/test/client.test.tsx",
-    "max": 16
+    "max": 15
   },
   {
     "file": "market/embassy/test/compose.test.tsx",
-    "max": 34
+    "max": 33
   },
   {
     "file": "market/embassy/test/image.test.ts",
@@ -745,11 +725,11 @@
   },
   {
     "file": "market/embassy/test/page.test.tsx",
-    "max": 20
+    "max": 19
   },
   {
     "file": "market/embassy/test/screens.test.tsx",
-    "max": 8
+    "max": 7
   },
   {
     "file": "market/embassy/test/screens/data.ts",
@@ -769,7 +749,7 @@
   },
   {
     "file": "market/events/src/api.ts",
-    "max": 62
+    "max": 58
   },
   {
     "file": "market/events/src/client/checkin.tsx",
@@ -785,7 +765,7 @@
   },
   {
     "file": "market/events/src/client/edit.tsx",
-    "max": 7
+    "max": 2
   },
   {
     "file": "market/events/src/client/editable.tsx",
@@ -801,11 +781,7 @@
   },
   {
     "file": "market/events/src/client/home.tsx",
-    "max": 43
-  },
-  {
-    "file": "market/events/src/client/hosts.tsx",
-    "max": 3
+    "max": 38
   },
   {
     "file": "market/events/src/client/icons.tsx",
@@ -813,7 +789,7 @@
   },
   {
     "file": "market/events/src/client/index.ts",
-    "max": 29
+    "max": 28
   },
   {
     "file": "market/events/src/client/kit.ts",
@@ -849,11 +825,11 @@
   },
   {
     "file": "market/events/src/client/manage/live.tsx",
-    "max": 3
+    "max": 2
   },
   {
     "file": "market/events/src/client/manage/more.tsx",
-    "max": 7
+    "max": 5
   },
   {
     "file": "market/events/src/client/manage/overview.tsx",
@@ -861,47 +837,43 @@
   },
   {
     "file": "market/events/src/client/manage/registration.tsx",
-    "max": 2
+    "max": 1
   },
   {
     "file": "market/events/src/client/manage/ui.tsx",
     "max": 4
   },
   {
-    "file": "market/events/src/client/medal.tsx",
-    "max": 11
-  },
-  {
     "file": "market/events/src/client/new.tsx",
-    "max": 3
+    "max": 1
   },
   {
     "file": "market/events/src/client/options.tsx",
-    "max": 6
+    "max": 1
   },
   {
     "file": "market/events/src/client/page.tsx",
-    "max": 12
+    "max": 11
   },
   {
     "file": "market/events/src/client/parts.tsx",
-    "max": 29
+    "max": 27
   },
   {
     "file": "market/events/src/client/public.tsx",
-    "max": 20
+    "max": 16
   },
   {
     "file": "market/events/src/client/sheets.tsx",
-    "max": 17
+    "max": 15
   },
   {
     "file": "market/events/src/client/ticket.tsx",
-    "max": 4
+    "max": 3
   },
   {
     "file": "market/events/src/fold.ts",
-    "max": 24
+    "max": 21
   },
   {
     "file": "market/events/src/index.ts",
@@ -913,7 +885,7 @@
   },
   {
     "file": "market/events/src/model.ts",
-    "max": 18
+    "max": 17
   },
   {
     "file": "market/events/src/types.ts",
@@ -925,11 +897,11 @@
   },
   {
     "file": "market/events/test/api.test.ts",
-    "max": 24
+    "max": 14
   },
   {
     "file": "market/events/test/client.test.tsx",
-    "max": 13
+    "max": 12
   },
   {
     "file": "market/events/test/drive.ts",
@@ -945,11 +917,11 @@
   },
   {
     "file": "market/events/test/page.test.tsx",
-    "max": 64
+    "max": 45
   },
   {
     "file": "market/events/test/screens.test.tsx",
-    "max": 17
+    "max": 16
   },
   {
     "file": "market/events/test/screens/data.ts",
@@ -969,7 +941,7 @@
   },
   {
     "file": "market/events/test/visitor.test.ts",
-    "max": 4
+    "max": 3
   },
   {
     "file": "market/garden/src/bytes.ts",
@@ -1133,7 +1105,7 @@
   },
   {
     "file": "market/garden/test/client.test.tsx",
-    "max": 17
+    "max": 16
   },
   {
     "file": "market/garden/test/model.test.ts",
@@ -1141,11 +1113,11 @@
   },
   {
     "file": "market/garden/test/page.test.tsx",
-    "max": 10
+    "max": 9
   },
   {
     "file": "market/garden/test/screens.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/garden/test/screens/data.ts",
@@ -1269,7 +1241,7 @@
   },
   {
     "file": "market/health-desk/test/client.test.tsx",
-    "max": 7
+    "max": 6
   },
   {
     "file": "market/health-desk/test/desk.test.ts",
@@ -1277,7 +1249,7 @@
   },
   {
     "file": "market/health-desk/test/screens.test.tsx",
-    "max": 4
+    "max": 3
   },
   {
     "file": "market/health-desk/test/screens/data.ts",
@@ -1861,7 +1833,7 @@
   },
   {
     "file": "market/health/test/client.test.tsx",
-    "max": 9
+    "max": 8
   },
   {
     "file": "market/health/test/config.test.ts",
@@ -1897,7 +1869,7 @@
   },
   {
     "file": "market/health/test/fd-report.test.tsx",
-    "max": 6
+    "max": 5
   },
   {
     "file": "market/health/test/fd-self-flow.test.ts",
@@ -1913,7 +1885,7 @@
   },
   {
     "file": "market/health/test/health.test.tsx",
-    "max": 43
+    "max": 42
   },
   {
     "file": "market/health/test/hpke.test.ts",
@@ -1977,11 +1949,11 @@
   },
   {
     "file": "market/health/test/ocr-input.test.ts",
-    "max": 2
+    "max": 1
   },
   {
     "file": "market/health/test/page-store.test.ts",
-    "max": 10
+    "max": 9
   },
   {
     "file": "market/health/test/profile.test.ts",
@@ -2005,7 +1977,7 @@
   },
   {
     "file": "market/health/test/screens.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "market/health/test/seam.test.ts",
@@ -2133,7 +2105,7 @@
   },
   {
     "file": "market/live/test/client.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "market/live/test/model.test.ts",
@@ -2141,7 +2113,7 @@
   },
   {
     "file": "market/live/test/page.test.tsx",
-    "max": 15
+    "max": 14
   },
   {
     "file": "market/live/test/place.test.ts",
@@ -2149,7 +2121,7 @@
   },
   {
     "file": "market/live/test/screens.test.tsx",
-    "max": 10
+    "max": 9
   },
   {
     "file": "market/live/test/screens/data.ts",
@@ -2173,7 +2145,7 @@
   },
   {
     "file": "market/local/src/client/index.ts",
-    "max": 8
+    "max": 7
   },
   {
     "file": "market/local/src/client/nearby.ts",
@@ -2181,7 +2153,7 @@
   },
   {
     "file": "market/local/src/client/page.tsx",
-    "max": 13
+    "max": 6
   },
   {
     "file": "market/local/src/history.ts",
@@ -2201,7 +2173,7 @@
   },
   {
     "file": "market/local/test/client.test.tsx",
-    "max": 19
+    "max": 18
   },
   {
     "file": "market/local/test/history.test.ts",
@@ -2209,11 +2181,11 @@
   },
   {
     "file": "market/local/test/page.test.tsx",
-    "max": 11
+    "max": 10
   },
   {
     "file": "market/local/test/screens.test.tsx",
-    "max": 25
+    "max": 24
   },
   {
     "file": "market/local/test/screens/data.ts",
@@ -2285,11 +2257,11 @@
   },
   {
     "file": "market/plaza/test/client.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/plaza/test/compose.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/plaza/test/model.test.ts",
@@ -2297,11 +2269,11 @@
   },
   {
     "file": "market/plaza/test/page.test.tsx",
-    "max": 21
+    "max": 20
   },
   {
     "file": "market/plaza/test/screens.test.tsx",
-    "max": 3
+    "max": 2
   },
   {
     "file": "market/plaza/test/screens/data.ts",
@@ -2340,10 +2312,6 @@
     "max": 3
   },
   {
-    "file": "market/podcast-r2/test/client.test.tsx",
-    "max": 4
-  },
-  {
     "file": "market/podcast-r2/test/r2.test.ts",
     "max": 10
   },
@@ -2373,7 +2341,7 @@
   },
   {
     "file": "market/podcast/src/client/media.ts",
-    "max": 5
+    "max": 2
   },
   {
     "file": "market/podcast/src/client/noise.ts",
@@ -2441,7 +2409,7 @@
   },
   {
     "file": "market/podcast/test/client.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/podcast/test/edit.test.ts",
@@ -2465,7 +2433,7 @@
   },
   {
     "file": "market/podcast/test/screens.test.tsx",
-    "max": 7
+    "max": 6
   },
   {
     "file": "market/podcast/test/studio.test.ts",
@@ -2474,10 +2442,6 @@
   {
     "file": "market/post/src/client/cards.ts",
     "max": 13
-  },
-  {
-    "file": "market/post/src/client/index.ts",
-    "max": 6
   },
   {
     "file": "market/post/src/client/page.tsx",
@@ -2492,16 +2456,8 @@
     "max": 2
   },
   {
-    "file": "market/post/src/client/tray.tsx",
-    "max": 4
-  },
-  {
     "file": "market/post/src/index.ts",
     "max": 7
-  },
-  {
-    "file": "market/post/src/materials.ts",
-    "max": 5
   },
   {
     "file": "market/post/src/model.ts",
@@ -2513,7 +2469,7 @@
   },
   {
     "file": "market/post/src/studio.ts",
-    "max": 65
+    "max": 60
   },
   {
     "file": "market/post/src/types.ts",
@@ -2533,11 +2489,11 @@
   },
   {
     "file": "market/post/test/client.test.tsx",
-    "max": 6
+    "max": 5
   },
   {
     "file": "market/post/test/screens.test.tsx",
-    "max": 28
+    "max": 25
   },
   {
     "file": "market/post/test/services.test.ts",
@@ -2549,7 +2505,7 @@
   },
   {
     "file": "market/post/test/studio.test.ts",
-    "max": 19
+    "max": 14
   },
   {
     "file": "market/post/test/x-text.test.ts",
@@ -2585,7 +2541,7 @@
   },
   {
     "file": "market/sola/src/client/page.tsx",
-    "max": 12
+    "max": 11
   },
   {
     "file": "market/sola/src/client/parts.tsx",
@@ -2633,7 +2589,7 @@
   },
   {
     "file": "market/sola/test/client.test.tsx",
-    "max": 15
+    "max": 14
   },
   {
     "file": "market/sola/test/layer.test.ts",
@@ -2641,11 +2597,11 @@
   },
   {
     "file": "market/sola/test/parts.test.tsx",
-    "max": 13
+    "max": 12
   },
   {
     "file": "market/sola/test/screens.test.tsx",
-    "max": 9
+    "max": 8
   },
   {
     "file": "market/sola/test/screens/data.ts",
@@ -2693,11 +2649,11 @@
   },
   {
     "file": "market/spaces/test/client.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/spaces/test/screens.test.tsx",
-    "max": 7
+    "max": 6
   },
   {
     "file": "market/spaces/test/screens/data.ts",
@@ -2757,27 +2713,27 @@
   },
   {
     "file": "market/tape/test/client.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "market/tape/test/compose.test.tsx",
-    "max": 22
+    "max": 21
   },
   {
     "file": "market/tape/test/desk.test.ts",
-    "max": 24
+    "max": 23
   },
   {
     "file": "market/tape/test/page.test.tsx",
-    "max": 9
+    "max": 8
   },
   {
     "file": "market/tape/test/recorder.test.ts",
-    "max": 16
+    "max": 15
   },
   {
     "file": "market/tape/test/screens.test.tsx",
-    "max": 13
+    "max": 12
   },
   {
     "file": "market/tape/test/screens/data.ts",
@@ -2821,7 +2777,7 @@
   },
   {
     "file": "market/zutalk/test/client.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/zutalk/test/desk.test.ts",
@@ -2829,11 +2785,11 @@
   },
   {
     "file": "market/zutalk/test/page.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "market/zutalk/test/screens.test.tsx",
-    "max": 4
+    "max": 3
   },
   {
     "file": "market/zutalk/test/screens/data.ts",
@@ -2864,20 +2820,12 @@
     "max": 37
   },
   {
-    "file": "packages/app-hall/src/index.ts",
-    "max": 38
-  },
-  {
     "file": "packages/app-hall/src/model.ts",
     "max": 15
   },
   {
-    "file": "packages/app-hall/src/unit.ts",
-    "max": 2
-  },
-  {
     "file": "packages/app-hall/test/client.test.tsx",
-    "max": 17
+    "max": 16
   },
   {
     "file": "packages/app-hall/test/model.test.ts",
@@ -2885,15 +2833,15 @@
   },
   {
     "file": "packages/app-hall/test/page-profile.test.tsx",
-    "max": 17
+    "max": 16
   },
   {
     "file": "packages/app-hall/test/page.test.tsx",
-    "max": 15
+    "max": 14
   },
   {
     "file": "packages/app-hall/test/screens.test.tsx",
-    "max": 11
+    "max": 10
   },
   {
     "file": "packages/app-hall/test/screens/data.ts",
@@ -2921,7 +2869,7 @@
   },
   {
     "file": "packages/app-kit/src/kinds/events.ts",
-    "max": 67
+    "max": 63
   },
   {
     "file": "packages/app-kit/src/kinds/index.ts",
@@ -3045,7 +2993,7 @@
   },
   {
     "file": "packages/app-kit/test/v02.test.ts",
-    "max": 31
+    "max": 29
   },
   {
     "file": "packages/app-log/src/archive.ts",
@@ -3053,7 +3001,7 @@
   },
   {
     "file": "packages/app-log/src/book.ts",
-    "max": 33
+    "max": 1
   },
   {
     "file": "packages/app-log/src/client/browser.ts",
@@ -3092,16 +3040,12 @@
     "max": 8
   },
   {
-    "file": "packages/app-log/src/unit.ts",
-    "max": 1
-  },
-  {
     "file": "packages/app-log/test/client.test.tsx",
-    "max": 14
+    "max": 13
   },
   {
     "file": "packages/app-log/test/compose.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "packages/app-log/test/draw.tsx",
@@ -3113,63 +3057,23 @@
   },
   {
     "file": "packages/app-log/test/page.test.tsx",
-    "max": 11
+    "max": 10
   },
   {
     "file": "packages/app-log/test/screens.test.tsx",
-    "max": 11
+    "max": 10
   },
   {
     "file": "packages/app-log/test/screens/data.ts",
     "max": 3
   },
   {
-    "file": "packages/app-passport/src/check.ts",
-    "max": 15
-  },
-  {
-    "file": "packages/app-passport/src/client/book.ts",
-    "max": 33
-  },
-  {
-    "file": "packages/app-passport/src/client/booklet.tsx",
-    "max": 41
-  },
-  {
-    "file": "packages/app-passport/src/client/browser.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/app-passport/src/client/index.ts",
-    "max": 21
-  },
-  {
-    "file": "packages/app-passport/src/client/sheets.tsx",
-    "max": 9
-  },
-  {
-    "file": "packages/app-passport/src/index.ts",
-    "max": 89
-  },
-  {
-    "file": "packages/app-passport/src/invite.ts",
-    "max": 15
-  },
-  {
-    "file": "packages/app-passport/src/model.ts",
-    "max": 10
-  },
-  {
-    "file": "packages/app-passport/src/unit.ts",
-    "max": 2
-  },
-  {
     "file": "packages/app-passport/test/booklet.test.tsx",
-    "max": 25
+    "max": 24
   },
   {
     "file": "packages/app-passport/test/client.test.tsx",
-    "max": 15
+    "max": 14
   },
   {
     "file": "packages/app-passport/test/invite.test.ts",
@@ -3177,7 +3081,7 @@
   },
   {
     "file": "packages/app-passport/test/page.test.ts",
-    "max": 17
+    "max": 16
   },
   {
     "file": "packages/app-passport/test/passport.test.ts",
@@ -3189,7 +3093,7 @@
   },
   {
     "file": "packages/app-passport/test/screens.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "packages/app-passport/test/screens/data.ts",
@@ -3228,20 +3132,12 @@
     "max": 5
   },
   {
-    "file": "packages/app-push/src/push.ts",
-    "max": 39
-  },
-  {
-    "file": "packages/app-push/src/unit.ts",
-    "max": 2
-  },
-  {
     "file": "packages/app-push/test/client.test.tsx",
-    "max": 24
+    "max": 23
   },
   {
     "file": "packages/app-push/test/page.test.tsx",
-    "max": 14
+    "max": 13
   },
   {
     "file": "packages/app-push/test/push.test.ts",
@@ -3249,7 +3145,7 @@
   },
   {
     "file": "packages/app-push/test/screens.test.tsx",
-    "max": 6
+    "max": 5
   },
   {
     "file": "packages/app-push/test/screens/data.ts",
@@ -3261,7 +3157,7 @@
   },
   {
     "file": "packages/app-services/src/client/section.tsx",
-    "max": 19
+    "max": 17
   },
   {
     "file": "packages/app-services/src/index.ts",
@@ -3277,7 +3173,7 @@
   },
   {
     "file": "packages/app-services/test/client.test.tsx",
-    "max": 16
+    "max": 15
   },
   {
     "file": "packages/app-services/test/model.test.ts",
@@ -3285,11 +3181,11 @@
   },
   {
     "file": "packages/app-services/test/page.test.ts",
-    "max": 17
+    "max": 16
   },
   {
     "file": "packages/app-services/test/screens.test.tsx",
-    "max": 8
+    "max": 7
   },
   {
     "file": "packages/app-services/test/screens/data.ts",
@@ -3297,11 +3193,7 @@
   },
   {
     "file": "packages/app-services/test/section.test.tsx",
-    "max": 17
-  },
-  {
-    "file": "packages/app-services/test/social.test.tsx",
-    "max": 6
+    "max": 16
   },
   {
     "file": "packages/app-vault/src/client/browser.ts",
@@ -3332,20 +3224,12 @@
     "max": 2
   },
   {
-    "file": "packages/app-vault/src/unit.ts",
-    "max": 3
-  },
-  {
-    "file": "packages/app-vault/src/vault.ts",
-    "max": 13
-  },
-  {
     "file": "packages/app-vault/test/client.test.tsx",
-    "max": 10
+    "max": 9
   },
   {
     "file": "packages/app-vault/test/compose.test.tsx",
-    "max": 6
+    "max": 5
   },
   {
     "file": "packages/app-vault/test/model.test.ts",
@@ -3353,7 +3237,7 @@
   },
   {
     "file": "packages/app-vault/test/screens.test.tsx",
-    "max": 4
+    "max": 3
   },
   {
     "file": "packages/app-workshop/src/catalog.ts",
@@ -3416,16 +3300,8 @@
     "max": 11
   },
   {
-    "file": "packages/app-workshop/src/unit.ts",
-    "max": 2
-  },
-  {
-    "file": "packages/app-workshop/src/workshop.ts",
-    "max": 47
-  },
-  {
     "file": "packages/app-workshop/test/ago.test.ts",
-    "max": 4
+    "max": 3
   },
   {
     "file": "packages/app-workshop/test/catalog.test.ts",
@@ -3433,23 +3309,23 @@
   },
   {
     "file": "packages/app-workshop/test/city-apps.test.tsx",
-    "max": 7
+    "max": 6
   },
   {
     "file": "packages/app-workshop/test/client.test.tsx",
-    "max": 21
+    "max": 20
   },
   {
     "file": "packages/app-workshop/test/page.test.tsx",
-    "max": 30
+    "max": 29
   },
   {
     "file": "packages/app-workshop/test/profile.test.tsx",
-    "max": 17
+    "max": 16
   },
   {
     "file": "packages/app-workshop/test/screens.test.tsx",
-    "max": 13
+    "max": 12
   },
   {
     "file": "packages/app-workshop/test/screens/data.ts",
@@ -3462,18 +3338,6 @@
   {
     "file": "packages/app-workshop/test/workshop.test.ts",
     "max": 28
-  },
-  {
-    "file": "packages/apps/src/covers.ts",
-    "max": 10
-  },
-  {
-    "file": "packages/apps/src/index.ts",
-    "max": 92
-  },
-  {
-    "file": "packages/apps/src/roster.ts",
-    "max": 38
   },
   {
     "file": "packages/apps/test/apps.test.ts",
@@ -3640,72 +3504,12 @@
     "max": 4
   },
   {
-    "file": "packages/client/ui-city/src/cities.ts",
-    "max": 20
-  },
-  {
-    "file": "packages/client/ui-city/src/client/bar.tsx",
-    "max": 18
-  },
-  {
-    "file": "packages/client/ui-city/src/client/index.ts",
-    "max": 11
-  },
-  {
-    "file": "packages/client/ui-city/src/client/marks.ts",
-    "max": 3
-  },
-  {
-    "file": "packages/client/ui-city/src/client/parts.tsx",
-    "max": 4
-  },
-  {
-    "file": "packages/client/ui-city/src/client/sheet.tsx",
-    "max": 26
-  },
-  {
-    "file": "packages/client/ui-city/src/index.ts",
-    "max": 52
-  },
-  {
-    "file": "packages/client/ui-city/src/model.ts",
-    "max": 18
-  },
-  {
-    "file": "packages/client/ui-city/src/scope.tsx",
-    "max": 3
-  },
-  {
-    "file": "packages/client/ui-city/src/start.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/client/ui-city/src/state.ts",
-    "max": 48
-  },
-  {
-    "file": "packages/client/ui-city/src/status.ts",
-    "max": 27
-  },
-  {
-    "file": "packages/client/ui-city/src/steady.ts",
-    "max": 16
-  },
-  {
-    "file": "packages/client/ui-city/src/unit.ts",
-    "max": 2
-  },
-  {
-    "file": "packages/client/ui-city/src/version.ts",
-    "max": 1
-  },
-  {
     "file": "packages/client/ui-city/test/cities.test.ts",
     "max": 7
   },
   {
     "file": "packages/client/ui-city/test/client.test.tsx",
-    "max": 25
+    "max": 24
   },
   {
     "file": "packages/client/ui-city/test/rig.tsx",
@@ -3713,7 +3517,7 @@
   },
   {
     "file": "packages/client/ui-city/test/screens.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "packages/client/ui-city/test/screens/data.ts",
@@ -3721,7 +3525,7 @@
   },
   {
     "file": "packages/client/ui-city/test/sheet.test.tsx",
-    "max": 21
+    "max": 20
   },
   {
     "file": "packages/client/ui-city/test/start.test.ts",
@@ -3729,39 +3533,19 @@
   },
   {
     "file": "packages/client/ui-city/test/state.test.ts",
-    "max": 30
+    "max": 29
   },
   {
     "file": "packages/client/ui-city/test/status.test.ts",
-    "max": 12
+    "max": 11
   },
   {
     "file": "packages/client/ui-city/test/steady.test.ts",
     "max": 4
   },
   {
-    "file": "packages/client/ui-desk/src/client/index.ts",
-    "max": 14
-  },
-  {
-    "file": "packages/client/ui-desk/src/client/page.tsx",
-    "max": 31
-  },
-  {
-    "file": "packages/client/ui-desk/src/desk.ts",
-    "max": 8
-  },
-  {
-    "file": "packages/client/ui-desk/src/mark.ts",
-    "max": 6
-  },
-  {
-    "file": "packages/client/ui-desk/src/tiles.ts",
-    "max": 6
-  },
-  {
     "file": "packages/client/ui-desk/test/client.test.tsx",
-    "max": 9
+    "max": 8
   },
   {
     "file": "packages/client/ui-desk/test/desk.test.ts",
@@ -3769,11 +3553,11 @@
   },
   {
     "file": "packages/client/ui-desk/test/page.test.tsx",
-    "max": 13
+    "max": 12
   },
   {
     "file": "packages/client/ui-desk/test/screens.test.tsx",
-    "max": 18
+    "max": 17
   },
   {
     "file": "packages/client/ui-desk/test/screens/data.ts",
@@ -3784,156 +3568,16 @@
     "max": 7
   },
   {
-    "file": "packages/client/ui-identity/src/client/ask.tsx",
-    "max": 11
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/asker.ts",
-    "max": 13
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/create.tsx",
-    "max": 23
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/give.tsx",
-    "max": 11
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/index.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/join.tsx",
-    "max": 8
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/journey.tsx",
-    "max": 13
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/keeping.tsx",
-    "max": 18
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/key.tsx",
-    "max": 16
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/login.tsx",
-    "max": 5
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/me.tsx",
-    "max": 4
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/page.tsx",
-    "max": 12
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/receive.tsx",
-    "max": 13
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/recover.tsx",
-    "max": 17
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/register.tsx",
-    "max": 13
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/registerer.ts",
-    "max": 17
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/remember.tsx",
-    "max": 7
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/save-card.tsx",
-    "max": 8
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/section.tsx",
-    "max": 6
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/sheet.ts",
-    "max": 15
-  },
-  {
-    "file": "packages/client/ui-identity/src/client/verify.tsx",
-    "max": 15
-  },
-  {
-    "file": "packages/client/ui-identity/src/create.ts",
-    "max": 10
-  },
-  {
-    "file": "packages/client/ui-identity/src/handle.ts",
-    "max": 13
-  },
-  {
-    "file": "packages/client/ui-identity/src/index.ts",
-    "max": 11
-  },
-  {
-    "file": "packages/client/ui-identity/src/keeper.ts",
-    "max": 4
-  },
-  {
-    "file": "packages/client/ui-identity/src/keys.ts",
-    "max": 8
-  },
-  {
-    "file": "packages/client/ui-identity/src/link-check.ts",
-    "max": 8
-  },
-  {
-    "file": "packages/client/ui-identity/src/link.ts",
-    "max": 19
-  },
-  {
-    "file": "packages/client/ui-identity/src/model.ts",
-    "max": 24
-  },
-  {
-    "file": "packages/client/ui-identity/src/person.ts",
-    "max": 14
-  },
-  {
-    "file": "packages/client/ui-identity/src/recover.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/client/ui-identity/src/recovery.ts",
-    "max": 11
-  },
-  {
-    "file": "packages/client/ui-identity/src/start.ts",
-    "max": 16
-  },
-  {
-    "file": "packages/client/ui-identity/src/version.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/client/ui-identity/src/wire.ts",
-    "max": 10
-  },
-  {
     "file": "packages/client/ui-identity/test/ask.test.tsx",
-    "max": 16
+    "max": 15
   },
   {
     "file": "packages/client/ui-identity/test/client.test.tsx",
-    "max": 34
+    "max": 33
   },
   {
     "file": "packages/client/ui-identity/test/compose.test.ts",
-    "max": 29
+    "max": 28
   },
   {
     "file": "packages/client/ui-identity/test/create.test.ts",
@@ -3953,7 +3597,7 @@
   },
   {
     "file": "packages/client/ui-identity/test/pages.test.tsx",
-    "max": 36
+    "max": 35
   },
   {
     "file": "packages/client/ui-identity/test/person.test.ts",
@@ -3965,15 +3609,15 @@
   },
   {
     "file": "packages/client/ui-identity/test/register.test.tsx",
-    "max": 22
+    "max": 21
   },
   {
     "file": "packages/client/ui-identity/test/resume.test.ts",
-    "max": 7
+    "max": 6
   },
   {
     "file": "packages/client/ui-identity/test/screens.test.tsx",
-    "max": 43
+    "max": 42
   },
   {
     "file": "packages/client/ui-identity/test/screens/data.ts",
@@ -3981,7 +3625,7 @@
   },
   {
     "file": "packages/client/ui-identity/test/words.test.tsx",
-    "max": 9
+    "max": 8
   },
   {
     "file": "packages/client/ui-kit/src/alert-dialog.tsx",
@@ -4109,23 +3753,19 @@
   },
   {
     "file": "packages/client/ui-kit/test/page-bar.test.tsx",
-    "max": 6
-  },
-  {
-    "file": "packages/client/ui-kit/test/page-state.test.tsx",
-    "max": 1
+    "max": 5
   },
   {
     "file": "packages/client/ui-kit/test/tree/events.test.tsx",
-    "max": 8
+    "max": 7
   },
   {
     "file": "packages/client/ui-kit/test/tree/figures.test.tsx",
-    "max": 6
+    "max": 5
   },
   {
     "file": "packages/client/ui-kit/test/tree/redraw.test.tsx",
-    "max": 21
+    "max": 20
   },
   {
     "file": "packages/client/ui-kit/test/tree/renderers.tsx",
@@ -4133,51 +3773,7 @@
   },
   {
     "file": "packages/client/ui-kit/test/tree/same-html.test.tsx",
-    "max": 15
-  },
-  {
-    "file": "packages/client/ui-layout/src/addresses.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/client/ui-layout/src/back.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/client/ui-layout/src/client/frame.tsx",
-    "max": 28
-  },
-  {
-    "file": "packages/client/ui-layout/src/client/index.ts",
-    "max": 15
-  },
-  {
-    "file": "packages/client/ui-layout/src/client/toast.tsx",
-    "max": 4
-  },
-  {
-    "file": "packages/client/ui-layout/src/index.ts",
-    "max": 41
-  },
-  {
-    "file": "packages/client/ui-layout/src/panel.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/client/ui-layout/src/place.ts",
-    "max": 9
-  },
-  {
-    "file": "packages/client/ui-layout/src/routes.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/client/ui-layout/src/said.ts",
-    "max": 5
-  },
-  {
-    "file": "packages/client/ui-layout/src/version.ts",
-    "max": 1
+    "max": 14
   },
   {
     "file": "packages/client/ui-layout/test/address-of.test.ts",
@@ -4205,11 +3801,11 @@
   },
   {
     "file": "packages/client/ui-layout/test/title.test.tsx",
-    "max": 11
+    "max": 10
   },
   {
     "file": "packages/client/ui-layout/test/toast.test.tsx",
-    "max": 17
+    "max": 16
   },
   {
     "file": "packages/client/ui-notes/src/draft.ts",
@@ -4225,7 +3821,7 @@
   },
   {
     "file": "packages/client/ui-notes/src/missing-page.tsx",
-    "max": 15
+    "max": 13
   },
   {
     "file": "packages/client/ui-notes/src/missing.ts",
@@ -4241,7 +3837,7 @@
   },
   {
     "file": "packages/client/ui-notes/test/client.test.tsx",
-    "max": 9
+    "max": 8
   },
   {
     "file": "packages/client/ui-notes/test/kit.tsx",
@@ -4257,11 +3853,11 @@
   },
   {
     "file": "packages/client/ui-notes/test/pages.test.tsx",
-    "max": 11
+    "max": 10
   },
   {
     "file": "packages/client/ui-notes/test/screens.test.tsx",
-    "max": 8
+    "max": 7
   },
   {
     "file": "packages/client/ui-notes/test/screens/data.ts",
@@ -4289,7 +3885,7 @@
   },
   {
     "file": "packages/client/ui-theme/test/theme.test.ts",
-    "max": 9
+    "max": 8
   },
   {
     "file": "packages/client/ui-tree/src/client/index.ts",
@@ -4301,7 +3897,7 @@
   },
   {
     "file": "packages/client/ui-tree/test/client.test.tsx",
-    "max": 20
+    "max": 19
   },
   {
     "file": "packages/contract/src/app.ts",
@@ -4362,10 +3958,6 @@
   {
     "file": "packages/contract/src/routes.ts",
     "max": 18
-  },
-  {
-    "file": "packages/contract/src/source.ts",
-    "max": 10
   },
   {
     "file": "packages/contract/src/svc/ai.ts",
@@ -4441,7 +4033,7 @@
   },
   {
     "file": "packages/devdir/src/index.ts",
-    "max": 10
+    "max": 2
   },
   {
     "file": "packages/devdir/src/server.ts",
@@ -4454,146 +4046,6 @@
   {
     "file": "packages/devdir/test/tracer.test.ts",
     "max": 11
-  },
-  {
-    "file": "packages/device/src/city.ts",
-    "max": 28
-  },
-  {
-    "file": "packages/device/src/clock.ts",
-    "max": 5
-  },
-  {
-    "file": "packages/device/src/confirm.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/device/src/data-db.ts",
-    "max": 9
-  },
-  {
-    "file": "packages/device/src/data.ts",
-    "max": 18
-  },
-  {
-    "file": "packages/device/src/env.ts",
-    "max": 11
-  },
-  {
-    "file": "packages/device/src/file-db.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/device/src/files.ts",
-    "max": 47
-  },
-  {
-    "file": "packages/device/src/grant.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/device/src/host-link.ts",
-    "max": 30
-  },
-  {
-    "file": "packages/device/src/idb-migrate.ts",
-    "max": 5
-  },
-  {
-    "file": "packages/device/src/index.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/device/src/keys.ts",
-    "max": 32
-  },
-  {
-    "file": "packages/device/src/link.ts",
-    "max": 40
-  },
-  {
-    "file": "packages/device/src/market.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/device/src/modules.ts",
-    "max": 3
-  },
-  {
-    "file": "packages/device/src/opfs-db.ts",
-    "max": 6
-  },
-  {
-    "file": "packages/device/src/opfs-rpc.ts",
-    "max": 2
-  },
-  {
-    "file": "packages/device/src/projections.ts",
-    "max": 38
-  },
-  {
-    "file": "packages/device/src/random.ts",
-    "max": 3
-  },
-  {
-    "file": "packages/device/src/reconcile.ts",
-    "max": 6
-  },
-  {
-    "file": "packages/device/src/record-db.ts",
-    "max": 33
-  },
-  {
-    "file": "packages/device/src/record-db.worker.ts",
-    "max": 8
-  },
-  {
-    "file": "packages/device/src/records.ts",
-    "max": 135
-  },
-  {
-    "file": "packages/device/src/registration.ts",
-    "max": 66
-  },
-  {
-    "file": "packages/device/src/sealed.ts",
-    "max": 24
-  },
-  {
-    "file": "packages/device/src/self-key.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/device/src/services.ts",
-    "max": 16
-  },
-  {
-    "file": "packages/device/src/sqlite-core.ts",
-    "max": 7
-  },
-  {
-    "file": "packages/device/src/sqlite-db.ts",
-    "max": 5
-  },
-  {
-    "file": "packages/device/src/sync-set.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/device/src/sync.ts",
-    "max": 162
-  },
-  {
-    "file": "packages/device/src/turns.ts",
-    "max": 3
-  },
-  {
-    "file": "packages/device/src/version.ts",
-    "max": 1
-  },
-  {
-    "file": "packages/device/src/wasm-sqlite.ts",
-    "max": 8
   },
   {
     "file": "packages/device/test/batch.test.ts",
@@ -4609,15 +4061,11 @@
   },
   {
     "file": "packages/device/test/city-refresh.test.ts",
-    "max": 16
-  },
-  {
-    "file": "packages/device/test/clock.test.ts",
-    "max": 1
+    "max": 15
   },
   {
     "file": "packages/device/test/confirm.test.ts",
-    "max": 3
+    "max": 2
   },
   {
     "file": "packages/device/test/data-kept.test.ts",
@@ -4669,7 +4117,7 @@
   },
   {
     "file": "packages/device/test/opfs-db.test.ts",
-    "max": 14
+    "max": 3
   },
   {
     "file": "packages/device/test/pod-kernel.test.ts",
@@ -4701,7 +4149,7 @@
   },
   {
     "file": "packages/device/test/rig.ts",
-    "max": 10
+    "max": 8
   },
   {
     "file": "packages/device/test/self-key.test.ts",
@@ -4721,7 +4169,7 @@
   },
   {
     "file": "packages/device/test/sync.test.ts",
-    "max": 40
+    "max": 38
   },
   {
     "file": "packages/device/test/view.test.ts",
@@ -4749,7 +4197,7 @@
   },
   {
     "file": "packages/garden/test/client.test.tsx",
-    "max": 16
+    "max": 15
   },
   {
     "file": "packages/garden/test/garden.test.ts",
@@ -4777,7 +4225,7 @@
   },
   {
     "file": "packages/host/src/catalog.ts",
-    "max": 16
+    "max": 2
   },
   {
     "file": "packages/host/src/city-did.ts",
@@ -4785,11 +4233,11 @@
   },
   {
     "file": "packages/host/src/deliver.ts",
-    "max": 10
+    "max": 7
   },
   {
     "file": "packages/host/src/diff.ts",
-    "max": 11
+    "max": 7
   },
   {
     "file": "packages/host/src/endpoints.ts",
@@ -4809,11 +4257,11 @@
   },
   {
     "file": "packages/host/src/live.ts",
-    "max": 7
+    "max": 4
   },
   {
     "file": "packages/host/src/person.ts",
-    "max": 15
+    "max": 1
   },
   {
     "file": "packages/host/src/plugins/auth.ts",
@@ -4825,11 +4273,7 @@
   },
   {
     "file": "packages/host/src/plugins/cities.ts",
-    "max": 86
-  },
-  {
-    "file": "packages/host/src/plugins/did.ts",
-    "max": 2
+    "max": 83
   },
   {
     "file": "packages/host/src/plugins/http.ts",
@@ -4845,7 +4289,7 @@
   },
   {
     "file": "packages/host/src/plugins/sync.ts",
-    "max": 6
+    "max": 3
   },
   {
     "file": "packages/host/src/query.ts",
@@ -4861,15 +4305,11 @@
   },
   {
     "file": "packages/host/src/relay.ts",
-    "max": 5
+    "max": 1
   },
   {
     "file": "packages/host/src/respond.ts",
     "max": 3
-  },
-  {
-    "file": "packages/host/src/storage.ts",
-    "max": 12
   },
   {
     "file": "packages/host/src/svc.ts",
@@ -4953,7 +4393,7 @@
   },
   {
     "file": "packages/landing/test/landing.test.ts",
-    "max": 14
+    "max": 13
   },
   {
     "file": "packages/locale/src/index.ts",
@@ -4985,11 +4425,11 @@
   },
   {
     "file": "packages/locale/test/fmt.test.ts",
-    "max": 13
+    "max": 12
   },
   {
     "file": "packages/locale/test/prefs.test.ts",
-    "max": 10
+    "max": 9
   },
   {
     "file": "packages/locale/test/said-words.test.ts",
@@ -4997,11 +4437,11 @@
   },
   {
     "file": "packages/locale/test/said.test.ts",
-    "max": 17
+    "max": 16
   },
   {
     "file": "packages/names/src/index.ts",
-    "max": 18
+    "max": 16
   },
   {
     "file": "packages/names/test/names.test.ts",
@@ -5009,15 +4449,15 @@
   },
   {
     "file": "packages/near/src/device.ts",
-    "max": 72
+    "max": 71
   },
   {
     "file": "packages/near/src/host.ts",
-    "max": 25
+    "max": 9
   },
   {
     "file": "packages/near/src/room.ts",
-    "max": 31
+    "max": 28
   },
   {
     "file": "packages/near/test/device.test.ts",
@@ -5033,7 +4473,7 @@
   },
   {
     "file": "packages/places/src/index.ts",
-    "max": 54
+    "max": 53
   },
   {
     "file": "packages/places/test/absent.test.ts",
@@ -5053,11 +4493,11 @@
   },
   {
     "file": "packages/pod/src/folder.ts",
-    "max": 17
+    "max": 15
   },
   {
     "file": "packages/pod/src/index.ts",
-    "max": 27
+    "max": 24
   },
   {
     "file": "packages/pod/src/places-sync.ts",
@@ -5117,7 +4557,7 @@
   },
   {
     "file": "packages/svc-echo/src/store.ts",
-    "max": 5
+    "max": 1
   },
   {
     "file": "packages/svc-echo/test/echo.test.ts",
@@ -5134,10 +4574,6 @@
   {
     "file": "packages/svc-kit/src/address.ts",
     "max": 4
-  },
-  {
-    "file": "packages/svc-kit/src/index.ts",
-    "max": 2
   },
   {
     "file": "packages/svc-kit/src/provider.ts",
@@ -5185,7 +4621,7 @@
   },
   {
     "file": "packages/svc-social/src/adapters.ts",
-    "max": 18
+    "max": 17
   },
   {
     "file": "packages/svc-social/src/app-keys.ts",
@@ -5197,7 +4633,7 @@
   },
   {
     "file": "packages/svc-social/src/social.ts",
-    "max": 29
+    "max": 27
   },
   {
     "file": "packages/svc-social/src/store.ts",
@@ -5241,7 +4677,7 @@
   },
   {
     "file": "packages/svc-stt/src/stt.ts",
-    "max": 19
+    "max": 1
   },
   {
     "file": "packages/svc-stt/test/stt.test.ts",
@@ -5254,10 +4690,6 @@
   {
     "file": "packages/svc-switch/test/switch.test.ts",
     "max": 3
-  },
-  {
-    "file": "packages/svc-zutalk/src/index.ts",
-    "max": 10
   },
   {
     "file": "packages/svc-zutalk/test/zutalk.test.ts",
@@ -5293,7 +4725,7 @@
   },
   {
     "file": "packages/ui/src/service.ts",
-    "max": 19
+    "max": 17
   },
   {
     "file": "packages/ui/src/standard.ts",
@@ -5313,11 +4745,11 @@
   },
   {
     "file": "packages/ui/test/signals.test.tsx",
-    "max": 5
+    "max": 4
   },
   {
     "file": "packages/ui/test/ui.test.tsx",
-    "max": 28
+    "max": 27
   },
   {
     "file": "packages/upgrade/src/carry.ts",
@@ -5409,7 +4841,7 @@
   },
   {
     "file": "packages/upgrade/src/host.ts",
-    "max": 115
+    "max": 112
   },
   {
     "file": "packages/upgrade/src/identity.ts",
@@ -5481,15 +4913,15 @@
   },
   {
     "file": "packages/upgrade/test/client/guide.test.tsx",
-    "max": 57
+    "max": 56
   },
   {
     "file": "packages/upgrade/test/client/page.test.tsx",
-    "max": 40
+    "max": 39
   },
   {
     "file": "packages/upgrade/test/client/words.test.tsx",
-    "max": 8
+    "max": 7
   },
   {
     "file": "packages/upgrade/test/continuity.test.ts",
@@ -5633,7 +5065,7 @@
   },
   {
     "file": "packages/views/src/index.ts",
-    "max": 22
+    "max": 18
   },
   {
     "file": "packages/views/test/views.test.ts",
@@ -5669,7 +5101,7 @@
   },
   {
     "file": "packages/zu/src/did.ts",
-    "max": 19
+    "max": 15
   },
   {
     "file": "packages/zu/src/drisl.ts",
@@ -5697,7 +5129,7 @@
   },
   {
     "file": "packages/zu/src/live.ts",
-    "max": 6
+    "max": 3
   },
   {
     "file": "packages/zu/src/login.ts",
@@ -5705,7 +5137,7 @@
   },
   {
     "file": "packages/zu/src/negentropy.ts",
-    "max": 34
+    "max": 33
   },
   {
     "file": "packages/zu/src/path.ts",
@@ -5785,7 +5217,7 @@
   },
   {
     "file": "scripts/build-market.ts",
-    "max": 11
+    "max": 4
   },
   {
     "file": "scripts/check-commits.test.ts",
@@ -5821,7 +5253,7 @@
   },
   {
     "file": "scripts/data-backup.ts",
-    "max": 41
+    "max": 38
   },
   {
     "file": "scripts/hant-words.ts",

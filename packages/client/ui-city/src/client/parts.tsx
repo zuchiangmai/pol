@@ -1,8 +1,3 @@
-// The city's parts every page shows, as props-only components: the word
-// beside the desktop's city button, the line under a page's bar, the picture
-// at the start of a bar, and the word at its end. The factories (bar.tsx) and
-// the sheet (sheet.tsx) draw them from the model's sources.
-
 import type { CityNow, SourceHook } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";

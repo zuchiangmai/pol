@@ -1,27 +1,3 @@
-// Where the page is, and the moves between pages, as dsh's `ui-layout` row
-// gives them (ARCHITECTURE.md "Page layer"): the service `ctx.layout`. The row
-// itself (client/index.ts) provides this service and occupies `root` with the
-// frame (client/frame.tsx), as dsh's AppFrame does.
-//
-// Taken from dsh: the service's name and its place (the layout row owns
-// navigation); `panelInfo`, a source of where the page is, which the row puts
-// on the root as the hook `usePanelInfo` (`ctx.slots.provideRoot`), with the
-// actions `go` and `toast`; and the page as a key, `activePanelId`, that the
-// frame draws out of the keyed slot `main`.
-//
-// pol's own, because dsh's layout has none of it: dsh selects a panel by its
-// id and keeps no address, while pol's pages are addresses kept with the
-// History API (routes.ts), which people share and V0.2 left behind. So a page
-// registers its addresses (`page`), an effect of the plugin that registers
-// them, gone when it unloads; this service says which page an address is and
-// which entries of `main` draw it (`entriesAt`), turns old addresses into
-// pol's (addresses.ts), strips or keeps the shown city's prefix (place.ts),
-// keeps `{ from, y }` in each history entry (back.ts), and takes the shell's
-// same-origin links, the views' way home (`data-home`) and the browser's back
-// and forward. An installed app's own page is at its short name or its ID
-// without registering anything: where it is follows the apps on the device.
-// A page is scrolled, focused and named once React has drawn it (`landed`).
-
 import { cell } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import { field, fields } from "@pol/boot/config";
@@ -79,7 +55,6 @@ export interface PageSpec {
   readonly draws?: (at: PanelInfo) => readonly Drawn[];
 }
 
-/** What follows an app's base, as its page reads it: the parts after the base, each decoded ("notes/1"). */
 function appSub(rest: string): string {
   return rest
     .split("/")
@@ -153,7 +128,6 @@ const same = (a: PanelInfo, b: PanelInfo): boolean =>
   a.moved === b.moved &&
   a.y === b.y;
 
-/** The first part of an address ("settings" of "/settings/log"); "" for "/". */
 const firstOf = (address: string): string => address.split("/")[1] ?? "";
 
 export class LayoutService extends Service {
@@ -170,8 +144,6 @@ export class LayoutService extends Service {
   /** Incremented when an on-demand app opening settles without replacing the page (confirm, blocked, or missing). */
   readonly settled: Source<number>;
 
-  // What changes is kept in one object: a service reached through another plugin's ctx is an object derived from
-  // this one, and a field set there would not be set here.
   private readonly m: {
     readonly prefix: string;
     readonly standalone: boolean;
@@ -212,11 +184,8 @@ export class LayoutService extends Service {
       },
     };
     if (typeof location === "undefined") return;
-    // Where a page was scrolled to is the layout's to restore (back.ts), not the browser's.
     history.scrollRestoration = "manual";
 
-    // An address that names a city the page does not show (one that is the page's own, or one that could not be found)
-    // loses the name (zumind 0157). Only as the page opens: a link to another city's page loads the page there.
     const named = m.prefix === "" ? cityInPath(location.pathname) : undefined;
     if (named) history.replaceState(history.state, "", named.rest + location.search + location.hash);
     this.update(0, false, 0);
@@ -225,10 +194,8 @@ export class LayoutService extends Service {
     const toast = (text: string, bad = false): void => this.toast(text, bad);
     ctx.effect(() => {
       const onPop = (event: PopStateEvent): void => this.update(m.snapshot.move + 1, true, scrollOf(event.state));
-      // A link to a page of the shell, in the shell or in what an app draws, moves without loading the page again.
       const onClick = (event: MouseEvent): void => {
         if (event.defaultPrevented) return;
-        // A view's way back to the desktop is marked data-home (packages/ui README.md), as V0.2's views mark it.
         if ((event.target as Element | null)?.closest?.("[data-home]")) {
           event.preventDefault();
           go("/");
@@ -244,10 +211,8 @@ export class LayoutService extends Service {
         };
         const href = new URL(link.href);
         if (!keepsInShell(href, new URL(location.href), click)) return;
-        // A page of another city opens that city: the page loads again there (zumind 0157).
         if (cityInPath(href.pathname) && `/${firstOf(href.pathname)}` !== m.prefix) return;
         event.preventDefault();
-        // What follows the # goes along: an invitation's key is there (addresses.ts).
         go(href.pathname + href.search + href.hash);
       };
       addEventListener("popstate", onPop);
@@ -257,13 +222,11 @@ export class LayoutService extends Service {
         document.removeEventListener("click", onClick, true);
       };
     }, "ui-layout.moves");
-    // Where an app's own page is follows the apps on the device: one installed, removed or renamed, or the roster arriving.
     const again = (): void => this.update(m.snapshot.move, m.snapshot.moved, m.snapshot.y);
     ctx.on("apps/changed", again);
     ctx.on("internal/service", (name) => {
       if (name === "apps") again();
     });
-    // dsh's standard hook and the actions on the root: usePanelInfo, go to move to an address, toast to say a line.
     ctx.slots.provideRoot({ hooks: { panelInfo: this.panelInfo }, props: { go, toast } });
   }
 
@@ -393,7 +356,6 @@ export class LayoutService extends Service {
     }
     const here = pathIn(m.prefix, location.pathname) + location.search;
     if (address !== here) {
-      // The page being left keeps where it was scrolled to, for going back to it.
       history.replaceState(leaving(history.state, window.scrollY), "");
       history.pushState(arriving(here), "", pathOut(m.prefix, address));
     }
@@ -465,7 +427,6 @@ export class LayoutService extends Service {
     return (this.ctx.get("apps") as AppsService | undefined)?.list();
   }
 
-  /** The page a path is: a registered page's exact address, else an installed app's, else the longest registered prefix. */
   private match(path: string): { readonly key: string; readonly app: AppAt | null; readonly rest: string } | undefined {
     const { m } = this;
     const exact: Record<string, PageSpec> = {};
@@ -480,17 +441,11 @@ export class LayoutService extends Service {
     return found && { key: found[1].key, app: null, rest: path.slice(found[0].length) };
   }
 
-  /** The address as it is now, the same move. */
   private again(): void {
     const { snapshot } = this.m;
     this.update(snapshot.move, snapshot.moved, snapshot.y);
   }
 
-  /**
-   * Reads the address again: an old one is replaced by pol's (an address from before the paths, #/push; one of
-   * V0.2's; an app's ID where it is at its short name), then the page it is, and those listening are told if
-   * anything changed.
-   */
   private update(move: number, moved: boolean, y: number): void {
     const { m } = this;
     const old = legacyPath(location.hash);
@@ -519,7 +474,6 @@ export class LayoutService extends Service {
       y,
     };
     if (same(next, m.snapshot)) return;
-    // On another page, a confirmation said on the last one goes (said.ts).
     if (next.move !== m.snapshot.move) m.sayer.moved();
     m.snapshot = next;
     for (const listener of [...m.listeners]) listener();

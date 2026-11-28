@@ -1,9 +1,3 @@
-// pol --profile <name> [--patch <layer.json>]... [--dump]
-//
-// Starts the tree a profile describes, with each --patch file as a layer on
-// top (a city's patch, a deployment's ports). --dump prints the composed rows
-// and the layers they came from, with the same function that loads them.
-
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { BootError, boot, ConfigError, compose, dump, type Layer, parseLayer } from "@pol/boot";

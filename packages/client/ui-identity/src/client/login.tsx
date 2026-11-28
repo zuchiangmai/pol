@@ -1,9 +1,3 @@
-// The login page (/login), opened by a receiving page of another origin on
-// this device (login.md "On the Same Device"). The opener asks; the person
-// says whether this identity goes to that origin, the origin the browser
-// reports, never one taken from a message. Listening to the opener and
-// answering it are the interface plugin's (client/index.ts); this page draws.
-
 import type { MainProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
 import type { Asked } from "../model.ts";

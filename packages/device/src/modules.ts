@@ -1,7 +1,3 @@
-// The device kernel's modules by row name (packages/bundle-device), for the
-// loader's module table: the browser has no Node resolution (packages/boot
-// loader.ts). Each entry loads lazily, so the page fetches only what it runs.
-
 import type { ModuleTable } from "@pol/boot";
 
 export const deviceModules = {

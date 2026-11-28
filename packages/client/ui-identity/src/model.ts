@@ -1,9 +1,3 @@
-// What ui-identity's two halves share: the object layer (the service
-// `uiIdentity`, ../index.ts and the models beside it) and the interface
-// plugin (client/). Types only, and the one sentence both say. The interface
-// is given sources and actions made of these; it never holds the signing key,
-// and holds the recovery key only while it is unsaved and shown.
-
 /** Where the page's identity side reaches. */
 export interface IdentityConfig {
   /** The did:zu directory. */
@@ -66,18 +60,10 @@ export interface MakeFailure {
 
 /** 登录 with a device that holds the identity, on the new device (login.md "Between Devices"). */
 export type Receiving =
-  /** Making the code. */
   | { readonly step: "starting" }
-  /** The code, until `until`; `url` is what the other device reads. */
   | { readonly step: "code"; readonly url: string; readonly until: number }
-  /** Nobody read it in time. */
   | { readonly step: "expired" }
-  /** What arrived could not be read. */
   | { readonly step: "unreadable" }
-  /**
-   * The number both devices show and the identity this one becomes; `replaces` when another is here now; `taking`
-   * once 一致; `refused` when what arrived does not check out against the directory.
-   */
   | {
       readonly step: "compare";
       readonly number: string;
@@ -86,20 +72,14 @@ export type Receiving =
       readonly taking: boolean;
       readonly refused: boolean;
     }
-  /** The numbers did not match: nothing was taken. */
   | { readonly step: "cancelled" };
 
 /** 连接新设备 on the device that holds the identity (/give with the viewfinder, /link from a phone's camera). */
 export type Giving =
-  /** The viewfinder, waiting for a code (/give). */
   | { readonly step: "scan" }
-  /** Reading the code a phone's camera opened (/link). */
   | { readonly step: "reading" }
-  /** The link a phone's camera opened is cut short (/link). */
   | { readonly step: "cut" }
-  /** This browser holds no identity: the identity is on the home screen's app (/link). */
   | { readonly step: "none" }
-  /** Which city and site the new device logs in at, before anything leaves; `sending` once 允许. */
   | {
       readonly step: "confirm";
       readonly name: string | undefined;
@@ -107,22 +87,14 @@ export type Giving =
       readonly site: string;
       readonly sending: boolean;
     }
-  /** Sent: the number the new device should show. */
   | { readonly step: "sent"; readonly number: string }
-  /** The new device's code was used already. */
   | { readonly step: "used" }
-  /** Nothing was handed over, and why; `answered` when it failed after 允许 (the page then leads back). */
   | { readonly step: "failed"; readonly why: string; readonly answered: boolean };
 
 /** The login page another origin on this device opens (login.md "On the Same Device"). */
 export type Asked =
-  /** Reading the keys. */
   | { readonly step: "opening" }
-  /** Not opened by a page that wants to log in. */
   | { readonly step: "alone" }
-  /** This site holds no identity on this device. */
   | { readonly step: "none" }
-  /** Waiting for the opener's request. */
   | { readonly step: "waiting" }
-  /** The opener at `origin` asks for this identity. */
   | { readonly step: "asked"; readonly origin: string; readonly did: string };

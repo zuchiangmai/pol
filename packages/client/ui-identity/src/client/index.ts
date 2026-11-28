@@ -1,8 +1,3 @@
-// The row ui-identity, as ui-layout's row is written: it starts the service
-// uiIdentity (../index.ts: the multi-account keyring this origin holds and the
-// models of the identity pages), then registers what is drawn, each a component
-// given props and nothing else.
-
 import { cell, type Source } from "@pol/app-kit/source";
 import type { RegistrationStatus } from "@pol/device";
 import { withSaid } from "@pol/ui/helpers";
@@ -315,8 +310,6 @@ function register(ctx: Context): void {
   if (layout.panelInfo.getSnapshot().activePanelId === HOME) identity.olds(() => identity.toUpgrade());
   arrive();
 
-  // ---- the pages
-
   const createFace: CreateFace = {
     ...chrome,
     ...net,
@@ -485,8 +478,6 @@ function register(ctx: Context): void {
   ctx.slots.register({ name: "main", key: PAGES.link, locale, inject: () => giveFace }, LinkPage);
   ctx.slots.register({ name: "main", key: PAGES.login, locale, inject: () => loginFace }, LoginPage);
 
-  // ---- over the page
-
   const meFace: MeFace = {
     hooks: { person: person.person, accounts: person.accounts, open: identity.meOpen, ...netHooks },
     switchAccount: person.switchAccount,
@@ -518,8 +509,6 @@ function register(ctx: Context): void {
   );
   askWhenNeeded(ctx, words);
   ctx.inject(["registration"], (inner) => registerWhenMissing(inner, words));
-
-  // ---- 设置's 身份
 
   const sectionFace: SectionFace = {
     ...net,

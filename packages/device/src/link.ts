@@ -1,33 +1,9 @@
-// The device's one way out to its city's host (ARCHITECTURE.md "Kernel and default plugins":
-// device-link), `ctx.link`. Every request the kernel sends goes through here,
-// so one place sets a time limit, says what a failure means for what happens
-// next, tries again, and knows whether the host answers now.
-//
-// A failure is named twice. The word says why (the words of specs/record.md
-// "Delivering" and specs/svc.md "A Call", and three of this link's own:
-// `offline`, `timeout`, `broken`). The step says what happens next; there are
-// five, and software and people only ever need the step:
-//
-//   wait   nobody has to act; the kernel tries again
-//   again  the world moved; read again and do it once more
-//   you    the person can settle it
-//   no     trying again will not help
-//   bug    the software is wrong
-//
-// The state is the link's own: `up`, `retrying` (a failure, not yet long
-// enough to say anything), `down`. While it is down, requests fail at once
-// and one probe keeps asking, so that a host coming back is not met by every
-// plugin at the same moment (the circuit breaker of Nygard's "Release It!").
-// Waits between tries double and are spread at random (AWS Architecture
-// Blog, "Exponential Backoff And Jitter").
-
 import { field, fields } from "@pol/boot/config";
 import { type NextStep, stepOf } from "@pol/contract/link";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
-// What the contract keeps for an app and the kernel both, given here too.
 export type { NextStep } from "@pol/contract/link";
 
 declare module "cordis" {
@@ -35,16 +11,7 @@ declare module "cordis" {
     link: LinkService;
   }
   interface Events {
-    /**
-     * A capability event (ARCHITECTURE.md "Device and host sync"): a plugin that reaches the
-     * host another way answers with the response; undefined leaves the request
-     * to `fetch`.
-     */
     "link/fetch"(request: Request): Promise<Response> | undefined;
-    /**
-     * A run event: the link's state changed. `origin` says whose: a page that keeps several cities (zumind 0157) has
-     * a link for each, and a listener reads only its own.
-     */
     "link/state"(state: LinkState, was: LinkState, origin: string): void;
   }
 }
@@ -133,7 +100,6 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
-/** A wait that `wake` ends early. */
 interface Nap {
   wake(): void;
 }
@@ -152,10 +118,7 @@ export class LinkService extends Service {
 
   readonly origin: string;
   private readonly config: LinkConfig;
-  /** The context this service was made in: its events and its timers belong to it, not to a caller. */
   private readonly home: Context;
-  // One object for what changes, so that a call made for another plugin (on an
-  // object derived from this one) reads and writes the same state.
   private readonly s: {
     state: LinkState;
     failedSince: number | undefined;
@@ -270,25 +233,21 @@ export class LinkService extends Service {
     );
     try {
       const request = new Request(input, { ...init, signal: inner.signal });
-      // The limit holds even for a carrier that does not watch the request's signal.
       const stopped = new Promise<never>((_, reject) => {
         inner.signal.addEventListener("abort", () => reject(inner.signal.reason ?? new Error("aborted")), { once: true });
       });
       stopped.catch(() => undefined);
       const res = await Promise.race([this.home.bail("link/fetch", request) ?? fetch(request), stopped]);
-      // An answer below 500 is someone answering in earnest. 5xx is a host or a proxy in trouble.
       if (res.status < 500) this.reached();
       else this.fail(false);
       const date = Date.parse(res.headers.get("date") ?? "");
       if (!Number.isNaN(date)) this.s.ahead = date - Date.now();
       return res;
     } catch (err) {
-      // The caller stopped it: that says nothing about the link.
       if (outer?.aborted) throw err;
       this.fail(false);
       throw new LinkError(late ? "timeout" : "offline", 0, err instanceof Error ? err.message : String(err));
     } finally {
-      // The limit is for the answer to start; a body that streams afterwards (zu-live) is the caller's to stop.
       clearTimeout(timer);
     }
   }
@@ -306,8 +265,6 @@ export class LinkService extends Service {
     this.s.failedSince ??= now;
     const long = certain || now - this.s.failedSince >= this.config.downAfterMs;
     this.set(long || this.s.state === "down" ? "down" : "retrying");
-    // The link says it is down once the time is up, not at the next failure after it: the probe asks
-    // further and further apart, and the person should not read "on its way" for longer than `downAfterMs`.
     if (this.s.state === "retrying" && this.s.patience === undefined) {
       this.s.patience = setTimeout(
         () => {
@@ -327,7 +284,6 @@ export class LinkService extends Service {
     this.home.emit("link/state", next, was, this.origin);
   }
 
-  /** While the link is not up, one loop asks the host a small question, further and further apart. */
   private probe(): void {
     if (this.s.probing || this.s.stopped) return;
     this.s.probing = true;
@@ -337,7 +293,6 @@ export class LinkService extends Service {
         await this.sleep(spread(wait));
         wait = Math.min(wait * 2, this.config.retryMaxMs);
         if (this.s.stopped) break;
-        // The browser says there is no network at all: its "online" event ends the next wait.
         if (browserOffline()) continue;
         await this.carry(new URL(this.config.probe, this.origin), undefined, this.config.deadlineMs).catch(() => undefined);
       }
@@ -359,13 +314,11 @@ export class LinkService extends Service {
     });
   }
 
-  /** Ends every wait now: the network is back, or the service is stopping. */
   private wake(): void {
     for (const nap of [...this.s.naps]) nap.wake();
   }
 }
 
-/** Between a fifth of the wait and all of it, so that devices that failed together do not come back together. */
 function spread(ms: number): number {
   return ms * (0.2 + 0.8 * Math.random());
 }
@@ -374,11 +327,6 @@ function browserOffline(): boolean {
   return (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine === false;
 }
 
-/**
- * What an answer that is not a success means. A host says why in the body, as
- * a DRISL map with `err` (specs/svc.md "A Call"); an answer without one, from a
- * host's plain-text problem or from a proxy in front of it, is read by its status.
- */
 async function failureOf(res: Response, what: string, always: boolean): Promise<LinkError> {
   const bytes = new Uint8Array(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
   let word: string | undefined;

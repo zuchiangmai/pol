@@ -1,23 +1,3 @@
-// The cities a person can switch to from the city's sheet (status.ts),
-// as V0.2's switcher listed them (sibian-os src/system/desktop.tsx
-// `switcher`). In pol one site is one city: its host runs that city, and a
-// person's identity on a site is kept by the browser for that site. So
-// switching city is going to that city's site; there the person signs in as
-// they did here (the site asks this one through /login) or comes as a visitor.
-//
-// This device remembers, for this site, the other cities' sites it has been
-// told of: one the person added by its address or found by its name, and the
-// one they came from (a switch adds `?from=<site>` to the address it goes to,
-// so the city they left is listed there too). Kept in this site's own storage.
-//
-// A city is also found by its name: the city index beside the did:zu
-// directory (the page's CITY_INDEX, given to ui-city; zumind 0153) lists every public city and
-// answers a name with the cities it matches. What the person types is sent to
-// it; while it cannot be reached, a city is still reached by its address.
-//
-// What this city says it is (its description) is on the card the city signs
-// (pol/city, key "card"); the shell shows it under the city's name.
-
 import type { FoundCity } from "./model.ts";
 
 export type { FoundCity };
@@ -82,7 +62,6 @@ export async function cityAtSite(origin: string, fetcher: typeof fetch = fetch):
 
 const textOf = (x: unknown): string | undefined => (typeof x === "string" && x !== "" ? x : undefined);
 
-/** One of the index's answers as a found city; undefined when it names no DID or no site of its own. */
 function foundOf(x: unknown): FoundCity | undefined {
   if (typeof x !== "object" || x === null) return undefined;
   const { did, name, origin, about, handle } = x as Record<string, unknown>;

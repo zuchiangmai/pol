@@ -290,11 +290,6 @@
     "symbols": ["PICK_MAX"]
   },
   {
-    "file": "market/events/src/client/medal.tsx",
-    "rule": "unused-export",
-    "symbols": ["DateFace", "dateLines"]
-  },
-  {
     "file": "market/events/src/client/options.tsx",
     "rule": "unused-export",
     "symbols": ["PLAN_START"]
@@ -303,11 +298,6 @@
     "file": "market/events/src/client/sheets.tsx",
     "rule": "unused-export",
     "symbols": ["CoverPick"]
-  },
-  {
-    "file": "market/events/src/fold.ts",
-    "rule": "unused-export",
-    "symbols": ["Records"]
   },
   {
     "file": "market/events/src/later.ts",
@@ -769,11 +759,6 @@
     "symbols": ["UuidDeps"]
   },
   {
-    "file": "market/health/src/client/lib/health/whoop/decode.ts",
-    "rule": "unused-export",
-    "symbols": ["tzMin"]
-  },
-  {
     "file": "market/health/src/client/lib/health/whoop/sync.ts",
     "rule": "unused-export",
     "symbols": ["AGAIN_DAYS", "AUTH_URL", "EVERY_MS", "FIRST_DAYS", "GAP_DAYS", "SCOPE", "WhoopDeps", "newState"]
@@ -990,11 +975,6 @@
       "itemsWithConnectsAndEdits",
       "takesWithV02"
     ]
-  },
-  {
-    "file": "market/podcast-r2/src/client/panel.tsx",
-    "rule": "unused-export",
-    "symbols": ["R2PanelProps"]
   },
   {
     "file": "market/podcast-r2/src/client/s3-crypto.ts",
@@ -1222,7 +1202,7 @@
   {
     "file": "packages/app-hall/src/model.ts",
     "rule": "unused-export",
-    "symbols": ["HallAppWaiting", "HallFiles", "HallPlaces", "HallRecovered", "HallSpace", "HallStanding"]
+    "symbols": ["HallAppWaiting", "HallPlaces", "HallRecovered"]
   },
   {
     "file": "packages/app-hall/src/unit.ts",
@@ -1233,11 +1213,6 @@
     "file": "packages/app-log/src/client/face.ts",
     "rule": "unused-export",
     "symbols": ["LogStoreProps", "LogUi", "Scrolled"]
-  },
-  {
-    "file": "packages/app-log/src/client/page.tsx",
-    "rule": "unused-export",
-    "symbols": ["LogProps"]
   },
   {
     "file": "packages/app-log/src/unit.ts",
@@ -1267,7 +1242,7 @@
   {
     "file": "packages/app-passport/src/unit.ts",
     "rule": "unused-export",
-    "symbols": ["PassportFoldState", "PassportFoldView"]
+    "symbols": ["PassportFoldState"]
   },
   {
     "file": "packages/app-push/src/client/parts.tsx",
@@ -1512,7 +1487,7 @@
   {
     "file": "packages/pod/src/archive.ts",
     "rule": "unused-export",
-    "symbols": ["IncomingBlob", "IncomingRecord", "POD_MANIFEST_TYPE", "POD_MANIFEST_VERSION"]
+    "symbols": ["IncomingBlob", "POD_MANIFEST_TYPE", "POD_MANIFEST_VERSION"]
   },
   {
     "file": "packages/pod/src/crypto.ts",

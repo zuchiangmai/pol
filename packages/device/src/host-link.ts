@@ -1,24 +1,3 @@
-// The device's link to its city's host: the one bridge between the host's
-// Cordis tree and the device's. Each service the host lists at zu-svc is
-// offered to the device's service table as a source of kind "city"; the table
-// decides whether it provides `svc.<name>` (zumind 0122, 0128). The design
-// follows DeepSeek Harness, whose host services marked @Remote become
-// `remote.<ns>` services in the browser.
-//
-// Who asks. The list at zu-svc is the asker's, and a service for residents
-// answers 401 to a call that does not say who asks (specs/svc.md). So once
-// the person is known, the list and every call carry an authentication
-// statement (specs/auth.md) that the kernel's keys sign as the person: a new
-// one for each request, as the spec says, without a dialog (zumind 0142).
-// The app that calls never sees it.
-//
-// When. The list is read when the device starts (without waiting for it:
-// local first), when the person becomes known, when the link comes back up,
-// when a call fails with `none`, when the services page asks, and when a
-// record arrives in which the city turned one of its services on or off
-// (pol/svc, zumind 0182): the list changes then, and an app sees the
-// service come or go without a reload.
-
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import { type Cid, callService, type Description, listServices, SvcError, type ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
@@ -50,11 +29,8 @@ export class HostLink extends Service {
   static inject = ["services"];
 
   private readonly config: HostLinkConfig;
-  /** The context this service was made in. Offers belong to it, not to whoever calls refresh(). */
   private readonly home: Context;
   private readonly offered = new Map<string, { spec: Cid; fiber: Fiber }>();
-  // One object for what changes, so that a call made for another plugin (on an
-  // object derived from this one) reads and writes the same state.
   private readonly s: { reading: Promise<void>; stopped: boolean };
 
   constructor(ctx: Context, config: HostLinkConfig) {
@@ -65,11 +41,9 @@ export class HostLink extends Service {
     const again = (): void => void this.refresh().catch((err: unknown) => this.home.logger("host").debug(err));
     ctx.on("keys/loaded", again);
     ctx.on("link/state", (state, _was, origin) => {
-      // Another city's link (zumind 0157): not this one's business.
       if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
       if (state === "up") again();
     });
-    // The city switched a service (its own record, to itself): the list it answers has changed.
     ctx.on("store/batch", (headers) => {
       const city = this.config.city;
       if (headers.some((h) => h.type === SWITCH_TYPE && h.by === h.to && (city === undefined || h.by === city))) again();
@@ -124,18 +98,15 @@ export class HostLink extends Service {
     }
   }
 
-  /** How requests leave: the test's own way, or through ctx.link when the device has one, so the link learns from them. */
   private via(): { fetch?: typeof fetch } {
     const f = this.config.fetch ?? this.home.get("link")?.fetch;
     return f ? { fetch: f } : {};
   }
 
-  /** A statement for one request to the host, signed as the person; none while nobody is known. */
   private async statement(): Promise<string | undefined> {
     return this.home.get("keys")?.authorize(this.config.origin);
   }
 
-  /** One call to the host, its failures named as ctx.link names them. */
   private async call(name: string, call: string, input: ValueMap): Promise<ValueMap> {
     const { origin, city } = this.config;
     const link = this.home.get("link");
@@ -149,7 +120,6 @@ export class HostLink extends Service {
       });
     } catch (err) {
       const failure = failureOf(name, call, err);
-      // The city stopped running it: read the list again, so the table stops providing it.
       if (failure.word === "none") void this.refresh().catch(() => undefined);
       throw failure;
     }
@@ -168,7 +138,6 @@ export class HostLink extends Service {
   }
 }
 
-/** A failed call as an app reads it: the word the host gave, or the link's own; 401 means the person has to sign in. */
 function failureOf(service: string, call: string, err: unknown): ServiceError {
   const what = `${service}/${call}`;
   if (err instanceof SvcError) {

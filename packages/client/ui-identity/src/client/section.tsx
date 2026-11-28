@@ -1,10 +1,3 @@
-// 设置's 身份 section: the active person on this device, where their recovery
-// key is, connecting a new device, their identity number and public key,
-// signing out (returning to a clean new-user view while keeping the account in
-// this device's keyring), and permanently removing the account from this
-// device (two-tap confirmation with no recovery-key re-entry for saved
-// accounts; recovery-key warning + force option for unsaved ones).
-
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";

@@ -1,11 +1,3 @@
-// Which city the device's page starts as (apps/web main.ts). The host's own word (pol-city) comes first; with no answer in time, the
-// city this device saw last on this origin; before the first time, the city the build names (VITE_CITY).
-//
-// A page with none of the three does not start: a city it was not told is a city that may not exist, and what the
-// page signs is signed to it (the upgrade's v02/from among them) and never reaches the city. That happened on
-// 2026-11-21 to a resident opening /upgrade while the host restarted for V0.2's import: the page took the
-// development default and their link went to no city. Such a page asks the host again until it answers.
-
 export interface Running {
   readonly did?: unknown;
   readonly name?: unknown;

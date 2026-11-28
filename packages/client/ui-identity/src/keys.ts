@@ -1,12 +1,3 @@
-// The keys this origin holds, in IndexedDB ("pol", store "keys"). Multiple
-// accounts live side by side, each under `account:<did>`, with the active
-// account's DID kept under "current" (absent while signed out, when the page
-// runs as a brand-new visitor). Legacy single-slot entries under "me" are
-// migrated in place on first read. The rotation key stays with the account on
-// the device that made the identity (owner 2026-11-21), and is never handed to
-// another origin. Where the page has no IndexedDB, accounts stay in memory for
-// the page's life.
-
 export interface Held {
   did: string;
   /** The 32 bytes of the Ed25519 private key. */

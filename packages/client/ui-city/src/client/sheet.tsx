@@ -1,21 +1,3 @@
-// The city's sheet, over every page (shell.overlay), as the parts library's
-// Sheet: the cities to switch to, this one first with how the person stands
-// in it (its name only: what the city says it is belongs to 大使馆 and the
-// search engines, not to this list), then the others this device keeps (a dot
-// where something is new; one the person only visited can be removed);
-// another city found by its name (the city index answers as it is typed) or
-// by its site's address; and, for a visitor, asking to join, after which the
-// sheet says the join waits for a coordinator. How the way to the city
-// stands is said only when it is not as it should be.
-//
-// What is typed in the field is kept in the registration's store (dsh's
-// store seat), so the sheet closed and opened again finds it; what the index
-// found, and what went wrong, are the model's (state.ts). Asking to join
-// needs the city's answer: with no way to the city the button says so and
-// cannot be pressed (useLink). While the directory lacks the person's identity
-// and only they can put it back, the note that says so, and 申请加入, ask them
-// for the recovery key (the model's need).
-
 import type { EntryProps, SourceHook } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
@@ -34,7 +16,6 @@ export interface SheetStoreProps {
 
 export type CitySheetProps = EntryProps<"shell.overlay", CitySheetFace, never, "pol-shell"> & SheetStoreProps;
 
-/** How the person stands in a city, in the words V0.2's switcher said it. */
 const standingWord = (standing: CityStanding | undefined, words: CityWords): string | undefined =>
   standing === undefined
     ? undefined
@@ -59,7 +40,6 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
   const held = useSheet((s) => s.held);
   const joinNote = useStore((s) => s.joinNote ?? "");
   const down = useLink((link) => link === "down");
-  // A visitor's one main action here is asking to join, and one press signs it; then 确定 is the plain one.
   const asks = visiting && !waiting;
   const canSignIn = signedOut && signIn !== undefined;
   const hasPrimary = asks || canSignIn;
@@ -84,7 +64,6 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
       actions={
         <>
           {asks ? (
-            // While only the person can register their identity again, the press asks them for the key.
             <button type="button" className="city-sheet-ok" disabled={joining || down} onClick={askToJoin}>
               {words.os("申请加入")}
               {down ? ` · ${t("要联网")}` : null}
@@ -101,7 +80,6 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
       }
     >
       {note === undefined ? null : held ? (
-        // 身份未注册: a press asks the person for the recovery key.
         <button type="button" className="city-sheet-note held" onClick={need}>
           {note}
         </button>
@@ -125,7 +103,6 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
   );
 }
 
-/** The cities: this one, the others kept here, the field that finds another, and what it found. */
 function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pick, words, t }: CitySheetProps): ReactNode {
   const here = useSheet((s) => s.here);
   const standing = useSheet((s) => s.standing);
@@ -190,10 +167,6 @@ function Cities({ useSheet, useStore, actions, close, go, forget, look, goTo, pi
   );
 }
 
-/**
- * Another city kept here: how the person stands there, a dot where something is new. Only a city the person merely
- * visited leaves the list with ×; one they live in or wait for stays until they leave it.
- */
 function Other({
   other,
   go,
@@ -208,7 +181,6 @@ function Other({
   readonly t: CitySheetProps["t"];
 }): ReactNode {
   const role = standingWord(other.standing, words);
-  // A closed city (zumind 0184): its mark grey, the day it closed under its name, and 已关闭 where the standing is said.
   if (other.closed !== undefined) {
     return (
       <li>
@@ -239,7 +211,6 @@ function Other({
   );
 }
 
-/** The × that takes a city off this device's list (its records stay). */
 function Forget({
   other,
   forget,
@@ -261,7 +232,6 @@ function Forget({
   );
 }
 
-/** A city the index found, as a row like the kept cities'; this city is marked as the current one. */
 function Found({
   one,
   current,

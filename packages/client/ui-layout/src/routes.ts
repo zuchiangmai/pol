@@ -1,4 +1,3 @@
-// Re-exported from @pol/contract/routes for compatibility with existing callers and tests.
 export {
   decodedRest,
   documentTitle,

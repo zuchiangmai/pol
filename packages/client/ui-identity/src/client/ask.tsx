@@ -1,15 +1,3 @@
-// The ask for an identity (owner 2026-11-20, 「改成需要時才問」): someone with
-// no identity here reads the city as a visitor, and is asked to make one or to
-// log in only when something they did is to be signed (the kernel's
-// store/no-identity, packages/device records.ts). One sheet over the page,
-// with the welcome's words and its two ways in; closed, it asks nothing more,
-// and what they did is not done.
-//
-// Given props and nothing else: whether it is open (useAsking), the two ways
-// in and the close, as actions (asker.ts), and `t` for the identity's words;
-// the welcome's line and the two ways in keep the domains they are
-// translated in.
-
 import type { EntryProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";

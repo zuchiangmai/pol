@@ -1,25 +1,3 @@
-// The row ui-city: the city this page shows, as dsh's ui-session gives the
-// session a page is in (dsh-client-ui-session src/client/index.ts). It
-// installs dsh's session scope with the city as the session, keyed by its
-// DID: a session-scoped place is bound to this city (its `cityId`), and what
-// a component keeps for a city (dsh's store) is kept apart by that key; with
-// no city there is no binding. It puts `useCity` on the root. A page shows one
-// city for its life (zumind 0157: another city is the page loaded again at
-// its address), so the scope is bound once; to change cities while the page
-// runs, this adapter would change its binding.
-//
-// pol's own beside it: the city's model (state.ts), which folds how the page
-// stands with the city's host, how the person stands in the city, the other
-// cities kept here, finding a city and asking to join into sources; its
-// interface (client/: the city's sheet in shell.overlay, and the factories
-// city.bar, city.line and city.button other pages draw); how the person
-// stands in the city, read again as governance records arrive; the city's
-// name and description as the city signed them; and the cities an older page
-// or another city's site leave this device to keep. What touches the browser
-// is here, in the row (dsh's interface adapter): the city index and other
-// cities' sites (fetch), this site's storage, and loading the page again at
-// another city's address.
-
 import { localReady } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
@@ -44,12 +22,10 @@ declare module "cordis" {
     uiCity: UiCityService;
   }
   interface Events {
-    /** What the city is called or says it is changed: its own signed card was read (useCity reads it again). */
     "ui-city/named"(): void;
   }
 }
 
-/** How the person stands in this city as the passport works it out (packages/app-passport `standing`). */
 type Standing = "none" | "visitor" | "waiting" | "resident";
 
 export interface UiCityConfig {
@@ -104,7 +80,6 @@ export class UiCityService extends Service {
     super(ctx, "uiCity");
     const city = config.city;
     this.did = city;
-    // What changes is kept in one object closed over by the service methods.
     const m: {
       shown: string;
       /** Undefined until the city's signed card is read here (CityNow's tagline). */
@@ -124,7 +99,6 @@ export class UiCityService extends Service {
     const places = (): PlacesService | undefined => ctx.get("places") as PlacesService | undefined;
     const cityNow = () => (ctx.get("city", false) as CityService | undefined)?.now();
 
-    // dsh's session scope: the city this page shows, by its DID; no binding with none.
     const absent: StandardSourceBinding = { key: undefined, hooks: {}, keyedHooks: {}, props: { cityId: undefined } };
     const bound: StandardSourceBinding & { readonly ctx: Context } = { key: city, ctx, hooks: {}, keyedHooks: {}, props: { cityId: city } };
     const still = <T>(value: T): Source<T> => ({ getSnapshot: () => value, subscribe: () => () => {} });
@@ -138,7 +112,6 @@ export class UiCityService extends Service {
     ctx.slots.installScope("session", adapter);
 
     const tagline = (): { readonly tagline?: string } => (m.tagline === undefined ? {} : { tagline: m.tagline });
-    // useCity: the city as this device holds it, with the name the shell shows (and its tagline, once its card is read).
     this.city = sourceOf(ctx, (): CityNow => {
       const now = cityNow();
       return now
@@ -155,9 +128,7 @@ export class UiCityService extends Service {
     }, ["city/changed", "keys/loaded", "ui-city/named"]);
     ctx.slots.provideRoot({ hooks: { city: this.city } });
 
-    /** The person has asked to join this city and is not admitted yet. */
     const waitsHere = (): boolean => m.standing === "waiting" && cityNow()?.resident !== true;
-    /** Shows another city: its pages on this site; the page loads again there and lands in it, as V0.2 replayed its landing. */
     const showCity = (did: string): void => location.assign(places()?.addressOf(did, "/") ?? "/");
     const model: CityState = cityState({
       did: city,
@@ -178,7 +149,6 @@ export class UiCityService extends Service {
       name: () => m.shown,
       waits: waitsHere,
       show: showCity,
-      // A city by its site's address: the site says its DID (pol-city), the page keeps the city by it and shows it.
       add: async (address) => {
         const origin = originOf(address);
         if (origin === undefined) return false;
@@ -191,7 +161,6 @@ export class UiCityService extends Service {
         }
         return true;
       },
-      // A city by its name: the city index beside the directory finds it (zumind 0153).
       search: (q) => searchCities(config.index, q),
       pick: (found) => {
         places()?.add({ did: found.did, host: found.origin, name: found.name });
@@ -208,14 +177,11 @@ export class UiCityService extends Service {
             },
           }
         : {}),
-      // Whoever can ask the person for the recovery key (ui-identity) hears it from the kernel.
       need: () => (ctx.get("registration") as { need(): void } | undefined)?.need(),
-      // The passport signs the join, as its own 申请加入 does (packages/app-passport `ask`); with no passport, it is opened.
       apply: async (note) => {
         const passport = ctx.get("passport") as { ask(note?: string): Promise<Standing> } | undefined;
         if (!passport) return ctx.layout.go("/passport");
         m.standing = await passport.ask(note);
-        // The join is signed; the city is read again for the person's place in it, when it can.
         await (ctx.get("city") as CityService | undefined)?.refresh().catch(() => undefined);
         model.again();
       },
@@ -225,11 +191,6 @@ export class UiCityService extends Service {
     for (const event of ["sync/status", "link/state", "places/changed", "city/changed", "keys/loaded", "locale/change"] as const) {
       ctx.on(event, () => model.again());
     }
-    // The way to the city's host on the page's root (<html data-link>, and data-held while the queue is held: the
-    // directory lacks the person's identity), for the one part that only needs a style: @pol/ui-kit's Unsent, which
-    // says 未发送 or 正在发送 on a record (client/city.css). The way is the one the city's mark says, held steady
-    // (steady.ts), so a record does not flip between 未发送 and 正在发送 on a network that comes and goes. Each write
-    // only when it changes something: sync/status comes many times a second.
     const linked = (): void => {
       if (typeof document === "undefined") return;
       const status = (ctx.get("sync") as SyncService | undefined)?.status();
@@ -245,11 +206,8 @@ export class UiCityService extends Service {
     linked();
     ctx.on("sync/status", linked);
     ctx.effect(() => model.sources.mark.subscribe(linked), "ui-city.linked");
-    // The city's sheet and the factories other pages draw (client/).
     ctx.plugin(client);
 
-    // How the person stands here, read again when the person or the city's governance records change: the city's
-    // mark, the desktop's city button and the sheet say it again when it changed (the desktop's tiles follow useCity).
     let rolesSrc: ProjectionSource<CityRolesView> | undefined;
     const readOffices = async (): Promise<string | undefined> => {
       const did = (ctx.get("keys") as KeyService | undefined)?.did();
@@ -266,7 +224,6 @@ export class UiCityService extends Service {
     const readStanding = async (): Promise<void> => {
       const passport = ctx.get("passport") as { standing(): Promise<Standing> } | undefined;
       const [now, held] = await Promise.all([passport?.standing(), readOffices()]);
-      // The first reading is what the desktop was drawn by: its tiles read the city themselves.
       const moved = m.offices !== undefined && held !== m.offices;
       m.offices = held;
       const view = cityNow();
@@ -286,7 +243,6 @@ export class UiCityService extends Service {
       m.standing = now;
       model.again();
     };
-    // Once the records that are arriving together have arrived: a city's chain comes in many governance records at a time.
     let soon: ReturnType<typeof setTimeout> | undefined;
     const readStandingLater = (): void => {
       clearTimeout(soon);
@@ -294,7 +250,6 @@ export class UiCityService extends Service {
     };
     ctx.effect(() => () => clearTimeout(soon), "ui-city.standing");
     ctx.on("keys/loaded", readStandingLater);
-    // A join, an admission or a departure signed here or arriving from the city.
     ctx.inject(["projections"], (c) => {
       const roles = c.projections.register(cityRolesUnit(city, 250));
       rolesSrc = roles;
@@ -320,8 +275,6 @@ export class UiCityService extends Service {
       }, "ui-city.roles");
     });
 
-    // Arriving from another city's site (its sheet's switch says which): that city is listed here too, and the address
-    // loses the word.
     if (typeof location !== "undefined") {
       const from = cameFrom(location.search);
       if (from !== undefined && from !== location.origin) {
@@ -333,20 +286,15 @@ export class UiCityService extends Service {
         });
       }
     }
-    // The cities an older page kept by their sites (cities.ts, pol.cities) are kept by their DIDs from now on.
     const site = storage();
     const older = knownCities(site);
     for (const c of older) if (c.did !== city && !places()?.get(c.did)) places()?.add({ did: c.did, host: c.origin, name: c.name });
     if (older.length > 0) {
       try {
         site?.removeItem("pol.cities");
-      } catch {
-        // kept: carried again next time, which changes nothing
-      }
+      } catch {}
     }
 
-    // The city's name and description as the city signed them (pol/city), checked on this device. Where they are
-    // not what the host said, the signed ones are what the shell shows from now on, and what this device keeps.
     let wantedCard = false;
     const confirm = async (): Promise<void> => {
       const store = ctx.get("store") as RecordClient | undefined;
@@ -370,7 +318,6 @@ export class UiCityService extends Service {
       m.about = about;
       m.tagline = taglineNow;
       m.admit = admit;
-      // The page's cities keep what each one is called (zumind 0157); the page's own city is also kept for the next start.
       if (textChanged) {
         places()?.note(city, { ...(m.shown ? { name: m.shown } : {}), ...(m.about ? { about: m.about } : {}) });
       }
@@ -379,9 +326,7 @@ export class UiCityService extends Service {
       if (config.other || !textChanged) return;
       try {
         site?.setItem(CITY_KEPT, JSON.stringify({ did: city, name: m.shown || undefined, about: m.about || undefined }));
-      } catch {
-        // no storage: read again next time
-      }
+      } catch {}
     };
     void confirm().catch((err: unknown) => ctx.logger("city").warn(err));
   }

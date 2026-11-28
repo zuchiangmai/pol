@@ -1,9 +1,3 @@
-// The time, `ctx.clock`. An app's compartment has no clock of its own (SES
-// leaves it none, zumind 0132), so an app that shows or compares times asks
-// here. It tells the time, exposes `day` as a reactive local-day source, and
-// lets an app that has much to read stop for a moment (`pause`), so that the
-// page answers a tap in between.
-
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppClock } from "@pol/contract/app";
 import { batch, cell, type Source } from "@pol/contract/source";

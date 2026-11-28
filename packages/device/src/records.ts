@@ -1,39 +1,3 @@
-// The device's record store, `ctx.store` (ARCHITECTURE.md "Kernel and default plugins":
-// device-store). It is local first: a query is answered from the records this
-// device holds, and a write is signed and kept here before anything is sent.
-// The host is where records are exchanged with everyone else; bringing the two
-// into agreement is ctx.sync's work (sync.ts), and this store works without it.
-//
-// What is held: every header this device has checked, replaced and removed
-// ones included, so that a path can be worked out here by the rules of
-// specs/record.md, and so that a set can be compared with the host's
-// (specs/sync.md "The Set"). A record from the host is checked once, when it
-// arrives: the host's word does not count (specs/query.md). A record written
-// here is signed through ctx.keys as the calling app, so the app's own grant
-// decides (zumind 0132), and it is the person's own key that signs.
-//
-// Records that arrive together (a page of an answer) are taken as one batch:
-// each is checked, those that check are kept in one write, and the rest of
-// the device is told once for them all. A record that arrives alone, or is
-// written here, is a batch of one, told of at once.
-//
-// A record written here carries how its delivery stands: "pending" until the
-// host has kept it; "refused:<word>" when the host would not keep it. A
-// refused record answers no query; ctx.sync lists it, so that the person sees
-// it and decides. The records that are put in the queue together, or that
-// one request gave to the host, change how they stand together: one write,
-// and the rest of the device is told once for them all.
-//
-// What is held in memory: the CID of every record kept (so `has` answers at
-// once), the records whose delivery is not settled, and the parts of the
-// records that were asked for. A part is named by what the records of one
-// path share (signer, type, key: record-db.ts `Slice`), so a part in memory
-// holds each of its paths whole and a path is worked out on all of its
-// records. Whatever reads records first has their part read (`cover`), or
-// the records themselves by CID (`fetch`). A record in memory is matched by
-// what the database keeps beside its header; the header's bytes are read
-// when the header itself is wanted.
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppStore } from "@pol/contract/app";
@@ -91,7 +55,6 @@ import { stretch } from "./turns.ts";
 import { afterSignature, type PreVerdict, VerifyPool, type VerifyWorkerLike } from "./verify-pool.ts";
 import { VERSION } from "./version.ts";
 
-// What the contract keeps for an app and the kernel both, given here too.
 export { type HeldRecord, parseRecordCursor, type RecordQuery, recordCursor, type WriteInput } from "@pol/contract/records";
 
 declare module "cordis" {
@@ -99,36 +62,13 @@ declare module "cordis" {
     store: RecordClient;
   }
   interface Events {
-    /** A record event (ARCHITECTURE.md "Device and host sync"): a record was written on this device and is kept here. */
     "store/written"(header: Header): void;
-    /**
-     * A record event: what queries answer has changed around this record (it arrived, was dropped, or its delivery
-     * was settled). Sent for every record, those of a batch one after another: a listener does no work here that
-     * grows with what the device holds, and listens to `store/batch` for such work.
-     */
     "store/changed"(header: Header): void;
-    /**
-     * A record event: what queries answer has changed around these records, which changed together (a page of an
-     * answer, the records one request gave to the host, or one record alone). Sent once for them all, after
-     * `store/changed` was sent for each.
-     */
     "store/batch"(headers: readonly Header[]): void;
-    /** A capability event: a plugin that knows a signer's keys another way answers with a promise of yes or no; undefined leaves it to the directory. */
     "store/is-key"(by: string, pub: string, at: number | bigint): Promise<boolean> | undefined;
-    /** A capability event: a plugin that keeps records another way gives its database; undefined leaves it to `keep`. */
     "store/db"(name: string): RecordDb | undefined;
     "store/verifier"(): (() => VerifyWorkerLike) | undefined;
-    /**
-     * A capability event: a record of this type is to be written and there is no identity on this device (or, with
-     * `near/<role>`, a nearby session is to be opened: near.ts). A plugin that can ask the person to make one or log
-     * in (the page's identity row) answers with a promise that settles once they have been asked; what was to be done
-     * is refused either way. Undefined refuses it at once.
-     */
     "store/no-identity"(type: string): Promise<void> | undefined;
-    /**
-     * A record event: the host turned down a record whose write still waited for its word. The record is forgotten
-     * and the writer is told (RecordError); one whose write had gone on is told of by `sync/refused` instead.
-     */
     "store/refused"(header: Header, word: string): void;
   }
 }
@@ -261,7 +201,6 @@ export class Entry {
   get header(): Header {
     if (this.read) return this.read;
     const header = asHeader(decode(this.bytes as Uint8Array));
-    // The database gave these bytes what a header says when it kept them; they read as one then.
     if (typeof header === "string") throw new RecordError("broken", `the kept record ${this.id} does not read as a header: ${header}`);
     this.read = header;
     return header;
@@ -292,7 +231,6 @@ export class Entry {
 
 const EMPTY = new Uint8Array(0);
 
-/** What a query matches a record by: a header has it, and so does a record in memory. */
 type Matched = Pick<Header, "by" | "type" | "key"> & {
   readonly to?: string | undefined;
   readonly at?: number | bigint | undefined;
@@ -320,7 +258,6 @@ const classPrefixOf = (type: string): string => {
   return idx >= 0 ? type.slice(0, idx + 1) : type;
 };
 
-/** Ascending order `(at ASC, binary cid ASC)` for binary-searchable contiguous range buckets. */
 function compareEntryAsc(a: Entry, b: Entry): number {
   const byAt = BigInt(a.at) - BigInt(b.at);
   return byAt !== 0n ? (byAt < 0n ? -1 : 1) : a.cid.compare(b.cid);
@@ -370,7 +307,6 @@ function follows(from: Header, among: ReadonlySet<string>, lookup: Lookup): Set<
   return found;
 }
 
-/** The part of the records a query is about: what it names of what a path's records share. */
 const partOf = (q: Pick<RecordQuery, "by" | "type" | "key">): Slice => ({
   ...(q.by === undefined ? {} : { by: q.by }),
   ...(q.type === undefined ? {} : { type: q.type }),
@@ -379,7 +315,6 @@ const partOf = (q: Pick<RecordQuery, "by" | "type" | "key">): Slice => ({
 
 const prefixOf = (type: string): string | undefined => (type.endsWith("/*") ? type.slice(0, -1) : undefined);
 
-/** The path a part is, when it is exactly one. */
 function onePath(part: Slice): string | undefined {
   const { by, type, key } = part;
   return by !== undefined && type !== undefined && key !== undefined && prefixOf(type) === undefined
@@ -387,7 +322,6 @@ function onePath(part: Slice): string | undefined {
     : undefined;
 }
 
-/** Whether every record of `part` is in `have`. */
 function within(part: Slice, have: Slice): boolean {
   if (have.by !== undefined && have.by !== part.by) return false;
   if (have.key !== undefined && have.key !== part.key) return false;
@@ -397,13 +331,11 @@ function within(part: Slice, have: Slice): boolean {
   return wide === undefined ? part.type === have.type : (prefixOf(part.type) ?? part.type).startsWith(wide);
 }
 
-/** Most recent first: greater `at`, then greater CID (specs/query.md), read from what is kept beside the header. */
 function compareRecent(a: Entry, b: Entry): number {
   const byAt = BigInt(b.at) - BigInt(a.at);
   return byAt !== 0n ? (byAt > 0n ? 1 : -1) : b.cid.compare(a.cid);
 }
 
-/** A record on its way into the store, named by its CID. */
 interface Staged {
   readonly cid: Cid;
   readonly id: string;
@@ -416,9 +348,7 @@ const staged = (header: Header, body: ValueMap | undefined): Staged => {
   return { cid, id: cid.toString(), header, body };
 };
 
-/** How many signers' keys are read at the same time while a batch is checked. */
 const SIGNERS_AT_ONCE = 8;
-/** Bounded LRU capacities when backed by a `PagedRecordDb` so 100k+ records keep JS heap constant. */
 const MAX_PAGED_IDS = 8_192;
 const MAX_PAGED_ENTRIES = 1_024;
 const TOUCH_MS = 3_600_000;
@@ -463,7 +393,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private readonly dev: boolean;
   /** Kernel only: the device's one DID resolver, its answers kept on this device (did-cache.ts); whatever checks keys uses it. */
   readonly resolver: DidResolver;
-  /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
   /** Kernel only: the did:zu directory this device checks signatures against, as its row is configured. */
   readonly directory: string;
@@ -473,29 +402,18 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private chosenDb: RecordDb | undefined;
   private readonly pool: VerifyPool;
   private readonly opened: Promise<void>;
-  // What is held, in memory. One object, so that a call made for another
-  // plugin (on an object derived from this one) reads and writes the same state.
   private readonly m = {
-    /** The CID of every record kept on this device, in memory or not. */
     ids: new Set<string>(),
-    /** The records in memory, by CID, by path and by type (shadow history). */
     held: new Map<string, Entry>(),
     paths: new Map<string, Entry[]>(),
     types: new Map<string, Set<Entry>>(),
-    /** Materialized winning state (`current` main table: zero tombstones, zero superseded versions), indexed for contiguous range scans. */
     currentByPath: new Map<string, Entry>(),
     currentAll: [] as Entry[],
     currentByType: new Map<string, Entry[]>(),
     currentByCityType: new Map<string, Entry[]>(),
     currentByCityClass: new Map<string, Entry[]>(),
-    /** Future-dated entries temporarily held back (`at > now + 5m`) until local clock catches up. */
     heldBack: new Set<Entry>(),
-    /** The records in memory whose delivery is not settled: all of them are, from the moment the store opens. */
     waiting: new Set<Entry>(),
-    /**
-     * The parts of the records that are in memory whole: the wide ones (a type, a signer, everything), and the
-     * single paths by name; and the ones being read now.
-     */
     covered: [] as Slice[],
     coveredPaths: new Set<string>(),
     reading: new Map<string, Promise<void>>(),
@@ -504,9 +422,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     watchers: new Set<Watcher>(),
     sealedNames: new Set<string>(["apps", "own", "people"]),
     dataSpaces: new Map<string, DataSpaceHandle>(),
-    /** Records a host gave that did not check. */
     rejected: 0,
-    /** The number the record queued last on this page got (`stamp`). */
     serial: 0,
     backend: undefined as Backend | undefined,
     fellBack: undefined as string | undefined,
@@ -537,9 +453,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const choose: ChooseOptions = { startMs: this.config.opfsStartMs, keepIndexedDbDays: this.config.keepIndexedDbDays };
     this.chosen = given ? Promise.resolve({ db: given, backend: "given" }) : chooseRecordDb(config.keep, config.name, choose);
     this.opened = this.open();
-    // An app reads who the person is along with the records (ctx.city.now().me) and reads again only when told of
-    // a change. The identity is unlocked after the apps have started, so every watcher is told then: what a
-    // query answers for this person may differ from what it answered for nobody.
     ctx.on("keys/loaded", () => {
       void this.forgetIdle().catch((err: unknown) => this.home.logger("store").warn(err));
       for (const watcher of [...this.m.watchers]) {
@@ -574,8 +487,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       };
     }, "store");
   }
-
-  // ------------------------------------------------------------ for apps
 
   /**
    * Kernel only: the person's sealed slot with this name (sealed.ts, zumind 0163), using the calling plugin's own
@@ -760,7 +671,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (paths.has(path)) throw new RecordError("bad", `two records of ${input.type} ${input.key} in one batch`);
       paths.add(path);
     }
-    // Each is signed after the one before it: its `at` is above the one before, as the signer's own records' are.
     const signed: Staged[] = [];
     let floor: number | undefined;
     for (const input of inputs) {
@@ -771,7 +681,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     await this.keepAll(signed, [], "pending");
     for (const s of signed) this.home.emit("store/written", s.header);
-    // Delivered as the protocol has it, in the background: the queue in batches, then the sets compared.
     const tos = new Set(signed.map((s) => s.header.to));
     for (const to of tos) {
       const sync = this.syncFor(to, true);
@@ -795,7 +704,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     try {
       return (await this.check(header)).ok;
     } catch {
-      return false; // the signer's keys cannot be read now
+      return false;
     }
   }
 
@@ -812,8 +721,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       return () => this.m.watchers.delete(watcher);
     }, "store.watch");
   }
-
-  // ------------------------------------------------------- for the kernel
 
   /** Resolves once what was kept on this device has been read. */
   ready(): Promise<void> {
@@ -1038,7 +945,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       this.changed(headers);
       return removed.length;
     }
-    // Records are not kept together by the city they are written to: all of them are read for this.
     await this.cover({});
     const victims: Entry[] = [];
     for (const e of this.m.held.values()) {
@@ -1180,8 +1086,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return this.m.rejected;
   }
 
-  // -------------------------------------------------------------- inside
-
   private get db(): RecordDb {
     if (!this.chosenDb) throw new RecordError("broken", "the record store was used before it was open");
     return this.chosenDb;
@@ -1256,7 +1160,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const fetched = await this.db.getBodies([...missing]);
     const work = stretch();
     for (const [id, bytes] of fetched) {
-      // A body is kept under the CID its header names, after its bytes were hashed to that CID (keepAll).
       const body = decode(bytes) as ValueMap;
       out.set(id, body);
       this.cacheBody(id, body);
@@ -1322,10 +1225,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return out;
   }
 
-  /**
-   * Loads an ephemeral causal graph for `slices` and `extraIds` without retaining
-   * settled records in `this.m.held` or `this.m.paths`.
-   */
   private async loadPagedChain(
     slices: readonly Slice[],
     extraIds: readonly string[],
@@ -1427,11 +1326,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }).catch((err: unknown) => this.home.logger("store").warn(err));
   }
 
-  /**
-   * Takes a record the database kept into memory. What was kept was checked when it was kept: neither its
-   * signature nor its hash is worked out again. One that is in memory already stays as it is there, which is at
-   * least as new; one that was dropped since the database was asked is left out.
-   */
   private restore(stored: StoredRecord): Entry | undefined {
     const held = this.m.held.get(stored.cid);
     if (held) return held;
@@ -1441,16 +1335,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return entry;
   }
 
-  /** Whether every record of a part is in memory. */
   private isCovered(part: Slice): boolean {
     const path = onePath(part);
     return (path !== undefined && this.m.coveredPaths.has(path)) || this.m.covered.some((have) => within(part, have));
   }
 
-  /**
-   * Has parts of the records in memory, whole: each read from the database once, and kept whole after that by
-   * every record that is kept or dropped here, or that another page tells of.
-   */
   private async coverAll(parts: readonly Slice[]): Promise<void> {
     await this.opened;
     const name = (part: Slice): string => `${part.by ?? ""}\u0000${part.type ?? ""}\u0000${part.key ?? ""}`;
@@ -1493,12 +1382,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return this.coverAll([part]);
   }
 
-  /** Has the paths of these records in memory, each whole, in one reading. */
   private coverPaths(of: readonly Pick<Header, "by" | "type" | "key">[]): Promise<void> {
     return this.coverAll(of.map((h) => ({ by: h.by, type: h.type, key: h.key })));
   }
 
-  /** Has the kept records with these CIDs in memory. */
   private async fetch(ids: readonly string[]): Promise<void> {
     await this.opened;
     if (this.pagedDb) {
@@ -1520,7 +1407,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.syncPaths(touched);
   }
 
-  /** Has in memory every kept record these headers follow, through `prev`, as far as records are kept. */
   private async follow(headers: readonly Header[]): Promise<void> {
     const seen = new Set<string>();
     let next = headers.flatMap((h) => h.prev.map((cid) => cid.toString()));
@@ -1532,11 +1418,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
   }
 
-  /** The records in memory a query can match, read from the index its type names. */
   private candidates(q: Pick<RecordQuery, "by" | "type" | "key">): Iterable<Entry> {
     if (q.type === undefined) return this.m.held.values();
     const prefix = prefixOf(q.type);
-    // One path: its records, not every record of its type.
     if (prefix === undefined && q.by !== undefined && q.key !== undefined)
       return this.m.paths.get(pathOf({ by: q.by, type: q.type, key: q.key })) ?? [];
     if (prefix === undefined) return this.m.types.get(q.type) ?? [];
@@ -1545,7 +1429,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return out;
   }
 
-  /** Another page of this device kept or dropped records: this page's copy follows, and tells of them together. */
   private async reread(ids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>): Promise<void> {
     await this.opened;
     if (this.pagedDb) {
@@ -1593,32 +1476,14 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.changed(moved);
   }
 
-  /**
-   * Signs a record for the calling app as specs/record.md asks of a signer.
-   *
-   * `prev` (Updating and Removing): "Its `prev` contains the CID of every
-   * record of that path that is current, as far as the signer knows", besides
-   * what the caller lists. So a new record at a path replaces what was there
-   * whatever the clocks say, and a removal follows what it removes, which is
-   * what makes a host discard those bodies.
-   *
-   * `at` (Time): not lower than the clock, greater than the `at` of every
-   * record in `prev`, and greater than the `at` of every record signed before
-   * with the same key. For a city's governance record the clock is "the later
-   * of its own clock and the host's" (specs/city.md "The Chain").
-   */
   private async sign(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "prev">, body: ValueMap | undefined): Promise<Header> {
     await this.opened;
-    // `this.ctx` is the caller's context: its keys service checks the caller's own grant.
     const keys = this.ctx.get("keys");
     const by = keys?.did();
     if (!keys || by === undefined) {
-      // A write is where an identity is needed: the person is asked for one first, where the page can ask.
       await this.home.bail("store/no-identity", input.type)?.catch(() => {});
       throw new RecordError("auth", "no identity is unlocked on this device", "这台设备上还没有打开身份。");
     }
-    // An app writes to the city it runs in, or to none (zumind 0157), and never directly to private me/* slots:
-    // the Personal Pod middle layer enforces city isolation inside the signing path.
     const caller = this.callerName();
     const pod = this.home.get("pod") as PodKernelBridge | undefined;
     const denied = pod
@@ -1627,15 +1492,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (denied !== undefined) {
       throw new RecordError("deny", denied, "应用只能写给它所在的城。");
     }
-    // A closed city (zumind 0184) can be viewed and not changed: nothing is signed to it but a coordinator's word that
-    // opens it again. Its card is read from this device, so the refusal does not wait on the network.
     if (input.to !== undefined && input.to !== by) {
       const closed = await this.closedAt(input.to);
       if (closed !== undefined && !(input.type === CARD_ASK_TYPE && body?.closed === false))
         throw new RecordError("closed", `${input.to} was closed at ${closed}; ${input.type} is not signed to it`);
     }
-    // The path's records, the ones they follow, the ones the caller lists, and this person's own: all in memory
-    // before the path is worked out and the time is chosen.
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
     const pub = keys.pub();
     const hostNow = input.type === ROLE_TYPE ? this.ctx.get("link")?.hostNow() : undefined;
@@ -1682,9 +1543,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const atPath = (this.m.paths.get(path) ?? []).filter((e) => actsAt(e, currentNow));
     const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, this.lookup).current.map((r) => r.cid)]);
     const prevAts = prev.map((cid) => this.lookup(cid.toString())?.at).filter((at) => at !== undefined);
-    // "Greater than the `at` of every record signed before with the same key": only one at or after the time
-    // about to be chosen can raise it. Those are asked of the database, and of the records signed here that it
-    // may not have kept yet; only their headers are read for the key that signed them.
     const sinceTouched: Entry[] = [];
     for (const row of await this.db.since(by, now)) {
       const e = this.restore(row);
@@ -1710,13 +1568,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     );
   }
 
-  /** When a city's card on this device says it was closed (zumind 0184); undefined while it is open, or for no city. */
   private async closedAt(city: string): Promise<number | undefined> {
     const held = await this.readLocal({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
     return cardOf(held.find((r) => r.header.by === city)?.body)?.closed;
   }
 
-  /** Whether a removal held at this record's path follows it: then its body is not kept, however it arrives. */
   private removed(header: Pick<Header, "by" | "type" | "key">, id: string): boolean {
     return (this.m.paths.get(pathOf(header)) ?? []).some(
       (e) => e.bodyId === undefined && answers(e) && follows(e.header, new Set([id]), this.lookup).has(id),
@@ -1738,11 +1594,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     });
   }
 
-  /**
-   * Checks arrivals and keeps those that check, as one batch. For each, in the order given: "kept", "held", "bad",
-   * or the ResolveError that says its signer's keys cannot be read now. Any other failure to read keys is thrown,
-   * after the arrivals that checked are kept.
-   */
   private async take(arrivals: readonly Arrival[]): Promise<(Exclude<Taken, "later"> | ResolveError)[]> {
     await this.opened;
     const out: (Exclude<Taken, "later"> | ResolveError)[] = [];
@@ -1774,7 +1625,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       for (const g of given) if (this.m.ids.has(g.id)) alreadyHeld.add(g.id);
     }
 
-    // A signer whose keys could not be read is not asked for again in this batch: each of their records gets the same answer.
     const unread = new Map<string, ResolveError>();
     const isKeyOf = async (by: string, pub: string, at: number | bigint): Promise<boolean> => {
       const failed = unread.get(by);
@@ -1786,11 +1636,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         throw err;
       }
     };
-    // The keys of each signer are read once, a few signers at a time, so the checks below find them read. Each
-    // check asks again for its own record: what is answered here keeps no record and leaves none out.
     const signers = new Map<string, Header>();
     for (const g of given) if (!alreadyHeld.has(g.id) && !signers.has(g.header.by)) signers.set(g.header.by, g.header);
-    // A record is compared with the `at` of what it lists in `prev`: the listed records that are kept are read.
     if (!paged) {
       await this.fetch(given.flatMap((g) => (alreadyHeld.has(g.id) ? [] : g.header.prev.map((cid) => cid.toString()))));
     }
@@ -1804,8 +1651,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const unseen = [...new Map(given.filter((g) => !alreadyHeld.has(g.id)).map((g) => [g.id, g])).values()];
     const [verdicts] = await Promise.all([this.pool.check(unseen.map((g) => g.header)), warm()]);
     const before = new Map<string, PreVerdict>(unseen.map((g, i) => [g.id, verdicts[i]]));
-    // Checked in the order given, so a record is compared with the `at` of what it lists in `prev` when that is
-    // held or came earlier in the batch, as if they had come one by one.
     const checked = new Map<string, Staged>();
     const bodies: Staged[] = [];
     let thrown: unknown;
@@ -1834,7 +1679,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       } catch (err) {
         if (err instanceof ResolveError && err.failure === "unavailable") out.push(err);
         else {
-          // Thrown below, once the others are kept: this answer is given to nobody.
           thrown ??= err;
           out.push("bad");
         }
@@ -1844,7 +1688,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     const fresh = await this.keepAll([...checked.values()], bodies, undefined);
     if (thrown !== undefined) throw thrown;
-    // One that another page or another batch kept while this one was checked was here already.
     return out.map((taken, i) => (taken === "kept" && !fresh.has((given[i] as Staged).id) ? "held" : taken));
   }
 
@@ -1992,29 +1835,16 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return isNew;
   }
 
-  /**
-   * Keeps records that need no further check, and the bodies that came for records held already, as one batch:
-   * one write for all of it, then whoever watches is told once. Answers which of the records are new here.
-   *
-   * The index takes the new records before the write, so that what the removals among them follow is worked out
-   * on all the headers of the batch, whatever their order: "Because the removing record is kept, a host that is
-   * handed one of those bodies again does not keep it" (specs/record.md "Updating and Removing"). A write that
-   * fails takes them out of the index again, and nobody is told.
-   */
   private async keepAll(checked: readonly Staged[], late: readonly Staged[], delivery: string | undefined): Promise<Set<string>> {
     if (this.pagedDb) return this.keepAllPaged(this.pagedDb, checked, late, delivery);
     const given = [...checked, ...late];
-    // What the work below reads is in memory before anything changes: the records held already that a body came
-    // for, each path a body or a removal is judged on, and what the records of those paths follow.
     await this.fetch(given.map((g) => g.id));
     const judged = given.filter((g) => g.header.body === null || g.body !== undefined).map((g) => g.header);
     await this.coverPaths(judged);
-    // Only a removal's `prev` is followed (`removed`): the removals that came, and the ones held at those paths.
     await this.follow([
       ...judged.filter((h) => h.body === null),
       ...judged.flatMap((h) => (this.m.paths.get(pathOf(h)) ?? []).filter((e) => e.bodyId === undefined).map((e) => e.header)),
     ]);
-    // Whether the body of a record held already is kept too is asked before anything changes.
     const asked: string[] = [];
     for (const g of given) {
       if (g.body === undefined || g.header.body === null || !this.m.held.has(g.id)) continue;
@@ -2022,7 +1852,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (!this.m.bodies.has(body)) asked.push(body);
     }
     const present = asked.length > 0 ? await this.db.bodiesHeld(asked) : new Set<string>();
-    // A removal among the new records: which kept records name the bodies of the records at its path.
     const atRisk = new Set<string>();
     for (const g of checked) {
       if (g.header.body !== null || this.m.ids.has(g.id)) continue;
@@ -2030,7 +1859,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     const naming = atRisk.size > 0 ? await this.db.naming([...atRisk]) : new Map<string, string[]>();
 
-    // From here to the write nothing waits: what is held does not change under the work.
     const fresh: Entry[] = [];
     const told: Header[] = [];
     for (const g of checked) {
@@ -2051,15 +1879,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (puts.has(body)) continue;
       if (!isNew.has(g.id) && (this.m.bodies.has(body) || present.has(body))) continue;
       const bytes = encode(g.body);
-      // A body is kept when it is the one the header names, and no held removal follows the record.
       if (!bodyMatches(g.header, bytes) || this.removed(g.header, g.id)) continue;
       puts.set(body, bytes);
       values.set(body, g.body);
       if (!isNew.has(g.id)) told.push(g.header);
     }
-    // A removal: the bodies of the records at its path that it follows are not kept. A body another kept record
-    // names stays: one the database told of above, or one that came in this batch.
-    // One the database was not asked about (its record came while this batch waited) is taken for named: it stays.
     const usedElsewhere = (body: string, except: string): boolean =>
       (naming.get(body)?.some((id) => id !== except && this.m.ids.has(id)) ?? true) ||
       fresh.some((e) => e.id !== except && e.bodyId === body);
@@ -2106,13 +1930,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.home.emit("store/written", header);
     const sync = this.syncFor(header.to, true);
     if (!sync) return;
-    // "ok", "pending" (the host could not be reached; it gets the record later), or the host's word for refusing it.
     const word = await sync.send(entry.id, confirmed || header.type === ROLE_TYPE);
     if (word === "ok" || word === "pending") return;
     this.home.emit("store/refused", header, word);
     await this.discard(entry.id);
-    // `stale`: "software fetches the latest and signs again". The fetching is done here, so that whoever
-    // signs again (the app, by the rules of its record type) reads the chain as the host has it now.
     if (word === "stale") {
       await sync.now(header.to === undefined ? { by: header.by, type: header.type } : { to: header.to, type: header.type });
     }
@@ -2126,25 +1947,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     throw new RecordError(word, `the host did not keep the ${header.type} record: ${word}`);
   }
 
-  /**
-   * The service that keeps the records written to `to` in line with their host. On a page that keeps several cities
-   * (zumind 0157) each city has its own, and the page's places say which carries what: a city's records go to that
-   * city, a person's own to the page's own city. A city kept with no service of its own here has none: its records
-   * wait on this device. On a page of one city, the one service there is.
-   */
   private syncFor(to: string | undefined, write: boolean): Context["sync"] | undefined {
     const places = this.home.get("places");
     if (!places || places.shown === "") return this.ctx.get("sync");
     return places.syncOf(places.carrier(to, write));
   }
 
-  /**
-   * Answers `q` from memory once `cover` has loaded its slice:
-   * - Without `all`: performs a contiguous binary-search range scan directly over
-   *   the materialized winning `current` buckets (`O(log N + limit)`), avoiding
-   *   per-query `resolvePath` recomputation and full-slice sorting.
-   * - With `all`: scans shadow history entries with `since`, `until`, `from`, and `limit`.
-   */
   private local(q: RecordQuery, allow?: (e: Entry) => boolean): Entry[] {
     const released = this.releaseHeldBack();
     if (released.length > 0) queueMicrotask(() => this.changed(released));
@@ -2171,7 +1979,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       return Number.isFinite(limit) ? found.slice(0, limit) : found;
     }
 
-    // Fast O(1) lookup for a single exact path `(by, type, key)`.
     if (q.by !== undefined && q.key !== undefined && q.type !== undefined && prefixOf(q.type) === undefined) {
       const top = this.m.currentByPath.get(pathOf({ by: q.by, type: q.type, key: q.key }));
       if (!top || !matches(q, top)) return [];
@@ -2421,18 +2228,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.m.waiting.delete(e);
   }
 
-  /** A record that is kept no longer: out of memory, and out of the list of what is kept. */
   private forget(e: Entry): void {
     this.m.heldBack.delete(e);
     this.unindex(e);
     this.m.ids.delete(e.id);
   }
 
-  /**
-   * Changes how the delivery of held records stands, as one batch: one write for them all, then whoever watches is
-   * told once. A record that stands so already is left as it is, so one that waits keeps its place in the queue. A
-   * write that fails leaves them all as they stood, and nobody is told.
-   */
   private async mark(changes: readonly (readonly [id: string, delivery: string | undefined])[]): Promise<void> {
     await this.fetch(changes.map(([id]) => id));
     const was = new Map<Entry, readonly [delivery: string | undefined, queued: number | undefined]>();
@@ -2464,7 +2265,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.changed([...was.keys()].map((e) => e.header));
   }
 
-  /** Discards a body that no kept record names any more. */
   private async dropBodyIfUnused(body: string | undefined): Promise<void> {
     if (body === undefined) return;
     const named = (await this.db.naming([body])).get(body) ?? [];
@@ -2473,19 +2273,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.db.deleteBody(body);
   }
 
-  /**
-   * A number that grows with each record queued, across the visits of one device: the clock in microseconds, or
-   * one more than the last when many are queued within the same moment, so that a batch keeps its order.
-   */
   private stamp(): number {
     this.m.serial = Math.max(this.now() * 1000, this.m.serial + 1);
     return this.m.serial;
   }
 
-  /**
-   * Tells of records around which what queries answer has changed together: the event for each, the event for
-   * them all, then every watcher whose query one of them is in, once.
-   */
   private changed(headers: readonly Header[]): void {
     if (headers.length === 0) return;
     batch(() => {

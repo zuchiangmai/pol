@@ -1,14 +1,3 @@
-// 登录 (/receive):
-// - With saved accounts in this device's keyring (e.g. after 退出登录), lists
-//   those accounts first for one-tap sign-in (with inline removal for shared
-//   devices), followed by 登录其他身份 and 新建身份.
-// - With no saved accounts, shows Signal's welcome: 新建身份 or 我已有身份.
-//
-// 添加账户 (/receive/add): opened while signed in to add another account side by
-// side without replacing the current one.
-//
-// 我已有身份 (/receive/ways) and 用手机扫码登录 (/receive/scan).
-
 import { shortName } from "@pol/contract/names";
 import type { MainProps, Source } from "@pol/ui";
 import { Qr, Sigil } from "@pol/ui-kit/figures";
@@ -16,8 +5,6 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { AccountItem, Receiving } from "../model.ts";
 import { CityMark, DoneHead, enter, type Row, Rows, WhoCard } from "./journey.tsx";
 import { type Chrome, cityName, EmbeddedNote, IdentityPage, type Net, type NetHooks, needsCity, type Words } from "./page.tsx";
-
-// ---- 登录 & 添加账户
 
 export interface ReceiveFace extends Chrome, Net {
   /** Whether the upgrade's page is on this device (its row shows it), and any accounts kept in the keyring. */
@@ -230,8 +217,6 @@ export function WaysPage(props: ReceiveProps): ReactNode {
   return <ReceivePage {...props} />;
 }
 
-// ---- 用手机扫码登录
-
 const CODE_MS = 5 * 60_000;
 
 const clock = (ms: number): string => {
@@ -405,8 +390,6 @@ export function ScanPage(props: ScanProps): ReactNode {
     </IdentityPage>
   );
 }
-
-// ---- what the ways in end with
 
 type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 

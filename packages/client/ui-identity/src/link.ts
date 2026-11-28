@@ -1,17 +1,3 @@
-// 连接新设备 over specs/login.md "Between Devices". The new device shows its
-// code (`receiver`): the relay room's address with a one-time public key. A
-// device that holds the identity reads it (`giver`), with the phone's own
-// camera, which the host sends on to /link, or with the viewfinder at /give.
-// Both ask the same question before anything is handed over: the new
-// device's city and site (specs/did.md), and one button. Both devices then
-// show the same six digits (link-check.ts); the new device takes the key only
-// when the person says they match. Opening a page or reading a code hands
-// nothing over.
-//
-// Each is one visit to its page: `start` begins it (the page is drawn), and
-// what it returns ends it (the person left), stopping the countdown and the
-// wait and zeroing what was not handed over.
-
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { keyMessage, type LoginCode, readKeyMessage, readLoginCode, sealKey, unsealKey } from "@pol/zu";
 import { checkNumber, epkOf, spaced } from "./link-check.ts";
@@ -21,8 +7,6 @@ import type { Giving, Receiving } from "./model.ts";
 export const CODE_MS = 5 * 60_000;
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-// ---- the new device
 
 export interface ReceiveEnv {
   readonly newCode: () => Promise<LoginCode>;
@@ -53,7 +37,6 @@ export function receiver(env: ReceiveEnv): Receiver {
   const receiving: Cell<Receiving> = cell<Receiving>({ step: "starting" });
   const said = cell("");
   let ctrl = new AbortController();
-  /** The key that arrived, until it is taken or refused. */
   let opened: Uint8Array | undefined;
 
   const drop = (): void => {
@@ -132,8 +115,6 @@ export function receiver(env: ReceiveEnv): Receiver {
   };
 }
 
-// ---- the device that holds the identity
-
 export interface GiveEnv {
   /** The identity to hand over (with its optional first-city sync anchor `homeCity`); undefined when this browser holds none. */
   readonly held: () => Promise<{ readonly did: string; readonly secret: Uint8Array; readonly homeCity?: string } | undefined>;
@@ -167,9 +148,7 @@ export function normalizeLoginCode(input: string): string | undefined {
   try {
     readLoginCode(trimmed);
     return trimmed;
-  } catch {
-    // Try redirected /link?room=<room>#<pk>
-  }
+  } catch {}
   try {
     const u = new URL(trimmed);
     if (!/^\/link\/?$/.test(u.pathname)) return undefined;
@@ -193,7 +172,6 @@ export function giver(env: GiveEnv): Giver {
     pending = undefined;
   };
 
-  /** Asks before the key leaves: which city and site the new device logs in at. */
   async function confirm(code: string, mine: number): Promise<void> {
     const held = await env.held();
     if (mine !== visit) return;
@@ -239,7 +217,6 @@ export function giver(env: GiveEnv): Giver {
       if (giving.getSnapshot().step !== "scan" || !normalized) return false;
       said.set("");
       const mine = visit;
-      // The question takes the viewfinder's place once the key is sealed.
       void confirm(normalized, mine).catch((err: unknown) => {
         if (mine === visit) said.set(messageOf(err));
       });

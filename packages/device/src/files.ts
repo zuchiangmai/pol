@@ -11,7 +11,6 @@ import { LinkError, type NextStep, sentenceOf, stepOf } from "./link.ts";
 import { idbLockName } from "./record-db.ts";
 import { VERSION } from "./version.ts";
 
-// What the contract keeps for an app and the kernel both, given here too.
 export type { FileState, KeptFile } from "@pol/contract/files";
 
 declare module "cordis" {
@@ -19,9 +18,7 @@ declare module "cordis" {
     files: FileService;
   }
   interface Events {
-    /** A capability event: a plugin that keeps files another way gives its database; undefined leaves it to `keep`. */
     "files/db"(name: string): FileDb | undefined;
-    /** A run event: how a file stands on this device or on the host has changed. */
     "files/changed"(cid: string): void;
   }
 }
@@ -72,10 +69,8 @@ export class FileError extends Error {
   }
 }
 
-/** A media type as RFC 9110 writes one, parameters allowed. */
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}(\s*;.*)?$/i;
 
-/** Whether a grant's entry, such as `image/png` or `image/*`, allows this media type. */
 function allows(entry: string, type: string): boolean {
   const essence = (type.split(";")[0] ?? "").trim().toLowerCase();
   const want = entry.trim().toLowerCase();
@@ -83,7 +78,6 @@ function allows(entry: string, type: string): boolean {
   return want.endsWith("/*") ? essence.startsWith(want.slice(0, -1)) : essence === want;
 }
 
-/** A blob's CID from its string form, or undefined when it is not one with the raw codec. */
 function rawCid(text: string): Cid | undefined {
   try {
     const cid = Cid.parse(text);
@@ -131,12 +125,9 @@ export class FileService extends Service implements AppFacing, AppFiles {
   readonly [appSurface] = ["put", "read", "state", "watch"];
   private readonly config: FilesConfig;
   private readonly cacheBytes: number;
-  /** The context this service was made in: its events and its work belong to it, not to a caller. */
   private readonly home: Context;
   private readonly db: FileDb;
   private readonly opened: Promise<void>;
-  // One object for what changes, so that a call made for another plugin (on
-  // an object derived from this one) reads and writes the same state.
   private readonly m = {
     files: new Map<string, StoredFile>(),
     later: new Map<string, number>(),
@@ -178,8 +169,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }, "files");
   }
 
-  // ------------------------------------------------------------ for apps
-
   /**
    * Keeps a file on this device, if the calling app may keep this media type,
    * and answers at once; the host gets it later. Put `ref` in the body of the
@@ -199,7 +188,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
       const mb = Math.floor(this.config.maxBytes / (1024 * 1024));
       throw new FileError("big", `${bytes.length} bytes is more than ${this.config.maxBytes}`, `文件太大：最多 ${mb} MB。`);
     }
-    // A copy, so that the app cannot change the bytes after they were named.
     const copy = bytes.slice();
     const ref = blobRef(copy, type);
     const cid = ref.ref.toString();
@@ -269,8 +257,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
       return () => this.m.watchers.delete(changed);
     }, "files.watch");
   }
-
-  // ------------------------------------------------------- for the kernel
 
   /** Resolves once what was kept on this device has been read. */
   ready(): Promise<void> {
@@ -408,8 +394,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     return count;
   }
 
-  // -------------------------------------------------------------- inside
-
   private async open(): Promise<void> {
     for (const file of await this.db.load()) this.m.files.set(file.cid, file);
     const now = Date.now();
@@ -427,7 +411,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }).catch((err: unknown) => this.home.logger("files").warn(err));
   }
 
-  /** Another page of this device kept a file or changed how it stands: this page's copy follows. */
   private async reread(cid: string): Promise<void> {
     await this.opened;
     const file = await this.db.file(cid);
@@ -558,7 +541,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (queuedAny) this.drain();
   }
 
-  /** Uploads what is waiting, in order, one loop at a time. */
   private drain(): void {
     if (this.m.stopped) return;
     if (this.m.draining) {
@@ -635,7 +617,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
   }
 
-  /** PUT /.well-known/zu-blob/<cid> (specs/blob.md "Uploading"): "ok", "wait", "later" (403: no record refers to it yet) or the word for refusing it. */
   private async upload(file: StoredFile, link: Context["link"]): Promise<string> {
     const bytes = await this.db.bytes(file.cid);
     if (!bytes) return "none";
@@ -654,7 +635,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
   }
 
-  /** One file by its CID from the host (specs/retrieval.md), checked and kept; undefined when it cannot be had. */
   private async fetch(cid: Cid): Promise<Uint8Array | undefined> {
     const links = this.candidateReadLinks().filter((link) => link.state !== "down");
     if (links.length === 0) return undefined;
@@ -745,7 +725,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
   }
 
-  /** A number that grows with each file queued, across the visits of one device. */
   private stamp(): number {
     this.m.serial += 1;
     return Date.now() * 1000 + (this.m.serial % 1000);

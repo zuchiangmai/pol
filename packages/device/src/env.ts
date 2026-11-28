@@ -1,14 +1,3 @@
-// The device's variables (zumind 0121, 0128): keys and addresses the person
-// imports, such as GITHUB_TOKEN. They stay on this device. A secret is never
-// read back: a plugin writes `{{GITHUB_TOKEN}}` in a request header and the
-// kernel puts the value in on the way out, only to a host the variable allows
-// and only for a plugin it was granted to.
-//
-// import, set, allow, grant and delete are for the settings plugin
-// "services" (0128). Any plugin reaches them only by naming `env` in its
-// `inject`; there is one circle of plugins (0131). Kept in memory for now;
-// where and how the values are kept encrypted is open (0121).
-
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -133,7 +122,6 @@ export class VariableStore extends Service {
    * is missing, is not granted to the caller, or may not go to this host.
    */
   async fetch(url: string, init: RequestInit = {}): Promise<Response> {
-    // `this.ctx` is the caller's context, so the fiber is the calling plugin's.
     const caller = this.ctx.fiber.name;
     const host = new URL(url).hostname;
     const headers = new Headers(init.headers);

@@ -1,28 +1,3 @@
-// The desktop at "/": at the top, the city's button in the middle, ui-city's
-// Component Factory city.button (nothing while ui-city is away), and at the
-// end the person's mark, which opens the sheet about them (ui-identity's), or,
-// with no identity on this device, 登录, which takes them to ui-identity's
-// 登录 while that row is up (owner 2026-11-21);
-// a tile for the passport, one for each app installed and running that has a
-// tile for this person, and 添加应用, which opens the workshop; under them
-// what apps published by others draw into home.apps, for someone signed in.
-//
-// A tile says what its app says on it (useTile): 出错 for an app that did not
-// come up, the app's own line, a red count of what waits, a dot for
-// something not yet seen (tiles.ts). Each tile reads its own app's look and
-// word, so one app's count changing draws that tile alone. An app's tile for
-// the people who run the city (its listing's `for`) is drawn once the city
-// has been read and the person holds the office (useCity), after the other
-// apps' tiles, so that it moves none of them when it comes. The apps stand in
-// the roster's order, which keeps each app's place and is the person's
-// (packages/apps, zumind 0172).
-//
-// Every component here is given props and nothing else: the standard kit
-// (useApps, useCity, useMe, useTile, go), the desktop's two sources (how each
-// app looks; what apps draw into home.apps), the action that opens the
-// person's sheet, the words of the domains it says sentences from beside its
-// own (`words`), and `t` for its own.
-
 import type { AppEntry, MainProps, Source, SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
@@ -132,14 +107,8 @@ export function DeskPage({
 
 type GridProps = Pick<DeskProps, "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "warmApp" | "words" | "t">;
 
-/**
- * The tiles: the passport, the apps installed and running, and 添加应用. The apps stand in the roster's order, which
- * is the person's (zumind 0172); the ones for the people who run the city (`for`) come after the others, so that
- * their tiles, which wait until the city has been read, take no place from another when they come.
- */
 function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, words, t }: GridProps): ReactNode {
   const apps = useApps((list) => list);
-  // A text and not a set, so that the selector's answer is the same while it says the same.
   const forSomeIds = useLooks((looks) =>
     Object.entries(looks)
       .filter(([, look]) => forSome(look))
@@ -151,14 +120,13 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, words
     const on = apps.filter((app) => app.enabled);
     return [...on.filter((app) => !later.has(app.id)), ...on.filter((app) => later.has(app.id))];
   }, [apps, forSomeIds]);
-  // How the person stands in the city, once it has been read: whom an app's tile is for is judged by it.
   const loaded = useCity((city) => city.loaded);
   const resident = useCity((city) => city.resident);
   const roles = useCity((city) => city.roles);
   const here = useMemo(() => (loaded ? { resident, roles: new Set<string>(roles) } : undefined), [loaded, resident, roles]);
   return (
     <div className="grid">
-      {/* The shell's own tile is the passport alone: 日志 is in 设置, and 出品 is reached from the workshop. */}
+      {}
       <button className="tile p-passport" type="button" onClick={() => go("/passport")}>
         <Icon name="p-passport" />
         <span>{words.passport("护照")}</span>
@@ -180,7 +148,6 @@ interface AppTileProps {
   readonly warmApp?: DeskFace["warmApp"];
 }
 
-/** An installed app's tile: its mark on its ground, its name, and what it says on it; none when it has no tile here. */
 function AppTile({ app, here, useLooks, useTile, openApp, warmApp }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
@@ -213,7 +180,6 @@ function AppTile({ app, here, useLooks, useTile, openApp, warmApp }: AppTileProp
   );
 }
 
-/** The last tile: the workshop, where apps are installed. */
 function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly t: T }): ReactNode {
   return (
     <button className="tile add" title={t("在工坊里装应用")} type="button" onClick={() => go("/workshop")}>
@@ -223,7 +189,6 @@ function AddTile({ go, words, t }: Pick<DeskProps, "go" | "words"> & { readonly 
   );
 }
 
-/** What apps published by others draw into home.apps, each drawn as the kernel draws a data tree. */
 function Widgets({ useWidgets, report, after }: Pick<DeskProps, "useWidgets" | "report" | "after">): ReactNode {
   const widgets = useWidgets((list) => list);
   return (

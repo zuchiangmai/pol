@@ -1,5 +1,3 @@
-// @pol/device: the device kernel, a Cordis tree in the browser (zumind 0109, 0128, 0131, 0132).
-
 export * from "./city.ts";
 export * from "./clock.ts";
 export * from "./confirm.ts";

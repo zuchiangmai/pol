@@ -1,27 +1,3 @@
-// A person's own private records (zumind 0163): what only they read, and what
-// follows them to each of their devices. A slot is one path of the person's
-// own records, type me/box, written to nobody. Its body is `{ v: 1, box }`:
-// the value, sealed with the person's self key (self-key.ts) and bound to the
-// path. Its key is worked out from the slot's name with the same key, so the
-// path does not say what the slot is for. Outside the person's devices a slot
-// is a record that changes: who signed it, when, and how many kibibytes.
-//
-// The type is in the clear, so it says no more than that (zumind 0164): the
-// class `me` holds only what a person seals for themselves, apart from the
-// public classes (an app watching `id/*` or `app/*` is not woken by it), and
-// every slot, whatever it is for, is the one type me/box.
-//
-// A sealed record is an ordinary record: signed here, kept here first, given
-// to the person's host when it can be reached, and kept in line with the host
-// as any set is (sync.ts). So it is written with no network, and it is on the
-// person's other devices as soon as they hear of it.
-//
-// Reading gives every version held, not only the one the path refers to. Two
-// devices that wrote at the same time leave two versions that neither
-// replaces; whoever reads puts them together as the slot's content allows,
-// and writes the result after both (records.ts `sign`: `prev` names every
-// current record of the path).
-
 import { compareRecent, decode, encode, type Header, resolvePath, utf8, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 

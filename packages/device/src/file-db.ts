@@ -120,8 +120,6 @@ export class IndexedFileDb implements FileDb {
       if (!db.objectStoreNames.contains(FILES)) db.createObjectStore(FILES, { keyPath: "cid" });
       if (!db.objectStoreNames.contains(BYTES)) db.createObjectStore(BYTES);
     };
-    // Another page deleting or upgrading this database waits until every connection to it is closed. This one
-    // closes when asked, so that a page left open cannot hold every later open of the database up for good.
     this.db = done(open).then((db) => {
       db.onversionchange = () => db.close();
       return db;
@@ -137,7 +135,6 @@ export class IndexedFileDb implements FileDb {
     return done((await this.store(FILES, "readonly")).getAll() as IDBRequest<StoredFile[]>);
   }
   async put(file: StoredFile, bytes: Uint8Array): Promise<void> {
-    // One transaction: a page that closes halfway keeps both or neither.
     const tx = (await this.db).transaction([FILES, BYTES], "readwrite");
     tx.objectStore(BYTES).put(bytes, file.cid);
     tx.objectStore(FILES).put(file);

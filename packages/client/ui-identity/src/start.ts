@@ -1,12 +1,3 @@
-// Account-scoped storage resolution at page boot (apps/web/src/main.ts) and
-// cleanup when an account is permanently removed from this device.
-//
-// Every signed-in person has a DID and owns an isolated set of stores on this
-// device (records, files, app data spaces, app roster, kept cities). While
-// signed out (no active DID), the page runs in an ephemeral in-memory visitor
-// space so a logged-out desktop always shows a clean new-user view with only
-// the city's default apps.
-
 import {
   POD_ANCHOR_PREFIX,
   POD_DEVICE_DATA,
@@ -66,9 +57,7 @@ export async function purgeOpfsAccountRecords(did: string, env: OpfsPurgeEnv = {
       const root = await getDir();
       const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
       await recordsRoot.removeEntry(opfsRecordSubdirForDid(did), { recursive: true });
-    } catch {
-      // OPFS directory absent or inaccessible.
-    }
+    } catch {}
   };
   const locks = env.locks ?? globalThis.navigator?.locks;
   if (!locks) return remove();
@@ -109,9 +98,7 @@ export const RETURN_TO = "pol:return-to";
 export function markQuietBoot(): void {
   try {
     globalThis.sessionStorage?.setItem(QUIET_BOOT, "1");
-  } catch {
-    // sessionStorage unavailable: the reload still works normally
-  }
+  } catch {}
 }
 
 /** Saves a shell address to return to once creating or signing into an identity finishes across a reload. */
@@ -120,9 +107,7 @@ export function saveReturnTo(address: string): void {
   try {
     if (address === "/") globalThis.sessionStorage?.removeItem(RETURN_TO);
     else globalThis.sessionStorage?.setItem(RETURN_TO, address);
-  } catch {
-    // sessionStorage unavailable
-  }
+  } catch {}
 }
 
 /** Reads any saved onboarding return address without clearing it yet. */
@@ -140,9 +125,7 @@ export function consumeReturnTo(): string | undefined {
   const val = readReturnTo();
   try {
     globalThis.sessionStorage?.removeItem(RETURN_TO);
-  } catch {
-    // sessionStorage unavailable
-  }
+  } catch {}
   return val;
 }
 
@@ -193,9 +176,7 @@ export function migrateAccountStorage(did: string, storage: WebStorage | undefin
     for (const k of legacyDeviceKeys) {
       storage.removeItem(k);
     }
-  } catch {
-    // storage inaccessible or full: nothing fails boot
-  }
+  } catch {}
 }
 
 interface RawSealed {
@@ -254,9 +235,7 @@ async function copyOpfsHealthDir(fromSubdir: string): Promise<void> {
         await writable.close();
       }
     }
-  } catch {
-    // No legacy OPFS directory or browser without OPFS write handles: nothing fails boot.
-  }
+  } catch {}
 }
 
 /**
@@ -275,7 +254,6 @@ export async function migrateHealthToDevice(
     const targetName = `${DEVICE_DATA}:health`;
     const candidates = listed.map((d) => d.name ?? "").filter((name) => name.startsWith("pol-data:did:") && name.endsWith(":health"));
     if (preferredDid && !candidates.includes(`pol-data:${preferredDid}:health`) && listed.length === 0) {
-      // Browsers without indexedDB.databases(): nothing to enumerate safely without creating empty DBs.
       storage?.setItem(HEALTH_MIGRATED, "1");
       return;
     }
@@ -345,9 +323,7 @@ export async function migrateHealthToDevice(
     }
     await copyOpfsHealthDir(legacyDid.slice(0, 16));
     storage?.setItem(HEALTH_MIGRATED, "1");
-  } catch {
-    // Migration is best-effort and never blocks boot.
-  }
+  } catch {}
 }
 
 /** Reads the active account's DID before `boot`, migrating any single-account keyring and storage in place. */

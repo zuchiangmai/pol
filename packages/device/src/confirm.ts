@@ -1,8 +1,3 @@
-// The kernel's own dialog (zumind 0132), `ctx.confirm`. It is shown with
-// showModal(), in the top layer, above anything a page draws; no app can call
-// it (it lists no appSurface) and no app has a document to click it with.
-// Without a document there is no one to ask, and the answer is no.
-
 import { type Context, Service } from "cordis";
 import type { Confirmer, ConfirmRequest } from "./keys.ts";
 import { VERSION } from "./version.ts";
@@ -45,8 +40,6 @@ export class ConfirmService extends Service implements Confirmer {
       foot.className = "foot";
       foot.append(no, yes);
       if (prompt) {
-        // The words of the record type's form (KeyService.describe). Text only
-        // (textContent): what a form says becomes no markup.
         const head = doc.createElement("h4");
         head.textContent = prompt.title;
         const list = doc.createElement("dl");
@@ -57,7 +50,6 @@ export class ConfirmService extends Service implements Confirmer {
           dd.textContent = value;
           list.append(dt, dd);
         }
-        // Who asks, and for what, stays on the dialog whatever the form says.
         const who = doc.createElement("small");
         who.textContent = `${request.plugin} · ${request.record.type}`;
         dialog.append(head, list, who, foot);

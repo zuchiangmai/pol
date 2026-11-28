@@ -1,8 +1,3 @@
-// The line said at the foot of the page (the standard action `toast`,
-// said.ts): one entry in `shell.overlay`, as V0.2's overlay drew it. Its
-// look is V0.2's #toast (packages/ui v02/style.css, held inside .v02), so it
-// stands in a layer of that name that takes no box of its own.
-
 import type { EntryProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
 import type { Said } from "../said.ts";

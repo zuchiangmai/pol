@@ -1,25 +1,6 @@
-// The booklet's leaves and how they turn. A leaf lies flat on the right
-// (0 degrees) or turned over to the left (-180); in between it is cut into
-// strips, each turned a little more than the one before, so the paper bends
-// with the spine end trailing its free edge. The cover is one strip: stiff.
-//
-// React draws each leaf's flat faces (booklet.tsx); this module only moves
-// them, inside the one box the booklet hands it through a ref: it reads the
-// leaves from there, so after React drew them again the booklet calls `sync`.
-// The strips are copies of the flat faces, made when a leaf starts to turn and
-// thrown away when the faces change. It is imperative on purpose: sixteen
-// strips a leaf, each turned a little more than the one before, sixty times a
-// second, are written straight to their styles, as React would only redraw
-// them (docs/前端质量标准.md item 6: a node is reached by a ref, and only this
-// box's own).
-
-/** How many strips a page is cut into while it turns. */
 const STRIPS = 16;
-/** How far, in degrees, the spine end trails the free edge at the middle of a turn. */
 const BEND = 46;
-/** How far, in degrees, a leaf's free edge lifts under a pointer that is about to turn it. */
 const LIFT = 12;
-/** How long, in milliseconds, the first leaf of a far turn is ahead of the last: the leaves between go close together. */
 const RIFFLE = 640;
 
 export interface BookOptions {
@@ -58,17 +39,14 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
   const wide = options.wide;
   let els: HTMLElement[] = [];
   let angle: number[] = [];
-  /** Which way each leaf's paper bends: 1 turning onward, -1 turning back, eased between the two. */
   let bend: number[] = [];
   let built: boolean[] = [];
   let turned = 0;
   let busy = 0;
   let dead = false;
-  /** The frame of a leaf's edge lifting or lying down again (peek); undefined when none is. */
   let lift: number | undefined;
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
-  // The view may say the last turn is one sooner (data-last): a booklet lying open whose last leaf has a blank back.
   const last = (): number => {
     const most = wide ? els.length : Math.max(0, els.length - 1);
     const cap = Number(root.dataset.last);
@@ -76,7 +54,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
   };
   const pageWidth = (): number => els[1]?.offsetWidth || els[0]?.offsetWidth || 1;
 
-  /** Cuts leaf `i` into strips, each showing its part of the front and, behind it, of the back. */
   function build(i: number): void {
     const el = els[i];
     const segs = el?.querySelector<HTMLElement>(":scope > .pf-segs");
@@ -98,7 +75,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
         inner.className = "pf-in";
         inner.style.width = `${lw}px`;
         inner.style.left = `${left}px`;
-        // A copy to look at: nothing in it is pressed while the leaf turns.
         const copy = face ? (face.cloneNode(true) as HTMLElement) : document.createElement("div");
         if (!face) copy.className = i === 0 ? "pf-face pf-ep" : "pf-face pf-bk";
         copy.inert = true;
@@ -114,7 +90,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     built[i] = true;
   }
 
-  /** The shadow a turning leaf casts on the page under it: it starts where the leaf's free edge is. */
   function cast(i: number, tipX: number | undefined, p: number): void {
     const W = pageWidth();
     const right = els[i + 1];
@@ -139,10 +114,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     }
   }
 
-  /**
-   * Lays leaf `i` with its free edge at `a` degrees (0 flat on the right, -180 turned over). `dir` is the way it is
-   * moving (1 onward, -1 back): the spine end trails the edge on that side.
-   */
   function setAngle(i: number, a: number, dir?: number): void {
     const el = els[i];
     if (!el) return;
@@ -150,7 +121,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     angle[i] = a;
     if (i === 0) {
       root.style.setProperty("--open", String(p));
-      // Closed, the booklet sits in the middle; as it opens it moves right to make room for the left page.
       root.style.transform = wide ? `translateX(${-(pageWidth() / 2) * (1 - p)}px)` : "";
     }
     if (p < 0.001 || p > 0.999) {
@@ -183,7 +153,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
       const c = Math.cos(r);
       const seg = segs[k] as HTMLElement;
       seg.style.transform = `translate3d(${x}px,0,${z}px) rotateY(${th}deg)`;
-      // The light: a face turned away from the reader is darker.
       const front = seg.children[0]?.lastElementChild;
       const back = seg.children[1]?.lastElementChild;
       if (front instanceof HTMLElement) front.style.opacity = String(0.4 * (1 - c));
@@ -248,13 +217,11 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     if (busy) return;
     settle();
     if (to === turned) {
-      // A lifted edge lies down again.
       rest();
       return;
     }
     const onward = to > turned;
     const n = Math.abs(to - turned);
-    // Far away, the leaves go closer together: the whole turn takes a little over a second however many they are.
     const gap = n > 1 ? Math.min(wanted, RIFFLE / (n - 1)) : wanted;
     const ms = still ? 0 : wanted < 100 ? 880 : n > 1 ? 600 : 760;
     let left = n;
@@ -278,8 +245,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     options.onTurn(to);
   }
 
-  // ---- turning by hand ----
-
   let drag: { x: number; dir: number; i: number; block: boolean; lx: number; lt: number; v: number; p: number } | undefined;
 
   const down = (e: PointerEvent): void => {
@@ -288,9 +253,7 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     drag = { x: e.clientX, dir: 0, i: 0, block: false, lx: e.clientX, lt: performance.now(), v: 0, p: 0 };
     try {
       root.setPointerCapture(e.pointerId);
-    } catch {
-      // The pointer cannot be held (it is gone already): the leaf turns all the same.
-    }
+    } catch {}
   };
   const move = (e: PointerEvent): void => {
     const d = drag;
@@ -309,7 +272,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     d.p = dx < 0 === d.dir > 0 ? Math.min(1, Math.abs(dx) / (pageWidth() * (wide ? 1.5 : 0.9))) : 0;
     const way = Math.abs(d.v) < 0.02 ? undefined : d.v < 0 ? 1 : -1;
     if (d.block) {
-      // The last page lifts a little and no further.
       if (d.dir > 0 && els[turned]) setAngle(turned, -d.p * 18, 1);
       return;
     }
@@ -320,7 +282,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     if (!d) return;
     drag = undefined;
     if (!d.dir) {
-      // A press with no drag: the right of the page turns onward, the left turns back; the closed cover opens.
       const r = root.getBoundingClientRect();
       const u = e.clientX - r.left;
       if (turned === 0) options.onOpen();

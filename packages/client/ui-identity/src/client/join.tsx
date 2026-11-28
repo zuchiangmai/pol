@@ -1,12 +1,3 @@
-// The last two screens of 新建身份 (owner 2026-11-22, the board's A4 and
-// A5): 入城 (/new/join), the fourth of its parts, where the person asks to
-// join the city as 申请加入 on the passport's visa does (ctx.passport ask),
-// or leaves it for later; and 欢迎 (/new/done), the upgrade's 迁移完成 for a
-// new identity: the city's mark, the person's card, the recovery key kept and
-// how they stand in the city, and 进入桌面. Someone who lives in the city
-// already, or whose join waits, is not asked again: the row leads them on to
-// 欢迎 (index.ts).
-
 import type { MainProps, Source } from "@pol/ui";
 import { type ReactNode, useState } from "react";
 import type { Person } from "../model.ts";

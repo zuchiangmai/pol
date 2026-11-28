@@ -1,12 +1,3 @@
-// The short number both devices show when an identity is handed from one to
-// the other (V0.2: 请核对两台设备上的数字是否一致). specs/login.md leaves what
-// the person compares open; pol's way: six digits from the SHA-256 of the
-// public key in the code and the sealing page's own public key (`epk`). The
-// giving device knows both once it has sealed; the receiving device once the
-// sealed message arrives. Someone who photographed the code and sent first
-// sealed with another key, so the new device shows another number, and the
-// person does not take that identity.
-
 import { concat, decode, sha256, utf8 } from "@pol/zu";
 
 const LABEL = utf8("pol-login-check-1");
