@@ -104,8 +104,8 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks (shared DID resolver), `store/batch`, `sealed(slot)` |
 | `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
-| `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch` |
-| `@pol/device/city` | `ctx.city` | City governance fold and `closed` card (`now`, `refresh`, `settled`, `source`) |
+| `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch`; initial local fold runs before `store.want` |
+| `@pol/device/city` | `ctx.city` | City governance fold and `closed` card (`now`, `refresh`, `settled`, `source`); folds locally on boot before host sync |
 | `@pol/device/clock`, `random` | `ctx.clock`, `ctx.random` | Time (`now`, `zone`, `day`, `pause`) and random bytes for compartments |
 | `@pol/device/data` | `ctx.data` | Encrypted device-only key/value store (isolated per group, e.g. `health`) |
 | `@pol/device/services`, `env`, `host-link`, `confirm`, `registration` | `ctx.*` | Service bridge table, local env vars, host service discovery, sign confirm, PLC re-registration |
@@ -129,7 +129,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 - **Reads.** `ctx.store.query` answers locally. First reads of `(by, to, type)` or `[since, until)` fetch page 1 (up to `firstReadMs`) and page the rest behind; offline reads return local data cleanly.
 - **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per IndexedDB tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
-- **Sync.** `ctx.sync` diffs ranges via `zu-diff`, pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
+- **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on browser startup so initial local folds run uncontended), pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
 - **Errors.** Host/link errors carry a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
 - **Private sync.** Self-sealed slots (`me/box`) encrypt payloads with a signing-key-derived key; hosts see only size and timestamp.
 
