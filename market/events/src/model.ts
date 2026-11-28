@@ -30,6 +30,8 @@ export interface EventsPlaces {
   readonly "events.says": { readonly sub: string };
   /** What is left of an event: its materials (档案馆). */
   readonly "events.materials": { readonly sub: string; readonly variant?: "public" | "manage" };
+  /** Event POAP / keepsake card on public, manage, edit, and ticket views (纪念章). */
+  readonly "events.poap": { readonly sub: string; readonly variant?: "public" | "manage" };
   /** At an event's foot, for those who review the city's events (策展). */
   readonly "events.curate": { readonly sub: string };
   /** At an event's foot: where else it is published (Social Layer). */
@@ -49,6 +51,7 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "events.live": { kind: "list"; scope: "root"; owner: EventsPlaces["events.live"] };
     "events.says": { kind: "list"; scope: "root"; owner: EventsPlaces["events.says"] };
     "events.materials": { kind: "list"; scope: "root"; owner: EventsPlaces["events.materials"] };
+    "events.poap": { kind: "list"; scope: "root"; owner: EventsPlaces["events.poap"] };
     "events.curate": { kind: "list"; scope: "root"; owner: EventsPlaces["events.curate"] };
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };
@@ -321,8 +324,6 @@ export interface EvFields {
   readonly checkin?: CheckinMode;
   readonly checkinCode?: string;
   readonly tags?: readonly string[];
-  readonly medal?: string;
-  readonly frame?: string;
 }
 
 /**
@@ -404,11 +405,6 @@ export interface EventsModel {
   uploadCover(e: Ev | null, picture: Picture): Promise<string>;
   /** The pictures in the archive that belong to the event, to choose a cover from. */
   covers(e: Ev): Promise<readonly CoverChoice[]>;
-  // Badges wait for the kernel; keepsakes and pushing to other cities have no service: each throws, saying so.
-  /** Four keepsakes drawn from the host's wish. Waits for the city's AI. */
-  medals(e: Ev, wish: string): Promise<readonly string[]>;
-  /** The person's Open Badges credential for an event they were checked in at. Waits for the kernel to sign credentials. */
-  badge(e: Ev): Promise<unknown>;
   /** A link's title, picture and site, for a card (the city's link service; rejects when the city does not run it). */
   linkCard(url: string): Promise<{ readonly title: string; readonly image: string; readonly site: string }>;
   /** Places whose names match `q`, for the form's place field (the city's geo service, which asks Photon as V0.2's /geo did). */

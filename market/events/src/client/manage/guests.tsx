@@ -88,7 +88,6 @@ const LOG = (t: T): Record<string, string> => ({
   no: t("不通过", { $ctx: "来宾详情：主办不通过报名的时刻" }),
   check: t("签到", { $ctx: "来宾详情：签到的时刻" }),
   uncheck: t("撤销签到", { $ctx: "来宾详情：主办撤销了这个人的签到" }),
-  badge: t("纪念章"),
 });
 /* 侧栏名字底下写这个人怎么进的名单（lib/people.ts 的 sourceOf） */
 const SOURCE = (t: T): Record<string, string> => ({

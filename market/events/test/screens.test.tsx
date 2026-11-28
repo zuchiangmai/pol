@@ -168,7 +168,6 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-map": async () => (await screen(data.RUN, { act: click(".ev-map") })).sheet,
   "sheet-cover": async () => (await screen(`${data.READING}/edit`, { act: press("上传图片", () => document) })).sheet,
   "sheet-style": async () => (await screen(`${data.READING}/edit`, { act: press("换样式", () => document) })).sheet,
-  "sheet-medal": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-check li:first-child button") })).sheet,
   "sheet-crew": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-check li:last-child button") })).sheet,
   "sheet-speaker": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-ag li:last-child .ev-ag-m button") })).sheet,
   "sheet-going": async () => (await screen(`${data.READING}/manage/guests`, { act: press("直接加人", () => document) })).sheet,

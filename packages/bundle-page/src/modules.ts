@@ -48,6 +48,7 @@ export const pageModules = {
   "@pol-market/live/client": () => import("@pol-market/live/client"),
   "@pol-market/local/client": () => import("@pol-market/local/client"),
   "@pol-market/plaza/client": () => import("@pol-market/plaza/client"),
+  "@pol-market/poap/client": () => import("@pol-market/poap/client"),
   "@pol-market/podcast/client": () => import("@pol-market/podcast/client"),
   "@pol-market/podcast-r2/client": () => import("@pol-market/podcast-r2/client"),
   "@pol-market/post/client": () => import("@pol-market/post/client"),

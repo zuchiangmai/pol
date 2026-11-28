@@ -362,6 +362,7 @@ export const POL_APPS: readonly string[] = [
   "live",
   "local",
   "plaza",
+  "poap",
   "podcast",
   "podcast-r2",
   "post",

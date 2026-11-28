@@ -7,12 +7,10 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PageProps } from "./event.tsx";
 import { Raw } from "./icons.tsx";
-import { Medal } from "./parts.tsx";
 
-/* 几秒换一张 */
 const EVERY = 30;
 
-export function TicketSheet({ k, e, m, role }: PageProps): ReactNode {
+export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
   const { t } = k;
   const p = e.people.get(k.me);
   let title: string;
@@ -22,11 +20,11 @@ export function TicketSheet({ k, e, m, role }: PageProps): ReactNode {
     body = (
       <>
         <div className="ev-line">
-          <Medal k={k} e={e} />
-          <span className="ev-tag ok">{t("已盖章")}</span>
+          <span className="ev-tag ok">{t("已签到", { $ctx: "门票页：主办已经给我签了到" })}</span>
         </div>
-        <a className="ev-sbtn primary wide" href={`/passport/stamp/${e.id}`}>
-          {t("在护照里查看、导出徽章")}
+        {k.renderSlot("events.poap", owner)}
+        <a className="ev-sbtn primary wide" href={`/events/${e.id}`}>
+          {t("返回活动页")}
         </a>
       </>
     );

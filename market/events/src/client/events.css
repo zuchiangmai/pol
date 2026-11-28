@@ -344,8 +344,6 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-check-slot .ev-sec { display: none; }
 .ev-check-slot .sl-out, .ev-check-slot .cu-evlinks, .ev-check-slot .ev-small { padding: 10px 0 10px 34px; margin: 0; font-size: 14px; }
 .ev-check-slot .sl-out .ev-who { font-size: 14px; }
-.ev-medal.none.sm { width: 44px; height: 52px; font-size: 20px; }
-.ev-check-r .ev-medal .stamp-at, .ev-check-r .ev-medal .badge-at { transform: scale(.4); transform-origin: right center; margin: -40px 0; }
 /* 议程一段：谁讲那一行 */
 .ev-ag-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 /* 标题按正文的宽度定字号：手机上 30 上下，宽栏里到 48；长标题小一档 */
@@ -518,15 +516,6 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ev-cov { aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 2px solid transparent; }
 .ev-cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ev-cov.on { border-color: var(--accent); }
-/* 纪念章：一枚邮票或者徽章（lib/stamp.js，样子在 style.css）；还没领到的灰着。主办点它去画 */
-.ev-medal { display: inline-block; }
-.ev-medal.none { display: grid; place-items: center; width: 132px; height: 156px; border: 2px dashed var(--ev-line); border-radius: 6px; color: var(--muted); font-size: 30px; font-weight: 300; }
-/* 画纪念章的纸：候选一格一枚，照挑中以后的样子（邮票或徽章），点一枚选中 */
-.ev-md-go { margin-top: 10px; }
-.ev-md-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-top: 14px; max-height: 52vh; overflow: auto; }
-.ev-md-grid:empty { display: none; }
-.ev-md { display: grid; place-items: center; border-radius: 16px; padding: 10px 4px; border: 2px solid transparent; background: color-mix(in srgb, var(--ink) 5%, transparent); }
-.ev-md.on { border-color: var(--accent); }
 
 /* 记录员与选人纸：一排印纹，去圆点对齐 */
 ul.ev-crew { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
@@ -875,40 +864,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-map-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ev-map-t b { font-weight: 600; }
 .ev-map-t span { font-size: 13px; color: var(--ui-muted, var(--muted)); }
-
-/* 纪念章（medal.tsx：邮票与徽章，活动页面与门户弹纸共用） */
-.stamp-at { position: relative; display: inline-block; flex: none; width: 132px; height: 156px; vertical-align: top; }
-.stamp-sh { display: block; filter: drop-shadow(0 1px 1.2px rgba(0, 0, 0, .22)) drop-shadow(0 3px 6px rgba(0, 0, 0, .08)); }
-.stamp { box-sizing: border-box; display: flex; flex-direction: column; gap: 5px; width: 132px; height: 156px; padding: 8px; background: #FFFDF7;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px;
-  mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px; }
-.stamp-pic { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; background: #E9E3D3; }
-.stamp-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.stamp-pic .sigil { width: 62%; height: auto; border-radius: 14%; }
-.stamp-band { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 0 1px; color: #1D3B6A; white-space: nowrap;
-  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .1em; }
-.stamp-band span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.stamp-band b { flex: none; font-size: 12px; letter-spacing: .02em; }
-.stamp-at.off .stamp { background: #F6F2E8; }
-.stamp-at.off .stamp-pic { filter: grayscale(1) contrast(.7); opacity: .3; }
-.stamp-at.off .stamp-band { color: #A29C8E; }
-.stamp-at.sm, .stamp-at.sm .stamp { width: 96px; height: 108px; }
-.stamp-at.sm .stamp { padding: 7px; gap: 3px; }
-.stamp-at.sm .stamp-band { font-size: 7.5px; }
-.stamp-at.sm .stamp-band b { font-size: 9.5px; }
-.stamp-pic .stamp-date { display: block; width: 100%; height: 100%; background: hsl(var(--h) 40% 92%); color: hsl(var(--h) 42% 32%); }
-.badge-at { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; flex: none; width: 132px; height: 156px; vertical-align: top; }
-.badge-pic { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; }
-.badge-pic img { display: block; max-width: 100%; max-height: 100%; object-fit: contain;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .28)) drop-shadow(0 4px 6px rgba(0, 0, 0, .14)); }
-.badge-cap { box-sizing: border-box; display: flex; justify-content: center; align-items: baseline; gap: 8px; width: 100%; padding: 0 6px; color: var(--ui-muted, var(--muted)); white-space: nowrap;
-  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .1em; }
-.badge-cap span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.badge-cap b { flex: none; font-size: 12px; letter-spacing: .02em; }
-.badge-at.off .badge-pic img { filter: grayscale(1) contrast(.7); opacity: .3; }
-.badge-at.sm { width: 96px; height: 108px; gap: 3px; }
-.badge-at.sm .badge-cap { font-size: 7.5px; padding: 0 3px; }
-.badge-at.sm .badge-cap b { font-size: 9.5px; }
 
 .ev-opt-subrow { padding-top: 8px; padding-bottom: 10px; }
 .ev-opt-mode-label { font-size: 13px; color: var(--muted); }

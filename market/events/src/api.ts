@@ -228,15 +228,13 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     if (file) out.coverFile = file;
     else if (fields.cover !== "") out.cover = fields.cover;
   }
-  for (const key of ["tint", "motif", "medal"] as const) {
+  for (const key of ["tint", "motif"] as const) {
     const value = fields[key];
     if (value !== undefined) {
       if (value === "") delete out[key];
       else out[key] = value;
     }
   }
-  if (fields.medal === "") delete out.frame;
-  else if (fields.frame !== undefined) out.frame = fields.frame === "badge" ? "badge" : "stamp";
   if (fields.crew !== undefined) out.crew = people(fields.crew, CREW_MAX);
   if (fields.mods !== undefined) out.mods = people(fields.mods, MODS_MAX);
   if (fields.guests !== undefined) {
@@ -878,8 +876,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       }
       return out;
     },
-    medals: async () => notYet("ai"),
-    badge: async () => notYet("badges"),
     async linkCard(url) {
       const link = ctx["svc.link"];
       if (!link) throw new Error(NOT_RUN.link);

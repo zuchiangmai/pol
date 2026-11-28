@@ -225,8 +225,6 @@ test("what waits for the kernel or has no service says so, and signs nothing", a
   const e = one(api, `${HOST}~k1`);
   await expect(api.checkIn(e, GUEST, { ticket: {} })).rejects.toThrow("这不是门票，或者门票被改过");
   expect(device.records("ev/seen")).toHaveLength(0);
-  await expect(api.medals(e, "灯塔")).rejects.toThrow("keepsakes are not drawn yet");
-  await expect(api.badge(e)).rejects.toThrow("Open Badges credentials are not signed yet");
   await expect(api.importFrom("luma", "https://lu.ma/x")).rejects.toThrow("Luma is not carried");
   await expect(api.pushTo(e, ["did:zu:other"])).rejects.toThrow("cities do not talk to one another yet");
   expect(device.records("ev/event")).toHaveLength(1);

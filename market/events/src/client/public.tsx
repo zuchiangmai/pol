@@ -13,24 +13,9 @@ import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, DOOR, Raw } from "./icons.tsx";
 import { cityOf, coverOf, handleOf, isAccountHost, type T } from "./kit.ts";
-import { ics, phase, SCOPES, stamped, unheld } from "./lib/ev.ts";
+import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
-import {
-  Agenda,
-  Box,
-  FaceIcon,
-  faceKey,
-  faceName,
-  facesOf,
-  kickerOf,
-  Mark,
-  Medal,
-  Poster,
-  reviewOf,
-  Tile,
-  Unheld,
-  WhenWhere,
-} from "./parts.tsx";
+import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Tile, Unheld, WhenWhere } from "./parts.tsx";
 
 export function PublicPage(props: PageProps): ReactNode {
   const { k, e, m, now, run, owner } = props;
@@ -52,16 +37,20 @@ export function PublicPage(props: PageProps): ReactNode {
     speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
   }
   // Each place in a wrapper with its own key: a list of children needs keys (React warned on every page).
-  const placesOf = (names: readonly ("events.live" | "events.materials")[]): (ReactNode | null)[] =>
+  const placesOf = (names: readonly ("events.live" | "events.materials" | "events.poap")[]): (ReactNode | null)[] =>
     names.map((place) => {
       if (place === "events.live" && !e.live) return null;
       const shown = k.renderSlot(place, owner);
       return shown ? <Fragment key={place}>{shown}</Fragment> : null;
     });
-  /* 活动中：把「素材」提上来紧跟现场入口，方便当场看讲义、传照片；
-     活动后：把现场回看与素材整组提到介绍上面，打开先看沉淀下来的内容 */
-  const topAfter = m === "after" ? placesOf(["events.live", "events.materials"]) : m === "day" ? placesOf(["events.materials"]) : [];
-  const bottomAfter = m === "after" ? [] : m === "day" ? placesOf(["events.live"]) : placesOf(["events.live", "events.materials"]);
+  const topAfter =
+    m === "after"
+      ? placesOf(["events.live", "events.poap", "events.materials"])
+      : m === "day"
+        ? placesOf(["events.poap", "events.materials"])
+        : [];
+  const bottomAfter =
+    m === "after" ? [] : m === "day" ? placesOf(["events.live"]) : placesOf(["events.live", "events.poap", "events.materials"]);
   return (
     <div className="ev-pub">
       <div className="ev-cover">
@@ -214,15 +203,11 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
     );
   }
   if (m === "after")
-    return stamped(e, k.me) ? (
+    return e.here.has(k.me) ? (
       <Box head={t("到场")}>
         <div className="ev-line">
-          <Medal k={k} e={e} />
-          <span className="ev-tag ok">{t("已盖章")}</span>
+          <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>
         </div>
-        <button type="button" className="btn primary wide" onClick={run(() => k.a.badge(e))}>
-          {t("出示此章")}
-        </button>
       </Box>
     ) : null;
   /* 我走到哪一步，折叠算好的：checked、going、pending、rejected，没关系的不在名单里 */
