@@ -12,6 +12,22 @@
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { base32Encode, Cid, type CityState, hasRole, RAW, sha256, utf8, type ValueMap } from "@pol/zu";
 import type { HeldRecord } from "./records.ts";
+import * as sourceContract from "./source.ts";
+import { v } from "./view.ts";
+
+const SHARED_SOURCE: typeof sourceContract = {
+  batch: sourceContract.batch,
+  cell: sourceContract.cell,
+  derive: sourceContract.derive,
+  isModel: sourceContract.isModel,
+  isSource: sourceContract.isSource,
+};
+
+/** Pure contract modules injected by the host into every workshop SES compartment (`evaluateBundle` `shared`). */
+export const MARKET_SHARED: Readonly<Record<string, unknown>> = {
+  "@pol/contract/source": SHARED_SOURCE,
+  "@pol/view": { v },
+};
 
 export const LISTING_TYPE = "app/listing";
 export const WITHDRAWAL_TYPE = "app/withdrawal";
@@ -357,7 +373,7 @@ export class ManifestError extends Error {
 export function manifestOf(code: string): Manifest {
   let exports: unknown;
   try {
-    exports = evaluateBundle("manifest", code, { shared: { "@pol/view": {} }, print: () => {} });
+    exports = evaluateBundle("manifest", code, { shared: MARKET_SHARED, print: () => {} });
   } catch (err) {
     throw new ManifestError(err instanceof Error ? err.message : String(err));
   }
@@ -450,7 +466,7 @@ export function recordAccess(grants: Readonly<Record<string, unknown>>): RecordA
 /** The city services a bundle names in `inject.optional`; empty when it names none or cannot be read. */
 export function optionalOf(code: string): readonly string[] {
   try {
-    const exports = evaluateBundle("manifest", code, { shared: { "@pol/view": {} }, print: () => {} }) as { inject?: unknown } | null;
+    const exports = evaluateBundle("manifest", code, { shared: MARKET_SHARED, print: () => {} }) as { inject?: unknown } | null;
     const inject = exports?.inject;
     if (inject === null || typeof inject !== "object" || Array.isArray(inject)) return [];
     const optional: unknown = (inject as { optional?: unknown }).optional;

@@ -1,5 +1,5 @@
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { codeCid, manifestOf, optionalOf } from "@pol/contract/market";
 import { build } from "vite";
 import { parseModule, walkAst } from "./ast.ts";
@@ -22,6 +22,19 @@ export interface Built {
 }
 
 const ROOT = join(import.meta.dirname, "..", "market");
+const CONTRACT_SOURCE = resolve(import.meta.dirname, "..", "packages", "contract", "src", "source.ts");
+
+function isContractSource(id: string, importer: string | undefined): boolean {
+  if (id === "@pol/contract/source") return true;
+  const raw = id.split("?")[0] ?? "";
+  const clean = raw.endsWith(".js") ? `${raw.slice(0, -3)}.ts` : raw;
+  if (clean === CONTRACT_SOURCE) return true;
+  if (importer && clean.startsWith(".")) {
+    const base = importer.split("?")[0] ?? "";
+    return resolve(dirname(base), clean) === CONTRACT_SOURCE;
+  }
+  return false;
+}
 
 /**
  * SES refuses code with `<!--` or `-->` anywhere in it (in a script, an HTML-like comment). Minified, `t-- > n` is
@@ -55,16 +68,31 @@ export async function buildApp(dir: string): Promise<Built> {
   const result = await build({
     configFile: false,
     logLevel: "silent",
+    plugins: [
+      {
+        name: "pol-external-contract-source",
+        enforce: "pre",
+        resolveId(id, importer) {
+          return isContractSource(id, importer) ? { id: "@pol/contract/source", external: true } : null;
+        },
+      },
+    ],
     build: {
       write: false,
       minify: true,
       target: "es2023",
       lib: { entry: join(dir, "src", "index.ts"), formats: ["cjs"], fileName: "app" },
+      rollupOptions: {
+        external: ["@pol/contract/source"],
+      },
     },
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
   const chunk = outputs.find((o) => o.type === "chunk");
   if (!chunk || outputs.length !== 1) throw new Error(`${dir}: expected one chunk`);
+  if (chunk.moduleIds.includes(CONTRACT_SOURCE)) {
+    throw new Error(`${dir}: bundled ${CONTRACT_SOURCE} instead of externalizing @pol/contract/source`);
+  }
   // An app's interface plugin (src/client/) came with pol and runs on the page: it is never in what the workshop takes.
   const client = chunk.moduleIds.find((id) => id.startsWith(join(dir, "src", "client")));
   if (client) throw new Error(`${dir}: its object layer imports ${client}, which is its interface's`);

@@ -1,6 +1,8 @@
 // ProjectionService.register, CityService.source, ClockService.day, error isolation,
 // and running a projection unit inside a real SES compartment.
 
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
 import { EMPTY_PATHS, entriesOf, keyedUnit, latest, type Paths, type Unit } from "@pol/contract/projection";
 import { derive, type Source } from "@pol/contract/source";
@@ -439,4 +441,51 @@ test("held-back future records automatically release on clock advance and wake a
 
   ctx.clock.advanceBy(1);
   await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["from-the-future"]));
+});
+
+test("lockdown compartments share hardened @pol/contract/source and execute cross-boundary derive diamonds in one turn", () => {
+  const child = fileURLToPath(new URL("./fixtures/shared-source-child.ts", import.meta.url));
+  const out = execFileSync(process.execPath, [child], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const report = JSON.parse(out.trim().split("\n").at(-1) ?? "{}") as {
+    isolation: {
+      frozenModule: boolean;
+      frozenFns: boolean;
+      mutatePropError: string;
+      addPropError: string;
+      mutateFnError: string;
+      leakedSymbols: number;
+      hardenedCustomValue: number;
+    };
+    runsAfterSeed: number;
+    crossRunsAfterSeed: number;
+    notificationsAfterSeed: number;
+    runsAfterSync: number;
+    crossRunsAfterSync: number;
+    notificationsAfterSync: number;
+    finalRuns: number;
+    finalSeen: string[];
+    crossRunsAfterWrite: number;
+    notificationsAfterWrite: number;
+    observed: string[];
+  };
+  expect(report.isolation).toEqual({
+    frozenModule: true,
+    frozenFns: true,
+    mutatePropError: "TypeError",
+    addPropError: "TypeError",
+    mutateFnError: "TypeError",
+    leakedSymbols: 0,
+    hardenedCustomValue: 10,
+  });
+  expect(report.finalSeen).toEqual(["|false:false", "seeded|true:true", "seeded|true:false", "alpha,seeded|true:false"]);
+  expect(report.runsAfterSeed).toBe(2);
+  expect(report.crossRunsAfterSeed).toBe(2);
+  expect(report.notificationsAfterSeed).toBe(1);
+  expect(report.runsAfterSync).toBe(3);
+  expect(report.crossRunsAfterSync).toBe(3);
+  expect(report.notificationsAfterSync).toBe(2);
+  expect(report.finalRuns).toBe(4);
+  expect(report.crossRunsAfterWrite).toBe(4);
+  expect(report.notificationsAfterWrite).toBe(3);
+  expect(report.observed).toEqual(["1:seeded|true:true", "1:seeded|true:false", "2:alpha,seeded|true:false"]);
 });

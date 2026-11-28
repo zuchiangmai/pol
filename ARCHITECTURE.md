@@ -136,10 +136,10 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## Sandboxes and grants
 
-- **Roles decide isolation.** Kernel/boot rows receive real `ctx`. Workshop apps (`market/*` and resident listings) run in `lockdown()` SES compartments with no `fetch`, `document`, `indexedDB`, `crypto`, or wall clock.
-- **Explicit facade.** `packages/boot/src/sandbox/facade.ts` exposes only `effect`, `on`/`once` (`APP_EVENTS`), and `inject` services via `[appSurface]`, blocking `Context`, fiber, service, or `CryptoKey` leaks.
-- **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`), checked inside operations via `grantOf(this.ctx, service)` (never by UI hiding).
-- **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`); otherwise it stays on the running version (`waiting`).
+- **Roles decide isolation.** Kernel/boot rows get real `ctx`. Workshop apps run in `lockdown()` SES compartments (no `fetch`, `document`, `indexedDB`, `crypto`, or clock) and import only hardened `MARKET_SHARED` (`@pol/contract/source`, `@pol/view`), sharing one topological `ReactionQueue` with host projections.
+- **Explicit facade.** `boot/src/sandbox/facade.ts` exposes only `effect`, `on`/`once` (`APP_EVENTS`), and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
+- **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`), checked inside operations via `grantOf(this.ctx, service)`.
+- **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`), else keeps the running version (`waiting`).
 - **Single-circle plugins.** Only `pol`-published apps bind bundled `src/client/` UI via `ctx.views.show`; third-party apps render checked data trees into `app.page` (`@pol/ui-kit/tree`).
 
 ## UI slots and styles
