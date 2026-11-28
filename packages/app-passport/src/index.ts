@@ -1,7 +1,8 @@
 import { cell, derive, keepFields, LINK_TYPE, readSite, type Source, sameData } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
-import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity, readCityCard } from "@pol/contract/city";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCityCardLocal, readCityLocal } from "@pol/contract/city";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
+import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { domain } from "@pol/locale/words";
 import {
   base64urlEncode,
@@ -190,10 +191,35 @@ export function apply(ctx: Context, config: Config): void {
   const isOffline = (city: string): boolean =>
     (ctx.get("places")?.get(city)?.link ?? (city === config.city ? ctx.get("link")?.state : undefined)) === "down";
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-  async function townOf(city: string): Promise<City> {
+  const localQuery = (q: RecordQuery): Promise<HeldRecord[]> => {
+    if (typeof ctx.store.want === "function") void ctx.store.want(q).catch(() => undefined);
+    return typeof ctx.store.localQuery === "function" ? ctx.store.localQuery(q) : ctx.store.query(q);
+  };
+  const localStore = {
+    query: localQuery,
+    write: (input: Parameters<typeof ctx.store.write>[0]) => ctx.store.write(input),
+    remove: (input: Parameters<typeof ctx.store.remove>[0]) => ctx.store.remove(input),
+    verify: (header: Parameters<typeof ctx.store.verify>[0]) => ctx.store.verify(header),
+  };
+  async function townOf(city: string, syncFresh = false): Promise<City> {
     const keeper = ctx.get("places")?.cityOf(city) ?? (city === config.city ? ctx.get("city") : undefined);
+    if (syncFresh) {
+      if (keeper) {
+        await keeper.refresh({ force: true }).catch(() => undefined);
+      } else {
+        await ctx.store.want?.({ to: city, type: ROLE_TYPE }).catch(() => undefined);
+        await ctx.store.want?.({ to: city, type: INVITE_TYPE }).catch(() => undefined);
+        const sync = ctx.get("places")?.syncOf(city) ?? (city === config.city ? ctx.get("sync") : undefined);
+        await sync?.now({ to: city, type: "city/*" }).catch(() => undefined);
+      }
+    }
     const town = await keeper?.town?.();
-    return town?.did === city ? town : await readCity(ctx.store, city);
+    if (town?.did === city) return town;
+    if (typeof ctx.store.want === "function") {
+      void ctx.store.want({ to: city, type: ROLE_TYPE }).catch(() => undefined);
+      void ctx.store.want({ to: city, type: INVITE_TYPE }).catch(() => undefined);
+    }
+    return readCityLocal(ctx.store, city);
   }
   const add = (city: string): void => {
     if (city !== "" && !cities.includes(city)) cities.push(city);
@@ -257,7 +283,7 @@ export function apply(ctx: Context, config: Config): void {
       return;
     }
     let state = unit.init();
-    const slices = await Promise.all(unit.reads.map((q) => ctx.store.query(q).catch(() => [])));
+    const slices = await Promise.all(unit.reads.map((q) => localQuery(q).catch(() => [])));
     for (const recs of slices) {
       for (const r of recs) state = unit.apply(state, r);
     }
@@ -269,27 +295,31 @@ export function apply(ctx: Context, config: Config): void {
   const activeStatusSource: Source<ProjectionState> = projSlice ? projSlice.status : fallbackStatusCell;
 
   const primedSync = new Set<string>();
+  const wantBg = (q: RecordQuery): void => {
+    if (typeof ctx.store.want === "function") void ctx.store.want(q).catch(() => undefined);
+    else void ctx.store.query(q).catch(() => undefined);
+  };
   const primeCitySync = (targetCities: readonly string[], did: string | undefined): void => {
     const anySync = Boolean(ctx.get("sync") ?? ctx.get("places"));
     if (did && anySync && !primedSync.has(`by:${did}`)) {
       primedSync.add(`by:${did}`);
-      void ctx.store.query({ by: did, type: ROLE_TYPE, all: true }).catch(() => undefined);
+      wantBg({ by: did, type: ROLE_TYPE, all: true });
     }
     for (const c of targetCities) {
       if (c === "") continue;
       const hasCitySync = Boolean(ctx.get("places")?.syncOf(c) ?? (c === config.city ? ctx.get("sync") : undefined));
       if (!primedSync.has(`city:${c}`)) {
         if (hasCitySync) primedSync.add(`city:${c}`);
-        void ctx.store.query({ by: c, to: c, type: CITY_CARD_TYPE, key: CITY_CARD_KEY }).catch(() => undefined);
-        void ctx.store.query({ to: c, type: ROLE_TYPE, all: true }).catch(() => undefined);
-        void ctx.store.query({ to: c, type: INVITE_TYPE, all: true }).catch(() => undefined);
-        void ctx.store.query({ to: c, type: "site/card" }).catch(() => undefined);
-        void ctx.store.query({ by: c, to: c, type: LINK_TYPE }).catch(() => undefined);
+        wantBg({ by: c, to: c, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
+        wantBg({ to: c, type: ROLE_TYPE, all: true });
+        wantBg({ to: c, type: INVITE_TYPE, all: true });
+        wantBg({ to: c, type: "site/card" });
+        wantBg({ by: c, to: c, type: LINK_TYPE });
       }
       if (did && !primedSync.has(`me:${c}:${did}`)) {
         if (hasCitySync) primedSync.add(`me:${c}:${did}`);
-        void ctx.store.query({ by: did, to: c, type: GARDEN_NAME }).catch(() => undefined);
-        void ctx.store.query({ by: did, to: c, type: "site/card", key: "card" }).catch(() => undefined);
+        wantBg({ by: did, to: c, type: GARDEN_NAME });
+        wantBg({ by: did, to: c, type: "site/card", key: "card" });
       }
     }
   };
@@ -315,7 +345,7 @@ export function apply(ctx: Context, config: Config): void {
     if (did) {
       let droppedHeld = false;
       for (const c of [...activeHeld.keys()]) {
-        if (folded.cities.get(c)?.residents.has(did)) {
+        if (!ui.asking.has(c) && folded.cities.get(c)?.residents.has(did)) {
           activeHeld.delete(c);
           held.delete(c);
           droppedHeld = true;
@@ -396,7 +426,7 @@ export function apply(ctx: Context, config: Config): void {
     const cached = activeFoldSource.getSnapshot().siteNames.get(`${city}\u0000${did}`);
     if (cached !== undefined && cached !== "") return cached;
     try {
-      return (await readSite(ctx.store, city, did)).card?.body.name ?? "";
+      return (await readSite(localStore, city, did)).card?.body.name ?? "";
     } catch {
       return "";
     }
@@ -404,7 +434,7 @@ export function apply(ctx: Context, config: Config): void {
 
   async function residenceOf(city: string, town: City, did: string): Promise<{ from: number | undefined; until: number | undefined }> {
     const invitations: CityInvitation[] = [];
-    for (const r of await ctx.store.query({ to: city, type: INVITE_TYPE })) {
+    for (const r of await localQuery({ to: city, type: INVITE_TYPE })) {
       const hash = r.body && parseInviteBody(r.body);
       if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
     }
@@ -437,7 +467,7 @@ export function apply(ctx: Context, config: Config): void {
     if (!did) return;
     if (!inv) {
       const foldedAdmit = activeFoldSource.getSnapshot().cities.get(city)?.card?.admit;
-      const admit = foldedAdmit ?? (await readCityCard(ctx.store, city).catch(() => undefined))?.admit;
+      const admit = foldedAdmit ?? (await readCityCardLocal(ctx.store, city).catch(() => undefined))?.admit;
       if (admit !== "open") return;
     }
     const sync = ctx.get("places")?.syncOf(city) ?? (city === config.city ? ctx.get("sync") : undefined);
@@ -452,7 +482,7 @@ export function apply(ctx: Context, config: Config): void {
   async function join(city: string, inv: Invitation | undefined, note?: string): Promise<void> {
     const cleanNote = inv ? "" : (note?.trim().slice(0, 200) ?? "");
     for (let attempt = 0; attempt < 2; attempt++) {
-      const town = await townOf(city);
+      const town = await townOf(city, attempt > 0);
       const did = me() ?? "";
       if (town.state.residents.has(did) || (!inv && waitsIn(town, did))) return;
       const latest = town.chain.at(-1)?.cid;
@@ -482,8 +512,8 @@ export function apply(ctx: Context, config: Config): void {
       await waitForAdmission(city, inv);
     } finally {
       asking.delete(city);
+      await ensureReady().catch(() => undefined);
     }
-    await ensureReady();
   }
 
   function standingIn(town: City, did: string): Standing {
@@ -545,7 +575,7 @@ export function apply(ctx: Context, config: Config): void {
     const foldedAdmit = activeFoldSource.getSnapshot().cities.get(target)?.card?.admit;
     if (foldedAdmit !== undefined) return foldedAdmit;
     try {
-      const card = await readCityCard(ctx.store, target);
+      const card = await readCityCardLocal(ctx.store, target);
       return card?.admit === "open" ? "open" : "manual";
     } catch {
       return "manual";
@@ -583,7 +613,7 @@ export function apply(ctx: Context, config: Config): void {
     const did = me();
     if (!did) return;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const town = await townOf(city);
+      const town = await townOf(city, attempt > 0);
       if (!town.state.residents.has(did)) return;
       const latest = town.chain.at(-1)?.cid;
       const body: ValueMap = { who: did, kind: "resident", ok: false };

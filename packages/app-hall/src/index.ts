@@ -259,7 +259,9 @@ export function apply(ctx: Context): void {
 
   const count = async (): Promise<CountedState> => {
     const who = me();
-    const folded = recordsSrc ? await recordsSrc.settled() : foldHallRecords(await store.query({ all: true }));
+    const folded = recordsSrc
+      ? await recordsSrc.settled()
+      : foldHallRecords(typeof store.localQuery === "function" ? await store.localQuery({ all: true }) : await store.query({ all: true }));
     const refused = store.refused();
     const newest = signedBy(folded, who, SIGNED_SHOWN);
     const byCity = folded.byCity;

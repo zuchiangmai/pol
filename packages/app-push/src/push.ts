@@ -1,5 +1,5 @@
-import { cell, derive, keepFields, keepSame, type Source, sameData } from "@pol/app-kit";
-import { type City, readCity } from "@pol/contract/city";
+import { cell, derive, keepFields, keepSame, localReady, type Source, sameData } from "@pol/app-kit";
+import { type City, readCityLocal } from "@pol/contract/city";
 import {
   type Audience,
   appId,
@@ -88,7 +88,12 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   const me = (): string | undefined => ctx.get("keys")?.did();
   const townOf = async (): Promise<City> => {
     const kept = await ctx.get("city")?.town?.();
-    return kept?.did === city ? kept : await readCity(ctx.store, city);
+    if (kept?.did === city) return kept;
+    if (typeof ctx.store.want === "function") {
+      void ctx.store.want({ to: city, type: "city/role" }).catch(() => undefined);
+      void ctx.store.want({ to: city, type: "city/invite" }).catch(() => undefined);
+    }
+    return readCityLocal(ctx.store, city);
   };
   const readServices = (): readonly string[] =>
     ((ctx.services ?? ctx.get("services"))?.list() ?? []).filter((x) => x.active !== undefined).map((x) => x.name);
@@ -133,13 +138,17 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       return;
     }
     if (appsUnit) {
-      await appsUnit.settled();
+      await localReady(appsUnit);
       appsFoldCell.set(appsUnit.getSnapshot());
       appsStatusCell.set(appsUnit.status.getSnapshot());
       return;
     }
     let state = unit.init();
-    const slices = await Promise.all(unit.reads.map((q) => ctx.store.query(q)));
+    const readRecs = (q: (typeof unit.reads)[number]) => {
+      if (typeof ctx.store.want === "function") void ctx.store.want(q).catch(() => undefined);
+      return typeof ctx.store.localQuery === "function" ? ctx.store.localQuery(q) : ctx.store.query(q);
+    };
+    const slices = await Promise.all(unit.reads.map((q) => readRecs(q)));
     for (const recs of slices) {
       for (const r of recs) state = unit.apply(state, r);
     }

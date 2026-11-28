@@ -107,15 +107,23 @@ export function fake(shape: Shape = {}): Fake {
     store,
     projections: {
       register(unit: { readonly key: string }) {
+        const isListings = unit.key.startsWith("listings:");
+        const snap = isListings ? Object.assign([], { market: marketFor(unit.key.replace(/^listings:/, "")) }) : [];
+        const status =
+          isListings && shape.loading
+            ? { ready: false }
+            : isListings && shape.error !== undefined
+              ? { ready: true, error: shape.error }
+              : { ready: true };
         return {
-          getSnapshot: () => [],
+          getSnapshot: () => snap,
           subscribe: () => () => {},
-          status: { getSnapshot: () => ({ ready: true }), subscribe: () => () => {} },
+          status: { getSnapshot: () => status, subscribe: () => () => {} },
           settled() {
-            if (unit.key.startsWith("listings:")) {
+            if (isListings) {
               if (shape.loading) return new Promise(() => {});
               if (shape.error !== undefined) return Promise.reject(new Error(shape.error));
-              return Promise.resolve(Object.assign([], { market: marketFor(unit.key.replace(/^listings:/, "")) }));
+              return Promise.resolve(snap);
             }
             return Promise.resolve([]);
           },

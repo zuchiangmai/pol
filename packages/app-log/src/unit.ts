@@ -34,6 +34,7 @@ export function logRecordsUnit(settleMs: number): Unit<LogFoldState, readonly Lo
     key: "app-log.book",
     reads: [{ all: true }],
     version: 1,
+    localOnly: true,
     settleMs,
     localOnly: true,
     init: () => EMPTY_STATE,

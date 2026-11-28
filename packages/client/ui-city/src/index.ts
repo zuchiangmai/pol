@@ -20,9 +20,10 @@
 // cities' sites (fetch), this site's storage, and loading the page again at
 // another city's address.
 
+import { localReady } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
-import { readCity, readCityName } from "@pol/contract/city";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, readCityCardLocal, readCityLocal } from "@pol/contract/city";
 import type { CityStanding } from "@pol/contract/places";
 import type { ProjectionSource } from "@pol/contract/projection";
 import type { CityService, KeyService, RecordClient, SyncService } from "@pol/device";
@@ -30,7 +31,7 @@ import type { PlacesService } from "@pol/places";
 import { type CityNow, type SlotScopeAdapter, type StandardSourceBinding, sourceOf } from "@pol/ui";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
-import { cameFrom, cityAtSite, knownCities, originOf, readCityAbout, readCityAdmit, readCityTagline, searchCities } from "./cities.ts";
+import { cameFrom, cityAtSite, knownCities, originOf, searchCities } from "./cities.ts";
 import * as client from "./client/index.ts";
 import type { CityModel } from "./model.ts";
 import { renderArea } from "./scope.tsx";
@@ -254,12 +255,12 @@ export class UiCityService extends Service {
       const did = (ctx.get("keys") as KeyService | undefined)?.did();
       if (did === undefined) return undefined;
       if (rolesSrc) {
-        const folded = await rolesSrc.settled();
+        const folded = await localReady(rolesSrc);
         return [...(folded.state.roles.get(did) ?? [])].sort().join(" ");
       }
       const kept = await (ctx.get("city", false) as CityService | undefined)?.town?.();
       const store = ctx.get("store") as RecordClient | undefined;
-      const town = kept?.did === city ? kept : store && (await readCity(store, city));
+      const town = kept?.did === city ? kept : store && (await readCityLocal(store, city));
       return town && [...(town.state.roles.get(did) ?? [])].sort().join(" ");
     };
     const readStanding = async (): Promise<void> => {
@@ -340,15 +341,19 @@ export class UiCityService extends Service {
 
     // The city's name and description as the city signed them (pol/city), checked on this device. Where they are
     // not what the host said, the signed ones are what the shell shows from now on, and what this device keeps.
+    let wantedCard = false;
     const confirm = async (): Promise<void> => {
       const store = ctx.get("store") as RecordClient | undefined;
       if (!store || city === "") return;
-      const [signed, said, line, admit] = await Promise.all([
-        readCityName(store, city),
-        readCityAbout(store, city),
-        readCityTagline(store, city),
-        readCityAdmit(store, city),
-      ]);
+      const card = await readCityCardLocal(store, city);
+      if (!wantedCard && typeof store.want === "function") {
+        wantedCard = true;
+        void store.want({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY }).catch(() => undefined);
+      }
+      const signed = card?.name !== undefined && card.name !== "" ? card.name : undefined;
+      const said = card ? (card.about?.trim() ?? "") : undefined;
+      const line = card ? (card.tagline?.trim() ?? "") : undefined;
+      const admit: "open" | "manual" = card?.admit === "open" ? "open" : "manual";
       const name = signed ?? m.shown;
       const about = said ?? m.about;
       const taglineNow = line ?? m.tagline;
@@ -372,6 +377,11 @@ export class UiCityService extends Service {
         // no storage: read again next time
       }
     };
+    ctx.on("store/batch", (headers) => {
+      if (headers.some((h) => h.to === city && h.by === city && h.type === CITY_CARD_TYPE)) {
+        void confirm().catch((err: unknown) => ctx.logger("city").warn(err));
+      }
+    });
     void confirm().catch((err: unknown) => ctx.logger("city").warn(err));
   }
 }

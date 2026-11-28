@@ -1,10 +1,10 @@
 import { cell, derive, keepFields, localReady, readSite, sameData } from "@pol/app-kit";
 import type { AppStatus, Shipped as ShippedRow } from "@pol/apps";
-import { type City, readCity } from "@pol/contract/city";
+import { type City, readCityLocal } from "@pol/contract/city";
 import { DEFAULT_TYPE, DESK_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
-import { cityState, hasRole, isValueMap } from "@pol/zu";
+import { cityState, hasRole, INVITE_TYPE, isValueMap, ROLE_TYPE } from "@pol/zu";
 import type { Context } from "cordis";
 import { optionalOf, readShipped, type Shipped } from "./catalog.ts";
 import { type Cities, type Device, type LinkOpen, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
@@ -200,10 +200,13 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     const syncSlice = (): void => {
       if (!live || citiesCell.getSnapshot().shown !== city) return;
       const snap = src.getSnapshot();
-      if (!("market" in sliceRecordsCell.getSnapshot()) || "market" in snap) {
+      const prev = sliceRecordsCell.getSnapshot();
+      const changed = "market" in snap || "market" in prev || prev.length !== snap.length || prev.some((r, i) => r !== snap[i]);
+      if (!("market" in prev) || "market" in snap) {
         setSliceRecords(snap);
       }
       sliceStatusCell.set(keepFields(sliceStatusCell.getSnapshot(), src.status.getSnapshot()));
+      if (changed && sideCell.getSnapshot().read && !reading) reread();
     };
     boundStops = [src.subscribe(syncSlice), src.status.subscribe(syncSlice)];
     syncSlice();
@@ -301,10 +304,22 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
   async function namesOf(city: string, listings: readonly Listing[]): Promise<ReadonlyMap<string, string>> {
     const publishers = [...new Set(listings.map((l) => l.publisher).filter((p) => p !== POL))];
+    const siteStore =
+      typeof ctx.store.localQuery === "function"
+        ? {
+            query: (q: Parameters<typeof ctx.store.query>[0]) => {
+              if (typeof ctx.store.want === "function") void ctx.store.want(q).catch(() => undefined);
+              return ctx.store.localQuery(q);
+            },
+            write: (input: Parameters<typeof ctx.store.write>[0]) => ctx.store.write(input),
+            remove: (input: Parameters<typeof ctx.store.remove>[0]) => ctx.store.remove(input),
+            verify: (header: Parameters<typeof ctx.store.verify>[0]) => ctx.store.verify(header),
+          }
+        : ctx.store;
     const got = await Promise.all(
       publishers.map(async (did) => {
         try {
-          const site = await readSite(ctx.store, city, did);
+          const site = await readSite(siteStore, city, did);
           return [did, site.card?.body.name.trim() ?? ""] as const;
         } catch {
           return [did, ""] as const;
@@ -317,7 +332,12 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   async function townOf(city: string): Promise<City> {
     const keeper = ctx.get("places")?.cityOf(city) ?? (city === home ? ctx.get("city") : undefined);
     const kept = await keeper?.town?.();
-    return kept?.did === city ? kept : await readCity(ctx.store, city);
+    if (kept?.did === city) return kept;
+    if (typeof ctx.store.want === "function") {
+      void ctx.store.want({ to: city, type: ROLE_TYPE }).catch(() => undefined);
+      void ctx.store.want({ to: city, type: INVITE_TYPE }).catch(() => undefined);
+    }
+    return readCityLocal(ctx.store, city);
   }
 
   let watchedCity = "";
@@ -352,10 +372,14 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     city: string,
     src: ProjectionSource<readonly HeldRecord[]> | undefined,
   ): Promise<readonly HeldRecord[]> => {
-    if (src) return src.settled();
+    if (src) return localReady(src);
     const unit = workshopListingsUnit(city);
     let state = unit.init();
-    for (const r of await ctx.store.query({ to: city, type: "app/*" })) state = unit.apply(state, r);
+    const recs =
+      typeof ctx.store.localQuery === "function"
+        ? await ctx.store.localQuery({ to: city, type: "app/*" })
+        : await ctx.store.query({ to: city, type: "app/*" });
+    for (const r of recs) state = unit.apply(state, r);
     return unit.view(state);
   };
 
@@ -562,8 +586,19 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       }
       if (!live) return { status: "missing" };
       if (hasNow()) return { status: "installed" };
-      const all = market.getSnapshot().listings;
-      const found = id ? listing(id) : (all.find((l) => l.publisher === POL && l.name === name) ?? singleNamed(all, name));
+      let all = market.getSnapshot().listings;
+      let found = id ? listing(id) : (all.find((l) => l.publisher === POL && l.name === name) ?? singleNamed(all, name));
+      if (!found) {
+        const src = listingsByCity.get(shown);
+        if (src?.status.getSnapshot().syncing) {
+          await src.settled().catch(() => undefined);
+          await read(false);
+          if (!live) return { status: "missing" };
+          if (hasNow()) return { status: "installed" };
+          all = market.getSnapshot().listings;
+          found = id ? listing(id) : (all.find((l) => l.publisher === POL && l.name === name) ?? singleNamed(all, name));
+        }
+      }
       if (!found) {
         return shown === home && shippedCell.getSnapshot().unreachable ? { status: "unreachable" } : { status: "missing" };
       }
