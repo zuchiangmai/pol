@@ -768,11 +768,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
 
     async ticket(e) {
       fresh(e);
-      // Signed now and never written: the QR carries it (zumind 0142: no dialog). It is no write, so the store asks no
-      // one for an identity: it is said here that one is needed.
-      const who = me();
-      if (who === "") throw new Error("请先登录");
-      return mintTicket((input, body) => ctx.keys.sign(input, body), who, e.polis, e.id, now());
+      return mintTicket((input, body) => ctx.keys.sign(input, body), me(), e.polis, e.id, now());
     },
     async readTicket(e, code) {
       return verifyTicket(code, { city: e.polis, event: e.id, now: now() }, (header) => ctx.store.verify(header));

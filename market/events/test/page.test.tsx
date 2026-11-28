@@ -175,14 +175,14 @@ async function open(sub: string, events: readonly Ev[], over: Partial<Setting> =
     },
   });
   drawn = page;
-  await shown(page.box, ".ev-appbar");
+  await shown(page.box, ".v2bar");
   await settle();
   return page;
 }
 
 test("the home page opens on the community calendar, before the person's own events; V0.2's cards", async () => {
   const { box, asked, snap } = await open("", [ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
-  expect(box.querySelector(".ev-appbar h1")?.textContent).toBe("events");
+  expect(box.querySelector(".v2bar h1")?.textContent).toBe("events");
   // The community calendar comes first and is open: every public event that is on the calendar.
   const tabs = [...box.querySelectorAll(".ev-tabs button")];
   expect(tabs.map((b) => [b.textContent, b.getAttribute("aria-selected")])).toEqual([
@@ -467,7 +467,7 @@ test("someone with no identity sees the city's calendar and an event's public pa
   const page = await open(TEA, [tea], { me: "" });
   await shown(page.box, ".ev-page");
   expect(page.box.querySelector(".ev-page")?.textContent).toContain("茶会");
-  (page.box.querySelector('.ev-appbar [aria-label="邀请"]') as HTMLButtonElement).click();
+  (page.box.querySelector('.v2bar [aria-label="邀请"]') as HTMLButtonElement).click();
   await shown(document, ".ui-sheet");
   const sheet = document.querySelector(".ui-sheet")?.textContent ?? "";
   expect(sheet).toContain(`http://localhost:3000/events/${TEA}`);
@@ -736,10 +736,11 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   expect(day.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
   expect(day.box.querySelector(".ev-overview")?.textContent).toContain("主办");
 
-  // Entering checkin or edit with ?from=manage points the back link back to manage.
   const checkin = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
-  expect(checkin.box.querySelector(".ev-back")?.getAttribute("href")).toBe(`/events/${READING}/manage`);
-  expect(checkin.box.querySelector(".ev-back")?.getAttribute("aria-label")).toBe("返回管理");
+  const backBtn = checkin.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;
+  expect(backBtn?.getAttribute("aria-label")).toBe("返回管理");
+  backBtn?.click();
+  expect(checkin.went).toEqual([`/events/${READING}/manage`]);
 }, 30_000);
 
 test("the public page lifts materials above the description during the event, and lifts recap, materials and echo above it once over", async () => {

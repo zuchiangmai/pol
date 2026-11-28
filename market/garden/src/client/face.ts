@@ -6,8 +6,85 @@
 // exhibition stroll state, and the phone keyboard offset.
 
 import type { Source } from "@pol/app-kit";
-import type { MainProps } from "@pol/ui";
+import type { MainProps, SourceHook } from "@pol/ui";
+import { defineStore } from "@pol/ui/helpers";
+import { useMemo, useState } from "react";
 import type { Draft, FileRef, Garden, GardenModel, SiteFile } from "../model.ts";
+
+interface GardenUiState {
+  studioMode: "write" | "web";
+  hallQuery: string;
+  stylingOpen: boolean;
+  phonePreview: boolean;
+  showPrompt: boolean;
+}
+
+interface GardenUiActions {
+  readonly setStudioMode: (mode: "write" | "web") => void;
+  readonly setHallQuery: (query: string) => void;
+  readonly setStylingOpen: (open: boolean) => void;
+  readonly setPhonePreview: (phone: boolean) => void;
+  readonly setShowPrompt: (show: boolean) => void;
+}
+
+const DEFAULT_GARDEN_UI: GardenUiState = {
+  studioMode: "write",
+  hallQuery: "",
+  stylingOpen: false,
+  phonePreview: false,
+  showPrompt: false,
+};
+
+const fallbackGardenStore: SourceHook<GardenUiState> = (pick) => pick(DEFAULT_GARDEN_UI);
+
+export const gardenUiStore = () =>
+  defineStore({
+    init: (): GardenUiState => ({ ...DEFAULT_GARDEN_UI }),
+    actions: {
+      setStudioMode(state, mode: "write" | "web") {
+        state.studioMode = mode;
+      },
+      setHallQuery(state, query: string) {
+        state.hallQuery = query;
+      },
+      setStylingOpen(state, open: boolean) {
+        state.stylingOpen = open;
+      },
+      setPhonePreview(state, phone: boolean) {
+        state.phonePreview = phone;
+      },
+      setShowPrompt(state, show: boolean) {
+        state.showPrompt = show;
+      },
+    },
+  });
+
+interface GardenStoreProps {
+  readonly useStore?: SourceHook<GardenUiState>;
+  readonly actions?: GardenUiActions;
+}
+
+export function useGardenUi(
+  useStore?: SourceHook<GardenUiState>,
+  actions?: GardenUiActions,
+): { readonly ui: GardenUiState; readonly uiActions: GardenUiActions } {
+  const [local, setLocal] = useState<GardenUiState>(DEFAULT_GARDEN_UI);
+  const localActions = useMemo<GardenUiActions>(
+    () => ({
+      setStudioMode: (studioMode) => setLocal((s) => ({ ...s, studioMode })),
+      setHallQuery: (hallQuery) => setLocal((s) => ({ ...s, hallQuery })),
+      setStylingOpen: (stylingOpen) => setLocal((s) => ({ ...s, stylingOpen })),
+      setPhonePreview: (phonePreview) => setLocal((s) => ({ ...s, phonePreview })),
+      setShowPrompt: (showPrompt) => setLocal((s) => ({ ...s, showPrompt })),
+    }),
+    [],
+  );
+  const stored = (useStore ?? fallbackGardenStore)((s) => s);
+  if (useStore && actions) {
+    return { ui: stored, uiActions: actions };
+  }
+  return { ui: local, uiActions: localActions };
+}
 
 /** A translate function, as a registration's `locale` gives one. */
 export type T = (key: string, params?: Record<string, unknown>) => string;
@@ -114,7 +191,7 @@ export interface GardenFace extends Actions {
   readonly mac: boolean;
 }
 
-export type GardenProps = MainProps<GardenFace, "garden">;
+export type GardenProps = MainProps<GardenFace, "garden"> & GardenStoreProps;
 
 /** A sheet or confirmation dialog the page is asked to open, and what it answers with. */
 export type SheetAsk =
@@ -136,6 +213,9 @@ export interface Env {
   readonly face: Omit<GardenFace, "hooks">;
   readonly g: Garden;
   readonly draft: Draft;
+  readonly appTitle: string;
+  readonly ui: GardenUiState;
+  readonly uiActions: GardenUiActions;
   readonly city: { readonly did: string; readonly name: string };
   /** The city has closed (zumind 0184): it is only viewed, and nothing is published to it. */
   readonly closed: boolean;

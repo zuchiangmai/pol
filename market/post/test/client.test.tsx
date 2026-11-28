@@ -125,9 +125,23 @@ test("post interface plugin registers into main when model arrives and unregiste
 
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
+  expect(frame.box.querySelector(".v2bar")).not.toBeNull();
+  expect(frame.box.querySelector("[data-home]")).toBeNull();
   expect(frame.box.textContent).toContain("Drafts");
   expect(frame.box.textContent).toContain("Composer");
   expect(frame.box.textContent).toContain("Write");
+
+  const queueTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent === "Queue") as HTMLButtonElement;
+  queueTab.click();
+  await vi.waitFor(() => expect(queueTab.getAttribute("aria-selected")).toBe("true"));
+  frame.open("other");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
+  frame.open("post");
+  await vi.waitFor(() =>
+    expect([...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent === "Queue")?.getAttribute("aria-selected")).toBe(
+      "true",
+    ),
+  );
 
   // Unload app fiber: registration disappears from `main`.
   await app.dispose();

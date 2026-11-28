@@ -7,7 +7,7 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Editor } from "./editor.tsx";
-import type { Answer, Ask, Env, GardenProps, SheetAsk } from "./face.ts";
+import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGardenUi } from "./face.ts";
 import { Hall } from "./hall.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { Sheets } from "./sheets.tsx";
@@ -18,11 +18,13 @@ import "./themes.css";
 import "./garden.css";
 
 export function GardenPage(props: GardenProps): ReactNode {
-  const { sub, t, go, toast, useDraft, useGarden, useCity, useFile, useKeyboard, leaveStroll, renderFactorySlot } = props;
+  const { sub, t, go, toast, useApps, useDraft, useGarden, useCity, useFile, useKeyboard, leaveStroll, renderFactorySlot } = props;
   const face = props;
   const draft = useDraft((d) => d);
   const g = useGarden((x) => x);
   const city = useCity((c) => c);
+  const appTitle = useApps((apps) => apps.find((a) => a.name === "garden")?.title ?? t("花园", { $ctx: "应用名：花园，一个人的网站" }));
+  const { ui, uiActions } = useGardenUi(props.useStore, props.actions);
   const [open, setOpen] = useState<{ readonly ask: SheetAsk; readonly done: (answer: Answer) => void } | null>(null);
   const ask: Ask = useCallback(
     (sheet) =>
@@ -60,6 +62,9 @@ export function GardenPage(props: GardenProps): ReactNode {
     face,
     g,
     draft,
+    appTitle,
+    ui,
+    uiActions,
     city: { did: city.did, name: city.name },
     closed,
     t,

@@ -13,7 +13,7 @@ import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { InsTheme, MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
-import { type PostFace, type PostNames, PostPage } from "./page.tsx";
+import { type PostFace, type PostNames, PostPage, postUiStore } from "./page.tsx";
 import { createPodSource, resolvedPodToSeedSegments, resolvePodEntryContent } from "./pod-bridge.ts";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 
@@ -202,5 +202,6 @@ export function apply(ctx: Context): void {
     },
   });
 
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "post", locale: "post", inject: face }, PostPage));
+  const store = postUiStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "post", locale: "post", store, inject: face }, PostPage));
 }

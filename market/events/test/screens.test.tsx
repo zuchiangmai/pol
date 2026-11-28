@@ -162,8 +162,8 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
 
 /** The sheets V0.2 made of HTML (os.sheet): held to their words and buttons. */
 const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
-  "sheet-invite": async () => (await screen(data.RUN, { act: click('.ev-appbar [aria-label="邀请"]') })).sheet,
-  "sheet-scan": async () => (await screen("", { act: click('.ev-appbar [aria-label="扫码"]') })).sheet,
+  "sheet-invite": async () => (await screen(data.RUN, { act: click('.v2bar [aria-label="邀请"]') })).sheet,
+  "sheet-scan": async () => (await screen("", { act: click('.v2bar [aria-label="扫码"]') })).sheet,
   "sheet-map": async () => (await screen(data.RUN, { act: click(".ev-map") })).sheet,
   "sheet-cover": async () => (await screen(`${data.READING}/edit`, { act: press("上传图片", () => document) })).sheet,
   "sheet-style": async () => (await screen(`${data.READING}/edit`, { act: press("换样式", () => document) })).sheet,

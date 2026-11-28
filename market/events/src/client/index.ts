@@ -20,7 +20,7 @@ import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { Ev, EventsModel, Picture } from "../model.ts";
-import type { Dump, EventsActions, EventsDevice, EventsFace, NameOf } from "./kit.ts";
+import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
 
 export const inject = ["slots", "model.events"];
@@ -262,7 +262,8 @@ export function apply(ctx: Context): void {
     latest: (id): Ev | undefined => model.sources.events.getSnapshot().world.get(id),
   };
   const face: EventsFace = { hooks: { events: model.sources.events, names: namesOf(ctx), clock: minute(ctx) }, ...actions, ...device };
+  const store = eventsUiStore();
   ctx.slots.inject("main", () =>
-    ctx.slots.register({ name: "main", key: "events", locale: "events", children: PLACES, inject: () => face }, EventsPage),
+    ctx.slots.register({ name: "main", key: "events", locale: "events", store, children: PLACES, inject: () => face }, EventsPage),
   );
 }
