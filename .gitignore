@@ -6,3 +6,4 @@ coverage/
 .dev-data/
 .dev-data-plc/
 apps/web/public/market/
+.specstory/
