@@ -13,7 +13,7 @@ import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { UiService } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
-import { signalled } from "../src/tile.ts";
+import { signalled, tileSignalOf } from "../src/tile.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -45,6 +45,8 @@ test("a count that is no count is none, a long line is cut, and saying the same 
   const was = signalled(undefined, { unread: true });
   expect(signalled(was, { waiting: 5, label: "待办" })).toEqual({ waiting: 5, label: "待办", unread: true });
   expect(signalled(was, { unread: false })).toEqual({ waiting: 0, label: "", unread: false });
+  expect(tileSignalOf({ waiting: 4, label: "待办", unread: true })).toEqual({ waiting: 4, label: "待办", unread: true });
+  expect(tileSignalOf({ waiting: -1, label: "忽略", unread: false })).toEqual({ waiting: 0, label: "", unread: false });
 });
 
 test("an app whose model has a tile says on it what the model says, told to whoever watches; unloaded, it says nothing", async () => {
@@ -97,4 +99,40 @@ test("an app's tile is not read until something watches it, and is let go when n
 
   root.ui.tile("events").subscribe(() => {});
   expect(root.ui.tile("events").getSnapshot()).toEqual({ waiting: 3, label: "3 人待审批", unread: false });
+});
+
+test("updating one watched app tile notifies its own subscriber once without waking sibling tile subscribers", async () => {
+  const saidA = cell<Tile>({ waiting: 1, label: "初值" });
+  const saidB = cell<Tile>({ waiting: 2, label: "两项" });
+  await root.plugin(
+    guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("alpha", { sources: {}, tile: saidA }) }, "alpha"),
+  );
+  await root.plugin(
+    guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("beta", { sources: {}, tile: saidB }) }, "beta"),
+  );
+
+  let wakesA = 0;
+  let wakesB = 0;
+  const stopA = root.ui.tile("alpha").subscribe(() => {
+    wakesA += 1;
+  });
+  const stopB = root.ui.tile("beta").subscribe(() => {
+    wakesB += 1;
+  });
+  const snapB = root.ui.tile("beta").getSnapshot();
+  wakesA = 0;
+  wakesB = 0;
+
+  saidA.set({ waiting: 4, label: "待办", unread: true });
+
+  expect(root.ui.tile("alpha").getSnapshot()).toEqual({ waiting: 4, label: "待办", unread: true });
+  expect(wakesA).toBe(1);
+  expect(wakesB).toBe(0);
+  expect(root.ui.tile("beta").getSnapshot()).toBe(snapB);
+
+  saidA.set({ waiting: 4, label: "待办", unread: true });
+  expect(wakesA).toBe(1);
+
+  stopA();
+  stopB();
 });

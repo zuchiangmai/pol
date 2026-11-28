@@ -10,7 +10,7 @@
 // the same reference while the reading is the same: a record that arrives
 // does not draw again every component on the page.
 
-import { cell, type Source } from "@pol/app-kit";
+import { type Cell, cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { appTitle } from "@pol/locale/words";
 import type { Context, Events } from "cordis";
@@ -96,21 +96,73 @@ export function standardSources(ctx: Context): {
   return { me, apps, link };
 }
 
+const MAX_IDLE_NAMES = 64;
+
+interface NameEntry {
+  readonly value: Cell<string>;
+  readonly source: Source<string>;
+  listeners: number;
+}
+
 /**
  * `useName(did)`: what a person is called (ctx.names), else the end of their DID. One source for each person asked
- * for, the same while it lives (dsh asks a keyed resolver for that), told when ctx.names says that person's name changed.
+ * for while mounted, refreshed on commit and when `names/changed` fires, and evicted once the last subscriber leaves.
  */
-export function namesOf(ctx: Context): (did: string) => Source<string> {
+export function namesOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) => Source<string> {
+  const limit = Math.max(1, maxIdle);
   const display = (did: string): string => (ctx.get("names", false) as NameFace | undefined)?.of(did) ?? shortName(did);
-  const sources = new Map<string, ReturnType<typeof cell<string>>>();
-  ctx.on("names/changed", (did) => sources.get(did)?.set(display(did)));
-  return (did) => {
-    let source = sources.get(did);
-    if (!source) {
-      source = cell(display(did));
-      sources.set(did, source);
+  const live = new Map<string, NameEntry>();
+  let idle = 0;
+  const trimIdle = (): void => {
+    if (idle <= limit) return;
+    for (const [key, entry] of live) {
+      if (entry.listeners === 0) {
+        live.delete(key);
+        idle -= 1;
+        if (idle <= limit) break;
+      }
     }
-    return source;
+  };
+  ctx.on("names/changed", (did) => {
+    const held = live.get(did);
+    if (held && held.listeners > 0) held.value.set(display(did));
+  });
+  return (did) => {
+    const existing = live.get(did);
+    if (existing) return existing.source;
+    const value = cell(display(did));
+    const entry: NameEntry = {
+      value,
+      listeners: 0,
+      source: {
+        getSnapshot: () => (live.get(did) ?? entry).value.getSnapshot(),
+        subscribe(listener) {
+          const active = live.get(did);
+          if (active && active !== entry) return active.source.subscribe(listener);
+          if (entry.listeners === 0) {
+            if (active === entry) idle -= 1;
+            else live.set(did, entry);
+          }
+          entry.listeners += 1;
+          const off = value.subscribe(listener);
+          value.set(display(did));
+          let done = false;
+          return () => {
+            if (done) return;
+            done = true;
+            off();
+            entry.listeners -= 1;
+            if (entry.listeners === 0 && live.get(did) === entry) {
+              live.delete(did);
+            }
+          };
+        },
+      },
+    };
+    live.set(did, entry);
+    idle += 1;
+    trimIdle();
+    return entry.source;
   };
 }
 
