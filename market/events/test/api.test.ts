@@ -118,7 +118,7 @@ test("signing up: going at once, or waiting for a host when it asks; a host's no
   expect(device.kept.size).toBeGreaterThan(0);
 });
 
-test("a sign-up after it began does not count, a full event takes no more, a cancelled one none", async () => {
+test("a sign-up while live counts, after it ended does not, a full event takes no more, a cancelled one none", async () => {
   const device = start(events, { me: GUEST, residents: [HOST, GUEST], now: NOW });
   device.office("coordinator", [HOST]);
   device.seed(HOST, { type: "ev/event", key: "full", to: CITY, at: NOW - 60_000, body: body("茶会", { cap: 1 }) });
@@ -133,23 +133,74 @@ test("a sign-up after it began does not count, a full event takes no more, a can
   device.seed("did:zu:late", { type: "ev/join", key: `${HOST}~begun`, to: CITY, at: NOW - 1000, body: {} });
   device.seed(HOST, {
     type: "ev/event",
+    key: "done",
+    to: CITY,
+    at: NOW - 3 * HOUR,
+    body: body("昨晚", { start: NOW - 2 * HOUR, end: NOW - HOUR }),
+  });
+  device.seed("did:zu:after", { type: "ev/join", key: `${HOST}~done`, to: CITY, at: NOW - 1000, body: {} });
+  device.seed(HOST, {
+    type: "ev/event",
     key: "off",
     to: CITY,
     at: NOW - 60_000,
     body: body("取消了", { state: "cancelled", cancelled: true }),
   });
-  // A sign-up past the cap, signed somewhere that did not check, is not taken either.
   device.seed("did:zu:third", { type: "ev/join", key: `${HOST}~full`, to: CITY, at: NOW - 20_000, body: {} });
   const api = await modelOn(device);
 
   const full = one(api, `${HOST}~full`);
   expect([...full.going.keys()]).toEqual(["did:zu:early"]);
   await expect(api.join(full)).rejects.toThrow("名单已满");
-  expect(one(api, `${HOST}~begun`).people.size).toBe(0);
-  await expect(api.join(one(api, `${HOST}~begun`))).rejects.toThrow("报名已截止");
+  expect([...one(api, `${HOST}~begun`).going.keys()]).toEqual(["did:zu:late"]);
+  await api.join(one(api, `${HOST}~begun`));
+  expect(one(api, `${HOST}~begun`).going.has(GUEST)).toBe(true);
+  expect(one(api, `${HOST}~done`).people.size).toBe(0);
+  await expect(api.join(one(api, `${HOST}~done`))).rejects.toThrow("活动已结束");
   expect(one(api, `${HOST}~off`).state).toBe("cancelled");
   await expect(api.join(one(api, `${HOST}~off`))).rejects.toThrow("活动已取消");
-  expect(device.records("ev/join").filter((r) => r.header.by === GUEST)).toHaveLength(0);
+  expect(device.records("ev/join").filter((r) => r.header.by === GUEST)).toHaveLength(1);
+});
+
+test("self check-in by venue QR works offline without host confirmation and rejects wrong codes or unapproved guests", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST], now: NOW });
+  const api = await modelOn(device);
+  const id = await api.create({
+    title: "开放分享",
+    place: "大厅",
+    about: "",
+    start: NOW - HOUR,
+    end: NOW + HOUR,
+    checkin: "self",
+  });
+  const created = one(api, id);
+  expect(created.checkin).toBe("self");
+  expect(created.checkinCode).not.toBe("");
+
+  device.as(GUEST);
+  device.online(false);
+  await expect(api.selfCheckIn(one(api, id), "wrong-code")).rejects.toThrow("签到二维码无效");
+  await api.selfCheckIn(one(api, id), created.checkinCode);
+  const checked = one(api, id).people.get(GUEST);
+  expect(checked).toMatchObject({ status: "checked", kind: "self" });
+  expect(one(api, id).here.get(GUEST)?.pending).toBe(true);
+  device.online(true);
+  await device.settle();
+  expect(one(api, id).here.get(GUEST)?.pending).toBe(false);
+
+  device.as(HOST, ["coordinator"]);
+  const gatedId = await api.create({
+    title: "闭门讨论",
+    place: "小厅",
+    about: "",
+    start: NOW - HOUR,
+    end: NOW + HOUR,
+    approve: true,
+    checkin: "self",
+  });
+  const gated = one(api, gatedId);
+  device.as(GUEST);
+  await expect(api.selfCheckIn(gated, gated.checkinCode)).rejects.toThrow("需要主办审批通过后才能签到");
 });
 
 test("a sign-up written with no way to the city counts at once and says it waits", async () => {

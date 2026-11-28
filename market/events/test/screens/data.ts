@@ -117,6 +117,8 @@ export function ev(id: string, host: string, title: string, start: number, over:
     hostLog: [{ at: Number.NEGATIVE_INFINITY, id, by: host, hosts: [host] }],
     plan: null,
     approve: false,
+    checkin: "off",
+    checkinCode: "",
     tags: [],
     people: new Map(),
     checked: new Map(),

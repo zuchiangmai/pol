@@ -9,6 +9,7 @@ import { STATUS } from "../parts.tsx";
 /* 签到方式；旧的签收算手动（和 lib/ev.ts 的 tally 一样） */
 export const KIND = (t: T): Readonly<Record<string, string>> => ({
   scan: t("扫码"),
+  self: t("自助", { $ctx: "签到方式：来宾扫现场二维码自助签到" }),
   manual: t("手动", { $ctx: "名单：主办在名单里手动签的到" }),
   seen: t("手动", { $ctx: "名单：主办在名单里手动签的到" }),
 });

@@ -909,3 +909,7 @@ span.ev-sheet-meta { margin: 0; }
 .badge-at.sm { width: 96px; height: 108px; gap: 3px; }
 .badge-at.sm .badge-cap { font-size: 7.5px; padding: 0 3px; }
 .badge-at.sm .badge-cap b { font-size: 9.5px; }
+
+.ev-opt-subrow { padding-top: 8px; padding-bottom: 10px; }
+.ev-opt-mode-label { font-size: 13px; color: var(--muted); }
+.ev-self-checkin { max-width: 460px; margin: 0 auto; }

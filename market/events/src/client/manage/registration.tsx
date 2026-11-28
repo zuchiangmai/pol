@@ -11,9 +11,8 @@ const WAIT = 800;
 
 export function Registration({ k, e, run }: PageProps): ReactNode {
   const { t } = k;
-  const [v, setV] = useState<Opts>({ plan: e.plan, approve: e.approve, live: !!e.live });
-  /* 别处（另一位主办、另一台设备）改了：跟上 */
-  useEffect(() => setV({ plan: e.plan, approve: e.approve, live: !!e.live }), [e.plan, e.approve, e.live]);
+  const [v, setV] = useState<Opts>({ plan: e.plan, approve: e.approve, checkin: e.checkin, live: !!e.live });
+  useEffect(() => setV({ plan: e.plan, approve: e.approve, checkin: e.checkin, live: !!e.live }), [e.plan, e.approve, e.checkin, e.live]);
   const now = useRef({ e, run, k });
   now.current = { e, run, k };
   const pending = useRef<Opts | null>(null);
@@ -27,6 +26,7 @@ export function Registration({ k, e, run }: PageProps): ReactNode {
     const diff: { -readonly [K in keyof EvFields]: EvFields[K] } = {};
     if (next.plan !== e.plan) diff.plan = next.plan;
     if (next.approve !== e.approve) diff.approve = next.approve;
+    if ((next.checkin ?? "off") !== e.checkin) diff.checkin = next.checkin ?? "off";
     if (!!next.live !== !!e.live) diff.live = !!next.live;
     if (Object.keys(diff).length) run(() => k.a.edit(e, diff))();
   };
@@ -34,7 +34,7 @@ export function Registration({ k, e, run }: PageProps): ReactNode {
   flushRef.current = flush;
   useEffect(() => () => flushRef.current(), []);
   const save = (next: Opts): void => {
-    const quick = next.approve !== v.approve || !!next.live !== !!v.live;
+    const quick = next.approve !== v.approve || (next.checkin ?? "off") !== (v.checkin ?? "off") || !!next.live !== !!v.live;
     setV(next);
     pending.current = next;
     clearTimeout(timer.current);

@@ -188,8 +188,9 @@ export function foldBefore(city: CityView, r: Records): Folded {
 
     const lives = new Map<string, Life>();
     let going = 0;
+    const eventEnd = body.end > body.start ? body.end : body.start + 3 * 3_600_000;
     for (const x of acts) {
-      if (x.kind === "join" && x.at >= body.start) continue;
+      if (x.kind === "join" && x.at > eventEnd) continue;
       let p = lives.get(x.who);
       if (!p) {
         p = {
@@ -348,6 +349,8 @@ export function foldBefore(city: CityView, r: Records): Folded {
       hostLog: turns.map((t, i) => ({ at: t.at, id: i === 0 ? id : `${t.by}~${t.at}`, by: t.by, hosts: t.hosts })),
       plan: body.plan ?? null,
       approve: body.approve === true,
+      checkin: body.checkin ?? "off",
+      checkinCode: body.checkinCode ?? "",
       tags: [...(body.tags ?? [])],
       people,
       checked,

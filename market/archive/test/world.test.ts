@@ -497,3 +497,43 @@ test("events carry their tags onto ArcEvent so the archive material wall can fil
   const taggedChan = world().chans.get(idOf(`${HOST}~e-tagged`));
   expect(taggedChan?.ev?.tags).toEqual(["共居", "治理"]);
 });
+
+test("approved going visitors and self-checked-in visitors may add materials and files after an event, offline too", async () => {
+  const GOING = "did:zu:going-visitor";
+  const SELF = "did:zu:self-visitor";
+  const PENDING = "did:zu:pending-visitor";
+  const { device, model, world } = open(GOING, [], { offline: true, resident: false });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "e-self",
+    to: CITY,
+    at: now - 100_000_000,
+    body: { ...event, title: "自助签到场", checkin: "self", checkinCode: "venue-123" },
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "e-approve",
+    to: CITY,
+    at: now - 100_000_000,
+    body: { ...event, title: "需审批场", approve: true, approveSince: now - 99_000_000 },
+  });
+  device.seed(GOING, { type: "ev/join", key: `${HOST}~e1`, to: CITY, at: now - 90_000_000, body: {} });
+  device.seed(SELF, { type: "ev/checkin", key: `${HOST}~e-self`, to: CITY, at: now - 85_000_000, body: { code: "venue-123" } });
+  device.seed(PENDING, { type: "ev/join", key: `${HOST}~e-approve`, to: CITY, at: now - 90_000_000, body: {} });
+  await device.settle();
+
+  expect(world().chans.get(EVENT)?.may).toEqual({ add: true, file: true });
+  const goingNote = await model.addItem(EVENT, { kind: "text", body: "已报名访客会后补传" });
+  expect(world().blocks.get(goingNote)).toMatchObject({ kind: "text", pending: true });
+
+  device.as(SELF);
+  await device.settle();
+  const selfChanId = idOf(`${HOST}~e-self`);
+  expect(world().chans.get(selfChanId)?.may).toEqual({ add: true, file: true });
+  const selfNote = await model.addItem(selfChanId, { kind: "text", body: "自助签到访客会后补传" });
+  expect(world().blocks.get(selfNote)).toMatchObject({ kind: "text", pending: true });
+
+  device.as(PENDING);
+  await device.settle();
+  expect(world().chans.get(idOf(`${HOST}~e-approve`))?.may.add).toBe(false);
+});

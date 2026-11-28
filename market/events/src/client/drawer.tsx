@@ -156,11 +156,15 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
             <a className="btn primary" href={`${go}/manage`}>
               {t("管理", { $ctx: "链接：去这一场的管理页" })}
             </a>
-            {m === "cancelled" || rejected(e) ? null : (
+            {m === "cancelled" || rejected(e) ? null : e.checkin === "host" ? (
               <a className="btn" href={`${go}/checkin`}>
                 {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
               </a>
-            )}
+            ) : e.checkin === "self" ? (
+              <button type="button" className="btn" onClick={() => k.open({ kind: "checkin-qr", e })}>
+                {t("现场签到码")}
+              </button>
+            ) : null}
           </div>
         </Box>
       ) : (

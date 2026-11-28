@@ -236,3 +236,64 @@ function Door({ k, e, run }: PageProps): ReactNode {
     </section>
   );
 }
+
+/** Attendee self check-in screen opened by scanning the event's venue QR code. */
+export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
+  const { t } = k;
+  const code = k.a.query("k");
+  const p = e.people.get(k.me);
+  const checked = p?.status === "checked";
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const valid = e.checkin === "self" && e.checkinCode !== "" && code.trim() === e.checkinCode;
+  const disabled = m === "cancelled" || m === "after" || !valid || busy;
+  const doCheck = run(async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await k.a.selfCheckIn(e, code);
+      k.toast(t("已签到", { $ctx: "签到页：刚给这个人签了到" }));
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  });
+  return (
+    <section className="ev-door ev-self-checkin">
+      <h1 className="ev-title">{e.title || t("未命名")}</h1>
+      <Box head={t("现场自助签到")}>
+        {checked ? (
+          <>
+            <div className="ev-line">
+              <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>
+            </div>
+            <a className="btn primary wide" href={`/events/${e.id}`}>
+              {t("返回活动页")}
+            </a>
+          </>
+        ) : m === "cancelled" ? (
+          <p className="ev-door-why">{t("活动已取消")}</p>
+        ) : m === "after" ? (
+          <p className="ev-door-why">{t("活动已结束")}</p>
+        ) : e.checkin !== "self" ? (
+          <p className="ev-door-why">{t("本场未开启自助签到")}</p>
+        ) : !valid ? (
+          <p className="ev-door-why">{t("签到二维码无效")}</p>
+        ) : (
+          <>
+            <p className="meta">{t("确认后即完成本场签到，无需发起人确认。")}</p>
+            {err ? (
+              <p className="say bad" role="alert">
+                {err}
+              </p>
+            ) : null}
+            <button type="button" className="btn primary wide" disabled={disabled} onClick={() => void doCheck()}>
+              {busy ? t("正在签到…") : t("确认签到")}
+            </button>
+          </>
+        )}
+      </Box>
+    </section>
+  );
+}

@@ -302,6 +302,84 @@
  ],
  "events": [
   {
+   "s": "开启签到",
+   "en": "Enable check-in"
+  },
+  {
+   "s": "来宾扫现场二维码自助签到，无需发起人确认",
+   "en": "Guests scan the venue QR code to check in themselves, with no host confirmation needed."
+  },
+  {
+   "s": "来宾出示动态门票码，由发起人扫码核验",
+   "en": "Guests show a rotating ticket QR code for hosts to scan at the door."
+  },
+  {
+   "s": "默认关闭；需要统计到场或现场核验时按需开启",
+   "en": "Off by default. Turn on when you need attendance tracking or door verification."
+  },
+  {
+   "s": "自助扫码",
+   "en": "Self scan"
+  },
+  {
+   "s": "主办核验",
+   "en": "Host scan"
+  },
+  {
+   "s": "现场签到码",
+   "en": "Venue Check-in QR"
+  },
+  {
+   "s": "在现场投屏或打印展示，来宾扫码即可自助签到",
+   "en": "Display on screen or print at the venue so guests can scan to check in."
+  },
+  {
+   "s": "现场自助签到",
+   "en": "Self Check-in"
+  },
+  {
+   "s": "返回活动页",
+   "en": "Back to Event"
+  },
+  {
+   "s": "本场未开启自助签到",
+   "en": "Self check-in isn’t enabled for this event."
+  },
+  {
+   "s": "签到二维码无效",
+   "en": "Invalid check-in QR code."
+  },
+  {
+   "s": "需要主办审批通过后才能签到",
+   "en": "Host approval is required before checking in."
+  },
+  {
+   "s": "确认后即完成本场签到，无需发起人确认。",
+   "en": "Confirm to check in now. No host approval is needed."
+  },
+  {
+   "s": "正在签到…",
+   "en": "Checking in…"
+  },
+  {
+   "s": "确认签到",
+   "en": "Confirm Check-in"
+  },
+  {
+   "s": "现场自助扫码签到已开启",
+   "en": "Venue QR self check-in is on"
+  },
+  {
+   "s": "自助",
+   "ctx": "签到方式：来宾扫现场二维码自助签到",
+   "en": "Self"
+  },
+  {
+   "s": "扫码签到",
+   "ctx": "按钮：来宾扫现场二维码自助签到",
+   "en": "Scan to Check In"
+  },
+  {
    "s": "活动中",
    "en": "In progress"
   },

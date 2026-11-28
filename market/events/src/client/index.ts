@@ -226,6 +226,7 @@ export function apply(ctx: Context): void {
     leave: said.leave,
     decide: said.decide,
     checkIn: said.checkIn,
+    selfCheckIn: said.selfCheckIn,
     checkInMany: said.checkInMany,
     undoCheck: said.undoCheck,
     uncheck: said.uncheck,

@@ -97,12 +97,15 @@ function After(props: PageProps): ReactNode {
   const n = tally(e);
   const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const materials = k.renderSlot("events.materials", manageOwner);
-  const stats: [string, string][] = [
-    [t("已报名"), fmt.number(n.registered)],
-    [t("签到人数"), fmt.number(n.checked)],
-    [t("签到率"), n.rate === null ? "—" : fmt.number(n.rate, { style: "percent", maximumFractionDigits: 0 })],
-    [t("临时到场", { $ctx: "会后的数：没报名就到场签到的人数" }), fmt.number(n.walkIn)],
-  ];
+  const showCheckin = e.checkin !== "off" || n.checked > 0;
+  const stats: [string, string][] = showCheckin
+    ? [
+        [t("已报名"), fmt.number(e.going.size)],
+        [t("签到人数"), fmt.number(n.checked)],
+        [t("签到率"), n.rate === null ? "—" : fmt.number(n.rate, { style: "percent", maximumFractionDigits: 0 })],
+        [t("临时到场", { $ctx: "会后的数：没报名就到场签到的人数" }), fmt.number(n.walkIn)],
+      ]
+    : [[t("已报名"), fmt.number(e.going.size)]];
   return (
     <section className="ev-overview">
       <Review k={k} e={e} />

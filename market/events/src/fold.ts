@@ -28,6 +28,7 @@ import {
   ref,
   reviewersOf,
   type SeenBody,
+  type SelfCheckinBody,
   seenByEvent,
   type TrashBody,
   takenInNow,
@@ -43,6 +44,7 @@ export interface Records {
   readonly joins: readonly Item<object>[];
   readonly decisions: readonly Item<DecisionBody>[];
   readonly seen: readonly Item<SeenBody>[];
+  readonly selfCheckins?: readonly Item<SelfCheckinBody>[];
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
   /** Takings-off by curators and coordinators (ev/trash); an event taken off is gone for every app. */
   readonly trash?: readonly Item<TrashBody>[];
@@ -152,6 +154,7 @@ export function fold(city: CityView, r: Records): Folded {
   const joinsBy = byKey(r.joins);
   const decisionsBy = groupBy(r.decisions, (d) => d.body.event);
   const seenBy = seenByEvent(r.seen);
+  const selfBy = byKey(r.selfCheckins ?? []);
   const grantsBy = byKey(r.grants ?? []);
 
   for (const event of r.events) {
@@ -236,9 +239,9 @@ export function fold(city: CityView, r: Records): Folded {
 
     const lives = new Map<string, Life>();
     let going = 0;
+    const eventEnd = endOf({ start: body.start, end: body.end > body.start ? body.end : null });
     for (const x of acts) {
-      // Signing up closes when it begins; a host may still put someone on the list.
-      if (x.kind === "join" && x.at >= body.start) continue;
+      if (x.kind === "join" && x.at > eventEnd) continue;
       let p = lives.get(x.who);
       if (!p) {
         p = {
@@ -295,27 +298,68 @@ export function fold(city: CityView, r: Records): Folded {
     };
     const stateAt = (p: Life | undefined, t: number): string => stepAt(p, t)?.state ?? "";
 
-    // Check-ins: each host's newest word on each person, in time order; it counts when the person was going then.
     const checks = new Map<string, EvCheck & { readonly reg: string; readonly ok: string }>();
     const told = new Map<string, PersonLog[]>();
     const tell = (who: string, x: PersonLog): void => void told.set(who, [...(told.get(who) ?? []), x]);
-    const mine = (seenBy.get(id) ?? NONE)
+    type CheckAct = {
+      readonly who: string;
+      readonly by: string;
+      readonly at: number;
+      readonly cid: string;
+      readonly undo: boolean;
+      readonly how: string;
+      readonly rec: OsRecord;
+      readonly self: boolean;
+    };
+    const checkActs: CheckAct[] = [];
+    for (const x of (seenBy.get(id) ?? NONE)
       .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
-      .filter((x) => isHost(x.by, x.at))
-      .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
-    for (const x of mine) {
-      const who = x.body.who;
-      if (x.body.undo === true) {
-        if (checks.has(who)) tell(who, { k: "uncheck", at: x.at, by: x.by });
-        checks.delete(who);
+      .filter((x) => isHost(x.by, x.at))) {
+      checkActs.push({
+        who: x.body.who,
+        by: x.by,
+        at: x.at,
+        cid: x.cid,
+        undo: x.body.undo === true,
+        how: x.body.how ?? "manual",
+        rec: osRecord("ev/check", x, [id, x.body.who]),
+        self: false,
+      });
+    }
+    if (body.checkin === "self" && body.checkinCode) {
+      for (const x of selfBy.get(id) ?? NONE) {
+        if (x.body.code !== body.checkinCode) continue;
+        const person = who(x.by);
+        checkActs.push({
+          who: person,
+          by: person,
+          at: x.at,
+          cid: x.cid,
+          undo: x.body.undo === true,
+          how: "self",
+          rec: osRecord("ev/checkin", x, [id, person]),
+          self: true,
+        });
+      }
+    }
+    checkActs.sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+    for (const x of checkActs) {
+      if (x.undo) {
+        if (checks.has(x.who)) tell(x.who, { k: "uncheck", at: x.at, by: x.by });
+        checks.delete(x.who);
         continue;
       }
-      if (checks.has(who) || stateAt(lives.get(who), x.at) !== "going") continue;
-      const st = stepAt(lives.get(who), x.at);
-      const rec = osRecord("ev/check", x, [id, who]);
-      const how = x.body.how ?? "manual";
-      checks.set(who, { at: x.at, by: x.by, kind: how, rec, here: rec, reg: st?.reg ?? "", ok: st?.ok ?? "" });
-      tell(who, { k: "check", at: x.at, by: x.by, how });
+      if (checks.has(x.who)) continue;
+      if (x.self) {
+        const curState = stateAt(lives.get(x.who), x.at);
+        if (body.approve === true && curState !== "going") continue;
+        if (curState === "rejected") continue;
+      } else if (stateAt(lives.get(x.who), x.at) !== "going") {
+        continue;
+      }
+      const st = stepAt(lives.get(x.who), x.at);
+      checks.set(x.who, { at: x.at, by: x.by, kind: x.how, rec: x.rec, here: x.rec, reg: st?.reg ?? "", ok: st?.ok ?? "" });
+      tell(x.who, { k: "check", at: x.at, by: x.by, how: x.how });
     }
 
     const goingMap = new Map<string, OsRecord>();
@@ -400,6 +444,8 @@ export function fold(city: CityView, r: Records): Folded {
       hostLog: turns.map((t, i) => ({ at: t.at, id: i === 0 ? id : `${t.by}~${t.at}`, by: t.by, hosts: t.hosts })),
       plan: body.plan ?? null,
       approve: body.approve === true,
+      checkin: body.checkin ?? "off",
+      checkinCode: body.checkinCode ?? "",
       tags: [...(body.tags ?? [])],
       people,
       checked,

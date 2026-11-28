@@ -588,16 +588,14 @@ function Card({
       </span>
     ),
   ].filter(Boolean);
-  /* 卡底只摆用得上的（同公开页、抽屉）：取消了的没有签到（pol: nor a rejected one）；门票只给已签到的、还没结束的已通过的，取消了的不给 */
-  const ticket = p !== "cancelled" && (status === "checked" || (status === "going" && !over(e, now)));
-  /* pol: a closed city (zumind 0184) has none of them: 管理, 签到, 复制活动 change it, and a ticket is for a door that is shut */
+  const ticket = p !== "cancelled" && e.checkin === "host" && (status === "checked" || (status === "going" && !over(e, now)));
   const acts: [string, string][] | null =
     cal || k.closed !== undefined
       ? null
       : host
         ? [
             [`${go}/manage`, t("管理", { $ctx: "链接：去这一场的管理页" })],
-            ...(p === "cancelled" || rejected(e)
+            ...(p === "cancelled" || rejected(e) || e.checkin !== "host"
               ? []
               : [[`${go}/checkin`, t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })] as [string, string]]),
             [`/events/new/copy/${e.id}`, t("复制活动")],

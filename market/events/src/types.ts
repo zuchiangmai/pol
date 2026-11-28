@@ -10,6 +10,7 @@ export const types = declareTypes([
   { type: "ev/join", word: "活动", reach: "public", growth: "state", key: "the event's ref" },
   { type: "ev/ok", word: "活动", reach: "public", growth: "state", sign: "host", key: "the event's ref, then the person" },
   { type: "ev/seen", word: "活动", reach: "public", growth: "state", sign: "host", key: "the event's key, then the person" },
+  { type: "ev/checkin", word: "活动", reach: "public", growth: "state", key: "the event's ref" },
   { type: "ev/review", word: "活动", reach: "public", growth: "state", sign: "office", key: "the event's ref" },
   { type: "ev/places", word: "活动", reach: "public", growth: "state", sign: "office" },
   { type: "ev/trash", word: "活动", reach: "public", growth: "state", sign: "office", key: "the event's ref" },

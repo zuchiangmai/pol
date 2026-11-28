@@ -5,7 +5,7 @@
    每一页拿到同一份 PageProps：kit、这一场、此刻（moment）、我是谁（role）、动作（run）、给别的应用的位置的主人那一份（owner） */
 import { type ReactNode, useMemo } from "react";
 import type { Ev } from "../model.ts";
-import { CheckinPage } from "./checkin.tsx";
+import { CheckinPage, SelfCheckinPage } from "./checkin.tsx";
 import { EditPage } from "./edit.tsx";
 import type { Kit } from "./kit.ts";
 import { moment, partOf } from "./lib/ev.ts";
@@ -74,6 +74,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   else if (page === "manage" && host) body = <Manage {...props} tab={tab} part={part} />;
   else if (page === "edit" && host) body = <EditPage {...props} />;
   else if (page === "checkin" && host) body = <CheckinPage {...props} />;
+  else if (page === "self-checkin") body = <SelfCheckinPage {...seen} />;
   else if (page === "ticket")
     body = (
       <>
