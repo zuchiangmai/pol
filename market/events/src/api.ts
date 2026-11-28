@@ -467,6 +467,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
         : {
             id: view.did,
             name: view.label,
+            loaded: view.loaded,
             members: new Set(view.residents),
             member: view.resident,
             reviewer: who !== "" && reviewersOf(view).has(who),

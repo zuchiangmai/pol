@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 const READING = `${ME}~a1`;
 const TEA = `${OTHER}~t1`;
 
-const city: EvCity = { id: CITY, name: "本城", members: new Set([ME, OTHER]), member: true, reviewer: false };
+const city: EvCity = { id: CITY, name: "本城", loaded: true, members: new Set([ME, OTHER]), member: true, reviewer: false };
 
 let drawn: Drawn | undefined;
 
@@ -304,6 +304,20 @@ test("the new page has no 「不属于任何城」 to choose: the city is writte
   expect(cityRow?.textContent).toBe("所属城本城");
   expect(cityRow?.querySelector("button")).toBeNull();
   expect(home.box.textContent).not.toContain("不属于任何城");
+  button(home.box, "不公开 · 凭链接")?.click();
+  await settle();
+  expect(home.box.querySelector(".ev-pub-why")?.textContent).toBe("不进入任何日历、无需审核，收到链接的人可打开和报名");
+  expect(home.box.querySelector('.ev-pub-why a[href="/passport"]')).toBeNull();
+
+  const loading = await open("new", [], { city: { ...city, loaded: false, members: new Set(), member: false, allowVisitors: false } });
+  await shown(loading.box, ".ev-pub-box");
+  expect([...loading.box.querySelectorAll<HTMLButtonElement>(".ev-scope-seg button")].map((b) => [b.textContent, b.disabled])).toEqual([
+    ["公开", true],
+    ["仅本城居民", true],
+    ["不公开 · 凭链接", false],
+  ]);
+  expect(loading.box.querySelector(".ev-pub-why")?.textContent).toBe("正在读取你在 本城 的居民身份…");
+  expect(loading.box.querySelector('.ev-pub-why a[href="/passport"]')).toBeNull();
 
   const away = await open("new", [], { city: { ...city, members: new Set([OTHER]), member: false } });
   await shown(away.box, ".ev-pub-box");
@@ -314,6 +328,8 @@ test("the new page has no 「不属于任何城」 to choose: the city is writte
     ["仅本城居民", true, "false"],
     ["不公开 · 凭链接", false, "false"],
   ]);
+  expect(away.box.querySelector(".ev-pub-why")?.textContent).toBe("发布后直接进入 本城 社区日历，所有人可见");
+  expect(away.box.querySelector('.ev-pub-why a[href="/passport"]')).toBeNull();
   expect(away.box.querySelector(".ev-go")?.textContent).toBe("发布");
 
   type(away.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "茶会");
@@ -332,9 +348,17 @@ test("the new page has no 「不属于任何城」 to choose: the city is writte
     ["仅本城居民", true, "false"],
     ["不公开 · 凭链接", false, "true"],
   ]);
-  expect(gated.box.querySelector(".ev-pub-why")?.textContent).toBe("不进入任何日历、无需审核，收到链接的人可打开和报名");
+  expect(gated.box.querySelector(".ev-pub-why")?.textContent).toBe(
+    "你还不是 本城 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。 去护照入城",
+  );
+  expect(gated.box.querySelector('.ev-pub-why a[href="/passport"]')?.textContent).toBe("去护照入城");
   expect(gated.box.querySelector(".ev-go")?.textContent).toBe("发布");
-});
+
+  const nowhere = await open("new", [], { city: null });
+  await shown(nowhere.box, ".ev-pub-box");
+  expect(nowhere.box.querySelector(".ev-pub-why")?.textContent).toBe("不进入任何日历、无需审核，收到链接的人可打开和报名");
+  expect(nowhere.box.querySelector('.ev-pub-why a[href="/passport"]')).toBeNull();
+}, 30_000);
 
 test("new event page supports all-day toggle, inline style swatches, quick tag chips, account hosts, and custom plain names", async () => {
   const VISITOR = "did:zu:visitor";

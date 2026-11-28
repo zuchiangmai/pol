@@ -2528,7 +2528,10 @@
   "0atgbhzxl3e": "Stops sign-ups and removes the event from the calendar. You can reopen it before it ends.",
   "1a0n3n670ii": "Close “{title}”?",
   "1qp9xhf5bih": "Closed",
-  "0htb0yp8kvy": "Reason Closed"
+  "0htb0yp8kvy": "Reason Closed",
+  "0a85ojsoj5t": "Checking your residency in {city}…",
+  "1s3mo9abaz1": "You’re not a resident of {city}, so this event will be link-only. Join the city to publish to its community calendar.",
+  "02egltil073": "Open Passport"
  },
  "files": {
   "15ujpl1z57y": "Files",

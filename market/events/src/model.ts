@@ -258,6 +258,8 @@ export interface Seen {
 export interface EvCity {
   readonly id: string;
   readonly name: string;
+  /** False until the city's governance chain has been read once. */
+  readonly loaded: boolean;
   readonly members: ReadonlySet<string>;
   /** The person lives here. */
   readonly member: boolean;

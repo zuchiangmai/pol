@@ -74,6 +74,7 @@ const settle = async (): Promise<void> => {
 const CITY = {
   id: data.CITY,
   name: data.CITY_NAME,
+  loaded: true,
   members: new Set(data.RESIDENTS),
   member: true,
   reviewer: false,

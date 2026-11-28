@@ -538,6 +538,18 @@
    "en": "Not on any calendar and no review needed. Anyone with the link can open it and sign up."
   },
   {
+   "s": "正在读取你在 {city} 的居民身份…",
+   "en": "Checking your residency in {city}…"
+  },
+  {
+   "s": "你还不是 {city} 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。",
+   "en": "You’re not a resident of {city}, so this event will be link-only. Join the city to publish to its community calendar."
+  },
+  {
+   "s": "去护照入城",
+   "en": "Open Passport"
+  },
+  {
    "s": "提交审核（{n} 场）",
    "en": "Submit for Review ({n} Sessions)"
   },
