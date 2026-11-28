@@ -1,14 +1,7 @@
-// Interface plugin for `@pol-market/echo`:
-// - Registers `/echo` into `main` (key `"echo"`) and `EchoBlock` into `events.echo` on event pages;
-// - Keeps all browser capabilities (canvas share-card rendering, keyboard shortcut listener,
-//   `window.print`, and background polling of active `svc.echo` jobs) inside `apply`,
-//   disposing cleanly when the app fiber unloads.
-
 import { domain } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import { EchoBlock } from "./block.tsx";
-import type { BlockFace, EchoFace } from "./face.ts";
+import type { EchoFace } from "./face.ts";
 import { hueOf } from "./lib/ev.ts";
 import { EchoPage } from "./page.tsx";
 import { echoStore } from "./store.ts";
@@ -80,12 +73,4 @@ export function apply(ctx: Context): void {
 
   const store = echoStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "echo", locale: "echo", store, inject: () => face }, EchoPage));
-
-  const blockFace: BlockFace = {
-    hooks: { echo },
-    addLink: actions.addLink,
-  };
-  ctx.slots.inject("events.echo", () =>
-    ctx.slots.register({ name: "events.echo", id: "echo", order: 10, locale: "echo", inject: () => blockFace }, EchoBlock),
-  );
 }

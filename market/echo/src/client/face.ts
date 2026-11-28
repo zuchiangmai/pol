@@ -31,10 +31,3 @@ export interface EchoFace {
 
 export type EchoProps = MainProps<EchoFace, "echo"> & EchoStoreProps;
 export type T = EchoProps["t"];
-
-export interface BlockFace {
-  readonly hooks: { readonly echo: Source<Echo> };
-  readonly addLink: EchoModel["addLink"];
-}
-
-export type BlockProps = MainProps<BlockFace, "echo">;

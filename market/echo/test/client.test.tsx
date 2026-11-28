@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Interface plugin lifecycle test for `@pol-market/echo`: mounts into `main` and
-// `events.echo` for everyone (not just coordinators), translates thrown refusals
-// into the viewer's language, and cleans up registrations and timers on fiber dispose.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -13,13 +9,12 @@ import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
-import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { EchoFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
 import { REFUSED } from "../src/echo.ts";
 import type { Echo, EchoModel } from "../src/model.ts";
-import { makeEchoState, TALK } from "./fixtures.ts";
+import { makeEchoState } from "./fixtures.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -99,28 +94,9 @@ test("interface plugin renders Echo for non-coordinators, translates refusals to
   expect(root?.ui.has("echo")).toBe(false);
 });
 
-interface AnyPlace {
-  register(options: object, component: unknown): () => void;
-  entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
-}
-
-function TestEchoEvent({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
-  return createElement("div", { className: "ev" }, renderSlot("events.echo", { sub: TALK.id }));
-}
-
-test("EchoBlock mounts in events.echo for residents/visitors and shows public ripples + inline link input", async () => {
+test("interface plugin registers only its own main page and mounts nothing on event pages", async () => {
   const { model } = modelOf();
-  const { app, frame } = await up(model);
-  const slots = root?.slots as unknown as AnyPlace;
-  slots.register(
-    { name: "main", key: "Events", children: { "events.echo": { kind: "list", scope: "root" } }, inject: () => ({}) },
-    TestEchoEvent,
-  );
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.echo").map((e) => e.options.id)).toEqual(["echo"]));
-  frame.open("Events");
-  await vi.waitFor(() => expect(frame.box.textContent).toContain("Great protocol night!"));
-  expect(frame.box.querySelector(".ec-add-link input")).not.toBeNull();
-
-  await app.dispose();
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.echo")).toEqual([]));
+  await up(model);
+  const entriesOfSlot = root?.slots.entriesOfSlot.bind(root.slots) as ((name: string) => readonly unknown[]) | undefined;
+  expect(entriesOfSlot?.("events.echo")).toEqual([]);
 });

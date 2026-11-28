@@ -37,7 +37,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-const PLACES = ["events.live", "events.echo", "events.says", "events.materials", "events.curate", "events.out", "events.new"];
+const PLACES = ["events.live", "events.says", "events.materials", "events.curate", "events.out", "events.new"];
 
 /** A model as 活动 hands it over, kept in memory; joining is refused as the app refuses it. */
 function modelOf(): EventsModel {
