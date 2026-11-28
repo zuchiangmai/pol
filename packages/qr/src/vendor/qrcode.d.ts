@@ -8,4 +8,16 @@ declare function renderSvg(
   },
 ): Promise<string>;
 
-export { renderSvg as toString };
+declare function createQr(
+  text: string,
+  options?: {
+    errorCorrectionLevel?: "L" | "M" | "Q" | "H";
+  },
+): {
+  readonly modules: {
+    readonly size: number;
+    readonly data: Uint8Array;
+  };
+};
+
+export { createQr as create, renderSvg as toString };
