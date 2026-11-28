@@ -142,13 +142,34 @@ export function formatXPosts(opts: {
   return opts.texts.map((raw, idx) => {
     let out = raw.trim();
     if (opts.numbered && total > 1) {
-      out = `${out} (${idx + 1}/${total})`;
+      out = out ? `${out} (${idx + 1}/${total})` : `(${idx + 1}/${total})`;
     }
     if (opts.trailingLink && idx === total - 1 && !out.includes(opts.trailingLink)) {
       out = `${out}\n\n${opts.trailingLink}`;
     }
     return out;
   });
+}
+
+/** Builds segment-aligned X post strings so composer meters, timeline previews, and outbound calls share identical text. */
+export function buildXSegmentTexts(
+  segments: readonly { readonly text: string; readonly media: readonly unknown[] }[],
+  numbered: boolean,
+): string[] {
+  const activeIndices: number[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg && (seg.text.trim().length > 0 || seg.media.length > 0)) activeIndices.push(i);
+  }
+  const formatted = formatXPosts({
+    texts: activeIndices.map((idx) => segments[idx]?.text ?? ""),
+    numbered,
+  });
+  const byIdx = new Map<number, string>();
+  activeIndices.forEach((segIdx, orderIdx) => {
+    byIdx.set(segIdx, formatted[orderIdx] ?? "");
+  });
+  return segments.map((_, idx) => byIdx.get(idx) ?? "");
 }
 
 /** Builds merged Instagram caption and counts `#hashtags` (Instagram max: 2,200 chars, 30 hashtags). */

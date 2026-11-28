@@ -186,10 +186,10 @@ test("a coordinator's X credentials, kept by the loaded social row: OAuth at onc
     redirect: "manual",
   });
   expect(back.status).toBe(302);
-  expect(back.headers.get("location")).toBe(`${origin}/settings/hall/services?connected=x`);
+  expect(back.headers.get("location")).toBe(`${origin}/post?connected=x`);
   expect(tokenAsks).toHaveLength(1);
   expect(tokenAsks[0]?.authorization).toBe(`Basic ${Buffer.from("city-client-id:city-client-secret").toString("base64")}`);
-  expect(tokenAsks[0]?.form.get("client_id")).toBe("city-client-id");
+  expect(tokenAsks[0]?.form.get("client_id")).toBeNull();
   expect(tokenAsks[0]?.form.get("code")).toBe("the-code");
   expect(await call(bob, "x", "state", {})).toMatchObject({ on: true, account: { handle: "ada_x" } });
 

@@ -7,11 +7,11 @@
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import type { PendingAuthTable } from "./store.ts";
 
-const FALLBACK = "/settings/hall/services";
+const FALLBACK = "/post";
 
-/** A path of this site: one slash, then letters, digits, `/`, `_` or `-`. */
+/** A path of this site: one leading slash, no `..`, and safe URL path characters including city handles and DIDs. */
 function safePath(path: string | undefined): string {
-  return path && /^\/[A-Za-z0-9/_-]*$/.test(path) && !path.startsWith("//") ? path : FALLBACK;
+  return path && /^\/[A-Za-z0-9._:/-]*$/.test(path) && !path.startsWith("//") && !path.includes("..") ? path : FALLBACK;
 }
 
 export interface OAuthReturnIn {

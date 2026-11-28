@@ -865,3 +865,42 @@ test("in a closed city drafts and posts stay but nothing is published, scheduled
   expect(buttons(box)).toContain("立即发出");
   act(() => root.unmount());
 });
+
+test("deep links open connect sheet or select target draft, connected return refreshes accounts, and numbered X overflow blocks publish", async () => {
+  const baseDraft = SAMPLE.drafts[0];
+  if (!baseDraft) throw new Error("missing sample draft");
+  const secondDraft: PostDraft = {
+    ...baseDraft,
+    id: "draft-2",
+    segments: [
+      { id: "d2-s1", text: "字".repeat(138), media: [] },
+      { id: "d2-s2", text: "第二段短句", media: [] },
+    ],
+    xNumbered: true,
+    pinned: false,
+  };
+  const snapWithTwo: PostSnapshot = {
+    ...SAMPLE,
+    drafts: [baseDraft, secondDraft],
+  };
+
+  const first = await draw([], snapWithTwo, {
+    signIn: { connected: true, platform: "x", reason: "", draftId: "draft-2" },
+  });
+  expect(first.refreshed.length).toBeGreaterThanOrEqual(1);
+  expect(first.toasts).toContain("已连接 X");
+  expect(first.box.querySelector("textarea")?.value).toBe("字".repeat(138));
+
+  const pubBtn = first.box.querySelector(".ps-btn-pub") as HTMLButtonElement;
+  await act(async () => pubBtn.click());
+  expect(first.toasts).toContain("有段落超出 X 字数上限，请精简或点击按句拆成连帖");
+  expect(first.published).toEqual([]);
+  act(() => first.root.unmount());
+
+  const second = await draw([], SAMPLE, {
+    signIn: { connected: false, reason: "", openConnect: "bsky" },
+  });
+  const activeTab = document.querySelector('.ps-conn-tab[aria-selected="true"]');
+  expect(activeTab?.textContent).toContain("Bluesky");
+  act(() => second.root.unmount());
+});

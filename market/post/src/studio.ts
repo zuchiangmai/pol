@@ -4,7 +4,7 @@
 // preferences + Pod clips (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
 // bridges, and `svc.ai` into `{ sources, actions }`.
 
-import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript } from "@pol/app-kit";
+import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript, refusal } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
@@ -44,7 +44,7 @@ import {
   storedDraft,
 } from "./pod-store.ts";
 import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
-import { formatXPosts } from "./x-text.ts";
+import { formatXPosts, measureXPost } from "./x-text.ts";
 
 export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
 export type PostOptional = "svc.x" | "svc.ins" | "svc.bsky" | "svc.farcaster" | "svc.ai";
@@ -156,7 +156,7 @@ function pinDraft(draft: PostDraft, platforms: readonly PlatformStatus[]): PostD
 
 function sameOutcome(a: TargetOutcome | undefined, b: TargetOutcome | undefined): boolean {
   if (a === undefined || b === undefined) return a === b;
-  return a.state === b.state && a.error === b.error && a.sent === b.sent && a.total === b.total;
+  return a.state === b.state && a.error === b.error && a.sent === b.sent && a.total === b.total && a.lastId === b.lastId;
 }
 
 function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDraft {
@@ -263,6 +263,11 @@ export function postStudio(ctx: PostCtx): PostModel {
     const city = cityNow();
     if (!city) return gone;
     await accountRows.ready();
+    const existingIds = new Set(
+      rowsNow()
+        .filter((r) => r.city === city && r.platform === platform)
+        .map((r) => r.id),
+    );
     const plan = reconcileAccounts(rowsNow(), city, platform, hostOwn, ctx.clock.now());
     for (const body of plan.put) await AccountTable.put(ctx.pod, { key: accountKey(city, platform, body.id), body });
     for (const key of plan.remove) await AccountTable.remove(ctx.pod, { key });
@@ -276,6 +281,18 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (!told) continue;
       gone.add(id);
       await AccountTable.remove(ctx.pod, { key: accountKey(city, platform, id) });
+    }
+    const newlyConnected = plan.put.find((b) => !existingIds.has(b.id) && !b.lost && !b.leaving && !gone.has(b.id));
+    if (newlyConnected) {
+      await loaded;
+      if (alive) {
+        const added: DraftTarget = { platform, owner: "me", account: newlyConnected.id };
+        for (const d of localCell.getSnapshot().drafts) {
+          if (d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
+            await putDraft({ ...d, targets: [...d.targets, added] });
+          }
+        }
+      }
     }
     return gone;
   };
@@ -440,11 +457,12 @@ export function postStudio(ctx: PostCtx): PostModel {
       const source = [...jobs].sort((a, b) => Number(a.platform === "ins") - Number(b.platform === "ins")).find((j) => j.posts);
       const posts = source?.posts ?? [];
       const segments = posts.slice(0, 25).map((p) => p.text.slice(0, 5000));
-      const media = [
+      const rawMedia = [
         ...new Map(
           posts.flatMap((p) => p.media ?? []).map((m) => [m.cid, { cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) }]),
         ).values(),
       ].slice(0, 20);
+      const media = await withNoteBlobs(rawMedia);
       const at = Math.min(...jobs.map((j) => j.runAt));
       await Notes.put(ctx.store, {
         to: city,
@@ -531,11 +549,13 @@ export function postStudio(ctx: PostCtx): PostModel {
         }
         const base = { platform: target.platform, owner: target.owner, account: target.account };
         if (job?.status === "partial") {
+          const lastSentId = job.items.at(-1)?.id ?? prev?.lastId;
           next = {
             ...base,
             state: "partial",
             sent: job.items.length,
             ...(job.posts ? { total: job.posts.length } : {}),
+            ...(lastSentId ? { lastId: lastSentId } : {}),
             ...(job.error ? { error: job.error } : {}),
           };
         } else if (job?.status === "failed") {
@@ -755,6 +775,49 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
   };
 
+  const withNoteBlobs = async <T extends { readonly cid: string; readonly mime: string }>(items: readonly T[]) =>
+    Promise.all(
+      items.map(async (m) => {
+        const bytes = await ctx.files.read(m.cid).catch(() => undefined);
+        if (!bytes) return m;
+        const kept = await ctx.files.put(bytes, m.mime).catch(() => undefined);
+        return kept ? { ...m, blob: kept.ref } : m;
+      }),
+    );
+
+  const stagePostsMedia = async (
+    svc: SocialService,
+    platform: SocialPlatform,
+    posts: readonly SocialPost[],
+    staged: Map<SocialPlatform, Set<string>>,
+  ): Promise<void> => {
+    let sent = staged.get(platform);
+    if (!sent) {
+      sent = new Set<string>();
+      staged.set(platform, sent);
+    }
+    for (const p of posts) {
+      for (const m of p.media ?? []) {
+        if (sent.has(m.cid)) continue;
+        const bytes = await ctx.files.read(m.cid).catch(() => undefined);
+        if (!bytes) continue;
+        if (bytes.byteLength > 5 * 1024 * 1024) throw refusal("单张配图不能超过 5 MB");
+        await svc.call("upload", { bytes, mime: m.mime });
+        sent.add(m.cid);
+      }
+    }
+  };
+
+  const assertXWithinLimit = (draft: PostDraft): void => {
+    const xPosts = postsFor(draft, "x", undefined);
+    for (let i = 0; i < xPosts.length; i++) {
+      const metrics = measureXPost(xPosts[i]?.text ?? "");
+      if (metrics.over) {
+        throw refusal("第 {n} 段超出 X 字数上限（{used}/140 字）", { n: i + 1, used: metrics.cjkUsed });
+      }
+    }
+  };
+
   /** Submits one account's schedule; what comes back is how it stands: nothing when the host has it. */
   const submitOne = async (
     draft: PostDraft,
@@ -762,16 +825,18 @@ export function postStudio(ctx: PostCtx): PostModel {
     account: SocialAccount | undefined,
     runAt: number,
     insSlides: readonly MediaAttachment[] | undefined,
+    staged?: Map<SocialPlatform, Set<string>>,
   ): Promise<TargetOutcome | undefined> => {
     const base = { platform: target.platform, owner: target.owner, account: account?.id ?? target.account };
     const svc = socialBridge(ctx, target.platform);
-    // No service or no working account: it cannot be submitted, and says only that it was not delivered.
     if (!svc || !account || account.broken) return { ...base, state: "undelivered" };
     try {
+      const posts = postsFor(draft, target.platform, insSlides);
+      await stagePostsMedia(svc, target.platform, posts, staged ?? new Map());
       await svc.call("schedule", {
         id: draft.id,
         runAt: Math.round(runAt),
-        posts: postsFor(draft, target.platform, insSlides),
+        posts,
         ...extrasFor(draft, target.platform),
         ...accountArgs(target, account),
       });
@@ -923,6 +988,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         throw new Error(scheduled && before.size === 0 ? "草稿已排期，如需立即发出请先取消排期" : "请至少选择一个发布目标");
       }
       const ordered = [...chosen].sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform));
+      if (ordered.some((tg) => tg.platform === "x")) assertXWithinLimit(draft);
 
       const now = ctx.clock.now();
       const city = ctx.city.now().did;
@@ -932,6 +998,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const errors: string[] = [];
       const done = new Set<string>();
       const outcomes = new Map(before);
+      const staged = new Map<SocialPlatform, Set<string>>();
       let sentCount = 0;
 
       for (const target of ordered) {
@@ -944,7 +1011,6 @@ export function postStudio(ctx: PostCtx): PostModel {
           errors.push(`${label}: offline`);
           continue;
         }
-        // Posts that already went out from a thread that stopped are never sent again.
         const all = postsFor(draft, target.platform, insSlides);
         const skip = prev?.state === "partial" ? Math.min(prev.sent ?? 0, all.length) : 0;
         const posts = all.slice(skip);
@@ -954,7 +1020,13 @@ export function postStudio(ctx: PostCtx): PostModel {
           continue;
         }
         try {
-          const res = await svc.call("publish", { posts, ...extrasFor(draft, target.platform), ...accountArgs(target, account) });
+          await stagePostsMedia(svc, target.platform, posts, staged);
+          const res = await svc.call("publish", {
+            posts,
+            ...(prev?.state === "partial" && prev.lastId ? { replyToId: prev.lastId } : {}),
+            ...extrasFor(draft, target.platform),
+            ...accountArgs(target, account),
+          });
           const first = res.items[0];
           if (first) {
             receipts.push({
@@ -968,6 +1040,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           }
           if (res.error) {
             errors.push(`${label}: ${res.error}`);
+            const lastSentId = res.items.at(-1)?.id ?? prev?.lastId;
             outcomes.set(key, {
               platform: target.platform,
               owner: target.owner,
@@ -975,6 +1048,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               state: "partial",
               sent: skip + res.items.length,
               total: all.length,
+              ...(lastSentId ? { lastId: lastSentId } : {}),
               error: res.error.slice(0, 500),
             });
           } else {
@@ -996,7 +1070,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         }
       }
 
-      const allMedia = nonEmptySegments.flatMap((s) => s.media);
+      const allMedia = await withNoteBlobs(nonEmptySegments.flatMap((s) => s.media));
       const fullText = nonEmptySegments
         .map((s) => s.text.trim())
         .filter(Boolean)
@@ -1042,15 +1116,20 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (runAt <= ctx.clock.now()) throw new Error("排期时间需要晚于当前时间");
 
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
+      const hasPendingX = draft.targets.some(
+        (tg) => tg.platform === "x" && before.get(targetKey(tg))?.state !== "partial" && accountOf(platformsNow(), tg) !== undefined,
+      );
+      if (hasPendingX) assertXWithinLimit(draft);
+
       const targets: DraftTarget[] = [];
       const outcomes: TargetOutcome[] = [];
       const errors: string[] = [];
+      const staged = new Map<SocialPlatform, Set<string>>();
       let sentCount = 0;
       await dropAccountless(draft);
       for (const target of draft.targets) {
         const account = accountOf(platformsNow(), target);
         const prev = before.get(targetKey(target));
-        // A thread that stopped midway is finished by sending the rest now, never by queueing it all again.
         if (prev?.state === "partial") {
           targets.push(target);
           outcomes.push(prev);
@@ -1059,7 +1138,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         if (!account) continue;
         const pinned: DraftTarget = { ...target, account: account.id };
         targets.push(pinned);
-        const outcome = await submitOne(draft, pinned, account, runAt, insSlides);
+        const outcome = await submitOne(draft, pinned, account, runAt, insSlides, staged);
         if (outcome) {
           outcomes.push(outcome);
           const label = accountLabel(target.platform, account);
@@ -1111,10 +1190,10 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     refreshConnections,
 
-    async startPlatformAuth(platform, owner) {
+    async startPlatformAuth(platform, owner, returnTo) {
       const svc = socialBridge(ctx, platform);
       if (!svc) throw new Error("此平台服务尚未连接");
-      const res = await svc.call("auth", { returnTo: "/post", ...(owner === "city" ? { owner: "city" } : {}) });
+      const res = await svc.call("auth", { returnTo: returnTo || "/post", ...(owner === "city" ? { owner: "city" } : {}) });
       return { kind: res.kind, ...(res.url ? { url: res.url } : {}) };
     },
 
@@ -1157,9 +1236,19 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async disconnectPlatform(platform, account) {
       const svc = socialBridge(ctx, platform);
+      const dropFromDrafts = async (owner: AccountOwner, id: string | undefined): Promise<void> => {
+        for (const d of localCell.getSnapshot().drafts) {
+          if (d.scheduledAt !== undefined) continue;
+          const kept = d.targets.filter(
+            (tg) => !(tg.platform === platform && tg.owner === owner && (id === undefined || tg.account === "" || tg.account === id)),
+          );
+          if (kept.length !== d.targets.length) await putDraft({ ...d, targets: kept });
+        }
+      };
       if (account?.owner === "city") {
         if (!svc) throw new Error("此平台服务尚未连接");
         await svc.call("logout", { owner: "city", account: account.id });
+        await dropFromDrafts("city", account.id);
         await refreshConnections();
         return;
       }
@@ -1168,6 +1257,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         (r) => r.city === city && r.platform === platform && !r.leaving && (account === undefined || r.id === account.id),
       );
       for (const r of leaving) await AccountTable.put(ctx.pod, { key: accountKey(city, platform, r.id), body: { ...r, leaving: true } });
+      await dropFromDrafts("me", account?.id);
       if (!svc) return;
       const told = await svc.call("logout", account ? { account: account.id } : {}).then(
         () => true,

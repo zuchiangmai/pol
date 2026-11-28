@@ -47,6 +47,7 @@ import {
   type AccountCredStore,
   fileAccountCreds,
   fileQueueStore,
+  fileSocialMedia,
   holderOf,
   PendingAuthTable,
   pendingFile,
@@ -54,6 +55,7 @@ import {
   type QueueStore,
   type ScheduledJob,
   type SocialCred,
+  type SocialMediaStore,
   type SocialPostIn,
 } from "./store.ts";
 
@@ -174,6 +176,7 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly adapter: SocialAdapter;
   readonly creds: AccountCredStore;
   readonly queue: QueueStore;
+  readonly media?: SocialMediaStore;
   readonly allowance: Allowance;
   readonly perDay: number;
   readonly cityPerDay: number;
@@ -317,12 +320,22 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         }
         return {};
       },
+      async upload(input, ctx) {
+        requireAsker(ctx.asker);
+        if (!opts.media) throw new SvcFailure("busy", "media staging is not enabled on this host");
+        return { cid: opts.media.put(input.bytes, input.mime, now()) };
+      },
       async publish(input, ctx) {
         const by = requireAsker(ctx.asker);
         const holder = holderFor(by, input.owner, "post");
         const cred = requireCred(holder, input.account);
         const posts = normalizePosts(input.posts);
-        allowance.takeMany(posts.length, [by, perDay], [`city:${city}`, cityPerDay]);
+        const replyToId = input.replyToId?.trim() || undefined;
+        const takers = [
+          [by, perDay],
+          [`city:${city}`, cityPerDay],
+        ] as const;
+        allowance.takeMany(posts.length, ...takers);
         try {
           const items = await running.run(by, () =>
             using(holder, cred, (save) =>
@@ -332,6 +345,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
                   posts,
                   ...(input.channel ? { channel: input.channel } : {}),
                   ...(input.caption ? { caption: input.caption } : {}),
+                  ...(replyToId ? { replyToId } : {}),
                 },
                 save,
               ),
@@ -339,8 +353,11 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           );
           return { items: items.map((x) => ({ id: x.id, url: x.url })) };
         } catch (err) {
-          // What went out is the answer: sending the thread again would post it twice.
-          if (!(err instanceof PartialPublish)) throw err;
+          if (!(err instanceof PartialPublish)) {
+            allowance.giveBack(posts.length, ...takers);
+            throw err;
+          }
+          allowance.giveBack(posts.length - err.items.length, ...takers);
           return { items: err.items.map((x) => ({ id: x.id, url: x.url })), error: socialFailure(platform, err).message };
         }
       },
@@ -418,13 +435,22 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const cred = requireCred(holder, input.account);
         const text = input.text.trim();
         if (!text || text.length > 2000) throw new SvcFailure("bad", "reply text must be 1 to 2000 characters");
-        allowance.take([by, perDay], [`city:${city}`, cityPerDay]);
-        const sent = await running.run(by, () =>
-          using(holder, cred, (save) =>
-            adapter.reply(cred, { replyToId: input.replyToId, ...(input.postId ? { postId: input.postId } : {}), text }, save),
-          ),
-        );
-        return { id: sent.id, url: sent.url };
+        const takers = [
+          [by, perDay],
+          [`city:${city}`, cityPerDay],
+        ] as const;
+        allowance.take(...takers);
+        try {
+          const sent = await running.run(by, () =>
+            using(holder, cred, (save) =>
+              adapter.reply(cred, { replyToId: input.replyToId, ...(input.postId ? { postId: input.postId } : {}), text }, save),
+            ),
+          );
+          return { id: sent.id, url: sent.url };
+        } catch (err) {
+          allowance.giveBack(1, ...takers);
+          throw err;
+        }
       },
       async keys(_input, ctx) {
         requireCoordinator(ctx.asker);
@@ -450,6 +476,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       auth: callWard,
       login: callWard,
       logout: callWard,
+      upload: callWard,
       publish: callWard,
       remove: callWard,
       schedule: callWard,
@@ -512,6 +539,7 @@ export function startSocialScheduler(opts: {
   readonly city: string;
   readonly queue: QueueStore;
   readonly creds: AccountCredStore;
+  readonly media?: SocialMediaStore;
   readonly adapters: Readonly<Record<SocialPlatform, SocialAdapter>>;
   readonly allowances: Readonly<
     Record<SocialPlatform, { readonly allowance: Allowance; readonly perDay: number; readonly cityPerDay: number }>
@@ -538,15 +566,20 @@ export function startSocialScheduler(opts: {
       opts.queue.upsert({ ...rest, status: "failed", error: "account disconnected" });
       return;
     }
-    // Asked again when the job comes due: a coordinator who has left office does not post for the city from the queue.
     if (opts.mayPost && !opts.mayPost(job.by, holder)) {
       opts.queue.upsert({ ...rest, status: "failed", error: "no longer allowed to post from this account" });
       return;
     }
     const attempts = (job.attempts ?? 0) + 1;
+    const gate = opts.allowances[job.platform];
+    const takers = [
+      [job.by, gate.perDay],
+      [`city:${opts.city}`, gate.cityPerDay],
+    ] as const;
+    let reserved = false;
     try {
-      const gate = opts.allowances[job.platform];
-      gate.allowance.takeMany(job.posts.length, [job.by, gate.perDay], [`city:${opts.city}`, gate.cityPerDay]);
+      gate.allowance.takeMany(job.posts.length, ...takers);
+      reserved = true;
       const sent = await opts.adapters[job.platform].publish(
         cred,
         {
@@ -568,6 +601,7 @@ export function startSocialScheduler(opts: {
       const msg = err instanceof Error ? err.message.slice(0, 180) : "publish failed";
       if (signInGone(err)) opts.creds.write(job.platform, holder, { ...cred, broken: true });
       if (err instanceof PartialPublish) {
+        if (reserved) gate.allowance.giveBack(job.posts.length - err.items.length, ...takers);
         const firstUrl = err.items[0]?.url;
         opts.queue.upsert({
           ...rest,
@@ -580,6 +614,7 @@ export function startSocialScheduler(opts: {
         opts.log?.(`scheduled ${job.platform} job ${job.id} stopped after ${err.items.length} of ${job.posts.length}: ${msg}`);
         return;
       }
+      if (reserved) gate.allowance.giveBack(job.posts.length, ...takers);
       const wait = retryIn(err, attempts);
       if (wait !== undefined) {
         opts.queue.upsert({ ...rest, status: "queued", attempts, retryAt: now() + wait, error: msg });
@@ -605,6 +640,7 @@ export function startSocialScheduler(opts: {
           await run(job);
         }
       } while (rerun && !stopped);
+      opts.media?.sweep(opts.queue.referencedMedia(), now() - 3_600_000);
       told = false;
     } catch (err) {
       if (!(err instanceof StateBroken)) throw err;
@@ -663,6 +699,7 @@ export function apply(ctx: Context, config: Config): void {
   const creds = fileAccountCreds(root, city);
   const logger = ctx.logger("social");
   const queue = fileQueueStore(root, city, (m) => logger.warn(m));
+  const media = fileSocialMedia(root, city);
   let missed = 0;
   try {
     missed = failMissed(queue, Date.now(), config.lateMs);
@@ -699,7 +736,7 @@ export function apply(ctx: Context, config: Config): void {
       fetcher: fetch,
       timeoutMs: config.timeoutMs,
       publicOrigin,
-      readBlob: (cid) => readRawBlob(root, cid),
+      readBlob: (cid) => media.read(cid) ?? readRawBlob(root, cid),
       pending,
       now: Date.now,
       bskyDefaultPds: config.bskyPds,
@@ -729,6 +766,7 @@ export function apply(ctx: Context, config: Config): void {
     city,
     queue,
     creds,
+    media,
     adapters,
     allowances,
     mayPost: (by, holder) => holder === by || isWho(ctx, city, by, config.cityWho),
@@ -747,6 +785,7 @@ export function apply(ctx: Context, config: Config): void {
         adapter: adapters[platform],
         creds,
         queue,
+        media,
         allowance: gate.allowance,
         perDay: gate.perDay,
         cityPerDay: gate.cityPerDay,
@@ -777,7 +816,7 @@ export function apply(ctx: Context, config: Config): void {
     async handle(req, rest) {
       if (rest.startsWith("media/")) {
         const rawCid = rest.slice("media/".length).replace(/\.(jpg|jpeg|png)$/i, "");
-        const bytes = readRawBlob(root, rawCid);
+        const bytes = media.read(rawCid) ?? readRawBlob(root, rawCid);
         if (!bytes || (!isJpeg(bytes) && !isPng(bytes))) {
           return new Response(JSON.stringify({ err: "not_found" }), {
             status: 404,

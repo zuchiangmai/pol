@@ -73,22 +73,6 @@ export interface SocialAccountState {
   };
 }
 
-export interface SocialAuthStart {
-  readonly kind: string;
-  readonly url?: string;
-  readonly state?: string;
-  readonly publicKey?: string;
-}
-
-export interface SocialLoginInput {
-  readonly kind: string;
-  readonly handle?: string;
-  readonly secret?: string;
-  readonly pds?: string;
-  readonly fid?: string;
-  readonly state?: string;
-}
-
 /** The table as the device holds it now. A part that did not change keeps its reference. */
 export interface Services {
   /** Each service that has a source or a choice, by name. */
@@ -111,10 +95,4 @@ export interface ServicesModel {
   deleteKey(name: string): Promise<void>;
   /** Takes the variables of a .env file; how many it took. */
   importEnv(text: string): Promise<number>;
-  /** Starts an authorization flow on one of the four social platforms. */
-  socialAuth?(platform: SocialPlatform, redirectUri?: string): Promise<SocialAuthStart>;
-  /** Signs the resident in on one of the four social platforms. */
-  socialLogin?(platform: SocialPlatform, input: SocialLoginInput): Promise<void>;
-  /** Disconnects the resident's account on one of the four social platforms. */
-  socialLogout?(platform: SocialPlatform): Promise<void>;
 }

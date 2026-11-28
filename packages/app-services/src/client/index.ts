@@ -16,9 +16,6 @@ export function apply(ctx: Context): void {
       setKey: model.setKey,
       deleteKey: model.deleteKey,
       importEnv: model.importEnv,
-      ...(model.socialAuth ? { socialAuth: model.socialAuth } : {}),
-      ...(model.socialLogin ? { socialLogin: model.socialLogin } : {}),
-      ...(model.socialLogout ? { socialLogout: model.socialLogout } : {}),
     },
     "pol-services",
   );
@@ -28,12 +25,6 @@ export function apply(ctx: Context): void {
     setKey: actions.setKey,
     deleteKey: actions.deleteKey,
     importEnv: actions.importEnv,
-    ...(actions.socialAuth ? { socialAuth: actions.socialAuth } : {}),
-    ...(actions.socialLogin ? { socialLogin: actions.socialLogin } : {}),
-    ...(actions.socialLogout ? { socialLogout: actions.socialLogout } : {}),
-    openExternal: (url: string) => {
-      window.location.assign(url);
-    },
   });
   // 身份 is first in the place (0), 服务 after it, where V0.2's 连接 stood.
   ctx.slots.inject("hall.section", () =>

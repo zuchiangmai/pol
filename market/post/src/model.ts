@@ -88,6 +88,7 @@ export interface TargetOutcome {
   readonly error?: string;
   readonly sent?: number;
   readonly total?: number;
+  readonly lastId?: string;
 }
 
 export interface PostDraft {
@@ -299,7 +300,11 @@ export interface PostModel {
   unscheduleDraft(draftId: string): Promise<void>;
   takeDownNote(key: string): Promise<void>;
   refreshConnections(): Promise<void>;
-  startPlatformAuth(platform: SocialPlatform, owner?: AccountOwner): Promise<{ readonly kind: string; readonly url?: string }>;
+  startPlatformAuth(
+    platform: SocialPlatform,
+    owner?: AccountOwner,
+    returnTo?: string,
+  ): Promise<{ readonly kind: string; readonly url?: string }>;
   connectPlatform(platform: SocialPlatform, input: ConnectPlatformInput): Promise<void>;
   /** Disconnects one account; with none named, the platform's only own account. */
   disconnectPlatform(platform: SocialPlatform, account?: { readonly owner: AccountOwner; readonly id: string }): Promise<void>;

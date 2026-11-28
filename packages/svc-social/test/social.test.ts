@@ -16,6 +16,7 @@ import {
   farcasterAdapter,
   fileAccountCreds,
   fileQueueStore,
+  fileSocialMedia,
   insAdapter,
   MISSED_WHILE_OFF,
   PendingAuthTable,
@@ -459,4 +460,150 @@ test("a post that came due while the service was off is marked failed when it st
   });
   // Started again with nothing more come due: nothing is marked.
   expect(failMissed(queue, now, 120_000)).toBe(0);
+});
+
+test("staged upload serves unreferred media to X publish and scheduler, sweeps unqueued files, refunds quota on failure, and threads replyToId", async () => {
+  const root = makeRoot();
+  const clock = 1_764_500_000_000;
+  const tokenCalls: { auth: string; body: string }[] = [];
+  const uploadedFiles: string[] = [];
+  const postedBodies: Record<string, unknown>[] = [];
+  let failAtTweet = -1;
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    if (url === "https://api.x.com/2/oauth2/token") {
+      tokenCalls.push({ auth: headers.authorization ?? "", body: String(init?.body ?? "") });
+      return jsonResponse({ access_token: "x-tok-ok", refresh_token: "x-ref-ok", expires_in: 7200 });
+    }
+    if (url.startsWith("https://api.x.com/2/users/me")) {
+      return jsonResponse({ data: { id: "u1", username: "ada_x", name: "Ada X" } });
+    }
+    if (url === "https://api.x.com/2/media/upload/initialize") {
+      return jsonResponse({ data: { id: "media-png-1" } });
+    }
+    if (url === "https://api.x.com/2/media/upload/media-png-1/append") {
+      const form = init?.body as FormData;
+      const file = form.get("media") as File | null;
+      if (file) uploadedFiles.push(file.name);
+      return jsonResponse({});
+    }
+    if (url === "https://api.x.com/2/media/upload/media-png-1/finalize") {
+      return jsonResponse({ data: { id: "media-png-1" } });
+    }
+    if (url === "https://api.x.com/2/tweets") {
+      if (failAtTweet === postedBodies.length) {
+        return jsonResponse({ detail: "upstream error" }, 502);
+      }
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      postedBodies.push(parsed);
+      return jsonResponse({ data: { id: `tw-${postedBodies.length}` } });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const media = fileSocialMedia(root, CITY);
+
+  const pending = new PendingAuthTable(() => clock);
+  const partialEnv: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: (cid) => media.read(cid),
+    pending,
+    now: () => clock,
+    pollDelayMs: 0,
+    xClientId: "id:with+chars",
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  expect(xAdapter(partialEnv).authKind).toBe("password");
+
+  const env: AdapterEnv = {
+    ...partialEnv,
+    xClientSecret: "sec:with/slash",
+  };
+  expect(xAdapter(env).authKind).toBe("oauth");
+
+  const creds = fileAccountCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const xAllow = new Allowance(86_400_000, () => clock);
+  const xProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.x,
+    adapter: xAdapter(env),
+    creds,
+    queue,
+    media,
+    allowance: xAllow,
+    perDay: 3,
+    cityPerDay: 50,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  const auth = await xProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
+  await xProv.call("login", { kind: "oauth", code: "c1", state: String(auth.state) }, { asker: ADA, to: CITY });
+
+  const expectedBasic = `Basic ${Buffer.from(`${encodeURIComponent("id:with+chars")}:${encodeURIComponent("sec:with/slash")}`).toString("base64")}`;
+  expect(tokenCalls[0]?.auth).toBe(expectedBasic);
+  expect(tokenCalls[0]?.body).not.toContain("client_id=");
+
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+  await expect(
+    xProv.call("upload", { bytes: new Uint8Array([1, 2, 3]), mime: "image/png" }, { asker: ADA, to: CITY }),
+  ).rejects.toMatchObject({
+    word: "bad",
+  });
+  const up = await xProv.call("upload", { bytes: pngBytes, mime: "image/png" }, { asker: ADA, to: CITY });
+  const pngCid = String(up.cid);
+  expect(pngCid.startsWith("bafkrei")).toBe(true);
+
+  failAtTweet = 0;
+  await expect(
+    xProv.call("publish", { posts: [{ text: "Will fail" }, { text: "Second" }] }, { asker: ADA, to: CITY }),
+  ).rejects.toBeInstanceOf(SvcFailure);
+
+  failAtTweet = 1;
+  const partialRes = await xProv.call(
+    "publish",
+    {
+      posts: [
+        { text: "Part 1 with staged PNG", media: [{ cid: pngCid, mime: "image/png" }] },
+        { text: "Part 2 stops" },
+        { text: "Part 3 unsent" },
+      ],
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(partialRes.items).toEqual([{ id: "tw-1", url: "https://x.com/ada_x/status/tw-1" }]);
+  expect(partialRes.error).toContain("502");
+  expect(uploadedFiles).toEqual(["slide-0.png"]);
+
+  failAtTweet = -1;
+  const resumedRes = await xProv.call(
+    "publish",
+    { replyToId: "tw-1", posts: [{ text: "Part 2 resumed" }, { text: "Part 3 resumed" }] },
+    { asker: ADA, to: CITY },
+  );
+  expect((resumedRes.items as unknown[]).length).toBe(2);
+  expect(postedBodies[1]).toEqual({ text: "Part 2 resumed", reply: { in_reply_to_tweet_id: "tw-1" } });
+  expect(postedBodies[2]).toEqual({ text: "Part 3 resumed", reply: { in_reply_to_tweet_id: "tw-2" } });
+
+  await expect(xProv.call("publish", { posts: [{ text: "4th tweet exceeds perDay=3" }] }, { asker: ADA, to: CITY })).rejects.toMatchObject({
+    word: "full",
+  });
+
+  await xProv.call(
+    "schedule",
+    { id: "sched-media", runAt: clock + 60_000, posts: [{ text: "Queued", media: [{ cid: pngCid, mime: "image/png" }] }] },
+    { asker: ADA, to: CITY },
+  );
+  media.sweep(new Set([pngCid]), clock + 7_200_000);
+  expect(media.read(pngCid)).toBeDefined();
+  media.sweep(new Set(), clock + 7_200_000);
+  expect(media.read(pngCid)).toBeUndefined();
 });

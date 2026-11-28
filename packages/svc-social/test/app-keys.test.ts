@@ -183,9 +183,9 @@ test("the credentials are on disk, mode 0600, and a new provider over the same r
   expect(new URL(String(auth.url)).searchParams.get("client_id")).toBe("city-client-id");
 });
 
-test("the description only adds the two calls: a host and a device that know the earlier one still agree", () => {
+test("the description only adds compatible calls and fields: a host and a device that know the earlier one still agree", () => {
   for (const d of Object.values(all)) {
-    const { keys: _a, key: _b, ...calls } = d.calls;
+    const { keys: _a, key: _b, upload: _c, ...calls } = d.calls;
     const earlier: Description = { ...d, calls };
     expect(changeProblem(earlier, d)).toBeUndefined();
   }

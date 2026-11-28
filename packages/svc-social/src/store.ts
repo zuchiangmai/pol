@@ -5,10 +5,11 @@
 // An account has a holder: a resident's DID, or the city's DID for the accounts the
 // city holds. A holder may keep several accounts on one platform.
 
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
-import { StateFile, writeAtomic } from "@pol/svc-kit";
+import { StateFile, SvcFailure, writeAtomic } from "@pol/svc-kit";
+import { Cid, RAW } from "@pol/zu";
 
 export interface SocialAccount {
   readonly id: string;
@@ -161,6 +162,7 @@ export interface QueueStore {
   /** Takes off every waiting job an account was to send, whoever queued it. */
   cancelAccount(platform: SocialPlatform, holder: string, account: string): void;
   due(now: number): ScheduledJob[];
+  referencedMedia(): Set<string>;
 }
 
 /** How many jobs one asker may have waiting at a time. */
@@ -261,6 +263,94 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
       return load()
         .filter((j) => j.status === "queued" && (j.retryAt ?? j.runAt) <= now)
         .sort((a, b) => a.runAt - b.runAt);
+    },
+    referencedMedia() {
+      const refs = new Set<string>();
+      for (const job of load()) {
+        if (job.status !== "queued") continue;
+        for (const post of job.posts) {
+          for (const m of post.media ?? []) refs.add(m.cid);
+        }
+      }
+      return refs;
+    },
+  };
+}
+
+/** Maximum image size accepted for staged social publishing uploads (5 MiB). */
+export const MAX_SOCIAL_MEDIA_BYTES = 5 * 1024 * 1024;
+
+function isSupportedImageBytes(bytes: Uint8Array): boolean {
+  if (bytes.byteLength >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
+  if (bytes.byteLength >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
+  if (bytes.byteLength >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return true;
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Content-addressed staging store for unpublished social media blobs under `<root>/social/<city>/media/`. */
+export interface SocialMediaStore {
+  put(bytes: Uint8Array, mime: string, now?: number): string;
+  read(cidText: string): Uint8Array | undefined;
+  sweep(referenced: ReadonlySet<string>, before: number): void;
+}
+
+/** Keeps staged social media blobs at `<root>/social/<city>/media/<cid>`, mode 0600. */
+export function fileSocialMedia(root: string, city: string): SocialMediaStore {
+  const dir = join(root, "social", safeName(city), "media");
+  return {
+    put(bytes, mime, now = Date.now()) {
+      if (!/^image\/(jpeg|png|webp|gif)$/i.test(mime.trim()) || !isSupportedImageBytes(bytes)) {
+        throw new SvcFailure("bad", "media must be a valid JPEG, PNG, WebP, or GIF image");
+      }
+      if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) {
+        throw new SvcFailure("big", "social media image exceeds 5 MB limit");
+      }
+      const cid = Cid.of(RAW, bytes).toString();
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = join(dir, cid);
+      writeFileSync(file, bytes, { mode: 0o600 });
+      chmodSync(file, 0o600);
+      const sec = now / 1000;
+      utimesSync(file, sec, sec);
+      return cid;
+    },
+    read(cidText) {
+      let parsed: Cid;
+      try {
+        parsed = Cid.parse(cidText);
+      } catch {
+        return undefined;
+      }
+      if (parsed.codec !== RAW) return undefined;
+      const file = join(dir, parsed.toString());
+      if (!existsSync(file)) return undefined;
+      try {
+        return new Uint8Array(readFileSync(file));
+      } catch {
+        return undefined;
+      }
+    },
+    sweep(referenced, before) {
+      if (!existsSync(dir)) return;
+      for (const entry of readdirSync(dir)) {
+        if (referenced.has(entry)) continue;
+        const file = join(dir, entry);
+        const st = statSync(file, { throwIfNoEntry: false });
+        if (st && st.mtimeMs < before) rmSync(file, { force: true });
+      }
     },
   };
 }

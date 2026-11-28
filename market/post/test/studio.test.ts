@@ -371,3 +371,93 @@ test("postMaterialsUnit passes checkUnit and bridges Archive channels, audio tra
   await model.removePodClip(clipId);
   expect(model.sources.studio.getSnapshot().podVaultMaterials?.some((m) => m.id === clipId)).toBe(false);
 });
+
+test("stages local image bytes to host before X publish and schedule, attaches BlobRef to post/note, and blocks over-limit numbered X threads", async () => {
+  const staged = new Map<string, Uint8Array>();
+  const publishedCalls: ValueMap[] = [];
+  const scheduledCalls: ValueMap[] = [];
+
+  const device = start(postApp, {
+    me: ADA,
+    now: NOW,
+    services: {
+      x: async (call: string, input: ValueMap): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            queued: 0,
+            account: { id: "x-1", handle: "ada_x", name: "Ada" },
+            accounts: [{ id: "x-1", handle: "ada_x", name: "Ada", owner: "me", broken: false }],
+          };
+        }
+        if (call === "upload") {
+          const bytes = input.bytes as Uint8Array;
+          const kept = await device.ctx.files.put(bytes, String(input.mime));
+          staged.set(kept.cid, bytes);
+          return { cid: kept.cid };
+        }
+        if (call === "publish") {
+          for (const p of input.posts as { media?: { cid: string }[] }[]) {
+            for (const m of p.media ?? []) {
+              if (!staged.has(m.cid)) throw new Error(`missing media blob ${m.cid}`);
+            }
+          }
+          publishedCalls.push(input);
+          return { items: [{ id: "tw-100", url: "https://x.com/ada_x/status/100" }] };
+        }
+        if (call === "schedule") {
+          for (const p of input.posts as { media?: { cid: string }[] }[]) {
+            for (const m of p.media ?? []) {
+              if (!staged.has(m.cid)) throw new Error(`missing media blob ${m.cid}`);
+            }
+          }
+          scheduledCalls.push(input);
+          return { id: String(input.id), runAt: Number(input.runAt) };
+        }
+        if (call === "queue") return { jobs: [] };
+        return {};
+      },
+    },
+  });
+
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+
+  const overId = await model.createDraft(["字".repeat(138), "第二条"]);
+  const overDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === overId);
+  if (!overDraft) throw new Error("missing overDraft");
+  await model.saveDraft({ ...overDraft, xNumbered: true });
+  await expect(model.publishDraft({ draftId: overId })).rejects.toThrow("超出 X 字数上限");
+  await expect(model.scheduleDraft({ draftId: overId, runAt: NOW + 60_000 })).rejects.toThrow("超出 X 字数上限");
+  expect(publishedCalls).toHaveLength(0);
+  expect(scheduledCalls).toHaveLength(0);
+
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x99]);
+  const media = await model.uploadMedia(png, "image/png", "Test chart");
+  const imgDraftId = await model.createDraft("带图推文端到端验证");
+  const imgDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === imgDraftId);
+  if (!imgDraft) throw new Error("missing imgDraft");
+  await model.saveDraft({
+    ...imgDraft,
+    segments: [{ id: "s1", text: "带图推文端到端验证", media: [media] }],
+  });
+
+  const schedId = await model.duplicateDraft(imgDraftId);
+  staged.clear();
+  const schedRes = await model.scheduleDraft({ draftId: schedId, runAt: NOW + 120_000 });
+  expect(schedRes).toEqual({ sentCount: 1, errors: [] });
+  expect(staged.has(media.cid)).toBe(true);
+
+  staged.clear();
+  const pubRes = await model.publishDraft({ draftId: imgDraftId });
+  expect(pubRes).toEqual({ sentCount: 1, errors: [] });
+  expect(staged.has(media.cid)).toBe(true);
+  await device.settle();
+
+  const written = device.records("post/note")[0]?.body as { media?: { cid: string; blob?: { $type: string } }[] } | undefined;
+  expect(written?.media?.[0]?.cid).toBe(media.cid);
+  expect(written?.media?.[0]?.blob?.$type).toBe("blob");
+});
