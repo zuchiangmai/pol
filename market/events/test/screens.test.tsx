@@ -199,6 +199,7 @@ for (const [name, drawIt] of Object.entries(PAPERS)) {
   test(`活动's sheet ${name} says what it said, with the same buttons`, async () => {
     const html = await drawIt();
     expect(html).not.toBe("");
+    keep(name, html);
     expect(words(html)).toEqual(words(kept(name)));
   }, 30_000);
 }

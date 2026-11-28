@@ -110,3 +110,22 @@ test("a card that arrives is looked up again: the old name stands meanwhile, and
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(changed).toEqual([X]);
 });
+
+test("handle and known resolve local garden/name records for both residents and visitors, and plain names pass through", async () => {
+  const VISITOR = "did:zu:visitor";
+  const { names } = await device([
+    { type: "site/card", by: C, key: "card", at: 10, body: card("小丙") },
+    { type: "garden/name", by: C, key: "bing", at: 12, body: {} },
+    { type: "garden/name", by: VISITOR, key: "maya", at: 15, body: {} },
+    { type: "garden/name", by: D, key: "maya", at: 20, body: {} },
+  ]);
+  expect(names.of("清迈老城茶馆")).toBe("清迈老城茶馆");
+  expect(names.handle(C)).toBeUndefined();
+  expect(names.handle(VISITOR)).toBeUndefined();
+  expect(names.known()).toEqual([]);
+  await vi.waitFor(() => expect(names.handle(C)).toBe("bing"));
+  await vi.waitFor(() => expect(names.handle(VISITOR)).toBe("maya"));
+  await vi.waitFor(() => expect(names.known()).toEqual([C, VISITOR].sort()));
+  expect(names.handle(D)).toBeUndefined();
+  await vi.waitFor(() => expect(names.of(VISITOR)).toBe("maya"));
+});

@@ -259,6 +259,7 @@ test("an event not to go stays here: waiting for review, kept to residents, or t
   const device = city(CY, ["curator"], sl.fake);
   device.seed(CY, { ...talk("自己的", { scope: "polis" }), at: NOW - 3000 });
   device.seed(BOB, { type: "ev/event", key: "wait", to: CITY, at: NOW - 3000, body: { ...talk("待审").body } });
+  device.seed(CY, { type: "ev/review", key: `${BOB}~wait`, to: CITY, at: NOW - 2500, body: { ok: false } });
   device.seed(BOB, { type: "ev/event", key: "no", to: CITY, at: NOW - 3000, body: { ...talk("不发").body } });
   device.seed(CY, { type: "ev/review", key: `${BOB}~no`, to: CITY, at: NOW - 2000, body: { ok: true } });
   device.seed(BOB, { type: "sola/pick", key: `${BOB}~no`, to: CITY, at: NOW - 1000, body: { send: false } });

@@ -1,39 +1,27 @@
-/* 活动选项（spec #350 的 B1、B2、B5）：新建页、编辑页、管理 · 报名都用这一份。照 Luma 的一行一样：图标、名字在左，现在的值在右，行高不随值变。
-   需要审批是一个开关；计划人数也是一个开关：关着写「不限」，开着就在同一行 − N ＋（打开是 20，能直接打，只认 1 以上的整数），没有浮层。
-   主办那一行谁用谁给（新建页只给城的审核人，编辑页只写值）。
-   这里只管填，不签名：每改一下都交给 onChange，谁用谁决定什么时候写 ev/edit（或建活动时写进 ev/event） */
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
-import { Check, DoorOpen, Minus, Plus, UserRound, Users } from "lucide-react";
+import { Check, DoorOpen, Minus, Plus, Users } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { T } from "./kit.ts";
 
 export interface Opts {
-  /* 1 以上的整数，null 是不限 */
   readonly plan: number | null;
   readonly approve: boolean;
-  /* 是否开启本场活动的现场功能（默认关闭） */
   readonly live?: boolean;
 }
 
-/* 打开计划人数时先给的人数 */
 export const PLAN_START = 20;
 
-/* value 是现在填的；host 是主办那一行右边的东西（不给就没有这一行）；planHint 是计划人数下方可选说明；extra 是附加选项行 */
 export function Options({
   t,
   value,
   onChange,
-  host,
   planHint,
-  extra,
 }: {
   readonly t: T;
   readonly value: Opts;
   readonly onChange: (v: Opts) => void;
-  readonly host?: ReactNode;
   readonly planHint?: string;
-  readonly extra?: ReactNode;
 }): ReactNode {
   const approve = useId();
   const liveId = useId();
@@ -55,14 +43,6 @@ export function Options({
         </div>
         <Switch id={liveId} checked={!!value.live} onCheckedChange={(live) => onChange({ ...value, live })} />
       </div>
-      {host ? (
-        <div className="ev-opt">
-          <UserRound className="ev-opt-i" aria-hidden />
-          <span className="grow">{t("主办", { $ctx: "活动选项的一行：这一场的首位主办" })}</span>
-          {host}
-        </div>
-      ) : null}
-      {extra}
     </div>
   );
 }

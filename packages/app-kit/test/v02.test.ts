@@ -203,9 +203,8 @@ test("an entry not signed by the city is ignored, and one that does not read is 
   const badBody = entry("ev/event", "bad", A, { title: "" }, { id: "e5", listed: true });
   const store = storeOf([oldEvent, forged, noList, badBody]);
   const cal = await readCalendar(store, city);
-  // The forged one is the stranger's own event, waiting for a review like any: it stands for nobody's from V0.2.
   expect(cal.map((e) => [e.host, e.key, e.standing, e.archived])).toEqual([
-    [STRANGER, "as-e3", "pending", undefined],
+    [STRANGER, "as-e3", "on", undefined],
     [standIn(A), "talk", "on", true],
   ]);
   const v02 = await readV02(store, CITY, ["ev/*"]);
@@ -236,7 +235,7 @@ test("a record that claims the entry's V0.2 id but is not signed by its author's
   const claim: Row = { type: "ev/event", by: STRANGER, key: "talk", body: { ...event("冒领"), v02: { id: "e1", at: 500 } } };
   const cal = await readCalendar(storeOf([oldEvent, from(X, A), claim]), city);
   expect(cal.map((e) => [e.ref, e.standing])).toEqual([
-    [`${STRANGER}~talk`, "pending"],
+    [`${STRANGER}~talk`, "on"],
     [`${standIn(A)}~talk`, "on"],
   ]);
 });
@@ -368,11 +367,10 @@ test("whoever took the event in by hand in V0.2 and signed it again gives way to
   const v02 = await readV02(storeOf(rows), CITY, ["ev/*"]);
   expect([v02.here(old), v02.here(`${X}~sl-78`)]).toEqual([now, now]);
   expect([...v02.was(now)].sort()).toEqual([old, `${X}~sl-78`, "e8"].sort());
-  // A stranger's record that copies the source and the V0.2 id is a record of its own, as before: it takes no place.
   const claim: Row = { type: "ev/event", by: STRANGER, key: "sl-78", body: { ...event("冒领"), src, v02: { id: "e8", at: 500 } } };
-  expect((await refs([byHand, claim, own, grant])).sort((a, b) => String(a[1]).localeCompare(String(b[1])))).toEqual([
+  expect((await refs([byHand, claim, own, grant])).sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
     [now, "on"],
-    [`${STRANGER}~sl-78`, "pending"],
+    [`${STRANGER}~sl-78`, "on"],
   ]);
 });
 

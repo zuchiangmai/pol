@@ -5,32 +5,31 @@
    议程点字就改、各自就存（#460 起不再给每段选互动方式）；议程底下留一格 events.says（现场应用往里放）；
    表底下是纪念章、记录员。
    封面右下角两个按钮：上传图片（或挑这一场在档案馆里的图、移除）、换样式（没有封面图时海报的底色和花纹），各自就存 */
-import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { Ev, EvFields } from "../model.ts";
+import { HostsPicker } from "./create-parts.tsx";
 import type { PageProps } from "./event.tsx";
 import { checkDraft, type Draft, draftOf, Fields, hintsOf, Layout, Pills, whenWhy } from "./form.tsx";
 import { NEXT, Raw } from "./icons.tsx";
-import { cityOf, coverOf } from "./kit.ts";
+import { cityOf, coverOf, hostCandidates } from "./kit.ts";
 import { cleanTags } from "./lib/ev.ts";
 import { Options, type Opts } from "./options.tsx";
-import { Agenda, faceName, facesOf, Poster } from "./parts.tsx";
+import { Agenda, Poster } from "./parts.tsx";
 
 export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
   const { t } = k;
   const [d, setD] = useState<Draft>(() => draftOf(e));
-  /* 打开时的这一场，保存一次就记上写过的：拿表和它比，看我改了什么 */
   const [at, setAt] = useState<Ev>(e);
-  /* 编辑前的样子：原来的时间没动就照留着，过去的也行 */
   const was = useMemo(() => draftOf(at), [at]);
   const [opts, setOpts] = useState<Opts>({ plan: e.plan, approve: e.approve, live: !!e.live });
-  /* pol: as on the new page, an error of the form's own check goes once its field is filled */
+  const [hosts, setHosts] = useState<readonly string[]>(() => (e.hosts.length ? e.hosts : [e.host]));
   const [err, setErr] = useState({ msg: "", check: false });
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
   const city = cityOf(k, e);
   const hints = useMemo(() => hintsOf([...k.world.values()], k.me, city, k.a.places), [k.world, k.me, city, k.a.places]);
+  const people = useMemo(() => hostCandidates(k, [...e.going.keys()]).sort((x, y) => k.nameOf(x).localeCompare(k.nameOf(y))), [k, e]);
 
   const save = async (): Promise<void> => {
     if (going.current) return;
@@ -55,7 +54,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     /* 开始、结束、时区是一个时段：这一页改了其中一样就三样照表上的一起写，不和别处改过的另两样拼成结束早于开始的一段 */
     if ("start" in patch || "end" in patch || "tz" in patch) Object.assign(patch, { start: w.start, end: w.end, tz: w.tz });
     if (tags.join("\n") !== at.tags.join("\n")) patch.tags = tags;
-    /* 挪了开始时间，议程整张跟着从现在的开始挪到新的开始，不然各段还停在原来那天 */
+    if (!e.src && hosts.join("\n") !== at.hosts.join("\n")) patch.hosts = hosts;
     const shift = w.start - e.start;
     if (patch.start !== undefined && shift && e.agenda.length) patch.agenda = e.agenda.map((x) => ({ ...x, at: x.at + shift }));
     if (!Object.keys(patch).length) {
@@ -84,6 +83,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
           approve: patch.approve ?? x.approve,
           plan: patch.plan === undefined ? x.plan : patch.plan,
           tags: patch.tags ?? x.tags,
+          hosts: patch.hosts ?? x.hosts,
           agenda: patch.agenda ?? x.agenda,
         };
       });
@@ -115,11 +115,6 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
   );
   const still = checkDraft(t, d, was);
   const said = err.check ? (typeof still === "string" && still === err.msg ? err.msg : "") : err.msg;
-  const host = (
-    <span className="ev-opt-v" data-locked="">
-      {e.src ? fmt.list(facesOf(e).map((f) => faceName(k, f))) : k.nameOf(e.host)}
-    </span>
-  );
   return (
     <div className="ev-edit">
       <a className="link" href={`/events/${e.id}/manage`}>
@@ -130,8 +125,9 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
         <Fields t={t} d={d} set={(p) => setD((x) => ({ ...x, ...p }))} hints={hints} was={was} eventId={e.id} />
         <Agenda k={k} e={e} host run={run} />
         {e.live ? k.renderSlot("events.says", owner) : null}
+        {e.src ? null : <HostsPicker k={k} hosts={hosts} candidates={people} onChange={setHosts} />}
         <h4 className="ev-form-sec">{t("活动选项")}</h4>
-        <Options t={t} value={opts} onChange={setOpts} host={host} />
+        <Options t={t} value={opts} onChange={setOpts} />
         <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d, was)} onClick={save}>
           {t("保存", { $ctx: "按钮：保存改过的活动信息" })}
         </Button>

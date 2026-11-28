@@ -4,11 +4,15 @@
 import type { ReactNode } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Ico } from "./icons.tsx";
-import type { Kit, T } from "./kit.ts";
+import { handleOf, type Kit, type T } from "./kit.ts";
 import { clock, dayLabel, over, phase, wall, wallFmt } from "./lib/ev.ts";
 
 export const titleOf = (t: T, e: CurateEvent): string => e.title || t("未命名");
-export const hostName = (k: Kit, e: CurateEvent): string => (e.src ? e.src.host || e.src.group : k.nameOf(e.host));
+export const hostName = (k: Kit, e: CurateEvent): string => {
+  if (e.src) return e.src.host || e.src.group;
+  const handle = handleOf(k, e.host);
+  return handle ? `${k.nameOf(e.host)} @${handle}` : k.nameOf(e.host);
+};
 export const startOf = (e: CurateEvent): string => {
   const w = wall(e.start, e.tz);
   return `${dayLabel(w)} ${clock(w)}`;
@@ -112,7 +116,7 @@ export function stepsOf(k: Kit, e: CurateEvent): Step[] {
       { key: "pass", main: true, icon: true, label: t("通过", { $ctx: "按钮：让这一场进城的日历" }), run: pass },
       { key: "back", label: t("驳回", { $ctx: "按钮：不让这一场进城的日历" }), run: back },
     ];
-  if (e.review === "ok") return [{ key: "off", label: t("撤回", { $ctx: "按钮：把通过了的活动从城的日历上撤下来" }), run: back }];
+  if (e.review === "ok") return [{ key: "off", label: t("关闭活动"), run: back }];
   if (e.review === "no")
     return [
       e.everListed
@@ -122,9 +126,6 @@ export function stepsOf(k: Kit, e: CurateEvent): Step[] {
   return [];
 }
 
-/* 状态的小标记，颜色全应用一套（负责人 2026-11-09）：黄 待审核、绿 已发布、红 已驳回、橙 已撤回；灰 已取消、已结束。
-   列表里只摆和这一页不一样的：日历、待审核、已发布三页的审核状态都一样，不摆；已驳回那页分得出驳回和撤回；往期都结束了，不摆「已结束」 */
-/* 一场的审核状态（删了的是已删除）：类名和字。一行最右边那个状态就是它，点开就是能走的几步 */
 export function stateOf(t: T, e: CurateEvent): readonly [string, string] {
   if (e.trash) return ["dim", t("已删除", { $ctx: "活动的状态：策展删除了，各个应用都不再显示" })];
   return e.review === "wait"
@@ -133,7 +134,7 @@ export function stateOf(t: T, e: CurateEvent): readonly [string, string] {
       ? ["pass", t("已发布", { $ctx: "活动的审核状态：进了城的日历" })]
       : e.review === "no"
         ? e.everListed
-          ? ["off", t("已撤回", { $ctx: "活动的审核状态：进过城的日历、又撤下来了" })]
+          ? ["off", t("已关闭")]
           : ["no", t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" })]
         : ["dim", ""];
 }

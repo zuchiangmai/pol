@@ -3,15 +3,26 @@
 // stood there itself (V0.2's Raw held these as SVG text).
 
 import { Sigil } from "@pol/ui-kit/figures";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 /** A box that takes no room, around an icon or a sigil. */
 export function Raw({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }
 
-/** Someone's sigil, or a city's mark (pol's cities have no logo yet: the city's sigil), in its box. */
+/** Someone's sigil, a custom name's initial circle, or a city's mark in its box. */
 export function Mark({ id, size }: { readonly id: string; readonly size: number }): ReactNode {
+  if (!id.startsWith("did:")) {
+    return (
+      <span
+        className="cu-init"
+        style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.48)) } as CSSProperties}
+        aria-hidden="true"
+      >
+        {Array.from(id.trim())[0] ?? "?"}
+      </span>
+    );
+  }
   return (
     <Raw>
       <Sigil value={id} size={size} />

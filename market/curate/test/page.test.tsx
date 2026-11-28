@@ -100,9 +100,14 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   expect($(direct.box, ".cu-head h1").textContent).toBe("地点");
 });
 
-test("the calendar says each number once and marks no row with the state every row has; 更多 lists secondary sections", async () => {
-  const { box } = await page(at("calendar"));
+test("the calendar says each number once, exposes the visitor policy switch, and marks no row with the state every row has; 更多 lists secondary sections", async () => {
+  const { box, asked } = await page(at("calendar"), { actions: { setAllowVisitors: async () => true } });
   expect(texts(box, ".cu-seg button")).toEqual(["即将举行6", "往期2"]);
+  const policySwitch = $<HTMLButtonElement>(box, '.cu-policy [role="switch"]');
+  expect(policySwitch.getAttribute("aria-checked")).toBe("true");
+  await act(async () => policySwitch.click());
+  await settle();
+  expect(asked).toEqual([["setAllowVisitors", false]]);
   expect($(box, ".cu-lhead span").textContent).toBe("全选");
   expect(texts(box, ".cu-day .cu-what b")).toEqual(["开放日", "晚餐", "聚会", "Demo day", "市集", "旧版活动"]);
   expect(box.querySelector(".cu-day .cu-st")).toBeNull();
@@ -163,12 +168,11 @@ test("approving in the drawer reaches the model and moves on to the next; 撤回
   // Done with this one, the page moves on to the next in the list.
   expect(went).toEqual([`/curate/${at("inbox", data.RUN.id)}`]);
 
-  // Now on the calendar, its one step is 撤回: a sheet asks for a reason, then it is signed with it.
   await drawn.at(at("calendar", data.READING.id));
   await settle();
-  expect(texts(box, ".cu-drawer .cu-actions button")).toEqual(["撤回", "删除"]);
-  await press($(box, ".cu-drawer .cu-actions"), "撤回");
-  expect($(sheet(), ".ui-sheet-title").textContent).toBe("撤回「读书会」");
+  expect(texts(box, ".cu-drawer .cu-actions button")).toEqual(["关闭活动", "删除"]);
+  await press($(box, ".cu-drawer .cu-actions"), "关闭活动");
+  expect($(sheet(), ".ui-sheet-title").textContent).toBe("关闭「读书会」");
   const why = $<HTMLTextAreaElement>(sheet(), "textarea");
   expect(document.activeElement).toBe(why);
   await act(async () => {
@@ -176,7 +180,7 @@ test("approving in the drawer reaches the model and moves on to the next; 撤回
     set?.call(why, "和晚餐撞了");
     why.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await press(sheet(), "撤回");
+  await press(sheet(), "关闭活动");
   expect(asked.at(-1)).toEqual(["decline", ["读书会"], "和晚餐撞了"]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(went.at(-1)).toBe(`/curate/${at("calendar", data.DINNER.id)}`);
@@ -298,14 +302,31 @@ test("in a closed city the queue, an event and the places are shown and nothing 
   expect(places.box.querySelector(".cu-add")).not.toBeNull();
 });
 
-test("hosts: one is added from the residents and those coming, the sheet closes; one is taken off", async () => {
-  const { box, asked } = await page(at("inbox", data.READING.id), { actions: { setHosts: async () => true } });
+test("hosts: accounts and custom plain names are added without role clutter, handles link out, and hosts are removed", async () => {
+  const { box, asked } = await page(at("inbox", data.READING.id), {
+    handles: { [data.ANN]: "anna", [data.BEN]: "ben" },
+    actions: { setHosts: async () => true },
+  });
+  expect($(box, ".cu-hosts a")?.getAttribute("href")).toBe("/@anna");
+  expect($(box, ".cu-hosts").textContent).not.toContain("首位主办");
   await press($(box, ".cu-hosts"), "添加主办");
-  expect(texts(sheet(), ".cu-person b")).toEqual(["本", "林一", "路人", "顾客"]);
+  expect(texts(sheet(), ".cu-person-body b")).toEqual(["本", "林一", "路人", "顾客"]);
   await act(async () => $(sheet(), '[aria-label="添加 本"]').click());
   await settle();
   expect(asked).toEqual([["setHosts", "读书会", [data.ANN, data.BEN]]]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
+
+  await press($(box, ".cu-hosts"), "添加主办");
+  const searchIn = $<HTMLInputElement>(sheet(), 'input[type="search"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchIn, "清迈老城茶馆");
+    searchIn.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => $(sheet(), '[aria-label="添加 清迈老城茶馆"]').click());
+  await settle();
+  expect(asked.at(-1)).toEqual(["setHosts", "读书会", [data.ANN, "清迈老城茶馆"]]);
+
   await press($(box, ".cu-hosts"), "把自己加为主办");
   expect(asked.at(-1)).toEqual(["setHosts", "读书会", [data.ANN, data.ME]]);
 

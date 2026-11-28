@@ -31,8 +31,8 @@ function city(me: string, options: Pick<TestOptions, "resident" | "services" | "
   device.seed(HOST, { type: "ev/event", key: "near", to: CITY, body: event("开幕夜", NOW + 600_000) });
   device.seed(HOST, { type: "ev/event", key: "far", to: CITY, body: event("闭幕", NOW + 86_400_000) });
   device.seed(HOST, { type: "ev/event", key: "off", to: CITY, body: event("取消了的", NOW, { cancelled: true }) });
-  // Someone else's event that no one reviewed: not on the calendar yet.
   device.seed("did:zu:other", { type: "ev/event", key: "wait", to: CITY, body: event("待审的", NOW) });
+  device.seed(HOST, { type: "ev/review", key: "did:zu:other~wait", to: CITY, body: { ok: false } });
   return device;
 }
 

@@ -25,6 +25,7 @@ import {
   type Unit,
   type V02Archive,
   v02FromHeld,
+  visitorsAllowed,
 } from "@pol/app-kit";
 import { Places } from "./records.ts";
 
@@ -44,6 +45,7 @@ export interface CurateSlice {
   readonly trashLog: readonly Item<{ readonly on: boolean }>[];
   readonly places: readonly Item<{ readonly places: readonly string[] }>[];
   readonly v02: V02Archive;
+  readonly allowVisitors: (city: CityView) => boolean;
   readonly calendar: (city: CityView) => readonly Happening[];
 }
 
@@ -123,6 +125,7 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
         trashLog,
         places,
         v02,
+        allowVisitors: (view) => visitorsAllowed(view, r.policies),
         calendar: (view) => calendarOf(view, r, { keepBinned: true }),
       };
     },

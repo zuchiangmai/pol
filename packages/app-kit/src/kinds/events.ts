@@ -201,6 +201,19 @@ export const Decisions = record("ev/ok", DecisionBody);
 const TrashBody = s.object({ on: s.boolean(), series: s.optional(s.boolean()) });
 export type TrashBody = Infer<typeof TrashBody>;
 export const Trash = record("ev/trash", TrashBody);
+export const VisitorPolicy = record("ev/places", s.object({ allowVisitors: s.boolean() }));
+
+/** Whether an entry in `ev/hosts` names a Zu/web/stand-in DID rather than a plain display name. */
+export const isAccountHost = (entry: string): boolean => entry.startsWith("did:");
+
+/** Whether visitors may publish directly onto the city's calendar (default true until a reviewer turns it off). */
+export function visitorsAllowed(city: CityView, policies: readonly Item<{ readonly allowVisitors: boolean }>[]): boolean {
+  const policy = newestByReviewers(
+    city,
+    policies.filter((p) => p.key === "policy"),
+  ).get("policy");
+  return policy?.body.allowVisitors ?? true;
+}
 
 /** Who took an event off every app, and when. */
 export interface Binned {
@@ -314,10 +327,10 @@ export interface HostTurn {
 }
 
 /**
- * The event's host list over time. It starts as its first host alone; an
- * ev/hosts record counts when the first host signed it while still on the
- * list (who is then kept on it), or when someone who may review the city's
- * events signed it (taken as written). The last turn is the list now.
+ * The event's host list over time. It starts as its creator alone; an ev/hosts
+ * record counts when any current account host on the list signs it (keeping at
+ * least one account host), or when someone who may review the city's events
+ * signs it (taken as written). Plain non-DID entries are display-only names.
  */
 export function hostsOf(event: Item<EventBody>, lists: readonly Item<HostsBody>[], reviewers: ReadonlySet<string>): HostTurn[] {
   const id = ref(event.by, event.key);
@@ -325,9 +338,9 @@ export function hostsOf(event: Item<EventBody>, lists: readonly Item<HostsBody>[
   const turns: HostTurn[] = [{ at: Number.NEGATIVE_INFINITY, by: event.by, hosts: cur }];
   const mine = lists.filter((l) => l.key === id).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
   for (const list of mine) {
-    const named = [...new Set(list.body.hosts.filter((x) => x !== ""))];
-    if (list.by === event.by && cur.includes(event.by)) cur = [...new Set([event.by, ...named])];
-    else if (reviewers.has(list.by)) cur = named;
+    const named = [...new Set(list.body.hosts.map((x) => x.trim()).filter((x) => x !== ""))];
+    if (reviewers.has(list.by)) cur = named;
+    else if (isAccountHost(list.by) && cur.includes(list.by)) cur = named.some(isAccountHost) ? named : [list.by, ...named];
     else continue;
     turns.push({ at: list.at, by: list.by, hosts: cur });
   }
@@ -336,6 +349,7 @@ export function hostsOf(event: Item<EventBody>, lists: readonly Item<HostsBody>[
 
 /** Whether `who` was on the host list at `at` (now, when no time is given). */
 export function hostAt(turns: readonly HostTurn[], who: string, at = Number.POSITIVE_INFINITY): boolean {
+  if (!isAccountHost(who)) return false;
   let cur: readonly string[] = [];
   for (const turn of turns) {
     if (turn.at > at) break;
@@ -344,7 +358,7 @@ export function hostAt(turns: readonly HostTurn[], who: string, at = Number.POSI
   return cur.includes(who);
 }
 
-/** The event as its hosts last left it: the newest of its own record and the co-hosts' edits signed while they hosted it. */
+/** The event as its hosts last left it: the newest of its own record and the hosts' edits signed while they hosted it. */
 export function bodyOf(
   event: Item<EventBody>,
   edits: readonly Item<EventBody>[],
@@ -353,7 +367,7 @@ export function bodyOf(
   const id = ref(event.by, event.key);
   let best = { body: event.body, at: event.at };
   for (const edit of edits) {
-    if (edit.key !== id || edit.by === event.by || !hostAt(turns, edit.by, edit.at)) continue;
+    if (edit.key !== id || !hostAt(turns, edit.by, edit.at)) continue;
     if (edit.at > best.at) best = { body: edit.body, at: edit.at };
   }
   return best;
@@ -438,9 +452,12 @@ export function calendar(
     readonly listedBefore?: (event: Item<EventBody>) => boolean;
     /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
     readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
+    /** Whether visitors' events go on the calendar without waiting for a review (default true). */
+    readonly allowVisitors?: boolean;
   } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
+  const residents = new Set(city.residents);
   const bin = binnedOf(more.trash ?? [], mayReview);
   const links = more.links ?? NO_LINKS;
   const hostsBy = byKey(more.hosts ?? []);
@@ -452,27 +469,22 @@ export function calendar(
   return events
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
-      // What the city keeps from V0.2 stands as V0.2 left it: on the calendar when V0.2 listed it, and nobody's to
-      // review or edit, though curators/coordinators may take it off with ev/trash and put it back.
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
-      // (An event V0.2 took in from elsewhere that the city has since taken in itself is not among `events`: the
-      // archive's reader gives the city's own record in its place, kinds/v02.ts.)
       const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview);
       const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
-      // The newest review by someone in office decides; a host in office needs none, nor an event V0.2 had listed,
-      // nor one the city took in under an intake grant that holds.
       const review = archived ? undefined : (reviewsBy.get(id) ?? NONE).filter((r) => mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
       const needsNone =
         archived ||
         mayReview.has(event.by) ||
         more.listedBefore?.(event) === true ||
-        takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE);
+        (event.by === city.did
+          ? takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE)
+          : residents.has(event.by) || more.allowVisitors !== false);
       const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
-      // Cancelling takes an event off the calendar; it does not put one there that was never on it.
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
       return {
@@ -512,6 +524,7 @@ export interface EventRecords {
   /** ev/trash, with V0.2's takings-off. */
   readonly trash: readonly Item<TrashBody>[];
   readonly grants: readonly Item<{ on: boolean; key?: string }>[];
+  readonly policies: readonly Item<{ allowVisitors: boolean }>[];
 }
 
 /** Held records by their type, each list in the order given. */
@@ -535,6 +548,7 @@ export function eventRecordsOf(
     hosts: v02.with(HostLists, of(HostLists)),
     trash: v02.with(Trash, of(Trash)),
     grants: of(IntakeGrants),
+    policies: of(VisitorPolicy).filter((p) => p.key === "policy"),
   };
 }
 
@@ -547,6 +561,7 @@ export function calendarOf(city: CityView, r: EventRecords, options?: { readonly
     links: r.v02.links,
     listedBefore: (event) => r.v02.listedBefore(event),
     grants: r.grants,
+    allowVisitors: visitorsAllowed(city, r.policies),
     ...(options?.keepBinned ? { keepBinned: true } : {}),
   });
 }
@@ -568,7 +583,7 @@ export function calendarFromHeld(
  */
 export async function readCalendar(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Happening[]> {
   const to = city.did;
-  const [events, joins, seen, reviews, edits, hosts, trash, old, grants] = await Promise.all([
+  const [events, joins, seen, reviews, edits, hosts, trash, old, grants, policies] = await Promise.all([
     Events.list(store, { to }),
     Joins.list(store, { to }),
     Seen.list(store, { to }),
@@ -578,6 +593,7 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     Trash.list(store, { to }),
     v02 ?? readV02(store, to, ["ev/*"]),
     IntakeGrants.list(store, { to }),
+    VisitorPolicy.list(store, { to, key: "policy" }),
   ]);
   return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
     edits,
@@ -586,5 +602,6 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     links: old.links,
     listedBefore: (event) => old.listedBefore(event),
     grants,
+    allowVisitors: visitorsAllowed(city, policies),
   });
 }
