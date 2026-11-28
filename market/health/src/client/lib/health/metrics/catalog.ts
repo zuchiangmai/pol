@@ -1,4 +1,3 @@
-/* 指标目录进库：把 catalog.data.ts 的种子、body.ts 的身体成分指标、lab.ts 的化验单常见项目和 fd.ts 的 VALD ForceDecks指标灌进 metric。按 code 去重，所以可以重复调用，新版本只会加新指标。 */
 import type { Db } from "../db/engine.ts";
 import { BODY_METRICS } from "./body.ts";
 import { CATALOG } from "./catalog.data.ts";
@@ -8,12 +7,23 @@ import { LAB_METRICS } from "./lab.ts";
 export type { Agg, CatalogRow } from "./catalog.data.ts";
 export { CATALOG } from "./catalog.data.ts";
 
-/** 返回新增的指标数。 */
+const ALL_METRICS = [...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS];
+const SEED_BATCH_SIZE = 50;
+
+/** Seeds missing built-in metric definitions into `metric` and returns the number of inserted rows. */
 export function seedMetrics(db: Db): number {
+  const before = Number((db.all<{ n: number }>("SELECT count(*) AS n FROM metric")[0] as { n: number }).n);
+  if (before >= ALL_METRICS.length) return 0;
   return db.tx(() => {
-    const before = Number((db.all<{ n: number }>("SELECT count(*) AS n FROM metric")[0] as { n: number }).n);
-    for (const [code, name, unit, agg] of [...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS])
-      db.exec("INSERT OR IGNORE INTO metric (code, name, unit, agg) VALUES (?, ?, ?, ?)", [code, name, unit, agg]);
+    for (let i = 0; i < ALL_METRICS.length; i += SEED_BATCH_SIZE) {
+      const slice = ALL_METRICS.slice(i, i + SEED_BATCH_SIZE);
+      const placeholders = slice.map(() => "(?, ?, ?, ?)").join(", ");
+      const params: (string | null)[] = [];
+      for (const [code, name, unit, agg] of slice) {
+        params.push(code, name, unit, agg);
+      }
+      db.exec(`INSERT OR IGNORE INTO metric (code, name, unit, agg) VALUES ${placeholders}`, params);
+    }
     return Number((db.all<{ n: number }>("SELECT count(*) AS n FROM metric")[0] as { n: number }).n) - before;
   });
 }

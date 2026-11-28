@@ -89,10 +89,5 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
         )}
       </div>
     );
-  /* The words are taken when drawn: a new language draws the page afresh */
-  return (
-    <div className="ui-root v02" key={String(p.t("PhysiMind"))}>
-      {body}
-    </div>
-  );
+  return <div className="ui-root v02">{body}</div>;
 }

@@ -16,9 +16,11 @@ import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { Wired } from "./wire.ts";
 
-export const inject = ["slots", "layout", "model.health"];
+export const inject = ["slots", "layout"];
 
-const HealthPage = lazy(async () => ({ default: (await import("./page.tsx")).HealthPage }));
+const loadHealthPage = (): Promise<{ default: typeof import("./page.tsx").HealthPage }> =>
+  import("./page.tsx").then((m) => ({ default: m.HealthPage }));
+const HealthPage = lazy(loadHealthPage);
 /** The page, loaded when it is first drawn. */
 function Page(p: HealthProps): ReactNode {
   return createElement(Suspense, { fallback: null }, createElement(HealthPage, p));
@@ -36,8 +38,17 @@ function starting<T>(c: Source<T>, start: () => void): Source<T> {
 }
 
 export function apply(ctx: Context): void {
-  const model = ctx["model.health"];
+  const model = ctx.get("model.health");
   const layout = ctx.layout;
+  if (ctx.get("apps") === undefined) {
+    layout.page({
+      key: "health",
+      exact: ["/health"],
+      prefixes: ["/health/"],
+      wide: true,
+      title: () => "PhysiMind",
+    });
+  }
   const shell = {
     toast: (text: string, bad?: boolean) => layout.toast(text, bad),
     // An address nothing answers to is an app that is not installed, and leads to the workshop (ctx.layout addressOf).
@@ -64,12 +75,15 @@ export function apply(ctx: Context): void {
     const mine = ++round;
     wiring.set({ k: "opening" });
     import("./wire.ts")
-      .then((m) => m.wire({ model, shell, sinks: { db, inbox, scan, take, apple, lan } }))
+      .then((m) => m.wire({ ...(model ? { model } : {}), shell, sinks: { db, inbox, scan, take, apple, lan } }))
       .then(
         (w) => {
           if (mine !== round) return w.stop();
           wired = w;
           wiring.set({ k: "ready", deps: w.deps });
+          if (typeof location !== "undefined" && /^\/health(?:\/|$)/.test(location.pathname)) {
+            void w.deps.db.open().catch(() => undefined);
+          }
         },
         (err: unknown) => {
           if (mine !== round) return;
@@ -79,6 +93,11 @@ export function apply(ctx: Context): void {
       );
   };
   ctx.effect(() => unwire, "health.wiring");
+
+  if (typeof location !== "undefined" && /^\/health(?:\/|$)/.test(location.pathname)) {
+    void loadHealthPage().catch(() => undefined);
+    wire();
+  }
 
   const face: HealthFace = {
     hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan },

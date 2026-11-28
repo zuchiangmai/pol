@@ -42,9 +42,10 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
-  await root.plugin(client);
-  expect(root.ui.has("health")).toBe(false);
+  const health = root.plugin(client);
+  await health;
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(true);
+  expect(root.layout.addressOf("/health")).toBe("/health");
 
   const kept = new Map<string, string>();
   const model: HealthModel = {
@@ -60,12 +61,50 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
   await vi.waitFor(() => expect(root.ui.has("health")).toBe(true));
   const { box } = frame;
   frame.open("health");
-  // Wired in apply, drawn in V0.2's box; with no worker the database cannot open, and the page says so.
   await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .health")).not.toBeNull(), { timeout: 10_000 });
   await vi.waitFor(() => expect(box.textContent).toContain("本机数据库"), { timeout: 10_000 });
 
   await app.dispose();
+  expect(root.get("model.health")).toBeUndefined();
+
+  await health.dispose();
   await vi.waitFor(() => expect(box.querySelector(".health")).toBeNull());
   expect(root.ui.has("health")).toBe(false);
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(false);
+});
+
+test("mounts in standalone mode without model.health or apps and registers /health", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify({ items: [], more: false }), { status: 200 })),
+  );
+  await applyLanguages(["zh-Hans"]);
+  root = new Context();
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+  const pageSpy = vi.spyOn(root.layout, "page");
+
+  const health = root.plugin(client);
+  await health;
+
+  expect(root.get("model.health")).toBeUndefined();
+  expect(root.get("apps")).toBeUndefined();
+  expect(pageSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      key: "health",
+      exact: ["/health"],
+      prefixes: ["/health/"],
+      wide: true,
+    }),
+  );
+  const registered = pageSpy.mock.calls[0]?.[0];
+  expect(registered?.title("/health")).toBe("PhysiMind");
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(true);
+
+  root.layout.go("/health");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ui-root.v02 .health")).not.toBeNull(), { timeout: 10_000 });
+
+  await health.dispose();
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(false);
 });
