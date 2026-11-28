@@ -37,4 +37,24 @@ describe("seedMetrics", () => {
     expect(txSpy).not.toHaveBeenCalled();
     expect(execSpy).not.toHaveBeenCalled();
   });
+
+  it("still seeds missing built-in metrics when user-created OCR metrics push total row count past catalog size", () => {
+    const db = freshDb();
+    openDb = db;
+    expect(seedMetrics(db)).toBe(EXPECTED_COUNT);
+    const dropped = [CATALOG[0]?.[0], BODY_METRICS[0]?.[0], FD_METRICS[0]?.[0]].filter((c): c is string => typeof c === "string");
+    expect(dropped).toHaveLength(3);
+    for (const code of dropped) {
+      db.exec("DELETE FROM metric WHERE code = ?", [code]);
+    }
+    for (let i = 0; i < 5; i++) {
+      db.exec("INSERT INTO metric (code, name, unit, agg) VALUES (?, ?, ?, ?)", [`x:ocr/custom-${i}`, `Custom ${i}`, "mg/dL", "instant"]);
+    }
+    const beforeTotal = Number(db.all<{ n: number }>("SELECT count(*) AS n FROM metric")[0]?.n ?? 0);
+    expect(beforeTotal).toBe(EXPECTED_COUNT + 2);
+    expect(seedMetrics(db)).toBe(3);
+    for (const code of dropped) {
+      expect(db.all("SELECT 1 FROM metric WHERE code = ?", [code])).toHaveLength(1);
+    }
+  });
 });

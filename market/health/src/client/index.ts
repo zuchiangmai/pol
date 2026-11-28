@@ -10,6 +10,7 @@ import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type { AppleState } from "./apple-state.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
+import { envOf } from "./env.ts";
 import type { HealthFace, HealthProps, Wiring } from "./face.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
@@ -37,10 +38,23 @@ function starting<T>(c: Source<T>, start: () => void): Source<T> {
   };
 }
 
+const isHealthPath = (pathname: string): boolean => /^\/health(?:\/|$)/.test(pathname);
+const isStaticHealthPath = (pathname: string): boolean => /^\/health\/(?:licenses|privacy)(?:\/|$)/.test(pathname);
+const isStandaloneDisplay = (): boolean =>
+  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
+
+const canPrewarmHealth = (): boolean => {
+  if (typeof location === "undefined" || !isHealthPath(location.pathname)) return false;
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  return envOf(ua, { standalone: isStandaloneDisplay(), search: location.search }).kind === "ok";
+};
+
 export function apply(ctx: Context): void {
   const model = ctx.get("model.health");
   const layout = ctx.layout;
-  if (ctx.get("apps") === undefined) {
+  const standaloneProfile = ctx.get("apps") === undefined;
+  if (standaloneProfile) {
     layout.page({
       key: "health",
       exact: ["/health"],
@@ -81,7 +95,7 @@ export function apply(ctx: Context): void {
           if (mine !== round) return w.stop();
           wired = w;
           wiring.set({ k: "ready", deps: w.deps });
-          if (typeof location !== "undefined" && /^\/health(?:\/|$)/.test(location.pathname)) {
+          if (canPrewarmHealth() && !isStaticHealthPath(location.pathname)) {
             void w.deps.db.open().catch(() => undefined);
           }
         },
@@ -94,9 +108,9 @@ export function apply(ctx: Context): void {
   };
   ctx.effect(() => unwire, "health.wiring");
 
-  if (typeof location !== "undefined" && /^\/health(?:\/|$)/.test(location.pathname)) {
+  if (typeof location !== "undefined" && isHealthPath(location.pathname)) {
     void loadHealthPage().catch(() => undefined);
-    wire();
+    if (canPrewarmHealth()) wire();
   }
 
   const face: HealthFace = {
@@ -107,6 +121,7 @@ export function apply(ctx: Context): void {
       wire();
     },
     take: () => void wired?.take(),
+    standalone: standaloneProfile,
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "health", locale: "health", inject: () => face }, Page));
 }

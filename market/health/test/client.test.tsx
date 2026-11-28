@@ -22,10 +22,13 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
+const ORIGINAL_UA = navigator.userAgent;
 let root: Context;
 afterEach(async () => {
   await root.fiber.dispose();
   document.body.replaceChildren();
+  history.replaceState(null, "", "/");
+  Object.defineProperty(navigator, "userAgent", { value: ORIGINAL_UA, configurable: true });
   vi.unstubAllGlobals();
 });
 
@@ -107,4 +110,57 @@ test("mounts in standalone mode without model.health or apps and registers /heal
 
   await health.dispose();
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(false);
+});
+
+test("does not pre-wire or open storage when landing on /health inside an in-app browser", async () => {
+  const openSpy = vi.fn(() => {
+    throw new Error("indexedDB must not open in an in-app WebView");
+  });
+  vi.stubGlobal("indexedDB", { open: openSpy });
+  Object.defineProperty(navigator, "userAgent", {
+    value:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40",
+    configurable: true,
+  });
+  history.replaceState(null, "", "/health");
+  await applyLanguages(["zh-Hans"]);
+  root = new Context();
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+
+  const health = root.plugin(client);
+  await health;
+  root.layout.go("/health");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ui-root.v02")).not.toBeNull(), { timeout: 10_000 });
+  await new Promise<void>((resolve) => setTimeout(resolve, 60));
+
+  expect(openSpy).not.toHaveBeenCalled();
+  expect(frame.box.querySelector(".h-shell")).toBeNull();
+  expect(frame.box.querySelector(".h-gate")).not.toBeNull();
+  expect(frame.box.textContent).toContain("请在浏览器中打开");
+
+  await health.dispose();
+});
+
+test("omits the city.switcher factory in standalone mode even when ui-city registers it", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify({ items: [], more: false }), { status: 200 })),
+  );
+  await applyLanguages(["zh-Hans"]);
+  root = new Context();
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+
+  const health = root.plugin(client);
+  await health;
+  root.layout.go("/health");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ui-root.v02 .h-shell")).not.toBeNull(), { timeout: 10_000 });
+
+  expect(frame.box.querySelector(".city-switch")).toBeNull();
+  expect(frame.box.querySelector("[data-home]")).not.toBeNull();
+
+  await health.dispose();
 });
