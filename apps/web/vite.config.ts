@@ -197,6 +197,24 @@ export default defineConfig({
               minSize: 0,
             },
             {
+              name: "city-vendor",
+              test: /[\\/]node_modules[\\/]ses[\\/]/,
+              priority: 18,
+              minSize: 0,
+            },
+            {
+              name: "city-kernel",
+              test: /[\\/]packages[\\/](?:device|pod|places|apps)[\\/]/,
+              priority: 15,
+              minSize: 0,
+            },
+            {
+              name: "city-shell",
+              test: /[\\/]packages[\\/](?:client[\\/]ui-(?:identity|desk|notes)|app-(?:hall|services|workshop|vault))[\\/]/,
+              priority: 12,
+              minSize: 0,
+            },
+            {
               name: "boot-ui",
               tags: ["$initial"],
               // The page's own modules (index.html, its inline scripts, src/) stay in the entry chunk. src/main.ts

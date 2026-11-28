@@ -71,6 +71,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `dev` | `pol-base`, `pol-host`, `pol-dev` | Local directory + host (`npm run dev`) |
 | `device` | `pol-base`, `pol-device` | CLI and headless kernel tests |
 | `page` | `pol-base`, `pol-device`, `pol-page` | Browser app (`apps/web/src/main.ts`) |
+| `health` | `pol-base`, `pol-health-page` | Standalone `/health` profile without device kernel or SES |
 
 - Config layers stack in order: profile bundles → city patch → person patch → `--patch`. Later patches match rows by `id` and replace `config` or toggle `disabled`.
 - Configs stay plain JSON objects (`vendor/cordis-loader` strips JS eval). Print the tree: `npm run pol -- --profile dev --dump`.
