@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Open PhysiMind</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 0; padding: 48px 20px; color: #222; background: #faf8f4; }
+  main { max-width: 34em; margin: 0 auto; }
+  h1 { font-size: 1.4em; margin: 0 0 .6em; }
+  p { margin: 0 0 1em; }
+  a.open { display: inline-block; margin-top: .5em; padding: .6em 1.2em; border-radius: 6px; background: #222; color: #fff; text-decoration: none; }
+  @media (prefers-color-scheme: dark) {
+    body { color: #eee; background: #1b1a18; }
+    a.open { background: #eee; color: #1b1a18; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Finish connecting WHOOP in PhysiMind</h1>
+  <p>You’re signed in to WHOOP. If PhysiMind didn’t open by itself, tap the button below.</p>
+  <a class="open" id="open" href="physimind://whoop">Open PhysiMind to finish connecting WHOOP</a>
+</main>
+<script>
+  var to = "physimind://whoop" + location.search;
+  document.getElementById("open").href = to;
+  history.replaceState(null, "", location.pathname);
+  location.replace(to);
+</script>
+</body>
+</html>

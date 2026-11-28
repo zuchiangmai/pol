@@ -210,6 +210,20 @@ location = /v02-gone.html {
     alias $pol_release/deploy/zuchiangmai.com/v02-gone.html;
 }
 
+# Where WHOOP's sign-in returns for PhysiMind on a phone (?code=...&state=...).
+# With the app installed and its link verified, the phone opens the app and
+# this page never loads; otherwise the page passes the same query on to
+# physimind://whoop. The code is single-use, so the request is not logged.
+# /health/whoop itself is the web app's own WHOOP return, a page of the app.
+# The service worker leaves this address alone (apps/web/public/sw.js NOT_OURS).
+location = /health/whoop/app {
+    access_log off;
+    default_type text/html;
+    add_header Cache-Control "no-store" always;
+    add_header Referrer-Policy "no-referrer" always;
+    alias $pol_release/deploy/zuchiangmai.com/health-whoop-app.html;
+}
+
 # Every other path is a page of the app (/@name, /settings, /app/...): a file
 # on disk is sent as it is, and anything else is the page (/index.html, below).
 location / {

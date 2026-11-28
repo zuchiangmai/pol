@@ -38,7 +38,7 @@ const KEPT = "pol-page-v1";
 // A file is looked up by its address alone. A server may mark its answers "Vary: Origin"; the page's own
 // scripts are asked for with an Origin and the worker's copies without, and they are the same files.
 const ANY = { ignoreVary: true };
-const NOT_OURS = ["/.well-known/", "/directory/"];
+const NOT_OURS = ["/.well-known/", "/directory/", "/health/whoop/app"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const FRESH = ["/market/"];
 // Kept only once a device has asked for them: the language packs (/assets/l10n/), the workshop's app code bundles

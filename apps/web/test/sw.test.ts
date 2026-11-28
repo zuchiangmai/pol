@@ -309,6 +309,32 @@ test("the version document is left to the network: the worker answers other file
   expect(answeredFor("/version.json")).toBe(false);
 });
 
+test("the PhysiMind WHOOP hand-off page is left to the network: it is never answered from, or kept as, the page", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const page = { ok: true, headers: { get: () => "text/html" }, clone: () => page, json: async () => ({ files: [] }) };
+  const cache = { match: async () => page, put: async () => {} };
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    location: { origin },
+  };
+  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch: async () => page, URL, Promise, setTimeout, clearTimeout });
+  const answeredFor = (path: string): boolean => {
+    let answered = false;
+    listeners.get("fetch")?.({
+      request: { url: `${origin}${path}`, method: "GET", mode: "navigate" },
+      respondWith: (answer: Promise<unknown>) => {
+        answered = true;
+        answer.catch(() => undefined);
+      },
+      waitUntil: (work: Promise<unknown>) => void work.catch(() => undefined),
+    });
+    return answered;
+  };
+  expect(answeredFor("/health/whoop?code=c&state=s")).toBe(true);
+  expect(answeredFor("/health/whoop/app?code=c&state=s")).toBe(false);
+});
+
 test("navigating to /garden or /plaza falls back to the cached shell when the host or proxy returns 502", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
