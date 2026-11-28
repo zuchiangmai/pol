@@ -22,7 +22,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
   const [d, setD] = useState<Draft>(() => draftOf(e));
   const [at, setAt] = useState<Ev>(e);
   const was = useMemo(() => draftOf(at), [at]);
-  const [opts, setOpts] = useState<Opts>({ plan: e.plan, approve: e.approve, live: !!e.live });
+  const [opts, setOpts] = useState<Opts>({ plan: e.plan, approve: e.approve, checkin: e.checkin, live: !!e.live });
   const [hosts, setHosts] = useState<readonly string[]>(() => (e.hosts.length ? e.hosts : [e.host]));
   const [err, setErr] = useState({ msg: "", check: false });
   const [busy, setBusy] = useState(false);
@@ -50,6 +50,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     if (w.tz !== at.tz) patch.tz = w.tz;
     if (opts.approve !== at.approve) patch.approve = opts.approve;
     if (opts.plan !== at.plan) patch.plan = opts.plan;
+    if ((opts.checkin ?? "off") !== at.checkin) patch.checkin = opts.checkin ?? "off";
     if (!!opts.live !== !!at.live) patch.live = !!opts.live;
     /* 开始、结束、时区是一个时段：这一页改了其中一样就三样照表上的一起写，不和别处改过的另两样拼成结束早于开始的一段 */
     if ("start" in patch || "end" in patch || "tz" in patch) Object.assign(patch, { start: w.start, end: w.end, tz: w.tz });
@@ -81,6 +82,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
           end: patch.end === undefined ? x.end : patch.end,
           tz: patch.tz ?? x.tz,
           approve: patch.approve ?? x.approve,
+          checkin: patch.checkin ?? x.checkin,
           plan: patch.plan === undefined ? x.plan : patch.plan,
           tags: patch.tags ?? x.tags,
           hosts: patch.hosts ?? x.hosts,

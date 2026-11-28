@@ -119,6 +119,10 @@ const EventBody = s.object({
   allDay: s.optional(s.boolean()),
   /** Whether the Live room (现场) is enabled for this event; off by default unless a host enables it. */
   live: s.optional(s.boolean()),
+  /** Check-in mode: off (default), self (attendee scans venue QR), or host (host scans dynamic ticket QR). */
+  checkin: s.optional(s.oneOf("off", "self", "host")),
+  /** Venue code embedded in the self check-in QR when `checkin` is `"self"`. */
+  checkinCode: s.optional(s.string(64)),
   /** Optional series identifier shared by recurring sessions created together. */
   series: s.optional(s.string(120)),
   /** Optional city space key (`space/item`), when the event takes place in one of the city's managed spaces. */
@@ -175,6 +179,15 @@ const SeenBody = s.object({
 });
 export type SeenBody = Infer<typeof SeenBody>;
 
+/** Check-in mode for an event: disabled, attendee self-scan, or host-verified scan. */
+export type CheckinMode = "off" | "self" | "host";
+
+const SelfCheckinBody = s.object({
+  code: s.string(64),
+  undo: s.optional(s.boolean()),
+});
+export type SelfCheckinBody = Infer<typeof SelfCheckinBody>;
+
 const HostsBody = s.object({ hosts: s.array(s.string(512), 100) });
 export type HostsBody = Infer<typeof HostsBody>;
 
@@ -193,6 +206,7 @@ export const EventsTable = defineTable({
 });
 export const Joins = record("ev/join", s.object({}));
 export const Seen = record("ev/seen", SeenBody);
+export const SelfCheckins = record("ev/checkin", SelfCheckinBody);
 export const Reviews = record("ev/review", s.object({ ok: s.boolean(), why: s.optional(s.string(400)) }));
 export const Edits = record("ev/edit", EventBody);
 export const HostLists = record("ev/hosts", HostsBody);
@@ -444,6 +458,8 @@ export function calendar(
     readonly edits?: readonly Item<EventBody>[];
     readonly hosts?: readonly Item<HostsBody>[];
     readonly trash?: readonly Item<TrashBody>[];
+    readonly decisions?: readonly Item<DecisionBody>[];
+    readonly selfCheckins?: readonly Item<SelfCheckinBody>[];
     /** Keeps the events taken off every app, marked `binned` (策展 shows them, to put them back). */
     readonly keepBinned?: boolean;
     /** Who continues which V0.2 identity: a sign-up by a stand-in is counted as the person's. */
@@ -465,6 +481,8 @@ export function calendar(
   const reviewsBy = byKey(reviews);
   const joinsBy = byKey(joins);
   const seenBy = seenByEvent(seen);
+  const selfBy = byKey(more.selfCheckins ?? []);
+  const decisionsBy = more.decisions ? groupBy(more.decisions, (d) => d.body.event) : undefined;
   const grantsBy = byKey(more.grants ?? []);
   return events
     .map((event): Happening | undefined => {
@@ -487,6 +505,36 @@ export function calendar(
       const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
+      const rawJoined = [...(joinsBy.get(id) ?? NONE)].sort((a, b) => a.at - b.at);
+      let joinedList: string[];
+      if (decisionsBy) {
+        const approveSince = body.approve === true ? (body.approveSince ?? 0) : Number.POSITIVE_INFINITY;
+        const hostDecisions = (decisionsBy.get(id) ?? NONE)
+          .filter((d) => hostAt(turns, d.by, d.at))
+          .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+        const verdict = new Map<string, boolean>();
+        for (const d of hostDecisions) verdict.set(links.did(d.body.who), d.body.ok);
+        const approved = new Set<string>();
+        for (const g of body.guests ?? []) approved.add(links.did(g.who));
+        for (const j of rawJoined) {
+          const person = links.did(j.by);
+          const v = verdict.get(person);
+          if (v === true || (v === undefined && j.at < approveSince)) approved.add(person);
+        }
+        joinedList = [...approved];
+      } else {
+        joinedList = [...new Set(rawJoined.map((j) => links.did(j.by)))];
+      }
+      const seenSet = new Set<string>(checkedIn(event, seenBy.get(id) ?? NONE, turns).keys());
+      if (body.checkin === "self" && body.checkinCode) {
+        const joinedSet = new Set(joinedList);
+        for (const sc of selfBy.get(id) ?? NONE) {
+          if (sc.body.undo === true || sc.body.code !== body.checkinCode) continue;
+          const person = links.did(sc.by);
+          if (body.approve === true && !joinedSet.has(person)) continue;
+          seenSet.add(person);
+        }
+      }
       return {
         ref: id,
         host: event.by,
@@ -495,8 +543,8 @@ export function calendar(
         body,
         standing,
         why: review?.body.why,
-        joined: [...new Set([...(joinsBy.get(id) ?? NONE)].sort((a, b) => a.at - b.at).map((j) => links.did(j.by)))],
-        seen: [...checkedIn(event, seenBy.get(id) ?? NONE, turns).keys()],
+        joined: joinedList,
+        seen: [...seenSet],
         hosts: turns.at(-1)?.hosts ?? [event.by],
         ...(binned ? { binned } : {}),
         ...(archived ? { archived: true as const } : {}),
@@ -517,6 +565,8 @@ export interface EventRecords {
   /** ev/join, with V0.2's sign-ups. */
   readonly joins: readonly Item<object>[];
   readonly seen: readonly Item<SeenBody>[];
+  readonly selfCheckins: readonly Item<SelfCheckinBody>[];
+  readonly decisions: readonly Item<DecisionBody>[];
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
   readonly edits: readonly Item<EventBody>[];
   /** ev/hosts, with V0.2's. */
@@ -543,6 +593,8 @@ export function eventRecordsOf(
     events: v02.with(Events, of(Events)),
     joins: v02.with(Joins, of(Joins)),
     seen: of(Seen),
+    selfCheckins: of(SelfCheckins),
+    decisions: v02.with(Decisions, of(Decisions)),
     reviews: of(Reviews),
     edits: of(Edits),
     hosts: v02.with(HostLists, of(HostLists)),
@@ -558,6 +610,8 @@ export function calendarOf(city: CityView, r: EventRecords, options?: { readonly
     edits: r.edits,
     hosts: r.hosts,
     trash: r.trash,
+    decisions: r.decisions,
+    selfCheckins: r.selfCheckins,
     links: r.v02.links,
     listedBefore: (event) => r.v02.listedBefore(event),
     grants: r.grants,
@@ -583,10 +637,12 @@ export function calendarFromHeld(
  */
 export async function readCalendar(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Happening[]> {
   const to = city.did;
-  const [events, joins, seen, reviews, edits, hosts, trash, old, grants, policies] = await Promise.all([
+  const [events, joins, seen, selfCheckins, decisions, reviews, edits, hosts, trash, old, grants, policies] = await Promise.all([
     Events.list(store, { to }),
     Joins.list(store, { to }),
     Seen.list(store, { to }),
+    SelfCheckins.list(store, { to }),
+    Decisions.list(store, { to }),
     Reviews.list(store, { to }),
     Edits.list(store, { to }),
     HostLists.list(store, { to }),
@@ -599,6 +655,8 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     edits,
     hosts: old.with(HostLists, hosts),
     trash: old.with(Trash, trash),
+    decisions: old.with(Decisions, decisions),
+    selfCheckins,
     links: old.links,
     listedBefore: (event) => old.listedBefore(event),
     grants,

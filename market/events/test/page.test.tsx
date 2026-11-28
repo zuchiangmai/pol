@@ -135,6 +135,8 @@ function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev
     hostLog: [{ at: Number.NEGATIVE_INFINITY, id, by: host, hosts: [host] }],
     plan: null,
     approve: false,
+    checkin: "off",
+    checkinCode: "",
     tags: [],
     people: new Map(),
     checked: new Map(),
@@ -556,6 +558,7 @@ test("an event the city keeps from V0.2 shows as any event, unmarked, and is sig
   const OLD = `${host}~talk`;
   const kept = ev(OLD, host, "去年的分享会", {
     archived: true,
+    checkin: "host",
     going: new Map([[OTHER, rec("ev/join", OTHER, Date.now() - HOUR)]]),
     src: {
       from: "Social Layer",
@@ -757,16 +760,14 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
 
   await before.at(`${READING}/manage/live`);
   await settle();
-  expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("已签到");
-  // Live is off by default: shows the 开启现场 switch instead of 进入现场.
+  expect(before.box.querySelector(".ev-live-tab")?.textContent).not.toContain("已签到");
   expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("开启现场");
   expect(before.box.querySelector('.ev-live-tab a[href^="/live/"]')).toBeNull();
   (before.box.querySelector('.ev-live-tab [aria-label="开启现场"]') as HTMLButtonElement).click();
   await settle();
   expect(before.asked).toContainEqual(["edit", READING, { live: true }]);
 
-  // During the event (m === "day") with live enabled: /manage lands directly on 活动中 and shows 进入现场.
-  const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000, live: true });
+  const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000, live: true, checkin: "host" });
   const day = await open(`${READING}/manage`, [liveEv], {
     now,
     renderSlot: (name, owner) =>
@@ -832,16 +833,52 @@ test("the public page lifts materials above the description during the event, an
   expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
 }, 30_000);
 
-test("enabling Live in manage/registration immediately saves live: true", async () => {
+test("enabling Live and check-in in manage/registration immediately saves them", async () => {
   const { box, asked } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")]);
   await shown(box, ".ev-registration");
   const switches = [...box.querySelectorAll<HTMLButtonElement>('.ev-opts [role="switch"]')];
-  // Third switch in Options is 开启现场, off by default.
-  const liveSwitch = switches[2];
+  const checkinSwitch = switches[2];
+  const liveSwitch = switches[3];
+  expect(checkinSwitch?.getAttribute("aria-checked")).toBe("false");
   expect(liveSwitch?.getAttribute("aria-checked")).toBe("false");
   liveSwitch?.click();
   await settle();
   expect(asked).toContainEqual(["edit", READING, { live: true }]);
+  checkinSwitch?.click();
+  await settle();
+  expect(asked).toContainEqual(["edit", READING, { checkin: "self", live: true }]);
+}, 30_000);
+
+test("self check-in event shows venue QR for host and lets attendees confirm on /self-checkin", async () => {
+  const now = Date.now();
+  const selfEv = ev(TEA, ME, "开放分享", {
+    start: now - 15 * 60_000,
+    end: now + HOUR,
+    checkin: "self",
+    checkinCode: "venue-xyz",
+  });
+  const manage = await open(`${TEA}/manage`, [selfEv], { now });
+  const qrBtn = button(manage.box, "现场签到码");
+  expect(qrBtn).toBeDefined();
+  qrBtn?.click();
+  await settle();
+  expect(document.body.textContent).toContain("在现场投屏或打印展示，来宾扫码即可自助签到");
+
+  const guestEv = ev(TEA, OTHER, "开放分享", {
+    start: now - 15 * 60_000,
+    end: now + HOUR,
+    checkin: "self",
+    checkinCode: "venue-xyz",
+  });
+  const selfPage = await open(`${TEA}/self-checkin`, [guestEv], {
+    now,
+    device: { query: (k) => (k === "k" ? "venue-xyz" : "") },
+  });
+  const confirmBtn = button(selfPage.box, "确认签到");
+  expect(confirmBtn).toBeDefined();
+  confirmBtn?.click();
+  await settle();
+  expect(selfPage.asked).toContainEqual(["selfCheckIn", TEA, "venue-xyz"]);
 }, 30_000);
 
 // A closed city (zumind 0184): what it holds is shown, and nothing that writes to it.
@@ -863,8 +900,7 @@ const card = (box: ParentNode, title: string): Element | undefined =>
 
 test("in a closed city the detail view keeps the person's own sign-up, with why there is no 报名 or 取消报名; reopened, they are back", async () => {
   const city = cell(cityNow(CLOSED));
-  // On the day the city closed, later than it: not tagged, and the person is going.
-  const tea = joined(at(NOW + 3 * HOUR, ev(TEA, OTHER, "茶会")));
+  const tea = joined(at(NOW + 3 * HOUR, ev(TEA, OTHER, "茶会", { checkin: "host" })));
   const { box } = await open(TEA, [tea], { now: NOW, useCity: hookOf(city) });
   const signUp = box.querySelector(".ev-box");
   expect(box.querySelector(".ev-title")?.textContent).toBe("茶会");
@@ -911,7 +947,7 @@ test("an event after the day the city closed is tagged 城已关闭，未举行 
 
 test("in a closed city a host has no 新建活动, no 管理 · 签到 · 复制活动, and 管理 is the public page; reopened, they are back", async () => {
   const city = cell(cityNow(CLOSED));
-  const reading = at(NOW + 3 * HOUR, ev(READING, ME, "读书会"));
+  const reading = at(NOW + 3 * HOUR, ev(READING, ME, "读书会", { checkin: "host" }));
   const page = await open("", [reading], { now: NOW, useCity: hookOf(city), pref: { tab: "mine" } });
   const { box } = page;
   expect(box.querySelector(".ev-new")).toBeNull();

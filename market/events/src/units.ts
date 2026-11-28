@@ -76,6 +76,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             joins: r.joins,
             decisions,
             seen: r.seen,
+            selfCheckins: r.selfCheckins,
             reviews: r.reviews,
             trash: r.trash,
             links: v02.links,

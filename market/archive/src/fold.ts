@@ -563,8 +563,7 @@ export function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, 
   if (c.kind === "event") {
     const e = c.ev;
     if (!e) return false;
-    if (e.host === who || e.hosts?.includes(who) || e.here.has(who) || coordinators.has(who)) return true;
-    // Any resident of the city, whoever hosts the event and whether or not it has been reviewed.
+    if (e.host === who || e.hosts?.includes(who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
     return residents.has(who);
   }
   return c.by === who || (c.status === "open" && (c.city === "" || residents.has(who)));

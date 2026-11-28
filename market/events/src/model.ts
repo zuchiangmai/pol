@@ -11,9 +11,9 @@
 // names and what each is given are V0.2's, so an app written either way can
 // fill them. An app that fills one imports these types only.
 
-import type { CityHold, CitySpace, OsRecord, Source, Tile } from "@pol/app-kit";
+import type { CheckinMode, CityHold, CitySpace, OsRecord, Source, Tile } from "@pol/app-kit";
 
-export type { CityHold, CitySpace, OsRecord };
+export type { CheckinMode, CityHold, CitySpace, OsRecord };
 
 declare module "cordis" {
   interface Context {
@@ -200,6 +200,10 @@ export interface Ev {
   readonly hostLog: readonly EvHostTurn[];
   readonly plan: number | null;
   readonly approve: boolean;
+  /** Check-in mode: off (default), self (venue QR scan), or host (dynamic ticket scan). */
+  readonly checkin: CheckinMode;
+  /** Venue code embedded in the self check-in QR when `checkin` is `"self"`. */
+  readonly checkinCode: string;
   readonly tags: readonly string[];
   readonly people: ReadonlyMap<string, Person>;
   readonly checked: ReadonlyMap<string, EvCheck>;
@@ -314,6 +318,8 @@ export interface EvFields {
   readonly guests?: readonly string[];
   readonly plan?: number | null;
   readonly approve?: boolean;
+  readonly checkin?: CheckinMode;
+  readonly checkinCode?: string;
   readonly tags?: readonly string[];
   readonly medal?: string;
   readonly frame?: string;
@@ -376,6 +382,8 @@ export interface EventsModel {
   /** Lets these people in, or not (with a reason they see). */
   decide(e: Ev, whos: readonly string[], ok: boolean, why?: string): Promise<void>;
   checkIn(e: Ev, who: string, how?: CheckHow): Promise<boolean>;
+  /** Attendee self check-in by scanning the venue QR carrying `code`. */
+  selfCheckIn(e: Ev, code: string): Promise<boolean>;
   checkInMany(e: Ev, whos: readonly string[]): Promise<boolean>;
   undoCheck(e: Ev, who: string): Promise<boolean>;
   uncheck(e: Ev, who: string): Promise<void>;

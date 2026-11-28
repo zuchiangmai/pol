@@ -72,6 +72,7 @@ function modelOf(): EventsModel {
     leave: no,
     decide: no,
     checkIn: no,
+    selfCheckIn: no,
     checkInMany: no,
     undoCheck: no,
     uncheck: no,

@@ -197,7 +197,7 @@ function headOf(t: T, e: Ev): string {
 
 /* 报名那一块：会前、当天都是报名（签到由主办做，#372）；之后盖了章的出示。主办看到「你是主办」、审核到哪了和去管理页。
    首页右边的抽屉（drawer.tsx）给来的人摆的也是这一块 */
-export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
+export function Join({ k, e, m, run, role }: PageProps): ReactNode {
   const { t } = k;
   /* pol: an event the city keeps from V0.2 is signed up for like any other (zumind 0165); only its host's tools wait */
   if (m === "cancelled") return null; // 标题上头已经写着「已取消」，不再摆一块说同一件事
@@ -234,19 +234,11 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
       {t("取消报名")}
     </button>
   );
-  /* 活动开始了：报名按钮换成灰着的「已截止」；临时来的由主办直接加、加入并签到。
-     pol: no grey line under the button (V0.2's 「发送至本场活动」 told where the signed record went, which says nothing to the person) */
-  const shut = now >= e.start;
-  const join = (name: string): ReactNode =>
-    shut ? (
-      <button type="button" className="btn primary wide" disabled>
-        {t("已截止", { $ctx: "按钮：活动开始了，不能再报名" })}
-      </button>
-    ) : (
-      <button type="button" className="btn primary wide" onClick={run(() => k.a.join(e))}>
-        {name}
-      </button>
-    );
+  const join = (name: string): ReactNode => (
+    <button type="button" className="btn primary wide" onClick={run(() => k.a.join(e))}>
+      {name}
+    </button>
+  );
   let body: ReactNode;
   if (status === "going" || status === "checked")
     body = (
@@ -256,9 +248,15 @@ export function Join({ k, e, m, now, run, role }: PageProps): ReactNode {
           <span className="grow" />
           {e.going.has(k.me) ? leave : null}
         </div>
-        <a className="btn primary wide" href={`/events/${e.id}/ticket`}>
-          {t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })}
-        </a>
+        {e.checkin === "host" ? (
+          <a className="btn primary wide" href={`/events/${e.id}/ticket`}>
+            {t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })}
+          </a>
+        ) : e.checkin === "self" && status !== "checked" ? (
+          <button type="button" className="btn primary wide" onClick={() => k.open({ kind: "scan" })}>
+            {t("扫码签到", { $ctx: "按钮：来宾扫现场二维码自助签到" })}
+          </button>
+        ) : null}
         <button type="button" className="btn wide ev-ic" onClick={() => saveIcs(k, e)}>
           <Raw>{CAL}</Raw>
           {t("添加到日历")}
@@ -338,11 +336,15 @@ export function Steward({ k, e, m }: Pick<PageProps, "k" | "e" | "m">): ReactNod
           {t("管理", { $ctx: "链接：去这一场的管理页" })}
         </a>
       )}
-      {m === "cancelled" || k.closed !== undefined ? null : (
+      {m === "cancelled" || k.closed !== undefined ? null : e.checkin === "host" ? (
         <a className="link" href={`/events/${e.id}/checkin`}>
           {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
         </a>
-      )}
+      ) : e.checkin === "self" ? (
+        <button type="button" className="link" onClick={() => k.open({ kind: "checkin-qr", e })}>
+          {t("现场签到码")}
+        </button>
+      ) : null}
     </p>
   );
 }

@@ -5,7 +5,7 @@
    3. 现场与录制（进入现场 /live/<一场>、录制 /tape/<一场>）。 */
 import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
-import { ScanLine } from "lucide-react";
+import { QrCode, ScanLine } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import type { PageProps } from "../event.tsx";
 import { DOOR, Raw, REC } from "../icons.tsx";
@@ -13,7 +13,6 @@ import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { LinkButton, Panel, Row } from "./ui.tsx";
 
-/* 刚签到的人列几个 */
 const RECENT = 5;
 
 export function Live(props: PageProps): ReactNode {
@@ -24,6 +23,7 @@ export function Live(props: PageProps): ReactNode {
   const materials = k.renderSlot("events.materials", manageOwner);
   const KIND: Record<string, string> = {
     scan: t("扫码", { $ctx: "签到方式：主办扫了来的人的门票" }),
+    self: t("自助", { $ctx: "签到方式：来宾扫现场二维码自助签到" }),
     manual: t("手动", { $ctx: "签到方式：主办在名单里手动签到" }),
     seen: t("手动", { $ctx: "签到方式：主办在名单里手动签到" }),
   };
@@ -31,45 +31,59 @@ export function Live(props: PageProps): ReactNode {
     .filter((p) => p.status === "checked")
     .sort((a, b) => (b.checkAt ?? 0) - (a.checkAt ?? 0))
     .slice(0, RECENT);
+  const showCheckin = e.checkin !== "off" || n.checked > 0;
   return (
     <section className="ev-overview ev-live-tab">
-      <Panel>
-        <div className="ev-ov-sum">
-          <p>
-            <b className="ev-ov-big">{t("{n} / {m} 已签到", { n: n.checked, m: n.registered })}</b>
-            <span className="meta">{t("扫码 {scan} · 手动 {manual}", { scan: n.scan, manual: n.manual })}</span>
-          </p>
-          <div className="ev-mbar">
-            {n.pending ? (
-              <LinkButton href={`/events/${e.id}/manage/guests/pending`}>
-                {t("待审批")} <Count n={n.pending} due />
-              </LinkButton>
-            ) : null}
-            <LinkButton variant="primary" href={`/events/${e.id}/checkin?from=manage`}>
-              <ScanLine aria-hidden />
-              {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
-            </LinkButton>
+      {showCheckin ? (
+        <Panel>
+          <div className="ev-ov-sum">
+            <p>
+              <b className="ev-ov-big">{t("{n} / {m} 已签到", { n: n.checked, m: n.registered })}</b>
+              <span className="meta">
+                {e.checkin === "self" ? t("现场自助扫码签到已开启") : t("扫码 {scan} · 手动 {manual}", { scan: n.scan, manual: n.manual })}
+              </span>
+            </p>
+            <div className="ev-mbar">
+              {n.pending ? (
+                <LinkButton href={`/events/${e.id}/manage/guests/pending`}>
+                  {t("待审批")} <Count n={n.pending} due />
+                </LinkButton>
+              ) : null}
+              {e.checkin === "self" ? (
+                <button type="button" className="btn primary" onClick={() => k.open({ kind: "checkin-qr", e })}>
+                  <QrCode aria-hidden />
+                  {t("现场签到码")}
+                </button>
+              ) : (
+                <LinkButton variant="primary" href={`/events/${e.id}/checkin?from=manage`}>
+                  <ScanLine aria-hidden />
+                  {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
+                </LinkButton>
+              )}
+            </div>
           </div>
-        </div>
-      </Panel>
+        </Panel>
+      ) : null}
       {materials}
       <Stage {...props} />
-      <Panel title={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
-        {recent.length ? (
-          <ul className="plain ev-recent" aria-label={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
-            {recent.map((p) => (
-              <li key={p.who}>
-                <Mark who={p.who} size={28} />
-                <span className="ev-recent-n">{k.nameOf(p.who)}</span>
-                <span className="ev-tag">{KIND[p.kind] || KIND.manual}</span>
-                <span className="meta">{p.checkAt ? clock(wall(p.checkAt, e.tz)) + zoneSuffix(e.tz, p.checkAt) : ""}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="ev-panel-empty">{t("暂无签到", { $ctx: "管理页概览：当天还没有一个人签到" })}</p>
-        )}
-      </Panel>
+      {showCheckin ? (
+        <Panel title={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
+          {recent.length ? (
+            <ul className="plain ev-recent" aria-label={t("刚签到", { $ctx: "管理页概览：最近签到的几个人" })}>
+              {recent.map((p) => (
+                <li key={p.who}>
+                  <Mark who={p.who} size={28} />
+                  <span className="ev-recent-n">{k.nameOf(p.who)}</span>
+                  <span className="ev-tag">{KIND[p.kind] || KIND.manual}</span>
+                  <span className="meta">{p.checkAt ? clock(wall(p.checkAt, e.tz)) + zoneSuffix(e.tz, p.checkAt) : ""}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="ev-panel-empty">{t("暂无签到", { $ctx: "管理页概览：当天还没有一个人签到" })}</p>
+          )}
+        </Panel>
+      ) : null}
     </section>
   );
 }

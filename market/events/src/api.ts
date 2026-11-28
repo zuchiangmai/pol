@@ -60,6 +60,7 @@ import {
   refusal,
   reviewersOf,
   Seen,
+  SelfCheckins,
   s,
   spaceConflict,
   type Tile,
@@ -247,9 +248,23 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     else if (Number.isInteger(fields.plan) && fields.plan >= 1) out.plan = fields.plan;
   }
   if (fields.approve !== undefined) {
-    // Turning approval on leaves those already going where they are.
     if (fields.approve && base?.approve !== true) out.approveSince = now;
     out.approve = fields.approve;
+  }
+  if (fields.checkin !== undefined) {
+    if (fields.checkin === "off") {
+      delete out.checkin;
+    } else {
+      out.checkin = fields.checkin;
+      if (fields.checkin === "self" && !out.checkinCode && !fields.checkinCode) {
+        out.checkinCode = newKey(now, title).slice(0, 12);
+      }
+    }
+  }
+  if (fields.checkinCode !== undefined) {
+    const v = clip(fields.checkinCode.trim(), 64);
+    if (v === "") delete out.checkinCode;
+    else out.checkinCode = v;
   }
   if (fields.tags !== undefined) out.tags = cleanTags(fields.tags);
   return out;
@@ -666,6 +681,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
         ...(like.motif ? { motif: like.motif } : {}),
         ...(like.plan !== null ? { plan: like.plan } : {}),
         ...(like.approve ? { approve: true } : {}),
+        ...(like.checkin !== "off" ? { checkin: like.checkin } : {}),
         ...(like.tags.length ? { tags: like.tags } : {}),
         ...(like.link ? { link: like.link } : {}),
         ...(like.allDay ? { allDay: true } : {}),
@@ -720,12 +736,10 @@ export function eventsOf(ctx: Ctx): EventsModel {
       return x !== undefined && isHost(x);
     },
     async join(e) {
-      // One the city keeps from V0.2 is signed up for like any other (zumind 0165): the sign-up is the person's own.
       const x = fresh(e);
       const at = now();
       if (x.state === "cancelled") throw new Error("活动已取消");
       if (over(x, at)) throw new Error("活动已结束");
-      if (at >= x.start) throw new Error("活动已开始，报名已截止");
       const p = x.people.get(me());
       if (p && (p.status === "going" || p.status === "pending" || p.status === "checked")) return;
       if (x.cap !== null && x.going.size >= x.cap && !x.approve) throw new Error("名单已满");
@@ -762,6 +776,26 @@ export function eventsOf(ctx: Ctx): EventsModel {
         await Decisions.put(ctx.store, { key: `${x.id}~${who}`, to: x.polis, body: { event: x.id, who, ok: true } });
       }
       await check(x, who, false, how.ticket === undefined ? "manual" : "scan");
+      await load();
+      return true;
+    },
+    async selfCheckIn(e, code) {
+      const x = fresh(e);
+      const at = now();
+      if (x.state === "cancelled") throw new Error("活动已取消");
+      if (over(x, at)) throw new Error("活动已结束");
+      if (x.checkin !== "self" || x.checkinCode === "") throw new Error("本场未开启自助签到");
+      if (code.trim() !== x.checkinCode) throw new Error("签到二维码无效");
+      const who = me();
+      const p = who ? x.people.get(who) : undefined;
+      if (p?.status === "checked") return true;
+      if (p?.status === "rejected") throw new Error("未通过审批，不能签到");
+      if (x.approve && p?.status !== "going") throw new Error("需要主办审批通过后才能签到");
+      if (!p && !x.approve) {
+        if (x.cap !== null && x.going.size >= x.cap) throw new Error("名单已满");
+        await Joins.put(ctx.store, { key: x.id, to: x.polis, body: {} });
+      }
+      await SelfCheckins.put(ctx.store, { key: x.id, to: x.polis, body: { code: x.checkinCode } });
       await load();
       return true;
     },

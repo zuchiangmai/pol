@@ -108,6 +108,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     leave: wrote("leave", never),
     decide: wrote("decide", never),
     checkIn: wrote("checkIn", never),
+    selfCheckIn: wrote("selfCheckIn", never),
     checkInMany: wrote("checkInMany", never),
     undoCheck: wrote("undoCheck", never),
     uncheck: wrote("uncheck", never),

@@ -112,7 +112,12 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     const merged = me ? [...new Set([me, ...base])] : base;
     return merged;
   });
-  const [opts, setOpts] = useState<Opts>({ approve: !!like?.approve, plan: like?.plan ?? null, live: !!like?.live });
+  const [opts, setOpts] = useState<Opts>({
+    approve: !!like?.approve,
+    plan: like?.plan ?? null,
+    checkin: like?.checkin ?? "off",
+    live: !!like?.live,
+  });
   const [err, setErr] = useState<{ readonly msg: string; readonly check: boolean; readonly field?: "title" | "place" }>({
     msg: "",
     check: false,
@@ -194,6 +199,11 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       ...(agendaParts.length > 0 || like?.agenda.length ? { agenda: agendaParts } : {}),
       ...(opts.approve ? { approve: true } : {}),
       ...(opts.plan ? { plan: opts.plan } : {}),
+      ...(opts.checkin && opts.checkin !== "off"
+        ? { checkin: opts.checkin }
+        : like?.checkin && like.checkin !== "off"
+          ? { checkin: "off" }
+          : {}),
       ...(opts.live ? { live: true } : like?.live ? { live: false } : {}),
       ...(hasCustomHosts ? { hosts: hostList } : {}),
       ...(cover && !file ? { cover } : {}),

@@ -25,6 +25,7 @@ export type CoverPick = { readonly file: File } | { readonly file?: undefined; r
 /** Which sheet is open, with what it is about. */
 export type SheetSpec =
   | { readonly kind: "invite"; readonly e: Ev }
+  | { readonly kind: "checkin-qr"; readonly e: Ev }
   | { readonly kind: "scan" }
   | { readonly kind: "map"; readonly place: string }
   | { readonly kind: "cover"; readonly e: Ev }
@@ -41,6 +42,8 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
   switch (spec.kind) {
     case "invite":
       return <Invite {...p} e={spec.e} />;
+    case "checkin-qr":
+      return <CheckinQrSheet {...p} e={spec.e} />;
     case "scan":
       return <Scan {...p} />;
     case "map":
@@ -109,6 +112,32 @@ function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
             {t("分享")}
           </button>
         ) : null}
+        <button type="button" className="ev-slink" onClick={close}>
+          {t("关闭")}
+        </button>
+      </div>
+    </Paper>
+  );
+}
+
+function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
+  const { t } = k;
+  const url = k.a.publicUrl(`/events/${e.id}/self-checkin?k=${encodeURIComponent(e.checkinCode)}`);
+  const copy = async (): Promise<void> => {
+    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  };
+  return (
+    <Paper k={k} close={close} title={t("现场签到码")}>
+      <div className="ev-qr-box big">
+        <Qr value={url} className="ev-qr" />
+      </div>
+      <p className="ev-sheet-meta center">{t("在现场投屏或打印展示，来宾扫码即可自助签到")}</p>
+      <p className="ev-sheet-mono center">{url}</p>
+      <div className="ev-sheet-acts center">
+        <button type="button" className="ev-sbtn primary" onClick={copy}>
+          {t("复制链接")}
+        </button>
         <button type="button" className="ev-slink" onClick={close}>
           {t("关闭")}
         </button>
