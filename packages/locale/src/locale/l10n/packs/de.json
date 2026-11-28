@@ -3207,8 +3207,6 @@
   "1z1pkzfp308": "Deine Daten werden entschlüsselt …",
   "1c0i24v4fg0": "Das dauert länger als üblich. Versuche, die Seite neu zu laden.",
   "285xjcitg7t": "Dein Identitätscode ändert sich, wenn du das Telefon wechselst. Damit Ergebnisse erneut gesendet werden können, die das alte Telefon nicht erhalten hat, übertrage zuerst deine ZU-Identität auf das neue Telefon.",
-  "1cqse8q2ixs": "Ergebnisse werden verschlüsselt und 7 Tage auf dem Server aufbewahrt. Nur du kannst sie entschlüsseln. Sie kommen automatisch an, wenn du Gesundheit öffnest.",
-  "0ejuxgpyisu": "Gesundheit verwendet die folgenden Open-Source-Komponenten und -Daten. Danke an ihre Autoren.",
   "1i8sbkeg3xx": "Open-Source-Lizenzen",
   "19bl8nsu78g": "Komponenten",
   "25usjpvfib3": "Vollständige Lizenztexte",
@@ -3389,7 +3387,6 @@
   "0585wikcsyd": "Größe (cm)",
   "2cm85ekqd62": "Afroamerikanisch",
   "02k951driic": "Die Gesundheitsdaten, die du erfasst und importierst, werden verschlüsselt in diesem Browser gespeichert, nur auf diesem Gerät. Sie werden nicht in die Cloud hochgeladen.",
-  "27w1wmo0s9p": "Gesundheit nimmt deinen Datenschutz ernst.",
   "00r943a2sz7": "Die Erkennung von Laborbefunden erfolgt vollständig auf diesem Gerät, Fotos werden nicht hochgeladen. Bei der ersten Verwendung wird das Erkennungsmodell geladen.",
   "26s0fboej9d": "Versionen für macOS, Windows, Android und iOS kommen bald.",
   "06kj93caqd7": "Künftige Versionen",
@@ -3779,7 +3776,10 @@
   "1qvlismhz2e": "Identitätscode anzeigen",
   "1g6c4fam5xx": "Testergebnisse abholen",
   "28mdvra1b89": "Deine Daten werden verschlüsselt auf diesem Gerät gespeichert.",
-  "0s9jm988mh2": "Berichte"
+  "0s9jm988mh2": "Berichte",
+  "1c6i07c9mqy": "PhysiMind verwendet die folgenden Open-Source-Komponenten und -Daten. Danke an ihre Autoren.",
+  "0enapi2mgrl": "PhysiMind nimmt deinen Datenschutz ernst.",
+  "1rehd425pls": "Ergebnisse werden verschlüsselt und 7 Tage auf dem Server aufbewahrt. Nur du kannst sie entschlüsseln. Sie kommen automatisch an, wenn du PhysiMind öffnest."
  },
  "health-desk": {
   "1p39z4q6400": "Eingecheckt · {name}",

@@ -3059,8 +3059,6 @@
   "1z1pkzfp308": "Déchiffrement de vos données…",
   "1c0i24v4fg0": "Cela prend plus de temps que d’habitude. Essayez d’actualiser la page.",
   "285xjcitg7t": "Votre code d’identité change quand vous changez de téléphone. Pour recevoir à nouveau les résultats que l’ancien téléphone n’a pas reçus, transférez d’abord votre identité ZU vers le nouveau téléphone.",
-  "1cqse8q2ixs": "Les résultats sont chiffrés et conservés 7 jours sur le serveur. Vous seul pouvez les déchiffrer. Ils arrivent automatiquement quand vous ouvrez Santé.",
-  "0ejuxgpyisu": "Santé utilise les composants et données open source suivants. Merci à leurs auteurs.",
   "1i8sbkeg3xx": "Licences open source",
   "19bl8nsu78g": "Composants",
   "25usjpvfib3": "Textes complets des licences",
@@ -3241,7 +3239,6 @@
   "0585wikcsyd": "Taille (cm)",
   "2cm85ekqd62": "Afro-américain",
   "02k951driic": "Les données de santé que vous saisissez et importez sont stockées chiffrées dans ce navigateur, sur cet appareil uniquement. Elles ne sont pas envoyées dans le cloud.",
-  "27w1wmo0s9p": "Santé prend votre confidentialité au sérieux.",
   "00r943a2sz7": "L’analyse des bilans se fait entièrement sur cet appareil et les photos ne sont pas envoyées. La première utilisation télécharge le modèle d’analyse.",
   "26s0fboej9d": "Des versions pour macOS, Windows, Android et iOS arrivent.",
   "06kj93caqd7": "Versions à venir",
@@ -3780,7 +3777,10 @@
   "1qvlismhz2e": "Afficher le code d’identité",
   "1g6c4fam5xx": "Récupérer les résultats de test",
   "28mdvra1b89": "Vos données sont chiffrées et stockées sur cet appareil.",
-  "0s9jm988mh2": "Rapports"
+  "0s9jm988mh2": "Rapports",
+  "1c6i07c9mqy": "PhysiMind utilise les composants et données open source suivants. Merci à leurs auteurs.",
+  "0enapi2mgrl": "PhysiMind prend votre confidentialité au sérieux.",
+  "1rehd425pls": "Les résultats sont chiffrés et conservés 7 jours sur le serveur. Vous seul pouvez les déchiffrer. Ils arrivent automatiquement quand vous ouvrez PhysiMind."
  },
  "health-desk": {
   "1p39z4q6400": "Séjour en cours · {name}",

@@ -218,7 +218,7 @@ test("of two apps with one short name that nothing tells apart, neither is at th
 test("with no apps service there is nothing to install from: an ID's address is left to the app page", () => {
   const without = (address: string): Lead => leadOf(new URL(address, "https://zuchiangmai.com"), drawn, moved, undefined);
   expect(without(`/app/${TAPE}/x`)).toEqual({ kind: "here" });
-  expect(without("/health/add")).toEqual({ kind: "app", name: "health", title: "健康" });
+  expect(without("/health/add")).toEqual({ kind: "app", name: "health", title: "PhysiMind" });
 });
 
 test("an uninstalled app's ID address stays at the deep link so it can open on demand with its subpath kept", () => {

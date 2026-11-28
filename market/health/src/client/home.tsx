@@ -259,7 +259,7 @@ export function Home(p: HomeProps) {
   return (
     <div className="h-page h-dash">
       <TopBar
-        title={t("健康")}
+        title={t("PhysiMind")}
         wide={t("看板")}
         sub={latest ? t("上次更新 {date}", { date: day(latest) }) : empty ? t("数据加密保存在这台设备上") : undefined}
         back="desk"
@@ -496,7 +496,7 @@ export function Busy() {
       ? t("另一个标签页正在处理数据，处理完会让出，这里随后自动继续")
       : state === "silent"
         ? t("请找到并关掉它（关掉后等几秒）。这里每隔几秒会自动再试，不用一直点")
-        : t("同一时间只能在一个标签页中使用健康。点「在这里使用」，另一个标签页会让出");
+        : t("同一时间只能在一个标签页中使用 PhysiMind。点「在这里使用」，另一个标签页会让出");
   return (
     <div className="h-hold" data-tone="warn">
       <span className="h-hold-ico" aria-hidden="true">
@@ -568,7 +568,7 @@ export function DbPage({
 }) {
   return (
     <div className="h-page">
-      {back ? <TopBar title={title ?? t("健康")} back="page" onBack={back} /> : <TopBar title={title ?? t("健康")} />}
+      {back ? <TopBar title={title ?? t("PhysiMind")} back="page" onBack={back} /> : <TopBar title={title ?? t("PhysiMind")} />}
       <DbNotice view={view} onRetry={onRetry} trying={trying} detail={detail} />
     </div>
   );

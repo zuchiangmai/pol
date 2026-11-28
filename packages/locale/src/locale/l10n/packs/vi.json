@@ -3207,8 +3207,6 @@
   "1z1pkzfp308": "Đang giải mã dữ liệu…",
   "1c0i24v4fg0": "Việc này đang lâu hơn bình thường. Hãy thử làm mới trang.",
   "285xjcitg7t": "Mã danh tính sẽ thay đổi khi bạn đổi điện thoại. Để được cấp lại các kết quả mà điện thoại cũ chưa nhận, trước tiên hãy chuyển danh tính ZU sang điện thoại mới.",
-  "1cqse8q2ixs": "Kết quả được mã hóa và lưu trên máy chủ trong 7 ngày. Chỉ bạn mới có thể giải mã. Kết quả tự động được nhận khi bạn mở Sức khỏe.",
-  "0ejuxgpyisu": "Sức khỏe sử dụng các thành phần và dữ liệu nguồn mở sau. Xin cảm ơn các tác giả.",
   "1i8sbkeg3xx": "Giấy phép nguồn mở",
   "19bl8nsu78g": "Thành phần",
   "25usjpvfib3": "Toàn văn giấy phép",
@@ -3389,7 +3387,6 @@
   "0585wikcsyd": "Chiều cao (cm)",
   "2cm85ekqd62": "Người Mỹ gốc Phi",
   "02k951driic": "Dữ liệu sức khỏe bạn ghi lại và nhập được lưu mã hóa trong trình duyệt này, chỉ trên thiết bị này. Dữ liệu không được tải lên đám mây.",
-  "27w1wmo0s9p": "Sức khỏe coi trọng quyền riêng tư của bạn.",
   "00r943a2sz7": "Việc nhận dạng phiếu xét nghiệm diễn ra hoàn toàn trên thiết bị này và ảnh không được tải lên. Lần dùng đầu tiên sẽ tải về mô hình nhận dạng.",
   "26s0fboej9d": "Các phiên bản cho macOS, Windows, Android và iOS sắp ra mắt.",
   "06kj93caqd7": "Phiên bản sau",
@@ -3779,7 +3776,10 @@
   "1qvlismhz2e": "Hiện mã danh tính",
   "1g6c4fam5xx": "Nhận kết quả kiểm tra",
   "28mdvra1b89": "Dữ liệu của bạn được mã hóa và lưu trên thiết bị này.",
-  "0s9jm988mh2": "Báo cáo"
+  "0s9jm988mh2": "Báo cáo",
+  "1c6i07c9mqy": "PhysiMind sử dụng các thành phần và dữ liệu nguồn mở sau. Xin cảm ơn các tác giả.",
+  "0enapi2mgrl": "PhysiMind coi trọng quyền riêng tư của bạn.",
+  "1rehd425pls": "Kết quả được mã hóa và lưu trên máy chủ trong 7 ngày. Chỉ bạn mới có thể giải mã. Kết quả tự động được nhận khi bạn mở PhysiMind."
  },
  "health-desk": {
   "1p39z4q6400": "Đang lưu trú · {name}",

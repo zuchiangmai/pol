@@ -6,7 +6,7 @@
   "description": "健康: the person's own health readings, kept on this device only.",
   "pol": {
     "name": "health",
-    "title": "健康",
+    "title": "PhysiMind",
     "summary": "记录健康数据，导入 Apple 健康，加密存于本机",
     "category": "记录",
     "icon": "p-health",

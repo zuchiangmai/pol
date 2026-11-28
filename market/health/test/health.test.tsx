@@ -384,7 +384,7 @@ test("the wide screen's side panel: the pages, 报告 only once there is one, �
   const went: string[] = [];
   const labels = (box: Element) => [...box.querySelectorAll(".h-side-i")].map((b) => b.textContent);
   const none = mount(<SideNav here="home" go={(p) => went.push(p)} />);
-  expect(none.querySelector(".h-side-t")?.textContent).toBe("健康");
+  expect(none.querySelector(".h-side-t")?.textContent).toBe("PhysiMind");
   expect(none.querySelector("[data-home]")).not.toBeNull();
   expect(none.textContent).not.toContain("报告");
   expect(labels(none)).toEqual(["看板", "记录", "更多", "局域网同步", "连接其他设备", "身份码"]);
@@ -450,7 +450,7 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
-  expect(id.textContent).toContain("在新手机上打开健康 → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码");
+  expect(id.textContent).toContain("在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码");
 
   // 其他设备: LAN sync, this device's link records, then one way in to linking, which asks which side this one is.
   const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
@@ -468,7 +468,7 @@ test("连接其他设备 asks which side this device is; with no health identity
   expect(none.querySelector(".h-top")?.textContent).toContain("连接其他设备");
   expect(none.textContent).toContain("这台是新设备");
   expect(none.textContent).toContain("这台已在使用");
-  expect(none.textContent).toContain("这台设备还没有可以发送的健康身份");
+  expect(none.textContent).toContain("这台设备还没有可以发送的 PhysiMind 身份");
   expect(scanButton(none)?.disabled).toBe(true);
   act(() => [...none.querySelectorAll("button")].find((b) => b.textContent === "出示连接码")?.click());
   expect(went).toContain("health/link/join");
@@ -476,7 +476,7 @@ test("连接其他设备 asks which side this device is; with no health identity
   await deps.account.adopt(new Uint8Array(32).fill(7));
   const has = mount(<App deps={deps} sub="link" />);
   await settle(5);
-  expect(has.textContent).not.toContain("这台设备还没有可以发送的健康身份");
+  expect(has.textContent).not.toContain("这台设备还没有可以发送的 PhysiMind 身份");
   expect(scanButton(has)?.disabled).toBe(false);
   act(() => scanButton(has)?.click());
   expect(went).toContain("health/link/give");

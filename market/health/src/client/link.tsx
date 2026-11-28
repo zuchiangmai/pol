@@ -58,7 +58,9 @@ export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
       <section className="h-card">
         <h2>{t("这台已在使用")}</h2>
         <p className="h-help">{t("向其他设备发送数据")}</p>
-        {has === false ? <p className="h-warn">{t("这台设备还没有可以发送的健康身份。请选「出示连接码」，用之前的设备来扫")}</p> : null}
+        {has === false ? (
+          <p className="h-warn">{t("这台设备还没有可以发送的 PhysiMind 身份。请选「出示连接码」，用之前的设备来扫")}</p>
+        ) : null}
         <Button disabled={!has} onClick={() => deps.shell.go("health/link/give")}>
           {t("扫描连接码")}
         </Button>
@@ -122,7 +124,7 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
         <>
           <QrBox svg={st.svg} label={t("连接码")} />
           <Banner>
-            {t("在之前的设备上打开健康 → 更多 → 连接其他设备 → 扫描连接码，扫这个码。扫不了时，复制下面的连接码，到那台设备上粘贴")}
+            {t("在之前的设备上打开 PhysiMind → 更多 → 连接其他设备 → 扫描连接码，扫这个码。扫不了时，复制下面的连接码，到那台设备上粘贴")}
           </Banner>
           <div className="h-copy">
             <code>{st.text}</code>
@@ -177,9 +179,9 @@ type GiveState =
 export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
   const [st, setSt] = useState<GiveState>({ s: "idle" });
   const scan = () =>
-    deps.scan(t("扫描新设备的连接码"), t("在新设备上打开健康 → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码"), (code) => {
+    deps.scan(t("扫描新设备的连接码"), t("在新设备上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码"), (code) => {
       const link = deps.link.read(code);
-      if (!link) return t("这不是健康的连接码");
+      if (!link) return t("这不是 PhysiMind 的连接码");
       setSt({ s: "confirm", link });
       return true;
     });
@@ -204,7 +206,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
       ) : null}
       {st.s === "confirm" ? (
         <section className="h-card">
-          <p className="h-help">{t("显示这个码的设备会用上你的健康身份。只在那是你自己的设备时继续")}</p>
+          <p className="h-help">{t("显示这个码的设备会用上你的 PhysiMind 身份。只在那是你自己的设备时继续")}</p>
           <Button variant="primary" onClick={() => void give(st.link)}>
             {t("继续")}
           </Button>

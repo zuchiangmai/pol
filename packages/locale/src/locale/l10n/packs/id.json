@@ -3207,8 +3207,6 @@
   "1z1pkzfp308": "Mendekripsi data Anda…",
   "1c0i24v4fg0": "Ini memerlukan waktu lebih lama dari biasanya. Coba muat ulang halaman.",
   "285xjcitg7t": "Kode identitas Anda berubah saat Anda ganti ponsel. Agar hasil yang belum diterima ponsel lama dapat dikirim ulang, pindahkan dulu identitas ZU Anda ke ponsel baru.",
-  "1cqse8q2ixs": "Hasil dienkripsi dan disimpan di server selama 7 hari. Hanya Anda yang dapat mendekripsinya. Hasil masuk secara otomatis saat Anda membuka Kesehatan.",
-  "0ejuxgpyisu": "Kesehatan menggunakan komponen dan data sumber terbuka berikut. Terima kasih kepada para pembuatnya.",
   "1i8sbkeg3xx": "Lisensi sumber terbuka",
   "19bl8nsu78g": "Komponen",
   "25usjpvfib3": "Teks lisensi lengkap",
@@ -3389,7 +3387,6 @@
   "0585wikcsyd": "Tinggi badan (cm)",
   "2cm85ekqd62": "Afrika-Amerika",
   "02k951driic": "Data kesehatan yang Anda catat dan impor disimpan terenkripsi di browser ini, hanya di perangkat ini. Data tidak diunggah ke cloud.",
-  "27w1wmo0s9p": "Kesehatan menjaga privasi Anda dengan serius.",
   "00r943a2sz7": "Pembacaan laporan lab sepenuhnya dilakukan di perangkat ini, dan foto tidak diunggah. Penggunaan pertama akan mengunduh model pembacaan.",
   "26s0fboej9d": "Versi untuk macOS, Windows, Android, dan iOS akan segera hadir.",
   "06kj93caqd7": "Versi mendatang",
@@ -3779,7 +3776,10 @@
   "1qvlismhz2e": "Tampilkan kode identitas",
   "1g6c4fam5xx": "Ambil hasil tes",
   "28mdvra1b89": "Data Anda dienkripsi dan disimpan di perangkat ini.",
-  "0s9jm988mh2": "Laporan"
+  "0s9jm988mh2": "Laporan",
+  "1c6i07c9mqy": "PhysiMind menggunakan komponen dan data sumber terbuka berikut. Terima kasih kepada para pembuatnya.",
+  "0enapi2mgrl": "PhysiMind menjaga privasi Anda dengan serius.",
+  "1rehd425pls": "Hasil dienkripsi dan disimpan di server selama 7 hari. Hanya Anda yang dapat mendekripsinya. Hasil masuk secara otomatis saat Anda membuka PhysiMind."
  },
  "health-desk": {
   "1p39z4q6400": "Menginap · {name}",

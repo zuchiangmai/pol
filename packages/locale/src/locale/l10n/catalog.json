@@ -15268,22 +15268,10 @@
     "src/apps/health/identity.tsx"
    ]
   },
-  "1cqse8q2ixs": {
-   "s": "结果加密后在服务器暂存 7 天，只有你能解密。打开健康应用时自动收取",
-   "f": [
-    "src/apps/health/identity.tsx"
-   ]
-  },
   "1ncjxfcigah": {
    "s": "设备时间有偏差，请校正后重试",
    "f": [
     "src/apps/health/identity.tsx"
-   ]
-  },
-  "0ejuxgpyisu": {
-   "s": "健康应用使用了以下开源组件和数据，感谢它们的作者",
-   "f": [
-    "src/apps/health/licenses.tsx"
    ]
   },
   "1i8sbkeg3xx": {
@@ -16822,12 +16810,6 @@
    "prev": [
     "1v9p3a8ichy"
    ],
-   "f": [
-    "src/apps/health/privacy.tsx"
-   ]
-  },
-  "27w1wmo0s9p": {
-   "s": "健康应用非常重视你的隐私。",
    "f": [
     "src/apps/health/privacy.tsx"
    ]

@@ -97,7 +97,7 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
       return;
     }
     setBusy(false);
-    setMsg({ bad: true, text: r.code === "busy" ? t("健康在其他标签页中仍在使用，请关闭其他标签页后再试") : t("清空失败") });
+    setMsg({ bad: true, text: r.code === "busy" ? t("PhysiMind 在其他标签页中仍在使用，请关闭其他标签页后再试") : t("清空失败") });
     /* nothing was deleted, or not the store: this tab opens its database again */
     void deps.db.open();
   };
@@ -200,7 +200,9 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
         ) : null}
         {form === "wipe" ? (
           <div className="h-form-in">
-            <p className="h-warn">{t("将删除本机的全部健康数据：所有记录、健康账户与身份码、与其他设备的连接和设置。此操作无法撤销。")}</p>
+            <p className="h-warn">
+              {t("将删除本机的全部健康数据：所有记录、PhysiMind 账户与身份码、与其他设备的连接和设置。此操作无法撤销。")}
+            </p>
             <p className="h-help">{t("如需保留，请先导出备份。其他设备上的数据不受影响；要再次同步，需要重新连接。")}</p>
             <Input
               label={t("请输入「{words}」以确认", { words: WIPE_WORDS })}

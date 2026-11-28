@@ -215,7 +215,7 @@ export function SideNav({
             <button type="button" className="home" data-home aria-label={t("返回桌面")}>
               <Chevron />
             </button>
-            <p className="h-side-t">{t("健康")}</p>
+            <p className="h-side-t">{t("PhysiMind")}</p>
           </>
         )}
       </div>

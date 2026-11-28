@@ -61,11 +61,11 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
       <section className="h-card">
         <h2>{t("数据存放")}</h2>
         <p className="h-help">{t("你的健康数据完全保存在这台设备上")}</p>
-        <p className="h-help">{t("结果加密后在服务器暂存 7 天，只有你能解密。打开健康应用时自动收取")}</p>
+        <p className="h-help">{t("结果加密后在服务器暂存 7 天，只有你能解密。打开 PhysiMind 时自动收取")}</p>
       </section>
       {/* The code's UID is the health account's (account-keys.ts): a device linked from this one shows the same code and receives the same results */}
       <p className="h-note">
-        {t("换手机时，在新手机上打开健康 → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码")}
+        {t("换手机时，在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码")}
       </p>
     </div>
   );

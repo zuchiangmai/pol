@@ -3059,8 +3059,6 @@
   "1z1pkzfp308": "Descifrando tus datos…",
   "1c0i24v4fg0": "Esto tarda más de lo habitual. Intenta actualizar la página.",
   "285xjcitg7t": "Tu código de identidad cambia cuando cambias de teléfono. Para que se reenvíen los resultados que el teléfono anterior no recibió, primero transfiere tu identidad ZU al teléfono nuevo.",
-  "1cqse8q2ixs": "Los resultados se cifran y se guardan en el servidor durante 7 días. Solo tú puedes descifrarlos. Llegan automáticamente cuando abres Salud.",
-  "0ejuxgpyisu": "Salud usa los siguientes componentes y datos de código abierto. Gracias a sus autores.",
   "1i8sbkeg3xx": "Licencias de código abierto",
   "19bl8nsu78g": "Componentes",
   "25usjpvfib3": "Textos completos de las licencias",
@@ -3241,7 +3239,6 @@
   "0585wikcsyd": "Estatura (cm)",
   "2cm85ekqd62": "Afroamericano",
   "02k951driic": "Los datos de salud que registras e importas se guardan cifrados en este navegador, solo en este dispositivo. No se suben a la nube.",
-  "27w1wmo0s9p": "Salud se toma en serio tu privacidad.",
   "00r943a2sz7": "El análisis de informes de laboratorio se hace por completo en este dispositivo y las fotos no se suben. El primer uso descarga el modelo de análisis.",
   "26s0fboej9d": "Pronto habrá versiones para macOS, Windows, Android e iOS.",
   "06kj93caqd7": "Próximas versiones",
@@ -3780,7 +3777,10 @@
   "1qvlismhz2e": "Mostrar código de identidad",
   "1g6c4fam5xx": "Obtener resultados de pruebas",
   "28mdvra1b89": "Tus datos se cifran y se guardan en este dispositivo.",
-  "0s9jm988mh2": "Informes"
+  "0s9jm988mh2": "Informes",
+  "1c6i07c9mqy": "PhysiMind usa los siguientes componentes y datos de código abierto. Gracias a sus autores.",
+  "0enapi2mgrl": "PhysiMind se toma en serio tu privacidad.",
+  "1rehd425pls": "Los resultados se cifran y se guardan en el servidor durante 7 días. Solo tú puedes descifrarlos. Llegan automáticamente cuando abres PhysiMind."
  },
  "health-desk": {
   "1p39z4q6400": "Alojado · {name}",

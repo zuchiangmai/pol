@@ -117,7 +117,7 @@ export function Licenses({ back }: { back: () => void }) {
   return (
     <div className="h-page h-lic">
       <TopBar title={t("开源许可")} back="page" onBack={back} />
-      <p className="h-help">{t("健康应用使用了以下开源组件和数据，感谢它们的作者")}</p>
+      <p className="h-help">{t("PhysiMind 使用了以下开源组件和数据，感谢它们的作者")}</p>
 
       <ul className="h-rows h-lic-list" aria-label={t("组件")}>
         {ITEMS.map((it) => (

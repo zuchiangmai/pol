@@ -118,7 +118,7 @@ function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
 }
 
 function idleText(why: string | undefined): string | undefined {
-  if (why === "no_account") return t("这台设备还没有健康身份。在「更多 → 连接其他设备」里连接你之前的设备后就能同步");
+  if (why === "no_account") return t("这台设备还没有 PhysiMind 身份。在「更多 → 连接其他设备」里连接你之前的设备后就能同步");
   if (why === "other_tab") return t("另一个标签页在同步");
   return undefined;
 }
@@ -181,7 +181,7 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
       {st?.enabled && !st.paused && !live.peers.length && !idle ? (
         <p className="h-note">{t("同一个网络里还没有找到你的其他设备")}</p>
       ) : null}
-      <p className="h-note">{t("已经连接过的设备在同一个局域网内打开健康页面后会自动同步数据。")}</p>
+      <p className="h-note">{t("已经连接过的设备在同一个局域网内打开 PhysiMind 后会自动同步数据。")}</p>
     </div>
   );
 }

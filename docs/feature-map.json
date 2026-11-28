@@ -187,7 +187,7 @@
       "id": "health",
       "package": "@pol-market/health",
       "route": "/health",
-      "title": "健康",
+      "title": "PhysiMind",
       "summary": "记录健康数据，导入 Apple 健康，加密存于本机",
       "category": "记录",
       "audience": ["resident"],

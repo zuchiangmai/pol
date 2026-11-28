@@ -1277,8 +1277,8 @@
    "en": "Use Here"
   },
   {
-   "s": "同一时间只能在一个标签页中使用健康。点「在这里使用」，另一个标签页会让出",
-   "en": "Health can be used in only one tab at a time. Choose Use Here, and the other tab will release it."
+   "s": "同一时间只能在一个标签页中使用 PhysiMind。点「在这里使用」，另一个标签页会让出",
+   "en": "PhysiMind can be used in only one tab at a time. Choose Use Here, and the other tab will release it."
   },
   {
    "s": "另一个标签页正在处理数据，处理完会让出，这里随后自动继续",
@@ -1305,12 +1305,12 @@
    "en": "Other Devices"
   },
   {
-   "s": "在新设备上打开健康 → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码",
-   "en": "On the new device, open Health → More → Connect Another Device → Show Connection Code. You can also paste the code."
+   "s": "在新设备上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码；也可以粘贴连接码",
+   "en": "On the new device, open PhysiMind → More → Connect Another Device → Show Connection Code. You can also paste the code."
   },
   {
-   "s": "在之前的设备上打开健康 → 更多 → 连接其他设备 → 扫描连接码，扫这个码。扫不了时，复制下面的连接码，到那台设备上粘贴",
-   "en": "On your earlier device, open Health → More → Connect Another Device → Scan Connection Code, then scan this code. If it can’t scan, copy the connection code below and paste it on that device."
+   "s": "在之前的设备上打开 PhysiMind → 更多 → 连接其他设备 → 扫描连接码，扫这个码。扫不了时，复制下面的连接码，到那台设备上粘贴",
+   "en": "On your earlier device, open PhysiMind → More → Connect Another Device → Scan Connection Code, then scan this code. If it can’t scan, copy the connection code below and paste it on that device."
   },
   {
    "s": "完成",
@@ -1329,8 +1329,8 @@
    "en": "Connect a new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices."
   },
   {
-   "s": "换手机时，在新手机上打开健康 → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码",
-   "en": "When you switch phones, open Health → More → Connect Another Device → Show Connection Code on the new phone, then scan it with the old phone. The new phone then uses the same identity code."
+   "s": "换手机时，在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码",
+   "en": "When you switch phones, open PhysiMind → More → Connect Another Device → Show Connection Code on the new phone, then scan it with the old phone. The new phone then uses the same identity code."
   },
   {
    "s": "收到的内容无效，请重新开始",
@@ -1369,12 +1369,12 @@
    "en": "Make sure this matches what the other device shows. If it doesn’t, cancel. Someone may have scanned your code first."
   },
   {
-   "s": "这不是健康的连接码",
-   "en": "This isn’t a Health connection code."
+   "s": "这不是 PhysiMind 的连接码",
+   "en": "This isn’t a PhysiMind connection code."
   },
   {
-   "s": "显示这个码的设备会用上你的健康身份。只在那是你自己的设备时继续",
-   "en": "The device showing this code will use your health identity. Continue only if it’s your own device"
+   "s": "显示这个码的设备会用上你的 PhysiMind 身份。只在那是你自己的设备时继续",
+   "en": "The device showing this code will use your PhysiMind identity. Continue only if it’s your own device"
   },
   {
    "s": "这台设备的身份码会换成另一台的，还没收到的结果会收不到",
@@ -1525,8 +1525,8 @@
    "en": "Don’t Sync for Now"
   },
   {
-   "s": "这台设备还没有健康身份。在「更多 → 连接其他设备」里连接你之前的设备后就能同步",
-   "en": "This device doesn’t have a health identity yet. To sync, connect your earlier device in More → Connect Another Device."
+   "s": "这台设备还没有 PhysiMind 身份。在「更多 → 连接其他设备」里连接你之前的设备后就能同步",
+   "en": "This device doesn’t have a PhysiMind identity yet. To sync, connect your earlier device in More → Connect Another Device."
   },
   {
    "s": "另一个标签页在同步",
@@ -1553,8 +1553,8 @@
    "en": "No other devices found on this network yet"
   },
   {
-   "s": "已经连接过的设备在同一个局域网内打开健康页面后会自动同步数据。",
-   "en": "Connected devices sync automatically when Health is open on the same local network."
+   "s": "已经连接过的设备在同一个局域网内打开 PhysiMind 后会自动同步数据。",
+   "en": "Connected devices sync automatically when PhysiMind is open on the same local network."
   },
   {
    "s": "扫描连接码",
@@ -1581,8 +1581,8 @@
    "en": "Send data to another device."
   },
   {
-   "s": "这台设备还没有可以发送的健康身份。请选「出示连接码」，用之前的设备来扫",
-   "en": "This device doesn’t have a health identity to send yet. Choose Show Connection Code and scan it with your earlier device."
+   "s": "这台设备还没有可以发送的 PhysiMind 身份。请选「出示连接码」，用之前的设备来扫",
+   "en": "This device doesn’t have a PhysiMind identity to send yet. Choose Show Connection Code and scan it with your earlier device."
   },
   {
    "s": "{os} 版 Health",
@@ -1909,16 +1909,16 @@
    "en": "Cleared. Reloading…"
   },
   {
-   "s": "健康在其他标签页中仍在使用，请关闭其他标签页后再试",
-   "en": "Health is still in use in another tab. Close the other tabs and try again."
+   "s": "PhysiMind 在其他标签页中仍在使用，请关闭其他标签页后再试",
+   "en": "PhysiMind is still in use in another tab. Close the other tabs and try again."
   },
   {
    "s": "清空失败",
    "en": "Couldn’t clear the data."
   },
   {
-   "s": "将删除本机的全部健康数据：所有记录、健康账户与身份码、与其他设备的连接和设置。此操作无法撤销。",
-   "en": "This deletes all Health data on this device: every record, your health account and identity code, connections to other devices, and settings. This can’t be undone."
+   "s": "将删除本机的全部健康数据：所有记录、PhysiMind 账户与身份码、与其他设备的连接和设置。此操作无法撤销。",
+   "en": "This deletes all health data on this device: every record, your PhysiMind account and identity code, connections to other devices, and settings. This can’t be undone."
   },
   {
    "s": "如需保留，请先导出备份。其他设备上的数据不受影响；要再次同步，需要重新连接。",
@@ -1951,6 +1951,22 @@
   {
    "s": "报告",
    "en": "Reports"
+  },
+  {
+   "s": "PhysiMind 使用了以下开源组件和数据，感谢它们的作者",
+   "en": "PhysiMind uses the following open source components and data. Thanks to their authors."
+  },
+  {
+   "s": "PhysiMind 非常重视你的隐私。",
+   "en": "PhysiMind takes your privacy seriously."
+  },
+  {
+   "s": "结果加密后在服务器暂存 7 天，只有你能解密。打开 PhysiMind 时自动收取",
+   "en": "Results are encrypted and kept on the server for 7 days. Only you can decrypt them. They arrive automatically when you open PhysiMind."
+  },
+  {
+   "s": "PhysiMind",
+   "en": "PhysiMind"
   }
  ],
  "hall": [

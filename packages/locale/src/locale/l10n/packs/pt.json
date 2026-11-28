@@ -3059,8 +3059,6 @@
   "1z1pkzfp308": "Descriptografando seus dados…",
   "1c0i24v4fg0": "Está demorando mais do que o normal. Tente atualizar a página.",
   "285xjcitg7t": "Seu código de identidade muda quando você troca de celular. Para receber novamente os resultados que o celular antigo não recebeu, primeiro transfira sua identidade ZU para o novo celular.",
-  "1cqse8q2ixs": "Os resultados são criptografados e mantidos no servidor por 7 dias. Só você pode descriptografá-los. Eles chegam automaticamente quando você abre o Saúde.",
-  "0ejuxgpyisu": "O Saúde usa os seguintes componentes e dados de código aberto. Agradecemos aos seus autores.",
   "1i8sbkeg3xx": "Licenças de código aberto",
   "19bl8nsu78g": "Componentes",
   "25usjpvfib3": "Textos completos das licenças",
@@ -3241,7 +3239,6 @@
   "0585wikcsyd": "Altura (cm)",
   "2cm85ekqd62": "Afro-americano",
   "02k951driic": "Os dados de saúde que você registra e importa ficam armazenados com criptografia neste navegador, somente neste dispositivo. Eles não são enviados para a nuvem.",
-  "27w1wmo0s9p": "O Saúde leva sua privacidade a sério.",
   "00r943a2sz7": "A leitura de laudos é feita inteiramente neste dispositivo, e as fotos não são enviadas. No primeiro uso, o modelo de leitura é baixado.",
   "26s0fboej9d": "Versões para macOS, Windows, Android e iOS estão a caminho.",
   "06kj93caqd7": "Próximas versões",
@@ -3780,7 +3777,10 @@
   "1qvlismhz2e": "Mostrar código de identidade",
   "1g6c4fam5xx": "Obter resultados de testes",
   "28mdvra1b89": "Seus dados são criptografados e armazenados neste dispositivo.",
-  "0s9jm988mh2": "Relatórios"
+  "0s9jm988mh2": "Relatórios",
+  "1c6i07c9mqy": "O PhysiMind usa os seguintes componentes e dados de código aberto. Agradecemos aos seus autores.",
+  "0enapi2mgrl": "O PhysiMind leva sua privacidade a sério.",
+  "1rehd425pls": "Os resultados são criptografados e mantidos no servidor por 7 dias. Só você pode descriptografá-los. Eles chegam automaticamente quando você abre o PhysiMind."
  },
  "health-desk": {
   "1p39z4q6400": "Hospedado · {name}",
