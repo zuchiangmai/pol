@@ -1,8 +1,4 @@
-// Pure order-invariant projection unit for @pol/app-vault (ARCHITECTURE.md "Data path").
-// Folds held records by CID in deterministic `(at, cid)` order and extracts blob
-// references and V0.2 authorship links without touching I/O or clocks.
-
-import { compareCid, type HeldRecord, type Unit } from "@pol/app-kit/projection";
+import { compareCid, type HeldRecord, retractRecordsAtPath, type Unit } from "@pol/app-kit/projection";
 import { Cid, encode, type Header, isValueMap, RAW, type Value, type ValueMap } from "@pol/zu";
 
 export interface VaultBlobRef {
@@ -82,6 +78,7 @@ function toFoldItem(r: HeldRecord): VaultFoldItem {
   };
 }
 
+/** Pure order-invariant projection unit folding held device records, blob references, and V0.2 claims. */
 export function vaultRecordsUnit(settleMs = 0): Unit<VaultFoldState, VaultFoldView> {
   return {
     key: "app-vault.records",
@@ -99,6 +96,10 @@ export function vaultRecordsUnit(settleMs = 0): Unit<VaultFoldState, VaultFoldVi
       const byId = new Map(state.byId);
       byId.set(next.id, next);
       return { byId };
+    },
+    retract(state, path) {
+      const byId = retractRecordsAtPath(state.byId, path);
+      return byId === state.byId ? state : { byId };
     },
     view(state) {
       const items = [...state.byId.values()].sort((a, b) => Number(BigInt(a.header.at) - BigInt(b.header.at)) || compareCid(a.id, b.id));

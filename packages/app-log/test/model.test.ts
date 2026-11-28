@@ -311,3 +311,22 @@ test("unloaded, the model is gone", async () => {
   await fiber.dispose();
   expect(ctx.get("model.log")).toBeUndefined();
 });
+
+test("derives the book via local fallback when ProjectionService is absent", async () => {
+  const ctx = new Context();
+  devices.push(ctx);
+  ctx.on("store/is-key", async () => true);
+  await ctx.plugin(KeyService, { sensitive: [] });
+  ctx.keys.load({ did: ALICE, signer: alice });
+  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test-fallback" });
+  await ctx.plugin(log);
+  const model = ctx.get("model.log") as LogModel;
+  const recs = await three();
+  for (const r of recs) await ctx.store.accept(r.header, r.body);
+  const stop = model.sources.book.subscribe(() => {});
+  await vi.waitFor(() => expect(model.sources.book.getSnapshot().records).toHaveLength(3));
+  const before = model.sources.book.getSnapshot();
+  await model.check();
+  expect(model.sources.book.getSnapshot()).toBe(before);
+  stop();
+});
