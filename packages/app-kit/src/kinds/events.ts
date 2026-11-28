@@ -272,6 +272,8 @@ export interface Happening {
   readonly why: string | undefined;
   /** Who said they are coming, in the order they said so. */
   readonly joined: readonly string[];
+  /** Approved attendees (`going`): excludes pending or declined sign-ups when approval is required. */
+  readonly approved?: readonly string[];
   /** Who a host saw there. */
   readonly seen: readonly string[];
   /** Who hosts it now, the first host first. */
@@ -506,7 +508,8 @@ export function calendar(
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
       const rawJoined = [...(joinsBy.get(id) ?? NONE)].sort((a, b) => a.at - b.at);
-      let joinedList: string[];
+      const joinedList = [...new Set(rawJoined.map((j) => links.did(j.by)))];
+      let approvedList: string[] | undefined;
       if (decisionsBy) {
         const approveSince = body.approve === true ? (body.approveSince ?? 0) : Number.POSITIVE_INFINITY;
         const hostDecisions = (decisionsBy.get(id) ?? NONE)
@@ -521,17 +524,15 @@ export function calendar(
           const v = verdict.get(person);
           if (v === true || (v === undefined && j.at < approveSince)) approved.add(person);
         }
-        joinedList = [...approved];
-      } else {
-        joinedList = [...new Set(rawJoined.map((j) => links.did(j.by)))];
+        approvedList = [...approved];
       }
       const seenSet = new Set<string>(checkedIn(event, seenBy.get(id) ?? NONE, turns).keys());
       if (body.checkin === "self" && body.checkinCode) {
-        const joinedSet = new Set(joinedList);
+        const allowedSet = new Set(approvedList ?? joinedList);
         for (const sc of selfBy.get(id) ?? NONE) {
           if (sc.body.undo === true || sc.body.code !== body.checkinCode) continue;
           const person = links.did(sc.by);
-          if (body.approve === true && !joinedSet.has(person)) continue;
+          if (body.approve === true && !allowedSet.has(person)) continue;
           seenSet.add(person);
         }
       }
@@ -544,6 +545,7 @@ export function calendar(
         standing,
         why: review?.body.why,
         joined: joinedList,
+        ...(approvedList ? { approved: approvedList } : {}),
         seen: [...seenSet],
         hosts: turns.at(-1)?.hosts ?? [event.by],
         ...(binned ? { binned } : {}),
