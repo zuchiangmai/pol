@@ -54,7 +54,7 @@ export function CopyEvent({ k, e }: PageProps): ReactNode {
     <Row
       icon={<CopyPlus aria-hidden />}
       title={t("复制活动")}
-      sub={t("带上议程、其他主办、封面、计划人数、审批设置和标签；不带名单")}
+      sub={t("带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单")}
       onClick={() => k.go(`/events/new/copy/${e.id}`)}
     />
   );

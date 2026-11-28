@@ -168,14 +168,14 @@ test("a host writes 想法 before the event; a failed one comes back to the fiel
 
   mounted && act(() => mounted?.unmount());
   const seed = async (): Promise<never> => {
-    throw new Error("仅主办可执行此操作");
+    throw new Error("仅发起人可执行此操作");
   };
   const failed = await draw(LiveSays, data.SEEDED.id, { seed });
   const again = failed.box.querySelector(".lv-seeds input") as HTMLInputElement;
   await type(again, "先听大家的");
   await submit(failed.box.querySelector("[data-add]"));
   expect(again.value).toBe("先听大家的");
-  expect(failed.toasts).toEqual([["仅主办可执行此操作", true]]);
+  expect(failed.toasts).toEqual([["仅发起人可执行此操作", true]]);
 });
 
 test("after the event a host puts the picked thoughts and the whole room into the archive", async () => {
@@ -200,7 +200,7 @@ test("the sheet says to pick one when nothing is picked, and what the model thro
   const picked: unknown[][] = [];
   const collect = async (...args: unknown[]): Promise<number> => {
     picked.push(args);
-    throw new Error("仅主办可执行此操作");
+    throw new Error("仅发起人可执行此操作");
   };
   const { box } = await draw(LiveRecap, data.PAST.id, { collect }, { me: data.HOST });
   await press(box.querySelector("[data-collect]"));
@@ -213,7 +213,7 @@ test("the sheet says to pick one when nothing is picked, and what the model thro
   await press([...(sheet()?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((i) => i.value === "map"));
   await press(take());
   expect(picked).toEqual([[data.PAST.id, [], true]]);
-  expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("仅主办可执行此操作");
+  expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("仅发起人可执行此操作");
 });
 
 test("in a closed city a room is read as one that is over: no slip to write on, likes counted not pressed, no 隐藏 or 恢复; a host's 想法 and recap lose their field, × and 收入档案馆; reopened, they are back", async () => {

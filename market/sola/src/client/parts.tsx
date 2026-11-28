@@ -174,7 +174,7 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
     toast(t("已重新提交"));
   };
   const tag = hostOff ? (
-    <i className="cu-tag">{t("主办不发送")}</i>
+    <i className="cu-tag">{t("发起人不发送")}</i>
   ) : s && !["wait", "cityoff", "hostoff"].includes(s.key) ? (
     <i className={`cu-tag ${s.cls}`}>{s.label}</i>
   ) : null;

@@ -377,7 +377,7 @@ test("anyone checks a code by pol's rules: the signature, the time, and the city
   });
   // The code the model signs for her is one anyone can check; a ticket is not for the passport.
   expect(await checkCode(await model().code(city), { ...w, now: Date.now() })).toMatchObject({ ok: true, who: ada.did });
-  expect(await model().take("os:ticket:abc")).toEqual({ kind: "no", why: "此码应由主办扫描" });
+  expect(await model().take("os:ticket:abc")).toEqual({ kind: "no", why: "此码应由发起人扫描" });
 });
 
 test("申请加入 signs one join however often it is pressed; the visa says 待准入 until a coordinator admits it", async () => {

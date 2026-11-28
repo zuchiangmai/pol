@@ -182,13 +182,13 @@ function ResidentHome({ useEcho, usePref, useStore, actions, setPref, closed, to
           <p className="ec-muted-line">
             {viewerRole === "visitor"
               ? t("浏览本城活动的现场沉淀与外部讨论；登录居民身份后可随手补充链接。")
-              : t("你主办的活动可在此配置传播种子、审核待确认链接并导出复盘卡。")}
+              : t("你发起的活动可在此配置传播种子、审核待确认链接并导出复盘卡。")}
           </p>
         </div>
         {myEvents.length > 0 ? (
           <div className="ec-seg">
             <button type="button" className={`ec-seg-btn${tab === "mine" ? " on" : ""}`} onClick={() => setTab("mine")}>
-              {t("我主办与参与 ({n})", { n: myEvents.length })}
+              {t("我发起与参与 ({n})", { n: myEvents.length })}
             </button>
             <button type="button" className={`ec-seg-btn${tab === "city" ? " on" : ""}`} onClick={() => setTab("city")}>
               {t("全城近期 ({n})", { n: events.length })}
@@ -203,7 +203,7 @@ function ResidentHome({ useEcho, usePref, useStore, actions, setPref, closed, to
             <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${encodeURIComponent(r.event.id)}/check`}>
               <div>
                 <strong>{r.event.title || t("未命名")}</strong>
-                <span className="ec-muted">{t("你是本场主办 · 有居民或检索新链接待确认")}</span>
+                <span className="ec-muted">{t("你是本场发起人 · 有居民或检索新链接待确认")}</span>
               </div>
               <span className="ec-tag warn">{t("待确认 {n}", { n: r.outward.unsure })}</span>
             </a>

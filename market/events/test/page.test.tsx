@@ -653,14 +653,14 @@ test("closing and restoring: the row says once what it does, the dialog only ask
   expect(button(tab(), "关闭活动")?.disabled).toBe(false);
 }, 30_000);
 
-test("the overview says no 「0 人已报名」 and the hosts card keeps 添加主办 in its header without redundant curator-removal copy", async () => {
+test("the overview says no 「0 人已报名」 and the hosts card keeps 添加发起人 in its header without redundant curator-removal copy", async () => {
   const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
   const { box } = await open(`${READING}/manage`, [waiting]);
   await shown(box, ".ev-overview");
   const sum = box.querySelector(".ev-ov-sum") as HTMLElement;
   expect(sum.textContent).not.toContain("人已报名");
   expect(sum.textContent).toContain("待审批 1");
-  expect(box.querySelector(".ev-hosts-head")?.textContent).toContain("添加主办");
+  expect(box.querySelector(".ev-hosts-head")?.textContent).toContain("添加发起人");
   expect(box.querySelector(".ev-hosts")?.textContent).not.toContain("本城策展人或协调者可在策展中移除你");
 
   const none = await open(`${READING}/manage`, [ev(READING, ME, "读书会")]);
@@ -711,12 +711,12 @@ test("a rejected event: its hosts read why on its page, and are offered only to 
   expect([...list.box.querySelectorAll(".ev-acts a")].map((a) => a.textContent)).toEqual(["管理", "复制活动"]);
 }, 30_000);
 
-test("an event on the calendar is 已发布 to its host; their card says it once, with no 「你办的」 beside 「… 主办」", async () => {
+test("an event on the calendar is 已发布 to its host; their card says it once, with no 「你办的」 beside 「… 发起」", async () => {
   const { box } = await open("", [ev(READING, ME, "读书会", { reviewRec: "r1", reviewAt: Date.now() })], { pref: { tab: "mine" } });
   await shown(box, ".ev-card");
   const card = box.querySelector(".ev-card")?.textContent ?? "";
   expect(card).toContain("已发布");
-  expect(card).toContain("主办");
+  expect(card).toContain("发起");
   expect(card).not.toContain("你办的");
   // The review's note at the top says the same word.
   expect(box.querySelector(".ev-note-r")?.textContent).toBe("已发布");
@@ -787,7 +787,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   await day.at(`${READING}/manage/overview`);
   await settle();
   expect(day.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
-  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("主办");
+  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("发起人");
 
   const checkin = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
   const backBtn = checkin.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;

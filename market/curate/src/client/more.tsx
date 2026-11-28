@@ -93,7 +93,7 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
       </div>
       {more.length ? (
         <div className="cu-card">
-          <h3>{t("主办填写过的地点")}</h3>
+          <h3>{t("发起人填写过的地点")}</h3>
           <ul className="cu-rows">
             {more.map((x) => (
               <li key={x.key}>

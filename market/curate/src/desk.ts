@@ -52,7 +52,7 @@ import { curateUnit } from "./units.ts";
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 /** Why nobody reviews, takes off or re-hosts an event the city keeps from V0.2 (zumind 0165: as the old rules were). */
-export const ARCHIVED = "这场活动来自旧版，主办还没有升级，保持旧版的审核结果。";
+export const ARCHIVED = "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。";
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>

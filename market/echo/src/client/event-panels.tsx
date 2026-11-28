@@ -21,7 +21,7 @@ export function ExpandableKpiGrid({ report, t }: { readonly report: EchoEventRep
         turnout.rate !== null
           ? t("签到率 {rate} · 空降 {w}", { rate: pctText(turnout.rate), w: turnout.walk })
           : t("预报名 {n}", { n: turnout.registered }),
-      def: t("口径：本场主办通过扫码或手动签发 ev/seen 的去重人数；签到率分母为开场前已报名人数，不含现场空降。"),
+      def: t("口径：本场发起人通过扫码或手动签发 ev/seen 的去重人数；签到率分母为开场前已报名人数，不含现场空降。"),
     },
     {
       id: "city",
@@ -40,9 +40,12 @@ export function ExpandableKpiGrid({ report, t }: { readonly report: EchoEventRep
       label: t("城外独立提及"),
       val: fmt.number(outward.mentions),
       sub: t("{a} 位独立作者 · 官方另发 {o} 条", { a: outward.authors, o: outward.ownMentions }),
-      def: t("口径：经主办或协调者确认（含检索直通核验与发布台回执）且排除主办/讲者官方账号自发帖后的外部提及数；T+7d 冻结值为 {n} 条。", {
-        n: outward.mentions7d,
-      }),
+      def: t(
+        "口径：经发起人或协调者确认（含检索直通核验与发布台回执）且排除发起人/讲者官方账号自发帖后的外部提及数；T+7d 冻结值为 {n} 条。",
+        {
+          n: outward.mentions7d,
+        },
+      ),
     },
     {
       id: "eng",
@@ -333,7 +336,7 @@ export function BenchmarkAndNoteSection({
       {canManage ? (
         <section className="ec-panel no-print-controls">
           <div className="ec-panel-head">
-            <h3>{t("主办复盘手记")}</h3>
+            <h3>{t("发起人复盘手记")}</h3>
             <span className="ec-muted">{t("默认仅存本机，可一键公开归档")}</span>
           </div>
           <textarea

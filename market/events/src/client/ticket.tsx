@@ -34,10 +34,10 @@ export function TicketSheet({ k, e, m, role }: PageProps): ReactNode {
     /* no：未通过，标题写未通过，主办写了原因就先写原因 */
     let why = "";
     let no = false;
-    if (role === "host") why = t("你是主办，不需要门票");
+    if (role === "host") why = t("你是发起人，不需要门票");
     else if (m === "cancelled") why = t("活动已取消");
     else if (m === "after") why = t("活动已结束");
-    else if (p?.status === "pending") why = t("等待审批：主办通过后才有门票");
+    else if (p?.status === "pending") why = t("等待审批：发起人通过后才有门票");
     else if (p?.status === "rejected") {
       no = true;
       why = t("未通过审批，暂无门票。可在活动页重新报名");
@@ -127,7 +127,7 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
         </svg>
         {t("{n} 秒后换码", { n: left })}
       </p>
-      <p className="ev-sheet-meta">{t("给主办扫码签到，截图无效")}</p>
+      <p className="ev-sheet-meta">{t("给发起人扫码签到，截图无效")}</p>
     </>
   );
 }

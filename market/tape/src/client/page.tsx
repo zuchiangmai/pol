@@ -180,7 +180,7 @@ function Home({
                 {timeOf(wall(e.start, e.tz))}
                 {e.place ? ` · ${e.place}` : ""} ·{" "}
                 {isHost(e, me)
-                  ? t("主办")
+                  ? t("发起人")
                   : e.crew.includes(me)
                     ? t("记录员")
                     : t("居民", { $ctx: "录制的活动列表里我和这一场的关系：住在它所属的城里（不是主办、记录员），单数" })}

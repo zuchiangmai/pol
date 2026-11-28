@@ -145,7 +145,7 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-withdraw": async () => (await screen(at("calendar", id(data.MARKET)), { act: press("关闭活动", ".cu-actions") })).sheet,
   "sheet-trash": async () => (await screen(at("inbox", id(data.READING)), { act: press("删除", ".cu-actions") })).sheet,
   "sheet-trash-sola": async () => (await screen(at("calendar", id(data.SOLA)), { act: press("删除", ".cu-actions") })).sheet,
-  "sheet-hosts": async () => (await screen(at("inbox", id(data.READING)), { act: press("添加主办", ".cu-hosts") })).sheet,
+  "sheet-hosts": async () => (await screen(at("inbox", id(data.READING)), { act: press("添加发起人", ".cu-hosts") })).sheet,
   "sheet-map": async () => (await screen(at("places"), { act: press("地图", ".cu-pad") })).sheet,
 };
 

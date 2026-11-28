@@ -335,8 +335,8 @@ export function Pick({
                     className="pz-search"
                     value={ruleDraft}
                     onChange={(ev) => actions.setRuleDraft(ev.target.value)}
-                    placeholder={t("输入主题词或主办名…")}
-                    aria-label={t("输入主题词或主办名…")}
+                    placeholder={t("输入主题词或发起人…")}
+                    aria-label={t("输入主题词或发起人…")}
                   />
                   <Button variant="primary" disabled={busy || !draftRule} onClick={() => draftRule && addRule(draftRule)}>
                     <span>{draftRule ? `${t("添加")} (${t("可展示 {n} 场", { n: draftHits })})` : t("添加")}</span>

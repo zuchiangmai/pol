@@ -52,7 +52,7 @@ function modelOf(): EventsModel {
     joinSeen: { since: 0, ids: {} },
   };
   const no = async (): Promise<never> => {
-    throw new Error("仅主办可执行此操作");
+    throw new Error("仅发起人可执行此操作");
   };
   return {
     sources: { events: cell(snap) },

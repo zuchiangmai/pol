@@ -116,7 +116,7 @@ const SOLA = "Social Layer";
 /** The languages the city's geo service names places in; otherwise each place's own. */
 const GEO_LANGS = new Set(["en", "de", "fr"]);
 /** Why a host's or a reviewer's action refuses an event the city keeps from V0.2 (signing up is open, zumind 0165). */
-export const ARCHIVED = "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。";
+export const ARCHIVED = "这场活动来自旧版，发起人还没有升级，暂时不能在这里报名或管理。";
 /** What a service the city does not run is called in the words the view shows. */
 const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
 
@@ -514,7 +514,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   const mustHost = (e: Ev): Ev => {
     const x = open(e);
-    if (!isHost(x)) throw new Error("仅主办可执行此操作");
+    if (!isHost(x)) throw new Error("仅发起人可执行此操作");
     return x;
   };
   /** Writes the event as a host leaves it: the first host rewrites the event, a co-host signs their own edit. */
@@ -706,7 +706,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     async setHosts(e, hosts) {
       const x = open(e);
       const byReviewer = reviewer();
-      if (!isHost(x) && !byReviewer) throw new Error("仅主办、本城策展人和协调者可修改主办名单");
+      if (!isHost(x) && !byReviewer) throw new Error("仅发起人、本城策展人和协调者可修改发起人名单");
       const clean = cleanHostEntries(hosts);
       const desired = byReviewer ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });

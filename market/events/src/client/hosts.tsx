@@ -20,11 +20,11 @@ export function HostList({ k, e, run }: Props): ReactNode {
   return (
     <section className="ev-hosts">
       <div className="ev-hosts-head">
-        <h3 className="ev-panel-h">{t("主办")}</h3>
+        <h3 className="ev-panel-h">{t("发起人")}</h3>
         {canEdit ? (
           <Button variant="ghost" onClick={() => setAdding(true)}>
             <UserPlus aria-hidden />
-            {t("添加主办")}
+            {t("添加发起人")}
           </Button>
         ) : null}
       </div>
@@ -61,7 +61,7 @@ export function HostList({ k, e, run }: Props): ReactNode {
         })}
       </ul>
       {canEdit ? (
-        <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")} className="ev-sheet">
+        <Sheet open={adding} onOpenChange={setAdding} title={t("添加发起人")} closeLabel={t("关闭")} className="ev-sheet">
           <AddHosts k={k} e={e} add={(who) => set([...hosts, who])} done={() => setAdding(false)} />
         </Sheet>
       ) : null}
