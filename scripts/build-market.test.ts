@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import "ses";
+import { MARKET_SHARED } from "@pol/contract/market";
 import { expect, test } from "vitest";
 import { evaluateBundle } from "../packages/boot/src/sandbox/compartment.ts";
 import { buildApp, evadeHtmlComments } from "./build-market.ts";
@@ -19,10 +20,13 @@ test("one inside a string, a template or a regular expression stops the build: s
   expect(() => evadeHtmlComments("probe", "const open = a <!--b;")).toThrow(/<!--/);
 });
 
-test("an app's minified code is evaluated in a compartment and its manifest read from it", async () => {
+test("an app's minified code externalizes @pol/contract/source and evaluates in a compartment with MARKET_SHARED", async () => {
   const built = await buildApp(join(import.meta.dirname, "..", "market", "bulletin"));
   expect(built.code).not.toMatch(/<!--|-->/);
   expect(built.code.split("\n").filter((line) => /^\s{2,}\S/.test(line))).toEqual([]);
-  const exports = evaluateBundle("bulletin", built.code, { shared: { "@pol/view": {} } }) as { name?: unknown };
+  expect(built.code.match(/require\(["'`]@pol\/contract\/source["'`]\)/g)).toHaveLength(1);
+  expect(built.code).not.toContain("pol.source");
+  expect(() => evaluateBundle("bulletin", built.code, { shared: { "@pol/view": {} } })).toThrow(/may not import @pol\/contract\/source/);
+  const exports = evaluateBundle("bulletin", built.code, { shared: MARKET_SHARED }) as { name?: unknown };
   expect(exports.name).toBe("bulletin");
 });

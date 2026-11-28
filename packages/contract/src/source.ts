@@ -43,22 +43,10 @@ export function isModel(value: unknown): value is Model {
   return Object.values(sources).every(isSource) && (tile === undefined || isSource(tile));
 }
 
-const SOURCE_LEVEL: unique symbol = Symbol("pol.source.level");
-const REACTION_NODE: unique symbol = Symbol("pol.source.reaction");
-
-interface LeveledSource<T> extends Source<T> {
-  readonly [SOURCE_LEVEL]?: number;
-}
-
 interface ReactionNode {
   readonly level: number;
   staged: boolean;
   step(): void;
-}
-
-interface ListenerEntry {
-  (): void;
-  [REACTION_NODE]?: ReactionNode;
 }
 
 interface DirtyCell {
@@ -66,18 +54,16 @@ interface DirtyCell {
   commit(): void;
 }
 
+const sourceLevels = new WeakMap<Source<unknown>, number>();
+const reactionNodes = new WeakMap<() => void, ReactionNode>();
+
 let turnDepth = 0;
 const dirtyCells: DirtyCell[] = [];
 const reactionBuckets: (ReactionNode[] | undefined)[] = [];
 const effectQueue: (() => void)[] = [];
 
 function levelOf(source: Source<unknown>): number {
-  const n = (source as LeveledSource<unknown>)[SOURCE_LEVEL];
-  return typeof n === "number" ? n : 0;
-}
-
-function reactionOf(listener: () => void): ReactionNode | undefined {
-  return (listener as ListenerEntry)[REACTION_NODE];
+  return sourceLevels.get(source) ?? 0;
 }
 
 function stageReaction(node: ReactionNode): void {
@@ -91,9 +77,9 @@ function stageReaction(node: ReactionNode): void {
   bucket.push(node);
 }
 
-function dispatchListeners(listeners: ReadonlySet<ListenerEntry>): void {
+function dispatchListeners(listeners: ReadonlySet<() => void>): void {
   for (const listener of [...listeners]) {
-    const reaction = listener[REACTION_NODE];
+    const reaction = reactionNodes.get(listener);
     if (reaction) stageReaction(reaction);
     else effectQueue.push(listener);
   }
@@ -172,7 +158,7 @@ export function batch<T>(fn: () => T): T {
 export function cell<T>(initial: T): Cell<T> {
   let value = initial;
   let committed = initial;
-  const listeners = new Set<ListenerEntry>();
+  const listeners = new Set<() => void>();
   const entry: DirtyCell = {
     dirty: false,
     commit() {
@@ -184,9 +170,9 @@ export function cell<T>(initial: T): Cell<T> {
   return {
     getSnapshot: () => value,
     subscribe(listener) {
-      const own: ListenerEntry = (): void => listener();
-      const reaction = reactionOf(listener);
-      if (reaction) own[REACTION_NODE] = reaction;
+      const own = (): void => listener();
+      const reaction = reactionNodes.get(listener);
+      if (reaction) reactionNodes.set(own, reaction);
       listeners.add(own);
       return () => void listeners.delete(own);
     },
@@ -234,7 +220,7 @@ export function derive<const T extends readonly Source<unknown>[], R>(
   let computedValue!: R;
   let hasPublished = false;
   let publishedValue!: R;
-  const listeners = new Set<ListenerEntry>();
+  const listeners = new Set<() => void>();
   let stops: (() => void)[] = [];
 
   const recompute = (): void => {
@@ -264,7 +250,7 @@ export function derive<const T extends readonly Source<unknown>[], R>(
     },
   };
 
-  const onUpstream: ListenerEntry = (): void => {
+  const onUpstream = (): void => {
     if (turnDepth > 0) {
       stageReaction(reaction);
       return;
@@ -273,18 +259,17 @@ export function derive<const T extends readonly Source<unknown>[], R>(
       stageReaction(reaction);
     });
   };
-  onUpstream[REACTION_NODE] = reaction;
+  reactionNodes.set(onUpstream, reaction);
 
-  const derived: LeveledSource<R> = {
-    [SOURCE_LEVEL]: level,
+  const derived: Source<R> = {
     getSnapshot() {
       recompute();
       return computedValue;
     },
     subscribe(listener) {
-      const own: ListenerEntry = (): void => listener();
-      const child = reactionOf(listener);
-      if (child) own[REACTION_NODE] = child;
+      const own = (): void => listener();
+      const child = reactionNodes.get(listener);
+      if (child) reactionNodes.set(own, child);
       const first = listeners.size === 0;
       listeners.add(own);
       if (first) {
@@ -304,5 +289,6 @@ export function derive<const T extends readonly Source<unknown>[], R>(
       };
     },
   };
+  sourceLevels.set(derived, level);
   return derived;
 }

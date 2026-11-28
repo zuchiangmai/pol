@@ -38,8 +38,7 @@ import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
-import { type Audience, forPerson, type Listing, outdated, type Standing } from "@pol/contract/market";
-import { v } from "@pol/contract/view";
+import { type Audience, forPerson, type Listing, MARKET_SHARED, outdated, type Standing } from "@pol/contract/market";
 import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
@@ -291,8 +290,6 @@ const POL = "pol";
 const clientOf = (name: string): string => `@pol-market/${name}/client`;
 const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
 
-/** The modules every app may import. */
-const SHARED = { "@pol/view": { v } };
 const TILE_WARM_MS = 400;
 
 interface LayoutSnapshot {
@@ -1128,7 +1125,7 @@ export class AppsService extends Service {
     if (!app) throw new AppsError(`no app ${id} is installed`);
     try {
       const code = await this.loadCode(app);
-      const exports = evaluateBundle(app.name, code, { shared: SHARED, print: (line) => this.ctx.logger("apps").info(line) });
+      const exports = evaluateBundle(app.name, code, { shared: MARKET_SHARED, print: (line) => this.ctx.logger("apps").info(line) });
       // An app built for an older pol is refused here, saying so, rather than left waiting for a service that never comes.
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);

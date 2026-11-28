@@ -16,7 +16,7 @@
 import "ses";
 import { isModel, type Model } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
-import { APP_ART, APP_ICONS, AUDIENCES, manifestOf } from "@pol/device";
+import { APP_ART, APP_ICONS, AUDIENCES, MARKET_SHARED, manifestOf } from "@pol/device";
 import { type AppModule, start } from "../packages/app-kit/src/testing.ts";
 import { POL_TYPES, type TypeDecl, typeTable } from "../packages/app-kit/src/types.ts";
 import { buildAll } from "./build-market.ts";
@@ -96,7 +96,7 @@ for (const app of built) {
     if (unknown.length > 0) throw new Error(`"for" names ${unknown.join(", ")}, not one of ${AUDIENCES.join(", ")}`);
 
     const manifest = manifestOf(app.code);
-    const exports = evaluateBundle(app.name, app.code, { print: () => {} }) as AppModule;
+    const exports = evaluateBundle(app.name, app.code, { shared: MARKET_SHARED, print: () => {} }) as AppModule;
 
     // 1. Seeded coordinator on a dead/502 host (both offline and navigator.onLine=true while host hangs).
     const device = start(exports, { me: TEST_ME, city: TEST_CITY, roles: ["coordinator"], offline: true, hangHost: true });
