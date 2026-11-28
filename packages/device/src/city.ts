@@ -20,6 +20,7 @@ import {
 import { type Cell, cell, type Source } from "@pol/contract/source";
 import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { HeldRecord } from "./records.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -50,6 +51,19 @@ export interface CityConfig {
 }
 
 const NO_HOLDERS: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
+
+function chainComplete(roles: readonly HeldRecord[], invites: readonly HeldRecord[], governed: ReturnType<Governance["now"]>): boolean {
+  if (roles.length === 0) return true;
+  const roleIds = new Set(roles.map((r) => r.cid.toString()));
+  const inviteIds = new Set(invites.map((i) => i.cid.toString()));
+  const { chain, forks } = governed;
+  const first = chain[0];
+  if (!first?.header.prev.every((p) => inviteIds.has(p.toString()))) return false;
+  if (chain.length + forks.length < roles.length) return false;
+  return forks.every(
+    (f) => f.header.prev.every((p) => inviteIds.has(p.toString())) || f.header.prev.some((p) => roleIds.has(p.toString())),
+  );
+}
 
 /** The longest refresh() waits for the host before answering with what this device holds. */
 export const REFRESH_WAIT_MS = 2000;
@@ -252,7 +266,22 @@ export class CityService extends Service implements AppFacing, AppCity {
       async () => {
         const store = this.ctx.get("store");
         if (!store || this.config.city === "") return;
-        this.held = await readCity(store, this.config.city, this.governance);
+        let roles: HeldRecord[] = [];
+        let invites: HeldRecord[] = [];
+        const town = await readCity(
+          {
+            query: async (filter) => {
+              const found = await store.query(filter);
+              if (filter.type === ROLE_TYPE) roles = found;
+              else if (filter.type === INVITE_TYPE) invites = found;
+              return found;
+            },
+          },
+          this.config.city,
+          this.governance,
+        );
+        if (!chainComplete(roles, invites, this.governance.now())) return;
+        this.held = town;
         this.publish();
         this.home.emit("city/changed");
       },

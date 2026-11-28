@@ -9,7 +9,7 @@ import { TagInput } from "@pol/ui-kit/tag-input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { AlignLeft, Hash, Landmark } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type Ev, type EvAgendaPart, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
+import { type Ev, type EvAgendaPart, type EvCity, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
 import {
   CreateWhen,
   type DraftAgendaRow,
@@ -42,6 +42,13 @@ import { Options, type Opts } from "./options.tsx";
 
 const SCOPE_KEYS: readonly Scope[] = ["public", "polis", "link"];
 const scopeOf = (s: string): Scope => SCOPE_KEYS.find((x) => x === s) ?? "public";
+
+type RestrictedStanding = "none" | "loading" | "visitor";
+
+function restrictedStandingOf(city: EvCity | null, resident: boolean): RestrictedStanding {
+  if (city?.allowVisitors !== false || resident) return "none";
+  return city.loaded ? "visitor" : "loading";
+}
 
 function initialDraft(like?: Ev): Draft {
   if (like) {
@@ -90,13 +97,15 @@ function buildAgendaParts(rows: readonly DraftAgendaRow[], day: string, startMs:
 export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | undefined }): ReactNode {
   const { t, me, a } = k;
   const c = k.city;
-  const canPublishCalendar = !!c && (c.member || c.allowVisitors !== false);
+  const resident = !!c && c.loaded && (c.member || (me !== "" && c.members.has(me)));
+  const restricted = restrictedStandingOf(c, resident);
+  const canPublishCalendar = !!c && (resident || c.allowVisitors !== false);
   const polis = c?.id ?? "";
   const [d, setD] = useState<Draft>(() => initialDraft(like));
   const [repeat, setRepeat] = useState<RepeatState>({ mode: "none", count: 4, skipped: [] });
   const [agenda, setAgenda] = useState<readonly DraftAgendaRow[]>(() => initialAgenda(like));
   const [scopePick, setScope] = useState<string | null>(null);
-  const defaultScope: Scope = canPublishCalendar ? (like?.scope === "polis" && !c?.member ? "public" : (like?.scope ?? "public")) : "link";
+  const defaultScope: Scope = canPublishCalendar ? (like?.scope === "polis" && !resident ? "public" : (like?.scope ?? "public")) : "link";
   const scope = scopePick ? scopeOf(scopePick) : defaultScope;
   const [hosts, setHosts] = useState<readonly string[]>(() => {
     const base = like ? like.hosts.filter((x) => !isStandIn(x)) : [];
@@ -125,7 +134,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     [local, a],
   );
   const kept = !local && like && cover ? coverOf(like) : null;
-  const review = !!c && scope !== "link" && !c.member && c.allowVisitors === false && !c.reviewer;
+  const review = !!c && scope !== "link" && !resident && c.allowVisitors === false && !c.reviewer;
   const all = k.world;
   const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places), [all, me, c, a.places]);
   const owner = useMemo(() => ({ sub: polis, scope, review }), [polis, scope, review]);
@@ -248,14 +257,25 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
 
   const range = draftRange(d);
   const scopes = SCOPES(t);
-  const consequence =
-    scope === "link" || !c
-      ? t("不进入任何日历、无需审核，收到链接的人可打开和报名")
-      : review
-        ? t("提交后可立即分享链接；经 {city} 策展通过后进入社区日历", { city: c.name })
-        : scope === "polis"
-          ? t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
-          : t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name });
+  const consequence: ReactNode =
+    restricted === "loading" && c ? (
+      t("正在读取你在 {city} 的居民身份…", { city: c.name })
+    ) : restricted === "visitor" && c ? (
+      <>
+        {t("你还不是 {city} 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。", { city: c.name })}{" "}
+        <a className="link" href="/passport">
+          {t("去护照入城")}
+        </a>
+      </>
+    ) : scope === "link" || !c ? (
+      t("不进入任何日历、无需审核，收到链接的人可打开和报名")
+    ) : review ? (
+      t("提交后可立即分享链接；经 {city} 策展通过后进入社区日历", { city: c.name })
+    ) : scope === "polis" ? (
+      t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
+    ) : (
+      t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name })
+    );
 
   const posterId = polis || "8c00";
   const hostLine = hosts
@@ -385,7 +405,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
             <span className="ev-pub-k">{t("谁能看到")}</span>
             <fieldset className="ev-scope-seg" aria-label={t("谁能看到")}>
               {SCOPE_KEYS.map((key) => {
-                const disabled = key === "polis" ? !c?.member : key === "public" ? !canPublishCalendar : false;
+                const disabled = key === "polis" ? !resident : key === "public" ? !canPublishCalendar : false;
                 const active = scope === key;
                 return (
                   <button
