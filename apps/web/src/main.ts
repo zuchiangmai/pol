@@ -38,9 +38,20 @@ const failed = (err: unknown): never => {
   if (main) main.textContent = tShell("pol 没有启动起来：{why}", { why: err instanceof Error ? err.message : String(err) });
   throw err;
 };
+const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";
+const isCurrentRelease = async (): Promise<boolean> => {
+  if (!buildCommit) return false;
+  const res = await fetch("/version.json", { cache: "no-store" });
+  if (!res.ok) return false;
+  const live: unknown = await res.json();
+  if (typeof live !== "object" || live === null) return false;
+  const commit = "commit" in live ? live.commit : undefined;
+  const dirty = "dirty" in live ? live.dirty : undefined;
+  return dirty !== true && commit === buildCommit;
+};
 
 if (!DEV && "serviceWorker" in navigator) {
-  keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload() });
+  keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload(), isCurrent: isCurrentRelease });
 }
 
 const [

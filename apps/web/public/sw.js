@@ -51,12 +51,20 @@ const ON_DEMAND = /^\/assets\/(?:l10n|ondemand)\/|^\/near\/|^\/market\/.+\.js$/;
 const DEFERRED_ROUTE = /^\/assets\/routes\//;
 const PRECACHE_CONCURRENCY = 4;
 const IDLE_ROUTE_CONCURRENCY = 2;
+const NAVIGATION_KEEP_DELAY_MS = 1200;
+const inflightFiles = new Map();
 
 async function addInBatches(cache, paths, concurrency = PRECACHE_CONCURRENCY) {
   let index = 0;
   const worker = async () => {
     while (index < paths.length) {
       const path = paths[index++];
+      const href = new URL(path, self.location.origin).href;
+      const active = inflightFiles.get(href);
+      if (active) {
+        const res = await active.catch(() => undefined);
+        if (res?.ok) continue;
+      }
       const init = HASHED.test(path) ? undefined : { cache: "reload" };
       await cache.add(init ? new Request(path, init) : new Request(path)).catch(() => undefined);
     }
@@ -70,6 +78,8 @@ async function addInBatches(cache, paths, concurrency = PRECACHE_CONCURRENCY) {
 let keeping = null;
 let keepingRoutes = null;
 let lastListedFiles = null;
+let scheduledRelease = null;
+let flushScheduledRelease = null;
 
 function isHtml(res) {
   const type = res?.headers?.get?.("content-type");
@@ -131,6 +141,32 @@ function keepRelease(pageFresh = false) {
   return keeping;
 }
 
+function scheduleKeepRelease() {
+  if (keeping) return keeping;
+  if (!scheduledRelease) {
+    let timer = null;
+    const wait = new Promise((resolve) => {
+      flushScheduledRelease = () => {
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+        flushScheduledRelease = null;
+        resolve();
+      };
+      timer = setTimeout(() => {
+        timer = null;
+        flushScheduledRelease = null;
+        resolve();
+      }, NAVIGATION_KEEP_DELAY_MS);
+    });
+    scheduledRelease = wait
+      .then(() => keepRelease(true))
+      .finally(() => {
+        scheduledRelease = null;
+      });
+  }
+  return scheduledRelease;
+}
+
 function keepDeferredRoutes() {
   if (!keepingRoutes) {
     keepingRoutes = runKeepDeferredRoutes().finally(() => {
@@ -146,7 +182,9 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event?.data?.type === "pol:idle") {
-    const work = keepDeferredRoutes();
+    if (flushScheduledRelease) flushScheduledRelease();
+    const releaseWork = scheduledRelease ?? keeping;
+    const work = releaseWork ? releaseWork.catch(() => undefined).then(() => keepDeferredRoutes()) : keepDeferredRoutes();
     if (typeof event.waitUntil === "function") event.waitUntil(work);
   }
 });
@@ -198,7 +236,7 @@ async function refreshShell(cache, request) {
   }
   if (res.ok && isHtml(res)) {
     await cache.put("/", res.clone());
-    await keepRelease(true);
+    await scheduleKeepRelease();
     return res;
   }
   return res;
@@ -224,8 +262,8 @@ async function page(event) {
       return (await cache.match("/", ANY)) ?? res;
     }
     if (isHtml(res)) {
-      await cache.put("/", res.clone());
-      event.waitUntil(keepRelease(true));
+      event.waitUntil(cache.put("/", res.clone()));
+      event.waitUntil(scheduleKeepRelease());
     }
     return res;
   } catch {
@@ -261,8 +299,24 @@ async function fresh(event) {
 
 async function file(event) {
   const cache = await caches.open(KEPT);
+  const url = new URL(event.request.url);
   const kept = await cache.match(event.request, ANY);
-  if (kept && HASHED.test(new URL(event.request.url).pathname)) return kept;
+  if (kept && HASHED.test(url.pathname)) return kept;
+  if (!kept && HASHED.test(url.pathname)) {
+    let pending = inflightFiles.get(event.request.url);
+    if (!pending) {
+      const saving = fetch(event.request).then(async (res) => {
+        if (res.ok) await cache.put(event.request, res.clone());
+        return res;
+      });
+      pending = saving.finally(() => {
+        inflightFiles.delete(event.request.url);
+      });
+      inflightFiles.set(event.request.url, pending);
+      event.waitUntil(pending.catch(() => undefined));
+    }
+    return pending.then((res) => (typeof res?.clone === "function" ? res.clone() : res));
+  }
   const fresh = fetch(event.request).then((res) => {
     if (res.ok) event.waitUntil(cache.put(event.request, res.clone()));
     return res;

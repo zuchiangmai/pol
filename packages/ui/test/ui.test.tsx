@@ -302,6 +302,52 @@ test("keepFresh defers controllerchange auto-reloads during onboarding routes an
   }
 });
 
+test("keepFresh skips redundant reload on controllerchange when isCurrent confirms the running build matches live", async () => {
+  const swTarget = new EventTarget();
+  let controller: object | null = { id: "v1" };
+  const sw = Object.assign(swTarget, {
+    get controller() {
+      return controller;
+    },
+    getRegistration: async () => undefined,
+  }) as ServiceWorkerContainer;
+  const reload = vi.fn();
+  let clock = 1_000;
+  let matchesLive = true;
+
+  keepFresh({
+    sw,
+    doc: document,
+    reload,
+    now: () => clock,
+    timers: { setInterval: () => 0 },
+    isCurrent: async () => matchesLive,
+  });
+
+  controller = { id: "v2" };
+  swTarget.dispatchEvent(new Event("controllerchange"));
+  await settle();
+  expect(reload).not.toHaveBeenCalled();
+
+  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+  try {
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    clock += 2_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    matchesLive = false;
+    controller = { id: "v3" };
+    swTarget.dispatchEvent(new Event("controllerchange"));
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  }
+});
+
 test("filesOf retries unresolved file CIDs once link/state comes up without wedging before files registers", async () => {
   const ctx = new Context();
   try {

@@ -582,3 +582,129 @@ test("cached shell HTML and /market/ JSON return immediately on slow network whi
   expect(stored.get("/")?.body).toContain("Fresh Shell");
   expect(stored.get(`${origin}/market/index.json`)?.body).toContain("fresh");
 });
+
+test("navigation holds off precache refresh until pol:idle and deduplicates in-flight hashed asset fetches", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const stored = new Map<string, { ok: boolean; body: string; type: string; clone: () => unknown }>();
+  const networkHits = new Map<string, number>();
+
+  const makeRes = (body: string, type: string) => {
+    const res = {
+      ok: true,
+      body,
+      type,
+      headers: { get: (h: string) => (h.toLowerCase() === "content-type" ? type : null) },
+      clone: () => makeRes(body, type),
+      json: async () => JSON.parse(body),
+    };
+    return res;
+  };
+
+  const listed = ["/assets/boot-shell-AbCd1234.js", "/assets/sqlite3-CsziU1lZ.wasm"];
+
+  const fetch = async (req: { url?: string } | string) => {
+    const href = new URL(typeof req === "string" ? req : (req.url ?? "/"), origin).href;
+    const pathname = new URL(href).pathname;
+    networkHits.set(pathname, (networkHits.get(pathname) ?? 0) + 1);
+    await new Promise((r) => setTimeout(r, 15));
+    if (pathname === "/precache.json") return makeRes(JSON.stringify(listed), "application/json");
+    if (pathname === "/") return makeRes("<!doctype html><title>Pol</title>", "text/html; charset=utf-8");
+    return makeRes("export default 1;", "application/javascript");
+  };
+
+  const cache = {
+    add: async (request: { url: string }) => {
+      const res = await fetch(request);
+      stored.set(request.url, res);
+    },
+    put: async (key: { url?: string } | string, res: { ok: boolean; body: string; type: string; clone: () => unknown }) => {
+      const href = typeof key === "string" ? new URL(key, origin).href : (key.url ?? "");
+      stored.set(href, res);
+    },
+    match: async (key: { url?: string } | string) => {
+      const href = typeof key === "string" ? new URL(key, origin).href : (key.url ?? "");
+      return stored.get(href);
+    },
+    keys: async () => [...stored.keys()].map((url) => ({ url })),
+    delete: async (req: { url: string }) => stored.delete(req.url),
+  };
+
+  class Request {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    constructor(url: string, init?: { mode?: string; cache?: string }) {
+      this.url = new URL(url, origin).href;
+      this.mode = init?.mode ?? "cors";
+    }
+  }
+
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    skipWaiting: async () => {},
+    location: { origin },
+  };
+
+  runInNewContext(SOURCE, {
+    self,
+    caches: { open: async () => cache },
+    fetch,
+    Request,
+    Response: { error: () => ({ ok: false }) },
+    URL,
+    Promise,
+    Math,
+    setTimeout,
+    clearTimeout,
+  });
+
+  const navWaits: Promise<unknown>[] = [];
+  let navAnswer: Promise<{ body: string }> = Promise.resolve({ body: "" });
+  listeners.get("fetch")?.({
+    request: new Request("https://zuchiangmai.com/", { mode: "navigate" }),
+    respondWith: (p: Promise<{ body: string }>) => {
+      navAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => navWaits.push(w),
+  });
+
+  const html = await navAnswer;
+  expect(html.body).toContain("<!doctype html>");
+  await new Promise((r) => setTimeout(r, 40));
+  expect(networkHits.get("/precache.json") ?? 0).toBe(0);
+  expect(networkHits.get("/assets/sqlite3-CsziU1lZ.wasm") ?? 0).toBe(0);
+
+  let firstAsset: Promise<{ body: string }> = Promise.resolve({ body: "" });
+  let secondAsset: Promise<{ body: string }> = Promise.resolve({ body: "" });
+  listeners.get("fetch")?.({
+    request: new Request("https://zuchiangmai.com/assets/boot-shell-AbCd1234.js"),
+    respondWith: (p: Promise<{ body: string }>) => {
+      firstAsset = p;
+    },
+    waitUntil: () => {},
+  });
+  listeners.get("fetch")?.({
+    request: new Request("https://zuchiangmai.com/assets/boot-shell-AbCd1234.js"),
+    respondWith: (p: Promise<{ body: string }>) => {
+      secondAsset = p;
+    },
+    waitUntil: () => {},
+  });
+
+  await Promise.all([firstAsset, secondAsset]);
+  expect(networkHits.get("/assets/boot-shell-AbCd1234.js")).toBe(1);
+
+  let idleDone: Promise<unknown> = Promise.resolve();
+  listeners.get("message")?.({
+    data: { type: "pol:idle" },
+    waitUntil: (w: Promise<unknown>) => {
+      idleDone = w;
+    },
+  });
+  await Promise.all([idleDone, ...navWaits]);
+
+  expect(networkHits.get("/precache.json")).toBe(1);
+  expect(networkHits.get("/assets/boot-shell-AbCd1234.js")).toBe(1);
+  expect(networkHits.get("/assets/sqlite3-CsziU1lZ.wasm")).toBe(1);
+});
