@@ -3140,7 +3140,19 @@
   "0f1wk07ld6g": "Export",
   "1b16n4p2o38": "Remove {name} from This Device",
   "17sezgnypfr": "Select again to remove {name} from this device",
-  "1l4gy9quv8k": "This city has closed. After you remove it, its data on this device can’t be recovered."
+  "1l4gy9quv8k": "This city has closed. After you remove it, its data on this device can’t be recovered.",
+  "1tp8nr3vywa": "Change",
+  "0ifss00vjut": "In use",
+  "0v7qeejopzy": "Use for Sync",
+  "0ti20jpsp65": "Use This City",
+  "00gke3dq5i5": "Current",
+  "22hjw34z1wq": "Now syncing through {city}",
+  "25k2evgml0l": "On this device · Not in any city",
+  "1vh0d1pbf2x": "You’re not in any city.",
+  "0ou7xcnck1v": "{city} (Closed)",
+  "1azdm5a85gv": "Closed · Change",
+  "2d486l1ys0v": "Your personal data — installed apps, desktop layout, and cities — is encrypted and synced across your devices through this city. Only open cities where you’re a resident can be used.",
+  "1i2dkfeib8f": "Couldn’t change Sync."
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -6278,7 +6290,9 @@
   "2dcbont8rg3": "Reads and writes only its own data. Doesn’t sign as you.",
   "2fx890whjtc": "{n} to review",
   "1cvujszqv80": "Only a closed city can do this.",
-  "0fpjo5h7sqz": "There’s no Vault on this device."
+  "0fpjo5h7sqz": "There’s no Vault on this device.",
+  "27agy3y1ksu": "Choose an open city where you’re a resident for Sync.",
+  "12pmw58fub6": "Change your Sync city first, then remove this city from this device."
  },
  "pol-identity": {
   "1i2ajv0cmze": "PLC registration",

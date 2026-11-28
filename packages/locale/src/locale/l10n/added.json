@@ -1896,6 +1896,54 @@
   {
    "s": "这座城已关闭。移除后，本机上这座城的数据无法再取回。",
    "en": "This city has closed. After you remove it, its data on this device can’t be recovered."
+  },
+  {
+   "s": "更换",
+   "en": "Change"
+  },
+  {
+   "s": "正在使用",
+   "en": "In use"
+  },
+  {
+   "s": "用于同步",
+   "en": "Use for Sync"
+  },
+  {
+   "s": "使用这座城",
+   "en": "Use This City"
+  },
+  {
+   "s": "当前",
+   "en": "Current"
+  },
+  {
+   "s": "已改由 {city} 同步",
+   "en": "Now syncing through {city}"
+  },
+  {
+   "s": "仅在本机 · 不属于任何城邦",
+   "en": "On this device · Not in any city"
+  },
+  {
+   "s": "当前不属于任何城邦。",
+   "en": "You’re not in any city."
+  },
+  {
+   "s": "{city}（已关闭）",
+   "en": "{city} (Closed)"
+  },
+  {
+   "s": "已关闭 · 更换",
+   "en": "Closed · Change"
+  },
+  {
+   "s": "个人数据（应用列表、桌面布局与城邦列表）加密后经由这座城在你的设备间同步。只能选择你是居民的开放城邦。",
+   "en": "Your personal data — installed apps, desktop layout, and cities — is encrypted and synced across your devices through this city. Only open cities where you’re a resident can be used."
+  },
+  {
+   "s": "同步失败",
+   "en": "Couldn’t change Sync."
   }
  ],
  "log": [
@@ -7326,6 +7374,14 @@
   {
    "s": "这台设备上没有数据舱。",
    "en": "There’s no Vault on this device."
+  },
+  {
+   "s": "只能选择你是居民且仍在开放的城用于同步。",
+   "en": "Choose an open city where you’re a resident for Sync."
+  },
+  {
+   "s": "请先更换同步所在的城，再从本机移除这座城。",
+   "en": "Change your Sync city first, then remove this city from this device."
   }
  ],
  "pol-workshop": [

@@ -18,7 +18,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { HallFace, HallProps, LangRow, Languages } from "../src/client/kit.ts";
-import type { Hall, HallApp, HallCity } from "../src/model.ts";
+import { type Hall, type HallApp, type HallCity, isSyncCandidate } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { kept, textOf } from "./screens/html.ts";
 
@@ -86,6 +86,7 @@ async function open({
     space: space ? data.SPACE : undefined,
     city: data.CITY,
     host: data.HOST,
+    ...(me ? { syncCity: cities.find(isSyncCandidate)?.did ?? "" } : {}),
     cities,
     apps,
     services: data.ACTIVE_SERVICES,
@@ -98,6 +99,7 @@ async function open({
     quiet: async () => {},
     forgetCity: async () => true,
     leave: async () => {},
+    setSyncCity: async () => {},
     exportCity: async () => true,
     removeCity: async () => 0,
     setAppEnabled: async () => {},

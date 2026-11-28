@@ -139,7 +139,16 @@ const ownLabel = typeof running?.name === "string" && running.name !== "" ? runn
 const cityLabel = shown ? shown.name || "本城" : ownLabel;
 const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
 const scope = accountScope(account, city, shown !== undefined);
-const podAnchor = account ? (readPodAnchor(account, storage) ?? ownCity) : "";
+const rawSavedAnchor = account
+  ? (() => {
+      try {
+        return storage?.getItem(`pol.pod.anchor:${account}`)?.trim();
+      } catch {
+        return undefined;
+      }
+    })()
+  : undefined;
+const podAnchor = account ? (rawSavedAnchor === "none" ? "none" : (readPodAnchor(account, storage) ?? ownCity)) : "";
 setBootProgress(0.3);
 // A moment of this opening, for 水钟 to read (V0.2's names: market/clock/src/client/perf.ts).
 try {

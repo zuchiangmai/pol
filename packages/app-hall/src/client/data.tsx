@@ -7,19 +7,24 @@ import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
+import { isSyncCandidate } from "../model.ts";
 import type { HallProps, T } from "./kit.ts";
+import { SyncSheet } from "./sync-sheet.tsx";
 
-export function Data({ useHall, useKept, readSpace, recover, keep, named, words, toast, t }: HallProps): ReactNode {
+export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, named, words, toast, t }: HallProps): ReactNode {
   const d = useHall((h) => h.data);
   const signed = useHall((h) => h.signed);
   const city = useHall((h) => h.city);
   const host = useHall((h) => h.host);
+  const syncCity = useHall((h) => h.syncCity);
+  const cities = useHall((h) => h.cities);
   const space = useHall((h) => h.space);
   const files = useHall((h) => h.files);
   /* pol: before the first count, the rows that depend on it say … (as 语言 does while it reads), not 0 条 or 已是最新 */
   const known = useHall((h) => h.settled);
   const kept = useKept((k) => k);
   const [asking, setAsking] = useState(false);
+  const [pickingSync, setPickingSync] = useState(false);
   // The space is the city's host's word: asked for as 数据 is shown.
   useEffect(() => {
     void readSpace();
@@ -52,6 +57,20 @@ export function Data({ useHall, useKept, readSpace, recover, keep, named, words,
     d.refused ? t("{n} 条被拒绝", { n: d.refused }) : "",
   ].filter(Boolean);
   const sync = waiting.length ? waiting.join(" · ") : t("已是最新");
+  const candidates = cities.filter(isSyncCandidate);
+  const anchorEntry = syncCity ? cities.find((c) => c.did === syncCity) : undefined;
+  const anchorClosed = anchorEntry?.closed !== undefined;
+  const canSwitchSync =
+    syncCity !== undefined && (anchorClosed ? candidates.length > 0 : syncCity === "" ? candidates.length > 0 : candidates.length > 1);
+  const syncSummary = !known
+    ? "…"
+    : syncCity === ""
+      ? t("仅在本机 · 不属于任何城邦")
+      : anchorClosed && anchorEntry
+        ? t("{city}（已关闭）", { city: anchorEntry.name })
+        : anchorEntry
+          ? `${anchorEntry.name} · ${sync}`
+          : sync;
   return (
     <>
       {space ? (
@@ -80,7 +99,16 @@ export function Data({ useHall, useKept, readSpace, recover, keep, named, words,
         </li>
         <li>
           <span>{t("同步")}</span>
-          <span className={`meta${d.refused ? " bad" : ""}`}>{known ? sync : "…"}</span>
+          {canSwitchSync ? (
+            <span className="links">
+              <span className={`meta${d.refused || anchorClosed ? " bad" : ""}`}>{syncSummary}</span>
+              <button type="button" className="link" onClick={() => setPickingSync(true)}>
+                {t("更换")} ›
+              </button>
+            </span>
+          ) : (
+            <span className={`meta${d.refused || anchorClosed ? " bad" : ""}`}>{syncSummary}</span>
+          )}
         </li>
         <li>
           <span>{t("从城的服务器找回")}</span>
@@ -125,6 +153,16 @@ export function Data({ useHall, useKept, readSpace, recover, keep, named, words,
         </>
       ) : null}
       <Recover open={asking} onOpenChange={setAsking} host={host} recover={recover} toast={toast} t={t} />
+      <SyncSheet
+        open={pickingSync}
+        onOpenChange={setPickingSync}
+        syncCity={syncCity}
+        cities={cities}
+        setSyncCity={setSyncCity}
+        words={words}
+        toast={toast}
+        t={t}
+      />
     </>
   );
 }

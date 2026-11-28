@@ -145,6 +145,7 @@ export class PlacesService extends Service {
   // One object for what changes, so that a call made for another plugin reads and writes the same state.
   private readonly s = {
     anchor: "",
+    unanchored: false,
     kept: [] as KeptCity[],
     syncs: new Map<string, SyncService>(),
     cities: new Map<string, CityService>(),
@@ -160,7 +161,12 @@ export class PlacesService extends Service {
     super(ctx, "places");
     this.home = ctx;
     this.config = config;
-    this.s.anchor = config.anchor && isDid(config.anchor) ? config.anchor : "";
+    if (config.anchor === "none") {
+      this.s.unanchored = true;
+      this.s.anchor = "";
+    } else {
+      this.s.anchor = config.anchor && isDid(config.anchor) ? config.anchor : "";
+    }
     this.s.kept = readPlaces(storage(), config.key);
     for (const did of [this.own, this.shown, this.s.anchor])
       if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: Date.now() });
@@ -210,23 +216,35 @@ export class PlacesService extends Service {
     return this.config.current || this.config.home;
   }
 
-  /** First-city sync endpoint (`homeCity`) carrying unaddressed personal records (`me/box`), falling back to `own` or `shown`. */
+  /** First-city sync endpoint (`homeCity`) carrying unaddressed personal records (`me/box`), or `""` when unanchored. */
   get anchor(): string {
+    if (this.s.unanchored) return "";
     return this.s.anchor || this.own || this.shown;
   }
 
-  /** Updates the first-city sync anchor (`homeCity`), ensuring its background sync group stays online when viewing another city. */
+  /** Updates the sync anchor (`"did:..."` or `""` when unanchored), retiring unused groups and opening the new anchor's group. */
   setAnchor(did: string): void {
-    if (!isDid(did) || did === this.s.anchor) return;
-    this.s.anchor = did;
-    let entry = this.s.kept.find((c) => c.did === did);
-    if (!entry) {
-      entry = { did, since: Date.now() };
-      this.s.kept = [...this.s.kept, entry];
-      this.save();
+    if (did !== "" && !isDid(did)) return;
+    const nextUnanchored = did === "";
+    const nextAnchor = did === "" ? "" : did;
+    if (this.s.unanchored === nextUnanchored && this.s.anchor === nextAnchor) return;
+    const prevAnchor = this.s.anchor;
+    this.s.unanchored = nextUnanchored;
+    this.s.anchor = nextAnchor;
+    if (prevAnchor !== "" && prevAnchor !== nextAnchor && this.s.groups.has(prevAnchor)) {
+      const prevEntry = this.s.kept.find((c) => c.did === prevAnchor);
+      if (!prevEntry || !this.wants(prevEntry)) this.close(prevAnchor);
     }
-    if (this.wants(entry) && !this.s.groups.has(did)) void this.open(entry);
-    else if (entry.host === undefined && !this.s.stopped) void this.find(did).catch(() => undefined);
+    if (nextAnchor !== "") {
+      let entry = this.s.kept.find((c) => c.did === nextAnchor);
+      if (!entry) {
+        entry = { did: nextAnchor, since: Date.now() };
+        this.s.kept = [...this.s.kept, entry];
+        this.save();
+      }
+      if (this.wants(entry) && !this.s.groups.has(nextAnchor)) void this.open(entry);
+      else if (entry.host === undefined && !this.s.stopped) void this.find(nextAnchor).catch(() => undefined);
+    }
     this.home.emit("places/changed");
   }
 
@@ -323,9 +341,9 @@ export class PlacesService extends Service {
     this.home.emit("places/changed");
   }
 
-  /** Forgets a city on this device: not the page's own, the one shown, or the personal sync anchor. Its records stay until cleared. */
+  /** Forgets a city on this device: not the page's own, the one shown, or an active sync anchor. Its records stay until cleared. */
   remove(did: string): boolean {
-    if (did === this.own || did === this.shown || (this.s.anchor !== "" && did === this.s.anchor)) return false;
+    if (did === this.own || did === this.shown || (!this.s.unanchored && this.s.anchor !== "" && did === this.s.anchor)) return false;
     this.close(did);
     this.s.kept = this.s.kept.filter((c) => c.did !== did);
     this.save();
@@ -476,9 +494,8 @@ export class PlacesService extends Service {
    * person lives in or waits for. A closed city only when it is the sync anchor, which carries the person's own records.
    */
   private wants(city: KeptCity): boolean {
-    if (!this.config.background || city.did === this.shown || city.host === undefined) return false;
-    if (city.closed !== undefined) return city.did === this.s.anchor;
-    return city.did === this.own || city.did === this.s.anchor || MEMBER.has(this.standingOf(city) ?? "visitor");
+    if (!this.config.background || city.did === this.shown || city.host === undefined || city.closed !== undefined) return false;
+    return city.did === this.own || (!this.s.unanchored && city.did === this.s.anchor) || MEMBER.has(this.standingOf(city) ?? "visitor");
   }
 
   private async open(city: KeptCity): Promise<void> {
