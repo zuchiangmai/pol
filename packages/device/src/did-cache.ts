@@ -1,5 +1,7 @@
 import { ConfigIssue, type Field } from "@pol/boot/config";
 import { DidResolver, type DidStore, type KeptDid, RESOLVER_DEFAULTS } from "@pol/zu";
+import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
+import { mayKeepOpfs } from "./opfs-db.ts";
 
 /** The database that keeps this device's DID resolutions. */
 export const DID_DB = "pol-did";
@@ -152,18 +154,151 @@ export class IndexedDidStore implements DidStore {
   }
 }
 
-function didStoreFor(keep: string): IndexedDidStore | undefined {
-  return keep !== "memory" && typeof indexedDB !== "undefined" ? new IndexedDidStore() : undefined;
+/** OPFS WASM SQLite Worker-backed `DidStore` coalescing mutations per turn into single SQLite transactions. */
+export class OpfsDidStore implements DidStore {
+  private readonly client: OpfsAuxClient;
+  private readonly pending = new Map<string, KeptDid | null>();
+  private flushing: Promise<void> | undefined;
+
+  constructor(name: string = DID_DB, env: OpfsAuxEnv = {}) {
+    this.client = new OpfsAuxClient({ kind: "did", dbName: name }, env);
+  }
+
+  ready(): Promise<void> {
+    return this.client.ready();
+  }
+
+  leads(): boolean {
+    return this.client.leads();
+  }
+
+  async get(did: string): Promise<unknown> {
+    const waiting = this.pending.get(did);
+    if (waiting !== undefined) return waiting ?? undefined;
+    return this.client.call("did.get", did);
+  }
+
+  put(kept: KeptDid): Promise<void> {
+    this.pending.set(kept.did, kept);
+    return this.flush();
+  }
+
+  delete(did: string): Promise<void> {
+    this.pending.set(did, null);
+    return this.flush();
+  }
+
+  private flush(): Promise<void> {
+    this.flushing ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(async () => {
+      this.flushing = undefined;
+      const batch = [...this.pending];
+      if (batch.length === 0) return;
+      try {
+        await this.client.call("did.flush", batch);
+      } finally {
+        for (const [did, kept] of batch) {
+          if (this.pending.get(did) === kept) this.pending.delete(did);
+        }
+      }
+    });
+    return this.flushing;
+  }
+
+  closeAsync(): Promise<void> {
+    return this.client.closeAsync();
+  }
+
+  close(): void {
+    this.client.close();
+  }
+}
+
+/** Options for `openDidStore`, allowing test injection of OPFS Worker and IndexedDB backends. */
+export interface OpenDidStoreOptions {
+  readonly opfs?: OpfsAuxEnv | undefined;
+  readonly indexedDb?: ((name: string) => DidStore & { close(): void }) | undefined;
+}
+
+/** Opens the persistent `DidStore` for `keep` ("auto", "opfs", "indexeddb", or "memory"), or `undefined` when ephemeral. */
+export function openDidStore(
+  keep: string,
+  name: string = DID_DB,
+  options: OpenDidStoreOptions = {},
+): (DidStore & { close(): void }) | undefined {
+  if (keep === "memory") return undefined;
+  const indexed = (): (DidStore & { close(): void }) | undefined =>
+    options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? undefined : new IndexedDidStore(name));
+  if (keep === "indexeddb") return indexed();
+  const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
+  if (!canTryOpfs) {
+    if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep DID resolutions in");
+    return indexed();
+  }
+
+  let closed = false;
+  let activeOpfs: OpfsDidStore | undefined;
+  const chosen: Promise<(DidStore & { close(): void }) | undefined> = (async () => {
+    const opfs = new OpfsDidStore(name, options.opfs);
+    activeOpfs = opfs;
+    try {
+      await opfs.ready();
+      if (closed) {
+        await opfs.closeAsync();
+        return undefined;
+      }
+      return opfs;
+    } catch (err) {
+      activeOpfs = undefined;
+      await opfs.closeAsync();
+      if (closed) return undefined;
+      const why = err instanceof Error ? err.message : String(err);
+      if (keep === "opfs") throw new RangeError(`this page cannot keep DID resolutions in OPFS: ${why}`);
+      return indexed();
+    }
+  })();
+  chosen.catch(() => undefined);
+
+  return {
+    get: async (did) => {
+      const store = await chosen;
+      return store ? store.get(did) : undefined;
+    },
+    put: async (kept) => {
+      const store = await chosen;
+      if (store) await store.put(kept);
+    },
+    delete: async (did) => {
+      const store = await chosen;
+      if (store) await store.delete(did);
+    },
+    close: () => {
+      closed = true;
+      if (activeOpfs) {
+        const target = activeOpfs;
+        activeOpfs = undefined;
+        target.close();
+        return;
+      }
+      void chosen.then(
+        (store) => store?.close(),
+        () => undefined,
+      );
+    },
+  };
 }
 
 /** The device's resolver, as the store row is configured. A key not found is looked for again at once. */
-export function deviceResolver(config: {
-  readonly directory: string;
-  readonly dev: boolean;
-  readonly keep: string;
-  readonly did?: DidCacheConfig;
-}): DidResolver {
-  const store = didStoreFor(config.keep);
+export function deviceResolver(
+  config: {
+    readonly directory: string;
+    readonly dev: boolean;
+    readonly keep: string;
+    readonly did?: DidCacheConfig;
+    readonly opfs?: OpfsAuxEnv;
+  },
+  givenStore?: DidStore,
+): DidResolver {
+  const store = givenStore ?? openDidStore(config.keep, DID_DB, { opfs: config.opfs });
   return new DidResolver({
     directory: config.directory,
     dev: config.dev,

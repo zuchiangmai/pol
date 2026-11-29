@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sqlite3InitModule, { SQLITE3_WASM_URL } from "@aztec/sqlite3mc-wasm";
 import {
+  type AuxWorkerLike,
+  type AuxWorkerRequest,
+  type AuxWorkerResponse,
+  type AuxWorkerScopeLike,
+  type OpfsAuxEnv,
   type OpfsChannelLike,
   type OpfsEnv,
   type OpfsLockManagerLike,
@@ -9,6 +14,9 @@ import {
   OpfsRecordDb,
   OpfsUnsupported,
   type OpfsWorkerLike,
+  openSqliteAuxStore,
+  type SqliteAuxStore,
+  serveAux,
   serveRecords,
   type WorkerScopeLike,
 } from "../src/index.ts";
@@ -176,8 +184,14 @@ export interface World {
   open: number;
   /** The SQLite file of a database, as the worker left it. */
   file(name: string): SqliteCore | undefined;
+  /** The SQLite auxiliary store of `name`, as the auxiliary worker left it. */
+  auxStore(name: string): SqliteAuxStore | undefined;
+  /** Number of active auxiliary workers holding `name` (or all auxiliary stores when omitted). */
+  auxOpen(name?: string): number;
   /** What an OpfsRecordDb of a page (a new one when none is given) is made with, for `chooseRecordDb`. */
   env(page?: Page): OpfsEnv;
+  /** What an auxiliary OPFS store of a page is made with (`openFileDb`, `openDataDb`, `openDidStore`, `openKeyringKv`). */
+  auxEnv(page?: Page): OpfsAuxEnv;
   /** A page and its OpfsRecordDb. */
   tab(name: string, page?: Page): { db: OpfsRecordDb; page: Page };
   dispose(): void;
@@ -187,6 +201,17 @@ export async function opfsWorld(): Promise<World> {
   const sqlite = await loadWasm();
   const groups = new Map<string, Set<Channel>>();
   const files = new Map<string, SqliteCore>();
+  const auxDrivers = new Map<string, SqlDriver>();
+  const auxStores = new Map<string, SqliteAuxStore>();
+  const auxHeld = new Map<string, number>();
+  const makeChannelFor = (page: Page) => (channel: string) => {
+    let group = groups.get(channel);
+    if (!group) {
+      group = new Set();
+      groups.set(channel, group);
+    }
+    return new Channel(group, page);
+  };
   const world: World = {
     idb: new FakeIndexedDb(),
     locks: fakeLocks(),
@@ -195,17 +220,20 @@ export async function opfsWorld(): Promise<World> {
     now: Date.now(),
     open: 0,
     file: (name) => files.get(name),
+    auxStore: (name) => auxStores.get(name),
+    auxOpen: (name) => (name !== undefined ? (auxHeld.get(name) ?? 0) : [...auxHeld.values()].reduce((s, n) => s + n, 0)),
     env: (page = new Page()) => ({
       locks: world.locks,
       createWorker,
-      createChannel: (channel) => {
-        let group = groups.get(channel);
-        if (!group) {
-          group = new Set();
-          groups.set(channel, group);
-        }
-        return new Channel(group, page);
-      },
+      createChannel: makeChannelFor(page),
+      page,
+      startMs: 1_500,
+      rpcMs: 4_000,
+    }),
+    auxEnv: (page = new Page()) => ({
+      locks: world.locks,
+      createWorker: createAuxWorker,
+      createChannel: makeChannelFor(page),
       page,
       startMs: 1_500,
       rpcMs: 4_000,
@@ -214,6 +242,10 @@ export async function opfsWorld(): Promise<World> {
     dispose() {
       for (const core of files.values()) core.close();
       files.clear();
+      for (const drv of auxDrivers.values()) drv.close();
+      auxDrivers.clear();
+      auxStores.clear();
+      auxHeld.clear();
     },
   };
 
@@ -272,6 +304,73 @@ export async function opfsWorld(): Promise<World> {
         locks: world.locks,
         lot: 250,
       }),
+      now: () => world.now,
+    });
+    return worker;
+  };
+
+  const createAuxWorker = (): AuxWorkerLike => {
+    let heldName: string | undefined;
+    let gone = false;
+    const dropHold = (): void => {
+      if (heldName === undefined) return;
+      const next = (auxHeld.get(heldName) ?? 1) - 1;
+      if (next <= 0) auxHeld.delete(heldName);
+      else auxHeld.set(heldName, next);
+      heldName = undefined;
+    };
+    const scope: AuxWorkerScopeLike = {
+      onmessage: null,
+      postMessage(message: AuxWorkerResponse) {
+        if (gone) return;
+        const cloned = structuredClone(message);
+        queueMicrotask(() => {
+          if (!gone) worker.onmessage?.({ data: cloned } as MessageEvent<AuxWorkerResponse>);
+        });
+      },
+    };
+    const worker: AuxWorkerLike = {
+      onmessage: null,
+      onerror: null,
+      postMessage(message: AuxWorkerRequest) {
+        if (gone) return;
+        const cloned = structuredClone(message);
+        queueMicrotask(() => {
+          if (!gone) scope.onmessage?.({ data: cloned } as MessageEvent<AuxWorkerRequest>);
+        });
+      },
+      terminate() {
+        if (gone) return;
+        gone = true;
+        dropHold();
+      },
+    };
+    serveAux(scope, {
+      async open(init) {
+        if (world.unsupported) throw new OpfsUnsupported("no createSyncAccessHandle in this worker");
+        if ((auxHeld.get(init.dbName) ?? 0) > 0) {
+          throw new Error(`NoModificationAllowedError: another access handle is open for ${init.dbName}`);
+        }
+        auxHeld.set(init.dbName, 1);
+        heldName = init.dbName;
+        let driver = auxDrivers.get(init.dbName);
+        if (!driver || !driver.isOpen) {
+          driver = filling(openWasmSqlDriver(sqlite), world);
+          auxDrivers.set(init.dbName, driver);
+        }
+        let store = auxStores.get(init.dbName);
+        if (!store) {
+          store = openSqliteAuxStore(driver, init.kind);
+          auxStores.set(init.dbName, store);
+        }
+        return {
+          store,
+          release() {
+            dropHold();
+          },
+        };
+      },
+      idb: () => (typeof indexedDB === "undefined" ? undefined : indexedDB),
       now: () => world.now,
     });
     return worker;

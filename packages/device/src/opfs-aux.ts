@@ -1,0 +1,1004 @@
+import { decodeHeld, encodeHeld, type KeyringKv, mergeHeld, normalizeHeld } from "@pol/contract/identity";
+import { onPodAccountPurge, POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
+import { decode, encode } from "@pol/zu";
+import { mayKeepOpfs, type OpfsChannelLike, type OpfsLockManagerLike, type OpfsPageLike } from "./opfs-db.ts";
+import { OpfsUnsupported } from "./opfs-serve.ts";
+import {
+  type AuxInit,
+  type AuxOp,
+  accountOwnerOfDb,
+  belongsToAccount,
+  collectAuxTransfers,
+  executeAuxRpc,
+  KEYRING_DB,
+  LEGACY_KEYRING_IDB,
+  moveAuxIndexedDb,
+  type SqliteAuxStore,
+} from "./sqlite-aux.ts";
+
+/** Message sent from the main thread to the auxiliary OPFS SQLite Worker. */
+export type AuxWorkerRequest =
+  | { readonly kind: "init"; readonly init: AuxInit }
+  | { readonly kind: "rpc"; readonly id: number; readonly op: AuxOp; readonly args: readonly unknown[] }
+  | { readonly kind: "close" };
+
+/** Message sent from the auxiliary OPFS SQLite Worker back to the main thread. */
+export type AuxWorkerResponse =
+  | { readonly kind: "progress"; readonly copied: number }
+  | { readonly kind: "ready"; readonly copied: number }
+  | { readonly kind: "init-error"; readonly reason: "unsupported" | "failed"; readonly message: string }
+  | { readonly kind: "reply"; readonly id: number; readonly ok: true; readonly value: unknown }
+  | { readonly kind: "reply"; readonly id: number; readonly ok: false; readonly message: string }
+  | { readonly kind: "closed" };
+
+/** Cross-tab BroadcastChannel message coordinating leader election and follower RPCs for auxiliary OPFS stores. */
+export type AuxBusMessage =
+  | {
+      readonly kind: "follower-req";
+      readonly clientId: string;
+      readonly reqId: number;
+      readonly op: AuxOp;
+      readonly args: readonly unknown[];
+    }
+  | {
+      readonly kind: "follower-res";
+      readonly clientId: string;
+      readonly reqId: number;
+      readonly ok: true;
+      readonly value: unknown;
+    }
+  | {
+      readonly kind: "follower-res";
+      readonly clientId: string;
+      readonly reqId: number;
+      readonly ok: false;
+      readonly message: string;
+    }
+  | { readonly kind: "hello"; readonly clientId: string }
+  | { readonly kind: "leader"; readonly leaderId: string }
+  | { readonly kind: "starting" }
+  | { readonly kind: "failed"; readonly message: string };
+
+/** Minimal Worker handle interface for auxiliary OPFS SQLite Workers. */
+export interface AuxWorkerLike {
+  postMessage(message: AuxWorkerRequest): void;
+  onmessage: ((event: MessageEvent<AuxWorkerResponse>) => void) | null;
+  onerror: ((event: ErrorEvent) => void) | null;
+  terminate(): void;
+}
+
+/** Worker global scope shape consumed by `serveAux`. */
+export interface AuxWorkerScopeLike {
+  postMessage(message: AuxWorkerResponse, transfer?: Transferable[]): void;
+  onmessage: ((event: MessageEvent<AuxWorkerRequest>) => void) | null;
+}
+
+/** Opened auxiliary SQLite store paired with its VFS release callback. */
+export interface OpenedAuxStore {
+  readonly store: SqliteAuxStore;
+  release(): void;
+}
+
+/** Dependencies injected into `serveAux` inside a dedicated Worker or test harness. */
+export interface ServeAuxDeps {
+  open(init: AuxInit): Promise<OpenedAuxStore>;
+  idb(): IDBFactory | undefined;
+  now(): number;
+}
+
+const errorMessageOf = (err: unknown): string => (err instanceof Error ? `${err.name}: ${err.message}` : String(err));
+
+/** Attaches the auxiliary OPFS SQLite initialization, migration, RPC, and teardown loop to `scope`. */
+export function serveAux(scope: AuxWorkerScopeLike, deps: ServeAuxDeps): void {
+  let opened: OpenedAuxStore | undefined;
+  let started = false;
+  let queue: Promise<void> = Promise.resolve();
+  const post = (msg: AuxWorkerResponse, transfer?: Transferable[]): void => scope.postMessage(msg, transfer);
+
+  const release = (): void => {
+    const was = opened;
+    opened = undefined;
+    try {
+      was?.release();
+    } catch {}
+  };
+
+  const start = async (init: AuxInit): Promise<void> => {
+    if (started) return;
+    started = true;
+    let have: OpenedAuxStore | undefined;
+    try {
+      have = await deps.open(init);
+      const copied = await moveAuxIndexedDb(have.store, init, {
+        idb: deps.idb(),
+        now: deps.now(),
+        progress: (n) => post({ kind: "progress", copied: n }),
+      });
+      opened = have;
+      post({ kind: "ready", copied });
+    } catch (err) {
+      try {
+        have?.release();
+      } catch {}
+      post({ kind: "init-error", reason: err instanceof OpfsUnsupported ? "unsupported" : "failed", message: errorMessageOf(err) });
+    }
+  };
+
+  scope.onmessage = (event: MessageEvent<AuxWorkerRequest>) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== "object") return;
+    if (msg.kind === "init") {
+      const init = msg.init;
+      queue = queue.then(() => start(init));
+      return;
+    }
+    if (msg.kind === "close") {
+      queue = queue.then(() => {
+        release();
+        post({ kind: "closed" });
+      });
+      return;
+    }
+    if (msg.kind === "rpc") {
+      queue = queue.then(() => {
+        const store = opened?.store;
+        if (!store) {
+          post({ kind: "reply", id: msg.id, ok: false, message: "OPFS SQLite Worker is not ready" });
+          return;
+        }
+        try {
+          const value = executeAuxRpc(store, msg.op, msg.args);
+          post({ kind: "reply", id: msg.id, ok: true, value }, collectAuxTransfers(value));
+        } catch (err) {
+          post({ kind: "reply", id: msg.id, ok: false, message: errorMessageOf(err) });
+        }
+      });
+    }
+  };
+}
+
+/** Browser capabilities and timing overrides injected into `OpfsAuxClient` for multi-tab and fallback testing. */
+export interface OpfsAuxEnv {
+  readonly locks?: OpfsLockManagerLike | undefined;
+  readonly createWorker?: (() => AuxWorkerLike) | undefined;
+  readonly createChannel?: ((name: string) => OpfsChannelLike | undefined) | undefined;
+  readonly page?: OpfsPageLike | undefined;
+  readonly startMs?: number | undefined;
+  readonly rpcMs?: number | undefined;
+}
+
+function windowPage(): OpfsPageLike | undefined {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+  return {
+    addEventListener: (type, listener) => window.addEventListener(type, listener),
+    removeEventListener: (type, listener) => window.removeEventListener(type, listener),
+  };
+}
+
+const DEFAULT_START_MS = 20_000;
+const DEFAULT_RPC_MS = 30_000;
+let nextAuxClientSerial = 1;
+
+interface PendingAuxRpc {
+  readonly op: AuxOp;
+  readonly args: readonly unknown[];
+  readonly resolve: (value: unknown) => void;
+  readonly reject: (reason: Error) => void;
+  timer?: ReturnType<typeof setTimeout> | undefined;
+}
+
+type Phase = "electing" | "leader" | "follower" | "suspended" | "closed";
+
+/** Multi-tab Web Locks leader-elected client driving `opfs-aux.worker.ts` with BroadcastChannel follower RPC and bfcache suspend. */
+export class OpfsAuxClient {
+  private readonly init: AuxInit;
+  private readonly clientId: string;
+  private readonly locks: OpfsLockManagerLike | undefined;
+  private readonly makeWorker: () => AuxWorkerLike;
+  private readonly makeChannelFn: (name: string) => OpfsChannelLike | undefined;
+  private readonly busChannel: OpfsChannelLike | undefined;
+  private readonly accountChannel: OpfsChannelLike | undefined;
+  private readonly onAccount: (event: MessageEvent) => void;
+  private readonly offPurgeHook: (() => void) | undefined;
+  private readonly page: OpfsPageLike | undefined;
+  private readonly startMs: number;
+  private readonly rpcMs: number;
+
+  private phase: Phase = "electing";
+  private started: Promise<void>;
+  private leaderWorker: AuxWorkerLike | undefined;
+  private releaseLeaderLock: (() => void) | undefined;
+  private standby: AbortController | undefined;
+  private readonly workerPending = new Map<number, PendingAuxRpc>();
+  private readonly followerPending = new Map<number, PendingAuxRpc>();
+  private knownLeader: string | undefined;
+  private heard: ((kind: "leader" | "starting" | "failed", message?: string) => void) | undefined;
+  private nextReqId = 1;
+  private closingWorker: Promise<void> | undefined;
+  private readonly onBusMsg: (event: MessageEvent) => void;
+  private readonly onPageHide: (event: { readonly persisted?: boolean }) => void;
+  private readonly onPageShow: (event: { readonly persisted?: boolean }) => void;
+
+  constructor(init: AuxInit, env: OpfsAuxEnv = {}) {
+    this.init = init;
+    this.clientId = `aux-${nextAuxClientSerial++}-${Math.random().toString(36).slice(2, 10)}`;
+    this.locks = env.locks ?? (typeof navigator !== "undefined" ? navigator.locks : undefined);
+    this.makeWorker = env.createWorker ?? (() => new Worker(new URL("./opfs-aux.worker.ts", import.meta.url), { type: "module" }));
+    this.makeChannelFn =
+      env.createChannel ?? ((chName: string) => (typeof BroadcastChannel === "function" ? new BroadcastChannel(chName) : undefined));
+    this.busChannel = this.makeChannelFn(`pol-opfs-bus:${init.dbName}`);
+    this.accountChannel = this.makeChannelFn(POD_ACCOUNT_CHANNEL);
+    this.onAccount = (event: MessageEvent) => {
+      const purged: unknown = (event.data as { purgedDid?: unknown } | null)?.purgedDid;
+      if (typeof purged === "string" && belongsToAccount(init.dbName, purged)) this.close();
+    };
+    this.accountChannel?.addEventListener("message", this.onAccount);
+    const ownerDid = accountOwnerOfDb(init.dbName);
+    this.offPurgeHook = ownerDid ? onPodAccountPurge(ownerDid, () => this.close()) : undefined;
+    this.page = env.page ?? windowPage();
+    this.startMs = env.startMs ?? DEFAULT_START_MS;
+    this.rpcMs = env.rpcMs ?? DEFAULT_RPC_MS;
+
+    this.onBusMsg = (event: MessageEvent) => this.handleBusMessage(event.data);
+    this.busChannel?.addEventListener("message", this.onBusMsg);
+    this.onPageHide = (event) => {
+      if (event.persisted === true) this.suspend();
+      else this.close();
+    };
+    this.onPageShow = (event) => {
+      if (event.persisted === true && this.phase === "suspended") this.started = this.elect();
+    };
+    this.page?.addEventListener("pagehide", this.onPageHide);
+    this.page?.addEventListener("pageshow", this.onPageShow);
+
+    this.started = this.elect();
+    this.started.catch(() => undefined);
+  }
+
+  /** Opens a sibling BroadcastChannel using the same environment factory as the bus channel. */
+  openChannel(name: string): OpfsChannelLike | undefined {
+    return this.makeChannelFn(name);
+  }
+
+  /** Resolves once the leader Worker or follower bus connection is ready; rejects if neither can start. */
+  ready(): Promise<void> {
+    return this.started;
+  }
+
+  /** True when this tab owns the active Worker for `dbName`. */
+  leads(): boolean {
+    return this.leaderWorker !== undefined;
+  }
+
+  private async elect(): Promise<void> {
+    this.phase = "electing";
+    this.knownLeader = undefined;
+    if (!this.locks) {
+      await this.startLeaderWorker();
+      return;
+    }
+    const acquired = await new Promise<boolean>((resolve, reject) => {
+      void this.locks
+        ?.request(`pol-opfs-lock:${this.init.dbName}`, { ifAvailable: true }, (lock) => {
+          if (!lock) {
+            resolve(false);
+            return undefined;
+          }
+          return new Promise<void>((release) => {
+            this.releaseLeaderLock = release;
+            this.startLeaderWorker().then(
+              () => resolve(true),
+              (err: unknown) => {
+                this.releaseLeaderLock = undefined;
+                release();
+                reject(err instanceof Error ? err : new Error(String(err)));
+              },
+            );
+          });
+        })
+        .catch(reject);
+    });
+    if (acquired) return;
+    if (this.isClosed()) throw new Error(`OPFS store ${this.init.dbName} is closed`);
+    this.phase = "follower";
+    this.queueStandbyPromotion();
+    await this.awaitLeader();
+  }
+
+  private awaitLeader(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (err?: Error): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        this.heard = undefined;
+        if (err) reject(err);
+        else resolve();
+      };
+      const arm = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => finish(new Error(`no OPFS leader answered for ${this.init.dbName}`)), this.startMs);
+      };
+      this.heard = (kind, message) => {
+        if (kind === "leader") finish();
+        else if (kind === "starting") arm();
+        else finish(new Error(`the OPFS leader could not open: ${message ?? ""}`));
+      };
+      arm();
+      const hello: AuxBusMessage = { kind: "hello", clientId: this.clientId };
+      this.busChannel?.postMessage(hello);
+    });
+  }
+
+  private queueStandbyPromotion(): void {
+    if (!this.locks || this.isClosed()) return;
+    const standby = new AbortController();
+    this.standby = standby;
+    void this.locks
+      .request(`pol-opfs-lock:${this.init.dbName}`, { signal: standby.signal }, (lock) => {
+        if (!lock || this.isClosed() || standby.signal.aborted) return undefined;
+        return new Promise<void>((release) => {
+          this.releaseLeaderLock = release;
+          this.startLeaderWorker().then(
+            () => {
+              this.heard?.("leader");
+            },
+            () => {
+              this.releaseLeaderLock = undefined;
+              release();
+              setTimeout(() => this.queueStandbyPromotion(), 1_000);
+            },
+          );
+        });
+      })
+      .catch(() => {});
+  }
+
+  private startLeaderWorker(): Promise<void> {
+    if (this.isClosed()) return Promise.reject(new Error(`OPFS store ${this.init.dbName} is closed`));
+    if (this.leaderWorker) return Promise.resolve();
+
+    return new Promise<void>((resolve, reject) => {
+      let worker: AuxWorkerLike;
+      try {
+        worker = this.makeWorker();
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const fail = (err: Error): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        worker.terminate();
+        const message: AuxBusMessage = { kind: "failed", message: err.message };
+        this.busChannel?.postMessage(message);
+        reject(err);
+      };
+      const arm = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => fail(new Error("OPFS SQLite took too long to open")), this.startMs);
+      };
+
+      worker.onmessage = (event: MessageEvent<AuxWorkerResponse>) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== "object") return;
+        if (msg.kind === "progress") {
+          if (!settled) {
+            arm();
+            const starting: AuxBusMessage = { kind: "starting" };
+            this.busChannel?.postMessage(starting);
+          }
+          return;
+        }
+        if (msg.kind === "ready") {
+          if (settled) return;
+          settled = true;
+          if (timer !== undefined) clearTimeout(timer);
+          if (this.isClosed()) {
+            worker.terminate();
+            reject(new Error(`OPFS store ${this.init.dbName} is closed`));
+            return;
+          }
+          this.leaderWorker = worker;
+          this.phase = "leader";
+          for (const [reqId, pending] of this.followerPending) {
+            this.followerPending.delete(reqId);
+            if (pending.timer !== undefined) clearTimeout(pending.timer);
+            this.callWorker(pending.op, pending.args).then(pending.resolve, pending.reject);
+          }
+          const leader: AuxBusMessage = { kind: "leader", leaderId: this.clientId };
+          this.busChannel?.postMessage(leader);
+          resolve();
+          return;
+        }
+        if (msg.kind === "init-error") {
+          fail(new Error(`OPFS SQLite init failed (${msg.reason}): ${msg.message}`));
+          return;
+        }
+        if (msg.kind === "reply") {
+          const waiter = this.workerPending.get(msg.id);
+          if (!waiter) return;
+          this.workerPending.delete(msg.id);
+          if (msg.ok) waiter.resolve(msg.value);
+          else waiter.reject(new Error(msg.message));
+        }
+      };
+
+      worker.onerror = (event: ErrorEvent) => {
+        const err = new Error(event.message || "OPFS SQLite Worker crashed");
+        if (!settled) {
+          fail(err);
+          return;
+        }
+        if (this.leaderWorker === worker) this.lostWorker(err);
+      };
+
+      arm();
+      worker.postMessage({ kind: "init", init: this.init });
+    });
+  }
+
+  private lostWorker(err: Error): void {
+    const worker = this.leaderWorker;
+    this.leaderWorker = undefined;
+    worker?.terminate();
+    for (const [id, waiter] of this.workerPending) {
+      this.workerPending.delete(id);
+      waiter.reject(err);
+    }
+    const release = this.releaseLeaderLock;
+    this.releaseLeaderLock = undefined;
+    release?.();
+    if (this.isClosed()) return;
+    this.phase = "follower";
+    this.queueStandbyPromotion();
+  }
+
+  private handleBusMessage(raw: unknown): void {
+    if (this.isClosed() || raw === null || typeof raw !== "object") return;
+    const msg = raw as Partial<AuxBusMessage> & { kind?: unknown };
+
+    if (msg.kind === "hello") {
+      if (this.leaderWorker) {
+        const leader: AuxBusMessage = { kind: "leader", leaderId: this.clientId };
+        this.busChannel?.postMessage(leader);
+      } else if (this.releaseLeaderLock) {
+        const starting: AuxBusMessage = { kind: "starting" };
+        this.busChannel?.postMessage(starting);
+      }
+      return;
+    }
+
+    if (msg.kind === "leader") {
+      this.heard?.("leader");
+      const leaderId = typeof msg.leaderId === "string" ? msg.leaderId : "";
+      if (leaderId === this.knownLeader) return;
+      this.knownLeader = leaderId;
+      if (!this.leaderWorker) {
+        for (const [reqId, pending] of this.followerPending) this.sendOverBus(reqId, pending);
+      }
+      return;
+    }
+
+    if (msg.kind === "starting") {
+      this.heard?.("starting");
+      return;
+    }
+
+    if (msg.kind === "failed") {
+      this.heard?.("failed", typeof (raw as { message?: unknown }).message === "string" ? (raw as { message: string }).message : "");
+      return;
+    }
+
+    if (msg.kind === "follower-req") {
+      if (!this.leaderWorker || typeof msg.clientId !== "string" || typeof msg.reqId !== "number" || typeof msg.op !== "string") {
+        return;
+      }
+      const { clientId, reqId, op } = msg;
+      const args = Array.isArray(msg.args) ? msg.args : [];
+      void this.callWorker(op, args).then(
+        (value) => {
+          const reply: AuxBusMessage = { kind: "follower-res", clientId, reqId, ok: true, value };
+          this.busChannel?.postMessage(reply);
+        },
+        (err: unknown) => {
+          const reply: AuxBusMessage = {
+            kind: "follower-res",
+            clientId,
+            reqId,
+            ok: false,
+            message: err instanceof Error ? err.message : String(err),
+          };
+          this.busChannel?.postMessage(reply);
+        },
+      );
+      return;
+    }
+
+    if (msg.kind === "follower-res") {
+      if (msg.clientId !== this.clientId || typeof msg.reqId !== "number") return;
+      const pending = this.followerPending.get(msg.reqId);
+      if (!pending) return;
+      this.followerPending.delete(msg.reqId);
+      if (pending.timer !== undefined) clearTimeout(pending.timer);
+      if (msg.ok === true) {
+        pending.resolve(msg.value);
+      } else {
+        const errText = (raw as { message?: unknown }).message;
+        pending.reject(new Error(typeof errText === "string" ? errText : "Follower RPC failed"));
+      }
+    }
+  }
+
+  private sendOverBus(reqId: number, pending: PendingAuxRpc): void {
+    const req: AuxBusMessage = { kind: "follower-req", clientId: this.clientId, reqId, op: pending.op, args: pending.args };
+    this.busChannel?.postMessage(req);
+  }
+
+  private callWorker(op: AuxOp, args: readonly unknown[]): Promise<unknown> {
+    const worker = this.leaderWorker;
+    if (!worker) return Promise.reject(new Error("Leader Worker is not active"));
+    const id = this.nextReqId++;
+    return new Promise((resolve, reject) => {
+      this.workerPending.set(id, { op, args, resolve, reject });
+      worker.postMessage({ kind: "rpc", id, op, args });
+    });
+  }
+
+  private callLeaderOverBus(op: AuxOp, args: readonly unknown[]): Promise<unknown> {
+    if (!this.busChannel) return Promise.reject(new Error("BroadcastChannel is required to coordinate multi-tab OPFS access"));
+    const reqId = this.nextReqId++;
+    return new Promise((resolve, reject) => {
+      const pending: PendingAuxRpc = { op, args, resolve, reject };
+      pending.timer = setTimeout(() => {
+        this.followerPending.delete(reqId);
+        reject(new Error(`no OPFS leader answered ${op}`));
+      }, this.rpcMs);
+      this.followerPending.set(reqId, pending);
+      this.sendOverBus(reqId, pending);
+    });
+  }
+
+  /** Executes `op` on the leader Worker directly or via cross-tab BroadcastChannel RPC. */
+  async call<T>(op: AuxOp, ...args: unknown[]): Promise<T> {
+    await this.started;
+    if (this.isClosed()) throw new Error(`OPFS store ${this.init.dbName} is closed`);
+    if (this.phase === "suspended") await this.whenShown();
+    if (this.leaderWorker) return (await this.callWorker(op, args)) as T;
+    return (await this.callLeaderOverBus(op, args)) as T;
+  }
+
+  private whenShown(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const shown = (event: { readonly persisted?: boolean }): void => {
+        if (event.persisted !== true) return;
+        this.page?.removeEventListener("pageshow", shown);
+        void this.started.then(resolve, resolve);
+      };
+      this.page?.addEventListener("pageshow", shown);
+    });
+  }
+
+  private isClosed(): boolean {
+    return this.phase === "closed";
+  }
+
+  private suspend(): void {
+    if (this.isClosed() || this.phase === "suspended") return;
+    this.phase = "suspended";
+    this.standby?.abort();
+    this.standby = undefined;
+    void this.stopWorker();
+  }
+
+  private stopWorker(): Promise<void> {
+    const worker = this.leaderWorker;
+    this.leaderWorker = undefined;
+    const releaseLock = this.releaseLeaderLock;
+    this.releaseLeaderLock = undefined;
+    if (!worker) {
+      releaseLock?.();
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      const prevHandler = worker.onmessage;
+      const finish = (): void => {
+        worker.terminate();
+        for (const [id, waiter] of this.workerPending) {
+          this.workerPending.delete(id);
+          waiter.reject(new Error(`OPFS store ${this.init.dbName} closed`));
+        }
+        releaseLock?.();
+        resolve();
+      };
+      const safetyTimer = setTimeout(finish, 1_500);
+      worker.onmessage = (event: MessageEvent<AuxWorkerResponse>) => {
+        prevHandler?.(event);
+        if (event.data?.kind === "closed") {
+          clearTimeout(safetyTimer);
+          finish();
+        }
+      };
+      try {
+        worker.postMessage({ kind: "close" });
+      } catch {
+        clearTimeout(safetyTimer);
+        finish();
+      }
+    });
+  }
+
+  /** Flushes and closes the Worker VFS before releasing the Web Lock. */
+  closeAsync(): Promise<void> {
+    if (this.closingWorker) return this.closingWorker;
+    this.phase = "closed";
+    this.standby?.abort();
+    this.standby = undefined;
+    this.heard?.("failed", "closed");
+    this.offPurgeHook?.();
+    this.page?.removeEventListener("pagehide", this.onPageHide);
+    this.page?.removeEventListener("pageshow", this.onPageShow);
+    this.busChannel?.removeEventListener("message", this.onBusMsg);
+    this.busChannel?.close();
+    this.accountChannel?.removeEventListener("message", this.onAccount);
+    this.accountChannel?.close();
+    for (const [reqId, pending] of this.followerPending) {
+      this.followerPending.delete(reqId);
+      if (pending.timer !== undefined) clearTimeout(pending.timer);
+      pending.reject(new Error(`OPFS store ${this.init.dbName} closed`));
+    }
+    this.closingWorker = this.stopWorker();
+    return this.closingWorker;
+  }
+
+  /** Initiates asynchronous teardown of the Worker, channels, and Web Lock. */
+  close(): void {
+    void this.closeAsync();
+  }
+}
+
+/** Ephemeral in-memory `KeyringKv` implementation. */
+export class MemoryKeyringKv implements KeyringKv {
+  private readonly map = new Map<string, Uint8Array>();
+
+  async get(key: string): Promise<Uint8Array | undefined> {
+    const val = this.map.get(key);
+    return val ? new Uint8Array(val) : undefined;
+  }
+
+  async entries(): Promise<readonly (readonly [string, Uint8Array])[]> {
+    return [...this.map.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, new Uint8Array(v)] as const);
+  }
+
+  async put(key: string, value: Uint8Array): Promise<void> {
+    this.map.set(key, new Uint8Array(value));
+  }
+
+  async delete(key: string): Promise<void> {
+    this.map.delete(key);
+  }
+
+  async batch(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<void> {
+    for (const k of deletes) this.map.delete(k);
+    for (const [k, v] of puts) this.map.set(k, new Uint8Array(v));
+  }
+
+  close(): void {}
+}
+
+function idbReq<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+function idbTx(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+  });
+}
+
+function encodeLegacyKeyringValue(key: string, val: unknown): Uint8Array | undefined {
+  if (val instanceof Uint8Array) return new Uint8Array(val);
+  if (key === "current") {
+    return typeof val === "string" && val !== "" ? encode(val) : undefined;
+  }
+  if (key.startsWith("account:")) {
+    const held = normalizeHeld(val);
+    return held ? encodeHeld(held) : undefined;
+  }
+  return undefined;
+}
+
+function decodeForLegacyIdb(key: string, value: Uint8Array): unknown {
+  if (key === "current") {
+    const d = decode(value);
+    return typeof d === "string" ? d : value;
+  }
+  if (key.startsWith("account:")) {
+    return decodeHeld(value) ?? value;
+  }
+  return new Uint8Array(value);
+}
+
+/** IndexedDB `KeyringKv` fallback reading and writing the legacy `"pol"` `"keys"` object store. */
+export class IndexedKeyringKv implements KeyringKv {
+  private readonly idb: IDBFactory;
+  private dbPromise: Promise<IDBDatabase> | undefined;
+  private migrated = false;
+
+  constructor(idb: IDBFactory = indexedDB) {
+    this.idb = idb;
+  }
+
+  private getDb(): Promise<IDBDatabase> {
+    this.dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
+      const req = this.idb.open(LEGACY_KEYRING_IDB, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains("keys")) req.result.createObjectStore("keys");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
+    })
+      .then(async (db) => {
+        db.onversionchange = () => {
+          db.close();
+          this.dbPromise = undefined;
+        };
+        db.onclose = () => {
+          this.dbPromise = undefined;
+        };
+        if (!this.migrated) {
+          this.migrated = true;
+          const rtx = db.transaction("keys", "readonly");
+          const rdone = idbTx(rtx);
+          const s = rtx.objectStore("keys");
+          const [legacyRaw, curRaw] = await Promise.all([idbReq<unknown>(s.get("me")), idbReq<unknown>(s.get("current"))]);
+          await rdone;
+          const legacy = normalizeHeld(legacyRaw);
+          if (legacy) {
+            const wtx = db.transaction("keys", "readwrite");
+            const wdone = idbTx(wtx);
+            const ws = wtx.objectStore("keys");
+            const existing = normalizeHeld(await idbReq<unknown>(ws.get(`account:${legacy.did}`)));
+            ws.put(mergeHeld(existing, legacy, legacy.used ?? Date.now()), `account:${legacy.did}`);
+            if (typeof curRaw !== "string" || curRaw === "") ws.put(legacy.did, "current");
+            ws.delete("me");
+            await wdone;
+          }
+        }
+        return db;
+      })
+      .catch((err) => {
+        this.dbPromise = undefined;
+        throw err;
+      });
+    return this.dbPromise;
+  }
+
+  async get(key: string): Promise<Uint8Array | undefined> {
+    const db = await this.getDb();
+    const tx = db.transaction("keys", "readonly");
+    const done = idbTx(tx);
+    const raw = await idbReq<unknown>(tx.objectStore("keys").get(key));
+    await done;
+    return encodeLegacyKeyringValue(key, raw);
+  }
+
+  async entries(): Promise<readonly (readonly [string, Uint8Array])[]> {
+    const db = await this.getDb();
+    const tx = db.transaction("keys", "readonly");
+    const done = idbTx(tx);
+    const s = tx.objectStore("keys");
+    const [keys, vals] = await Promise.all([idbReq<IDBValidKey[]>(s.getAllKeys()), idbReq<unknown[]>(s.getAll())]);
+    await done;
+    const out: [string, Uint8Array][] = [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (typeof k !== "string") continue;
+      const bytes = encodeLegacyKeyringValue(k, vals[i]);
+      if (bytes) out.push([k, bytes]);
+    }
+    return out.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  async put(key: string, value: Uint8Array): Promise<void> {
+    const db = await this.getDb();
+    const tx = db.transaction("keys", "readwrite");
+    const done = idbTx(tx);
+    tx.objectStore("keys").put(decodeForLegacyIdb(key, value), key);
+    await done;
+  }
+
+  async delete(key: string): Promise<void> {
+    const db = await this.getDb();
+    const tx = db.transaction("keys", "readwrite");
+    const done = idbTx(tx);
+    tx.objectStore("keys").delete(key);
+    await done;
+  }
+
+  async batch(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<void> {
+    const db = await this.getDb();
+    const tx = db.transaction("keys", "readwrite");
+    const done = idbTx(tx);
+    const s = tx.objectStore("keys");
+    for (const k of deletes) s.delete(k);
+    for (const [k, v] of puts) s.put(decodeForLegacyIdb(k, v), k);
+    await done;
+  }
+
+  close(): void {
+    const p = this.dbPromise;
+    this.dbPromise = undefined;
+    void p?.then(
+      (db) => db.close(),
+      () => undefined,
+    );
+  }
+}
+
+/** OPFS WASM SQLite Worker-backed `KeyringKv` (`pol-keys`). */
+export class OpfsKeyringKv implements KeyringKv {
+  private readonly client: OpfsAuxClient;
+
+  constructor(name = KEYRING_DB, env: OpfsAuxEnv = {}) {
+    this.client = new OpfsAuxClient({ kind: "keys", dbName: name }, env);
+  }
+
+  ready(): Promise<void> {
+    return this.client.ready();
+  }
+
+  leads(): boolean {
+    return this.client.leads();
+  }
+
+  get(key: string): Promise<Uint8Array | undefined> {
+    return this.client.call("keys.get", key);
+  }
+
+  entries(): Promise<readonly (readonly [string, Uint8Array])[]> {
+    return this.client.call("keys.entries");
+  }
+
+  put(key: string, value: Uint8Array): Promise<void> {
+    return this.client.call("keys.put", key, value.slice());
+  }
+
+  delete(key: string): Promise<void> {
+    return this.client.call("keys.delete", key);
+  }
+
+  batch(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<void> {
+    return this.client.call(
+      "keys.batch",
+      puts.map(([k, v]) => [k, v.slice()] as const),
+      [...deletes],
+    );
+  }
+
+  closeAsync(): Promise<void> {
+    return this.client.closeAsync();
+  }
+
+  close(): void {
+    this.client.close();
+  }
+}
+
+/** Options for opening the device's `KeyringKv`. */
+export interface OpenKeyringOptions {
+  readonly opfs?: OpfsAuxEnv | undefined;
+  readonly idb?: IDBFactory | undefined;
+}
+
+/** Opens a `KeyringKv` supporting `"auto"`, `"opfs"`, `"indexeddb"`, and `"memory"`, with graceful fallback on `"auto"`. */
+export function openKeyringKv(
+  keep = "auto",
+  name = KEYRING_DB,
+  options: OpenKeyringOptions = {},
+): KeyringKv & { closeAsync(): Promise<void> } {
+  const idb = options.idb ?? (typeof indexedDB === "undefined" ? undefined : indexedDB);
+  if (keep === "memory") {
+    const mem = new MemoryKeyringKv();
+    return {
+      get: (k) => mem.get(k),
+      entries: () => mem.entries(),
+      put: (k, v) => mem.put(k, v),
+      delete: (k) => mem.delete(k),
+      batch: (p, d) => mem.batch(p, d),
+      close: () => mem.close(),
+      closeAsync: async () => mem.close(),
+    };
+  }
+  if (keep === "indexeddb") {
+    if (!idb) throw new RangeError("this page has no IndexedDB to keep keys in");
+    const fallback = new IndexedKeyringKv(idb);
+    return {
+      get: (k) => fallback.get(k),
+      entries: () => fallback.entries(),
+      put: (k, v) => fallback.put(k, v),
+      delete: (k) => fallback.delete(k),
+      batch: (p, d) => fallback.batch(p, d),
+      close: () => fallback.close(),
+      closeAsync: async () => fallback.close(),
+    };
+  }
+  if (keep !== "opfs" && keep !== "auto") {
+    throw new RangeError(`keep is auto, opfs, indexeddb or memory, not ${keep}`);
+  }
+  const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
+  if (!canTryOpfs) {
+    if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep keys in");
+    const fallback: KeyringKv = idb ? new IndexedKeyringKv(idb) : new MemoryKeyringKv();
+    return {
+      get: (k) => fallback.get(k),
+      entries: () => fallback.entries(),
+      put: (k, v) => fallback.put(k, v),
+      delete: (k) => fallback.delete(k),
+      ...(fallback.batch ? { batch: (p, d) => (fallback.batch as NonNullable<KeyringKv["batch"]>)(p, d) } : {}),
+      close: () => fallback.close(),
+      closeAsync: async () => fallback.close(),
+    };
+  }
+
+  let closed = false;
+  let activeOpfs: OpfsKeyringKv | undefined;
+  const chosen: Promise<KeyringKv> = (async () => {
+    const opfs = new OpfsKeyringKv(name, options.opfs);
+    activeOpfs = opfs;
+    try {
+      await opfs.ready();
+      if (closed) {
+        await opfs.closeAsync();
+        throw new Error("KeyringKv is closed");
+      }
+      return opfs;
+    } catch (err) {
+      activeOpfs = undefined;
+      await opfs.closeAsync();
+      if (closed) throw err;
+      const why = err instanceof Error ? err.message : String(err);
+      if (keep === "opfs") throw new RangeError(`this page cannot keep keys in OPFS: ${why}`);
+      return idb ? new IndexedKeyringKv(idb) : new MemoryKeyringKv();
+    }
+  })();
+  chosen.catch(() => undefined);
+
+  const closeAsync = async (): Promise<void> => {
+    closed = true;
+    if (activeOpfs) {
+      const target = activeOpfs;
+      activeOpfs = undefined;
+      await target.closeAsync();
+      return;
+    }
+    const resolved = await chosen.catch(() => undefined);
+    if (resolved instanceof OpfsKeyringKv) await resolved.closeAsync();
+    else resolved?.close();
+  };
+
+  return {
+    get: async (k) => (await chosen).get(k),
+    entries: async () => (await chosen).entries(),
+    put: async (k, v) => (await chosen).put(k, v),
+    delete: async (k) => (await chosen).delete(k),
+    batch: async (puts, deletes) => {
+      const store = await chosen;
+      if (store.batch) {
+        await store.batch(puts, deletes);
+        return;
+      }
+      for (const k of deletes) await store.delete(k);
+      for (const [k, v] of puts) await store.put(k, v);
+    },
+    close: () => void closeAsync(),
+    closeAsync,
+  };
+}

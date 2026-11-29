@@ -182,7 +182,10 @@ export default defineConfig({
     format: "es",
     rolldownOptions: {
       output: {
-        entryFileNames: (chunk) => (chunk.name === "record-db.worker" ? "assets/[name]-[hash].js" : "assets/ondemand/[name]-[hash].js"),
+        entryFileNames: (chunk) =>
+          chunk.name === "record-db.worker" || chunk.name === "opfs-aux.worker"
+            ? "assets/[name]-[hash].js"
+            : "assets/ondemand/[name]-[hash].js",
         chunkFileNames: "assets/ondemand/[name]-[hash].js",
         assetFileNames: (asset) =>
           asset.names.some((name) => /^sqlite3.*\.wasm$/.test(name))
@@ -298,6 +301,7 @@ export default defineConfig({
             chunk.name.startsWith("boot-") ||
             chunk.name.startsWith("city-") ||
             chunk.name.startsWith("record-db.worker") ||
+            chunk.name.startsWith("opfs-aux.worker") ||
             chunk.name === "rolldown-runtime"
           ) {
             return "assets/[name]-[hash].js";

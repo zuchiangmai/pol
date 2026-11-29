@@ -104,6 +104,7 @@ const bootCityPage = async (): Promise<App> => {
     { hardenPage },
     { deviceModules },
     { pageModules },
+    { openKeyringKv },
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, readPodAnchor },
@@ -113,6 +114,7 @@ const bootCityPage = async (): Promise<App> => {
     import("@pol/boot/sandbox/page"),
     import("@pol/bundle-device/modules"),
     import("@pol/bundle-page/modules"),
+    import("@pol/device"),
     import("@pol/ui-city"),
     import("@pol/ui-city/start"),
     import("@pol/ui-identity/start"),
@@ -152,7 +154,8 @@ const bootCityPage = async (): Promise<App> => {
 
   const { running } = await bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
   const ownCity = running.did;
-  const account = await activeAccount({ storage });
+  const bootKeyring = openKeyringKv("auto");
+  const account = await activeAccount({ storage, kv: bootKeyring }).finally(() => bootKeyring.closeAsync());
   const shown = await shownCity(location.pathname, ownCity, {
     directory: DIRECTORY,
     dev: DEV,

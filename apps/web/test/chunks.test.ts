@@ -100,11 +100,16 @@ test("every file the page loads at its start is kept when the service worker is 
 test("the install keeps the start and the record store, not the heavy parts of apps", () => {
   const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
   const eager = listed().filter((path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path));
-  const worker = eager.find((path) => /^\/assets\/record-db\.worker-[\w-]+\.js$/.test(path));
-  expect(worker).toBeDefined();
+  const recordWorker = eager.find((path) => /^\/assets\/record-db\.worker-[\w-]+\.js$/.test(path));
+  const auxWorker = eager.find((path) => /^\/assets\/opfs-aux\.worker-[\w-]+\.js$/.test(path));
+  expect(recordWorker).toBeDefined();
+  expect(auxWorker).toBeDefined();
+  const workers = [recordWorker, auxWorker].filter((path): path is string => path !== undefined);
   const store = new Set([
-    worker,
-    ...[...readFileSync(join(out, `.${worker}`), "utf8").matchAll(/["'`](\/assets\/[^"'`]+)["'`]/g)].map((m) => m[1]),
+    ...workers,
+    ...workers.flatMap((worker) =>
+      [...readFileSync(join(out, `.${worker}`), "utf8").matchAll(/["'`](\/assets\/[^"'`]+)["'`]/g)].map((m) => m[1]),
+    ),
   ]);
   expect([...store].some((path) => path?.endsWith(".wasm"))).toBe(true);
   for (const path of store) expect(eager).toContain(path);
@@ -137,6 +142,7 @@ test("page profile kernel and shell modules stay in eager boot chunks while mark
       (chunk) =>
         (DEFERRED_ROUTE.test(`/${chunk.fileName}`) || ON_DEMAND.test(`/${chunk.fileName}`)) &&
         !chunk.fileName.startsWith("assets/ondemand/record-db") &&
+        !chunk.fileName.startsWith("assets/ondemand/opfs-aux") &&
         chunk.moduleIds.some((id) => bootPkg.test(id)),
     )
     .map((chunk) => chunk.fileName);

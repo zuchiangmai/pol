@@ -1,3 +1,5 @@
+import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
+import { mayKeepOpfs, type OpfsChannelLike } from "./opfs-db.ts";
 import { idbLockName } from "./record-db.ts";
 
 /** What is known of one kept file. `cid` is its key. */
@@ -177,11 +179,156 @@ export class IndexedFileDb implements FileDb {
   }
 }
 
-/** The database for a `keep` setting: "indexeddb", "memory", or "auto" for IndexedDB where the page has it. */
-export function openFileDb(keep: string, name: string): FileDb {
-  const has = typeof indexedDB !== "undefined";
-  if (keep === "memory" || (keep === "auto" && !has)) return new MemoryFileDb();
-  if (keep !== "indexeddb" && keep !== "auto") throw new RangeError(`keep is auto, indexeddb or memory, not ${keep}`);
-  if (!has) throw new RangeError("this page has no IndexedDB to keep files in");
-  return new IndexedFileDb(name);
+/** OPFS WASM SQLite Worker-backed `FileDb` sharing changes across tabs over `BroadcastChannel("pol-files:" + name)`. */
+export class OpfsFileDb implements FileDb {
+  private readonly client: OpfsAuxClient;
+  private readonly channel: OpfsChannelLike | undefined;
+
+  constructor(name: string, env: OpfsAuxEnv = {}) {
+    this.client = new OpfsAuxClient({ kind: "files", dbName: name }, env);
+    this.channel = this.client.openChannel(`pol-files:${name}`);
+  }
+
+  ready(): Promise<void> {
+    return this.client.ready();
+  }
+
+  leads(): boolean {
+    return this.client.leads();
+  }
+
+  load(): Promise<StoredFile[]> {
+    return this.client.call("files.load");
+  }
+
+  async put(file: StoredFile, bytes: Uint8Array): Promise<void> {
+    await this.client.call("files.put", file, bytes.slice());
+    this.channel?.postMessage(file.cid);
+  }
+
+  async update(file: StoredFile): Promise<void> {
+    await this.client.call("files.update", file);
+    this.channel?.postMessage(file.cid);
+  }
+
+  file(cid: string): Promise<StoredFile | undefined> {
+    return this.client.call("files.file", cid);
+  }
+
+  bytes(cid: string): Promise<Uint8Array | undefined> {
+    return this.client.call("files.bytes", cid);
+  }
+
+  async remove(cid: string): Promise<void> {
+    await this.client.call("files.remove", cid);
+    this.channel?.postMessage(cid);
+  }
+
+  watch(changed: (cid: string) => void): () => void {
+    const channel = this.channel;
+    if (!channel) return () => {};
+    const heard = (event: MessageEvent): void => {
+      if (typeof event.data === "string") changed(event.data);
+    };
+    channel.addEventListener("message", heard);
+    return () => channel.removeEventListener("message", heard);
+  }
+
+  closeAsync(): Promise<void> {
+    this.channel?.close();
+    return this.client.closeAsync();
+  }
+
+  close(): void {
+    this.channel?.close();
+    this.client.close();
+  }
+}
+
+/** Options for `openFileDb`, allowing test injection of OPFS Worker and IndexedDB backends. */
+export interface OpenFileDbOptions {
+  readonly opfs?: OpfsAuxEnv | undefined;
+  readonly indexedDb?: ((name: string) => FileDb) | undefined;
+}
+
+/** Opens the `FileDb` for `keep` ("auto", "opfs", "indexeddb", or "memory"), preferring OPFS SQLite on "auto". */
+export function openFileDb(keep: string, name: string, options: OpenFileDbOptions = {}): FileDb {
+  const indexed = (): FileDb | undefined =>
+    options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? undefined : new IndexedFileDb(name));
+  if (keep === "memory") return new MemoryFileDb();
+  if (keep === "indexeddb") {
+    const db = indexed();
+    if (!db) throw new RangeError("this page has no IndexedDB to keep files in");
+    return db;
+  }
+  if (keep !== "opfs" && keep !== "auto") throw new RangeError(`keep is auto, opfs, indexeddb or memory, not ${keep}`);
+  const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
+  if (!canTryOpfs) {
+    if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep files in");
+    return indexed() ?? new MemoryFileDb();
+  }
+
+  let closed = false;
+  let activeOpfs: OpfsFileDb | undefined;
+  const watchers = new Set<(cid: string) => void>();
+  let innerUnwatch: (() => void) | undefined;
+
+  const chosen: Promise<FileDb> = (async () => {
+    const opfs = new OpfsFileDb(name, options.opfs);
+    activeOpfs = opfs;
+    let db: FileDb;
+    try {
+      await opfs.ready();
+      if (closed) {
+        await opfs.closeAsync();
+        throw new Error("FileDb is closed");
+      }
+      db = opfs;
+    } catch (err) {
+      activeOpfs = undefined;
+      await opfs.closeAsync();
+      if (closed) throw err;
+      const why = err instanceof Error ? err.message : String(err);
+      if (keep === "opfs") throw new RangeError(`this page cannot keep files in OPFS: ${why}`);
+      db = indexed() ?? new MemoryFileDb();
+    }
+    if (!closed) {
+      innerUnwatch = db.watch((cid) => {
+        for (const fn of [...watchers]) fn(cid);
+      });
+    }
+    return db;
+  })();
+  chosen.catch(() => undefined);
+
+  return {
+    load: async () => (await chosen).load(),
+    put: async (file, bytes) => (await chosen).put(file, bytes),
+    update: async (file) => (await chosen).update(file),
+    file: async (cid) => (await chosen).file(cid),
+    bytes: async (cid) => (await chosen).bytes(cid),
+    remove: async (cid) => (await chosen).remove(cid),
+    watch: (changed) => {
+      watchers.add(changed);
+      return () => {
+        watchers.delete(changed);
+      };
+    },
+    close: () => {
+      closed = true;
+      watchers.clear();
+      innerUnwatch?.();
+      innerUnwatch = undefined;
+      if (activeOpfs) {
+        const target = activeOpfs;
+        activeOpfs = undefined;
+        target.close();
+        return;
+      }
+      void chosen.then(
+        (db) => db.close(),
+        () => undefined,
+      );
+    },
+  };
 }

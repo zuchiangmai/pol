@@ -2,6 +2,24 @@ export * from "./city.ts";
 export * from "./clock.ts";
 export * from "./confirm.ts";
 export * from "./data.ts";
+export {
+  type DataDb,
+  IndexedDataDb,
+  MemoryDataDb,
+  type OpenDataDbOptions,
+  OpfsDataDb,
+  openDataDb,
+} from "./data-db.ts";
+export {
+  DID_DB,
+  type DidCacheConfig,
+  deviceResolver,
+  didCacheField,
+  IndexedDidStore,
+  type OpenDidStoreOptions,
+  OpfsDidStore,
+  openDidStore,
+} from "./did-cache.ts";
 export * from "./env.ts";
 export * from "./file-db.ts";
 export * from "./files.ts";
@@ -13,6 +31,7 @@ export * from "./keys.ts";
 export * from "./link.ts";
 export * from "./market.ts";
 export * from "./modules.ts";
+export * from "./opfs-aux.ts";
 export * from "./opfs-db.ts";
 export * from "./opfs-serve.ts";
 export * from "./projections.ts";
@@ -24,5 +43,6 @@ export * from "./registration.ts";
 export * from "./sealed.ts";
 export * from "./self-key.ts";
 export * from "./services.ts";
+export * from "./sqlite-aux.ts";
 export * from "./sync.ts";
 export * from "./verify-pool.ts";

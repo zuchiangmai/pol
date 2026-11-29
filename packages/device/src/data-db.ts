@@ -1,3 +1,6 @@
+import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
+import { mayKeepOpfs } from "./opfs-db.ts";
+
 /** One item as it is kept: only the type and key are in the clear. */
 export interface Sealed {
   readonly type: string;
@@ -110,11 +113,131 @@ export class IndexedDataDb implements DataDb {
   }
 }
 
-/** The database for a `keep` setting: "indexeddb", "memory", or "auto" for IndexedDB where the page has it. */
-export function openDataDb(keep: string, name: string): DataDb {
-  const has = typeof indexedDB !== "undefined";
-  if (keep === "memory" || (keep === "auto" && !has)) return new MemoryDataDb();
-  if (keep !== "indexeddb" && keep !== "auto") throw new RangeError(`keep is auto, indexeddb or memory, not ${keep}`);
-  if (!has) throw new RangeError("this page has no IndexedDB to keep data in");
-  return new IndexedDataDb(name);
+/** OPFS WASM SQLite Worker-backed `DataDb` importing its 256-bit AES-GCM key as non-extractable `CryptoKey`. */
+export class OpfsDataDb implements DataDb {
+  private readonly client: OpfsAuxClient;
+  private keptKey: Promise<CryptoKey> | undefined;
+
+  constructor(name: string, options: { readonly space?: string | undefined; readonly opfs?: OpfsAuxEnv | undefined } = {}) {
+    this.client = new OpfsAuxClient(
+      {
+        kind: "data",
+        dbName: name,
+        ...(options.space !== undefined ? { space: options.space } : {}),
+      },
+      options.opfs,
+    );
+  }
+
+  ready(): Promise<void> {
+    return this.client.ready();
+  }
+
+  leads(): boolean {
+    return this.client.leads();
+  }
+
+  key(_make: () => Promise<CryptoKey>): Promise<CryptoKey> {
+    this.keptKey ??= this.client
+      .call<Uint8Array>("data.key")
+      .then((rawKey) => globalThis.crypto.subtle.importKey("raw", rawKey.slice(), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]))
+      .catch((err) => {
+        this.keptKey = undefined;
+        throw err;
+      });
+    return this.keptKey;
+  }
+
+  load(): Promise<Sealed[]> {
+    return this.client.call("data.load");
+  }
+
+  put(item: Sealed): Promise<void> {
+    return this.client.call("data.put", {
+      type: item.type,
+      key: item.key,
+      iv: item.iv.slice(),
+      ciphertext: item.ciphertext.slice(),
+    });
+  }
+
+  remove(type: string, key: string): Promise<void> {
+    return this.client.call("data.remove", type, key);
+  }
+
+  closeAsync(): Promise<void> {
+    return this.client.closeAsync();
+  }
+
+  close(): void {
+    this.client.close();
+  }
+}
+
+/** Options for `openDataDb`, carrying the `DataService` AAD `space` and optional test overrides. */
+export interface OpenDataDbOptions {
+  readonly space?: string | undefined;
+  readonly opfs?: OpfsAuxEnv | undefined;
+  readonly indexedDb?: ((name: string) => DataDb) | undefined;
+}
+
+/** Opens the `DataDb` for `keep` ("auto", "opfs", "indexeddb", or "memory"), preferring OPFS SQLite on "auto". */
+export function openDataDb(keep: string, name: string, options: OpenDataDbOptions = {}): DataDb {
+  const indexed = (): DataDb | undefined =>
+    options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? undefined : new IndexedDataDb(name));
+  if (keep === "memory") return new MemoryDataDb();
+  if (keep === "indexeddb") {
+    const db = indexed();
+    if (!db) throw new RangeError("this page has no IndexedDB to keep data in");
+    return db;
+  }
+  if (keep !== "opfs" && keep !== "auto") throw new RangeError(`keep is auto, opfs, indexeddb or memory, not ${keep}`);
+  const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
+  if (!canTryOpfs) {
+    if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep data in");
+    return indexed() ?? new MemoryDataDb();
+  }
+
+  let closed = false;
+  let activeOpfs: OpfsDataDb | undefined;
+  const chosen: Promise<DataDb> = (async () => {
+    const opfs = new OpfsDataDb(name, { space: options.space, opfs: options.opfs });
+    activeOpfs = opfs;
+    try {
+      await opfs.ready();
+      if (closed) {
+        await opfs.closeAsync();
+        throw new Error("DataDb is closed");
+      }
+      return opfs;
+    } catch (err) {
+      activeOpfs = undefined;
+      await opfs.closeAsync();
+      if (closed) throw err;
+      const why = err instanceof Error ? err.message : String(err);
+      if (keep === "opfs") throw new RangeError(`this page cannot keep data in OPFS: ${why}`);
+      return indexed() ?? new MemoryDataDb();
+    }
+  })();
+  chosen.catch(() => undefined);
+
+  return {
+    key: async (make) => (await chosen).key(make),
+    load: async () => (await chosen).load(),
+    put: async (item) => (await chosen).put(item),
+    remove: async (type, itemKey) => (await chosen).remove(type, itemKey),
+    close: () => {
+      closed = true;
+      if (activeOpfs) {
+        const target = activeOpfs;
+        activeOpfs = undefined;
+        target.close();
+        return;
+      }
+      void chosen.then(
+        (db) => db.close(),
+        () => undefined,
+      );
+    },
+  };
 }

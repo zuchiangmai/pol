@@ -110,7 +110,8 @@ export class UiIdentityService extends Service {
       own ??= new DidResolver({ directory, dev, refreshMs: 0 });
       return own;
     };
-    const keys = keysHere();
+    const keyring = ctx.bail("identity/keyring");
+    const keys = keyring ? keysHere(keyring) : keysHere();
     const me = cell(false);
     this.m = { keys, me, bootDid: undefined, olds: false, upgrading: undefined };
     this.meOpen = { getSnapshot: me.getSnapshot, subscribe: me.subscribe };

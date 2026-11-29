@@ -1,3 +1,4 @@
+import type { KeyringKv } from "@pol/contract/identity";
 import { decode, encode, randomRotationSecret, randomSecretKey, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import { type Held, keysHere } from "../src/keys.ts";
@@ -373,4 +374,116 @@ test("keysHere reuses a single IndexedDB connection per instance and activeAccou
   const storage = memStorage();
   await activeAccount({ storage, idb: fakeIdb });
   expect(databasesCalls).toBe(0);
+});
+
+test("keysHere over KeyringKv persists multiple accounts in DRISL, activeAccount reads from KeyringKv, and purgeAccountStorage drops pol-records, pol-files, and pol-data OPFS dirs while preserving health", async () => {
+  const map = new Map<string, Uint8Array>();
+  let batches = 0;
+  const kv: KeyringKv = {
+    get: async (k) => {
+      const v = map.get(k);
+      return v ? new Uint8Array(v) : undefined;
+    },
+    entries: async () => [...map.entries()].map(([k, v]) => [k, new Uint8Array(v)] as const),
+    put: async (k, v) => {
+      map.set(k, new Uint8Array(v));
+    },
+    delete: async (k) => {
+      map.delete(k);
+    },
+    batch: async (puts, deletes) => {
+      batches += 1;
+      for (const k of deletes) map.delete(k);
+      for (const [k, v] of puts) map.set(k, new Uint8Array(v));
+    },
+    close: () => {},
+  };
+
+  const keys = keysHere(kv);
+  const alice = { ...makeHeld("did:zu:alice", "Alice"), homeCity: "did:zu:homecity" };
+  const bob = makeHeld("did:zu:bob", "Bob");
+
+  await keys.save(alice);
+  await keys.save(bob, false);
+  expect(batches).toBe(2);
+  expect((await keys.load())?.did).toBe("did:zu:alice");
+  expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:alice", "did:zu:bob"]);
+
+  await keys.note("did:zu:alice", { city: "did:zu:homecity", name: "Alice C", handle: "alice.city" });
+  expect((await keys.get("did:zu:alice"))?.profiles).toEqual({
+    "did:zu:homecity": { name: "Alice C", handle: "alice.city" },
+  });
+
+  const storage = memStorage({ "pol.apps": '{"apps":["bulletin"]}' });
+  expect(await activeAccount({ storage, kv })).toBe("did:zu:alice");
+  expect(storage.getItem("pol.apps:did:zu:alice")).toBe('{"apps":["bulletin"]}');
+  expect(storage.getItem("pol.pod.anchor:did:zu:alice")).toBe("did:zu:homecity");
+
+  expect(await keys.activate("did:zu:bob")).toBe(true);
+  expect((await keys.load())?.did).toBe("did:zu:bob");
+  await keys.deactivate();
+  expect(await keys.load()).toBeUndefined();
+  expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:bob", "did:zu:alice"]);
+  await keys.forget("did:zu:alice");
+  expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:bob"]);
+
+  const recordDirs = new Set(["pol-records_3adid_3azu_3aalice", "pol-records_3adid_3azu_3abob"]);
+  const auxDirs = new Set([
+    "pol-files_3adid_3azu_3aalice",
+    "pol-data_3adid_3azu_3aalice_3apersonal",
+    "pol-data_3adid_3azu_3aalice_3adid_3azu_3aother_3apersonal",
+    "pol-data_3adid_3azu_3aalice_3ahealth",
+    "pol-data_3adevice_3ahealth",
+    "pol-files_3adid_3azu_3abob",
+    "pol-keys",
+  ]);
+  const requestedLocks: string[] = [];
+  await purgeAccountStorage("did:zu:alice", {
+    storage,
+    opfs: {
+      locks: {
+        async request(name, _options, callback) {
+          requestedLocks.push(name);
+          await callback();
+        },
+      },
+      async getDirectory() {
+        return {
+          async getDirectoryHandle(name: string) {
+            if (name === "pol-records") {
+              return {
+                async removeEntry(sub: string) {
+                  recordDirs.delete(sub);
+                },
+              };
+            }
+            if (name === "pol-sqlite") {
+              return {
+                async *entries(): AsyncIterable<[string, unknown]> {
+                  for (const sub of [...auxDirs]) yield [sub, {}];
+                },
+                async removeEntry(sub: string) {
+                  auxDirs.delete(sub);
+                },
+              };
+            }
+            throw new Error(`unexpected dir ${name}`);
+          },
+        };
+      },
+    },
+  });
+
+  expect([...recordDirs]).toEqual(["pol-records_3adid_3azu_3abob"]);
+  expect([...auxDirs].sort()).toEqual(
+    ["pol-data_3adid_3azu_3aalice_3ahealth", "pol-data_3adevice_3ahealth", "pol-files_3adid_3azu_3abob", "pol-keys"].sort(),
+  );
+  expect(requestedLocks.sort()).toEqual(
+    [
+      "pol-opfs-lock:pol-records:did:zu:alice",
+      "pol-opfs-lock:pol-files:did:zu:alice",
+      "pol-opfs-lock:pol-data:did:zu:alice:personal",
+      "pol-opfs-lock:pol-data:did:zu:alice:did:zu:other:personal",
+    ].sort(),
+  );
 });

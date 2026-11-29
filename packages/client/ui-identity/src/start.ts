@@ -1,3 +1,4 @@
+import type { KeyringKv } from "@pol/contract/identity";
 import {
   POD_ANCHOR_PREFIX,
   POD_DEVICE_DATA,
@@ -12,9 +13,9 @@ import { decode, encode, utf8, type ValueMap } from "@pol/zu";
 import { keysHere } from "./keys.ts";
 
 const OPFS_RECORDS_ROOT = "pol-records";
+const OPFS_AUX_ROOT = "pol-sqlite";
 
-function opfsRecordSubdirForDid(did: string): string {
-  const dbName = `pol-records:${did}`;
+function opfsSubdir(dbName: string): string {
   let out = "";
   for (let i = 0; i < dbName.length; i++) {
     const code = dbName.charCodeAt(i);
@@ -22,7 +23,27 @@ function opfsRecordSubdirForDid(did: string): string {
     const safe = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || ch === "-" || ch === ".";
     out += safe ? ch : `_${code.toString(16).padStart(2, "0")}`;
   }
-  return out;
+  return out === "" ? "default" : out;
+}
+
+function opfsRecordSubdirForDid(did: string): string {
+  return opfsSubdir(`pol-records:${did}`);
+}
+
+function decodeOpfsSubdir(subdir: string): string {
+  if (subdir === "default") return "";
+  return subdir.replace(/_([0-9a-f]{2})/gi, (_m, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+}
+
+function isAccountAuxDb(dbName: string, did: string): boolean {
+  if (did === "" || dbName === `pol-data:${did}:health` || dbName.startsWith(`${POD_DEVICE_DATA}:`)) return false;
+  return dbName === `pol-files:${did}` || dbName === `pol-data:${did}` || dbName.startsWith(`pol-data:${did}:`);
+}
+
+/** Directory handle shape used when enumerating and removing OPFS subdirectories during account purge. */
+export interface OpfsPurgeDirHandle {
+  removeEntry(name: string, options: { recursive: boolean }): Promise<void>;
+  entries?(): AsyncIterable<[string, unknown]>;
 }
 
 /** The parts of the browser the OPFS removal uses, given by a test. */
@@ -34,7 +55,7 @@ export interface OpfsPurgeEnv {
     | undefined;
   readonly getDirectory?:
     | (() => Promise<{
-        getDirectoryHandle(name: string): Promise<{ removeEntry(name: string, options: { recursive: boolean }): Promise<void> }>;
+        getDirectoryHandle(name: string): Promise<OpfsPurgeDirHandle>;
       }>)
     | undefined;
   /** How long to wait for a page that has the account's records open to let them go. */
@@ -326,11 +347,54 @@ export async function migrateHealthToDevice(
   } catch {}
 }
 
+async function purgeOpfsAccountAux(did: string, env: OpfsPurgeEnv = {}): Promise<void> {
+  const storage = globalThis.navigator?.storage;
+  const getDir = env.getDirectory ?? (typeof storage?.getDirectory === "function" ? () => storage.getDirectory() : undefined);
+  if (!getDir || did === "") return;
+  let auxRoot: OpfsPurgeDirHandle;
+  let auxNames: string[] = [];
+  try {
+    const root = await getDir();
+    auxRoot = await root.getDirectoryHandle(OPFS_AUX_ROOT);
+    if (typeof auxRoot.entries === "function") {
+      for await (const [subdir] of auxRoot.entries()) {
+        const dbName = decodeOpfsSubdir(subdir);
+        if (isAccountAuxDb(dbName, did)) auxNames.push(dbName);
+      }
+    } else {
+      auxNames = [`pol-files:${did}`, `pol-data:${did}`, `pol-data:${did}:personal`];
+    }
+  } catch {
+    return;
+  }
+  const locks = env.locks ?? globalThis.navigator?.locks;
+  const waitMs = env.waitMs ?? 5_000;
+  await Promise.all(
+    auxNames.map(async (dbName) => {
+      const remove = async (): Promise<void> => {
+        try {
+          await auxRoot.removeEntry(opfsSubdir(dbName), { recursive: true });
+        } catch {}
+      };
+      if (!locks) return remove();
+      const gaveUp = new AbortController();
+      const timer = setTimeout(() => gaveUp.abort(), waitMs);
+      try {
+        await locks.request(`pol-opfs-lock:${dbName}`, { signal: gaveUp.signal }, remove);
+      } catch {
+        await remove();
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+}
+
 /** Reads the active account's DID before `boot`, migrating any single-account keyring and storage in place. */
 export async function activeAccount(
-  options: { readonly storage?: WebStorage | undefined; readonly idb?: IDBFactory | undefined } = {},
+  options: { readonly storage?: WebStorage | undefined; readonly idb?: IDBFactory | undefined; readonly kv?: KeyringKv | undefined } = {},
 ): Promise<string | undefined> {
-  const keys = keysHere(options.idb);
+  const keys = options.kv ? keysHere(options.kv) : keysHere(options.idb);
   const held = await keys.load().catch(() => undefined);
   if (held?.did) {
     migrateAccountStorage(held.did, options.storage);
@@ -365,4 +429,5 @@ export async function purgeAccountStorage(
 ): Promise<void> {
   await purgePodStorage(did, options);
   await purgeOpfsAccountRecords(did, options.opfs);
+  await purgeOpfsAccountAux(did, options.opfs);
 }
