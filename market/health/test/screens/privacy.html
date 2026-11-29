@@ -130,6 +130,12 @@
 <li>
 <p>清除浏览器数据、换设备或换浏览器后，数据会丢失。请定期在「备份与换设备」里导出备份。</p>
 </li>
+<li>
+<p>电脑和手机版（macOS、Windows、Linux、Android、iOS）把数据加密保存在本机的一个文件里，不上传云端。钥匙放在系统的钥匙串里（电脑上也可以改用你设的口令），只留在这台设备上。</p>
+</li>
+<li>
+<p>手机版的数据不进 iCloud 或 Google 备份，换机迁移时也不会被带走。备份是你自己导出的文件，用你设的口令加密。</p>
+</li>
 </ul>
 </section>
 <section aria-label="隐私保护">
@@ -139,27 +145,75 @@
 <p>PhysiMind 非常重视你的隐私。</p>
 </li>
 <li>
-<p>化验单识别完全在本机完成，照片不会上传。首次使用需下载识别模型。</p>
+<p>化验单识别完全在本机完成，照片不会上传。首次使用需从 Hugging Face 和 GitHub 下载识别模型。</p>
+</li>
+<li>
+<p>扫码时相机只用来读码，不保存画面。</p>
+</li>
+</ul>
+</section>
+<section aria-label="Apple 健康与 Health Connect">
+<h3 class="h-sect">Apple 健康与 Health Connect</h3>
+<ul class="h-rows">
+<li>
+<p>只在手机版上，并且要你自己开启。</p>
+</li>
+<li>
+<p>只有你在自己的一台设备上连接以后才会读取。读到的数据和你的其他数据放在一起，同样加密保存。</p>
+</li>
+<li>
+<p>检测室测出的身体成分会写回：体重、身高、BMI、体脂率、去脂体重和腰围（Health Connect 没有 BMI 和腰围两项）。</p>
+</li>
+<li>
+<p>断开连接后不会再读写数据；已经读入和写出的数据会保留。要撤销权限，请到系统的「设置」里操作。</p>
+</li>
+<li>
+<p>这些数据不会用于广告或出售，只按本页写的方式共享。</p>
+</li>
+</ul>
+</section>
+<section aria-label="AI 助手">
+<h3 class="h-sect">AI 助手</h3>
+<ul class="h-rows">
+<li>
+<p>电脑版提供 MCP 服务：AI 助手只能在你允许的范围内读取健康数据，每次读取都有记录。</p>
+</li>
+<li>
+<p>来自 Apple 健康或 Health Connect 的数据，以及由它算出来的结果，除非你在授权时单独勾选，AI 助手都看不到。</p>
+</li>
+</ul>
+</section>
+<section aria-label="设备之间">
+<h3 class="h-sect">设备之间</h3>
+<ul class="h-rows">
+<li>
+<p>连接新设备时，用扫码把账户交给新设备。</p>
+</li>
+<li>
+<p>同一个局域网里的设备之间直接加密同步；服务器只转发加密过、它自己打不开的连接信号。</p>
+</li>
+</ul>
+</section>
+<section aria-label="经过服务器的内容">
+<h3 class="h-sect">经过服务器的内容</h3>
+<ul class="h-rows">
+<li>
+<p>第一次显示身份码时，服务器会登记你账户的收件公钥，检测结果就是用它加密的。</p>
 </li>
 <li>
 <p>检测室的结果加密传送（部分 PDF 文件虽然未加密，但也通过随机的文件名让外部用户无法获取），只有你的设备能打开。检测室会记录你使用过的设备和日期，供工作人员查看。</p>
 </li>
 <li>
-<p>连接 WHOOP 后，同步的数据经服务器转发，不会保存。</p>
-</li>
-<li>
 <p>用 VALD ForceDecks 检测时，VALD 的云端会收到你的出生年月（记为当月 1 日）、性别和一个随机编号，不含姓名。检测时屏幕上显示的名字是建档时间加 4 位随机字符，例如 20261124200002 K7Q2。</p>
 </li>
-</ul>
-</section>
-<section aria-label="后续版本">
-<h3 class="h-sect">后续版本</h3>
-<ul class="h-rows">
 <li>
-<p>后续会推出 macOS、Windows、Android 和 iOS 版。</p>
+<p>连接 WHOOP 后，同步的数据经服务器转发，不会保存。在手机上连接时，登录完会经本站的一个页面回到 App。</p>
 </li>
 <li>
-<p>这些版本会提供 MCP 服务：AI 助手只能在你审核并允许的权限内读取健康数据。</p>
+<p>Android 版只在你点「检查更新」时向 GitHub 查询最新版本，不发送任何关于你的信息。</p>
+</li>
+<li>
+<p>除此之外，不会发送任何数据。</p>
 </li>
 </ul>
 </section>

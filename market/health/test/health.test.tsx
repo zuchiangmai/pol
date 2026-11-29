@@ -323,7 +323,7 @@ test("an Apple import finished from the getting-started card shows its result: t
       await rpc.enterManual({
         entries: [{ metric: "loinc:29463-7", value: 70, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
       });
-      return { written: 1, added: 1, rejected: {}, records: 1, skipped: 0, broken: 0, sources: 1 } as T;
+      return { written: 1, added: 1, rejected: {}, records: 1, skipped: 0, broken: 0, own: 0, sources: 1 } as T;
     },
   };
   const live = { ...liveOf(deps), useApple: hookOf(apple) };
@@ -614,6 +614,9 @@ test("隐私说明 says where the data lives and to back it up, and goes back to
   // Lab-report photos and WHOOP work again through V0.2's backend: the page says how each treats the data.
   expect(page.textContent).toContain("化验单识别完全在本机完成");
   expect(page.textContent).toContain("WHOOP");
+  expect(page.textContent).not.toContain("后续会推出");
+  expect(page.textContent).toContain("这些数据不会用于广告或出售，只按本页写的方式共享。");
+  expect(page.textContent).toContain("除此之外，不会发送任何数据。");
   act(() => (page.querySelector(".h-top .h-back") as HTMLButtonElement).click());
   expect(went).toContain("health/more");
 });

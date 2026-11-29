@@ -56,6 +56,8 @@ export interface AppleImportResult {
   records: number;
   skipped: number;
   broken: number;
+  /** Records the native client wrote into Apple Health (source PhysiMind), not imported */
+  own: number;
   sources: number;
 }
 
@@ -410,7 +412,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       const main = mainXml(entries);
       if (!main) throw new HealthDbError("not_apple");
       const imports = new Map<string, number>();
-      const result: AppleImportResult = { written: 0, added: 0, rejected: {}, records: 0, skipped: 0, broken: 0, sources: 0 };
+      const result: AppleImportResult = { written: 0, added: 0, rejected: {}, records: 0, skipped: 0, broken: 0, own: 0, sources: 0 };
       const rows = () => Number((db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0] as { n: number }).n);
       const before = rows();
       const put = (rows: AppleRow[]) => {
@@ -460,6 +462,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       result.records = st.records;
       result.skipped = Object.values(st.skippedTypes).reduce((x, y) => x + y, 0);
       result.broken = st.broken;
+      result.own = st.own;
       result.sources = imports.size;
       return result;
     },

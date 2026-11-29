@@ -629,3 +629,36 @@ describe("PR #531 审查的小问题", () => {
     expect(imports()).toBe(before);
   });
 });
+
+describe("own source (the native client's lab results in Apple Health)", () => {
+  it("skips every record whose source is exactly PhysiMind after decode and trim, counts it as own, and imports Health, 健康 and other names as before", () => {
+    const at = { startDate: "2026-11-18 07:00:00 +0800", endDate: "2026-11-18 07:00:00 +0800" };
+    const { out, stats } = parse([
+      rec("HKQuantityTypeIdentifierBodyMass", { sourceName: "PhysiMind", unit: "kg", ...at, value: "70" }),
+      rec("HKQuantityTypeIdentifierBodyMass", { sourceName: "  PhysiMind ", unit: "kg", ...at, value: "71" }),
+      rec("HKQuantityTypeIdentifierDietaryProtein", { sourceName: "PhysiMind", unit: "g", ...at, value: "10" }),
+      rec("HKQuantityTypeIdentifierBodyMass", {
+        sourceName: "PhysiMind",
+        unit: "kg",
+        startDate: "garbage",
+        endDate: "garbage",
+        value: "70",
+      }),
+      rec("HKCategoryTypeIdentifierSleepAnalysis", {
+        sourceName: "PhysiMind",
+        startDate: "2026-11-18 01:00:00 +0800",
+        endDate: "2026-11-18 02:00:00 +0800",
+        value: "HKCategoryValueSleepAnalysisAsleepDeep",
+      }),
+      rec("HKQuantityTypeIdentifierBodyMass", { sourceName: "Health", unit: "kg", ...at, value: "72" }),
+      rec("HKQuantityTypeIdentifierBodyMass", { sourceName: "健康", unit: "kg", ...at, value: "73" }),
+      rec("HKQuantityTypeIdentifierBodyMass", { sourceName: "PhysiMind Lab", unit: "kg", ...at, value: "74" }),
+    ]);
+    expect(out.map((r) => [r.source, r.value])).toEqual([
+      ["Health", 72],
+      ["健康", 73],
+      ["PhysiMind Lab", 74],
+    ]);
+    expect(stats).toEqual({ records: 8, mapped: 3, skippedTypes: {}, broken: 0, own: 5 });
+  });
+});

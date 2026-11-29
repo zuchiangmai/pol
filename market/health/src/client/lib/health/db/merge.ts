@@ -30,7 +30,10 @@ const SHA = /^[0-9a-f]{64}$/;
 const IN_TIME = `o.start_ms BETWEEN 0 AND ${MAX_TIME_MS} AND (o.end_ms IS NULL OR o.end_ms BETWEEN 0 AND ${MAX_TIME_MS})`;
 const ROW_SHAPE = `${IN_TIME} AND typeof(o.tz_min) = 'integer' AND o.tz_min BETWEEN -840 AND 840 AND (o.end_ms IS NULL OR o.end_ms >= o.start_ms)`;
 const SAFE = Number.MAX_SAFE_INTEGER;
-const NUMBER_OK = `((typeof(o.value) = 'integer' AND o.value BETWEEN -${SAFE} AND ${SAFE}) OR (typeof(o.value) = 'real' AND o.value BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308 AND NOT (o.value = round(o.value) AND abs(o.value) > ${SAFE})))`;
+const numberOk = (v: string) =>
+  `((typeof(${v}) = 'integer' AND ${v} BETWEEN -${SAFE} AND ${SAFE}) OR (typeof(${v}) = 'real' AND ${v} BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308 AND NOT (${v} = round(${v}) AND abs(${v}) > ${SAFE})))`;
+const NUMBER_OK = numberOk("o.value");
+const CORRECTION_OK = `coalesce(c.value IS NULL OR (lm.agg = 'none' AND typeof(c.value) = 'text') OR (lm.agg NOT IN ('none', 'interval') AND ${numberOk("c.value")}), 0)`;
 const valueOk = (agg: string) =>
   `CASE ${agg} WHEN 'interval' THEN o.end_ms IS NOT NULL AND o.end_ms > o.start_ms AND o.value IS NULL WHEN 'none' THEN typeof(o.value) = 'text' AND length(o.value) > 0 WHEN 'level' THEN o.value IS NULL OR ${NUMBER_OK} ELSE ${NUMBER_OK} END`;
 const rowOk = (agg: string) => `(coalesce(${ROW_SHAPE}, 0) AND coalesce(${valueOk(agg)}, 0))`;
@@ -187,7 +190,7 @@ export interface MergeReport {
   refusedCorrections: number;
   /** pol: reviews still pending here that the other side has confirmed, now confirmed here too (R2) */
   confirmedReviews: number;
-  /** Rows skipped for a time, offset or value the writers would refuse (R13, R14), and corrections skipped for a time outside 0..=MAX_TIME_MS */
+  /** Rows skipped for a time, offset or value the writers would refuse (R13, R14), and corrections skipped for a time outside 0..=MAX_TIME_MS or a value putCorrection would refuse (R15) */
   refusedRows: number;
 }
 
@@ -575,7 +578,9 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
           `SELECT (SELECT count(*) FROM ${P}.observation o JOIN merge_import mi ON mi.p = o.import_id
                     LEFT JOIN merge_metric mm ON mm.p = o.metric_id LEFT JOIN metric lm ON lm.id = mm.l
                     WHERE NOT coalesce(${ROW_SHAPE}, 0) OR (lm.agg IS NOT NULL AND NOT coalesce(${valueOk("lm.agg")}, 0)))
-                + (SELECT count(*) FROM ${P}.correction WHERE start_ms NOT BETWEEN 0 AND ?) AS n`,
+                + (SELECT count(*) FROM ${P}.correction c
+                    LEFT JOIN merge_metric mm ON mm.p = c.metric_id LEFT JOIN metric lm ON lm.id = mm.l
+                    WHERE c.start_ms NOT BETWEEN 0 AND ? OR (lm.agg IS NOT NULL AND NOT ${CORRECTION_OK})) AS n`,
           [MAX_TIME_MS],
         )[0] as { n: number }
       ).n,
@@ -654,7 +659,8 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
          FROM ${P}.correction c
          JOIN merge_metric mm ON mm.p = c.metric_id
          JOIN merge_source ms ON ms.p = c.source_id
-        WHERE c.at <= CAST(? AS INTEGER) AND c.start_ms BETWEEN 0 AND ${MAX_TIME_MS}
+         JOIN metric lm ON lm.id = mm.l
+        WHERE c.at <= CAST(? AS INTEGER) AND c.start_ms BETWEEN 0 AND ${MAX_TIME_MS} AND ${CORRECTION_OK}
        ON CONFLICT (metric_id, source_id, start_ms) DO UPDATE SET at = excluded.at, value = excluded.value WHERE ${CORRECTION_WINS}`,
       [maxAt],
     );

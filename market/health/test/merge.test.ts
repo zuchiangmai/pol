@@ -567,6 +567,35 @@ describe("merging two devices, again and again", () => {
     expect(weight(a)).toEqual([[AT, 70]]);
   });
 
+  it("R15: merged corrections whose value putCorrection would refuse are skipped and counted, so two INTEGER 9e18 on one day no longer overflow the daily sum", () => {
+    const a = device("a");
+    const b = device("b");
+    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null);
+    write(
+      b.db,
+      importId,
+      [0, 1, 2, 3].map((i) => ({ metric: WEIGHT, start_ms: AT + i, end_ms: null, tz_min: TZ, value: 70, unit: "kg" })),
+    );
+    finish(b.db, importId, { now: NOW });
+    const fix = (start_ms: number, value: string) =>
+      b.db.exec(
+        `INSERT INTO correction (metric_id, source_id, start_ms, at, value) SELECT metric_id, source_id, ?, 1, ${value} FROM observation LIMIT 1`,
+        [start_ms],
+      );
+    fix(AT, "58");
+    fix(AT + 1, "9000000000000000000");
+    fix(AT + 2, "9000000000000000000");
+    fix(AT + 3, "'high'");
+    expect(merge(a, b).refusedRows).toBe(3);
+    expect(weight(a)).toEqual([
+      [AT, 58],
+      [AT + 1, 70],
+      [AT + 2, 70],
+      [AT + 3, 70],
+    ]);
+    expect(a.db.all("SELECT value FROM correction")).toEqual([{ value: 58 }]);
+  });
+
   it("a file whose objects aren't exactly the schema's, or that is damaged, is refused before anything is merged", () => {
     const b = device("b");
     b.h.enterManual({ entries: [entry(70)] });

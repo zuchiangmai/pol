@@ -140,6 +140,7 @@ const ATTR = / (\w+)="([^"]*)"/g;
 const SLOT = 15 * 60_000;
 /** 攒够这么多行交一次 */
 const BATCH = 5_000;
+const OWN_SOURCE = "PhysiMind";
 
 export interface AppleStats {
   /** 看到的 <Record> 条数 */
@@ -150,6 +151,8 @@ export interface AppleStats {
   skippedTypes: Record<string, number>;
   /** 时间、数值坏了的条数 */
   broken: number;
+  /** Records whose source is exactly PhysiMind: the native client wrote them into Apple Health from results already here, so they are not imported */
+  own: number;
 }
 
 export function createAppleParser(o: { onRows(rows: AppleRow[]): void }) {
@@ -163,7 +166,7 @@ export function createAppleParser(o: { onRows(rows: AppleRow[]): void }) {
     string,
     { source: string; metric: string; unit: string; tz: number; v: Map<number, number>; tzs: Map<number, number> }
   >();
-  const stats: AppleStats = { records: 0, mapped: 0, skippedTypes: {}, broken: 0 };
+  const stats: AppleStats = { records: 0, mapped: 0, skippedTypes: {}, broken: 0, own: 0 };
   /* 名字是从大块文字里切出来的：直接拿来当 Map 的键，会把整块文字一直留在内存里，所以复制一份 */
   const own = (s: string): string => (s.length < 64 ? ` ${s}`.slice(1) : (JSON.parse(JSON.stringify(s)) as string));
   const sources = new Map<string, string>();
@@ -199,6 +202,8 @@ export function createAppleParser(o: { onRows(rows: AppleRow[]): void }) {
     stats.records++;
     const a: Record<string, string> = {};
     for (const m of l.slice(i).matchAll(ATTR)) a[m[1] as string] = m[2] as string;
+    const source = sourceOf(a.sourceName ?? "");
+    if (source === OWN_SOURCE) return void stats.own++;
     const type = a.type ?? "";
     const start = appleTime(a.startDate);
     const end = appleTime(a.endDate);
@@ -207,7 +212,7 @@ export function createAppleParser(o: { onRows(rows: AppleRow[]): void }) {
       if (!metric) return skip(`${type}/${a.value}`);
       if (!start || !end || end.ms <= start.ms) return void stats.broken++;
       stats.mapped++;
-      return emit({ source: sourceOf(a.sourceName ?? ""), metric, start_ms: start.ms, end_ms: end.ms, tz_min: start.tz, value: null });
+      return emit({ source, metric, start_ms: start.ms, end_ms: end.ms, tz_min: start.tz, value: null });
     }
     const map = MAP[type];
     if (!map) return skip(type);
@@ -217,7 +222,6 @@ export function createAppleParser(o: { onRows(rows: AppleRow[]): void }) {
     /* 0.29 × 100 = 28.999999999999996：去掉浮点尾巴 */
     if (unit === "%") value = Number((value * 100).toPrecision(12));
     stats.mapped++;
-    const source = sourceOf(a.sourceName ?? "");
     if (map.kind === "instant") return emit({ source, metric: map.metric, start_ms: start.ms, tz_min: start.tz, value, unit });
     /* 累计量：换成目录单位，按（来源、15 分钟段）相加 */
     const v = toCanonical({ code: map.metric, unit: map.unit as string }, value, unit);

@@ -2045,6 +2045,90 @@
   {
    "s": "PhysiMind",
    "en": "PhysiMind"
+  },
+  {
+   "s": "电脑和手机版（macOS、Windows、Linux、Android、iOS）把数据加密保存在本机的一个文件里，不上传云端。钥匙放在系统的钥匙串里（电脑上也可以改用你设的口令），只留在这台设备上。",
+   "en": "The computer and phone apps (macOS, Windows, Linux, Android, iOS) keep your data encrypted in a single file on the device, with nothing uploaded to the cloud. Its key is kept in the system’s keychain (or, on a computer, a passphrase you set) and stays on the device."
+  },
+  {
+   "s": "手机版的数据不进 iCloud 或 Google 备份，换机迁移时也不会被带走。备份是你自己导出的文件，用你设的口令加密。",
+   "en": "On phones, your data is kept out of iCloud and Google backups and isn’t moved when you transfer to a new phone. Backups are files you export yourself, encrypted with a passphrase you set."
+  },
+  {
+   "s": "化验单识别完全在本机完成，照片不会上传。首次使用需从 Hugging Face 和 GitHub 下载识别模型。",
+   "en": "Lab reports are read entirely on your device, and photos are never uploaded. The first time, the recognition models are downloaded from Hugging Face and GitHub."
+  },
+  {
+   "s": "扫码时相机只用来读码，不保存画面。",
+   "en": "When you scan a code, the camera is used only to read it. No picture is kept."
+  },
+  {
+   "s": "Apple 健康与 Health Connect",
+   "en": "Apple Health and Health Connect"
+  },
+  {
+   "s": "只在手机版上，并且要你自己开启。",
+   "en": "On the phone apps only, and only if you turn it on."
+  },
+  {
+   "s": "只有你在自己的一台设备上连接以后才会读取。读到的数据和你的其他数据放在一起，同样加密保存。",
+   "en": "Data is read only after you connect it on one of your devices. What’s read is kept with your other data, encrypted the same way."
+  },
+  {
+   "s": "检测室测出的身体成分会写回：体重、身高、BMI、体脂率、去脂体重和腰围（Health Connect 没有 BMI 和腰围两项）。",
+   "en": "Body composition measured in the testing room is written back: weight, height, BMI, body fat percentage, lean body mass and waist circumference (Health Connect has no BMI or waist circumference)."
+  },
+  {
+   "s": "断开连接后不会再读写数据；已经读入和写出的数据会保留。要撤销权限，请到系统的「设置」里操作。",
+   "en": "After you disconnect, no more data is read or written. Data already read in or written out stays. To revoke access, go to the system’s Settings."
+  },
+  {
+   "s": "这些数据不会用于广告或出售，只按本页写的方式共享。",
+   "en": "This data is never used for advertising or sold, and is shared only as described on this page."
+  },
+  {
+   "s": "AI 助手",
+   "en": "AI Assistants"
+  },
+  {
+   "s": "电脑版提供 MCP 服务：AI 助手只能在你允许的范围内读取健康数据，每次读取都有记录。",
+   "en": "The computer apps offer an MCP service: AI assistants can read health data only within what you allow, and every read is recorded."
+  },
+  {
+   "s": "来自 Apple 健康或 Health Connect 的数据，以及由它算出来的结果，除非你在授权时单独勾选，AI 助手都看不到。",
+   "en": "Data from Apple Health or Health Connect, and results worked out from it, stay hidden from AI assistants unless you choose to include them when you grant access."
+  },
+  {
+   "s": "设备之间",
+   "en": "Between Devices"
+  },
+  {
+   "s": "连接新设备时，用扫码把账户交给新设备。",
+   "en": "To connect a new device, you hand your account over to it by scanning a code."
+  },
+  {
+   "s": "同一个局域网里的设备之间直接加密同步；服务器只转发加密过、它自己打不开的连接信号。",
+   "en": "Devices on the same local network sync directly and encrypted. The server only passes along encrypted connection signals it can’t open."
+  },
+  {
+   "s": "经过服务器的内容",
+   "en": "What Passes Through the Server"
+  },
+  {
+   "s": "第一次显示身份码时，服务器会登记你账户的收件公钥，检测结果就是用它加密的。",
+   "en": "The first time your identity code is shown, the server registers your account’s receiving public key, the key your test results are encrypted with."
+  },
+  {
+   "s": "连接 WHOOP 后，同步的数据经服务器转发，不会保存。在手机上连接时，登录完会经本站的一个页面回到 App。",
+   "en": "After you connect WHOOP, synced data passes through the server and isn’t kept. On a phone, after you sign in, a page on this site takes you back to the app."
+  },
+  {
+   "s": "Android 版只在你点「检查更新」时向 GitHub 查询最新版本，不发送任何关于你的信息。",
+   "en": "The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."
+  },
+  {
+   "s": "除此之外，不会发送任何数据。",
+   "en": "Nothing else is sent."
   }
  ],
  "hall": [

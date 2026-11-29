@@ -290,7 +290,7 @@ function mergeFile(db: NodeDb, file: string): void {
   }
 }
 
-const OWN_CASES = ["01-r1-equal-uid.json", "23-r14-row-checks.json"];
+const OWN_CASES = ["01-r1-equal-uid.json", "23-r14-row-checks.json", "24-r15-correction-values.json"];
 
 const files = readdirSync(HERE)
   .filter((f) => f.endsWith(".json") && f !== "units.json")
