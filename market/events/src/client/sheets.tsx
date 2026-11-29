@@ -133,7 +133,7 @@ function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode 
   );
 }
 
-const APP_LINK = /^\/(events|poap|live|archive|passport|kiln|agora|garden|friends|embassy|clock|tape|health)(\/[^\s]*)?$/;
+const APP_LINK = /^\/(events|poap|live|archive|passport|kiln|agora|garden|friends|embassy|clock|zutalk|health)(\/[^\s]*)?$/;
 const TICKET = "os:ticket:";
 function Scan({ k, close }: Props): ReactNode {
   const { t } = k;

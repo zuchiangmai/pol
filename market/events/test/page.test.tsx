@@ -731,8 +731,16 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000, live: true, checkin: "host" });
   const day = await open(`${READING}/manage`, [liveEv], {
     now,
-    renderSlot: (name, owner) =>
-      name === "events.materials" ? <div data-slot={(owner as { variant?: string }).variant}>本场素材</div> : null,
+    renderSlot: (name, owner) => {
+      if (name === "events.materials") return <div data-slot={(owner as { variant?: string }).variant}>本场素材</div>;
+      if (name === "events.record")
+        return (
+          <a href="/zutalk" data-record={(owner as { sub?: string }).sub}>
+            ZuTalk
+          </a>
+        );
+      return null;
+    },
   });
   const dayTabs = [...day.box.querySelectorAll(".ev-manage .ev-tabs a")];
   expect(dayTabs.map((a) => [a.textContent?.trim(), a.getAttribute("aria-selected")])).toEqual([
@@ -745,7 +753,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   expect(day.box.querySelector(".ev-live-dot")).not.toBeNull();
   expect(day.box.querySelector('[data-slot="manage"]')?.textContent).toBe("本场素材");
   expect(day.box.querySelector('.ev-live-tab a[href$="/checkin?from=manage"]')).not.toBeNull();
-  expect(day.box.querySelector(`.ev-live-tab a[href="/tape/${READING}"]`)?.textContent).toContain("录制");
+  expect(day.box.querySelector(`.ev-live-tab a[href="/zutalk"][data-record="${READING}"]`)?.textContent).toContain("ZuTalk");
 
   await day.at(`${READING}/manage/overview`);
   await settle();

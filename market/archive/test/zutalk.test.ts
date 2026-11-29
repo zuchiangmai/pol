@@ -77,10 +77,9 @@ test("ZuTalk's take and note have the shapes the archive reads, and its files re
   expect(readTranslation(thai)?.segs.map((s) => s.text)).toEqual(["สวัสดี", "ขอบคุณ"]);
 });
 
-test("a recording handed in from ZuTalk is on its event's page in the archive and plays with its parts and sentences", async () => {
+test("a standalone tape/take handed in from ZuTalk lands on its event's page without a companion arc/item", async () => {
   const { device, api, settle } = open();
   device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, at: now - 50_000, body: take });
-  device.seed(ADA, { type: "arc/item", key: `tape-${KEY}`, to: CITY, at: now - 49_999, body: note });
   const world = await settle();
 
   const ref = `${ADA}~${KEY}`;
@@ -91,11 +90,37 @@ test("a recording handed in from ZuTalk is on its event's page in the archive an
     [1, 300_000, 4000, "audio/wav"],
   ]);
 
-  const block = world.blocks.get(idOf(`${ADA}~tape-${KEY}`));
+  const blockId = idOf(`${ADA}~tape-${KEY}`);
+  const block = world.blocks.get(blockId);
   expect(block?.kind).toBe("audio");
+  expect(block?.title).toBe("Quarterly review");
   expect(block?.take).toBe(tape?.id);
   expect(block?.dur).toBe(tape?.dur);
-  expect(world.chans.get(idOf(EVENT_REF))?.list.some((c) => c.block === block?.id)).toBe(true);
+  expect(world.chans.get(idOf(EVENT_REF))?.list.filter((c) => c.block === block?.id)).toHaveLength(1);
+
+  await api.loadTapes?.([ref]);
+  const loaded = api.sources.archive.getSnapshot().tapes.get(ref);
+  expect(loaded?.segs.map((s) => s.text)).toEqual(["Hello", "Thanks"]);
+  expect(loaded?.langs.get("th")?.get(1000)?.text).toBe("ขอบคุณ");
+
+  await api.edit("b", blockId, "title", "Q4 Review");
+  const renamed = await settle();
+  expect(renamed.blocks.get(blockId)?.title).toBe("Q4 Review");
+});
+
+test("a legacy tape/take paired with an explicit arc/item renders once with no duplicate block", async () => {
+  const { device, api, settle } = open();
+  device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, at: now - 50_000, body: take });
+  device.seed(ADA, { type: "arc/item", key: `tape-${KEY}`, to: CITY, at: now - 49_999, body: note });
+  const world = await settle();
+
+  const ref = `${ADA}~${KEY}`;
+  const tape = world.tapes.get(ref);
+  const block = world.blocks.get(idOf(`${ADA}~tape-${KEY}`));
+  expect(block?.kind).toBe("audio");
+  expect(block?.title).toBe("录音 · Quarterly review");
+  expect(block?.take).toBe(tape?.id);
+  expect(world.chans.get(idOf(EVENT_REF))?.list.filter((c) => c.block === block?.id)).toHaveLength(1);
 
   await api.loadTapes?.([ref]);
   const loaded = api.sources.archive.getSnapshot().tapes.get(ref);

@@ -56,8 +56,9 @@ export interface Records {
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
   /**
-   * 录制's takes (kinds/tape.ts): a take put into the archive as its note (arc/item at tape-<take key>) plays here. A
-   * take is one record and a few files: its transcript and its translations, as read so far, by the file's CID.
+   * Takes (kinds/tape.ts): a standalone take with an event ref projects directly onto its event as an audio block;
+   * legacy takes paired with an explicit `arc/item` at `tape-<take key>` stay supported with no duplicate block.
+   * Each take is one record plus content-addressed files for its audio parts, transcript, and translations.
    */
   readonly tapes?: {
     readonly takes: readonly Take[];
@@ -302,7 +303,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       ...(item.archived === true ? { archived: true } : {}),
     };
   };
+  const here = how.here ?? ((ref: string) => ref);
   const fromOf: [Block, readonly string[]][] = [];
+  const boundTakes = new Set<string>();
   for (const item of r.items) {
     const b = common(item, item.body.kind === "link" ? "link" : "text");
     if (item.body.kind === "link") {
@@ -319,17 +322,54 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       }
     } else {
       b.body = item.body.text ?? "";
-      const take = item.key.startsWith("tape-")
-        ? tapes.get((how.here ?? ((x: string) => x))(`${item.by}~${item.key.slice(5)}`))
-        : undefined;
+      const take = item.key.startsWith("tape-") ? tapes.get(here(`${item.by}~${item.key.slice(5)}`)) : undefined;
       if (take) {
         b.kind = "audio";
         b.take = take.id;
         b.dur = take.dur;
+        boundTakes.add(take.id);
       }
     }
     blocks.set(b.id, b);
     fromOf.push([b, item.body.from ?? []]);
+  }
+  const standaloneTakes: { readonly take: Take; readonly ref: string }[] = [];
+  for (const take of r.tapes?.takes ?? []) {
+    const takeRef = refOf(take);
+    const tape = tapes.get(takeRef);
+    if (!tape || boundTakes.has(tape.id) || tape.event === "") continue;
+    const synthRef = `${take.by}~tape-${take.key}`;
+    if (byRef.has(synthRef)) continue;
+    const id = idOf(synthRef);
+    byRef.set(synthRef, id);
+    blocks.set(id, {
+      id,
+      ref: synthRef,
+      by: take.by,
+      at: take.at,
+      kind: "audio",
+      title: take.body.title.trim() || "录音",
+      body: "",
+      url: "",
+      pic: "",
+      picType: "",
+      desc: "",
+      site: "",
+      w: 0,
+      h: 0,
+      ups: 0,
+      done: false,
+      take: tape.id,
+      dur: tape.dur,
+      from: [],
+      in: [],
+      state: "open",
+      private: false,
+      sharer: { by: take.by },
+      pending: take.pending,
+      ...(take.archived === true ? { archived: true } : {}),
+    });
+    standaloneTakes.push({ take, ref: synthRef });
   }
   for (const item of r.files) {
     const b = common(item, item.body.kind);
@@ -397,7 +437,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     readonly kept?: boolean;
     readonly named?: boolean;
   };
-  const here = how.here ?? ((ref: string) => ref);
   const placings: Placing[] = [];
   const origins = new Map<Block, string>();
   for (const c of r.connects)
@@ -413,6 +452,20 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         off: false,
         named: true,
         ...(item.archived === true ? { kept: true } : {}),
+      });
+  }
+  for (const { take, ref: synthRef } of standaloneTakes) {
+    const eventRef = here(take.body.event);
+    if (eventRef !== "")
+      placings.push({
+        chan: eventRef,
+        to: synthRef,
+        by: take.by,
+        at: take.at,
+        cid: take.cid,
+        off: false,
+        named: true,
+        ...(take.archived === true ? { kept: true } : {}),
       });
   }
   for (const p of placings.sort(byTime)) {

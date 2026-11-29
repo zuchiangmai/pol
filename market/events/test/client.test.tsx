@@ -29,7 +29,16 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-const PLACES = ["events.live", "events.says", "events.materials", "events.poap", "events.curate", "events.out", "events.new"];
+const PLACES = [
+  "events.live",
+  "events.says",
+  "events.materials",
+  "events.poap",
+  "events.record",
+  "events.curate",
+  "events.out",
+  "events.new",
+];
 
 function modelOf(): EventsModel {
   const snap: EventsSnap = {

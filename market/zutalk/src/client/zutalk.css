@@ -75,6 +75,11 @@
 .zt-ask .zt-off { margin-inline-start: auto; }
 .zt-ask button:last-child { padding: 4px 10px; border-radius: 8px; }
 .zt-empty { margin: 8px 0; text-align: center; color: var(--muted); }
+.zt-rec-i { color: #1F5C44; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .zt-rec-i { color: #56B88C; }
+}
+:root[data-theme="dark"] .zt-rec-i { color: #56B88C; }
 
 @container app (min-width: 720px) {
   .zt-top { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: stretch; }

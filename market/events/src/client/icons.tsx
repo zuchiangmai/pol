@@ -35,12 +35,6 @@ export const PIN = (
     <circle cx="12" cy="10" r="2.6" />
   </svg>
 );
-export const REC = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="12" r="6" fill="#E5483B" />
-    <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.6" opacity=".45" />
-  </svg>
-);
 export const NEXT = (
   <svg
     viewBox="0 0 24 24"

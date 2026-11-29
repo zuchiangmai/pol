@@ -316,18 +316,6 @@
       "offlineReady": true
     },
     {
-      "id": "tape",
-      "package": "@pol-market/tape",
-      "route": "/tape",
-      "title": "录制",
-      "summary": "录制活动：边录边传，实时转写，可标记重点和拍照",
-      "category": "记录",
-      "audience": ["resident"],
-      "defaultInstalled": false,
-      "bundledClient": true,
-      "offlineReady": true
-    },
-    {
       "id": "zutalk",
       "package": "@pol-market/zutalk",
       "route": "/zutalk",

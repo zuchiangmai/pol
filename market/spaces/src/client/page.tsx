@@ -69,7 +69,6 @@ function ruleLabel(rule: SpaceRule, t: T): string {
 function sourceLabel(from: string, t: T): string {
   if (from === "events") return t("活动");
   if (from === "podcast") return t("播客");
-  if (from === "tape") return t("录制");
   return "";
 }
 

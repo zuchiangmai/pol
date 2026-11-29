@@ -13,6 +13,7 @@ interface EventsPlaces {
   readonly "events.says": { readonly sub: string };
   readonly "events.materials": { readonly sub: string; readonly variant?: "public" | "manage" };
   readonly "events.poap": { readonly sub: string; readonly variant?: "public" | "manage" };
+  readonly "events.record": { readonly sub: string };
   readonly "events.curate": { readonly sub: string };
   readonly "events.out": { readonly sub: string };
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
@@ -27,6 +28,7 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "events.says": { kind: "list"; scope: "root"; owner: EventsPlaces["events.says"] };
     "events.materials": { kind: "list"; scope: "root"; owner: EventsPlaces["events.materials"] };
     "events.poap": { kind: "list"; scope: "root"; owner: EventsPlaces["events.poap"] };
+    "events.record": { kind: "list"; scope: "root"; owner: EventsPlaces["events.record"] };
     "events.curate": { kind: "list"; scope: "root"; owner: EventsPlaces["events.curate"] };
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };

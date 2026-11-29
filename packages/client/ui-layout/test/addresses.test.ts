@@ -43,7 +43,7 @@ const moved = (path: string): string | undefined => {
 
 const HEALTH = "kjgul7cvwd46av3srsqlfwfwoo";
 const EVENTS = "srdsd5yrnb6csixzlocpeb7ghq";
-const TAPE = "duiz6b2m6kyr772nkssslmybr4";
+const CLOCK = appId("pol", "clock");
 const pol = (id: string, name: string): AppAt => ({ id, name, publisher: "pol", byDefault: true });
 const APPS: readonly AppAt[] = [pol(HEALTH, "health"), pol(EVENTS, "events")];
 
@@ -113,11 +113,12 @@ test("V0.2's renamed pages lead to their new names", () => {
 });
 
 test("a V0.2 app that is not on this device waits for it; an address nothing answers is said so", () => {
-  expect(lead("/tape/take#x")).toEqual({ kind: "app", name: "tape", title: "录制" });
+  expect(lead("/clock/now#x")).toEqual({ kind: "app", name: "clock", title: "水钟" });
   expect(lead("/spaces")).toEqual({ kind: "app", name: "spaces", title: "空间" });
   expect(lead("/spaces/mine?day=1#top")).toEqual({ kind: "app", name: "spaces", title: "空间" });
   expect(lead("/post/plan")).toEqual({ kind: "app", name: "post", title: "发布" });
   expect(lead("/podcast/s/x")).toEqual({ kind: "app", name: "podcast", title: "播客" });
+  expect(lead("/tape/take#x")).toEqual({ kind: "none" });
   expect(lead("/sleep/share#x")).toEqual({ kind: "none" });
   expect(lead("/friends")).toEqual({ kind: "none" });
   expect(lead("/hack")).toEqual({ kind: "none" });
@@ -204,16 +205,16 @@ test("of two apps with one short name that nothing tells apart, neither is at th
 
 test("with no apps service there is nothing to install from: an ID's address is left to the app page", () => {
   const without = (address: string): Lead => leadOf(new URL(address, "https://zuchiangmai.com"), drawn, moved, undefined);
-  expect(without(`/app/${TAPE}/x`)).toEqual({ kind: "here" });
+  expect(without(`/app/${CLOCK}/x`)).toEqual({ kind: "here" });
   expect(without("/health/add")).toEqual({ kind: "app", name: "health", title: "PhysiMind" });
 });
 
 test("an uninstalled app's ID address stays at the deep link so it can open on demand with its subpath kept", () => {
   const OTHER = "eeeeeeeeeeeeeeeeeeeeeeeeee";
   const SPACES = appId("pol", "spaces");
-  expect(lead(`/app/${TAPE}`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
-  expect(lead(`/app/${TAPE}/`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
-  expect(lead(`/app/${TAPE}/share/today?from=x#top`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
+  expect(lead(`/app/${CLOCK}`)).toEqual({ kind: "app", name: "clock", title: "水钟", id: CLOCK });
+  expect(lead(`/app/${CLOCK}/`)).toEqual({ kind: "app", name: "clock", title: "水钟", id: CLOCK });
+  expect(lead(`/app/${CLOCK}/share/today?from=x#top`)).toEqual({ kind: "app", name: "clock", title: "水钟", id: CLOCK });
   expect(lead(`/app/${SPACES}/mine`)).toEqual({ kind: "app", name: "spaces", title: "空间", id: SPACES });
   expect(lead(`/app/${OTHER}/post/1?from=x#top`)).toEqual({ kind: "app", name: "", title: "", id: OTHER });
   expect(lead("/app/garden")).toEqual({ kind: "here" });

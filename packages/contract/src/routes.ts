@@ -154,7 +154,6 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["local", "在地传输"],
   ["plaza", "广场"],
   ["sola", "Social Layer"],
-  ["tape", "录制"],
 ]);
 
 /** The apps pol ships at a path of their own (/<name>/…): V0.2's plus pol's own additions in market/. */
