@@ -9,6 +9,7 @@ import { grantedList, grantOf } from "./grant.ts";
 import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { LinkError, type NextStep, sentenceOf, stepOf } from "./link.ts";
 import { idbLockName } from "./record-db.ts";
+import { removeOpfsAuxDir } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";
 
 export type { FileState, KeptFile } from "@pol/contract/files";
@@ -406,8 +407,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
       own: name,
       days: this.config.publicCacheDays ?? PUBLIC_CACHE_DAYS,
       now,
-      held: (other) => [idbLockName(other)],
-      drop: deleteIndexedDb,
+      held: (other) => [`pol-opfs-lock:${other}`, idbLockName(other)],
+      drop: async (other) => {
+        await removeOpfsAuxDir(other);
+        return deleteIndexedDb(other);
+      },
     }).catch((err: unknown) => this.home.logger("files").warn(err));
   }
 

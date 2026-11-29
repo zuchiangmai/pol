@@ -29,7 +29,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { DataSpaceHandle } from "./data.ts";
-import { type DidCacheConfig, deviceResolver, didCacheField } from "./did-cache.ts";
+import { DID_DB, type DidCacheConfig, deviceResolver, didCacheField, openDidStore } from "./did-cache.ts";
 import { removeOpfsRecordDir } from "./idb-migrate.ts";
 import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
@@ -438,7 +438,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.home = ctx;
     this.dev = config.dev;
     this.directory = config.directory;
-    this.resolver = deviceResolver(config);
+    const didStore = openDidStore(config.keep, DID_DB);
+    this.resolver = deviceResolver(config, didStore);
     this.config = {
       opfsStartMs: config.opfsStartMs ?? TUNED.opfsStartMs,
       keepIndexedDbDays: config.keepIndexedDbDays ?? TUNED.keepIndexedDbDays,
@@ -480,6 +481,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         this.m.armedReleaseAt = undefined;
         unwatch?.();
         this.pool.close();
+        didStore?.close();
         void this.chosen.then(
           ({ db }) => db.close(),
           () => undefined,

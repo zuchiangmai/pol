@@ -1,14 +1,17 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
-import type { Identity, SelfKey } from "@pol/contract/identity";
+import type { Identity, KeyringKv, SelfKey } from "@pol/contract/identity";
 import { batch } from "@pol/contract/source";
 import { authorize, bodyCid, type Header, type RecordInput, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
+import { openKeyringKv } from "./opfs-aux.ts";
+import { mayKeepOpfs } from "./opfs-db.ts";
+import { KEYRING_DB } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";
 
-export { type Identity, identityOf } from "@pol/contract/identity";
+export { type Identity, identityOf, type KeyringKv } from "@pol/contract/identity";
 
 declare module "cordis" {
   interface Context {
@@ -16,6 +19,8 @@ declare module "cordis" {
   }
   interface Events {
     "keys/loaded"(did: string): void;
+    "keys/keyring"(): KeyringKv | undefined;
+    "identity/keyring"(): KeyringKv | undefined;
   }
 }
 
@@ -81,6 +86,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   readonly [appSurface] = ["sign"];
   private readonly config: KeyServiceConfig;
   private readonly openVault: (lock: symbol) => KeyVault;
+  private kv: KeyringKv | undefined;
 
   constructor(ctx: Context, config: KeyServiceConfig) {
     super(ctx, "keys");
@@ -90,6 +96,23 @@ export class KeyService extends Service implements AppFacing, AppKeys {
       if (lock !== VAULT_LOCK) throw new KeyError("key vault is sealed");
       return vault;
     };
+    ctx.on("identity/keyring", () => this.keyring());
+    ctx.effect(
+      () => () => {
+        this.kv?.close();
+        this.kv = undefined;
+      },
+      "keys.keyring",
+    );
+  }
+
+  /** Kernel only: the OPFS SQLite `KeyringKv` when this device supports OPFS Workers (or an injected `keys/keyring`). */
+  keyring(): KeyringKv | undefined {
+    const given = this.ctx.bail("keys/keyring");
+    if (given) return given;
+    if (!mayKeepOpfs()) return undefined;
+    this.kv ??= openKeyringKv("auto", KEYRING_DB);
+    return this.kv;
   }
 
   private state(): KeyVault {

@@ -1,30 +1,7 @@
-export interface Held {
-  did: string;
-  /** The 32 bytes of the Ed25519 private key. */
-  secret: Uint8Array;
-  /** The rotation key's 32 secret bytes, on the device that made the identity. */
-  rotation?: { curve: "p256" | "k256"; secret: Uint8Array };
-  /**
-   * When the person first filled the recovery key back on this device. With `rotation` the device keeps its copy
-   * (owner 2026-11-21); without it, a device from before that dropped its copy then. Absent with neither: this
-   * device never held the key (it was logged in from another one).
-   */
-  saved?: number;
-  /** When the person last filled the key back here (recovery.ts nextCheck: when they are asked again). */
-  checked?: number;
-  /** When they pressed 稍后 on being asked to fill it back: not asked again before a week has passed. */
-  later?: number;
-  /** Cached name in the city, so the account switcher can show it offline and while signed out. */
-  name?: string;
-  /** Cached handle (<name>.<domain>), when known. */
-  handle?: string;
-  /** First-city sync anchor DID (`homeCity`) carrying unaddressed personal records (`me/box`). */
-  homeCity?: string;
-  /** Per-city cached display names and handles (`cityDid -> { name?, handle? }`), preventing cross-city overwrites. */
-  profiles?: Readonly<Record<string, { readonly name?: string; readonly handle?: string }>>;
-  /** When this account was last active on this device, for ordering the switcher. */
-  used?: number;
-}
+import { decodeHeld, encodeHeld, type Held, type KeyringKv, mergeHeld, normalizeHeld } from "@pol/contract/identity";
+import { decode, encode } from "@pol/zu";
+
+export type { Held } from "@pol/contract/identity";
 
 const DB = "pol";
 const STORE = "keys";
@@ -34,36 +11,6 @@ const PREFIX = "account:";
 
 const keyOf = (did: string): string => `${PREFIX}${did}`;
 
-const isHeld = (v: unknown): v is Held =>
-  typeof v === "object" &&
-  v !== null &&
-  typeof (v as Held).did === "string" &&
-  (v as Held).did !== "" &&
-  (v as Held).secret instanceof Uint8Array;
-
-function merged(before: Held | undefined, incoming: Held, used: number): Held {
-  if (!before) return { ...incoming, used };
-  const keepRotation = incoming.rotation === undefined && before.rotation !== undefined;
-  const profiles = before.profiles || incoming.profiles ? { ...(before.profiles ?? {}), ...(incoming.profiles ?? {}) } : undefined;
-  const homeCity = incoming.homeCity ?? before.homeCity;
-  return {
-    ...incoming,
-    ...(keepRotation
-      ? {
-          rotation: before.rotation,
-          ...(before.saved === undefined ? {} : { saved: before.saved }),
-          ...(before.checked === undefined ? {} : { checked: before.checked }),
-          ...(before.later === undefined ? {} : { later: before.later }),
-        }
-      : {}),
-    ...(incoming.name !== undefined ? { name: incoming.name } : before.name !== undefined ? { name: before.name } : {}),
-    ...(incoming.handle !== undefined ? { handle: incoming.handle } : before.handle !== undefined ? { handle: before.handle } : {}),
-    ...(homeCity === undefined ? {} : { homeCity }),
-    ...(profiles === undefined ? {} : { profiles }),
-    used,
-  };
-}
-
 function ordered(items: readonly Held[], current: string | undefined): Held[] {
   return [...items].sort((a, b) => {
     if (a.did === current && b.did !== current) return -1;
@@ -71,6 +18,140 @@ function ordered(items: readonly Held[], current: string | undefined): Held[] {
     const diff = (b.used ?? 0) - (a.used ?? 0);
     return diff !== 0 ? diff : a.did < b.did ? -1 : a.did > b.did ? 1 : 0;
   });
+}
+
+function applyNote(
+  before: Held,
+  info: {
+    readonly city?: string;
+    readonly name?: string | null;
+    readonly handle?: string | null;
+    readonly homeCity?: string;
+  },
+): Held {
+  const prevCity = info.city ? before.profiles?.[info.city] : undefined;
+  const nextCity =
+    info.city && ((info.name !== undefined && info.name !== null) || (info.handle !== undefined && info.handle !== null))
+      ? {
+          ...(prevCity ?? {}),
+          ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
+          ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+        }
+      : undefined;
+  return {
+    ...before,
+    ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
+    ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
+    ...(info.homeCity !== undefined ? { homeCity: info.homeCity } : {}),
+    ...(info.city && nextCity ? { profiles: { ...(before.profiles ?? {}), [info.city]: nextCity } } : {}),
+  };
+}
+
+function decodeCurrentDid(bytes: Uint8Array | undefined): string | undefined {
+  if (!bytes) return undefined;
+  try {
+    const val = decode(bytes);
+    return typeof val === "string" && val !== "" ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function keysFromKv(kv: KeyringKv, stamp: () => number): Keys {
+  let chain: Promise<unknown> = Promise.resolve();
+  const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = chain.then(fn, fn);
+    chain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+  const writeBatch = async (puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<void> => {
+    if (kv.batch) {
+      await kv.batch(puts, deletes);
+      return;
+    }
+    for (const k of deletes) await kv.delete(k);
+    for (const [k, v] of puts) await kv.put(k, v);
+  };
+
+  return {
+    load: () =>
+      serialize(async () => {
+        const current = decodeCurrentDid(await kv.get(CURRENT));
+        if (!current) return undefined;
+        const raw = await kv.get(keyOf(current));
+        return raw ? decodeHeld(raw) : undefined;
+      }),
+    get: (did) =>
+      serialize(async () => {
+        const raw = await kv.get(keyOf(did));
+        return raw ? decodeHeld(raw) : undefined;
+      }),
+    list: () =>
+      serialize(async () => {
+        const all = await kv.entries();
+        let current: string | undefined;
+        const out: Held[] = [];
+        for (const [k, v] of all) {
+          if (k === CURRENT) {
+            current = decodeCurrentDid(v);
+          } else if (k.startsWith(PREFIX)) {
+            const held = decodeHeld(v);
+            if (held) out.push(held);
+          }
+        }
+        return ordered(out, current);
+      }),
+    save: (held, activate = true) =>
+      serialize(async () => {
+        const now = stamp();
+        const rawBefore = await kv.get(keyOf(held.did));
+        const prev = rawBefore ? decodeHeld(rawBefore) : undefined;
+        const next = mergeHeld(prev, held, activate ? now : (prev?.used ?? now));
+        const puts: [string, Uint8Array][] = [[keyOf(held.did), encodeHeld(next)]];
+        if (activate) puts.push([CURRENT, encode(held.did)]);
+        await writeBatch(puts, []);
+      }),
+    note: (did, info) =>
+      serialize(async () => {
+        const rawBefore = await kv.get(keyOf(did));
+        const before = rawBefore ? decodeHeld(rawBefore) : undefined;
+        if (!before) return;
+        await kv.put(keyOf(did), encodeHeld(applyNote(before, info)));
+      }),
+    activate: (did) =>
+      serialize(async () => {
+        const rawBefore = await kv.get(keyOf(did));
+        const before = rawBefore ? decodeHeld(rawBefore) : undefined;
+        if (!before) return false;
+        await writeBatch(
+          [
+            [keyOf(did), encodeHeld({ ...before, used: stamp() })],
+            [CURRENT, encode(did)],
+          ],
+          [],
+        );
+        return true;
+      }),
+    deactivate: () =>
+      serialize(async () => {
+        await kv.delete(CURRENT);
+      }),
+    forget: (did) =>
+      serialize(async () => {
+        const current = decodeCurrentDid(await kv.get(CURRENT));
+        const target = did ?? current;
+        if (!target) return;
+        const deletes = current === target ? [keyOf(target), CURRENT] : [keyOf(target)];
+        await writeBatch([], deletes);
+      }),
+  };
+}
+
+function isKeyringKv(v: IDBFactory | KeyringKv): v is KeyringKv {
+  return "entries" in v && typeof v.entries === "function";
 }
 
 function open(idb: IDBFactory): Promise<IDBDatabase> {
@@ -106,14 +187,15 @@ async function migrateLegacyOnDb(db: IDBDatabase, stamp: () => number): Promise<
   const readTx = db.transaction(STORE, "readonly");
   const readDone = txDone(readTx);
   const store = readTx.objectStore(STORE);
-  const [legacy, current] = await Promise.all([reqDone<unknown>(store.get(LEGACY_ID)), reqDone<unknown>(store.get(CURRENT))]);
+  const [legacyRaw, current] = await Promise.all([reqDone<unknown>(store.get(LEGACY_ID)), reqDone<unknown>(store.get(CURRENT))]);
   await readDone;
-  if (!isHeld(legacy)) return;
+  const legacy = normalizeHeld(legacyRaw);
+  if (!legacy) return;
   const writeTx = db.transaction(STORE, "readwrite");
   const writeDone = txDone(writeTx);
   const writeStore = writeTx.objectStore(STORE);
-  const existing = await reqDone<unknown>(writeStore.get(keyOf(legacy.did)));
-  writeStore.put(merged(isHeld(existing) ? existing : undefined, legacy, legacy.used ?? stamp()), keyOf(legacy.did));
+  const existing = normalizeHeld(await reqDone<unknown>(writeStore.get(keyOf(legacy.did))));
+  writeStore.put(mergeHeld(existing, legacy, legacy.used ?? stamp()), keyOf(legacy.did));
   if (typeof current !== "string" || current === "") writeStore.put(legacy.did, CURRENT);
   writeStore.delete(LEGACY_ID);
   await writeDone;
@@ -147,13 +229,17 @@ export interface Keys {
   forget(did?: string): Promise<void>;
 }
 
-/** The keys in IndexedDB where the page has it, else in memory for as long as the page is open. */
-export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB): Keys {
+/** The keys in an OPFS `KeyringKv`, in IndexedDB where the page has it, or in memory while the page is open. */
+export function keysHere(backend: IDBFactory | KeyringKv | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB): Keys {
   let lastUsed = 0;
   const stamp = (): number => {
     lastUsed = Math.max(Date.now(), lastUsed + 1);
     return lastUsed;
   };
+  if (backend && isKeyringKv(backend)) {
+    return keysFromKv(backend, stamp);
+  }
+  const idb = backend;
   if (idb) {
     let dbPromise: Promise<IDBDatabase> | undefined;
     let migrated = false;
@@ -194,15 +280,11 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         return runTx("readonly", async (s) => {
           const current = await reqDone<unknown>(s.get(CURRENT));
           if (typeof current !== "string" || current === "") return undefined;
-          const held = await reqDone<unknown>(s.get(keyOf(current)));
-          return isHeld(held) ? held : undefined;
+          return normalizeHeld(await reqDone<unknown>(s.get(keyOf(current))));
         });
       },
       async get(did) {
-        return runTx("readonly", async (s) => {
-          const held = await reqDone<unknown>(s.get(keyOf(did)));
-          return isHeld(held) ? held : undefined;
-        });
+        return runTx("readonly", async (s) => normalizeHeld(await reqDone<unknown>(s.get(keyOf(did)))));
       },
       async list() {
         return runTx("readonly", async (s) => {
@@ -214,8 +296,8 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
           const out: Held[] = [];
           for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
-            const v = values[i];
-            if (typeof k === "string" && k.startsWith(PREFIX) && isHeld(v)) out.push(v);
+            const held = normalizeHeld(values[i]);
+            if (typeof k === "string" && k.startsWith(PREFIX) && held) out.push(held);
           }
           return ordered(out, typeof current === "string" ? current : undefined);
         });
@@ -223,39 +305,22 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
       async save(held, activate = true) {
         const now = stamp();
         await runTx("readwrite", async (s) => {
-          const before = await reqDone<unknown>(s.get(keyOf(held.did)));
-          const prev = isHeld(before) ? before : undefined;
-          s.put(merged(prev, held, activate ? now : (prev?.used ?? now)), keyOf(held.did));
+          const prev = normalizeHeld(await reqDone<unknown>(s.get(keyOf(held.did))));
+          s.put(mergeHeld(prev, held, activate ? now : (prev?.used ?? now)), keyOf(held.did));
           if (activate) s.put(held.did, CURRENT);
         });
       },
       async note(did, info) {
         await runTx("readwrite", async (s) => {
-          const before = await reqDone<unknown>(s.get(keyOf(did)));
-          if (!isHeld(before)) return;
-          const prevCity = info.city ? before.profiles?.[info.city] : undefined;
-          const nextCity =
-            info.city && ((info.name !== undefined && info.name !== null) || (info.handle !== undefined && info.handle !== null))
-              ? {
-                  ...(prevCity ?? {}),
-                  ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
-                  ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
-                }
-              : undefined;
-          const next: Held = {
-            ...before,
-            ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
-            ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
-            ...(info.homeCity !== undefined ? { homeCity: info.homeCity } : {}),
-            ...(info.city && nextCity ? { profiles: { ...(before.profiles ?? {}), [info.city]: nextCity } } : {}),
-          };
-          s.put(next, keyOf(did));
+          const before = normalizeHeld(await reqDone<unknown>(s.get(keyOf(did))));
+          if (!before) return;
+          s.put(applyNote(before, info), keyOf(did));
         });
       },
       async activate(did) {
         return runTx("readwrite", async (s) => {
-          const before = await reqDone<unknown>(s.get(keyOf(did)));
-          if (!isHeld(before)) return false;
+          const before = normalizeHeld(await reqDone<unknown>(s.get(keyOf(did))));
+          if (!before) return false;
           s.put({ ...before, used: stamp() }, keyOf(did));
           s.put(did, CURRENT);
           return true;
@@ -287,28 +352,13 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
     save: async (held, activate = true) => {
       const now = stamp();
       const prev = accounts.get(held.did);
-      accounts.set(held.did, merged(prev, held, activate ? now : (prev?.used ?? now)));
+      accounts.set(held.did, mergeHeld(prev, held, activate ? now : (prev?.used ?? now)));
       if (activate) current = held.did;
     },
     note: async (did, info) => {
       const prev = accounts.get(did);
       if (!prev) return;
-      const prevCity = info.city ? prev.profiles?.[info.city] : undefined;
-      const nextCity =
-        info.city && ((info.name !== undefined && info.name !== null) || (info.handle !== undefined && info.handle !== null))
-          ? {
-              ...(prevCity ?? {}),
-              ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
-              ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
-            }
-          : undefined;
-      accounts.set(did, {
-        ...prev,
-        ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
-        ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
-        ...(info.homeCity !== undefined ? { homeCity: info.homeCity } : {}),
-        ...(info.city && nextCity ? { profiles: { ...(prev.profiles ?? {}), [info.city]: nextCity } } : {}),
-      });
+      accounts.set(did, applyNote(prev, info));
     },
     activate: async (did) => {
       const prev = accounts.get(did);
