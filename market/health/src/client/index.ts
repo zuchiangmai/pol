@@ -10,15 +10,18 @@ import { createElement, lazy, type ReactNode, Suspense } from "react";
 import type { AppleState } from "./apple-state.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
+import { envOf } from "./env.ts";
 import type { HealthFace, HealthProps, Wiring } from "./face.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { Wired } from "./wire.ts";
 
-export const inject = ["slots", "layout", "model.health"];
+export const inject = ["slots", "layout"];
 
-const HealthPage = lazy(async () => ({ default: (await import("./page.tsx")).HealthPage }));
+const loadHealthPage = (): Promise<{ default: typeof import("./page.tsx").HealthPage }> =>
+  import("./page.tsx").then((m) => ({ default: m.HealthPage }));
+const HealthPage = lazy(loadHealthPage);
 /** The page, loaded when it is first drawn. */
 function Page(p: HealthProps): ReactNode {
   return createElement(Suspense, { fallback: null }, createElement(HealthPage, p));
@@ -35,9 +38,31 @@ function starting<T>(c: Source<T>, start: () => void): Source<T> {
   };
 }
 
+const isHealthPath = (pathname: string): boolean => /^\/health(?:\/|$)/.test(pathname);
+const isStaticHealthPath = (pathname: string): boolean => /^\/health\/(?:licenses|privacy)(?:\/|$)/.test(pathname);
+const isStandaloneDisplay = (): boolean =>
+  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
+
+const canPrewarmHealth = (): boolean => {
+  if (typeof location === "undefined" || !isHealthPath(location.pathname)) return false;
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  return envOf(ua, { standalone: isStandaloneDisplay(), search: location.search }).kind === "ok";
+};
+
 export function apply(ctx: Context): void {
-  const model = ctx["model.health"];
+  const model = ctx.get("model.health");
   const layout = ctx.layout;
+  const standaloneProfile = ctx.get("apps") === undefined;
+  if (standaloneProfile) {
+    layout.page({
+      key: "health",
+      exact: ["/health"],
+      prefixes: ["/health/"],
+      wide: true,
+      title: () => "PhysiMind",
+    });
+  }
   const shell = {
     toast: (text: string, bad?: boolean) => layout.toast(text, bad),
     // An address nothing answers to is an app that is not installed, and leads to the workshop (ctx.layout addressOf).
@@ -64,12 +89,15 @@ export function apply(ctx: Context): void {
     const mine = ++round;
     wiring.set({ k: "opening" });
     import("./wire.ts")
-      .then((m) => m.wire({ model, shell, sinks: { db, inbox, scan, take, apple, lan } }))
+      .then((m) => m.wire({ ...(model ? { model } : {}), shell, sinks: { db, inbox, scan, take, apple, lan } }))
       .then(
         (w) => {
           if (mine !== round) return w.stop();
           wired = w;
           wiring.set({ k: "ready", deps: w.deps });
+          if (canPrewarmHealth() && !isStaticHealthPath(location.pathname)) {
+            void w.deps.db.open().catch(() => undefined);
+          }
         },
         (err: unknown) => {
           if (mine !== round) return;
@@ -80,6 +108,11 @@ export function apply(ctx: Context): void {
   };
   ctx.effect(() => unwire, "health.wiring");
 
+  if (typeof location !== "undefined" && isHealthPath(location.pathname)) {
+    void loadHealthPage().catch(() => undefined);
+    if (canPrewarmHealth()) wire();
+  }
+
   const face: HealthFace = {
     hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan },
     rewire: () => {
@@ -88,6 +121,7 @@ export function apply(ctx: Context): void {
       wire();
     },
     take: () => void wired?.take(),
+    standalone: standaloneProfile,
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "health", locale: "health", inject: () => face }, Page));
 }

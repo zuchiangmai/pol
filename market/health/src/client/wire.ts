@@ -42,7 +42,7 @@ const clearOldDatabases = async (): Promise<void> => void (await clearOpfsHealth
 const WIPE_WAIT_MS = 20_000;
 
 export async function wire(o: {
-  readonly model: HealthModel;
+  readonly model?: HealthModel | undefined;
   readonly shell: Pick<HealthShell, "go" | "toast">;
   readonly sinks: Sinks;
   /** Health's own store (page-store.ts); the page's IndexedDB by default, tests give one over a map */

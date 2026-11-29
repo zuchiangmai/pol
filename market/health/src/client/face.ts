@@ -39,6 +39,8 @@ export interface HealthFace {
   rewire(): void;
   /** Asks another tab to let the database go. */
   take(): void;
+  /** True when mounted in the standalone `/health` profile without the city shell app roster. */
+  readonly standalone?: boolean;
 }
 
 export type HealthProps = MainProps<HealthFace, "health">;

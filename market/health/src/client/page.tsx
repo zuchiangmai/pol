@@ -41,11 +41,14 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     u.searchParams.delete("via");
     history.replaceState(history.state, "", u.pathname + u.search + u.hash);
   }, []);
-  const switcher = p.renderFactorySlot("city.switcher", {
-    title: p.t("PhysiMind"),
-    picture: { app: { icon: "p-health", color: "rose" } },
-    named: false,
-  });
+  const showSwitcher = !p.standalone && !standalone();
+  const switcher = showSwitcher
+    ? p.renderFactorySlot("city.switcher", {
+        title: p.t("PhysiMind"),
+        picture: { app: { icon: "p-health", color: "rose" } },
+        named: false,
+      })
+    : undefined;
   const live: Live = useMemo(
     () => ({
       useDb: p.useDb,
@@ -89,10 +92,5 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
         )}
       </div>
     );
-  /* The words are taken when drawn: a new language draws the page afresh */
-  return (
-    <div className="ui-root v02" key={String(p.t("PhysiMind"))}>
-      {body}
-    </div>
-  );
+  return <div className="ui-root v02">{body}</div>;
 }
