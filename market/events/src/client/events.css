@@ -190,8 +190,8 @@ ul.plain.ev-crew li.ev-more { justify-content: center; }
 .ev-who-b:hover .ev-name { text-decoration: underline; text-underline-offset: 3px; }
 .ev-guest .ev-who h3 { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .ev-guest-x.ui-button { width: 36px; height: 36px; padding: 0; }
-/* 管理 · 更多（manage/more.tsx）：右边按钮的字长了折行 */
-.ev-more-tab .ev-row-a .ui-button { white-space: normal; text-align: center; }
+/* 管理 · 设置（manage/settings.tsx）：右边按钮的字长了折行 */
+.ev-settings-tab .ev-row-a .ui-button { white-space: normal; text-align: center; }
 .ev-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ev-line); overflow-x: auto; }
 .ev-tabs a, .ev-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; font-size: 15px; text-decoration: none; white-space: nowrap; }
 .ev-tabs a.on, .ev-tabs button.on { color: var(--ink); border-bottom-color: currentColor; }
