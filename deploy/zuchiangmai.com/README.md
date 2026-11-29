@@ -43,7 +43,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 - 04:23–04:24 `--import-dry-run`：7775 条记录，拒收 0；封存 4827（等于记录数减不公开的），失败 0；文件 963；日历 361；默认应用 archive、curate、embassy、events、live、plaza；城的四把 API 密钥、Social Layer 登录都带过来；预备花园读 9 带 7。
 - 04:24–04:25 `--layer-only` 真的导入，数字和空跑一样。
 - 04:26 `SOLA_INTAKE=on`，`--layer-only`：Social Layer 自动收入打开。
-- 句柄：`HANDLES=on`（`*.zuchiangmai.com` 的 DNS 和 exe.dev 的通配证书 2026-11-22 配好），`logan.zuchiangmai.com` 转到 `/@logan`。城自己的句柄（`cities.handle`）没有配，城的 DID 文档 `alsoKnownAs` 是空的，待定。
+- 句柄：`HANDLES=on`（`*.zuchiangmai.com` 的 DNS 和 exe.dev 的通配证书 2026-11-22 配好），`logan.zuchiangmai.com` 转到 `/@logan`。城自己的句柄（`cities.handle`）2026-11-29 绑定为 `zuchiangmai.com`（`layer.json` 写作 `<SITE_HOST>`，`/.well-known/zu-did` 答城 DID，DID 文档 `alsoKnownAs` 写入 `zu://zuchiangmai.com`）。
 
 ## 机器上的布局
 
