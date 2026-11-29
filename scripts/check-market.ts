@@ -1,4 +1,3 @@
-import "ses";
 import { isModel, type Model } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { APP_ART, APP_ICONS, AUDIENCES, MARKET_SHARED, manifestOf } from "@pol/device";
@@ -7,7 +6,6 @@ import { POL_TYPES, type TypeDecl, typeTable } from "../packages/app-kit/src/typ
 import { buildAll } from "./build-market.ts";
 
 const built = await buildAll(process.argv.slice(2));
-lockdown({ errorTaming: "unsafe", consoleTaming: "unsafe" });
 
 const TEST_CITY = "did:zu:city";
 const TEST_ME = "did:zu:me";

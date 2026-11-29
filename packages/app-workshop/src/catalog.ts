@@ -1,7 +1,8 @@
-import { appId, audienceOf, codeCid, type Listing, manifestOf, optionalOf } from "@pol/contract/market";
+import { manifestOf, optionalOf, optionalOfInWorker } from "@pol/app-kit/platform";
+import { appId, audienceOf, codeCid, type Listing, scanOptionalServices } from "@pol/contract/market";
 import { POL } from "./model.ts";
 
-export { optionalOf };
+export { optionalOf, optionalOfInWorker, scanOptionalServices };
 
 export interface Shipped {
   readonly listings: readonly Listing[];

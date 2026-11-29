@@ -191,3 +191,49 @@ test("a service hands an app no fiber, and no Context later either", async () =>
   const held = await asApp("minutes", ["echo"], (ctx) => ({ later: ctx.echo.later() }));
   await expect((held as { later: Promise<unknown> }).later).rejects.toBeInstanceOf(SandboxError);
 });
+
+test("ctx.provide allows read-only domain.<name> sources, blocks kernel namespaces and mutable cells, and revokes on dispose", async () => {
+  const callProvide = (ctx: Context, name: string, surface: object): unknown => {
+    const fn = Reflect.get(ctx, "provide") as (n: string, s: object) => unknown;
+    return fn(name, surface);
+  };
+
+  expect(
+    await asApp("events", [], (ctx) =>
+      callProvide(ctx, "keys", {
+        items: { getSnapshot: () => [], subscribe: () => () => {} },
+      }),
+    ),
+  ).toBeInstanceOf(SandboxError);
+
+  expect(
+    await asApp("events", [], (ctx) =>
+      callProvide(ctx, "domain.events", {
+        mutable: { getSnapshot: () => 1, subscribe: () => () => {}, set: () => {} },
+      }),
+    ),
+  ).toBeInstanceOf(SandboxError);
+
+  const readOnly = { getSnapshot: () => ["townhall"], subscribe: () => () => {} };
+  const providerFiber = root.plugin(
+    guarded(
+      {
+        apply(ctx: Context) {
+          callProvide(ctx, "domain.events", { upcoming: readOnly });
+        },
+      },
+      "events",
+    ),
+  );
+  await providerFiber;
+
+  expect(await asApp("digest", [], (ctx) => Reflect.get(ctx, "domain.events"))).toBeInstanceOf(SandboxError);
+  const consumed = await asApp("digest", ["domain.events"], (ctx) => {
+    const dom = Reflect.get(ctx, "domain.events") as { upcoming: { getSnapshot(): readonly string[] } };
+    return dom.upcoming.getSnapshot();
+  });
+  expect(consumed).toEqual(["townhall"]);
+
+  await providerFiber.dispose();
+  expect(root.get("domain.events")).toBeUndefined();
+});

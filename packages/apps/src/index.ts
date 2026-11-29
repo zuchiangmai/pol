@@ -1,8 +1,9 @@
 import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
+import { MARKET_SHARED } from "@pol/app-kit/platform";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
-import { evaluateBundle, guarded } from "@pol/boot/sandbox";
-import { type Audience, forPerson, type Listing, MARKET_SHARED, outdated, type Standing } from "@pol/contract/market";
+import { evaluateBundle, guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
+import { type Audience, forPerson, type Listing, outdated, type Standing } from "@pol/contract/market";
 import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
@@ -282,6 +283,7 @@ export class AppsService extends Service {
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly errors = new Map<string, string>();
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
+  private readonly preparedWorkers = new Map<string, () => Promise<void>>();
   private readonly codeCache = new Map<string, string>();
   private readonly warmedClients = new Set<string>();
   private readonly fetchingCode = new Map<string, Promise<string>>();
@@ -312,6 +314,8 @@ export class AppsService extends Service {
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
     yield () => {
       this.disposed = true;
+      for (const stop of this.preparedWorkers.values()) void stop();
+      this.preparedWorkers.clear();
       if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
       this.tileTimer = undefined;
       if (this.bundleTimer !== undefined) clearTimeout(this.bundleTimer);
@@ -1033,7 +1037,26 @@ export class AppsService extends Service {
     if (!app) throw new AppsError(`no app ${id} is installed`);
     try {
       const code = await this.loadCode(app);
-      const exports = evaluateBundle(app.name, code, { shared: MARKET_SHARED, print: (line) => this.ctx.logger("apps").info(line) });
+      const print = (line: string): void => this.ctx.logger("apps").info(line);
+      if (app.publisher !== POL) {
+        await this.preparedWorkers.get(id)?.();
+        this.preparedWorkers.delete(id);
+        const prepared = await prepareWorkerPlugin(app.name, code, {
+          publisher: app.publisher,
+          print,
+          validateInject: (inject) => {
+            const old = outdated(inject);
+            if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
+          },
+          onTypes: (types) => {
+            const found = readDeclaredTypes({ types });
+            if (found.length > 0) this.declaredTypes.set(id, found);
+          },
+        });
+        this.preparedWorkers.set(id, () => prepared.dispose());
+        return prepared.plugin;
+      }
+      const exports = evaluateBundle(app.name, code, { shared: MARKET_SHARED, print });
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
       const found = readDeclaredTypes(exports);
@@ -1118,9 +1141,14 @@ export class AppsService extends Service {
 
   private unmount(id: string): Promise<void> {
     this.declaredTypes.delete(id);
-    const loader = this.loader;
-    if (!loader) return Promise.resolve();
     const unloading: Promise<unknown>[] = [];
+    const disposePrepared = this.preparedWorkers.get(id);
+    if (disposePrepared) {
+      this.preparedWorkers.delete(id);
+      unloading.push(disposePrepared().catch(() => undefined));
+    }
+    const loader = this.loader;
+    if (!loader) return Promise.all(unloading).then(() => undefined);
     for (const row of [rowId(id), clientRowId(id)]) {
       const entry = loader.store[row];
       if (!entry) continue;

@@ -17,13 +17,14 @@ import type { description as sola } from "./svc/sola.ts";
 import type { description as stt } from "./svc/stt.ts";
 import type { description as switches } from "./svc/switch.ts";
 import type { AppPod } from "./table.ts";
-import type { SlotComponent } from "./view.ts";
+import type { SlotComponent, View } from "./view.ts";
 
 export type { AppPod } from "./table.ts";
 
 /** The door to the page (packages/device views.ts): a data tree into a place, a model to the page. */
 export interface AppViews {
   register(slot: string, component: SlotComponent): () => void;
+  fill?(slot: string, content: View | Source<View>): () => void;
   refresh(): void;
   show(name: string, model: object): () => void;
 }
@@ -141,6 +142,8 @@ export interface AppServices {
   readonly "svc.switch": ServiceClient<CityServices["svc.switch"]>;
   /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
+  /** Read-only reactive sources shared across plugins on the device tree (`domain.<name>`). */
+  readonly [domain: `domain.${string}`]: Source<unknown> | Readonly<Record<string, Source<unknown>>>;
 }
 
 /** What an app gets for `svc.<name>`: calls, nothing else. */
@@ -226,6 +229,8 @@ export type AppContext<K extends keyof AppServices = keyof AppServices, O extend
      * prefix) that came, went or changed its source, as when the city turns one on or off. Optional on older devices.
      */
     on?(name: "services/changed", listener: (name: string) => void): () => void;
+    /** Provides read-only reactive sources under `domain.<name>` for sibling plugins while this app stays loaded. */
+    provide?(name: `domain.${string}`, sources: Source<unknown> | Readonly<Record<string, Source<unknown>>>): () => void;
   };
 
 /** What the person grants at install, in the shape of the app's row (`keys.types`, `data.read`, `data.write`, `files.write`, `near.topics`). */
@@ -236,6 +241,8 @@ export interface Grants {
   readonly files?: { readonly write?: readonly string[] };
   /** What the app may open with ctx.near, as `local`. */
   readonly near?: { readonly topics: readonly string[] };
+  /** Named UI slots a plugin may fill with checked declarative data trees, such as `events.poap`. */
+  readonly slots?: readonly string[] | { readonly fill: readonly string[] };
 }
 
 /** An app's `inject`: the services it needs, or those it needs and those it can do without. */

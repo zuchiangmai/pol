@@ -1,4 +1,5 @@
 import { cell, derive, keepFields, keepSame, localReady, type Source, sameData } from "@pol/app-kit";
+import { manifestOfInWorker } from "@pol/app-kit/platform";
 import { type City, readCityLocal } from "@pol/contract/city";
 import {
   type Audience,
@@ -6,7 +7,6 @@ import {
   LISTING_TYPE,
   listingBody,
   type Manifest,
-  manifestOf,
   marketOf,
   publishedBy,
   RESERVED_NAMES,
@@ -358,9 +358,9 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     await fresh();
   }
 
-  const manifestIn = (code: string): Manifest => {
+  const manifestIn = async (code: string): Promise<Manifest> => {
     try {
-      return manifestOf(code);
+      return await manifestOfInWorker(code);
     } catch {
       throw new PushError("this is not a pol app's code");
     }
@@ -371,13 +371,13 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     async inspect(file) {
       const base = { file: file.name, size: file.size, text: file.text };
       try {
-        return { ...base, manifest: manifestOf(file.text) } satisfies Code;
+        return { ...base, manifest: await manifestOfInWorker(file.text) } satisfies Code;
       } catch {
         return { ...base, manifest: undefined } satisfies Code;
       }
     },
     async publish(next: NewApp) {
-      await write({ ...next, notes: "", manifest: manifestIn(next.code) }, true);
+      await write({ ...next, notes: "", manifest: await manifestIn(next.code) }, true);
       return appId(me() ?? "", next.name);
     },
     async release(id: string, change: Change) {
@@ -386,7 +386,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
       const l = target.latest;
       const code = change.code ?? l.code;
-      const manifest = change.code === undefined ? { services: l.services, grants: l.grants, types: [] } : manifestIn(change.code);
+      const manifest = change.code === undefined ? { services: l.services, grants: l.grants, types: [] } : await manifestIn(change.code);
       const details = code === l.code && change.version.trim() === l.version;
       const notes = details ? l.notes : change.notes;
       const { title, summary, category, color, icon, version } = change;

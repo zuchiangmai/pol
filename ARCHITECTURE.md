@@ -71,7 +71,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `dev` | `pol-base`, `pol-host`, `pol-dev` | Local directory + host (`npm run dev`) |
 | `device` | `pol-base`, `pol-device` | CLI and headless kernel tests |
 | `page` | `pol-base`, `pol-device`, `pol-page` | Browser app (`apps/web/src/main.ts`) |
-| `health` | `pol-base`, `pol-health-page` | Standalone `/health` profile without device kernel or SES |
+| `health` | `pol-base`, `pol-health-page` | Standalone `/health` profile without device kernel |
 
 - Config layers stack in order: profile bundles → city patch → person patch → `--patch`. Later patches match rows by `id` and replace `config` or toggle `disabled`.
 - Configs stay plain JSON objects (`vendor/cordis-loader` strips JS eval). Print the tree: `npm run pol -- --profile dev --dump`.
@@ -136,9 +136,9 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 ## Sandboxes and grants
 
-- **Roles decide isolation.** Kernel/boot rows get real `ctx`. Workshop apps run in `lockdown()` SES compartments (no `fetch`, `document`, `indexedDB`, `crypto`, or clock) and import only hardened `MARKET_SHARED` (`@pol/contract/source`, `@pol/view`), sharing one topological `ReactionQueue` with host projections.
-- **Explicit facade.** `boot/src/sandbox/facade.ts` exposes only `effect`, `on`/`once` (`APP_EVENTS`), and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
-- **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`), checked inside operations via `grantOf(this.ctx, service)`.
+- **Two-tier isolation (no SES).** Kernel/boot rows get real `ctx`. `pol`-shipped apps run as pure dsh factories sharing frozen `PLATFORM_MODULES` (`@pol/zu`, `@pol/app-kit`, `@pol/contract/source`, `@pol/view`) with `[no-market-ambient]` AST gates; third-party apps run in opaque Worker sandboxes over `MessagePort` with preemptive `terminate()`.
+- **Explicit facade.** `boot/src/sandbox/facade.ts` exposes `effect`, `on`/`once` (`APP_EVENTS`), `provide("domain.<name>", …)`, and `inject` services via `[appSurface]`, blocking `Context`/`Fiber`/`Service`/`CryptoKey` leaks.
+- **Row-level grants.** Permissions live on `intercept` (`keys.types`, `data.read/write`, `files.write`, `near.topics`, `slots`), checked via `grantOf(this.ctx, service)`.
 - **Auto-update gate.** `@pol/apps` updates silently only when agreed grants cover the new listing (`covers.ts`), else keeps the running version (`waiting`).
 - **Single-circle plugins.** Only `pol`-published apps bind bundled `src/client/` UI via `ctx.views.show`; third-party apps render checked data trees into `app.page` (`@pol/ui-kit/tree`).
 
@@ -175,7 +175,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:garden` | No broken `package.json` exports, orphaned `src/` modules, or dead internal exports |
 | `npm run check:features` | `docs/feature-map.json` matches all `layout.page` shell routes, `market/*` apps, and `pageModules` |
 | `npm run check:commits` | English-only commit messages |
-| `npm run check:market` | Every workshop app bundles, runs in SES, passes dead-host offline readiness, and disposes cleanly |
+| `npm run check:market` | Every workshop app bundles, loads in sandbox, passes dead-host readiness, and disposes cleanly |
 | `npm test` | All unit and integration tests |
 
 ## Where detail lives

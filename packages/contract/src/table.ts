@@ -15,7 +15,7 @@ export interface PodIndexDef {
   readonly kind: PodIndexKind;
 }
 
-/** Plain serializable table specification passed across the SES compartment facade. */
+/** Plain serializable table specification passed across the app facade. */
 export interface PodTableSpec {
   readonly type: string;
   readonly reach: PodTableReach;
@@ -100,7 +100,7 @@ export interface PodTableInfo {
   readonly indexes: readonly string[];
 }
 
-/** App-facing surface of `@pol/pod` exposed to SES compartments (`ctx.pod`). */
+/** App-facing surface of `@pol/pod` exposed to workshop apps (`ctx.pod`). */
 export interface AppPod {
   query(spec: PodTableSpec, query?: PodTableQuery): Promise<PodRow[]>;
   get(spec: PodTableSpec, key: string, options?: { readonly by?: string; readonly to?: string }): Promise<PodRow | undefined>;

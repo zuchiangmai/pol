@@ -432,7 +432,7 @@ test("held-back future records automatically release on clock advance and wake a
   await vi.waitFor(() => expect(source.getSnapshot()).toEqual(["from-the-future"]));
 });
 
-test("lockdown compartments share hardened @pol/contract/source and execute cross-boundary derive diamonds in one turn", () => {
+test("pure dsh plugin factories share frozen @pol/contract/source and execute cross-boundary derive diamonds in one turn", () => {
   const child = fileURLToPath(new URL("./fixtures/shared-source-child.ts", import.meta.url));
   const out = execFileSync(process.execPath, [child], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const report = JSON.parse(out.trim().split("\n").at(-1) ?? "{}") as {

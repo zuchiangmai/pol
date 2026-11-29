@@ -101,8 +101,6 @@ const bootHealthPage = async (): Promise<App> => {
 
 const bootCityPage = async (): Promise<App> => {
   const [
-    ,
-    { hardenPage },
     { deviceModules },
     { pageModules },
     { openKeyringKv },
@@ -111,8 +109,6 @@ const bootCityPage = async (): Promise<App> => {
     { accountScope, activeAccount, DEVICE_DATA, readPodAnchor },
     { shownCity },
   ] = await Promise.all([
-    import("@pol/ui/before-lockdown"),
-    import("@pol/boot/sandbox/page"),
     import("@pol/bundle-device/modules"),
     import("@pol/bundle-page/modules"),
     import("@pol/device"),
@@ -121,8 +117,6 @@ const bootCityPage = async (): Promise<App> => {
     import("@pol/ui-identity/start"),
     import("@pol/ui-layout/place"),
   ]);
-
-  hardenPage();
 
   const askCity = (): Promise<Running | undefined> =>
     Promise.race([

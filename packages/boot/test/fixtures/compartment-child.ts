@@ -1,12 +1,5 @@
-// Run by compartment.test.ts in its own process: lockdown() freezes the
-// intrinsics of the whole process, which must not happen inside the test
-// runner. Prints one JSON line: what each probe did.
-
-import "ses";
 import { Context, Service } from "cordis";
-import { type AppFacing, appSurface, loadInCompartment } from "../../src/sandbox/index.ts";
-
-lockdown();
+import { type AppFacing, appSurface, createWorkerPlugin, loadInCompartment } from "../../src/sandbox/index.ts";
 
 class Parrot extends Service implements AppFacing {
   readonly [appSurface] = ["say"];
@@ -19,8 +12,19 @@ class Parrot extends Service implements AppFacing {
   }
 }
 
-/** Loads one bundle; the outcome is "loaded" or the error message. */
-function probe(source: string): string {
+async function probeWorker(source: string): Promise<string> {
+  const root = new Context();
+  try {
+    await root.plugin(createWorkerPlugin("probe", source, { timeoutMs: 500 }));
+    return "loaded";
+  } catch (err) {
+    return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  } finally {
+    await root.fiber.dispose();
+  }
+}
+
+function probeFirstParty(source: string): string {
   try {
     loadInCompartment("probe", source);
     return "loaded";
@@ -29,13 +33,13 @@ function probe(source: string): string {
   }
 }
 
-const results: Record<string, string> = {
-  fetch: probe(`(require) => { fetch("https://example.com"); return { apply() {} }; }`),
-  indexedDB: probe(`(require) => { indexedDB.open("keys"); return { apply() {} }; }`),
-  globalThisFetch: probe(`(require) => { globalThis.fetch("https://example.com"); return { apply() {} }; }`),
-  prototype: probe(`(require) => { Array.prototype.push = () => 0; return { apply() {} }; }`),
-  importing: probe(`(require) => { require("node:fs"); return { apply() {} }; }`),
-  clock: probe(`(require) => { if (Number.isNaN(Date.now())) throw new Error("no clock"); return { apply() {} }; }`),
+const results: Record<string, string | boolean> = {
+  unfrozenRealm: Object.isFrozen(Object.prototype) === false,
+  fetch: await probeWorker(`(require) => { fetch("https://example.com"); return { apply() {} }; }`),
+  indexedDB: await probeWorker(`(require) => { indexedDB.open("keys"); return { apply() {} }; }`),
+  globalThisFetch: await probeWorker(`(require) => { globalThis.fetch("https://example.com"); return { apply() {} }; }`),
+  importing: probeFirstParty(`(require) => { require("node:fs"); return { apply() {} }; }`),
+  clock: probeFirstParty(`(require) => { if (Number.isNaN(Date.now())) throw new Error("no clock"); return { apply() {} }; }`),
 };
 
 const root = new Context();

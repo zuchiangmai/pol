@@ -18,7 +18,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 |---|---|---|
 | 修改花园 | 改 `/@名字`、名字分配或额度 → `packages/garden`；改个人站点的名片、页面编辑与发布 → `market/garden` | 两个包都叫「花园」，职责分别写在各自 `package.json` 的 `description` |
 | 新增或修改工坊应用 | 必读 [docs/插件开发指南.md](docs/插件开发指南.md)；随 `pol` 发布的双面插件参考 [packages/ui/README.md](packages/ui/README.md)（样板 `market/bulletin`），第三方单包插件参考 [market/README.md](market/README.md) | 统一走纯投影 `Unit` + `derive`：随 `pol` 发布的应用用 `ctx.views.show` 交模型、在 `src/client/` 用 `ctx.slots.register` 挂组件并在 `packages/bundle-page/src/modules.ts` 登记 `./client`；第三方单包应用用 `@pol/app-kit/tree` 的 `definePage` 交数据树 |
-| 分清带 `app` 的目录 | 载体 → `apps/`（`cli`、`web`）；应用名册与权限覆盖 → `packages/apps`；随城核心插件 → `packages/app-*`；进 SES 隔间的工坊应用 → `market/*` | 除 `apps/` 外，其余都在 `scripts/check-deps.ts` 的 `KINDS` 中有明确分类 |
+| 分清带 `app` 的目录 | 载体 → `apps/`（`cli`、`web`）；应用名册与权限覆盖 → `packages/apps`；随城核心插件 → `packages/app-*`；工坊应用 → `market/*` | 除 `apps/` 外，其余都在 `scripts/check-deps.ts` 的 `KINDS` 中有明确分类 |
 | 修改界面组件或样式 | dsh 渲染器与桥接 → `packages/ui`；通用部件与数据树样式 → `packages/client/ui-kit`；外壳页面 → `packages/client/ui-*`；自带工坊 UI → `market/*/src/client/` | 前端规范见 [docs/前端质量标准.md](docs/前端质量标准.md)，由 `npm run check:ui` 扫描 |
 | 新增或调用主机城服务 | 查契约 → `packages/contract/src/svc/`；查实现 → `packages/svc-*`；查调用方式 → [packages/host/SERVICES.md](packages/host/SERVICES.md) | 新增包先在 `scripts/check-deps.ts` 的 `KINDS` 归类，并在 `packages/contract/src/app.ts` 登记类型 |
 | 架构、内核、profile 与扩展点 | [ARCHITECTURE.md](ARCHITECTURE.md) | 改内核行为或扩展点时同步更新它（`check:explicit` 限制 16 KB / 320 行以内） |
@@ -32,7 +32,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 ```text
 apps/       载体，不放业务逻辑（cli、web）
 packages/   底座、工具库、框架插件、核心领域插件、主机服务（svc-*）与组合包（bundle-*）
-market/     工坊应用源码（@pol-market/<短名>），打包进 SES 隔间运行
+market/     工坊应用源码（@pol-market/<短名>），随城共享平台模块或进 Worker 沙箱运行
 vendor/     钉了上游提交的源码（cordis、cordis-loader）
 deploy/     各台机器的上线与预览部署文件（deploy/<机器>/README.md）
 docs/       前端质量标准与架构文档
@@ -50,7 +50,7 @@ vectors/    协议与同步测试向量
 npm run dev                             # 开发：目录 + 主机（= npm run pol -- --profile dev）
 npm run pol -- --profile dev --dump     # 打印叠好的配置行与来源层
 npx vitest run <包或目录>                # 跑单个包或目录的测试
-node scripts/check-market.ts <短名>     # 打包单个工坊应用并在真实 SES 隔间求值
+node scripts/check-market.ts <短名>     # 打包单个工坊应用并做沙箱求值与离线死主机校验
 npx biome check --write <路径>          # 格式化与 lint 修复
 node scripts/check-deps.ts --write      # 自动补写/清理 package.json 依赖
 npm run typecheck                       # 全仓库 TypeScript 严格检查
@@ -89,7 +89,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 - **依赖写全，按五类引用，不成环**：代码 import 的（含 `import type`）都写进 `package.json`，不用的删掉；按 `base` / `kit` / `framework` / `domain` / `compose` 五类规则引用，应用之间不互相引用运行时代码（跨包只 `import type`），行为走服务、界面走插槽、数据走记录。
 - **真组合测试**：用户看得到的插件经装载器起测试配置；注册表贡献要测卸载 fiber 后撤销消失。
 - **插件导出与可选服务**：服务包默认导出服务类；函数插件命名导出 `name`、`inject`、`Config`、`apply`，不混用默认导出（否则装载器会丢 `inject`）。可选服务用 `ctx.get(name)`，`ctx.<名>` 只给 `inject` 里声明的服务。
-- **单圈插件与隔间守门**：自带与第三方插件共享同一套写法和运行模型；应用插件进 SES 隔间，服务只经 `appSurface` 暴露成员，不交出 `Context` 或密钥，授权只认 `grantOf` 取到的行 `intercept`。
+- **单圈插件与门面守门**：自带与第三方插件共享同一套写法和运行模型；官方插件走纯 dsh 共享平台模块、第三方进不透明 Worker 沙箱，服务只经 `appSurface` 暴露成员，不交出 `Context` 或密钥，授权只认 `grantOf` 取到的行 `intercept`。
 - **配置是纯 JSON，只经 profile 启动**：装载器不求值表达式（`vendor/cordis-loader` V2）；不另写绕过 profile 的启动入口。
 
 ### 代码风格、提交与版本

@@ -1,8 +1,8 @@
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { codeCid, manifestOf, optionalOf } from "@pol/contract/market";
+import { manifestOf, optionalOf, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
+import { codeCid } from "@pol/contract/market";
 import { build } from "vite";
-import { parseModule, walkAst } from "./ast.ts";
 
 export interface Built {
   readonly name: string;
@@ -23,43 +23,23 @@ export interface Built {
 
 const ROOT = join(import.meta.dirname, "..", "market");
 const CONTRACT_SOURCE = resolve(import.meta.dirname, "..", "packages", "contract", "src", "source.ts");
+const ZU_SRC = resolve(import.meta.dirname, "..", "packages", "zu", "src");
+const APP_KIT_SRC = resolve(import.meta.dirname, "..", "packages", "app-kit", "src");
+const PLATFORM_SET: ReadonlySet<string> = new Set(PLATFORM_SPECIFIERS);
 
-function isContractSource(id: string, importer: string | undefined): boolean {
-  if (id === "@pol/contract/source") return true;
+function resolvePlatformExternal(id: string, importer: string | undefined): string | null {
+  if (PLATFORM_SET.has(id)) return id;
   const raw = id.split("?")[0] ?? "";
   const clean = raw.endsWith(".js") ? `${raw.slice(0, -3)}.ts` : raw;
-  if (clean === CONTRACT_SOURCE) return true;
+  if (clean === CONTRACT_SOURCE) return "@pol/contract/source";
   if (importer && clean.startsWith(".")) {
     const base = importer.split("?")[0] ?? "";
-    return resolve(dirname(base), clean) === CONTRACT_SOURCE;
+    if (resolve(dirname(base), clean) === CONTRACT_SOURCE) return "@pol/contract/source";
   }
-  return false;
+  return null;
 }
 
-/**
- * SES refuses code with `<!--` or `-->` anywhere in it (in a script, an HTML-like comment). Minified, `t-- > n` is
- * written `t-->n` (in @noble's curves): such a `-->` in the code is spaced out again, `t-- >n`, which means the same.
- * One inside a string, a template or a regular expression would change if spaced, and stops the build instead, as
- * does a `<!--`, which is no code a module may hold.
- */
-export function evadeHtmlComments(name: string, code: string): string {
-  if (code.includes("<!--")) throw new Error(`${name}: its code has <!--, which SES refuses`);
-  const literals: (readonly [number, number])[] = [];
-  walkAst(parseModule(code, `${name}.js`), (node) => {
-    if (node.type === "Literal" || node.type === "TemplateElement") literals.push([node.start, node.end]);
-  });
-  let out = "";
-  let from = 0;
-  for (const { index: at } of code.matchAll(/-->/g)) {
-    if (literals.some(([start, end]) => at >= start && at < end))
-      throw new Error(`${name}: its code has --> in a literal, which SES refuses`);
-    out += `${code.slice(from, at)}-- >`;
-    from = at + 3;
-  }
-  return out + code.slice(from);
-}
-
-/** Bundles one app's src/index.ts (its object layer, not its interface in src/client/) and wraps it as a factory. */
+/** Bundles one app's src/index.ts (its object layer, not its interface in src/client/) and wraps it as a pure dsh factory. */
 export async function buildApp(dir: string): Promise<Built> {
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
     version: string;
@@ -70,10 +50,11 @@ export async function buildApp(dir: string): Promise<Built> {
     logLevel: "silent",
     plugins: [
       {
-        name: "pol-external-contract-source",
+        name: "pol-external-platform-modules",
         enforce: "pre",
         resolveId(id, importer) {
-          return isContractSource(id, importer) ? { id: "@pol/contract/source", external: true } : null;
+          const ext = resolvePlatformExternal(id, importer);
+          return ext ? { id: ext, external: true } : null;
         },
       },
     ],
@@ -83,7 +64,7 @@ export async function buildApp(dir: string): Promise<Built> {
       target: "es2023",
       lib: { entry: join(dir, "src", "index.ts"), formats: ["cjs"], fileName: "app" },
       rollupOptions: {
-        external: ["@pol/contract/source"],
+        external: [...PLATFORM_SPECIFIERS],
       },
     },
   });
@@ -93,9 +74,13 @@ export async function buildApp(dir: string): Promise<Built> {
   if (chunk.moduleIds.includes(CONTRACT_SOURCE)) {
     throw new Error(`${dir}: bundled ${CONTRACT_SOURCE} instead of externalizing @pol/contract/source`);
   }
+  const leakedPlatform = chunk.moduleIds.find((id) => id.startsWith(ZU_SRC) || id.startsWith(APP_KIT_SRC));
+  if (leakedPlatform) {
+    throw new Error(`${dir}: bundled ${leakedPlatform} instead of externalizing platform module`);
+  }
   const client = chunk.moduleIds.find((id) => id.startsWith(join(dir, "src", "client")));
   if (client) throw new Error(`${dir}: its object layer imports ${client}, which is its interface's`);
-  const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${evadeHtmlComments(dir, chunk.code)}\nreturn module.exports;\n}`;
+  const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${chunk.code.trimEnd()}\nreturn module.exports;\n}`;
   const { name = "", title = "", summary = "", category = "工具", icon = "a-sheet", color = "blue" } = pkg.pol;
   return {
     name,

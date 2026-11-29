@@ -1,8 +1,9 @@
 import { field, fields } from "@pol/boot/config";
+import { grantedSlots } from "@pol/boot/grant";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppViews } from "@pol/contract/app";
-import { isModel } from "@pol/contract/source";
-import type { SlotComponent, View } from "@pol/contract/view";
+import { isModel, isSource, type Source } from "@pol/contract/source";
+import { checkView, type SlotComponent, type View } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -46,7 +47,7 @@ export class ViewService extends Service implements AppFacing, AppViews {
 
   static readonly Config = fields<ViewConfig>({ open: field.strings([]) });
 
-  readonly [appSurface] = ["register", "refresh", "show"];
+  readonly [appSurface] = ["register", "fill", "refresh", "show"];
   private readonly opened = new Set<string>();
   private readonly entries = new Map<string, { plugin: string; component: SlotComponent }[]>();
   private readonly handed = new Map<string, Shown>();
@@ -80,6 +81,39 @@ export class ViewService extends Service implements AppFacing, AppViews {
         this.notify();
       };
     }, `views.register(${slot})`);
+  }
+
+  /** Fills a granted open slot with a checked declarative view or reactive view source until unload. */
+  fill(slot: string, content: View | Source<View>): () => void {
+    const plugin = this.ctx.fiber.name;
+    if (slot !== "app.page" && !grantedSlots(this.ctx).includes(slot)) {
+      throw new ViewError(`${plugin} is not granted slot ${slot}`);
+    }
+    if (!this.opened.has(slot)) throw new ViewError(`${plugin} fills ${slot}, which no one opened`);
+    const reactive = isSource(content);
+    let current: View = reactive ? (content.getSnapshot() as View) : content;
+    checkView(current, "https://pol.local/");
+    return this.ctx.effect(() => {
+      const entry = { plugin, component: (): View => current };
+      const list = this.entries.get(slot) ?? [];
+      list.push(entry);
+      this.entries.set(slot, list);
+      const off = reactive
+        ? content.subscribe(() => {
+            const next = content.getSnapshot() as View;
+            checkView(next, "https://pol.local/");
+            current = next;
+            this.notify();
+          })
+        : undefined;
+      this.notify();
+      return () => {
+        off?.();
+        const at = list.indexOf(entry);
+        if (at >= 0) list.splice(at, 1);
+        this.notify();
+      };
+    }, `views.fill(${slot})`);
   }
 
   /**

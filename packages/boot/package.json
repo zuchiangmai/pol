@@ -10,12 +10,11 @@
     "./grant": "./src/grant.ts",
     "./http": "./src/http.ts",
     "./log": "./src/log.ts",
-    "./sandbox": "./src/sandbox/index.ts",
-    "./sandbox/page": "./src/sandbox/page.ts"
+    "./sandbox": "./src/sandbox/index.ts"
   },
   "dependencies": {
     "@cordisjs/loader": "*",
-    "cordis": "*",
-    "ses": "2.3.0"
+    "@pol/zu": "*",
+    "cordis": "*"
   }
 }

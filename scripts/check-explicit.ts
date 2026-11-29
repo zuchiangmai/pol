@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type AstNode,
   collectImportedBindings,
+  lineColOf,
   memberPropName,
   parseModule,
   patternBoundNames,
@@ -38,6 +39,22 @@ const CLIENT_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "Co
 const ALLOWED_SETTLED_RECEIVERS: ReadonlySet<string> = new Set(["city", "services", "cities"]);
 const INLINE_UNIT_CALLEES: ReadonlySet<string> = new Set(["sliceUnit", "allUnit"]);
 const GENERIC_UNIT_PARAMS: ReadonlySet<string> = new Set(["unit", "u", "sliceUnit", "allUnit"]);
+const AMBIENT_GLOBALS: ReadonlySet<string> = new Set(["fetch", "indexedDB", "document"]);
+const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
+const TS_EXPR_WRAPPERS: ReadonlySet<string> = new Set([
+  "TSAsExpression",
+  "TSTypeAssertion",
+  "TSNonNullExpression",
+  "TSSatisfiesExpression",
+  "TSInstantiationExpression",
+]);
+
+/** Ambient browser capability reference caught inside a workshop object layer (`market/<app>/src/`, excluding `src/client/`). */
+export interface MarketAmbientHit {
+  readonly target: "fetch" | "indexedDB" | "document" | "navigator.storage";
+  readonly line: number;
+  readonly col: number;
+}
 
 /** Ratcheted exemption entry in `check-explicit-exempt.json`. */
 export interface ExplicitExempt {
@@ -194,6 +211,216 @@ export function hasProjectionSettledCall(text: string, path?: string): boolean {
     hit = true;
   });
   return hit;
+}
+
+function inSpan(node: AstNode, span: unknown): boolean {
+  const target = span as AstNode | undefined;
+  return Boolean(target && node.start >= target.start && node.end <= target.end);
+}
+
+function isInTypePosition(node: AstNode, ancestors: readonly AstNode[]): boolean {
+  for (const anc of ancestors) {
+    if (anc.type === "ImportDeclaration" && anc.importKind === "type") return true;
+    if (anc.type === "ImportSpecifier" && anc.importKind === "type") return true;
+    if (!anc.type.startsWith("TS")) continue;
+    if (!TS_EXPR_WRAPPERS.has(anc.type)) return true;
+    if (inSpan(node, anc.typeAnnotation) || inSpan(node, anc.typeArguments)) return true;
+  }
+  return false;
+}
+
+function collectScopeBindings(scope: AstNode, out: Set<string>): void {
+  const params = (scope.params as unknown[] | undefined) ?? [];
+  for (const p of params) {
+    for (const n of patternBoundNames(p, [])) out.add(n);
+  }
+  if (scope.type === "CatchClause" && scope.param) {
+    for (const n of patternBoundNames(scope.param, [])) out.add(n);
+  }
+  if ((scope.type === "FunctionExpression" || scope.type === "ClassExpression") && scope.id) {
+    const id = scope.id as AstNode;
+    if (typeof id.name === "string") out.add(id.name);
+  }
+  if ((scope.type === "ForStatement" || scope.type === "ForInStatement" || scope.type === "ForOfStatement") && scope.init) {
+    const init = scope.init as AstNode;
+    if (init.type === "VariableDeclaration") {
+      for (const d of (init.declarations as unknown[] | undefined) ?? []) {
+        for (const n of patternBoundNames((d as AstNode | undefined)?.id, [])) out.add(n);
+      }
+    }
+  }
+  if ((scope.type === "ForInStatement" || scope.type === "ForOfStatement") && scope.left) {
+    const left = scope.left as AstNode;
+    if (left.type === "VariableDeclaration") {
+      for (const d of (left.declarations as unknown[] | undefined) ?? []) {
+        for (const n of patternBoundNames((d as AstNode | undefined)?.id, [])) out.add(n);
+      }
+    }
+  }
+  const stmts = (scope.body as unknown[] | undefined) ?? [];
+  if (!Array.isArray(stmts)) return;
+  for (const raw of stmts) {
+    const stmt = raw as AstNode | undefined;
+    if (!stmt) continue;
+    if ((stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") && stmt.id) {
+      const id = stmt.id as AstNode;
+      if (typeof id.name === "string") out.add(id.name);
+    } else if (stmt.type === "VariableDeclaration") {
+      for (const d of (stmt.declarations as unknown[] | undefined) ?? []) {
+        for (const n of patternBoundNames((d as AstNode | undefined)?.id, [])) out.add(n);
+      }
+    }
+  }
+}
+
+function boundNamesAt(program: AstNode, ancestors: readonly AstNode[], imported: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>(imported);
+  collectScopeBindings(program, out);
+  for (const anc of ancestors) {
+    if (
+      anc.type === "BlockStatement" ||
+      anc.type === "FunctionDeclaration" ||
+      anc.type === "FunctionExpression" ||
+      anc.type === "ArrowFunctionExpression" ||
+      anc.type === "CatchClause" ||
+      anc.type === "ForStatement" ||
+      anc.type === "ForInStatement" ||
+      anc.type === "ForOfStatement" ||
+      anc.type === "ClassExpression"
+    ) {
+      collectScopeBindings(anc, out);
+    }
+  }
+  return out;
+}
+
+function isPatternBindingIdentifier(node: AstNode, ancestors: readonly AstNode[]): boolean {
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const anc = ancestors[i];
+    if (!anc) continue;
+    if (anc.type === "AssignmentPattern") {
+      if (inSpan(node, anc.right)) return false;
+      return inSpan(node, anc.left);
+    }
+    if (anc.type === "Property" && ancestors[i - 1]?.type === "ObjectPattern") {
+      if (anc.computed && inSpan(node, anc.key)) return false;
+      return true;
+    }
+    if (anc.type === "VariableDeclarator" && inSpan(node, anc.id)) return true;
+    if (
+      (anc.type === "FunctionDeclaration" || anc.type === "FunctionExpression" || anc.type === "ArrowFunctionExpression") &&
+      ((anc.id && inSpan(node, anc.id)) || ((anc.params as AstNode[] | undefined) ?? []).some((p) => inSpan(node, p)))
+    ) {
+      return true;
+    }
+    if ((anc.type === "ClassDeclaration" || anc.type === "ClassExpression") && anc.id && inSpan(node, anc.id)) return true;
+    if (anc.type === "CatchClause" && anc.param && inSpan(node, anc.param)) return true;
+    if (
+      anc.type === "ImportSpecifier" ||
+      anc.type === "ImportDefaultSpecifier" ||
+      anc.type === "ImportNamespaceSpecifier" ||
+      (anc.type === "ExportSpecifier" && Boolean(ancestors[i - 1]?.source))
+    ) {
+      return true;
+    }
+  }
+  const parent = ancestors.at(-1);
+  if (!parent) return false;
+  if (parent.type === "MemberExpression" && parent.property === node && !parent.computed) return true;
+  if (parent.type === "Property" && parent.key === node && !parent.computed && !parent.shorthand) return true;
+  if ((parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && parent.key === node && !parent.computed) return true;
+  if (
+    (parent.type === "LabeledStatement" || parent.type === "BreakStatement" || parent.type === "ContinueStatement") &&
+    parent.label === node
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isGlobalRootExpr(node: unknown, shadowed: ReadonlySet<string>): boolean {
+  const inner = unwrapExpr(node);
+  return Boolean(inner?.type === "Identifier" && GLOBAL_ROOTS.has(inner.name as string) && !shadowed.has(inner.name as string));
+}
+
+function isNavigatorExpr(node: unknown, shadowed: ReadonlySet<string>): boolean {
+  const inner = unwrapExpr(node);
+  if (!inner) return false;
+  if (inner.type === "Identifier" && inner.name === "navigator" && !shadowed.has("navigator")) return true;
+  if (inner.type === "MemberExpression" && memberPropName(inner) === "navigator" && isGlobalRootExpr(inner.object, shadowed)) {
+    return true;
+  }
+  return false;
+}
+
+function objectPatternKeyName(prop: AstNode): string | undefined {
+  if (prop.type !== "Property") return undefined;
+  const key = prop.key as AstNode | undefined;
+  if (!key) return undefined;
+  if (!prop.computed && key.type === "Identifier" && typeof key.name === "string") return key.name;
+  return staticStringValue(key);
+}
+
+/** Detect ambient `fetch`, `indexedDB`, `document`, and `navigator.storage` references via AST. */
+export function findMarketAmbientAccess(text: string, path?: string): MarketAmbientHit[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const imported = new Set<string>();
+  for (const [local, info] of collectImportedBindings(ast)) {
+    if (!info.typeOnly) imported.add(local);
+  }
+  const hits: MarketAmbientHit[] = [];
+  const recorded = new Set<string>();
+  const addHit = (target: MarketAmbientHit["target"], offset: number): void => {
+    const loc = lineColOf(text, offset);
+    const key = `${loc.line}:${loc.col}:${target}`;
+    if (recorded.has(key)) return;
+    recorded.add(key);
+    hits.push({ target, line: loc.line, col: loc.col });
+  };
+
+  walkAst(ast, (node, ancestors) => {
+    if (isInTypePosition(node, ancestors)) return;
+    if (node.type === "Identifier" && AMBIENT_GLOBALS.has(node.name as string)) {
+      if (isPatternBindingIdentifier(node, ancestors)) return;
+      const shadowed = boundNamesAt(ast, ancestors, imported);
+      if (shadowed.has(node.name as string)) return;
+      addHit(node.name as "fetch" | "indexedDB" | "document", node.start);
+      return;
+    }
+    if (node.type === "MemberExpression") {
+      const prop = memberPropName(node);
+      if (!prop) return;
+      const shadowed = boundNamesAt(ast, ancestors, imported);
+      if (AMBIENT_GLOBALS.has(prop) && isGlobalRootExpr(node.object, shadowed)) {
+        addHit(prop as "fetch" | "indexedDB" | "document", node.start);
+        return;
+      }
+      if (prop === "storage" && isNavigatorExpr(node.object, shadowed)) {
+        addHit("navigator.storage", node.start);
+        return;
+      }
+    }
+    if (node.type === "VariableDeclarator") {
+      const id = node.id as AstNode | undefined;
+      if (id?.type !== "ObjectPattern" || !node.init) return;
+      const shadowed = boundNamesAt(ast, ancestors, imported);
+      const fromGlobal = isGlobalRootExpr(node.init, shadowed);
+      const fromNav = isNavigatorExpr(node.init, shadowed);
+      if (!fromGlobal && !fromNav) return;
+      for (const raw of (id.properties as unknown[] | undefined) ?? []) {
+        const prop = raw as AstNode | undefined;
+        if (!prop) continue;
+        const name = objectPatternKeyName(prop);
+        if (fromGlobal && name && AMBIENT_GLOBALS.has(name)) {
+          addHit(name as "fetch" | "indexedDB" | "document", prop.start);
+        } else if (fromNav && name === "storage") {
+          addHit("navigator.storage", prop.start);
+        }
+      }
+    }
+  });
+  return hits;
 }
 
 /** Detect modules that export both `default` and a named runtime `apply`. */
@@ -539,6 +766,13 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       problems.push(
         `${file.path}: no-market-settled: projection .settled() waits on host initialSync; use derive(...) or localReady(unit) instead`,
       );
+    }
+    if (/^market\/[^/]+\/src\//.test(file.path) && !/^market\/[^/]+\/src\/client\//.test(file.path)) {
+      for (const hit of findMarketAmbientAccess(file.text, file.path)) {
+        problems.push(
+          `[no-market-ambient] ${file.path}:${hit.line}:${hit.col} — workshop object layer references ambient '${hit.target}' outside capability facade\n  Fix: inject capabilities via ctx (ctx.store, ctx.pod, ctx.data, ctx.files, or ctx['svc.<name>'].call) instead of ambient browser globals, or move DOM code under src/client/`,
+        );
+      }
     }
     if (/^market\/[^/]+\/src\/index\.ts$/.test(file.path)) {
       const extra = exportedValueNames(file.text, file.path).filter((name) => !MARKET_ENTRY_EXPORTS.has(name));

@@ -145,8 +145,6 @@ function inlineImportMap(): Plugin {
 const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/]@deepseek-ai[\\/]dsh-client-ui-renderer[\\/]/;
-const CITY_VENDOR_PKG =
-  /[\\/]node_modules[\\/](?:ses|@endo)[\\/]|[\\/]packages[\\/]boot[\\/]src[\\/]sandbox[\\/](?:page|compartment|foreign-temporal)\.ts$/;
 const CITY_KERNEL_PKG =
   /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
 const CITY_SHELL_PKG =
@@ -249,14 +247,8 @@ export default defineConfig({
               minSize: 0,
             },
             {
-              name: "city-vendor",
-              test: (id) => CITY_VENDOR_PKG.test(id),
-              priority: 27,
-              minSize: 0,
-            },
-            {
               name: "boot-device",
-              test: (id) => !L10N_DYNAMIC.test(id) && !CITY_VENDOR_PKG.test(id) && !CITY_KERNEL_PKG.test(id) && BOOT_DEVICE_PKG.test(id),
+              test: (id) => !L10N_DYNAMIC.test(id) && !CITY_KERNEL_PKG.test(id) && BOOT_DEVICE_PKG.test(id),
               priority: 26,
               minSize: 0,
             },

@@ -3,7 +3,7 @@
   "version": "0.1.9",
   "private": true,
   "type": "module",
-  "description": "Default-installed device plugin providing ctx.apps (app roster and SES compartment launcher) and roster sync (decision 0171).",
+  "description": "Default-installed device plugin providing ctx.apps (app roster and two-tier launcher) and roster sync (decision 0171).",
   "exports": {
     ".": "./src/index.ts",
     "./covers": "./src/covers.ts",

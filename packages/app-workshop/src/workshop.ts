@@ -6,7 +6,7 @@ import type { ProjectionSource, ProjectionState } from "@pol/contract/projection
 import type { HeldRecord } from "@pol/contract/records";
 import { cityState, hasRole, INVITE_TYPE, isValueMap, ROLE_TYPE } from "@pol/zu";
 import type { Context } from "cordis";
-import { optionalOf, readShipped, type Shipped } from "./catalog.ts";
+import { optionalOf, optionalOfInWorker, readShipped, type Shipped, scanOptionalServices } from "./catalog.ts";
 import { type Cities, type Device, type LinkOpen, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
 import { workshopListingsUnit, workshopWatchUnit } from "./unit.ts";
 
@@ -214,6 +214,31 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   };
 
   const optionals = new Map<string, readonly string[]>();
+  const pendingOptionals = new Set<string>();
+  const optionalsTick = cell(0);
+  const trySyncOptional = (l: Listing): readonly string[] | undefined => {
+    if (l.services.length === 0) return [];
+    const cached = optionals.get(l.cid);
+    if (cached !== undefined) return cached;
+    if (l.publisher === POL) {
+      const opt = optionalOf(l.code);
+      optionals.set(l.cid, opt);
+      return opt;
+    }
+    const scanned = scanOptionalServices(l.code);
+    if (scanned !== undefined) {
+      optionals.set(l.cid, scanned);
+      return scanned;
+    }
+    return undefined;
+  };
+  const ensureListingOptional = async (l: Listing): Promise<readonly string[]> => {
+    const sync = trySyncOptional(l);
+    if (sync !== undefined) return sync;
+    const opt = await optionalOfInWorker(l.code, { timeoutMs: 1_000, spawnTimeoutMs: 2_000 });
+    optionals.set(l.cid, opt);
+    return opt;
+  };
   let loadingShipped: Promise<Shipped | undefined> | undefined;
   let openedAt = 0;
   let reading = false;
@@ -243,7 +268,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   let lastMarket: Market = EMPTY;
 
   const market = derive(
-    [sliceRecordsCell, sliceStatusCell, citiesCell, sideCell, shippedCell, meCell, actionErrorCell],
+    [sliceRecordsCell, sliceStatusCell, citiesCell, sideCell, shippedCell, meCell, actionErrorCell, optionalsTick],
     (records, sliceStatus, citiesSnap, side, shippedSnap, did, actionError): Market => {
       if (!side.read && !side.loading && actionError === undefined) return lastMarket;
       const city = citiesSnap.shown;
@@ -273,7 +298,15 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       const defaults = new Set([...held.defaults, ...builtIn]);
       const desk = new Set([...listings, ...down].filter((l) => l.desk).map((l) => l.id));
       for (const l of listings) {
-        if (l.services.length > 0 && !optionals.has(l.cid)) optionals.set(l.cid, optionalOf(l.code));
+        if (l.services.length === 0 || optionals.has(l.cid)) continue;
+        if (trySyncOptional(l) !== undefined) continue;
+        if (!pendingOptionals.has(l.cid)) {
+          pendingOptionals.add(l.cid);
+          void ensureListingOptional(l).finally(() => {
+            pendingOptionals.delete(l.cid);
+            if (live) optionalsTick.set(optionalsTick.getSnapshot() + 1);
+          });
+        }
       }
       const optional = new Map(listings.filter((l) => optionals.has(l.cid)).map((l) => [l.cid, optionals.get(l.cid) ?? []]));
       const standing: Standing | undefined =
@@ -401,7 +434,11 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       const shipped = shippedCell.getSnapshot().shipped;
       if (city === home && shipped?.catalogued) ctx.apps.retire(shipped.catalogued);
       const held = marketOf(city, records, read.state);
-      const names = await namesOf(city, held.listings);
+      const dynamicOptionals = held.listings.filter((l) => trySyncOptional(l) === undefined);
+      const [names] = await Promise.all([
+        namesOf(city, held.listings),
+        dynamicOptionals.length > 0 ? Promise.all(dynamicOptionals.map((l) => ensureListingOptional(l))) : Promise.resolve([]),
+      ]);
       if (!live || city !== citiesCell.getSnapshot().shown) return;
       setSliceRecords(records);
       sliceStatusCell.set(listingsSrc ? keepFields(sliceStatusCell.getSnapshot(), listingsSrc.status.getSnapshot()) : { ready: true });
@@ -535,10 +572,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     return Array.isArray(keys.types) && keys.types.some((x) => typeof x === "string");
   };
 
-  const missingServicesOf = (l: Listing): readonly string[] => {
+  const missingServicesOf = async (l: Listing): Promise<readonly string[]> => {
     if (l.services.length === 0) return [];
-    const opt = optionals.get(l.cid) ?? optionalOf(l.code);
-    optionals.set(l.cid, opt);
+    const opt = optionals.get(l.cid) ?? (await ensureListingOptional(l));
     const active = device.getSnapshot().services;
     return l.services.filter((s) => !opt.includes(s) && !active.has(s));
   };
@@ -573,7 +609,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         if (!live) return { status: "missing" };
         const builtIn = cat?.listings.find((l) => (id ? l.id === id : l.name === name));
         if (builtIn && !market.getSnapshot().takenDown.has(builtIn.id)) {
-          const missing = missingServicesOf(builtIn);
+          const missing = await missingServicesOf(builtIn);
           if (missing.length === 0) {
             await ctx.apps.install(builtIn, home, builtIn.grants);
             looked();
@@ -602,7 +638,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       if (!found) {
         return shown === home && shippedCell.getSnapshot().unreachable ? { status: "unreachable" } : { status: "missing" };
       }
-      const missing = missingServicesOf(found);
+      const missing = await missingServicesOf(found);
       if (missing.length > 0) return { status: "blocked", listing: found, missingServices: missing };
       if (found.publisher === POL || !asksKeys(found.grants)) {
         await ctx.apps.install(found, shown, found.grants);

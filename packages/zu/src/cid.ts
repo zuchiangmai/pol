@@ -31,7 +31,7 @@ export class Cid {
 
   /**
    * True when `value` is a valid DASL CID instance from this copy of `@pol/zu`
-   * or from a workshop app bundle evaluated in its own SES compartment.
+   * or from a separate workshop bundle or Worker sandbox.
    */
   static isCid(value: unknown): value is Cid {
     if (typeof value !== "object" || value === null) return false;

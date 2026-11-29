@@ -11,7 +11,8 @@ export class SandboxError extends Error {
   override name = "SandboxError";
 }
 
-const VERBS: ReadonlySet<string> = new Set(["effect", "on", "once"]);
+const VERBS: ReadonlySet<string> = new Set(["effect", "on", "once", "provide"]);
+const DOMAIN_NAME = /^domain\.[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*$/;
 
 /**
  * The events an app plugin may listen to: those the app contract names (`AppContext.on`, @pol/contract app.ts).
@@ -73,6 +74,17 @@ export function facade(ctx: Context, optional: readonly string[] = [], events: R
         };
       }
       if (prop === "on" || prop === "once") return safeEventVerb(ctx, prop, events);
+      if (prop === "provide") {
+        return (name: unknown, surface: unknown) => {
+          if (typeof name !== "string" || !DOMAIN_NAME.test(name)) {
+            throw new SandboxError(`apps may only provide domain.<name> services (got ${String(name)})`);
+          }
+          const dispose = ctx.provide(name, domainSurface(name, surface));
+          return () => {
+            dispose();
+          };
+        };
+      }
       if (!declared.has(prop)) throw new SandboxError(`${ctx.fiber.name} did not inject ${prop}`);
       return surfaceOf(ctx.get(prop), prop);
     },
@@ -143,6 +155,41 @@ function surfaceOf(service: unknown, name: string): unknown {
 
 function isAppFacing(value: object): value is AppFacing {
   return Array.isArray((value as Partial<AppFacing>)[appSurface]);
+}
+
+function isReadOnlySource(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || "set" in value) return false;
+  const candidate = value as { getSnapshot?: unknown; subscribe?: unknown };
+  return typeof candidate.getSnapshot === "function" && typeof candidate.subscribe === "function";
+}
+
+function domainSurface(name: string, surface: unknown): object {
+  if (surface === null || typeof surface !== "object" || Array.isArray(surface)) {
+    throw new SandboxError(`${name} must be an object`);
+  }
+  checked(surface, name);
+  if (isAppFacing(surface)) return surface;
+  if (isReadOnlySource(surface)) {
+    const src = surface as { getSnapshot(): unknown; subscribe(fn: () => void): () => void };
+    checked(src.getSnapshot(), name);
+    return Object.freeze({
+      getSnapshot: () => src.getSnapshot(),
+      subscribe: (fn: () => void) => src.subscribe(fn),
+      [appSurface]: Object.freeze(["getSnapshot", "subscribe"]),
+    });
+  }
+  const keys = Object.keys(surface);
+  for (const key of keys) {
+    const member: unknown = (surface as Record<string, unknown>)[key];
+    if (!isReadOnlySource(member)) {
+      throw new SandboxError(`service ${name} member ${key} must be a read-only Source`);
+    }
+    checked((member as { getSnapshot(): unknown }).getSnapshot(), name);
+  }
+  return Object.freeze({
+    ...(surface as Record<string, unknown>),
+    [appSurface]: Object.freeze(keys),
+  });
 }
 
 function checked(value: unknown, name: string): unknown {

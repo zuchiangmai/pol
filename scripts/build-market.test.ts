@@ -1,32 +1,27 @@
 import { join } from "node:path";
-import "ses";
-import { MARKET_SHARED } from "@pol/contract/market";
+import { MARKET_SHARED, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
 import { expect, test } from "vitest";
 import { evaluateBundle } from "../packages/boot/src/sandbox/compartment.ts";
-import { buildApp, evadeHtmlComments } from "./build-market.ts";
+import { buildApp } from "./build-market.ts";
 
-test("an HTML-like comment the minifier made of code is spaced out, and the code means what it did", () => {
-  const code = "(() => { let t = 3, n = 0, steps = 0; for (; t-->n;) steps++; return steps; })";
-  const spaced = evadeHtmlComments("probe", code);
-  expect(spaced).toBe("(() => { let t = 3, n = 0, steps = 0; for (; t-- >n;) steps++; return steps; })");
-  expect(() => new Compartment().evaluate(code)).toThrow(/HTML comment/);
-  expect((new Compartment().evaluate(spaced) as () => unknown)()).toBe(3);
+test("pure dsh factory evaluates minified post-decrement expressions without SES HTML-comment rewriting", () => {
+  const code = "(require) => { let t = 3, n = 0, steps = 0; for (; t-->n;) steps++; return { steps }; }";
+  const exports = evaluateBundle("probe", code, { shared: MARKET_SHARED }) as { steps: number };
+  expect(exports.steps).toBe(3);
 });
 
-test("one inside a string, a template or a regular expression stops the build: spaced, it would say something else", () => {
-  expect(() => evadeHtmlComments("probe", 'const end = "-->";')).toThrow(/in a literal/);
-  expect(() => evadeHtmlComments("probe", "const close = /-->/;")).toThrow(/in a literal/);
-  expect(() => evadeHtmlComments("probe", "const t = `a --> b`;")).toThrow(/in a literal/);
-  expect(() => evadeHtmlComments("probe", "const open = a <!--b;")).toThrow(/<!--/);
+test("PLATFORM_MODULES exposes @pol/zu, @pol/app-kit, @pol/contract/source, and @pol/view", () => {
+  expect(PLATFORM_SPECIFIERS).toEqual(
+    expect.arrayContaining(["@pol/zu", "@pol/app-kit", "@pol/contract/source", "@pol/view", "@pol/app-kit/ticket", "@pol/app-kit/tree"]),
+  );
 });
 
-test("an app's minified code externalizes @pol/contract/source and evaluates in a compartment with MARKET_SHARED", async () => {
+test("an app's minified code externalizes platform modules and evaluates via dsh factory with MARKET_SHARED", async () => {
   const built = await buildApp(join(import.meta.dirname, "..", "market", "bulletin"));
-  expect(built.code).not.toMatch(/<!--|-->/);
   expect(built.code.split("\n").filter((line) => /^\s{2,}\S/.test(line))).toEqual([]);
-  expect(built.code.match(/require\(["'`]@pol\/contract\/source["'`]\)/g)).toHaveLength(1);
+  expect(built.code).toMatch(/require\(["'`]@pol\/app-kit["'`]\)/);
   expect(built.code).not.toContain("pol.source");
-  expect(() => evaluateBundle("bulletin", built.code, { shared: { "@pol/view": {} } })).toThrow(/may not import @pol\/contract\/source/);
+  expect(() => evaluateBundle("bulletin", built.code, { shared: { "@pol/view": {} } })).toThrow(/may not import @pol\/app-kit/);
   const exports = evaluateBundle("bulletin", built.code, { shared: MARKET_SHARED }) as { name?: unknown };
   expect(exports.name).toBe("bulletin");
 });
