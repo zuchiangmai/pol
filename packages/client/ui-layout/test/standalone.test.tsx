@@ -46,9 +46,12 @@ test("standalone layout keeps registered paths in-page and delegates unregistere
 
     root.layout.go("/settings");
     expect(assign).toHaveBeenCalledWith("/settings");
+    expect(sessionStorage.getItem("pol:quiet-boot")).toBe("1");
 
+    sessionStorage.removeItem("pol:quiet-boot");
     root.layout.go("/");
     expect(assign).toHaveBeenCalledWith("/");
+    expect(sessionStorage.getItem("pol:quiet-boot")).toBe("1");
   } finally {
     await root.fiber.dispose();
   }

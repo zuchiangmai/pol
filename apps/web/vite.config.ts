@@ -124,7 +124,7 @@ function inlineImportMap(): Plugin {
           (_all, open: string, _map: string, close: string) => `${open}${JSON.stringify({ imports: kept })}${close}`,
         );
         const bootLinks = Object.keys(bundle)
-          .filter((name) => /^assets\/(?:boot|city)-[^/]+\.(?:js|css)$/.test(name))
+          .filter((name) => /^assets\/boot-[^/]+\.(?:js|css)$/.test(name))
           .sort()
           .flatMap((name) => {
             const href = `${base}${name}`;
@@ -145,10 +145,15 @@ function inlineImportMap(): Plugin {
 const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/]@deepseek-ai[\\/]dsh-client-ui-renderer[\\/]/;
-const BOOT_DEVICE_PKG =
-  /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|locale|names|near|bundle-base|bundle-device|bundle-page)[\\/]/;
+const CITY_VENDOR_PKG =
+  /[\\/]node_modules[\\/](?:ses|@endo)[\\/]|[\\/]packages[\\/]boot[\\/]src[\\/]sandbox[\\/](?:page|compartment|foreign-temporal)\.ts$/;
+const CITY_KERNEL_PKG =
+  /[\\/]packages[\\/](?:device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$/;
+const CITY_SHELL_PKG =
+  /[\\/]packages[\\/](?:client[\\/](?:ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|services|workshop|vault)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/]client[\\/]index\.ts$|[\\/]packages[\\/]client[\\/]ui-city[\\/]src[\\/]start\.ts$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$/;
+const BOOT_DEVICE_PKG = /[\\/]packages[\\/](?:zu|boot|contract|views|locale|bundle-base|bundle-page)[\\/]/;
 const BOOT_SHELL_PKG =
-  /[\\/]packages[\\/](?:ui|app-kit|app-hall|app-services|app-vault|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/]client[\\/]index\.ts$/;
+  /[\\/]packages[\\/](?:ui|app-kit|client[\\/](?:ui-theme|ui-layout|ui-city))[\\/]|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:button|chevron|figures|host|page-bar|popover|sheet)\.tsx?$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/]kiln\.css$/;
 
 /**
  * The oldest browsers the page is built for: syntax newer than these is rewritten, and the page's styles and scripts
@@ -236,38 +241,43 @@ export default defineConfig({
             },
             {
               name: "boot-react",
-              test: (id) => !DSH_RENDERER.test(id) && /[\\/]node_modules[\\/](?:react-dom|scheduler|@deepseek-ai)[\\/]/.test(id),
-              priority: 26,
+              test: (id) => !DSH_RENDERER.test(id) && /[\\/]node_modules[\\/](?:react|react-dom|scheduler|@deepseek-ai)[\\/]/.test(id),
+              priority: 28,
               minSize: 0,
             },
             {
               name: "city-vendor",
-              test: /[\\/]node_modules[\\/](?:ses|@endo)[\\/]/,
+              test: (id) => CITY_VENDOR_PKG.test(id),
+              priority: 27,
+              minSize: 0,
+            },
+            {
+              name: "boot-device",
+              test: (id) => !L10N_DYNAMIC.test(id) && !CITY_VENDOR_PKG.test(id) && !CITY_KERNEL_PKG.test(id) && BOOT_DEVICE_PKG.test(id),
+              priority: 26,
+              minSize: 0,
+            },
+            {
+              name: "boot-shell",
+              test: (id) =>
+                !L10N_DYNAMIC.test(id) &&
+                !BOOT_RENDERER.test(id) &&
+                !DSH_RENDERER.test(id) &&
+                !CITY_SHELL_PKG.test(id) &&
+                BOOT_SHELL_PKG.test(id),
               priority: 24,
               minSize: 0,
             },
             {
               name: "city-kernel",
-              test: /[\\/]packages[\\/](?:device|pod|places|apps)[\\/]/,
-              priority: 22,
-              minSize: 0,
-            },
-            {
-              name: "boot-device",
-              test: (id) => !L10N_DYNAMIC.test(id) && BOOT_DEVICE_PKG.test(id),
+              test: (id) => CITY_KERNEL_PKG.test(id),
               priority: 20,
               minSize: 0,
             },
             {
               name: "city-shell",
-              test: /[\\/]packages[\\/](?:client[\\/]ui-(?:identity|desk|notes)|app-(?:hall|services|workshop|vault))[\\/]/,
+              test: (id) => CITY_SHELL_PKG.test(id),
               priority: 15,
-              minSize: 0,
-            },
-            {
-              name: "boot-shell",
-              test: (id) => !L10N_DYNAMIC.test(id) && !BOOT_RENDERER.test(id) && !DSH_RENDERER.test(id) && BOOT_SHELL_PKG.test(id),
-              priority: 10,
               minSize: 0,
             },
           ],

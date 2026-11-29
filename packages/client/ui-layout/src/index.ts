@@ -345,6 +345,9 @@ export class LayoutService extends Service {
     if (m.standalone && typeof location !== "undefined" && typeof location.assign === "function") {
       const targetPath = pathIn(m.prefix, address.split(/[?#]/)[0] || "/");
       if (this.match(targetPath) === undefined) {
+        try {
+          sessionStorage.setItem("pol:quiet-boot", "1");
+        } catch {}
         location.assign(pathOut(m.prefix, address));
         return;
       }
