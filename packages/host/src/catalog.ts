@@ -118,6 +118,8 @@ export interface CatalogFilter {
   key?: string;
   since?: number | bigint;
   until?: number | bigint;
+  /** Whether private `me/*` records are visible to an authenticated owner request. */
+  includePrivate?: boolean;
 }
 
 /** Row returned from a contiguous range scan over `current` or `heads`, joined with its held body when present. */
@@ -729,11 +731,21 @@ export class Catalog {
       args.push(f.to);
     }
     if (f.type?.endsWith("/*")) {
-      where.push(`${col("cls")} = ?`);
-      args.push(f.type.slice(0, -1));
+      if (!f.includePrivate && f.type === "me/*") {
+        where.push("0");
+      } else {
+        where.push(`${col("cls")} = ?`);
+        args.push(f.type.slice(0, -1));
+      }
     } else if (f.type !== undefined) {
-      where.push(`${col("type")} = ?`);
-      args.push(f.type);
+      if (!f.includePrivate && (f.type === "me" || f.type.startsWith("me/"))) {
+        where.push("0");
+      } else {
+        where.push(`${col("type")} = ?`);
+        args.push(f.type);
+      }
+    } else if (!f.includePrivate) {
+      where.push(`${col("cls")} != 'me/'`);
     }
     if (f.key !== undefined) {
       where.push(`${col("key")} = ?`);

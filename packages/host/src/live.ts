@@ -1,4 +1,5 @@
 import { asksToCarry, base64urlEncode, type Cid, type Header, isDid, isType } from "@pol/zu";
+import { gatePrivateStream, isPrivateType } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
 import { CORS, type Endpoint, type HandlerOptions } from "./respond.ts";
 import type { Storage } from "./storage.ts";
@@ -8,6 +9,8 @@ export interface LiveFilter {
   to?: string;
   /** A type, or a class with a star such as `ev/*`. */
   type?: string;
+  /** Whether private `me/*` records are visible to an authenticated owner stream. */
+  includePrivate?: boolean;
 }
 
 /** One record that has newly reached the host, as zu-live tells of it: each form of its event is written once, for every stream. */
@@ -88,6 +91,7 @@ export class LiveBus {
     for (const news of this.queue.splice(0)) {
       const h = news.header;
       for (const [listener, f] of this.listeners) {
+        if (!f.includePrivate && h.type.startsWith("me/")) continue;
         if (f.by !== undefined && f.by !== h.by) continue;
         if (f.to !== undefined && f.to !== h.to) continue;
         if (f.type !== undefined && (f.type.endsWith("/*") ? !h.type.startsWith(f.type.slice(0, -1)) : f.type !== h.type)) continue;
@@ -129,13 +133,17 @@ export interface LiveOptions {
   liveCarryBytes?: number;
 }
 
-export const live: Endpoint<Pick<HandlerOptions, "live" | "liveHeartbeatMs" | "liveCarryBytes" | "storage">> = {
+export const live: Endpoint<
+  Pick<HandlerOptions, "live" | "liveHeartbeatMs" | "liveCarryBytes" | "storage" | "keys" | "nonces" | "origins" | "dev">
+> = {
   path: "zu-live",
   methods: ["GET"],
   async handle(req, _rest, opts) {
     const bus = opts.live;
     if (!bus) throw new BadRequest("this host does not offer zu-live");
-    const filter = parseLiveFilter(new URL(req.url).searchParams);
+    const rawFilter = parseLiveFilter(new URL(req.url).searchParams);
+    const gated = await gatePrivateStream(req, rawFilter, opts);
+    const filter: LiveFilter = gated.includePrivate ? { ...rawFilter, includePrivate: true } : rawFilter;
     const storage = asksToCarry(req.headers.get("accept")) ? opts.storage : undefined;
     const most = opts.liveCarryBytes ?? 4096;
     const encoder = new TextEncoder();
@@ -149,11 +157,33 @@ export const live: Endpoint<Pick<HandlerOptions, "live" | "liveHeartbeatMs" | "l
             stop();
           }
         };
-        const unlisten = bus.listen(filter, (news) => send(`data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`));
+        const unlisten = bus.listen(filter, (news) => {
+          const line = `data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`;
+          if (isPrivateType(news.header.type)) {
+            if (!opts.keys || !gated.pub) {
+              stop();
+              return;
+            }
+            void Promise.resolve(opts.keys.isCurrentKey(news.header.by, gated.pub))
+              .then((ok) => {
+                if (ok) send(line);
+                else stop();
+              })
+              .catch(() => stop());
+            return;
+          }
+          send(line);
+        });
         const beat = setInterval(() => send(":\n\n"), opts.liveHeartbeatMs ?? 15_000);
+        let closed = false;
         stop = () => {
+          if (closed) return;
+          closed = true;
           clearInterval(beat);
           unlisten();
+          try {
+            controller.close();
+          } catch {}
         };
         req.signal.addEventListener("abort", () => stop());
         send(":\n\n");

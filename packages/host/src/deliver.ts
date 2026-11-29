@@ -1,4 +1,5 @@
 import { bodyMatches, Cid, DRISL, encode, type Header, isHeldBack, ResolveError, type Value, type ValueMap, verifyRecord } from "@pol/zu";
+import { isPrivateType } from "./auth.ts";
 import { discardBodiesAndBlobs } from "./blobs.ts";
 import type { LiveBus } from "./live.ts";
 import type { Storage } from "./storage.ts";
@@ -113,7 +114,22 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       stat[id] = "bad";
       continue;
     }
-    valid.push({ h: rec as Header, cid, bytes, id });
+    const verified = rec as Header;
+    if (isPrivateType(verified.type)) {
+      let activeSigner = false;
+      try {
+        activeSigner = await opts.keys.isCurrentKey(verified.by, verified.pub);
+      } catch (err) {
+        if (!(err instanceof ResolveError)) throw err;
+        stat[id] = err.failure === "unavailable" ? "busy" : "bad";
+        continue;
+      }
+      if (!activeSigner) {
+        stat[id] = "deny";
+        continue;
+      }
+    }
+    valid.push({ h: verified, cid, bytes, id });
   }
 
   storage.releaseHeldBack();

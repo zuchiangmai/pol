@@ -3,10 +3,10 @@ import type { FileHandle } from "node:fs/promises";
 import { resolve } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { type CredentialStore, cityKeys, type KeyStore, solaCredentials } from "@pol/svc-kit";
-import type { Cid, Header, Value } from "@pol/zu";
+import { type Cid, type Header, NonceStore, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type MadeBlobs, madeBlobs, openBlob, putBlob, type Upload } from "../blobs.ts";
-import { deliver, type HostOptions, type Stat } from "../deliver.ts";
+import { deliver, type HostOptions, type KeyResolver, type Stat } from "../deliver.ts";
 import { LiveBus } from "../live.ts";
 import { personDir } from "../person.ts";
 import { recs } from "../recs.ts";
@@ -45,6 +45,9 @@ export default class RecordsService extends Service {
 
   readonly storage: Storage;
   readonly live = new LiveBus();
+  readonly keys: KeyResolver;
+  readonly dev: boolean;
+  private readonly fallbackNonces = new NonceStore();
   private readonly home: Context;
   private readonly emitKept: (header: Header, cid: Cid) => void;
 
@@ -52,6 +55,8 @@ export default class RecordsService extends Service {
     super(ctx, "records");
     this.home = ctx;
     this.emitKept = (header, cid) => ctx.emit("records/kept", header, cid);
+    this.keys = ctx.did.resolver;
+    this.dev = ctx.did.dev;
     const root = resolve(config.data);
     mkdirSync(root, { recursive: true });
     const log = ctx.logger("records");
@@ -72,15 +77,25 @@ export default class RecordsService extends Service {
       },
       "record storage",
     );
+    const recordsSvc = this;
     mountEndpoints(ctx, [recs], {
       storage,
-      keys: ctx.did.resolver,
+      keys: this.keys,
+      get nonces() {
+        return recordsSvc.nonces;
+      },
+      origins: ctx.http.origins,
       live: this.live,
-      dev: ctx.did.dev,
+      dev: this.dev,
       check: (header, cid) => ctx.bail("records/check", header, cid),
       kept: this.emitKept,
     });
     log.info("data in %s", root);
+  }
+
+  /** Shared host nonce store for one-time authentication statements. */
+  get nonces(): NonceStore {
+    return this.home.get("auth")?.nonces ?? this.fallbackNonces;
   }
 
   /** Legacy actor directory path under this host's data folder. */

@@ -25,6 +25,7 @@ vi.hoisted(() => {
 const { CreatePage } = await import("../src/client/create.tsx");
 const { KeyPage } = await import("../src/client/key.tsx");
 const { AddAccountPage, ReceivePage, ScanPage, WaysPage } = await import("../src/client/receive.tsx");
+const { CityLoginPage } = await import("../src/client/city.tsx");
 const { JoinPage, DonePage } = await import("../src/client/join.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { GivePage, LinkPage } = await import("../src/client/give.tsx");
@@ -281,7 +282,27 @@ const confirmAt = (name: string | undefined, city: string | undefined): Giving =
   sending: false,
 });
 
-const login = (at: Asked): ReactNode => <LoginPage {...kit()} {...chrome} useAsked={hookOf(at)} give={() => {}} refuse={() => {}} t={t} />;
+const verifiedOtherCity = {
+  did: data.OTHER_CITY_DID,
+  origin: data.OTHER_SITE,
+  site: "other.test",
+  name: data.OTHER_CITY,
+};
+const login = (at: Asked): ReactNode => (
+  <LoginPage {...kit()} {...chrome} useAsked={hookOf(at)} select={() => {}} give={() => {}} refuse={() => {}} t={t} />
+);
+const cityLogin = (at: import("../src/model.ts").SameLogin, said = "", down = false): ReactNode => (
+  <CityLoginPage
+    {...kit(null, down)}
+    {...chrome}
+    useSame={hookOf(at)}
+    useSaid={hookOf(said)}
+    find={async () => {}}
+    open={() => {}}
+    backToEnter={() => {}}
+    t={t}
+  />
+);
 
 const NO_ACCOUNTS: readonly AccountItem[] = [];
 const TWO_ACCOUNTS: readonly AccountItem[] = [
@@ -520,7 +541,42 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "login-alone": () => draw(login({ step: "alone" })),
   "login-none": () => draw(login({ step: "none" })),
   "login-waiting": () => draw(login({ step: "waiting" })),
-  "login-asked": () => draw(login({ step: "asked", origin: data.OTHER_SITE, did: data.DID })),
+  "login-refused": () => draw(login({ step: "refused", origin: "https://evil.test", why: "unverified" })),
+  "login-signed-out": () =>
+    draw(
+      login({
+        step: "asked",
+        city: verifiedOtherCity,
+        accounts: TWO_ACCOUNTS.map((a) => ({ ...a, current: false })),
+        selectedDid: undefined,
+        signedOut: true,
+        giving: false,
+      }),
+    ),
+  "login-asked": () =>
+    draw(
+      login({
+        step: "asked",
+        city: verifiedOtherCity,
+        accounts: [TWO_ACCOUNTS[0] as AccountItem],
+        selectedDid: data.DID,
+        signedOut: false,
+        giving: false,
+      }),
+    ),
+  "city-enter": () => draw(cityLogin({ step: "enter", busy: false })),
+  "city-offline": () => draw(cityLogin({ step: "enter", busy: false }, "", true)),
+  "city-ready": () =>
+    draw(
+      cityLogin({
+        step: "ready",
+        city: verifiedOtherCity,
+        loginUrl: `${data.OTHER_SITE}/login`,
+        expectedDid: data.DID,
+        accountLabel: data.HANDLE,
+      }),
+    ),
+  "city-done": () => draw(cityLogin({ step: "done", did: data.DID, city: verifiedOtherCity })),
   me: () => draw(me(personOf(data.SAVED)), undefined, sheet),
   "me-multi": () => draw(me(personOf(data.KEPT), "registered", TWO_ACCOUNTS), undefined, sheet),
   "me-unsaved": () => draw(me(personOf(data.UNSAVED)), undefined, sheet),
@@ -611,7 +667,7 @@ for (const [name, drawn] of Object.entries(SCREENS)) {
 }
 
 test("every identity page renders a clean back-arrow bar (goBack: true) with city.line", async () => {
-  const pages = ["new", "key-learn", "receive", "scan", "recover", "give", "link-confirm", "login-alone"];
+  const pages = ["new", "key-learn", "receive", "scan", "city-enter", "recover", "give", "link-confirm", "login-alone"];
   for (const name of pages) {
     asked.length = 0;
     const html = (await SCREENS[name]?.()) ?? "";

@@ -17,17 +17,30 @@ const uiHealth = extract((state) => {
   const ready = docEl.getAttribute("data-pol-ready") === "1" || (landingGone && (app?.childElementCount ?? 0) > 0);
   const bootFailed = docEl.getAttribute("data-pol-boot") === "failed";
   const fatalOverlay = state.document.querySelector("[data-fatal-error], vite-error-overlay") !== null;
+  const bodyText = state.document.body?.textContent ?? "";
   return {
     pathname: state.window.location.pathname,
     ready,
     bootFailed,
     hasApp: app !== null,
     fatalOverlay,
+    leaksAgeSecret: bodyText.includes("AGE-SECRET-KEY-1"),
+    showsOldWipeCopy: bodyText.includes("其他设备上的登录会退出"),
   };
 });
 
 const openDesk = registerCustomAction("openDesk", async (_document, window) => {
   window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+});
+
+const openRecover = registerCustomAction("openRecover", async (_document, window) => {
+  window.history.pushState(null, "", "/recover");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+});
+
+const openVault = registerCustomAction("openVault", async (_document, window) => {
+  window.history.pushState(null, "", "/settings/vault");
   window.dispatchEvent(new PopStateEvent("popstate"));
 });
 
@@ -49,6 +62,7 @@ export const exploreMountedPol = weighted([
   [40, validHandleTyping],
   [50, scroll],
   [15, leaveAuthLoop],
+  [10, actions(() => [openRecover(), openVault()])],
   [8, back],
   [2, forward],
   [1, actions(() => ["Wait"])],
@@ -57,7 +71,12 @@ export const exploreMountedPol = weighted([
 /** Liveness property: cold start clears `@pol/landing` and marks `<html data-pol-ready="1">` within 20 seconds. */
 export const polBootsReady = eventually(() => uiHealth.current.ready).within(20, "seconds");
 
-/** Safety invariant: `<main id="app">` stays mounted without boot failures or error overlays across random UI actions. */
+/** Safety invariant: `<main id="app">` stays mounted without boot failures, error overlays, or secret/stale-copy leaks. */
 export const rootStaysMountedAndHealthy = always(
-  () => uiHealth.current.hasApp && !uiHealth.current.bootFailed && !uiHealth.current.fatalOverlay,
+  () =>
+    uiHealth.current.hasApp &&
+    !uiHealth.current.bootFailed &&
+    !uiHealth.current.fatalOverlay &&
+    !uiHealth.current.leaksAgeSecret &&
+    !uiHealth.current.showsOldWipeCopy,
 );

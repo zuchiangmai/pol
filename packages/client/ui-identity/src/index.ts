@@ -16,7 +16,9 @@ import {
   bodyCid,
   DidResolver,
   decode,
+  deriveInitialVault,
   encode,
+  encodeVaultKeyring,
   isValueMap,
   keyBelongs,
   newLoginCode,
@@ -40,13 +42,23 @@ import { type Giver, giver, normalizeLoginCode, type Receiver, receiver } from "
 import type { IdentityConfig } from "./model.ts";
 import { type PersonModel, personModel } from "./person.ts";
 import { type RecoverModel, recoverModel } from "./recover.ts";
+import {
+  type ExportedHeld,
+  type ListenMessages,
+  type OpenerTarget,
+  type SameGiver,
+  type SameReceiver,
+  sameGiver,
+  sameReceiver,
+} from "./same.ts";
 import { markQuietBoot, purgeAccountStorage } from "./start.ts";
 import { VERSION } from "./version.ts";
 import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
 export type { Held } from "./keys.ts";
 export { normalizeLoginCode } from "./link.ts";
-export type { AccountItem, IdentityConfig, Person } from "./model.ts";
+export type { AccountItem, Asked, IdentityConfig, LoginRefusal, Person, SameLogin, VerifiedCity } from "./model.ts";
+export type { SameGiver, SameReceiver } from "./same.ts";
 
 declare module "cordis" {
   interface Context {
@@ -75,6 +87,10 @@ export class UiIdentityService extends Service {
   readonly receiver: Receiver;
   /** 连接新设备: the identity handed to a new device's code. */
   readonly giver: Giver;
+  /** 同机跨城交出身份 (/login). */
+  readonly sameGiver: SameGiver;
+  /** 同机从已登录的其他城邦登录 (/receive/city). */
+  readonly sameReceiver: SameReceiver;
   /** 使用恢复密钥登录. */
   readonly recover: RecoverModel;
   /** Whether 「我」's sheet is open (the desktop's avatar opens it). */
@@ -116,9 +132,16 @@ export class UiIdentityService extends Service {
     this.m = { keys, me, bootDid: undefined, olds: false, upgrading: undefined };
     this.meOpen = { getSnapshot: me.getSnapshot, subscribe: me.subscribe };
     const { load, get, list, save, note, activate, deactivate, forget } = keys;
-    const unlock = (did: string, secret: Uint8Array): void => unlockWith(ctx.get("keys"))(did, secret);
-    const unlockIfCompatible = (did: string, secret: Uint8Array): void => {
-      if (this.m.bootDid === undefined || this.m.bootDid === did) unlock(did, secret);
+    const ensureVault = async (held: Held): Promise<Held> => {
+      if (held.vault !== undefined || held.rotation === undefined) return held;
+      const vault = await deriveInitialVault(held.did, held.rotation.secret);
+      await note(held.did, { vault });
+      return { ...held, vault };
+    };
+    const unlock = (did: string, secret: Uint8Array, vault?: Uint8Array, recoveryAge?: string): void =>
+      unlockWith(ctx.get("keys"))(did, secret, vault, recoveryAge);
+    const unlockIfCompatible = (did: string, secret: Uint8Array, vault?: Uint8Array, recoveryAge?: string): void => {
+      if (this.m.bootDid === undefined || this.m.bootDid === did) unlock(did, secret, vault, recoveryAge);
     };
 
     const gardenFor = async (did: string): Promise<{ readonly name: string | null; readonly handle: string | null }> => {
@@ -222,32 +245,64 @@ export class UiIdentityService extends Service {
       config: this.config,
     });
 
+    const exportHeld = async (targetDid?: string): Promise<ExportedHeld | undefined> => {
+      const raw = targetDid !== undefined ? await get(targetDid) : ((await load()) ?? (await list())[0]);
+      if (!raw) return undefined;
+      const current = await ensureVault(raw);
+      const keysSvc = ctx.get("keys");
+      const activeRing = keysSvc?.did() === current.did ? keysSvc.vaultKeyring?.() : undefined;
+      const vault = activeRing ? encodeVaultKeyring(activeRing) : current.vault;
+      const saved = readSavedAnchor(current.did);
+      const homeCity =
+        saved !== undefined ? saved : current.homeCity !== undefined ? current.homeCity : city.did !== "" ? city.did : undefined;
+      return {
+        did: current.did,
+        secret: current.secret,
+        ...(homeCity ? { homeCity } : {}),
+        ...(vault ? { vault } : {}),
+      };
+    };
+
+    const isCurrentZuKey = async (did: string, pub: string): Promise<boolean> => {
+      if (await resolver().isCurrentKey(did, pub)) return true;
+      const fresh = await resolver()
+        .identity(did, { check: true })
+        .catch(() => undefined);
+      return fresh ? fresh.keys.includes(pub) : false;
+    };
+
+    const acceptKeyBytes = async (bytes: Uint8Array, expectedDid?: string): Promise<string | undefined> => {
+      const msg = readKeyMessage(bytes, expectedDid);
+      if (!msg || !(await keyBelongs(msg, isCurrentZuKey))) return undefined;
+      const saved = readSavedAnchor(msg.did);
+      const anchor = msg.home ?? (saved !== undefined ? saved : city.did !== "" ? city.did : undefined);
+      writeSavedAnchor(msg.did, anchor);
+      await save({
+        did: msg.did,
+        secret: msg.key,
+        ...(anchor !== undefined ? { homeCity: anchor } : {}),
+        ...(msg.vault !== undefined ? { vault: msg.vault } : {}),
+      });
+      unlockIfCompatible(msg.did, msg.key, msg.vault);
+      if (ctx.get("keys")?.did() === msg.did) {
+        void ctx
+          .get("pod")
+          ?.syncKeychain()
+          .catch(() => undefined);
+      }
+      await person.readKeys();
+      return msg.did;
+    };
+
     this.receiver = receiver({
       newCode: () => newLoginCode(host),
       wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
-      accept: async (bytes) => {
-        const msg = readKeyMessage(bytes);
-        if (!msg || !(await keyBelongs(msg, (did, pub) => resolver().isCurrentKey(did, pub)))) return false;
-        const saved = readSavedAnchor(msg.did);
-        const anchor = msg.home ?? (saved !== undefined ? saved : city.did !== "" ? city.did : undefined);
-        writeSavedAnchor(msg.did, anchor);
-        await save({ did: msg.did, secret: msg.key, ...(anchor !== undefined ? { homeCity: anchor } : {}) });
-        unlockIfCompatible(msg.did, msg.key);
-        await person.readKeys();
-        return true;
-      },
+      accept: async (bytes) => (await acceptKeyBytes(bytes)) !== undefined,
       current: async () => (await load())?.did,
     });
 
     this.giver = giver({
-      held: async () => {
-        const current = (await load()) ?? (await list())[0];
-        if (!current) return undefined;
-        const saved = readSavedAnchor(current.did);
-        const homeCity =
-          saved !== undefined ? saved : current.homeCity !== undefined ? current.homeCity : city.did !== "" ? city.did : undefined;
-        return { did: current.did, secret: current.secret, ...(homeCity ? { homeCity } : {}) };
-      },
+      held: () => exportHeld(),
       post: (roomUrl, sealed) => postSealed(roomUrl, sealed),
       name: async () => (await ctx.get("garden")?.mine())?.name ?? (await load())?.name ?? undefined,
       cityOf: (origin) => (origin === host ? Promise.resolve(city.city.getSnapshot().name || undefined) : cityAt(origin)),
@@ -260,6 +315,65 @@ export class UiIdentityService extends Service {
         String(input).replace(/^https?:\/\/([^/]+\.localhost)\//, (_m, name: string) => `${handleOrigin(name)}/`),
         init,
       );
+
+    const listenWindowMessages: ListenMessages = (handler) => {
+      if (typeof addEventListener !== "function" || typeof removeEventListener !== "function") return () => {};
+      const onMessage = (event: MessageEvent): void => {
+        handler({ data: event.data, origin: event.origin, source: event.source });
+      };
+      addEventListener("message", onMessage);
+      return () => removeEventListener("message", onMessage);
+    };
+
+    const readOpener = (): OpenerTarget | undefined => {
+      const candidate: unknown = globalThis.window?.opener;
+      if (
+        typeof candidate === "object" &&
+        candidate !== null &&
+        "postMessage" in candidate &&
+        typeof candidate.postMessage === "function"
+      ) {
+        return candidate as OpenerTarget;
+      }
+      return undefined;
+    };
+
+    this.sameGiver = sameGiver({
+      dev,
+      ownHost: host,
+      isFramed: () => {
+        try {
+          return typeof window !== "undefined" && window.self !== window.top;
+        } catch {
+          return true;
+        }
+      },
+      opener: readOpener,
+      close: () => globalThis.close?.(),
+      listen: listenWindowMessages,
+      resolveIdentity: (did) => resolver().identity(did, { check: true }),
+      accounts: async () => {
+        await person.readKeys();
+        const active = await load();
+        return { activeDid: active?.did, items: person.accounts.getSnapshot() };
+      },
+      exportHeld: (did) => exportHeld(did),
+    });
+
+    this.sameReceiver = sameReceiver({
+      dev,
+      ownHost: host,
+      devPort: typeof location === "undefined" ? "" : location.port,
+      listen: listenWindowMessages,
+      openWindow: (url) => globalThis.window?.open?.(url, "zu-login", "popup,width=480,height=660") ?? null,
+      resolveIdentity: (did) => resolver().identity(did, { check: true }),
+      resolveHandleDid: (handle, signal) =>
+        resolveHandle(handle, {
+          fetch: (input, init) => handleFetch(input, { ...init, signal }),
+          dev,
+        }),
+      accept: acceptKeyBytes,
+    });
     const log = async (did: string): Promise<AuditEntry[]> => {
       const res = await fetch(`${directory.replace(/\/$/, "")}/${did}/log/audit`);
       if (!res.ok) throw new Error(res.status === 404 ? tId("目录里没有这个身份") : tId("目录回答 {status}", { status: res.status }));
@@ -288,7 +402,13 @@ export class UiIdentityService extends Service {
         const anchor = held.homeCity !== undefined ? held.homeCity : saved !== undefined ? saved : city.did !== "" ? city.did : undefined;
         writeSavedAnchor(held.did, anchor);
         await save(anchor !== undefined && held.homeCity === undefined ? { ...held, homeCity: anchor } : held);
-        unlockIfCompatible(held.did, held.secret);
+        unlockIfCompatible(held.did, held.secret, held.vault, held.recoveryAge);
+        if (ctx.get("keys")?.did() === held.did) {
+          void ctx
+            .get("pod")
+            ?.syncKeychain()
+            .catch(() => undefined);
+        }
         await person.readKeys();
       },
     });
@@ -296,6 +416,14 @@ export class UiIdentityService extends Service {
     ctx.on("pod/anchor", (anchor) => {
       const activeDid = ctx.get("keys")?.did();
       if (activeDid) void note(activeDid, { homeCity: anchor });
+    });
+
+    ctx.on("keys/vault", (did, vault) => {
+      void note(did, { vault });
+    });
+
+    ctx.on("keys/recovery-cleared", (did) => {
+      void note(did, { recoveryAge: null });
     });
 
     ctx.effect(
@@ -317,7 +445,21 @@ export class UiIdentityService extends Service {
   async [Service.init](): Promise<void> {
     const unlocked = await this.m.keys.load();
     this.m.bootDid = unlocked?.did;
-    if (unlocked) this.ctx.get("keys")?.load(identityOf(unlocked.did, unlocked.secret));
+    if (unlocked) {
+      const hydrated = await (unlocked.vault === undefined && unlocked.rotation !== undefined
+        ? deriveInitialVault(unlocked.did, unlocked.rotation.secret).then(async (vault) => {
+            await this.m.keys.note(unlocked.did, { vault });
+            return { ...unlocked, vault };
+          })
+        : Promise.resolve(unlocked));
+      this.ctx.get("keys")?.load(identityOf(hydrated.did, hydrated.secret, hydrated.vault, hydrated.recoveryAge));
+      if (hydrated.vault !== undefined) {
+        void this.ctx
+          .get("pod")
+          ?.syncKeychain()
+          .catch(() => undefined);
+      }
+    }
     void this.m.upgrading?.resume().catch((err: unknown) => this.ctx.logger("upgrade").debug(err));
     await Promise.all([this.person.readKeys(), this.readOlds()]);
   }

@@ -19,6 +19,8 @@ const { SaveCard } = await import("../src/client/save-card.tsx");
 const { VerifyCard } = await import("../src/client/verify.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { GivePage } = await import("../src/client/give.tsx");
+const { LoginPage } = await import("../src/client/login.tsx");
+const { CityLoginPage } = await import("../src/client/city.tsx");
 const { MeSheet } = await import("../src/client/me.tsx");
 
 beforeAll(async () => {
@@ -149,6 +151,71 @@ test("a person who reads English gets the identity pages in English", async () =
     />,
   );
 
-  for (const text of [card, recover, give, me]) expect(text.replace(/did:zu:\w+/g, "")).not.toMatch(/\p{Script=Han}/u);
+  const loginAsked = await draw(
+    <LoginPage
+      {...standardKit()}
+      {...chrome}
+      sub=""
+      useAsked={hookOf({
+        step: "asked" as const,
+        city: { did: "did:zu:cityacityacityacityacity", origin: "https://other.test", site: "other.test", name: "Chiang Mai" },
+        accounts: [{ did: person.did, name: person.name, handle: "lin.city.test", recovery: "kept", current: true }],
+        selectedDid: person.did,
+        signedOut: false,
+        giving: false,
+      })}
+      select={() => {}}
+      give={() => {}}
+      refuse={() => {}}
+      t={t}
+    />,
+  );
+  const loginRefused = await draw(
+    <LoginPage
+      {...standardKit()}
+      {...chrome}
+      sub=""
+      useAsked={hookOf({ step: "refused" as const, origin: "https://evil.test", why: "unverified" as const })}
+      select={() => {}}
+      give={() => {}}
+      refuse={() => {}}
+      t={t}
+    />,
+  );
+  const cityEnter = await draw(
+    <CityLoginPage
+      {...standardKit()}
+      {...chrome}
+      sub=""
+      useSame={hookOf({ step: "enter" as const, busy: false })}
+      useSaid={hookOf("")}
+      find={async () => {}}
+      open={() => {}}
+      backToEnter={() => {}}
+      t={t}
+    />,
+  );
+  const cityReady = await draw(
+    <CityLoginPage
+      {...standardKit()}
+      {...chrome}
+      sub=""
+      useSame={hookOf({
+        step: "ready" as const,
+        city: { did: "did:zu:cityacityacityacityacity", origin: "https://other.test", site: "other.test", name: "Chiang Mai" },
+        loginUrl: "https://other.test/login",
+        expectedDid: person.did,
+        accountLabel: "lin.other.test",
+      })}
+      useSaid={hookOf("")}
+      find={async () => {}}
+      open={() => {}}
+      backToEnter={() => {}}
+      t={t}
+    />,
+  );
+
+  for (const text of [card, recover, give, loginAsked, loginRefused, cityEnter, cityReady, me])
+    expect(text.replace(/did:zu:\w+/g, "")).not.toMatch(/\p{Script=Han}/u);
   expect(document.documentElement.lang).toBe("en");
 });

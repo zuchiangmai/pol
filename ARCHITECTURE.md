@@ -43,7 +43,7 @@ React components (props only, no subscriptions)
 - **Order-invariant, path-retractable folding.** Units fold per `(by, type, key)` path with `latest()` and retract edited/removed paths via `retractPath` (`keyedUnit`), verified with `checkUnit(...)`. A fold is one batch under a `FoldDraft` (tables copied once); bursts coalesce per `settleMs`.
 - **Write-only actions.** Actions check authority, call `store.write` or `store.remove`, and stop; `store/batch` drives units.
 - **Per-unit error bounds.** A throwing unit sets only its own `source.status.error`.
-- **Glitch-free topological turns.** `batch()` coalesces synchronous cell writes (`store/batch`, `keys/loaded`, projection `(value, status)` commits); `derive()` evaluates at most once per turn in topological level order, skips work when inputs match (`Object.is`), and preserves equal output references.
+- **Glitch-free topological turns.** `batch()` coalesces synchronous cell writes (`store/batch`, `keys/loaded`, projection `(value, status)` commits); `derive()` runs at most once per turn in topological order, skips equal inputs (`Object.is`), and keeps equal output refs.
 
 ## Package kinds and import rules
 
@@ -130,9 +130,9 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 
 - **Reads.** `ctx.store.query` answers locally. First reads of `(by, to, type)` or `[since, until)` fetch page 1 (up to `firstReadMs`) and page the rest behind; offline reads return local data cleanly.
 - **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per IndexedDB tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
-- **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on browser startup so initial local folds run uncontended), pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
+- **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on boot), pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
 - **Errors.** Host/link errors carry a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
-- **Private sync.** Self-sealed slots (`me/box`) encrypt payloads with a signing-key-derived key; hosts see only size and timestamp.
+- **Private sync.** `me/box` slots seal under `VaultKeyring` (`kv` + naming secret) wrapped via `age` (`keychain`) to `#zu-*` and recovery keys; hosts gate `me/*` reads to the owner.
 
 ## Sandboxes and grants
 

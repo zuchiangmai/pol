@@ -19,6 +19,8 @@ export interface Filter {
   key?: string;
   since?: number | bigint;
   until?: number | bigint;
+  /** Whether private `me/*` records are visible to an authenticated owner request. */
+  includePrivate?: boolean;
 }
 
 /** How far a person's headers in `heads` extend: largest `rowid` and total header count. */

@@ -91,10 +91,52 @@ export type Giving =
   | { readonly step: "used" }
   | { readonly step: "failed"; readonly why: string; readonly answered: boolean };
 
+/** A Pol city whose `.well-known/pol-city` DID and PLC `#pol` (`type: "city"`) service endpoint match its origin. */
+export interface VerifiedCity {
+  readonly did: string;
+  readonly origin: string;
+  readonly site: string;
+  readonly name: string | undefined;
+}
+
+/** Why `/login` refused to hand over an identity. */
+export type LoginRefusal = "framed" | "same-origin" | "unverified" | "unreachable";
+
 /** The login page another origin on this device opens (login.md "On the Same Device"). */
 export type Asked =
   | { readonly step: "opening" }
   | { readonly step: "alone" }
   | { readonly step: "none" }
   | { readonly step: "waiting" }
-  | { readonly step: "asked"; readonly origin: string; readonly did: string };
+  | { readonly step: "checking"; readonly origin: string }
+  | { readonly step: "refused"; readonly origin: string; readonly why: LoginRefusal }
+  | {
+      readonly step: "asked";
+      readonly city: VerifiedCity;
+      readonly accounts: readonly AccountItem[];
+      readonly selectedDid: string | undefined;
+      readonly signedOut: boolean;
+      readonly giving: boolean;
+    };
+
+/** Signing in on this device from another Pol city already signed in on this browser. */
+export type SameLogin =
+  | { readonly step: "enter"; readonly busy: boolean }
+  | {
+      readonly step: "ready";
+      readonly city: VerifiedCity;
+      readonly loginUrl: string;
+      readonly expectedDid: string | undefined;
+      readonly accountLabel: string | undefined;
+    }
+  | {
+      readonly step: "waiting";
+      readonly city: VerifiedCity;
+      readonly loginUrl: string;
+      readonly expectedDid: string | undefined;
+    }
+  | {
+      readonly step: "done";
+      readonly did: string;
+      readonly city: VerifiedCity;
+    };

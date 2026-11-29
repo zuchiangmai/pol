@@ -4394,6 +4394,158 @@
   {
    "s": "确定",
    "en": "OK"
+  },
+  {
+   "s": "已添加这台设备的新钥匙",
+   "en": "Added a new key for this device"
+  },
+  {
+   "s": "你已登录的其他设备照常可以用。",
+   "en": "Your other signed-in devices keep working as before."
+  },
+  {
+   "s": "添加这台设备的新钥匙",
+   "en": "Adding a new key for this device…"
+  },
+  {
+   "s": "将为这台设备添加一把新钥匙，你已登录的其他设备不受影响。",
+   "en": "Adds a new key for this device. Your other signed-in devices stay signed in."
+  },
+  {
+   "s": "已同步私人加密数据",
+   "en": "Private encrypted data synced"
+  },
+  {
+   "s": "「{city}」上的登录状态不受影响。",
+   "en": "You stay signed in on {city}."
+  },
+  {
+   "s": "前往「{city}」确认登录",
+   "en": "Confirm sign-in on {city}"
+  },
+  {
+   "s": "将在新窗口打开该城邦登录页，点同意后自动同步身份与私人加密数据。",
+   "en": "Opens the city’s sign-in window. Once you approve, your identity and private encrypted data sync automatically."
+  },
+  {
+   "s": "等待窗口确认…",
+   "en": "Waiting for approval…"
+  },
+  {
+   "s": "打开登录窗口",
+   "en": "Open Sign-In Window"
+  },
+  {
+   "s": "换一座城邦",
+   "en": "Try another city"
+  },
+  {
+   "s": "从其他城邦登录",
+   "en": "Sign in from another city"
+  },
+  {
+   "s": "输入本浏览器已登录的另一座城邦网址，或你在那里的句柄。",
+   "en": "Enter another city you’re signed in to in this browser, or your handle there."
+  },
+  {
+   "s": "例如 zuchiangmai.com 或 alice.zuchiangmai.com",
+   "en": "e.g. zuchiangmai.com or alice.zuchiangmai.com"
+  },
+  {
+   "s": "城邦网址或句柄",
+   "en": "City address or handle"
+  },
+  {
+   "s": "正在核验…",
+   "en": "Verifying…"
+  },
+  {
+   "s": "正在核验城邦身份…",
+   "en": "Verifying city…"
+  },
+  {
+   "s": "无法向该网站交出身份",
+   "en": "Can’t sign in to this site"
+  },
+  {
+   "s": "登录页不能嵌套在其他网页内打开。",
+   "en": "The sign-in page can’t be opened inside another page."
+  },
+  {
+   "s": "这是本城自己的网址，无需通过跨城窗口登录。",
+   "en": "This is already the current city."
+  },
+  {
+   "s": "暂时无法向目录核验 {origin} 的城邦身份，为安全起见已拒绝登录请求。",
+   "en": "Couldn’t verify {origin} in the directory. Sign-in was declined for your safety."
+  },
+  {
+   "s": "{origin} 未在目录登记为合法城邦，已拒绝登录请求。",
+   "en": "{origin} isn’t a registered Pol city. Sign-in was declined."
+  },
+  {
+   "s": "登录「{city}」？",
+   "en": "Sign in to {city}?"
+  },
+  {
+   "s": "同意后将同步你的身份与私人加密数据到 {origin}。",
+   "en": "Approving syncs your identity and private encrypted data to {origin}."
+  },
+  {
+   "s": "你在本城已退出登录。请选择要用于登录 {origin} 的账号：",
+   "en": "You’re signed out here. Choose an account to sign in to {origin}:"
+  },
+  {
+   "s": "选择要同步到 {origin} 的账号：",
+   "en": "Choose an account to sign in to {origin}:"
+  },
+  {
+   "s": "同意登录",
+   "en": "Approve Sign-In"
+  },
+  {
+   "s": "其他城邦登录",
+   "en": "Sign in from another city"
+  },
+  {
+   "s": "本浏览器已登录另一座城邦",
+   "en": "Use a city already signed in on this browser"
+  },
+  {
+   "s": "请填写已登录城邦的网址或你的句柄",
+   "en": "Enter the city address or your handle."
+  },
+  {
+   "s": "请填写有效的 HTTPS 城邦网址或句柄",
+   "en": "Enter a valid HTTPS city address or handle."
+  },
+  {
+   "s": "这是当前所在的城邦，请返回上一页选择登录方式",
+   "en": "This is the current city. Go back to choose another way to sign in."
+  },
+  {
+   "s": "无法连接该城邦，请检查网址或网络后再试",
+   "en": "Couldn’t reach that city. Check the address and your connection."
+  },
+  {
+   "s": "该网址未在目录登记为合法城邦",
+   "en": "That address isn’t a registered Pol city."
+  },
+  {
+   "s": "暂时无法向目录核验该城邦身份，请稍后再试",
+   "en": "Couldn’t verify that city in the directory right now. Try again shortly."
+  },
+  {
+   "s": "浏览器拦截了弹出窗口，请允许弹窗后再试。",
+   "en": "Your browser blocked the pop-up window. Allow pop-ups and try again."
+  },
+  {
+   "s": "收到的身份信息未通过目录验证。",
+   "en": "The received identity couldn’t be verified in the directory."
+  },
+  {
+   "s": "登录窗口已关闭，未完成登录。",
+   "en": "The sign-in window was closed before finishing."
   }
  ],
  "pol-services": [

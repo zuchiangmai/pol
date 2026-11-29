@@ -61,6 +61,7 @@
         "/new/key",
         "/receive",
         "/receive/add",
+        "/receive/city",
         "/receive/scan",
         "/receive/ways",
         "/recover"

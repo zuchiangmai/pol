@@ -1,9 +1,19 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
-import type { Identity, KeyringKv, SelfKey } from "@pol/contract/identity";
+import { type Identity, type KeyringKv, type SelfKey, vaultSelfKey } from "@pol/contract/identity";
 import { batch } from "@pol/contract/source";
-import { authorize, bodyCid, type Header, type RecordInput, signRecord, type ValueMap } from "@pol/zu";
+import {
+  authorize,
+  bodyCid,
+  encodeVaultKeyring,
+  type Header,
+  openVaultKeychain,
+  type RecordInput,
+  signRecord,
+  type ValueMap,
+  type VaultKeyring,
+} from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
 import { openKeyringKv } from "./opfs-aux.ts";
@@ -11,7 +21,7 @@ import { mayKeepOpfs } from "./opfs-db.ts";
 import { KEYRING_DB } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";
 
-export { type Identity, identityOf, type KeyringKv } from "@pol/contract/identity";
+export { type Identity, identityOf, type KeyringKv, vaultSelfKey } from "@pol/contract/identity";
 
 declare module "cordis" {
   interface Context {
@@ -21,6 +31,8 @@ declare module "cordis" {
     "keys/loaded"(did: string): void;
     "keys/keyring"(): KeyringKv | undefined;
     "identity/keyring"(): KeyringKv | undefined;
+    "keys/vault"(did: string, vault: Uint8Array): void;
+    "keys/recovery-cleared"(did: string): void;
   }
 }
 
@@ -86,7 +98,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   readonly [appSurface] = ["sign"];
   private readonly config: KeyServiceConfig;
   private readonly openVault: (lock: symbol) => KeyVault;
-  private kv: KeyringKv | undefined;
+  private keyringKv: KeyringKv | undefined;
 
   constructor(ctx: Context, config: KeyServiceConfig) {
     super(ctx, "keys");
@@ -99,8 +111,8 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     ctx.on("identity/keyring", () => this.keyring());
     ctx.effect(
       () => () => {
-        this.kv?.close();
-        this.kv = undefined;
+        this.keyringKv?.close();
+        this.keyringKv = undefined;
       },
       "keys.keyring",
     );
@@ -111,8 +123,8 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     const given = this.ctx.bail("keys/keyring");
     if (given) return given;
     if (!mayKeepOpfs()) return undefined;
-    this.kv ??= openKeyringKv("auto", KEYRING_DB);
-    return this.kv;
+    this.keyringKv ??= openKeyringKv("auto", KEYRING_DB);
+    return this.keyringKv;
   }
 
   private state(): KeyVault {
@@ -199,13 +211,70 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   }
 
   /** Kernel only: what was sealed at `bound`; undefined when this person's key did not seal it. */
-  async openOwn(sealed: Uint8Array, bound: Uint8Array): Promise<Uint8Array | undefined> {
-    return this.own().open(sealed, bound);
+  async openOwn(sealed: Uint8Array, bound: Uint8Array, kv?: number): Promise<Uint8Array | undefined> {
+    return this.own().open(sealed, bound, kv);
+  }
+
+  /** Kernel only: opens pre-vault `me/box` ciphertext sealed directly with this device's signing key. */
+  async openLegacyOwn(sealed: Uint8Array, bound: Uint8Array): Promise<Uint8Array | undefined> {
+    const legacy = this.state().identity?.legacySelf;
+    return legacy ? legacy.open(sealed, bound) : undefined;
   }
 
   /** Kernel only: the record key of the person's slot with this name; it does not give the name away. */
   async slotOf(name: string): Promise<string> {
     return this.own().slot(name);
+  }
+
+  /** Kernel only: legacy slot key derived from this device's signing key when migrating pre-vault slots. */
+  async legacySlotOf(name: string): Promise<string | undefined> {
+    const legacy = this.state().identity?.legacySelf;
+    return legacy ? legacy.slot(name) : undefined;
+  }
+
+  /** Kernel only: active sealing key generation (`1` initially; incremented on vault rotation). */
+  kv(): number {
+    return this.own().kv ?? 1;
+  }
+
+  /** Kernel only: active decoupled `VaultKeyring` when present. */
+  vaultKeyring(): VaultKeyring | undefined {
+    return this.state().identity?.self?.keyring;
+  }
+
+  /** Kernel only: unwraps an `age`-encrypted `me/box("keychain")` payload using this device's signing or recovery key. */
+  async openKeychain(cipher: Uint8Array): Promise<VaultKeyring | undefined> {
+    const identity = this.state().identity;
+    if (!identity) return undefined;
+    const candidates: string[] = [];
+    if (identity.ageIdentity) candidates.push(identity.ageIdentity);
+    if (identity.recoveryAgeIdentity) candidates.push(identity.recoveryAgeIdentity);
+    if (candidates.length === 0) return undefined;
+    return openVaultKeychain(cipher, candidates);
+  }
+
+  /** Kernel only: installs or upgrades the active person's decoupled `VaultKeyring`. */
+  adoptKeyring(ring: VaultKeyring): void {
+    const st = this.state();
+    const identity = st.identity;
+    if (!identity) throw new KeyError("the keys are locked");
+    const legacySelf = identity.legacySelf ?? (identity.self?.keyring ? undefined : identity.self);
+    st.identity = {
+      ...identity,
+      self: vaultSelfKey(ring),
+      ...(legacySelf ? { legacySelf } : {}),
+    };
+    this.ctx.emit("keys/vault", identity.did, encodeVaultKeyring(ring));
+  }
+
+  /** Kernel only: scrubs transient recovery `age` key material once this device's own `#zu-*` key is enrolled. */
+  clearRecoveryAge(): void {
+    const st = this.state();
+    const identity = st.identity;
+    if (!identity?.recoveryAgeIdentity) return;
+    const { recoveryAgeIdentity: _dropped, ...rest } = identity;
+    st.identity = rest;
+    this.ctx.emit("keys/recovery-cleared", identity.did);
   }
 
   /** Whether this device can seal and open for the person: their keys are loaded, with the key that seals. */

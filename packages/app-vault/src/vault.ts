@@ -5,7 +5,7 @@ import type { DataItem, RecordClient } from "@pol/device";
 import { kindOf as classWord } from "@pol/locale/perm";
 import { appTitle } from "@pol/locale/words";
 import type { PodService } from "@pol/pod";
-import { Cid, decode, encode, type Header, isValueMap, resolvePath, toJson, utf8, type ValueMap } from "@pol/zu";
+import { Cid, decode, encode, type Header, isValueMap, KEYCHAIN_KEY, resolvePath, toJson, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import type {
   PodTableInfo,
@@ -37,7 +37,17 @@ const SLOT_LABELS: Readonly<Record<string, string>> = {
   places: "漫游城邦",
   own: "迁入记录",
   people: "联系人与备注",
+  [KEYCHAIN_KEY]: "设备钥匙盒",
 };
+
+function kvOfBody(body: ValueMap | undefined): number | undefined {
+  const raw = body?.kv;
+  if (typeof raw === "bigint") {
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+  }
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 1 ? raw : undefined;
+}
 
 const SYSTEM_PREFIXES: ReadonlySet<string> = new Set(["city", "pol", "app", "me", "near", "v02", "upgrade"]);
 
@@ -517,21 +527,21 @@ export function vaultModel(ctx: Context): VaultModel {
         const box = newest.body?.box;
         if (box instanceof Uint8Array) {
           const bound = utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`);
-          const plain = await keys.openOwn(box, bound);
+          const plain = await keys.openOwn(box, bound, kvOfBody(newest.body));
           if (plain) {
             try {
               const parsed = decode(plain);
-              entry = isValueMap(parsed) ? { decoded: parsed } : {};
+              entry = isValueMap(parsed) ? { decoded: parsed } : { invalidPlain: true };
             } catch {
               entry = { invalidPlain: true };
             }
+            decryptedCache.set(cacheKey, entry);
           } else {
             entry = {};
           }
         } else {
           entry = {};
         }
-        decryptedCache.set(cacheKey, entry);
       }
       byCid.set(newest.id, entry);
     }
@@ -823,7 +833,8 @@ export function vaultModel(ctx: Context): VaultModel {
       >();
 
       for (const [slotKey, entries] of meBoxByKey) {
-        let slotName = decryptedBoxes.slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`;
+        let slotName =
+          slotKey === KEYCHAIN_KEY ? KEYCHAIN_KEY : (decryptedBoxes.slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`);
         let cipherBytes = 0;
         let refusedWord: string | undefined;
         let anyPending = false;
@@ -836,7 +847,12 @@ export function vaultModel(ctx: Context): VaultModel {
         const newestAt = newest ? Number(newest.item.header.at) : 0;
         const boxInfo = newest && who !== "" && seals ? decryptedBoxes.byCid.get(newest.item.id) : undefined;
         const decoded = boxInfo?.decoded;
-        let preview = boxInfo?.invalidPlain ? "已解密数据" : "解锁身份后可查看";
+        let preview =
+          slotKey === KEYCHAIN_KEY
+            ? `第 ${kvOfBody(newest?.item.body) ?? 1} 代密钥 · 授权 ${Array.isArray(newest?.item.body?.pubs) ? newest.item.body.pubs.length : 0} 把设备钥匙`
+            : boxInfo?.invalidPlain
+              ? "已解密数据"
+              : "解锁身份后可查看";
 
         if (decoded && decoded.v === 2 && decoded.kind === "pod.row" && typeof decoded.type === "string" && isValueMap(decoded.row)) {
           const tableType = decoded.type;
@@ -1298,8 +1314,13 @@ export function vaultModel(ctx: Context): VaultModel {
   };
 
   ctx.on("keys/loaded", () => {
+    decryptedCache.clear();
     notifyIfWatching();
     if (spaceAsked) void readHostSpace();
+  });
+  ctx.on("keys/vault", () => {
+    decryptedCache.clear();
+    notifyIfWatching();
   });
   ctx.on("apps/changed", notifyIfWatching);
   ctx.on("data/changed", notifyIfWatching);
@@ -1395,7 +1416,7 @@ export function vaultModel(ctx: Context): VaultModel {
       const who = me();
       const keys = ctx.get("keys");
       if (header.type === SEALED_TYPE && header.by === who && keys?.seals() && body?.box instanceof Uint8Array) {
-        const plain = await keys.openOwn(body.box, utf8(`${who}\n${SEALED_TYPE}\n${header.key}`));
+        const plain = await keys.openOwn(body.box, utf8(`${who}\n${SEALED_TYPE}\n${header.key}`), kvOfBody(body));
         if (plain) {
           try {
             unsealed = toJson(decode(plain));
@@ -1448,8 +1469,8 @@ export function vaultModel(ctx: Context): VaultModel {
           .sort((a, b) => Number(BigInt(b.header.at) - BigInt(a.header.at)));
         const newest = matches[0];
         if (!newest) return undefined;
-        let slotName = `slot:${slotKey.slice(0, 8)}`;
-        if (who !== "" && keys?.seals()) {
+        let slotName = slotKey === KEYCHAIN_KEY ? KEYCHAIN_KEY : `slot:${slotKey.slice(0, 8)}`;
+        if (slotKey !== KEYCHAIN_KEY && who !== "" && keys?.seals()) {
           for (const candidate of store.sealedSlots()) {
             if ((await keys.slotOf(candidate)) === slotKey) {
               slotName = candidate;
@@ -1457,10 +1478,9 @@ export function vaultModel(ctx: Context): VaultModel {
             }
           }
         }
-        const title = SLOT_LABELS[slotName] ?? slotName;
         let decodedMap: ValueMap | undefined;
         if (who !== "" && keys?.seals() && newest.body?.box instanceof Uint8Array) {
-          const plain = await keys.openOwn(newest.body.box, utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`));
+          const plain = await keys.openOwn(newest.body.box, utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`), kvOfBody(newest.body));
           if (plain) {
             try {
               const d = decode(plain);
@@ -1470,6 +1490,12 @@ export function vaultModel(ctx: Context): VaultModel {
             }
           }
         }
+        if (decodedMap?.v === 2 && decodedMap.kind === "pod.row" && typeof decodedMap.type === "string") {
+          slotName = `pod.table:${decodedMap.type}`;
+        }
+        const title = slotName.startsWith("pod.table:")
+          ? `同步表 · ${slotName.slice("pod.table:".length)}`
+          : (SLOT_LABELS[slotName] ?? slotName);
         const rows = decodedMap ? valueMapRows(decodedMap) : [{ label: "状态", value: "加密存储" }];
         const totalBytes = matches.reduce((sum, m) => sum + m.bytes, 0);
         return {

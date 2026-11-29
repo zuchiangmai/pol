@@ -493,14 +493,16 @@ test("用恢复密钥登录 says what is missing before it asks anything, shows 
   fill(box, 'input[type="text"]', DID);
   await submit(box);
   await vi.waitFor(() => expect(box.textContent).toContain("登录这个身份？"));
-  expect(box.textContent).toContain("用恢复密钥登录后，你其他设备上的登录会退出；之后可以从这台设备再把它们连上。");
+  expect(box.textContent).toContain("将为这台设备添加一把新钥匙，你已登录的其他设备不受影响。");
+  expect(box.textContent).not.toContain("其他设备上的登录会退出");
   expect(calls).toEqual([]);
   const login = [...box.querySelectorAll("button")].find((b) => b.textContent === "是我，登录") as HTMLButtonElement;
   await act(async () => login.click());
   await flush();
   expect(calls).toEqual([`${DID} true`]);
   await vi.waitFor(() => expect(box.textContent).toContain("欢迎回来"));
-  expect([...box.querySelectorAll(".jr-row")].map((r) => r.getAttribute("data-row"))).toEqual(["identity", "others", "city"]);
+  expect([...box.querySelectorAll(".jr-row")].map((r) => r.getAttribute("data-row"))).toEqual(["identity", "city"]);
+  expect(box.textContent).toContain("你已登录的其他设备照常可以用。");
   const enter = [...box.querySelectorAll("button")].find((b) => b.textContent === "进入桌面") as HTMLButtonElement;
   act(() => enter.click());
   expect(went).toEqual(["/"]);

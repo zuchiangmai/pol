@@ -6,10 +6,12 @@ interface Kept {
   readonly by: string | undefined;
   readonly to: string | undefined;
   readonly type: string | undefined;
+  readonly includePrivate: boolean;
   readonly index: NegentropyIndex;
 }
 
 function holds(set: Kept, row: { by: string; to: string | undefined; type: string }): boolean {
+  if (!set.includePrivate && row.type.startsWith("me/")) return false;
   if (set.by !== undefined && set.by !== row.by) return false;
   if (set.to !== undefined && set.to !== row.to) return false;
   if (set.type === undefined) return true;
@@ -44,7 +46,8 @@ export class DiffSets {
   /** The host's side of a comparison: every record it holds now that matches (diff.ts `diffSet`). */
   view(filter: Filter): NegentropyView {
     this.catchUp();
-    const key = `${filter.by ?? ""}|${filter.to ?? ""}|${filter.type ?? ""}`;
+    const includePrivate = filter.includePrivate === true;
+    const key = `${filter.by ?? ""}|${filter.to ?? ""}|${filter.type ?? ""}|${includePrivate ? "1" : "0"}`;
     let set = this.kept.get(key);
     if (set) {
       this.kept.delete(key);
@@ -54,7 +57,8 @@ export class DiffSets {
         by: filter.by,
         to: filter.to,
         type: filter.type,
-        index: NegentropyIndex.of(this.read({ by: filter.by, to: filter.to, type: filter.type })),
+        includePrivate,
+        index: NegentropyIndex.of(this.read({ by: filter.by, to: filter.to, type: filter.type, includePrivate })),
       };
       if (set.index.size <= this.maxItems) {
         this.kept.set(key, set);
@@ -65,11 +69,17 @@ export class DiffSets {
     return set.index.window(filter.since, filter.until);
   }
 
-  private read(f: { by: string | undefined; to: string | undefined; type: string | undefined }): { timestamp: bigint; id: Uint8Array }[] {
+  private read(f: {
+    by: string | undefined;
+    to: string | undefined;
+    type: string | undefined;
+    includePrivate: boolean;
+  }): { timestamp: bigint; id: Uint8Array }[] {
     return this.storage.catalog.items({
       ...(f.by === undefined ? {} : { by: f.by }),
       ...(f.to === undefined ? {} : { to: f.to }),
       ...(f.type === undefined ? {} : { type: f.type }),
+      ...(f.includePrivate ? { includePrivate: true } : {}),
     });
   }
 

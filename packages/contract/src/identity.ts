@@ -1,12 +1,29 @@
-import { base32Encode, concat, decode, encode, type Signer, secretKeySigner, utf8, type ValueMap } from "@pol/zu";
+import {
+  base32Encode,
+  concat,
+  decode,
+  decodeVaultKeyring,
+  encode,
+  type Signer,
+  secretKeySigner,
+  utf8,
+  type ValueMap,
+  type VaultKeyring,
+  zuSecretToAgeIdentity,
+} from "@pol/zu";
 
+/** Seals, opens, and derives blind slot keys for a person's private `me/box` records. */
 export interface SelfKey {
-  /** Seals `plain` for this person alone. `bound` is where it will be kept: it opens only when given the same. */
+  /** Seals `plain` for this person alone, bound to `bound`. */
   seal(plain: Uint8Array, bound: Uint8Array): Promise<Uint8Array>;
-  /** The bytes that were sealed; undefined when this key did not seal them, or they changed, or `bound` differs. */
-  open(sealed: Uint8Array, bound: Uint8Array): Promise<Uint8Array | undefined>;
-  /** The record key of the slot with this name: the same on each of the person's devices, and it does not give the name away. */
+  /** Opens `sealed` bound to `bound` (optionally targeting key generation `kv`); `undefined` on mismatch. */
+  open(sealed: Uint8Array, bound: Uint8Array, kv?: number): Promise<Uint8Array | undefined>;
+  /** Deterministic blind slot key for `name`, identical across all of the person's devices. */
   slot(name: string): Promise<string>;
+  /** Active sealing key generation (`1` initially; incremented on vault rotation). */
+  readonly kv?: number;
+  /** Active multi-generation keyring when backed by a decoupled vault key. */
+  readonly keyring?: VaultKeyring;
 }
 
 const SALT = utf8("pol/self/v1");
@@ -22,16 +39,57 @@ interface Derived {
   readonly naming: CryptoKey;
 }
 
-async function derive(secretKey: Uint8Array): Promise<Derived> {
+async function deriveSealingKey(secretKey: Uint8Array): Promise<CryptoKey> {
   const ikm = await subtle().importKey("raw", secretKey.slice(), "HKDF", false, ["deriveKey"]);
-  const from = (use: string): HkdfParams => ({ name: "HKDF", hash: "SHA-256", salt: SALT.slice(), info: utf8(use).slice() });
-  return {
-    sealing: await subtle().deriveKey(from("seal"), ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
-    naming: await subtle().deriveKey(from("slot"), ikm, { name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign"]),
-  };
+  return subtle().deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: SALT.slice(), info: utf8("seal").slice() },
+    ikm,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
 }
 
-/** The self key of the person whose Zu signing key has these 32 secret bytes. */
+async function deriveNamingKey(secretKey: Uint8Array): Promise<CryptoKey> {
+  const ikm = await subtle().importKey("raw", secretKey.slice(), "HKDF", false, ["deriveKey"]);
+  return subtle().deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: SALT.slice(), info: utf8("slot").slice() },
+    ikm,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
+    false,
+    ["sign"],
+  );
+}
+
+async function derive(secretKey: Uint8Array): Promise<Derived> {
+  const [sealing, naming] = await Promise.all([deriveSealingKey(secretKey), deriveNamingKey(secretKey)]);
+  return { sealing, naming };
+}
+
+async function encryptWithKey(sealing: CryptoKey, plain: Uint8Array, bound: Uint8Array): Promise<Uint8Array> {
+  const padded = new Uint8Array(Math.ceil((COUNT + plain.length) / STEP) * STEP);
+  new DataView(padded.buffer).setUint32(0, plain.length);
+  padded.set(plain, COUNT);
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(NONCE));
+  const sealed = await subtle().encrypt({ name: "AES-GCM", iv, additionalData: bound.slice() }, sealing, padded);
+  return concat(iv, new Uint8Array(sealed));
+}
+
+async function decryptWithKey(sealing: CryptoKey, sealed: Uint8Array, bound: Uint8Array): Promise<Uint8Array | undefined> {
+  if (sealed.length < NONCE + TAG + COUNT) return undefined;
+  let padded: Uint8Array;
+  try {
+    padded = new Uint8Array(
+      await subtle().decrypt({ name: "AES-GCM", iv: sealed.slice(0, NONCE), additionalData: bound.slice() }, sealing, sealed.slice(NONCE)),
+    );
+  } catch {
+    return undefined;
+  }
+  const count = new DataView(padded.buffer).getUint32(0);
+  return count <= padded.length - COUNT ? padded.slice(COUNT, COUNT + count) : undefined;
+}
+
+/** Single-secret `SelfKey` derived from 32 secret bytes. */
 export function selfKey(secretKey: Uint8Array): SelfKey {
   const secret = secretKey.slice();
   let derived: Promise<Derived> | undefined;
@@ -40,32 +98,14 @@ export function selfKey(secretKey: Uint8Array): SelfKey {
     return derived;
   };
   return {
+    kv: 1,
     async seal(plain, bound) {
-      const padded = new Uint8Array(Math.ceil((COUNT + plain.length) / STEP) * STEP);
-      new DataView(padded.buffer).setUint32(0, plain.length);
-      padded.set(plain, COUNT);
-      const iv = globalThis.crypto.getRandomValues(new Uint8Array(NONCE));
       const { sealing } = await keys();
-      const sealed = await subtle().encrypt({ name: "AES-GCM", iv, additionalData: bound.slice() }, sealing, padded);
-      return concat(iv, new Uint8Array(sealed));
+      return encryptWithKey(sealing, plain, bound);
     },
     async open(sealed, bound) {
-      if (sealed.length < NONCE + TAG + COUNT) return undefined;
       const { sealing } = await keys();
-      let padded: Uint8Array;
-      try {
-        padded = new Uint8Array(
-          await subtle().decrypt(
-            { name: "AES-GCM", iv: sealed.slice(0, NONCE), additionalData: bound.slice() },
-            sealing,
-            sealed.slice(NONCE),
-          ),
-        );
-      } catch {
-        return undefined;
-      }
-      const count = new DataView(padded.buffer).getUint32(0);
-      return count <= padded.length - COUNT ? padded.slice(COUNT, COUNT + count) : undefined;
+      return decryptWithKey(sealing, sealed, bound);
     },
     async slot(name) {
       const { naming } = await keys();
@@ -75,17 +115,86 @@ export function selfKey(secretKey: Uint8Array): SelfKey {
   };
 }
 
-/** The person on this device: their DID and the signer of their key. */
+/** Multi-generation `SelfKey` backed by a decoupled `VaultKeyring`. */
+export function vaultSelfKey(ring: VaultKeyring): SelfKey {
+  const sealingCache = new Map<number, Promise<CryptoKey>>();
+  let namingPromise: Promise<CryptoKey> | undefined;
+  const getNaming = (): Promise<CryptoKey> => {
+    namingPromise ??= deriveNamingKey(ring.namingSecret);
+    return namingPromise;
+  };
+  const getSealing = (kv: number): Promise<CryptoKey> | undefined => {
+    const raw = ring.keys[kv];
+    if (!raw) return undefined;
+    let cached = sealingCache.get(kv);
+    if (!cached) {
+      cached = deriveSealingKey(raw);
+      sealingCache.set(kv, cached);
+    }
+    return cached;
+  };
+  const generationsDesc = Object.keys(ring.keys)
+    .map(Number)
+    .sort((a, b) => b - a);
+
+  return {
+    kv: ring.currentKv,
+    keyring: ring,
+    async seal(plain, bound) {
+      const sealing = getSealing(ring.currentKv);
+      if (!sealing) throw new Error("missing active vault key generation");
+      return encryptWithKey(await sealing, plain, bound);
+    },
+    async open(sealed, bound, kv) {
+      if (kv !== undefined) {
+        const specific = getSealing(kv);
+        if (!specific) return undefined;
+        return decryptWithKey(await specific, sealed, bound);
+      }
+      for (const gen of generationsDesc) {
+        const candidate = getSealing(gen);
+        if (!candidate) continue;
+        const opened = await decryptWithKey(await candidate, sealed, bound);
+        if (opened) return opened;
+      }
+      return undefined;
+    },
+    async slot(name) {
+      const naming = await getNaming();
+      const mac = new Uint8Array(await subtle().sign("HMAC", naming, utf8(name).slice()));
+      return base32Encode(mac.subarray(0, 16));
+    },
+  };
+}
+
+/** Active person unlocked in the device's `KeyService`. */
 export interface Identity {
   readonly did: string;
   readonly signer: Signer;
-  /** The key that seals what only this person reads (selfKey); without it nothing is sealed or opened here. */
+  /** Active `SelfKey` sealing and opening `me/box` records. */
   readonly self?: SelfKey;
+  /** Optional read-only fallback `SelfKey` derived from `secretKey` to migrate pre-vault `me/box` records. */
+  readonly legacySelf?: SelfKey;
+  /** Device X25519 `AGE-SECRET-KEY-1...` identity mapped birationally from the device's Zu signing key. */
+  readonly ageIdentity?: string;
+  /** Optional recovery `AGE-SECRET-KEY-1...` identity provided transiently during account recovery. */
+  readonly recoveryAgeIdentity?: string;
 }
 
-/** The person whose Zu signing key has these 32 secret bytes, as the page gives them to the keys service: they sign with it and seal with what it gives. */
-export function identityOf(did: string, secretKey: Uint8Array): Identity {
-  return { did, signer: secretKeySigner(secretKey), self: selfKey(secretKey) };
+/** Builds an `Identity` from a Zu signing secret and an optional decoupled vault keyring. */
+export function identityOf(did: string, secretKey: Uint8Array, vault?: Uint8Array, recoveryAgeIdentity?: string): Identity {
+  const signer = secretKeySigner(secretKey);
+  const ageIdentity = zuSecretToAgeIdentity(secretKey);
+  const legacy = selfKey(secretKey);
+  const parsedRing = vault ? decodeVaultKeyring(vault) : undefined;
+  return {
+    did,
+    signer,
+    self: parsedRing ? vaultSelfKey(parsedRing) : legacy,
+    ...(parsedRing ? { legacySelf: legacy } : {}),
+    ageIdentity,
+    ...(recoveryAgeIdentity ? { recoveryAgeIdentity } : {}),
+  };
 }
 
 /** One account's keys and cached metadata held in this device's keyring. */
@@ -111,6 +220,10 @@ export interface Held {
   handle?: string;
   /** First-city sync anchor DID (`homeCity`) carrying unaddressed personal records (`me/box`). */
   homeCity?: string;
+  /** Serialized `VaultKeyring` for multi-device E2EE `me/box` sealing and opening. */
+  vault?: Uint8Array;
+  /** Transient `AGE-SECRET-KEY-1...` recovery identity held on a recovered device to unwrap `me/box("keychain")`. */
+  recoveryAge?: string;
   /** Per-city cached display names and handles (`cityDid -> { name?, handle? }`), preventing cross-city overwrites. */
   profiles?: Readonly<Record<string, { readonly name?: string; readonly handle?: string }>>;
   /** When this account was last active on this device, for ordering the switcher. */
@@ -175,6 +288,7 @@ export function normalizeHeld(raw: unknown): Held | undefined {
   const checked = asHeldInt(obj.checked);
   const later = asHeldInt(obj.later);
   const used = asHeldInt(obj.used);
+  const vault = asHeldBytes(obj.vault);
 
   return {
     did,
@@ -186,6 +300,8 @@ export function normalizeHeld(raw: unknown): Held | undefined {
     ...(typeof obj.name === "string" ? { name: obj.name } : {}),
     ...(typeof obj.handle === "string" ? { handle: obj.handle } : {}),
     ...(typeof obj.homeCity === "string" ? { homeCity: obj.homeCity } : {}),
+    ...(vault ? { vault } : {}),
+    ...(typeof obj.recoveryAge === "string" && obj.recoveryAge !== "" ? { recoveryAge: obj.recoveryAge } : {}),
     ...(profiles ? { profiles } : {}),
     ...(used !== undefined ? { used } : {}),
   };
@@ -197,6 +313,8 @@ export function mergeHeld(before: Held | undefined, incoming: Held, used: number
   const keepRotation = incoming.rotation === undefined && before.rotation !== undefined;
   const profiles = before.profiles || incoming.profiles ? { ...(before.profiles ?? {}), ...(incoming.profiles ?? {}) } : undefined;
   const homeCity = incoming.homeCity ?? before.homeCity;
+  const vault = incoming.vault ?? before.vault;
+  const recoveryAge = incoming.recoveryAge ?? before.recoveryAge;
   return {
     ...incoming,
     ...(keepRotation
@@ -210,6 +328,8 @@ export function mergeHeld(before: Held | undefined, incoming: Held, used: number
     ...(incoming.name !== undefined ? { name: incoming.name } : before.name !== undefined ? { name: before.name } : {}),
     ...(incoming.handle !== undefined ? { handle: incoming.handle } : before.handle !== undefined ? { handle: before.handle } : {}),
     ...(homeCity === undefined ? {} : { homeCity }),
+    ...(vault === undefined ? {} : { vault }),
+    ...(recoveryAge === undefined ? {} : { recoveryAge }),
     ...(profiles === undefined ? {} : { profiles }),
     used,
   };
@@ -240,6 +360,8 @@ export function encodeHeld(held: Held): Uint8Array {
     ...(normalized.name !== undefined ? { name: normalized.name } : {}),
     ...(normalized.handle !== undefined ? { handle: normalized.handle } : {}),
     ...(normalized.homeCity !== undefined ? { homeCity: normalized.homeCity } : {}),
+    ...(normalized.vault ? { vault: normalized.vault } : {}),
+    ...(normalized.recoveryAge !== undefined ? { recoveryAge: normalized.recoveryAge } : {}),
     ...(profilesMap !== undefined ? { profiles: profilesMap } : {}),
     ...(normalized.used !== undefined ? { used: normalized.used } : {}),
   };
