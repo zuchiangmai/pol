@@ -159,7 +159,7 @@ test("a start after it does not bring it back; a catalogue that lists it again d
   expect(again.seen.up).toBe(1);
 });
 
-test("黑客松 and 助手 are not in the catalogue the page builds from market/, and go from a device that has them", async () => {
+test("黑客松, 助手, and 录制 are not in the catalogue the page builds from market/, and go from a device that has them", async () => {
   const market = join(import.meta.dirname, "..", "..", "..", "market");
   const shipped = readdirSync(market, { withFileTypes: true }).flatMap((d) => {
     try {
@@ -170,11 +170,12 @@ test("黑客松 and 助手 are not in the catalogue the page builds from market/
   });
   expect(shipped).toContain("events");
   expect(shipped).toContain("podcast");
-  for (const name of ["hack", "aide"]) expect(shipped).not.toContain(name);
+  for (const name of ["hack", "aide", "tape"]) expect(shipped).not.toContain(name);
 
   const { apps, running, chosen } = await start();
   await apps.applyDefaults(CITY, [listing("pol", "hack"), listing("pol", "events")], new Set([appId("pol", "hack"), EVENTS]));
   await apps.install(listing("pol", "aide"), CITY, {});
+  await apps.install(listing("pol", "tape"), CITY, {});
   await apps.install(listing("pol", "podcast"), CITY, {});
   await running.loader.await();
   const choices = apps.choices();
@@ -183,7 +184,7 @@ test("黑客松 and 助手 are not in the catalogue the page builds from market/
   apps.retire(new Set(shipped.map((name) => appId("pol", name))));
   await running.loader.await();
   expect(apps.list().map((a) => a.name)).toEqual(["events", "podcast"]);
-  for (const name of ["hack", "aide"]) expect(running.loader.store[`app-${appId("pol", name)}`]).toBeUndefined();
+  for (const name of ["hack", "aide", "tape"]) expect(running.loader.store[`app-${appId("pol", name)}`]).toBeUndefined();
   expect(running.loader.store[`app-${appId("pol", "podcast")}`]).toBeDefined();
   expect(apps.choices()).toEqual(choices);
   expect(chosen()).toBe(said);

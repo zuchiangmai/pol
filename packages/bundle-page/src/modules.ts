@@ -39,6 +39,5 @@ export const pageModules = {
   "@pol-market/post/client": () => import("@pol-market/post/client"),
   "@pol-market/sola/client": () => import("@pol-market/sola/client"),
   "@pol-market/spaces/client": () => import("@pol-market/spaces/client"),
-  "@pol-market/tape/client": () => import("@pol-market/tape/client"),
   "@pol-market/zutalk/client": () => import("@pol-market/zutalk/client"),
 } as const satisfies ModuleTable;

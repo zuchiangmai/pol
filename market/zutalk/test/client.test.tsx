@@ -9,6 +9,7 @@ import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
+import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { ZutalkDesk, ZutalkModel } from "../src/model.ts";
@@ -48,6 +49,12 @@ const DESK: ZutalkDesk = {
   ],
 };
 
+const RecordHost = ({
+  renderSlot,
+}: {
+  readonly renderSlot: (name: "events.record", owner: { readonly sub: string }) => ReactNode;
+}): ReactNode => createElement("div", { className: "ev-stage" }, renderSlot("events.record", { sub: "did:zu:ada~ev1" }));
+
 test("client plugin mounts with model.zutalk, translates refusals in English, and unmounts cleanly on dispose", async () => {
   await applyLanguages(["en"]);
   root = new Context();
@@ -70,7 +77,17 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   await app;
   await vi.waitFor(() => expect(root.ui.has("zutalk")).toBe(true));
 
+  root.slots.register(
+    { name: "main", key: "events", children: { "events.record": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    RecordHost,
+  );
+  await vi.waitFor(() => expect(root.slots.entriesOfSlot("events.record").map((e) => e.options.id)).toEqual(["zutalk"]));
+
   const { box } = frame;
+  frame.open("events");
+  await vi.waitFor(() => expect(box.querySelector('a.zt-rec-row[href="/zutalk"]')).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector("a.zt-rec-row")?.textContent).toContain("ZuTalk");
+
   frame.open("zutalk");
   await vi.waitFor(() => expect(box.querySelector(".zt-off")).not.toBeNull(), { timeout: 5000 });
   const chip25 = [...box.querySelectorAll<HTMLButtonElement>(".zt-chip")].find((b) => b.textContent === "$25");
@@ -91,4 +108,5 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   await vi.waitFor(() => expect(box.querySelector(".zt")).toBeNull());
   expect(root.ui.has("zutalk")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "zutalk")).toBe(false);
+  expect(root.slots.entriesOfSlot("events.record")).toEqual([]);
 });

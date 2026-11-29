@@ -162,8 +162,10 @@ test("old addresses become pol's: #/ addresses, V0.2's pages, a computer's login
     expect(location.pathname).toBe("/settings/log");
     ctx.layout.go("/link#s.abc");
     expect(`${location.pathname}${location.hash}`).toBe("/give#s.abc");
+    ctx.layout.go("/clock/now");
+    expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "app", name: "clock", title: "水钟" } });
     ctx.layout.go("/tape/take");
-    expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "app", name: "tape", title: "录制" } });
+    expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "none" } });
     ctx.layout.go("/sleep/share");
     expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "none" } });
     ctx.layout.go("/square");

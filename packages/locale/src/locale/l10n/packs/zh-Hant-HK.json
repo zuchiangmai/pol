@@ -327,10 +327,6 @@
  "stt": {
   "0b5iuyssh92": "轉寫未啓用（{status}）"
  },
- "tape": {
-  "1rlnuvafxbh": "開始説話後顯示文字",
-  "0wsz3fjzvy6": "説話人 {sp}"
- },
  "upgrade": {
   "0rkn7ab3czm": "這台設備上已經有別的身份。請先退出這個身份，再用舊版的身份升級。"
  },

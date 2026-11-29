@@ -14,6 +14,7 @@ const PLACES = {
   "events.says": { kind: "list", scope: "root" },
   "events.materials": { kind: "list", scope: "root" },
   "events.poap": { kind: "list", scope: "root" },
+  "events.record": { kind: "list", scope: "root" },
   "events.curate": { kind: "list", scope: "root" },
   "events.out": { kind: "list", scope: "root" },
   "events.new": { kind: "list", scope: "root" },
