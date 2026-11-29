@@ -589,10 +589,9 @@ test("closing and restoring: the row says once what it does, the dialog only ask
         resolve();
       };
     });
-  const { box } = await open(`${READING}/manage/more`, [ev(READING, ME, "读书会")], { actions: { state } });
-  await shown(box, ".ev-more-tab");
-  const tab = (): HTMLElement => box.querySelector(".ev-more-tab") as HTMLElement;
-  expect(tab().querySelector(".ev-panel-h")).toBeNull();
+  const { box } = await open(`${READING}/manage/settings`, [ev(READING, ME, "读书会")], { actions: { state } });
+  await shown(box, ".ev-settings-tab");
+  const tab = (): HTMLElement => box.querySelector(".ev-settings-tab") as HTMLElement;
   expect(tab().textContent).not.toContain("取消与删除");
   expect(tab().textContent).toContain("停止报名并从日历撤下；结束以前可以重新开启");
 
@@ -713,8 +712,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
     ["概览", "true"],
     ["活动中", "false"],
     ["名单", "false"],
-    ["报名", "false"],
-    ["更多", "false"],
+    ["设置", "false"],
   ]);
   expect(before.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
   expect(before.box.querySelector(".ev-overview")?.textContent).not.toContain("进入现场");
@@ -747,8 +745,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
     ["概览", "false"],
     ["活动中", "true"],
     ["名单", "false"],
-    ["报名", "false"],
-    ["更多", "false"],
+    ["设置", "false"],
   ]);
   expect(day.box.querySelector(".ev-live-dot")).not.toBeNull();
   expect(day.box.querySelector('[data-slot="manage"]')?.textContent).toBe("本场素材");
@@ -801,9 +798,10 @@ test("the public page lifts materials above the description during the event, an
   expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
 }, 30_000);
 
-test("enabling Live and check-in in manage/registration immediately saves them", async () => {
-  const { box, asked } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")]);
-  await shown(box, ".ev-registration");
+test("enabling Live and check-in in manage/settings immediately saves them and legacy registration/more routes open Settings", async () => {
+  const { box, asked, at } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")]);
+  await shown(box, ".ev-settings-tab");
+  expect(box.querySelector('.ev-tabs a[aria-selected="true"]')?.textContent?.trim()).toBe("设置");
   const switches = [...box.querySelectorAll<HTMLButtonElement>('.ev-opts [role="switch"]')];
   const checkinSwitch = switches[2];
   const liveSwitch = switches[3];
@@ -815,6 +813,11 @@ test("enabling Live and check-in in manage/registration immediately saves them",
   checkinSwitch?.click();
   await settle();
   expect(asked).toContainEqual(["edit", READING, { checkin: "self", live: true }]);
+
+  await at(`${READING}/manage/more`);
+  await settle();
+  expect(box.querySelector(".ev-settings-tab")).not.toBeNull();
+  expect(box.querySelector('.ev-tabs a[aria-selected="true"]')?.textContent?.trim()).toBe("设置");
 }, 30_000);
 
 test("self check-in event shows venue QR for host and lets attendees confirm on /self-checkin", async () => {

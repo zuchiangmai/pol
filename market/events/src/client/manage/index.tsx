@@ -6,9 +6,8 @@ import { phase, tally } from "../lib/ev.ts";
 import { Count, kickerOf, rejected } from "../parts.tsx";
 import { Guests } from "./guests.tsx";
 import { Live } from "./live.tsx";
-import { More } from "./more.tsx";
 import { Overview } from "./overview.tsx";
-import { Registration } from "./registration.tsx";
+import { Settings } from "./settings.tsx";
 import { LinkButton, StatusBadge } from "./ui.tsx";
 
 type TabDef = readonly [string, string, ComponentType<PageProps & { readonly part?: string }>];
@@ -17,8 +16,7 @@ const TABS = (t: T, canRun: boolean): TabDef[] => [
   ["overview", t("概览", { $ctx: "管理页的标签：这一场的要紧事和数字" }), Overview],
   ...(canRun ? ([["live", t("活动中"), Live]] as const) : []),
   ["guests", t("名单", { $ctx: "管理页的标签：报名的人" }), Guests],
-  ["registration", t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" }), Registration],
-  ["more", t("更多"), More],
+  ["settings", t("设置"), Settings],
 ];
 
 export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab: string; readonly part?: string }): ReactNode {
@@ -27,7 +25,8 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
   const canRun = !rejected(e) && m !== "cancelled";
   const defaultTab = canRun && m === "day" ? "live" : "overview";
   const tabs = TABS(t, canRun);
-  const wanted = tab === "" ? defaultTab : tab;
+  const normalized = tab === "registration" || tab === "more" ? "settings" : tab;
+  const wanted = normalized === "" ? defaultTab : normalized;
   const found = tabs.find(([key]) => key === wanted);
   const [on, , Tab] = found ?? tabs[0] ?? ["overview", "", Overview];
   const p = phase(e, now);

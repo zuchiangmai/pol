@@ -767,6 +767,10 @@
   {
    "s": "给发起人扫码签到，截图无效",
    "en": "Show this to a host to check in. Screenshots won’t work."
+  },
+  {
+   "s": "设置",
+   "en": "Settings"
   }
  ],
  "embassy": [

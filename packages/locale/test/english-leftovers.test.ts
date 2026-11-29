@@ -21,6 +21,7 @@ test("the new-event form names its Visibility control by the words it shows", ()
   expect(domain("events")("谁能看到")).toBe("Visibility");
   expect(domain("events")("发起人")).toBe("Hosts");
   expect(domain("events")("添加发起人")).toBe("Add Host");
+  expect(domain("events")("设置")).toBe("Settings");
   expect(domain("events")("{name} 发起", { name: "Ada" })).toBe("Hosted by Ada");
   expect(domain("curate")("添加发起人")).toBe("Add Host");
 });

@@ -7,7 +7,7 @@ import type { Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { Stage } from "./live.tsx";
-import { CopyEvent, Remove, Restore, removable, States } from "./more.tsx";
+import { CopyEvent, Remove, Restore, removable, States } from "./settings.tsx";
 import { LinkButton, Panel, Row } from "./ui.tsx";
 
 export function Overview(props: PageProps): ReactNode {

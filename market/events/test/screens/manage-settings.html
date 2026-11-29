@@ -426,13 +426,120 @@
 <a role="tab" aria-selected="false" class="" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/live">活动中</a>
 <a role="tab" aria-selected="false" class="" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/guests/pending">名单 <span class="ev-count-n due">1</span>
 </a>
-<a role="tab" aria-selected="false" class="" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/registration">报名</a>
-<a role="tab" aria-selected="true" class="on" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/more">更多</a>
+<a role="tab" aria-selected="true" class="on" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/settings">设置</a>
 </div>
 <div class="ev-tab" role="tabpanel">
-<section class="ev-more-tab">
+<section class="ev-settings-tab">
+<section class="ev-panel" aria-labelledby="«id1»">
+<h3 class="ev-panel-h" id="«id1»">活动选项</h3>
+<div class="ev-opts">
+<div class="ev-opt">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check ev-opt-i" aria-hidden="true">
+<path d="M20 6 9 17l-5-5">
+</path>
+</svg>
+<label class="grow" for="«id2»">需要审批</label>
+<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id2»">
+<span data-state="checked" class="ui-switch-thumb">
+</span>
+</button>
+</div>
+<div class="ev-opt">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users ev-opt-i" aria-hidden="true">
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+<path d="M16 3.128a4 4 0 0 1 0 7.744">
+</path>
+<path d="M22 21v-2a4 4 0 0 0-3-3.87">
+</path>
+<circle cx="9" cy="7" r="4">
+</circle>
+</svg>
+<label class="grow" for="«id3»">计划人数</label>
+<span class="ev-stepper">
+<button type="button" data-variant="ghost" class="ui-button" aria-label="减少">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minus" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+</svg>
+</button>
+<input class="ev-stepper-n" inputmode="numeric" autocomplete="off" aria-label="计划人数" value="12">
+<button type="button" data-variant="ghost" class="ui-button" aria-label="增加">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</button>
+</span>
+<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id3»">
+<span data-state="checked" class="ui-switch-thumb">
+</span>
+</button>
+</div>
+<div class="ev-opt">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-qr-code ev-opt-i" aria-hidden="true">
+<rect width="5" height="5" x="3" y="3" rx="1">
+</rect>
+<rect width="5" height="5" x="16" y="3" rx="1">
+</rect>
+<rect width="5" height="5" x="3" y="16" rx="1">
+</rect>
+<path d="M21 16h-3a2 2 0 0 0-2 2v3">
+</path>
+<path d="M21 21v.01">
+</path>
+<path d="M12 7v3a2 2 0 0 1-2 2H7">
+</path>
+<path d="M3 12h.01">
+</path>
+<path d="M12 3h.01">
+</path>
+<path d="M12 16v.01">
+</path>
+<path d="M16 12h1">
+</path>
+<path d="M21 12v.01">
+</path>
+<path d="M12 21v-1">
+</path>
+</svg>
+<div class="grow ev-opt-stack">
+<label for="«id4»">开启签到</label>
+<span class="ev-opt-sub">默认关闭；需要统计到场或现场核验时按需开启</span>
+</div>
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id4»">
+<span data-state="unchecked" class="ui-switch-thumb">
+</span>
+</button>
+</div>
+<div class="ev-opt">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-door-open ev-opt-i" aria-hidden="true">
+<path d="M10 21H2">
+</path>
+<path d="M10 3H7a2 2 0 00-2 2v16">
+</path>
+<path d="M14 12h.01">
+</path>
+<path d="M19 21V5a2 2 0 00-1.675-1.974l-6.163-1.013A1 1 0 0010 3v18a1 1 0 001.124.992z">
+</path>
+<path d="M22 21h-3">
+</path>
+</svg>
+<div class="grow ev-opt-stack">
+<label for="«id5»">开启现场</label>
+<span class="ev-opt-sub">开启后，所有人当天可进入现场互动</span>
+</div>
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id5»">
+<span data-state="unchecked" class="ui-switch-thumb">
+</span>
+</button>
+</div>
+</div>
+</section>
 <section class="ev-panel">
-<button type="button" class="ev-mrow go" aria-labelledby="«id1»t" aria-describedby="«id1»s">
+<button type="button" class="ev-mrow go" aria-labelledby="«id6»t" aria-describedby="«id6»s">
 <span class="ev-row-i">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy-plus" aria-hidden="true">
 <line x1="15" x2="15" y1="12" y2="18">
@@ -446,8 +553,8 @@
 </svg>
 </span>
 <span class="ev-row-b">
-<b id="«id1»t">复制活动</b>
-<span id="«id1»s">带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单</span>
+<b id="«id6»t">复制活动</b>
+<span id="«id6»s">带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单</span>
 </span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right ev-row-go" aria-hidden="true">
 <path d="m9 18 6-6-6-6">
@@ -466,8 +573,8 @@
 </svg>
 </span>
 <span class="ev-row-b">
-<b id="«id2»t">关闭活动</b>
-<span id="«id2»s">停止报名并从日历撤下；结束以前可以重新开启</span>
+<b id="«id7»t">关闭活动</b>
+<span id="«id7»s">停止报名并从日历撤下；结束以前可以重新开启</span>
 </span>
 <span class="ev-row-a">
 <button type="button" data-variant="danger" class="ui-button" aria-haspopup="dialog" aria-expanded="false" data-state="closed">关闭活动</button>
