@@ -529,10 +529,7 @@ export class PodTableEngine {
             continue;
           }
           const plain = (await keys.openOwn(box, bound, kvOfBody(held?.body))) ?? (await keys.openLegacyOwn(box, bound));
-          if (!plain) {
-            this.decodedMeBox.set(tipId, null);
-            continue;
-          }
+          if (!plain) continue;
           try {
             const parsed = decode(plain);
             value = isValueMap(parsed) ? parsed : null;

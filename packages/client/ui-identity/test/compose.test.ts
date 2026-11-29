@@ -10,7 +10,7 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { DidResolver, publicKeyOf, toMultikey } from "@pol/zu";
+import { authorize, DidResolver, publicKeyOf, secretKeySigner, toMultikey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { standardSources } from "../../../ui/src/standard.ts";
@@ -253,3 +253,98 @@ test("the row unloaded: its pages and their addresses are gone", async () => {
   await vi.waitFor(() => expect(ctx.layout.pages().some((p) => p.key === "shell.new")).toBe(false));
   expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "shell.receive")).toBe(false);
 }, 30_000);
+
+test("end-to-end multi-device E2EE across real dev process: private tables, age encrypted blobs, vault rotation, recovery-append, QR handover, and host 401/403 isolation", async () => {
+  const noteSpec = { type: "note/item", reach: "self" } as const;
+  const mac = await device();
+  await mac.identity().create.make("mia");
+  const recoveryKey = mac.identity().person.recoveryKey() as string;
+  const miaDid = mac.identity().person.person.getSnapshot()?.did as string;
+  const macPub = mac.identity().person.person.getSnapshot()?.publicKey as string;
+
+  await mac.ctx.pod.put(noteSpec, { key: "m1", body: { title: "Draft on Mac (kv=1)" } });
+  const rawAttachment = new Uint8Array(72_000);
+  for (let i = 0; i < rawAttachment.length; i++) rawAttachment[i] = (i * 29 + 5) & 0xff;
+  const sealedMeta = await mac.ctx.pod.sealPrivateFile({
+    slot: "file:m1",
+    name: "architecture.pdf",
+    mime: "application/pdf",
+    bytes: rawAttachment,
+  });
+  expect(sealedMeta.size).toBe(rawAttachment.length);
+
+  const rotated = await mac.ctx.pod.rotateVault();
+  expect(rotated.currentKv).toBe(2);
+  await mac.ctx.pod.put(noteSpec, { key: "m2", body: { title: "After rotation on Mac (kv=2)" } });
+  await mac.ctx.sync.now();
+
+  const iphone = await device();
+  await iphone.identity().recover.recover("mia", recoveryKey);
+  const iphonePub = iphone.identity().person.person.getSnapshot()?.publicKey as string;
+  expect(iphonePub).not.toBe(macPub);
+
+  const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
+  expect(await resolver.isCurrentKey(miaDid, macPub)).toBe(true);
+  expect(await resolver.isCurrentKey(miaDid, iphonePub)).toBe(true);
+
+  await vi.waitFor(
+    async () => {
+      const rows = await iphone.ctx.pod.query(noteSpec);
+      const titles = new Map(rows.map((r) => [r.key, r.body.title]));
+      expect(titles.get("m1")).toBe("Draft on Mac (kv=1)");
+      expect(titles.get("m2")).toBe("After rotation on Mac (kv=2)");
+    },
+    { timeout: 10_000 },
+  );
+  expect(iphone.ctx.keys.kv()).toBe(2);
+
+  const openedFile = await iphone.ctx.pod.openPrivateFile("file:m1");
+  expect(openedFile?.name).toBe("architecture.pdf");
+  expect(openedFile?.bytes).toEqual(rawAttachment);
+
+  await iphone.ctx.pod.put(noteSpec, { key: "m3", body: { title: "Reply from recovered iPhone" } });
+  await iphone.ctx.sync.now();
+  await vi.waitFor(
+    async () => {
+      await mac.ctx.sync.now();
+      const macRows = await mac.ctx.pod.query(noteSpec);
+      expect(macRows.find((r) => r.key === "m3")?.body.title).toBe("Reply from recovered iPhone");
+    },
+    { timeout: 10_000 },
+  );
+
+  const ipad = await device();
+  const stopReceive = ipad.identity().receiver.start();
+  await vi.waitFor(() => expect(ipad.identity().receiver.receiving.getSnapshot().step).toBe("code"));
+  const codeSnap = ipad.identity().receiver.receiving.getSnapshot();
+  if (codeSnap.step !== "code") throw new Error("expected login code");
+
+  const stopGive = iphone.identity().giver.start(codeSnap.url);
+  await vi.waitFor(() => expect(iphone.identity().giver.giving.getSnapshot().step).toBe("confirm"));
+  await iphone.identity().giver.allow();
+  await vi.waitFor(() => expect(ipad.identity().receiver.receiving.getSnapshot().step).toBe("compare"), { timeout: 10_000 });
+  expect(await ipad.identity().receiver.yes()).toBe(true);
+
+  await vi.waitFor(
+    async () => {
+      const ipadRows = await ipad.ctx.pod.query(noteSpec);
+      expect(ipadRows.map((r) => r.key).sort()).toEqual(["m1", "m2", "m3"]);
+    },
+    { timeout: 10_000 },
+  );
+  stopGive();
+  stopReceive();
+
+  const zoe = await device();
+  await zoe.identity().create.make("zoe");
+  const zoeHeld = await zoe.identity().load();
+  if (!zoeHeld) throw new Error("missing zoe keys");
+
+  const meBoxUrl = `${origin}/.well-known/zu-recs?by=${encodeURIComponent(miaDid)}&type=${encodeURIComponent("me/box")}`;
+  const unauthRes = await fetch(meBoxUrl);
+  expect(unauthRes.status).toBe(401);
+
+  const zoeAuth = await authorize(zoeHeld.did, meBoxUrl, secretKeySigner(zoeHeld.secret));
+  const forbiddenRes = await fetch(meBoxUrl, { headers: { authorization: zoeAuth } });
+  expect(forbiddenRes.status).toBe(403);
+}, 45_000);

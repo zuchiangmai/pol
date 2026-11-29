@@ -312,10 +312,12 @@ export class UiIdentityService extends Service {
         writeSavedAnchor(held.did, anchor);
         await save(anchor !== undefined && held.homeCity === undefined ? { ...held, homeCity: anchor } : held);
         unlockIfCompatible(held.did, held.secret, held.vault, held.recoveryAge);
-        void ctx
-          .get("pod")
-          ?.syncKeychain()
-          .catch(() => undefined);
+        if (ctx.get("keys")?.did() === held.did) {
+          void ctx
+            .get("pod")
+            ?.syncKeychain()
+            .catch(() => undefined);
+        }
         await person.readKeys();
       },
     });

@@ -7,17 +7,23 @@ import { deviceModules, SEALED_TYPE } from "@pol/device";
 import { createHandler, LiveBus, Storage } from "@pol/host";
 import { PlacesService } from "@pol/places";
 import {
+  type AuditEntry,
+  createGenesis,
   createVaultKeyring,
   deriveRecoveryAgeIdentity,
   deriveVaultKey,
   encode,
   encodeVaultKeyring,
   fromHex,
+  operationCid,
+  type PlcOperation,
   publicKeyOf,
   randomRotationSecret,
   randomSecretKey,
+  rotationKey,
   secretKeySigner,
   toMultikey,
+  updateOperation,
   utf8,
 } from "@pol/zu";
 import { identityToRecipient } from "age-encryption";
@@ -73,10 +79,15 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
     readonly vault?: Uint8Array;
     readonly recoveryAgeIdentity?: string;
     readonly offline?: boolean;
+    readonly directory?: string;
+    readonly didTtlMs?: number;
+    readonly networkDelayMs?: number;
+    readonly realResolver?: boolean;
   }) {
     let appCtx: Context | undefined;
     let sealerCtx: Context | undefined;
     const origin = opts.offline ? NOWHERE : ORIGIN;
+    const directory = opts.directory ?? NOWHERE;
     const profile: Profile = {
       name: opts.name,
       kind: "device",
@@ -90,7 +101,7 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
               row: {
                 id: "link",
                 name: "@pol/device/link",
-                config: { origin, deadlineMs: 1_500, downAfterMs: 100, retryBaseMs: 10, retryMaxMs: 50 },
+                config: { origin, deadlineMs: 1_500, downAfterMs: 200, retryBaseMs: 10, retryMaxMs: 50 },
               },
             },
             {
@@ -98,7 +109,12 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
               row: {
                 id: "store",
                 name: "@pol/device/store",
-                config: { directory: NOWHERE, dev: true, keep: "memory" },
+                config: {
+                  directory,
+                  dev: true,
+                  keep: "memory",
+                  ...(opts.didTtlMs !== undefined ? { did: { ttlMs: opts.didTtlMs } } : {}),
+                },
               },
             },
             {
@@ -160,6 +176,14 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
                 intercept: { keys: { types: [SEALED_TYPE] } },
               },
             },
+            {
+              op: "insert",
+              row: {
+                id: "data",
+                name: "@pol/device/data",
+                config: { keep: "memory" },
+              },
+            },
           ],
         },
       ],
@@ -172,7 +196,7 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
         "@pol/pod": async () => PodService,
         "@app/notes": async () => ({
           name: "notes",
-          inject: ["pod"],
+          inject: ["pod", "data"],
           apply(ctx: Context) {
             appCtx = ctx;
           },
@@ -189,15 +213,22 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
     stops.push(() => booted.dispose());
 
     if (!opts.offline) {
-      booted.ctx.on("link/fetch", (req) => handle(req));
+      booted.ctx.on("link/fetch", async (req) => {
+        if (opts.networkDelayMs && opts.networkDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, opts.networkDelayMs));
+        }
+        return handle(req);
+      });
     }
-    booted.ctx.on("store/is-key", async (by, pub, at) => {
-      if (by !== ALICE) return false;
-      if (activeKeys.has(pub)) return true;
-      const removedAt = removedKeys.get(pub);
-      return removedAt !== undefined && BigInt(at) <= BigInt(removedAt);
-    });
-    booted.ctx.on("pod/current-keys", () => [...activeKeys]);
+    if (!opts.realResolver) {
+      booted.ctx.on("store/is-key", async (by, pub, at) => {
+        if (by !== ALICE) return false;
+        if (activeKeys.has(pub)) return true;
+        const removedAt = removedKeys.get(pub);
+        return removedAt !== undefined && BigInt(at) <= BigInt(removedAt);
+      });
+      booted.ctx.on("pod/current-keys", () => [...activeKeys]);
+    }
 
     booted.ctx.keys.load(identityOf(ALICE, opts.secret, opts.vault, opts.recoveryAgeIdentity));
     if (!appCtx || !sealerCtx) throw new Error("missing plugin context");
@@ -338,5 +369,219 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
     expect(await appsSlot.read()).toEqual([{ v: 1, legacyApp: { at: 200, on: true } }]);
     const legacyRemaining = await offlineDev.ctx.store.localQuery({ by: ALICE, type: SEALED_TYPE, key: legacySlotKey });
     expect(legacyRemaining).toHaveLength(0);
+  });
+
+  it("pulls remote rotated kv=2 keychain before syncKeychain writes, refreshes stale DidResolver caches on rotation/recovery, and opens pre-vault CAR space backups", async () => {
+    const rotSecret = randomRotationSecret("p256");
+    const rotSigner = rotationKey("p256", rotSecret);
+    const s1 = randomSecretKey();
+    const s2 = randomSecretKey();
+    const s3 = randomSecretKey();
+    const p1 = toMultikey(publicKeyOf(s1));
+    const p2 = toMultikey(publicKeyOf(s2));
+    const p3 = toMultikey(publicKeyOf(s3));
+
+    const { did, op: genesisOp } = await createGenesis({ rotation: rotSigner, zuKeys: [p1, p2] });
+    const auditLog: AuditEntry[] = [
+      { did, operation: genesisOp, cid: operationCid(genesisOp), nullified: false, createdAt: new Date(1_700_000_000_000).toISOString() },
+    ];
+    let latestOp: PlcOperation = genesisOp;
+
+    const dirOrigin = "http://plc.local.test";
+    const origFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${dirOrigin}/${did}/log/audit`) {
+        return new Response(JSON.stringify(auditLog), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url === `${dirOrigin}/${did}/log/last`) {
+        return new Response(JSON.stringify(latestOp), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return origFetch(input, init);
+    });
+
+    try {
+      const localActive = new Set([p1, p2]);
+      const localRemoved = new Map<string, number>();
+      handle = createHandler({
+        storage,
+        live,
+        keys: {
+          isKeyOf: (by, pub, at) => {
+            if (by !== did) return false;
+            if (localActive.has(pub)) return true;
+            const rem = localRemoved.get(pub);
+            return rem !== undefined && BigInt(at) <= BigInt(rem);
+          },
+          isCurrentKey: (by, pub) => by === did && localActive.has(pub),
+        },
+      });
+
+      const recoveryAgeId = deriveRecoveryAgeIdentity(did, rotSecret);
+      const recoveryRecip = await identityToRecipient(recoveryAgeId);
+      const initialRing = encodeVaultKeyring(createVaultKeyring(deriveVaultKey(did, rotSecret), recoveryRecip));
+
+      const makeRealDev = async (name: string, secret: Uint8Array, vault?: Uint8Array, recAge?: string, delayMs = 0) => {
+        let appCtx: Context | undefined;
+        const booted = await boot(
+          {
+            name,
+            kind: "device",
+            layers: [
+              {
+                source: "test",
+                patches: [
+                  { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "link",
+                      name: "@pol/device/link",
+                      config: { origin: ORIGIN, deadlineMs: 2_000, downAfterMs: 300, retryBaseMs: 10, retryMaxMs: 50 },
+                    },
+                  },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "store",
+                      name: "@pol/device/store",
+                      config: { directory: dirOrigin, dev: true, keep: "memory", did: { ttlMs: 300_000 } },
+                    },
+                  },
+                  { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory", tickMs: 25, recheckMs: 50 } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "sync",
+                      name: "@pol/device/sync",
+                      config: { firstReadMs: 500, settleMs: 40, tickMs: 25, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
+                    },
+                  },
+                  { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "places",
+                      name: "@pol/places",
+                      config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, dev: true },
+                    },
+                  },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "pod",
+                      name: "@pol/pod",
+                      config: { anchor: CITY_A },
+                      intercept: { keys: { types: [SEALED_TYPE] }, files: { write: ["application/octet-stream"] } },
+                    },
+                  },
+                  { op: "insert", row: { id: "data", name: "@pol/device/data", config: { keep: "memory" } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "notes-app",
+                      name: "@app/notes",
+                      intercept: { data: { read: ["note/item", "local/draft"], write: ["note/item", "local/draft"] } },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          [],
+          {
+            modules: {
+              ...deviceModules,
+              "@pol/places": async () => PlacesService,
+              "@pol/pod": async () => PodService,
+              "@app/notes": async () => ({
+                name: "notes",
+                inject: ["pod", "data"],
+                apply(c: Context) {
+                  appCtx = c;
+                },
+              }),
+            },
+          },
+        );
+        stops.push(() => booted.dispose());
+        booted.ctx.on("link/fetch", async (req) => {
+          if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+          return handle(req);
+        });
+        booted.ctx.keys.load(identityOf(did, secret, vault, recAge));
+        if (!appCtx) throw new Error("missing appCtx");
+        return { ctx: booted.ctx, appCtx };
+      };
+
+      const legacyDev = await makeRealDev("legacy-exporter", s1);
+      await legacyDev.appCtx.pod.put({ type: "local/draft", reach: "device" }, { key: "d1", body: { title: "Pre-vault local draft" } });
+      const legacyCarChunks = await legacyDev.ctx.pod.exportCar({ includeLocalData: true });
+      const totalLen = legacyCarChunks.reduce((n, c) => n + c.length, 0);
+      const legacyCarBytes = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const c of legacyCarChunks) {
+        legacyCarBytes.set(c, offset);
+        offset += c.length;
+      }
+
+      const dev1 = await makeRealDev("dev1", s1, initialRing);
+      await dev1.ctx.pod.syncKeychain();
+      expect((await dev1.ctx.store.resolver.identity(did)).keys).toEqual([p1, p2]);
+
+      const revokeOp = await updateOperation(latestOp, { zuKeys: [p1] }, rotSigner);
+      latestOp = revokeOp;
+      auditLog.push({
+        did,
+        operation: revokeOp,
+        cid: operationCid(revokeOp),
+        nullified: false,
+        createdAt: new Date(Date.now() + 5_000).toISOString(),
+      });
+      localActive.delete(p2);
+      localRemoved.set(p2, Date.now() + 5_000);
+
+      await dev1.ctx.pod.rotateVault();
+      await dev1.appCtx.pod.put(NOTE_SPEC, { key: "rot-note", body: { title: "Rotated kv=2 secret" } });
+      await vi.waitFor(async () => {
+        const [tip] = await dev1.ctx.store.localQuery({ by: did, type: SEALED_TYPE, key: "keychain" });
+        expect(tip?.body?.kv).toBe(2);
+        expect(tip?.body?.pubs).toEqual([p1]);
+      });
+
+      const appendOp = await updateOperation(latestOp, { zuKeys: [p1, p3] }, rotSigner);
+      latestOp = appendOp;
+      auditLog.push({
+        did,
+        operation: appendOp,
+        cid: operationCid(appendOp),
+        nullified: false,
+        createdAt: new Date(Date.now() + 10_000).toISOString(),
+      });
+      localActive.add(p3);
+
+      const dev3InitialVault = encodeVaultKeyring(createVaultKeyring(deriveVaultKey(did, rotSecret), recoveryRecip));
+      const dev3 = await makeRealDev("dev3-slow-net", s3, dev3InitialVault, recoveryAgeId, 35);
+      const syncedRing = await dev3.ctx.pod.syncKeychain();
+      expect(syncedRing?.currentKv).toBe(2);
+
+      await vi.waitFor(
+        async () => {
+          const rows = await dev3.appCtx.pod.query(NOTE_SPEC);
+          expect(rows.find((r) => r.key === "rot-note")?.body.title).toBe("Rotated kv=2 secret");
+        },
+        { timeout: 4_000 },
+      );
+
+      const [dev3Tip] = await dev3.ctx.store.localQuery({ by: did, type: SEALED_TYPE, key: "keychain" });
+      expect(dev3Tip?.body?.kv).toBe(2);
+      expect(dev3Tip?.body?.pubs).toEqual([p1, p3].sort());
+
+      const importedOnDev1 = await dev1.ctx.pod.importArchive(legacyCarBytes, { syncToCity: false });
+      expect(importedOnDev1.refused).toEqual([]);
+      expect(importedOnDev1.localItemsRestored).toBe(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

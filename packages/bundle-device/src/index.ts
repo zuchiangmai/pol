@@ -53,7 +53,12 @@ export const bundle = {
     { op: "insert", row: { id: "places", name: "@pol/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     {
       op: "insert",
-      row: { id: "pod", name: "@pol/pod", config: { anchor: "" }, intercept: { keys: { types: ["me/box"] } } },
+      row: {
+        id: "pod",
+        name: "@pol/pod",
+        config: { anchor: "" },
+        intercept: { keys: { types: ["me/box"] }, files: { write: ["application/octet-stream"] } },
+      },
     },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
     { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },

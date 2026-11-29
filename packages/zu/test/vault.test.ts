@@ -1,4 +1,5 @@
 import { identityToRecipient } from "age-encryption";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   createVaultKeyring,
@@ -159,4 +160,76 @@ describe("vault key derivation, Ed25519-to-age bridge, keyring rotation, and age
       vault,
     });
   });
+
+  it("property: arbitrary 1..6 Ed25519 device keys + rotations preserve namingSecret, historical kv keys, and strict recipient isolation", async () => {
+    const bytes32Arb = fc.uint8Array({ minLength: 32, maxLength: 32 });
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(bytes32Arb, { minLength: 1, maxLength: 6 }),
+        bytes32Arb,
+        bytes32Arb,
+        fc.integer({ min: 0, max: 4 }),
+        async (deviceSecrets, outsiderSecret, rotSeed, rotations) => {
+          const vaultRoot = deriveVaultKey(ALICE, rotSeed);
+          const recId = deriveRecoveryAgeIdentity(ALICE, rotSeed);
+          const recPub = await identityToRecipient(recId);
+
+          let ring = createVaultKeyring(vaultRoot, recPub);
+          for (let r = 0; r < rotations; r++) {
+            ring = rotateVaultKeyring(ring);
+          }
+          expect(ring.currentKv).toBe(1 + rotations);
+          expect(ring.namingSecret).toEqual(vaultRoot);
+          for (let g = 1; g <= ring.currentKv; g++) {
+            expect(ring.keys[g]).toHaveLength(32);
+          }
+
+          const roundtripped = decodeVaultKeyring(encodeVaultKeyring(ring));
+          expect(roundtripped).toEqual(ring);
+
+          const pubs = deviceSecrets.map((s) => toMultikey(publicKeyOf(s)));
+          const outsiderPub = toMultikey(publicKeyOf(outsiderSecret));
+          const recipients = [...new Set([...pubs.map((p) => zuPubToAgeRecipient(p)), recPub])];
+          const cipher = await sealVaultKeychain(ring, recipients);
+
+          for (const s of deviceSecrets) {
+            const opened = await openVaultKeychain(cipher, [zuSecretToAgeIdentity(s)]);
+            expect(opened).toEqual(ring);
+          }
+          expect(await openVaultKeychain(cipher, [recId])).toEqual(ring);
+
+          if (!pubs.includes(outsiderPub)) {
+            const rejected = await openVaultKeychain(cipher, [zuSecretToAgeIdentity(outsiderSecret)]);
+            expect(rejected).toBeUndefined();
+          }
+        },
+      ),
+      { numRuns: 18 },
+    );
+  }, 20_000);
+
+  it("property: age STREAM blobs roundtrip across exact 64 KiB chunk boundaries and reject bit-flipped ciphertexts", async () => {
+    const boundaryLenArb = fc.constantFrom(0, 1, 17, 1024, 65_535, 65_536, 65_537, 131_072);
+    await fc.assert(
+      fc.asyncProperty(
+        boundaryLenArb,
+        fc.integer({ min: 1, max: 255 }),
+        fc.double({ min: 0.25, max: 0.99, noNaN: true }),
+        async (len, seed, posFrac) => {
+          const plain = new Uint8Array(len);
+          for (let i = 0; i < len; i++) plain[i] = (i * seed + 13) & 0xff;
+
+          const { fileIdentity, cipher } = await sealAgeBlob(plain);
+          const restored = await openAgeBlob(cipher, fileIdentity);
+          expect(restored).toEqual(plain);
+
+          const tampered = cipher.slice();
+          const targetIdx = Math.min(tampered.length - 1, Math.max(tampered.length - 16, Math.floor(tampered.length * posFrac)));
+          tampered[targetIdx] = (tampered[targetIdx] ?? 0) ^ 0x01;
+          await expect(openAgeBlob(tampered, fileIdentity)).rejects.toThrow();
+        },
+      ),
+      { numRuns: 16 },
+    );
+  }, 20_000);
 });

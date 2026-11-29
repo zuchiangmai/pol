@@ -586,6 +586,9 @@ export class PodService extends Service implements AppFacing, AppPod {
     if (!store) return;
     await store.want({ by: did, type: SEALED_TYPE }).catch(() => undefined);
     await this.settleKeychain().catch(() => undefined);
+    if (this.me() === did && this.home.get("keys")?.keyring()) {
+      await this.syncKeychain({ pulled: true }).catch(() => undefined);
+    }
   }
 
   private async settleKeychain(): Promise<void> {
@@ -608,9 +611,11 @@ export class PodService extends Service implements AppFacing, AppPod {
       }
     }
     if (valid.length === 0) return;
-    const frontier = [...resolvePath(valid, (id) => byCid.get(id)).current].sort((a, b) =>
-      Number(BigInt(b.header.at) - BigInt(a.header.at)),
-    );
+    const frontier = [...resolvePath(valid, (id) => byCid.get(id)).current].sort((a, b) => {
+      const kvA = kvOfBody(heldByCid.get(a.cid.toString())?.body) ?? 1;
+      const kvB = kvOfBody(heldByCid.get(b.cid.toString())?.body) ?? 1;
+      return kvB !== kvA ? kvB - kvA : Number(BigInt(b.header.at) - BigInt(a.header.at));
+    });
     for (const tip of frontier) {
       const held = heldByCid.get(tip.cid.toString());
       const cipher = held?.body?.age;
@@ -629,11 +634,14 @@ export class PodService extends Service implements AppFacing, AppPod {
   }
 
   /** Seals the active `VaultKeyring` via multi-recipient `age` to all current `#zu-*` device keys and recovery recipient. */
-  async syncKeychain(): Promise<VaultKeyring | undefined> {
+  async syncKeychain(options?: { readonly pulled?: boolean }): Promise<VaultKeyring | undefined> {
     const keys = this.home.get("keys");
     const store = this.home.get("store");
     const who = keys?.did();
     if (!keys || !store || !who || !keys.seals()) return undefined;
+    if (options?.pulled !== true && !this.s.unanchored) {
+      await store.want({ by: who, type: SEALED_TYPE }).catch(() => undefined);
+    }
     await this.settleKeychain();
     const ring = keys.vaultKeyring();
     if (!ring) return undefined;
@@ -644,7 +652,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       rawPubs = hooked;
     } else {
       const { resolver } = this.checker();
-      const doc = await resolver.identity(who).catch(() => undefined);
+      const doc = await resolver.identity(who, { check: true }).catch(() => resolver.identity(who).catch(() => undefined));
       const selfPub = keys.pub();
       rawPubs = doc ? doc.keys : selfPub ? [selfPub] : [];
     }
@@ -684,7 +692,7 @@ export class PodService extends Service implements AppFacing, AppPod {
   /** Rotates the account's `VaultKeyring` to `currentKv + 1` and publishes a fresh `me/box("keychain")` excluding revoked keys. */
   async rotateVault(): Promise<VaultKeyring> {
     const keys = this.home.get("keys");
-    if (!keys || !keys.did()) throw new Error("the keys are locked");
+    if (!keys?.did()) throw new Error("the keys are locked");
     await this.settleKeychain();
     const current = keys.vaultKeyring();
     if (!current) throw new Error("this device holds no decoupled vault keyring to rotate");
@@ -747,8 +755,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     }
     const top = versions[0];
     if (
-      !top ||
-      top.kind !== "pod.file" ||
+      top?.kind !== "pod.file" ||
       typeof top.cid !== "string" ||
       typeof top.fileIdentity !== "string" ||
       typeof top.name !== "string" ||
@@ -962,7 +969,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     return {
       did,
       seal: (plain, bound) => keys.sealOwn(plain, bound),
-      open: (sealed, bound) => keys.openOwn(sealed, bound),
+      open: async (sealed, bound) => (await keys.openOwn(sealed, bound)) ?? (await keys.openLegacyOwn(sealed, bound)),
     };
   }
 

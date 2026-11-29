@@ -531,17 +531,17 @@ export function vaultModel(ctx: Context): VaultModel {
           if (plain) {
             try {
               const parsed = decode(plain);
-              entry = isValueMap(parsed) ? { decoded: parsed } : {};
+              entry = isValueMap(parsed) ? { decoded: parsed } : { invalidPlain: true };
             } catch {
               entry = { invalidPlain: true };
             }
+            decryptedCache.set(cacheKey, entry);
           } else {
             entry = {};
           }
         } else {
           entry = {};
         }
-        decryptedCache.set(cacheKey, entry);
       }
       byCid.set(newest.id, entry);
     }
@@ -1478,7 +1478,6 @@ export function vaultModel(ctx: Context): VaultModel {
             }
           }
         }
-        const title = SLOT_LABELS[slotName] ?? slotName;
         let decodedMap: ValueMap | undefined;
         if (who !== "" && keys?.seals() && newest.body?.box instanceof Uint8Array) {
           const plain = await keys.openOwn(newest.body.box, utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`), kvOfBody(newest.body));
@@ -1491,6 +1490,12 @@ export function vaultModel(ctx: Context): VaultModel {
             }
           }
         }
+        if (decodedMap?.v === 2 && decodedMap.kind === "pod.row" && typeof decodedMap.type === "string") {
+          slotName = `pod.table:${decodedMap.type}`;
+        }
+        const title = slotName.startsWith("pod.table:")
+          ? `同步表 · ${slotName.slice("pod.table:".length)}`
+          : (SLOT_LABELS[slotName] ?? slotName);
         const rows = decodedMap ? valueMapRows(decodedMap) : [{ label: "状态", value: "加密存储" }];
         const totalBytes = matches.reduce((sum, m) => sum + m.bytes, 0);
         return {
