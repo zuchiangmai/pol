@@ -430,6 +430,9 @@
 .jr-account-enter:hover {
   background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
+.jr-account-enter.on {
+  background: color-mix(in srgb, var(--jr-brand) 10%, transparent);
+}
 .jr-account-enter .sigil {
   flex: none;
   border-radius: 11px;
@@ -456,6 +459,10 @@
   color: var(--muted);
   font-style: normal;
   font-size: 19px;
+}
+.jr-account-enter.on i {
+  color: var(--jr-brand);
+  font-weight: 700;
 }
 .jr-account-rm {
   flex: none;

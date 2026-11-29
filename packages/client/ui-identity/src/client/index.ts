@@ -2,14 +2,14 @@ import { cell, type Source } from "@pol/app-kit/source";
 import type { RegistrationStatus } from "@pol/device";
 import { withSaid } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
-import { keyMessage, READY, readLoginRequest } from "@pol/zu";
 import type { Context } from "cordis";
 import { isHandle } from "../create.ts";
 import { UiIdentityService as Identity, type UiIdentityService, UPGRADE, upgradePage } from "../index.ts";
 import { storageKeeper } from "../keeper.ts";
-import type { Asked, IdentityConfig } from "../model.ts";
+import type { IdentityConfig } from "../model.ts";
 import { consumeReturnTo, isEmbeddedBrowser, readReturnTo, saveReturnTo } from "../start.ts";
 import { askWhenNeeded } from "./asker.ts";
+import { type CityLoginFace, CityLoginPage } from "./city.tsx";
 import { type CreateFace, CreatePage } from "./create.tsx";
 import { type GiveFace, GivePage, LinkPage } from "./give.tsx";
 import { DonePage, type HeldCityInvite, type JoinFace, JoinPage, type Standing } from "./join.tsx";
@@ -38,6 +38,7 @@ const PAGES = {
   add: "shell.receive-add",
   ways: "shell.receive-ways",
   scan: "shell.receive-scan",
+  city: "shell.receive-city",
   recover: "shell.recover",
   give: "shell.give",
   link: "shell.link",
@@ -53,6 +54,7 @@ const ADDRESSES = [
   "/receive/add",
   "/receive/ways",
   "/receive/scan",
+  "/receive/city",
   "/recover",
   "/give",
   "/link",
@@ -108,7 +110,7 @@ const appName = (): string | undefined =>
 function register(ctx: Context): void {
   const identity = ctx.uiIdentity as UiIdentityService;
   const layout = ctx.layout as LayoutService;
-  const { person, create, receiver, giver, recover } = identity;
+  const { person, create, receiver, giver, sameGiver, sameReceiver, recover } = identity;
   const host = identity.config.host;
   const bind = (domain: string): Say => ctx.locale.bind(domain) as Say;
   const t = bind("pol-identity");
@@ -161,53 +163,8 @@ function register(ctx: Context): void {
   };
   const upgradedKey = cell(false);
   const joiningKey = cell(false);
-  const asked = cell<Asked>({ step: "opening" });
   let after = "/";
   let madeFrom = "/";
-  let giving:
-    | {
-        readonly to: Window;
-        readonly origin: string;
-        readonly did: string;
-        readonly secret: Uint8Array;
-        readonly homeCity?: string;
-        readonly vault?: Uint8Array;
-      }
-    | undefined;
-
-  function login(): () => void {
-    const opener = globalThis.window?.opener as Window | null | undefined;
-    let gone = false;
-    let onMessage: ((e: MessageEvent) => void) | undefined;
-    asked.set({ step: "opening" });
-    void Promise.all([identity.load(), identity.listHeld()]).then(([active, all]) => {
-      if (gone) return;
-      if (!opener) return asked.set({ step: "alone" });
-      const held = active ?? all[0];
-      if (!held) return asked.set({ step: "none" });
-      const heard = (e: MessageEvent): void => {
-        if (e.source !== opener || !(e.data instanceof Uint8Array) || !readLoginRequest(e.data)) return;
-        giving = {
-          to: opener,
-          origin: e.origin,
-          did: held.did,
-          secret: held.secret,
-          ...(held.homeCity ? { homeCity: held.homeCity } : {}),
-          ...(held.vault ? { vault: held.vault } : {}),
-        };
-        asked.set({ step: "asked", origin: e.origin, did: held.did });
-      };
-      onMessage = heard;
-      addEventListener("message", heard);
-      asked.set({ step: "waiting" });
-      opener.postMessage(READY, "*");
-    });
-    return () => {
-      gone = true;
-      giving = undefined;
-      if (onMessage) removeEventListener("message", onMessage);
-    };
-  }
 
   let open: (() => void) | undefined;
   let seen = "";
@@ -290,6 +247,9 @@ function register(ctx: Context): void {
       case PAGES.scan:
         open = receiver.start();
         break;
+      case PAGES.city:
+        open = sameReceiver.start();
+        break;
       case PAGES.give: {
         const handed = identity.takeHandedCode();
         ready.give.set(false);
@@ -307,7 +267,7 @@ function register(ctx: Context): void {
         break;
       }
       case PAGES.login:
-        open = login();
+        open = sameGiver.start();
         break;
     }
   };
@@ -456,16 +416,21 @@ function register(ctx: Context): void {
     lens,
     appName,
   };
+  const cityFace: CityLoginFace = {
+    ...chrome,
+    ...net,
+    hooks: { same: sameReceiver.state, said: sameReceiver.said, ...netHooks },
+    find: sameReceiver.find,
+    open: sameReceiver.open,
+    backToEnter: sameReceiver.backToEnter,
+    enter: (address) => finishEnter(address),
+  };
   const loginFace: LoginFace = {
     ...chrome,
-    hooks: { asked },
-    give: () => {
-      const out = giving;
-      if (!out) return;
-      out.to.postMessage(keyMessage(out.did, out.secret, out.homeCity, out.vault), out.origin);
-      globalThis.close();
-    },
-    refuse: () => globalThis.close(),
+    hooks: { asked: sameGiver.asked },
+    select: sameGiver.select,
+    give: () => void sameGiver.give(),
+    refuse: sameGiver.refuse,
   };
   const at = (key: string, exact: string, title: () => string): void => void layout.page({ key, exact: [exact], title });
   at(PAGES.new, "/new", () => t("注册"));
@@ -474,6 +439,7 @@ function register(ctx: Context): void {
   at(PAGES.ways, "/receive/ways", () => words.kernel("登录"));
   at(PAGES.give, "/give", () => t("连接新设备"));
   at(PAGES.scan, "/receive/scan", () => words.kernel("登录"));
+  at(PAGES.city, "/receive/city", () => words.kernel("登录"));
   at(PAGES.recover, "/recover", () => words.kernel("登录"));
   at(PAGES.key, "/new/key", () => (joiningKey.getSnapshot() ? t("注册") : words.kernel("恢复密钥")));
   at(PAGES.join, "/new/join", () => t("注册"));
@@ -487,6 +453,7 @@ function register(ctx: Context): void {
   ctx.slots.register({ name: "main", key: PAGES.ways, locale, inject: () => receiveFace }, WaysPage);
   ctx.slots.register({ name: "main", key: PAGES.give, locale, inject: () => giveFace }, GivePage);
   ctx.slots.register({ name: "main", key: PAGES.scan, locale, inject: () => scanFace }, ScanPage);
+  ctx.slots.register({ name: "main", key: PAGES.city, locale, inject: () => cityFace }, CityLoginPage);
   ctx.slots.register({ name: "main", key: PAGES.recover, locale, inject: () => recoverFace }, RecoverPage);
   ctx.slots.register({ name: "main", key: PAGES.key, locale, inject: () => keyFace }, KeyPage);
   ctx.slots.register({ name: "main", key: PAGES.join, locale, inject: () => joinFace }, JoinPage);

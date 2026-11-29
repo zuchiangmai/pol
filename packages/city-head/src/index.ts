@@ -79,7 +79,11 @@ export function apply(ctx: Context, config: Config): void {
         case "page": {
           const logo = body?.logo === undefined ? undefined : look(body.logo).at;
           const head = headOf(card, { site, path: pathOf(req.headers.get("x-original-uri")), logo, noindex: config.noindex });
-          return text(fillPage(page, head), "text/html; charset=utf-8", head.indexed ? {} : { "x-robots-tag": "noindex" });
+          return text(fillPage(page, head), "text/html; charset=utf-8", {
+            "content-security-policy": "frame-ancestors 'none'",
+            "x-frame-options": "DENY",
+            ...(head.indexed ? {} : { "x-robots-tag": "noindex" }),
+          });
         }
         case "robots.txt":
           return text(robotsTxt(site, indexed), "text/plain; charset=utf-8");

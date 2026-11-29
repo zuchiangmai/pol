@@ -82,6 +82,8 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(first.status).toBe(200);
   expect(first.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(first.headers.get("cache-control")).toBe("no-cache");
+  expect(first.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+  expect(first.headers.get("x-frame-options")).toBe("DENY");
   expect(first.headers.get("x-robots-tag")).toBeNull();
   const html = await first.text();
   expect(html).toContain("<title>测试城</title>");

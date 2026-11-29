@@ -5,7 +5,24 @@ import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
-import { keyMessage, loginRequest, newLoginCode, READY, randomRotationSecret, randomSecretKey, readKeyMessage, unsealKey } from "@pol/zu";
+import {
+  createGenesis,
+  createVaultKeyring,
+  encodeVaultKeyring,
+  keyMessage,
+  loginRequest,
+  newLoginCode,
+  operationCid,
+  publicKeyOf,
+  READY,
+  randomRotationSecret,
+  randomSecretKey,
+  readKeyMessage,
+  readLoginRequest,
+  rotationKey,
+  toMultikey,
+  unsealKey,
+} from "@pol/zu";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -73,6 +90,7 @@ test("each page is at its address in main, under its name, and goes with the row
     ["/new", "注册"],
     ["/receive", "登录"],
     ["/receive/scan", "登录"],
+    ["/receive/city", "登录"],
     ["/recover", "登录"],
     ["/link?room=abc", "连接新设备"],
     ["/login", "登录"],
@@ -141,9 +159,9 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   go("/receive");
   await vi.waitFor(() => expect(box.textContent).toContain("有旧版的恢复密钥？"));
   expect(box.textContent).toContain("升级旧版身份");
-  await vi.waitFor(() => expect(box.querySelectorAll(".jr-choice")).toHaveLength(2));
+  await vi.waitFor(() => expect(box.querySelectorAll(".jr-choice")).toHaveLength(3));
   const choices = [...box.querySelectorAll(".jr-choice b")].map((b) => b.textContent);
-  expect(choices).toEqual(["扫码登录 · 要联网", "恢复密钥登录"]);
+  expect(choices).toEqual(["扫码登录 · 要联网", "其他城邦登录 · 要联网", "恢复密钥登录"]);
   go("/receive/ways");
   await vi.waitFor(() => expect(at().path).toBe("/receive"));
   go("/");
@@ -204,12 +222,38 @@ test("设置's 身份 is in the place 设置 leaves, with nothing to unfold, and
   await vi.waitFor(() => expect(box.querySelector("#hall .me-card")).toBeNull());
 });
 
-test("the login page: alone, it says who opens it; opened, it gives this identity to the origin the browser reports, on 交出", async () => {
+test("the login page: alone says who opens it; refuses unverified external origins; gives full identity and VaultKeyring to a PLC-verified Pol city", async () => {
+  const otherCityGenesis = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [toMultikey(publicKeyOf(randomSecretKey()))],
+    services: { pol: { type: "city", endpoint: "https://other.test" } },
+  });
+  const otherCityLog = [
+    {
+      did: otherCityGenesis.did,
+      operation: otherCityGenesis.op,
+      cid: operationCid(otherCityGenesis.op),
+      nullified: false,
+      createdAt: "2026-11-29T00:00:00.000Z",
+    },
+  ];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "https://other.test/.well-known/pol-city") {
+      return new Response(JSON.stringify({ did: otherCityGenesis.did, name: "清迈城" }), { status: 200 });
+    }
+    if (url === `https://directory.test/${otherCityGenesis.did}/log/audit`) {
+      return new Response(JSON.stringify(otherCityLog), { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  });
+
   const { go, identity, box } = await page();
   go("/login");
   await vi.waitFor(() => expect(box.textContent).toContain("这一页由要登录的网站打开。"));
 
-  const me = held(false);
+  const vaultBytes = encodeVaultKeyring(createVaultKeyring(new Uint8Array(32).fill(9)));
+  const me = { ...held(false), homeCity: CITY, vault: vaultBytes };
   const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
   await keys.m.keys.save(me);
   const said: { data: unknown; origin: string }[] = [];
@@ -217,6 +261,15 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   const close = vi.fn();
   vi.stubGlobal("opener", opener);
   vi.stubGlobal("close", close);
+
+  go("/receive");
+  go("/login");
+  await vi.waitFor(() => expect(said).toEqual([{ data: READY, origin: "*" }]));
+  window.dispatchEvent(new MessageEvent("message", { data: loginRequest(), origin: "https://evil.test", source: opener as never }));
+  await vi.waitFor(() => expect(box.textContent).toContain("https://evil.test 未在目录登记为合法城邦，已拒绝登录请求。"));
+  expect([...box.querySelectorAll(".body button")].map((b) => b.textContent)).toEqual(["关闭"]);
+
+  said.length = 0;
   go("/receive");
   go("/login");
   await vi.waitFor(() => expect(said).toEqual([{ data: READY, origin: "*" }]));
@@ -228,12 +281,109 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(box.textContent).toContain("等待请求…");
   window.dispatchEvent(new MessageEvent("message", { data: loginRequest(), origin: "https://other.test", source: opener as never }));
-  await vi.waitFor(() => expect(box.textContent).toContain("把这个身份交给 https://other.test？"));
-  [...box.querySelectorAll("button")].find((b) => b.textContent === "交出")?.click();
-  expect(said).toHaveLength(2);
+  await vi.waitFor(() => expect(box.textContent).toContain("登录「清迈城」？"));
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "同意登录")?.click();
+  await vi.waitFor(() => expect(said).toHaveLength(2));
   expect(said[1]?.origin).toBe("https://other.test");
-  expect(readKeyMessage(said[1]?.data as Uint8Array)?.did).toBe(me.did);
+  const handed = readKeyMessage(said[1]?.data as Uint8Array);
+  expect(handed?.did).toBe(me.did);
+  expect(handed?.home).toBe(CITY);
+  expect(handed?.vault).toEqual(vaultBytes);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("/receive/city verifies the other Pol city in PLC, opens its popup, exchanges READY and KeyMessage, and unlocks identity + VaultKeyring", async () => {
+  const personSecret = randomSecretKey();
+  const personGenesis = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [toMultikey(publicKeyOf(personSecret))],
+  });
+  const otherCityGenesis = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [toMultikey(publicKeyOf(randomSecretKey()))],
+    services: { pol: { type: "city", endpoint: "https://other.test" } },
+  });
+  const logs = new Map([
+    [
+      personGenesis.did,
+      [
+        {
+          did: personGenesis.did,
+          operation: personGenesis.op,
+          cid: operationCid(personGenesis.op),
+          nullified: false,
+          createdAt: "2026-11-29T00:00:00.000Z",
+        },
+      ],
+    ],
+    [
+      otherCityGenesis.did,
+      [
+        {
+          did: otherCityGenesis.did,
+          operation: otherCityGenesis.op,
+          cid: operationCid(otherCityGenesis.op),
+          nullified: false,
+          createdAt: "2026-11-29T00:00:00.000Z",
+        },
+      ],
+    ],
+  ]);
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "https://other.test/.well-known/zu-login") return new Response("https://other.test/login", { status: 200 });
+    if (url === "https://other.test/.well-known/pol-city") {
+      return new Response(JSON.stringify({ did: otherCityGenesis.did, name: "清迈城" }), { status: 200 });
+    }
+    for (const [did, auditLog] of logs) {
+      if (url === `https://directory.test/${did}/log/audit`) {
+        return new Response(JSON.stringify(auditLog), { status: 200 });
+      }
+    }
+    return new Response("not found", { status: 404 });
+  });
+
+  const popupOut: { data: unknown; origin: string }[] = [];
+  const popup = {
+    closed: false,
+    postMessage: (data: unknown, origin: string) => void popupOut.push({ data, origin }),
+  };
+  const opened: string[] = [];
+  vi.stubGlobal("open", (url: string) => {
+    opened.push(url);
+    return popup;
+  });
+
+  const { go, identity, box } = await page();
+  go("/receive/city");
+  await vi.waitFor(() => expect(box.textContent).toContain("从其他城邦登录"));
+  const input = box.querySelector("input.id-field") as HTMLInputElement;
+  input.value = "other.test";
+  box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+  await vi.waitFor(() => expect(box.textContent).toContain("前往「清迈城」确认登录"));
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "打开登录窗口")?.click();
+  expect(opened).toEqual(["https://other.test/login"]);
+
+  window.dispatchEvent(new MessageEvent("message", { data: READY, origin: "https://other.test", source: popup as never }));
+  expect(popupOut).toHaveLength(1);
+  expect(popupOut[0]?.origin).toBe("https://other.test");
+  expect(readLoginRequest(popupOut[0]?.data as Uint8Array)).toEqual({ $type: "login", v: 1 });
+
+  const vaultBytes = encodeVaultKeyring(createVaultKeyring(new Uint8Array(32).fill(4)));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: keyMessage(personGenesis.did, personSecret, otherCityGenesis.did, vaultBytes),
+      origin: "https://other.test",
+      source: popup as never,
+    }),
+  );
+
+  await vi.waitFor(() => expect(box.textContent).toContain("已同步私人加密数据"));
+  const loaded = await identity().load();
+  expect(loaded?.did).toBe(personGenesis.did);
+  expect(loaded?.homeCity).toBe(otherCityGenesis.did);
+  expect(loaded?.vault).toEqual(vaultBytes);
 });
 
 test("注册 opened from another page (a write there asked for an identity) goes straight on to 欢迎 once the key is verified, and ends back on that page", async () => {

@@ -686,8 +686,8 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
     await mac.ctx.store.acceptAll([{ header: forgedHeader, body: forgedBody }]);
     await mac.ctx.pod.syncKeychain({ pulled: true });
     expect(mac.ctx.keys.kv()).toBe(2);
-    expect(mac.ctx.keys.keyring()?.namingSecret).toEqual(honestRoot);
-    expect(mac.ctx.keys.keyring()?.recoveryRecipient).toBe(recoveryRecip);
+    expect(mac.ctx.keys.vaultKeyring()?.namingSecret).toEqual(honestRoot);
+    expect(mac.ctx.keys.vaultKeyring()?.recoveryRecipient).toBe(recoveryRecip);
 
     const nonMonotonicHeaderBody = {
       v: 2,
@@ -711,8 +711,8 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
     await mac.ctx.store.acceptAll([{ header: nonMonotonicHeader, body: nonMonotonicHeaderBody }]);
     await mac.ctx.pod.syncKeychain({ pulled: true });
     expect(mac.ctx.keys.kv()).toBe(2);
-    expect(mac.ctx.keys.keyring()?.namingSecret).toEqual(honestRoot);
-    expect(mac.ctx.keys.keyring()?.recoveryRecipient).toBe(recoveryRecip);
+    expect(mac.ctx.keys.vaultKeyring()?.namingSecret).toEqual(honestRoot);
+    expect(mac.ctx.keys.vaultKeyring()?.recoveryRecipient).toBe(recoveryRecip);
   });
 
   it("isolates in-memory self-table state across account switches and rejects cross-slot pod.row spoofing", async () => {
@@ -747,7 +747,7 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
         body: { title: "Injected via wrong me/box slot" },
       },
     });
-    const currentRing = shared.ctx.keys.keyring();
+    const currentRing = shared.ctx.keys.vaultKeyring();
     if (currentRing) shared.ctx.keys.adoptKeyring(currentRing);
     await vi.waitFor(async () => {
       expect((await shared.appCtx.pod.query(NOTE_SPEC)).map((r) => r.key)).toEqual(["alice-only"]);

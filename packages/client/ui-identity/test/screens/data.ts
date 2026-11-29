@@ -34,6 +34,7 @@ export const OTHER_DID = "did:zu:otherotherotherotherot";
 /** The site another device logs in at, and its city. */
 export const OTHER_SITE = "https://other.test";
 export const OTHER_CITY = "别的城";
+export const OTHER_CITY_DID = "did:zu:othercityothercityotherc";
 
 /** The number both devices show, as the page spaces it. */
 export const NUMBER = "123 456";

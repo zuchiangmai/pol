@@ -98,7 +98,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   readonly [appSurface] = ["sign"];
   private readonly config: KeyServiceConfig;
   private readonly openVault: (lock: symbol) => KeyVault;
-  private kv: KeyringKv | undefined;
+  private keyringKv: KeyringKv | undefined;
 
   constructor(ctx: Context, config: KeyServiceConfig) {
     super(ctx, "keys");
@@ -111,8 +111,8 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     ctx.on("identity/keyring", () => this.keyring());
     ctx.effect(
       () => () => {
-        this.kv?.close();
-        this.kv = undefined;
+        this.keyringKv?.close();
+        this.keyringKv = undefined;
       },
       "keys.keyring",
     );
@@ -123,8 +123,8 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     const given = this.ctx.bail("keys/keyring");
     if (given) return given;
     if (!mayKeepOpfs()) return undefined;
-    this.kv ??= openKeyringKv("auto", KEYRING_DB);
-    return this.kv;
+    this.keyringKv ??= openKeyringKv("auto", KEYRING_DB);
+    return this.keyringKv;
   }
 
   private state(): KeyVault {

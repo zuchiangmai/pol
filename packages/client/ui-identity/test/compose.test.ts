@@ -2,7 +2,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { get } from "node:http";
+import { createServer as createHttpServer, get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { authorize, DidResolver, publicKeyOf, secretKeySigner, toMultikey } from "@pol/zu";
+import { authorize, DidResolver, loginRequest, publicKeyOf, secretKeySigner, toMultikey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { standardSources } from "../../../ui/src/standard.ts";
@@ -18,10 +18,13 @@ import type { UiIdentityService } from "../src/index.ts";
 
 const apps: App[] = [];
 let host: ChildProcess | undefined;
+let host2: ChildProcess | undefined;
 let dir = "";
 let directory = "";
 let origin = "";
+let origin2 = "";
 let city = "";
+let city2 = "";
 let n = 0;
 
 function freePort(): Promise<number> {
@@ -47,9 +50,10 @@ function cityAt(at: string): Promise<{ did?: string } | undefined> {
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-identity-"));
-  const [dirPort, at] = [await freePort(), await freePort()];
+  const [dirPort, at, at2] = [await freePort(), await freePort(), await freePort()];
   directory = `http://127.0.0.1:${dirPort}`;
   origin = `http://127.0.0.1:${at}`;
+  origin2 = `http://127.0.0.1:${at2}`;
   const patch = join(dir, "layer.json");
   writeFileSync(
     patch,
@@ -59,12 +63,34 @@ beforeAll(async () => {
         { op: "config", id: "log", config: { level: 0 } },
         { op: "config", id: "devdir", config: { port: dirPort, hostname: "127.0.0.1", file: join(dir, "directory.jsonl") } },
         { op: "config", id: "http", config: { port: at, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "auth", config: { loginPage: `${origin}/login` } },
         { op: "config", id: "did", config: { data: dir, directory, dev: true } },
         { op: "config", id: "records", config: { data: dir } },
         {
           op: "config",
           id: "cities",
           config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, name: "测试城", admit: "open" },
+        },
+      ],
+    }),
+  );
+  const dir2 = mkdtempSync(join(dir, "city2-"));
+  const patch2 = join(dir2, "layer.json");
+  writeFileSync(
+    patch2,
+    JSON.stringify({
+      source: "test-city2",
+      patches: [
+        { op: "config", id: "log", config: { level: 0 } },
+        { op: "disabled", id: "devdir", disabled: true },
+        { op: "config", id: "http", config: { port: at2, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "auth", config: { loginPage: `${origin2}/login` } },
+        { op: "config", id: "did", config: { data: dir2, directory, dev: true } },
+        { op: "config", id: "records", config: { data: dir2 } },
+        {
+          op: "config",
+          id: "cities",
+          config: { keyFile: join(dir2, "city.json"), create: true, endpoint: origin2, name: "第二城", admit: "open" },
         },
       ],
     }),
@@ -82,11 +108,24 @@ beforeAll(async () => {
     },
     { timeout: 30_000, interval: 200 },
   );
-}, 40_000);
+  host2 = spawn(process.execPath, [join(root, "apps/cli/src/main.ts"), "--profile", "dev", "--patch", patch2], {
+    cwd: root,
+    stdio: "ignore",
+  });
+  await vi.waitFor(
+    async () => {
+      const said = await cityAt(origin2);
+      if (!said?.did) throw new Error("the second host is not up yet");
+      city2 = said.did;
+    },
+    { timeout: 30_000, interval: 200 },
+  );
+}, 50_000);
 
 afterAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 2000));
   for (const app of apps.reverse()) await app.dispose();
+  host2?.kill();
   host?.kill();
   rmSync(dir, { recursive: true, force: true });
 }, 20_000);
@@ -104,20 +143,25 @@ const MODULES = {
   "@pol/upgrade/device": () => import("@pol/upgrade/device"),
 };
 
-async function device(at = origin, dirAt = directory): Promise<{ app: App; ctx: Context; identity: () => UiIdentityService }> {
+async function device(
+  at = origin,
+  dirAt = directory,
+  cityDid = city,
+  devMode = false,
+): Promise<{ app: App; ctx: Context; identity: () => UiIdentityService }> {
   const layer: Layer = {
     source: "test",
     patches: [
       { op: "config", id: "log", config: { level: 0 } },
-      { op: "config", id: "host", config: { origin: at, city } },
+      { op: "config", id: "host", config: { origin: at, city: cityDid } },
       { op: "config", id: "link", config: { origin: at } },
       { op: "config", id: "store", config: { directory: dirAt, dev: true, keep: "memory", name: `identity-${n++}` } },
-      { op: "config", id: "city", config: { city, label: "测试城" } },
-      { op: "config", id: "garden", config: { origin: at, city, label: "测试城" } },
-      { op: "config", id: "places", config: { home: city, current: city, directory: dirAt, dev: true } },
+      { op: "config", id: "city", config: { city: cityDid, label: "测试城" } },
+      { op: "config", id: "garden", config: { origin: at, city: cityDid, label: "测试城" } },
+      { op: "config", id: "places", config: { home: cityDid, current: cityDid, directory: dirAt, dev: true } },
       { op: "config", id: "app-workshop", config: { catalog: `${at}/market/index.json`, followAfterMs: 0 } },
-      { op: "config", id: "ui-city", config: { city, own: city, host: at, label: "测试城" } },
-      { op: "config", id: "ui-identity", config: { directory: dirAt, dev: false, host: at } },
+      { op: "config", id: "ui-city", config: { city: cityDid, own: cityDid, host: at, label: "测试城" } },
+      { op: "config", id: "ui-identity", config: { directory: dirAt, dev: devMode, host: at } },
     ],
   };
   const app = await boot(profiles.page, [layer], { modules: MODULES });
@@ -347,4 +391,115 @@ test("end-to-end multi-device E2EE across real dev process: private tables, age 
   const zoeAuth = await authorize(zoeHeld.did, meBoxUrl, secretKeySigner(zoeHeld.secret));
   const forbiddenRes = await fetch(meBoxUrl, { headers: { authorization: zoeAuth } });
   expect(forbiddenRes.status).toBe(403);
+}, 45_000);
+
+test("same-device cross-city /login across two live Pol cities: blocks impostor site against PLC and syncs full VaultKeyring + private E2EE notes to verified City 2", async () => {
+  const noteSpec = { type: "note/item", reach: "self" } as const;
+  const city1Browser = await device(origin, directory, city, true);
+  await city1Browser.identity().create.make("noa");
+  const noaDid = city1Browser.identity().person.person.getSnapshot()?.did as string;
+  await city1Browser.ctx.pod.put(noteSpec, { key: "k1", body: { title: "Private note before rotation" } });
+  await city1Browser.ctx.pod.rotateVault();
+  await city1Browser.ctx.pod.put(noteSpec, { key: "k2", body: { title: "Private note after rotation" } });
+  await city1Browser.ctx.sync.now();
+
+  const roguePort = await freePort();
+  const rogueOrigin = `http://127.0.0.1:${roguePort}`;
+  const rogueServer = createHttpServer((req, res) => {
+    if (req.url === "/.well-known/pol-city") {
+      res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
+      res.end(JSON.stringify({ did: city2, name: "冒充第二城" }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => rogueServer.listen(roguePort, "127.0.0.1", () => resolve()));
+
+  try {
+    const rogueOpener = { postMessage: vi.fn() };
+    vi.stubGlobal("opener", rogueOpener);
+    vi.stubGlobal("close", () => {});
+    const stopRogue = city1Browser.identity().sameGiver.start();
+    await vi.waitFor(() => expect(city1Browser.identity().sameGiver.asked.getSnapshot().step).toBe("waiting"));
+    window.dispatchEvent(new MessageEvent("message", { data: loginRequest(), origin: rogueOrigin, source: rogueOpener as never }));
+    await vi.waitFor(() =>
+      expect(city1Browser.identity().sameGiver.asked.getSnapshot()).toEqual({
+        step: "refused",
+        origin: rogueOrigin,
+        why: "unverified",
+      }),
+    );
+    await city1Browser.identity().sameGiver.give();
+    expect(rogueOpener.postMessage).toHaveBeenCalledTimes(1);
+    stopRogue();
+
+    const city2Browser = await device(origin2, directory, city2, true);
+    const stopReceiver = city2Browser.identity().sameReceiver.start();
+    await city2Browser.identity().sameReceiver.find(origin);
+    expect(city2Browser.identity().sameReceiver.state.getSnapshot()).toMatchObject({
+      step: "ready",
+      city: { did: city, origin, name: "测试城" },
+      loginUrl: `${origin}/login`,
+    });
+
+    let stopGiver: (() => void) | undefined;
+    const popupProxy = {
+      closed: false,
+      postMessage: (data: unknown, targetOrigin: string) => {
+        if (targetOrigin === origin) {
+          window.dispatchEvent(new MessageEvent("message", { data, origin: origin2, source: openerProxy as never }));
+        }
+      },
+    };
+    const openerProxy = {
+      postMessage: (data: unknown, targetOrigin: string) => {
+        if (targetOrigin === "*" || targetOrigin === origin2) {
+          window.dispatchEvent(new MessageEvent("message", { data, origin, source: popupProxy as never }));
+        }
+      },
+    };
+    vi.stubGlobal("opener", openerProxy);
+    vi.stubGlobal("close", () => {
+      popupProxy.closed = true;
+    });
+    vi.stubGlobal("open", () => {
+      stopGiver = city1Browser.identity().sameGiver.start();
+      return popupProxy;
+    });
+
+    city2Browser.identity().sameReceiver.open();
+    await vi.waitFor(() => expect(city1Browser.identity().sameGiver.asked.getSnapshot().step).toBe("asked"), { timeout: 10_000 });
+    expect(city1Browser.identity().sameGiver.asked.getSnapshot()).toMatchObject({
+      step: "asked",
+      city: { did: city2, origin: origin2, name: "第二城" },
+      selectedDid: noaDid,
+      signedOut: false,
+    });
+
+    await city1Browser.identity().sameGiver.give();
+    await vi.waitFor(
+      () =>
+        expect(city2Browser.identity().sameReceiver.state.getSnapshot()).toMatchObject({
+          step: "done",
+          did: noaDid,
+        }),
+      { timeout: 10_000 },
+    );
+
+    await vi.waitFor(
+      async () => {
+        const rowsOnCity2 = await city2Browser.ctx.pod.query(noteSpec);
+        const titles = new Map(rowsOnCity2.map((r) => [r.key, r.body.title]));
+        expect(titles.get("k1")).toBe("Private note before rotation");
+        expect(titles.get("k2")).toBe("Private note after rotation");
+      },
+      { timeout: 10_000 },
+    );
+    expect(city2Browser.ctx.keys.kv()).toBe(2);
+    stopGiver?.();
+    stopReceiver();
+  } finally {
+    vi.unstubAllGlobals();
+    await new Promise<void>((resolve) => rogueServer.close(() => resolve()));
+  }
 }, 45_000);

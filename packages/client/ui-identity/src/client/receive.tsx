@@ -39,6 +39,12 @@ const KEY_ICON = (
     <path d="M11 12l9-9M17 6l3 3M14.5 8.5l2 2" />
   </svg>
 );
+const CITY_ICON = (
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <circle cx="12" cy="12" r="8" />
+    <path d="M4 12h16M12 4a12 12 0 0 1 0 16M12 4a12 12 0 0 0 0 16" />
+  </svg>
+);
 
 export function ReceivePage(props: ReceiveProps): ReactNode {
   const {
@@ -149,14 +155,26 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
           </span>
           <em>{t("最快")}</em>
         </button>
-        <button {...enter(hasAccounts ? 5 : 4, "jr-choice")} type="button" onClick={() => go("/recover")}>
+        <button
+          {...enter(hasAccounts ? 5 : 4, "jr-choice")}
+          type="button"
+          disabled={down}
+          onClick={() => (unregistered ? need() : go("/receive/city"))}
+        >
+          <i>{CITY_ICON}</i>
+          <span>
+            <b>{needsCity(t("其他城邦登录"), down, words)}</b>
+            <span>{t("本浏览器已登录另一座城邦")}</span>
+          </span>
+        </button>
+        <button {...enter(hasAccounts ? 6 : 5, "jr-choice")} type="button" onClick={() => go("/recover")}>
           <i>{KEY_ICON}</i>
           <span>
             <b>{t("恢复密钥登录")}</b>
             <span>{t("恢复单图片，或密码管理器里的密钥")}</span>
           </span>
         </button>
-        <div {...enter(hasAccounts ? 6 : 5, "jr-acts")}>
+        <div {...enter(hasAccounts ? 7 : 6, "jr-acts")}>
           <p className="jr-aside">
             {t("还没有账号？")}
             <button className="link" type="button" onClick={() => go(hasAccounts ? "/new?add=1" : "/new")}>
@@ -201,7 +219,14 @@ export function AddAccountPage(props: ReceiveProps): ReactNode {
           </span>
           <em>{t("最快")}</em>
         </button>
-        <button {...enter(4, "jr-choice")} type="button" onClick={() => go("/recover")}>
+        <button {...enter(4, "jr-choice")} type="button" disabled={down} onClick={() => go("/receive/city")}>
+          <i>{CITY_ICON}</i>
+          <span>
+            <b>{needsCity(t("其他城邦登录"), down, words)}</b>
+            <span>{t("本浏览器已登录另一座城邦")}</span>
+          </span>
+        </button>
+        <button {...enter(5, "jr-choice")} type="button" onClick={() => go("/recover")}>
           <i>{KEY_ICON}</i>
           <span>
             <b>{t("恢复密钥登录")}</b>
