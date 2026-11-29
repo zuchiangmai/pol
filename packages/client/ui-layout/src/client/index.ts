@@ -1,4 +1,5 @@
 import { cell } from "@pol/app-kit/source";
+import type { StandardSourceBinding } from "@pol/ui";
 import type { Context } from "cordis";
 import { type LayoutConfig, LayoutService, OPENING_PAGE } from "../index.ts";
 import { Frame, type FrameFace } from "./frame.tsx";
@@ -17,9 +18,10 @@ function ready(): void {
   } catch {}
 }
 
-function siteOf(prefix: string): { readonly name: string | undefined; readonly tagline: string | undefined } {
+function siteOf(prefix: string, siteName?: string): { readonly name: string | undefined; readonly tagline: string | undefined } {
   const read = (selector: string): string | undefined => document.querySelector(selector)?.getAttribute("content")?.trim() || undefined;
-  const name = prefix === "" ? read('meta[property="og:site_name"]') : undefined;
+  const fallback = siteName?.trim() || undefined;
+  const name = prefix === "" ? (read('meta[property="og:site_name"]') ?? fallback) : undefined;
   return { name, tagline: name === undefined ? undefined : (read('meta[name="pol:tagline"]') ?? "") };
 }
 
@@ -45,7 +47,7 @@ function occupy(ctx: Context, config: LayoutConfig): void {
     titleOf: (info) => layout.titleOf(info),
     wideAt: (info) => layout.wideAt(info),
     landed: () => layout.landed(),
-    site: siteOf(config.prefix),
+    site: siteOf(config.prefix, config.siteName),
     named: (title) => {
       if (document.title !== title) document.title = title;
     },
@@ -105,6 +107,11 @@ function occupy(ctx: Context, config: LayoutConfig): void {
 }
 
 export async function apply(ctx: Context, config: LayoutConfig): Promise<void> {
+  if (config.standalone) {
+    const absent: StandardSourceBinding = { key: undefined, hooks: {}, keyedHooks: {}, props: { cityId: undefined } };
+    const still = { getSnapshot: () => absent, subscribe: () => () => {} };
+    ctx.slots.installScope("session", { current: still, bindingSource: () => still });
+  }
   await ctx.plugin(LayoutService, config);
   ctx.inject(["layout"], (inner) => occupy(inner, config));
 }

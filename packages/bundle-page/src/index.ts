@@ -46,7 +46,7 @@ export function cachedCityLabel(storage: Pick<Storage, "getItem"> | undefined): 
   }
 }
 
-/** Standalone page layer for `/health` without city device kernel or workshop compartments. */
+/** Standalone page layer for `/health` without city device kernel, `ui-city`, or workshop compartments. */
 export const healthBundle = {
   source: "pol-health-page",
   patches: [
@@ -55,7 +55,6 @@ export const healthBundle = {
     { op: "insert", row: { id: "locale", name: "@pol/locale" } },
     { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client", config: { standalone: true } } },
-    { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },
     { op: "insert", row: { id: "ui", name: "@pol/ui" } },
     { op: "insert", row: { id: "health-ui", name: "@pol-market/health/client" } },
   ],

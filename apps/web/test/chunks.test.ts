@@ -123,6 +123,10 @@ test("the install keeps the start and the record store, not the heavy parts of a
   expect(preloadedCity).toEqual([]);
   const staticCityInBoot = [...start].filter((path) => /^\/assets\/city-(?:kernel|shell)-/.test(path));
   expect(staticCityInBoot).toEqual([]);
+  const healthPage = chunks.find((chunk) => chunk.moduleIds.some((id) => id.endsWith("/market/health/src/client/page.tsx")));
+  expect(healthPage).toBeDefined();
+  const cityInHealthPage = [...before(healthPage?.fileName ?? "")].filter((name) => /^assets\/city-(?:kernel|shell)-/.test(name));
+  expect(cityInHealthPage).toEqual([]);
   const bytes = eager.reduce((sum, path) => sum + statSync(join(out, `.${path}`)).size, 0);
   expect(bytes).toBeLessThan(4_000_000);
 });

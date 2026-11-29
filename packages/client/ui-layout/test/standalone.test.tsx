@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import * as locale from "@pol/locale";
-import type { StandardSourceBinding } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
@@ -70,10 +69,7 @@ test("Frame renders and updates document title when useCity is absent", async ()
     await root.plugin(ViewService);
     await root.plugin(renderer);
     await root.plugin(locale);
-    const absent: StandardSourceBinding = { key: undefined, hooks: {}, keyedHooks: {}, props: { cityId: undefined } };
-    const still = { getSnapshot: () => absent, subscribe: () => () => undefined };
-    root.slots.installScope("session", { current: still, bindingSource: () => still });
-    await root.plugin(layoutClient, { prefix: "", standalone: true });
+    await root.plugin(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
 
     root.layout.page({
       key: "health",
@@ -86,7 +82,7 @@ test("Frame renders and updates document title when useCity is absent", async ()
     const unmount = root.uiRenderer.mount(host);
     try {
       await vi.waitFor(() => expect(host.querySelector("#standalone-health")?.textContent).toBe("ok"), { timeout: 5000 });
-      await vi.waitFor(() => expect(document.title).toBe("PhysiMind · 本城"), { timeout: 5000 });
+      await vi.waitFor(() => expect(document.title).toBe("PhysiMind · ZuChiangMai"), { timeout: 5000 });
     } finally {
       unmount();
     }

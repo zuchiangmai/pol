@@ -148,12 +148,12 @@ const DSH_RENDERER = /[\\/]@deepseek-ai[\\/]dsh-client-ui-renderer[\\/]/;
 const CITY_VENDOR_PKG =
   /[\\/]node_modules[\\/](?:ses|@endo)[\\/]|[\\/]packages[\\/]boot[\\/]src[\\/]sandbox[\\/](?:page|compartment|foreign-temporal)\.ts$/;
 const CITY_KERNEL_PKG =
-  /[\\/]packages[\\/](?:device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$/;
+  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
 const CITY_SHELL_PKG =
-  /[\\/]packages[\\/](?:client[\\/](?:ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|services|workshop|vault)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/]client[\\/]index\.ts$|[\\/]packages[\\/]client[\\/]ui-city[\\/]src[\\/]start\.ts$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$/;
-const BOOT_DEVICE_PKG = /[\\/]packages[\\/](?:zu|boot|contract|views|locale|bundle-base|bundle-page)[\\/]/;
+  /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|services|workshop|vault)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|upgrade)[\\/]src[\\/]client[\\/]index\.ts$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
+const BOOT_DEVICE_PKG = /[\\/]packages[\\/](?:boot|contract|views|locale|bundle-base|bundle-page)[\\/]/;
 const BOOT_SHELL_PKG =
-  /[\\/]packages[\\/](?:ui|app-kit|client[\\/](?:ui-theme|ui-layout|ui-city))[\\/]|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:button|chevron|figures|host|page-bar|popover|sheet)\.tsx?$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/]kiln\.css$/;
+  /[\\/]packages[\\/](?:ui|client[\\/](?:ui-theme|ui-layout))[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/](?:index|source)\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:alert-dialog|button|chevron|figures|host|input|sheet|switch)\.(?:tsx?|css)$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/]kiln\.css$|[\\/]node_modules[\\/]lucide-react[\\/]/;
 
 /**
  * The oldest browsers the page is built for: syntax newer than these is rewritten, and the page's styles and scripts

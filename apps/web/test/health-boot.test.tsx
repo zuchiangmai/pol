@@ -53,13 +53,14 @@ test("profiles.health boots offline without city device kernel, renders /health,
     [
       {
         source: "health-page",
-        patches: [{ op: "config", id: "ui-city", config: { host: "https://zuchiangmai.com", label: "ZuChiangMai", index: "" } }],
+        patches: [{ op: "config", id: "ui-layout", config: { prefix: "", standalone: true, siteName: "ZuChiangMai" } }],
       },
     ],
     { modules: healthModules },
   );
 
   try {
+    expect(app.ctx.get("uiCity")).toBeUndefined();
     expect(app.ctx.get("apps")).toBeUndefined();
     expect(app.ctx.get("store")).toBeUndefined();
     expect(app.ctx.get("sync")).toBeUndefined();
@@ -71,6 +72,7 @@ test("profiles.health boots offline without city device kernel, renders /health,
     const unmount = app.ctx.uiRenderer.mount(host);
     try {
       await vi.waitFor(() => expect(host.querySelector("[data-home]")).not.toBeNull(), { timeout: 5000 });
+      await vi.waitFor(() => expect(document.title).toBe("PhysiMind · ZuChiangMai"), { timeout: 5000 });
       expect(fetchSpy).not.toHaveBeenCalled();
 
       app.ctx.layout.go("/health/licenses");
