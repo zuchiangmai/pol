@@ -1,6 +1,3 @@
-// stt: start and get with a fake transcriber, Soniox's calls with a fake
-// fetch, the limits, and who may ask for a job. No call leaves this process.
-
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -1,7 +1,3 @@
-/* pol: a value the person entered by hand, opened from the board (home.tsx). Its value, unit and time can be changed,
-   or the entry deleted; the database does either in one step (lib/health/db/manual.ts editManual, removeManual).
-   Only the person's own entries open: a lab's, a staff member's or a device's value is not changed here. */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -17,11 +13,7 @@ import { Confirm, UnitChoice, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
 
-/**
- * What the form starts with: the value and unit as typed, when the form saves in that unit (one of the units it
- * offers, or its only one); else the value kept, in the measure's own unit (MetricHit.units puts it first).
- */
-export function startOf(r: Pick<LatestRow, "value" | "raw">, m: MetricHit): { value: string; unit: string | null } {
+function startOf(r: Pick<LatestRow, "value" | "raw">, m: MetricHit): { value: string; unit: string | null } {
   const choose = needsUnit(m);
   const typed = r.raw?.unit;
   if (r.raw && (choose ? typed !== undefined && unitsOf(m).includes(typed) : typed === undefined || typed === m.units[0]))
@@ -79,7 +71,6 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
       await deps.db.rpc.editManual({ key, entry: chk.entry });
       done(t("已保存"));
     } catch (e) {
-      /* the database refused the value (manual.ts editManual): nothing changed, and the person can correct it here */
       setErr(codeOf(e) === "rejected" ? t("这个数值无法保存，请检查后重填") : t("保存失败"));
     }
     setBusy(false);

@@ -1,10 +1,3 @@
-// Whether a commit pushed to main is, file for file, what its pull request's head was when that head passed Verify.
-// CI asks before it verifies a push (.github/workflows/ci.yml): the merge of a pull request that was not behind main
-// has the head's own tree, so the gates and the tests would run a second time on the same files. A commit pushed
-// straight to main, or merged while its branch was behind, has no such head and is verified in full.
-//
-// Run by CI: node scripts/ci-verified.ts <commit>   prints `verified=true` or `verified=false` for $GITHUB_OUTPUT.
-// It never fails the run: when it cannot tell, the answer is false and CI verifies.
 import { spawnSync } from "node:child_process";
 
 /** The check a pull request's head must have passed: the name of the job that sums up the others in ci.yml. */
@@ -70,7 +63,6 @@ const github: Asked = {
   },
   tree(commit) {
     if (!FULL_SHA.test(commit)) return undefined;
-    // A merged pull request's head is kept by GitHub and can be fetched by its SHA once its branch is gone.
     if (git("cat-file", "-e", `${commit}^{commit}`) === undefined) git("fetch", "--quiet", "--no-tags", "origin", commit);
     return git("rev-parse", "--verify", "--quiet", `${commit}^{tree}`);
   },

@@ -1,7 +1,3 @@
-// The page's service worker taking over from V0.2's: it drops V0.2's release
-// caches, keeps its pictures and its own, and claims the open pages. The real
-// public/sw.js runs here against a stand-in for the worker's globals.
-
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
@@ -198,11 +194,10 @@ test("navigating an app route never caches non-HTML into '/' and retries when a 
 
   const res = await answered;
   await Promise.all(waits);
-  expect(podcastCalls).toBe(3); // first CSS glitch + reload HTML + second navigation HTML
+  expect(podcastCalls).toBe(3);
   expect(res.type).toContain("text/html");
   expect(res.body).toContain("<!doctype html>");
   expect(stored.get("/")?.type).toContain("text/html");
-  // Single-flight `keepRelease()` coalesced both navigations' background precache checks into one `/precache.json` fetch
   expect(precacheCalls).toBe(1);
 });
 
@@ -454,7 +449,6 @@ test("deferred route chunks wait until post-boot pol:idle message while ondemand
   });
   await installDone;
 
-  // Phase 1 (install): only `/` and boot-* / entry assets are cached immediately; routes and ondemand are excluded.
   expect(added.sort()).toEqual([
     "/",
     "/assets/boot-kernel-IjKl9012.js",
@@ -463,7 +457,6 @@ test("deferred route chunks wait until post-boot pol:idle message while ondemand
     "/assets/index-AbCd1234.js",
   ]);
 
-  // Phase 2 (post-boot idle): page sends `pol:idle`, progressively caching `/assets/routes/*` with concurrency <= 2.
   trackingIdle = true;
   let idleDone: Promise<unknown> = Promise.resolve();
   listeners.get("message")?.({
@@ -479,7 +472,6 @@ test("deferred route chunks wait until post-boot pol:idle message while ondemand
   expect(added).toContain("/assets/routes/vault-UvWx1234.js");
   expect(added).toContain("/assets/routes/passport-YzAb5678.js");
   expect(added).toContain("/assets/routes/workshop-CdEf9012.js");
-  // Heavy viewer and CMap chunks under `/assets/ondemand/` remain strictly on-demand.
   expect(added).not.toContain("/assets/ondemand/Adobe-CNS1-0-GhIj3456.js");
   expect(added).not.toContain("/assets/ondemand/pdf-KlMn7890.js");
 });

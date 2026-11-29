@@ -1,7 +1,3 @@
-// An app plugin in an SES compartment: no browser or Node powers, no changing
-// shared objects, no clock, imports only from the shared list; its ctx still
-// works. The probes run in a child process (see fixtures/compartment-child.ts).
-
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";

@@ -1,5 +1,3 @@
-// pol-base: the rows both the host and the device have (ARCHITECTURE.md "Boot, bundles, and profiles").
-
 import type { Layer } from "@pol/boot";
 
 export const bundle = {

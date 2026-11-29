@@ -1,4 +1,3 @@
-/* OCR 引擎的纯函数部分：检测的缩放与取框、识别的裁剪与 CTC 解码、两个模型接起来。真模型在浏览器里验过（见 PR），这里用假的 onnxruntime。 */
 import { describe, expect, it } from "vitest";
 import { detBoxes, detPrepare, detSize } from "../src/client/lib/health/ocr/det.ts";
 import { createOcr, type OrtLike } from "../src/client/lib/health/ocr/engine.ts";
@@ -19,7 +18,7 @@ describe("detection", () => {
     const d = detPrepare(blank(64, 64, 255), 128);
     expect([d.w, d.h]).toEqual([128, 128]);
     expect(d.tensor).toHaveLength(3 * 128 * 128);
-    expect(d.tensor[0]).toBeCloseTo((1 - 0.485) / 0.229, 4); // PaddleOCR 的做法：均值和方差按位置对通道（bgr 的第一个是蓝）
+    expect(d.tensor[0]).toBeCloseTo((1 - 0.485) / 0.229, 4);
     expect(d.tensor[128 * 128]).toBeCloseTo((1 - 0.456) / 0.224, 4);
     expect(d.sx).toBeCloseTo(0.5);
   });
@@ -31,14 +30,14 @@ describe("detection", () => {
     const fill = (x0: number, y0: number, x1: number, y1: number, p: number) => {
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) prob[y * w + x] = p;
     };
-    fill(50, 10, 90, 20, 0.9); // 右上
-    fill(5, 10, 30, 20, 0.9); // 左上
-    fill(5, 40, 30, 50, 0.9); // 下
-    fill(60, 40, 70, 50, 0.4); // 平均概率太低
+    fill(50, 10, 90, 20, 0.9);
+    fill(5, 10, 30, 20, 0.9);
+    fill(5, 40, 30, 50, 0.9);
+    fill(60, 40, 70, 50, 0.4);
     const boxes = detBoxes(prob, w, h, 2, 2);
     expect(boxes).toHaveLength(3);
     const left = boxes.find((b) => b.x < 20 && b.y < 40) as { x: number; y: number; w: number; h: number };
-    expect(left.x).toBeLessThan(10); // 5 × 2 再往外扩
+    expect(left.x).toBeLessThan(10);
     expect(left.w).toBeGreaterThan(26 * 2);
     expect(boxes.some((b) => b.y > 60)).toBe(true);
   });

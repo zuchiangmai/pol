@@ -1,11 +1,3 @@
-// What 大使馆's registration hands its page (index.ts): the model's source as
-// a hook, what people are called, whether the device is online, which keys
-// the host is testing; the model's actions with their refusals said in the
-// person's words; and what the page does on its side, which touches the
-// browser and so is done in the plugin's apply (the page's public address,
-// sharing and copying a link, saving a file, making a picture small, the
-// camera, the page's keys). Types only.
-
 import type { EntryProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { RefObject } from "react";
@@ -30,7 +22,6 @@ export interface EmbassyFace {
     readonly switching: Source<ReadonlySet<string>>;
   };
 
-  // The model's actions (model.ts), saying what they throw in the person's words.
   readonly invite: EmbassyModel["invite"];
   readonly codeOf: EmbassyModel["codeOf"];
   readonly revoke: EmbassyModel["revoke"];
@@ -56,7 +47,6 @@ export interface EmbassyFace {
   /** Turns one of the rows the operator offers on or off; `switching` holds its id meanwhile. */
   setService(id: string, on: boolean): Promise<void>;
 
-  // What the page does on its side.
   /** Where links to this city are written to: the city's public address. */
   origin(): string;
   /** The host a key is handed to, as the page names it. */

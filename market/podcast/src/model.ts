@@ -1,10 +1,3 @@
-// Shared types between `@pol-market/podcast`'s compartment object layer (`src/`)
-// and its interface plugin (`src/client/`). Types and pure constants only.
-//
-// An episode is edited as clips: the finished episode is the ordered list of
-// `clips`, each a stretch of one recording session's own time. Everything else
-// (mutes, chapters) is anchored to session time, so it follows the edits.
-
 import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 
 export type { ArchiveMaterialItem, TapeQuote };
@@ -74,8 +67,7 @@ export interface Clip {
   readonly toMs: number;
 }
 
-/** A piece of music on the music lane, placed in episode time. */
-export interface MusicClip {
+interface MusicClip {
   readonly id: string;
   readonly asset: string;
   readonly atMs: number;
@@ -132,8 +124,7 @@ export interface ExportResult {
 /** How hard the voice tracks' background noise is taken out: 轻 holds it to 12 dB less, 标准 takes it all. */
 export type Denoise = "off" | "light" | "standard";
 
-/** What the episode does to its sound before it plays and exports. */
-export interface SoundSettings {
+interface SoundSettings {
   readonly denoise: Denoise;
 }
 
@@ -310,9 +301,7 @@ export interface PodcastSnapshot {
 /** An edit to one draft; the model applies it, keeps it for undo and saves. */
 export type Edit =
   | { readonly op: "cut"; readonly fromMs: number; readonly toMs: number }
-  /** Cuts these stretches out of whatever plays them, all as one step. */
   | { readonly op: "shorten"; readonly spans: readonly SessionSpan[] }
-  /** Takes these long pauses off the list of suggestions. */
   | { readonly op: "skipPauses"; readonly keys: readonly string[] }
   | { readonly op: "split"; readonly atMs: number }
   | { readonly op: "restore"; readonly atMs: number }

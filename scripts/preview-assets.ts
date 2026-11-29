@@ -15,7 +15,6 @@ function builtAssets(site: string): Set<string> {
   );
 }
 
-/** The files under a site's assets directory, as `/assets/...` paths. */
 function storedAssets(site: string): string[] {
   const root = resolve(site, "assets");
   if (!existsSync(root)) return [];
@@ -51,7 +50,6 @@ export function carryAssets(from: string, to: string, now = Date.now()): void {
     if (!previous.has(asset) && stat.mtimeMs < cutoff) continue;
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(source, `${target}.part`);
-    // The 7 days count from the build, not from the last switch.
     utimesSync(`${target}.part`, stat.atime, stat.mtime);
     renameSync(`${target}.part`, target);
   }

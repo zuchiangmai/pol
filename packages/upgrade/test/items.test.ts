@@ -1,8 +1,3 @@
-// Hidden, private and deleted archive items, on a city V0.2's own code made
-// (fixtures/v02-city): curator-a hid one of its own items; resident-a tried
-// to hide one of curator-a's, which V0.2's arc.js does not count (markable);
-// resident-a keeps a private note. What is left out is said, with why.
-
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,7 +76,6 @@ describe("what V0.2 deleted (KEEP/dropped.jsonl)", () => {
       expect(read).toHaveLength(lines().length);
       expect(read.some((l) => l.tag === "dropped")).toBe(false);
       expect(collect(read).refused).toEqual(collect(lines()).refused);
-      // The item it names is left out as deleted, and what follows it with it.
       const dropped = readDropped(dir);
       expect([...dropped]).toEqual([item]);
       const out = withheld(collect(read), parseRoster(roster()).items, dropped);

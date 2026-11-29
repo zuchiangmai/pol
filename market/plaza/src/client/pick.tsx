@@ -1,11 +1,3 @@
-// `/plaza/pick` configuration studio: organized around 3 clear operator tasks:
-// 1. `活动库` (default): search speakers/materials/events, pick covers inline from
-//    each event's real scene photos in 1 click, and toggle visibility.
-// 2. `首屏 3 格`: WYSIWYG view of the 3 top Bento slots (1 lead + 2 side), with
-//    inline cover switching, reorder, and auto-fill preview.
-// 3. `主题排序`: unambiguous on/off switches and priority order for topics,
-//    series (`Questions That Matter`), and resident-hosted events.
-
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlazaConfig, PlazaEvent, PlazaRule, RuleKind, ShowcaseEvent, ShowcasePhoto } from "../model.ts";

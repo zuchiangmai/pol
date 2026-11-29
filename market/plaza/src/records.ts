@@ -1,11 +1,9 @@
-// Record schemas and constants for `@pol-market/plaza`.
-
 import { type Infer, record, s } from "@pol/app-kit";
 
 export const CONFIG_KEY = "_config";
 export const SERIES_PREFIX = "series~";
 
-export const RuleBody = s.object({
+const RuleBody = s.object({
   id: s.string(80),
   label: s.text(60),
   kind: s.oneOf("topic", "organizer", "group", "tag", "resident", "person"),
@@ -13,7 +11,7 @@ export const RuleBody = s.object({
   on: s.boolean(),
 });
 
-export const ShowBody = s.object({
+const ShowBody = s.object({
   on: s.optional(s.boolean()),
   pin: s.optional(s.boolean()),
   order: s.optional(s.int()),

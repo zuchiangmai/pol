@@ -1,7 +1,6 @@
 import { isPicture } from "@pol/contract/market";
 
-/** What an app's mark is made of: its icon, and the colour a plain icon stands on. */
-export interface Marked {
+interface Marked {
   readonly icon: string;
   readonly color: string;
 }

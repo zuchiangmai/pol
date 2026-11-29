@@ -1,17 +1,3 @@
-// 在地传输's hold on the device's 同网 while its page is open: V0.2's local on
-// the page's side, in the interface plugin (dsh's interface adapter; zumind
-// 0160), handed to the page as one source (`Nearby`) and a few actions.
-//
-// - The page is on the channel only while someone looks at it: the source opens the channel (the model's `open`,
-//   through the app's grant) when the page starts listening, and closes it when the page stops, as useFile holds an
-//   address only while it is shown. Someone with no identity is not put on it: their card would have no name.
-// - Who may see this device: no code, those on the same network; four digits, those who typed the same, on the same
-//   network or nearby. Only with a code is the device's place asked for (the four digits are the person's own
-//   typing, so the browser asks), folded into a cell of about 150 m; the place stops with the page.
-// - What comes in is unframed (frame.ts) and kept by the model on this device; a file's bytes stay here, in this
-//   page's memory, and go with it, as in V0.2. A picture is shown from them.
-// - Reading the files picked, saving one received and copying a text are the browser's, here too.
-
 import { cell, type Source } from "@pol/app-kit";
 import type { LocalArrival, LocalModel, LocalPeer, LocalSession } from "../model.ts";
 import { type Head, pack, unpack } from "./frame.ts";
@@ -19,7 +5,6 @@ import { geohash } from "./geohash.ts";
 
 /** The most handed over at once, in MB: the channel takes 64 MB at a time, and the head needs a little. */
 export const MAX_MB = 60;
-/** How long the way a thing went stays beside the person, in milliseconds. */
 const SAID_MS = 5000;
 
 /** Where finding the device's place stands: "" not asked, "wait" being found, "on" found, "none" not to be had. */
@@ -64,7 +49,6 @@ export interface NearbyHold {
 const OFF: Nearby = Object.freeze({ state: "opening", peers: [], busy: {}, code: "", spot: "", thumbs: {} });
 const PICTURE = /^image\/(png|jpeg|gif|webp)$/;
 
-/** `record` without `key`. */
 const without = (record: Readonly<Record<string, string>>, key: string): Readonly<Record<string, string>> => {
   const { [key]: _, ...rest } = record;
   return rest;
@@ -81,7 +65,6 @@ export function nearbyOf(model: LocalModel, me: () => string | undefined): Nearb
 
   let watchers = 0;
   let dead = false;
-  // One more each time the page lets go of the channel: what comes back for an earlier hold is let go too.
   let hold = 0;
   let session: LocalSession | undefined;
   let opening = false;
@@ -223,7 +206,6 @@ export function nearbyOf(model: LocalModel, me: () => string | undefined): Nearb
     try {
       const via = await open.send(endpoint, pack(head, body));
       if (mine === hold) change({ busy: { ...now.getSnapshot().busy, [endpoint]: via } });
-      // What was sent is kept on this device too.
       if (peer) {
         const file = head.kind === "file";
         model

@@ -1,4 +1,3 @@
-/* 看板、开始后的页、待认领、设备码。 */
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
@@ -13,8 +12,6 @@ import { Scan, type ScanAsk } from "./scan.tsx";
 import { useStop } from "./stop.tsx";
 import { failText, labelOf } from "./text.ts";
 
-/** pol: a ForceDecks device: customers start it themselves, so the board only shows how it stands and who holds it;
-    held over an hour shows red (someone may have left the recording screen open) */
 function FdLineRow({
   l,
   now,
@@ -26,12 +23,10 @@ function FdLineRow({
 }): ReactNode {
   const r = fdRow(l.fd, now);
   const mins = r.held === null ? 0 : Math.floor(r.held / 60_000);
-  /* why it can't be used, when the Windows side says (no_plate: the plates aren't plugged in or switched on) */
   const down = r.state === "unavailable" ? (l.fd.detail === "no_plate" ? t("VALD ForceDecks 未连接或未开机") : t("不可用")) : null;
   return (
     <Row
       name={l.name}
-      /* a fault while someone holds it needs staff now: red */
       tone={r.long || (down && r.label) ? "late" : r.state === "available" ? "free" : r.state === "in_use" ? "busy" : "plain"}
       meta={
         r.label ? (
@@ -102,7 +97,6 @@ function Line({
   );
 }
 
-/** The scan sheet over a screen, when one is open. */
 function ScanOver({ k, scan, close }: { readonly k: Kit; readonly scan: ScanAsk | null; readonly close: () => void }): ReactNode {
   return scan ? <Scan ask={scan} close={close} lens={k.p.lens} now={k.p.now} t={k.t} /> : null;
 }
@@ -128,7 +122,6 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
         return true;
       },
     });
-  /** 从最近扫码里点一位：照扫码之后一样先看他的历史和空闲设备。码失效（顾客换了手机）就丢掉，请重新扫 */
   const again = async (s: DeskSeen): Promise<void> => {
     const r = await p.who(s.qr);
     if (r.ok) return k.go({ k: "customer", qr: s.qr, who: r.body });
@@ -210,7 +203,6 @@ export function RunningScreen({ k, session }: { readonly k: Kit; readonly sessio
   const line = p.useBoard((x) => [...(x.board?.devices ?? []), ...(x.board?.rooms ?? [])].find((l) => l.id === id));
   const boardAt = p.useBoard((x) => x.at);
   const name = p.useNotes((n) => labelOf(t, n, session.uid));
-  /* 进来以后看板又刷新过一次，而且这个场次不在了，才算已结束（刚开始时看板还是旧的） */
   const entered = useRef(p.now());
   const live = boardAt <= entered.current || line?.open?.session === session.session;
   const { ask, dialog } = useStop(k, k.home);
@@ -252,7 +244,6 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
   const b = p.useBoard((x) => x.board);
   const notes = p.useNotes((n) => n);
   const name = (id: string): string => b?.devices.find((d) => d.id === id)?.name ?? id;
-  /* 扫到顾客的码以后不立刻指定：先弹确认，写明设备、时刻、线索和顾客（备注）。错配比漏配严重（需求 1.4） */
   const [asking, setAsking] = useState<{ readonly id: string; readonly code: string } | null>(null);
   const [scan, setScan] = useState<ScanAsk | null>(null);
   const claim = (id: string): void =>
@@ -261,7 +252,6 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
       hint: t("请扫描要指定的顾客的身份码"),
       async take(code) {
         if (!decodeIdentity(code)) return failText(t, "qr");
-        /* 在粘贴框里按回车确认时，同一次按键的后续事件会落到刚出现的确认框的「取消」上，把它关掉（真浏览器里见过）：等这一次按键过去再弹 */
         setTimeout(() => setAsking({ id, code }), 300);
         return true;
       },

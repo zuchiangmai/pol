@@ -1,10 +1,3 @@
-// A resident's page at /@name, or /@name/<page>: what an app here draws for
-// that name in the place this page leaves for it (花园's reader, in V0.2's
-// box, drawn afresh when the words change), and nothing of the city's around
-// it (owner 2026-11-22: the person's site, as little of the city as can be).
-// Until an app that reads it has had time to come up the page says only that
-// it is opening; with none by then, a line that there is no garden to find.
-
 import { ui } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
@@ -33,7 +26,6 @@ export interface PersonFace {
 
 const after = (): void => {};
 
-/** How long the page waits for an app that reads residents' pages to come up before it says there is none. */
 const WAIT_MS = 15_000;
 
 export function PersonPage({
@@ -61,7 +53,6 @@ export function PersonPage({
       </div>
     );
   }
-  // Apps come up one by one, 花园 among them: show a silent delayed stationery skeleton until it mounts.
   if (!waited) {
     return <PageSkeleton variant="reader" label={`@${name}`} />;
   }

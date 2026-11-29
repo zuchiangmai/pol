@@ -1,7 +1,3 @@
-// Where the code of pol-device's rows comes from, for the loader's module table
-// on the device's page and in tests (packages/boot loader.ts): the device
-// kernel's rows plus the default-installed device plugins.
-
 import type { ModuleTable } from "@pol/boot";
 import { deviceModules as kernelModules } from "@pol/device";
 

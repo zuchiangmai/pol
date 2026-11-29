@@ -1,6 +1,3 @@
-// geo: Photon's answer read as V0.2 read it, the request with a fake fetch,
-// and the provider's limits and cache. No call leaves this process.
-
 import { SvcFailure } from "@pol/host";
 import { Config, type Finder, geoProvider, photon, placesOf } from "@pol/svc-geo";
 import { expect, test } from "vitest";
@@ -64,7 +61,7 @@ test("anyone may ask; 2 to 100 characters; a minute's allowance per asker, one s
   expect(p.allows?.(undefined)).toBe(true);
   expect(await words(p.call("find", { q: "x" }, { to: CITY }))).toBe("bad");
   expect(await words(p.call("find", { q: "aa" }, { asker: ANA, to: CITY }))).toBe("ok");
-  expect(await words(p.call("find", { q: "aa" }, { asker: ANA, to: CITY }))).toBe("ok"); // kept: not counted
+  expect(await words(p.call("find", { q: "aa" }, { asker: ANA, to: CITY }))).toBe("ok");
   expect(await words(p.call("find", { q: "bb" }, { asker: ANA, to: CITY }))).toBe("full");
   expect(await words(p.call("find", { q: "cc" }, { to: CITY }))).toBe("ok");
   expect(await words(p.call("find", { q: "dd" }, { to: CITY }))).toBe("ok");

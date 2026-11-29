@@ -1,7 +1,3 @@
-// The React layer's modules by row name (packages/bundle-page), for the
-// loader's module table on the device's page: the browser has no Node
-// resolution (packages/boot loader.ts). Each entry loads lazily.
-
 import type { ModuleTable } from "@pol/boot";
 
 export const uiModules = {

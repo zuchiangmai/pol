@@ -1,7 +1,3 @@
-// Renders a draft into the finished episode on this device: every session's
-// tracks mixed with their mutes, the clips laid end to end with a short fade at
-// each cut, the music lane on top, then brought to the chosen loudness.
-
 import { clipLength, cutPoints, episodeLength, episodeTimeOf } from "../edit.ts";
 import type { EpisodeDraft } from "../model.ts";
 import { integratedLufs, master, resampleMono, truePeakDb } from "./audio.ts";
@@ -14,12 +10,10 @@ import { decodeSound, encodeEpisode } from "./media.ts";
  */
 export const RATE = 32_000;
 
-/** Each side of a cut fades over this long, so a join never clicks. */
 const JOIN_FADE_MS = 4;
-/** A muted stretch fades out and back in over this long. */
 const MUTE_FADE_MS = 15;
 
-export interface Rendered {
+interface Rendered {
   readonly samples: Float32Array;
   readonly rate: number;
   readonly durationMs: number;
@@ -28,11 +22,10 @@ export interface Rendered {
   readonly chapters: readonly { readonly atMs: number; readonly title: string }[];
 }
 
-export type Progress = (step: "decode" | "mix" | "master", share: number) => void;
+type Progress = (step: "decode" | "mix" | "master", share: number) => void;
 
 const ms = (n: number): number => Math.round((n / 1000) * RATE);
 
-/** Multiplies a stretch by a cosine fade from 1 to 0 (`out`) or 0 to 1. */
 function fade(x: Float32Array, from: number, len: number, out: boolean): void {
   for (let i = 0; i < len; i++) {
     const at = from + i;
@@ -63,7 +56,6 @@ export async function renderEpisode(
     progress("decode", (i + 1) / toDecode.length);
   }
 
-  // Each session as one sound in its own time: its tracks at their offsets, each with its mutes.
   const sessions = new Map<string, Float32Array>();
   for (const session of draft.sessions) {
     if (!used.has(session.id)) continue;
@@ -90,7 +82,6 @@ export async function renderEpisode(
   }
   progress("mix", 0.3);
 
-  // The clips end to end; a short fade on both sides of every cut.
   const voiceLen = ms(episodeLength(draft.clips));
   const musicEnd = Math.max(0, ...music.map((m) => ms(m.atMs + (m.toMs - m.fromMs))));
   const out = new Float32Array(Math.max(voiceLen, musicEnd));

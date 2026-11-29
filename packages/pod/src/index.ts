@@ -1,19 +1,3 @@
-// Unified Personal Pod kernel service (`@pol/pod`, `ctx.pod`).
-//
-// Responsibilities:
-// 1. One Account, One Pod: manages the active account's personal truth store,
-//    Pod-attached local spaces (strictly excluding standalone `health`), and
-//    per-city public record caches.
-// 2. Middle Layer (`Apps <-> Pod <-> Public Domain`): supplies city-scoping
-//    gatekeepers (`scopeQuery`, `checkWrite`, `scopeUnitId`, `encodeDataKey`,
-//    `filterDataItems`) enforced inside kernel operations.
-// 3. First-City Roaming Sync (`homeCity` anchor): synchronizes the person's
-//    kept cities and anchor DID across devices via the self-sealed `me/box`
-//    ("places") slot routed through the first city host.
-// 4. Portability & Disk Mirroring: DASL `.car` v1 export/import, human JSON
-//    export, per-city cache eviction (`clearCityCache`), safe per-DID
-//    (`pod-fs:<did>`) Pull-Before-Push folder mirroring, and `purgeAccount`.
-
 import { cell } from "@pol/app-kit/source";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -168,7 +152,6 @@ declare module "cordis" {
     pod: PodService;
   }
   interface Events {
-    /** Emitted when the account's first-city sync anchor (`homeCity`) is established or updated. */
     "pod/anchor"(anchor: string): void;
   }
 }
@@ -359,8 +342,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     }, "pod");
   }
 
-  // ---- Unified Pod Table Driver (`AppPod` surface + kernel introspection)
-
   query(spec: PodTableSpec, q?: PodTableQuery): Promise<PodRow[]> {
     return this.tableEngine.query(this.ctx, spec, q);
   }
@@ -397,8 +378,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     if (!store) return;
     this.unwatchSealed = store.sealed(PLACES_SLOT).watch(onChanged);
   }
-
-  // ---- Identity & city context
 
   /** Active person's DID (`""` while signed out). */
   me(): string {
@@ -545,8 +524,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     await store.want({ by: did, type: SEALED_TYPE }).catch(() => undefined);
   }
 
-  // ---- Middle-layer gatekeepers (`Apps <-> @pol/pod <-> Public Domain`)
-
   scopeQuery(caller: string | undefined, q: RecordQuery): ScopedQueryRule {
     return scopePodQuery(caller, this.activeCity(), q);
   }
@@ -571,16 +548,12 @@ export class PodService extends Service implements AppFacing, AppPod {
     return filterPodDataItems(caller, space, this.activeCity(), this.ownCity(), items);
   }
 
-  // ---- Pod-attached local spaces (`health` strictly excluded)
-
   /** Live `ctx.data` space handles attached to the Personal Pod (never includes `health`). */
   dataSpaces(): readonly DataSpaceHandle[] {
     const store = this.home.get("store");
     if (!store) return [];
     return store.dataSpaces().filter((s) => isPodAttachedSpace(s.space));
   }
-
-  // ---- Roaming `places` CRDT sync over `me/box`
 
   /** Records a deliberate removal of `cityDid` from the device's kept cities so it roams via `me/box`. */
   noteCityRemoved(cityDid: string): void {
@@ -731,8 +704,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     }
   }
 
-  // ---- Archive, Disk Mirror, Inspection & Cache Eviction
-
   private selfSealer(): SelfSealer | undefined {
     const keys = this.home.get("keys");
     const did = keys?.did();
@@ -770,7 +741,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     const store = this.home.get("store");
     const { resolver, dev } = this.checker();
     try {
-      // The store keeps in memory only the records that were asked for: the ones this header follows are read first.
       await store?.reach([header]);
       const verdict = await verifyRecord(header, {
         isKeyOf: (by, pub, at) => this.home.bail("store/is-key", by, pub, at) ?? resolver.isKeyOf(by, pub, at),
@@ -791,7 +761,6 @@ export class PodService extends Service implements AppFacing, AppPod {
     const scope = options.scope ?? "mine";
     const includeFiles = options.includeFiles !== false;
     const city = options.city;
-    // One city's records are not the person's local spaces: those belong to no city.
     const includeLocalData = city === undefined && options.includeLocalData !== false;
     const store = this.home.get("store") as RecordClient | undefined;
     const keys = this.home.get("keys");

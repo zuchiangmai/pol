@@ -23,7 +23,7 @@ export class PushError extends Error {
   override name = "PushError";
 }
 
-export interface PushConfig {
+interface PushConfig {
   readonly city: string;
   readonly label: string;
 }
@@ -43,10 +43,8 @@ interface Release {
   readonly desk?: boolean;
 }
 
-/** Internal handle returned by `pushOf` exposing `model.push` and lookup of published apps. */
-export interface PushInside {
+interface PushInside {
   readonly model: PushModel;
-  /** The person's app under its ID, as last derived. */
   app(id: string): PushApp | undefined;
 }
 
@@ -59,8 +57,7 @@ interface TownSide {
 const length = (text: string): number => [...text].length;
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Preserves unchanged `PushApp` items, arrays, and top-level `Push` reference without `JSON.stringify`. */
-export function kept(was: Push, next: Push): Push {
+function kept(was: Push, next: Push): Push {
   const apps = next.apps.map((a) => {
     const prev = was.apps.find((p) => p.id === a.id);
     return prev ? keepFields(prev, a) : a;

@@ -1,6 +1,3 @@
-/* 管理 · 报名（spec #350 的 B5）：只有活动选项那几行（需要审批、计划人数），填法在 options.tsx。
-   改一样就签一条 ev/edit，只写改了的那几样：拨需要审批的那一下马上写；计划人数停手一会儿（WAIT）才写，连按几下 ＋ 只签一条，离开这一页时没写的先写掉。
-   行上先写新的值，不等记录回来。那几行放在一张卡里（ui.tsx 的 Panel），和别的标签一样 */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { EvFields } from "../../model.ts";
 import type { PageProps } from "../event.tsx";

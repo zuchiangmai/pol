@@ -1,6 +1,3 @@
-// Wall-clock date and minute math in the viewer's offset (`zone` minutes ahead
-// of UTC), keeping components pure and deterministic without calling `Date.now()`.
-
 export const DAY_MS = 86_400_000;
 export const HOUR_START = 9;
 export const HOUR_END = 22;

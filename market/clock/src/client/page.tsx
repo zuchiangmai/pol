@@ -1,11 +1,3 @@
-/* 水钟的界面。界面插件（index.ts）记、测、导出，这里只管画：
-   最上面是这一次打开——大字是桌面出来用了多久，下面一条时间线（连接、等首字节、取页面、第一波、启动、落地），
-   一排预算的小标记；请求、设备和网络折着，点开才看。再往下是历次（一条折线，冷启动和回访两种颜色）和测过的网络。
-   pol: what a resident sees is how long this opening took, whether it loaded from the network or from this device,
-   the past openings, and each network test's latency and speed. The timeline, the budget marks, the requests with
-   their paths, and the device and network details are under one 「详细」 fold, closed until opened.
-   The two sheets (清空 asks first; a file the page may not download is shown to copy) are the parts library's Sheet. */
-
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore, fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -75,11 +67,9 @@ const kb = (bytes: number | null | undefined): string =>
     : bytes >= 1024 * 1024
       ? unit(bytes / 1024 / 1024, "megabyte", 1)
       : unit(bytes / 1024, "kilobyte", bytes < 10240 ? 1 : 0);
-/* pol: a probe's rate is in KB/s; from 1024 on it reads in MB/s */
 const speed = (kbps: number | null | undefined): string =>
   kbps == null ? "—" : kbps >= 1024 ? unit(kbps / 1024, "megabyte-per-second", 1) : unit(kbps, "kilobyte-per-second");
 
-/* 时间线上的几段：从打开页面算起，每段到哪一刻结束 */
 const SEGMENTS: readonly (readonly [string, (t: T) => string, (r: Boot) => number | null])[] = [
   ["conn", (t) => t("连接"), (r) => r.nav.connEnd],
   ["wait", (t) => t("首字节等待"), (r) => r.nav.ttfb],
@@ -108,7 +98,6 @@ const GROUP: Readonly<Record<Group, (t: T) => string>> = {
 };
 const budgetValue = (b: { readonly value: number | null; readonly unit: string }): string =>
   b.value == null ? "—" : b.unit === "ms" ? ms(b.value) : b.unit === "KB" ? unit(b.value, "kilobyte") : fmt.number(b.value);
-/* 大字：数字大、单位小（「505 毫秒」「0.51 s」） */
 function Big({ text }: { readonly text: string }): ReactNode {
   const m = /^([\d.,\s  ]+)(.*)$/.exec(text);
   return m ? (
@@ -121,7 +110,6 @@ function Big({ text }: { readonly text: string }): ReactNode {
   );
 }
 const short = (path: string): string => path.replace(/^https?:\/\//, "").split("?")[0] ?? "";
-/* pol: the two kinds of opening in plain words: most of the page came over the network, or from this device */
 const kindOf = (cold: boolean, t: T): string => (cold ? t("从网络加载") : t("从本机加载"));
 
 function Timeline({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
@@ -242,7 +230,6 @@ function Device({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
         .join(" · ") || "—",
     ],
     [t("存储"), e.usage != null ? kb(e.usage) + (e.quota ? ` / ${kb(e.quota)}` : "") : "—"],
-    /* pol: the version of the page the opening was measured on (index.ts keeps it as build); the language is not a version */
     [t("版本"), e.build || "—"],
   ];
   return (
@@ -261,7 +248,6 @@ function Device({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   );
 }
 
-/* What a developer reads, laid out flat: this opening's timeline and budget marks, its requests, the device */
 function More({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   return (
     <section className="ck-past ck-more">
@@ -274,7 +260,6 @@ function More({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   );
 }
 
-/* 历次：桌面出来用了多久，一个点一次；冷启动和回访两种颜色，虚线是回访的预算 */
 function Spark({ boots, t }: { readonly boots: readonly Boot[]; readonly t: T }): ReactNode {
   const pts = boots.slice(-60);
   const W = 320;
@@ -448,7 +433,6 @@ export function ClockPage({
   );
 }
 
-/** 清空 asks first: the measures go only on 清空. */
 function Clear({
   open,
   onOpenChange,
@@ -486,7 +470,6 @@ function Clear({
   );
 }
 
-/** A file the page may not download (it is in a frame), shown to copy (its words are the shared ones). */
 function Copy({
   dump,
   onClose,
@@ -504,7 +487,6 @@ function Copy({
   const take = async (): Promise<void> => {
     if (!dump) return;
     if (await copy(dump.text)) return toast(t("已复制"));
-    // The browser would not copy: the text is selected, for the person to copy.
     const node = pre.current;
     const selection = globalThis.getSelection?.();
     if (node && selection) {

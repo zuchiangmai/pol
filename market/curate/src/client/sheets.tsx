@@ -1,7 +1,3 @@
-/* 策展的纸（部件库的 Sheet）：驳回或撤回（写一句理由）、删除、换城、在地图上找一个地点。添加主办那张在 hosts.tsx。
-   一次开一张：页面记着开的是哪一张（SheetSpec），关了就是 null。纸上的字、按钮照 V0.2；
-   记录的事交给模型（k.a 的动作），碰浏览器的（剪贴板）交给界面插件（index.ts） */
-
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useState } from "react";
 import { type CurateEvent, WHY_MAX } from "../model.ts";
@@ -11,9 +7,7 @@ import { mapLinks } from "./lib/ev.ts";
 
 /** Which sheet is open, with what it is about. */
 export type SheetSpec =
-  /** 驳回 or 撤回 these events, with one reason; `done` hears whether it was signed. */
   | { readonly kind: "back"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
-  /** 删除 these events (ev/trash on: true); `done` hears whether it was signed. */
   | { readonly kind: "trash"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
   | { readonly kind: "map"; readonly place: string };
 
@@ -33,7 +27,6 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
 
 type Props = { readonly k: Kit; readonly close: () => void };
 
-/** A sheet of the page: open while it is drawn, closed by its 关闭, Esc or a press outside. */
 function Paper({
   k,
   close,
@@ -57,8 +50,6 @@ function Paper({
   );
 }
 
-/* 驳回（通过了的就是撤回）：可以写一句为什么，这座城的人和主办都看得到；一次几场就共用这一句。
-   签好了 done(true)，没签就关上了 done(false)：界面据此跳到下一场 */
 function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { kind: "back" }>, "list" | "done">): ReactNode {
   const { t } = k;
   const [why, setWhy] = useState("");
@@ -118,7 +109,6 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
   );
 }
 
-/* 删除：删了的各个应用都看不到，只在「已删除」里；恢复就回到删之前的样子。一次可删一场或批量多场 */
 function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { kind: "trash" }>, "list" | "done">): ReactNode {
   const { t } = k;
   const [busy, setBusy] = useState(false);
@@ -159,7 +149,6 @@ function TrashSheet({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { 
   );
 }
 
-/* 在地图上找这个地点：开源的 OpenStreetMap 在前，再是 Google 地图，最后能把这句地点复制走。地点只是一句字、没有坐标，链接都新开一页 */
 function MapSheet({ k, close, place }: Props & { readonly place: string }): ReactNode {
   const { t } = k;
   const name = place.trim().replace(/\s+/g, " ");

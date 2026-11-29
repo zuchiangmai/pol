@@ -2,21 +2,15 @@ import { type AuditEntry, checkLog, type PlcOperation, rotationKey, updateOperat
 import type { Held } from "./keys.ts";
 import { latestOperation } from "./recovery.ts";
 
-export interface ClaimEnv {
+interface ClaimEnv {
   readonly load: () => Promise<Held | undefined>;
-  /** The handle this city issued for the person's name; undefined when it issues none or they have no name. */
   readonly handle: () => Promise<string | undefined>;
   readonly log: (did: string) => Promise<AuditEntry[]>;
   readonly submit: (did: string, op: PlcOperation) => Promise<void>;
-  /**
-   * The primary handle of the DID as the device's resolver last read it, so that a handle already claimed costs no
-   * read of the whole log; undefined when it cannot say.
-   */
   readonly primary?: (did: string) => Promise<string | undefined>;
 }
 
-/** What claiming came to: written, already so, nothing to claim, or no recovery key here to sign with. */
-export type Claimed = "claimed" | "same" | "none" | "no-key";
+type Claimed = "claimed" | "same" | "none" | "no-key";
 
 /** The alsoKnownAs with `handle` first: other handles under its domain (the old name) dropped, the rest kept after it. */
 export function claimed(alsoKnownAs: readonly string[], handle: string): string[] {

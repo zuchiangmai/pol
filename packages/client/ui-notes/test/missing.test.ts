@@ -1,11 +1,3 @@
-// The wait at the address of one of V0.2's apps that is not on this device
-// (src/missing.ts appWait): which apps are here is known on the device, so an
-// app that will not come by itself is missing at once, unless it is a city
-// default that may still arrive, which is waited for APP_WAIT_MS from the move
-// to the address. The wait follows the apps: one that arrives is here. (Once
-// the person installs it from the workshop, the workshop goes back to the
-// address they came for: packages/ui pages-workshop.test.ts.)
-
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit/source";
@@ -20,7 +12,6 @@ afterEach(() => {
 
 type At = Pick<PanelInfo, "missing" | "move">;
 
-/** Where the page is and the apps on the device, as the wait asks for them. */
 function rig(installed: AppHere[], waitMs?: number) {
   const at = cell<At>({ missing: null, move: 0 });
   const listeners = new Set<() => void>();
@@ -47,7 +38,6 @@ test("an app that will not come by itself is missing at once; installed afterwar
   const { wait, go, install } = rig([]);
   go("podcast");
   expect(wait.source.getSnapshot()).toEqual({ name: "podcast", installed: false, coming: false, waited: false });
-  // Installed afterwards (a default arriving late, or from the workshop): the layout draws it in the page's place.
   const told = vi.fn();
   wait.source.subscribe(told);
   install("podcast");
@@ -87,7 +77,6 @@ test("away from the address there is no wait; what it holds open is let go once 
   const { wait, go, listeners } = rig([]);
   go("events");
   const first = wait.source.getSnapshot();
-  // The same move read again changes nothing: the snapshot is the same reference.
   go("events", 1);
   expect(wait.source.getSnapshot()).toBe(first);
   go(undefined);

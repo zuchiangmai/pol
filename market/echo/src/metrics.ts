@@ -1,7 +1,3 @@
-// Pure computation of event turnout, in-city cross-app backlinks, outward
-// mention snapshots (`T+7d` frozen & live), Cartesian `T-7d..T+30d` timelines,
-// spike drivers, category interval bands, and city period summaries.
-
 import { type Item, ref, type SitePage, type Take } from "@pol/app-kit";
 import type {
   EchoCategoryBand,
@@ -85,7 +81,7 @@ export function turnoutOf(
   };
 }
 
-export interface CityRippleContext {
+interface CityRippleContext {
   readonly residents: ReadonlySet<string>;
   readonly moderators: ReadonlySet<string>;
   readonly gardenHandleByDid: ReadonlyMap<string, string>;
@@ -101,7 +97,7 @@ export interface CityRippleContext {
   readonly postNotes: readonly Item<PostNoteBody>[];
 }
 
-export interface ComputedCityRipples {
+interface ComputedCityRipples {
   readonly ripples: EchoCityRipples;
   readonly timestamps: readonly { readonly at: number; readonly label: string }[];
   readonly archivedUrls: ReadonlySet<string>;
@@ -127,7 +123,6 @@ function mentionsEventInText(text: string, eventId: string): boolean {
 export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): ComputedCityRipples {
   const timestamps: { at: number; label: string }[] = [];
 
-  // 1. Live Q&A
   const hiddenSays = new Set(ctx.liveHides.filter((h) => ctx.moderators.has(h.by)).map((h) => h.key));
   const leanCount = new Map<string, number>();
   for (const lean of ctx.liveLeans) {
@@ -145,7 +140,6 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
     }
   }
 
-  // 2. Tape recordings
   const eventTakes = ctx.takes.filter((t) => t.body.event === event.id && ctx.residents.has(t.by));
   let totalDurMs = 0;
   let transcribed = 0;
@@ -157,7 +151,6 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
     timestamps.push({ at: t.at, label: t.body.title || "现场录音" });
   }
 
-  // 3. Archive materials, comments & cross-channel connects
   const materialRefs = new Set<string>();
   const archivedUrls = new Set<string>();
   let notesCount = 0;
@@ -186,7 +179,6 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
   const eventComments = ctx.arcComments.filter((c) => materialRefs.has(c.body.item));
   for (const c of eventComments) timestamps.push({ at: c.at, label: "档案讨论" });
 
-  // 4. Garden pages linking to this event
   const essays: {
     ref: string;
     by: string;
@@ -210,7 +202,6 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
     timestamps.push({ at: p.at, label: p.body.title || "花园长文" });
   }
 
-  // 5. Post Studio notes linked to this event
   const notes: {
     ref: string;
     by: string;
@@ -305,7 +296,7 @@ function snapAtWindow(snaps: readonly SnapBody[], cutoffMs: number): SnapBody | 
   return chosen ?? snaps[0];
 }
 
-export interface MentionFoldContext {
+interface MentionFoldContext {
   readonly cityDid: string;
   readonly event: EchoEvent;
   readonly zone: number;
@@ -323,7 +314,6 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
   const ownAccounts = new Set(seed.accounts.map((a) => a.trim().toLowerCase().replace(/^@/, "")).filter(Boolean));
   const hostSet = new Set(event.hosts);
 
-  // Newest valid judge per `<event.id>~<mentionKey>`
   const prefix = `${event.id}~`;
   const judgeByKey = new Map<string, Item<JudgeBody>>();
   for (const j of [...ctx.judges].sort((a, b) => a.at - b.at)) {
@@ -331,7 +321,6 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
     judgeByKey.set(j.key.slice(prefix.length), j);
   }
 
-  // Group raw `echo/mention` records for this event by canonical key
   const grouped = new Map<string, Item<MentionBody>[]>();
   for (const m of ctx.mentions) {
     if (m.body.of !== event.id) continue;
@@ -340,7 +329,6 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
     grouped.set(m.key, list);
   }
 
-  // Synthesize POSSE receipts from `post/note` when not yet recorded
   const synthesized = new Map<string, { by: string; at: number; url: string; pf: string; author: string; quote: string }>();
   for (const r of ctx.postReceipts) {
     const parsed = parseUrlLocally(r.url);
@@ -359,13 +347,11 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
   const cutoff7d = event.start + 7 * DAY;
 
   for (const [key, records] of grouped) {
-    // Sort records: trusted signers (managers, city) win metadata ties, newest wins within tier
     const tier = (by: string): number => (managers.has(by) ? 3 : by === cityDid ? 2 : 1);
     const ordered = [...records].sort((a, b) => tier(a.by) - tier(b.by) || a.at - b.at);
     const primary = ordered.at(-1) as Item<MentionBody>;
     const earliest = [...records].sort((a, b) => a.at - b.at)[0] as Item<MentionBody>;
 
-    // Merge all snapshots chronologically
     const allSnaps: SnapBody[] = [];
     for (const r of records) {
       for (const sn of r.body.snaps ?? []) allSnaps.push(sn);
@@ -394,7 +380,6 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
     } else if (signedByCity) {
       verdict = primary.body.ai ?? "u";
     } else {
-      // Ordinary resident paste goes to triage queue until host/coordinator confirms
       verdict = "u";
     }
 

@@ -1,6 +1,3 @@
-// Slots: the shell opens them, apps fill them through the facade, and a
-// registration ends with the app.
-
 import type { AppsService } from "@pol/apps";
 import { boot, type Profile } from "@pol/boot";
 import { guarded, SandboxError } from "@pol/boot/sandbox";
@@ -159,7 +156,6 @@ test("what an app shows is provided as the service model.<name> on its own fiber
 });
 
 test("an app's older package hands its old api: shown for a view not rewritten yet, not provided as model.<name>; its interface plugin waits for the new model", async () => {
-  // The old api (a view's api, V0.2's shape) has no sources; the new model has sources and actions (app-kit isModel).
   const api = { notices: () => ["one"] };
   let up = 0;
   root.plugin({ inject: ["model.bulletin"], apply: () => void up++ });
@@ -169,7 +165,6 @@ test("an app's older package hands its old api: shown for a view not rewritten y
   expect(root.views.shown()).toEqual([{ plugin: "bulletin", view: "bulletin", api }]);
   expect(root.get("model.bulletin")).toBeUndefined();
   expect(up).toBe(0);
-  // The app's newer package: its model is provided, and the interface plugin comes up.
   await old.dispose();
   const model = { sources: {}, post: async () => true };
   await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", model) }, "bulletin"));
@@ -178,7 +173,6 @@ test("an app's older package hands its old api: shown for a view not rewritten y
   expect(up).toBe(1);
 });
 
-// Through the loader and the roster, as the device runs apps: the door judges by the row the caller is.
 const SOMEONE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const doorProfile: Profile = {
@@ -239,8 +233,6 @@ test("an installed app pol published hands its model; one another publisher put 
 });
 
 test("an app pol published that the roster starts as it comes up hands its model too", async () => {
-  // A device that had the app installed before: the roster reads it from this device's storage and starts it during
-  // its own start, before the roster's service is up.
   const kept = new Map<string, string>();
   const storage = {
     getItem: (key: string) => kept.get(key) ?? null,

@@ -1,18 +1,10 @@
-// 输入旧版的恢复密钥: the way in for someone whose browser no longer holds
-// V0.2's keyring (another device, a cleared browser, another address). The
-// field is a password field asking for the current password, so a password
-// manager offers the entry V0.2 saved on this same domain. What is typed is
-// handed to the model and wiped from the field; the view keeps none of it.
-
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { KeyRead } from "../guide.ts";
 import { enter } from "./page.tsx";
 import type { UpgradeWords } from "./words.ts";
 
-export interface KeyScreenProps {
-  /** Reads what was typed (the model's `readKey`). */
+interface KeyScreenProps {
   readonly read: (text: string) => Promise<KeyRead>;
-  /** After a key was read: on to the identity it gave. */
   readonly found: () => void;
   readonly words: UpgradeWords;
 }
@@ -50,7 +42,6 @@ export function KeyScreen({ read, found, words }: KeyScreenProps): ReactNode {
       <h2 {...enter(0)}>{t("输入旧版的恢复密钥")}</h2>
       <p {...enter(1, "upg-line")}>{t("旧版的恢复密钥以 sibian-key-1: 开头。")}</p>
       <div {...enter(2)}>
-        {/* The box listens for the end of its own shake, so the next wrong key shakes again. */}
         <div className={shaking ? "upg-shake" : undefined} onAnimationEnd={() => setShaking(false)}>
           <input
             ref={field}

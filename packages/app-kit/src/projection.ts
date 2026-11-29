@@ -1,5 +1,3 @@
-// Projection units and helpers handed to workshop apps from @pol/contract.
-
 import type { ProjectionSource } from "@pol/contract/projection";
 
 export type { CityView } from "@pol/contract/city";
@@ -25,7 +23,6 @@ export async function localReady<V>(source: ProjectionSource<V>): Promise<V> {
     return source.getSnapshot();
   }
   if (now.error !== undefined) throw new Error(now.error);
-  // Flush queued local-query microtasks after a write without using timers (SES-safe) or waiting on host sync.
   for (let i = 0; i < 4; i++) await Promise.resolve();
   const after = source.status.getSnapshot();
   if (after.error !== undefined) throw new Error(after.error);

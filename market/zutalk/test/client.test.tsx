@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// ZuTalk's interface plugin on dsh's registry (`src/client/index.ts`): waits for
-// `model.zutalk`, mounts `ZutalkPage` under `main`, translates action refusals
-// through `withSaid`, and cleans up all slot and UI entries when unloaded.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";

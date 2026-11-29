@@ -1,6 +1,3 @@
-// Shared types between `@pol-market/spaces`'s object layer (`src/`) and its
-// interface plugin (`src/client/`). Neither side imports the other's runtime code.
-
 import type { CityHold, CitySpace, Source, SpaceKind, SpaceRule, Tile } from "@pol/app-kit";
 
 export type { CityHold, CitySpace, SpaceKind, SpaceRule };
@@ -14,12 +11,11 @@ export const REVIEW_WHY_MAX = 400;
 
 declare module "cordis" {
   interface Context {
-    /** 空间's model, provided by `ctx.views.show("spaces", model)`. */
     "model.spaces": SpacesModel;
   }
 }
 
-export interface SpacesCity {
+interface SpacesCity {
   readonly id: string;
   readonly name: string;
 }
@@ -37,7 +33,7 @@ export interface SpacesBoard {
   readonly holds: readonly CityHold[];
 }
 
-export interface SpaceInput {
+interface SpaceInput {
   readonly id?: string;
   readonly name: string;
   readonly place?: string;
@@ -48,7 +44,7 @@ export interface SpaceInput {
   readonly about?: string;
 }
 
-export interface HoldInput {
+interface HoldInput {
   readonly space: string;
   readonly start: number;
   readonly end: number;

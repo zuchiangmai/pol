@@ -1,10 +1,3 @@
-// 花园's interface plugin: injects slots and model.garden, registers 花园's page
-// under `main` (/garden, /garden/edit, /garden/p/<id>, /garden/upload) and the
-// visitor reader at /@name (`garden.reader`). All browser interactions live here
-// in `apply` (file/folder/.zip picking, image shrinking, EXIF stripping, static
-// preview assembly, clipboard, downloads, QR SVGs, public origin, stroll state,
-// and phone keyboard viewport offset).
-
 import { cell, refusal } from "@pol/app-kit";
 import type { FileService } from "@pol/device";
 import { qr as qrSvg } from "@pol/qr";
@@ -23,21 +16,16 @@ import { type ReadFace, ReadPage } from "./read.tsx";
 
 export const inject = ["slots", "model.garden"];
 
-/** The pictures of a page: the long side 2000, about 800 KB (the city's host takes 1 MB at once). */
 const BIG = { max: 2000, bytes: 800000 };
-/* 认得的文件类型：原图、自己传的视频只收这些 */
 const MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]);
 const FILE_MAX = 50 * 1048576;
 
-/* 本站的地址：对外的链接、二维码写哪个域名，界面上显示哪个域名 */
 function publicOrigin(): string {
   const here = typeof location === "undefined" ? "" : location.origin;
   try {
     const v = JSON.parse(localStorage.getItem("sibian:site") || "null") as { at?: unknown; canonical?: unknown } | null;
     if (v && v.at === here && typeof v.canonical === "string" && /^https?:\/\/[^/?#\s]+$/.test(v.canonical)) return v.canonical;
-  } catch {
-    /* 读不到就用当前地址 */
-  }
+  } catch {}
   return here;
 }
 const hostOf = (origin: string): string => {
@@ -48,7 +36,6 @@ const hostOf = (origin: string): string => {
   }
 };
 
-/** An SVG's markup as data React draws (a QR code the library made). */
 function svgOf(markup: string): SvgNode | null {
   const root = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
   if (root.nodeName !== "svg") return null;
@@ -60,7 +47,6 @@ function svgOf(markup: string): SvgNode | null {
   return walk(root);
 }
 
-/* 选文件：取消了就什么都不回 */
 const pick = (accept: string, multiple: boolean, folder = false): Promise<File[]> =>
   new Promise((done) => {
     const input = Object.assign(document.createElement("input"), { type: "file", accept, multiple });
@@ -78,7 +64,6 @@ const dataUrl = (blob: Blob): Promise<string> =>
     fr.readAsDataURL(blob);
   });
 
-/* 一个文件夹、单个 HTML、或一个 .zip 压缩包 → 网站里的路径和字节 */
 async function siteFiles(list: readonly File[]): Promise<SiteFile[]> {
   const only = list[0];
   if (list.length === 1 && only && !only.webkitRelativePath && (/\.zip$/i.test(only.name) || only.type === "application/zip")) {
@@ -136,7 +121,6 @@ export function apply(ctx: Context): void {
   const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
   const draftNow = (): Draft => model.sources.draft.getSnapshot();
 
-  /* 原样留一个文件（原图、自己传的视频）：先去掉元数据（lib/strip.ts） */
   const keepFile = async (file: File): Promise<string> => {
     if (file.size > FILE_MAX)
       return said.again(refusal("「{name}」过大，单个文件最多 {mb} MB", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }));
@@ -145,7 +129,6 @@ export function apply(ctx: Context): void {
     return said.keep(bytes, file.type);
   };
 
-  /* 手机的键盘：可见区域的底边被它顶上去多少，工具条贴着它 */
   const keyboard = cell(0);
   ctx.effect(() => {
     const vv = globalThis.visualViewport;
@@ -160,7 +143,6 @@ export function apply(ctx: Context): void {
     };
   }, "garden.keyboard");
 
-  /* Exhibition strolling state: true only when entering /@name from /garden (never on direct external URL visits). */
   const stroll = cell(false);
   const origin = publicOrigin();
 
@@ -247,9 +229,7 @@ export function apply(ctx: Context): void {
             if (f && /^image\//.test(mime.get(id) || "image/")) {
               try {
                 images[id] = await shrink(new File([new Uint8Array(f)], id, { type: mime.get(id) || "image/png" }), BIG, "无法读取图片");
-              } catch {
-                /* 读不出来的图就不要了 */
-              }
+              } catch {}
             }
           }
           next = fillAssets(got.draft, images);
@@ -265,9 +245,7 @@ export function apply(ctx: Context): void {
             let json: unknown = null;
             try {
               json = /\.html?$/i.test(file.name) ? null : JSON.parse(new TextDecoder().decode(bytes));
-            } catch {
-              /* 不是 JSON */
-            }
+            } catch {}
             if (!json) throw new Error("不是花园导出的文件");
             const pos = fromPersonOs(json);
             next = fillAssets(pos.draft, {});
@@ -360,13 +338,11 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "main", key: "garden", locale: "garden", store, inject: () => face }, GardenPage),
   );
 
-  // A visitor's page at /@name: pure personal webpage by default; gains the quiet stroll pill only when entered from /garden.
   const read: ReadFace = {
     hooks: { garden: model.sources.garden, stroll },
     open: said.open,
     leaveStroll: () => stroll.set(false),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
-    // In place of the shown address, not a new entry: going back from where /@<DID> led does not lead there again.
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
   };
   ctx.slots.inject("garden.reader", () =>

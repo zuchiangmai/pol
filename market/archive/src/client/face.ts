@@ -1,11 +1,3 @@
-// What 档案馆's registrations hand their components (index.ts): the model's
-// sources as hooks, the model's actions with their refusals said in the
-// person's words, and what the page does on its side, which touches the
-// browser and so is done in the plugin's apply (reading a file, making a
-// picture small, opening a document, a picture's address, the keys of the
-// page, what is dropped and pasted on it, going back in history and moving
-// in place). Types only.
-
 import type { MainProps, Source } from "@pol/ui";
 import type { Archive, ArchiveModel, ArchivePref, ArcSharer, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
@@ -43,7 +35,6 @@ export interface Shown {
 export interface ArchiveFace {
   readonly hooks: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref>; readonly names: Source<Names> };
 
-  // The model's actions (model.ts), saying what they throw in the person's words.
   readonly setPref: ArchiveModel["setPref"];
   readonly newChannel: ArchiveModel["newChannel"];
   readonly connect: ArchiveModel["connect"];
@@ -57,7 +48,6 @@ export interface ArchiveFace {
   /** Loads remote transcript and translation files on demand when opening a recording or searching transcripts. */
   loadTapes?: (takeIds?: readonly string[]) => Promise<void>;
 
-  // What the page does with the model.
   /** Adds one item of the add sheet's tray: a file read and checked, a picture made small, a link with its card. Its id. */
   add(chanId: string, item: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string>;
   /** Adds a text made on the page (minutes), from the blocks it was made of. */
@@ -82,7 +72,6 @@ export interface ArchiveFace {
   /** Saves what a canvas shows as a PNG file named `name`. */
   savePng(canvas: HTMLCanvasElement, name: string): void;
 
-  // The page around the archive.
   /** Hears the page's keys (Esc, the arrows) until what it returns is called. */
   keys(heard: (e: KeyboardEvent) => void): () => void;
   /**

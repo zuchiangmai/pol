@@ -1,5 +1,3 @@
-/* seca mBCA Pro 报告页的纯逻辑：取值、和上一次比、走势线、BIVA 点位、首页去重。界面在 seca.tsx。
-   报告只有数值：seca 网页上的参考区间、评级和年龄百分位，导出的 CSV 里没有，这里不编。 */
 import type { BodyScan, LatestRow } from "./db/handlers.ts";
 
 /** 报告用到的指标码（和 src/lib/health/metrics/body.ts、catalog.data.ts 一致） */
@@ -128,7 +126,6 @@ export function levelOf(levels: readonly string[], v: string | null): number {
   return v === null ? -1 : levels.indexOf(v);
 }
 
-/* 体重、身高、BMI：全身的基本数，最新的一次是 seca 测的也照样放在身体组成卡里（不然那张卡就没有体重了） */
 const BASIC = new Set(["loinc:29463-7", "loinc:8302-2", "loinc:39156-5"]);
 
 /** 首页的类别卡里去掉 seca 测量的那些值（它们在身体成分报告里），体重、身高、BMI 除外 */

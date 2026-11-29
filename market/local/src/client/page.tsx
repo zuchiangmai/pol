@@ -1,11 +1,3 @@
-/* 在地传输的整页：在一处开着这一页的人互相看得见，点一个人就把文件、一段字递过去，不用扫码。
-   上面是标题和四位口令，一行说谁看得到你；中间是附近的人（每人「文件」「文字」两个键）；下面是已接收。
-   没有身份时是「欢迎」和新建身份、登录已有账号两个键，都去身份页。
-   pol: the page only draws. The channel, the device's place, reading and saving files and copying are the interface
-   plugin's (nearby.ts), given as the source `useNearby` and actions; what this device kept is the model's source
-   `useHistory`. The sheet to write a text is the parts library's Sheet. Each screen keeps the HTML V0.2's page drew
-   (test/screens/), so its buttons have no type, as there, and its way back draws V0.2's chevron. */
-
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore, fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -65,18 +57,14 @@ type LocalProps = MainProps<LocalFace, "local"> & LocalStoreProps;
 type T = LocalProps["t"];
 type UseName = LocalProps["useName"];
 
-/* 一次最多递这么大，按 KB、MB 说 */
 const size = (n: number): string =>
   n < 1e6
     ? fmt.number(Math.max(1, Math.round(n / 1e3)), { style: "unit", unit: "kilobyte" })
     : fmt.number(n / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
 
-/* 走的哪条路 */
 const way = (via: string, t: T): string => (via === "direct" ? t("直连") : via === "relay" ? t("中转") : via);
 
-/** How useName says someone it has no name for: the end of their DID (packages/device names.ts shortName). */
 const short = (did: string): string => (did.length > 10 ? `…${did.slice(-6)}` : did);
-/** V0.2's os.name: the city's name for a person (`known`, what useName said), else the name on their card, else the end of their DID. */
 const called = (known: string | undefined, who: string, card: string): string =>
   known !== undefined && known !== short(who) ? known : card || short(who);
 
@@ -86,7 +74,6 @@ function Plain(props: PlainProps): ReactNode {
   return <button {...props} />;
 }
 
-/* 去向一行：谁看得到你；有位置时加上服务器拿到的是什么。定位在找、拿不到是一个小标记 */
 function To({ code, spot, t }: { readonly code: string; readonly spot: Spot; readonly t: T }): ReactNode {
   const says = !code
     ? t("同一网络中打开本应用的人可以看到你")

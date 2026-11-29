@@ -1,6 +1,3 @@
-// pol: ForceDecks self-service on the app's side (src/client/fd-self-flow.ts), against a stand-in backend that only
-// answers JSON; results are sealed with real HPKE to this account's key. Every value is invented.
-
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it } from "vitest";
 import { createFdSelf, FD_INFO, type FetchResult, GRACE_MS, KEEP_MS } from "../src/client/fd-self-flow.ts";
@@ -40,7 +37,6 @@ function rig(profile: { birth?: string; gender?: "Male" | "Female" } = { birth: 
   const posts: { path: string; type: string; body: Record<string, unknown> }[] = [];
   const replies: Reply[] = [];
   const gets: { path: string }[] = [];
-  /* each GET path answers from its own queue, the last answer repeating */
   const answers = new Map<string, (Response | (() => Response))[]>();
   const ingested: Record<string, unknown>[] = [];
   let ingestFails = false;
@@ -136,7 +132,6 @@ describe("the profile", () => {
     await r.fd.register(DEV, { birth: "1990-05", gender: "Male" });
     await r.fd.forget();
     expect(await r.fd.saved(DEV)).toBeNull();
-    /* the profile changes while the backend makes the handle (another tab, or LAN sync) */
     r.replies.push(PROFILE_OK(EXT2, FEED2));
     const reg = r.fd.register(DEV, { birth: "1990-06", gender: "Male" });
     await r.fd.forget();
@@ -161,7 +156,6 @@ describe("the profile", () => {
     const r = rig();
     r.replies.push(PROFILE_OK(EXT, FEED, "creating"), { ok: true, body: { ext: EXT, feed: FEED, label: "FD-7K3Q", state: "creating" } });
     await r.fd.register(DEV, { birth: "1990-05", gender: "Male" });
-    /* an old-style label (and 0, O, 1, I) isn't this backend's: refused */
     expect(await r.fd.register(DEV, { birth: "1990-05", gender: "Male" })).toEqual({ ok: false, code: "server" });
     const name = async (profile: Record<string, unknown>) => {
       r.answer(`/h/1/fd/${FEED}`, r.view({ profile }));
@@ -227,7 +221,6 @@ describe("starting and results", () => {
     const one = await sealed(result("r1"));
     r.answer(`/h/1/fd/${FEED}`, r.view({ items: [{ seq: 3, ct: one }] }));
     expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 1, bad: 0 });
-    /* the same result again, as when the handle was made again and its cursor started from 0 */
     r.answer(`/h/1/fd/${FEED}`, r.view({ items: [{ seq: 9, ct: one }] }));
     expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 0 });
     await r.fd.check(DEV);
@@ -317,7 +310,6 @@ describe("following", () => {
     await c.next();
     expect(c.timers.map((t) => t.ms)).toEqual([6_000]);
     await c.next();
-    /* ready with no lease: nothing more to wait for */
     expect(c.timers).toEqual([]);
     expect(seen.map((x) => (x.ok ? x.view.profile.state : x.code))).toEqual(["creating", "slow", "slow", "ready"]);
     stop();
@@ -353,12 +345,10 @@ describe("following", () => {
     await c.next();
     expect(states).toEqual(["in_use", "unavailable"]);
     await c.next();
-    /* couldn't ask: nothing said, and the next ask waits longer */
     expect(states).toEqual(["in_use", "unavailable"]);
     expect(c.timers.map((t) => t.ms)).toEqual([3_000]);
     shown = false;
     await c.next();
-    /* hidden: no ask, no timer, until the page is back */
     expect(c.timers).toEqual([]);
     shown = true;
     (back as (() => void) | null)?.();

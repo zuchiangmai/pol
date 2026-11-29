@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 登录 on the desktop, as the device's page runs it: the page profile through
-// the loader with the page's module table, with no network at all and no
-// identity on this device, the renderer mounted as the page mounts it. 登录
-// stands at the end of the desktop's top and leads to ui-identity's 登录;
-// with ui-identity's row unloaded there is no 登录 to go to, and no button
-// (owner 2026-11-21, 「右上角的登录按钮」).
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
@@ -33,7 +26,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -44,7 +36,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {

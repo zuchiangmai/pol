@@ -1,11 +1,3 @@
-// The host's upgrade on a city V0.2's own code made (fixtures/v02-city):
-// everyone's records verify and are archived, the did:webvh people's version
-// 3 records with them; people who moved to did:webvh are linked from the
-// did:webvh logs V0.2 kept and admitted; a device left behind on a rotated
-// key is refused, and says why; once the person is linked, that device is
-// told their old identity is taken, and a link it signs all the same is not
-// kept (one old identity, one did:zu).
-
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -58,7 +50,6 @@ beforeAll(async () => {
   copyKeep(join(dir, "KEEP"));
   mkdirSync(join(dir, "data"), { recursive: true });
   writeFileSync(join(dir, "roster.json"), JSON.stringify(roster()));
-  // V0.2's operator prepared a garden for one person and published it, and one for another that was never published.
   mkdirSync(join(dir, "prepared"));
   const garden = (owner: string, more: Record<string, unknown>) =>
     writeFileSync(
@@ -137,7 +128,6 @@ async function send(recs: { header: Header; body: ValueMap }[]): Promise<string[
   return Object.values(stat);
 }
 
-/** A person upgrades on a device holding this keyring: a did:zu with its key, the two-way link, and their join. */
 async function upgrade(role: KeyringRole): Promise<string> {
   const signer: Signer = signerOf(role);
   const id = keyrings[role].id;
@@ -165,7 +155,6 @@ test("every record V0.2 kept verifies; the did:webvh people's version 3 records 
   expect(first.refused).toEqual([]);
   expect(first.records).toBe(64);
   expect(first.archived.failed).toBe(0);
-  // Archive items not carried over are counted and listed, with why (V0.2's verdicts came with the roster).
   expect(first.itemVerdicts).toBe(true);
   expect(first.leftOut).toEqual({ hidden: 1, private: 1, dropped: 0, undecided: 0 });
   expect(first.left.map((l) => l.why).sort()).toEqual(["hidden", "private"]);
@@ -187,7 +176,6 @@ test("the city's reading lists the events V0.2's own calendar showed, and sets V
   const first = await report();
   expect(first.as).toMatchObject({ failed: 0, listedKnown: true, listed: (roster().listed as string[]).length });
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
-  // The city's readings of events: of the type ev/event, each v02 naming its author (zumind 0165).
   const events = (store?.select({ type: "ev/event" }) ?? [])
     .filter(({ header }) => header.by === cityDid() && header.body !== null)
     .map(({ header }) => decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap)
@@ -195,7 +183,6 @@ test("the city's reading lists the events V0.2's own calendar showed, and sets V
     .map((b) => b.v02 as ValueMap);
   const listed = events.filter((v) => v.listed === true).map((v) => (v.from as string[])[0]);
   expect(listed.sort()).toEqual([...(roster().listed as string[])].sort());
-  // The event still waiting for a reviewer in V0.2 is in the reading, not on the calendar.
   expect(events.find((v) => (v.from as string[])[0] === ids["event-waiting"])?.listed).toBe(false);
   expect(first.defaults).toEqual(["archive", "curate", "embassy", "events", "live", "plaza"]);
 });
@@ -218,13 +205,11 @@ test("people on did:webvh are linked from V0.2's logs and admitted; a device on 
     { timeout: 10_000, interval: 50 },
   );
   expect(cities().state(cityDid()).residents.has(stale)).toBe(false);
-  // With the key that signed the link, so a device can tell its own link from another's.
   expect(await linkOf(people["webvh-a"])).toEqual({ state: "linked", did: a, key: signerOf("webvh-a").pub });
   expect(await linkOf(people["webvh-b"])).toEqual({ state: "linked", did: b, key: signerOf("webvh-b").pub });
   expect(await linkOf(people["coordinator-a"])).toEqual({ state: "none" });
 }, 30_000);
 
-/** A person's device, as the device bundle boots it, its upgrade row reading the V0.2 city from the roster. */
 async function device(name: string): Promise<{ app: App; upgrade: UpgradeService }> {
   const layer: Layer = {
     source: "test",
@@ -253,7 +238,6 @@ test("once the person is linked: the device on the current key takes the same di
   await report();
   const linked = (await linkOf(people["webvh-b"])) as { did: string };
 
-  // The device on the current key asks the city first, as the shell does: a checked link with this key, so the same DID again.
   const current = await device("current");
   const now = await oldIdentityOf("webvh-b");
   const found = await current.upgrade.find(cityDid(), now.id, await zuPubOf(now));
@@ -263,25 +247,21 @@ test("once the person is linked: the device on the current key takes the same di
   expect(again).toMatchObject({ did: linked.did });
   expect(again.genesis).toBeUndefined();
   current.app.ctx.get("keys")?.load({ did: again.did, signer: secretKeySigner(again.secret) });
-  // Its link is the one the city holds already: nothing new is signed for it.
   expect(await current.upgrade.link(now, cityDid())).toBe(false);
   const carried = await current.upgrade.carryOver(people["webvh-b"], cityDid(), lines());
   expect(carried.refused).toBeUndefined();
   expect(carried.written).toBeGreaterThan(0);
   expect(new Set(carried.plan.done.map((c) => c.type))).toContain("arc/item");
 
-  // The device left behind asks too: the city links the old identity to a DID its key did not sign for. Nothing is made.
   const stale = await device("stale");
   const before = await oldIdentityOf("webvh-b-before-rotation");
   const theirs = await stale.upgrade.find(cityDid(), before.id, await zuPubOf(before));
   expect(choose(before.id, await zuPubOf(before), theirs)).toEqual({ kind: "taken", did: linked.did });
 
-  // Were it to make a did:zu all the same, the host keeps no second DID's link for the old identity: "deny" at delivery.
   const made = await continueAs(before);
   await submitOperation(directory, made.did, made.genesis as never);
   stale.app.ctx.get("keys")?.load({ did: made.did, signer: secretKeySigner(made.secret) });
   await expect(stale.upgrade.link(before, cityDid())).rejects.toMatchObject({ name: "RecordError", word: "deny" });
-  // Nothing of the person's is signed under it, and the city's word is still the first DID.
   expect(await stale.upgrade.carryOver(people["webvh-b"], cityDid(), lines())).toMatchObject({ written: 0, refused: "not-a-link" });
   expect(await stale.upgrade.linkStatus(people["webvh-b"])).toEqual({ state: "linked", did: linked.did, key: signerOf("webvh-b").pub });
   expect(host?.ctx.get("records")?.storage.existing(made.did)?.atPath(FROM_TYPE, people["webvh-b"]) ?? []).toEqual([]);
@@ -294,15 +274,11 @@ test("a device in a city its host does not run signs no link: it is told to open
   const made = await continueAs(old);
   await submitOperation(directory, made.did, made.genesis as never);
   app.ctx.get("keys")?.load({ did: made.did, signer: secretKeySigner(made.secret) });
-  // The development default a page took when its host restarted (@pol/ui-city start.ts): no city runs it here.
   const nobody = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
   await expect(elsewhere.link(old, nobody)).rejects.toThrow(`its host runs ${cityDid()}`);
   expect(await elsewhere.ownLink(nobody, people["resident-a"])).toBe("none");
-  // The city its host runs takes the link as before.
   expect(await elsewhere.link(old, cityDid())).toBe(true);
 
-  // The garden V0.2's operator prepared for them and V0.2 showed is theirs: their device signs it as the city's
-  // reading had it, so theirs takes the reading's place.
   const carried = await elsewhere.carryOver(people["resident-a"], cityDid(), lines());
   const index = carried.plan.done.find((c) => c.type === "site/index");
   expect(index?.body).toMatchObject({ kind: "garden", root: "home", v02: { id: PREPARED_REVISION } });
@@ -319,7 +295,6 @@ test("V0.2's prepared gardens: the shown one is in the report and the reading an
   const ask = async (id: string) => (await (await fetch(`${origin}/.well-known/pol-upgrade/prepared/${id}`)).json()) as { garden: unknown };
   expect((await ask(people["resident-a"])).garden).toMatchObject({ owner: people["resident-a"], revision: PREPARED_REVISION });
   expect((await ask(people["curator-a"])).garden).toBeNull();
-  // The city's reading holds it for them until they sign it.
   const city = host?.ctx.get("records")?.storage.existing(cityDid());
   const readings = (city?.select({ type: "site/index" }) ?? []).map((r) =>
     r.header.body === null ? undefined : decode(city?.getBody(r.header.body) ?? new Uint8Array([0xf6])),

@@ -1,8 +1,3 @@
-/* 花园展厅（/garden）：所有人已发布的真实个人网页，三列预加载画廊（1 列手机 / 2 列平板 / 3 列桌面）。
-   - 第一格始终是「我的花园」：未创建时显示极简虚线 ＋ 框，有未发布草稿时显示草稿摘要卡，已发布时置顶自己的实时网页预览（并在列表其余位置去重）。
-   - 顶栏精简为 左 ‹ 花园 计数 ｜ 右 搜索…，去掉重复的「我的花园」按钮。
-   - 悬停克制、零位移：仅 1px 边框轻微加深；点击展框进入 /@名字 并开启轻逛展条。 */
-
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { ArrowUpRight, Plus, Search, X } from "lucide-react";
@@ -98,7 +93,6 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
   const myRoute = g.shown.kind === "static" && !g.shown.off ? "/garden/upload" : "/garden/edit";
   const hasDraft = !ex && (draft.rev > 0 || (g.uploads.length > 0 && g.shown.off));
 
-  // In a closed city (zumind 0184) nothing is published: the person's own site is one in the hall, and nothing leads to making one.
   if (env.closed) return ex ? <ExhibitCard ex={ex} env={env} /> : null;
 
   const openStudio = (e: MouseEvent<HTMLAnchorElement>): void => {

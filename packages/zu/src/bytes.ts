@@ -1,9 +1,4 @@
-// Byte helpers shared by every module of the core. No platform APIs beyond
-// TextEncoder and TextDecoder, so the same code runs in the browser and on the host.
-
 const encoder = new TextEncoder();
-// fatal: invalid UTF-8 is an error, never replaced. ignoreBOM: a leading U+FEFF
-// stays in the string, so decoding and encoding again gives the same bytes.
 const strictDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export function utf8(text: string): Uint8Array {
@@ -14,9 +9,6 @@ export function fromUtf8(bytes: Uint8Array): string {
   return strictDecoder.decode(bytes);
 }
 
-// A lone surrogate cannot be encoded as UTF-8; TextEncoder would silently
-// replace it with U+FFFD. With the u flag, a valid pair is one code point and
-// does not match.
 const loneSurrogate = /\p{Surrogate}/u;
 
 export function isWellFormed(text: string): boolean {

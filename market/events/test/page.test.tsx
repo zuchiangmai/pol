@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 活动's page (src/client) given false sources: the events as the model's
-// snapshot, the names and the minute as plain values, and the actions kept
-// in memory (face.tsx), which write down what reached the model. What the
-// page does on its own: which tab and card, what a host may do, where an old
-// link leads, what reaches the model, and when a button is busy.
 
 import { cell } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
@@ -16,7 +10,6 @@ import { ics } from "../src/client/lib/ev.ts";
 import type { Ev, EvCity, EvFields, OsRecord, Person } from "../src/model.ts";
 import { type Drawn, draw, type Setting } from "./face.tsx";
 
-// The words are V0.2's source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const ME = "did:zu:host";
@@ -39,7 +32,6 @@ afterEach(() => {
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 };
-/** Types into a field React keeps, as a person would: the value, then the input event React listens for. */
 const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string): void => {
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
   setter?.call(field, value);
@@ -49,7 +41,6 @@ const shown = (box: ParentNode, selector: string): Promise<void> =>
   vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 20_000 });
 const button = (box: ParentNode, text: string): HTMLButtonElement | undefined =>
   [...box.querySelectorAll("button")].find((b) => b.textContent === text);
-/** Where the links in `box` lead. */
 const links = (box: ParentNode | null | undefined): (string | null)[] =>
   [...(box?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
 
@@ -66,7 +57,6 @@ const rec = (type: string, by: string, at: number): OsRecord => ({
   pending: false,
 });
 
-/** Someone on an event's list, as the app's fold gives them. */
 const person = (who: string, status: Person["status"]): Person => ({
   who,
   status,
@@ -85,7 +75,6 @@ const person = (who: string, status: Person["status"]): Person => ({
   log: [{ k: "join", at: Date.now() - HOUR, by: who }],
 });
 
-/** One event as the app's fold gives it, two days on. */
 function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev {
   const start = Date.now() + 48 * HOUR;
   return {
@@ -152,14 +141,12 @@ function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev
   };
 }
 
-/** The event with the person on its list, going. */
 const joined = (e: Ev, who = ME): Ev => ({
   ...e,
   going: new Map([...e.going, [who, rec("ev/join", who, Date.now())]]),
   people: new Map([...e.people, [who, person(who, "going")]]),
 });
 
-/** Draws 活动 at `sub` for the host on this device, in the city; joining puts them on the list, as the model reads it back. */
 async function open(sub: string, events: readonly Ev[], over: Partial<Setting> = {}): Promise<Drawn> {
   drawn?.unmount();
   document.body.replaceChildren();
@@ -185,7 +172,6 @@ async function open(sub: string, events: readonly Ev[], over: Partial<Setting> =
 test("the home page opens on the community calendar, before the person's own events; V0.2's cards", async () => {
   const { box, asked, snap } = await open("", [ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("events");
-  // The community calendar comes first and is open: every public event that is on the calendar.
   const tabs = [...box.querySelectorAll(".ev-tabs button")];
   expect(tabs.map((b) => [b.textContent, b.getAttribute("aria-selected")])).toEqual([
     ["社区日历", "true"],
@@ -194,13 +180,11 @@ test("the home page opens on the community calendar, before the person's own eve
   const cal = box.querySelector(".ev-list")?.textContent ?? "";
   expect(cal).toContain("读书会");
   expect(cal).toContain("茶会");
-  // 你的活动: the one the person hosts is there; the one they have nothing to do with is not.
   (tabs[1] as HTMLElement).click();
   await settle();
   const mine = box.querySelector(".ev-list")?.textContent ?? "";
   expect(mine).toContain("读书会");
   expect(mine).not.toContain("茶会");
-  // The choice is kept on this device: the next time the page opens on 你的活动.
   expect(asked).toContainEqual(["setPref", "tab", "mine"]);
   expect(snap.getSnapshot().pref.tab).toBe("mine");
 }, 30_000);
@@ -224,10 +208,8 @@ test("an event's page draws its title, place and hosts; signing up reaches the m
   join?.click();
   await settle();
   expect(asked).toContainEqual(["join", TEA]);
-  // No grey line under the button: V0.2's 「发送至本场活动」 told nobody anything.
   expect(page.querySelector(".ev-to")).toBeNull();
   expect(page.textContent).not.toContain("发送至本场活动");
-  // The model said the person is going: the page says so, and offers to take it back.
   expect(box.querySelector(".ev-page")?.textContent).toContain("已报名");
   expect(box.querySelector(".ev-page")?.textContent).toContain("取消报名");
 });
@@ -235,24 +217,19 @@ test("an event's page draws its title, place and hosts; signing up reaches the m
 test("making an event through the form reaches the model with what was written", async () => {
   const { box, asked } = await open("new", []);
   await shown(box, ".ev-title-in");
-  // One primary button on the page: the form's; the bar's 新建活动 is not on the new page itself.
   expect(box.querySelector(".ev-new")).toBeNull();
   type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "读书会");
   await settle();
-  // The place is asked for before anything is signed.
   const go = box.querySelector(".ev-go") as HTMLButtonElement;
   go.click();
   await settle();
   expect(asked.filter(([what]) => what === "create")).toEqual([]);
   expect(box.textContent).toContain("请先填写地点");
 
-  // Place is typed directly inline — no modal popup required.
   type(box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "天台");
   await settle();
-  // The place is filled: the line that asked for it goes before anything is pressed again.
   expect(box.textContent).not.toContain("请先填写地点");
 
-  // Meeting link auto-extracts URL from pasted multi-line invitation text.
   type(
     box.querySelector('input[aria-label="会议链接"]') as HTMLInputElement,
     "邀请你参加腾讯会议\n点击链接入会：https://meeting.tencent.com/dm/abc123\n会议号：123",
@@ -261,13 +238,11 @@ test("making an event through the form reaches the model with what was written",
   expect((box.querySelector('input[aria-label="会议链接"]') as HTMLInputElement).value).toBe("https://meeting.tencent.com/dm/abc123");
   expect(box.textContent).toContain("已提取链接");
 
-  // Description is edited directly inline with a live counter (no modal Sheet).
   type(box.querySelector("textarea.ev-about-inline") as HTMLTextAreaElement, "带上最近读的书");
   await settle();
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(box.querySelector(".ev-about-count")?.textContent).toBe("7/4000");
 
-  // Inline agenda builder adds a row without any collapse wrapper.
   button(box, "添加议程环节")?.click();
   await settle();
   type(box.querySelector('input[aria-label="环节主题"]') as HTMLInputElement, "开场分享");
@@ -426,7 +401,6 @@ test("new event page supports all-day toggle, inline style swatches, quick tag c
 });
 
 test("my events: one the person signed up for is under 你的活动 with their state; its ticket draws as a QR and is signed again before it expires", async () => {
-  // Only the ticket page's interval and clock are fake, so the page's own redraw can be moved along; React's timers stay real.
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
   try {
     const signed: number[] = [];
@@ -445,7 +419,6 @@ test("my events: one the person signed up for is under 你的活动 with their s
     await vi.waitFor(() => expect(document.querySelector(".ev-ticket-qr svg")).not.toBeNull(), { timeout: 5000 });
     expect(signed).toHaveLength(1);
     const first = document.querySelector(".ev-ticket-qr")?.innerHTML;
-    // Thirty seconds on, well inside the minute a ticket counts: a new one is signed and drawn.
     vi.advanceTimersByTime(31_000);
     await vi.waitFor(() => expect(signed).toHaveLength(2), { timeout: 5000 });
     await vi.waitFor(() => expect(document.querySelector(".ev-ticket-qr")?.innerHTML).not.toBe(first), { timeout: 5000 });
@@ -462,7 +435,6 @@ test("an event's page leaves its places to other apps with the event's id", asyn
   }) as Setting["renderSlot"];
   await open(TEA, [ev(TEA, OTHER, "茶会", { state: "ended", live: true })], { ...(renderSlot ? { renderSlot } : {}) });
   const places = new Map(asked);
-  // What the fillers take: the event's id, as `sub`.
   for (const name of ["events.live", "events.materials", "events.out", "events.curate"]) {
     expect(places.get(name)).toEqual({ sub: TEA });
   }
@@ -520,7 +492,6 @@ test("the door and the manage page draw for a host; checking someone in by hand 
 test("someone with no identity sees the city's calendar and an event's public page; sharing and the calendar file carry its address", async () => {
   const tea = ev(TEA, OTHER, "茶会");
   const home = await open("", [tea], { me: "" });
-  // No identity: no 你的活动 tab, only the calendar.
   expect(home.box.querySelector(".ev-tabs")).toBeNull();
   expect(home.box.querySelector(".ev-list")?.textContent).toContain("茶会");
 
@@ -533,7 +504,6 @@ test("someone with no identity sees the city's calendar and an event's public pa
   expect(sheet).toContain(`http://localhost:3000/events/${TEA}`);
   expect(sheet).toContain("复制链接");
 
-  // 添加到日历: the .ics names the event by its id and links back to it.
   const file = ics(tea, `https://city.example/events/${TEA}`, Date.UTC(2026, 10, 18));
   expect(file).toContain(`UID:${TEA}`);
   expect(file).toContain("SUMMARY:茶会");
@@ -576,19 +546,16 @@ test("an event the city keeps from V0.2 shows as any event, unmarked, and is sig
   const page = box.querySelector(".ev-page") as HTMLElement;
   expect(page.textContent).toContain("去年的分享会");
   expect(page.textContent).not.toContain("旧版");
-  // The sign-up box is any event's: no line saying it cannot be signed up for here.
   expect(page.textContent).not.toContain("暂时不能在这里报名");
   expect(page.querySelector('a[href$="/manage"]')).toBeNull();
   expect(asked).toEqual([]);
   button(page, "报名")?.click();
   await settle();
   expect(asked).toContainEqual(["join", OLD]);
-  // Going, the person is offered to take it back and their ticket.
   const after = box.querySelector(".ev-page")?.textContent ?? "";
   expect(after).toContain("取消报名");
   expect(links(box.querySelector(".ev-page"))).toContain(`/events/${OLD}/ticket`);
 
-  // On the city's calendar it is unmarked too, and the card of one the person is going to offers its ticket.
   const home = await open("", [joined(kept)], { pref: { tab: "mine" } });
   const item = [...home.box.querySelectorAll(".ev-item")].find((c) => c.textContent?.includes("去年的分享会"));
   expect(item?.textContent).not.toContain("旧版");
@@ -599,7 +566,6 @@ test("an old link to an event, by the id it had in V0.2, leads to that event as 
   const OLD = `did:v02:${"a".repeat(64)}~v02-${"c".repeat(64)}`;
   const kept = ev(OLD, `did:v02:${"a".repeat(64)}`, "旧链接指的那一场", { archived: true, was: "c".repeat(64) });
   expect((await open(`${"c".repeat(64)}/manage`, [kept])).went).toEqual([`/events/${OLD}/manage`]);
-  // An id nothing here had in V0.2: the calendar stays, and the page goes nowhere.
   expect((await open("d".repeat(64), [kept])).went).toEqual([]);
 });
 
@@ -609,7 +575,6 @@ test("a link to an event the city has since taken in itself leads to the city's 
   const taken = ev(NOW_AT, "did:zu:city", "城自己收进来的那一场", { also: [KEPT, "c".repeat(64)] });
   expect((await open("c".repeat(64), [taken])).went).toEqual([`/events/${NOW_AT}`]);
   expect((await open(`${KEPT}/manage`, [taken])).went).toEqual([`/events/${NOW_AT}/manage`]);
-  // The event's own address goes nowhere else.
   expect((await open(NOW_AT, [taken])).went).toEqual([]);
 });
 
@@ -676,7 +641,6 @@ test("on the edit page the poster keeps its date clear of overlay buttons, while
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const css = readFileSync(join(import.meta.dirname, "../src/client/events.css"), "utf8");
-  // Edit page: buttons float over the poster's bottom edge and the poster keeps that strip clear.
   expect(css).toContain(".ev-form-l .ev-poster.big:not(.cover) { padding-bottom: calc(22px + var(--ev-cover-b)); }");
   expect(css).toMatch(/\.ev-cover-b \{ height: var\(--ev-cover-b\);/);
   expect(css).toMatch(/\.ev-cover-bs \{ position: absolute; z-index: 2; right: 10px; bottom: 10px;/);
@@ -709,7 +673,6 @@ test("a rejected event: its hosts read why on its page, and are offered only to 
   expect(overview).toContain("删除活动");
   for (const word of ["邀请", "分享", "签到", "进入现场", "录制", "编辑活动"]) expect(overview).not.toContain(word);
 
-  // In 你的活动 its card offers 管理 and 复制活动, with no 签到.
   const list = await open("", [e], { pref: { tab: "mine" } });
   await shown(list.box, ".ev-acts");
   expect([...list.box.querySelectorAll(".ev-acts a")].map((a) => a.textContent)).toEqual(["管理", "复制活动"]);
@@ -722,7 +685,6 @@ test("an event on the calendar is 已发布 to its host; their card says it once
   expect(card).toContain("已发布");
   expect(card).toContain("发起");
   expect(card).not.toContain("你办的");
-  // The review's note at the top says the same word.
   expect(box.querySelector(".ev-note-r")?.textContent).toBe("已发布");
 }, 30_000);
 
@@ -744,7 +706,6 @@ test("an event written on this device and not yet kept by the city says 未发�
 
 test("manage separates 活动中 into its own tab: opens on 活动中 during the day while keeping 概览 intact, and returns to manage from checkin and edit", async () => {
   const now = Date.now();
-  // Before the event: opens on 概览, with 活动中 available as an independent tab.
   const upcoming = ev(READING, ME, "读书会", { start: now + 24 * HOUR, end: now + 26 * HOUR });
   const before = await open(`${READING}/manage`, [upcoming], { now });
   const beforeTabs = [...before.box.querySelectorAll(".ev-manage .ev-tabs a")];
@@ -808,7 +769,6 @@ test("the public page lifts materials above the description during the event, an
   expect(before.box.textContent).not.toContain("录制");
   expect(before.box.querySelector('[data-place="events.echo"]')).toBeNull();
 
-  // Default event (live off) during the event: 进入现场 is hidden on the public page.
   const defaultDayEv = ev(TEA, OTHER, "默认讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文", crew: [ME] });
   const duringOff = await open(TEA, [defaultDayEv], { now, renderSlot });
   expect(duringOff.box.querySelector('a[href^="/live/"]')).toBeNull();
@@ -881,7 +841,6 @@ test("self check-in event shows venue QR for host and lets attendees confirm on 
   expect(selfPage.asked).toContainEqual(["selfCheckIn", TEA, "venue-xyz"]);
 }, 30_000);
 
-// A closed city (zumind 0184): what it holds is shown, and nothing that writes to it.
 const NOW = Date.UTC(2026, 10, 20, 10, 0);
 const CLOSED = NOW - HOUR;
 const cityNow = (closed?: number): CityNow => ({
@@ -892,9 +851,7 @@ const cityNow = (closed?: number): CityNow => ({
   roles: [],
   ...(closed === undefined ? {} : { closed }),
 });
-/** The event at `start`, two hours long. */
 const at = (start: number, e: Ev): Ev => ({ ...e, start, end: start + 2 * HOUR });
-/** The card of the event called `title` on the page. */
 const card = (box: ParentNode, title: string): Element | undefined =>
   [...box.querySelectorAll(".ev-card")].find((c) => c.querySelector("strong")?.textContent === title);
 
@@ -910,7 +867,6 @@ test("in a closed city the detail view keeps the person's own sign-up, with why 
   expect(button(box, "报名")).toBeUndefined();
   expect(links(signUp)).toEqual([]);
   expect(box.querySelector(".ev-unheld")).toBeNull();
-  // Opened again: the same page, not drawn anew, has the sign-up as it was.
   const title = box.querySelector(".ev-title");
   act(() => city.set(cityNow()));
   expect(box.querySelector(".ev-title")).toBe(title);
@@ -967,7 +923,6 @@ test("in a closed city a host has no 新建活动, no 管理 · 签到 · 复制
   await settle();
   expect(box.querySelector(".ev-pub .ev-box")?.textContent).toContain("这座城已关闭，不能再管理这场活动。");
   expect(links(box.querySelector(".ev-pub .ev-box"))).toEqual([]);
-  // events/new in a closed city is the calendar, with nothing to fill in.
   await page.at("new");
   await settle();
   expect(box.querySelector(".ev-app")?.getAttribute("data-at")).toBe("");

@@ -1,8 +1,3 @@
-// The made-up data every screen of the workshop is drawn with (screens.test.tsx):
-// one city, its listings, what this device has installed, what came with pol,
-// the city services, and the names on residents' cards. Fixed DIDs and a
-// fixed clock, so a screen comes out the same on every run.
-
 import type { AppStatus, Shipped } from "@pol/apps";
 import type { City } from "@pol/contract/city";
 import type { Listing, Market } from "@pol/contract/market";

@@ -1,8 +1,6 @@
-// Pure rule evaluation for 广场's topic, organizer, group, tag, and resident-event priority rules.
-
 import type { PlazaEvent, PlazaRule } from "./model.ts";
 
-export function matchesRule(e: PlazaEvent, rule: PlazaRule): boolean {
+function matchesRule(e: PlazaEvent, rule: PlazaRule): boolean {
   if (rule.kind === "resident") return e.residentHosted === true;
   const needle = rule.value.trim().toLowerCase();
   if (!needle) return false;

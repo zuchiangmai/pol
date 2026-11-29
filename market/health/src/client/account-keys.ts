@@ -1,10 +1,3 @@
-// The person's receiving key and its registration (the health backend's protocol 1, 3.1), from their health
-// account (lib/account.ts): the X25519 key results are sealed to is derived from the account's AMK, so every device
-// holding the account has the same one, and the code SBH1:<UID>:<PK> shows the account id as UID. The key is
-// registered with the backend (POST /h/1/key, signed by the account) the first time the code is asked for, and
-// only then shown. Signed requests (self-service, seca) go out the same way (proto/request.ts post), registering
-// again on `unknown` only: `auth` is never mended by registering, the key is the account itself.
-
 import type { HealthAccount } from "./lib/account.ts";
 import type { HealthOs } from "./lib/health/os.ts";
 import { encodeIdentity } from "./lib/health/proto/qr.ts";
@@ -41,7 +34,6 @@ export function accountKeyStore(os: Pick<HealthOs, "scratch" | "detach">, accoun
     await os.scratch.set(K_REGISTERED, pk);
     return { ok: true, pk };
   };
-  // One at a time: the code page and a self-service page opened together register once.
   let inflight: Promise<{ ok: true; pk: string } | Failure> | null = null;
   const register = (): Promise<{ ok: true; pk: string } | Failure> => {
     inflight ??= registerOnce().finally(() => {

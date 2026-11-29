@@ -1,5 +1,3 @@
-// Record schemas for `@pol-market/bulletin`.
-
 import { type Infer, record, s } from "@pol/app-kit";
 
 /** A notice as 布告栏 keeps it; earlier notices may also carry a `title`. */

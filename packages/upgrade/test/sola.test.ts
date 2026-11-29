@@ -1,12 +1,5 @@
-// V0.2's Social Layer setup on upgrading (convert-sola.ts), on a small
-// made-up city with fresh keys: each setting V0.2 counted is signed again by
-// its own signer in market/sola's shapes, the city's DID taking the V0.2
-// server's key; nothing of it is in the city's reading; and the skips the
-// city signs itself for what V0.2's reviewers deleted or skipped.
-
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { beforeAll, describe, expect, test } from "vitest";
-// The app's own shapes: what the converted bodies must fit.
 import { Accounts, Autos, Binds, Follows, Picks, Rules, Skips } from "../../../market/sola/src/records.ts";
 import { type Conversion, type ConvertContext, convert } from "../src/convert.ts";
 import { citySkips, SOLA_WRITES } from "../src/convert-sola.ts";
@@ -31,7 +24,6 @@ beforeAll(async () => {
   corpus = collect(lines);
 });
 
-/** Everyone upgraded: each V0.2 identity has a DID. */
 const ctxOf = (over: Partial<ConvertContext> = {}): ConvertContext => ({
   city,
   cityDid: CITY_DID,
@@ -63,7 +55,6 @@ describe("Social Layer settings, signed again by their signers", () => {
       tags: ["dev"],
       v02: { id: ids.grant, at: expect.any(Number), cut: ["host"] },
     });
-    // The other coordinator's older grant is not signed again: it no longer counted in V0.2.
     expect(convert(corpus, ctxOf(), who.a).done.some((x) => x.type === "sola/auto")).toBe(false);
   });
 
@@ -125,7 +116,6 @@ describe("Social Layer settings, signed again by their signers", () => {
   });
 
   test("with V0.2's own verdict, exactly what it counted: a record it did not count is not signed again", () => {
-    // Say V0.2 counted the first coordinator's rule (the second was out of office when signing).
     const counted = new Set([ids.follow, ids.bind, ids.ruleA, ids.grant, ids.pickCity, ids.skip, ids.account] as string[]);
     const { done } = convert(corpus, ctxOf({ sola: counted }));
     expect(one(done, "sola/rule").author).toBe(who.a);
@@ -150,7 +140,6 @@ describe("Social Layer settings, signed again by their signers", () => {
       expect(types[x.type]?.fits(x.body), `${x.type} ${JSON.stringify(x.body)}`).toBe(true);
     }
     for (const t of SOLA_WRITES) expect(WRITES).toContain(t);
-    // Every type the conversion makes, Social Layer's or not.
     for (const t of new Set(convert(corpus, ctxOf()).done.map((x) => x.type))) expect(WRITES).toContain(t);
   });
 
@@ -190,13 +179,11 @@ describe("the city's own skips", () => {
     ]);
     expect(skips.find((x) => x.key === "s3")?.body).toEqual({ v02: { id: ids.taken, at: expect.any(Number) }, series: "ser1" });
     for (const x of skips) expect(Skips.fits(x.body)).toBe(true);
-    // The same data gives the same skips.
     expect(citySkips(corpus, { city, trashed: new Set([ids.taken as string]) })).toEqual(skips);
   });
 
   test("without the roster's verdicts: deleted by the newest polis/trash, every skip; with them, only what V0.2 counted", () => {
     expect(citySkips(corpus, { city }).map((x) => x.key)).toEqual(["s1", "s2", "s3"]);
-    // V0.2 restored nothing and counted no skip (say its signer was out of office then): only the deletion.
     expect(citySkips(corpus, { city, trashed: new Set([ids.taken as string]), sola: new Set() }).map((x) => x.key)).toEqual(["s3"]);
     expect(citySkips(corpus, { city, trashed: new Set(), sola: new Set() })).toEqual([]);
   });

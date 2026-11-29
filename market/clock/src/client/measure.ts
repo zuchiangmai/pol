@@ -1,5 +1,3 @@
-// Browser measurement, probe, and CSV/JSON export helpers for `@pol-market/clock/client`.
-
 import { PAGE_VERSION } from "@pol/ui/helpers";
 import type { ClockEntry, ClockModel } from "../model.ts";
 import type { Dump } from "./page.tsx";
@@ -15,18 +13,14 @@ export async function extras(): Promise<Env> {
   let quota: number | null = null;
   try {
     visits = Number(localStorage.getItem("pol.visits") ?? localStorage.getItem("sibian-os:visits")) || 0;
-  } catch {
-    /* unavailable */
-  }
+  } catch {}
   try {
     const est = await navigator.storage?.estimate?.();
     if (est) {
       usage = est.usage ?? null;
       quota = est.quota ?? null;
     }
-  } catch {
-    /* unavailable */
-  }
+  } catch {}
   return { visits, build: PAGE_VERSION, usage, quota };
 }
 
@@ -193,9 +187,7 @@ export async function copy(text: string): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
       return true;
-    } catch {
-      /* fallback */
-    }
+    } catch {}
   }
   const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
   ta.setAttribute("aria-hidden", "true");

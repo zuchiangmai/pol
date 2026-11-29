@@ -1,6 +1,3 @@
-// The city's material as the pages of other apps read it (kinds/archive.ts
-// readArchive): what 档案馆 put away, hid or keeps to its author is left out.
-
 import type { CityView } from "@pol/device";
 import { expect, test } from "vitest";
 import { type AppServices, readArchive } from "../src/index.ts";
@@ -28,7 +25,6 @@ interface Row {
   readonly body: Record<string, unknown>;
 }
 
-/** A store that answers a query by type from these rows. */
 function storeOf(rows: readonly Row[]): AppServices["store"] {
   const query = async (q: { type?: string }) =>
     rows

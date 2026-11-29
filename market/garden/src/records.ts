@@ -1,34 +1,9 @@
-// The records of a person's site, as 花园 writes and reads them. Three are
-// app-kit's (kinds/site.ts) and keep their shape: a page still has a title and
-// a plain text, so garden's reader at /@name (packages/garden device.ts), which
-// knows nothing of blocks, still shows it; what V0.2's editor adds rides in
-// fields of its own, which a schema lets through. One is new:
-//
-//   site/page   key: the page's id (a-z, 0-9). Adds the page's blocks, its
-//               exact title (V0.2 allows an empty one for the home page and
-//               up to 200 characters), and `home` on the home page.
-//   site/card   key "card". Adds the avatar: a drawn one (style, seed) or a
-//               picture of the person's own (a file); and what V0.2's card
-//               had besides (its direction, its blocks of text and links),
-//               which a card carried over from V0.2 keeps and signs again.
-//   site/index  key "site": one published version of the whole site, its
-//               home page, its pages in the contents' order (each by the CID
-//               of the page record it was published with), its style and
-//               the files its pages show. Every publish writes it again, so
-//               its versions are the site's history; taking the site down
-//               is a version that says `off`.
-//
-// A file a record names (a listed picture or video, an avatar picture) also
-// carries `blob`, the reference ctx.files gave: what lets the city's host take
-// the file. Records written before files were carried have none.
-
 import { blobSchema, type Infer, record, type Schema, s } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
 import type { Block } from "./model.ts";
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
-/** Blocks as V0.2 shapes them: an id, a kind, and the rest as that kind has it (cleaned before signing, draft.ts cleanBlock). */
 const blocks: Schema<readonly Block[]> = {
   is: (x): x is readonly Block[] =>
     Array.isArray(x) && x.length <= 2000 && x.every((b) => isObj(b) && typeof b.id === "string" && typeof b.type === "string"),
@@ -62,7 +37,6 @@ const Avatar: Schema<AvatarRecord> = {
   },
 };
 const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
-/** V0.2's card blocks (lib/card-core.ts): text { title, text } and links { title, links }. */
 const cardBlocks: Schema<readonly Readonly<Record<string, unknown>>[]> = {
   is: (x): x is readonly Readonly<Record<string, unknown>>[] =>
     Array.isArray(x) && x.length <= 20 && x.every((b) => isObj(b) && (b.type === "text" || b.type === "links")),
@@ -85,7 +59,6 @@ const IndexBody = s.object({
   pages: s.optional(s.array(s.string(16), 300)),
   cids: s.optional(s.array(s.string(200), 300)),
   style: s.optional(map),
-  /** By path: "/media/<cid>" for a page's pictures, the site's own paths for an uploaded one. */
   files: s.optional(s.object({}) as Schema<Readonly<Record<string, unknown>>>),
   off: s.optional(s.boolean()),
 });

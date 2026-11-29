@@ -108,7 +108,6 @@ describe("defineTable + TestDevice ctx.pod", () => {
     await api.removeItem("a1");
     expect(api.sources.midRange.getSnapshot().map((r) => r.body.title)).toEqual(["Lamp"]);
 
-    // Self CLSet table
     await api.putBookmark("b2", 20);
     await api.putBookmark("b1", 10);
     expect((await api.listBookmarks()).map((b) => b.key)).toEqual(["b1", "b2"]);
@@ -117,11 +116,9 @@ describe("defineTable + TestDevice ctx.pod", () => {
     await api.putBookmark("b1", 5);
     expect((await api.listBookmarks()).map((b) => b.key)).toEqual(["b1", "b2"]);
 
-    // Device table
     await api.savePref("price-asc");
     expect((await api.readPref())?.body).toEqual({ sort: "price-asc" });
 
-    // Record query range bounds (`since`, `until`, `limit`, `from`) in TestDevice
     const bounded = await dev.ctx.store.query({ to: "did:zu:city", type: "market/item", since: 1001 });
     expect(bounded.map((r) => r.header.key)).toEqual(["b2"]);
 

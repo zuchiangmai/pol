@@ -1,7 +1,3 @@
-// The preview's test data (scripts/preview-seed.ts), end to end against a host booted from the dev profile, as
-// apps/cli/test/appoint.test.ts boots one: one run gives the city its test people, offices and events; a second
-// signs nothing; a city made anew is filled again, also after a tester signed in with a recovery key.
-
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -54,7 +50,6 @@ function freePort(): Promise<number> {
   });
 }
 
-/** Starts the host with its city's data in `data`: another folder is another city, in the same directory. */
 async function start(data: string, cities: Record<string, unknown>): Promise<void> {
   mkdirSync(join(dir, data), { recursive: true });
   host = await boot(profiles.dev, [
@@ -100,7 +95,6 @@ async function held(params: string): Promise<HeldRecord[]> {
   }));
 }
 
-/** The city as an app is told of it, from the host's own reading of the chain. */
 function view(): CityView {
   const holders = (role: "coordinator" | "curator" | "inviter"): string[] =>
     [...state().residents].filter((did) => hasRole(state(), did, role));
@@ -120,9 +114,7 @@ const nameHolder = async (name: string): Promise<string> =>
   (await (await fetch(`${origin}/.well-known/pol-garden/name/${name}`)).text()).trim();
 
 test("one run gives the city its test people, their offices and the events; a second run signs nothing", async () => {
-  // As the preview's city was before: named otherwise, open to every join.
   await start("a", { admit: "open", name: "zutest", appoint: [identities.coordinator.did] });
-  // Someone whose clock runs ahead of the host's joined a moment ago: the city, then this script, sign after their record.
   const stranger = (await makeIdentities()).visitor;
   await submitOperation(directory, stranger.did, stranger.op);
   const joining = { who: stranger.did, kind: "resident", ok: true };
@@ -143,7 +135,6 @@ test("one run gives the city its test people, their offices and the events; a se
   expect([...state().residents].sort()).toEqual([stranger.did, coordinator.did, curator.did, organiser.did, attendee.did].sort());
   expect(hasRole(state(), coordinator.did, "coordinator")).toBe(true);
   expect(hasRole(state(), curator.did, "curator")).toBe(true);
-  // The applicant asked and waits; the visitor never asked.
   const asked = (await held(`to=${city}&type=city/role&all`)).filter((r) => r.header.by === r.body?.who).map((r) => r.header.by);
   expect(asked).toContain(applicant.did);
   expect(asked).not.toContain(visitor.did);
@@ -163,7 +154,6 @@ test("one run gives the city its test people, their offices and the events; a se
     [EVENTS[3].title, "on", [attendee.did, curator.did]],
   ]);
   expect(events[3]?.body).toMatchObject({ approve: true });
-  // The host let the attendee in; the curator's sign-up waits for the host.
   const decisions = (await held(`by=${organiser.did}&type=ev/ok`)).map((r) => [r.body?.who, r.body?.ok]);
   expect(decisions).toEqual([[attendee.did, true]]);
 
@@ -181,7 +171,6 @@ test("a city made anew is filled again, also after a tester signed in with the r
   await run();
   const before = city;
 
-  // A tester signs in as the coordinator: a new signing key takes the place of every other (ui-identity recovery.ts).
   const { did, recovery } = identities.coordinator;
   const log = (await (await fetch(`${directory}/${did}/log/audit`)).json()) as AuditEntry[];
   const testers = toMultikey(publicKeyOf(randomSecretKey()));
@@ -192,11 +181,9 @@ test("a city made anew is filled again, also after a tester signed in with the r
   await start("b", { admit: "manual", appoint: [did] });
   expect(city).not.toBe(before);
   const again = await run();
-  // The identities are in the directory already; only the coordinator's signing key is put back.
   expect(again).toMatchObject({ city, operations: 1 });
   expect(hasRole(state(), did, "coordinator")).toBe(true);
   expect(hasRole(state(), identities.curator.did, "curator")).toBe(true);
-  // The tester's key still signs: theirs is kept beside this script's.
   const document = JSON.stringify(await (await fetch(`${directory}/${did}`)).json());
   expect(document).toContain(testers);
   expect(await run()).toEqual({ city, signed: 0, operations: 0 });

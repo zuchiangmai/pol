@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The React layer as the device runs it: dsh's registry and renderer on
-// pol's Cordis, under the layout's frame (packages/client/ui-layout). An
-// app's page registered in `main` (as an app rewritten after dsh registers
-// its own) is drawn there; a new language hands a page in `main` a new `t` and
-// leaves it mounted. Every component gets the standard kit, each
-// hook following only what it reads. A model's tile goes on the app's tile,
-// and all of it goes when the app unloads.
 
 import { cell, type Source, type Tile } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -21,8 +13,6 @@ import { type MainProps, UiService } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
 import { filesOf, namesOf } from "../src/standard.ts";
 
-// The words are V0.2's language packs, picked by the person's languages (locale/i18n.js). These tests read the
-// source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 let root: Context;
@@ -46,9 +36,6 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
 };
 
-/** What an app hands the view above (a view not rewritten yet). */
-
-/** An app that hands the page `model` under `name` (through the door, as an app in its compartment does). */
 const app = (name: string, model: object) =>
   root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show(name, model) }, name));
 
@@ -56,7 +43,6 @@ interface BoardFace {
   readonly hooks: { readonly board: Source<readonly string[]> };
 }
 
-/** An interface plugin as an app's ./client is: it injects the app's model and registers its page in `main`. */
 function client(name: string, Page: (props: MainProps<BoardFace, "os">) => ReactNode) {
   return {
     name: `${name}-ui`,
@@ -70,10 +56,8 @@ function client(name: string, Page: (props: MainProps<BoardFace, "os">) => React
   };
 }
 
-/** What a component with no face of its own is given: the standard kit, and `t`. */
 type KitProps = MainProps<object, "os">;
 
-/** What the components below were drawn with, and how often: each test starts it afresh. */
 const seen = { mounted: 0, given: [] as unknown[], drawn: { apps: 0, name: 0 } };
 beforeEach(() => {
   seen.mounted = 0;
@@ -118,7 +102,6 @@ test("an app's page in main is drawn when the shell shows the app, and goes, wit
   const board = cell<readonly string[]>(["周五停水"]);
   const running = app("board", { sources: { board } });
   await running;
-  // The address is the app's before its page is registered: the frame draws it once it comes.
   const { box } = frame;
   frame.open("board", "notes/1");
   await root.plugin(client("board", BoardPage));
@@ -151,7 +134,6 @@ test("a page in main keeps its place across a new language and gets a new t", as
   expect(new Set(seen.given).size).toBeGreaterThan(1);
 });
 
-/** Kernel services as the standard kit reads them, with what a test changes. */
 class Kernel extends Service {
   me: string | undefined = "did:zu:me";
   roles: string[] = [];
@@ -176,7 +158,6 @@ class Kernel extends Service {
 }
 
 test("every component gets the standard kit, and each hook follows only what it reads", async () => {
-  // The kernel's services first, as on the device: the layer reads them as it starts.
   const kernel = new Context();
   const k = new Kernel(kernel);
   await kernel.plugin(ViewService);
@@ -208,26 +189,22 @@ test("every component gets the standard kit, and each hook follows only what it 
     await vi.waitFor(() => expect(box.querySelector("#who")?.textContent).toBe("did:zu:me 测试城  up 阿达 …ghijkl"));
     expect(box.querySelector("#apps")?.textContent).toBe("告示板");
 
-    // A name changes: what reads it is drawn again; what reads the apps is not.
     const apps = drawn.apps;
     k.named.set("did:zu:ada", "阿达达");
     kernel.emit("names/changed", "did:zu:ada");
     await vi.waitFor(() => expect(box.querySelector("#who")?.textContent).toContain("阿达达"));
-    // The way to the host, the person's offices in the city: each said by its own event.
     k.state = "down";
     kernel.emit("link/state", "down", "up", "");
     k.roles = ["coordinator"];
     kernel.emit("city/changed");
     await vi.waitFor(() => expect(box.querySelector("#who")?.textContent).toBe("did:zu:me 测试城 coordinator down 阿达达 …ghijkl"));
     expect(drawn.apps).toBe(apps);
-    // A record that arrives, with nothing these read: nothing is drawn again.
     const both = { ...drawn };
     kernel.emit("store/batch", []);
     kernel.emit("apps/changed");
     await settle();
     expect(drawn).toEqual(both);
 
-    // Moving is the layout's; the line at the foot of the page is its overlay's.
     (box.querySelector("#go") as HTMLElement).click();
     expect(kernel.layout.panelInfo.getSnapshot().path).toBe("/events/abc");
     (box.querySelector("#say") as HTMLElement).click();
@@ -282,7 +259,6 @@ test("keepFresh defers controllerchange auto-reloads during onboarding routes an
     swTarget.dispatchEvent(new Event("controllerchange"));
     expect(reload).not.toHaveBeenCalled();
 
-    // Moving off onboarding while a .ui-sheet overlay is open still holds off the reload.
     history.replaceState(null, "", "/");
     const sheet = document.createElement("div");
     sheet.className = "ui-sheet";
@@ -291,7 +267,6 @@ test("keepFresh defers controllerchange auto-reloads during onboarding routes an
     document.dispatchEvent(new Event("visibilitychange"));
     expect(reload).not.toHaveBeenCalled();
 
-    // Once the sheet closes and the page goes calm, the pending release reloads once.
     sheet.remove();
     clock += 20_000;
     document.dispatchEvent(new Event("visibilitychange"));
@@ -355,7 +330,6 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
     const src = file("bafkreitestcid", "image/jpeg");
     let updates = 0;
     const off = src.subscribe(() => updates++);
-    // Before `files` service exists, subscribing does not wedge `asking`.
     expect(src.getSnapshot()).toBeUndefined();
 
     let online = false;
@@ -378,7 +352,6 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
       },
     });
 
-    // Another city's link coming up is ignored; while our link is still down, show() returns undefined.
     ctx.emit("files/changed", "bafkreitestcid");
     await settle();
     expect(src.getSnapshot()).toBeUndefined();
@@ -387,7 +360,6 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
     await settle();
     expect(src.getSnapshot()).toBeUndefined();
 
-    // Once our city's link comes up, filesOf automatically retries and resolves the blob URL.
     online = true;
     ctx.emit("link/state", "up", "down", "https://polis.exe.xyz");
     await vi.waitFor(() => expect(src.getSnapshot()).toBe("blob:bafkreitestcid:image/jpeg"));

@@ -1,8 +1,3 @@
-/* 点开的那一场里「主办」那一格（spec #350「主办与权限」，记录 ev/hosts，规则在 kinds/events.ts 的主办名单）。
-   城的审核人给本城一场加、减主办：每位主办都能移除，首位主办也能（之后主办名单只有审核人能改）；只剩一位时不给移除。
-   「把自己加为主办」就是接手，之后按主办算。「添加主办」是一张纸（部件库的 Sheet）：从本城居民和报了名的人里挑。
-   每次加、减都整份签一条 ev/hosts（模型的 setHosts） */
-
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useState } from "react";
 import type { CurateEvent } from "../model.ts";

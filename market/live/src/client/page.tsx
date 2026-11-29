@@ -1,20 +1,3 @@
-// 现场's page. /live lists the events under way and about to start; /live/<event>
-// is the first page, 写 (everyone's thoughts, liked, and one to write);
-// /live/<event>/all the second, 全场 (the seats, the views, what the room
-// agrees on). Everyone has the same two pages; those who moderate the event
-// also have 隐藏 on each thought, and 已隐藏 at the foot.
-//
-// The first page is ink only; colour marks only the views (the seats, each
-// view's bar, the small strip on the 全场 key). What people wrote is on slips
-// in a brush face; the interface and what was summarised are in the plain
-// one (live.css). V0.2's markup and class names.
-//
-// Every component here is given props and nothing else: the model's source
-// and the time as hooks (useLive, useNow), the standard kit (useApps,
-// useName, toast), the actions, and `t` for 现场's words. While an event's
-// room is shown the page tells the plugin (follow), which keeps its summary
-// fresh (index.ts).
-
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
@@ -27,22 +10,18 @@ import { Back, Mini, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
-// pol: an event's id is its ref (<host DID>~<key>), not V0.2's 64-hex fingerprint.
 const ID = /^[^/~]+~[^/]+$/;
 const hhmm = (e: LiveEvent, at: number): string => fmt.clock(at, e.tz);
-/** What an action threw, already in the person's words (withSaid). */
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 export function LivePage(props: LivePageProps): ReactNode {
   const { sub, useLive, follow, t } = props;
   const [head = "", rest] = (sub ?? "").split("/");
   const id = ID.test(head) ? head : "";
-  // V0.2's 我在哪 (/where) is the whole room now.
   const all = rest === "all" || rest === "where";
   const e = useLive((l) => (id ? l.events.get(id) : undefined));
   const room = useLive((l) => (id ? l.rooms.get(id) : undefined));
   const read = useLive((l) => l.read);
-  // Whichever page of a room is open, its summary is kept fresh (V0.2's watch).
   const shown = e?.live ? e.id : "";
   useEffect(() => (shown ? follow(shown) : undefined), [shown, follow]);
   let body: ReactNode;
@@ -69,7 +48,6 @@ export function LivePage(props: LivePageProps): ReactNode {
   return <div className="frame lv-frame">{body}</div>;
 }
 
-/* ---------- No event in the address: those under way now, and those about to start ---------- */
 function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProps): ReactNode {
   const now = useNow((n) => n);
   const me = useLive((l) => l.me);
@@ -80,7 +58,6 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
   const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-bema", color: "ink" } } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
-  // On this city's calendar: a visitor sees the public ones, residents those for the city too (as 活动, 档案馆, 护照).
   const list = [...events.values()]
     .filter(
       (e) =>
@@ -123,12 +100,10 @@ type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room };
 
 const PAGE = 100;
 
-/* ---------- The first page: 写 ---------- */
 function Write(props: RoomProps): ReactNode {
   const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
   const me = useLive((l) => l.me);
   const resident = useLive((l) => l.city.resident);
-  // A closed city (zumind 0184) can be viewed and not changed: its rooms read as rooms that are over, and nothing is restored.
   const closed = useCity((c) => c.closed !== undefined);
   const past = useNow((n) => over(e, n));
   const ended = past || closed;
@@ -151,7 +126,6 @@ function Write(props: RoomProps): ReactNode {
       <h1 className="lv-ev" dir="auto">
         {e.title || t("未命名")}
       </h1>
-      {/* pol: only those who may write here get the slip to write on (residents) */}
       {past || !resident ? null : closed ? <p className="lv-empty">{t("这座城已关闭，不能再写想法。")}</p> : <Compose {...props} />}
       <main className="lv-main">
         {room.open.length ? (
@@ -209,7 +183,6 @@ function Write(props: RoomProps): ReactNode {
   );
 }
 
-/** A hidden thought, dimmed, with 恢复 where it can still be restored. */
 function Hidden({
   by,
   text,
@@ -241,11 +214,6 @@ function Hidden({
   );
 }
 
-/**
- * Writing one: a blank slip. Narrow, it sits on the bottom edge, one line, and opens upward when entered (发布); wide,
- * it is open at the top. pol: every thought is under the writer's name; V0.2's 匿名 / 署名 is left out until pol has an
- * alias per event.
- */
 function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode {
   const text = useStore((s) => s.drafts[e.id] ?? "");
   const [focus, setFocus] = useState(false);
@@ -289,7 +257,6 @@ function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode 
             </span>
           ) : null}
         </div>
-        {/* Pressing it leaves the text in the field: the field keeps the focus (narrow, the slip would close first, and the press would miss). */}
         <button type="submit" className="lv-btn solid lv-go" disabled={busy} onMouseDown={(ev) => ev.preventDefault()}>
           {t("发布")}
         </button>
@@ -298,9 +265,6 @@ function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode 
   );
 }
 
-/* ---------- The second page: 全场 ---------- */
-
-/** How far the summary is: being summarised; how many new thoughts wait for it; how many it rests on, and when. */
 function Status({ e, room, t }: { readonly e: LiveEvent; readonly room: Room; readonly t: T }): ReactNode {
   const { view, pending: k } = room;
   const text =
@@ -321,10 +285,6 @@ function Status({ e, room, t }: { readonly e: LiveEvent; readonly room: Room; re
   ) : null;
 }
 
-/**
- * One view: its bar's length is how many lean to it; its name and sentence were summarised, and sit on the ground.
- * Opened, it shows the thoughts it rests on in place (wide, they are always shown).
- */
 function ViewCard({
   e,
   v,
@@ -388,7 +348,6 @@ function All(props: RoomProps): ReactNode {
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const ai = useLive((l) => l.ai);
-  // In a closed city the thoughts show their likes as a room that is over does: counted, not pressed.
   const closed = useCity((c) => c.closed !== undefined);
   const ended = useNow((n) => over(e, n)) || closed;
   const run = runner(toast);
@@ -408,7 +367,6 @@ function All(props: RoomProps): ReactNode {
           <Seats placed={placed} view={view} ring t={t} />
           <Status e={e} room={room} t={t} />
           {view ? null : <p className="lv-empty">{t("暂无观点")}</p>}
-          {/* The city makes no summary of this room: said where the city's AI is not here, or says it is off. */}
           {view || (ai && room.heard !== "off") ? null : <Off e={e} city={city} ai={ai} t={t} />}
         </div>
         {agree ? (

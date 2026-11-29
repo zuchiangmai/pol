@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Snapshot tests for every screen state of 广场's Live Showcase (`screens/*.html`).
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

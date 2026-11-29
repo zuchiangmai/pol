@@ -1,12 +1,3 @@
-// Sealing and opening Pod-attached `ctx.data` spaces (`personal`, excluding standalone `health`)
-// inside a DASL `.car` archive or `.zu/local/*.seal`.
-//
-// Default mode ("self"): sealed with the person's own `self-key` via `ctx.keys.sealOwn`,
-// bound to `pol/vault/space\n<did>\n<space>`, so any device holding the person's Zu
-// signing key restores personal spaces with zero password prompt.
-// Optional mode ("passphrase"): PBKDF2-HMAC-SHA256 (210,000 iterations) + AES-GCM-256,
-// bound to `pol/vault/pass\n<space>`, allowing recovery even after key rotation.
-
 import type { DataItem } from "@pol/device";
 import { decode, encode, isValueMap, utf8, type ValueMap } from "@pol/zu";
 
@@ -17,7 +8,7 @@ export function isPodAttachedSpace(space: string): boolean {
   return space !== "" && !ISOLATED_EXTERNAL_SPACES.has(space);
 }
 
-export interface SealedSpaceBox {
+interface SealedSpaceBox {
   readonly space: string;
   readonly count: number;
   readonly box: Uint8Array;

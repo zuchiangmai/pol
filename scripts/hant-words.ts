@@ -1,20 +1,3 @@
-// The Traditional Chinese packs, and the English of what pol added to V0.2's views.
-//
-// Every sentence's Traditional Chinese is made from its source text with
-// OpenCC, glyphs only: the mainland words in Traditional characters, Taiwan's
-// glyph forms for zh-Hant and Hong Kong's for zh-Hant-HK, the latter holding
-// only the sentences that differ (owner 2026-11-20, zumind 0155; V0.2 used
-// Taiwan's words). Machine conversion, not a translation: a sentence is the
-// same sentence in other characters. The sources are pol's own sentences (the
-// pol-… domains), V0.2's catalogue (its domains) and
-// packages/locale/src/locale/l10n/added.json (what pol added to V0.2's views, with
-// its English, which goes into the English pack).
-//
-//   node scripts/hant-words.ts           writes the packs
-//   node scripts/hant-words.ts --check   exits 1 when they are out of date
-//
-// A pack entry with no source in any of the three is left exactly as it is.
-
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { shellWords } from "./shell-words.ts";
@@ -24,9 +7,7 @@ const packs = join(root, "packages/locale/src/locale/l10n/packs");
 const { hashId } = (await import("../packages/locale/src/locale/i18n.ts")) as { hashId: (src: string, ctx: string) => string };
 const { Converter } = (await import("opencc-js")) as { Converter: (o: { from: string; to: string }) => (s: string) => string };
 
-// 签 here is nearly always to sign; OpenCC often gives 籤, which is right only in 標籤, 書籤 and the like.
 const sign = (x: string): string => x.replace(/(?<![標書抽求牙竹])籤(?![筒詩])/g, "簽");
-// "tw" and "hk" change glyphs only; "twp" would also swap in Taiwan's words (軟體, 資訊, 預設).
 const cn2tw = Converter({ from: "cn", to: "tw" });
 const cn2hk = Converter({ from: "cn", to: "hk" });
 const tw = (x: string): string => sign(cn2tw(x));
@@ -51,7 +32,6 @@ interface Added {
 }
 const added = JSON.parse(readFileSync(join(root, "packages/locale/src/locale/l10n/added.json"), "utf8")) as Record<string, Added[]>;
 
-/** Puts what pol added to V0.2's views into V0.2's domains of a pack: a new id at the end, a known one in its place. */
 function withAdded(pack: Pack, text: (x: Added) => string | undefined): void {
   for (const [domain, list] of Object.entries(added)) {
     for (const x of list) {
@@ -66,7 +46,6 @@ function withAdded(pack: Pack, text: (x: Added) => string | undefined): void {
   }
 }
 
-/** The pack made afresh from every source: V0.2's catalogue, what pol added to V0.2's views, and pol's own domains. */
 function made(name: string, convert: (src: string) => string, only: (src: string, text: string) => boolean): string {
   const pack = Object.fromEntries(Object.entries(read(name)).filter(([domain]) => !domain.startsWith("pol-")));
   for (const [domain, ids] of Object.entries(catalog)) {
@@ -101,7 +80,6 @@ function made(name: string, convert: (src: string) => string, only: (src: string
   return json(pack);
 }
 
-/** The English pack with the English of what pol added to V0.2's views. */
 function english(): string {
   const pack = read("en.json");
   withAdded(pack, (x) => x.en);

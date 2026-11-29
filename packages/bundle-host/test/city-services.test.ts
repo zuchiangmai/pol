@@ -1,8 +1,3 @@
-// The city's services as rows of the dev profile: turned on by a patch, each
-// one is listed at zu-svc for the city the host operates, and only for whom
-// it allows. Nothing here calls a provider: a provider's work is tested with
-// a fake in each service's own test.
-
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
@@ -69,7 +64,6 @@ test("the rows are off in pol-host: a city turns a service on in its patch", asy
 
 test("a statement signed as a DID the directory does not know is refused with 401, as one that does not pass", async () => {
   const city = await start([{ op: "disabled", id: "geo", disabled: false }]);
-  // The preview's case: a browser keeps an identity the city's directory has never held (it answers 404).
   const stranger = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
   const url = `${origin}/.well-known/zu-svc?to=${city}`;
   const res = await fetch(url, { headers: { authorization: await authorize("did:zu:ewvi7nxzyoun6zhxrhs64oiz", origin, stranger) } });
@@ -120,7 +114,6 @@ test("ai asks its provider about the key as it loads, with the key from the envi
     ]);
     await vi.waitFor(() => expect(asked).toEqual(["GET /user/balance key"]));
     const ai = host?.ctx.get("svc")?.services.get(city, "ai");
-    // The state is for coordinators; no one here holds that office.
     await expect(ai?.call("state", {}, { to: city })).rejects.toMatchObject({ word: "deny" });
     await host?.dispose();
     host = undefined;
@@ -193,7 +186,6 @@ test("link and geo need no key: listed for whom their rows allow", async () => {
     { op: "disabled", id: "link", disabled: false },
     { op: "disabled", id: "geo", disabled: false },
   ]);
-  // link is for residents, geo for anyone
   expect(Object.keys((await listServices(origin)).svcs)).toEqual(["geo"]);
   await expect(callService(origin, "geo", "find", { q: "x" })).rejects.toMatchObject({ err: "bad", status: 400 });
 });
@@ -206,7 +198,6 @@ test("shot: on without a browser it fails at load and says what to set; with one
   await host?.dispose();
   host = undefined;
   rmSync(dir, { recursive: true, force: true });
-  // A stand-in browser that passes the start check (it prints about:blank); no shot is taken here.
   const bin = mkdtempSync(join(tmpdir(), "pol-shot-bin-"));
   onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
   const browser = join(bin, "browser");
@@ -239,7 +230,6 @@ test("sola: residents and coordinators see it; with auto on, the intake runs as 
     { op: "config", id: "sola", config: { auto: true, pullMs: 60_000 } },
   ]);
   expect(await audit((host as unknown as App).loader, [])).toEqual([]);
-  // The city signs at a path, and signing there again replaces it; what the intake reads is what the path refers to now.
   const cities = (host as unknown as App).ctx.get("cities");
   const records = (host as unknown as App).ctx.get("records");
   if (!cities || !records) throw new Error("no cities or records");

@@ -1,5 +1,3 @@
-// 建议: the long pauses of the episode, accepted or skipped one by one or all at once, and the rule that finds them.
-
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useState } from "react";
@@ -9,17 +7,13 @@ import { type PodcastProps, stamp } from "./face.ts";
 import { noiseKey } from "./noise.ts";
 import { Seg } from "./sheets.tsx";
 
-/** Seconds with one decimal, as the list and the rule say them. */
 const secs = (ms: number): string => (ms / 1000).toFixed(1).replace(/\.0$/, "");
 
 export function Suggest(
   props: PodcastProps & {
     draft: EpisodeDraft;
-    /** Undefined while the tracks are being read. */
     suggestions: readonly PauseSuggestion[] | undefined;
-    /** Long pauses found and skipped: handled, though no longer listed. */
     skipped: number;
-    /** Keeps the keys (⌘Z) working after a button that turns disabled. */
     keep: () => void;
     focus: string | null;
     onFocus: (s: PauseSuggestion) => void;

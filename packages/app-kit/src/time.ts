@@ -1,7 +1,3 @@
-// Times as an app shows them. An app's compartment has no clock and no
-// locale of its own: it is given `now` and the zone by ctx.clock, and these
-// functions do the arithmetic.
-
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["日", "一", "二", "三", "四", "五", "六"] as const;
 
@@ -14,7 +10,6 @@ interface Parts {
   readonly day: number;
 }
 
-/** The calendar fields of `at` in a zone `zone` minutes ahead of UTC. */
 function parts(at: number, zone: number): Parts {
   const t = new Date(at + zone * 60_000);
   return {

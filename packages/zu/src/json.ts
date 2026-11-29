@@ -1,7 +1,3 @@
-// The JSON form of the data model (specs/data-model.md, "JSON Representation"):
-// links as {"$link": "<cid>"}, bytes as {"$bytes": "<base64>"}. JSON is not
-// byte-reproducible; whatever is signed or hashed is DRISL.
-
 import { base64Decode, base64Encode } from "./base.ts";
 import { Cid } from "./cid.ts";
 import type { Value, ValueMap } from "./drisl.ts";

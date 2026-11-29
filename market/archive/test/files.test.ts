@@ -1,7 +1,3 @@
-// What 档案馆 keeps through the device's file service (ctx.files) and asks of
-// the city's services (svc.link, svc.ai, svc.stt), each of which a city may
-// not run.
-
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { blobRef } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -29,10 +25,8 @@ function open(options: { offline?: boolean; services?: Record<string, FakeServic
     at: now - 100_000_000,
     body: { title: "开幕夜", start: now - 86_400_000, end: now - 80_000_000, place: "广场", about: "" },
   });
-  // A coordinator put it on the calendar.
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
   const api = device.model<ArchiveModel>("archive");
-  /** Reads the records again, as a change to them would have it: the test device says they changed when it goes online. */
   const read = async (): Promise<Archive> => {
     device.online(true);
     await device.settle();
@@ -114,7 +108,6 @@ test("a resident's topic of the city takes documents too, also with no network; 
   await device.settle();
   expect(world().blocks.get(id)?.pending).toBe(false);
 
-  // Someone who does not live in the city makes a topic of no city: the city's file service keeps nothing for it.
   const guest = open({ me: "did:zu:guest" });
   await guest.read();
   const theirs = await guest.api.newChannel("旅途");
@@ -149,7 +142,6 @@ test("a link's card comes from the city's link service; without it there is none
 test("the design assistant is on only while the city runs it, for a resident; minutes go with V0.2's prompt and come back checked", async () => {
   const ai: FakeService = async () => ({ text: '```json\n{"title": "纪要", "text": "一、开场"}\n```', model: "m", tokens: 10, cut: false });
   const { device, api, read } = open({ services: { ai } });
-  // On for the city the person lives in: the city of the event.
   const w = await read();
   expect(w.ai).toBe(CITY);
   expect(w.chans.get(EVENT)?.city).toBe(CITY);
@@ -219,7 +211,6 @@ test("speech to text: started with the recording's blob reference, then asked af
   const { device } = open({ services: { stt } });
   const services = servicesOf(device.ctx as unknown as Parameters<typeof servicesOf>[0], () => ({ did: CITY, resident: true }));
   expect(services.transcribing()).toBe(true);
-  // A recording another app kept (the archive keeps none of its own).
   const recording = blobRef(new Uint8Array([1, 2, 3]), "audio/webm");
   expect(await services.transcribe(recording)).toBe("j1");
   expect(device.calls[0]?.input).toEqual({ ref: recording.ref, mime: "audio/webm" });

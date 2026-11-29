@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The loading page's way out by the clock (@pol/landing leaveByClock and
-// watchExit): a browser can stop giving animation frames while its timers run
-// (the Claude app's browser did on 2026-11-20: the desktop drawn at 2.7 s, the
-// loading page gone at 39 s). The page itself is loaded here with no frame ever
-// coming, as in that browser, and must still leave once pol has drawn the page.
 
 import { type ExitState, leaveByClock, startLanding } from "@pol/landing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -38,8 +32,6 @@ test("while frames come, the page just drawn is left to the frames to land on", 
 test("frames that keep coming cannot keep it up more than four seconds after the page is drawn", () => {
   expect(leaveByClock(at({ now: 6_800, readyAt: 2_700, lastFrameAt: 6_790 }))).toBe(true);
 });
-
-// The page itself, in a browser that gives no frame at all.
 
 beforeEach(() => {
   vi.resetModules();

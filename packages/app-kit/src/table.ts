@@ -1,10 +1,3 @@
-// Typed declarative Pod table wrapper (`@pol/app-kit` `defineTable`).
-//
-// Pairs a record/row `Schema<T>` and named secondary range indexes with `ctx.pod`
-// (`AppPod`), enforcing runtime schema validation on reads and writes, omitting
-// unupgraded V0.2 stand-in readings from raw city-addressed `public` scans, and
-// preserving snapshot array references across unchanged updates (`keepSame`).
-
 import type { AppPod } from "@pol/contract/app";
 import {
   type PodIndexDef,

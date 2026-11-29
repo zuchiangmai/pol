@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// An installed app answers at /<short name> (ui-layout addresses.ts), so every
-// first part of an address that is someone else's is a reserved name
-// (packages/device market.ts RESERVED_NAMES): the shell's pages, as their
-// rows register them with the layout when the page profile starts, V0.2's
-// pages that lead elsewhere, and what the hosts answer outside the page. Read
-// from where they are kept, so a new page or a new location cannot slip past.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,11 +14,9 @@ import { expect, test, vi } from "vitest";
 
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
-/** The names among `parts` an app could be published under. */
 const names = (parts: Iterable<string>): string[] => [...new Set(parts)].filter((part) => SHORT_NAME.test(part)).sort();
 const firsts = (source: string, pattern: RegExp): string[] => [...source.matchAll(pattern)].map((m) => m[1] ?? "");
 
-/** Nothing answers here: the page starts from what it holds. */
 const NOWHERE = "http://127.0.0.1:9";
 const OFFLINE = {
   name: "offline",
@@ -48,7 +39,6 @@ test("the shell's own pages are reserved: the names their addresses take, read f
         ],
       },
     ],
-    // 工坊's, 设置's and 日志's rows are the device's; their code comes from the page's own table (src/main.ts), as here.
     {
       modules: {
         ...deviceModules,
@@ -62,7 +52,6 @@ test("the shell's own pages are reserved: the names their addresses take, read f
     },
   );
   try {
-    // The interface plugins of the device's rows (工坊's, 设置's, 日志's) come up once the row's model has.
     await page.loader.await();
     await vi.waitFor(
       () =>
@@ -75,8 +64,6 @@ test("the shell's own pages are reserved: the names their addresses take, read f
       { timeout: 5000 },
     );
     const layout = page.ctx.get("layout");
-    // Each row of the page registered its own: the desktop, 便条, the identity pages, 工坊, 设置, 日志, the pages the
-    // React layer draws.
     expect(layout?.pages().map((p) => p.key)).toEqual(
       expect.arrayContaining(["shell.home", "shell.notes", "shell.new", "shell.login", "workshop", "app-hall", "app-log", "shell.app"]),
     );
@@ -84,7 +71,6 @@ test("the shell's own pages are reserved: the names their addresses take, read f
     expect(taken).toContain("settings");
     expect(taken).toContain("app");
     expect(names(taken).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
-    // What the layout reserves is the kernel's list and the pages' own names.
     for (const name of taken) expect(layout?.reserved(name)).toBe(true);
   } finally {
     await page.dispose();
@@ -104,8 +90,6 @@ test("what the hosts answer outside the page is reserved", () => {
   const found: string[] = [];
   const pageless: string[] = [];
   for (const host of readdirSync(join(root, "deploy"))) {
-    // Only a host that serves the page has apps at /<short name>; one that serves none (the test environment's
-    // directory, deploy/devplc.zuzalu.ink) answers its own addresses without taking a name from any app.
     let conf = "";
     try {
       conf = read(`deploy/${host}/nginx.conf`);
@@ -121,10 +105,7 @@ test("what the hosts answer outside the page is reserved", () => {
       } catch {
         continue;
       }
-      // A location that takes the whole first part (/market/, = /relay); not a file (/sw.js) and not one page under an
-      // app's address (= /live/view, which 现场 does not use).
       found.push(...firsts(text, /location (?:= |\^~ )?\/([a-z0-9_-]+)\/? ?\{/g));
-      // location ~ ^/(hub|relay|…)(/|$)
       for (const group of firsts(text, /location ~ \^\/\(([a-z0-9_|-]+)\)/g)) found.push(...group.split("|"));
     }
   }

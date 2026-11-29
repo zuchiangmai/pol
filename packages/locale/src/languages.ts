@@ -1,10 +1,3 @@
-// The page's languages, as 设置's 语言 lists them (packages/app-hall
-// client/): what can be picked and what is picked, the order words are looked
-// for in, picking one (it applies at once, with no reload), how far each
-// language that came with pol is translated, and the text still to translate.
-// They are V0.2's (locale/i18n.js and locale/l10n/), one language state for the
-// page, reached from an interface plugin's apply without the views' code.
-
 import * as pick from "./locale/l10n/pick.ts";
 
 export { chain, lang, PSEUDO, SOURCE } from "./locale/i18n.ts";

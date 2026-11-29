@@ -1,9 +1,3 @@
-// The object layer of `@pol-market/podcast`: episode drafts kept on this device
-// only (`pod/draft`, sealed in `ctx.data`), the show's sound kit (`pod/kit`),
-// the person's public show (`pod/show`), and recordings made with 录音 (`tape/take`)
-// to import. Every edit is applied here, saved on the device at once and kept
-// for undo; nothing waits for the host.
-
 import {
   type AppContext,
   cell,
@@ -41,11 +35,10 @@ import type {
 import { pauseRuleOk } from "./pauses.ts";
 import { podEpisodesUnit, podMaterialsUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
 
-export type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
-export type PodcastOptional = "svc.stt";
+type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
+type PodcastOptional = "svc.stt";
 export type PodcastCtx = AppContext<PodcastRequired, PodcastOptional>;
 
-/** Undo steps kept per draft while the page is open. */
 const HISTORY = 100;
 
 const Stored = s.object({ cid: s.string(200), hash: s.string(64), mime: s.string(80), size: s.int(), path: s.string(300) });
@@ -126,7 +119,6 @@ const KitStore = local("pod/kit", KitSchema);
 
 const LOUDNESS = new Set([-16, -14, -23]);
 
-/** A UUID-shaped `podcast:guid` that stays the same for the same person and show. */
 function showGuid(seed: string): string {
   const hex = toHex(sha256(utf8(`pol-podcast-guid:${seed}`)));
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -151,7 +143,6 @@ function blankDraft(id: string, now: number): EpisodeDraft {
   };
 }
 
-/** Rounds every time to whole milliseconds and drops pieces too short to hear. */
 function tidy(draft: EpisodeDraft): EpisodeDraft {
   const r = Math.round;
   return {
@@ -185,7 +176,6 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>({});
   const localLoaded = cell(false);
-  // Undo history lives with this model: it is the page's session, not a record.
   const past = new Map<string, EpisodeDraft[]>();
   const future = new Map<string, EpisodeDraft[]>();
   const historyCell = cell<Readonly<Record<string, { readonly undo: number; readonly redo: number }>>>({});
@@ -217,7 +207,6 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     return draft;
   };
 
-  /** Saves a change the person can undo. */
   const change = async (id: string, next: (draft: EpisodeDraft) => EpisodeDraft): Promise<void> => {
     const was = find(id);
     const now = next(was);
@@ -328,7 +317,6 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     return { path: asset.path, hash: asset.hash, mime: asset.mime, size: asset.size, cid: asset.cid, ...(ref ? { blob: ref } : {}) };
   };
 
-  /** Keeps the added files and lays them out as `as` says. */
   const addSounds = async (draftId: string, sounds: readonly AddedSound[], as: AddAs): Promise<void> => {
     if (sounds.length === 0) return;
     const now = ctx.clock.now();
@@ -468,7 +456,6 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     async importTapeTake(draftId: string, takeKey: string): Promise<void> {
       const take = studio.getSnapshot().tapeTakes.find((t) => t.key === takeKey);
       if (!take) throw refusal("未找到这场录音");
-      // Every part of the take plays one after another: one session, one track per part, offset by the parts before.
       const now = ctx.clock.now();
       const session = newId("s");
       let at = 0;
@@ -526,7 +513,6 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async recordExport(draftId: string, result: Omit<ExportResult, "cid">, bytes: Uint8Array, mime: string): Promise<void> {
-      // The file is kept so it can be saved again; a file larger than the device keeps is reported, not kept.
       let cid = "";
       try {
         cid = (await ctx.files.put(bytes, mime)).cid;

@@ -12,7 +12,7 @@ const APP_COLORS: Readonly<Record<string, { readonly c: string; readonly l: stri
 
 const ICON_NAME = /^[aip]-[a-z]+$/;
 
-export interface Marked {
+interface Marked {
   readonly icon: string;
   readonly color: string;
 }

@@ -1,27 +1,19 @@
-/* 化验单上常见的印刷名称 → 指标码（直接对上，不靠向量相似度）。
-   向量模型分不清目录里的近义项（16935-9 和 5193-8、2132-9 和 16695-9），也分不清血里和尿里的同名项目，
-   所以常见项目在这里直接列出：名称（折叠写法）+ 结果是数字还是文字 + 标本（血 / 尿），三样都对上才算。
-   对上了还要过单位（match.ts 的 direct），单位对不上就不算，退回向量匹配让用户选。纯数据加一个函数，不碰界面文字。 */
-
 type Kind = "num" | "text";
 type Ctx = "blood" | "urine";
 
 interface Entry {
   code: string;
   kind: Kind;
-  /** blood：尿检里不用；urine：只在尿检里用（文字结果例外：「Glucose  Negative」只可能是尿糖试纸） */
   ctx?: Ctx;
 }
 
-/** 折叠：全半形、大小写、空白、括号、星号统一，「LDL (calculate)」→「ldlcalculate」 */
-export const foldName = (s: string): string =>
+const foldName = (s: string): string =>
   s
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[\s()（）*#·•]+/g, "");
 
 const ROWS: readonly [keys: readonly string[], code: string, kind: Kind, ctx?: Ctx][] = [
-  /* 血常规 */
   [
     [
       "wbc",
@@ -133,7 +125,6 @@ const ROWS: readonly [keys: readonly string[], code: string, kind: Kind, ctx?: C
     "text",
     "blood",
   ],
-  /* 血糖、血脂 */
   [
     [
       "fbs",
@@ -183,7 +174,6 @@ const ROWS: readonly [keys: readonly string[], code: string, kind: Kind, ctx?: C
     "num",
     "blood",
   ],
-  /* 肾功能 */
   [["bun", "ureanitrogen", "bloodureanitrogen", "尿素氮"], "loinc:3094-0", "num", "blood"],
   [["creatinine", "cr", "crea", "scr", "肌酐"], "loinc:2160-0", "num", "blood"],
   [
@@ -194,12 +184,10 @@ const ROWS: readonly [keys: readonly string[], code: string, kind: Kind, ctx?: C
   ],
   [["gfrckd-epi2021", "egfrckd-epi2021", "gfrckdepi2021", "egfrckdepi2021"], "loinc:98979-8", "num", "blood"],
   [["uricacid", "urate", "ua", "尿酸"], "loinc:3084-1", "num", "blood"],
-  /* 肝功能 */
   [["albumin", "alb", "白蛋白"], "loinc:1751-7", "num", "blood"],
   [["ast", "sgot", "astsgot", "sgotast", "aspartateaminotransferase", "谷草转氨酶"], "loinc:1920-8", "num", "blood"],
   [["alt", "sgpt", "altsgpt", "sgptalt", "alanineaminotransferase", "谷丙转氨酶"], "loinc:1742-6", "num", "blood"],
   [["alp", "alkalinephosphatase", "碱性磷酸酶"], "loinc:6768-6", "num", "blood"],
-  /* 维生素 */
   [["vitaminb12", "vitb12", "b12", "cobalamin", "维生素b12"], "loinc:2132-9", "num", "blood"],
   [
     [
@@ -219,10 +207,8 @@ const ROWS: readonly [keys: readonly string[], code: string, kind: Kind, ctx?: C
     "num",
     "blood",
   ],
-  /* 乙肝表面抗体 */
   [["anti-hbslevel", "anti-hbs", "antihbs", "antihbslevel", "hbsab", "anti-hbstiter", "乙肝表面抗体"], "loinc:16935-9", "num", "blood"],
   [["anti-hbsinterpretation", "anti-hbs", "antihbs", "antihbsinterpretation", "hbsab", "乙肝表面抗体"], "loinc:22322-2", "text", "blood"],
-  /* 尿常规：理学、试纸 */
   [["color", "colour", "颜色"], "loinc:5778-6", "text", "urine"],
   [["turbidity", "appearance", "clarity", "transparency", "透明度", "浊度"], "loinc:5767-9", "text", "urine"],
   [["specificgravity", "sg", "sp.gr", "sp.gravity", "比重"], "loinc:5811-5", "num", "urine"],
@@ -231,7 +217,6 @@ const ROWS: readonly [keys: readonly string[], code: string, kind: Kind, ctx?: C
   [["occultblood", "blood", "bld", "hemoglobin", "ery", "潜血", "隐血"], "loinc:5794-3", "text", "urine"],
   [["protein", "proteinalbumin", "pro", "albumin", "蛋白质", "尿蛋白"], "loinc:20454-5", "text", "urine"],
   [["sugar", "glucose", "sugarglucose", "glu", "尿糖", "葡萄糖"], "loinc:25428-4", "text", "urine"],
-  /* 尿沉渣镜检（计数印成「0-1」，按文字存） */
   [["wbc", "whitebloodcell", "whitebloodcells", "whitebloodcellwbc", "puscells", "puscell", "白细胞"], "loinc:5821-4", "text", "urine"],
   [["rbc", "redbloodcell", "redbloodcells", "redbloodcellrbc", "红细胞"], "loinc:13945-1", "text", "urine"],
   [
@@ -265,14 +250,13 @@ for (const [keys, code, kind, ctx] of ROWS)
 const OTHER_SPECIMEN =
   /stool|f(a)?eces|fecal|occult\s*blood\s*stool|csf|cerebrospinal|pleural|peritoneal|ascit|synovial|sputum|semen|body\s*fluid|粪|大便|便常规|脑脊液|胸水|腹水|积液|关节液|痰|精液/i;
 
-export interface Printed {
+interface Printed {
   name: string;
   panel?: string;
   specimen?: "urine";
   v: number | string;
 }
 
-/** 名称的几种写法，按先后试：整个名称、去掉括号里的、括号里的（「AST (SGOT)」「Protein (Albumin)」「White blood cell (WBC)」） */
 function variants(name: string): string[] {
   const s = name.normalize("NFKC");
   const out = [s, s.replace(/[（(][^()（）]*[)）]/g, " ")];
@@ -283,10 +267,8 @@ function variants(name: string): string[] {
 /** 印刷名称对得上的指标码（按结果的类型和标本挑），对不上返回 null */
 export function codeFor(it: Printed): string | null {
   const kind: Kind = typeof it.v === "number" ? "num" : "text";
-  /* 名称或套组里写着尿（「Albumin (urine)」「Creatinine, urine」）也算尿检：不然会对到血清的指标上 */
   const where = `${it.name} ${it.panel ?? ""}`;
   const urine = it.specimen === "urine" || /urin|尿/i.test(where);
-  /* 别的标本（粪便、脑脊液、胸腹水、痰、精液）：血和尿的都不算，只认不分标本的（HbA1c 这类） */
   const other = !urine && OTHER_SPECIMEN.test(where);
   const ok = (e: Entry) =>
     e.kind === kind && (other ? !e.ctx : e.ctx === "urine" ? urine || kind === "text" : e.ctx === "blood" ? !urine : true);
@@ -294,7 +276,6 @@ export function codeFor(it: Printed): string | null {
   for (const v of variants(it.name))
     for (const key of panel ? [panel + v, v] : [v]) {
       const es = (BY_KEY.get(key) ?? []).filter(ok);
-      /* 同一个写法血、尿都有（「wbc」）：尿检里取尿的，否则取血的 */
       const e = es.find((x) => x.ctx === (urine ? "urine" : "blood")) ?? es[0];
       if (e) return e.code;
     }

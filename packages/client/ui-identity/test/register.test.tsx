@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 身份未注册 (src/client register.tsx, registerer.ts): the directory does not
-// have the identity on this device and only the person can put it back. The
-// kernel's side (asking the directory, holding the queue, registering again)
-// is packages/device test/registration.test.ts; here the kernel is a stand-in
-// that says how the identity stands and takes the key. The sheet's screen is
-// kept in screens/register.html.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,14 +19,12 @@ import { RegisterAgain, type Registering } from "../src/client/register.tsx";
 import { registerWhenMissing } from "../src/client/registerer.ts";
 import { recoveryText } from "../src/recovery.ts";
 
-// The words are the source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** V0.2's domains the row says beside its own, as it binds them (client/index.ts). */
 const words = {
   kernel: domain("kernel"),
   identity: domain("identity"),
@@ -64,7 +55,6 @@ test("the sheet's screen is as kept: one line of what is wrong, the recovery key
       />,
     ),
   );
-  // The sheet is drawn in its own layer at the end of the body (ui-kit's Sheet). React's ids differ from run to run.
   const html = lines(
     (document.querySelector(".ui-sheet") as HTMLElement).outerHTML.replace(
       / (id|for|form|aria-describedby|aria-labelledby)="[^"]*"/g,
@@ -75,15 +65,10 @@ test("the sheet's screen is as kept: one line of what is wrong, the recovery key
   expect(html).toBe(readFileSync(join(import.meta.dirname, "screens", "register.html"), "utf8"));
 });
 
-// ---- through the frame ----
-
-/** The kernel's registration, as far as the sheet uses it. */
 class Registration extends Service {
   state: RegistrationState = "unregistered";
   readonly taken: RecoveryKey[] = [];
-  /** What the directory does with a key: takes it, or does not answer. */
   down = false;
-  /** Holds `register` open until called, to look at the sheet meanwhile. */
   hold: Promise<void> | undefined;
   private readonly home: Context;
   constructor(ctx: Context) {
@@ -108,7 +93,6 @@ class Registration extends Service {
   }
 }
 
-/** The page's frame with the sheet's row on it, as client/index.ts lays it, over the stand-in kernel. */
 async function page(state: RegistrationState = "unregistered"): Promise<{ root: Context; row: Context; kernel: Registration }> {
   const root = new Context();
   await root.plugin(ViewService);
@@ -134,7 +118,6 @@ const sheet = (): HTMLElement | null => document.querySelector(".ui-sheet");
 const button = (text: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll<HTMLButtonElement>(".ui-sheet button")].find((b) => b.textContent === text);
 const field = (): HTMLInputElement => sheet()?.querySelector('input[type="password"]') as HTMLInputElement;
-/** Types into the key's box as a person does: React hears the input event. */
 function type(value: string): void {
   const input = field();
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -143,7 +126,6 @@ function type(value: string): void {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-/** 重新注册: the form is sent, as the button and the Enter key send it. */
 function send(): void {
   const form = sheet()?.querySelector("form") as HTMLFormElement;
   act(() => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
@@ -154,12 +136,10 @@ test("it opens by itself once; after 以后 only a press that needs the identity
   try {
     await vi.waitFor(() => expect(sheet()?.querySelector(".ui-sheet-title")?.textContent).toBe("身份未注册"));
     expect(sheet()?.textContent).toContain("PLC 里没有这个身份，你写的内容暂时发不出去。");
-    // Nothing to send yet.
     expect(button("重新注册")?.disabled).toBe(true);
 
     act(() => button("以后")?.click());
     await vi.waitFor(() => expect(sheet()).toBeNull());
-    // The kernel says the same again (it asks the directory now and then): the page is left alone.
     kernel.set("unknown");
     kernel.set("unregistered");
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -187,7 +167,6 @@ test("a text that is no key, a directory that does not answer, then the key: sai
     send();
     await vi.waitFor(() => expect(sheet()?.querySelector(".ui-field-error")?.textContent).toBe("无法连接到 PLC。这一步需要联网。"));
 
-    // While the directory is asked the sheet says so, and cannot be sent twice or closed.
     kernel.down = false;
     let go!: () => void;
     kernel.hold = new Promise<void>((resolve) => {
@@ -219,7 +198,6 @@ test("registered another way while it is open, the sheet goes; an identity that 
   try {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(sheet()).toBeNull();
-    // A device registering again by itself asks no one.
     fine.kernel.set("registering");
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(sheet()).toBeNull();

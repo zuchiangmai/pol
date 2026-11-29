@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 布告栏's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the app hands its model, registers the app's page under its name in
-// `main`, says what an action throws in the person's words (here English),
-// and stops, its page with it, when the app unloads.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -47,7 +42,6 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("bulletin")).toBe(false);
 

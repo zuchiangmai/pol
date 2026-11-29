@@ -1,11 +1,3 @@
-// Social Layer's own page (pol's: V0.2 gave the app none, and put its parts
-// into 活动, 策展 and 大使馆). A coordinator or a curator sets the group the
-// city sends to, whether sending is on, and which coming events go; the
-// model keeps the records (board.ts) and this only draws, in the person's
-// words. An event's time is in its own zone, followed by the zone when the
-// device's differs, as 活动 writes it. Whether a row is sent is said once,
-// by its switch; titles wrap, never cut.
-
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
@@ -17,7 +9,6 @@ import { clock, dayLabel, wall } from "./lib/ev.ts";
 import "@pol/ui-kit/kiln.css";
 import "./sola.css";
 
-/** Whether a zone is named and Intl knows it: an event's zone is what its host wrote. */
 const zoneOk = (tz: string): boolean => {
   if (!tz) return false;
   try {
@@ -52,9 +43,7 @@ export function SolaPage({
   const served = useBoard((b) => b.served);
   const ready = useCity((c) => c.loaded);
   const city = useCity((c) => (c.did ? c.name : ""));
-  // A closed city (zumind 0184) sends nothing new: its group and its events are shown, and nothing is changed.
   const closed = useCity((c) => c.closed !== undefined);
-  // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "sola")?.title ?? "sola");
   const plain = (
     <PageBar
@@ -96,7 +85,6 @@ export function SolaPage({
   );
 }
 
-/** The group the city sends to, as a closed city keeps it; where the form stood, why it is not there. */
 function Bound({ read, t }: { readonly read: SolaBoardRead; readonly t: T }): ReactNode {
   return (
     <div className="sl-card sl-bind">

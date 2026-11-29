@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// pol: Health's own store (src/client/page-store.ts): the secret and scratch the page keeps itself, independent of
-// pol's data spaces and of who is signed in, and the database key made from them. Every value is invented.
 
 import { cell } from "@pol/app-kit";
 import { describe, expect, it } from "vitest";
@@ -18,7 +15,6 @@ import { spaceScratch } from "../src/client/scratch.ts";
 import { type Sinks, wire } from "../src/client/wire.ts";
 import type { HealthModel } from "../src/model.ts";
 
-/** One Web Lock manager for the tabs of an origin: one holder per name at a time */
 function oneLockManager() {
   const tails = new Map<string, Promise<unknown>>();
   return {
@@ -33,7 +29,6 @@ function oneLockManager() {
   };
 }
 
-/** A slow map, as IndexedDB is: two tabs both read before either writes */
 function slowKv(): Kv & { raw: Map<string, unknown> } {
   const raw = new Map<string, unknown>();
   const kv = mapKv(raw);
@@ -55,7 +50,6 @@ describe("the page's own store", () => {
     const secret = await a.secret();
     expect(secret).toHaveLength(32);
     await a.scratch.set("profile", JSON.stringify({ birth: "1990-05" }));
-    // A new page load: the same store underneath
     const b = createPageStore({ kv });
     expect(await b.fresh()).toBe(false);
     expect(await b.secret()).toEqual(secret);
@@ -77,7 +71,6 @@ describe("the page's own store", () => {
     const b = createPageStore({ kv, locks });
     const [sa, sb] = await Promise.all([a.secret(), b.secret()]);
     expect(sa).toEqual(sb);
-    // one of them made the store, the other found it
     expect([await a.fresh(), await b.fresh()].sort()).toEqual([false, true]);
   });
 
@@ -96,7 +89,6 @@ describe("the page's own store", () => {
     const s = createPageStore({ kv: mapKv() });
     const os = { scratch: spaceScratch(s.scratch), box: boxOf(() => s.secret()) };
     await expect(getDbKey(os, undefined, async () => true)).rejects.toThrow(/dbkey/);
-    // with no database there, it is made, and later found even though the database now exists
     const k = await getDbKey(os, undefined, async () => false);
     expect(await getDbKey(os, undefined, async () => true)).toBe(k);
   });
@@ -138,7 +130,6 @@ describe("wiring Health to its own store", () => {
         store: createPageStore({ kv }),
         clearOld: async () => void cleared++,
       });
-      // the health account is made from the page's store, not pol's
       await w.deps.keys.registeredPk();
       w.stop();
     }

@@ -1,5 +1,3 @@
-// Stacking layers into rows: what each patch does, and what fails loudly.
-
 import { expect, test } from "vitest";
 import { ConfigError, compose, dump, type Layer, parseLayer } from "../src/index.ts";
 

@@ -1,6 +1,3 @@
-// Builds per-event co-occurrence search lines across Archive materials and event details
-// so searching a speaker, talk, slide deck, or post surfaces both the event and its photos.
-
 import type { Material as ArchiveItem, FileMaterial, Happening, Item, Take } from "@pol/app-kit";
 import type { DeckMaterial } from "./units.ts";
 

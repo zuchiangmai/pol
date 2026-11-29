@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// TreeView draws what the kernel's DOM renderer drew (packages/device
-// render.ts, deleted once nothing drew an app's tree with it): the same tags,
-// attributes, classes, roles and tab stops, links' rel, SVG and CSS
-// variables, and the same state in each field. kernel-drew.json is what that
-// renderer drew for each tree here, recorded from it before it went. The
-// trees: the kernel's own test's, and one for each of @pol/app-kit's ui
-// parts. A tree the kernel does not draw is refused with the words the kernel
-// refused it with.
 
 import { ui } from "@pol/app-kit";
 import { RenderError, type View, v } from "@pol/contract/view";
@@ -24,7 +15,6 @@ const fail = (): void => {
   throw new Error("broken");
 };
 
-/** The trees packages/device/test/view.test.ts draws, and a few more of what the kernel takes. */
 const KERNEL: Readonly<Record<string, View>> = {
   "text stays text": v("section", { class: "card" }, v("h2", {}, "体重"), v("p", {}, "<b>72</b> kg"), [1, " ", false, null]),
   "buttons with callbacks": [v("button", { onClick: noop }, "a"), v("button", { onClick: fail }, "b")],
@@ -105,7 +95,6 @@ const KERNEL: Readonly<Record<string, View>> = {
   ),
 };
 
-/** One tree for each part @pol/app-kit's ui builds an app's page from. */
 const KIT: Readonly<Record<keyof typeof ui, View>> = {
   v: ui.v("p", { class: "x" }, "v"),
   icon: ui.icon("i-check"),
@@ -207,10 +196,6 @@ describe("app-kit's ui parts", () => {
   for (const [name, view] of Object.entries(KIT)) test(name, () => sameAs(view, (drew.kit as Record<string, string>)[name]));
 });
 
-// No workshop app's first page is here: 布告栏, 活动 and 广场, which drew one, hand the page a model now, and their
-// interfaces are React plugins (zumind 0160).
-
-/** Trees the kernel does not draw, each for a different reason. */
 const REFUSED: Readonly<Record<string, View>> = {
   "an unlisted tag": { tag: "script" as never, props: {}, children: ["alert(1)"] },
   "an unlisted property": { tag: "div", props: { innerHTML: "<img onerror=x>" } as never, children: [] },

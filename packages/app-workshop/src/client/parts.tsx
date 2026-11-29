@@ -1,7 +1,3 @@
-// What every part of the workshop's page is given (page.tsx, list.tsx,
-// app-page.tsx, perm.tsx, system.tsx, rows.tsx), and the few small parts and
-// hooks they share.
-//
 // The words of `t`: pol-workshop.
 
 import type { AppStatus } from "@pol/apps";

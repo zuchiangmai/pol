@@ -1,6 +1,3 @@
-// The one set of made-up data 健康服务台's screens are drawn with: each screen's HTML is kept in this folder. Times
-// are UTC; the tests that draw these run with TZ=UTC and the source words (zh-Hans).
-
 import type { Board } from "../../src/client/lib/desk.ts";
 import type { DeskSeen } from "../../src/model.ts";
 
@@ -21,7 +18,6 @@ export const BOARD: Board = {
       self: false,
       open: { session: "s-1", device: "bia-1", uid: UID, from: NOW - 600_000, until: NOW + 3 * 3_600_000, code: "180013" },
     },
-    /* pol: a ForceDecks plate held for 75 minutes: red */
     {
       id: "forcedecks-01",
       name: "VALD ForceDecks",
@@ -34,7 +30,6 @@ export const BOARD: Board = {
         lease: { label: "20261124200002 K7Q2", state: "open", since: NOW - 75 * 60_000 },
       },
     },
-    /* pol: a fault while someone is on it: the plates aren't plugged in, the lease still there: red, both said */
     {
       id: "forcedecks-02",
       name: "VALD ForceDecks 2",
@@ -47,7 +42,6 @@ export const BOARD: Board = {
         lease: { label: "20261118085500 M3RX", state: "open", since: NOW - 5 * 60_000 },
       },
     },
-    /* pol: no plates and nobody on it */
     {
       id: "forcedecks-03",
       name: "VALD ForceDecks 3",

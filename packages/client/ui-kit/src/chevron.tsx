@@ -1,5 +1,3 @@
-// The chevron of a page's way back, in its top bar's home button.
-
 import type { ReactNode } from "react";
 
 /** The chevron of a page's way back: `<button type="button" className="home" data-home><Chevron /></button>`. */

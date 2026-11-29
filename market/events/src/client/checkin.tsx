@@ -1,13 +1,3 @@
-/* 签到页（/events/<一场>/checkin，spec #350 的 B7，只给主办）：手机、平板上用，什么时候都能签（负责人 2026-11-06）。一场一两百人也要用得顺（负责人 2026-11-09）：
-   最上面是搜名字和 未签到 / 已签到 / 全部（各带人数，parts.tsx 的 Count），手动签不用先翻过取景框；取景框能收起，收起就关相机，收不收起记在本机（pref 的 cam）。
-   取景框连着扫来的人的门票（界面插件的 lens，同一张码会连着认出好几回，认过的不再管），扫到就显示名字和头像：
-   已报名的直接签，待审批的给「通过并签到」，没报名的给「加入并签到」（直接加的人满了 GUESTS_MAX 就写明，不给），过期（截图）、别场、对不上的、手机时间不准的写原因；
-   本机还没有这个人的记录、门票签名验得过的，照样给这几样，签成手动（核不了钥匙是不是他的，折叠里也核不了）；
-   扫到以后等主办点了才签、门票已过一分钟的，写明原因，手动签到要另点一下；
-   下面是名单：按名字或账号开头搜，手动签到、撤销（先问一句，行会挪动，点错一下不该就撤）。同名的在名字后面跟账号前 8 位。
-   没带门票、名单上也搜不到的：从直接加人那张纸的同一群人（k.walkIns）里列对得上的，按名字排、最多 WALK_MAX 个，各一个「加入并签到」。
-   签到同时签徽章凭证（模型的 checkIn）。
-   取消了的只写活动已取消；数字都取自活动折叠的 people */
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type CheckHow, GUESTS_MAX, type Person } from "../model.ts";
@@ -16,10 +6,8 @@ import { type T, walkIns } from "./kit.ts";
 import { Box, Count, Mark } from "./parts.tsx";
 
 type How = CheckHow;
-/* 扫到一张码的结果：谁、好坏（ok 签上了、bad 没签、ask 等主办点一下）、写什么、要点的那个按钮 */
 type Got = { readonly who: string; readonly tone: "ok" | "bad" | "ask"; readonly msg: string; readonly act?: readonly [string, How] };
 
-/* 门票不算的原因（app-kit/ticket.ts 的 TicketWhy；别城的门票也是别场活动的。unknown 是 V0.2 的：本机还没有这个人的记录，pol 不会给） */
 const WHY = (t: T): Readonly<Record<string, string>> => ({
   bad: t("这不是门票，或者门票被改过"),
   city: t("这是别场活动的门票"),
@@ -35,10 +23,8 @@ const FILTERS = (t: T): [string, string][] => [
   ["done", t("已签到", { $ctx: "签到页的筛选：已经签了到的人" })],
   ["all", t("全部")],
 ];
-/* 名单上搜不到时列几个现场加入的候选 */
 const WALK_MAX = 30;
 
-/* 签到不限时段，取消了的不开 */
 export function CheckinPage(props: PageProps): ReactNode {
   const { t } = props.k;
   if (props.m !== "cancelled") return <Door {...props} />;
@@ -54,11 +40,9 @@ function Door({ k, e, run }: PageProps): ReactNode {
   const [q, setQ] = useState("");
   const [f, setF] = useState("todo");
   const [got, setGot] = useState<Got | null>(null);
-  /* 取景框开着没有（本机记着）；要撤销签到的那个人（先问一句） */
   const [cam, setCam] = useState(k.pref.cam !== "off");
   const [undo, setUndo] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  /* 认过的码不再管；处理着一张时别的先不管 */
   const seen = useRef(new Set<string>()),
     busy = useRef(false);
   const sign = async (who: string, how: How): Promise<Got> => {
@@ -70,7 +54,6 @@ function Door({ k, e, run }: PageProps): ReactNode {
         msg: how.ok ? t("已通过并签到") : how.add ? t("已加入并签到") : t("已签到", { $ctx: "签到页：刚给这个人签了到" }),
       };
     } catch (x) {
-      /* 门票等得过了一分钟（index.js 的 checkIn 不附过期的门票）：写明，手动签到由主办另点 */
       if ((x as { stale?: boolean }).stale) {
         const { ticket: _, ...manual } = how;
         return { who, tone: "ask", msg: (x as Error).message, act: [t("手动签到"), manual] };
@@ -123,11 +106,9 @@ function Door({ k, e, run }: PageProps): ReactNode {
     .filter((p) => (f === "todo" ? p.status === "going" : f === "done" ? p.status === "checked" : true))
     .filter((p) => matches(p.who))
     .sort((a, b) => byName(a.who, b.who));
-  /* 名单上谁都对不上：现场加入的候选；直接加的人满了就不列 */
   const none = !!want && !all.some((p) => matches(p.who)),
     full = e.guests.length >= GUESTS_MAX;
   const walk = none && !full ? walkIns(k, e).filter(matches).sort(byName).slice(0, WALK_MAX) : [];
-  /* 列出来的人里同名的，名字后面跟账号前 8 位 */
   const twins = new Map<string, number>();
   for (const who of [...list.map((p) => p.who), ...walk]) twins.set(k.nameOf(who), (twins.get(k.nameOf(who)) || 0) + 1);
   const named = (who: string): ReactNode => (

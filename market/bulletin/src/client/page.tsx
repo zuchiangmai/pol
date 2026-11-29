@@ -1,16 +1,3 @@
-// 布告栏's page: three counts and today's events at the top, the open residency
-// programmes, and below them the coordinators' notices, one sheet each,
-// newest first. A coordinator also has a box to write in and a 撤回 on each
-// sheet, asked once more before it is done. One thing is pol's: a notice the
-// city has not kept yet says so on its sheet (Unsent). A day with no notice
-// yet has no 今日告示 count, and one nobody joined on has no 今日入城: a 0
-// there says nothing. An event's time is in its own zone, followed by the
-// zone when the device's differs (time.ts).
-//
-// Every component here is given props and nothing else: the board as a hook
-// (useBoard), the standard kit (useCity, useApps, useName, toast), the two
-// actions, and `t` for 布告栏's words.
-
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
@@ -48,7 +35,6 @@ export function BulletinPage({
   const city = useBoard((b) => b.city);
   const boardLoaded = useBoard((b) => b.loaded !== false);
   const ready = useCity((c) => c.loaded);
-  // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "bulletin")?.title ?? "bulletin");
   const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-heroes", color: "green" } } }, { fallback: plain });
@@ -95,7 +81,6 @@ function BoardPart({
 }: Parts & { readonly city: BoardCity }): ReactNode {
   const day = useBoard((b) => b.today);
   const list = useBoard((b) => b.notices);
-  // A closed city (zumind 0184) can be viewed and not changed: no box to write in, no 撤回, no asking to join a programme.
   const closed = useCity((c) => c.closed !== undefined);
   const can = useBoard((b) => b.can) && !closed;
   const progs = useBoard((b) => b.programs);
@@ -173,7 +158,6 @@ function Programs({
   );
 }
 
-/** One programme's few facts: when it runs, when asking closes, how many places are left. */
 const factsOf = (p: BoardProgram, t: T): string =>
   [
     p.from && p.to ? fmt.dateRange(p.from, p.to) : p.from ? fmt.date(p.from) : "",

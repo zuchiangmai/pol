@@ -1,15 +1,3 @@
-// How 花园's screens are kept: the HTML a box holds, in one canonical form,
-// so that the view that came with pol (drawn partly with innerHTML from
-// template strings) and the page rewritten after DeepSeek Harness (drawn by
-// React) can be held to the same text. The form changes nothing a person sees:
-//
-// - adjacent text is one text (React may give a sentence and the space after it as two);
-// - the line breaks and indents between tags in V0.2's templates go: each sits between the children of a flex row, a
-//   grid or a block, where it draws nothing;
-// - each element's attributes are in the order of their names: React sets them in the order of its props.
-//
-// Then each tag starts a line, as the other apps' kept screens do.
-
 const ELEMENT = 1;
 const TEXT = 3;
 

@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// What the person had stays through a redraw: the focus, the caret, how far
-// a part was scrolled, and the page a pager is on. TreeView keeps the
-// elements, and with them the focus and the scroll, and puts in by hand what
-// React would not (a field's value, a pager's page). These tests ran against
-// the kernel's DOM renderer too until it was deleted, which built new elements
-// and carried these over by position; what only TreeView does is said in its
-// own tests.
 
 import { type View, v } from "@pol/contract/view";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -31,7 +23,6 @@ const typeInto = (field: HTMLInputElement, text: string): void => {
   field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: false }));
 };
 
-/** A page that follows a draft: a count above the field, and the field with what the app holds. */
 function draft(): { text: string; tree: () => View } {
   const state = {
     text: "abc",
@@ -79,12 +70,10 @@ describe.each(RENDERERS)("$name", (renderer) => {
     let again = one<HTMLInputElement>(p.box, "input");
     expect([again.value, again.selectionStart, again.selectionEnd]).toEqual(["ABC", 1, 1]);
 
-    // Sent: the app clears its draft.
     app.text = "";
     await p.redraw();
     expect(one<HTMLInputElement>(p.box, "input").value).toBe("");
 
-    // Typed into a field whose app keeps nothing: the next redraw shows the app's value again.
     const fixed = await renderer.open(() => v("input", { class: "fixed", value: "zuzalu.ink/i/abc", onInput: () => {} }));
     again = one<HTMLInputElement>(fixed.box, "input");
     await fixed.act(() => typeInto(again, "zuzalu.ink/i/abcX"));
@@ -152,15 +141,12 @@ describe.each(RENDERERS)("$name", (renderer) => {
     expect(book().scrollLeft).toBe(2 * PAGE);
     expect(book().tabIndex).toBe(0);
 
-    // Drawn again for something else: it stays, and the app hears nothing.
     await p.redraw();
     expect(book().scrollLeft).toBe(2 * PAGE);
 
-    // The person scrolls back a page by hand; once the scrolling rests, the app hears where it is, and it stays there.
     await p.act(async () => {
       book().dispatchEvent(new Event("pointerdown", { bubbles: true }));
       book().scrollLeft = PAGE;
-      // While the person's move is under way, a redraw does not pull the pager back to the app's page.
       await p.redraw();
       expect(book().scrollLeft).toBe(PAGE);
       book().dispatchEvent(new Event("scroll"));
@@ -169,12 +155,10 @@ describe.each(RENDERERS)("$name", (renderer) => {
     expect(app.heard).toEqual([[1, 1]]);
     expect(book().scrollLeft).toBe(PAGE);
 
-    // A moment later the app asks for the fourth page.
     clock.now += 1000;
     await p.act(() => one<HTMLButtonElement>(p.box, "button").click());
     expect(book().scrollLeft).toBe(3 * PAGE);
 
-    // The arrow keys turn a page; the app hears it.
     await p.act(async () => {
       const event = new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true });
       book().dispatchEvent(event);
@@ -203,7 +187,6 @@ describe("TreeView only", () => {
       field.value = "abni";
       field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
     });
-    // A record arrives and the app is drawn again, still holding "ab".
     await p.redraw();
     expect(one(p.box, "input")).toBe(field);
     expect(field.value).toBe("abni");
@@ -215,7 +198,6 @@ describe("TreeView only", () => {
     await p.redraw();
     expect([app.text, field.value, one(p.box, "span").textContent]).toEqual(["ab你", "ab你", "3"]);
 
-    // The app changes its mind while a composition is under way (it clears the draft): the field shows that.
     await p.act(() => {
       field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
       field.value = "ab你h";
@@ -241,13 +223,8 @@ describe("TreeView only", () => {
   });
 });
 
-/** How wide a page of the book is, and the book. */
 const PAGE = 100;
 
-/**
- * happy-dom lays nothing out: here the book is one page wide and its pages lie side by side, moved by how far it is
- * scrolled; scrolling a page into view, or the book by an amount, scrolls it.
- */
 function layOutBook(): void {
   const bookOf = (el: Element): HTMLElement | undefined =>
     el.classList.contains("book") ? (el as HTMLElement) : el.parentElement?.classList.contains("book") ? el.parentElement : undefined;

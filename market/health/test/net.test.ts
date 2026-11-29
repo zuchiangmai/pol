@@ -1,5 +1,3 @@
-// Every call health makes goes to the health backend (lib/net.ts). Every call here is a stand-in fetch; nothing leaves the test.
-
 import { HEALTH_BACKEND } from "@pol/health-kit/backend";
 import { afterEach, expect, test, vi } from "vitest";
 import { PROD } from "../src/client/lib/health/config.ts";
@@ -28,7 +26,6 @@ test("calls go to the backend with their path and query, as V0.2's did", async (
 
 test("with no backend configured every call says so", async () => {
   const none = backendNet({ VITE_HEALTH_BACKEND: "not a url" });
-  // An unreadable override falls back to PROD, as config.ts does; a build with neither has no backend.
   expect(none.base).toBe(PROD?.base);
   await expect(backendNet({}).fetch("x"))
     .resolves.toBeDefined()

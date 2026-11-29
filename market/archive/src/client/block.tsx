@@ -1,15 +1,3 @@
-/* A block's page (decided 2026-11-26): on the left the block itself with its own action (a picture; a link and
-   「打开」; a recording and its player; a document and 「下载」; a text), on the right a column, top to bottom: its name
-   and caption; 「添加到…」 (a recording's 「生成纪要」 after it) with the 「…」 menu at the end (公开, 隐藏, 不公开,
-   删除…); the facts (分享者, 活动, 添加于, 来源); 所用素材; 所在专题; comments. All of it drawn open, nothing folds. An
-   event is an attribute of a block (zumind 0174): 活动 names the event it came from, then those it was placed into
-   later; 所在专题 lists topics only.
-   Opened inside an event or a topic: on a wide screen a layer over that page (layer.tsx draws its top line), on a phone
-   a page of its own whose column starts with that page's name and 上一件、下一件; opened on its own, a page whose
-   column starts with the first place it is in.
-   录音：几段文件接着播；波形上是标的重点（红旗）；下面是转写稿，点一句就跳到那一秒。
-   文件（#163，上传的 PDF、PPTX）：顶上一行格式、大小、页数和「下载」，下面一页一屏往下排，滚到才画。 */
-
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -30,17 +18,14 @@ import { docLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
 
-/* 文字素材行内改的上限：添加时不限长，一场讲座的转录稿就有几万字。上限太小，改一个字就会被截断再自动存上 */
 const TEXT_MAX = 200000;
-/* 侧栏、一个人的页面上，频道的颜色跟它是哪一种、谁能放 */
 export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.kind);
 /** Whether the design assistant may make minutes for a place: it is on for the person, or its city says it is not. */
 export type MinutesOk = (chanId: string) => boolean;
 
 /** The name the page writes for a block's sharer. */
 export const sharerName = (s: Block["sharer"], names: Names): string => ("by" in s ? names.of(s.by) : s.who || "");
-/** Who may be picked as a block's sharer: the person, its author and the residents of its cities; by name. */
-export function peopleOf(w: Archive, b: Block, names: Names): { id: string; name: string }[] {
+function peopleOf(w: Archive, b: Block, names: Names): { id: string; name: string }[] {
   const ids = [...new Set([w.me, b.by, ...(b.inCity ? w.residents : [])].filter((id) => id !== ""))];
   return named(ids, w.me, names);
 }
@@ -69,7 +54,6 @@ export function Pager({
   if (at < 0 || total < 2) return null;
   return (
     <span className="ar-pager">
-      {/* Each button has a class: the shell draws a button with none as its own accent button (ui-layout base.css) */}
       <button
         type="button"
         className="pv"
@@ -93,7 +77,6 @@ export function Pager({
   );
 }
 
-/** The events a block is in: the one it came from (its own record's), then those it was placed into later. */
 function eventsOf(w: Archive, b: Block): Chan[] {
   const origin = b.event !== undefined ? w.chans.get(b.event) : undefined;
   const first = origin?.kind === "event" ? [origin] : [];
@@ -101,21 +84,17 @@ function eventsOf(w: Archive, b: Block): Chan[] {
   return [...first, ...later];
 }
 
-/** The topics a block is collected in: 所在专题 lists these, events are in 信息's 活动. */
 const topicsOf = (w: Archive, b: Block): Chan[] => b.in.map((x) => w.chans.get(x.chan)).filter((c): c is Chan => !!c && c.kind !== "event");
 
-export interface BlockProps {
+interface BlockProps {
   readonly w: Archive;
   readonly id: string;
-  /** The channel it was opened from; "" when opened on its own. */
   readonly inChan: string;
-  /** Drawn in a layer over that channel's page (layer.tsx), which draws the line at the top itself. */
   readonly layered: boolean;
   readonly names: Names;
   readonly back: () => void;
   readonly ask: Ask;
   readonly minutesOk: MinutesOk;
-  /** The city has closed: its author no longer edits it, nothing is added from it, and the page says why. */
   readonly closed: boolean;
   readonly face: Pick<
     ArchiveFace,
@@ -132,8 +111,6 @@ const said = (x: unknown): string => (x instanceof Error ? x.message : String(x)
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
   const unsaidText = face.useStore((s) => s.unsaid[id] ?? "");
-  /* The channel it is looked at in: 上一件 and 下一件 (or the arrow keys) go through its wall in the wall's order, each
-     step in place of the last one in history, so that 返回 or 关闭 after any number of steps is one step to the page */
   const ctx = inChan ? w.chans.get(inChan) : undefined;
   const seq = seqOf(w, ctx);
   const at = seq.indexOf(id);
@@ -155,8 +132,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       }),
     [face],
   );
-  /* 早先放的链接还没有那一页的卡片：作者打开时补一次。
-     钩子都放在下面几个提前返回之前：素材被删、还没取到时少调一个钩子，React 会把整个应用画成「页面无法显示」 */
   const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see && !closed ? b.id : "";
   const takeId = b && b.kind === "audio" && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
   useEffect(() => {
@@ -188,7 +163,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       return said(x);
     }
   };
-  /* 分享者（#515）：居民点了去他的档案馆页面，写的名字带链接的点了打开链接；作者和协调者名字旁边多一个「编辑」，挑城里的人或者写一个名字 */
   const sharer = (
     <span className="ar-sharer-v">
       <SharerName s={b.sharer} name={sharerName(b.sharer, names)} />
@@ -213,7 +187,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const lp = b.kind === "link" ? linkParts(b) : null;
   const content =
     b.kind === "image" ? (
-      /* With no picture to draw (its file not to be had here), the kind's icon on the soft ground */
       <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
     ) : b.kind === "link" && lp ? (
       <div className={`ar-link big${b.pic ? " pic" : ""}`}>
@@ -248,13 +221,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : (
       <div className="ar-text big">{b.body}</div>
     );
-  /* 在哪个频道里：侧栏顶上一行小字。从频道点进来的就是那个频道；直接打开的，是它所在的第一个 */
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
-  /* 录音做成纪要放进哪个频道：活动的那个，没有就是第一个；设计助手用那个频道所在的城 */
   const minutesIn = (b.in.find((x) => w.chans.get(x.chan)?.kind === "event") || b.in[0])?.chan;
-  /* 「…」: 公开, 隐藏, 不公开 and 删除…, each to those who may (may.open, may.hide, may.mine, may.drop; a private block
-     is opened again only by its author, and not hidden); the way the block stands now is checked, and choosing it again
-     writes nothing */
   const now: ArcMarkTo = b.private ? "mine" : b.state === "hide" ? "hide" : "open";
   const markItem = (what: ArcMarkTo, label: string): MenuItem => ({
     label,
@@ -276,8 +244,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         onSelect: () => ask({ kind: "drop", id: b.id, after: back }),
       });
   }
-  /* 活动: the event it came from first, those it was placed into later after it; each its name (a link to its page in
-     the archive) and its day in the event's own zone */
   const events = eventsOf(w, b);
   const topics = topicsOf(w, b);
   return (
@@ -444,8 +410,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   );
 }
 
-/* Before an item of 「…」: a check on the way the block stands now (said as 当前 to a screen reader), an empty space as
-   wide before the others, so the words line up */
 function Tick({ on, t }: { readonly on: boolean; readonly t: T }): ReactNode {
   if (!on) return <span className="ar-tick" aria-hidden="true" />;
   return (
@@ -456,10 +420,6 @@ function Tick({ on, t }: { readonly on: boolean; readonly t: T }): ReactNode {
   );
 }
 
-/* ---------- 录音 ---------- */
-/* 素材页：几段文件接着播；波形上是标的重点（红旗）；下面是转写稿，点一句就跳到那一秒。
-   pol keeps no speaker names, no fixes and no translations by sentence: the recorder's names and lines are drawn as
-   V0.2 drew them for the recorder, and change nothing. */
 function Player({
   b,
   w,
@@ -482,7 +442,6 @@ function Player({
   const [rate, setRate] = useState(1);
   const shown = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const url = useFile(shown?.file ?? "", shown?.mime || "application/octet-stream");
-  /* pol: whether no one has the part's file (a file V0.2 did not keep) */
   const [missing, setMissing] = useState(false);
   useEffect(() => {
     setMissing(false);
@@ -500,8 +459,6 @@ function Player({
       gone = true;
     };
   }, [face, shown?.file, shown?.mime]);
-  /* 从搜索结果里点的一句（地址上的 ?t=秒，不签名、不进记录）：停在那一句（对准、标出来、滚到眼前），不自己放。
-     录音的记录还没到时等它到了再对准，只对准一次 */
   const want = useRef(face.at() * 1000 || 0);
   const jump = useRef(0);
   const onLine = useRef<HTMLLIElement | null>(null);
@@ -512,7 +469,6 @@ function Player({
     if (!tp || !ms) return;
     want.current = 0;
     setCur(ms);
-    /* 文件还没到这台设备上（没有段）也标出那一句；有段的把播放器对准它 */
     const L = locate(tp, ms);
     if (L) {
       after.current = { at: L.at, play: false };
@@ -524,7 +480,6 @@ function Player({
     }
     jump.current = ms;
   }, [tp]);
-  /* 标出来的那一句画好以后滚到眼前（只滚一次） */
   useEffect(() => {
     const el = jump.current && cur === jump.current ? onLine.current : null;
     if (el) {
@@ -669,8 +624,6 @@ function Player({
           ))}
         </ol>
       ) : null}
-      {/* Captions translated while recording (字幕译成): the translation under the transcript, drawn open, a few minutes
-          a paragraph, each at the last sentence of its minutes */}
       {tp.trText.length && !tp.langs.has(tp.tr) ? (
         <div className="ar-trs">
           <h3 className="ar-side-h">{t("译文 · {lang}", { lang: fmt.language(tp.tr, lang()) })}</h3>
@@ -688,7 +641,6 @@ function Player({
   );
 }
 
-/* 一页：宽度跟着框走（ResizeObserver），滚到附近才画（IntersectionObserver）。能点的是一个按钮，点了从这一页开始放 */
 const pageName = (n: number, t: T): string => (n ? t("第 {n} 页", { n }) : t("无幻灯片"));
 function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
@@ -753,7 +705,6 @@ function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number
   );
 }
 
-/* 文件素材（#163，上传的 PDF、PPTX）：顶上一行格式、大小、页数和「下载」，下面一页一屏往下排，滚到才画 */
 const sizeOf = (n: number): string =>
   n >= 1048576 ? `${fmt.number(Math.round(n / 104857.6) / 10)} MB` : `${fmt.number(Math.max(1, Math.round(n / 1024)))} KB`;
 function FileRead({
@@ -797,7 +748,6 @@ function FileRead({
       opened?.close();
     };
   }, [fileId, face]);
-  /* pol: the file's address on this device, by its CID */
   const href = useFile(f?.file ?? "", f?.type || "application/octet-stream");
   if (!f) return null;
   const n = d ? d.count : b.pages;

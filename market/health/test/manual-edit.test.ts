@@ -1,6 +1,3 @@
-// pol: an entry the person made by hand, changed or deleted from the board (lib/health/db/manual.ts editManual and
-// removeManual, through db/handlers.ts), on node:sqlite. Every value is invented.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +29,6 @@ const enter = (h: H, value: number, ms = AT, unit = "kg") =>
   h.enterManual({ entries: [{ metric: WEIGHT, value, unit, at: { ms, tz_min: TZ } }] });
 const entry = (value: number, ms = AT, unit = "kg") => ({ metric: WEIGHT, value, unit, at: { ms, tz_min: TZ } });
 const key = (start_ms = AT) => ({ code: WEIGHT, start_ms });
-/** Every weight the board can see, oldest first. */
 const weights = (db: NodeDb) =>
   db
     .all<{ start_ms: number; value: number }>(
@@ -71,7 +67,6 @@ describe("an entry made by hand", () => {
     expect(weights(db)).toEqual([[AT - 24 * HOUR, 70]]);
     expect(h.latest().find((r) => r.code === WEIGHT)?.value).toBe(70);
 
-    // The backup still holds the entry; the import that brought it is erased here, and stays so.
     db.exec("ATTACH DATABASE ? AS plain", [backup]);
     try {
       mergeAttached(db, "plain", { now: AT + 2 * HOUR });

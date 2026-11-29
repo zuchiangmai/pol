@@ -1,16 +1,3 @@
-// 花园: a person's own site, made of their signed records written to the city.
-//
-//   site/card   by its owner; key "card": a name, a bio, a few links, an avatar
-//   site/page   by its owner; key: the page's id (a-z, 0-9); its blocks and a plain text
-//   site/index  by its owner; key "site": one published version, naming its pages
-//   garden/name by anyone, visitor or resident (zumind 0161); key: the name they take. The city's host decides
-//               who holds a name; with one, the site is at /@name.
-//
-// There is no office here: a site is whatever its owner signed, so a card or
-// a page is read only under the DID that signed it. The app hands the page
-// its model (model.ts, site.ts); its interface plugin (client/) draws the
-// editor at /garden and a visitor's page at /@name.
-
 import type { Grants } from "@pol/app-kit";
 import { PAGE_SERVICES } from "@pol/app-kit";
 import { filesOf } from "./files.ts";

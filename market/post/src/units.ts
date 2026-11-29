@@ -1,7 +1,3 @@
-// Pure order-invariant projection unit for `@pol-market/post`: folds public
-// `post/note` records signed to the city into `PublishedNote` items sorted newest
-// first. Verified with `checkUnit` in tests.
-
 import {
   blobSchema,
   EMPTY_PATHS,
@@ -33,12 +29,11 @@ const ReceiptBody = s.object({
   platform: s.oneOf("bsky", "farcaster", "x", "ins"),
   id: s.string(300),
   url: s.string(2000),
-  /** The account it went out from (optional; notes written before accounts have neither). */
   handle: s.optional(s.string(200)),
   owner: s.optional(s.oneOf("me", "city")),
 });
 
-export const NoteBody = s.object({
+const NoteBody = s.object({
   text: s.optional(s.string(20_000)),
   segments: s.array(s.string(5000), 25),
   media: s.optional(s.array(MediaItemBody, 20)),
@@ -47,7 +42,7 @@ export const NoteBody = s.object({
   from: s.optional(s.array(s.string(600), 40)),
 });
 
-export type NoteRecord = Infer<typeof NoteBody>;
+type NoteRecord = Infer<typeof NoteBody>;
 export const Notes = record("post/note", NoteBody);
 
 function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
@@ -103,8 +98,7 @@ export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly Pu
   };
 }
 
-/** Whether an author's `post/note` at a key is there now or was taken down. */
-export type NoteKeyState = "live" | "removed";
+type NoteKeyState = "live" | "removed";
 
 /**
  * Pure order-invariant fold over every `post/note` version in `city`, removals included: which keys each author

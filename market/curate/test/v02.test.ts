@@ -1,7 +1,3 @@
-// The events the city keeps from V0.2 (kinds/v02.ts) in 策展: as V0.2 left
-// them, listed, with no review or host change, while curators/coordinators
-// can still delete (ev/trash) and restore them.
-
 import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as curate from "../src/index.ts";
@@ -50,7 +46,6 @@ test("an archived event shows as V0.2 listed it: no review or host change, but c
   await expect(model.decline([e], "不行")).rejects.toThrow("旧版");
   await expect(model.setHosts(e, [CURATOR])).rejects.toThrow("旧版");
   expect(device.records("ev/review")).toEqual([]);
-  // Deleting an archived V0.2 event works locally even when offline, and restoring brings it back.
   device.online(false);
   expect(await model.bin(e, true)).toBe(true);
   expect(model.sources.curate.getSnapshot().world.get(OLD)?.trash?.by).toBe(CURATOR);
@@ -64,6 +59,5 @@ test("an archived event shows as V0.2 listed it: no review or host change, but c
   if (!trashed) return;
   expect(await model.bin(trashed, false)).toBe(true);
   expect(model.sources.curate.getSnapshot().world.get(OLD)?.trash).toBeNull();
-  // Of what the city keeps from V0.2, 策展 asks for the events' class alone (the usual places are of it).
   expect(readingsAsked(device, CITY)).toEqual(["ev/*"]);
 });

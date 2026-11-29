@@ -1,14 +1,3 @@
-// 大使馆's interface plugin, as DeepSeek Harness writes one: it injects the
-// slot registry and the model the door provides for the app, and registers
-// the app's page under its name in `main`, declaring the two places it leaves
-// for other apps (model.ts EmbassyPlaces). What touches the browser is here,
-// not in a component (dsh's interface adapter; zumind 0160): what people are
-// called and whether the browser is online, as sources; the page's public
-// address, sharing and copying a link, saving the residents as a file, making
-// the city's logo small, V0.2's viewfinder for scanning, opening a scanned
-// link, the page's keys. When the app unloads, the model goes, this plugin
-// stops, and the page and its places with it.
-
 import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
@@ -24,7 +13,6 @@ import { embassyStore } from "./store.ts";
 
 export const inject = ["slots", "model.embassy"];
 
-/** The places the page declares as it registers: each a list on the root's scope. */
 const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; readonly scope: "root" } } = {
   "embassy.today": { kind: "list", scope: "root" },
   "embassy.apps": { kind: "list", scope: "root" },
@@ -32,7 +20,6 @@ const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; re
 
 export function apply(ctx: Context): void {
   const model = ctx["model.embassy"];
-  // What an action throws is in source words (app-kit refusal); it reaches the page in the person's.
   const actions = withSaid(
     {
       invite: model.invite,
@@ -57,8 +44,6 @@ export function apply(ctx: Context): void {
       rename: model.rename,
       rekey: model.rekey,
       visa: model.visa,
-      // The logo is kept as a square PNG, so that it is also the site's icon (zumind 0180). A picture the browser
-      // cannot read is said in the person's words too.
       shrink: (file: File): Promise<string> => squareLogo(file),
     },
     "embassy",
@@ -127,9 +112,7 @@ export function apply(ctx: Context): void {
     async share(title, url) {
       try {
         await navigator.share({ title, url });
-      } catch {
-        /* cancelled */
-      }
+      } catch {}
     },
     async copy(text) {
       try {

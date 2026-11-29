@@ -1,10 +1,3 @@
-// Noise reduction on this device, for `@pol-market/podcast`'s interface plugin. The model (DeepFilterNet3 in
-// WebAssembly, about 34 MB, 11 to 13 MB over the wire) is fetched in the background as soon as 播客 is on this
-// device, and the page's service worker keeps it there (`ON_DEMAND` in apps/web/public/sw.js): every later use
-// loads it from the device, with or without a network. Each voice track is then cleaned in a worker, one at a time,
-// when an episode asks for it, and kept on this device only (Cache Storage): it is made from the track, so it is
-// never sent anywhere and can always be made again.
-
 import wasmUrl from "@lofcz/deepfilternet-web/df_bg.wasm?url";
 import { cell, type Source } from "@pol/app-kit";
 import type { Denoise } from "../model.ts";
@@ -12,8 +5,7 @@ import { encodeWav, resampleMono } from "./audio.ts";
 import { decodeSound } from "./media.ts";
 import type { NoiseReply, NoiseRequest } from "./noise.worker.ts";
 
-/** The rate DeepFilterNet3 works at; a cleaned track is kept at it. */
-export const NOISE_RATE = 48_000;
+const NOISE_RATE = 48_000;
 /** How far each level pushes the noise down at most, in dB: 轻 leaves some room, 标准 takes it all. */
 export const ATTENUATION: Readonly<Record<Exclude<Denoise, "off">, number>> = { light: 12, standard: 100 };
 /**
@@ -32,8 +24,8 @@ export function aligned(out: Float32Array, delay: number = NOISE_DELAY): Float32
 
 const STORE = "pol-podcast-noise-v1";
 
-export type ModelState = "missing" | "loading" | "ready" | "failed";
-export type TrackState = "waiting" | "working" | "done" | "failed";
+type ModelState = "missing" | "loading" | "ready" | "failed";
+type TrackState = "waiting" | "working" | "done" | "failed";
 
 export interface NoiseState {
   readonly model: { readonly state: ModelState; readonly share: number };
@@ -59,7 +51,6 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
   const store = (): Promise<Cache | undefined> =>
     typeof caches === "undefined" ? Promise.resolve(undefined) : caches.open(STORE).catch(() => undefined);
 
-  /** Fetches the model once; the service worker keeps what was fetched. True once it is on this device. */
   const fetchModel = (): Promise<boolean> => {
     if (modelFetch) return modelFetch;
     modelFetch = (async () => {
@@ -133,7 +124,6 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
   return {
     state: state as Source<NoiseState>,
     fetchModel,
-    /** Marks what is already cleaned on this device, and queues the rest of these tracks at this level. */
     async prepare(cids: readonly string[], level: Denoise): Promise<void> {
       if (level === "off") return;
       const cache = await store();
@@ -149,12 +139,10 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
         queue = queue.then(() => process(cid, level));
       }
     },
-    /** A cleaned track at this level, if this device has made it. */
     async cleaned(cid: string, level: Exclude<Denoise, "off">): Promise<Uint8Array | undefined> {
       const res = await (await store())?.match(stored(noiseKey(cid, level)));
       return res ? new Uint8Array(await res.arrayBuffer()) : undefined;
     },
-    /** True once a track is cleaned at this level on this device. */
     done: (cid: string, level: Denoise): boolean =>
       level !== "off" && state.getSnapshot().tracks.get(noiseKey(cid, level))?.state === "done",
     dispose(): void {

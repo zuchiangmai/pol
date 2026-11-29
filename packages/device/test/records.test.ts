@@ -1,8 +1,3 @@
-// The record store by itself, with no host and no sync (ARCHITECTURE.md
-// "Kernel and default plugins": device-store): it answers from what the device holds, by the rules
-// of specs/record.md for which record a path refers to, and it keeps only
-// records that check.
-
 import { recordCid } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ALICE, alice, BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
@@ -63,7 +58,6 @@ test("a record from elsewhere is kept only if it checks; its body only if it is 
   expect(await store.accept(good.header, { text: "bob's" })).toBe("held");
   expect((await store.query({ by: BOB, type: NOTE }))[0]?.body).toEqual({ text: "bob's" });
 
-  // Signed by Bob's key in Alice's name: the signature is good, the key is not hers.
   const forged = await make(bob, { by: ALICE, type: NOTE, key: "y", at: T }, { text: "not alice's" });
   expect(await store.accept(forged.header, { text: "not alice's" })).toBe("bad");
   expect(store.has(recordCid(forged.header).toString())).toBe(false);
@@ -74,13 +68,11 @@ test("a record from elsewhere is kept only if it checks; its body only if it is 
 
 test("an update lists what it replaces in `prev` and comes after it, whatever the clock says; a removal lists what it removes", async () => {
   const first = await write("a", "first", T);
-  // The same instant on the clock: the second record still comes after the first, and follows it.
   const second = await write("a", "second", T);
   expect(second.prev.map(String)).toEqual([recordCid(first).toString()]);
   expect(Number(second.at)).toBe(T + 1);
   expect((await r.device.store.query({ type: NOTE, key: "a" })).map((h) => h.body?.text)).toEqual(["second"]);
 
-  // A record at another path, signed by the same key, comes after everything that key signed before.
   const other = await write("b", "other", T - 1000);
   expect(Number(other.at)).toBe(T + 2);
   expect(other.prev).toEqual([]);
@@ -97,10 +89,8 @@ test("two records written at one path without knowing each other are both listed
   const there = await make(bob, { by: BOB, type: NOTE, key: "x", at: T + 1 }, { text: "on another" });
   await store.accept(here.header, here.body as { text: string });
   await store.accept(there.header, there.body as { text: string });
-  // Concurrent: the path refers to the one with the greater `at`.
   expect((await store.query({ by: BOB, type: NOTE })).map((h) => h.body?.text)).toEqual(["on another"]);
 
-  // Alice's device knows both of her own concurrent records and lists both when she writes again.
   const one = await make(alice, { by: ALICE, type: NOTE, key: "x", at: T }, { text: "one" });
   const two = await make(alice, { by: ALICE, type: NOTE, key: "x", at: T + 1 }, { text: "two" });
   await store.accept(one.header, one.body as { text: string });
@@ -118,7 +108,6 @@ test("a record from more than five minutes ahead is kept and compared, but answe
   expect(await store.accept(early.header, { text: "from the future" })).toBe("kept");
   expect((await store.query({ by: BOB, type: NOTE })).map((h) => h.body?.text)).toEqual(["now"]);
   expect(await store.query({ by: BOB, type: NOTE, all: true })).toHaveLength(1);
-  // It is held, so it is part of the set this device compares with a host.
   expect(await store.items({ by: BOB, type: NOTE })).toHaveLength(2);
 });
 

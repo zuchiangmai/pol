@@ -1,27 +1,3 @@
-// Test people and test data for the preview's city (deploy/polis.exe.xyz/README.md "测试数据"), so that whoever
-// checks a change by hand after a deploy has every standing to sign in as: a coordinator, a curator, a host with
-// events, someone who signed up, someone waiting to be let into the city, a visitor. A person runs it once, from a
-// laptop; no deploy and no workflow does. It is a client only: it talks to the directory and to the city's host over
-// the same HTTP a device uses, and what it writes is ordinary signed records, which stay through every deploy.
-//
-//   node scripts/preview-seed.ts identities <file>
-//       makes the six test identities (signing key, recovery key, did:zu genesis; nothing is sent anywhere) and
-//       writes them to <file>, readable by its owner only. A file that is there already is kept and read. Prints
-//       the coordinator's DID: the city makes it coordinator only when its config lists it in `appoint`.
-//   node scripts/preview-seed.ts seed <origin> --directory <url> --identities <file> [--doc <file>] [--site <url>]
-//       registers the identities, takes their names, joins the city, has the coordinator name the city and admit and
-//       appoint the others, and writes the events, reviews and sign-ups. --doc writes who is who, each with the
-//       recovery key to sign in with (使用恢复密钥登录), readable by its owner only; --site is the page's address
-//       for that document when it is not the host's (in development the page is Vite's, http://localhost:4102).
-//
-// It is not the preview's alone: any host takes it whose city's config lists the coordinator, a developer's own
-// (`npm run dev`) with identities of their own as well.
-//
-// Running it again signs only what is missing: each step reads what the directory and the host hold first. So after
-// the city is made anew it fills the new one, and what testers changed since (an event they reviewed, a join they
-// admitted) is left as they left it. Signing in with a recovery key takes this script's signing key out of the
-// identity; when it has something to sign it puts the key back beside the tester's, with the same recovery key.
-
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -212,7 +188,6 @@ interface Person {
   readonly did: string;
   readonly handle: string;
   readonly name: string;
-  /** The key the person signs with, once the directory says it is theirs. */
   signer(): Promise<Signer>;
 }
 
@@ -234,7 +209,6 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
   let signed = 0;
   let operations = 0;
   let last = 0;
-  /** A time after every one this run signed at: a record's `at` is after those of the records it follows. */
   const clock = (): number => {
     last = Math.max(Date.now(), last + 1);
     return last;
@@ -248,7 +222,6 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
   const city = named;
   const toCity = `to=${encodeURIComponent(city)}`;
 
-  /** What the host holds for a query, every page of it. */
   async function query(params: string): Promise<Held[]> {
     const out: Held[] = [];
     let from = "";
@@ -284,10 +257,8 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
     return (await res.json()) as AuditEntry[];
   }
 
-  /** Whose signing key was put into the directory by this run: the host may not have read it there yet. */
   const justKeyed = new Set<string>();
 
-  /** The person's signing key, put back into their identity when a sign-in with the recovery key took it out. */
   async function keyOf(kept: Kept): Promise<Signer> {
     const signer = secretKeySigner(fromHex(kept.secret));
     const entries = await auditLog(kept.did);
@@ -337,7 +308,6 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
     return found;
   };
 
-  /** Signs a record to the city and hands it to the host; the host's word, which only `allow` lets be other than ok. */
   async function write(who: Person, record: Write, allow: readonly string[] = []): Promise<{ word: string; header: Header }> {
     const signer = await who.signer();
     const until = Date.now() + 30_000;
@@ -355,7 +325,6 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
         signer,
       );
       const word = await deliver(header, record.body);
-      // A key put into the directory a moment ago: the host asks the directory again ten seconds after it last did.
       if ((word === "bad" || word === "busy") && justKeyed.has(who.did) && Date.now() < until) {
         await sleep(2000);
         continue;
@@ -370,18 +339,14 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
     }
   }
 
-  /** The record at one of a person's paths, a removal too: what was written there once is not written again. */
   const held = async (who: Person, type: string, key: string): Promise<Held | undefined> =>
     (await query(`by=${encodeURIComponent(who.did)}&${toCity}&type=${type}&key=${encodeURIComponent(key)}`))[0];
 
-  /** Writes a record at one of a person's paths unless one is there. */
   async function once(who: Person, type: string, key: string, body: (at: number) => ValueMap): Promise<void> {
     if ((await held(who, type, key)) !== undefined) return;
     const at = clock();
     await write(who, { type, key, body: body(at), at });
   }
-
-  // ---- names and cards
 
   for (const who of people.values()) {
     const res = await ask(`${origin}/.well-known/pol-garden/name/${who.handle}`);
@@ -391,8 +356,6 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
     if (holder === undefined) await write(who, { type: "garden/name", key: who.handle, body: {} });
     await once(who, "site/card", "card", () => ({ name: who.name, bio: `${CITY_NAME}的测试身份`, links: [] }));
   }
-
-  // ---- the city: who lives in it and who holds an office
 
   async function chainNow(): Promise<{ chain: GovernanceRecord[]; state: CityState }> {
     const [roles, invites] = await Promise.all([query(`${toCity}&type=${ROLE_TYPE}&all`), query(`${toCity}&type=${INVITE_TYPE}`)]);
@@ -406,11 +369,9 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
     return { chain, state: cityState(city, chain, invitations) };
   }
 
-  /** Signs a governance record after the chain's latest; signed again when another record reached the chain first. */
   async function govern(who: Person, body: ValueMap, acts: Cid[] = []): Promise<Cid> {
     for (let attempt = 0; ; attempt++) {
       const latest = (await chainNow()).chain.at(-1);
-      // The host's clock may be ahead of this one: what the city signed a moment ago is still followed.
       if (latest) last = Math.max(last, Number(latest.header.at));
       const key = `seed-${clock().toString(36)}`;
       const { word, header } = await write(who, { type: ROLE_TYPE, key, body, prev: [...(latest ? [latest.cid] : []), ...acts] }, [
@@ -422,13 +383,11 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
     }
   }
 
-  /** The person's own word on living here, when the last one asks to join. */
   const joinOf = (chain: readonly GovernanceRecord[], did: string): Cid | undefined => {
     const own = chain.findLast((r) => r.header.by === did && r.body?.who === did && r.body.kind === "resident");
     return own?.body?.ok ? own.cid : undefined;
   };
 
-  /** Asks to join unless the person lives here or has asked; the join that waits, when they do not live here yet. */
   async function join(who: Person): Promise<Cid | undefined> {
     const { chain, state } = await chainNow();
     if (state.residents.has(who.did)) return undefined;
@@ -477,10 +436,7 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
     await govern(coordinator, { who: curator.did, kind: "curator", ok: true });
     if (!hasRole((await chainNow()).state, curator.did, "curator")) throw new Error(`${curator.name} was not made curator`);
   }
-  // Left waiting, for whoever signs in as the coordinator to admit.
   await join(person("applicant"));
-
-  // ---- events, their reviews and their sign-ups
 
   const host = person("host");
   const attendee = person("attendee");

@@ -1,8 +1,3 @@
-/* 开源许可（health/licenses，「更多」最底下「关于」一组进来）：健康应用直接用到的第三方组件、模型和数据，各自的许可证和版权行，
-   LOINC 要求的署名原文，和 MIT、ISC、Apache-2.0 的全文（点开才展开）。不用开库。
-   清单照 package.json 和各包自带的 LICENSE 核对过（2026-11-18）；包里没带 LICENSE 的（SQLite3 Multiple Ciphers、node-qrcode、jsQR）照上游仓库的 LICENSE；jsQR 的没填版权行，只写作者；加了新的第三方依赖要在这里补一行。
-   许可证原文、版权行、LOINC 署名都是英文原样，不翻译。 */
-
 import { domain } from "@pol/locale/words";
 import apacheText from "../../../../node_modules/pdfjs-dist/LICENSE?raw";
 import { TopBar } from "./parts.tsx";
@@ -13,12 +8,11 @@ type License = "MIT" | "ISC" | "Apache-2.0";
 interface Item {
   name: string;
   license: License | "Public domain" | "LOINC License" | "UCUM License";
-  /** 版权行（各包 LICENSE 里的原文）；没有统一版权行的（模型）写出处 */
   by: string;
   url?: string;
 }
 
-export const ITEMS: Item[] = [
+const ITEMS: Item[] = [
   { name: "React", license: "MIT", by: "Copyright (c) Meta Platforms, Inc. and affiliates.", url: "https://react.dev" },
   { name: "Radix UI", license: "MIT", by: "Copyright (c) 2022 WorkOS", url: "https://www.radix-ui.com" },
   {
@@ -50,7 +44,6 @@ export const ITEMS: Item[] = [
   { name: "jsQR", license: "Apache-2.0", by: "Cosmo Wolfe", url: "https://github.com/cozmo/jsQR" },
   { name: "PP-OCRv5", license: "Apache-2.0", by: "PaddlePaddle Authors", url: "https://github.com/PaddlePaddle/PaddleOCR" },
   { name: "multilingual-e5-small", license: "MIT", by: "intfloat", url: "https://huggingface.co/intfloat/multilingual-e5-small" },
-  /* 指标目录（catalog.data.ts）里的 LOINC 代码和名称：不论经谁转手，都要按 LOINC 许可署名 */
   {
     name: "LOINC",
     license: "LOINC License",
@@ -65,7 +58,6 @@ export const ITEMS: Item[] = [
   },
 ];
 
-/** LOINC 许可要求的署名，原文照录 */
 const LOINC_NOTICE =
   "This product includes all or a portion of the LOINC® table, LOINC panels and forms file, LOINC document ontology file, and/or LOINC hierarchies file, or is derived from one or more of the foregoing, subject to a license from Regenstrief Institute, Inc. LOINC is a registered United States trademark of Regenstrief Institute, Inc. Full license: https://loinc.org/license/";
 
@@ -99,7 +91,6 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`;
 
-/** 原文按 80 列硬断行，手机上会长短交错：段内的换行并成空格，只留段与段之间的空行 */
 const reflow = (text: string) =>
   text
     .split(/\n\s*\n/)

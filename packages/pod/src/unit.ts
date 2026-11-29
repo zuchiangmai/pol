@@ -1,7 +1,3 @@
-// Pure order-invariant projection unit for `@pol/pod` (ARCHITECTURE.md "Data path").
-// Folds held records by CID in deterministic `(at, cid)` order and extracts blob
-// references and V0.2 authorship links without touching I/O or clocks.
-
 import { compareCid, type HeldRecord, type Unit } from "@pol/app-kit/projection";
 import { Cid, encode, type Header, isValueMap, RAW, type Value, type ValueMap } from "@pol/zu";
 

@@ -1,9 +1,3 @@
-// Plays a draft as it is edited, without rendering it first: the clips are
-// scheduled on Web Audio from each track's decoded sound, so play starts at once
-// from any point and resumes where it paused. Decoded sound is kept for the
-// page's session (owned by the interface plugin), with fine waveforms for the
-// timeline drawn from it.
-
 import { cell, type Source } from "@pol/app-kit";
 import { clipLength, cutPoints, episodeLength } from "../edit.ts";
 import type { Asset, Denoise, EpisodeDraft } from "../model.ts";
@@ -43,8 +37,7 @@ function waveOf(buf: AudioBuffer): number[] {
   return out;
 }
 
-/** Where a track's cleaned sound comes from (`noise.ts`): whether it is made, and its bytes. */
-export interface Cleaned {
+interface Cleaned {
   readonly done: (cid: string, level: Denoise) => boolean;
   readonly cleaned: (cid: string, level: Exclude<Denoise, "off">) => Promise<Uint8Array | undefined>;
 }
@@ -52,7 +45,6 @@ export interface Cleaned {
 export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefined>, noise: Cleaned) {
   const state = cell<PlayerState>({ playing: false, positionMs: 0, loading: false });
   const waves = cell<Waves>(new Map());
-  // By `bufferKey`: a voice track plays cleaned once it is, and as recorded until then.
   const buffers = new Map<string, AudioBuffer>();
   const levelOf = (draft: EpisodeDraft, asset: Asset): Denoise =>
     asset.kind === "voice" && noise.done(asset.cid, draft.sound?.denoise ?? "off") ? (draft.sound?.denoise ?? "off") : "off";
@@ -79,7 +71,6 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
     if (!sound || sound.samples.length === 0) return undefined;
     const buf = context().createBuffer(1, sound.samples.length, sound.sampleRate);
     buf.getChannelData(0).set(sound.samples);
-    // One version of a track at a time: an hour of sound is too much to hold twice.
     for (const k of [...buffers.keys()]) if (k.startsWith(`${cid}|`)) buffers.delete(k);
     buffers.set(key, buf);
     waves.set(new Map(waves.getSnapshot()).set(cid, waveOf(buf)));
@@ -90,9 +81,7 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
     for (const n of nodes) {
       try {
         n.stop();
-      } catch {
-        // already stopped
-      }
+      } catch {}
       n.disconnect();
     }
     nodes = [];
@@ -106,7 +95,6 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
     return Math.min(endMs, startedFrom + (audio.currentTime - startedAt) * 1000);
   };
 
-  /** Schedules every piece of sound that plays from `fromMs` on. */
   const schedule = (draft: EpisodeDraft, fromMs: number): void => {
     const ctx = context();
     const t0 = ctx.currentTime + 0.05;
@@ -123,7 +111,6 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
           if (asset.kind !== "voice" || asset.session !== clip.session || asset.muted) continue;
           const buf = buffers.get(bufferKey(asset.cid, levelOf(draft, asset)));
           if (!buf) continue;
-          // The part of this clip the track covers, in session time.
           const a = Math.max(clip.fromMs, asset.offsetMs, clip.fromMs + (fromMs - at));
           const b = Math.min(clip.toMs, asset.offsetMs + buf.duration * 1000);
           if (b <= a) continue;
@@ -230,17 +217,14 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
       silence();
       state.set({ playing: false, positionMs: pos, loading: false });
     },
-    /** Moves the play head; while playing, plays on from there with the draft as it is now. */
     async seek(draft: EpisodeDraft, ms: number): Promise<void> {
       const at = Math.max(0, ms);
       if (state.getSnapshot().playing) await play(draft, at);
       else state.set({ ...state.getSnapshot(), positionMs: at });
     },
-    /** The draft changed while playing: play on from the same moment with the new cut. */
     async refresh(draft: EpisodeDraft): Promise<void> {
       if (state.getSnapshot().playing) await play(draft, now());
     },
-    /** Decodes a draft's tracks ahead of time, so the timeline can draw fine waveforms. */
     prepare,
     dispose(): void {
       silence();

@@ -1,6 +1,3 @@
-// Whether what the person agreed to covers what a newer version asks for, and
-// what more it asks for (covers.ts).
-
 import { expect, test } from "vitest";
 import { grantsBeyond, grantsCover, servicesBeyond } from "../src/covers.ts";
 
@@ -14,7 +11,6 @@ test("asking for the same or less is covered", () => {
 });
 
 test("a new record type to sign, a new data type, or a new service is not covered, and only that is listed", () => {
-  // 助手 0.1.1 asked nothing; 0.1.2 keeps threads on the device.
   expect(grantsBeyond({}, { data: { read: ["aide/thread"], write: ["aide/thread"] } })).toEqual({
     data: { read: ["aide/thread"], write: ["aide/thread"] },
   });
@@ -31,7 +27,6 @@ test("files are media types: a wildcard agreed to covers what it takes, not the 
   expect(grantsBeyond({ files: { write: ["image/*"] } }, { files: { write: ["audio/ogg", "image/webp"] } })).toEqual({
     files: { write: ["audio/ogg"] },
   });
-  // Record types take no wildcard: keys and data compare them as they are.
   expect(grantsCover({ keys: { types: ["a/*"] } }, { keys: { types: ["a/x"] } })).toBe(false);
 });
 

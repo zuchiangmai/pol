@@ -1,9 +1,3 @@
-// The preview's reset script (deploy/polis.exe.xyz/reset.sh) empties the test
-// directory the test sites share: a person runs it, automation never does.
-// The script itself is not run here, since outside CI it would go on to the
-// machines; its guard is run on its own, and the script is read to see that
-// the guard is its first step.
-
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +6,6 @@ import { expect, test } from "vitest";
 const root = join(import.meta.dirname, "..");
 const guard = join(root, "deploy/polis.exe.xyz/not-under-ci.sh");
 
-/** Runs a script that sources the guard and then prints "reached", under the given variables only. */
 function sourced(env: Record<string, string>): { status: number | null; stdout: string; stderr: string } {
   return spawnSync("bash", ["-c", '. "$1"; echo reached', "reset.sh", guard], {
     env: { PATH: process.env.PATH ?? "", ...env },

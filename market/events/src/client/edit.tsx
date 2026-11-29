@@ -1,10 +1,3 @@
-/* 编辑活动（/events/<一场>/edit，spec #350 的 B2，只给主办）：和新建同一张表（form.tsx），多一块议程；按「保存」才写。
-   一次保存只签一条 ev/edit，只写在这一页改了的几样（连同活动选项的需要审批、计划人数），和打开时（或上一次保存后）比，不和现在的这一场比：
-   打开以后别处（另一位主办、另一台设备）改了的，不被这一页的旧值改回去。时段（开始、结束、时区）算一样：改了哪个都三样一起写。改了开始，议程整张跟着挪到新的开始，写在同一条里。
-   所属城、日历范围、首位主办不能改：药丸和主办那一行只写值（pol: plain read-only values, no note on each）。
-   议程点字就改、各自就存（#460 起不再给每段选互动方式）；议程底下留一格 events.says（现场应用往里放）；
-   表底下是纪念章、记录员。
-   封面右下角两个按钮：上传图片（或挑这一场在档案馆里的图、移除）、换样式（没有封面图时海报的底色和花纹），各自就存 */
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { Ev, EvFields } from "../model.ts";
@@ -52,7 +45,6 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
     if (opts.plan !== at.plan) patch.plan = opts.plan;
     if ((opts.checkin ?? "off") !== at.checkin) patch.checkin = opts.checkin ?? "off";
     if (!!opts.live !== !!at.live) patch.live = !!opts.live;
-    /* 开始、结束、时区是一个时段：这一页改了其中一样就三样照表上的一起写，不和别处改过的另两样拼成结束早于开始的一段 */
     if ("start" in patch || "end" in patch || "tz" in patch) Object.assign(patch, { start: w.start, end: w.end, tz: w.tz });
     if (tags.join("\n") !== at.tags.join("\n")) patch.tags = tags;
     if (!e.src && hosts.join("\n") !== at.hosts.join("\n")) patch.hosts = hosts;

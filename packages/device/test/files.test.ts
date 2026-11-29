@@ -1,8 +1,3 @@
-// Files for apps, `ctx.files` (files.ts): kept on the device at once, given to
-// the host after the record that refers to them, kept between visits, read
-// back from the host when the device does not hold them; limits and grants
-// refused in the call itself.
-
 import { blobRef, utf8 } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -25,14 +20,12 @@ afterEach(async () => {
   await r.stop();
 });
 
-/** Adds the files service to the rig's device, on this database, as the page does. */
 async function withFiles(device: Context, db: MemoryFileDb, config: Partial<FilesConfig> = {}): Promise<Context> {
   device.on("files/db", () => db);
   await device.plugin(FileService, { ...FILES, ...config });
   return device;
 }
 
-/** Runs `fn` as an app whose row grants it these media types and lets it sign `test/pic`. */
 async function asApp<T>(device: Context, write: readonly string[] | undefined, fn: (ctx: Context) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
   const row = write === undefined ? device : device.intercept("files", { write });
@@ -46,7 +39,6 @@ async function asApp<T>(device: Context, write: readonly string[] | undefined, f
   return out;
 }
 
-/** What the host serves for a CID, or undefined. */
 async function onHost(cid: string): Promise<Uint8Array | undefined> {
   const res = await fetchHost(`/.well-known/rasl/${cid}`);
   return res.ok ? new Uint8Array(await res.arrayBuffer()) : undefined;
@@ -99,7 +91,6 @@ test("the file reaches the host once its record has, after the host comes back",
 test("a file kept before its record waits for the record, then goes", async () => {
   await start({ sync: { settleMs: 2_000 } });
   const kept = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
-  // The host has no record that refers to it: 403, and the file waits.
   await vi.waitFor(() => expect(r.calls).toContain("PUT zu-blob"));
   expect(await r.device.files.state(kept.cid)).toBe("pending");
 
@@ -150,7 +141,6 @@ test("no grant, a type not granted, too large, or not a media type: refused in t
 
 test("read falls back to the host, checks the bytes, and keeps them for when the host is gone", async () => {
   await start();
-  // Someone else's picture, already on the host.
   const theirs = utf8("bob's picture");
   const ref = blobRef(theirs, "image/png");
   const rec = await make(bob, { by: BOB, type: PIC, key: "b", at: T, to: CITY }, { picture: ref });
@@ -164,7 +154,6 @@ test("read falls back to the host, checks the bytes, and keeps them for when the
 
   r.online(false);
   expect(await r.device.files.read(cid)).toEqual(theirs);
-  // What neither holds is undefined, not an error.
   expect(await r.device.files.read(blobRef(utf8("nobody's")).ref.toString())).toBeUndefined();
   await expect(r.device.files.read("not a cid")).rejects.toBeInstanceOf(FileError);
 });

@@ -1,8 +1,3 @@
-// A fake of the guide's model (src/guide.ts), for the tests of the interface:
-// a snapshot a test sets, the calls the view made, and actions a test may
-// give. The snapshot is the same object until `set` is called, as the model's
-// is. The steps and previews are of the object layer's own shapes (model.ts).
-
 import { hookOf } from "@pol/ui/testing";
 import type { UpgradeGuideProps } from "../../src/client/guide.tsx";
 import { createUpgradeWords } from "../../src/client/words.ts";
@@ -39,7 +34,6 @@ export function preview(over: Partial<Omit<Preview, "handle">> & { readonly hand
     waiting: 0,
     office: 0,
     link: { state: "none" },
-    // An empty name: the person had no short name.
     ...(handle === "" ? {} : { handle: { name: handle, id: "c".repeat(64), at: 1 } }),
     ...rest,
   };

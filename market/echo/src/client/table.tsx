@@ -1,6 +1,3 @@
-// City-wide period pulse cards (`近 30 天` / `近 90 天` / `全部`) and sortable
-// cross-event comparison table with shared-scale `T+7d` sparklines.
-
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoPeriodSummary, EchoSortKey } from "../model.ts";
@@ -98,7 +95,6 @@ export function EchoTable({
     return b.event.start - a.event.start;
   });
 
-  // Shared Y scale across all visible sparklines so heights compare honestly across rows.
   const maxSpark = Math.max(1, ...sorted.flatMap((r) => r.outward.spark7d));
 
   if (sorted.length === 0) {

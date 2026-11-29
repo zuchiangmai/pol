@@ -1,6 +1,3 @@
-// Every endpoint the host answers under /.well-known/. A new endpoint is a
-// module of its own, added to this list.
-
 import { diff } from "./diff.ts";
 import { zuDid } from "./handles.ts";
 import { live } from "./live.ts";

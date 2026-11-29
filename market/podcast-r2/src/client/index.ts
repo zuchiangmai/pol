@@ -1,7 +1,3 @@
-// Interface plugin for `@pol-market/podcast-r2`: injects into `"podcast.host"`
-// declared by `@pol-market/podcast`, driving pure WebCrypto S3/R2 `PUT`
-// publishing and chunked `AES-256-GCM` raw stem vault backups.
-
 import type { Context } from "cordis";
 import { createR2Face } from "./face.ts";
 import { R2HostPanel, R2Page, r2UiStore } from "./panel.tsx";

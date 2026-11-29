@@ -1,8 +1,3 @@
-// Pure projection unit for 广场 (plaza): folds ev/*, arc/* (including V0.2
-// `arc/file` and `arc/deck` readings with event ref continuation), tape/*
-// recordings, site/*, garden/name, pol/city, plaza/show, and sola/auto into an
-// order-invariant record slice.
-
 import {
   archiveFromHeld,
   blobSchema,
@@ -79,7 +74,7 @@ const PlazaCardBody = s.object({
   avatar: s.optional(CardAvatarSchema),
 });
 export type PlazaCard = Infer<typeof PlazaCardBody>;
-export const PlazaCards = record("site/card", PlazaCardBody);
+const PlazaCards = record("site/card", PlazaCardBody);
 
 const PlazaIndexBody = s.object({
   kind: s.optional(s.oneOf("garden", "static")),
@@ -87,7 +82,7 @@ const PlazaIndexBody = s.object({
   off: s.optional(s.boolean()),
 });
 export type PlazaIndex = Infer<typeof PlazaIndexBody>;
-export const PlazaIndexes = record("site/index", PlazaIndexBody);
+const PlazaIndexes = record("site/index", PlazaIndexBody);
 
 const PlazaPageBody = s.object({
   title: s.text(120),
@@ -95,7 +90,7 @@ const PlazaPageBody = s.object({
   home: s.optional(s.boolean()),
 });
 export type PlazaSitePage = Infer<typeof PlazaPageBody>;
-export const PlazaPages = record("site/page", PlazaPageBody);
+const PlazaPages = record("site/page", PlazaPageBody);
 
 export function toResidentAvatar(raw: CardAvatarRaw | undefined): ResidentAvatar | undefined {
   if (!raw) return undefined;
@@ -121,15 +116,15 @@ const DeckBody = s.object({
   private: s.optional(s.boolean()),
 });
 export type DeckMaterial = Infer<typeof DeckBody>;
-export const DeckMaterials = record("arc/deck", DeckBody);
+const DeckMaterials = record("arc/deck", DeckBody);
 
 const ConnectBody = s.object({
   chan: s.string(600),
   to: s.string(600),
   off: s.optional(s.boolean()),
 });
-export type PlazaConnect = Infer<typeof ConnectBody>;
-export const PlazaConnects = record("arc/connect", ConnectBody);
+type PlazaConnect = Infer<typeof ConnectBody>;
+const PlazaConnects = record("arc/connect", ConnectBody);
 
 const ArcEditBody = s.object({
   title: s.optional(s.string(120)),
@@ -137,8 +132,8 @@ const ArcEditBody = s.object({
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
 });
-export type PlazaArcEdit = Infer<typeof ArcEditBody>;
-export const PlazaArcEdits = record("arc/edit", ArcEditBody);
+type PlazaArcEdit = Infer<typeof ArcEditBody>;
+const PlazaArcEdits = record("arc/edit", ArcEditBody);
 
 function connectedEventsMap(connects: readonly Item<PlazaConnect>[], v02: V02Archive): Map<string, string> {
   const active = new Map<string, { readonly chan: string; readonly to: string; readonly at: number }>();
@@ -194,11 +189,7 @@ function filterVisibleArc<T extends { readonly event?: string | undefined; reado
   return mapped.filter((f) => f.archived === true || (f.body.private !== true && !gone.has(ref(f.by, f.key))));
 }
 
-/**
- * Visible `arc/file` entries including V0.2 city-signed readings (`v02.with`),
- * with `event` refs mapped through `v02.here`, `arc/connect` placements, and `arc/edit` captions.
- */
-export function filesWithV02(
+function filesWithV02(
   held: readonly HeldRecord[],
   city: CityView,
   v02: V02Archive,
@@ -219,8 +210,7 @@ export function filesWithV02(
   });
 }
 
-/** Visible `arc/deck` slide decks (such as speaker presentations with covers) including V0.2 readings. */
-export function decksWithV02(
+function decksWithV02(
   held: readonly HeldRecord[],
   city: CityView,
   v02: V02Archive,
@@ -232,8 +222,7 @@ export function decksWithV02(
   return filterVisibleArc(v02.with(DeckMaterials, real), hidden, marks, city, v02, connectedEvents);
 }
 
-/** Visible `arc/item` entries enriched with `arc/connect` placements and `arc/edit` author updates. */
-export function itemsWithConnectsAndEdits(
+function itemsWithConnectsAndEdits(
   held: readonly HeldRecord[],
   city: CityView,
   v02: V02Archive,
@@ -276,13 +265,7 @@ export function itemsWithConnectsAndEdits(
   });
 }
 
-/** Visible `tape/take` recordings from city residents and V0.2 readings, with `event` refs mapped through `v02.here`. */
-export function takesWithV02(
-  held: readonly HeldRecord[],
-  city: CityView,
-  v02: V02Archive,
-  connectedEvents?: ReadonlyMap<string, string>,
-): Take[] {
+function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive, connectedEvents?: ReadonlyMap<string, string>): Take[] {
   const residents = new Set(city.residents);
   const real = parseHeld(held, Takes, city.did).filter((t) => residents.has(v02.links.did(t.by)));
   return v02.with(Takes, real).map((t): Take => {
@@ -292,7 +275,7 @@ export function takesWithV02(
   });
 }
 
-export interface PlazaSlice {
+interface PlazaSlice {
   readonly cityName: string | undefined;
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView) => readonly Item<Material>[];

@@ -1,17 +1,3 @@
-// What an app's methods throw, said in the person's language before a view
-// shows it. An app's logic runs without the language packs and throws its
-// sentence in source words (app-kit refusal.ts); the view shows the error's
-// message as it is (os.toast(x.message), an inline line). So the api an app
-// hands its view is handed on with its methods wrapped (service.ts): what one
-// throws, or rejects with, has its message put into the person's words.
-//
-// A sentence is looked up, in this order, among the sentences of the app's own
-// domain (the app's name), of V0.2's shared domain "os", of V0.2's server
-// replies (said/server.js), and of pol's own below; the first that knows it
-// says it. Words the error carries (app-kit's refusal and notYet) are looked up
-// instead of the message. A message with no Chinese in it is left as it is: it
-// is a sentence in the person's words already, or another party's.
-
 import type { Words } from "@pol/contract/refusal";
 import { domain, format, SOURCE } from "../locale/i18n.ts";
 import { said as serverSaid } from "./server.ts";
@@ -42,7 +28,6 @@ export const POL_SAID = (): readonly string[] => [
   tS("本城没有这一项。"),
   tS("这里出了问题。"),
   tS("无法连接到本城。这一步需要联网。"),
-  // The person's identity is not in the directory (packages/device registration.ts, link.ts).
   tS("身份未注册。这一步要先重新注册。"),
   tS("正在 PLC 注册，请稍后再试。"),
   tS("无法连接到 PLC。这一步需要联网。"),
@@ -50,7 +35,6 @@ export const POL_SAID = (): readonly string[] => [
   tS("暂不支持当面传递，请使用导出和导入。"),
 ];
 
-/** The words an error carries (app-kit refusal.ts), when it carries any. */
 const wordsOf = (err: object): Words | undefined => {
   const w = (err as { words?: Partial<Words> }).words;
   return w !== null && typeof w === "object" && typeof w.s === "string" ? (w as Words) : undefined;
@@ -85,12 +69,10 @@ export function sayError(app: string, err: unknown): unknown {
     Object.defineProperty(err, "message", { value: message, writable: true, configurable: true, enumerable: false });
     return err;
   } catch {
-    // A frozen error: a new one, carrying what the old one did.
     return Object.assign(new Error(message), { ...err, message });
   }
 }
 
-/** What a call returned, with a rejection said in the person's words. */
 function settle(app: string, out: unknown): unknown {
   if (out === null || (typeof out !== "object" && typeof out !== "function")) return out;
   const then = (out as { then?: unknown }).then;
@@ -111,7 +93,6 @@ export function withSaid<T extends object>(api: T, app: string): T {
     get(target, key) {
       const value: unknown = Reflect.get(target, key, target);
       if (typeof value !== "function") return value;
-      // A property that may not be changed must be answered as it is (a Proxy's invariant).
       const own = Object.getOwnPropertyDescriptor(target, key);
       if (own && !own.configurable && !own.writable) return value;
       const kept = made.get(key);

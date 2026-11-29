@@ -1,5 +1,3 @@
-/* Apple 健康导入：读 zip 的中央目录（不靠扫描 PK 标记）、流式解压主 XML、逐行认 <Record>，映射成观测行；累计量按 15 分钟合计。
-   数据全是手写的假样本；真实导出文件只在开发时本机试过，不进仓库。 */
 import { deflateSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { type AppleRow, createAppleParser } from "../src/client/lib/health/import/apple.ts";
@@ -44,14 +42,12 @@ const rec = (type: string, attrs: Record<string, string>, close = "/>") =>
     .map(([k, v]) => `${k}="${v}"`)
     .join(" ")}${close}`;
 const W = "Watch &amp; Co";
-/* XML 里的 &amp; 解开后的来源名 */
 const WD = "Watch & Co";
 
 function parse(lines: string[], chunk = 37) {
   const out: AppleRow[] = [];
   const p = createAppleParser({ onRows: (rows) => out.push(...rows) });
   const text = `<?xml version="1.0"?>\n<HealthData locale="zh_CN">\n${lines.join("\n")}\n</HealthData>\n`;
-  /* 故意切成奇怪的大小：行会被切断在中间 */
   for (let i = 0; i < text.length; i += chunk) p.push(text.slice(i, i + chunk));
   p.end();
   return { out, stats: p.stats() };
@@ -136,14 +132,12 @@ describe("createAppleParser", () => {
     const steps = out
       .filter((r) => r.metric === "loinc:55423-8")
       .sort((a, b) => a.start_ms - b.start_ms || a.source.localeCompare(b.source));
-    /* 09:05 → 09:00 段；09:10 → 09:00 段；09:55 → 09:45 段；10:01 → 10:00 段 */
     expect(steps).toEqual([
       { source: "iPhone", metric: "loinc:55423-8", start_ms: h9, end_ms: h9 + Q, tz_min: 480, value: 120, unit: "{#}" },
       { source: WD, metric: "loinc:55423-8", start_ms: h9, end_ms: h9 + Q, tz_min: 480, value: 100, unit: "{#}" },
       { source: WD, metric: "loinc:55423-8", start_ms: h9 + 3 * Q, end_ms: h9 + 4 * Q, tz_min: 480, value: 50, unit: "{#}" },
       { source: WD, metric: "loinc:55423-8", start_ms: h9 + 4 * Q, end_ms: h9 + 5 * Q, tz_min: 480, value: 7, unit: "{#}" },
     ]);
-    /* 累计量先换成目录的单位再相加 */
     expect(out.find((r) => r.metric === "loinc:112427-0")).toMatchObject({ value: 500, unit: "m", start_ms: h9 });
     expect(out.find((r) => r.metric === "x:sleep_asleep_deep")).toEqual({
       source: WD,
@@ -186,12 +180,10 @@ describe("复查第一轮（Apple 导入，2026-11-18）", () => {
       parse([
         rec("HKQuantityTypeIdentifierStepCount", { sourceName: "iPhone", unit: "count", startDate: when, endDate: when, value: "500" }),
       ]).out[0] as AppleRow;
-    /* 同一个时刻，一次从 +08:00 导出、一次从 +05:30 导出 */
     const a = at("2026-11-19 09:10:00 +0800");
     const b = at("2026-11-19 06:40:00 +0530");
     expect(a.start_ms).toBe(b.start_ms);
     expect(a.end_ms).toBe(a.start_ms + 15 * 60_000);
-    /* +05:30 的 00:10 归在当地 11-19，不跨到前一天 */
     const c = at("2026-11-19 00:10:00 +0530");
     expect(new Date(c.start_ms + c.tz_min * 60_000).toISOString().slice(0, 16)).toBe("2026-11-19T00:00");
   });
@@ -228,7 +220,6 @@ describe("复查第一轮（Apple 导入，2026-11-18）", () => {
 describe("zip with a comment", () => {
   it("does not mistake end-record bytes inside the comment for the real end record", async () => {
     const zip = zipSync({ "apple_health_export/export.xml": enc.encode("<HealthData/>") });
-    /* 末尾加 22 字节的注释，注释里正好有 PK\x05\x06 */
     const comment = new Uint8Array(22);
     comment.set([0x50, 0x4b, 0x05, 0x06], 4);
     const withComment = new Uint8Array(zip.length + comment.length);
@@ -297,7 +288,6 @@ describe("importApple（库）", () => {
     expect(progress.at(-1)).toBe(1);
     const latest = Object.fromEntries((await h.latest()).map((x) => [x.code, x]));
     expect(latest["loinc:8867-4"]).toMatchObject({ value: 62, connector: "apple_health", sourceName: "Watch & Co" });
-    /* 09:05 和 09:15 在两个 15 分钟段里：最近一段是 09:15 的 20 步 */
     expect(latest["loinc:55423-8"]).toMatchObject({ value: 20, connector: "apple_health", sourceName: "iPhone" });
     const count = () => Number(db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0]?.n);
     const n = count();
@@ -329,9 +319,7 @@ describe("importApple（库）", () => {
     const h = createHandlers(db, {});
     await h.importApple({ file: zipOf("62") });
     const before = db.all("SELECT metric_id, start_ms, source_id, value, import_id FROM observation ORDER BY 1, 2, 3");
-    /* 前提：出错以前确实已经写过一批（盖掉了上面那条心率）。出错那一刻在事务里看得到 */
     let sawOverwrite = false;
-    /* 第二份：同一条心率改了值，后面跟着 6000 条（过了一批 5000 条才出错），压缩数据尾部弄坏 */
     const many = Array.from({ length: 6000 }, (_, i) =>
       rec("HKQuantityTypeIdentifierHeartRate", {
         sourceName: W,
@@ -342,7 +330,6 @@ describe("importApple（库）", () => {
       }),
     );
     const good = zipSync({ "apple_health_export/导出.xml": enc.encode([xml("99"), ...many, "</HealthData>"].join("\n")) }, { level: 0 });
-    /* 读到文件后半段时出错（像读到一半关了页面）：前面已经写过一批 */
     const half = good.length * 0.85;
     const flaky = {
       size: good.length,
@@ -461,7 +448,6 @@ describe("importApple（库）复查第四轮", () => {
         "SELECT d.day, d.sum FROM daily d JOIN metric m ON m.id = d.metric_id WHERE m.code = 'loinc:55423-8'",
       );
     expect(daily()).toEqual([{ day: "2026-11-18", sum: 100 }]);
-    /* 同一个时刻，换到 +05:30 导出 */
     const r2 = await h.importApple({ file: stepsZip("+0530", "06:40:00") });
     expect(r2).toMatchObject({ added: 0 });
     expect(db.all("SELECT count(*) AS n FROM observation")).toEqual([{ n: 1 }]);
@@ -482,7 +468,6 @@ describe("importApple（库）复查第四轮", () => {
   });
 });
 
-/* 手工拼一个 ZIP64 的 zip（存储方式，大小、位置都放在 ZIP64 扩展字段里，中央目录结尾用 ZIP64 记录） */
 function zip64Of(name: string, data: Uint8Array): Uint8Array {
   const n = enc.encode(name);
   const parts: number[] = [];
@@ -495,7 +480,6 @@ function zip64Of(name: string, data: Uint8Array): Uint8Array {
     u32(v >>> 0);
     u32(Math.floor(v / 2 ** 32));
   };
-  /* 本地文件头 */
   u32(0x04034b50);
   u16(45);
   u16(0);
@@ -514,7 +498,6 @@ function zip64Of(name: string, data: Uint8Array): Uint8Array {
   u64(data.length);
   parts.push(...data);
   const cdOff = parts.length;
-  /* 中央目录 */
   u32(0x02014b50);
   u16(45);
   u16(45);
@@ -540,7 +523,6 @@ function zip64Of(name: string, data: Uint8Array): Uint8Array {
   u64(0);
   const cdSize = parts.length - cdOff;
   const z64 = parts.length;
-  /* ZIP64 中央目录结尾记录 + 定位 + 普通结尾（全写成「看 ZIP64」） */
   u32(0x06064b50);
   u64(44);
   u16(45);

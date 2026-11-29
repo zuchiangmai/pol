@@ -1,7 +1,3 @@
-// 「服务」's model (model.ts): the device's service table (ctx.services),
-// variable store (ctx.env), and active social publishing accounts read into one
-// snapshot, plus the actions the person takes on them.
-
 import { cell } from "@pol/app-kit";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import type { SvcBridge, Variable } from "@pol/device";
@@ -10,7 +6,6 @@ import type { ServiceRow, Services, ServicesModel, SocialAccountState, SourceCar
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** The services a source provides in svc.<name> (packages/device services.ts). */
 const SVC = "svc.";
 
 interface KeysLike {

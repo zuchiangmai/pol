@@ -1,16 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 「服务」 as the device's page runs it: the page profile through the loader
-// with the page's module table, the device's row app-services and its
-// interface row app-services-ui (pol-page), and 设置 (app-hall), whose frame
-// declares the place hall.section. With no network at all the section is in
-// the place and the table can be changed; unloaded, the model goes, the
-// interface row waits for it without failing, and the section is out of the
-// place; loaded again, it is back.
-//
-// What is checked here is the registry, not the page's HTML: the frame is
-// drawn by the React layer's root, which is being moved to ui-layout (P1b);
-// the section's HTML is client.test.tsx's and screens.test.tsx's.
 
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
@@ -29,7 +17,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** The way out to the city's host goes nowhere, as in a browser with no network. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -48,14 +35,12 @@ const layer: Layer = {
     { op: "config", id: "host", config: { origin: NOWHERE } },
     { op: "config", id: "store", config: { directory: NOWHERE, dev: true } },
     { op: "config", id: "places", config: { directory: NOWHERE, dev: true } },
-    // The rows whose code this test does not carry: the page stands without them.
     ...["app-log", "app-workshop", "app-push", "app-passport", "garden", "upgrade"].map(
       (id) => ({ op: "disabled", id, disabled: true }) as const,
     ),
   ],
 };
 
-/** The registry as this test reads the place 设置 declares (its type is 设置's, not in dsh's SlotMap yet). */
 interface Place {
   entriesOfSlot(name: "hall.section"): readonly { readonly options: { readonly id?: string } }[];
 }
@@ -85,7 +70,6 @@ test("with no network the section is in 设置's place and the table can be chan
   await app.loader.update("app-services", { disabled: true });
   await vi.waitFor(() => expect(inPlace(app)).not.toContain("services"));
   expect(app.ctx.get("model.services")).toBeUndefined();
-  // The interface row is still in the tree, waiting for the model.
   expect(app.loader.store["app-services-ui"]).toBeDefined();
 
   await app.loader.update("app-services", { disabled: false });

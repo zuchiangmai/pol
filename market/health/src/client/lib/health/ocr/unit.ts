@@ -1,7 +1,3 @@
-/* 单位的比较写法（化验单上印的单位和指标可选的 UCUM 单位对不对得上）。
-   这个文件不 import 别的东西：数据库 worker 也要用它，不能把向量模型的分词器带进去。 */
-
-/** 中文写法的单位 → 比较用的写法（用 \u 转义写，界面文字检查只认字面的中文） */
 const ALIASES: Record<string, string> = {
   "\u6b21/\u5206": "/min",
   "\u6b21/min": "/min",
@@ -9,8 +5,7 @@ const ALIASES: Record<string, string> = {
   "\u6beb\u7c73\u6c5e\u67f1": "mmhg",
 };
 
-/** 单位的比较写法：不分大小写和空格，^ 当 *，µ μ 当 u，去掉方括号和开头的 x ×；数值上等价的几组写成一样 */
-export function unitKey(u: string): string {
+function unitKey(u: string): string {
   const k = u
     .normalize("NFKC")
     .toLowerCase()
@@ -19,7 +14,6 @@ export function unitKey(u: string): string {
     .replace(/\^/g, "*")
     .replace(/[[\]{}_]/g, "")
     .replace(/^[x×*]/, "")
-    /* OCR 把 IU 的 I 认成 l：「mlU/mL」 */
     .replace(/(^|[mku])lu(?=\/)/, "$1iu");
   const same: Record<string, string> = {
     ...ALIASES,
@@ -29,7 +23,6 @@ export function unitKey(u: string): string {
     "/nl": "10*3/ul",
     "/pl": "10*6/ul",
     "g/100ml": "g/dl",
-    /* 印的「Cells/uL」「/cumm」是每微升的个数（不是千个）：比较写法是 /ul，指标可选单位里的 /uL 带着换算 */
     "cells/ul": "/ul",
     "cell/ul": "/ul",
     "/mm3": "/ul",
@@ -50,7 +43,6 @@ export const unitFits = (printed: string, units: readonly string[]): boolean => 
 export function pickUnit(units: readonly string[], printed: string | undefined): string | null {
   const p = (printed ?? "").trim();
   if (!p) return units.length === 1 ? (units[0] ?? null) : null;
-  /* 比值没有单位，印的（常是印错的 mg/dL）不算数，不换算（用户 2026-11-17 同意） */
   if (units.length === 1 && units[0] === "{ratio}") return "{ratio}";
   return units.find((u) => u === p) ?? units.find((u) => sameUnit(p, u)) ?? null;
 }

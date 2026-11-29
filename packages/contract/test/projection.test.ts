@@ -1,5 +1,3 @@
-// Tests for derive() and projection unit primitives (latest, entriesOf, recordMatches, checkUnit).
-
 import { bodyCid, type Header, recordCid, resolvePath, type ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import {
@@ -316,7 +314,6 @@ describe("projection primitives", () => {
     const out = checkUnit(notices, [r1, r1New, r2, r3, r3Del], [unrelated]);
     expect(out).toEqual(["v2", "keep"]);
 
-    // Pending -> sent update on the same CID updates pending flag; identical re-apply returns same ref.
     const p1 = rec({ type: "notice/post", key: "k4", at: 400, body: { text: "local" }, pending: true });
     const p1Sent: HeldRecord = { cid: p1.cid, header: p1.header, body: p1.body };
     const s1 = notices.apply(EMPTY_PATHS, p1);
@@ -362,8 +359,6 @@ describe("projection primitives", () => {
   });
 
   test("latest, sliceUnit, allUnit, and compareCid break same-at ties by binary CID bytes (zu/specs/record.md)", () => {
-    // Find two valid records at the exact same (by, type, key, at) whose binary CID order
-    // is opposite to their base32 string order (base32 maps 26..31 to '2'..'7' < 'a'..'z').
     const candidates: HeldRecord[] = [];
     let binaryHigher: HeldRecord | undefined;
     let stringHigher: HeldRecord | undefined;
@@ -395,7 +390,6 @@ describe("projection primitives", () => {
     expect(compareCid(hi.cid, lo.cid)).toBeGreaterThan(0);
     expect(compareCid(hi.cid.toString(), lo.cid.toString())).toBeGreaterThan(0);
 
-    // Must match zu's canonical resolvePath winner.
     const resolved = resolvePath(
       [
         { cid: hi.cid, header: hi.header },
@@ -405,7 +399,6 @@ describe("projection primitives", () => {
     );
     expect(resolved.refersTo?.cid.equals(hi.cid)).toBe(true);
 
-    // latest() must pick the binary-higher CID in either arrival order.
     const ab = latest(
       latest(EMPTY_PATHS, hi, (r) => r.body?.text),
       lo,
@@ -419,13 +412,11 @@ describe("projection primitives", () => {
     expect(entriesOf(ab)[0]?.cid).toBe(hi.cid.toString());
     expect(entriesOf(ba)[0]?.cid).toBe(hi.cid.toString());
 
-    // sliceUnit() picks the same binary-higher winner.
     const slice = sliceUnit("test.tie", [{ type: "notice/post" }]);
     const winner = checkUnit(slice, [hi, lo]);
     expect(winner).toHaveLength(1);
     expect(winner[0]?.cid.equals(hi.cid)).toBe(true);
 
-    // allUnit() orders same-at records ascending by binary CID, not base32 string.
     const all = allUnit("test.all", [{ type: "notice/post" }]);
     const ordered = checkUnit(all, [hi, lo]);
     expect(ordered.map((r) => r.cid.toString())).toEqual([lo.cid.toString(), hi.cid.toString()]);
@@ -452,7 +443,6 @@ describe("projection primitives", () => {
 
     expect(checkUnit(unit, [a1, a2, b1, c1, cTomb], [unrelated])).toEqual(["b:keep:s", "a:v2:s"]);
 
-    // retractPath and retractRecordsAtPath return the exact input reference when the path is absent.
     const s = unit.apply(unit.apply(unit.init(), a1), b1);
     expect(retractPath(s, { by: "did:zu:alice", type: "notice/post", key: "missing" })).toBe(s);
 
@@ -464,7 +454,6 @@ describe("projection primitives", () => {
     const trimmed = retractRecordsAtPath(cidMap, { by: "did:zu:alice", type: "notice/post", key: "a" });
     expect([...trimmed.keys()]).toEqual([b1.cid.toString()]);
 
-    // checkUnit catches a unit whose retract fails to remove the path or allocates on an absent path.
     const badRetract: Unit<Paths<string>, readonly string[]> = {
       ...unit,
       key: "bad.retract",

@@ -1,10 +1,3 @@
-/* seca mBCA Pro 自助檢測頁：`/health/s/<設備>`（設備上貼的二維碼）。邏輯在 seca-self-flow.ts。
-   第一次要出生年月、性別、種族來登記（存了 IDP 以後不再問）：「个人档案」裡有出生年月、性別，又在這裡答過種族，就直接登記，不再出表單，沒填全的出表單、預先填好已知的，
-   填的同時存下（出生年月、性別進個人檔案）；登記要等伺服器（幾秒到十幾秒），期間顯示「正在登记，请稍候…」→「開始檢測」→ 設備可能有人在用就先問一句（說前面還有幾人在等）
-   → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。
-   設備上的操作步驟（`SecaSteps`）照設備屏幕上真實出現的畫面寫：BIA → Authorized personnel only → Date of birth → Submitting data。
-   和 ForceDecks 頁一樣（負責人 2026-11-25）：打開先看到設備的圖和「開始檢測」，按了才出步驟。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -18,7 +11,6 @@ import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./s
 
 const t = domain("health");
 
-/** What the person does at the device, as its screen goes (owner, 2026-11-25): before starting and while waiting */
 function SecaSteps() {
   return (
     <>
@@ -42,35 +34,21 @@ type State =
   | { s: "confirm"; queue: number }
   | { s: "waiting"; since: number };
 
-export function SecaSelf({
-  deps,
-  device,
-  back,
-  changed,
-}: {
-  deps: Deps;
-  device: string;
-  back: () => void;
-  /** A result went into the database: the app reads it again, so the report it opens shows this measurement */
-  changed: () => void;
-}) {
+export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
   const [st, setSt] = useState<State>({ s: "loading" });
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
   const [gender, setGender] = useState<Profile["gender"] | null>(null);
   const [eth, setEth] = useState<Ethnicity | null>(null);
-  /* 个人设置里已经有的（出生年月、性别）表单上不再问，只问缺的；种族只在这一页问 */
   const [known, setKnown] = useState({ birth: false, gender: false });
   const [now, setNow] = useState(deps.now());
   const alive = useRef(true);
-  /* 登记：等服务器（几秒到十几秒），期间显示等待画面；失败回到表单（已填的还在） */
   const register = useCallback(
     async (p: Profile) => {
       setSt({ s: "registering" });
       const r = await deps.seca.register(p);
       if (!alive.current) return;
       if (r.ok) return setSt({ s: "ready" });
-      /* 设备不收这些资料：所有字段都显示出来（按现有的预先填好），方便改了再试 */
       setKnown({ birth: false, gender: false });
       setSt({ s: "form", err: r.code });
     },
@@ -79,13 +57,11 @@ export function SecaSelf({
 
   useEffect(() => {
     alive.current = true;
-    /* 每次运行自己的标记：效果重跑时，上一次还没跑完的不会接着登记（不然服务器上会多出一个患者） */
     let live = true;
     void (async () => {
       if (await deps.seca.idp()) return live && setSt({ s: "ready" });
       const p = await deps.profile.get();
       if (!live) return;
-      /* 个人设置里已有的先填好（自动登记失败回到表单时也是填好的） */
       if (p.birth) {
         setYear(p.birth.slice(0, 4));
         setMonth(String(Number(p.birth.slice(5, 7))));
@@ -102,7 +78,6 @@ export function SecaSelf({
     };
   }, [deps, register]);
 
-  /* 等結果：每 5 秒問一次，10 分鐘為限；頁面關了不再問（票還在，下次打開健康應用時再取） */
   const waiting = st.s === "waiting" ? st.since : null;
   useEffect(() => {
     if (waiting === null) return;
@@ -121,7 +96,6 @@ export function SecaSelf({
         timer = setTimeout(() => void once(), POLL_MS);
         return;
       }
-      /* 取消了（比如在另一個分頁）就安靜地回到「開始檢測」 */
       setSt(r.state === "cancelled" ? { s: "ready" } : { s: "ready", note: r.state === "none" ? "failed" : r.state });
     };
     void once();
@@ -133,7 +107,6 @@ export function SecaSelf({
 
   const save = useCallback(async () => {
     if (!gender || !eth) return;
-    /* 只写这张表单真的问了的：别的分页里刚改过的个人设置不被旧值盖掉 */
     const patch = {
       ethnicity: eth,
       ...(known.birth ? {} : { birth: `${year}-${month.padStart(2, "0")}` }),
@@ -145,8 +118,6 @@ export function SecaSelf({
     await register(p);
   }, [deps, year, month, gender, eth, register, known]);
 
-  /* 连按两下只算一次：start 两次会把第一次顶掉，register 两次会在服务器上建两个病人。
-     等着的时候按钮灰着、写「正在开始…」，看得出来在等（ref 挡同一刻的连按，state 管样子） */
   const working = useRef(false);
   const [pending, setPending] = useState(false);
   const once = useCallback(

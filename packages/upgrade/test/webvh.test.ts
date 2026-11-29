@@ -1,9 +1,3 @@
-// People who moved to did:webvh in V0.2 (its keyring of version 2), on data
-// V0.2's own code made (fixtures/v02-city): their logs verify entry by entry
-// as V0.2 verifies them, the key their device signs with now is theirs, a key
-// they rotated away is not, and a log that was changed, or lost its
-// witness's proofs, gives no key at all.
-
 import type { Header } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import { collect } from "../src/corpus.ts";
@@ -20,7 +14,6 @@ const logs = didLogs(corpus, files);
 const check = keyCheckOf(logs);
 const NEW_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 
-/** A v02/from as a person's device signs it, with the key their keyring keeps. */
 async function linkOf(role: "webvh-a" | "webvh-b" | "webvh-b-before-rotation" | "resident-a") {
   const id = keyrings[role].id;
   const body = fromBody(id, await successorStatement(signerOf(role), id, NEW_DID, Date.now()));
@@ -35,7 +28,6 @@ describe("V0.2's did:webvh logs", () => {
       expect(canon.did).toBe(keyrings[role].webvh);
       expect(keysOf(canon.versions).has(String(keyrings[role].sign?.did).slice("did:key:".length))).toBe(true);
     }
-    // webvh-b's log has the rotation: one entry more, and K₁ is out of it.
     const b = canonicalOf(logs.get(people["webvh-b"]) ?? [], people["webvh-b"]);
     if (typeof b === "string") throw new Error(b);
     expect(b.versions).toHaveLength(4);

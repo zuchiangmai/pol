@@ -1,5 +1,3 @@
-// The health account (@pol/health-kit/account) and health's use of it (lib/account.ts). Local only.
-
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   accountOf,
@@ -29,7 +27,7 @@ describe("health account", () => {
       expect(unbase32(base32(b), n)).toEqual(b);
     }
     expect(unb64u("A")).toBeNull();
-    expect(unb64u("AB")).toBeNull(); // spare bits not zero
+    expect(unb64u("AB")).toBeNull();
   });
 
   it("derives a stable account; the id is sha256 of the public key; signs a strict JWS", () => {
@@ -59,7 +57,6 @@ describe("health account", () => {
     const good = make({ alg: "EdDSA", typ: "health-att" }, body);
     expect(verifyAtt(good, key, "api.example")).toEqual(body);
     expect(verifyAtt(good, key, "other.example")).toBeNull();
-    // Signed by someone else, naming their own key in the header: still refused.
     const other = u8(32, 11);
     const x = b64u(ed25519.getPublicKey(other));
     expect(
@@ -80,7 +77,6 @@ describe("health account", () => {
     expect(text).toMatch(/^ZUHL1:[A-Z2-7]{26}:[A-Z2-7]{52}$/);
     expect(readLinkCode(text)).toEqual({ channel: ch, pk });
     expect(readLinkCode(text.toLowerCase())).toBeNull();
-    /* the old prefix is gone, with no fallback */
     expect(readLinkCode(text.replace(/^ZUHL1:/, "SBHL1:"))).toBeNull();
     const c = linkCheck(ch, pk, "a".repeat(64));
     expect(c).toMatch(/^\d{4} \d{4}$/);
@@ -103,10 +99,8 @@ describe("health account", () => {
     const { jws } = await a.detach("health/self", { aud: "api.example", device: "d", pk: "k" });
     expect(json(jws.split(".")[0] as string).typ).toBe("health-self");
     expect(json(jws.split(".")[1] as string)).toMatchObject({ device: "d", pk: "k", aud: "api.example", at: 5 });
-    // Another pol identity on the device: another account.
     const b = createAccount({ scratch: partitioned(scratch, "p:did:zu:two"), box });
     expect((await b.get(true))?.id).not.toBe(x?.id);
-    // A link replaces the account.
     await b.adopt((await a.amk()) as Uint8Array);
     expect((await b.get(false))?.id).toBe(x?.id);
   });

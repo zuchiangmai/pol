@@ -61,7 +61,6 @@ describe("PodRangeTable contiguous primary and secondary range scans", () => {
       body: { title: "Evening Salon", start: 3000, meta: { tag: "tech/crdt" } },
     });
 
-    // Updating e1 replaces its old secondary index entry cleanly.
     table.upsert({
       key: "e1",
       by: "did:zu:alice",
@@ -72,7 +71,6 @@ describe("PodRangeTable contiguous primary and secondary range scans", () => {
       body: { title: "Late Afternoon Yoga", start: 2500, meta: { tag: "wellness/breath" } },
     });
 
-    // Numeric range [1500, 3000) returns [e2 (2000), e1 (2500)] in ascending index order.
     const midWindow = table.query({
       where: { index: "start", gte: 1500, lt: 3000 },
       order: "asc",
@@ -82,7 +80,6 @@ describe("PodRangeTable contiguous primary and secondary range scans", () => {
       ["e1", 2500],
     ]);
 
-    // Cursor pagination over secondary index.
     const page1 = table.query({
       where: { index: "start", gte: 1000 },
       order: "asc",
@@ -100,14 +97,12 @@ describe("PodRangeTable contiguous primary and secondary range scans", () => {
     });
     expect(page2.map((r) => r.key)).toEqual(["e3"]);
 
-    // Prefix range scan on nested string field.
     const tech = table.query({
       where: { index: "tag", prefix: "tech/" },
       order: "asc",
     });
     expect(tech.map((r) => r.key)).toEqual(["e3", "e2"]);
 
-    // Deleting e2 removes it from both primary and secondary indexes (zero tombstones in main table).
     expect(table.delete("did:zu:bob", "e2")).toBe(true);
     expect(table.size).toBe(2);
     expect(table.query({ where: { index: "start", gte: 1000 }, order: "asc" }).map((r) => r.key)).toEqual(["e1", "e3"]);
@@ -120,7 +115,6 @@ describe("CLSet column-level CRDT (CausalRow)", () => {
     expect(base.cl).toBe(1);
     expect(isCausalRowAlive(base)).toBe(true);
 
-    // Device A edits `title` offline; Device B edits `notes` offline from the same base.
     const devA = writeCausalRow(base, "draft-1", { title: "Updated Title", notes: "v1" }, 110);
     const devB = writeCausalRow(base, "draft-1", { title: "Init", notes: "Expanded notes" }, 120);
 
@@ -129,13 +123,11 @@ describe("CLSet column-level CRDT (CausalRow)", () => {
     expect(ab).toEqual(ba);
     expect(ab.body).toEqual({ title: "Updated Title", notes: "Expanded notes" });
 
-    // Deletion increments `cl` to even (2) and beats concurrent column edits at `cl = 1`.
     const deleted = deleteCausalRow(base, "draft-1", 115);
     expect(deleted.cl).toBe(2);
     expect(isCausalRowAlive(deleted)).toBe(false);
     expect(isCausalRowAlive(mergeCausalRow(devA, deleted))).toBe(false);
 
-    // Re-inserting resurrects to odd `cl = 3` and beats `cl = 2` tombstone regardless of merge order.
     const resurrected = writeCausalRow(deleted, "draft-1", { title: "Reborn" }, 130);
     expect(resurrected.cl).toBe(3);
     const mergedMap = mergeCausalTables({ "draft-1": deleted }, { "draft-1": resurrected });

@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 策展's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the app hands its model, registers the app's page under its name in
-// `main` with the four places it leaves for other apps, says what an action
-// throws in the person's words (here English), puts its lines into the places
-// 活动 and 大使馆 leave for it once they are there, and goes, its entries and
-// what fills its places with it, when the app unloads. What it does on the
-// page's side (apply): the address it copies for others is the city's, as
-// its door last told this device.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -40,7 +31,6 @@ afterEach(async () => {
 
 const PLACES = ["curate.review", "curate.row", "curate.place", "curate.section"];
 
-/** A model as 策展 hands it over, kept in memory; every step is refused, as the app refuses one not in office. */
 function modelOf(): CurateModel {
   const snap: CurateSnap = {
     loaded: true,
@@ -67,7 +57,6 @@ function modelOf(): CurateModel {
   };
 }
 
-/** The page's layer, the app handing `m` through the door, and the plugin. */
 async function up(m: CurateModel) {
   await applyLanguages(["en"]);
   root = new Context();
@@ -76,7 +65,6 @@ async function up(m: CurateModel) {
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("curate")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("curate", m) }, "curate"));
@@ -100,7 +88,6 @@ test("the plugin comes up with the app's model, draws 策展 in main, says a ref
   frame.open("curate", `${data.CITY}/inbox`);
   await vi.waitFor(() => expect((box.querySelector(".cu-find input") as HTMLInputElement | null)?.value).toBe("夜跑"));
   await expect(face.pass([data.READING])).rejects.toThrow(/^Only coordinators and curators can/);
-  // The tile's count is the model's, on the desktop's tile while the app hands it and the desktop draws the tile.
   root?.ui.tile("curate").subscribe(() => {});
   expect(root?.ui.tile("curate").getSnapshot()?.waiting).toBe(3);
 
@@ -111,7 +98,6 @@ test("the plugin comes up with the app's model, draws 策展 in main, says a ref
   expect(root?.ui.tile("curate").getSnapshot()).toBeUndefined();
 });
 
-/** A registry another app fills 策展's places with, and declares its own in. */
 interface AnyPlace {
   register(options: object, component: unknown): () => void;
   inject(name: string, callback: () => () => void): () => void;
@@ -134,7 +120,6 @@ test("策展's lines go into 活动's and 大使馆's places once their pages de
   const { app } = await up(modelOf());
   const slots = root?.slots as unknown as AnyPlace;
   expect(slots.entriesOfSlot("events.curate")).toEqual([]);
-  // The pages of 活动 and 大使馆, as each registers in main with the places it leaves.
   slots.register(
     { name: "main", key: "events", children: { "events.curate": { kind: "list", scope: "root" } }, inject: () => ({}) },
     EmptyPage,
@@ -155,7 +140,6 @@ test("the address copied for others is the city's, as its door last told this de
   expect(face.publicUrl(`/events/${data.READING.id}`)).toBe(new URL(`/events/${data.READING.id}`, `${location.origin}/`).href);
   localStorage.setItem("sibian:site", JSON.stringify({ at: location.origin, canonical: "https://city.example", aliases: [] }));
   expect(face.publicUrl(`/events/${data.READING.id}`)).toBe(`https://city.example/events/${encodeURI(data.READING.id)}`);
-  // Another site's word for this one is not taken.
   localStorage.setItem("sibian:site", JSON.stringify({ at: "https://elsewhere.example", canonical: "https://city.example", aliases: [] }));
   expect(face.publicUrl("/events/x")).toBe(`${location.origin}/events/x`);
 });

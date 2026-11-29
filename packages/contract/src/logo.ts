@@ -1,9 +1,3 @@
-// The city's logo as the site's icon (zumind 0180). A city's card holds its logo as a data: URL of a PNG, JPEG or
-// WebP (pol/city, packages/host cities.ts); the page's icon is that logo when a search engine takes it as a site's
-// icon. Google Search Central, "Define a favicon to show in search results": square, at least 8x8 (larger than 48x48
-// recommended), in one of BMP, GIF, ICO, PNG, JPEG, PPM or TIFF; of a card's, PNG and JPEG, not WebP. Pure, for the
-// host's head (@pol/city-head) and 大使馆's search result preview alike, so both say the same.
-
 /** The media types of a card's logo that a search engine takes as a site's icon. */
 export type IconType = "image/png" | "image/jpeg";
 
@@ -37,13 +31,10 @@ export function pictureSize(type: IconType, bytes: Uint8Array): { readonly w: nu
   const at = (i: number): number => bytes[i] ?? 0;
   const u16 = (i: number): number => (at(i) << 8) | at(i + 1);
   if (type === "image/png") {
-    // The signature, then the first chunk, IHDR: its length, its name, the width and the height (big-endian).
     if (bytes.length < 24 || PNG.some((b, i) => at(i) !== b)) return undefined;
     if (String.fromCharCode(at(12), at(13), at(14), at(15)) !== "IHDR") return undefined;
     return { w: u16(16) * 0x10000 + u16(18), h: u16(20) * 0x10000 + u16(22) };
   }
-  // A JPEG: its start, then segments, each a marker and a length, up to a start of frame, which gives the height and
-  // width after its length and precision. DHT (C4), JPG (C8) and DAC (CC) are not frames.
   if (at(0) !== 0xff || at(1) !== 0xd8) return undefined;
   let i = 2;
   while (i + 8 < bytes.length) {

@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 设置's page given made-up sources and actions: the name card leading to
-// 身份 and the place hall.section where 身份 and 服务 come in, with what each
-// section is given; 语言 picking a language, counting how far each is
-// translated as it is shown, the text still to translate and 上传语言包; 数据
-// asking for the space as it is shown, reading again from the city's host
-// (in a sheet), and keeping the data when the browser clears space; 应用
-// leading to the workshop; and a city's dot, leaving it (pressed twice, with
-// what went wrong said) and taking one off the list.
 
 import { cell } from "@pol/app-kit/source";
 import { domain } from "@pol/locale/words";
@@ -68,7 +59,6 @@ interface Drawn {
   readonly places: HallSectionOwner[];
 }
 
-/** 设置 at `sub`, with each action written down; `over` for the actions and sources a test gives its own. */
 async function draw(
   sub: string,
   over: Partial<Omit<HallFace, "hooks">> & { readonly hall?: Hall; readonly kept?: Kept | null } = {},
@@ -173,7 +163,6 @@ test("the side has the name card, then 城, 语言, 数据 and 应用 with what 
     "/settings/hall/services",
     "/settings/hall/apps",
   ]);
-  // With nothing chosen the pane is 身份, which the shell's section draws into the place.
   expect(box.querySelector(".hl-head h2")?.textContent).toBe("身份");
   expect(box.querySelector(".hl-sec.on .from-place")?.textContent).toBe("me");
   expect(places).toContainEqual({ section: "me", place: "pane", sub: "", home: "/settings/hall" });
@@ -182,7 +171,6 @@ test("the side has the name card, then 城, 语言, 数据 and 应用 with what 
 
 test("a section's own pages are handed on: /settings/hall/me/key gives 身份 the sub key, and 服务 its pane", async () => {
   const key = await draw("me/key");
-  // Inside a section the header leads back to it.
   expect(key.box.querySelector(".hl-head.deep .home")?.getAttribute("href")).toBe("/settings/hall/me");
   expect(key.places).toContainEqual({ section: "me", place: "pane", sub: "key", home: "/settings/hall" });
   const services = await draw("services");
@@ -293,7 +281,6 @@ test("防止浏览器清除 asks the browser to keep the data, and says so when 
   const refused = await draw("data", { keep: async () => false });
   await act(async () => (refused.box.querySelector('[role="switch"]') as HTMLElement).click());
   expect(refused.said).toEqual([["浏览器没有答应，空间不够时它可能清掉这些数据", true]]);
-  // Kept already, or a browser that cannot be asked: the switch is not pressed.
   await act(async () => mounted?.unmount());
   const kept = await draw("data", { kept: { persisted: true, can: true } });
   const on = kept.box.querySelector('[role="switch"]') as HTMLButtonElement;
@@ -347,7 +334,6 @@ test("a closed city has four rows only: how the person stood there, what is held
   const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
   expect(rows).toEqual(["你在这里居民 · 共 80 天", "本机数据1284 条 ›", "导出这座城的数据导出 ›", "从本机移除 海边村"]);
   expect(box.querySelector(".hl-cityhead")?.textContent).toContain("已于 2026年11月20日关闭");
-  // No dot and no leaving: nothing is written to a closed city.
   expect(box.querySelector('[role="switch"]')).toBeNull();
   expect(box.textContent).not.toContain("离开这座城");
   expect(box.querySelector(".hl-note")?.textContent).toBe("这座城已关闭。移除后，本机上这座城的数据无法再取回。");

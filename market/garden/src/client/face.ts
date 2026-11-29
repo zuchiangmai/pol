@@ -1,10 +1,3 @@
-// What 花园's interface plugin (index.ts) hands its components: the model's
-// sources as hooks and its actions, said in the person's words; and what
-// touches the browser, done in the plugin's apply (dsh's interface adapter):
-// files/folders/.zip picked and read, pictures made small, metadata stripped,
-// static preview assembly, clipboard, downloads, QR codes, public origin,
-// exhibition stroll state, and the phone keyboard offset.
-
 import type { Source } from "@pol/app-kit";
 import type { MainProps, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";

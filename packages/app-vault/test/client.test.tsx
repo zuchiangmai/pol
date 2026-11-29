@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Interface plugin & DID-rooted incremental disk sync tests for @pol/app-vault/client.
 
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
@@ -343,7 +341,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       draws: () => [{ key: "test-hall", sub: "" }],
     });
     root.provide("model.vault", fakeModel);
-    // The disk mirror is the Pod's own, as on a device.
     root.provide("pod", { createFolderController: createPodFolderController });
     const clientFiber = await root.plugin(vaultClient);
     expect(slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(true);
@@ -366,7 +363,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(frame.box.textContent).not.toContain("文件夹：");
     });
 
-    // Filter by "黑山" city in sidebar and click "清理缓存"
     const cityNav = [...frame.box.querySelectorAll<HTMLButtonElement>("button.vault-side-item")].find((b) =>
       b.textContent?.includes("黑山"),
     );
@@ -381,7 +377,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     await act(async () => clearCacheBtn?.click());
     expect(clearedCities).toEqual(["did:zu:city2"]);
 
-    // Filter by "本地数据" category in sidebar
     const localNav = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("本地数据"));
     await act(async () => localNav?.click());
     await vi.waitFor(() => {
@@ -389,7 +384,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(frame.box.textContent).not.toContain("山脚驻地手记");
     });
 
-    // Inspect an entry and verify "送往发布台" routes to `/post/pod/<entryId>`
     const entryRow = [...frame.box.querySelectorAll<HTMLButtonElement>("button.vault-row-btn")].find((b) =>
       b.textContent?.includes("驻地读书笔记草稿"),
     );
@@ -404,7 +398,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     root.layout.go(VAULT_HOME);
     await vi.waitFor(() => expect(frame.box.textContent).toContain("本机磁盘"));
 
-    // Open Disk Mirror sheet -> click "选择磁盘位置"
     const diskBtn = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("本机磁盘"));
     expect(diskBtn).toBeDefined();
     await act(async () => diskBtn?.click());
@@ -424,7 +417,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(diskFiles.has(`${didPrefix}/.zu/local/personal.seal`)).toBe(true);
     });
 
-    // Simulate external `.zu/headers/<newCid>.cbor` arriving from another synced device and click "立即同步"
     diskFiles.set(`${didPrefix}/.zu/headers/bafyreiexternal99.cbor`, { bytes: encode({ ext: 99 }), mtime: Date.now() + 5_000 });
     await act(async () => diskBtn?.click());
     const syncNowBtn = await vi.waitFor(() => {
@@ -438,7 +430,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(diskImports[0]?.headers.length).toBe(1);
     });
 
-    // Unloading the client fiber removes its route, main slot, and Settings nav registration!
     await clientFiber.dispose();
     expect(root.layout.pages().some((p) => p.key === "app-vault")).toBe(false);
     expect(root.slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(false);

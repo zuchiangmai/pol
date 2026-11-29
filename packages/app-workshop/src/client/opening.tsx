@@ -1,8 +1,3 @@
-// The page that stands at an uninstalled app's deep link (OPENING_PAGE in `main`):
-// while the workshop resolves and mounts the app on demand, it says `正在打开…`;
-// for a resident's app that asks to sign records as the person, it shows the app's
-// card and a one-tap `打开` button right at the deep link without leaving the URL.
-
 import { SHIPPED_APPS } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { backTitle, fmt, v02AppTitle } from "@pol/ui/helpers";
@@ -27,7 +22,7 @@ export interface OpeningFace {
   readonly install: (id: string) => Promise<void>;
 }
 
-export type OpeningProps = MainProps<OpeningFace, "pol-workshop">;
+type OpeningProps = MainProps<OpeningFace, "pol-workshop">;
 
 export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactorySlot, say, t, back, go, install }: OpeningProps): ReactNode {
   const view = useOpening((s) => s);

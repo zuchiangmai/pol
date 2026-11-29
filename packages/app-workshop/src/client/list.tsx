@@ -1,13 +1,3 @@
-// The workshop's list: the search, the two tabs (浏览 and 已装, each at its own
-// address), and their rows. 浏览 is one list in the categories' sections, in a
-// fixed order, a section with no app not shown, and no buttons to filter by
-// (zumind 0187); 已装 is one list with what is wrong said in the row itself
-// (0127), and at its end the one line that leads to the parts that came with
-// pol. Each row is an icon, a name, one line under it and one button.
-//
-// Which row is which is worked out once (useEntries), for the rows drawn and for
-// the keys that move between them at the desktop's width (page.tsx).
-//
 // The words of `t`: pol-workshop.
 
 import type { AppStatus } from "@pol/apps";
@@ -19,8 +9,7 @@ import { addressOf, pageOf } from "./address.ts";
 import { AppIcon, Err, type Parts, useByDefault, useDown, useMayUse, useMissing } from "./parts.tsx";
 import { CATEGORY_ORDER, categoryOf, categoryTitle, serviceTitle, summaryOf, titleOf } from "./words.tsx";
 
-/** What a row's button does: install the app, open it, see why it waits, nothing it can do here, or none at all. */
-export type Act = "install" | "open" | "view" | "blocked" | "none";
+type Act = "install" | "open" | "view" | "blocked" | "none";
 
 /** One row of the list. */
 export interface Entry {
@@ -35,8 +24,7 @@ export interface Entry {
   readonly act: Act;
 }
 
-/** The rows of 浏览 in their sections, or of 已装 in one, as the list draws them. */
-export interface Entries {
+interface Entries {
   readonly sections: readonly { readonly title: string; readonly entries: readonly Entry[] }[];
   readonly all: readonly Entry[];
 }
@@ -57,8 +45,6 @@ function useBrowseEntries({ useMarket, useDevice, say, t }: Parts, search: strin
   const mayUse = useMayUse(useMarket);
   const missingOf = useMissing(useMarket, useDevice);
   const q = search.trim().toLowerCase();
-  // An app once, at its newest version (the listings come newest first); found by what the person reads and by what
-  // the publisher wrote.
   const seen = new Set<string>();
   const listed = all.filter((l) => {
     if (seen.has(l.id) || !mayUse(l)) return false;
@@ -103,7 +89,6 @@ function useInstalledEntries({ useMarket, useDevice, useCities, say, t }: Parts,
   const tKiln = say("kiln");
   const entry = (a: AppStatus): Entry => {
     const base = { path: pageOf(a), id: a.id, app: a, name: titleOf(say, a) };
-    // What is wrong first: the app not starting, the city having taken it down; then a newer version that waits.
     const problem = a.error ?? (down(a) ? tKiln("已在本城下架") : undefined);
     if (problem !== undefined) return { ...base, sub: problem, tone: "err", act: a.enabled ? "open" : "none" };
     if (a.waiting) {
@@ -137,7 +122,6 @@ export function ListHead({
   const placeholder = tab === "browse" ? t("搜索应用或作者") : t("搜索已安装的应用");
   return (
     <div className="ws-head">
-      {/* 已装 is searched at the desktop's width only, where its list stands beside the page (workshop.css). */}
       <label className={tab === "browse" ? "search" : "search wide-only"}>
         <Icon name="i-search" />
         <input
@@ -177,10 +161,8 @@ export function List({
 }: Parts & {
   readonly tab: "browse" | "installed";
   readonly entries: Entries;
-  /** The row of the app whose page is beside the list (the desktop's width), or at the address. */
   readonly selected: string | undefined;
   readonly selectedRef: Ref<HTMLDivElement>;
-  /** The address is the selected app's page (not the list's own, where the first row is selected). */
   readonly paged: boolean;
   readonly searching: boolean;
 }): ReactNode {
@@ -218,7 +200,6 @@ export function List({
           ))}
         </section>
       ))}
-      {/* What came with pol: kernel services and boot-group apps, behind one line, on a page of their own. */}
       {tab === "installed" && shipped.length > 0 ? (
         <a className="ws-system" href={addressOf("system")}>
           <span>{t("随 pol 附带的系统组件 · {n} 个", { n: shipped.length })}</span>
@@ -232,7 +213,6 @@ export function List({
   );
 }
 
-/** One row: the whole of it leads to the app's page (workshop.css: the link's box covers it), the button stands above. */
 function Row({
   e,
   on,

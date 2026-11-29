@@ -1,8 +1,6 @@
-/* 身份二维码的文本（协议 1）：SBH1:<UID 大写>:<X25519 公钥 base32>。共 122 个字，全在 QR 字母数字模式里。 */
-
 const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-export function base32(bytes: Uint8Array): string {
+function base32(bytes: Uint8Array): string {
   let out = "";
   let acc = 0;
   let bits = 0;
@@ -19,8 +17,7 @@ export function base32(bytes: Uint8Array): string {
   return out;
 }
 
-/** 严格：只收大写字母表，不带填充，末尾多余的位必须是 0（同一把公钥只有一种写法）。 */
-export function unbase32(s: string, length: number): Uint8Array | null {
+function unbase32(s: string, length: number): Uint8Array | null {
   if (s.length !== Math.ceil((length * 8) / 5)) return null;
   const out = new Uint8Array(length);
   let acc = 0;

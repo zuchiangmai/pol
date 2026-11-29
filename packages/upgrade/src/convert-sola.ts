@@ -1,29 +1,3 @@
-// V0.2's Social Layer setup (V0.2's SOCIAL-LAYER.md "记录"), converted to the
-// records of market/sola (records.ts) its signers sign again on upgrading,
-// and the skips the city signs itself at the import.
-//
-//   V0.2                         V0.3 (signed by the same person)
-//   polis/sola  [city, key]      sola/auto     key: the group's id; `key` is the V0.3 city's DID
-//   sola/follow [city]           sola/follow   key: the group's id
-//   sola/rule   [city]           sola/rule     key "rule"; V0.2's two maps become one list of venues
-//   sola/bind   [city]           sola/bind     key "bind"; `group: null` is { group: "", on: false }
-//   sola/pick   [event, city]    sola/pick     key: the event's V0.3 ref (waits for the event's author)
-//   sola/skip   [city] { ids }   sola/skip     one per id, key: the Social Layer event's id
-//   polis/account [city, who]    sola/account  key: the account's id (waits for the resident it names)
-//
-// Which record counts is V0.2's: with the roster's `sola` (V0.2's own code
-// at the cut-over, scripts/export-roster.mjs), exactly the records V0.2
-// counted then, each by its own signer; without it, the newest of each key
-// by anyone (a pick: each signer's newest; a skip: every one). Whether the
-// signer is in office is not judged here: V0.3 counts a grant (sola/auto) or
-// a follow only from someone in office when signing it (zumind 0152), and the
-// other settings only from someone in office now (market/sola layer.ts,
-// packages/host sola-intake.ts). So the device signs a grant or a follow
-// again only once its signer holds the office again (BY_OFFICE, device.ts).
-//
-// These are settings, so the city does not read them for anyone (no reading
-// of them, `reading`): an archived grant must never switch the intake on.
-
 import type { ValueMap } from "@pol/zu";
 import type { ConvertContext } from "./convert.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType } from "./corpus.ts";
@@ -67,9 +41,7 @@ export function settled(type: string, me: string, recs: readonly AtPath[], count
   return recs.some((r) => !r.v02 || (r.by === me && (!BY_OFFICE.has(type) || counts(r.by, r.at))));
 }
 
-/** Where an event taken in from Social Layer says it came from (V0.2's lib/sola.js FROM). */
 const FROM = "Social Layer";
-/** V0.2's ids on Social Layer (lib/sola.js SID), its day, its key ids, and its kinds and policies (lib/sola.js KINDS, POLICIES). */
 const SID = /^[\w.:-]{1,80}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HEX = /^[0-9a-f]{64}$/;
@@ -93,13 +65,10 @@ const KINDS = [
 ];
 const POLICIES = ["auto", "pick", "off"];
 
-/** What convert() lends this part: its filters, its sinks, and how it names a carried event. */
-export interface SolaSteps {
-  /** The records V0.2 gave to everyone, with an author. */
+interface SolaSteps {
   readonly open: (list: readonly Kept[]) => Kept[];
   readonly add: (r: Kept, author: string, type: string, key: string, body: ValueMap, from?: readonly string[]) => void;
   readonly wait: (author: string, type: string, from: readonly string[], needs: readonly string[]) => void;
-  /** The V0.3 ref of an event convert() carries, or the V0.2 identity it waits for. */
   readonly eventRef: (id: string | undefined) => { ref: string } | { needs: string } | undefined;
   readonly provenance: (r: Kept, cut: ReadonlySet<string>) => ValueMap;
 }
@@ -107,7 +76,6 @@ export interface SolaSteps {
 const obj = (v: unknown): Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-/** A string cut to `max` UTF-16 units; `cut` hears the field when it was cut. */
 function str(v: unknown, max: number, field: string, cut: Set<string>): string {
   const s = typeof v === "string" ? v : "";
   if (s.length <= max) return s;
@@ -115,14 +83,12 @@ function str(v: unknown, max: number, field: string, cut: Set<string>): string {
   return s.slice(0, max);
 }
 
-/** A group's names as V0.2 kept them (lib/sola.js followsOf, solaauto.js grants): the nickname falls back to the name. */
 function names(g: Record<string, unknown>, cut: Set<string>): ValueMap {
   const name = str(String(g.name ?? ""), 200, "name", cut);
   const nickname = str(String(g.nickname || g.name || ""), 200, "nickname", cut);
   return { ...(name ? { name } : {}), ...(nickname ? { nickname } : {}) };
 }
 
-/** Tags as V0.2 kept them (strings, at most 8), in V0.3's limit of 60 units each. */
 function tags(v: unknown, cut: Set<string>): string[] {
   const list = (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").slice(0, 8);
   const out = list.filter((t) => t.length >= 1 && t.length <= 60);
@@ -130,10 +96,6 @@ function tags(v: unknown, cut: Set<string>): string[] {
   return out;
 }
 
-/**
- * The records that decide, among `list`: with V0.2's own verdict (`counted`), those it counted; otherwise the
- * newest of each key, as V0.2's `latest` orders them (time, then id).
- */
 function deciding(list: readonly Kept[], counted: ReadonlySet<string> | undefined, keyOf: (r: Kept) => string | undefined): Kept[] {
   if (counted) return list.filter((r) => counted.has(r.id) && keyOf(r) !== undefined);
   const last = new Map<string, Kept>();
@@ -146,7 +108,6 @@ function deciding(list: readonly Kept[], counted: ReadonlySet<string> | undefine
 
 /** Converts the Social Layer setup of the city in `ctx`; `s` is convert()'s, so `only` and the order hold as for the rest. */
 export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): void {
-  // Settings are not part of the city's reading: they count only once a person in office signs them.
   if (ctx.reading) return;
   const toCity = (r: Kept): boolean => linkOf(r, 0) === ctx.city;
   const own = (type: string): Kept[] => s.open(ofType(corpus, type));
@@ -155,21 +116,17 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
     return typeof id === "string" && SID.test(id) ? id : undefined;
   };
 
-  // The intake's grant (V0.2's polis/sola, solaauto.js grants and autoOf): on only with a key and a start day; the
-  // V0.2 server's key gives way to the city's DID, which takes the group in now.
   for (const r of deciding(own("polis/sola").filter(toCity), ctx.sola, groupId)) {
     const b = bodyOf(r);
     const cut = new Set<string>();
     const on = b.on !== false && typeof b.key === "string" && HEX.test(b.key) && typeof b.since === "string" && DAY.test(b.since);
     const body: ValueMap = { ...names(obj(b.group), cut), on };
     if (on) Object.assign(body, { key: ctx.cityDid, since: b.since as string, weekly: b.weekly !== false, tags: tags(b.tags, cut) });
-    // The V0.2 server's address: the city's host runs the intake now.
     if (typeof b.host === "string" && b.host !== "") cut.add("host");
     body.v02 = s.provenance(r, cut);
     s.add(r, r.author as string, "sola/auto", groupId(r) as string, body);
   }
 
-  // Follows (lib/sola.js followsOf: on unless it says false).
   for (const r of deciding(own("sola/follow").filter(toCity), ctx.sola, groupId)) {
     const b = bodyOf(r);
     const cut = new Set<string>();
@@ -180,7 +137,6 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
     s.add(r, r.author as string, "sola/follow", groupId(r) as string, body);
   }
 
-  // The sending rule (lib/sola.js ruleOf): a policy and kind it knows, else its defaults; the venue maps as one list.
   for (const r of deciding(own("sola/rule").filter(toCity), ctx.sola, () => "rule")) {
     const b = bodyOf(r);
     const cut = new Set<string>();
@@ -208,8 +164,6 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
     s.add(r, r.author as string, "sola/rule", "rule", body);
   }
 
-  // The group the city sends to (lib/sola.js bindOf); V0.2's `via`, the server holding its login, has no place here:
-  // the city's host keeps its own login (packages/host sola.ts).
   for (const r of deciding(own("sola/bind").filter(toCity), ctx.sola, () => "bind")) {
     const b = bodyOf(r);
     const cut = new Set<string>();
@@ -228,8 +182,6 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
     s.add(r, r.author as string, "sola/bind", "bind", body);
   }
 
-  // Picks: an event's host, or a reviewer, says whether it is sent (lib/sola.js picksOf); the event is named by its
-  // V0.3 ref, so a pick waits for the event's author, as a review does.
   const picks = own("sola/pick").filter((r) => linkOf(r, 1) === ctx.city && typeof bodyOf(r).on === "boolean");
   const pickKey = (r: Kept): string | undefined => (linkOf(r, 0) ? `${r.author} ${linkOf(r, 0)}` : undefined);
   for (const r of deciding(picks, ctx.sola, pickKey)) {
@@ -248,7 +200,6 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
     s.add(r, r.author as string, "sola/pick", ev.ref, body);
   }
 
-  // Skips (lib/sola.js skipsOf): every id of every skip that counts, once each by its signer.
   const skipped = new Set<string>();
   for (const r of deciding(own("sola/skip").filter(toCity), ctx.sola, (x) => x.id)) {
     const rawIds = bodyOf(r).ids;
@@ -260,7 +211,6 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
     }
   }
 
-  // Accounts there matched to residents (solahosts.ts accountsOf): on names the resident by their new DID.
   const accountId = (r: Kept): string | undefined => {
     const b = bodyOf(r);
     return b.from === FROM && typeof b.id === "string" && SID.test(b.id) ? b.id : undefined;
@@ -282,14 +232,9 @@ export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): 
   }
 }
 
-// ------------------------------------------------- the city's own skips
+type SkipWhy = "deleted" | "skipped";
 
-/** Why the city skips a Social Layer event at the import. */
-export type SkipWhy = "deleted" | "skipped";
-
-/** A sola/skip the city signs itself, so the intake does not take in again what V0.2's reviewers did not want. */
-export interface CitySkip {
-  /** The event's id on Social Layer. */
+interface CitySkip {
   readonly key: string;
   readonly body: ValueMap;
   readonly why: SkipWhy;
@@ -319,7 +264,6 @@ export function citySkips(
     const gone = o.trashed ? o.trashed.has(r.id) : bodyOf(last ?? r).on === true && last !== undefined;
     if (!gone || out.has(src.id)) continue;
     const body: ValueMap = { v02: at(r) };
-    // "The rest of the series too": the newest deletion of it said so.
     if (last && bodyOf(last).on === true && bodyOf(last).series === true && typeof src.series === "string" && SID.test(src.series))
       body.series = src.series;
     out.set(src.id, { key: src.id, body, why: "deleted" });

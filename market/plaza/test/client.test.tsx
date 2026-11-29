@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 广场's interface plugin on dsh's registry (`client/index.ts`): registers into
-// `main`, renders the Live Showcase and `/plaza/pick` curation drawer, advances
-// the minute source, works offline on local records, and disposes cleanly.
 
 import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";

@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 在地传输's page draws each screen as kept in screens/, under the made-up
-// data in screens/data.ts: the page given the model's history and the
-// interface plugin's hold on 同网 (client/nearby.ts) over a made-up channel,
-// driven as a person would. A change to how a screen looks shows here, and its
-// kept HTML is changed with it, on purpose. The sheet to write a text is the
-// parts library's Sheet (its frame, its title): of it, the words and the
-// buttons are held to what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,7 +29,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** Where the device is, as a test gives it: somewhere (data.SPOT), waiting for ever, or no way to know. */
 type Place = "here" | "waiting" | "none";
 
 function locate(place: Place): void {
@@ -53,22 +44,17 @@ function locate(place: Place): void {
 }
 
 interface Shape {
-  /** No identity on this device. */
   readonly guest?: boolean;
-  /** What this device kept. */
   readonly history?: readonly LocalEntry[];
-  /** How 同网 answers: no 同网, never, or a session. */
   readonly near?: "none" | "never" | "open";
 }
 
-/** The model as 在地传输 hands it over, over `shape`, kept in memory; `how` is what the page asked of 同网. */
 function modelOf(shape: Shape): { readonly model: LocalModel; readonly how: () => LocalOpen | undefined } {
   const history = cell<readonly LocalEntry[]>(shape.history ?? []);
   let made = history.getSnapshot().length;
   let how: LocalOpen | undefined;
   const session: LocalSession = {
     place: async () => {},
-    // 鲍勃's device takes what it is given at once; Cat's never says.
     send: (endpoint) => (endpoint === data.BOB_AT ? Promise.resolve("direct") : new Promise(() => {})),
     close: () => {},
   };
@@ -90,7 +76,6 @@ function modelOf(shape: Shape): { readonly model: LocalModel; readonly how: () =
   return { model, how: () => how };
 }
 
-/** The page over `shape`, as its registration draws it; what the test then does to it, given the parts it needs. */
 async function screen(shape: Shape, then?: (page: { box: HTMLElement; how: LocalOpen }) => Promise<void>): Promise<string> {
   const { model, how } = modelOf(shape);
   const hold = nearbyOf(model, () => (shape.guest ? undefined : data.ME));
@@ -136,19 +121,13 @@ const typeCode = async (box: HTMLElement, code: string): Promise<void> => {
 const peers = (how: LocalOpen, list: readonly (typeof data.PEERS)[number][] = data.PEERS): Promise<void> =>
   act(async () => how.onPeers(list.map((p) => ({ ...p }))));
 
-/** The sheet open on the page. */
 const sheetOf = (): HTMLElement => document.querySelector(".ui-sheet") as HTMLElement;
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
-  // No identity on this device: the two ways in.
   guest: () => screen({ guest: true, history: data.HISTORY }),
-  // The device has no 同网.
   none: () => screen({ near: "none" }),
-  // 同网 is being opened; what came in before is listed.
   opening: () => screen({ near: "never", history: data.HISTORY }),
-  // Open, nobody else on the network, nothing kept.
   alone: () => screen({ near: "open" }),
-  // Two people nearby; a picture comes in; a text has gone to 鲍勃 and a file is on its way to Cat.
   people: () =>
     screen({ near: "open", history: data.HISTORY }, async ({ box, how }) => {
       await peers(how);
@@ -170,20 +149,17 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       Object.defineProperty(pick, "files", { value: [new File([new Uint8Array([1, 2, 3])], "b.bin")], configurable: true });
       await act(async () => void pick.dispatchEvent(new Event("change", { bubbles: true })));
     }),
-  // A code typed, the device's place still being found: nobody with that code yet.
   "code-waiting": () =>
     screen({ near: "open" }, async ({ box }) => {
       locate("waiting");
       await typeCode(box, "1234");
     }),
-  // A code typed and the device's place known: 鲍勃 typed it too.
   "code-near": () =>
     screen({ near: "open" }, async ({ box, how }) => {
       locate("here");
       await typeCode(box, "1234");
       await peers(how, [data.PEERS[0]]);
     }),
-  // A code typed on a device that cannot say where it is.
   "code-nowhere": () =>
     screen({ near: "open" }, async ({ box }) => {
       locate("none");

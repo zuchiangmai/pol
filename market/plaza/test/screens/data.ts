@@ -1,5 +1,3 @@
-// Canonical fixture data for 广场's screen snapshot tests (`screens.test.tsx`).
-
 import type { PlazaCity, PlazaEvent, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "../../src/model.ts";
 
 const HOUR = 3_600_000;

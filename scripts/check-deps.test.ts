@@ -1,11 +1,3 @@
-// check:deps (check-deps.ts) on a made-up repository: an import its
-// package.json does not list fails, and --write lists it; an npm package
-// listed and not imported fails, and --write takes it out, while a workspace
-// package listed and not imported does not count; packages that import each
-// other fail; listed, they pass; an entry that breaks nothing any more fails,
-// and so does one main's list does not have; a package imports only what
-// its kind may.
-
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

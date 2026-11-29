@@ -1,14 +1,8 @@
-// How the tests draw an app's tree: TreeView in a React root, drawn again
-// after each callback, as the shell's pages draw it. The kernel's DOM renderer
-// these tests also ran against is deleted; what it drew is kept in
-// kernel-drew.json (same-html.test.tsx, figures.test.tsx).
-
 import type { View } from "@pol/contract/view";
 import { act, useReducer } from "react";
 import { createRoot } from "react-dom/client";
 import { TreeView } from "../../src/tree/index.ts";
 
-// React's act() warns unless the test says it is one.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** A page with an app's tree drawn on it. */

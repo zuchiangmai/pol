@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Social Layer's page and parts draw each screen as kept in screens/, under
-// the made-up data in screens/data.ts given as sources, with Social Layer's
-// public interface answered from the same data: a change to how a screen
-// looks shows here, and its kept HTML is changed with it, on purpose. The
-// sheets are the parts library's Sheet (its frame, its title): of them, the
-// words and the buttons are held to what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -109,7 +102,6 @@ for (const [name, drawn] of Object.entries(SCREENS)) {
   });
 }
 
-/** The words of a sheet and its buttons, in order: what is typed into its fields is not among them. */
 const textOf = (markup: string): string => {
   const box = document.createElement("div");
   box.innerHTML = markup;

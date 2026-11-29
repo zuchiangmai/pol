@@ -1,6 +1,3 @@
-// Pure-props React panel injected by `@pol-market/podcast-r2` into the
-// `podcast.host` slot declared by `@pol-market/podcast`.
-
 import type { EntryProps, MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";

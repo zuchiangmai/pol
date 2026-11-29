@@ -1,7 +1,3 @@
-// The row that prints the tree's log. Cordis keeps log messages in a buffer
-// and prints nothing by itself; this plugin prints what was buffered before it
-// started, then every new message at or above the configured level.
-
 import { type Context, type Exporter, Logger, type Message } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { field, fields } from "./config.ts";

@@ -1,11 +1,7 @@
-/* OCR 待审与确认（库 3 阶段 5、4.4 的改号、5.2 的别名）：
-   待审的导入 status = review，候选放 import.meta.candidates，不进 observation，所以对所有查询不可见（不变式 6）。
-   确认时改取 max(id)+1（此时没有行引用它），再写入观测和全文。只返回代码，不放界面文字。 */
 import type { Db } from "./engine.ts";
 import { finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, write } from "./write.ts";
 
-/** 别名的折叠写法：全半形（NFKC）、大小写、空白统一。 */
-export const fold = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+const fold = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
 export function addAlias(db: Db, name: string, unit: string, metricCode: string, panel?: string): void {
   const m = db.all<{ id: number }>("SELECT id FROM metric WHERE code = ?", [metricCode])[0];

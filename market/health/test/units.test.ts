@@ -63,7 +63,7 @@ describe("unit conversion", () => {
   it("lists the canonical unit first and reports single-unit metrics as such", () => {
     expect(allowedUnits(by("loinc:2339-0"))[0]).toBe("mg/dL");
     expect(allowedUnits(by("loinc:2339-0"))).toContain("mmol/L");
-    expect(isMultiUnit(by("loinc:8867-4"))).toBe(false); /* 心率只有 /min，bpm 只是同一个单位的写法 */
+    expect(isMultiUnit(by("loinc:8867-4"))).toBe(false);
     expect(toCanonical(by("loinc:8867-4"), 60, "bpm")).toBe(60);
     expect(isMultiUnit(by("x:bia_resistance"))).toBe(false);
   });

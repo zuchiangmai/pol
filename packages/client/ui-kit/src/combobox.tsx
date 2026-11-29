@@ -1,15 +1,9 @@
-/* 带输入框的浮层：照 shadcn/ui 的 Combobox 拼（浮层 + cmdk 的列表），点 trigger 弹出，顶上一个能打字的框，下面一组组可选的。
-   框里的字由用的人管（text、onTextChange）；单子也由用的人给（groups，cmdk 不再筛），各项可以带图标、一行小字（hint）。
-   点一项、或用方向键挪到一项回车，交出那一项（onPick）；打了字没挪过就回车，交出打的字（onEnter）；Esc 收起。footer 放在单子下面（比如数据来源）。
-   panel 给了就不画框和单子，浮层里换成它（挑完一项还要再填几样的第二步，比如档案馆分享者的名字和链接）。
-   浮层总在按钮下面：按钮下面放不下（不到 ROOM）就先把按钮滚到上面再打开（按钮上留多少由用的人写 scroll-margin-top） */
 import { Command } from "cmdk";
 import { type ReactNode, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover.tsx";
 import "@pol/ui-theme/tokens.css";
 import "./combobox.css";
 
-/* 按钮下面至少要留这么多（px），浮层才放得下 */
 const ROOM = 340;
 
 export type ComboboxItem = { value: string; label: ReactNode; hint?: ReactNode; icon?: ReactNode; title?: string };
@@ -19,7 +13,6 @@ export type ComboboxProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   trigger: ReactNode;
-  /* 浮层和框念的名字 */
   label: string;
   placeholder?: string | undefined;
   maxLength?: number;
@@ -29,7 +22,6 @@ export type ComboboxProps = {
   onPick: (value: string) => void;
   onEnter?: (text: string) => void;
   footer?: ReactNode;
-  /* 浮层里换成这一块（不画框和单子） */
   panel?: ReactNode;
   align?: "start" | "center" | "end";
   className?: string;
@@ -53,7 +45,6 @@ export function Combobox({
   className,
 }: ComboboxProps) {
   const [lit, setLit] = useState("");
-  /* 用方向键挪过：回车选亮着的那一项；没挪过：回车交出打的字 */
   const [nav, setNav] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const show = (on: boolean) => {
@@ -85,8 +76,7 @@ export function Combobox({
               }}
               onKeyDown={(e) => {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") setNav(true);
-                /* Esc 自己收起：放在弹出的纸里时，纸先接了这一下（sheet.tsx），Radix 的浮层就不收了 */ else if (e.key === "Escape")
-                  show(false);
+                else if (e.key === "Escape") show(false);
                 else if (e.key === "Enter" && !nav && onEnter) {
                   e.preventDefault();
                   onEnter(text);

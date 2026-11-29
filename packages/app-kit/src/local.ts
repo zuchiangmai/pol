@@ -1,7 +1,3 @@
-// What an app keeps on this device only, through ctx.data: sealed with the
-// space's key, never sent anywhere. For what is the person's alone (a health
-// reading).
-
 import { isValueMap, type ValueMap } from "@pol/zu";
 import type { AppServices } from "./context.ts";
 import { malformed } from "./refusal.ts";

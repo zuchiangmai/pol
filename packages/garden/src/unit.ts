@@ -1,6 +1,3 @@
-// Pure order-invariant fold of `garden/*` record signatures per signer, used
-// by `GardenClient` to invalidate cached host space responses on local changes.
-
 import type { Unit } from "@pol/contract/projection";
 
 export function gardenSpacesUnit(): Unit<ReadonlyMap<string, string>, ReadonlyMap<string, string>> {

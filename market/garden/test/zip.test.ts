@@ -1,9 +1,6 @@
-// Unit tests for the zero-dependency browser ZIP unpacker and static HTML preview bundler.
-
 import { expect, test } from "vitest";
 import { buildStaticPreview, readZip } from "../src/client/lib/zip.ts";
 
-/** Builds a minimal valid uncompressed (STORE) ZIP archive in memory. */
 function makeZip(entries: readonly { readonly name: string; readonly content: string }[]): Uint8Array {
   const enc = new TextEncoder();
   const localParts: Uint8Array[] = [];
@@ -18,7 +15,7 @@ function makeZip(entries: readonly { readonly name: string; readonly content: st
     const lv = new DataView(lfh.buffer);
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true);
-    lv.setUint16(8, 0, true); // STORE
+    lv.setUint16(8, 0, true);
     lv.setUint32(18, dataBytes.length, true);
     lv.setUint32(22, dataBytes.length, true);
     lv.setUint16(26, nameBytes.length, true);
@@ -31,7 +28,7 @@ function makeZip(entries: readonly { readonly name: string; readonly content: st
     cv.setUint32(0, 0x02014b50, true);
     cv.setUint16(4, 20, true);
     cv.setUint16(6, 20, true);
-    cv.setUint16(10, 0, true); // STORE
+    cv.setUint16(10, 0, true);
     cv.setUint32(20, dataBytes.length, true);
     cv.setUint32(24, dataBytes.length, true);
     cv.setUint16(28, nameBytes.length, true);

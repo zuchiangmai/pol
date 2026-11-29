@@ -1,9 +1,3 @@
-// 策展's model, driven as its interface plugin drives it: its source read from
-// the records on this device, the same reference while nothing changed, the
-// tile's count, and what only a curator or a coordinator signs. Records are
-// seeded right after the app starts: its first reading waits for the city
-// first, so they are there when it reads them.
-
 import { readCalendar } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
@@ -26,12 +20,7 @@ const event = (title: string, start: number, place = "一楼客厅") => ({
 type Device = ReturnType<typeof start>;
 const modelOf = (device: Device): CurateModel => device.model<CurateModel>("curate");
 const snapOf = (device: Device): CurateSnap => modelOf(device).sources.curate.getSnapshot();
-/** The city's events, not those taken off, in the order they were read. */
 const listed = (device: Device): CurateEvent[] => [...snapOf(device).world.values()].filter((e) => e.trash === null);
-/**
- * Records came to the device, as the kernel tells an app when they arrive: the test device's watchers are woken by
- * its way to the city coming back (`online(true)`), and the app reads again.
- */
 const arrive = async (device: Device): Promise<void> => {
   device.online(true);
   await device.settle();
@@ -45,7 +34,6 @@ const first = (device: Device): CurateEvent => {
 test("before anything is read nothing is known; then the city, the office and the queue", async () => {
   const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
   const model = modelOf(device);
-  // Nothing read yet: the page waits instead of saying the person holds no office.
   expect(model.sources.curate.getSnapshot()).toMatchObject({ loaded: false, city: null, office: "" });
 
   const VISITOR = "did:zu:visitor";
@@ -96,7 +84,6 @@ test("reading again reads this device alone, and a snapshot that did not change 
   const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
   device.seed(HOST, event("读书会", NOW + 24 * HOUR));
   device.seed(HOST, event("夜跑", NOW + 48 * HOUR));
-  // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
   await device.settle();
   const before = snapOf(device);
@@ -104,7 +91,6 @@ test("reading again reads this device alone, and a snapshot that did not change 
 
   device.seed("did:zu:stranger", { type: "ev/review", key: `${HOST}~读书会`, to: CITY, body: { ok: true } });
   await arrive(device);
-  // A review signed by someone in no office changes nothing.
   expect(snapOf(device)).toBe(before);
 
   await modelOf(device).pass([first(device)]);
@@ -131,7 +117,6 @@ test("a curator approves, sends back with a reason, and lets back in", async () 
   expect(await model.decline([first(device)], "  和晚餐撞了  ")).toBe(true);
   expect(device.records("ev/review").map((r) => r.body)).toEqual([{ ok: false, why: "和晚餐撞了" }]);
   expect(first(device)).toMatchObject({ review: "no", why: "和晚餐撞了", everListed: true });
-  // It had been on the calendar: in the log, sending it back is 撤回.
   expect(snapOf(device).log.map((x) => (x.kind === "review" ? [x.ok, x.off, x.why] : x.kind))).toEqual([
     [false, true, "和晚餐撞了"],
     [true, false, ""],
@@ -191,7 +176,6 @@ test("a curator takes an event off every app and puts it back", async () => {
   expect(await model.bin(e, true)).toBe(true);
   expect(listed(device)).toEqual([]);
   expect([...snapOf(device).world.values()].map((x) => [x.title, x.trash])).toEqual([["读书会", { by: CURATOR, at: NOW }]]);
-  // Taken off, it waits for no one: the tile says nothing.
   expect(model.tile.getSnapshot()).toEqual({});
   device.tick(1000);
   await model.bin(e, false);
@@ -310,7 +294,6 @@ test("an event brought in from Social Layer says where it came from, and its pic
 test("taking an event off is the shared ev/trash: the calendar every app reads leaves it out; someone not in office cannot", async () => {
   const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
   device.seed(HOST, event("读书会", NOW + 24 * HOUR));
-  // Signed by someone who holds no office: not honoured.
   device.seed(HOST, { type: "ev/trash", key: `${HOST}~读书会`, to: CITY, at: NOW - 1000, body: { on: true } });
   await device.settle();
   const model = modelOf(device);

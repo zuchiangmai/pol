@@ -1,11 +1,3 @@
-// A coordinator's Social Layer settings on their own device, with no host
-// (local first, zumind 0143): the rule V0.2 counted is signed again by them;
-// the grant waits, since it counts only from someone who is a coordinator or
-// curator when signing it (zumind 0152) and the city has not given them the
-// office back yet (device-office.test.ts goes on from there). A setting is
-// the newest word at its path, so a V0.2 one is never signed over one made in
-// V0.3, theirs or another person's, however often the upgrade runs again.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -91,7 +83,6 @@ test("a coordinator's rule comes over signed by them, their grant waits for the 
   );
   apps.push(phone);
 
-  // The coordinator who granted the intake upgrades on this device.
   const old = { id: made.who.b, privateKey: { type: "seed", seed: made.seeds.b } };
   const me = await continueAs(old);
   await submitOperation(directory, me.did, me.genesis as never);
@@ -103,13 +94,10 @@ test("a coordinator's rule comes over signed by them, their grant waits for the 
   const signed = await store.query({ by: me.did, to: city });
   expect(signed.some((r) => r.header.type === "sola/rule")).toBe(true);
   expect(first.written).toBeGreaterThanOrEqual(1);
-  // The grant, naming the V0.3 city, waits: the city has not given them the coordinator back on this device.
   expect(signed.some((r) => r.header.type === "sola/auto")).toBe(false);
   expect(first.forOffice.map((c) => [c.type, c.key])).toEqual([["sola/auto", "g77"]]);
   expect(first.forOffice[0]?.body).toMatchObject({ on: true, key: city, since: "2026-11-02", weekly: false, tags: ["dev"] });
 
-  // In V0.3 the coordinator turns the intake off, as market/sola does. The upgrade runs again (it does each time
-  // the page opens): the V0.2 grant is not signed over it.
   await phone.ctx.intercept("keys", { types: ["sola/auto"] }).plugin({
     name: "sola",
     inject: ["store"],

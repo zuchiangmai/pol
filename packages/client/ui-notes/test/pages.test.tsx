@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The two pages, given made-up sources and actions as their registrations
-// would give them (kit.tsx): 日志 follows its notes without being told, its
-// box is the store's, its button reaches `write` and what that throws is said
-// under it; with nobody here it goes to the desktop. The page for an address
-// that leads nowhere says why, gives a way on, and follows the wait at an old
-// app's address. Both bars go back the layout's way.
 
 import { cell } from "@pol/app-kit/source";
 import { appId } from "@pol/device";
@@ -43,7 +36,6 @@ function type(box: HTMLElement, text: string): void {
 test("日志 follows its notes; one on its way says so, one the city would not keep says so", () => {
   const notes = cell<Notes>({ by: ME, ready: false, list: [] });
   const { box } = drawNotes({ notes });
-  // Before the notes are read there is nothing under 我写的, not even the line that says there are none.
   expect(box.querySelector(".records")).toBeNull();
   expect(box.querySelector(".body")?.textContent).not.toContain("暂无记录");
   act(() => notes.set({ by: ME, ready: true, list: [] }));
@@ -75,7 +67,6 @@ test("the box is the store's; 发送 writes what it says and empties it once the
   expect(draft.getSnapshot()).toEqual({ draft: "明天集市照常" });
   const send = box.querySelector(".acts button") as HTMLButtonElement;
   act(() => send.click());
-  // While the note is being signed the button is not pressed twice.
   expect(send.disabled).toBe(true);
   await act(async () => done(true));
   expect(written).toEqual(["明天集市照常"]);
@@ -172,7 +163,6 @@ test("an old app's address opens while the app may still come; once waited for, 
   expect(box.querySelector(".ms-desc")?.textContent).toBe("未安装此应用");
   act(() => (box.querySelector(".ms-acts button") as HTMLButtonElement).click());
   expect(went).toEqual([`/workshop/app/${appId("pol", "events")}`]);
-  // Here after all: it is opening, and the layout draws it in this page's place.
   act(() => wait.set({ ...wait.getSnapshot(), installed: true }));
   expect(box.querySelector(".body .ui-skel")).not.toBeNull();
 });

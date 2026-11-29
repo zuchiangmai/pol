@@ -1,8 +1,3 @@
-// Interface plugin for `@pol-market/podcast`: wires `model.podcast`, the
-// microphone, the live player and rendering (face.ts) into `main` under the
-// key "podcast". `podcast.host` is declared for `@pol-market/podcast-r2`; the
-// editor does not draw it while publishing is not part of it.
-
 import { cell } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -56,7 +51,6 @@ export function apply(ctx: Context): void {
     },
     "podcast.media",
   );
-  // The noise model comes down as soon as 播客 is on this device, so cleaning a track never waits for the network.
   void noise.fetchModel();
   const face = createFace(model, actions, { recorder, player, inputs, work, noise });
   const said = withSaid(

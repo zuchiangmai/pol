@@ -38,10 +38,8 @@ export function cityOf(
   const did = town.did;
   const history = historyOf(did, town.chain, town.invitations, town.state);
   const known = history.agrees;
-  // Governance records are delivered before they count (the kernel writes them confirmed): none waits on the device.
   const pendingOf = new Map<string, boolean>();
 
-  // Offices: who holds which now (cityState), and since when (the walk).
   const stepsOf = (role: Role): Map<string, OfficeStep[]> => {
     const out = new Map<string, OfficeStep[]>();
     if (!known) return out;
@@ -76,7 +74,6 @@ export function cityOf(
       }))
     : [];
 
-  // Invitations: one per path, as first signed; withdrawn when the path's latest version is a removal.
   const usedBy = new Map<string, string[]>();
   for (const a of history.admitted) if (a.invite !== undefined) usedBy.set(a.invite, [...(usedBy.get(a.invite) ?? []), a.who]);
   const paths = new Map<string, InviteVersion[]>();
@@ -106,7 +103,6 @@ export function cityOf(
   }
   inviteList.sort((a, b) => b.at - a.at);
 
-  // Open proposals about coordinators, as motions; one that would change nothing is left out (V0.2 did the same).
   const coords = new Set(holders(town, "coordinator"));
   const openers = new Map(town.chain.map((r) => [r.cid.toString(), r.header.by]));
   const motions: EmbassyMotion[] = openProposals(town, now)
@@ -125,7 +121,6 @@ export function cityOf(
       why: "",
     }));
 
-  // The card as the city's host will sign it with every word for it here (card.ts).
   const shown = card ? cardNow(card, (who) => coords.has(who)) : undefined;
   const city: EmbassyCity = {
     id: did,
@@ -134,7 +129,6 @@ export function cityOf(
     tagline: shown?.tagline ?? "",
     about: shown?.about ?? "",
     logo: shown?.logo ?? "",
-    // On the public list unless the card says otherwise (zumind 0153: the owner's choice; V0.2 kept a city off its door until a coordinator put it on).
     open: shown?.listed ?? true,
     admit: shown?.admit ?? "",
     closed: shown?.closed ?? 0,
@@ -154,7 +148,6 @@ export function cityOf(
   return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card, keyChanges, elsewhere, terms) : [], history };
 }
 
-/** The city's log (城志): every record on the chain that took effect, and the invitations opened and withdrawn, newest first. */
 function logOf(
   history: History,
   invites: readonly EmbassyInvite[],
@@ -177,18 +170,15 @@ function logOf(
     else out.push({ id: a.id, type: "polis/admit", at: a.at, by: a.by, kind: "gate", who: a.who });
   }
   for (const l of history.left) out.push({ id: `${l.id}~left`, type: "polis/leave", at: l.at, by: l.who, kind: "gate" });
-  // Offices given and ended. A coordinator's office that a proposal settled is logged with the votes below.
   const settledBy = new Set(history.counted.map((c) => c.id));
   for (const c of history.changed) {
     if (c.role === "coordinator" && settledBy.has(c.id)) continue;
-    // Leaving ends every office; the log says so once, as leaving.
     if (history.left.some((l) => l.id === c.id)) continue;
     const by = c.by === c.who && !c.on ? c.who : c.by;
     const type = c.role === "coordinator" ? "polis/coord" : c.role === "curator" ? "polis/curator" : "polis/inviter";
     const kind = c.role === "coordinator" ? "coord" : c.role === "curator" ? "events" : "invite";
     out.push({ id: `${c.id}~${c.role}`, type, at: c.at, by, kind, who: c.who, on: c.on });
   }
-  // Votes: those that opened a proposal still open or passed, and those that joined one.
   const open = new Set(motions.filter((m) => now <= m.until).map((m) => m.id));
   for (const v of history.counted) {
     const live = open.has(v.proposal) || history.passed.has(v.proposal);
@@ -211,7 +201,6 @@ function logOf(
     out.push({ id: inv.id, type: "polis/invite", at: inv.at, by: inv.by, kind: "invite" });
     if (inv.revoked) out.push({ id: inv.revokeRec, type: "polis/revoke", at: withdrawn.get(inv.id) ?? inv.at, by: inv.by, kind: "invite" });
   }
-  // Words for the city's card, as V0.2 logged polis/edit, polis/logo and polis/open; its name, description and logo under 外观, as V0.2 filed them.
   for (const ask of card?.asks ?? []) {
     const fields = (["name", "about"] as const).filter((f) => ask.change[f] !== undefined);
     if (fields.length > 0) out.push({ id: ask.id, type: "polis/edit", at: ask.at, by: ask.by, kind: "look", fields });
@@ -223,7 +212,6 @@ function logOf(
       out.push({ id: `${ask.id}~logo`, type: "polis/logo", at: ask.at, by: ask.by, kind: "look", on: ask.change.logo !== "" });
   }
   for (const k of keyChanges) out.push({ id: k.id, type: "polis/keys", at: k.at, by: k.by, kind: "server", what: k.what, on: k.on });
-  // Signed in other apps: a review counts from a curator or coordinator, an app word from a coordinator, in office when they signed it.
   for (const r of elsewhere.reviews) {
     if (!heldAt(terms, r.by, "curator", r.at) && !heldAt(terms, r.by, "coordinator", r.at)) continue;
     out.push({ id: r.id, type: "polis/review", at: r.at, by: r.by, kind: "events", on: r.ok, title: r.title });

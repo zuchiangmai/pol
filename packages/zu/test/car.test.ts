@@ -23,7 +23,6 @@ describe("DASL CAR v1", () => {
       expect(value).toBe(n);
       expect(next).toBe(encoded.length);
     }
-    // Overlong varint (0 encoded in 2 bytes: 0x80 0x00) is rejected.
     expect(() => decodeVarint(Uint8Array.of(0x80, 0x00), 0)).toThrow(CarError);
     expect(() => encodeVarint(-1)).toThrow(CarError);
   });
@@ -63,7 +62,6 @@ describe("DASL CAR v1", () => {
   it("rejects tampered block bytes, non-canonical DRISL, bad headers, and truncated sections", () => {
     const rawBytes = Uint8Array.of(1, 2, 3, 4);
     const rawCid = Cid.of(RAW, rawBytes);
-    // Writing mismatched bytes throws immediately.
     expect(() => writeCar([], [{ cid: rawCid, bytes: Uint8Array.of(1, 2, 3, 9) }])).toThrow(CarError);
 
     const valid = writeCar([rawCid], [{ cid: rawCid, bytes: rawBytes }]);
@@ -72,7 +70,6 @@ describe("DASL CAR v1", () => {
     expect(() => readCar(tampered)).toThrow(CarError);
     expect(() => readCar(valid.subarray(0, valid.length - 2))).toThrow(CarError);
 
-    // Non-canonical CBOR (map keys out of order: "bb" before "a") with matching SHA-256 CID must still fail DRISL check.
     const nonCanonical = Uint8Array.of(0xa2, 0x62, 0x62, 0x62, 0x01, 0x61, 0x61, 0x02);
     const badDrislCid = Cid.of(DRISL, nonCanonical);
     const headerBytes = encode({ version: 1, roots: [] });
@@ -85,7 +82,6 @@ describe("DASL CAR v1", () => {
     );
     expect(() => readCar(crafted)).toThrow(CarError);
 
-    // Header with version !== 1
     const badHeader = encode({ version: 2, roots: [] });
     expect(() => readCar(concat(encodeVarint(badHeader.length), badHeader))).toThrow(CarError);
   });

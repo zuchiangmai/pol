@@ -1,9 +1,3 @@
-// Blob references (specs/data-model.md, "`blob` Type") and giving a file to a
-// host (specs/blob.md, "Uploading").
-//
-// A blob reference has one fixed shape so that a host can find it in any body
-// without knowing the record's type (specs/blob.md, "Keeping and Discarding").
-
 import { Cid, RAW } from "./cid.ts";
 import type { Value, ValueMap } from "./drisl.ts";
 
@@ -104,7 +98,6 @@ export interface UploadOptions {
 export async function uploadBlob(host: string | URL, bytes: Uint8Array, options: UploadOptions = {}): Promise<Cid> {
   const cid = Cid.of(RAW, bytes);
   const url = new URL(`/.well-known/zu-blob/${cid}`, host);
-  // A Response body takes bytes on a plain ArrayBuffer; copy only when they are not.
   const body = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : bytes.slice();
   const res = await (options.fetch ?? fetch)(url, {
     method: "PUT",

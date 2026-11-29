@@ -1,12 +1,7 @@
-// 策展's drawn icons, as V0.2 drew them, and the box they sit in: a span that
-// takes no room (display: contents), so an icon inside is styled as if it
-// stood there itself (V0.2's Raw held these as SVG text).
-
 import { Sigil } from "@pol/ui-kit/figures";
 import type { CSSProperties, ReactNode } from "react";
 
-/** A box that takes no room, around an icon or a sigil. */
-export function Raw({ children }: { readonly children: ReactNode }): ReactNode {
+function Raw({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }
 

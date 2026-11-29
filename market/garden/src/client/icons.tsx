@@ -1,13 +1,5 @@
-/* 花园的几个小图标（V0.2 的写法是 SVG 的字，这里是组件，画出来一样）。 */
 import type { ReactNode } from "react";
 
-export function Menu(): ReactNode {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M4 7h16M4 12h16M4 17h16" />
-    </svg>
-  );
-}
 export function Grip(): ReactNode {
   return (
     <svg viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
@@ -48,15 +40,6 @@ export function Eye(): ReactNode {
     >
       <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
       <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-export function More(): ReactNode {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="5" cy="12" r="1.8" />
-      <circle cx="12" cy="12" r="1.8" />
-      <circle cx="19" cy="12" r="1.8" />
     </svg>
   );
 }

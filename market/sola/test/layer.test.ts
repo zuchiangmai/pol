@@ -1,7 +1,3 @@
-// Social Layer's model, driven as its interface plugin drives it: what its
-// parts read (the source `layer`), read from the records and honoured only
-// from those in office; what needs the city's Social Layer service says so.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as sola from "../src/index.ts";
@@ -21,9 +17,7 @@ const layerOn = async (device: Device): Promise<SolaModel> => {
   await settle();
   return model;
 };
-/** What the model's parts read now. */
 const now = (model: SolaModel) => model.sources.layer.getSnapshot();
-/** Whether the event follows Social Layer through the automatic intake the city's host runs. */
 const covers = (model: SolaModel, e: SolaEvent): boolean => now(model).autos.get(e.src?.gid ?? "")?.auto?.key === CITY;
 
 const event = (key: string, title: string, at: number) => ({
@@ -85,21 +79,17 @@ test("the views read the calendar and the honoured records at once", async () =>
   const e = now(api).events.get("did:zu:ada~talk");
   expect(e).toMatchObject({ polis: CITY, title: "夜谈", review: "ok", state: "upcoming", scope: "public", src: null });
   if (!e) return;
-  // The bind by someone not in office is not read; the coordinator's is.
   expect(now(api).bind).toMatchObject({ group: { id: "42", nickname: "Our City" }, account: { id: "9", name: "city-account" } });
   expect(now(api).rule).toMatchObject({ policy: "pick", kind: "talk", venues: { "hall a": "v1" }, names: { v1: "Hall A" } });
-  // The host said no (and, as a coordinator, for the city too); the curator said yes for the city after.
   expect(now(api).picks.get(e.id) ?? { host: null, city: null, venue: null, kind: null }).toEqual({
     host: false,
     city: true,
     venue: "v1",
     kind: null,
   });
-  // Only what the city itself signed says where an event stands.
   expect(now(api).status?.events[e.id]).toEqual({ state: "sent", url: "https://sola.day/event/detail/5" });
   expect(now(api).reviewer).toBe(true);
   expect(now(api).reviewers.has("did:zu:cy")).toBe(true);
-  // Ada is a coordinator; Cy reviews but is not one.
   expect(now(api).coordinator).toBe(true);
   expect(now(api).city).toEqual({ id: CITY, name: "本城" });
 });
@@ -152,7 +142,6 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
   expect(now(api).follows.map((f) => f.group)).toEqual([group]);
   await api.skip(city, ["s1", "not an id"]);
   expect([...now(api).skips]).toEqual(["s1"]);
-  // The city's own skip (the upgrade's, for one V0.2's reviewers deleted) counts as a reviewer's; a resident's does not.
   device.seed(CITY, { type: "sola/skip", key: "s0", to: CITY, body: { series: "9" } });
   device.seed("did:zu:bob", { type: "sola/skip", key: "s9", to: CITY, body: {} });
   await api.refresh();
@@ -164,7 +153,6 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
   await api.unfollow(city, f);
   expect(now(api).follows).toEqual([]);
 
-  // A plain resident does none of it.
   device.as("did:zu:bob");
   await api.refresh();
   await settle();
@@ -198,7 +186,6 @@ test("an event taken in carries its source; its account is matched to a resident
   await api.unlinkAccount(city, account);
   expect(now(api).accounts[0]?.who).toBe("");
 
-  // What changed there is followed here, by writing the event again.
   if (!e) return;
   await api.follow2(city, [[e, { title: "Builders night, moved", start: NOW + 2 * 86_400_000 }]]);
   expect(now(api).events.get(e.id)).toMatchObject({ title: "Builders night, moved", start: NOW + 2 * 86_400_000 });
@@ -213,8 +200,6 @@ test("an event taken in carries its source; its account is matched to a resident
 test("a grant and the follow it rests on count by their signer's office when signing them, after they leave it too", async () => {
   const ADA = "did:zu:ada";
   const device = start(sola, { me: "did:zu:cy", roles: ["curator"], now: NOW });
-  // Ada was coordinator when she followed group 77 and handed it to the city, and has left office since; Bob was
-  // made curator only after he handed group 88 to the city.
   device.terms([
     { who: ADA, role: "coordinator", from: 0, until: NOW - 500 },
     { who: "did:zu:cy", role: "curator", from: 0 },
@@ -250,7 +235,6 @@ test("a grant and the follow it rests on count by their signer's office when sig
   expect(covers(api, one)).toBe(true);
   expect(covers(api, two)).toBe(false);
 
-  // A curator in office turns it off: what it took in waits for a review.
   device.tick(1000);
   await api.autoOff({ id: CITY }, { group: { id: "77", name: "", nickname: "B" }, on: true, tags: [], rec: "", at: 0 });
   expect(now(api).events.get(`${CITY}~sola-1`)?.review).toBe("");
@@ -273,7 +257,6 @@ test("where the city does not run its Social Layer service, what needs it says s
   expect(now(api).served).toBe(false);
   expect(now(api).status).toBeNull();
 
-  // The automatic intake is a grant to the city's host, a record: it needs no service on this device.
   await api.autoOn(city, f, { since: "2026-11-18", tags: ["ai", "ai", "\u0001"], weekly: false });
   expect(device.records("sola/auto").map((r) => r.body)).toEqual([
     { name: "b", nickname: "B", on: true, key: CITY, since: "2026-11-18", weekly: false, tags: ["ai"] },
@@ -281,7 +264,6 @@ test("where the city does not run its Social Layer service, what needs it says s
   expect(now(api).autos.get("77")?.auto).toEqual({ key: CITY, since: "2026-11-18", weekly: false });
   await expect(api.autoOn(city, f, { since: "18 Nov", tags: [], weekly: true })).rejects.toThrow("请先填写起始日期");
 
-  // Turning the intake off is a record, and works.
   await api.autoOff(city, f);
   expect(device.records("sola/auto").map((r) => r.body)).toEqual([{ name: "b", nickname: "B", on: false }]);
 });
@@ -311,7 +293,6 @@ test("what the city took in under a grant that holds is on the calendar; without
     at: NOW - 1,
     body: { on: true, key: CITY, since: "2026-11-01", weekly: true },
   });
-  // A grant for 88 names another taker, and one by someone out of office counts for nothing.
   device.seed("did:zu:ada", {
     type: "sola/auto",
     key: "88",
@@ -329,7 +310,6 @@ test("what the city took in under a grant that holds is on the calendar; without
   expect(covers(api, one)).toBe(true);
   expect(covers(api, two)).toBe(false);
 
-  // Turned off: what it took in leaves the calendar.
   await api.autoOff({ id: CITY }, { group: { id: "77", name: "", nickname: "B" }, on: true, tags: [], rec: "", at: 0 });
   expect(now(api).events.get(`${CITY}~sola-1`)?.review).toBe("");
 });
@@ -348,7 +328,6 @@ test("a reading again reads this device alone, and the parts that did not change
   const after = now(api);
   expect(after).not.toBe(was);
   expect(after.picks.get(talk.id)).toEqual({ host: false, city: false, venue: null, kind: null });
-  // What the pick did not touch is the same object as before.
   expect(after.events).toBe(was.events);
   expect(after.follows).toBe(was.follows);
   expect(after.rule).toBe(was.rule);

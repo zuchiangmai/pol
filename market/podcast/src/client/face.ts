@@ -1,8 +1,3 @@
-// What `@pol-market/podcast`'s interface plugin gives its components: the
-// model's sources, the recorder's and the player's, and actions. Browser work
-// (decoding, lining tracks up, the microphone, playing, rendering, saving)
-// happens here, never in a component.
-
 import type { Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { chapterTimes } from "../edit.ts";
@@ -36,7 +31,7 @@ export interface Work {
   readonly share: number;
 }
 
-export interface PodcastFace {
+interface PodcastFace {
   readonly hooks: {
     readonly studio: Source<PodcastSnapshot>;
     readonly recorder: Source<LiveRecorderState>;
@@ -65,9 +60,7 @@ export interface PodcastFace {
   readonly pause: () => void;
   readonly seek: (draft: EpisodeDraft, ms: number) => Promise<void>;
   readonly preparePlay: (draft: EpisodeDraft) => Promise<void>;
-  /** Sets the episode's noise reduction and cleans its voice tracks at that level on this device. */
   readonly setDenoise: (draft: EpisodeDraft, level: Denoise) => Promise<void>;
-  /** Cleans whatever voice track of the episode is not cleaned yet at its level (a track added later, say). */
   readonly prepareNoise: (draft: EpisodeDraft) => Promise<void>;
   readonly exportEpisode: (draft: EpisodeDraft) => Promise<void>;
   readonly saveExport: (draft: EpisodeDraft) => Promise<void>;
@@ -132,7 +125,6 @@ export function createFace(
 ): PodcastFace {
   const { recorder, player, inputs, work, noise } = page;
   const voices = (draft: EpisodeDraft): string[] => draft.assets.filter((a) => a.kind === "voice").map((a) => a.cid);
-  /** What export reads: a voice track cleaned at the episode's level once it is, else as recorded. */
   const soundOf =
     (draft: EpisodeDraft) =>
     async (cid: string): Promise<Uint8Array | undefined> => {
@@ -143,7 +135,6 @@ export function createFace(
       }
       return model.readAsset(cid);
     };
-  /** The bytes of the last export of each draft, while the page is open. */
   const exported = new Map<string, { bytes: Uint8Array; mime: string; ext: string }>();
   const draftOf = (id: string): EpisodeDraft | undefined => model.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
   const edited = async (draftId: string): Promise<void> => {
@@ -285,7 +276,6 @@ export function createFace(
         const r = await renderEpisode(draft, soundOf(draft), (step, share) =>
           work.set({ kind: "export", share: step === "decode" ? share * 0.3 : step === "mix" ? 0.3 + share * 0.3 : 0.65 }),
         );
-        // The episode's own cover, else the show's; a cover no longer on this device is left out.
         const picture = draft.cover ?? model.sources.studio.getSnapshot().show?.cover ?? undefined;
         const coverBytes = picture ? await model.readAsset(picture.cid) : undefined;
         const cover = picture && coverBytes ? { bytes: coverBytes, mime: picture.mime } : undefined;
@@ -300,7 +290,6 @@ export function createFace(
             durationMs: r.durationMs,
             lufsTenths: Math.round(r.lufs * 10),
             peakTenths: Math.round(r.peakDb * 10),
-            // What the file holds: an M4A's chapters are not written yet.
             chapters: draft.export.format === "m4a" ? 0 : r.chapters.length,
             from: draft.editedAt,
           },

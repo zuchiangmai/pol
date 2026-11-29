@@ -1,10 +1,8 @@
-// Procedural island-city geometry and Canvas2D drawing routines for pol's bamboo-copter descent.
-
 import { BRONZE, BRONZE_DARK, CLAY, OLIVE_LIGHT, type Palette, SEA, SEA_LIGHT } from "./palette.ts";
 import type { Where } from "./storage.ts";
 
 export const TAU = Math.PI * 2;
-export const DEG = Math.PI / 180;
+const DEG = Math.PI / 180;
 
 export const ease = {
   out: (k: number): number => 1 - (1 - k) ** 3,
@@ -26,7 +24,6 @@ export function createRng(seed: number): () => number {
   };
 }
 
-/** Ten civic landmarks encircling the central plaza, styled in pol's architectural palette. */
 const CIVIC_BUILDINGS: readonly { readonly kind: string; readonly c: string }[] = [
   { kind: "tholos", c: "#2A3B33" },
   { kind: "stele", c: "#DCE3E8" },
@@ -40,7 +37,7 @@ const CIVIC_BUILDINGS: readonly { readonly kind: string; readonly c: string }[] 
   { kind: "seal", c: "#12263A" },
 ];
 
-export interface WindowCell {
+interface WindowCell {
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -48,7 +45,7 @@ export interface WindowCell {
   readonly t: number;
 }
 
-export interface Building {
+interface Building {
   readonly x: number;
   readonly y: number;
   readonly s: number;
@@ -62,7 +59,7 @@ export interface Building {
   readonly pub: boolean;
 }
 
-export interface Cloud {
+interface Cloud {
   x: number;
   readonly y: number;
   readonly s: number;
@@ -153,12 +150,10 @@ export function buildScene(W: number, H: number, at: Where): Scene {
     buildings.push(b);
   };
 
-  // Ring the central plaza evenly, leaving the southern sightline open toward the landing spot.
   CIVIC_BUILDINGS.forEach((p, i) => {
     place(R * 0.37, (-90 + (i + 0.5) * (360 / CIVIC_BUILDINGS.length)) * DEG, p.kind, p.c, true);
   });
 
-  // Pre-order all residential lots from the seed so city growth only appends buildings without reshuffling.
   const lots: { readonly rad: number; readonly a: number; readonly kind: string }[] = [];
   const ringCounts = [10, 14, 18, 22] as const;
   [0.53, 0.67, 0.81, 0.95].forEach((rf, k) => {

@@ -1,5 +1,3 @@
-// A file as the device keeps it (packages/device files.ts; specs/blob.md): how it stands, and what keeping it gives.
-
 import type { BlobRef } from "@pol/zu";
 
 /**

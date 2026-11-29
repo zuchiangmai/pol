@@ -1,8 +1,3 @@
-/* 剪辑器：一期单集的全部工作都在这一页。左栏素材，中间时间线和章节与切点，右栏单集资料；导出是一个对话框。
-   Selecting on a lane picks a stretch of episode time (and that lane, for 静音所选); a click moves the play head.
-   Keys work while the editor has focus: Space plays, S splits, Delete cuts the selection, M adds a chapter,
-   ⌘Z and ⇧⌘Z undo and redo. On a narrow screen the three columns are three tabs. */
-
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { MaterialPicker } from "@pol/ui-kit/material-picker";
@@ -25,21 +20,19 @@ type EditorProps = PodcastProps & { readonly draft: EpisodeDraft; readonly snap:
 interface Selection {
   readonly fromMs: number;
   readonly toMs: number;
-  /** The lane it was drawn on; none when drawn on the ruler. */
   readonly lane: number | undefined;
 }
 
 const LANE_H = 112;
 const MIN_VIEW_MS = 4000;
 
-export function duration(ms: number, t: T): string {
+function duration(ms: number, t: T): string {
   const s = Math.round(ms / 1000);
   if (s < 60) return t("{s} 秒", { s });
   const m = Math.floor(s / 60);
   return s % 60 === 0 ? t("{m} 分", { m }) : t("{m} 分 {s} 秒", { m, s: s % 60 });
 }
 
-/** Tick spacing for the ruler: about one tick every 110 pixels. */
 function tickStep(viewMs: number, width: number): number {
   const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].map((s) => s * 1000);
   const want = (viewMs / Math.max(1, width)) * 110;
@@ -82,7 +75,6 @@ export function Editor(props: EditorProps): ReactNode {
   const pane = useStore((s) => s.pane);
   const side = useStore((s) => s.side);
   const [focus, setFocus] = useState<string | null>(null);
-  // The keys work while focus is in the editor; a toolbar button that turns disabled would drop it to the page.
   const rootRef = useRef<HTMLDivElement | null>(null);
   const keep = (): void => rootRef.current?.focus({ preventScroll: true });
   const [width, setWidth] = useState(0);
@@ -94,7 +86,6 @@ export function Editor(props: EditorProps): ReactNode {
     p.catch(said);
   };
 
-  // The lanes appear only once there is sound, so they are measured from the moment they mount.
   const lanesRef = useCallback((el: HTMLDivElement | null) => {
     if (!el) return undefined;
     const fit = (): void => setWidth(el.clientWidth);
@@ -107,7 +98,6 @@ export function Editor(props: EditorProps): ReactNode {
 
   const lastTotal = useRef(total);
   useEffect(() => {
-    // A new episode, or one that grew while all of it was shown: show all of it. One that shrank past the view: pull the view in.
     if (total > lastTotal.current && view.to >= lastTotal.current - 1) setView({ from: 0, to: Math.max(MIN_VIEW_MS, total) });
     else if (total < lastTotal.current && view.to > total) {
       const len = Math.min(view.to - view.from, Math.max(MIN_VIEW_MS, total));
@@ -116,7 +106,6 @@ export function Editor(props: EditorProps): ReactNode {
     lastTotal.current = total;
   }, [total, view.from, view.to]);
 
-  // Noise reduction on: clean whatever voice track is not cleaned yet, and play each cleaned one once it is.
   const level = draft.sound?.denoise ?? "off";
   const cleaned = useNoise(
     (n) => draft.assets.filter((a) => a.kind === "voice" && n.tracks.get(noiseKey(a.cid, level))?.state === "done").length,
@@ -129,7 +118,6 @@ export function Editor(props: EditorProps): ReactNode {
     if (level !== "off" && voiceKey) void prepareNoise(draft);
   }, [level, voiceKey, prepareNoise, draft]);
 
-  // Decode the tracks once the editor opens, so the waveforms are drawn fine and play starts at once.
   const prepared = useRef("");
   useEffect(() => {
     const key = `${draft.assets.map((a) => a.cid).join(",")}|${level}|${cleaned}`;
@@ -139,7 +127,6 @@ export function Editor(props: EditorProps): ReactNode {
     }
   }, [draft, preparePlay, level, cleaned]);
 
-  // Long pauses from the decoded tracks' levels; the cut alone says which are open and which are done.
   const pauses = useMemo(() => findPauses(draft, waves, 1000 / WAVE_RATE), [draft, waves]);
   const suggestions = useMemo(() => (pauses ? suggestionsOf(draft, pauses) : undefined), [draft, pauses]);
   const openCount = (suggestions ?? []).filter((s) => s.state === "open").length;
@@ -199,7 +186,6 @@ export function Editor(props: EditorProps): ReactNode {
     if (draft.clips.length === 0) return;
     run(edit(draft.id, { op: "chapter", atMs: sel?.fromMs ?? player.positionMs, title: "" }));
   };
-  // A suggestion chosen in the list: shown on the timeline, and played from two seconds before it.
   const onFocus = (s: PauseSuggestion): void => {
     setFocus(s.key);
     setSel(null);
@@ -641,7 +627,6 @@ function LaneView(props: {
   );
 }
 
-/** Below the timeline: chapters and cut points in episode order, and the selected music piece. */
 function Marks(props: EditorProps & { musicSel: string | null; onMusicSel: (id: string | null) => void }): ReactNode {
   const { draft, t, edit, seek, toast, musicSel, onMusicSel } = props;
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
@@ -926,7 +911,6 @@ function Info(props: EditorProps): ReactNode {
   const [matSheet, setMatSheet] = useState<"cover" | "notes" | null>(null);
   const coverRef = useRef<HTMLInputElement | null>(null);
   const coverUrl = useFile(draft.cover?.cid ?? "", draft.cover?.mime ?? "image/jpeg");
-  // Another device or an undo changed the fields: show what is saved, unless the person is typing.
   const seen = useRef({ title: draft.title, about: draft.about, n: draft.episodeNumber });
   useEffect(() => {
     if (draft.title !== seen.current.title) setTitle(draft.title);

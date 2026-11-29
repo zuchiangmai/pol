@@ -1,5 +1,3 @@
-// One episode and the studio around it, for the page's tests.
-
 import type { EpisodeDraft, PodcastSnapshot } from "../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 25, 8, 0, 0);

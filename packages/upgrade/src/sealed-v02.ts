@@ -1,33 +1,3 @@
-// What a person sealed for themself in V0.2, opened on their own device as
-// they upgrade (zumind 0166). Only the person's device can: the keys come
-// from their V0.2 key, which the city never had.
-//
-// V0.2 sealed two kinds, each signed by the person and kept on their own tag
-// (sibian-os src/lib/box.js, src/services/relay):
-//   id/sealed   { box }: one record of theirs, sealed one at a time: whom they
-//               know (link/know, link/forget, with that person's card), the
-//               names they gave people (name/pet), and what they installed,
-//               turned off and agreed to (os/*). Purpose "self".
-//   id/index    { box }: where they had written (their cities and events),
-//               sealed whole again on every change. Not carried (zumind 0168):
-//               V0.3 keeps a person's records by person, and reads no index.
-// A box is base64url(iv) "." base64url(AES-GCM ciphertext) of the JSON; its
-// key is HKDF-SHA-256 of the person's V0.2 secret S, salt "sibian-box-1",
-// info the purpose (keyring version 1 holds S; version 2 keeps these keys'
-// bytes as `legacy[purpose].box`).
-//
-// What comes out is kept in the person's own sealed records (me/box,
-// packages/device sealed.ts), each slot a list of what V0.2 had, so nothing is
-// lost and nobody else can read it:
-//   people      the V0.2 records of whom they know and the names they gave,
-//               as V0.2 kept them, with the cards sealed beside them
-//   own         the rest of what V0.2 showed to them alone: their own
-//               records on their own tag (their did:webvh log, inception,
-//               backup key fingerprints, profile there) and the archive items
-//               they kept private, as V0.2 kept them
-// The installs inside go on to the app roster (apps.ts carry), as the ones the
-// person's browser kept do.
-
 import { base64urlDecode, utf8, type ValueMap } from "@pol/zu";
 import { collect, type Line, withheld } from "./corpus.ts";
 import { type OldIdentity, seedOf } from "./identity.ts";
@@ -66,8 +36,7 @@ export async function oldBoxKey(old: OldIdentity, purpose: string): Promise<Cryp
   );
 }
 
-/** What a V0.2 box holds; undefined when this key did not seal it, or it changed. */
-export async function unsealV02(key: CryptoKey, box: unknown): Promise<unknown> {
+async function unsealV02(key: CryptoKey, box: unknown): Promise<unknown> {
   const [iv, ct] = typeof box === "string" ? box.split(".") : [];
   if (!iv || !ct) return undefined;
   try {
@@ -100,10 +69,8 @@ export async function openOwn(old: OldIdentity, lines: readonly Line[]): Promise
       continue;
     }
     opened++;
-    // V0.2's sealOne: the records, then a string that only pads the box.
     for (const x of got) if (x !== null && typeof x === "object" && !Array.isArray(x)) inner.push({ tag: "", raw: JSON.stringify(x) });
   }
-  // Only records that verify count, as everywhere in the upgrade: a box holds what its sealer put in it.
   const checked = [...collect(inner).records.values()];
   const people = checked.filter((r) => PEOPLE.has(r.rec.e.type)).map((r) => r.raw);
   return { inner: checked.map((r) => ({ tag: "", raw: r.raw })), people, own: alone, opened, failed };

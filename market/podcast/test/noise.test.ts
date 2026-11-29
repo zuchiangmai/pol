@@ -1,7 +1,3 @@
-// Cleaning a track keeps it in step with the session: the model's output is moved back by its delay, and the
-// length stays what went in. (The model itself runs in the browser; measured there: 30 ms late, 轻 pushes noise
-// down 12 dB, 标准 takes it out, speech within 1 dB.)
-
 import { expect, test } from "vitest";
 import { ATTENUATION, aligned, NOISE_DELAY, noiseKey } from "../src/client/noise.ts";
 

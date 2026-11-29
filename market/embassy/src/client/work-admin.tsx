@@ -1,4 +1,3 @@
-// 授权 (grants), 城的资料 (profile), and 城志 (log) sections for coordinators.
 import { iconTypeOf } from "@pol/contract/logo";
 import { homeTitle } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
@@ -8,7 +7,6 @@ import type { Desk } from "./face.ts";
 import { DAY, grants } from "./lib/people.ts";
 import { Card, CityMark, Editable, Face, Head, Ico, KINDS, logText, when } from "./parts.tsx";
 
-/* ---------- 授权: inviters and curators (one coordinator settles it; coordinators are a proposal's) ---------- */
 export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, run, open, props, closed } = desk;
   const g = useMemo(() => grants(c), [c]);
@@ -128,10 +126,8 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 城的资料: the name, the tagline, the description, the logo, whether the city is listed, and how a search engine shows it ---------- */
 export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, open, props, closed } = desk;
-  // The city's public address, as the interface plugin's apply knows it (lib/site.ts): read once.
   const { origin } = props;
   const site = useMemo(() => origin(), [origin]);
   const save =
@@ -150,7 +146,6 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
       <Head title={t("城的资料")} />
       <div className="em-set">
         <Card title={t("外观")}>
-          {/* A closed city (zumind 0184): its card as it stands, with no logo to change and nothing to edit */}
           <div className="em-look">
             {closed ? (
               <span className="em-logo">
@@ -171,7 +166,6 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
             ) : (
               <div className="grow">
                 <Editable as="h2" className="em-cname" value={c.name} onSave={save("name")} ph={t("城的名称")} max={40} t={t} />
-                {/* pol: the tagline after the name on the home page's title (zumind 0180). */}
                 <Editable as="p" className="em-tagline" value={c.tagline} onSave={save("tagline")} ph={t("城的副标题")} max={60} t={t} />
                 <Editable as="p" className="em-about" value={c.about} onSave={save("about")} ph={t("城的简介")} max={200} multi t={t} />
                 <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
@@ -179,9 +173,6 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
             )}
           </div>
         </Card>
-        {/* pol: V0.2's 地址与公开, its 公开本城 row only: whether the city index lists the city, on the city's card
-            (zumind 0153), and with it whether search engines may index the city's pages (zumind 0173). pol has no short
-            names and no door of its own, so V0.2's short-name row and 主域名 are left out. */}
         <Card title={t("地址与公开")}>
           <ul className="em-rows">
             <li>
@@ -202,22 +193,15 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
         </Card>
         <Preview c={c} t={t} site={site} />
         <Closing desk={desk} />
-        {/* pol: V0.2's 申请 card (application link and note) is left out until pol has a record for them; whether
-            joins are admitted at once is set under 入城. */}
       </div>
     </>
   );
 }
 
-/**
- * pol: closing the city and opening it again (zumind 0184), on the city's card. Closing is pressed twice, as leaving a
- * city is in 设置; once closed, the city can be viewed and not changed, and the row opens it again.
- */
 function Closing({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, run, props } = desk;
   const [sure, setSure] = useState(false);
   const open = c.closed === 0;
-  // What a press throws is said at the foot of the page (Desk.run).
   const press = run(async () => {
     if (open && !sure) return setSure(true);
     await props.setClosed(open);
@@ -240,16 +224,8 @@ function Closing({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/** pol's own icon, the page's when the city's logo is not one a search engine takes as a site's icon. */
 const POL_ICON = "/icon-192.png";
 
-/**
- * The city as a search engine lists it (zumind 0173): what the host writes into the page's head, from the city's card.
- * The site's name is the city's name; the title its name and tagline, as its home page's (zumind 0180); the
- * description its description. The icon is the city's logo
- * when a search engine takes it as a site's icon (a square PNG or JPEG, zumind 0180; @pol/contract/logo, as the host
- * decides), else pol's. A city off the public list tells search engines not to index it, so there is no result to show.
- */
 function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"]; readonly site: string }): ReactNode {
   const icon = useMemo(() => (iconTypeOf(c.logo) === undefined ? POL_ICON : c.logo), [c.logo]);
   return (
@@ -280,7 +256,6 @@ function Preview({ c, t, site }: { readonly c: EmbassyCity; readonly t: Desk["t"
   );
 }
 
-/* ---------- 城志: what was signed, newest first ---------- */
 export function Log({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, names, props } = desk;
   const kind = props.useStore((s) => s.logKind);

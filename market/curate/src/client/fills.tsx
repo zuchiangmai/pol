@@ -1,6 +1,3 @@
-/* 策展放进别的应用页面里的两样（V0.2 的 os.fill，样子照旧）：活动页上，给能审这座城的人一行「去审」「在策展中查看」（events.curate）；
-   大使馆今天「要处理」里，这座城有几场等审（embassy.today）。各自拿到那一页给的 sub（一场活动，或一座城）、策展读到的和每分钟的钟 */
-
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import { FRAME } from "./icons.tsx";
@@ -8,11 +5,9 @@ import { cityEvents, type FillProps, type LinksProps, reviewed } from "./kit.ts"
 import { over } from "./lib/ev.ts";
 import "./curate.css";
 
-/* 活动页侧栏「属于」下面：能审这座城的人多一行「审核」或「在策展中查看」 */
 export function EventLinks({ useCurate, useCity, sub, t }: LinksProps): ReactNode {
   const e = useCurate((s) => s.world.get(sub));
   const c = useCurate(reviewed);
-  /* A closed city (zumind 0184) reviews nothing: an event waiting is only 在策展中查看 */
   const closed = useCity((x) => x.closed !== undefined);
   if (!e || e.trash || !c || c.id !== e.polis || e.scope === "link") return null;
   const href = `/curate/${c.id}/${e.review === "wait" ? "inbox" : e.review === "no" ? "returned" : "calendar"}/${e.id}`;
@@ -27,7 +22,6 @@ export function EventLinks({ useCurate, useCity, sub, t }: LinksProps): ReactNod
   );
 }
 
-/* 大使馆今天「要处理」：这座城有几场等审 */
 export function TodayRow({ useCurate, useClock, sub, t }: FillProps): ReactNode {
   const c = useCurate(reviewed);
   const world = useCurate((s) => s.world);

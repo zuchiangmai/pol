@@ -1,21 +1,6 @@
-// How 大使馆's screens are kept: the HTML a box holds, in one canonical form,
-// so that V0.2's page (parts of it drawn from HTML strings) and the page
-// rewritten after DeepSeek Harness (drawn by React) are held to the same
-// text. The form changes nothing a person sees:
-//
-// - adjacent text is one text (React may give a sentence and the space after it as two);
-// - the line breaks and indents between tags in V0.2's templates go: each sits between the children of a flex row, a
-//   grid or a block, where it draws nothing;
-// - each element's attributes are in the order of their names;
-// - a style is written one way, as the page's CSSOM writes it back (a string of HTML says `flex:none`, React sets
-//   `flex: none` through the CSSOM, which a test's DOM keeps as its three longhands).
-//
-// Then each tag starts a line, as the other apps' kept screens do.
-
 const ELEMENT = 1;
 const TEXT = 3;
 
-/** A style attribute written one way: as the page's CSSOM writes it back. */
 function styled(value: string): string {
   const probe = document.createElement("span");
   probe.setAttribute("style", value);

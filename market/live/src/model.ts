@@ -1,18 +1,7 @@
-// What 现场's two sides share (packages/ui/README.md): the object layer
-// (index.ts, live.ts, place.ts, summary.ts) hands the page this model, and the
-// interface plugin (client/) draws it. Types only, and the two values both
-// sides hold a thought and a seat to; neither side imports the other's code.
-//
-// The shapes are V0.2's live page's (sibian-os src/apps/live, src/lib/live.js,
-// src/lib/live-views.ts), filled from pol's calendar and 现场's records. In
-// pol an event's id is its ref, `<host DID>~<key>`, and a thought's is its
-// live/say record's ref.
-
 import type { Source } from "@pol/app-kit/source";
 
 declare module "cordis" {
   interface Context {
-    /** 现场's model, provided by the door for the app (packages/device views.ts show). */
     "model.live": LiveModel;
   }
 }

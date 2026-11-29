@@ -1,10 +1,3 @@
-// The shell's words against V0.2's catalogue (packages/ui words.ts): a
-// sentence said in one of V0.2's domains must be in V0.2's catalogue under
-// that domain, with the same context, or its translations are silently lost;
-// a sentence of pol's own lives in a domain named pol-… and has its English in
-// the built-in pack. The sentences are read from the source by
-// scripts/shell-words.ts, which also names the folders that are read.
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { V02_APPS } from "@pol/ui-layout/addresses";

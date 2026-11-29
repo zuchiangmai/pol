@@ -1,11 +1,3 @@
-// shot: the gate that confines a shot's browser, and the provider's refusals,
-// limits, cache and kept pictures. The browser here is a fake that walks a
-// page through the gate as a browser would (the page, its redirects, its
-// pictures), so every refusal is proved where it is made: in the gate. Names
-// resolve through a fake resolver to public or private addresses, and every
-// connection to a private one lands on a server that counts it; it must count
-// none. One test drives a real browser, only when POL_SHOT_BROWSER names one.
-
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, request, type Server, type ServerResponse } from "node:http";
 import { connect as netConnect } from "node:net";
@@ -43,13 +35,10 @@ const words = (p: Promise<unknown>) =>
     (e: unknown) => (e instanceof SvcFailure ? e.word : String(e)),
   );
 
-// ------------------------------------------------------------ the fake internet
-
 let pub: Server;
 let priv: Server;
 let pubPort = 0;
 let privPort = 0;
-/** Requests that reached the private server: must stay empty. */
 const reachedPrivate: string[] = [];
 
 const PAGE = `<!doctype html><title>pub</title>
@@ -112,7 +101,6 @@ const resolve = async (host: string): Promise<Address[]> => {
   if (!found) throw new Error("ENOTFOUND");
   return found.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
 };
-/** Where a connection to an address lands: the public one on the public server, any other on the private one. */
 const connected: string[] = [];
 const connect = (address: string) => {
   connected.push(address);
@@ -120,7 +108,6 @@ const connect = (address: string) => {
 };
 const net = { resolve, connect };
 
-/** A GET through the gate, as a browser sends one to its proxy: the absolute URL as the target. */
 function viaGate(proxy: string, url: string): Promise<{ status: number; location?: string; type: string; body: Buffer }> {
   const [host, port] = proxy.split(":");
   return new Promise((done, fail) => {
@@ -142,7 +129,6 @@ function viaGate(proxy: string, url: string): Promise<{ status: number; location
   });
 }
 
-/** A fake browser: loads the page through the gate, follows its redirects, loads its pictures, and answers a PNG. */
 const walker: Browser = {
   async shoot(req: ShotRequest) {
     let url = req.url;
@@ -157,7 +143,6 @@ const walker: Browser = {
       if (got.status >= 400) throw new ShotFailed(`the page answered ${got.status}`);
       for (const m of got.body.toString().matchAll(/src="([^"]+)"/g)) {
         const sub = new URL(m[1] ?? "", url);
-        // A browser does not let an http page load file: at all; the rest ask the gate.
         if (sub.protocol === "http:" || sub.protocol === "https:") await viaGate(req.proxy, sub.toString()).catch(() => undefined);
       }
       return { bytes: PNG, mime: "image/png", width: req.width, height: req.height, url };
@@ -189,7 +174,6 @@ function make(over: Partial<ShotOptions> = {}, conf: Partial<Config> = {}) {
   const as = (asker: string) => ({ asker, to: CITY });
   const start = async (input: ValueMap, asker = ANA) => (await p.call("start", input, as(asker))) as { job: string };
   const get = (job: string, asker = ANA) => p.call("get", { job }, as(asker));
-  /** Starts, waits for the work, answers get. */
   const run = async (input: ValueMap, asker = ANA) => {
     const { job } = await start(input, asker);
     await p.idle();
@@ -197,8 +181,6 @@ function make(over: Partial<ShotOptions> = {}, conf: Partial<Config> = {}) {
   };
   return { p, store, start, get, run };
 }
-
-// ------------------------------------------------------------ config and the browser path
 
 test("the row's config: defaults, and a wrong format or an unknown field fails at load", () => {
   const c = config();
@@ -226,8 +208,6 @@ test("the browser must be an executable file: missing, empty or not executable f
 
 test("the row starts only with a browser that starts: about:blank printed, its sandbox as the row says", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-shot-try-"));
-  // Stand-ins for a browser: one that prints the page only without its sandbox (a machine with no user
-  // namespaces), one that prints nothing, one that never ends.
   const script = (name: string, body: string): string => {
     const path = join(dir, name);
     writeFileSync(path, `#!/bin/sh\n${body}\n`);
@@ -247,7 +227,6 @@ test("the row starts only with a browser that starts: about:blank printed, its s
     );
     await expect(checkStarts({ browser: nosandbox, sandbox: false })).resolves.toBe(nosandbox);
     await expect(checkStarts({ browser: silent, sandbox: false })).rejects.toThrow(/did not start: exit status 0/);
-    // Node is executable, and no browser.
     await expect(checkStarts({ browser: process.execPath, sandbox: false })).rejects.toThrow(/did not start/);
     const t0 = Date.now();
     await expect(checkStarts({ browser: stuck, sandbox: false }, 500)).rejects.toThrow(/did not answer within 500 ms/);
@@ -276,8 +255,6 @@ test("the browser's only way out is the gate: proxy, no loopback bypass, no own 
   expect(args).not.toContain("--no-sandbox");
   expect(chromeArgs({ profile: "/tmp/p", proxy: "127.0.0.1:1", width: 1, height: 1, sandbox: false })).toContain("--no-sandbox");
 });
-
-// ------------------------------------------------------------ the gate
 
 test("the gate: only ports 80 and 443, every address public, the checked address is the one connected", async () => {
   await expect(checkedAddress("pub.test", 80, resolve)).resolves.toEqual({ address: PUBLIC, family: 4 });
@@ -340,8 +317,6 @@ test("the gate resolves every request again and connects to what it checked: a n
     await gate.close();
   }
 });
-
-// ------------------------------------------------------------ the provider's refusals, through the executing path
 
 test("a private address, a name that resolves to one, another port or a non-http scheme is refused at start", async () => {
   const { start } = make();
@@ -421,8 +396,6 @@ test("a browser that fails itself is `broken`, and the host's log hears why", as
   expect(said[0]).toMatch(/the browser failed: the browser did not start/);
 });
 
-// ------------------------------------------------------------ limits, cache, jobs
-
 test("one at a time for each person, `running` in all, per-minute allowance; a cached URL takes none", async () => {
   let release: () => void = () => {};
   let shots = 0;
@@ -443,7 +416,6 @@ test("one at a time for each person, `running` in all, per-minute allowance; a c
   release();
   await p.idle();
   expect(await get(job)).toMatchObject({ done: true, mime: "image/png" });
-  // The same URL and size again: from the cache, done at once, no allowance taken.
   for (let i = 0; i < 3; i++) {
     const again = await start({ url: "http://pub.test/a" });
     expect(await get(again.job)).toMatchObject({ done: true, mime: "image/png" });
@@ -480,8 +452,6 @@ test("pictures are blobs the host holds; one no record refers to is discarded af
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-// ------------------------------------------------------------ a real browser, when one is named
 
 const BROWSER = process.env.POL_SHOT_BROWSER;
 
@@ -523,7 +493,6 @@ describe.skipIf(!BROWSER)("a real browser (POL_SHOT_BROWSER)", () => {
       expect(full).toMatchObject({ done: true });
       expect(await run({ url: "http://pub.test/redir" })).toMatchObject({ done: true, err: "blocked" });
       expect(reachedPrivate).toEqual([]);
-      // The browser asked the gate for each of them, and was refused.
       for (const host of ["priv.test", "127.0.0.1", "localhost", "10.0.0.7", "169.254.169.254"]) expect(refused, host).toContain(host);
     } finally {
       storage.close();

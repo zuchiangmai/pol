@@ -1,9 +1,3 @@
-// The social platforms' application credentials (zumind 0179) through the loader: the `social` row of the dev
-// profile turned on over a temporary records root, with no social environment variables. A coordinator sets X's
-// client id and secret through the service table over HTTP; the `x` service turns to OAuth at once, its browser
-// callback exchanges the code with the city's credentials, the city logs the change, and the row turned off and on
-// again still has them. A resident is refused. X itself is a stand-in behind a fake fetch.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -90,7 +84,6 @@ afterEach(async () => {
 
 const chain = () => host?.ctx.get("cities")?.chain(city).chain ?? [];
 
-/** Joins the city: signs a city/role after the chain's latest and hands it to the host, as a device does. */
 async function join_(who: Person): Promise<void> {
   const body: ValueMap = { who: who.did, kind: "resident", ok: true };
   const latest = chain().at(-1)?.cid;
@@ -107,13 +100,11 @@ async function join_(who: Person): Promise<void> {
   expect(stat[recordCid(header).toString()]).toBe("ok");
 }
 
-/** A call through the host's service table over HTTP, signed by `who` for exactly this URL. */
 async function call(who: Person, service: string, name: string, input: ValueMap): Promise<ValueMap> {
   const url = `${origin}/.well-known/zu-svc/${service}/${name}?to=${encodeURIComponent(city)}`;
   return callService(origin, service, name, input, { to: city, authorization: await authorize(who.did, url, who.signer) });
 }
 
-/** The city's pol/keys records as the host holds them. */
 async function keyLog(): Promise<{ key: string; body: ValueMap | undefined }[]> {
   const res = await fetch(`${origin}/.well-known/zu-recs?by=${encodeURIComponent(city)}&type=pol/keys&all`);
   const { recs, blocks = {} } = decode(new Uint8Array(await res.arrayBuffer())) as { recs: Header[]; blocks?: Record<string, ValueMap> };
@@ -127,7 +118,6 @@ test("a coordinator's X credentials, kept by the loaded social row: OAuth at onc
   origin = `http://127.0.0.1:${ports[0]}`;
   directory = `http://127.0.0.1:${ports[1]}`;
 
-  // X behind a stand-in; every other request (this host, its directory) goes out as it would.
   const real = globalThis.fetch;
   const tokenAsks: { authorization: string; form: URLSearchParams }[] = [];
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -151,15 +141,12 @@ test("a coordinator's X credentials, kept by the loaded social row: OAuth at onc
   await Promise.all([ada.publish(), bob.publish()]);
   const state = () => host?.ctx.get("cities")?.state(city);
   await join_(ada);
-  // The city admits Ada and makes her coordinator after her join; Bob joins after that, on the chain as it is then.
   await vi.waitFor(() => expect(hasRole(state() as NonNullable<ReturnType<typeof state>>, ada.did, "coordinator")).toBe(true));
   await join_(bob);
   await vi.waitFor(() => expect(state()?.residents.has(bob.did)).toBe(true));
 
-  // No environment, nothing set: residents are offered no OAuth.
   expect(await call(bob, "x", "state", {})).toMatchObject({ authKind: "password" });
 
-  // A resident who is no coordinator is refused through the service table, for setting and for reading.
   await expect(call(bob, "x", "key", { name: "clientId", key: "bob-id" })).rejects.toMatchObject({ err: "deny", status: 403 });
   await expect(call(bob, "x", "keys", {})).rejects.toMatchObject({ err: "deny", status: 403 });
 
@@ -173,7 +160,6 @@ test("a coordinator's X credentials, kept by the loaded social row: OAuth at onc
   });
   expect(JSON.stringify(set)).not.toContain("city-client");
 
-  // The same loaded plugin: OAuth now, with the city's client id.
   expect(await call(bob, "x", "state", {})).toMatchObject({ authKind: "oauth" });
   const auth = await call(bob, "x", "auth", {});
   const authorizeUrl = new URL(String(auth.url));
@@ -181,7 +167,6 @@ test("a coordinator's X credentials, kept by the loaded social row: OAuth at onc
   expect(authorizeUrl.searchParams.get("client_id")).toBe("city-client-id");
   expect(String(auth.url)).not.toContain("city-client-secret");
 
-  // The browser comes back from X: the host exchanges the code with the city's client id and secret.
   const back = await fetch(`${origin}/.well-known/pol-social/callback/x?code=the-code&state=${encodeURIComponent(String(auth.state))}`, {
     redirect: "manual",
   });
@@ -193,13 +178,11 @@ test("a coordinator's X credentials, kept by the loaded social row: OAuth at onc
   expect(tokenAsks[0]?.form.get("code")).toBe("the-code");
   expect(await call(bob, "x", "state", {})).toMatchObject({ on: true, account: { handle: "ada_x" } });
 
-  // The city logs who changed X's credentials, never the credentials.
   await vi.waitFor(async () => expect((await keyLog()).filter((r) => r.key === "x").length).toBeGreaterThan(0));
   const logged = (await keyLog()).filter((r) => r.key === "x");
   expect(logged.at(-1)?.body).toEqual({ by: ada.did, on: true });
   expect(JSON.stringify(logged)).not.toContain("city-client");
 
-  // The row turned off and on again: a new plugin over the same records root still has them.
   await host?.loader.update("social", { disabled: true });
   expect(host?.ctx.get("svc")?.services.get(city, "x")).toBeUndefined();
   await host?.loader.update("social", { disabled: false });

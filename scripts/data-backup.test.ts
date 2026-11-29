@@ -1,7 +1,3 @@
-// data-backup.ts on throwaway directories: what a snapshot holds, what the
-// next one shares with it, how many are kept, what the status file says, and
-// what comes back from a restore.
-
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,14 +20,12 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-/** Writes a file under the data directory, making its folders. */
 function put(path: string, content: string | Uint8Array, mode = 0o644): void {
   const file = join(data, path);
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, content, { mode });
 }
 
-/** The path of every file under a directory, sorted. */
 function files(dir: string, prefix = ""): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -42,12 +36,10 @@ function files(dir: string, prefix = ""): string[] {
   return out.sort();
 }
 
-/** Every file under a directory, as "path: content", sorted. */
 function tree(dir: string): string[] {
   return files(dir).map((path) => `${path}: ${readFileSync(join(dir, path), "utf8")}`);
 }
 
-/** A person's store as the host keeps it: SQLite with a write-ahead log that is not folded back while the host runs. */
 function openStore(path: string): DatabaseSync {
   mkdirSync(join(data, path, ".."), { recursive: true });
   const db = new DatabaseSync(join(data, path));
@@ -106,7 +98,6 @@ test("a SQLite file the host has open is captured whole: rows still in its write
   try {
     const insert = live.prepare("insert into records (v) values (?)");
     for (let i = 0; i < 500; i++) insert.run(`record ${i}`);
-    // The rows are in store.sqlite-wal; the file itself is still one empty page.
     expect(statSync(join(data, store)).size).toBe(4096);
 
     expect(await backup(data, root, day(25))).toMatchObject({ ok: true, error: null });
@@ -154,7 +145,6 @@ test("a run that fails says so in last.json, keeps the earlier snapshots, and le
   expect(JSON.parse(readFileSync(join(root, "last.json"), "utf8"))).toEqual(status);
   expect(readdirSync(root).sort()).toEqual(["20261124T203000Z", "last.json"]);
 
-  // Once the cause is gone, the next run is a snapshot again, and says so.
   rmSync(join(data, "handles.sqlite"));
   expect(await backup(data, root, day(26))).toMatchObject({ ok: true, error: null, snapshot: "20261126T203000Z", kept: 2 });
 });
@@ -199,7 +189,6 @@ test("verify against the data directory: passes while the data says what the sna
     live.exec("insert into records (v) values ('first')");
     await backup(data, root, day(25));
     const snapshot = join(root, "20261125T203000Z");
-    // The copy is not the bytes of store.sqlite (the row is in its log), yet it says the same.
     expect(readFileSync(join(snapshot, "data", store)).equals(readFileSync(join(data, store)))).toBe(false);
     verify(snapshot, data);
 
@@ -224,7 +213,6 @@ test("without room on the disk for what changed, no snapshot is started; room fo
   expect(JSON.parse(readFileSync(join(root, "last.json"), "utf8")).error).toContain("free");
   expect(await backup(data, root, day(24), () => 200_000)).toMatchObject({ ok: true, snapshot: "20261124T203000Z" });
 
-  // The picture is in the snapshot before and is not copied again: the new file is all that needs room.
   put("city.json", "the city's keys\n");
   expect(await backup(data, root, day(25), () => 1000)).toMatchObject({ ok: true, snapshot: "20261125T203000Z", kept: 2 });
 });

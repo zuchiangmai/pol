@@ -1,6 +1,3 @@
-/* 身份码（全屏）。第一次点开才生成公钥并登记到服务台，登记成功才显示码（协议 1）；开机不登记。
-   说明文字只讲两件事：数据在本机，检测结果加密后暂存在服务器上等用户下载（2026-11-15 用户决定，不再列经手情况）。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
@@ -63,7 +60,6 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
         <p className="h-help">{t("你的健康数据完全保存在这台设备上")}</p>
         <p className="h-help">{t("结果加密后在服务器暂存 7 天，只有你能解密。打开 PhysiMind 时自动收取")}</p>
       </section>
-      {/* The code's UID is the health account's (account-keys.ts): a device linked from this one shows the same code and receives the same results */}
       <p className="h-note">
         {t("换手机时，在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码")}
       </p>

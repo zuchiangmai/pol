@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 花园's exhibition hall and stationery editor, drawn as its registration draws
-// them, over a model kept in memory (screens/draw.tsx): masthead & page tabs,
-// block edits reaching the model, calling-card publish sheet taking a name first
-// when none exists, exhibition hall search/filtering, and block slash/turn menus.
 
 import { cell } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
@@ -163,7 +158,6 @@ test("in a closed city the hall, the editor and the webpage studio show what is 
   };
   const live = { draft: data.PUBLISHED_DRAFT as never, pub: SITE, shown: { kind: "garden" as const, off: false, hidden: null } };
 
-  // The hall: no card to make or go on with one's garden; one's own site is a site like the others, leading to its page.
   const empty = await page("", { draft: { ...data.DRAFT, rev: 0 } as never }, undefined, undefined, over);
   expect(empty.querySelector(".gh-card-mine")).toBeNull();
   expect(empty.querySelector(".gh-add-label")).toBeNull();
@@ -176,7 +170,6 @@ test("in a closed city the hall, the editor and the webpage studio show what is 
   expect(hall.querySelector(".gh-plaque")?.getAttribute("href")).toBe("/@ada");
   await unmount();
 
-  // The editor: the page is there; in the bar a sentence stands where 发布 / 分享 stood, and nothing takes it down.
   const edit = await page("edit", live, undefined, undefined, over);
   expect(edit.querySelector(".dr-mh-name")).not.toBeNull();
   expect(edit.querySelector(".dr-bar-pub, .dr-bar-share")).toBeNull();
@@ -191,13 +184,11 @@ test("in a closed city the hall, the editor and the webpage studio show what is 
   await unmount();
   document.body.replaceChildren();
 
-  // The webpage studio: nowhere to drop a new one, and the sentence in place of 发布.
   const upload = await page("upload", {}, undefined, undefined, over);
   expect(upload.querySelector(".dr-dropzone")).toBeNull();
   expect(upload.querySelector(".dr-bar-pub, .dr-bar-share")).toBeNull();
   expect(upload.querySelector(".dr-closed")?.textContent).toBe("这座城已关闭，不能再发布。");
 
-  // Opened again: the same page, not drawn anew, has them back.
   act(() => city.set(open));
   expect(upload.querySelector(".dr-dropzone")).not.toBeNull();
   expect(upload.querySelector(".dr-bar-pub")).not.toBeNull();

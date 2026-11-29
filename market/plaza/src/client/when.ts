@@ -1,17 +1,13 @@
-// Time and schedule helpers for 广场's page, driven by the minute clock source
-// from `client/index.ts`. Times are formatted in each event's own time zone
-// (falling back to the viewer's device zone when unnamed or unknown).
-
 import { fmt } from "@pol/ui/helpers";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import type { PlazaEvent } from "../model.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-export const SOON_AHEAD = 21 * DAY;
-export const SOON_MAX = 12;
+const SOON_AHEAD = 21 * DAY;
+const SOON_MAX = 12;
 
-export interface Wall {
+interface Wall {
   readonly y: number;
   readonly mo: number;
   readonly d: number;
@@ -19,7 +15,7 @@ export interface Wall {
   readonly mi: number;
 }
 
-export function zoneOk(tz: string): boolean {
+function zoneOk(tz: string): boolean {
   if (!tz) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
@@ -58,7 +54,7 @@ export function whenOf(e: PlazaEvent, now: number, today: string, tomorrow: stri
   return `${day} ${timeOf(w)}${zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""}`;
 }
 
-export function phaseOf(e: PlazaEvent, now: number): "cancelled" | "ended" | "live" | "past" | "due" | "upcoming" {
+function phaseOf(e: PlazaEvent, now: number): "cancelled" | "ended" | "live" | "past" | "due" | "upcoming" {
   if (e.state === "cancelled") return "cancelled";
   if (e.state === "ended") return "ended";
   if (e.state === "live") return now > e.end + 12 * HOUR ? "past" : "live";

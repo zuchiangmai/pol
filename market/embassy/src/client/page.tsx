@@ -1,19 +1,3 @@
-// 大使馆's page: the city's admin workbench (owner 2026-11-20: 「类似于一个后台配置的工作台，分门别类的处理逐个事务」),
-// one list in groups: 概览 (what waits), 人 (入城, 居民, 授权, 协调者, 议案), 城 (城的资料, 本城的应用, 城规), 主机 (服务与密钥),
-// 记录 (城志). Wide: the groups down the left. Phone: 概览, 入城, 居民 and 全部 at the foot; 全部 lists every section in its
-// group. An inviter who is not a coordinator has 邀请 and 城规 only (inviter.tsx). What pol cannot do yet (a server of the
-// city's own, a short name, allies, residency programmes) is not shown.
-//
-// Addresses: /embassy/<city>/<section>/<item>. Older ones still open: visas and links go to 全部邀请, settings and allies to
-// 服务与密钥 (settings/keys scrolls to the keys), gate/<join> to the one-by-one review; the events section's old pages
-// (events, listed, returned, places) go to 策展.
-//
-// The page leaves two places: embassy.today, where other apps put a line into the overview's 待处理, and embassy.apps,
-// where the workshop lists the city's apps (model.ts EmbassyPlaces).
-//
-// Every component here is given props and nothing else: the model's snapshot as the hook useEmbassy, names, whether the
-// browser is online, the standard kit (useCity, useApps, go, toast), the actions, and `t` for 大使馆's words.
-
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
@@ -34,7 +18,6 @@ interface Section {
   readonly key: string;
   readonly icon: IconName;
   readonly label: string;
-  /** One of the few at the foot of a phone's screen, after which 全部 lists them all. */
   readonly tab?: boolean;
 }
 interface Group {
@@ -42,7 +25,6 @@ interface Group {
   readonly items: readonly Section[];
 }
 
-/* pol: the workbench's groups */
 const GROUPS = (t: T): readonly Group[] => [
   { items: [{ key: "", icon: "today", label: t("概览", { $ctx: "大使馆的一区：要处理的事，一件一行" }), tab: true }] },
   {
@@ -76,12 +58,9 @@ const INVITER = (t: T): readonly Section[] => [
   { key: "", icon: "link", label: t("邀请"), tab: true },
   { key: "charter", icon: "charter", label: t("城规"), tab: true },
 ];
-/* What used to be 议事 (and the addresses of its old settings and allies) */
 const SIDE = new Set(["council", "coords", "foundations", "charter", "settings", "allies"]);
 const ALL = "all";
-/* The pages of 入城: the way in, the one-by-one review, every invitation (and the older visas and links) */
 const GATE = new Set(["gate", "review", "invites", "visas", "links"]);
-/* The pages of the events section there was: opened, they go to the same page in 策展, where they are now */
 const EVT: Readonly<Record<string, string>> = { events: "inbox", listed: "calendar", returned: "returned", places: "places" };
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -96,9 +75,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const names = useNames((n) => n);
   const here = useCity((x) => x.did);
   const closed = useCity((x) => x.closed !== undefined);
-  /* The city the city service says the person runs: while the two disagree, the page does not say there is no city */
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
-  // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? t("大使馆"));
   const plain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "acropolis" } }, { fallback: plain });
@@ -110,12 +87,10 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const wait = !c && (differ || !settled);
   const [sheet, setSheet] = useState<Open | null>(null);
   const close = useCallback(() => setSheet(null), []);
-  /* The events section's old pages go to the same page in 策展 */
   useEffect(() => {
     const to = EVT[section];
     if (cid && to) go(`/curate/${cid}/${to}${item ? `/${item}` : ""}`);
   }, [cid, section, item, go]);
-  /* The address names a city that, once read, the person does not run: back to the embassy's first page */
   useEffect(() => {
     if (cid && !c && !wait) go("/embassy");
   }, [cid, c, wait, go]);
@@ -127,7 +102,6 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   }, []);
   const scrolling = useMemo(() => ({ ref: scroller, onScroll }), [onScroll]);
   const cityId = c?.id;
-  // Back to the top when the city or the section changes.
   useLayoutEffect(() => {
     void cityId;
     void section;
@@ -270,7 +244,6 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
           ) : null}
         </nav>
       </div>
-      {/* A sheet that writes goes when the city closes (zumind 0184); an invitation's link may still be copied */}
       <Sheets
         sheet={closed && sheet?.kind !== "link" ? null : sheet}
         state={state}
@@ -286,7 +259,6 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   );
 }
 
-/* No city the person runs: workbench skeleton while initial city records arrive; centered access card once settled */
 function NoCity({
   t,
   wait,
@@ -324,7 +296,6 @@ function NoCity({
   );
 }
 
-/* pol: 本城的应用 is the workshop's, in the place left here */
 const APPS_OWNER = { sub: "apps" } as const;
 function CityAppsPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: EmbassyProps["renderSlot"] }): ReactNode {
   return (
@@ -339,7 +310,6 @@ function CityAppsPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: E
   );
 }
 
-/* pol: on a phone, every section in its group, as the wide screen's left column lists them */
 function AllSections({
   groups,
   href,

@@ -1,8 +1,3 @@
-// Probing a provider's key (svc-kit.ts KeyProbe, Prober): the one state shape
-// every keyed service answers, each provider's probe read from a fake fetch,
-// when the host asks (on load, on a change of key, on demand, on the timer),
-// and that nothing is left running or said that holds the key.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +21,6 @@ function valid<T>(schema: { "~standard": { validate(v: unknown): unknown } }, ov
   return read.value as T;
 }
 
-/** A fetch that answers from a list, and notes what was asked and with which key. */
 function fakeFetch(answers: (Response | Error)[]): typeof fetch & { asked: [string, string][] } {
   const asked: [string, string][] = [];
   const f = (async (url: string, init: RequestInit) => {
@@ -93,7 +87,6 @@ test("ai and stt answer state in the one shape their description allows: balance
   expect(valueProblem(retOf(sttDescription, "state"), sttState, "output")).toBeUndefined();
   for (const out of [state, sttState]) expect(JSON.stringify(out)).not.toMatch(/secret|sk-|snx-/);
 
-  // Residents do not read a key's state, and asking for a check does not let them.
   for (const p of [ai, stt]) {
     const said = await p.call("state", { check: true }, { asker: ANA, to: CITY }).catch((e: SvcFailure) => e.word);
     expect(said).toBe("deny");
@@ -131,7 +124,6 @@ test("an unreachable provider does not make a good key invalid; a real call that
   expect(keys.get()).toMatchObject({ key: "unreachable", at: 2, failed: { status: 0, at: 2 } });
   t = 3;
   await probe.now();
-  // A 500 says nothing about the key: the standing stays, the failure is noted.
   expect(keys.get()).toMatchObject({ key: "unreachable", at: 2, failed: { status: 500, at: 3 } });
   keys.worked();
   expect(keys.get()).toMatchObject({ key: "ok", at: 3 });
@@ -183,7 +175,6 @@ test("the timer: at once, then every probeMs with a tenth of jitter; changed ask
     const stop = probe.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(asked).toBe(1);
-    // random() 1 is the most jitter: 66 s.
     await vi.advanceTimersByTimeAsync(65_999);
     expect(asked).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -196,7 +187,6 @@ test("the timer: at once, then every probeMs with a tenth of jitter; changed ask
     await vi.advanceTimersByTimeAsync(600_000);
     expect(asked).toBe(3);
 
-    // probeMs 0: nothing on its own, a coordinator's check still asks.
     const off = new KeyProbe(
       keys,
       {

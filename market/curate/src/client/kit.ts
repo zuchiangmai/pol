@@ -1,10 +1,3 @@
-// What 策展's page is given and hands down (packages/ui/README.md, what a
-// component is given): the registration's face (index.ts) with its three
-// sources, the model's actions and what the page asks of the browser; and
-// the kit the page makes of them once a draw, which every part of the page
-// is handed as `k`. What the fills put into 活动's and 大使馆's pages are
-// given is here too.
-
 import { isAccountHost, isStandIn } from "@pol/app-kit";
 import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";

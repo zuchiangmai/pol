@@ -1,6 +1,3 @@
-// Shared types between `@pol-market/podcast-r2`'s SES compartment object layer
-// (`src/`) and its client adapter (`src/client/`).
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {

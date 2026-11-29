@@ -1,24 +1,3 @@
-// What search engines and link previews read of the city's site (zumind 0173), worked out from the city's card and
-// where the site is. Pure: nothing here reads a file, the clock or the card; the row (index.ts) does, and passes them in.
-//
-// The head of the built page gets the city's name as its title and as og:site_name and og:title, the card's
-// description (about) as its description, the card's logo as og:image, the page's address as og:url; on the city's
-// home page only, a canonical link to the site's root and a schema.org WebSite (name, url), from which a search
-// engine takes the site's name. A card off the public list (listed: false, 大使馆's 公开本城), or a deployment
-// that says noindex (the previews), adds robots noindex. A logo a search engine takes as a site's icon (a square PNG or
-// JPEG, @pol/contract/logo) is the page's icon on every page: the built page's <link rel="icon"> points to it
-// (zumind 0180). Every other byte of the page stays as it was built: its scripts, its preloads, its inline style, and
-// its icon when the card has no such logo.
-//
-// A card's tagline (zumind 0180) follows the name on the home page's title and og:title only ("name · tagline",
-// @pol/contract/routes homeTitle); the site's name (og:site_name, WebSite's name) is the name alone.
-//
-// og:site_name is also what the page itself reads: present, the head was filled here and its title is the city's
-// name, which the landing leaves (packages/landing l10n.ts) and the layout keeps while it does not know the city's
-// name itself (packages/client/ui-layout client/index.ts). So og:site_name is written exactly when the title is. The
-// tagline reaches the page the same way, on every page: <meta name="pol:tagline">, written with og:site_name when
-// the card has a tagline, so the layout titles the home page as the host does even after a move from another page.
-
 import type { IconType } from "@pol/contract/logo";
 import { homeTitle } from "@pol/contract/routes";
 
@@ -107,7 +86,6 @@ export function headOf(card: Card | undefined, place: Place): Head {
   const name = card?.name.trim() ?? "";
   const tagline = name === "" ? "" : (card?.tagline?.trim() ?? "");
   const about = card?.about?.trim() ?? "";
-  // The home page's title has the tagline after the name; every other page's is the name.
   const title = place.path === "/" ? homeTitle(name, tagline) : name;
   const indexed = isIndexed(card, place.noindex);
   const tags: string[] = [];
@@ -143,14 +121,12 @@ const HEAD_END = /<\/head>/i;
 const LINK = /<link\b[^>]*>/gi;
 const ATTR = (name: string): RegExp => new RegExp(`(\\s)${name}\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+)`, "i");
 
-/** Whether a <link> element is the page's icon: its rel names "icon" (so does "shortcut icon"; apple-touch-icon does not). */
 function isIconLink(tag: string): boolean {
   const rel = /\srel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
   const value = rel?.[1] ?? rel?.[2] ?? rel?.[3] ?? "";
   return value.toLowerCase().split(/\s+/).includes("icon");
 }
 
-/** The page with the first icon link of its head pointing to `icon`, of its type; every other byte as it was. */
 function withIcon(page: string, icon: NonNullable<Head["icon"]>): string {
   const end = HEAD_END.exec(page)?.index ?? 0;
   for (const link of page.matchAll(LINK)) {
@@ -210,7 +186,6 @@ export function sitemapXml(site: string | undefined, indexed: boolean): string {
   ].join("\n");
 }
 
-/** A card's logo is a data: URL of one of these (packages/host cities.ts, LOGO). */
 const LOGO = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
 /** The picture a card's logo holds, its media type and bytes; undefined when it is not one a card takes. */

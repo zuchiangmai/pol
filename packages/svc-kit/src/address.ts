@@ -1,7 +1,3 @@
-// Which addresses a city's service may fetch for an asker: only http(s) URLs,
-// and only hosts on the public internet. link checks every redirect with
-// these, and shot's gate every connection its browser makes.
-
 import { isIP } from "node:net";
 
 function v4(ip: string): number[] {
@@ -28,7 +24,6 @@ export function isPublicAddress(ip: string): boolean {
     const lower = ip.toLowerCase();
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
     if (mapped?.[1]) return isPublicAddress(mapped[1]);
-    // Only global unicast, 2000::/3, and not documentation (2001:db8::/32) or 6to4 (2002::/16), which can wrap a private IPv4.
     const first = Number.parseInt(lower.split(":")[0] || "0", 16);
     if (first < 0x2000 || first > 0x3fff) return false;
     if (lower.startsWith("2001:db8:") || lower.startsWith("2002:")) return false;

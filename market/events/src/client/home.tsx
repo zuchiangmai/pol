@@ -1,21 +1,3 @@
-/* 活动应用首页（/events，spec #350 的 A1、A2；负责人 2026-11-09 照 Luma 改）。两个标签，社区日历在前、打开先看它
-   （负责人 2026-11-19：「社区日历，显示在你的活动前面」；这台设备记着选了哪个）：
-   - 你的活动：你办的和你报名的一条时间线，即将 · 往期，全部 · 主办的 · 报名的；下面一排状态，各带人数（灰的，没有的不列，全部和选着的那个一直在）：
-     主办的 全部 · 待审核 · 已发布 · 已驳回 · 已撤回 · 已取消 · 已结束（manage/ui.tsx 的 statusOf，同管理页顶上那个状态），
-     报名的 全部 · 待审批 · 已通过 · 未通过 · 已签到（折叠的名单），全部两排都列。和搜索一起用。
-     你办的卡写这一场的状态（驳回、撤回一行写原因，长了省略，全文在管理页）、有人待审批时带红的人数，卡底「管理 · 签到 · 复制」（pol: no 签到 on a rejected one），
-     你报名的卡写你的状态和「门票」。游客没有这一页，只看日历。
-     往期按月分组（月份带年），月里照旧按天。顶上一个搜索框：标题、地点、主办的名字里有这几个字的（lib/ev.ts 的 findEvents），即将和往期一起找。
-     顶上「审核结果」：城里审过你办的、这台设备上还没看过的（lib/ev.ts 的 unseenReviews），一场一行，
-     左边一条状态的颜色，点了去那一场的管理页、算看过；你的报名通过了、没通过的也列在这里（unseenDecisions），点了去活动页。
-     没看过的卡上挂「新」，报名没通过的卡再一行「未通过：原因」。打开那一场从哪进的都算看过。
-   - 日历：现在这座城的日历。顶上城名、「时间按 GMT+07:00 显示」（城没有自己的时区，取这些场次用得最多的那个，lib/calendar.ts 的 zoneOf；
-     卡上的时间只在这一场的时区和它不一样时才跟 (GMT…)；这台设备的时区就是城的时区时，这一行不写）；一排工具：搜索、即将 · 往期、列表 · 紧凑（这台设备记着，pref.view）；
-     再一排标签（用得多的前 10 个，其余在「更多」里）；即将的按今天 / 这周分组，再往后按月；往期按月（带年）再按天。
-     没过审、不进日历的不列，取消了的不列。卡上写怎么参加（直接报名、需审批、计划人数），你报了名的写你的状态。
-   两个标签顶上都有一条：你办的场次有人待审批（同桌面图标上的红数），一场写「「标题」有 m 人等你审批」直接去那一场名单的待审批，几场写「n 场活动有 m 人等你审批」、下面一场一个链接。
-   宽屏上点卡不离开列表，右边拉出抽屉（drawer.tsx，地址 /events/peek/<一场>，上一场、下一场照这一栏看得到的顺序）；窄屏还是去活动页。
-   小标记的颜色都照 parts.tsx 的 tone。你的状态都取折叠的名单。分组、时区在 lib/calendar.ts */
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -71,9 +53,7 @@ import {
 
 interface HomeProps {
   readonly k: Kit;
-  /* 正打开着的那一场：宽屏上左边这张卡亮着 */
   readonly looking: string;
-  /* 右边抽屉里开着的那一场（/events/peek/<一场>），没开是空的 */
   readonly peek: string;
   readonly run: Run;
 }
@@ -88,10 +68,8 @@ export function Home(props: HomeProps): ReactNode {
   const { k } = props;
   const { t, pref } = k;
   const setPref = (key: string, value: string): void => void k.a.setPref(key, value).catch(() => undefined);
-  /* pol: no identity on this device is V0.2's guest */
   const guest = !k.me;
   const tab = guest || pref.tab !== "mine" ? "cal" : "mine";
-  /* 点卡：宽屏上开抽屉，窄屏、按着修饰键、中键照链接去活动页 */
   const open = (id: string) => (x: MouseEvent) => {
     if (!k.a.wide() || x.button !== 0 || x.metaKey || x.ctrlKey || x.shiftKey || x.altKey) return;
     x.preventDefault();
@@ -100,7 +78,6 @@ export function Home(props: HomeProps): ReactNode {
   const list: ListProps = { ...props, now: k.now, tz: localTz(), setPref, open };
   return (
     <div className="ev-list">
-      {/* pol: in a closed city no one is waiting to be let in (zumind 0184) */}
       {guest || k.closed !== undefined ? null : <Due k={k} now={list.now} />}
       {guest ? null : (
         <div className="ev-tabs" role="tablist">
@@ -128,14 +105,10 @@ export function Home(props: HomeProps): ReactNode {
   );
 }
 
-/* 我办的：收进来的一场只认主办名单上写着的人（lib/ev.ts 的 namedHost）——能审的人代管着几百场，不能都算成他办的 */
 const hosting = (e: Ev, me: string): boolean => namedHost(e, me);
-/* 日历顶上先摆几个标签 */
 const TAGS_SHOWN = 10;
 const joined = (e: Ev, me: string): boolean => e.people.has(me);
-/* 你在名单上的状态，和「报名的」那一排的字一样（已报名的写已通过：不用审批的报了名也是通过） */
 const MINE = (t: T): Readonly<Record<string, string>> => ({ ...STATUS(t), going: t("已通过") });
-/* 你的活动那一排状态：主办的照管理页顶上的状态（statusOf），报名的照名单 */
 const HOSTED = (t: T): [string, string][] => [
   ["wait", REVIEW(t).wait ?? ""],
   ["on", LISTED(t)],
@@ -148,7 +121,6 @@ const GOING = (t: T): [string, string][] => ["pending", "going", "rejected", "ch
 const stateOf = (t: T, e: Ev, me: string, now: number): string =>
   hosting(e, me) ? statusOf(t, e, moment(e, now))[0] : e.people.get(me)?.status || "";
 
-/* 顶上一条：你办的、还没结束也没取消的场次里有人等你审批（桌面图标上的红数） */
 function Due({ k, now }: { readonly k: Kit; readonly now: number }): ReactNode {
   const { t } = k;
   const list = [...k.world.values()]
@@ -187,7 +159,6 @@ function Due({ k, now }: { readonly k: Kit; readonly now: number }): ReactNode {
   );
 }
 
-/* 即将 · 往期 */
 function When({ t, past, set }: { readonly t: T; readonly past: boolean; readonly set: (key: string) => void }): ReactNode {
   return (
     <div className="ev-seg">
@@ -220,7 +191,6 @@ function Find({ t, q, setQ }: { readonly t: T; readonly q: string; readonly setQ
   );
 }
 
-/* 右边的抽屉：开着的那一场，上一场、下一场照 ids */
 const peekOf = ({ k, peek, run }: ListProps, ids: string[]): ReactNode =>
   peek ? <Drawer k={k} e={k.world.get(peek)} id={peek} ids={ids} run={run} /> : null;
 
@@ -276,7 +246,6 @@ function Mine(props: ListProps): ReactNode {
   const old = list.filter((e) => over(e, now)).sort((a, b) => b.start - a.start);
   const [shown0, setShown] = useState<Shown>({ for: "", up: PAGE, old: PAGE });
   const shown = shownFor(shown0, `${f}\u0000${sk}\u0000${q}\u0000${past}`);
-  /* 顶上一栏：审过你办的（主办）和你的报名审过了（报名的人），新的在前 */
   const reviews = unseenReviews(world, me, k.reviewSeen);
   const decided = unseenDecisions(world, me, k.joinSeen);
   const notes = [
@@ -334,12 +303,9 @@ function Mine(props: ListProps): ReactNode {
   );
 }
 
-/* 一场的报名结果那一行：已通过，或者未通过（带原因） */
 const decisionText = (t: T, d: { readonly ok: boolean; readonly why: string }): string =>
   d.ok ? t("已通过") : d.why ? t("未通过：{why}", { why: d.why }) : (STATUS(t).rejected ?? "");
 
-/* 审核结果：一场一行，左边一条状态的颜色，小封面、加粗的标题，一行写通过了还是驳回、撤回了（带原因，长了省略）。
-   报名的人那几行（join）写报名通过了没有，点了去活动页 */
 function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { readonly e: Ev; readonly join: boolean }[] }): ReactNode {
   const { t } = k;
   const head = t("审核结果", { $ctx: "首页顶上一栏：城里审过你办的活动，结果你还没看过" });
@@ -350,7 +316,6 @@ function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { rea
         const r = reviewOf(e);
         const d = join ? decisionOf(e, k.me) : null;
         const ok = d ? d.ok : r === "ok";
-        // pol: an approved event is 已发布, the word its hosts and 策展 see on it; 已通过 is a sign-up's
         const said = d
           ? decisionText(t, d)
           : r === "ok"
@@ -383,7 +348,6 @@ function Calendar(props: ListProps): ReactNode {
   const { k, now, tz, setPref } = props;
   const { t, pref, world } = k;
   const c = k.city;
-  /* 取消了的不列（主办和报了名的人在你的活动里还看得到，标着已取消） */
   const city = useMemo(() => [...world.values()].filter((e) => (c ? ofCity(e, c) : shownAlone(e)) && e.state !== "cancelled"), [world, c]);
   const zone = useMemo(() => zoneOf(city, tz), [city, tz]);
   const q = k.ui.calQuery;
@@ -402,7 +366,6 @@ function Calendar(props: ListProps): ReactNode {
   const setMore = k.uiActions.setMoreTags;
   const on = opts.find((x) => x.toLowerCase() === tag.toLowerCase()) || "";
   const has = (e: Ev): boolean => e.tags.some((x) => x.toLowerCase() === on.toLowerCase());
-  /* 标签多了只摆用得多的前几个，其余点「更多」才摆；选着的那个一直在 */
   const chips = more ? opts : [...opts.slice(0, TAGS_SHOWN), ...(opts.indexOf(on) >= TAGS_SHOWN ? [on] : [])];
   const list = on ? found.filter(has) : found;
   const ws = weekStart();
@@ -427,7 +390,6 @@ function Calendar(props: ListProps): ReactNode {
       ...items.map((e) => card(e, key !== "today")),
     );
   }
-  /* 这周以后的按月分组，一个月一组（月份带年，同往期的月份） */
   let month = "";
   for (const e of upShown.filter((x) => groupOf(x.start, now, zone, ws) === "later")) {
     const m = wall(e.start, zone);
@@ -449,7 +411,6 @@ function Calendar(props: ListProps): ReactNode {
     <>
       <header className="ev-calh">
         {c ? <h2>{c.name}</h2> : null}
-        {/* pol: said only where it tells something: for a person whose own clock is the city's, the times are their times */}
         {offsetText(ianaOf(zone), now) === offsetText(ianaOf(tz), now) ? null : (
           <p className="ev-calh-z">{t("时间按 {zone} 显示", { zone: offsetText(ianaOf(zone), now) })}</p>
         )}
@@ -515,11 +476,8 @@ function Card({
   readonly e: Ev;
   readonly cal?: boolean;
   readonly date?: boolean;
-  /* 审核结果、报名结果还没看过：挂「新」 */
   readonly fresh?: boolean;
-  /* 城的日历照哪个时区写：这一场的时区和它不一样才在时间后面跟 (GMT…)；你的活动里比的是这台设备的时区 */
   readonly zone?: string;
-  /* 紧凑：一场一行，没有封面 */
   readonly compact?: boolean;
 }): ReactNode {
   const { t, me } = k;
@@ -530,17 +488,12 @@ function Card({
   const go = `/events/${e.id}`;
   const off = offsetText(ianaOf(e.tz), e.start);
   const suffix = zone ? (off === offsetText(ianaOf(zone), e.start) ? "" : ` (${off})`) : zoneSuffix(e.tz, e.start);
-  /* 你办的这一场到哪了（同管理页顶上的状态）：只在你的活动里给主办看；撤回了的报了名的人也看得到 */
   const r = reviewOf(e);
   const [sk, sname] = !cal && host ? statusOf(t, e, moment(e, now)) : ["", ""];
-  /* 驳回、撤回的原因：主办看驳回、撤回的，报了名的人看撤回的 */
   const why = !cal && e.why && ((host && (sk === "no" || sk === "off")) || (!host && status && r === "off")) ? r : "";
-  /* 报名没通过、还没看过：一行写未通过和原因（通过了的看状态的小标记就够了） */
   const d = fresh && !cal ? decisionOf(e, me) : null;
   const said = d && !d.ok && d.why ? d : null;
-  /* 等着我审批的人：只在你的活动里给主办看 */
   const pending = !cal && host ? tally(e).pending : 0;
-  /* 怎么参加：只在日历上写。收进来的一场和本城自己建的一样在城里报名（#456） */
   const how =
     !cal || k.closed !== undefined
       ? ""
@@ -549,7 +502,6 @@ function Card({
           ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
         ].join(" · ");
   const tags = [
-    /* Written on this device and not yet kept by the city: 未发送, as the archive and the bulletin say it */
     e.pending && <Unsent key="u" pending />,
     fresh && (
       <span key="n" className="ev-tag new">
@@ -576,7 +528,6 @@ function Card({
         {REVIEW(t).off}
       </span>
     ),
-    /* pol: no 「你办的」 on a host's card: the line 「… 主办」 names them already */
     !host && status && (
       <span key="m" className={`ev-tag ${tone(status)}`}>
         {MINE(t)[status]}
@@ -604,12 +555,9 @@ function Card({
           ? [[`${go}/ticket`, t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })]]
           : null;
   const time = (date ? `${dayLabel(w)} ${clock(w)}` : clock(w)) + suffix;
-  /* 主办名单上的每一位（同首页抽屉）：卡上一行写不下就换行，不截掉 */
   const hosts = e.hosts.length ? e.hosts : [e.host];
-  /* 收进来的一场写那边的主办（对上了本城居民的是城里的身份），不写来源（#456） */
   const faces = e.src ? facesOf(e) : [];
   const by = t("{name} 发起", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
-  /* pol: one its city closed before (lib/ev.ts unheld): its title and time grey, and the pill under its place line */
   const nh = unheld(e, k.closed);
   const cls = `ev-card${compact ? " compact" : ""}${p === "cancelled" ? " off" : ""}${nh ? " unheld" : ""}${e.id === looking ? " on" : ""}`;
   if (compact)
@@ -686,16 +634,13 @@ function Timeline({
 }: {
   readonly k: Kit;
   readonly items: readonly Ev[];
-  /* 按哪个时区分日子：你的活动是这台设备的，城的日历是 zoneOf 那个 */
   readonly tz: string;
   readonly now: number;
   readonly card: (e: Ev) => ReactNode;
-  /* 往期的：每个月前面一个带年的月份 */
   readonly months?: boolean;
   readonly compact?: boolean;
 }): ReactNode {
   const { t } = k;
-  /* 明天：今天的日子加一天（按日历算，不是现在加 24 小时，夏令时那天不会跳过一天） */
   const today = wall(now, tz).key;
   const tomorrow = new Date(Date.parse(`${today}T12:00Z`) + 24 * HOUR).toISOString().slice(0, 10);
   const out: ReactNode[] = [];
@@ -709,7 +654,6 @@ function Timeline({
         </h3>,
       );
     if (w.key !== last) {
-      /* 今天、明天后面跟完整的日子；别的天是日子后面跟星期 */
       const rel = w.key === today ? t("今天") : w.key === tomorrow ? t("明天") : "";
       out.push(
         <div key={`d${w.key}`} className={`ev-day${w.key === today ? " now" : ""}`}>

@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 现场's interface plugin on dsh's registry (client/index.ts): it comes up once
-// the app hands its model, registers 现场's page under its name in `main` and
-// its boxes in the places 活动 and 策展 leave (events.says, events.live,
-// curate.review), says what an action throws in the person's words (here
-// English), and goes, its entries with it, when the app unloads. While a room
-// is shown it keeps the summary fresh, only while the page can be seen. With
-// no network the page opens on the app's own model, shows what this device
-// read, and writes.
 
 import { cell, ref } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
@@ -42,7 +33,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A model as 现场 hands it over, kept in memory, saying what it was asked; writing is refused as a visitor's. */
 function modelOf(shape: data.Shape = {}) {
   const asked: unknown[][] = [];
   const note =
@@ -66,7 +56,6 @@ function modelOf(shape: data.Shape = {}) {
   return { model, asked };
 }
 
-/** The page's layer under the layout's frame, the app handing `m` through the door, and the plugin; the clock at the made-up data's. */
 async function up(m: LiveModel, language = "en") {
   vi.setSystemTime(data.NOW);
   await applyLanguages([language]);
@@ -76,7 +65,6 @@ async function up(m: LiveModel, language = "en") {
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("live")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("live", m) }, "live"));
@@ -89,7 +77,6 @@ async function up(m: LiveModel, language = "en") {
 test("the plugin comes up with the app's model, draws 现场 in main, says a refusal in the person's words, and goes with the app", async () => {
   const { model, asked } = modelOf();
   const { app, face, frame } = await up(model);
-  // Beside the shell's own pages (shell.*), the app's page under its name.
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["live"]);
   const { box } = frame;
   frame.open("live");
@@ -105,7 +92,6 @@ test("the plugin comes up with the app's model, draws 现场 in main, says a ref
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "live")).toBe(false);
 });
 
-/** A registry that takes stand-ins for 活动's and 策展's pages, which declare the places they leave. */
 interface AnyPlace {
   register(options: object, component: unknown): () => void;
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
@@ -126,7 +112,6 @@ test("现场's boxes go into the places an event's page and 策展 leave, draw t
   const { app, frame } = await up(model, "zh-Hans");
   const slots = root?.slots as unknown as AnyPlace;
   const PLACES = ["events.says", "events.live", "curate.review"] as const;
-  // An event's page, as 活动 leaves its places; and 策展's line for an event.
   slots.register(
     {
       name: "main",
@@ -142,7 +127,6 @@ test("现场's boxes go into the places an event's page and 策展 leave, draw t
   await vi.waitFor(() => expect(box.querySelector(".ev .lv-recap-c")?.getAttribute("href")).toBe(`/live/${data.PAST.id}/all`), {
     timeout: 5000,
   });
-  // The person's own event, before it: its 想法 box is shown, with the two they wrote.
   expect(box.querySelector(".ev .lv-seeds")?.hasAttribute("hidden")).toBe(false);
   expect([...box.querySelectorAll(".ev .lv-seeds li span")].map((s) => s.textContent)).toEqual(["预算先公开草案", "每一项都写清楚谁来花"]);
   expect(box.querySelector(".ev .lv-cu-a")?.getAttribute("href")).toBe(`/live/${data.TALK.id}/all`);
@@ -161,7 +145,6 @@ test("a room shown is followed: looked at once, polled every ten seconds while t
   expect(asked).toEqual([["ask", data.TALK.id, false]]);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(asked.at(-1)).toEqual(["poll", data.TALK.id]);
-  // Hidden, nothing is asked; shown again, it looks at once.
   const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
   const before = asked.length;
   await vi.advanceTimersByTimeAsync(20_000);

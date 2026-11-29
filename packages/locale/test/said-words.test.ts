@@ -1,12 +1,3 @@
-// Every sentence a workshop app throws for a person to read has its
-// translations (src/said says it in the person's language): it is a sentence
-// of the app's own domain, in V0.2's catalogue or in
-// packages/locale/src/locale/l10n/added.json, of V0.2's "os", one of V0.2's server
-// replies (said/server.js), or one of pol's own (src/said, domain pol-said).
-// The sentences are read from the source: the Chinese written in a
-// `new Error(…)` or `refusal(…)`, or a constant of the app (`const NAME =
-// "…"`, or a field of `const NAME = { … }`) named there.
-
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { expect, test } from "vitest";
@@ -36,7 +27,6 @@ const files = (dir: string): string[] =>
   });
 const unquote = (s: string): string => JSON.parse(`"${s}"`) as string;
 
-/** The text between the parenthesis at `open` and the one that closes it, strings skipped. */
 function inside(text: string, open: number): string {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
@@ -56,11 +46,9 @@ interface Thrown {
   readonly s: string;
 }
 
-/** The Chinese sentences an app throws, from its sources. */
 function thrownBy(app: string): Thrown[] {
   const paths = files(join(root, "market", app, "src"));
   const texts = new Map(paths.map((p) => [p, readFileSync(p, "utf8")]));
-  // The app's constants: a sentence, or a map of them.
   const named = new Map<string, string>();
   for (const text of texts.values()) {
     for (const m of text.matchAll(/const ([A-Z_]+) =\s*"((?:[^"\\]|\\.)*)"/g)) named.set(m[1] ?? "", unquote(m[2] ?? ""));

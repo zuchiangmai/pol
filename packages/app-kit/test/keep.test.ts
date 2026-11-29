@@ -1,6 +1,3 @@
-// Tests for `sameData`, `keepSame`, `keepFields`, `localReady`, `definePage`,
-// and the dead-host local-first readiness + clean disposal gates.
-
 import { bodyCid, Cid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import {
@@ -123,7 +120,6 @@ describe("localReady and dead-host hangHost simulation", () => {
     await device.settle();
 
     if (!sliceRef) throw new Error("missing slice");
-    // Under hangHost, initialSync never settles, so status.syncing stays true and settled() stays pending.
     expect(sliceRef.status.getSnapshot()).toEqual({ ready: true, syncing: true });
     let settledResolved = false;
     void sliceRef.settled().then(() => {

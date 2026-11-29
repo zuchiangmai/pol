@@ -42,6 +42,6 @@ test("both methods: DNS wins when they disagree; the handle is lowercased", asyn
 test("confirmation needs both directions", async () => {
   const fetch = web({ "https://alice.4seas.example/.well-known/zu-did": A });
   expect(await confirmHandle("alice.4seas.example", A, ["alice.4seas.example"], { fetch })).toBe(true);
-  expect(await confirmHandle("alice.4seas.example", A, [], { fetch })).toBe(false); // the DID does not claim it
-  expect(await confirmHandle("alice.4seas.example", B, ["alice.4seas.example"], { fetch })).toBe(false); // the domain names another DID
+  expect(await confirmHandle("alice.4seas.example", A, [], { fetch })).toBe(false);
+  expect(await confirmHandle("alice.4seas.example", B, ["alice.4seas.example"], { fetch })).toBe(false);
 });

@@ -1,7 +1,3 @@
-/* 化验单拍照的流程（需求 5.2）：文件 → 判断导入过没有 → 模型（要时下载、核对）→ 逐页识别 → 排成表 → 进待确认。
-   识别的东西都先进待确认（一行都不可见），由用户逐项对上指标；这里不判断医学含义、不换算。
-   只返回代码，不放界面文字。 */
-
 import type { Deps } from "./deps.ts";
 import { reportDate } from "./lib/health/ocr/date.ts";
 import { preselected, type Suggestion } from "./lib/health/ocr/match.ts";
@@ -26,16 +22,14 @@ export type Failure =
   | "unconfigured"
   | "save";
 
-export type Outcome = { ok: true; importId: number; items: number; matched: number } | { ok: false; code: Failure; detail?: string };
+type Outcome = { ok: true; importId: number; items: number; matched: number } | { ok: false; code: Failure; detail?: string };
 
-export interface FlowDeps {
+interface FlowDeps {
   db: Pick<Deps["db"], "rpc" | "longOp">;
   ocr: OcrClient;
-  /** 后端地址（模型从它取）；没配置是空串 */
   base: string;
   now(): number;
   decoders?: Decoders;
-  /** 用户取消了、或页面已经离开：在每个阶段之间和入库之前查一遍，真的停下来，不再入库、不再跳转 */
   cancelled?: () => boolean;
 }
 
@@ -63,7 +57,6 @@ export async function importReport(d: FlowDeps, file: File, onStage: (s: Stage, 
     onStage("download");
     await d.ocr.prepare(d.base, (done, total) => onStage("download", done, total));
     if (stop()) return cancelled;
-    /* 匹配用的向量模型：下不下来、跑不起来都不要紧，只是没有候选，用户自己选 */
     let matchReady = false;
     try {
       await d.ocr.prepareMatch(d.base, (done, total) => onStage("download", done, total));
@@ -125,14 +118,13 @@ export async function importReport(d: FlowDeps, file: File, onStage: (s: Stage, 
     );
     return { ok: true, importId: r.importId, items: items.length, matched: r.matched };
   } catch (e) {
-    if (stop()) return cancelled; /* 取消时 worker 被收掉，识别会以崩溃告终：不是错误 */
+    if (stop()) return cancelled;
     const code = (e as { code?: unknown } | null)?.code;
     const detail = (e as { detail?: unknown } | null)?.detail;
     const d2 = typeof detail === "string" && detail ? { detail } : {};
     if (code === "blob_dup") return { ok: false, code: "dup" };
     if (code === "network" || code === "integrity" || code === "engine") return { ok: false, code, ...d2 };
     if (code === "crash") return { ok: false, code: "engine", ...d2 };
-    /* 别的错误：把原因带上，界面显示在提示下面（以前只有一句「保存失败」，排查全靠猜） */
     const why = e instanceof Error ? `${typeof code === "string" ? `${code}: ` : ""}${e.message}` : String(e);
     return { ok: false, code: "save", detail: why.slice(0, 300) };
   } finally {

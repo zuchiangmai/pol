@@ -1,9 +1,3 @@
-// The guide's model (src/guide.ts): what the upgrade's interface is handed.
-// The table of steps stays as the table gives it; beside it are the old
-// identities the person may go on as, by their numbers and names only, with
-// what the city knows of each. An old recovery key is read here and kept in
-// memory; nothing that signs is in a snapshot. Made-up keys only.
-
 import { expect, test } from "vitest";
 import { upgradeGuide } from "../src/guide.ts";
 import type { OldIdentity } from "../src/identity.ts";
@@ -18,7 +12,6 @@ const B = "b".repeat(64);
 const ada: OldEntry = { id: A, v: 2, name: " Ada ", created: 1, sign: { privateKey: { type: "seed", seed: seedOf(1) } } };
 const bo: OldEntry = { id: B, v: 2, created: 2, sign: { privateKey: { type: "seed", seed: seedOf(2) } } };
 
-/** The identity V0.2's recovery key of a seed gives. */
 function keyed(n: number): { text: string; id: string } {
   const text = keyStringOf(seedOf(n));
   const read = parseOldKey(text);
@@ -37,7 +30,6 @@ const knows = (id: string, over: Partial<Preview> = {}): Preview => ({
   ...over,
 });
 
-/** A table of steps that does nothing by itself: a snapshot the test sets, what the city says, and what was asked of it. */
 function table(first: Partial<Snapshot> = {}) {
   let snapshot: Snapshot = { old: undefined, outcome: undefined, busy: false, steps: [], ...first };
   const listeners = new Set<() => void>();
@@ -102,10 +94,8 @@ test("the keyring is read when the interface first follows the guide: its identi
   expect(reads).toBe(1);
   expect(guide.getSnapshot().found).toEqual([{ id: A, name: "Ada" }, { id: B }]);
   expect(told).toBeGreaterThan(0);
-  // Nothing that signs leaves the object layer.
   expect(JSON.stringify(guide.getSnapshot())).not.toMatch(/seed|privateKey|sign/);
 
-  // A second follower reads nothing again.
   guide.subscribe(() => {})();
   await settle();
   expect(reads).toBe(1);
@@ -120,16 +110,13 @@ test("what the city knows of each is asked and laid beside it; one it cannot tel
   await settle();
   expect(t.asked.sort()).toEqual([A, B]);
   const [first, second] = guide.getSnapshot().found ?? [];
-  // The keyring's own name stands; the city's word is beside it.
   expect(first).toEqual({ id: A, name: "Ada", preview: t.said.get(A) });
-  // Offline, or a city that has no upgrade to ask: no preview, and the page still has the identity.
   expect(second).toEqual({ id: B });
 
   t.said.set(B, knows(B, { name: "Bo", member: false, roles: [], records: 0 }));
   guide.subscribe(() => {});
   await settle();
   expect(t.asked).toEqual([A, B, B]);
-  // Following the guide starts nothing in the table: its steps go on by themselves.
   expect(t.resumed()).toBe(0);
   expect(guide.getSnapshot().found?.[1]).toEqual({ id: B, name: "Bo", preview: t.said.get(B) });
 });
@@ -162,7 +149,6 @@ test("an old recovery key: nothing typed, a wrong character, something that is n
   expect(await guide.readKey("  \n")).toEqual({ refused: "empty" });
   const wrong = `${key.text.slice(0, -1)}${key.text.endsWith("2") ? "3" : "2"}`;
   expect(await guide.readKey(wrong)).toEqual({ refused: "wrong" });
-  // A V0.3 recovery key, or any other text: not one of V0.2's.
   expect(await guide.readKey("p256:Xr7mQ2c-Kd9Tn4VbY8sWf3HjL6pZaE1uGt5oRyNiB0_")).toEqual({ refused: "wrong" });
   expect(guide.getSnapshot().found).toBeUndefined();
 
@@ -173,7 +159,6 @@ test("an old recovery key: nothing typed, a wrong character, something that is n
   expect(guide.getSnapshot().found).toEqual([{ id: key.id, name: "Logan", typed: true, preview: t.said.get(key.id) }]);
   expect(JSON.stringify(guide.getSnapshot())).not.toContain(key.text.slice(13));
 
-  // Beginning as it hands the table the identity with its seed, which only the object layer held, and the name.
   await guide.begin(key.id);
   expect(t.began).toHaveLength(1);
   expect(t.began[0]).toMatchObject({ id: key.id, name: "Logan", privateKey: { type: "seed", seed: seedOf(7) } });
@@ -204,7 +189,6 @@ test("a key read for the upgrade that stopped for want of it goes on with it; a 
   await settle();
   expect(t.began).toHaveLength(1);
   expect(t.began[0]).toMatchObject({ id: key.id, privateKey: { type: "seed", seed: seedOf(9) } });
-  // The last key read is the one the list holds.
   expect(guide.getSnapshot().found).toEqual([{ id: key.id, typed: true }]);
 });
 

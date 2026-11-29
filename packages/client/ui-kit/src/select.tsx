@@ -1,7 +1,3 @@
-/* 选择器：照 shadcn/ui 的 Select 抄进来，Radix 的 Select 打底（方向键、打字跳到那一项、读屏都照它的）。
-   SelectTrigger 是框（右边一个向下的箭头），名字给 aria-label；SelectValue 写现在选的那一项（也可以自己写 children）；
-   SelectContent 是点开的那张单子，SelectItem 一项一行、选中的打勾，hint 是名字底下灰的一句（只在单子里，框里只写名字）；SelectNote 是单子顶上一句说明，选不到。
-   放在弹出的纸里时，单子和浮层一样挂进那张纸（popover.tsx 的 PortalHost） */
 import { Check, ChevronDown } from "lucide-react";
 import { Select as Radix } from "radix-ui";
 import { type ComponentProps, type ReactNode, useContext } from "react";

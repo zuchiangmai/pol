@@ -1,13 +1,3 @@
-// Pure-props main workspace for `@pol-market/post`: full-window `.frame` studio
-// for direct multi-platform publishing with X and Instagram front-and-center:
-//   - Adaptive container-query layout: side-by-side Composer + Live Preview on
-//     wide stages (`≥ 960px`), single-column `编辑 | X 预览 | Instagram 4:5`
-//     on compact panes and mobile (zero cramping, zero sticky overlap)
-//   - Official X 280-weight / 140-Hanzi radial counter, sentence-boundary thread
-//     splitter, 1/N numbering, first-post URL mover, clipboard paste & drag-drop
-//   - Live Instagram 4:5 Studio (`paper`, `noir`, `sand`, `emerald` themes,
-//     cover headline, `matte` vs `crop` photo aspect-ratio framing, #hashtags)
-
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -257,7 +247,6 @@ export type PostPageProps = MainProps<PostFace, "post"> & PostStoreProps;
 
 const POST_PICTURE = { app: { icon: "a-quote", color: "blue" } } as const;
 
-/** Social platform order: X and Instagram front-and-center, followed by Bluesky and Farcaster. */
 const ALL_PLATFORMS: readonly SocialPlatform[] = ["x", "ins", "bsky", "farcaster"];
 const COMPANION_TABS: readonly CompanionTab[] = ["materials", ...ALL_PLATFORMS];
 const QUICK_HASHTAGS = ["#Zuzalu", "#Creator", "#Web3", "#ChiangMai", "#BuildInPublic"] as const;
@@ -332,9 +321,6 @@ export function PostPage(props: PostPageProps): ReactNode {
   const cityName = useCity((c) => c.name || "zuzalu.ink");
   const isCoordinator = useCity((c) => c.roles.includes("coordinator"));
   const isResident = useCity((c) => c.resident);
-  // A closed city (zumind 0184) can be viewed and not changed. Publishing and scheduling end in a post/note record to the
-  // city and 撤下 removes one, so none of them is offered; drafts, time slots, accounts and replies are not records to
-  // the city and stay.
   const closed = useCity((c) => c.closed !== undefined);
   const cityMe = snap.me;
   const prefs = snap.materialPrefs ?? DEFAULT_MATERIAL_PREFS;
@@ -466,7 +452,6 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const openConnect = (pl?: SocialPlatform): void => {
     setConnectTarget(pl ?? ALL_PLATFORMS.find((k) => !connectedSet.has(k)) ?? "x");
-    // The sheet shows what was read before at once, and what the host says now as soon as it answers.
     void refreshConnections().catch(() => {});
   };
 
@@ -876,7 +861,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
-  /** Sends now the accounts of a scheduled draft that stopped; the ones still waiting stay with the host. */
   const handleSendStopped = async (): Promise<void> => {
     if (!activeDraft || busy) return;
     setBusy(true);
@@ -2450,7 +2434,6 @@ function SegmentEditor({
   );
 }
 
-/** Why sending a scheduled draft stopped, one line per account, with what the person can do about it. */
 function StoppedNotice({
   outcomes,
   platforms,
@@ -2465,7 +2448,6 @@ function StoppedNotice({
   readonly platforms: readonly PlatformStatus[];
   readonly timeLeft: boolean;
   readonly busy: boolean;
-  /** In a closed city nothing is sent or submitted again: the notice only says where it stopped. */
   readonly closed: boolean;
   readonly onSendNow: () => void;
   readonly onResubmit: () => void;
@@ -2504,12 +2486,6 @@ function StoppedNotice({
   );
 }
 
-/**
- * What the connect sheet says when the latest reading of a platform did not get through. `trouble` is the link's word
- * (packages/device link.ts: `offline` the device cannot reach the host, `timeout` the host did not answer in time,
- * `busy` the host asked to wait, `auth`/`deny` the host would not answer this person, others: `broken`, `bad`, …).
- * `known` says the accounts listed above are from an earlier reading.
- */
 function troubleLine(t: PostTranslate, name: string, trouble: string, known: boolean): string {
   const earlier = known ? t("下面是上次读到的账号。") : "";
   const line =
@@ -2521,7 +2497,6 @@ function troubleLine(t: PostTranslate, name: string, trouble: string, known: boo
   return earlier ? `${line}${earlier}` : line;
 }
 
-/** What the page says when a sign-in on a platform's own page came back without an account. */
 function signInLine(t: PostTranslate, name: string, reason: string): string {
   if (!name) return t("这次授权没有完成，请再连接一次。");
   if (reason === "denied") return t("你在 {name} 上没有同意授权，账号没有连接。", { name });
@@ -2529,14 +2504,7 @@ function signInLine(t: PostTranslate, name: string, reason: string): string {
   return t("{name} 没有完成这次授权，请再试一次。", { name });
 }
 
-/**
- * What the connect sheet says when the device has no posting service for a platform. The host lists the social
- * services only while its social row is on (a coordinator switches it in 大使馆 → 服务与密钥 → 主机服务 → 社交发布),
- * and only to residents; the device cannot tell the two apart, so the line goes by who the person is here.
- */
 function serviceOffLine(t: PostTranslate, name: string, standing: { readonly resident: boolean; readonly coordinator: boolean }): string {
-  // Residence first: the host lists these services to residents only, so a coordinator who does not live here could
-  // switch the service on and still not see it.
   if (!standing.resident) return t("成为本城居民后，才能在这里连接 {name} 账号。", { name });
   if (standing.coordinator) {
     return t("本城还没有打开「社交发布」。在大使馆「服务与密钥」的「主机服务」里打开后，就能在这里连接 {name} 账号。", {
@@ -2563,9 +2531,7 @@ function ConnectPlatformSheet({
 }: {
   readonly target: SocialPlatform | undefined;
   readonly platforms: readonly PlatformStatus[];
-  /** Whether the person is a coordinator here, who alone may connect the city's accounts. */
   readonly coordinator: boolean;
-  /** Whether the person lives here: the host lists its posting services to residents only. */
   readonly resident: boolean;
   readonly onSelectPlatform: (p: SocialPlatform) => void;
   readonly onClose: () => void;
@@ -2593,11 +2559,7 @@ function ConnectPlatformSheet({
   const title = targetLabel(target);
   const asOwner: AccountOwner = coordinator ? owner : "me";
 
-  // X and Instagram only let a registered application post for someone: the city's, which a coordinator sets up in
-  // 大使馆 (zumind 0179). A resident signs in through it, and never pastes a developer token.
   const viaCityApp = target === "x" || target === "ins";
-  // Only a host that answered says the city has no application here. Until it has, the sign-in is offered, and the
-  // host's `auth` call decides (startOAuth says so when it refuses).
   const cityAppOff = viaCityApp && current.known && current.authKind !== "oauth";
   const guide =
     target === "x"
@@ -2743,7 +2705,6 @@ function ConnectPlatformSheet({
               <ul className="ps-conn-list">
                 {accounts.map((a) => {
                   const key = targetKey({ platform: a.platform, owner: a.owner, account: a.id });
-                  // Disconnecting the city's accounts is a coordinator's; the host refuses anyone else.
                   const mayManage = a.owner === "me" || coordinator;
                   return (
                     <li key={key} className="ps-conn-row">
@@ -2947,7 +2908,6 @@ function buildCalendarGrid(
       return { time, epochMs, ...(booked ? { booked } : {}) };
     });
 
-    // Inject any custom-timed scheduled drafts falling on this calendar day.
     for (const dr of dayScheduled) {
       if (matchedIds.has(dr.id)) continue;
       matchedIds.add(dr.id);

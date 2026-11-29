@@ -1,8 +1,3 @@
-// 花园's model (src/model.ts, site.ts): the draft kept on this device only,
-// what is published read from the records, and publishing, which signs the
-// pages, the site's index and the card. The tests drive the model as the
-// interface plugin does: they read its sources and call its actions.
-
 import { reading, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as garden from "../src/index.ts";
@@ -15,16 +10,13 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-/** The model 花园 handed the page, once its first reading is done. */
 const modelOf = async (device: TestDevice): Promise<GardenModel> => {
   await settle();
   return device.model<GardenModel>("garden");
 };
-/** What the model says now. */
 const draftOf = (model: GardenModel): Draft => model.sources.draft.getSnapshot();
 const gardenNow = (model: GardenModel): Garden => model.sources.garden.getSnapshot();
 
-/** The draft's home page with its first paragraph set to `text`. */
 const writeHome = (model: GardenModel, text: string): Promise<void> =>
   model.change(
     (d: Draft) => {
@@ -40,13 +32,10 @@ const writeHome = (model: GardenModel, text: string): Promise<void> =>
     },
     `text:${draftOf(model).root}`,
   );
-/** The person takes a name in the city (garden/name): their site is at /@name, and only then can they publish. */
 const named = async (device: TestDevice, name = "ada"): Promise<void> => {
   await device.model<GardenModel>("garden").takeName(name);
   await settle();
 };
-/** The text of the home page's first paragraph. */
-/** Someone's garden as the page reads it. */
 const viewOf = (model: GardenModel, did: string) => {
   const view = gardenNow(model).people.get(did);
   if (!view) throw new Error(`no garden of ${did}`);
@@ -61,7 +50,6 @@ test("a new site is V0.2's template, kept on this device only, and nothing is si
   const model = await modelOf(device);
   const d = draftOf(model);
   const home = d.pages[d.root];
-  // The name as a heading, the bio, "最近在做", and a link to the second page, "关于".
   expect(home?.blocks.map((b) => b.type)).toEqual(["heading", "paragraph", "heading", "paragraph", "pageLink", "paragraph"]);
   expect(home?.blocks[0]?.content).toEqual([{ text: "阿达" }]);
   expect(Object.values(d.pages).map((p) => p.title)).toContain("关于");
@@ -72,11 +60,9 @@ test("a new site is V0.2's template, kept on this device only, and nothing is si
   await writeHome(model, "第一段。");
   await settle();
   expect(draftOf(model).rev).toBe(1);
-  // Kept with ctx.data, sealed on this device; no record was written.
   expect([...device.kept.keys()].some((k) => k.startsWith("garden/draft"))).toBe(true);
   expect(device.records()).toHaveLength(1);
 
-  // Undo takes the step back; redo puts it again.
   expect(await model.undo()).toBe(true);
   expect(firstText(model)).toEqual([{ text: "种豆子。" }]);
   expect(await model.redo()).toBe(true);
@@ -90,7 +76,6 @@ test("the draft comes back from this device when the app opens again", async () 
   await settle();
   const kept = [...device.kept].find(([k]) => k.startsWith("garden/draft"))?.[1];
 
-  // The app loads again on the same device: what it kept with ctx.data is there.
   garden.apply(device.ctx as never);
   const reopened = await modelOf(device);
   expect(kept).toBeDefined();
@@ -108,8 +93,6 @@ test("a page is drafted, published, edited and published again, then taken down"
   const pages = device.records("site/page");
   expect(pages).toHaveLength(2);
   const home = pages.find((p) => p.header.key === draftOf(model).root);
-  // Each page keeps the plain fields every reader knows, and V0.2's blocks beside them.
-  // The home page has no title of its own: the plain one is the person's name, here their name in the city.
   expect(home?.body).toMatchObject({ title: "ada", home: true, pageTitle: "", order: 0 });
   expect(String(home?.body?.text)).toContain("第一段。");
   expect(Array.isArray(home?.body?.blocks)).toBe(true);
@@ -125,7 +108,6 @@ test("a page is drafted, published, edited and published again, then taken down"
   expect(gardenNow(model).shown.kind).toBe("garden");
   expect(gardenNow(model).cardChanged).toBe(false);
 
-  // Edited: the draft is ahead of what is published, until it is published again.
   device.tick(60_000);
   await writeHome(model, "改过的一段。");
   expect(draftOf(model).rev).toBeGreaterThan(draftOf(model).pubRev ?? 0);
@@ -134,7 +116,6 @@ test("a page is drafted, published, edited and published again, then taken down"
   expect(gardenNow(model).versions.map((v) => v.off)).toEqual([false, false]);
   expect(String(device.records("site/page").find((p) => p.header.key === draftOf(model).root)?.body?.text)).toContain("改过的一段。");
 
-  // A page whose link was deleted is no longer part of the site: publishing takes it down.
   await model.change((d) => {
     const root = d.pages[d.root];
     if (!root) return d;
@@ -145,7 +126,6 @@ test("a page is drafted, published, edited and published again, then taken down"
   await model.publish();
   expect(device.records("site/page").map((p) => p.header.key)).toEqual([draftOf(model).root]);
 
-  // Taken down: a version that says off; the pages go, the history stays and the person still sees what was shown.
   expect(await model.unpublish()).toBe(true);
   expect(device.records("site/page")).toHaveLength(0);
   expect(device.records("site/index")[0]?.body).toMatchObject({ off: true });
@@ -153,7 +133,6 @@ test("a page is drafted, published, edited and published again, then taken down"
   expect(viewOf(model, gardenNow(model).me).site?.off).toBeFalsy();
   expect(gardenNow(model).versions[0]?.off).toBe(true);
 
-  // Shown again: the last version is signed once more.
   const hidden = gardenNow(model).shown.hidden;
   if (!hidden) throw new Error("no version to show again");
   await model.reshow(hidden.id);
@@ -175,7 +154,6 @@ test("a version from the history comes back into the draft, and clearing the dra
   expect(await model.useVersion(first)).toBe(true);
   const text = JSON.stringify(draftOf(model).pages[draftOf(model).root]);
   expect(text).toContain("第一版。");
-  // Taken back into the draft: it is a change, and publishing it would make it the newest.
   expect(draftOf(model).rev).toBeGreaterThan(draftOf(model).pubRev ?? 0);
 
   await model.clearDraft();
@@ -198,7 +176,6 @@ test("the card: the name and the bio, a drawn avatar, signed with the site when 
   });
   expect(viewOf(model, gardenNow(model).me).card?.body.name).toBe("阿达");
   expect(gardenNow(model).pub?.name).toBe("阿达");
-  // The same card again is not signed again.
   device.tick(1000);
   await model.publish();
   expect(device.records("site/card")).toHaveLength(1);
@@ -215,7 +192,6 @@ test("a non-resident visitor with a claimed @name can publish within their quota
   expect(gardenNow(outside).exhibits[0]?.resident).toBe(false);
 
   const device = start(garden, { me: "did:zu:ada" });
-  // The city's host counts what the person keeps (ctx.garden), asked as the app opens; this person's space is full.
   const ctx = device.ctx as unknown as { garden: { mine: () => Promise<unknown> } };
   ctx.garden.mine = async () => ({ did: "did:zu:ada", name: "ada", used: 200_000_000, quota: 200_000_000, resident: true });
   const model = await modelOf(device);
@@ -235,7 +211,6 @@ test("written with no way to the city, the site is published at once and says it
   expect(await model.publish()).toEqual({ status: "done" });
   expect(device.records("site/index")[0]?.pending).toBe(true);
   expect(gardenNow(model).pub?.pending).toBe(true);
-  // Written here, so it counts as sent; what waits says so on itself.
   expect(gardenNow(model).sent.has(gardenNow(model).pub?.id ?? "")).toBe(true);
 
   device.online(true);
@@ -243,7 +218,6 @@ test("written with no way to the city, the site is published at once and says it
   expect(gardenNow(model).pub?.pending).toBe(false);
 });
 
-/** The draft's home page with a picture of this device's (a data: URL) on top. */
 const PNG_URL = "data:image/png;base64,iVBORw0KGgo=";
 const addPicture = (model: GardenModel): Promise<void> =>
   model.change((d) => {
@@ -268,15 +242,12 @@ test("a picture is kept through the file service when the site is published: the
     size: 8,
     blob: { $type: "blob", mime: "image/png", size: 8 },
   });
-  // The page refers to the picture by its CID, and so does the draft from now on.
   const homeRecord = device.records("site/page").find((r) => (r.body as { home?: boolean }).home);
   const home = (homeRecord?.body ?? { blocks: [] }) as { blocks: { props?: object }[] };
   expect(home.blocks[0]?.props).toMatchObject({ media: cid, w: 4, h: 3, caption: "豆田" });
   expect(draftOf(model).pages[draftOf(model).root]?.blocks[0]?.props).toMatchObject({ media: cid });
   expect(gardenNow(model).pub?.files[`/media/${cid}`]).toMatchObject({ hash: cid, mime: "image/png" });
-  // The page shows it by its CID (useFile): its type is known.
   expect(gardenNow(model).types.get(cid as string)).toBe("image/png");
-  // Published again with nothing changed, the version lists it again with its reference.
   await writeHome(model, "又一段。");
   await model.publish();
   const again = device.records("site/index")[0]?.body as { files: Record<string, { blob?: unknown }> };
@@ -344,7 +315,6 @@ test("a bookmark's card comes from the city's link service; an uploaded static s
   expect(gardenNow(model).looking.has("bm1")).toBe(false);
   await expect(model.imageFrom("https://example.org/a.png")).rejects.toThrow("pictures are not fetched from links yet");
 
-  // Uploading a static site requires a claimed @name and a root /index.html.
   await expect(model.uploadSite([{ path: "/index.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(NO_NAME);
   await named(device, "ada");
   await expect(model.uploadSite([{ path: "/about.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(
@@ -368,14 +338,12 @@ test("a bookmark's card comes from the city's link service; an uploaded static s
   const opened = await model.open("ada");
   expect(opened.upload).toEqual({ src: "/.well-known/pol-garden/site/ada/", name: "ada" });
 
-  // Unpublish removes the site from the exhibition hall; showForm("static") brings it back.
   await model.unpublish();
   expect(gardenNow(model).exhibits).toHaveLength(0);
   await model.showForm("static");
   expect(gardenNow(model).shown.kind).toBe("static");
   expect(gardenNow(model).exhibits).toHaveLength(1);
 
-  // A city that stops running the link service: the page hears it with the next reading.
   device.serve("link", undefined);
   await model.load();
   expect(gardenNow(model).canLook).toBe(false);
@@ -383,10 +351,8 @@ test("a bookmark's card comes from the city's link service; an uploaded static s
 
 test("exhibits only include authors with an active published site, never card-only records", async () => {
   const bob = start(garden, { me: "did:zu:bob", residents: ["did:zu:ada", "did:zu:bob", "did:zu:carl"] });
-  // Carl only has a site/card and a name, no published site/index: must NOT appear in exhibits.
   bob.seed("did:zu:carl", { type: "site/card", key: "card", to: CITY, body: { name: "卡尔", bio: "还没发页", links: [] } });
   bob.seed("did:zu:carl", { type: "garden/name", key: "carl", to: CITY, body: {} });
-  // Ada has a published garden.
   bob.seed("did:zu:ada", { type: "garden/name", key: "ada", to: CITY, body: {} });
   bob.seed("did:zu:ada", { type: "site/card", key: "card", to: CITY, body: { name: "阿达", bio: "种豆子", links: [] } });
   bob.seed("did:zu:ada", {
@@ -431,7 +397,6 @@ test("someone's garden is read from what they signed, and a name leads to them",
   for (const { header, body } of device.records()) {
     bob.seed(header.by, { type: header.type, key: header.key, to: header.to ?? CITY, at: Number(header.at), body: body ?? {} });
   }
-  // Someone else's page at the same path is not hers.
   bob.seed("did:zu:mallory", { type: "site/index", key: "site", to: CITY, body: { kind: "garden", root: "x", pages: ["x"], cids: [""] } });
   const reader = await modelOf(bob);
   const ada = viewOf(reader, "did:zu:ada");
@@ -443,15 +408,12 @@ test("someone's garden is read from what they signed, and a name leads to them",
 });
 
 test("a site the city keeps from V0.2 is read from the city's readings of the site's records, and of no other class", async () => {
-  // Ada's site as she would sign it.
   const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada"] });
   const model = await modelOf(device);
   await named(device);
   await model.change((d) => ({ ...d, profile: { name: "阿达", bio: "" } }));
   await model.publish();
 
-  // The same records as the city keeps them for a V0.2 identity that has not upgraded (kinds/v02.ts): one reading for
-  // each, of the record's own type, its v02 naming the author, by the city, to the city.
   const old = "a".repeat(64);
   const bob = start(garden, { me: "did:zu:bob", residents: ["did:zu:bob"] });
   let n = 0;
@@ -478,7 +440,6 @@ test("a site the city keeps from V0.2 is read from the city's readings of the si
   const kept = viewOf(reader, `did:v02:${old}`);
   expect(kept.status).toBe("ok");
   expect(kept.site && !kept.site.off && kept.site.name).toBe("阿达");
-  // 花园's projection unit reads only site/*, garden/*, and v02/link: no event's, no recording's.
   expect(
     bob.queries
       .map((q) => q.type)
@@ -495,7 +456,6 @@ test("a theme is kept as chosen and cleaned when it is signed: a retired one rea
     ...d,
     style: { theme: "neon", colors: { bg: "#000000", ink: "#111111", accent: "not a colour" }, font: "kai" },
   }));
-  // The draft keeps what was chosen; what is signed is cleaned.
   expect(draftOf(model).style.theme).toBe("neon");
   await model.publish();
   expect(device.records("site/index")[0]?.body?.style).toEqual({ theme: "polis", colors: { bg: "#000000", ink: "#ffffff" }, font: "kai" });
@@ -540,7 +500,6 @@ test("another device's publish is taken up by a draft that has not changed here"
   await writeHome(model, "这台设备写的。");
   await model.publish();
   const id = gardenNow(model).pub?.id ?? "";
-  // The same person publishes from elsewhere: a newer index, and a page in it.
   device.tick(60_000);
   const root = draftOf(model).root;
   device.seed("did:zu:ada", {
@@ -568,19 +527,16 @@ test("a person with no name in the city publishes nothing: the site's address is
   const device = start(garden, { me: "did:zu:ada" });
   const model = await modelOf(device);
   await writeHome(model, "第一段。");
-  // No name: no address, so nothing is signed, and no card with a word in place of a name.
   expect(gardenNow(model).handle).toBe("");
   expect(gardenNow(model).cardChanged).toBe(false);
   await expect(model.publish()).rejects.toThrow(NO_NAME);
   expect(device.records()).toHaveLength(0);
 
-  // What is not a name is refused here, before the city's host is asked.
   await expect(model.takeName("Not A Name")).rejects.toThrow();
   expect(device.records()).toHaveLength(0);
   await model.takeName("ada");
   expect(gardenNow(model).handle).toBe("ada");
   expect(await model.publish()).toEqual({ status: "done" });
-  // With no name of their own on the card, the card says the name they took, never 花园.
   expect(device.records("site/card")[0]?.body).toMatchObject({ name: "ada" });
   expect(JSON.stringify(device.records())).not.toContain("花园");
 });
@@ -594,7 +550,6 @@ test("while the city's host cannot be asked, the person's name is the one this d
   ctx.garden.mine = async () => {
     throw new Error("offline");
   };
-  // The app opens again with no way to the city: the name is the one this device holds the record of.
   garden.apply(device.ctx as never);
   const model = await modelOf(device);
   expect(gardenNow(model).handle).toBe("ada");
@@ -666,7 +621,6 @@ test("with a completely hung dead host (hangHost), draft recovery, publish, unpu
   await writeHome(initial, "死主机草稿。");
   await settle();
 
-  // Reopen on the same dead-host device: stored draft is recovered locally without awaiting host services.
   garden.apply(device.ctx as never);
   const model = await modelOf(device);
   expect(gardenNow(model).read).toBe(true);
@@ -697,14 +651,12 @@ test("a reading again after records changed reads this device alone, and a snaps
   const refresh = vi.spyOn(ctx.city, "refresh");
   const mine = vi.spyOn(ctx.garden, "mine");
   const before = gardenNow(model);
-  // Someone else's card arrives: read again, from this device.
   device.seed("did:zu:bob", { type: "site/card", key: "card", to: CITY, body: { name: "鲍勃", bio: "", links: [] } });
   device.online(true);
   await settle();
   expect(viewOf(model, "did:zu:bob").card?.body.name).toBe("鲍勃");
   expect(refresh).not.toHaveBeenCalled();
   expect(mine).not.toHaveBeenCalled();
-  // What the person's own part says did not change: the same objects.
   expect(gardenNow(model).versions).toBe(before.versions);
   expect(gardenNow(model).shown).toEqual(before.shown);
   const now = gardenNow(model);

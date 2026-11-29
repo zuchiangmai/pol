@@ -1,15 +1,13 @@
-// Client-side joint Material ⇄ Event search and Material Library helpers for `/plaza/pick`.
-
 import type { ShowcaseEvent, ShowcasePhoto } from "../model.ts";
 
-export interface MaterialPhotoHit {
+interface MaterialPhotoHit {
   readonly event: ShowcaseEvent;
   readonly photo: ShowcasePhoto;
   readonly reason: string;
   readonly direct: boolean;
 }
 
-export interface LibrarySearchResult {
+interface LibrarySearchResult {
   readonly matchedIds: ReadonlySet<string>;
   readonly hitReasons: ReadonlyMap<string, string>;
   readonly matchedPhotos: readonly MaterialPhotoHit[];
@@ -31,8 +29,7 @@ export function isRulePresentable(e: ShowcaseEvent, includePosters: boolean): bo
   return rich && (includePosters || inClientMaterialLibrary(e));
 }
 
-/** True when a visual frame is a genuine Archive scene photo (`arc/file` `image`), never a PDF page or flyer. */
-export function isArchiveScenePhoto(p: ShowcasePhoto): boolean {
+function isArchiveScenePhoto(p: ShowcasePhoto): boolean {
   if (p.real === false) return false;
   if (p.real === true) return p.cid !== "";
   return p.cid !== "" && !p.id.endsWith("#cover");

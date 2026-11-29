@@ -1,6 +1,3 @@
-// ZuTalk's interface plugin: injects `slots` and `model.zutalk`, wraps
-// coordinator actions with `withSaid`, and mounts `ZutalkPage` in `main`.
-
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { ZutalkModel } from "../model.ts";

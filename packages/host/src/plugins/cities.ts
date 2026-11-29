@@ -1,52 +1,3 @@
-// host-cities (ARCHITECTURE.md "Kernel and default plugins"; specs/city.md): a city's governance
-// chain and the state worked out from it, `ctx.cities`. The chain checks run
-// on the `records/check` capability event, in the same step as keeping the
-// record, so two records can never both follow the city's latest one.
-//
-// With a key file, the host is also the operator of one city (specs/city.md:
-// "the host that runs it" holds the city's keys). In development and the
-// preview it can make the city's DID, with the `pol` city entry. Under the
-// "open" policy the city admits every join at once (rule 2); "manual" leaves
-// admission to coordinators; the city's card says which (set at first from
-// the config, then by coordinators in 大使馆). The operator's config also says what the city is
-// called (`name`) and whom the city makes coordinator (`appoint`, zumind
-// 0141): the city signs for each of them once, admitting the join of one who
-// waits, which is how a city gets its first coordinator.
-//
-// The city's card is a record too: the city signs a pol/city record (key
-// "card", body { name, tagline?, about?, logo?, admit?, listed?, asked?, closed? }, @pol/contract city.ts CardBody) to itself, so a naming
-// or a renaming is in the city's own records, with its time, and goes wherever the
-// city's records go. The config's `name` names a city that has no name yet,
-// and its `admit` is the card's admission while the card says none: the city
-// signs it onto the card at the start, so what a page shows is a record.
-// After that the coordinators keep the card in 大使馆: a coordinator in office
-// signs pol/card to the city with the fields to change, and the city signs
-// its card again with them (`asked` is the time of the newest pol/card it
-// took, so one written earlier and delivered later changes nothing).
-// `listed: false` takes the city off the public list (zumind 0153, V0.2's
-// 公开本城); a card without it is listed, so turning it back on drops the field.
-// `tagline` (zumind 0180) is a few words after the name on the city's home page's title; a card without it has none.
-// `closed` (zumind 0184) is when a coordinator closed the city: a closed city can be viewed and not changed, so the
-// host keeps no new record written to it but the city's own and a coordinator's pol/card (`check`), and of a pol/card
-// takes only one that opens the city again, which drops the field. What it holds it still gives out.
-// pol-city (pol's own endpoint, zumind 0110) says which city this host runs,
-// the name, tagline and description the city last signed, whether it is listed and when it was closed, so
-// a page on any hostname finds it and the city index knows whether to list it.
-//
-// The city is a user like anyone (zumind 0158): what it signs is delivered,
-// kept in its own person store and announced on zu-live like any record. Its
-// public data is the records written to it, its own among them, found through
-// the city-wide catalog; this row keeps nothing of its own for that.
-//
-// A page keeps a city by its DID and finds its host through the directory
-// (zumind 0157): the city's DID document says the host's address (`endpoint`,
-// the `pol` entry) and the city's handle (`handle`, zu://<handle>). The
-// genesis carries both; on every start the city's latest operation is compared
-// with the config and, where they differ, the city signs one update with its
-// rotation key (city-did.ts). A directory that cannot be reached does not hold
-// the start: the host asks again later, waiting longer each time. While the
-// row is loaded, zu-did answers the city's DID for its handle.
-
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -120,7 +71,6 @@ export interface CitiesConfig {
   readonly appoint: readonly string[];
 }
 
-/** A handle (specs/map.md), such as polis.exe.xyz; written lowercase, as a zu:// URI carries it. */
 function handle(): Field<string> {
   const text = field.string();
   return (value) => {
@@ -130,7 +80,6 @@ function handle(): Field<string> {
   };
 }
 
-/** The first wait before asking an unreachable directory again, and the longest: each wait doubles the one before. */
 const DIRECTORY_RETRY_MS = 200;
 const DIRECTORY_RETRY_MAX_MS = 5 * 60_000;
 
@@ -178,13 +127,10 @@ export default class CitiesService extends Service {
   private readonly storage: Storage;
   private readonly config: CitiesConfig;
   private operated: { did: string; signer: Signer } | undefined;
-  /** What the city signs goes one after another: each record follows the chain's latest. */
   private work: Promise<void> = Promise.resolve();
   private readonly kept = new Map<string, Kept>();
-  /** The card as `card` last read it, and the catalog's version of the city's pol/city records it was read at. */
   private cardKept: { readonly stamp: number; readonly card: CardBody | undefined } | undefined;
   private closed = false;
-  /** How bringing the city's DID document in line ended; pending while the directory is asked again. */
   private documented: Promise<DocumentOutcome> = Promise.resolve("same");
 
   constructor(
@@ -211,7 +157,6 @@ export default class CitiesService extends Service {
         return;
       }
       if (header.type !== ROLE_TYPE || header.to !== city || header.by === city) return;
-      // Once the delivery that brought the record has returned.
       setTimeout(
         () =>
           void this.queue(async () => {
@@ -264,19 +209,12 @@ export default class CitiesService extends Service {
     if (this.config.appoint.length > 0) void this.queue(() => this.appointAtStart());
     if (did)
       this.documented = this.keepDocument(did.directory, keys, stop.signal).catch((err: unknown) => {
-        // Such as a rotation key in the key file that is not one.
         const message = err instanceof Error ? err.message : String(err);
         this.ctx.logger("cities").warn("the city's DID document was not brought in line with the config: %s", message);
         return "refused" as const;
       });
   }
 
-  /**
-   * Brings the city's DID document in line with the config (city-did.ts): one
-   * update when they differ, nothing when they match. While the directory
-   * cannot be reached, asks again after DIRECTORY_RETRY_MS, doubling up to
-   * DIRECTORY_RETRY_MAX_MS, until it answers or the row is unloaded.
-   */
   private async keepDocument(directory: string, keys: CityKeys, stop: AbortSignal): Promise<DocumentOutcome> {
     const log = this.ctx.logger("cities");
     const wish = { endpoint: this.config.endpoint, handle: this.config.handle };
@@ -306,7 +244,6 @@ export default class CitiesService extends Service {
           return "refused";
         }
         log.warn("the directory could not be reached to check the city's DID document (%s); asking again in %d ms", message, wait);
-        // Ended early when the row is unloaded.
         await sleep(wait, undefined, { signal: stop }).catch(() => undefined);
       }
     }
@@ -324,8 +261,6 @@ export default class CitiesService extends Service {
     const city = this.operated?.did;
     const store = city === undefined ? undefined : this.storage.existing(city);
     if (!store) return undefined;
-    // Read again only once a pol/city record to the city, or the body of one, has reached the host: `check` asks
-    // whether the city is closed for every record it is handed.
     const stamp = this.storage.catalog.version(store.did, CITY_CARD_TYPE);
     if (this.cardKept?.stamp === stamp) return this.cardKept.card;
     const nowInt = Math.trunc(this.storage.now());
@@ -356,17 +291,11 @@ export default class CitiesService extends Service {
     return this.admission() === "open";
   }
 
-  /**
-   * The operator's name for a city that has none yet, signed by the city: the
-   * record is the naming. A city with a name keeps it; coordinators rename it.
-   * True when the city's keys could not be checked just now.
-   */
   private async rename(): Promise<boolean> {
     const name = this.config.name;
     const card = this.card();
     const admit = this.config.admit === "open" ? "open" : "manual";
     if (!this.operated) return false;
-    // A named card that says no admission yet: the config's goes on it, so the page reads it from a record.
     if (card !== undefined && card.admit === undefined)
       return (await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, { ...card, admit })) === "busy";
     if (name === "" || card?.name === name) return false;
@@ -380,11 +309,6 @@ export default class CitiesService extends Service {
     return word === "busy";
   }
 
-  /**
-   * A coordinator's pol/card, kept: the city signs its card again with the
-   * fields it changes, unless the signer holds no coordinator's office now or
-   * the city has already taken a pol/card written after it.
-   */
   private async takeCard(header: Header): Promise<void> {
     const operated = this.operated;
     if (!operated) return;
@@ -396,7 +320,6 @@ export default class CitiesService extends Service {
     const card = this.card();
     const at = Number(header.at);
     if (card?.asked !== undefined && at <= card.asked) return;
-    // A closed city's card changes only to open the city again (zumind 0184), and then with what else the word asks.
     if (card?.closed !== undefined && change.closed !== false)
       return void log.info("the city is closed: a card from %s that does not open it changes nothing", header.by);
     const next: Record<string, string | number | boolean> = { name: change.name ?? card?.name ?? "" };
@@ -409,9 +332,7 @@ export default class CitiesService extends Service {
     if (about !== "") next.about = about;
     if (logo !== "") next.logo = logo;
     if (admit !== undefined) next.admit = admit;
-    // Listed is the default: only being off the list is written.
     if (!listed) next.listed = false;
-    // Closed at the time of the word that closed it; closed again, the first time stays. Open is the default: only being closed is written.
     const closed = change.closed === undefined ? card?.closed : change.closed ? (card?.closed ?? at) : undefined;
     if (closed !== undefined) next.closed = closed;
     next.asked = at;
@@ -419,11 +340,9 @@ export default class CitiesService extends Service {
     const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, next);
     if (word === "ok") log.info("the city's card was changed by %s", header.by);
     else log.warn("the city's card was not kept: %s", word);
-    // Opened to every join: the joins that wait are admitted now, as a new one would be.
     if (word === "ok" && change.admit === "open") await this.admitWaiting();
   }
 
-  /** At the start the directory may be starting too, as in the dev profile: try for a few seconds. */
   private async nameAtStart(): Promise<void> {
     for (let attempt = 0; attempt < 50 && !this.closed; attempt++) {
       if (!(await this.rename())) return;
@@ -493,7 +412,6 @@ export default class CitiesService extends Service {
     return this.work;
   }
 
-  /** Runs after everything the city was already signing; a failure is logged and the next task still runs. */
   private queue(task: () => Promise<unknown>): Promise<void> {
     this.work = this.work
       .then(async () => {
@@ -519,7 +437,6 @@ export default class CitiesService extends Service {
       handles: this.config.handle === undefined ? [] : [this.config.handle],
       services,
     });
-    // The directory may be starting too, as in the dev profile: try again for a few seconds.
     for (let attempt = 0; ; attempt++) {
       try {
         await submitOperation(did.directory, city, op);
@@ -540,11 +457,6 @@ export default class CitiesService extends Service {
     return keys;
   }
 
-  /**
-   * Signs a governance record as the city (rule 2), after the chain's latest
-   * record and the records it acts on, and keeps it. Answers the host's word
-   * for it; "busy" when the city's own keys could not be read just now.
-   */
   private async sign(body: ValueMap, key: string, acts: readonly Cid[] = []): Promise<Stat> {
     const operated = this.operated;
     const did = this.ctx.get("did");
@@ -552,7 +464,6 @@ export default class CitiesService extends Service {
     for (let attempt = 0; ; attempt++) {
       const latest = this.chain(operated.did).chain.at(-1)?.cid;
       const prev = latest ? [latest, ...acts.filter((c) => !c.equals(latest))] : [...acts];
-      // After the records it follows (specs/record.md "Time"): a join may be signed in this very millisecond, or by a clock ahead of the host's.
       const at = nextAt(
         Math.trunc(this.storage.now()),
         prev.flatMap((c) => this.storage.atOf(c) ?? []),
@@ -565,19 +476,16 @@ export default class CitiesService extends Service {
         {
           storage: this.storage,
           keys: did.resolver,
-          // The city's own record is announced like anyone's, so that a device waiting for it hears of it (zu-live).
           live: this.ctx.records.live,
           check: (h, c) => this.check(h, c, this.storage.now()),
         },
         { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
       );
       const word = stat[recordCid(signed).toString()] ?? "bad";
-      // Someone's record reached the chain in between (specs/city.md "The Chain", step 3): sign again, after it.
       if (word !== "stale" || attempt >= 3) return word;
     }
   }
 
-  /** Under the open policy: every join on the chain that waits is admitted, oldest first. */
   private async admitWaiting(): Promise<void> {
     const operated = this.operated;
     if (!operated) return;
@@ -588,7 +496,6 @@ export default class CitiesService extends Service {
     }
   }
 
-  /** Under the open policy: the city admits a join it has just kept (rule 2). */
   private async admit(header: Header, cid: Cid): Promise<void> {
     const operated = this.operated;
     if (!operated) return;
@@ -601,13 +508,6 @@ export default class CitiesService extends Service {
     if (word !== "ok") this.ctx.logger("cities").warn("the admission of %s was not kept: %s", role.who, word);
   }
 
-  /**
-   * The people the operator listed (config `appoint`, zumind 0141): the city
-   * admits the one whose join waits, then makes them coordinator (rule 2).
-   * Once each: where the chain already holds the city's appointment of a
-   * person, what came after stands, be it their giving the role up or the
-   * coordinators' vote. True when a signature could not be checked just now.
-   */
   private async appoint(): Promise<boolean> {
     const operated = this.operated;
     if (!operated) return false;
@@ -619,7 +519,6 @@ export default class CitiesService extends Service {
         r.header.by === operated.did && r.body?.who === who && r.body.kind === "coordinator" && r.body.ok;
       if (chain.some(appointed)) continue;
       if (!this.state(operated.did).residents.has(who)) {
-        // Their latest join, unless they have left since. Without one, they have not asked to join yet.
         let join: GovernanceRecord | undefined;
         for (const r of chain)
           if (r.header.by === who && r.body?.who === who && r.body.kind === "resident") join = r.body.ok ? r : undefined;
@@ -639,7 +538,6 @@ export default class CitiesService extends Service {
     return busy;
   }
 
-  /** At the start the directory may be starting too, as in the dev profile: try for a few seconds. */
   private async appointAtStart(): Promise<void> {
     for (let attempt = 0; attempt < 50 && !this.closed; attempt++) {
       if (!(await this.appoint())) return;
@@ -650,19 +548,14 @@ export default class CitiesService extends Service {
   /** The host's decision on a record about to be kept (specs/city.md "The Chain"); undefined keeps it. */
   check(header: Header, cid: Cid, now = this.storage.now()): Stat | undefined {
     const city = this.operated?.did;
-    // A closed city keeps what it holds and takes nothing new written to it (zumind 0184), but what the city signs
-    // itself and a coordinator's word for its card, which may open it again (takeCard). Delivered again is held already.
     if (city !== undefined && header.to === city && header.by !== city && header.type !== CARD_ASK_TYPE && this.closedAt() !== undefined)
       return this.storage.find(cid) ? undefined : "deny";
-    // A word for the city's card counts only from a coordinator in office.
     if (header.type === CARD_ASK_TYPE && header.to !== undefined && header.to === this.operated?.did) {
       if (this.storage.find(cid)) return undefined;
       return header.body !== null && hasRole(this.state(header.to), header.by, "coordinator") ? undefined : "deny";
     }
     if (header.type !== ROLE_TYPE || header.to === undefined) return undefined;
-    // Delivered again: it is on the chain already.
     if (this.storage.find(cid)) return undefined;
-    // "A city/role record is written once. It is not updated or removed."
     if (header.body === null || (this.storage.existing(header.by)?.atPath(header.type, header.key).length ?? 0) > 0) return "deny";
     const latest = this.chain(header.to).chain.at(-1);
     if (latest && !header.prev.some((p) => p.equals(latest.cid))) return "stale";

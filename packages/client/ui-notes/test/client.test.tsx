@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The row ui-notes on dsh's registry under the layout's frame (src/index.ts):
-// it registers 日志 at /notes and the page for an address that leads nowhere
-// in `main`; 日志 reads the store it is given and writes to it, keeps what was
-// typed while the person is on another page, and the page for an address
-// that leads nowhere is drawn where nothing answers. When the row unloads,
-// both are gone, and so is the address.
 
 import { ProjectionService } from "@pol/device";
 import * as locale from "@pol/locale";
@@ -37,7 +30,6 @@ interface Kept {
   readonly pending: boolean;
 }
 
-/** The store as far as 日志 asks it: what was written is kept and listed as waiting, and projections are notified. */
 class StandInStore extends Service {
   readonly kept: Kept[] = [];
   queries = 0;

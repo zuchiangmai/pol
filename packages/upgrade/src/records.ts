@@ -1,40 +1,3 @@
-// The record types the upgrade adds (pol's own, zumind 0110; README.md):
-//
-//   v02/record   by the city, to the city; key: the V0.2 id. A V0.2 record
-//                kept as it was, byte for byte, which the city vouches for.
-//   v02/roster   by the city, to the city; key: the V0.2 city's id. Who was
-//                a resident, with which roles, on the day of the cut-over.
-//   v02/from     by a person's did:zu, to the city; key: their V0.2 identity
-//                number. The person's two-way link: their old key's statement
-//                naming the new DID, inside a record the new DID signs.
-//   v02/link     by the city, to the city; key: a V0.2 identity number; body
-//                { id, did }. The city's word that this DID continues the old
-//                identity: the v02/from that holds (the earliest, when two
-//                do). Apps cannot verify a v02/from themselves, so they read
-//                this (packages/app-kit kinds/v02.ts).
-//   <class>/<kind>, the record's own type (zumind 0165)
-//                by the city, to the city; key: asKey(author, type, key). The
-//                city's reading of one V0.2 record in V0.3's shape: the record
-//                its author would sign on upgrading, of that record's own type
-//                (ev/event for an event), with people named by stand-ins
-//                (did:v02:<V0.2 id>), until the author signs their own. Its
-//                body is that record's body, whose `v02` says where it came
-//                from: { id, at, cut?, by, key, from, listed? }: the V0.2
-//                record's id and time, the author's V0.2 identity id, the key
-//                the author's record has, the V0.2 records it came from, and
-//                for an event whether V0.2's calendar showed it (asBody). That
-//                `by` is what marks a reading: no record its author signs has
-//                it.
-//   v02-<class>/<kind>, v02/as
-//                what readings were typed as before (zumind 0159; before that
-//                every reading was v02/as). A city imported then holds them;
-//                the next run signs each reading under its own type and
-//                removes the old record (host.ts).
-//
-// Each comes with the function that reads it back and says what holds, so a
-// view can tell an archived record (the city's word) from one its author
-// signed again (the author's word).
-
 import { base32Encode, Cid, fromUtf8, type Header, RAW, type Signer, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import type { Conversion } from "./convert.ts";
 import type { Corpus, Kept } from "./corpus.ts";
@@ -53,10 +16,7 @@ export const SUCCESSOR = "id/successor";
 export const INLINE_MAX = 900_000;
 
 /** How the author of an archived record is known to be its author. */
-export type Check =
-  | "inception" // the signing key is the one the author's identity number comes from
-  | "host" // V0.2's host kept it, and it checked the key against the author's DID on the way in
-  | "none"; // no author: an inception that is not canonical
+export type Check = "inception" | "host" | "none";
 
 /** A file V0.2 kept: its SHA-256 as hex, which is also the digest of its blob CID. */
 export interface KeptFile {
@@ -100,8 +60,6 @@ export function filesIn(body: unknown, has: (hash: string) => number | undefined
   visit(body, undefined);
   return [...found.values()].sort((a, b) => (a.hash < b.hash ? -1 : 1));
 }
-
-// --------------------------------------------------------------- archive
 
 export function checkOf(r: Signed): Check {
   return r.ownKey ? "inception" : r.author !== null ? "host" : "none";
@@ -151,8 +109,6 @@ export function readArchive(header: Header, body: ValueMap, rawOf?: (cid: Cid) =
   const tags = Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === "string") : [];
   return { record: got, check: checkOf(got), tags };
 }
-
-// ---------------------------------------------------------------- roster
 
 export type Role = "coordinator" | "curator" | "inviter";
 const ROLES: readonly Role[] = ["coordinator", "curator", "inviter"];
@@ -213,7 +169,6 @@ export function parseTrashed(value: unknown): Set<string> {
   return new Set(value as string[]);
 }
 
-/** V0.2's app ids: a built-in app's name, or a workshop app's x and 12 hex digits (src/lib/polis.js BUILTIN_ID, APP_ID). */
 const V02_APP = /^(?:[a-z][a-z0-9-]{1,31}|x[0-9a-f]{12})$/;
 
 /** Reads the `listed` of a roster snapshot; throws on anything but a list of V0.2 ids. */
@@ -296,8 +251,6 @@ export function readRoster(body: ValueMap): Roster | undefined {
   }
 }
 
-// --------------------------------------------------- the city's reading
-
 /** The type a reading of a record of `type` had under zumind 0159 (`v02-ev/event` for `ev/event`): only read to move them (host.ts). */
 export const asTypeBefore = (type: string): string => `v02-${type}`;
 /** Whether a type is one readings had before zumind 0165: `v02-<class>/<kind>`. */
@@ -345,8 +298,6 @@ export function asBodyFromBefore(body: ValueMap | undefined): { type: string; bo
   return { type: body.type, body: { ...(inner as ValueMap), v02 } };
 }
 
-// ---------------------------------------------------------- default apps
-
 /** V0.2's apps that came over with pol (market/<name>, the same names), by V0.2 id. */
 export const POL_APPS: readonly string[] = [
   "archive",
@@ -387,8 +338,6 @@ export function defaultApps(defaults: { readonly builtin: readonly string[]; rea
   return { names: all.filter((a) => POL_APPS.includes(a)), none: all.filter((a) => !POL_APPS.includes(a)) };
 }
 
-// ------------------------------------------------------- the two-way link
-
 /**
  * The statement an old key signs: a version 2 V0.2 record of type
  * id/successor, by the old identity, naming the new DID. Returned as the text
@@ -403,8 +352,6 @@ export async function successorStatement(oldKey: Signer, oldId: string, did: str
 export function fromBody(oldId: string, statement: string): ValueMap {
   return { id: oldId, statement: utf8(statement) };
 }
-
-// ------------------------------------------------- whose key is whose
 
 /** The type of V0.2's record that carries a person's did:webvh log and its witness proofs. */
 export const DID_TYPE = "id/did";
@@ -447,7 +394,6 @@ export function didLogs(corpus: Corpus, files: DidFiles = { witness: new Map(), 
   for (const log of files.logs) {
     const id = (Array.isArray(log) ? (log[0] as { state?: { id?: unknown } }) : undefined)?.state?.id;
     const acct = typeof id === "string" ? id.split(":").at(-1) : undefined;
-    // A stored log names only the first 16 digits; the identity is the one the corpus knows by them.
     const owner = acct ? [...out.keys(), ...authorsOf(corpus)].find((x) => x.startsWith(acct)) : undefined;
     const scid = scidOf(log);
     if (owner) add(owner, { log, witness: scid ? files.witness.get(scid) : undefined });

@@ -47,7 +47,7 @@ interface PassportCityFold {
   readonly stays: ReadonlyMap<string, PassportStay>;
 }
 
-export interface PassportFoldState {
+interface PassportFoldState {
   readonly roles: ReadonlyMap<string, HeldRecord>;
   readonly invitesAll: ReadonlyMap<string, HeldRecord>;
   readonly invitesLatest: Paths<HeldRecord>;

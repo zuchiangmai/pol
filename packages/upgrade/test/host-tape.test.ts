@@ -1,9 +1,3 @@
-// The host's upgrade with a recording and a picture in the archive: the files
-// pass keeps every file the city's reading names (a part's audio V0.2 kept,
-// the take's transcript it made of V0.2's sentences, a picture V0.2 wrote
-// into its record), says what it stored and held, and a part whose bytes V0.2
-// did not keep still reads, naming them by CID alone.
-
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -81,7 +75,6 @@ async function report(after = 0): Promise<Report> {
 
 beforeAll(async () => {
   old = await oldCity();
-  // A resident records the city's event; the first part's file V0.2 kept, the second's it did not.
   const who = old.people.resident;
   let clock = 1_770_000_000_000;
   const put = async (name: string, tag: string, type: string, body: unknown, links: string[] = []): Promise<string> => {
@@ -125,9 +118,7 @@ afterAll(async () => {
 test("the files the city's reading names are kept, the transcript made of V0.2's sentences among them, and a part whose file V0.2 did not keep still reads", async () => {
   await start();
   const first = await report();
-  // The picture of city.ts, the part's audio, the take's transcript, and the picture written into its record.
-  expect(first.files).toEqual({ stored: 10, held: 0, failed: 0, missing: 0 }); // and city.ts's six of sites, cards and a podcast
-  // One recording, one record (app-kit kinds/tape.ts).
+  expect(first.files).toEqual({ stored: 10, held: 0, failed: 0, missing: 0 });
   expect(first.as.byType).toMatchObject({ "tape/take": 1, "arc/file": 1 });
   expect(Object.keys(first.as.byType).filter((type) => type.startsWith("tape/"))).toEqual(["tape/take"]);
   expect(first.as.failed).toBe(0);
@@ -135,7 +126,6 @@ test("the files the city's reading names are kept, the transcript made of V0.2's
   const cities = host?.ctx.get("cities") as CitiesService;
   const storage = host?.ctx.get("records")?.storage;
   const store = storage?.existing(cities.city() as string);
-  // The readings of the recording's records and of the archive's, each of its record's own type (zumind 0165).
   const entries = [...(store?.select({ type: "tape/*" }) ?? []), ...(store?.select({ type: "arc/*" }) ?? [])]
     .filter(({ header }) => header.body !== null)
     .map(({ header }) => ({ type: header.type, body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap }))
@@ -148,17 +138,14 @@ test("the files the city's reading names are kept, the transcript made of V0.2's
   ]);
   const note = entries.find((e) => e.type === "arc/item" && String((e.body.v02 as ValueMap).key).startsWith("tape-"));
   expect(note?.body.title).toBe("录音 · 一场活动");
-  // The host holds the bytes by CID: the kept ones, and not the one V0.2 did not keep.
   const root = storage?.root as string;
   expect(blobSize(root, blobCidOf(audioHash))).toBe(audio.length);
   expect(blobSize(root, blobCidOf(pictureHash))).toBe(picture.length);
   expect(blobSize(root, blobCidOf(lostHash))).toBeUndefined();
-  // The transcript too, by the CID the take names: V0.2's sentence, read back from the bytes the host keeps.
   const text = take.text as ValueMap;
   const kept = readFileSync(blobPath(root, Cid.parse(String(text.file))));
   expect(readTranscript(new Uint8Array(kept))?.segs.map((x) => x.text)).toEqual(["开场"]);
 
-  // Again over the same data: everything is held already, nothing new is signed.
   await host?.dispose();
   await start();
   const second = await report(first.at);

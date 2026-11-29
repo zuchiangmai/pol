@@ -1,4 +1,3 @@
-// Host-side V0.2 KEEP/DROP/DID file readers, urgency ordering, busy retry, and report types.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { PersonStore, Stat } from "@pol/host";
@@ -29,7 +28,6 @@ export const DEFAULT_TYPE = "app/default";
 export type Word = Stat | "same";
 /** Records delivered to the host in one go. */
 export const BATCH = 200;
-/** How often, and after how long (times the attempt), a record the host was too busy to take is offered again in one run. */
 const RETRIES = 3;
 const RETRY_MS = 500;
 
@@ -144,10 +142,6 @@ export interface Report {
   }[];
 }
 
-/**
- * V0.2's list of what was deleted from the archive (KEEP/dropped.jsonl): one id a line, kept so that what was
- * deleted is not taken again from whoever posts it back. It is no tag file.
- */
 const DROPPED_FILE = "dropped.jsonl";
 /** What a person sealed for themself in V0.2: given to their own device (recordsOf), opened there (sealed-v02.ts). */
 export const SEALED_OWN: ReadonlySet<string> = new Set(["id/sealed"]);
@@ -210,9 +204,7 @@ export function readDidFiles(dir: string): DidFiles {
             .filter((l) => l.trim() !== "")
             .map((l): unknown => JSON.parse(l)),
         );
-    } catch {
-      // A file cut short or not JSON gives no evidence; the logs it would have backed are refused.
-    }
+    } catch {}
   }
   return { witness, logs };
 }

@@ -1,8 +1,3 @@
-// The development did:zu directory as a row, for the dev profile and the
-// preview. With `file`, it keeps every operation it takes in that file (one
-// JSON line each) and takes them back when it starts, so a restart loses no
-// identity. Never the real directory (https://plc.zuzalu.ink).
-
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { field, fields } from "@pol/boot/config";

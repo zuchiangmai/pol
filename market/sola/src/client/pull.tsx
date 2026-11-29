@@ -1,11 +1,3 @@
-// 收入, a tab of Social Layer's section in 策展: on the left the groups the
-// city follows, each with its automatic intake (on, where it has got to, and
-// its sheets); on the right a month's calendar of the followed groups' events,
-// how many each day and how many taken in, past days too; a day picked lists
-// all of it, to take in or skip one by one, or a whole series. Events taken in
-// that changed or were cancelled there since are offered to follow, in one
-// line at the top.
-
 import { dir } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
@@ -17,16 +9,13 @@ import { clock, dayLabel, localTz, mdLabel, wall, wallFmt, wallOf, weekday, week
 import { dayOf, drift, monthCells, type PullContext, type PullState, pullState, seriesRest, shiftMonth } from "./lib/sola.ts";
 import { AutoSheet, FollowSheet, StopSheet } from "./sheets.tsx";
 
-/** The city as the pane passes it on. */
 interface Here {
   readonly c: { readonly id: string; readonly name: string };
 }
 
-/** A group's coming events: undefined while they are read, null where they could not be. */
 type Got = Readonly<Record<string, readonly SolaRemote[] | null | undefined>>;
 
-/** How a group's automatic intake stands, as its row says it. */
-export interface AutoState {
+interface AutoState {
   readonly key: "off" | "stopped" | "away" | "bad" | "ok" | "wait";
   readonly by?: string;
   readonly since?: string;
@@ -35,12 +24,7 @@ export interface AutoState {
   readonly at?: number;
 }
 
-/**
- * How a followed group's intake stands (the newest grant of it, sola/auto): off; stopped, its giver left office;
- * away, its key is not this city's host's; on this city's host: ok (taken in), bad (could not reach Social Layer),
- * wait (no round yet). `by` gave it, `since` is its first day.
- */
-export function autoState(l: SolaLayer, cid: string, f: SolaFollow): AutoState {
+function autoState(l: SolaLayer, cid: string, f: SolaFollow): AutoState {
   const g = here(l, cid) ? l.autos.get(f.group.id) : undefined;
   if (!g?.auto) return { key: "off" };
   const who = { by: g.by, since: g.auto.since };
@@ -51,12 +35,9 @@ export function autoState(l: SolaLayer, cid: string, f: SolaFollow): AutoState {
   return st.at ? { key: "ok", at: st.at, ...who } : { key: "wait", ...who };
 }
 
-/** A day's label from its key. */
-export const sinceLabel = (k: string): string => mdLabel(wallOf(k));
-/** The day it is today here (YYYY-MM-DD). */
-export const todayKey = (now: number): string => wall(now, localTz()).key;
+const sinceLabel = (k: string): string => mdLabel(wallOf(k));
+const todayKey = (now: number): string => wall(now, localTz()).key;
 
-/** Runs `fn` over `list`, at most `n` at once. */
 async function pool<T, U>(list: readonly T[], fn: (x: T) => Promise<U>, n = 6): Promise<U[]> {
   const out: U[] = new Array(list.length);
   let i = 0;
@@ -74,7 +55,6 @@ async function pool<T, U>(list: readonly T[], fn: (x: T) => Promise<U>, n = 6): 
 export function Pull(props: SolaPageProps & Here): ReactNode {
   const { c, useLayer, useNow, useCity, upcoming, peek, follow2, ours, toast, t } = props;
   const [run, busy] = useRun(toast);
-  // A closed city (zumind 0184) takes nothing in: what it follows and what it took are shown, and nothing is followed, taken or skipped.
   const closed = useCity((x) => x.closed !== undefined);
   const [following, setFollowing] = useState(false);
   const follows = useLayer((l) => (here(l, c.id) ? l.follows : []));
@@ -106,13 +86,10 @@ export function Pull(props: SolaPageProps & Here): ReactNode {
   }, [key, upcoming]);
   const mine = useMemo(() => [...events.values()].filter((e) => e.polis === c.id), [events, c.id]);
   const taken = useMemo(() => new Map(mine.flatMap((e): [string, SolaEvent][] => (e.src?.from === FROM ? [[e.src.id, e]] : []))), [mine]);
-  /* 收进来的每一场（结束了的、取消了的也算）：去那边看一眼改没改、取没取消、恢复没恢复。最近的先看 */
   useEffect(() => {
     void now;
     let live = true;
     const all = [...taken.values()].sort((a, b) => b.start - a.start);
-    /* 开着自动收入的组由主机跟着改；它跟不上的只有一样——那边后来增减联合主办（列表里看不出来）：这几场只列主办名单那一项，
-       由能审的人按一下。还没补上名单的（主机正在补）不列 */
     const covered = (e: SolaEvent): boolean => {
       const g = e.src?.gid ? autos.get(e.src.gid) : undefined;
       return !!g?.auto && g.auto.key === c.id;
@@ -131,7 +108,6 @@ export function Pull(props: SolaPageProps & Here): ReactNode {
       live = false;
     };
   }, [taken, autos, c.id, peek, now]);
-  /* 本城发出去的：主机说发到了哪一场，或者回链指着本城的活动页 */
   const ctx = useMemo((): PullContext => {
     const pushed = new Set(
       Object.values(sent ?? {})
@@ -209,8 +185,6 @@ export function Pull(props: SolaPageProps & Here): ReactNode {
 
 type Run = ReturnType<typeof useRun>[0];
 
-/* 收入页上订阅的组那一行：组名、接下来几场或自动收入到哪了、自动收入的开关、一个状态小标记（几点已同步、无法连接、已停止、
-   在别的主机上运行），和设置、取消订阅。开关、设置打开两张纸；能审的人才点得了 */
 function FollowRow(
   props: SolaProps &
     Here & {
@@ -294,10 +268,8 @@ function FollowRow(
   );
 }
 
-/** The dots' order: taken first, then open, then the faint ones (skipped, sent by the city, cancelled). */
 const DOT: Readonly<Record<PullState, number>> = { taken: 0, open: 1, skipped: 2, ours: 3, cancelled: 4 };
 
-/* 月历和那一天：日子由人挑，过去的也能挑；同一天的几场按时间排 */
 function Cal(
   props: SolaPageProps &
     Here & {
@@ -321,7 +293,6 @@ function Cal(
   const month = day.slice(0, 7);
   const ws = useMemo(weekStart, []);
   const { cells, from, to } = useMemo(() => monthCells(month, ws), [month, ws]);
-  /* 订的组连同只要的标签：标签变了算另一份 */
   const keys = useMemo(() => follows.map((f) => `${f.group.id}:${f.tags.join(",")}`), [follows]);
   const keysKey = keys.join(" ");
   const multi = keys.length > 1;
@@ -351,7 +322,6 @@ function Cal(
   const lists = useMemo(() => keys.map((k) => data[`${k}|${from}`]), [keys, data, from]);
   const loading = lists.some((x) => x === undefined);
   const failed = lists.length > 0 && lists.every((x) => x === null);
-  /* 几个组里有取不到的（不是全部）：写出是哪几个，能重试；取到的照常列 */
   const missing = failed ? [] : follows.filter((_, i) => lists[i] === null).map((f) => f.group.nickname);
   const byDay = useMemo(() => {
     const m = new Map<string, SolaRemote[]>();
@@ -366,7 +336,6 @@ function Cal(
     for (const xs of m.values()) xs.sort((a, b) => a.start - b.start);
     return m;
   }, [lists]);
-  /* 方向键换了日子：焦点跟过去（翻到别的月也一样） */
   useEffect(() => {
     if (keyed.current) {
       keyed.current = false;
@@ -393,12 +362,10 @@ function Cal(
     }
   };
   const xs = byDay.get(day) || [];
-  /* 开始了的（过去的、正在进行的）只能收入，不再给「跳过」「整个系列」 */
   const rows = xs.map((x) => ({ x, s: pullState(x, ctx), started: now >= x.start }));
   const open = rows.filter((r) => r.s === "open").map((r) => r.x);
   const have = rows.filter((r) => r.s === "taken").length;
   const all = [...Object.values(got).flatMap((g) => g || []), ...lists.flatMap((l) => l || [])];
-  /* 自动收入：开着的几个组里最早的起始日期（那以后的日子铺一层淡色） */
   const autoFrom = useLayer(
     (l) =>
       follows

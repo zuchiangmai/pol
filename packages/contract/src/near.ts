@@ -1,6 +1,3 @@
-// Near (同网) as an app opens it (packages/device near.ts): the devices nearby with the same page open, and what one hands
-// another, end-to-end encrypted.
-
 /** "take": waits for others to hand it something; "give": hands something over, and is listed only to be recognised. */
 export type NearRole = "take" | "give";
 

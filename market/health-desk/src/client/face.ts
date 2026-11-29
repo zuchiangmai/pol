@@ -1,11 +1,3 @@
-// What 健康服务台's registration hands its page (index.ts): the model's
-// sources as hooks and its actions; and what the page does on its side, which
-// touches the browser and so is done in the plugin's apply: asking the health
-// backend (whether this person is staff, the board, each request, signed by
-// the model), sealing a result entered by hand to the person's key, the
-// camera, printing, a device's code. Types only, and the screens the page
-// moves between.
-
 import type { MainProps, Source } from "@pol/ui";
 import type { HealthDeskModel } from "../model.ts";
 import type { Board, Result, Session, Staff, Who } from "./lib/desk.ts";
@@ -54,7 +46,6 @@ export interface DeskFace {
     readonly pass: Source<PassNow>;
   };
 
-  // Whether this person is staff: asked of the backend while the page is open (the gate hook).
   /** Asks again (重新检查). */
   recheck(): void;
   /** The backend said this person is not staff (any more): the page says so until asked again. */
@@ -62,8 +53,6 @@ export interface DeskFace {
   /** Fetches the board now. */
   refresh(): void;
 
-  // The desk's requests (protocol 4), each signed as the staff member. One that failed for the network is sent
-  // again as it was signed, the next time the same thing is asked (the backend answers it as it answered the first).
   who(qr: string): Promise<Result<Who>>;
   start(qr: string, target: { readonly device: string } | { readonly room: string; readonly until: number }): Promise<Result<Session>>;
   stop(session: string): Promise<Done>;
@@ -76,12 +65,10 @@ export interface DeskFace {
   /** A result entered by hand: attested by the backend and sealed to the key in `qr`, ready to submit. */
   seal(o: { readonly qr: string; readonly device: string; readonly obs: readonly ManualObs[] }): Promise<Built>;
 
-  // The model's actions (model.ts).
   readonly setNote: HealthDeskModel["setNote"];
   readonly addRecent: HealthDeskModel["addRecent"];
   readonly dropRecent: HealthDeskModel["dropRecent"];
 
-  // The page's side.
   /** The camera's viewfinder in `box`, reading QR codes; what it returns closes it. */
   lens(box: HTMLElement, onCode: (code: string) => void): () => void;
   /** Prints the page (the device codes). */

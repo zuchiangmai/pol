@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 现场's page and boxes, given made-up sources and actions that say what they
-// were asked (screens/face.ts): the list waits for the first reading before it
-// says nothing is on; writing, liking, hiding and restoring reach the model by
-// the event's ref, and what an action throws is said at the foot of the page;
-// a room shown is followed, and let go; a host writes 想法 before the event and
-// puts the room into the archive after it.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -42,7 +35,6 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
 };
 
-/** Draws `C` at `sub` with `over` laid over the made-up face; what it was asked, and what it toasted. */
 async function draw(C: unknown, sub: string, over: Record<string, unknown> = {}, shape: data.Shape = {}) {
   const asked: unknown[][] = [];
   const toasts: [string, boolean | undefined][] = [];
@@ -68,7 +60,6 @@ const press = async (el: Element | null | undefined): Promise<void> => {
   await settle();
 };
 
-/** Types into a field React holds the value of. */
 async function type(field: HTMLTextAreaElement | HTMLInputElement, value: string): Promise<void> {
   const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   await act(async () => {
@@ -86,7 +77,6 @@ test("on a cold load the list waits for the first reading before it says nothing
   const live = cell<Live>(liveOf({ read: false }));
   const { box } = await draw(LivePage, "", { useLive: hookOf(live) });
   expect(box.querySelector(".lv-empty")?.textContent).toBe("正在载入…");
-  // Read, with nothing on: now it says so.
   await act(async () => live.set(liveOf({ none: true })));
   expect(box.querySelector(".lv-empty")?.textContent).toBe("当前没有进行中的活动");
 });
@@ -108,7 +98,6 @@ test("an event's thoughts: liking one and writing one reach the model by the eve
   const bob = [...box.querySelectorAll(".lv-slip")].find((s) => s.querySelector("p")?.textContent === "后半场留给提问");
   await press(bob?.querySelector(".lv-like"));
   expect(asked).toContainEqual(["like", data.TALK.id, `${data.BOB}~t2bbbbbb`, true]);
-  // Liked already: pressed again, it is taken back.
   const ada = [...box.querySelectorAll(".lv-slip")].find((s) => s.querySelector("p")?.textContent === "先讲问题，再讲方案");
   await press(ada?.querySelector(".lv-like.on"));
   expect(asked).toContainEqual(["like", data.TALK.id, `${data.ADA}~t1aaaaaa`, false]);
@@ -151,7 +140,6 @@ test("a room shown is followed while either of its pages is open, and let go aft
     ["follow", data.TALK.id],
     ["unfollow", data.TALK.id],
   ]);
-  // The list follows nothing.
   const list = await draw(LivePage, "");
   expect(list.asked).toEqual([]);
 });
@@ -187,7 +175,6 @@ test("after the event a host puts the picked thoughts and the whole room into th
   const { box, toasts } = await draw(LiveRecap, data.PAST.id, { collect }, { me: data.HOST });
   await press(box.querySelector("[data-collect]"));
   const sheet = document.body.querySelector(".ui-sheet");
-  // Untick the less liked thought: the whole room and the most liked one go in.
   const ada = [...(sheet?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((i) => i.value === `${data.ADA}~p1ffffff`);
   await press(ada);
   await press([...(sheet?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入"));
@@ -228,7 +215,6 @@ test("in a closed city a room is read as one that is over: no slip to write on, 
   expect(page.box.querySelector(".lv-empty")?.textContent).toBe(t("这座城已关闭，不能再写想法。"));
   expect(page.box.querySelector("button.lv-like")).toBeNull();
   expect(page.box.querySelector(".lv-like.st")).not.toBeNull();
-  // Opened again: the same page, not drawn anew, has the slip and the likes again.
   await act(async () => city.set(open));
   expect(page.box.querySelector(".lv-dock")).not.toBeNull();
   expect(page.box.querySelector("button.lv-like")).not.toBeNull();

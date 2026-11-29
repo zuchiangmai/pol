@@ -1,6 +1,3 @@
-// Browser file download and clipboard helpers for `@pol/app-vault/client`.
-// Kept strictly outside React components (`check:ui`).
-
 import type { VaultTextDump } from "./face.ts";
 
 function isFramed(): boolean {
@@ -42,9 +39,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
       return true;
-    } catch {
-      // Fallback below
-    }
+    } catch {}
   }
   const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
   ta.setAttribute("aria-hidden", "true");

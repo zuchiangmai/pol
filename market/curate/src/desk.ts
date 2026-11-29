@@ -1,22 +1,3 @@
-// 策展's model: the city's events with their reviews, hosts and takings-off,
-// the usual places and the log, read from the records on this device into
-// one source (model.ts CurateSnap), the tile's count as another, and what a
-// curator or a coordinator signs. The app's compartment has no clock, no
-// timer and no network; the time is ctx.clock's.
-//
-// It reads when the app comes up, and again whenever records change here.
-// Only that first reading may ask the city's host for the city's chain
-// (ctx.city.refresh); a reading again reads this device alone
-// (ctx.city.settled): bringing it in line with the host is the sync service's
-// work. A part of the snapshot that did not change keeps its reference, and
-// so does each event, so a component that picks it is not drawn again.
-//
-// Offices are judged where records are read, and as they are now (pol's rule,
-// as in kinds/events.ts): a review, a host list, a taking-off or a place list
-// counts only from someone who is a curator or a coordinator now. Host lists
-// and takings-off are the shared records (kinds/events.ts), folded by the
-// shared calendar, so what 策展 shows is what every app shows.
-
 import {
   type AppContext,
   compareCid,
@@ -51,14 +32,12 @@ import { curateUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
-/** Why nobody reviews, takes off or re-hosts an event the city keeps from V0.2 (zumind 0165: as the old rules were). */
-export const ARCHIVED = "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。";
+const ARCHIVED = "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。";
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>
   [...new Set(list.map((x) => x.trim().slice(0, PLACE_MAX)).filter((x) => x !== ""))].slice(0, PLACES_MAX);
 
-/** Where an event taken in came from, in V0.2's shape; null for the city's own. */
 const sourceOf = (body: EventBody): CurateSource | null =>
   body.src
     ? {
@@ -71,11 +50,9 @@ const sourceOf = (body: EventBody): CurateSource | null =>
       }
     : null;
 
-/** Newest first; the same moment by CID, so every device picks the same one. */
 const newest = <T>(a: Item<T>, b: Item<T>): number => b.at - a.at || compareCid(b.cid, a.cid);
 
-/** Whether two readings say the same: maps and sets by their entries in order, objects and arrays by their members. */
-export function same(a: unknown, b: unknown): boolean {
+function same(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   if (a instanceof Map || b instanceof Map) {
@@ -102,8 +79,7 @@ export function same(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** `next`, each event that reads as in `was` kept as `was` had it; `was` itself when nothing changed. */
-export function keptWorld(was: ReadonlyMap<string, CurateEvent>, next: ReadonlyMap<string, CurateEvent>): ReadonlyMap<string, CurateEvent> {
+function keptWorld(was: ReadonlyMap<string, CurateEvent>, next: ReadonlyMap<string, CurateEvent>): ReadonlyMap<string, CurateEvent> {
   const out = new Map<string, CurateEvent>();
   const order = [...was.keys()];
   let changed = was.size !== next.size;
@@ -118,7 +94,6 @@ export function keptWorld(was: ReadonlyMap<string, CurateEvent>, next: ReadonlyM
   return changed ? out : was;
 }
 
-/** What one reading found. */
 interface Read {
   readonly me: string;
   readonly city: CurateCity | null;
@@ -126,13 +101,11 @@ interface Read {
   readonly office: CurateOffice;
   readonly world: ReadonlyMap<string, CurateEvent>;
   readonly log: readonly CurateLog[];
-  /** Something written here has not reached the city's host. */
   readonly waiting: boolean;
 }
 
 const EMPTY: CurateSnap = { loaded: false, me: "", city: null, office: "", world: new Map(), log: [], online: true };
 
-/** What the desktop's tile says: how many of the city's events wait for review, to someone who reviews them. */
 function tileOf(s: CurateSnap): Tile {
   if (s.office === "" || s.city === null) return {};
   let waiting = 0;
@@ -143,7 +116,6 @@ function tileOf(s: CurateSnap): Tile {
 export function deskOf(ctx: Ctx): CurateModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(curateUnit(cityDid));
-  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
   void ctx.city.refresh().catch(() => undefined);
 
   let read: Read | undefined;
@@ -274,7 +246,6 @@ export function deskOf(ctx: Ctx): CurateModel {
     return lastTile;
   });
 
-  /** Refuses in the step that does it: only a curator or a coordinator now signs for 策展, in the city this device is in. */
   const office = (): string => {
     snap.getSnapshot();
     const now = ctx.city.source.getSnapshot();
@@ -282,7 +253,6 @@ export function deskOf(ctx: Ctx): CurateModel {
     if (me === "" || !read?.reviewers.has(me) || read.city === null || read.city.id !== now.did) throw new Error("仅协调者和策展人可访问");
     return now.did;
   };
-  /** Refuses in the step that does it: what the city keeps from V0.2 stays as V0.2 left it. */
   const open = (e: CurateEvent): void => {
     if (e.archived === true || read?.world.get(e.id)?.archived === true) throw new Error(ARCHIVED);
   };

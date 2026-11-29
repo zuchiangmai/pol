@@ -19,7 +19,6 @@ import { type Incoming, readArchive, writeArchive } from "./archive.ts";
 import type { LogBook, LogCheck, LogExportKind, LogFailure, LogImport, LogModel, LogRecord, LogRefusal, LogSigner } from "./model.ts";
 import { type LogFoldEntry, logRecordsUnit } from "./unit.ts";
 
-/** Why a record does not check, in words for the person (the kinds of specs/record.md "Verifying a Record"). */
 const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
   shape: "不是一条记录。",
   did: "签名者或收件人不是认得的身份。",

@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// HTML screen snapshot tests for `ZutalkPage` across visitor, resident,
-// coordinator, withdrawal confirmation, empty, no-city, and loading states.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

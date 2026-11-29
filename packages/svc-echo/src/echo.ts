@@ -1,8 +1,3 @@
-// Host service provider for `@pol/svc-echo`: enforces declarative per-call wards,
-// per-resident rate limits, per-run and monthly hard call ceilings, probe-then-expand
-// circuit breaking, and automatic city-signing of matched `echo/mention` records
-// (with append-only `snaps` preservation).
-
 import { field, fields } from "@pol/boot/config";
 import { description, ECHO_CHANNELS, ECHO_PROVIDERS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import type { Storage } from "@pol/host";
@@ -391,9 +386,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
           try {
             const refreshed = await inspectExternalUrl(String(reqItem.url), adapterEnv);
             out.push(candidateToValue({ ...refreshed, key: String(reqItem.key), pf: String(reqItem.pf) }));
-          } catch {
-            // Unreachable single item is omitted so remaining snapshots still settle cleanly.
-          }
+          } catch {}
         }
         return { items: out };
       },
@@ -503,8 +496,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
               let chFound = 0;
               try {
-                // Probe-then-expand: run up to 3 queries per channel; if the first probe yields 0 potential matches on a
-                // metered channel and terms are generic, avoid burning remaining queries on that channel.
                 const chQueries =
                   ch === "bocha" || ch === "brave" || ch === "tavily" || ch === "exa" || ch === "sogou"
                     ? searchTerms.slice(0, 3)
@@ -522,7 +513,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                   collected.push(...hits);
                   updateJob({ calls: callsUsed, found: collected.length });
 
-                  // Probe circuit-breaker: if first query returned >= 10 items and 0 pass preliminary anchor check, stop expanding on this channel.
                   if (qi === 0 && hits.length >= 10) {
                     const prelimHits = hits.filter((h) => evaluateCandidateEvidence(h, evCtx).ai !== "n").length;
                     if (prelimHits / hits.length < 0.1) break;

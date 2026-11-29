@@ -1,33 +1,3 @@
-// A shot taken by chrome-headless-shell (or Chrome or Chromium), driven over
-// the Chrome DevTools Protocol on a pipe, with Node's own modules only. One
-// browser process for each shot, in a profile folder made for it and removed
-// after, killed with its whole process group when the shot ends or is aborted.
-//
-// The browser's only way to the network is the gate (shot-gate.ts):
-// --proxy-server names it; --proxy-bypass-list=<-loopback> takes away the
-// implicit bypass for localhost and loopback addresses, so those ask the gate
-// too; --host-resolver-rules maps every name to NOTFOUND, so the browser
-// resolves nothing itself (127.0.0.1 is excluded, or the browser cannot reach
-// the gate: a page's request to it still goes through the gate, as the
-// bypass list says, and is refused there); QUIC is off (UDP does not go through an HTTP
-// proxy) and WebRTC may use no UDP that is not proxied. The sandbox stays on
-// unless the row turns it off. No extensions, no first-run, no sync, no
-// background networking, downloads denied, new windows blocked, JavaScript
-// dialogs dismissed, a fixed user agent; the caller's identity is never
-// passed on, and the host's environment is not given to the browser.
-//
-// Sources: Chrome DevTools Protocol, tip of tree
-// (https://chromedevtools.github.io/devtools-protocol/: Target.createBrowserContext,
-// Target.createTarget, Target.attachToTarget with flatten, Page.navigate,
-// Page.captureScreenshot with clip and captureBeyondViewport,
-// Page.getLayoutMetrics, Page.handleJavaScriptDialog,
-// Browser.setDownloadBehavior); --remote-debugging-pipe: messages are JSON
-// ended by NUL, written to the browser's fd 3 and read from its fd 4
-// (chromium content/browser/devtools/devtools_pipe_handler.cc);
-// chrome-headless-shell (https://developer.chrome.com/blog/chrome-headless-shell);
-// the proxy flags (https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md,
-// "Overriding the implicit bypass rules").
-
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,12 +26,11 @@ export interface ShotRequest {
   signal: AbortSignal;
 }
 
-export interface Picture {
+interface Picture {
   bytes: Uint8Array;
   mime: string;
   width: number;
   height: number;
-  /** Where the page was, after redirects. */
   url: string;
 }
 
@@ -81,7 +50,7 @@ export class ShotFailed extends Error {
   }
 }
 
-export const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 pol-shot";
+const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 pol-shot";
 
 const MIME: Record<Format, string> = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
@@ -134,7 +103,6 @@ type Message = {
   sessionId?: string;
 };
 
-/** CDP over the pipe: one call answered by id, events to listeners. */
 class Pipe {
   private next = 1;
   private readonly waiting = new Map<number, { done: (r: Record<string, unknown>) => void; fail: (e: Error) => void }>();
@@ -160,7 +128,6 @@ class Pipe {
         }
         this.take(m);
       }
-      // A message larger than any picture allowed is not read further.
       if (this.buffer.length > 64 * 1024 * 1024) this.close(new ShotFailed("the browser sent too much", true));
     });
     input.on("close", () => this.close(new ShotFailed("the browser closed", true)));
@@ -193,7 +160,6 @@ class Pipe {
     return () => this.listeners.delete(listener);
   }
 
-  /** Resolves with the first event that matches, or rejects when the pipe closes. */
   once(test: (m: Message) => boolean): Promise<Message> {
     return new Promise((done, fail) => {
       if (this.closed) return fail(this.closed);
@@ -232,7 +198,6 @@ const sleep = (ms: number, signal: AbortSignal) =>
 function kill(child: ChildProcess): void {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   try {
-    // The browser's whole process group: renderers, GPU and network processes too.
     process.kill(-child.pid, "SIGKILL");
   } catch {
     child.kill("SIGKILL");
@@ -244,7 +209,6 @@ export function triedArgs(opts: { profile: string; sandbox: boolean }): string[]
   return [
     "--headless",
     `--user-data-dir=${opts.profile}`,
-    // Nowhere to go: port 9 on loopback is refused, and no name resolves.
     "--proxy-server=http://127.0.0.1:9",
     "--proxy-bypass-list=<-loopback>",
     "--host-resolver-rules=MAP * ~NOTFOUND",
@@ -315,10 +279,8 @@ export function chrome(opts: { path: string; sandbox: boolean }): Browser {
         opts.path,
         chromeArgs({ profile, proxy: req.proxy, width: req.width, height: req.height, sandbox: opts.sandbox }),
         {
-          // fd 3: the browser reads CDP; fd 4: it writes.
           stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
           detached: true,
-          // Not the host's environment, which holds the providers' keys.
           env: { HOME: profile, TMPDIR: profile, LANG: "zh_CN.UTF-8", PATH: "/usr/bin:/bin" },
         },
       );

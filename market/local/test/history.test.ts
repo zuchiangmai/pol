@@ -1,10 +1,3 @@
-// 在地传输's model, driven as its interface plugin drives it: the history of
-// what was sent and received, kept on this device only, newest first, at most
-// LOCAL_KEEP, its source the same list until it changes and read again on the
-// next run; and the nearby transport, the device's 同网 opened as V0.2's local
-// opened it, through the app's grant, saying what it waits for on a device
-// without one. Offline, all of it works as online.
-
 import type { AppServices } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
@@ -27,7 +20,6 @@ const file = {
   via: "relay",
 } as const;
 
-/** A device's ctx.data that already holds `kept`, for a run of the app that reads what an earlier one left. */
 const deviceWith = (device: ReturnType<typeof start>, kept: Map<string, unknown>) => ({
   ...device.ctx,
   data: {
@@ -64,9 +56,7 @@ test("what was sent and received is kept on this device, newest first, and read 
   const list = model.sources.history.getSnapshot();
   expect(list.map((e) => e.kind)).toEqual(["file", "text"]);
   expect(list[0]).toMatchObject({ ...file, at: NOW + 1000 });
-  // The same list until it changes.
   expect(model.sources.history.getSnapshot()).toBe(list);
-  // Kept with ctx.data only: nothing signed, nothing sent.
   expect(device.records()).toHaveLength(0);
   expect([...device.kept.keys()]).toEqual(["local/history\u0000all"]);
 
@@ -92,7 +82,6 @@ test("offline, the history works as online, and the nearby transport says what i
   await expect(model.open({ topic: "local", onPeers: () => {}, onGot: () => {} })).rejects.toThrow("a nearby transport");
   await model.note(text);
   expect(model.sources.history.getSnapshot()).toHaveLength(1);
-  // Read again by the next run, still offline.
   const next = historyOf(deviceWith(device, new Map(device.kept)) as never);
   await device.settle();
   expect(next.sources.history.getSnapshot()).toHaveLength(1);
@@ -100,7 +89,6 @@ test("offline, the history works as online, and the nearby transport says what i
 
 type NearOpen = Parameters<AppServices["near"]["open"]>;
 
-/** A device's 同网 as the test plays it: what the app asked of it, and the callbacks it gave. */
 function nearby() {
   const opened: NearOpen[] = [];
   const asked: unknown[][] = [];

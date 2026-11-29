@@ -1,7 +1,3 @@
-// How V0.2 wrote a recovery key, for the tests: its own key string and
-// person-os's backup code of the same seed (V0.2's src/lib/did.js
-// `keyString`, `fromPersonOs`). Made-up seeds only.
-
 import { base58Encode, concat, sha256, utf8 } from "@pol/zu";
 import { OLD_KEY_PREFIX } from "../src/oldKey.ts";
 

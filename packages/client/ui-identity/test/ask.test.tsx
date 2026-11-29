@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The ask for an identity (src/client): someone with no identity here is
-// asked to make one or log in when something they just did is to be signed,
-// and not before. The kernel's side (a write refused for want of an identity
-// sends store/no-identity first) is packages/device test/no-identity.test.ts;
-// here the event is sent as the store sends it. The sheet's screen is kept in
-// screens/ask.html.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +15,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AskIdentity } from "../src/client/ask.tsx";
 import { askWhenNeeded } from "../src/client/asker.ts";
 
-// The words are the source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 afterEach(() => {
@@ -30,7 +22,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** V0.2's domains the row says beside its own, as it binds them (client/index.ts). */
 const words = {
   kernel: domain("kernel"),
   identity: domain("identity"),
@@ -60,15 +51,11 @@ test("the sheet's screen is as kept: the welcome's words, 登录 and 新建身�
       />,
     ),
   );
-  // The sheet is drawn in its own layer at the end of the body (ui-kit's Sheet).
   const html = lines((document.querySelector(".ui-sheet") as HTMLElement).outerHTML);
   act(() => root.unmount());
   expect(html).toBe(readFileSync(join(import.meta.dirname, "screens", "ask.html"), "utf8"));
 });
 
-// ---- through the frame ----
-
-/** The page's frame with the ask on it, as the row lays it (client/index.ts), without the identity service. */
 async function page(): Promise<{ root: Context; ask: Context; asked: () => Promise<void> | undefined }> {
   const root = new Context();
   await root.plugin(ViewService);
@@ -95,7 +82,6 @@ const tap = (): void => void document.body.dispatchEvent(new Event("pointerdown"
 test("a write the page makes by itself asks no one; one right after the person's tap asks once, and ends when they close it", async () => {
   const { root, asked } = await page();
   try {
-    // Nobody tapped: refused at once, nothing over the page.
     expect(asked()).toBeUndefined();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(sheet()).toBeNull();
@@ -105,7 +91,6 @@ test("a write the page makes by itself asks no one; one right after the person's
     expect(first).toBeInstanceOf(Promise);
     await vi.waitFor(() => expect(sheet()?.querySelector(".ui-sheet-title")?.textContent).toBe("欢迎来到本城"));
     expect(sheet()?.textContent).toContain("请先登录或注册账号。");
-    // Another write while it is open waits on the same ask: one sheet.
     expect(asked()).toBe(first);
     expect(document.querySelectorAll(".ui-sheet")).toHaveLength(1);
 
@@ -122,7 +107,6 @@ test("a write the page makes by itself asks no one; one right after the person's
     await vi.waitFor(() => expect(sheet()).toBeNull());
     expect(root.layout.panelInfo.getSnapshot().path).toBe("/");
 
-    // A tap long ago is not this write's.
     vi.useFakeTimers({ toFake: ["Date"] });
     tap();
     vi.setSystemTime(Date.now() + 60_000);

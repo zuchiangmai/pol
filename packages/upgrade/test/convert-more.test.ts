@@ -1,7 +1,3 @@
-// The V0.2 records V0.3 had no type for, carried as records of their own (convert-more.ts, zumind 0166): the live
-// room read as V0.2's live.js reads it, numbers that are no integers written as text, and a city's history kept
-// only for that city.
-
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { beforeAll, expect, test } from "vitest";
 import { type Conversion, convert } from "../src/convert.ts";

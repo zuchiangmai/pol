@@ -1,4 +1,3 @@
-/* 结束检测、退房：先弹确认（ui.md：收不回来的先问）。 */
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { type ReactNode, useState } from "react";
 import type { Kit } from "./face.ts";

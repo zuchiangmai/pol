@@ -1,20 +1,3 @@
-// 工坊's interface plugin, as DeepSeek Harness writes one (its ui-slots
-// README): a plain Cordis plugin that injects the slot registry, the words,
-// the layout and the workshop's model (model.workshop, which the workshop's
-// row provides itself, ../index.ts). It registers the workshop's addresses
-// with the layout and its page in `main` under the key "workshop", and puts
-// 大使馆's 本城的应用 into the place 大使馆 leaves for it (embassy.apps). When
-// the workshop's row unloads, the model goes, this plugin stops, and all of it
-// with it.
-//
-// Three things the page does besides drawing are here, where the layout is:
-// the listings are read again when the page is opened (the model's open); the
-// workshop opened from the address of an app that is not here (the page that
-// says it is missing, 前往工坊) goes back there once that app is installed; and
-// at the desktop's width the keys of the list (`/`, ↑, ↓, Enter) are heard on
-// the document while the workshop's page is shown, and handed to the page as a
-// source of presses.
-
 import { cell, derive } from "@pol/app-kit";
 import { SHORT_NAME } from "@pol/contract/market";
 import { holderOf, type KnownListing, OPENING_PAGE, SHIPPED_APPS } from "@pol/contract/routes";
@@ -34,10 +17,7 @@ export const inject = ["slots", "locale", "layout", "model.workshop"];
 export function apply(ctx: Context): void {
   const model = ctx["model.workshop"];
   const { layout } = ctx;
-  // dsh binds one domain's words to an entry (`t`, pol-workshop here); the workshop says V0.2's sentences in
-  // V0.2's domains too, so their translations apply: the page binds those as it draws.
   const say: Say = (domain) => ctx.locale.bind(domain) as T;
-  // What an action throws is in source words; it reaches the page in the person's.
   const actions = withSaid(
     {
       visit: model.visit,
@@ -134,9 +114,6 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => listKeys(() => layout.panelInfo.getSnapshot().activePanelId === KEY, keys), "workshop.keys");
 
-  // Each move to the workshop: the listings are read again when the last reading is a while old. One made from the
-  // address of an app that is not here onto that app's own page in the workshop (前往工坊) waits for that app, and
-  // goes back there once it is installed (address.ts cameForApp). The list (the desktop's 添加应用) waits for none.
   const has = (key: string): boolean => model.sources.device.getSnapshot().apps.some((a) => a.name === key || a.id === key);
   const appAsked = (address: string): AppAsked | undefined => {
     const lead = layout.lead(address);
@@ -209,14 +186,8 @@ export function apply(ctx: Context): void {
   );
 }
 
-/** The width at which the list and an app's page stand side by side (workshop.css), and the list's keys work. */
 const WIDE = "(min-width: 960px)";
 
-/**
- * Hears the list's keys on the document while `here` (the workshop's page is shown, at the desktop's width) and
- * counts each into `keys`: `/` anywhere but in a field, ↑ and ↓ there or in the workshop's search, Enter where nothing
- * else takes it or in the search (Enter on a button or a link presses it, as always). Returns the way to stop.
- */
 function listKeys(here: () => boolean, keys: Cell<KeyPress>): () => void {
   if (typeof document === "undefined") return () => {};
   const on = (e: KeyboardEvent): void => {
@@ -225,7 +196,6 @@ function listKeys(here: () => boolean, keys: Cell<KeyPress>): () => void {
     const target = e.target instanceof HTMLElement ? e.target : undefined;
     const field = target !== undefined && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
     const search = target?.dataset.wsSearch !== undefined;
-    // Enter on something that takes it itself (a link, a button, a field) is left to it.
     const idle = target === undefined || target.closest("a, button, input, select, textarea, [role], [contenteditable]") === null;
     const key =
       e.key === "/" && !field

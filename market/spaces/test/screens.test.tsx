@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// HTML snapshot checks for `@pol-market/spaces` screens (`schedule`, `list`,
-// `mine`, `review`, `empty`, `opening`).
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -101,12 +98,10 @@ for (const [name, draw] of Object.entries(SCREENS)) {
 
 test("in a closed city the bookings stay and nothing writes: no booking, cancelling, reviewing or editing; one due after the closing day reads 未举行; reopened, the entries are back", async () => {
   const t = domain("spaces");
-  // Closed the day before the fixture's today: every hold today and later was not held.
   const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: ["coordinator"] };
   const city = cell<CityNow>({ ...open, closed: data.FROM - 3_600_000 });
   const [, mine] = data.HOLDS;
   if (!mine) throw new Error("the fixture has the person's own booking");
-  // One the person had on the closing day itself: it shows as it was.
   const before: CityHold = {
     ...mine,
     id: "did:zu:bob~old",
@@ -172,7 +167,6 @@ test("in a closed city the bookings stay and nothing writes: no booking, cancell
   expect(sheet?.textContent).toContain(t("这座城已关闭，不能再更改预订。"));
   expect([...(sheet?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).not.toContain(t("取消该时段"));
 
-  // Opened again: the same page, not drawn anew, shows them again.
   act(() => city.set(open));
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(t("取消该时段"));
   expect(document.body.querySelector('[role="dialog"]')?.textContent).not.toContain(t("这座城已关闭，不能再更改预订。"));

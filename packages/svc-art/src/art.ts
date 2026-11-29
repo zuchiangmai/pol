@@ -1,40 +1,3 @@
-// art: pictures drawn from a sentence, for the city's apps; the first one to
-// ask is 活动's 纪念章 (the events app's keepsake: "写一句想要什么，一轮画
-// 四枚，挑一枚"). A round of up to four pictures takes long, so `start`
-// begins it and `get` asks how far it has come, as stt does; each picture is
-// kept as a blob the host holds, named by its CID (svc.md: "A call carries
-// no file"), and the device reads it at /.well-known/rasl/<cid>. A picture
-// no record refers to is discarded `keepMs` after it was drawn, as shot's are.
-//
-// The provider is OpenRouter's image API, behind `Illustrator`:
-// POST <base>/images { model, prompt, n: 1, aspect_ratio, resolution, user }
-// → { data: [{ b64_json, media_type }] }
-// (https://openrouter.ai/docs/api/api-reference/images/generate-an-image,
-// https://openrouter.ai/docs/guides/overview/multimodal/image-generation).
-// The default model is google/gemini-2.5-flash-image, one the image API
-// serves; one picture is asked for at a time, since single-image providers
-// refuse n > 1. Only PNG, JPEG and WebP are kept, checked by their first
-// bytes (an SVG may carry script). OpenRouter's 403 means the prompt was
-// flagged or the model is not open to the account, not a bad key.
-//
-// The key is the city's `openrouter` key (svc-kit.ts cityKeys), else the
-// host's OPENROUTER_API_KEY. It is probed with GET <base>/key, which a
-// plain key may ask and which costs nothing
-// (https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key):
-// its limit_remaining, the key's own credit limit in US dollars, is the
-// balance; a key with no limit tells none. The account's balance
-// (GET /credits) needs a management key, which a city does not hand over.
-//
-// Image calls cost more than chat (about US$0.04 a picture), so the
-// allowances are small and counted in pictures: 12 a person a day (three
-// rounds of four), 80 for the city, one round at a time for each person,
-// two in all.
-//
-//   art/start  { prompt, n?, aspect? } → { job }
-//   art/get    { job } → { done, drawn, failed?, pictures: [{ ref, mime, size }], model?, at? }
-//   art/state  { check? } → svc-kit.ts STATE_CALL           (coordinators)
-//   art/key    { key } → as art/state                       (coordinators: the city's own key)
-
 import { createHash, randomBytes } from "node:crypto";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/art";
@@ -192,7 +155,6 @@ export function openrouter(
         },
         opts.timeoutMs,
       );
-      // A base64 answer is a third larger than the picture, and the JSON around it is small.
       const declared = Number(res.headers.get("content-length") ?? "0");
       if (declared > opts.maxBytes * 1.4 + 65_536) {
         await res.body?.cancel().catch(() => undefined);
@@ -313,7 +275,6 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         const key = keys.need(illustrator.provider);
         const standing = keys.get().key;
         if (standing === "invalid" || standing === "empty") {
-          // Asked again in the background, so that a key topped up or replaced is seen on the next try.
           void opts.probe?.();
           throw new SvcFailure(
             "busy",
@@ -337,7 +298,6 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         const user = createHash("sha256").update(`${opts.city}${asker}`).digest("hex").slice(0, 16);
         const task = round(job, { prompt, aspect, user }, n, key)
           .catch((err: unknown) => {
-            // OpenRouter's 403: a flagged prompt or a model the account may not use; the key is not at fault.
             if (err instanceof ProviderError && err.status === 403) {
               job.failed = `${illustrator.provider} would not draw this prompt with this model (403)`;
               return;
@@ -364,7 +324,6 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
   };
 }
 
-/** How often pictures no record refers to are looked for. */
 const SWEEP_MS = 3_600_000;
 
 export function apply(ctx: Context, config: Config): void {
@@ -381,7 +340,6 @@ export function apply(ctx: Context, config: Config): void {
   });
   const usage = usageBook(root, city, name);
   ctx.effect(() => () => usage.close(), "art usage");
-  // Each picture is noted in <data>/art/ with when it was drawn (blobs.ts madeBlobs).
   const drawn = ctx.records.madeBlobs("art");
   ctx.effect(() => {
     const sweep = () => {

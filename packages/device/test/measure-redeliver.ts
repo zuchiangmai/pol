@@ -1,9 +1,3 @@
-// A measurement, not a test: a device that holds N records its city's host has lost (taken as delivered here)
-// gives them to the host again, while three watchers read again on every change, as apps do: the city, then
-// their records. It prints the requests, the watcher calls and the time it took.
-//
-//   node packages/device/test/measure-redeliver.ts [N]
-
 import { ALICE, alice, BOB, bob, CITY, city, type Made, make, rig, T } from "./rig.ts";
 
 const N = Number(process.argv[2] ?? 1_700);
@@ -22,7 +16,6 @@ for (let i = 0; i < N; i++) {
 
 const r = await rig({ city: true, sync: { page: 100, tickMs: 5_000 } });
 const device = r.device;
-// The set is read once (the host holds none of it), then the records are kept here as if the host had given them.
 await device.store.query(SET);
 await device.city.refresh();
 await device.store.acceptAll(recs.map((m) => (m.body ? { header: m.header, body: m.body } : { header: m.header })));

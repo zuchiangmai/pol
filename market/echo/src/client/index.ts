@@ -32,8 +32,6 @@ export function apply(ctx: Context): void {
     "echo",
   );
 
-  // Refresh `svc.echo` channel/quota state once when a coordinator or resident opens the app,
-  // and poll active discovery jobs every 2.5s while any job is running or judging.
   ctx.effect(() => {
     void model.refreshService();
     const timer = setInterval(() => {

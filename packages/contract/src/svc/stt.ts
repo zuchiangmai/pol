@@ -1,6 +1,3 @@
-// The city's stt service as an app and the host's provider both see it (packages/host/src/plugins/stt.ts
-// provides it; packages/host/SERVICES.md says what it is for): its calls, their inputs and outputs.
-
 import { service } from "@pol/zu";
 import { KEY_CALL, STATE_CALL } from "./keyed.ts";
 

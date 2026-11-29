@@ -1,7 +1,3 @@
-// Pure projection unit for 花园 (garden): folds site/card, every version of
-// site/index and site/page, garden/name, and the city's V0.2 readings of
-// site/* into each person's garden, order-invariant.
-
 import {
   draftMap,
   EMPTY_PATHS,
@@ -29,22 +25,16 @@ export interface Person {
   readonly pages: Map<string, Item<PageRecord>[]>;
 }
 
-export interface GardenState {
-  /** The latest record of each path: cards, names, V0.2 readings and links. */
+interface GardenState {
   readonly latest: Paths<HeldRecord>;
-  /** Every version of site/index and site/page, by CID. */
   readonly versions: ReadonlyMap<string, HeldRecord>;
 }
 
-export interface GardenSlice {
+interface GardenSlice {
   readonly people: ReadonlyMap<string, Person>;
-  /** The newest name each person took, as this device holds their garden/name records. */
   readonly names: ReadonlyMap<string, string>;
-  /** Every listed file's and avatar's media type, by CID, in the order they are named. */
   readonly types: readonly (readonly [string, string])[];
-  /** Every listed file's and avatar's blob reference, by CID. */
   readonly blobs: readonly (readonly [string, BlobRef])[];
-  /** The files each person's site and card name, by their DID. */
   readonly filesOf: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
@@ -101,8 +91,6 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         .map((e) => e.value)
         .sort(byAtCid);
       const every = [...state.versions.values()].sort(byAtCid);
-      // What the city keeps from V0.2 in its authors' place (packages/upgrade): a site and a card each author had, read
-      // as theirs until they sign it again, under the DID that continues them (or their stand-in, until they upgrade).
       const v02 = v02FromHeld(held, city);
       const cards = v02
         .with(
@@ -128,7 +116,6 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         people.set(did, made);
         return made;
       };
-      // A card or a page is read only under the DID that signed it: there is no office here.
       for (const c of cards) if (of(c.by).card === undefined) of(c.by).card = c;
       const oldest = <T extends Item<unknown>>(a: T, b: T): number => a.at - b.at;
       for (const i of [...indexes].sort(oldest)) of(i.by).indexes.push(i);
@@ -137,8 +124,6 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         person.pages.set(p.key, [...(person.pages.get(p.key) ?? []), p]);
       }
 
-      // Taking a name lets the one before go (packages/garden host.ts): the newest is the person's name.
-      // V0.2 names kept by the city apply until the person takes one in V0.3 (v02.with).
       const names = new Map<string, string>();
       const namedAt = new Map<string, number>();
       const allNames = v02.with(Names, parseHeld(held, Names, city));
@@ -149,14 +134,12 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         namedAt.set(did, n.at);
         names.set(did, n.key);
       }
-      // V0.2 stand-in identities without a chosen name still resolve at /@<first 16 hex digits> (packages/garden host.ts).
       for (const did of people.keys()) {
         if (!names.has(did) && /^did:v02:[0-9a-f]{64}$/.test(did)) {
           names.set(did, did.slice(8, 24));
         }
       }
 
-      // What every listed file and avatar is, and whose they are.
       const types: [string, string][] = [];
       const blobs: [string, BlobRef][] = [];
       const filesOf = new Map<string, Set<string>>();

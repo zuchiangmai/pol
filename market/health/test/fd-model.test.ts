@@ -1,6 +1,3 @@
-// pol: ForceDecks jumps grouped into times on the plates (fd-model.ts), the best jump of each, the comparison with the time
-// before, and the database query that reads the jumps (handlers.fdTrials).
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,7 +25,6 @@ describe("times on the plates", () => {
     const s = sessionsOf([
       jump(T0, 20),
       jump(T0 + 2 * MIN, 24),
-      /* just over the gap after the jump before: a new time on the plates */
       jump(T0 + 2 * MIN + GAP_MS + 1, 22),
       jump(T0 + 2 * MIN + GAP_MS + MIN, 21),
       jump(T0 + MIN, 30, {}, "forcedecks-02"),
@@ -40,9 +36,7 @@ describe("times on the plates", () => {
       ["forcedecks-02", "cmj", 1],
       ["forcedecks-01", "cmj", 2],
     ]);
-    /* oldest first inside a time on the plates */
     expect(s[3]?.trials.map((t) => t.values[H])).toEqual([20, 24]);
-    /* exactly the gap apart is still the same time */
     expect(sessionsOf([jump(T0, 1), jump(T0 + GAP_MS, 2)])).toHaveLength(1);
   });
 
@@ -61,12 +55,10 @@ describe("times on the plates", () => {
       jump(T0 + 4 * GAP_MS + MIN, 9, {}, "forcedecks-01", "sj"),
     ]);
     const cmj = s.findIndex((x) => x.test === "cmj");
-    /* 30 against the time before's best, 22 (not its latest jump) */
     expect(deltaOf(s, cmj, H)).toBe(8);
     expect(deltaOf(s, cmj, P)).toBe(500);
     expect(deltaOf(s, s.length - 1, H)).toBeNull();
     expect(trendOf(s, cmj, H).map((p) => p.v)).toEqual([25, 22, 30]);
-    /* an SJ has nothing before it */
     expect(deltaOf(s, 0, "x:fd/sj/jump_height_imp_mom")).toBeNull();
   });
 

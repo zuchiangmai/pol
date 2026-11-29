@@ -1,9 +1,3 @@
-// What 日志's registration hands its page (index.ts), and the props the page
-// is drawn with: the model's source and actions, what the interface plugin
-// does with the browser (a file written or read, the clipboard), the words a
-// kind of record is said in, where the list was scrolled to, and the state
-// its `store` keeps (logStore).
-
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type { LogBook, LogExportKind, LogImport, LogModel, LogSigner } from "../model.ts";
@@ -17,8 +11,7 @@ export interface Dump {
   readonly text: string;
 }
 
-/** Where the list and the page were scrolled to: kept by the registration, so coming back finds them as they were. */
-export interface Scrolled {
+interface Scrolled {
   list: number;
   frame: number;
 }
@@ -41,8 +34,7 @@ export interface LogFace {
   readonly copy: (text: string) => Promise<boolean>;
 }
 
-/** The state the page's store keeps: which kind the list is filtered to, and how many rows it shows. */
-export interface LogUi {
+interface LogUi {
   type: string;
   limit: number;
 }
@@ -52,24 +44,20 @@ export const logStore = () =>
   defineStore({
     init: (): LogUi => ({ type: "", limit: PAGE }),
     actions: {
-      /** Filters the list to a kind ("" for all), from its first page. */
       pick(state, type: string) {
         state.type = type;
         state.limit = PAGE;
       },
-      /** The kind filtered to is no longer held: back to all, where the list is (it does not jump back if it comes again). */
       drop(state) {
         state.type = "";
       },
-      /** Shows the next page of rows. */
       more(state) {
         state.limit += PAGE;
       },
     },
   });
 
-/** What the page's store hands it: the state, as a hook, and its actions. */
-export interface LogStoreProps {
+interface LogStoreProps {
   readonly useStore: SourceHook<LogUi>;
   readonly actions: {
     readonly pick: (type: string) => void;

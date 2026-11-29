@@ -1,8 +1,3 @@
-/* 主线程和 db.worker 之间的请求/回应协议。纯函数，不碰 Worker：worker 和测试都经它。
-   主线程 → worker：{ init: { uid, hexkey } } 一次，之后是 { id, op, args }，最后 { close: true }；
-   worker → 主线程：{ evt: "ready" | "fail" }、关好以后 { evt: "closed" }、长操作的 { evt: "progress", op, done, total }，和对每个请求的 { id, ok, value | code }。
-   错误经 postMessage 会丢掉类（HealthDbError 变成普通对象），所以回应里只带 code 字符串。 */
-
 export interface Wire {
   id: number;
   op: string;
@@ -15,20 +10,17 @@ export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok:
 export type FailCode = "busy" | "nostore" | "open" | "damaged";
 export type WorkerEvent =
   | { evt: "ready" }
-  /** After { close }: the queued requests are done, the database and its files closed and the lock let go */
   | { evt: "closed" }
   | { evt: "fail"; code: FailCode; detail?: string }
   | { evt: "progress"; op: string; done: number; total: number };
 
 export type InitMsg = { init: { uid: string; hexkey: string } };
-export type CloseMsg = { close: true };
 
 export const isReply = (m: unknown): m is Reply => !!m && typeof m === "object" && "id" in m && "ok" in m;
 export const isEvent = (m: unknown): m is WorkerEvent => !!m && typeof m === "object" && "evt" in m;
 export const isWire = (m: unknown): m is Wire => !!m && typeof m === "object" && "id" in m && "op" in m && !("ok" in m);
 
-/** 把任何错误变成 code：有 code 字符串的（HealthDbError、RpcError）原样，别的是 internal */
-export function errorCode(e: unknown): { code: string; detail?: string } {
+function errorCode(e: unknown): { code: string; detail?: string } {
   const code = (e as { code?: unknown } | null)?.code;
   const detail = e instanceof Error ? e.message : String(e);
   return { code: typeof code === "string" && /^[a-z_]{1,32}$/.test(code) ? code : "internal", detail };
@@ -67,11 +59,9 @@ export class RpcError extends Error {
   }
 }
 
-export interface Caller {
+interface Caller {
   call<T = unknown>(op: string, args?: unknown, transfer?: Transferable[]): Promise<T>;
-  /** 收到 worker 的回应时调 */
   onReply(r: Reply): void;
-  /** worker 没了（终止、崩溃）：所有还没回的请求都以这个 code 失败 */
   failAll(code: string): void;
   pending(): number;
 }

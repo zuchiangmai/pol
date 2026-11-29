@@ -1,8 +1,3 @@
-// The page's build, as its chunks import one another. On 2026-11-27 the build of 060bb7fc never started: the
-// entry src/main.ts had been put in a shared chunk (boot-ui), it waits at its top level on boot(), and 41 of the
-// chunks that boot() imports imported that chunk back, so each waited on the other and the loading page stayed up
-// with no error. The real vite.config.ts builds the page here, and its chunks are read as the browser would load them.
-
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
@@ -16,7 +11,6 @@ let chunks: Rolldown.OutputChunk[] = [];
 
 beforeAll(async () => {
   const mode = process.env.NODE_ENV;
-  // As `vite build` runs it: vitest sets NODE_ENV to "test", which would build the page as in development.
   process.env.NODE_ENV = "production";
   try {
     await build({
@@ -39,7 +33,6 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(out, { recursive: true, force: true }));
 
-/** Whether the code waits at its top level: an await, or a for await, outside any function. */
 function awaitsAtTop(fileName: string, code: string): boolean {
   const scopes = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ClassBody"]);
   const visit = (node: unknown): boolean => {
@@ -53,7 +46,6 @@ function awaitsAtTop(fileName: string, code: string): boolean {
   return visit(parseSync(fileName, code).program.body);
 }
 
-/** The chunks a chunk imports statically, directly or through other chunks: what must run before it does. */
 function before(fileName: string): Set<string> {
   const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
   const seen = new Set<string>();
@@ -71,7 +63,6 @@ function before(fileName: string): Set<string> {
 
 test("a chunk that waits at its top level is imported by no chunk but the page's entry", () => {
   const waiting = chunks.filter((chunk) => awaitsAtTop(chunk.fileName, chunk.code)).map((chunk) => chunk.fileName);
-  // src/main.ts, at least, waits on the city and on boot().
   const main = chunks.find((chunk) => chunk.moduleIds.some((id) => id.endsWith("/apps/web/src/main.ts")));
   expect(waiting).toContain(main?.fileName);
   const importsBack = chunks

@@ -1,24 +1,14 @@
-// 名字: asked of someone who had no short name in V0.2, or whose old one the
-// city could not give back (zumind 0161: every identity has a name in the
-// city). The field is the one 新建身份 takes a handle with; whether the name is
-// free is the city's to say, so what it refuses is said under the field.
-
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { NameCheck } from "../model.ts";
 import { enter } from "./page.tsx";
 import type { UpgradeWords } from "./words.ts";
 
-/** How long after the last key the city is asked whether the handle is free. */
 const ASK_MS = 350;
 
-export interface NameScreenProps {
-  /** Gives the name (the model's `setName`): throws the sentence for a name that is not taken. */
+interface NameScreenProps {
   readonly give: (name: string) => Promise<void>;
-  /** Checks whether a handle is free in the city now, as the person types. */
   readonly check?: (name: string) => Promise<NameCheck>;
-  /** Why the last name the person tried was turned down, if the page opened on that refusal. */
   readonly refused?: "taken" | "bad";
-  /** The name the city last turned down. */
   readonly tried?: string;
   readonly words: UpgradeWords;
 }

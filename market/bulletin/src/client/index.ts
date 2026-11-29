@@ -1,6 +1,3 @@
-// 布告栏's interface plugin: injects `slots` and `model.bulletin`, wraps
-// coordinator actions with `withSaid`, and registers `BulletinPage` into `main`.
-
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { BulletinModel } from "../model.ts";

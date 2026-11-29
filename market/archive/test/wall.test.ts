@@ -1,8 +1,3 @@
-// The wall of an event's or a topic's page (src/client/lib/wall.ts): each block
-// its role and width, the order they stand in (the whole event's recording,
-// minutes, other recordings, then everything else; within one rank the order
-// they were put into the page, newest first), and what 查看 counts and shows.
-
 import { expect, test } from "vitest";
 import { countsOf, kindOf, roleOf, shownOf, viewOf, wallOf } from "../src/client/lib/wall.ts";
 import type { ArcKind, Block, BlockMay, Chan } from "../src/model.ts";
@@ -62,7 +57,6 @@ const shelf = (c: Chan, blocks: readonly Block[]) => ({
 });
 
 const TITLE = "开幕夜";
-// As the channel lists them: the order they were put in, newest first.
 const BLOCKS: readonly Block[] = [
   block("photo1", "image"),
   block("talk", "audio", { title: "录音 · 第二段" }),
@@ -92,9 +86,7 @@ test("each block's role: the whole event's recording, another recording, minutes
     ["talk2", "rec"],
   ]);
   for (const x of wallOf(W, C)) expect(x.wide).toBe(x.role !== "plain");
-  // A recording named after another page is not this page's whole recording.
   expect(roleOf(block("x", "audio", { title: "录音 · 别的一场" }), C)).toBe("rec");
-  // A picture made from other blocks (a poster) is plain: only texts made from blocks are minutes.
   expect(roleOf(block("poster", "image", { from: ["photo1"] }), C)).toBe("plain");
 });
 

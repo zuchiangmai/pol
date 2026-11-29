@@ -1,26 +1,8 @@
-// A person's did:webvh in V0.2: which keys V0.2 counts as theirs once they
-// moved off their inception key. Ported from sibian-os src/lib/webvh.js
-// (`verifyLog`, did:webvh v1.0 resolution) and src/lib/didwebvh.js (`bound`,
-// `canonicalOf`, `relKeys`, `keysOf`), which server/did.py mirrors: a key is a
-// person's when it is in the current assertionMethod of their canonical log.
-//
-// The log is checked as V0.2 checks it, step by step: the SCID, each entry's
-// hash chained to the one before, each entry's Data Integrity proof by a key
-// the entry is authorised to be signed with (pre-rotation: the key's hash was
-// promised by the entry before), versionTime strictly increasing, and the
-// witnesses' proofs where the log names witnesses. A log that does not hold
-// to its last entry counts only up to the last entry that does (the spec's
-// Read, steps 10 and 11), as in V0.2. Nothing is taken on trust because it
-// is in a file: the evidence is V0.2's own id/did records (the log and its
-// witness proofs, signed by the person) and the witness files V0.2's server
-// kept in KEEP/did/.
-
 import { base58Decode, base58Encode, concat, sha256, utf8, verify } from "@pol/zu";
 import { identityOf, isId, jcs } from "./v02.ts";
 
-export const METHOD = "did:webvh:1.0";
-/** How far in the future an entry's time may be (V0.2's FUTURE: five minutes). */
-export const FUTURE = 5 * 60_000;
+const METHOD = "did:webvh:1.0";
+const FUTURE = 5 * 60_000;
 const MAX_PROOFS = 16;
 const PARAMS = new Set(["method", "scid", "updateKeys", "nextKeyHashes", "witness", "watchers", "portable", "deactivated", "ttl"]);
 const SCID = /^[1-9A-HJ-NP-Za-km-z]{46}$/;
@@ -31,21 +13,17 @@ const VM = /^did:key:(z[1-9A-HJ-NP-Za-km-z]+)#(z[1-9A-HJ-NP-Za-km-z]+)$/;
 /** A log is at most this many entries (server/did.py take_did). */
 export const LOG_MAX = 200;
 
-/** A log entry that does not hold; `detail` says which and why (for the operator, not the page). */
-export class WebvhError extends Error {}
+class WebvhError extends Error {}
 const invalid = (detail: string): WebvhError => new WebvhError(detail);
 
 type Json = Record<string, unknown>;
 const isMap = (x: unknown): x is Json => x !== null && typeof x === "object" && !Array.isArray(x);
 
-/** base58btc(multihash(sha2-256(bytes))), without the multibase "z" (did:webvh's hashes). */
 const mh = (bytes: Uint8Array): string => base58Encode(concat(Uint8Array.of(0x12, 0x20), sha256(bytes)));
-export const hashJcs = (value: unknown): string => mh(utf8(jcs(value)));
-/** The pre-rotation hash of a multikey (spec: Pre-Rotation Key Hash Generation). */
-export const keyHash = (multikey: string): string => mh(utf8(multikey));
+const hashJcs = (value: unknown): string => mh(utf8(jcs(value)));
+const keyHash = (multikey: string): string => mh(utf8(multikey));
 
-/** The 32 bytes of an Ed25519 multikey; throws on anything else. */
-export function multikeyBytes(mk: unknown): Uint8Array {
+function multikeyBytes(mk: unknown): Uint8Array {
   if (typeof mk !== "string" || !mk.startsWith("z")) throw invalid("multikey is not base58btc");
   let b: Uint8Array;
   try {
@@ -65,8 +43,7 @@ const isMultikey = (mk: unknown): mk is string => {
   }
 };
 
-/** The parts of a did:webvh DID (V0.2's parseDid with `local`); throws when it is not one. */
-export function parseDid(did: unknown): { scid: string; host: string; port: number | null; path: string[] } {
+function parseDid(did: unknown): { scid: string; host: string; port: number | null; path: string[] } {
   const m = /^did:webvh:([^/?#]*)$/.exec(String(did));
   if (!m) throw invalid("not a did:webvh DID");
   const parts = (m[1] as string).split(":");
@@ -108,13 +85,11 @@ export function parseDid(did: unknown): { scid: string; host: string; port: numb
   return { scid, host, port, path };
 }
 
-/** The bytes a Data Integrity proof signs (V0.2's vp.js `signing`): the configuration (with the document's @context), then the document. */
 function signing(doc: Json, config: Json): Uint8Array {
   const withContext = doc["@context"] === undefined ? config : { ...config, "@context": doc["@context"] };
   return concat(sha256(utf8(jcs(withContext))), sha256(utf8(jcs(doc))));
 }
 
-/** Checks a proof on `doc` by a did:key; the multikey that signed it, or throws (V0.2's `proven`). */
 function proven(doc: Json, proof: unknown): string {
   if (!isMap(proof)) throw invalid("no proof");
   const { proofValue, ...config } = proof;
@@ -211,21 +186,17 @@ function timeOf(s: unknown): number {
   return t;
 }
 
-/** One entry of a log, verified. */
-export interface Version {
+interface Version {
   readonly number: number;
   readonly versionId: string;
   readonly time: number;
   readonly state: Json;
-  /** The parameters in force once this entry applies. */
   readonly params: Params;
-  /** The key that signed the entry (its first proof). */
   readonly signer: string;
 }
 
-export interface Verified {
+interface Verified {
   readonly versions: Version[];
-  /** Why the log stops holding where it does; undefined when every entry holds. */
   readonly bad: WebvhError | undefined;
   readonly scid: string;
 }
@@ -256,7 +227,6 @@ export function verifyLog(log: unknown, witness: unknown, now: number = Date.now
       const p = cleanParams(entry.parameters, first);
       const prev: Params = params ?? { ...DEFAULTS(), method: METHOD };
       const next: Params = { ...prev, ...p };
-      // Which keys may sign this entry (spec: Authorized Keys).
       let authorized: readonly string[];
       const pre = !first && prev.nextKeyHashes.length > 0;
       if (first) authorized = p.updateKeys ?? [];
@@ -304,7 +274,6 @@ export function verifyLog(log: unknown, witness: unknown, now: number = Date.now
             throw invalid(`entry ${n}: a moved DID must name the old one in alsoKnownAs`);
         }
       }
-      // Witnesses (spec: DID Witnesses): which list must witness this entry.
       let need = prev.witness;
       if (first) need = next.witness;
       else if ("witness" in p && !active(prev.witness)) need = next.witness;
@@ -321,7 +290,7 @@ export function verifyLog(log: unknown, witness: unknown, now: number = Date.now
   }
   if (needs.length > 0) {
     const ids = new Map(versions.map((v, i) => [v.versionId, i]));
-    const signed = new Map<string, number>(); // witness → the last entry it signed
+    const signed = new Map<string, number>();
     for (const item of Array.isArray(witness) ? witness : []) {
       if (!isMap(item)) continue;
       const at = ids.get(item.versionId as string);
@@ -350,8 +319,7 @@ export function verifyLog(log: unknown, witness: unknown, now: number = Date.now
   return { versions, bad, scid };
 }
 
-/** The public keys (multikeys) a DID document lists under a relationship (V0.2's `relKeys`); Multikey only. */
-export function relKeys(state: unknown, rel = "assertionMethod"): Set<string> {
+function relKeys(state: unknown, rel = "assertionMethod"): Set<string> {
   const out = new Set<string>();
   if (!isMap(state)) return out;
   const vms = Array.isArray(state.verificationMethod) ? state.verificationMethod : [];
@@ -370,13 +338,7 @@ export function keysOf(versions: readonly Version[], rel = "assertionMethod"): S
   return !last || last.params.deactivated ? new Set() : relKeys(last.state, rel);
 }
 
-/**
- * Whether a log is this identity's (V0.2's `bound`): its first entry is signed
- * by the inception key, which is its one update key, and the DID's path is
- * u/<the identity number's first 16 digits>. The inception key is the one the
- * identity number comes from, so it is found from the number alone.
- */
-export function bound(versions: readonly Version[], oldId: string): boolean {
+function bound(versions: readonly Version[], oldId: string): boolean {
   const first = versions[0];
   if (!first || !isId(oldId)) return false;
   const mk0 = first.params.updateKeys[0];
@@ -389,7 +351,6 @@ export function bound(versions: readonly Version[], oldId: string): boolean {
   }
 }
 
-/** When pre-rotation was armed: the first version that promises a next key; Infinity when never. */
 const armedAt = (versions: readonly Version[]): number => versions.find((v) => v.params.nextKeyHashes.length > 0)?.time ?? Infinity;
 
 /** A log V0.2 kept for a person, with whatever witness proofs it kept for it. */
@@ -405,7 +366,7 @@ export interface Candidate {
   readonly signedBy?: string;
 }
 
-export interface Canonical {
+interface Canonical {
   readonly did: string;
   readonly scid: string;
   readonly versions: Version[];

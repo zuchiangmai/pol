@@ -1,9 +1,3 @@
-// The small parts 大使馆's pages are made of: its icons, a person's sigil and
-// the city's mark, a section's head and card, the field edited in place, and
-// the few lines of words every section says the same way (how someone came
-// in, their offices, a proposal's title, a line of the city's log, a key's
-// state). Each is given props and nothing else; the words come with `t`.
-
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import {
@@ -22,8 +16,7 @@ import type { EmbassyCity, EmbassyMotion, LogEntry } from "../model.ts";
 import type { Names, T } from "./face.ts";
 import type { Resident } from "./lib/people.ts";
 
-/** What wraps an SVG so that it takes no room of its own (as V0.2's Raw did): the SVG still gets .sigil and the like. */
-export function Contents({ children }: { readonly children: ReactNode }): ReactNode {
+function Contents({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }
 
@@ -209,7 +202,6 @@ export const Face = ({ id, size = 32 }: { readonly id: string; readonly size?: n
   </Contents>
 );
 
-/** The city's logo a coordinator gave it (a small picture the card checked), else its sigil. */
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 export function CityMark({ c, size = 36 }: { readonly c: Pick<EmbassyCity, "id" | "logo">; readonly size?: number }): ReactNode {
   return (
@@ -282,37 +274,24 @@ export const InviteButton = ({ t, onClick }: { readonly t: T; readonly onClick: 
   </button>
 );
 
-/* pol: what waits for a coordinator's review, one name everywhere in the embassy */
 export const toReview = (t: T): string => t("待审核", { $ctx: "入城申请：等协调者审核的" });
 
 export const when = (at: number | undefined): string => (at ? fmt.date(at) : "");
-export const hostOf = (u: string): string => {
-  try {
-    return new URL(u).host;
-  } catch {
-    return u;
-  }
-};
 /** The start of a DID, in fours: what a person's account reads as. */
 export const acct = (id: string): string => id.slice(0, 16).replace(/(.{4})(?=.)/g, "$1 ");
-export const DAYMS = 864e5;
-/* Days since someone came in (0 for today) */
+const DAYMS = 864e5;
 export const daysSince = (at: number, now = Date.now()): number => Math.max(0, Math.floor((now - at) / DAYMS));
-/* Days since someone came in, said: 「今天」 for today, never 0 天 */
 export const sinceText = (t: T, at: number, now = Date.now()): string => {
   const n = daysSince(at, now);
   return n ? t("{n} 天", { n }) : t("今天");
 };
-/* Days left (a part of a day counts as one) */
 export const daysLeft = (until: number, now = Date.now()): number => Math.max(1, Math.ceil((until - now) / DAYMS));
 
-/* How someone came in, in one line; none for those the city had before its records say who let them in */
 export function viaLine(t: T, names: Names, p: Pick<Resident, "via">): string {
   if (p.via.kind === "found") return "";
   if (p.via.kind === "link") return t("经 {who} 的邀请链接", { who: names.of(p.via.by) });
   return t("{who} 准入", { who: names.of(p.via.by) });
 }
-/* A person's offices in the city: coordinator, curator, inviter */
 export const roles = (t: T, p: Pick<Resident, "role" | "curator" | "inviter">): string[] => [
   ...(p.role === "coord" ? [t("协调者")] : []),
   ...(p.curator ? [t("策展人")] : []),
@@ -330,17 +309,14 @@ export const RoleTags = ({ t, p }: { readonly t: T; readonly p: Resident }): Rea
 export const viaTag = (t: T, k: string): string =>
   k === "link" ? t("链接", { $ctx: "居民怎么进来的：凭邀请链接" }) : t("申请", { $ctx: "居民怎么进来的：申请以后被准入" });
 
-/* A proposal's title: to appoint or to dismiss a coordinator */
 export const motionTitle = (t: T, names: Names, m: Pick<EmbassyMotion, "who" | "on">): string =>
   m.on
     ? t("任命 {who} 为协调者", { who: names.of(m.who) })
     : t("{who} 卸任协调者", { who: names.of(m.who), $ctx: "议案的标题：让这位协调者卸任" });
 
-/* ---------- A line of the city's log ---------- */
 export function logText(t: T, names: Names, e: LogEntry): string {
   const who = names.of(e.who ?? "");
   switch (e.type) {
-    /* pol: says which of the name and the description the change was to (LogEntry.fields) */
     case "polis/edit": {
       const name = e.fields?.includes("name");
       const about = e.fields?.includes("about");
@@ -356,12 +332,10 @@ export function logText(t: T, names: Names, e: LogEntry): string {
           e.what ?? ""
         ] ||
         (e.what ?? "");
-      /* pol: an empty key goes back to the host's own (svc-kit.ts) */
       return e.on === false
         ? t("{what} 改用主机的密钥", { what, $ctx: "城志：协调者清掉了本城自己的密钥，改用主机运营者配置的那把" })
         : t("更换 {what} 密钥", { what });
     }
-    /* pol: an invitation admits one person, so its line has no count */
     case "polis/invite":
       return t("创建邀请链接");
     case "polis/revoke":
@@ -370,22 +344,18 @@ export function logText(t: T, names: Names, e: LogEntry): string {
       return e.via === "link" ? t("经邀请链接入城") : t("准入 {who}", { who });
     case "polis/join":
       return t("申请入城");
-    /* pol: how joins are admitted, on the city's card */
     case "pol/admit":
       return e.on
         ? t("改为申请后直接入城", { $ctx: "城志：协调者把入城方式改成申请的人马上成为居民" })
         : t("改为逐个审核入城申请", { $ctx: "城志：协调者把入城方式改成由协调者逐个审核" });
-    /* pol: a resident leaves on their own (specs/city.md rule 3) */
     case "polis/leave":
       return t("离开本城");
-    /* pol: an app that came with pol has no listing in the city, so no record here names it */
     case "polis/delist":
       if (!e.name) return e.on ? t("在本城下架一个应用") : t("在本城恢复上架一个应用");
       return e.on ? t("在本城下架「{name}」", { name: e.name }) : t("在本城恢复上架「{name}」", { name: e.name });
     case "polis/default":
       if (!e.name) return e.on ? t("将一个应用设为本城的默认安装") : t("取消一个应用的默认安装");
       return e.on ? t("将「{name}」设为本城的默认安装", { name: e.name }) : t("取消「{name}」的默认安装", { name: e.name });
-    /* A vote that agreed, or joined someone else's proposal, is e.approve (city.ts logOf) */
     case "polis/coord":
       return e.approve
         ? e.on
@@ -404,14 +374,12 @@ export function logText(t: T, names: Names, e: LogEntry): string {
       return e.on ? t("任命 {who} 为策展人", { who }) : t("让 {who} 卸任策展人", { who, $ctx: "城志：签名的协调者让这个人不再当策展人" });
     case "polis/inviter":
       return e.on ? t("任命 {who} 为邀请人", { who }) : t("让 {who} 卸任邀请人", { who, $ctx: "城志：签名的协调者让这个人不再当邀请人" });
-    /* pol: 策展's word for a rejection is 驳回 */
     case "polis/review":
       return e.on ? t("通过「{title}」", { title: e.title || t("未命名") }) : t("驳回「{title}」", { title: e.title || t("未命名") });
     default:
       return e.type;
   }
 }
-/* pol: no 档案馆 or 友城 filter (nothing the log reads falls under them); 应用 is what 本城的应用 signs; the keys' filter has the name of their section */
 export const KINDS = (t: T): readonly (readonly [string, string])[] => [
   ["", t("全部")],
   ["gate", t("入城", { $ctx: "城志的类别：申请、准入" })],
@@ -423,7 +391,6 @@ export const KINDS = (t: T): readonly (readonly [string, string])[] => [
   ["server", t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })],
 ];
 
-/* ---------- The city's keys & host services ---------- */
 /** The city's keyed services, by key kind: the provider's name, and what the key does for the city. */
 export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> => ({
   deepseek: [
@@ -508,7 +475,6 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string, stri
     }),
   ],
 ];
-/* A key's state as a mark: on the keys' card and in the overview's 待处理 */
 export const keyMark = (t: T, state: string): string =>
   ({
     ok: t("可用", { $ctx: "API 密钥的状态：检测过，能用" }),
@@ -518,7 +484,6 @@ export const keyMark = (t: T, state: string): string =>
     unreachable: t("检测失败", { $ctx: "API 密钥的状态：这一次没能连上服务商检测" }),
     unknown: t("未检测", { $ctx: "API 密钥的状态：还没有检测过" }),
   })[state] ?? "";
-/* A key that cannot be used, in one line: the city, the provider */
 export function keyLine(t: T, city: string, kind: string, state: string): string {
   const name = ({ deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter" } as Readonly<Record<string, string>>)[kind] ?? kind;
   if (state === "empty")
@@ -531,10 +496,8 @@ export function keyLine(t: T, city: string, kind: string, state: string): string
   return "";
 }
 
-/** What saving a field answers: true when kept, a sentence when not. */
 type Saved = Promise<boolean | string | undefined>;
 
-/** Whether a field edited in place holds no text: one emptied by deleting may keep the line break the browser left. */
 const blank = (n: HTMLElement): boolean => /^\n*$/.test(n.textContent ?? "");
 
 /**
@@ -599,8 +562,6 @@ export function Editable({
       delete n.dataset.flag;
     }, 1400);
   };
-  /* One save for each value: the pause and leaving the field both commit; a commit while a save is on its way only
-     notes that it came, and runs once the save is done if the text is no longer the one just saved or tried. */
   const commit = async (): Promise<void> => {
     clearTimeout(m.current.timer);
     const n = ref.current;

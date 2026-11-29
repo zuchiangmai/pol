@@ -1,4 +1,3 @@
-/* OCR 的主线程客户端：消息变成 Promise，进度回调，worker 出错或崩溃时都以 OcrError 失败。 */
 import { describe, expect, it } from "vitest";
 import { createOcrClient, OcrError, type OcrWorkerLike } from "../src/client/ocr-client.ts";
 import type { OcrEvent, OcrRequest } from "../src/client/ocr-protocol.ts";

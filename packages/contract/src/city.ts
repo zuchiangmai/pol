@@ -1,6 +1,3 @@
-// The city as the device works it out (packages/device city.ts; specs/city.md): what an app may know of where it
-// runs, how it asks for the city again, and the pure readers of the city's card and governance chain.
-
 import {
   type CityState,
   Governance,

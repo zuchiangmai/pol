@@ -65,7 +65,7 @@ function parse(data: string): LiveEvent | undefined {
     }
     return event;
   } catch {
-    return undefined; // an event this software cannot read is skipped; events are hints
+    return undefined;
   }
 }
 
@@ -101,7 +101,6 @@ export async function* liveEvents(
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(buffer[nl] === "\r" && buffer[nl + 1] === "\n" ? nl + 2 : nl + 1);
         if (line === "") {
-          // a blank line ends an event (HTML, server-sent events)
           if (data.length > 0) {
             const event = parse(data.join("\n"));
             if (event) yield event;
@@ -110,7 +109,6 @@ export async function* liveEvents(
         } else if (line.startsWith("data:")) {
           data.push(line.slice(line[5] === " " ? 6 : 5));
         }
-        // comment lines (":") and other fields are ignored
         nl = buffer.search(/\r\n|\r|\n/);
       }
     }

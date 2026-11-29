@@ -1,10 +1,7 @@
-// How the timeline is drawn from a draft: which tracks share a lane, and where
-// each piece of sound, mute and join falls in episode time. Pure functions.
-
-import { clipLength, clipStarts, cutPoints, episodeTimeOf } from "../edit.ts";
+import { clipLength, clipStarts, cutPoints } from "../edit.ts";
 import type { Asset, EpisodeDraft } from "../model.ts";
 
-export const LANE_COLORS = ["#2e6fa6", "#c8643c", "#7a5aa6", "#3e7b3b", "#946c08", "#1f5f8b"] as const;
+const LANE_COLORS = ["#2e6fa6", "#c8643c", "#7a5aa6", "#3e7b3b", "#946c08", "#1f5f8b"] as const;
 
 export interface Lane {
   readonly key: string;
@@ -40,12 +37,10 @@ export function lanesOf(draft: EpisodeDraft): Lane[] {
   }));
 }
 
-export interface Piece {
+interface Piece {
   readonly asset: Asset;
-  /** Episode time the piece starts and ends at. */
   readonly fromMs: number;
   readonly toMs: number;
-  /** The asset's own time at the start of the piece. */
   readonly assetMs: number;
 }
 
@@ -97,12 +92,6 @@ export function timelineLength(draft: EpisodeDraft): number {
   let voice = 0;
   for (const c of draft.clips) voice += clipLength(c);
   return Math.max(voice, ...draft.music.map((m) => m.atMs + m.toMs - m.fromMs));
-}
-
-/** A chapter's episode time, for chapters whose moment is still in the episode. */
-export function chapterAt(draft: EpisodeDraft, chapterId: string): number | undefined {
-  const c = draft.chapters.find((x) => x.id === chapterId);
-  return c ? episodeTimeOf(draft.clips, c.session, c.atMs) : undefined;
 }
 
 /**

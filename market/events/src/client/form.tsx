@@ -1,8 +1,3 @@
-/* 新建（new.tsx）、编辑（edit.tsx）活动共用的那张表（spec #350 的 B1、B2），照原型排：最宽 980，左边 330 的方形封面，右边一张表；窄的时候封面在上。
-   右边从上往下：所属城、日历范围两颗药丸（编辑时只写值，pol: plain read-only values），大字的名称（只有它在页面上直接打，最多两行高），开始、结束两行（各一个日期框、一个钟点框）和右边的时区，
-   再往下是照 Luma 排的一行行（行高不随内容变）：地点（点开一个浮层，见 Place）、介绍（点开一张纸）、标签（一个框，回车变成小块，见 Tags），再往下由用的人放（议程、活动选项、按钮）。
-   表上的时间照时区写成墙上时间（「年-月-日T时:分」），提交时才换成时刻；改了开始，结束跟着挪同样多。只能挑现在以后：月历上今天以前的日子点不了、
-   挑今天时钟点单子不列已经过了的；打的早于现在、结束早于开始的标红、写原因，交不了（编辑页原来的时间没动就照留着）。时区列全部，能搜（src/ui 的 ZonePicker） */
 import { type CityHold, type CitySpace, spaceConflict } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Combobox, type ComboboxItem } from "@pol/ui-kit/combobox";
@@ -34,7 +29,6 @@ export interface Draft {
   readonly tags: readonly string[];
 }
 
-/* 一场现在的样子写成表 */
 export const draftOf = (e: {
   readonly title: string;
   readonly about: string;
@@ -69,7 +63,6 @@ export function draftRange(d: Draft): { readonly start: number; readonly end: nu
   return { start: zoned(d.start, d.tz), end: d.end ? zoned(d.end, d.tz) : null };
 }
 
-/* 结束早于（或等于）开始：标红、按钮按不了 */
 export const endBad = (d: Draft): boolean => {
   if (d.allDay) {
     const sDay = d.start.split("T")[0] ?? "";
@@ -79,7 +72,6 @@ export const endBad = (d: Draft): boolean => {
   return !!d.end && !(zoned(d.end, d.tz) > zoned(d.start, d.tz));
 };
 
-/* 新挑的时间早于现在（到分钟）：开始、结束哪个是。was 是编辑前的样子，原来的时刻没动就不算（过去的活动照样能改别的） */
 export function pastOf(d: Draft, was?: Draft): { start: boolean; end: boolean } {
   if (d.allDay) {
     const today = inputValue(Date.now(), d.tz).split("T")[0] ?? "";
@@ -96,7 +88,6 @@ export function pastOf(d: Draft, was?: Draft): { start: boolean; end: boolean } 
   return { start: start < now && moved("start"), end: end < now && moved("end") };
 }
 
-/* 时间哪里不对，给一句原因；没有就是空的 */
 export function whenWhy(t: T, d: Draft, was?: Draft): string {
   const past = pastOf(d, was);
   if (past.start) return t("开始时间不能早于现在");
@@ -105,7 +96,6 @@ export function whenWhy(t: T, d: Draft, was?: Draft): string {
   return "";
 }
 
-/* 表上的东西能不能交：名称、地点要写，开始要有，结束要晚于开始（不写就是不定），新挑的时间不早于现在。不能交给回一句原因 */
 export function checkDraft(
   t: T,
   d: Draft,
@@ -122,10 +112,6 @@ export function checkDraft(
   return { title, place, start, end, tz: d.tz };
 }
 
-/* 顶上两颗药丸：所属城、日历范围。所属城只写值；setScope 不给日历范围只写值。
-   pol: a value that cannot be changed is shown as plain text, with no 「不能改」 note on each (QA 2026-11-19).
-   pol: every event on a city's site is that city's, so the city is never chosen; before the city is known its pill is left out.
-   日历范围的单子里每一种底下一句灰的，写谁看得到（lib/ev.ts 的 SCOPE_HINTS） */
 export function Pills({
   t,
   city,
@@ -171,9 +157,6 @@ export function Pills({
   );
 }
 
-/* 地点、标签的提示从哪来：list 是知道的活动，me 是我，city 是选的城 */
-/* pol: ask is where place suggestions come from (V0.2 asked its server's /geo; here the model's places). The city keeps
-   no list of its usual places yet (V0.2's polis/places): `common` is empty */
 type Ask = (q: string, lang: string) => Promise<readonly { readonly label: string; readonly place: string }[]>;
 export interface Hints {
   readonly recent: readonly string[];
@@ -189,7 +172,6 @@ export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?
   const ofCity = city ? list.filter((e) => e.polis === city.id) : [];
   const spaces = city?.spaces ?? [];
   return {
-    /* 最近使用：我建的、我主办的，新建的在前，同一个地方（placeKey）只列一次 */
     recent: uniq(mine.map((e) => e.place)).slice(0, 5),
     common: spaces.map((s) => s.name),
     past: ofCity.length ? placeCounts(ofCity).map((x) => x.name) : [],
@@ -199,7 +181,6 @@ export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?
   };
 }
 
-/* 去掉空的、同一个地方（placeKey）只留先见到的那一种写法 */
 export function uniq(list: readonly string[], skip: readonly string[] = []): string[] {
   const seen = new Set(skip.map(placeKey));
   const out: string[] = [];
@@ -212,7 +193,6 @@ export function uniq(list: readonly string[], skip: readonly string[] = []): str
   return out;
 }
 
-/* 名称、时间、地点、介绍、标签。hints 见 hintsOf；was 是编辑前的样子（新建没有） */
 export function Fields({
   t,
   d,
@@ -230,18 +210,15 @@ export function Fields({
 }): ReactNode {
   const lang = localeNow();
   const [sDay = "", sTime = ""] = d.start.split("T");
-  /* 没写结束（以前建的不定结束的）：先当开始后两小时，改哪一半就用哪一半 */
   const endBase = d.end || (Number.isFinite(zoned(d.start, d.tz)) ? inputValue(zoned(d.start, d.tz) + 2 * 3600e3, d.tz) : d.start);
   const [eDay = "", eTime = ""] = d.end.split("T");
   const [bDay = "", bTime = ""] = endBase.split("T");
-  /* 改了开始：结束跟着挪同样多，时长不变 */
   const start = (v: string): void => {
     const a = zoned(d.start, d.tz),
       b = zoned(v, d.tz),
       e = d.end ? zoned(d.end, d.tz) : Number.NaN;
     set({ start: v, ...(Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(e) ? { end: inputValue(e + b - a, d.tz) } : {}) });
   };
-  /* 只能挑现在以后：今天（按活动的时区）以前的日子点不了，挑今天时钟点从现在列起；结束不早于开始那天、那一刻 */
   const [today = "", nowHm = ""] = inputValue(Date.now(), d.tz).split("T");
   const endDay = eDay || bDay;
   // biome-ignore lint/complexity/useMathMinMax: two days written YYYY-MM-DD, compared as text; Math.max would make them NaN
@@ -340,14 +317,9 @@ export function Fields({
   );
 }
 
-/* 打的是一个网址：线上的活动，地点就是链接（和 lib/ev.js 的 mapLinks 同一个认法） */
 const ONLINE = /^[a-z][\w+.-]*:\/\//i;
-/* 停手多久才去问服务器（毫秒） */
 const ASK_WAIT = 300;
 
-/* 地点：一行写现在的地点（网址写成链接），点开一个贴着这一行的浮层，顶上一个框，打的字就是地点（最多 200 字）。
-   框空着时列最近使用、本城常用地点；打字时先列本地对得上的（最近使用、本城常用、本城办过的），再列服务器给的提示（/geo，server/geo.py 去问 Photon），
-   停手 ASK_WAIT 才问、只问自己的服务器；打的是网址就只有一项「线上链接」，不去问。存进 place 的只是一句字，没有坐标 */
 function Place({
   t,
   value,
@@ -494,7 +466,6 @@ function Place({
   );
 }
 
-/* 介绍：一行写前两行（多的省略），空着写灰的「添加介绍」；点开一张纸，里面一个定高、能滚的框（最多 4000 字），数着字，按完成收起 */
 function About({ t, value, set }: { readonly t: T; readonly value: string; readonly set: (about: string) => void }): ReactNode {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -531,7 +502,6 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
   );
 }
 
-/* 标签：一个框（src/ui 的 TagInput），回车、逗号把打的字变成一块，打字时列本城用过的；最多 3 个、每个最多 20 字（lib/ev.js 的 cleanTags 同一条规矩） */
 function Tags({
   t,
   tags,
@@ -559,7 +529,6 @@ function Tags({
   );
 }
 
-/* 左边封面、右边一张表；窄的时候上下排 */
 export function Layout({ cover, children }: { readonly cover: ReactNode; readonly children: ReactNode }): ReactNode {
   return (
     <div className="ev-form">

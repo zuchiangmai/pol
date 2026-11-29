@@ -1,16 +1,3 @@
-// V0.2's signed records, read and verified by V0.2's own rules (sibian-os
-// ARCHITECTURE.md "System shape"), so that a record V0.2 accepted is accepted here and
-// a record V0.2 refused is refused here. test/fixtures/v02-vectors.json is
-// V0.2's test/vectors.json, copied as it is.
-//
-//   a record   { e, s }       version 2: s is Ed25519 over JCS(e), base64url
-//              { e, proof }   version 3: W3C Data Integrity, eddsa-jcs-2022
-//   e          { v, type, by, key, deps, links, body, at }
-//   its id     SHA-256 of JCS(e), 64 lowercase hex digits
-//
-// An identity number is the id of the identity's inception record, which has
-// one canonical form, so it follows from the key alone.
-
 import {
   base58Decode,
   base58Encode,
@@ -70,8 +57,6 @@ const ED25519_PREFIX = "did:key:z";
 
 export const isId = (text: unknown): text is string => typeof text === "string" && HEX64.test(text);
 
-// ------------------------------------------------------------------- JCS
-
 /**
  * RFC 8785 as V0.2 writes it (src/lib/sign.js `jcs`): keys in UTF-16 code
  * unit order, which is what sort() does; numbers and strings as
@@ -104,8 +89,6 @@ export function identityOf(key: string): string {
   return fingerprint({ v: 2, type: INCEPTION, by: null, key, deps: [], links: [], body: {}, at: 0 });
 }
 
-// ------------------------------------------------------------------ keys
-
 /** The 32 bytes of an Ed25519 did:key, or undefined when it is not one (src/lib/did.js `keyBytes`). */
 export function keyBytes(key: unknown): Uint8Array | undefined {
   if (typeof key !== "string" || !key.startsWith(ED25519_PREFIX) || key.length - ED25519_PREFIX.length > B58_MAX) return undefined;
@@ -118,9 +101,6 @@ export function keyBytes(key: unknown): Uint8Array | undefined {
 
 export const didKeyOf = (publicKey: Uint8Array): string => `did:key:z${base58Encode(concat(Uint8Array.of(0xed, 0x01), publicKey))}`;
 
-// --------------------------------------------------------------- reading
-
-/** Nested deeper than `max` (arrays and objects count; the outermost is 1)? Walks no further than max + 1. */
 function deeper(value: unknown, max: number): boolean {
   const todo: [unknown, number][] = [[value, 1]];
   while (todo.length > 0) {
@@ -159,12 +139,10 @@ export function authorProof(rec: Rec): Proof | undefined {
   return undefined;
 }
 
-/** The bytes a version 3 proof signs: SHA-256 of the proof's configuration, then of the entry, both in JCS. */
 function diBytes(config: unknown, entry: unknown): Uint8Array {
   return concat(sha256(utf8(jcs(config))), sha256(utf8(jcs(entry))));
 }
 
-/** Whether the signature verifies under the entry's key (src/lib/sign.js `opened`). */
 function opened(rec: Rec): boolean {
   const pub = keyBytes(rec.e.key);
   if (!pub) return false;
@@ -267,8 +245,6 @@ export function read(raw: string): Signed | Exclude<Verdict, "ok"> {
   const author = rec.e.type === INCEPTION ? (canonicalInception(rec.e) ? id : null) : rec.e.by;
   return { id, raw, rec, author, ownKey: author !== null && identityOf(rec.e.key) === author };
 }
-
-// --------------------------------------------------------------- signing
 
 /** Signs a version 2 record, as V0.2 signs an inception or a statement made in person (src/lib/record.js `make2`). */
 export async function signV2(signer: Signer, entry: Entry): Promise<Rec> {

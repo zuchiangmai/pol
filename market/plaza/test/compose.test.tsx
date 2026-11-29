@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Full composition test for 广场 under the `page` profile in a SES compartment
-// with zero network connectivity: installs, renders `/plaza`, and tears down on
-// uninstall.
 
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";

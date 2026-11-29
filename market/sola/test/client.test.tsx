@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Social Layer's interface plugin on dsh's registry (client/index.ts): it
-// comes up once the app hands its model, registers the app's page under its
-// name in `main` and its parts in the places 活动, 策展 and 大使馆 leave, says
-// what an action throws in the person's words (here English), and goes, its
-// entries with it, when the app unloads. What it does on the page's side
-// (apply): an event is read whole from Social Layer before it is taken in,
-// and what was read of Social Layer is kept a while.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -42,7 +34,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A model as Social Layer hands it over, kept in memory, saying what it was asked. */
 function modelOf() {
   const asked: unknown[][] = [];
   const note =
@@ -83,7 +74,6 @@ function modelOf() {
   return { model, asked };
 }
 
-/** The page's layer, the app handing `m` through the door, and the plugin. */
 async function up(m: SolaModel) {
   await applyLanguages(["en"]);
   root = new Context();
@@ -92,7 +82,6 @@ async function up(m: SolaModel) {
   await root.plugin(locale);
   frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("sola")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("sola", m) }, "sola"));
@@ -124,7 +113,6 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   expect(root?.slots.entriesOfSlot("main").some((entry) => entry.options.key === "sola")).toBe(false);
 });
 
-/** A registry that takes the places other apps' pages leave (their views declare them; here stand-ins do). */
 interface AnyPlace {
   register(options: object, component: unknown): () => void;
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
@@ -145,7 +133,6 @@ test("its parts go into the places 活动, 策展 and 大使馆 leave, draw ther
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
-  // A page that leaves all seven places, as those apps' views leave them.
   slots.register(
     {
       name: "main",
@@ -211,7 +198,6 @@ test("what was read of Social Layer is kept a while: a group once, an event and 
   await face.month("77", "2026-10-25", "2026-12-07", []);
   await face.month("77", "2026-10-25", "2026-12-07", []);
   expect(count("start_date=2026-10-25")).toBe(1);
-  // A group that could not be read is asked again.
   expect(await face.group("404")).toBeNull();
   expect(await face.group("404")).toBeNull();
   expect(count("/groups/404")).toBe(2);

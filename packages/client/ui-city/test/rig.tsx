@@ -1,8 +1,3 @@
-// What the city's tests share: a model over a made-up device (state.ts with a
-// CityEnv whose parts a test changes), the words the parts are given, and
-// the props each part is drawn with, as dsh would hand them, from the
-// model's sources.
-
 import { cell } from "@pol/app-kit";
 import type { SyncStatus } from "@pol/device";
 import { domain } from "@pol/locale/words";

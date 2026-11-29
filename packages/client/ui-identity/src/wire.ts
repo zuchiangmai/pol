@@ -49,14 +49,11 @@ export function lendRecoveryKey(
   });
 }
 
-export interface Wiring {
+interface Wiring {
   readonly city: string;
   readonly directory: string;
-  /** The resolver keys are checked with, read when a check is made. */
   readonly resolver: () => DidResolver;
-  /** Keeps the keys in this origin's key store (keys.ts). */
   readonly save: (held: Held) => Promise<void>;
-  /** Refreshes the person model once the upgraded identity's keys are saved. */
   readonly readKeys?: () => Promise<void>;
 }
 

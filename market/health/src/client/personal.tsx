@@ -1,7 +1,3 @@
-/* 个人资料（用户 2026-11-18 定；界面照用户给的参考：「更多」里一张「个人资料」摘要卡，点「编辑」进「个人档案」，一行一项，点一行从底下弹出纸来改）。
-   - 性别、出生年月存在本机（profile.ts）；种族只在 seca 自助检测页问，不放这里（用户 2026-11-18）；
-   - 身高、体重不单独存：显示库里最新的一条（仪器测的、手动记的都算，新测的自然盖过旧的）；在这里改就是手动记一条新的。 */
-
 import { domain, fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -28,7 +24,6 @@ export const ethnicityLabel = (e: Ethnicity): string =>
   })[e];
 
 const sexLabel = (g: Profile["gender"]) => (g === "Male" ? t("男") : g === "Female" ? t("女") : null);
-/** 「1990年7月」这样的写法，跟着界面语言 */
 const birthLabel = (b: string) =>
   new Intl.DateTimeFormat(locale(), { year: "numeric", month: "long", timeZone: "UTC" }).format(
     Date.UTC(Number(b.slice(0, 4)), Number(b.slice(5, 7)) - 1, 1),
@@ -36,12 +31,10 @@ const birthLabel = (b: string) =>
 
 interface Facts {
   p: Profile;
-  /** 最新的身高（cm）、体重（kg）；没有记录是 null */
   height: number | null;
   weight: number | null;
 }
 
-/** 读个人资料和最新的身高、体重。库打不开时身高体重空着 */
 function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
   const [f, setF] = useState<Facts | null>(null);
   const load = useCallback(async () => {
@@ -57,14 +50,11 @@ function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
           return typeof v === "number" ? v : null;
         };
         const h = num(HEIGHT);
-        /* 目录里身高的单位是米 */
         height = h === null ? null : Math.round(h * 1000) / 10;
         const w = num(WEIGHT);
         weight = w === null ? null : Math.round(w * 10) / 10;
       }
-    } catch {
-      /* 库打不开：只显示性别、出生年月 */
-    }
+    } catch {}
     setF({ p, height, weight });
   }, [deps]);
   useEffect(() => {
@@ -106,13 +96,11 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   const [num, setNum] = useState("");
   const [err, setErr] = useState<string | undefined>();
   const thisYear = new Date(deps.now()).getFullYear();
-  /* 纸挂在健康这一格里：健康的样式（按钮排两列、下拉框）只在 .health 里有效 */
   const host = useSheetHost();
 
   const edit = (k: Field) => {
     setErr(undefined);
     setNum("");
-    /* 打开出生年月：有就按存着的，没有就清空（上次选了没保存的不留着） */
     setYear(k === "birth" && f?.p.birth ? f.p.birth.slice(0, 4) : "");
     setMonth(k === "birth" && f?.p.birth ? String(Number(f.p.birth.slice(5, 7))) : "");
     setOpen(k);
@@ -129,7 +117,6 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
       setErr(t("保存失败，请检查填写的内容"));
     }
   };
-  /* 身高、体重：手动记一条新的 */
   const saveMeasure = async (metric: string, unit: string, min: number, max: number) => {
     const v = Number(num);
     if (!num.trim() || !Number.isFinite(v) || v < min || v > max) return setErr(t("保存失败，请检查填写的内容"));
@@ -138,9 +125,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
       const r = await deps.db.rpc.enterManual({
         entries: [{ metric, value: v, unit, at: { ms: now, tz_min: -new Date(now).getTimezoneOffset() } }],
       });
-      /* 库拒收了：没存进去，不能当成存好了关掉（和记录页一样） */
       if (Object.keys(r.rejected).length) return setErr(t("保存失败，请检查填写的内容"));
-      /* 首页的最近值也跟着更新 */
       changed();
       await done();
     } catch {
@@ -149,7 +134,6 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   };
 
   const unset = <span className="h-unset">{t("未设置")}</span>;
-  /** 选了还没到的月份 */
   const future = (y: string, m: string) => {
     const d = new Date(deps.now());
     return Number(y) > d.getFullYear() || (Number(y) === d.getFullYear() && Number(m) > d.getMonth() + 1);

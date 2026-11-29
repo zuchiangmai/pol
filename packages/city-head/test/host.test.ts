@@ -1,7 +1,3 @@
-// city-head through the loader: the dev profile with a built page, the city's card signed and changed by the city,
-// and what the endpoints answer each time (zumind 0173). Unloaded, the endpoints go; a page that cannot be read
-// fails the row as it loads, and the rest of the host stays up.
-
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -22,7 +18,6 @@ const PAGE = `<!doctype html>
   <body><main id="app"></main></body>
 </html>
 `;
-/** A 1×1 PNG. */
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 let dir = "";
@@ -38,7 +33,6 @@ function freePort(): Promise<number> {
   });
 }
 
-/** The test's own directory, as the head row's config names it: in place of "<dir>", the directory made for the test. */
 const BUILT = "<dir>/index.html";
 
 async function start(head: { page?: string; noindex?: boolean }, page: string | undefined = PAGE): Promise<void> {
@@ -78,7 +72,6 @@ afterEach(async () => {
 const page = (path = "/") => fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } });
 const text = async (res: Response | Promise<Response>) => (await res).text();
 
-/** The city signs its card again, as it does for a coordinator's pol/card. */
 async function card(body: Record<string, string | boolean>): Promise<void> {
   expect(await host?.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, body)).toBe("ok");
 }
@@ -96,7 +89,6 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(html).toContain('<link rel="canonical" href="https://city.test/">');
   expect(html).toContain('"@type":"WebSite","name":"测试城","url":"https://city.test/"');
   expect(html).not.toContain('name="description"');
-  // The scripts and the icon as built.
   expect(html).toContain('<script type="module" crossorigin src="/assets/index-AbCdEf12.js"></script>');
   expect(html).toContain('<link rel="icon" href="/icon-192.png" />');
 
@@ -110,7 +102,6 @@ test("the page's head is the city's card, and follows the card at the next reque
     "User-agent: *\nAllow: /\n\nSitemap: https://city.test/sitemap.xml\n",
   );
 
-  // Off the public list: off search engines.
   await card({ name: "Zu & Co", about: "A city <here>.", listed: false });
   const hidden = await page();
   expect(hidden.headers.get("x-robots-tag")).toBe("noindex");
@@ -120,7 +111,6 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(await sitemap.text()).not.toContain("<url>");
   expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe("User-agent: *\nAllow: /\n");
 
-  // Another page of the app: its own address, no canonical link, no JSON-LD.
   const other = await text(page("/@logan?x=1"));
   expect(other).toContain('<meta property="og:url" content="https://city.test/@logan">');
   expect(other).not.toContain("canonical");
@@ -142,11 +132,9 @@ test("the card's logo is a picture at an address og:image gives, kept for good u
   expect(Buffer.from(await res.arrayBuffer()).toString("base64")).toBe(PNG);
   const etag = res.headers.get("etag") ?? "";
   expect((await fetch(at, { headers: { "if-none-match": etag } })).status).toBe(304);
-  // An address without the version, or with another, is asked again each time.
   expect((await fetch(`${origin}/.well-known/pol-head/logo`)).headers.get("cache-control")).toBe("no-cache");
 });
 
-/** The start of a PNG `w` by `h` (its signature and IHDR): what the head reads of a logo to know its shape. */
 function pngOf(w: number, h: number): string {
   const bytes = new Uint8Array(33);
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -158,7 +146,6 @@ function pngOf(w: number, h: number): string {
 test("a square PNG logo is the page's icon on every page, and follows the card; WebP, another shape or 1x1 is not", async () => {
   await start({ page: BUILT });
   const iconOf = async (path: string): Promise<string> => /<link rel="icon"[^>]*>/.exec(await text(page(path)))?.[0] ?? "";
-  // The 1x1 PNG of the test above is too small to be an icon (zumind 0180).
   for (const logo of [
     `data:image/png;base64,${PNG}`,
     `data:image/webp;base64,${pngOf(192, 192)}`,
@@ -172,11 +159,9 @@ test("a square PNG logo is the page's icon on every page, and follows the card; 
   const image = /<meta property="og:image" content="https:\/\/city\.test([^"]+)">/.exec(home)?.[1] ?? "";
   expect(image).toMatch(/^\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}$/);
   for (const path of ["/", "/@logan", "/health"]) expect(await iconOf(path)).toBe(`<link rel="icon" href="${image}" type="image/png" />`);
-  // The address the icon gives is the picture, kept for good.
   const res = await fetch(`${origin}${image}`);
   expect(res.headers.get("content-type")).toBe("image/png");
   expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-  // Another logo, another address; the logo taken off, the built page's icon again.
   await card({ name: "测试城", logo: `data:image/png;base64,${pngOf(96, 96)}` });
   const next = await iconOf("/");
   expect(next).toMatch(/^<link rel="icon" href="\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}" type="image\/png" \/>$/);

@@ -1,5 +1,3 @@
-// The city's card as every reader reads it (city.ts cardOf), and what a coordinator's word may ask of it (cardChange).
-
 import { expect, test } from "vitest";
 import { cardChange, cardOf } from "../src/city.ts";
 
@@ -13,7 +11,6 @@ test("a card is read only with a name; each other field only as a card takes it"
     listed: false,
     asked: 5,
   });
-  // listed is false or absent; admit open or manual.
   expect(cardOf({ name: "polis", listed: true, admit: "all" })).toEqual({ name: "polis" });
 });
 

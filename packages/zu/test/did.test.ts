@@ -45,14 +45,11 @@ describe("vectors/did.json: which keys count, and when", () => {
   }
 });
 
-// ------------------------------------------------------------ the resolver
-
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const replaced = v.history[0];
 const T1 = "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw";
 const T2 = "z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT";
 
-/** A fake network: answers by URL, counts requests. */
 function network(routes: Record<string, unknown | number | Error>) {
   const calls: string[] = [];
   const fetch = (async (input: RequestInfo | URL) => {
@@ -70,7 +67,6 @@ function network(routes: Record<string, unknown | number | Error>) {
 describe("DidResolver", () => {
   test("did:zu: reads the audit log from the directory, and caches it", async () => {
     const net = network({ [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: replaced.log });
-    // vectors/did.json's logs are unsigned samples of the log's shape, so their signatures are not checked here
     const r = new DidResolver({ fetch: net.fetch, checkLogs: false });
     expect(await r.isKeyOf(ALICE, T2, 0)).toBe(true);
     expect(await r.isKeyOf(ALICE, T1, 1794268800000)).toBe(true);
@@ -83,10 +79,10 @@ describe("DidResolver", () => {
     const routes: Record<string, unknown> = { [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: [replaced.log[0]] };
     const net = network(routes);
     const r = new DidResolver({ fetch: net.fetch, now: () => now, refreshMs: 10_000, checkLogs: false });
-    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(false); // not added yet
-    routes[`https://plc.zuzalu.ink/${ALICE}/log/audit`] = replaced.log; // a new device's key is added
+    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(false);
+    routes[`https://plc.zuzalu.ink/${ALICE}/log/audit`] = replaced.log;
     now = 5_000;
-    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(false); // too soon to ask again
+    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(false);
     now = 10_000;
     expect(await r.isKeyOf(ALICE, T2, 0)).toBe(true);
     expect(net.calls).toHaveLength(2);
@@ -151,8 +147,6 @@ describe("DidResolver", () => {
   });
 });
 
-// ------------------------------------------------------------ services (zumind 0117, 0157)
-
 describe("services: where a city's host is", () => {
   const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
   const op = (services: unknown, prev: string | null = null) => ({
@@ -196,7 +190,6 @@ describe("services: where a city's host is", () => {
     expect(gone.identity.services).toEqual({});
     expect(cityHost(gone.identity)).toBeUndefined();
     expect(cityHost({ services: { pol: { type: "host", endpoint: "https://h.example" } } })).toBeUndefined();
-    // Entries that are not a service with a type and an endpoint are left out.
     expect(keyHistory(CITY, [entry(op({ a: "x", b: { type: 1 }, c: null }), "c1", "2026-11-01T00:00:00Z")]).identity.services).toEqual({});
   });
 
@@ -225,7 +218,6 @@ describe("services: where a city's host is", () => {
 test("a fetch passed in as it is is called as a plain function, as a browser's own fetch must be", async () => {
   const ALICE_DID = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
   const log = v.history[0]?.log as AuditEntry[];
-  // A browser's fetch throws "Illegal invocation" when called with any `this` but the window (here: undefined or globalThis).
   const strict = async function (this: unknown, input: RequestInfo | URL): Promise<Response> {
     if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
     return String(input).endsWith("/log/audit") ? Response.json(log) : new Response("{}", { status: 404 });

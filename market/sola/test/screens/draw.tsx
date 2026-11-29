@@ -1,11 +1,3 @@
-// Draws Social Layer's page and parts as their registrations would, over the
-// made-up data of data.ts: the standard kit, the plugin's face with the
-// model's sources made up and its actions noting what they were asked,
-// Social Layer's public interface read through a fetch answered from the same
-// data, and `t` for Social Layer's words. For the screens and the parts'
-// tests; they pin the words to the source (zh-Hans), TZ to UTC and the clock
-// to NOW.
-
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";

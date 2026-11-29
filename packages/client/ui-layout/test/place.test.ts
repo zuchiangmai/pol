@@ -1,7 +1,3 @@
-// Local-first foreign-city resolution (`shownCity`): a city already kept on this device with a known host returns
-// immediately without waiting on slow or dead networks, while background directory resolution updates storage and
-// notifies `onMoved` only when the city genuinely migrated to a new host.
-
 import type { KeptCity } from "@pol/contract/places";
 import { didOfGenesis, operationCid, randomRotationSecret, rotationKey, signOperation } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -53,7 +49,6 @@ test("kept foreign city opens immediately in 0 ms on a blackholed network (by DI
     },
   ]);
 
-  // Network hangs forever (simulating weak Wi-Fi / captive portal before 4 s timeout).
   const hangingFetch: typeof fetch = () => new Promise<Response>(() => {});
 
   const startDid = performance.now();
@@ -137,7 +132,6 @@ test("kept foreign city refreshes in background and invokes onMoved after updati
     onMoved: (fresh) => moved.push(fresh),
   });
 
-  // Boot receives the kept host immediately before the directory answers.
   expect(immediate?.host).toBe("https://old-shan.example");
   expect(moved).toEqual([]);
 
@@ -151,7 +145,6 @@ test("kept foreign city refreshes in background and invokes onMoved after updati
     prefix: `/${did}`,
   });
 
-  // Storage was updated before `onMoved`, so a subsequent boot uses the new host immediately without looping.
   const stored = JSON.parse(storage.data.get(KEY) ?? "[]") as KeptCity[];
   expect(stored[0]?.host).toBe("https://new-shan.example");
   expect(stored[0]?.name).toBe("新山城");

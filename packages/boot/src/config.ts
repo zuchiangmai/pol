@@ -1,7 +1,3 @@
-// A plugin's `Config`, in the form Cordis validates (Standard Schema v1).
-// Imports nothing from the loader, so device plugins can use it in the browser.
-// A wrong value fails the plugin as it loads; an unknown field is wrong too.
-
 import type { Component } from "cordis";
 
 export type Schema<T> = NonNullable<Component.Base<T>["Config"]>;
@@ -85,7 +81,6 @@ export const field = {
     };
   },
 
-  /** The field may be left out; then the plugin sees `undefined`. */
   optional<T>(read: Field<T>): Field<T | undefined> {
     return (value) => (value === undefined ? undefined : read(value));
   },

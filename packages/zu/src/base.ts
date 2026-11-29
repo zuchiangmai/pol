@@ -1,10 +1,3 @@
-// The three string encodings Zu uses, each strict: one string for one byte
-// sequence, so that strings can be compared for equality.
-//
-// - base32, lowercase, no padding (RFC 4648 section 6): CID strings
-// - base58btc: multikey public keys
-// - base64, plain alphabet, padding optional on input (RFC 4648 section 4): `$bytes` in JSON
-
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 
 export function base32Encode(bytes: Uint8Array): string {
@@ -39,8 +32,6 @@ export function base32Decode(text: string): Uint8Array {
     }
     buffer &= (1 << bits) - 1;
   }
-  // Leftover bits must be zero and fewer than 5; otherwise two strings would
-  // decode to the same bytes.
   if (bits >= 5 || buffer !== 0) throw new Error("non-canonical base32");
   return Uint8Array.from(out);
 }

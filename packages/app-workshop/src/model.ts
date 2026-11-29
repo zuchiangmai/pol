@@ -1,16 +1,9 @@
-// What the workshop's two sides share (packages/ui/README.md): the object
-// layer (index.ts, workshop.ts) hands the page this model as the service
-// model.workshop, and the interface plugin (client/) draws it. Types only,
-// and the few constants both sides hold an app to; neither side imports the
-// other's code.
-
 import type { Source } from "@pol/app-kit";
 import type { AppStatus, Shipped } from "@pol/apps";
 import type { Listing } from "@pol/contract/market";
 
 declare module "cordis" {
   interface Context {
-    /** 工坊's model, provided by the workshop's row itself (index.ts): a core plugin, it runs with its real ctx. */
     "model.workshop": WorkshopModel;
   }
 }
@@ -86,15 +79,10 @@ export interface Device {
 
 /** What happens when an uninstalled app's deep link is opened on demand. */
 export type LinkOpen =
-  /** Installed and mounted on this device: the layout switches to the app's own page. */
   | { readonly status: "installed" }
-  /** A resident's listing that asks to sign records as the person: shown in place for a one-tap open. */
   | { readonly status: "confirm"; readonly listing: Listing }
-  /** The city has not loaded a required host service the app needs. */
   | { readonly status: "blocked"; readonly listing: Listing; readonly missingServices: readonly string[] }
-  /** The catalogue of shipped apps could not be reached offline. */
   | { readonly status: "unreachable" }
-  /** No such app is in the workshop. */
   | { readonly status: "missing" };
 
 export interface WorkshopModel {

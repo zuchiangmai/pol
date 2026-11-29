@@ -1,15 +1,3 @@
-// Unified Personal Pod table driver engine (`@pol/pod` `tables.ts`).
-//
-// Gives apps one database-like table interface across all three Pod reaches:
-// - `public`: backed by signed Zu records in `ctx.store`, incrementally updating
-//   a materialized `PodRangeTable` per single changed `(by, type, key)` path on
-//   `store/batch` (never re-folding the whole slice on edit or removal).
-// - `self`: backed by `cr-sqlite`-style `CausalRow` (`cl` + per-column versions)
-//   encrypted inside a dedicated `me/box` slot (`pod.table:<type>`) and synced
-//   across the person's devices via the first-city anchor.
-// - `device`: backed by Pod-attached `ctx.data` (`personal` space), isolated by
-//   city for compartment apps and indexed in memory for fast range queries.
-
 import { keepSame } from "@pol/app-kit";
 import { grantedList, grantOf } from "@pol/boot/grant";
 import { isCompartmentApp, scopePodQuery } from "@pol/contract/pod";
@@ -212,8 +200,6 @@ export class PodTableEngine {
     }
   }
 
-  // ---- Public table (`ctx.store` current winners + incremental `store/batch`)
-
   private getPublicTable(spec: PodTableSpec, city: string, indexes: Readonly<Record<string, PodIndexDef>>): ManagedTable {
     const id = `public::${city}::${spec.type}`;
     const existing = this.tables.get(id);
@@ -297,7 +283,6 @@ export class PodTableEngine {
       const since = window?.since;
       const until = window?.until;
       const wKey = `${since ?? ""}|${until ?? ""}`;
-      // Skip if the unbounded set or this exact window was already requested.
       if (wantedWindows.has("|") || wantedWindows.has(wKey)) return;
       wantedWindows.add(wKey);
       syncingCount++;
@@ -356,8 +341,6 @@ export class PodTableEngine {
     this.tables.set(id, table);
     return table;
   }
-
-  // ---- Device table (`ctx.data` in `personal` space, city-isolated)
 
   private getDeviceTable(spec: PodTableSpec, callerScope: string, indexes: Readonly<Record<string, PodIndexDef>>): ManagedTable {
     const city = this.activeCityOf();
@@ -430,8 +413,6 @@ export class PodTableEngine {
     this.tables.set(id, table);
     return table;
   }
-
-  // ---- Self table (`me/box` encrypted CLSet CRDT across devices)
 
   private readonly selfStates = new Map<string, Record<string, CausalRow>>();
   private readonly selfProjectors = new Map<string, (state: Readonly<Record<string, CausalRow>>) => void>();
@@ -653,8 +634,6 @@ export class PodTableEngine {
     this.selfSealing.set(queueKey, run);
   }
 
-  // ---- Unified `AppPod` Operations
-
   private resolveTable(callerCtx: Context, spec: PodTableSpec, queryTo?: string): ManagedTable | undefined {
     const caller = this.callerName(callerCtx);
     this.assertNotHealthOrMe(spec, caller);
@@ -728,7 +707,6 @@ export class PodTableEngine {
       const dataSvc = callerCtx.get("data");
       if (!dataSvc) throw new PodTableError("device data service is not available");
       await dataSvc.write(spec.type, input.key, input.body);
-      // Synchronously update any live materialized device table in this scope so reads right after `put` see it immediately.
       const scopeOwner = isCompartmentApp(caller) ? (caller as string) : "kernel";
       const city = this.activeCityOf();
       const id = `device::${scopeOwner}::${city}::${spec.type}`;
@@ -752,7 +730,6 @@ export class PodTableEngine {
       return;
     }
 
-    // `reach === "self"`
     if (!this.checkDataGrant(callerCtx, spec.type, "write")) {
       throw new PodTableError(`${caller ?? "caller"} may not write ${spec.type}`);
     }
@@ -813,7 +790,6 @@ export class PodTableEngine {
       return;
     }
 
-    // `reach === "self"`
     if (!this.checkDataGrant(callerCtx, spec.type, "write")) {
       throw new PodTableError(`${caller ?? "caller"} may not write ${spec.type}`);
     }

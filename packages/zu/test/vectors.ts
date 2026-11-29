@@ -1,4 +1,3 @@
-// Loads the shared test vectors in /vectors, which other implementations of Zu can use as well.
 import { readdirSync, readFileSync } from "node:fs";
 
 const dir = new URL("../../../vectors/", import.meta.url);

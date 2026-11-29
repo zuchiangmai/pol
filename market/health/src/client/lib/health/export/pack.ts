@@ -1,24 +1,13 @@
-/* 导出包（需求 7、开发指导 M1 第 10 步，格式见待定 P9）。只用 WebCrypto，流式：不把整个库读进内存。
-     明文流 = 带长度的分帧（db.sqlite 明文库、blobs/<sha256>、manifest.json）：
-              0x01 u16be(名字长) 名字(UTF-8) ‖ 若干 0x02 u32be(长度≤1 MiB) 数据 ‖ 0x03（这个文件结束）…… 最后 0x00（流结束）。
-              不用 zip：fflate 的流式解包靠扫描 PK\\x07\\x08 判断条目结束，数据里恰好有这四个字节（备份里的原始文件可能就是 zip、PDF）就会悄悄截断；分帧里没有任何靠扫描的东西
-     key    = PBKDF2-SHA256(密码 UTF-8, salt 16 字节, iter 次) -> AES-256-GCM
-     文件   = 头一行 JSON {"fmt":"zu-health-export","v":1,"kdf":"PBKDF2-SHA256","iter":600000,"salt":b64,"prefix":b64,"chunk":4194304} + "\n"
-              然后每块：u32be(密文长度) ‖ AES-GCM(iv = prefix(8 字节) ‖ u32be(序号), aad = SHA-256(头一行的字节，不含换行) ‖ u32be(序号) ‖ u8(是否最后一块), 明文块)
-   序号进 iv 和 aad，「最后一块」进 aad：调换、重复、截掉最后一块、在后面接东西，都会认证失败。
-   明文块恒为 chunk 字节，最后一块 1..chunk 字节（整个明文为空时是 0 字节的一块），所以截断一定会被发现。
-   读的一方先看有没有下一个字节来决定「是不是最后一块」，再解密一次；错密码、被改的头、被改的块都只报 auth。 */
-export const PACK_FORMAT = "zu-health-export";
-/** 2026-11-18 以前写的备份用旧名字（品牌改成 ZU），照样认得，不然用户手上的旧备份就还原不了 */
+const PACK_FORMAT = "zu-health-export";
 const LEGACY_FORMATS: readonly string[] = ["sibian-health-export"];
-export const DEFAULT_ITER = 600_000;
-export const DEFAULT_CHUNK = 4 * 1024 * 1024;
+const DEFAULT_ITER = 600_000;
+const DEFAULT_CHUNK = 4 * 1024 * 1024;
 const MAX_ITER = 10_000_000;
 const MAX_CHUNK = 64 * 1024 * 1024;
 const MAX_HEADER = 4096;
 const TAG = 16;
 
-export type PackErrorCode = "format" | "auth" | "truncated" | "container";
+type PackErrorCode = "format" | "auth" | "truncated" | "container";
 export class PackError extends Error {
   code: PackErrorCode;
   constructor(code: PackErrorCode) {
@@ -29,14 +18,12 @@ export class PackError extends Error {
 }
 
 type Bytes = Uint8Array;
-// pol: TypeScript 7 tells an ArrayBuffer from a SharedArrayBuffer behind a Uint8Array, and WebCrypto takes only the first.
 const bs = (u: Uint8Array): BufferSource => u as unknown as BufferSource;
 type Source<T> = Iterable<T> | AsyncIterable<T>;
 
-export interface PackEntry {
+interface PackEntry {
   name: string;
   data: Bytes | Source<Bytes>;
-  /** 已经压缩过的内容（原始文件）只存不压 */
   store?: boolean;
 }
 
@@ -50,10 +37,9 @@ export interface PackOptions {
   prefix?: Bytes;
 }
 
-export interface UnpackPiece {
+interface UnpackPiece {
   name: string;
   chunk: Bytes;
-  /** 这个文件的最后一块（chunk 可能为空） */
   final: boolean;
 }
 
@@ -96,8 +82,6 @@ async function aad(headerHash: Bytes, seq: number, last: boolean): Promise<Bytes
 }
 const ivOf = (prefix: Bytes, seq: number): Bytes => concat([prefix, u32(seq)]);
 
-/* ---------- 明文分帧流 ---------- */
-
 const T_END = 0;
 const T_FILE = 1;
 const T_DATA = 2;
@@ -122,7 +106,6 @@ async function* frameStream(entries: Source<PackEntry>): AsyncGenerator<Bytes> {
   yield Uint8Array.of(T_END);
 }
 
-/** 把任意切法的字节流切成每块 chunk 字节，最后一块 1..chunk（整个流为空时 0）。 */
 async function* rechunk(src: Source<Bytes>, chunk: number): AsyncGenerator<{ data: Bytes; last: boolean }> {
   let buf: Bytes[] = [];
   let len = 0;
@@ -183,8 +166,6 @@ export async function* packExport(entries: Source<PackEntry>, password: string, 
   }
 }
 
-/* ---------- 读 ---------- */
-
 class Reader {
   private it: AsyncIterator<Bytes>;
   private parts: Bytes[] = [];
@@ -225,7 +206,6 @@ class Reader {
     this.total -= n;
     return out;
   }
-  /** 恰好 n 字节；流在中间结束返回 null */
   async exact(n: number): Promise<Bytes | null> {
     while (this.total < n) if (!(await this.fill())) return null;
     return this.take(n);
@@ -234,7 +214,6 @@ class Reader {
     while (!this.total) if (!(await this.fill())) return true;
     return false;
   }
-  /** 读到换行为止（不含），最多 max 字节 */
   async line(max: number): Promise<Bytes | null> {
     for (;;) {
       let off = 0;
@@ -291,7 +270,6 @@ export async function* unpackExport(source: Source<Bytes>, password: string): As
   const headerHash = new Uint8Array(await crypto.subtle.digest("SHA-256", bs(headerBytes)));
   const key = await deriveKey(password, h.salt, h.iter);
 
-  /* 分帧解析：明文块的边界和帧的边界无关，所以按字节喂给一个小状态机 */
   const pieces: UnpackPiece[] = [];
   let buf: Bytes = new Uint8Array(0);
   let state: "type" | "nameLen" | "name" | "dataLen" | "data" | "end" = "type";
@@ -302,7 +280,7 @@ export async function* unpackExport(source: Source<Bytes>, password: string): As
     buf = buf.length ? concat([buf, plain]) : plain;
     for (;;) {
       if (ended) {
-        if (buf.length) throw new PackError("container"); /* 流结束帧后面不许有东西 */
+        if (buf.length) throw new PackError("container");
         return;
       }
       if (state === "data") {
@@ -361,7 +339,7 @@ export async function* unpackExport(source: Source<Bytes>, password: string): As
     const lenBytes = await r.exact(4);
     if (!lenBytes) throw new PackError("truncated");
     const len = new DataView(lenBytes.buffer, lenBytes.byteOffset, 4).getUint32(0);
-    if (len < TAG || len > h.chunk + TAG) throw new PackError("format"); /* 先看长度再分配，免得被头撑爆内存 */
+    if (len < TAG || len > h.chunk + TAG) throw new PackError("format");
     const ct = await r.exact(len);
     if (!ct) throw new PackError("truncated");
     const last = await r.atEnd();
@@ -379,7 +357,7 @@ export async function* unpackExport(source: Source<Bytes>, password: string): As
     }
     seq++;
     feed(plain);
-    if (last && !ended) throw new PackError("container"); /* 最后一块认证过了，但帧没有以「流结束」收尾 */
+    if (last && !ended) throw new PackError("container");
     while (pieces.length) yield pieces.shift() as UnpackPiece;
     if (last) break;
   }

@@ -1,10 +1,3 @@
-// The file a person keeps their records in (README.md "The file"): JSON a
-// person can open, holding for each record the exact DRISL bytes of its
-// signed header and of its body, base64. The bytes are what was signed and
-// hashed, so a record read back from the file has the same CID and checks
-// the same way. Reading a file only takes it apart; checking and keeping are
-// the store's work (index.ts).
-
 import {
   base64Decode,
   base64Encode,
@@ -95,7 +88,6 @@ export function readArchive(text: string): { readonly records: Incoming[]; reado
   return { records, unreadable };
 }
 
-/** One entry of a file: the record, or why it is not one. */
 function readEntry(entry: unknown, named: string): Omit<Incoming, "index"> | string {
   if (!isObject(entry) || typeof entry.header !== "string") return "这一项不是一条记录。";
   let bytes: Uint8Array;
@@ -107,7 +99,6 @@ function readEntry(entry: unknown, named: string): Omit<Incoming, "index"> | str
   const header = decodeHeader(bytes);
   if (typeof header === "string") return "不是一条记录的头。";
   const cid = Cid.of(DRISL, bytes).toString();
-  // A record's CID is the hash of its header's canonical encoding: bytes that decode but are not that encoding are not the record.
   if (cid !== recordCid(header).toString()) return "头的编码不是规范的编码。";
   if (named !== "" && named !== cid) return "写着的指纹和内容对不上。";
   if (entry.body === undefined) return { cid, header, body: undefined };

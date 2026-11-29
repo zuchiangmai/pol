@@ -1,15 +1,13 @@
 import { qrFigure } from "@pol/contract/view";
 import { sheetText } from "../recovery.ts";
 
-export interface SheetInput {
+interface SheetInput {
   readonly city: string;
   readonly site: string;
-  /** What the person is called here: their handle, else their name. */
   readonly name: string | null;
   readonly did: string;
   readonly key: string;
   readonly date: Date;
-  /** The sheet's words, in the person's language. */
   readonly words: {
     readonly title: string;
     readonly account: string;

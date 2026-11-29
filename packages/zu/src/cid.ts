@@ -1,10 +1,3 @@
-// DASL CIDs, the only content identifiers Zu allows (specs/data-model.md,
-// "Link and CID Formats"; https://dasl.ing/cid.html).
-//
-//   version 0x01 | codec 0x71 (DRISL) or 0x55 (raw) | sha-256 0x12 | size 0x20 | 32-byte digest
-//
-// 36 bytes in binary; "b" + lowercase base32 without padding as a string.
-
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base32Decode, base32Encode } from "./base.ts";
 import { compareBytes, equalBytes } from "./bytes.ts";

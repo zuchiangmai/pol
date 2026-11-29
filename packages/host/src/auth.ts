@@ -1,5 +1,3 @@
-// Who is asking: the authentication statement of specs/auth.md, checked by the host.
-
 import { checkStatement, NonceStore, originOf, readAuthorization } from "@pol/zu";
 import { problem } from "./respond.ts";
 

@@ -1,13 +1,3 @@
-/* 档案馆「添加素材」的纸（#489，spec #488「添加素材」）：一次放入多张图片、多份文件、一长串网址和文字，去处手动选。
-   - 顶上「添加至」是必选的下拉：我能添加的活动和专题（模型的 dests）；从活动页、专题页点进来的已经选好。没选就按「添加」，下拉描红、写一句，不签任何记录。
-   - 拖入、选择多个文件；粘贴或输入网址、文字（回车加入；粘贴带网址的直接加入）。怎么拆、去重、去跟踪参数在 lib/intake.ts。
-   - 托盘：一句清点；图片一格一格；文件、链接、文字一行一条，标题能改；链接一放进来就取卡片（同时最多三条），取到前写「读取中」；
-     去处里已有同一个网址的单独一组「档案馆已有」，换去处时重算；去处不收的文件那一行写原因，不算进件数。
-   - 「分享者」对这一批生效（#515）：默认是我自己，可以挑去处那座城的居民，或者直接写一个名字（sharer.tsx）。
-   - 「不公开」对这一批生效。「添加 N 件」逐件签名（界面插件的 add，再到模型的 addItem），过程中写「正在添加 3 / 19」，没成的列出来能重试；完成后「查看」「继续添加」。
-   - AI 整理（#491）的三样（busy、tr、ask）有就画；链接一条一行，不叠（#497）；开关和整理放在 footer 那一格，拿得到托盘、能改托盘（Tray.update）。
-   Esc、点关闭就丢掉托盘，不用确认。纸在手机宽度上整屏（archive.css 的 .aa-sheet） */
-
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
@@ -48,44 +38,32 @@ import {
 } from "./lib/intake.ts";
 import { type Person, type Sharer, SharerPick } from "./sharer.tsx";
 
-/* 一个去处（模型的 dests）：files 是收不收 PDF、PPTX */
-export type Dest = ArcDest;
-/* 纸要用到的那几样 */
+type Dest = ArcDest;
 export type AddApi = {
-  /* 能添加的去处：从活动页、专题页点进来的那一个（keep）也在里面 */
   readonly dests: (keep: string) => readonly Dest[];
-  /* 去处里已有的链接 */
   readonly have: (chanId: string) => readonly string[];
   readonly card: (url: string) => Promise<Card | null>;
   readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, sharer: Sharer) => Promise<unknown>;
-  /* 分享者：我是谁（默认的分享者）、挑得到谁（去处那座城的居民）、一位分享者叫什么 */
   readonly me: string;
   readonly people: (chanId: string) => readonly Person[];
   readonly sharerName: (s: Sharer) => string;
-  /* 图片的预览：本机的地址，关掉纸时收回 */
   readonly preview: (f: File) => string;
   readonly unpreview: (url: string) => void;
 };
-/* 交给 footer 的托盘：现在的每一件（已经按去处算过 dup、skip）、不公开没有、去处，和改托盘的办法（fn 拿到现在的托盘，给回新的） */
 export type Tray = {
   readonly items: IntakeItem[];
   readonly priv: boolean;
   readonly dest: string;
   readonly update: (fn: (items: IntakeItem[]) => IntakeItem[]) => void;
 };
-export type AddSheetProps = {
+type AddSheetProps = {
   readonly api: AddApi;
-  /* 从活动页、专题页点进来的去处 */
   readonly dest?: string;
-  /* 从活动公开页或活动管理页原地拉起：去处固定为当前活动，全部添加成功后直接收起纸并回到页面 */
   readonly locked?: boolean;
   readonly onClose: () => void;
   readonly onAdded?: (added: number) => void;
-  /* 「查看」：去那一场、那个专题 */
   readonly onSee: (dest: string) => void;
-  /* 托盘一开始就有的几件（测试里塞整理的结果用） */
   readonly initial?: IntakeItem[];
-  /* 底边「不公开」后面多放的东西（#491 的「AI 整理」开关） */
   readonly footer?: (tray: Tray) => ReactNode;
   readonly t: T;
 };
@@ -95,7 +73,6 @@ type Run = { done: number; total: number; added: number; failed: Fail[]; busy: b
 const CARDS_AT_ONCE = 3;
 const ACCEPT = "image/*,.pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-/* 去处不收、格式不对的原因 */
 const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
   v === "dest"
     ? d?.kind === "event"
@@ -108,7 +85,6 @@ const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
         : v === "size"
           ? t("文件过大，上限为 50 MB")
           : "";
-/* 托盘里一组的小标题 */
 const groupName = (k: GroupKey, t: T): string =>
   ({
     ask: t("需要处理", { $ctx: "添加素材：托盘里一组的标题" }),
@@ -118,7 +94,6 @@ const groupName = (k: GroupKey, t: T): string =>
     text: t("文字", { $ctx: "添加素材：托盘里一组的标题" }),
     dup: t("档案馆已有", { $ctx: "添加素材：托盘里一组的标题" }),
   })[k];
-/* 下拉里活动的那一行灰字：几月几号（按活动的时区） */
 const dayOf = (at: number, tz?: string): string => {
   try {
     return fmt.dateTime(at, { month: "short", day: "numeric", ...(tz ? { timeZone: tz } : {}) });
@@ -126,7 +101,6 @@ const dayOf = (at: number, tz?: string): string => {
     return fmt.dateTime(at, { month: "short", day: "numeric" });
   }
 };
-/* 文件那一行的灰字：格式和大小 */
 const fileLine = (f?: File): string => {
   if (!f) return "";
   const ext = (f.name.match(/\.([^.]+)$/)?.[1] || "").toUpperCase();
@@ -151,15 +125,11 @@ export function AddSheet({
   const [dest, setDest] = useState(preset);
   const [warn, setWarn] = useState(false);
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
-  /* What is typed in the box and not yet taken into the tray; 「添加」 takes it too */
   const [draft, setDraft] = useState("");
   const [priv, setPriv] = useState(false);
   const [sharer, setSharer] = useState<Sharer>({ by: api.me });
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
-  /* 关掉时托盘里还有没添加的：先问一句（docs/agents/ui.md：取消、丢掉这类先确认）。
-     就在纸的底边问，不再叠一张 src/ui/alert-dialog：那张纸和这张纸各带一份 Radix 的焦点陷阱，互相不认得，
-     关的时候两边来回抢焦点，桌面上抛「调用栈溢出」（#494 审后的端到端测试抓到的） */
   const [quit, setQuit] = useState(false);
   const seq = useRef(0);
   const newId = useCallback(() => `t${seq.current++}`, []);
@@ -170,14 +140,12 @@ export function AddSheet({
   const options = useMemo(() => api.dests(preset), [api, preset]);
   const people = useMemo(() => api.people(dest), [api, dest]);
   const target = options.find((o) => o.id === dest) || null;
-  /* 按去处算：哪些已有、哪些不收（没选去处时先不说去处不收） */
   const ctx = { files: target ? target.files : null, have: dest ? api.have(dest) : [] };
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   const items = refit(raw, ctx);
   const update = useCallback((fn: (xs: IntakeItem[]) => IntakeItem[]) => setRaw((xs) => fn(refit(xs, ctxRef.current))), []);
 
-  /* 链接的卡片：放进来就取，同时最多三条；取到了换标题（人没改过的）、补网站名和预览图 */
   const asked = useRef(new Set<string>());
   const active = useRef(0);
   const alive = useRef(true);
@@ -197,7 +165,6 @@ export function AddSheet({
         });
     }
   }, [raw, api, update]);
-  /* 图片的预览是本机的地址：关掉纸时收回 */
   const previews = useRef<string[]>([]);
   const unpreviewRef = useRef(api.unpreview);
   unpreviewRef.current = api.unpreview;
@@ -227,7 +194,6 @@ export function AddSheet({
     take(e.currentTarget.value);
     setDraft("");
   };
-  /* 粘贴：带文件的（截图）放进托盘；带网址的整段直接加入，不落在框里 */
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = e.clipboardData?.files;
     if (files?.length) {
@@ -268,9 +234,7 @@ export function AddSheet({
     (title: string): void =>
       setRaw((xs) => retitle(xs, id, title));
 
-  /* 添加：逐件签名，过程中写到第几件；没成的列出来能重试（list 是重试的那几件） */
   const start = async (list?: IntakeItem[]): Promise<void> => {
-    /* Text still in the box goes into the tray first, as Enter would put it, and is added with the rest */
     let tray = items;
     if (!list && draft.trim()) {
       const next = addPaste(raw, draft, newId);
@@ -327,7 +291,6 @@ export function AddSheet({
     !busy && c.ask ? t("{n} 条需要填写标题", { n: c.ask }) : "",
   ].filter(Boolean);
   const empty = !raw.length;
-  /* How many 「添加」 adds: the tray, and what the typed text would put into it */
   const typed = draft.trim()
     ? refit(
         addPaste(raw, draft, () => ""),
@@ -337,7 +300,6 @@ export function AddSheet({
   const count = typed ? addable(typed).length : c.add;
   const done = !!run && !run.busy;
 
-  /* 一行：缩略图或种类的记号、能改的标题、译的一句、灰字（网站名、格式大小、读取中、整理中、原因），右边移除 */
   const row = (it: IntakeItem, still = false): ReactNode => {
     const Icon = it.kind === "link" ? LinkIcon : it.kind === "file" ? FileText : it.kind === "text" ? Type : ImageIcon;
     const why = whyNot(verdict(it, ctx.files), target, t);
@@ -395,7 +357,6 @@ export function AddSheet({
     </section>
   ));
 
-  /* 托盘里还有能添加、没添加的（放进来没添加、添加到一半）：关掉先问；空的、只剩档案馆已有和不收的、都添加完的直接关 */
   const left = done ? 0 : count;
   const close = (): void => (left ? setQuit(true) : onClose());
   const foot = done ? null : quit ? (
@@ -419,8 +380,6 @@ export function AddSheet({
       </span>
     </div>
   ) : (
-    /* 「不公开」 is a switch, off by default: what is added is public unless it is on. It is there with an empty tray too,
-       so it can be turned on before anything goes in, and AI 整理 then sends nothing */
     <div className="aa-foot">
       <span className="aa-opt" title={t("仅本人和协调者可见")}>
         <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
@@ -437,7 +396,6 @@ export function AddSheet({
   );
 
   return (
-    /* 托盘里有东西时，点纸外面不收：一碰就丢掉一整批太容易误触。Esc、关闭按钮先问一句再丢 */
     <Sheet
       open
       onOpenChange={(on) => (on ? null : close())}
@@ -589,7 +547,6 @@ export function AddSheet({
   );
 }
 
-/* 能改的标题：一行起，字多了往下长，不截断；回车、点别处算改好（并进托盘时去掉两头的空白） */
 function TitleBox({
   value,
   ask,

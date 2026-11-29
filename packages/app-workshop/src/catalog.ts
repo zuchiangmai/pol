@@ -1,8 +1,3 @@
-// The apps that came with pol, as the page serves them (market/dist): its
-// catalogue, and each app's code, whose manifest is read from the code itself,
-// as 出品 reads it (0135). And the city services a bundle can do without, read
-// once from its code (0136).
-
 import { appId, audienceOf, codeCid, type Listing, manifestOf, optionalOf } from "@pol/contract/market";
 import { POL } from "./model.ts";
 

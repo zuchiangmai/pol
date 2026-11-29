@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// What the person does reaches the app through TreeView, as it did through the
-// kernel's DOM renderer these tests ran against too until it was deleted.
-// Events are dispatched as a browser sends them (they bubble), which React
-// needs.
 
 import { v } from "@pol/contract/view";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -77,7 +72,6 @@ describe.each(RENDERERS)("$name", (renderer) => {
     });
     expect(typed).toHaveBeenLastCalledWith("ab");
 
-    // Pinyin on its way to 你: the app hears nothing until the composition ends, and then the text.
     typed.mockClear();
     await p.act(() => {
       field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -153,7 +147,6 @@ describe.each(RENDERERS)("$name", (renderer) => {
     await vi.waitFor(() =>
       expect(picked).toHaveBeenCalledWith({ name: "hello-1.0.0.js", size: 29, text: "(require) => ({ apply() {} })" }),
     );
-    // The same file picked again is a change too.
     expect(set).toEqual([""]);
   });
 

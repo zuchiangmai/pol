@@ -1,7 +1,3 @@
-/* pol: the packs LAN sync sends (the health repo's docs/lan-sync.md §6.5), ported from the desktop app's
-   health-core/src/merge.rs export_subset and export_part: a plain database holding some imports, or one part of a
-   large one, that mergeFrom takes like any backup. */
-
 import type { Db } from "./engine.ts";
 import { metaObj, plainSchema } from "./merge.ts";
 import { utf8Cmp } from "./sync.ts";
@@ -12,8 +8,7 @@ export interface Cursor {
   start_ms: number;
 }
 
-/** An import's span as the desktop reads it (write.rs span_of): metric id → [from, to], skipping anything malformed */
-export function spanOf(meta: string | null): Array<[number, number, number]> {
+function spanOf(meta: string | null): Array<[number, number, number]> {
   const span = metaObj(meta).span;
   const out: Array<[number, number, number]> = [];
   if (!span || typeof span !== "object" || Array.isArray(span)) return out;
@@ -87,7 +82,6 @@ export function exportPart(db: Db, uid: string, after: Cursor | null, maxRows: n
       db.exec("INSERT INTO plain.genotype SELECT * FROM main.genotype WHERE import_id = ?", [id]);
       db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
     }
-    /* (code, metric, from, to), in code order by bytes, as Rust sorts the tuples */
     const spans = (meta: string | null) => {
       const out: Array<[string, number, number, number]> = [];
       for (const [metric, from, to] of spanOf(meta)) {
@@ -107,7 +101,6 @@ export function exportPart(db: Db, uid: string, after: Cursor | null, maxRows: n
       }
       if (lo > to) continue;
       if (budget <= 0) {
-        /* the budget is spent: stop before the first metric that still has rows */
         if (first(db, `SELECT 1 AS v ${ROWS} LIMIT 1`, [metric, lo, to, id]) !== undefined) break;
         continue;
       }
@@ -120,7 +113,6 @@ export function exportPart(db: Db, uid: string, after: Cursor | null, maxRows: n
         if (budget <= 0) break;
       }
     }
-    /* a part that took the last rows exactly: is anything left after its cursor? */
     if (next) {
       const n: Cursor = next;
       const more = spans(imp.meta).some(([code, metric, from, to]) => {

@@ -1,10 +1,3 @@
-/* 活动公开页（/events/<一场>，spec #350 的 A3）：所有人看的。封面、标题、时间地点、报名那一块、关于、议程、主办与讲者、留下的（现场回看、素材）、
-   底下一行城、出现在哪里、同时发布于。主办在报名那一块看到「你是主办」、审核到哪了（同管理页顶上的状态，已结束的只写在标题上头）和去管理页的入口；新建、复制活动发布后落在这一页。
-   报名那一块底下是现场入口（Doors）：当天所有人一格「进入现场」（/live/<一场>，主办也是这一格，#460 起没有主持台）；录制入口只放在管理后台，公开页不摆；
-   结束以后「留下的」最上面是现场回看（events.live，现场应用画）。签到仍由主办做（#372），进现场不替人签到。
-   报名没通过的人看到「未通过」和主办写的原因（people 的 why），可以再次报名。
-   从外面收进来的一场（src）和本城自己建的一样在城里报名、拿门票、签到（负责人 2026-11-13，#456：报名不留在 Social Layer）；
-   主办一栏写那边的主办，页面底下一行留着去那边这一场的链接；能审的人代管，报名那一块底下多一行去管理和签到（Steward） */
 import { isStandIn } from "@pol/app-kit";
 import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
@@ -22,11 +15,9 @@ export function PublicPage(props: PageProps): ReactNode {
   const { t } = k;
   const p = phase(e, now);
   const city = cityOf(k, e);
-  /* pol: one its city closed before is not held: the pill says so, not a kicker of the clock (进行中, 已结束) */
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
   const long = [...e.title].length > 16 ? "long" : undefined;
-  /* 主办与讲者：主办名单上的每一位（同首页抽屉），再是议程上指了身份或写了名字的人（去重） */
   const hosts = e.hosts.length ? e.hosts : [e.host];
   const seen = new Set<string>(hosts);
   const speakers: { by?: string; who: string; title: string }[] = [];
@@ -36,7 +27,6 @@ export function PublicPage(props: PageProps): ReactNode {
     seen.add(key);
     speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
   }
-  // Each place in a wrapper with its own key: a list of children needs keys (React warned on every page).
   const placesOf = (names: readonly ("events.live" | "events.materials" | "events.poap")[]): (ReactNode | null)[] =>
     names.map((place) => {
       if (place === "events.live" && !e.live) return null;
@@ -62,7 +52,6 @@ export function PublicPage(props: PageProps): ReactNode {
       </h1>
       <WhenWhere k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
-      {/* 收进来的一场和本城自己建的一样在城里报名、拿门票、当天进现场（#456）；能审的人代管，多一行去管理和签到 */}
       <Join {...props} />
       {props.role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
       <Doors {...props} />
@@ -145,13 +134,10 @@ export function PublicPage(props: PageProps): ReactNode {
   );
 }
 
-/* 什么时候在公开页上看得到「进入现场」：仅当主办在活动设置里开启了现场功能，且在活动当天，主办、主持和来的人是同一格；
-   只有报名没通过的人不摆；默认关闭现场功能，未开启时不显示 */
 function liveDoor(e: Ev, m: string, status: string, mod: boolean): boolean {
   return !!e.live && m === "day" && (mod || status !== "rejected");
 }
 
-/* 报名那一块底下，现场入口：当天照 liveDoor 摆一格「进入现场」；录制入口只放在管理后台，公开页不显示 */
 function Doors({ k, e, m, role }: PageProps): ReactNode {
   const { t } = k;
   const status = e.people.get(k.me)?.status || "";
@@ -174,7 +160,6 @@ function Why({ t, e }: { readonly t: T; readonly e: Ev }): ReactNode {
   ) : null;
 }
 
-/* 报名那一块的头：报了几个人。计划人数只作参考：写出来让人自己判断，不写已满、剩几个 */
 function headOf(t: T, e: Ev): string {
   const n = e.going.size;
   return e.plan != null
@@ -184,16 +169,12 @@ function headOf(t: T, e: Ev): string {
       : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" });
 }
 
-/* 报名那一块：会前、当天都是报名（签到由主办做，#372）；之后盖了章的出示。主办看到「你是主办」、审核到哪了和去管理页。
-   首页右边的抽屉（drawer.tsx）给来的人摆的也是这一块 */
 export function Join({ k, e, m, run, role }: PageProps): ReactNode {
   const { t } = k;
-  /* pol: an event the city keeps from V0.2 is signed up for like any other (zumind 0165); only its host's tools wait */
-  if (m === "cancelled") return null; // 标题上头已经写着「已取消」，不再摆一块说同一件事
+  if (m === "cancelled") return null;
   if (k.closed !== undefined && (role === "host" || m !== "after" || unheld(e, k.closed))) return <Closed k={k} e={e} m={m} role={role} />;
   if (role === "host") {
     return (
-      /* 已结束的同上，标题上头写着，那一格不再写 */
       <Box head={t("你是发起人")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
         <Why t={t} e={e} />
         <a className="btn primary wide" href={`/events/${e.id}/manage`}>
@@ -210,7 +191,6 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
         </div>
       </Box>
     ) : null;
-  /* 我走到哪一步，折叠算好的：checked、going、pending、rejected，没关系的不在名单里 */
   const mine = e.people.get(k.me);
   const status = mine?.status || "";
   const head = headOf(t, e);
@@ -275,9 +255,6 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
   return <Box head={head}>{body}</Box>;
 }
 
-/* pol: the sign-up box in a closed city (zumind 0184): what stood there is gone, and a line says why. Hosts see their
-   event's state with no way to 管理; the others see the count, that they signed up when they did, and no 报名 or 取消报名.
-   A past event its city held looks as it was (the stamp shown, which writes nothing); one not held keeps this box */
 function Closed({ k, e, m, role }: Pick<PageProps, "k" | "e" | "m" | "role">): ReactNode {
   const { t } = k;
   if (role === "host")
@@ -300,7 +277,6 @@ function Closed({ k, e, m, role }: Pick<PageProps, "k" | "e" | "m" | "role">): R
   );
 }
 
-/* 加到日历：一个 .ics 文件，带着这一场的链接；页面不能下载时（嵌在别处）摆出来复制 */
 function saveIcs(k: PageProps["k"], e: Ev): void {
   const name = `${(e.title || k.t("本场活动"))
     .replace(/[\\/:*?"<>|]+/g, " ")
@@ -310,7 +286,6 @@ function saveIcs(k: PageProps["k"], e: Ev): void {
   if (dump) k.open({ kind: "dump", dump });
 }
 
-/* 收进来的一场归城管，能审的人代管（lib/ev.ts 的 partOf 是 steward，#456）：他照来的人报名、拿门票，这一行带他去管理页和签到页 */
 export function Steward({ k, e, m }: Pick<PageProps, "k" | "e" | "m">): ReactNode {
   const { t } = k;
   return (

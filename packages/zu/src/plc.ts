@@ -1,11 +1,3 @@
-// did:zu operations (specs/did-zu.md): did:plc v0.3.0 under another name and
-// directory. Building, signing and checking operations, deriving the DID from
-// the genesis operation, rendering the DID document, and checking an audit log
-// so that a directory's answer need not be taken on trust.
-//
-// Operations are encoded in DAG-CBOR. They hold only strings, lists, maps and
-// null, for which the DRISL encoder of drisl.ts writes the same bytes.
-
 import { p256 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -17,14 +9,12 @@ import { encode, type ValueMap } from "./drisl.ts";
 import { fromMultikey, toMultikey } from "./ed25519.ts";
 import { zuFragment } from "./zukey.ts";
 
-// ------------------------------------------------------------ did:key
-
 export type Curve = "p256" | "k256" | "ed25519";
 
 const PREFIX: Record<Curve, Uint8Array> = {
-  p256: Uint8Array.of(0x80, 0x24), // multicodec p256-pub 0x1200
-  k256: Uint8Array.of(0xe7, 0x01), // multicodec secp256k1-pub 0xe7
-  ed25519: Uint8Array.of(0xed, 0x01), // multicodec ed25519-pub 0xed
+  p256: Uint8Array.of(0x80, 0x24),
+  k256: Uint8Array.of(0xe7, 0x01),
+  ed25519: Uint8Array.of(0xed, 0x01),
 };
 
 /** A public key as did:key; P-256 and secp256k1 keys are written compressed (33 bytes). */
@@ -49,8 +39,6 @@ export function parseDidKey(didKey: string): { curve: Curve; publicKey: Uint8Arr
   throw new Error("did:key of a key type Zu does not know");
 }
 
-// -------------------------------------------------------- rotation keys
-
 /** A rotation key: signs operations that change a did:zu DID. P-256 or secp256k1. */
 export interface RotationKey {
   readonly didKey: string;
@@ -71,8 +59,6 @@ export function rotationKey(curve: "p256" | "k256", secretKey: Uint8Array): Rota
 export function randomRotationSecret(curve: "p256" | "k256"): Uint8Array {
   return ECDSA[curve].utils.randomSecretKey();
 }
-
-// ----------------------------------------------------------- operations
 
 export interface PlcOperation extends ValueMap {
   type: "plc_operation";
@@ -95,7 +81,6 @@ export type Operation = PlcOperation | PlcTombstone | ValueMap;
 /** The largest operation the directory accepts, encoded. */
 export const MAX_OPERATION_BYTES = 7500;
 
-/** Strict: no padding, URL-safe alphabet, unused bits zero (specs/did-zu.md). */
 function fromBase64url(text: string): Uint8Array | undefined {
   try {
     return base64urlDecode(text);
@@ -142,12 +127,10 @@ export function signerIndex(op: ValueMap, rotationKeys: readonly string[]): numb
     } catch {
       continue;
     }
-    if (key.curve === "ed25519") continue; // rotation keys are P-256 or secp256k1
+    if (key.curve === "ed25519") continue;
     try {
       if (ECDSA[key.curve].verify(sig, bytes, key.publicKey, { prehash: true, lowS: true, format: "compact" })) return index;
-    } catch {
-      // a malformed key or signature is not a match
-    }
+    } catch {}
   }
   return -1;
 }
@@ -171,8 +154,6 @@ export function normalizeOperation(op: ValueMap): PlcOperation | PlcTombstone {
   }
   return op as PlcOperation | PlcTombstone;
 }
-
-// ---------------------------------------------------- making identities
 
 export interface GenesisInput {
   /** Rotation keys in order of descending authority, as did:key. The first signs the genesis. */
@@ -251,8 +232,6 @@ export async function submitOperation(directory: string, did: string, op: ValueM
   if (!res.ok) throw new Error(`the directory refused the operation: ${res.status} ${await res.text()}`);
 }
 
-// ------------------------------------------------------- DID documents
-
 /** The DID document of a DID whose latest operation is `op` (specs/did-zu.md "Presentation as DID Document"). */
 export function renderDocument(did: string, op: PlcOperation): Record<string, unknown> {
   return {
@@ -268,8 +247,6 @@ export function renderDocument(did: string, op: PlcOperation): Record<string, un
     service: Object.entries(op.services).map(([name, s]) => ({ id: `#${name}`, type: s.type, serviceEndpoint: s.endpoint })),
   };
 }
-
-// ---------------------------------------------------- checking a log
 
 export type LogCheck = { ok: true } | { ok: false; why: string };
 
@@ -333,7 +310,6 @@ export function checkLog(did: string, log: readonly AuditEntry[]): LogCheck {
   for (const e of entries) {
     if (!e.nullified) continue;
     const fork = (e.operation as ValueMap).prev;
-    // only the first nullified operation after a fork point needs a recovery; later ones fall with it
     if (typeof fork !== "string" || !validCids.has(fork)) continue;
     const recovery = valid.find((r) => (r.operation as ValueMap).prev === fork && r.cid !== e.cid);
     if (!recovery) return { ok: false, why: `${e.cid} is nullified, but no valid operation forks from ${fork}` };

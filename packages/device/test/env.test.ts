@@ -1,6 +1,3 @@
-// The variable store: importing a .env file, and sending a secret only where
-// it may go, for a plugin it was granted to.
-
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { EnvError, parseDotenv, VariableStore } from "../src/index.ts";
@@ -23,7 +20,6 @@ afterEach(async () => {
   await device.fiber.dispose();
 });
 
-/** Runs `fn` inside a plugin named `name`, which is how the store knows who is asking. */
 async function as<T>(name: string, fn: (ctx: Context) => Promise<T>): Promise<T> {
   let result!: Promise<T>;
   await device.plugin({

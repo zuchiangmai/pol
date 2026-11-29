@@ -1,8 +1,3 @@
-// Single-event inverted-pyramid report (`/echo/e/<ref>` and its `/seed`, `/listen`, `/check`, `/share` sheets).
-// Readable by everyone; event hosts and city coordinators additionally see seed, triage, revisit, and share controls.
-// In a closed city (zumind 0184) each of those that writes to the city is not there, nor is adding a link, and one
-// line says why; the share card, print and the private note kept on this device stay.
-
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
 import { BenchmarkAndNoteSection, EvidenceStreamSection, ExpandableKpiGrid } from "./event-panels.tsx";
@@ -41,7 +36,6 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
   }
 
   const { event, seed, outward } = report;
-  // Seeds, verdicts, snapshots, archive items and links are records signed to the city: none in a closed one.
   const canManage = report.canManage && !closed;
   const canAdd = viewerRole !== "visitor" && !closed;
   const encodedId = encodeURIComponent(event.id);

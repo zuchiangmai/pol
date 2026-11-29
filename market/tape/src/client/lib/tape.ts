@@ -1,8 +1,3 @@
-// What the recorder and its page need of a take's time (V0.2's lib/tape.js,
-// the parts pol's recorder uses): how long one file of a take runs, how long
-// to wait before handing a part to the city's speech-to-text service again,
-// and a length written as 12:31 or 1:12:08.
-
 /** One file of a take: the recorder stops the file every five minutes and starts the next at once. */
 export const PART_MS = 5 * 60 * 1000;
 

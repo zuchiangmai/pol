@@ -1,4 +1,3 @@
-/* 开库：建表（health-schema.sql 原样）并打开外键。库是一人一文件，所以没有用户表。 */
 import { seedMetrics } from "../metrics/catalog.ts";
 import type { Db } from "./engine.ts";
 import schemaSql from "./schema.sql?raw";

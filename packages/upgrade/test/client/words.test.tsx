@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The guide in the person's language: every sentence on every screen goes
-// through the words (@pol/ui/words), so a person who reads English finds no
-// Chinese left on the page, in the old sentences the guide keeps, in its own
-// new ones, and in what the model says of a step that failed.
 
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
@@ -56,7 +51,6 @@ test("the old recovery key's page and the identity's card are in English", async
   expect(card.querySelector(".v2bar h1")?.textContent).toBe("Upgrade Your Identity");
   expect(card.querySelector(".upg-sub")?.textContent).toBe("Old version");
   expect(texts(card, ".upg-card .upg-row")).toEqual(["Name@logan", "RoleCoordinator", "Records128"]);
-  // Two sentences of one paragraph, with the space English puts between them.
   expect(card.querySelector(".upg-card + p")?.textContent).toBe(
     "After the upgrade, you’re still the same person in the new version. The old version’s data on this device is only read, never changed or deleted.",
   );
@@ -96,7 +90,6 @@ test("the steps, as they run, with no way to the city, failed, and done, are in 
   expect(running.querySelector("button.btn")?.textContent).toBe("Go to Home");
   expect(running.textContent).not.toMatch(HAN);
 
-  // What the model says in source words is said in the person's: its own sentence, and the one for the city's refusal.
   const failed = await draw({
     found: [LOGAN],
     old: UNDER_WAY,

@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The landing's own parts: where its words, sky and ground come from, and how a
-// device that ran V0.2 keeps its saved choices (zumind 0170).
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -26,7 +23,6 @@ test("a language chosen under V0.2's key is read once and kept under pol's", () 
   const storage = memory({ [LEGACY_KEYS.langs]: JSON.stringify(["en"]) });
   expect(readPreferredLanguages(storage, ["th"])).toEqual(["en"]);
   expect(storage.data.get(KEYS.langs)).toBe(JSON.stringify(["en"]));
-  // pol's key wins once it is there.
   storage.setItem(KEYS.langs, JSON.stringify(["ja"]));
   expect(readPreferredLanguages(storage, ["th"])).toEqual(["ja"]);
 });
@@ -45,7 +41,6 @@ test("the words come from the device's cached os domain, V0.2's copy as a fallba
   expect(L10N_EVENT).toBe("pol:l10n");
 });
 
-/** A page as it arrives: the built title, the home-screen title, and og:site_name when the host filled its head. */
 function pageWith(siteName?: string): Document {
   const doc = document.implementation.createHTMLDocument();
   const title = doc.createElement("title");
@@ -81,7 +76,6 @@ test("a head the host filled names the city (og:site_name): the tab keeps its ti
   expect(doc.title).toBe("测试城邦");
   expect(homeScreen(doc)).toBe("Polis!");
   off();
-  // An empty name is no name: the host writes none, and a page that has one empty is named as before.
   expect(siteNameOf(pageWith(" "))).toBeUndefined();
 });
 
@@ -97,14 +91,12 @@ test("a head not filled: the tab is the app's name, again on pol:l10n, until the
   storage.setItem(KEYS.l10nOs, JSON.stringify({ [APP_NAME]: ["Polis!", "en"] }));
   target.dispatchEvent(new Event(L10N_EVENT));
   expect(doc.title).toBe("Polis!");
-  // The layout names the tab (ui-layout's frame); words that arrive after that leave it.
   doc.title = "This city";
   storage.setItem(KEYS.l10nOs, JSON.stringify({ [APP_NAME]: ["Polis", "en"] }));
   target.dispatchEvent(new Event(L10N_EVENT));
   expect(doc.title).toBe("This city");
   expect(homeScreen(doc)).toBe("Polis");
   off();
-  // A landing that never named the tab (a city switch's, flyLanding) does not name it on pol:l10n either.
   document.title = "测试城邦";
   const later = createLandingLocale({ storage });
   const off2 = later.listen(target);
@@ -122,7 +114,6 @@ test("a person who never picked a language lands in the browser's, from the firs
   const storage = memory();
   expect(readPreferredLanguages(storage, ["zh-CN", "zh"])).toEqual(["zh-CN", "zh"]);
   expect(createLandingLocale({ storage, languages: ["zh-CN"] }).t("正在打开")).toBe("正在打开");
-  // A browser in English, no words cached yet: the landing's own English.
   const locale = createLandingLocale({ storage, languages: ["en-US"] });
   expect(locale.t("正在打开")).toBe("Opening");
   expect(locale.t("我下到{city}", { city: "4Seas" })).toBe("I went down to 4Seas");
@@ -138,7 +129,6 @@ test("a language picked is kept: Chinese is the source, V0.2's old zh is Chinese
   const old = memory({ [LEGACY_KEYS.lang]: "zh" });
   expect(readPreferredLanguages(old, ["en-US"])).toEqual(["zh-Hans"]);
   expect(createLandingLocale({ storage: old }).t("正在打开")).toBe("正在打开");
-  // French has no words of the landing's own yet: English, as @pol/locale's chain ends.
   expect(createLandingLocale({ storage: memory({ [KEYS.langs]: JSON.stringify(["fr"]) }) }).t("正在打开")).toBe("Opening");
 });
 
@@ -149,7 +139,6 @@ test("following the browser is a choice kept as an empty list: the browser's lan
   expect(createLandingLocale({ storage, languages: ["en-GB"] }).t("正在打开")).toBe("Opening");
 });
 
-/** Every sentence the landing says, with its context. */
 const SAID: readonly [src: string, ctx: string][] = [
   ["城", "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis"],
   ["正在打开", ""],
@@ -194,7 +183,6 @@ test("a person's site is paper, an app's address its ground, the city's own addr
   expect(splashGroundFor("/events/x")).toBe("#4E1F2B");
   expect(splashGroundFor("/", "#/workshop")).toBe("#C8643C");
   expect(splashGroundFor("/")).toBeUndefined();
-  // V0.2's door and city addresses are gone: they are not grounds.
   expect(splashGroundFor("/visit/0123456789abcdef")).toBeUndefined();
   expect(routeSegment("/join/did:zu:abc")).toBe("join");
   expect(routeSegment("/polis2.exe.xyz/join/did:zu:abc")).toBe("join");
@@ -226,7 +214,6 @@ test("once the underlying page signals ready, the descent overlay disables point
 
   const stop = startLanding({ storage: memory(), session: memory() });
   try {
-    // Frame 1 arms the scene; frame 2 builds it while the page is already ready well before minShow (1600ms).
     frames.shift()?.(16);
     document.documentElement.dataset.polReady = "1";
     frames.shift()?.(120);

@@ -1,13 +1,8 @@
-// A write with no identity on this device is refused (records.ts). Before it is, the plugin that can ask the person
-// for an identity (the page's identity row) is asked: a write is where an identity is needed, so a visitor is asked
-// then and not before.
-
 import { Context } from "cordis";
 import { expect, test } from "vitest";
 import { KeyService, MemoryDb, RecordClient, type RecordError } from "../src/index.ts";
 import { STORE } from "./rig.ts";
 
-/** A device with its keys service and store, and nobody's identity loaded. */
 async function visitor(): Promise<Context> {
   const device = new Context();
   device.on("store/db", () => new MemoryDb());
@@ -16,7 +11,6 @@ async function visitor(): Promise<Context> {
   return device;
 }
 
-/** Writes a note as a plugin of the device, and answers with how the write ended. */
 async function note(device: Context): Promise<RecordError> {
   let out!: Promise<unknown>;
   await device.intercept("keys", { types: ["note"] }).plugin({
@@ -48,7 +42,6 @@ test("a visitor's write asks for an identity first, and is refused once they hav
     return err;
   });
   await expect.poll(() => asked).toEqual(["note"]);
-  // While the person is being asked, the write waits.
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(ended).toBe(false);
   answer();

@@ -1,7 +1,3 @@
-// Pure projection unit for 空间 (`@pol-market/spaces`): folds `space/*`, `ev/*`,
-// `sola/auto`, and V0.2 city readings into an order-invariant slice so direct
-// space holds and space-linked city events appear together on one schedule.
-
 import {
   type CityView,
   calendarOf,
@@ -25,7 +21,7 @@ import {
   v02FromHeld,
 } from "@pol/app-kit";
 
-export interface SpacesSlice {
+interface SpacesSlice {
   readonly fold: (city: CityView) => FoldedSpaces;
 }
 

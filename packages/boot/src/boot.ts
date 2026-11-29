@@ -1,7 +1,3 @@
-// Starting a tree from a profile (ARCHITECTURE.md "Boot, bundles, and profiles"): compose the
-// layers, hand the rows to the loader, wait until it settles, then check the
-// required rows. Only a profile starts pol; there is no other entry point.
-
 import type { Entry } from "@cordisjs/loader";
 import { Context, type FiberState } from "cordis";
 import { type ModuleTable, PolLoader } from "./loader.ts";
@@ -9,20 +5,11 @@ import { type Composition, compose, type Layer } from "./rows.ts";
 
 export type TreeKind = "host" | "device" | "page";
 
-/**
- * The rows that make a usable tree. Fixed here, not in a profile: the software
- * decides what its frame is, not a layer of configuration (dsh app-boot). A
- * listed row that is missing or disabled does not stop the start; one that is
- * enabled and does not activate does.
- */
 const DEVICE = ["keys", "services", "env", "confirm", "data", "link", "store", "sync", "files", "projections"] as const;
 
 export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
   device: DEVICE,
-  // The device's page: the device's frame, and the rows that draw it (packages/bundle-page), as dsh's
-  // requiredClientEntryNames are: the renderer, the words its entries are given, the layout that occupies `root`,
-  // and the city its session scope is (the renderer draws nothing without one).
   page: [...DEVICE, "ui-renderer", "locale", "ui-layout", "ui-city"],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
@@ -55,7 +42,6 @@ export class BootError extends Error {
   }
 }
 
-// FiberState is a const enum in vendor/cordis; its values cannot be read here.
 const ACTIVE = 2 as FiberState.ACTIVE;
 
 export interface BootOptions {
@@ -85,7 +71,6 @@ export async function boot(profile: Profile, overlays: readonly Layer[] = [], op
   return { ctx, loader, composition, dispose: async () => void (await ctx.fiber.dispose()) };
 }
 
-/** The services an app's model is provided as (packages/device views.ts): a row waiting for one waits for its app. */
 const MODEL = "model.";
 
 /**
@@ -116,14 +101,12 @@ async function failureOfEntry(loader: PolLoader, entry: Entry, required: readonl
     () => undefined,
     (e: unknown) => e,
   );
-  // A row still loading when asked (just turned on) may have become active meanwhile.
   if (error === undefined && isActive(entry)) return undefined;
   const missing = missingFor(entry, loader);
   if (!(error instanceof Error) && missing.length > 0 && missing.every((name) => name.startsWith(MODEL))) return undefined;
   return { id: entry.options.id, required: required.includes(entry.options.id), reason: reasonOf(entry, error, missing) };
 }
 
-/** What the row declares, and what its plugin declares in its own `inject`, that the tree does not have. */
 function missingFor(entry: Entry, loader: PolLoader): string[] {
   const declared = new Set([...Object.keys(entry.inject), ...Object.keys(entry.innerFiber?.inject ?? {})]);
   return [...declared].filter((name) => loader.ctx.get(name) === undefined);

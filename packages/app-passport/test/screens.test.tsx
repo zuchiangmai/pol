@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 护照's booklet draws each screen as kept in screens/, under the made-up
-// data in screens/data.ts given as sources: a change to how a screen looks
-// shows here, and its kept HTML is changed with it, on purpose. The three
-// sheets are the parts library's Sheet (its frame, its title): of them, the
-// title is held to the name the dialog had, and the words and the buttons to
-// what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,7 +43,6 @@ const SCREENS: Readonly<Record<string, Shape>> = {
   guest: { guest: true, cities: data.GUEST },
   empty: { cities: [], name: "" },
   visiting: { cities: data.VISITING },
-  // A city that closed while the person lived there (zumind 0184), and 申请加入 while the city cannot be reached.
   closed: { cities: data.CLOSED },
   "visiting-offline": { cities: data.VISITING_OFFLINE },
   wide: { wide: true },
@@ -60,26 +52,22 @@ const SCREENS: Readonly<Record<string, Shape>> = {
 for (const [name, shape] of Object.entries(SCREENS)) {
   test(`护照's screen ${name} is as kept`, async () => {
     const out = await booklet(shape);
-    // POL_SCREENS=write keeps what is drawn now, for a change of look made on purpose.
     if (process.env.POL_SCREENS === "write") writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), out);
     expect(out).toBe(kept(name));
   });
 }
 
-/** The text of some HTML: the words and the buttons, in order. */
 const textOf = (html: string): string => {
   const box = document.createElement("div");
   box.innerHTML = html;
   return (box.textContent ?? "").replace(/\s+/g, "");
 };
-/** A sheet's title, and the text of the rest of it. */
 const sheetOf = (sheet: Element): { readonly title: string; readonly text: string } => {
   const copy = sheet.cloneNode(true) as Element;
   const title = copy.querySelector(".ui-sheet-title");
   title?.remove();
   return { title: title?.textContent ?? "", text: textOf(copy.innerHTML) };
 };
-/** A kept sheet's name (its dialog's, or its heading's), and the text of the rest of it. */
 const keptSheet = (name: string): { readonly title: string; readonly text: string } => {
   const box = document.createElement("div");
   box.innerHTML = kept(name);
@@ -89,7 +77,6 @@ const keptSheet = (name: string): { readonly title: string; readonly text: strin
   return { title: dialog?.getAttribute("aria-label") ?? heading?.textContent ?? "", text: textOf(box.innerHTML) };
 };
 
-/** The flat front of each leaf (a phone's width: one page a leaf). */
 const fronts = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>(".pf-leaf > .pf-ff > .pf-face")];
 
 for (const [name, index] of [
@@ -100,7 +87,6 @@ for (const [name, index] of [
     const { box, unmount } = await draw({});
     await act(async () => fronts(box)[index]?.querySelector("button")?.click());
     await vi.waitFor(() => expect(box.querySelector(".pf-qr svg")).not.toBeNull());
-    // Laid over the booklet in its own box, so it takes the booklet's colours.
     const sheet = box.querySelector(".ppf > .ui-sheet.pf-sheet.pf-code") as HTMLElement;
     expect(sheetOf(sheet)).toEqual(keptSheet(name));
     expect(sheet.querySelector(".pf-qr svg")?.getAttribute("aria-label")).toBe("QR");
@@ -114,13 +100,11 @@ test("扫码 opens the sheet with its words as kept; what is not a code is said 
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
   expect(sheetOf(sheet)).toEqual(keptSheet("scan-sheet"));
   expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).toContain("确定");
-  // Nothing pasted.
   await act(async () => (sheet.querySelector("[data-ok]") as HTMLElement).click());
   expect(sheet.querySelector(".ui-sheet-error")?.textContent).toBe("请先粘贴");
   unmount();
 });
 
-/** A person's code scanned: the person met, laid over the booklet. */
 async function met(seen: Met): Promise<HTMLElement> {
   const { box, unmount } = await draw({ took: { kind: "met", met: seen } });
   await act(async () => (box.querySelector("button.pf-ic") as HTMLElement).click());
@@ -131,7 +115,6 @@ async function met(seen: Met): Promise<HTMLElement> {
   });
   await act(async () => (document.querySelector(".ui-sheet [data-ok]") as HTMLElement).click());
   await vi.waitFor(() => expect(box.querySelector(".pf-met")).not.toBeNull());
-  // The 扫码 sheet closed once the code was taken.
   expect(document.querySelectorAll(".ui-sheet")).toHaveLength(1);
   const sheet = box.querySelector(".ppf > .ui-sheet.pf-sheet.pf-met")?.cloneNode(true) as HTMLElement;
   unmount();

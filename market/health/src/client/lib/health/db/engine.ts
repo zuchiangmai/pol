@@ -1,6 +1,3 @@
-/* 数据库引擎接口。所有 SQL 逻辑只依赖它：浏览器里用 wasm 实作，测试里用 node:sqlite 实作。
-   两者都是同步的。整数列（如 correction.at）超过 2^53 时，调用方绑定 bigint、读取时用 CAST(... AS TEXT)。 */
-
 export type SqlValue = null | number | bigint | string | Uint8Array;
 export type Row = Record<string, SqlValue>;
 
@@ -60,9 +57,7 @@ export function makeTx(exec: (sql: string) => void): (<T>(fn: () => T) => T) & {
       depth = level;
       try {
         exec(level === 0 ? "ROLLBACK" : `ROLLBACK TO ${name}; RELEASE ${name}`);
-      } catch {
-        /* 回滚本身失败时保留原始错误 */
-      }
+      } catch {}
       throw e;
     }
   };
@@ -77,14 +72,10 @@ export function makeTx(exec: (sql: string) => void): (<T>(fn: () => T) => T) & {
       depth = level;
       return out;
     } catch (e) {
-      /* 深度只在这里和成功路径各恢复一次：COMMIT / RELEASE 本身失败（磁盘满、OPFS 配额）时也走到这里，要回滚，
-         而且 depth 不能再被减第二次，否则之后每个事务都发出 SAVEPOINT health_tx_-1（语法错误），直到 worker 重启（审核 C3） */
       depth = level;
       try {
         exec(level === 0 ? "ROLLBACK" : `ROLLBACK TO ${name}; RELEASE ${name}`);
-      } catch {
-        /* 回滚本身失败时保留原始错误 */
-      }
+      } catch {}
       throw e;
     }
   };
@@ -97,17 +88,6 @@ export function txPair(exec: (sql: string) => void): Pick<Db, "tx" | "txAsync"> 
   return { tx, txAsync: tx.async };
 }
 
-/** 取单行单值的小工具。 */
-export function one<T = SqlValue>(db: Db, sql: string, params?: readonly SqlValue[]): T | undefined {
-  const rows = db.all<Record<string, T>>(sql, params);
-  if (!rows.length) return undefined;
-  return Object.values(rows[0] as Record<string, T>)[0];
-}
-
-/* 绑定规则（两个引擎共用，免得各写各的）：
-   JS 的整数值一律存成 INTEGER（不是 REAL）。超过 2^53 的 Number 已经是近似值，但只要落在 int64 里就当整数存（i64，要转 bigint 才绑得精确）；
-   落在 int64 外的（如 1e20）存成 REAL。wasm 的 oo1 绑定对后者会静默按 2^64 取模（1e20 变成 7766279631452241920），
-   node:sqlite 则抛错，所以两边都要先过这一关。 */
 export function numKind(n: number): "int" | "i64" | "real" {
   if (!Number.isInteger(n)) return "real";
   if (Number.isSafeInteger(n)) return "int";

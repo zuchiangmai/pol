@@ -1,14 +1,3 @@
-// Runs Vitest only on workspace packages and script tests affected by local changes.
-//
-// Usage:
-//   npm run test:affected
-//   node scripts/test-affected.ts [--base origin/main] [--direct] [--list] [...vitestArgs]
-//
-// Fast inner-loop companion to `npm run verify`: computes changed files (committed since
-// `--base`, staged, unstaged, and untracked), maps them to workspace packages, walks the
-// reverse dependency graph across `apps/*`, `packages/*`, `packages/client/*`, `market/*`,
-// and `vendor/*`, and runs Vitest on affected `test/` directories plus touched `scripts/*.test.ts`.
-
 import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -102,7 +91,6 @@ export function resolveAffected(
     };
   }
 
-  // Sort package dirs longest-first so `packages/client/ui-kit` matches before any prefix.
   const byDir = [...graph.values()].sort((a, b) => b.dir.length - a.dir.length);
   const reverseDeps = new Map<string, Set<string>>();
   for (const node of graph.values()) {

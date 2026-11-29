@@ -1,15 +1,4 @@
 // @vitest-environment happy-dom
-//
-// ui-identity's row on dsh's registry, under the layout's frame
-// (client/index.ts): each page at its address in `main`; 「我」's sheet over
-// the page while the desktop asks for it, gone on another page; the card over
-// the desktop while the recovery key's only copy is here; the old version's
-// way in (someone V0.2 left an identity for goes from the desktop to the
-// upgrade's page, 登录 offers the old recovery key, 恢复密钥 returns there),
-// only while the upgrade's page is on this device; 设置's 身份 in the place
-// 设置 leaves; the login page answering its opener; and all of it gone when
-// the row unloads. The keys are held in memory (the page has no IndexedDB
-// here), V0.2's keyring and the viewfinder stand in.
 
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
@@ -39,18 +28,15 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** The page with the row on it, and a stand-in desktop at "/" (ui-desk's key) and 设置 declaring hall.section. */
 async function page(over: { upgrade?: boolean } = {}) {
   root = new Context();
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root, { city: CITY, label: "测试城" });
-  // The React layer: the standard kit (useLink), and the addresses of the pages it draws (/upgrade among them).
   await root.plugin(UiService);
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
   root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
-  // The upgrade's page, as its row shows it in main under the row's name (packages/upgrade GUIDE).
   if (over.upgrade) {
     root.provide("upgrade");
     root.set("upgrade", { listOld: async () => olds.list, model: () => undefined } as never);
@@ -81,7 +67,6 @@ const held = (rotation = true) => ({
 });
 
 test("each page is at its address in main, under its name, and goes with the row", async () => {
-  // The relay is waited on and does not answer: a code stays on the page.
   vi.stubGlobal("fetch", () => new Promise(() => {}));
   const { go, title, box, row } = await page();
   for (const [address, name] of [
@@ -89,14 +74,12 @@ test("each page is at its address in main, under its name, and goes with the row
     ["/receive", "登录"],
     ["/receive/scan", "登录"],
     ["/recover", "登录"],
-    // The host sends a phone that read a code here with its room; without one the address is /give.
     ["/link?room=abc", "连接新设备"],
     ["/login", "登录"],
   ] as const) {
     go(address);
     await vi.waitFor(() => expect(title()).toBe(name));
   }
-  // The scan page's code is there at once.
   go("/receive/scan");
   await vi.waitFor(() => expect(box.querySelector(".id-qr svg")).not.toBeNull());
   expect(document.title).toContain("登录");
@@ -114,7 +97,6 @@ test("pages with nothing to do lead on: /give and /new/key with no identity go t
   await vi.waitFor(() => expect(at().path).toBe("/"));
   go("/new/key");
   await vi.waitFor(() => expect(at().path).toBe("/"));
-  // An identity whose key is saved: 恢复密钥 has nothing to show either.
   await identity().person.refresh();
   expect(identity().person.person.getSnapshot()).toBeUndefined();
 });
@@ -127,9 +109,7 @@ test("「我」's sheet opens over the page when the desktop asks, leads away an
   go("/");
   identity().openMe();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet .ui-sheet-title")?.textContent).toBe("身份"));
-  // The keyboard is in the sheet once it opens (the parts library's sheet keeps focus in it).
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")?.contains(document.activeElement)).toBe(true));
-  // It opens on the current account, never on 切换 or the red 退出登录.
   expect(document.activeElement?.classList.contains("me-sheet-card")).toBe(true);
   expect(document.querySelector(".me-sheet-save")?.textContent).toContain("恢复密钥还没保存");
   (document.querySelector('.ui-sheet a[href="/give"]') as HTMLElement).click();
@@ -159,28 +139,22 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   const { go, at, identity, box } = await page({ upgrade: true });
   await identity().olds();
   go("/receive");
-  // 登录 shows the flat login ways directly and offers the old version's recovery key underneath; /receive/ways redirects here.
   await vi.waitFor(() => expect(box.textContent).toContain("有旧版的恢复密钥？"));
   expect(box.textContent).toContain("升级旧版身份");
   await vi.waitFor(() => expect(box.querySelectorAll(".jr-choice")).toHaveLength(2));
   const choices = [...box.querySelectorAll(".jr-choice b")].map((b) => b.textContent);
-  // No city's host here: the first way, which needs the city, says so.
   expect(choices).toEqual(["扫码登录 · 要联网", "恢复密钥登录"]);
   go("/receive/ways");
   await vi.waitFor(() => expect(at().path).toBe("/receive"));
   go("/");
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
-  // Asked again once there: nobody is taken anywhere twice.
   const move = at().move;
   expect(identity().toUpgrade()).toBe(false);
   expect(at().move).toBe(move);
-  // Back from the upgrade's page: the desktop, not the upgrade's page again.
   go("/");
   await vi.waitFor(() => expect(box.querySelector("#desk")).not.toBeNull());
   expect(at().path).toBe("/");
 
-  // A did:zu the upgrade made: its recovery key's screens say the key is new and the old version's no longer used, and
-  // go back to the upgrade's page once confirmed.
   const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
   await keys.m.keys.save(held(true));
   go("/upgrade");
@@ -247,7 +221,6 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   go("/login");
   await vi.waitFor(() => expect(said).toEqual([{ data: READY, origin: "*" }]));
   expect(box.textContent).toContain("等待请求…");
-  // A message from anyone else, or not a request, is not heard.
   window.dispatchEvent(new MessageEvent("message", { data: loginRequest(), origin: "https://other.test", source: window as never }));
   window.dispatchEvent(
     new MessageEvent("message", { data: keyMessage(me.did, me.secret), origin: "https://other.test", source: opener as never }),
@@ -285,7 +258,6 @@ test("注册 opened from another page (a write there asked for an identity) goes
   await vi.waitFor(() => expect(box.querySelector('input[autocomplete="current-password"]')).not.toBeNull());
   (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
   box.querySelector("form.kp-prove")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  // Verified: goes straight to 入城, which no passport here can ask, so straight to 欢迎.
   await vi.waitFor(() => expect(at().path).toBe("/new/done"));
   await vi.waitFor(() => expect(box.textContent).toContain("进入桌面"));
   [...box.querySelectorAll("button")].find((b) => b.textContent === "进入桌面")?.click();
@@ -310,12 +282,10 @@ test("entering /new/key?join=1 with an unsaved recovery key renders 注册 and t
     const keys = identity() as unknown as {
       m: { bootDid?: string; keys: { save(h: unknown): Promise<void> } };
     };
-    // Simulate an earlier account already booted on this tab before the new named unsaved account was created.
     keys.m.bootDid = "did:zu:earlieraccount0000000000";
     await keys.m.keys.save({ ...held(true), handle: "ada.city.test", name: "阿达" });
     await identity().person.readKeys();
 
-    // Visiting /new without ?add=1 replaces history straight to /new/key?join=1 instead of pushing a Back-button trap.
     go("/");
     const moveBefore = at().move;
     go("/new");
@@ -323,7 +293,6 @@ test("entering /new/key?join=1 with an unsaved recovery key renders 注册 and t
     expect(at().move).toBe(moveBefore + 1);
     expect(reload).not.toHaveBeenCalled();
 
-    // Both the top-bar title ("注册") and the <Stages> + <Save> body stay mounted with no blank-frame collapse.
     expect(title()).toBe("注册");
     expect(box.querySelector(".jr-names li.on")?.textContent).toBe("恢复密钥");
     expect(box.textContent).toContain("只有它能找回你的账号");
@@ -337,14 +306,12 @@ test("giveCode hands a scanned login code to /give: asks for confirmation when s
   const { identity, at, box } = await page();
   const code = await newLoginCode("https://city.test");
 
-  // Signed-out phone scanning from Passport sees the missing-login explanation instead of bouncing silently to "/".
   expect(identity().giveCode(code.url)).toBe(true);
   await vi.waitFor(() => {
     expect(at().path).toBe("/give");
     expect(box.textContent).toContain("这台设备还没有登录");
   });
 
-  // Signed-in phone scanning from Passport opens the confirmation question directly at /give.
   const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
   await keys.m.keys.save({ ...held(true), name: "阿达" });
   await identity().person.readKeys();

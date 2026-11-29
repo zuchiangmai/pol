@@ -1,10 +1,3 @@
-// 日志's sheets, the parts library's Sheet (V0.2 made each of HTML): the few
-// things used less often (导出、导入、当面递), the text pasted to be read, the
-// records that did not pass or were not kept with why, and a file shown to
-// copy where the page may not download it. Each is open while the page says
-// so and closes through it; none adds a way to close it that V0.2's did not
-// have (Esc and a press outside close it, as V0.2's backdrop did).
-
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
@@ -87,7 +80,6 @@ export function PasteSheet({
   t,
 }: {
   readonly onClose: () => void;
-  /** Reads the text; why it could not be read, or undefined when it was. */
   readonly take: (text: string) => Promise<string | undefined>;
   readonly t: T;
 }): ReactNode {
@@ -186,7 +178,6 @@ export function CopySheet({
   const pre = useRef<HTMLPreElement>(null);
   const take = async (): Promise<void> => {
     if (await copy(dump.text)) return toast(t("已复制"));
-    // The browser would not copy: the text is selected, for the person to copy.
     const node = pre.current;
     const selection = globalThis.getSelection?.();
     if (node && selection) {

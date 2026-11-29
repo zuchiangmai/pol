@@ -1,9 +1,3 @@
-// pol: the merge cases shared with the health desktop app (fixtures/merge/, copied from that repository; its loader is
-// crates/health-core/tests/merge_fixtures.rs and this one follows it). Each case builds two databases from rows given
-// by identity, exchanges plain copies for `rounds` rounds (a ← b and b ← a from copies taken before either merge),
-// requires a to equal `expect` and b to equal `expect_b` or `expect`, checks daily against a full rebuild, and merges
-// once more both ways without change.
-
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,9 +22,7 @@ interface Rows {
     external_id: string;
     status: string;
     blob?: string | null;
-    /** meta.file (R6b), always compared */
     file?: string | null;
-    /** built as given when present, else from the rows; compared only with check_spans */
     span?: Record<string, [number, number]>;
   }[];
   obs?: {
@@ -73,12 +65,10 @@ const sourceId = (db: NodeDb, c: string, e: string) =>
   Number(one<number>(db, "SELECT id FROM source WHERE connector = ? AND external_id = ?", [c, e]));
 const importId = (db: NodeDb, uid: string) => Number(one<number>(db, "SELECT id FROM import WHERE uid = ?", [uid]));
 
-/** A typed value as SQL: the binding stores integral numbers as INTEGER, so a REAL goes through CAST */
 const typed = (v: Typed): [string, unknown[]] =>
   v.t === "real" ? ["CAST(? AS REAL)", [v.v]] : v.t === "null" ? ["NULL", []] : ["?", [v.v]];
 
 function build(db: NodeDb, rows: Rows): void {
-  /* the catalog first, as a new profile has it; then the case's own measures, in its order */
   seedMetrics(db);
   for (const m of rows.metrics ?? [])
     db.exec("INSERT INTO metric (code, name, unit, agg) VALUES (?, ?, ?, ?)", [m.code, m.name, m.unit, m.agg]);
@@ -168,7 +158,6 @@ const by =
     return 0;
   };
 
-/** The tables by identity, with absent optional fields as null, sorted, as the desktop's loader compares them */
 function canonical(r: Rows, spans: boolean) {
   return {
     sources: (r.sources ?? [])

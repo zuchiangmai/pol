@@ -1,6 +1,3 @@
-// Multi-account keyring (keys.ts) and account-scoped storage isolation,
-// single-account migration, and full per-account purge (start.ts).
-
 import { decode, encode, randomRotationSecret, randomSecretKey, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import { type Held, keysHere } from "../src/keys.ts";
@@ -54,18 +51,15 @@ test("keyring holds multiple accounts side by side, switches active account, sig
   expect((await keys.load())?.did).toBe("did:zu:kai");
   expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:kai", "did:zu:lin"]);
 
-  // Re-saving an account without rotation (e.g. from QR link) keeps the rotation key already held on this device.
   await keys.save({ did: "did:zu:lin", secret: randomSecretKey() });
   expect((await keys.load())?.did).toBe("did:zu:lin");
   expect((await keys.load())?.rotation).toEqual(lin.rotation);
   expect((await keys.load())?.name).toBe("lin");
 
-  // Deactivating signs out to visitor mode while keeping every account in the keyring.
   await keys.deactivate();
   expect(await keys.load()).toBeUndefined();
   expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:lin", "did:zu:kai"]);
 
-  // Activating switches back in one tap; forgetting removes only that account.
   expect(await keys.activate("did:zu:kai")).toBe(true);
   expect((await keys.load())?.did).toBe("did:zu:kai");
   await keys.forget("did:zu:lin");
@@ -148,7 +142,6 @@ test("migrateAccountStorage moves legacy unscoped keys without copying visitor r
   expect(storage.getItem("pol.apps:did:zu:lin")).toBeNull();
   expect(storage.getItem("pol.apps:did:zu:lin:did:zu:othercity")).toBeNull();
   expect(storage.getItem("pol.places:did:zu:lin")).toBeNull();
-  // Kai's data and device/health data are untouched.
   expect(storage.getItem("pol.apps:did:zu:kai")).toBe('{"apps":["k"]}');
   expect(deletedDbs).toContain("pod-fs:did:zu:lin");
   expect(deletedDbs).toContain("pol-records:did:zu:lin");
@@ -160,7 +153,6 @@ test("migrateAccountStorage moves legacy unscoped keys without copying visitor r
   expect(deletedDbs).not.toContain("pol-records:did:zu:kai");
   expect(deletedDbs).not.toContain("pod-fs:did:zu:kai");
 
-  // A brand-new account starts with a clean Pod and never inherits visitor `pol.apps:device` residue.
   storage.setItem("pol.apps:device", '{"apps":["health"]}');
   migrateAccountStorage("did:zu:newbie", storage);
   expect(storage.getItem("pol.apps:did:zu:newbie")).toBeNull();

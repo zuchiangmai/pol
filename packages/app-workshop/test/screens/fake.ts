@@ -1,9 +1,3 @@
-// A stand-in for what the workshop reads through its ctx, filled from
-// screens/data.ts: the city and its listings, the apps on this device, what
-// came with pol, the city services, the person. The records themselves are
-// not made: readCity, marketOf and readSite are replaced in the tests that
-// use this (screens.test.tsx), and answer from the store below.
-
 import type { AppStatus, Shipped } from "@pol/apps";
 import type { City } from "@pol/contract/city";
 import type { Listing, Market } from "@pol/contract/market";

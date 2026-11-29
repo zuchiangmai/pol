@@ -1,7 +1,3 @@
-// 活动's model as its interface plugin reads it: one source whose snapshot
-// keeps every part that did not change, read again from this device alone,
-// and the tile's count and dot.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as events from "../src/index.ts";
@@ -19,20 +15,17 @@ test("reading again reads this device alone; a snapshot that did not change is t
   const device = start(events, { me: HOST, residents: [HOST, GUEST], now: NOW, offline: true });
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
   device.seed(HOST, { type: "ev/event", key: "k2", to: CITY, at: NOW - 60_000, body: body("夜跑") });
-  // The first reading, as the app came up, read the city this device holds; from here on nothing asks the host.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
   const model = await modelOn(device);
   const first = snapOf(model);
   expect(first.loaded).toBe(true);
   expect([...first.world.keys()].sort()).toEqual([`${HOST}~k1`, `${HOST}~k2`]);
 
-  // The records changed (what waited was delivered): read again, from here, and nothing the page shows changed.
   device.online(true);
   await device.settle();
   expect(snapOf(model)).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
 
-  // One event changes: the world is a new map, the other event the same object, and the rest of the snapshot as it was.
   await model.join(one(model, `${HOST}~k1`));
   const next = snapOf(model);
   expect(next).not.toBe(first);
@@ -56,7 +49,6 @@ test("the snapshot carries the city as 活动 reads it, and the page's choices, 
   expect(snapOf(model).pref).toEqual({ when: "up", view: "list", f: "all", tab: "mine" });
   expect(device.kept.get("events/pref\u0000pref")).toMatchObject({ tab: "mine" });
 
-  // Another start on this device reads the choice back.
   const again = start(events, { me: HOST, residents: [HOST], now: NOW });
   for (const [k, v] of device.kept) again.kept.set(k, v);
   const later = await modelOn(again);
@@ -70,7 +62,6 @@ test("the tile counts the sign-ups waiting in the person's events that are not o
   const model: EventsModel = await modelOn(device);
   expect(model.tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 人待审批", unread: false });
 
-  // A curator lets it onto the calendar, after this device began keeping what the person saw: a dot until they look.
   device.office("curator", ["did:zu:curator"]);
   device.seed("did:zu:curator", { type: "ev/review", key: `${HOST}~k1`, to: CITY, at: NOW + 1000, body: { ok: true } });
   await arrive(device);
@@ -78,7 +69,6 @@ test("the tile counts the sign-ups waiting in the person's events that are not o
   await model.look(`${HOST}~k1`);
   expect(model.tile.getSnapshot()).toMatchObject({ waiting: 1, unread: false });
 
-  // Someone else sees nothing waiting for them.
   device.as(GUEST);
   await arrive(device);
   expect(model.tile.getSnapshot()).toEqual({ waiting: 0, unread: false });

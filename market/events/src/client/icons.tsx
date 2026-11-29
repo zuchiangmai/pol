@@ -1,7 +1,3 @@
-// 活动's few drawn icons, as V0.2 drew them, and the box they sit in: a span
-// that takes no room (display: contents), so an icon inside is styled as if
-// it stood there itself (V0.2's Raw held these as SVG text).
-
 import type { ReactNode } from "react";
 
 /** A box that takes no room, around an icon or a sigil. */

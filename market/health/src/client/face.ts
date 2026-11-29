@@ -1,7 +1,3 @@
-// What 健康's registration hands its page (index.ts): the sources the page draws from, as hooks, and what the page
-// does on its side. Everything that touches the browser (the encrypted database and its worker, the health backend,
-// the camera, files) is made in the plugin's apply (wire.ts), not in a component. Types only.
-
 import type { MainProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
 import type { AppleState } from "./apple-state.ts";

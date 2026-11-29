@@ -1,5 +1,3 @@
-/* 管理页四个标签共用的样子：一张卡（Panel，可带标题）、卡里的一行（Row：图标、标题、一行说明，右边一个按钮；整行是链接或按钮时右边一个箭头）、
-   写成按钮样子的链接（LinkButton，用 src/ui 按钮的样式），和顶上这一场的状态（StatusBadge）。字长了都折行，不省略 */
 import { ChevronRight } from "lucide-react";
 import { type AnchorHTMLAttributes, type ReactNode, useId } from "react";
 import "@pol/ui-kit/button.css";
@@ -34,14 +32,12 @@ type RowProps = {
   readonly icon: ReactNode;
   readonly title: ReactNode;
   readonly sub?: ReactNode;
-  /* 右边的按钮；不给 href、onClick 时用 */
   readonly action?: ReactNode;
   readonly href?: string;
   readonly onClick?: () => void;
   readonly tone?: "danger" | "ok";
 };
 
-/* 一行：整行是链接（href）或按钮（onClick）时，念的名字是标题，说明另念 */
 export function Row({ icon, title, sub, action, href, onClick, tone }: RowProps): ReactNode {
   const id = useId();
   const body = (
@@ -86,7 +82,6 @@ export function LinkButton({
   return <a data-variant={variant} className={`ui-button ev-lbtn${className ? ` ${className}` : ""}`} {...rest} />;
 }
 
-/* 这一场到哪了：已取消、已结束，没取消、没结束的属于城、不在日历上的是待审核、已驳回、已撤回（parts.tsx 的 REVIEW），别的是已发布 */
 export function statusOf(t: T, e: Ev, m: string): [string, string] {
   if (m === "cancelled") return ["cancelled", t("已取消")];
   if (m === "after") return ["ended", t("已结束")];

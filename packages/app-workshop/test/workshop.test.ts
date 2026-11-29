@@ -1,13 +1,3 @@
-// The workshop's model end to end, both trees booted from their shipped
-// profiles: the host (dev, operating an open city that loads no services) and
-// the device with the workshop loaded through the loader, its model the
-// service model.workshop. An app whose newer version asks for more than the
-// person agreed to keeps running the version installed, the newer one waiting
-// with what more it asks for, until the person agrees. A service an app can do
-// without does not stop it being installed in a city that has not loaded it.
-// A change of records is read from this device alone. How the page draws all
-// this is page.test.tsx's and screens.test.tsx's.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
@@ -22,7 +12,6 @@ import type { Context } from "cordis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Market, WorkshopModel } from "../src/model.ts";
 
-// The page reads the person's words (@pol/ui/words); these tests read the source words, so the person reads Simplified Chinese.
 vi.hoisted(() => {
   Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
@@ -33,10 +22,8 @@ let host: App;
 let device: App;
 let city: string;
 let me: string;
-/** The page's catalogue of the apps that came with pol (market/dist), as the page serves it: empty unless a test fills it. */
 let catalog: Server;
 let served: Record<string, string | boolean | string[]>[] = [];
-/** How long after the device is up its workshop first reads the market by itself; 0, the plugin's default, for never. */
 let followAfterMs = 0;
 
 function freePort(): Promise<number> {
@@ -48,7 +35,6 @@ function freePort(): Promise<number> {
   });
 }
 
-/** Runs `fn` as a kernel-side plugin whose row grants it these record types. */
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
   await device.ctx.intercept("keys", { types }).plugin({
@@ -99,7 +85,6 @@ beforeEach(async () => {
       { op: "disabled", id: "app-passport", disabled: true },
       { op: "config", id: "link", config: { origin } },
       { op: "config", id: "store", config: { directory, dev: true } },
-      // A city whose name is in Latin letters, as Zuzalu ChiangMai's is.
       {
         op: "config",
         id: "app-workshop",
@@ -141,13 +126,10 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-// ---- the model ----
-
 const model = (): WorkshopModel => device.ctx.get("model.workshop") as WorkshopModel;
 const market = (): Market => model().sources.market.getSnapshot();
 const listed = (name: string) => market().listings.filter((l) => l.name === name);
 
-/** Opens the page as the person would, and waits for the reading it starts. */
 async function opened(wanted: (m: Market) => boolean = (m) => m.read && !m.loading): Promise<Market> {
   await model().open();
   await vi.waitFor(() => expect(wanted(market())).toBe(true), { timeout: 4000 });
@@ -168,8 +150,6 @@ async function publish(name: string, title: string, version: string, code: strin
   );
 }
 
-// ---- the tests ----
-
 test("a newer version that asks for more waits with what more it asks for, and agreeing updates it", async () => {
   await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   await opened((m) => m.listings.some((l) => l.name === "aide"));
@@ -186,7 +166,6 @@ test("a newer version that asks for more waits with what more it asks for, and a
 
   const thread = { data: { read: ["aide/thread"], write: ["aide/thread"] }, keys: { types: ["aide/share"] } };
   await publish("aide", "助手", "0.1.2", bundle(["views"], thread), thread);
-  // A change of records is read again by itself, and the installed app follows its listing: the newer one waits.
   await vi.waitFor(() => expect(listed("aide").map((l) => l.version)).toEqual(["0.1.2"]), { timeout: 4000 });
   await vi.waitFor(() =>
     expect(
@@ -215,7 +194,6 @@ test("a service the app can do without does not stop it being installed where th
   const m = await opened((x) => x.listings.length === 2);
   const [notes] = listed("notes");
   const [minutes] = listed("minutes");
-  // What it can do without is read from its code; the city has loaded neither service.
   expect(m.optional.get(notes?.cid ?? "")).toEqual(["llm"]);
   expect(m.optional.get(minutes?.cid ?? "")).toEqual([]);
   expect(model().sources.device.getSnapshot().services.has("llm")).toBe(false);
@@ -249,7 +227,6 @@ test("an app that comes with pol as a default is the city's default until the ci
   const m = await opened((x) => x.listings.length === 2);
   expect(m.defaults.has(events)).toBe(true);
   expect(m.defaults.has(appId("pol", "clock"))).toBe(false);
-  // Nothing was signed for it, and the device installed it as a default.
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(events)?.byDefault).toBe(true), { timeout: 4000 });
   expect(await store().query({ to: city, type: "app/default" })).toEqual([]);
 });
@@ -275,7 +252,6 @@ test("an app pol published that the page's catalogue no longer lists goes from t
     desk: true,
     at: 0,
   });
-  // Before pol stopped shipping them (zumind 0168): 睡眠 came as a default, 友人 the person installed.
   await apps?.install(shippedOnce("sleep", "睡眠"), city, {}, true);
   await apps?.install(shippedOnce("friends", "友人"), city, {});
   const choices = apps?.choices();
@@ -296,7 +272,6 @@ test("an app pol published that the page's catalogue no longer lists goes from t
   expect(apps?.installed(appId("pol", "sleep"))).toBeUndefined();
   expect(apps?.installed(appId("pol", "friends"))).toBeUndefined();
   expect(apps?.choices()).toEqual(choices);
-  // 已装 lists neither: the device's source follows the roster.
   await vi.waitFor(() =>
     expect(
       model()
@@ -313,7 +288,6 @@ test("what the person is in the city is read with the listings: the apps for the
   expect(m.listings[0]?.for).toEqual(["coordinator", "inviter"]);
   expect(m.standing?.resident).toBe(true);
   expect([...(m.standing?.roles ?? [])]).toEqual([]);
-  // The person here holds no coordinator's office: 大使馆's 本城的应用 lets them turn nothing.
   expect(m.coordinator).toBe(false);
 });
 
@@ -335,10 +309,8 @@ test("a change of records is read from this device alone: the catalogue is not f
   await vi.waitFor(() => expect(listed("aide")).toHaveLength(1), { timeout: 4000 });
   await vi.waitFor(() => expect(market().loading).toBe(false));
   expect(fetched.mock.calls.filter(([url]) => String(url).includes("/market/"))).toEqual([]);
-  // The apps that came with pol are still the same objects; the city services read the same are the same set.
   expect(market().listings.find((l) => l.publisher === "pol")).toBe(before.listings[0]);
   expect(market().optional).toBe(before.optional);
-  // Opened again within a while, nothing is read.
   const now = market();
   await model().open();
   expect(market()).toBe(now);
@@ -397,7 +369,6 @@ test("openForLink installs shipped apps offline from the local catalogue, instal
   served = [
     { name: "health", title: "健康", summary: "记录健康数据", version: "1.0.0", category: "记录", icon: "p-asklepios", color: "teal" },
   ];
-  // Host link is offline, while the local shipped `/market/index.json` catalogue is cached on the same origin.
   const stopOffline = device.ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   try {
     const res = await model().openForLink({ name: "health" });
@@ -407,7 +378,6 @@ test("openForLink installs shipped apps offline from the local catalogue, instal
     stopOffline();
   }
 
-  // Resident app with no `keys` grant opens silently; one asking to sign records returns `confirm` without installing yet.
   await publish("viewer", "看板", "0.1.0", bundle(["views"], {}), {});
   await publish("signer", "签发器", "0.1.0", bundle(["views"], { keys: { types: ["custom/post"] } }), {
     keys: { types: ["custom/post"] },
@@ -425,7 +395,6 @@ test("openForLink installs shipped apps offline from the local catalogue, instal
 describe("on a device whose page has the workshop follow from the start", () => {
   beforeAll(() => {
     followAfterMs = 50;
-    // Served before the device is up: the first reading comes on its own.
     served = [
       {
         name: "events",

@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Component tests for `ZutalkPage`: reactive updates from `useDesk`, pending
-// indicator (`Unsent`), allocation form submission, custom DID entry, two-step
-// withdrawal confirmation, closed-city read-only behavior, and live language switch.
 
 import { cell } from "@pol/app-kit";
 import { applyLanguages, domain } from "@pol/locale/words";

@@ -1,4 +1,3 @@
-/* 手动提交结果：指标与单位选择与用户版共用目录（lib/metrics）。由界面插件签名并加密（seal），服务器只看到密文。 */
 import { Button } from "@pol/ui-kit/button";
 import { Combobox } from "@pol/ui-kit/combobox";
 import { Input } from "@pol/ui-kit/input";
@@ -40,12 +39,10 @@ export function SubmitScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: str
   const [text, setText] = useState("");
   const [err, setErr] = useState<{ readonly code: string; readonly row?: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  /* 网络错误后重试：同一份内容沿用已签好、封好的那一份，不另生成 id */
   const prepared = useRef<{ readonly key: string; readonly built: { readonly id: string; readonly ct: string } } | null>(null);
   const set = (i: number, patch: Partial<Entry>): void => setRows((all) => all.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const devices = p.useBoard((x) => x.board?.devices) ?? [];
   const name = p.useNotes((n) => labelOf(t, n, uid));
-  /* 只有一台设备时不用再点一次 */
   const chosen = device || (devices.length === 1 ? (devices[0]?.id ?? "") : "");
 
   const submit = async (): Promise<void> => {

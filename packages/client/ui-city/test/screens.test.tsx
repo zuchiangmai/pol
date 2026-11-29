@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Each of the city's screens as its parts draw it, under the made-up data in
-// screens/data.ts, read by the city's model from a made-up device: the word
-// beside the city's mark (正在连接… too, for a way that came back and is not
-// believed yet), the line under a page's bar, the bar (city.bar),
-// the desktop's city button (city.button), and the city's sheet in each of
-// its states. A change to how a screen looks shows here, and its kept HTML is
-// changed with it, on purpose. The sheet is the
-// parts library's Sheet: what Radix names it by (its ids) is left out.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,7 +32,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** The model over a made-up device; `quiet`: no other city has anything new. */
 function model(over: Partial<Device> & { readonly quiet?: boolean } = {}): { model: CityState; device: Device } {
   const { quiet, ...rest } = over;
   const d = device(rest);
@@ -51,7 +41,6 @@ function model(over: Partial<Device> & { readonly quiet?: boolean } = {}): { mod
   return { model: m, device: d };
 }
 
-/** The model once the device's status became `status` and records on their way had waited. */
 function settled(status: SyncStatus, quiet = true): CityState {
   const { model: m, device: d } = model({ quiet });
   d.status = status;
@@ -67,7 +56,6 @@ async function html(node: ReactNode, pick = (box: HTMLElement): Element => box.f
   return out;
 }
 
-/** The model just after a way gone came back, not believed yet (steady.ts). */
 function back(): CityState {
   const { model: m, device: d } = model({ quiet: true, status: data.DOWN });
   d.status = data.UP;
@@ -100,11 +88,9 @@ function desk(waits: boolean): Promise<string> {
   return html(<CityButton {...props} />);
 }
 
-/** The sheet's HTML, with the ids Radix names its parts by left out. */
 const sheetHtml = (): string =>
   lines((document.querySelector(".ui-sheet") as HTMLElement).outerHTML.replace(/ (id|aria-labelledby|aria-describedby)="[^"]*"/g, ""));
 
-/** The sheet of `m` open, after `then`. */
 async function sheet(m: CityState, then?: () => void | Promise<void>, typed = ""): Promise<string> {
   const store = cell<CitySheetUi>({ typed });
   const link = m.sources.mark.getSnapshot().word?.tone === "quiet" ? "down" : "up";
@@ -139,9 +125,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   bar: () => bar("便条", { art: "tholos" }, true),
   "bar-unnamed": () => bar("工坊", { art: "stoa", ground: "kiln" }, false, data.DOWN),
   "bar-app": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false),
-  // A step or sub-route page (登录, 扫码, 恢复密钥): the way back, not the switcher; the city's mark stays at the end.
   "bar-back": () => bar("登录", { art: "seal" }, true, data.UP, true),
-  // A closed city (zumind 0184): the one line after the page's name, in an app's bar and in a page's with the way back.
   "bar-closed": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false, data.UP, undefined, data.CLOSED_AT),
   "bar-back-closed": () => bar("城", { art: "seal" }, true, data.UP, true, data.CLOSED_AT),
   "desk-visitor": () => desk(false),
@@ -150,7 +134,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-waiting": () => sheet(model({ waits: true }).model),
   "sheet-coordinator": () =>
     sheet(model({ quiet: true, view: { me: data.ME, loaded: true, resident: true, roles: ["coordinator"] } }).model),
-  // A city the person lived in has closed (zumind 0184).
   "sheet-closed": () => sheet(model({ quiet: true, places: [...data.PLACES, data.CLOSED_PLACE] }).model),
   "sheet-offline": () => sheet(model({ quiet: true, status: { ...data.DOWN, pending: 2 } }).model),
   "sheet-unregistered": () =>

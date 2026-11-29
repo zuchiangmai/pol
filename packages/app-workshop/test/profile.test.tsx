@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 工坊 as the device's page runs it: the page profile through the loader,
-// with the workshop's row as pol-device names it and its interface plugin's
-// as pol-page does (app-workshop-ui). With no network at all the page opens at /workshop
-// from what this device keeps, and says the apps that came with pol could
-// not be had; with the workshop's row taken out, its page is gone.
-//
-// The city is a stand-in that says the person lives there: who holds an
-// office is the kernel's work, tested where it is done (packages/device).
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
@@ -40,7 +31,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -51,7 +41,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -59,7 +48,6 @@ const OFFLINE = {
   },
 };
 
-/** The city, standing in for the kernel's: the person on this device lives there. */
 class StandInCity extends Service {
   readonly [appSurface] = ["now", "refresh", "settled", "source"];
   readonly source: Source<CityView>;
@@ -104,7 +92,6 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
       { op: "config", id: "city", config: { city: CITY, label: "测试城" } },
       { op: "config", id: "sync", config: { city: CITY, firstReadMs: 0 } },
-      // The workshop as the page configures it (apps/web main.ts), its catalogue where the page serves it.
       { op: "config", id: "app-workshop", config: { city: CITY, label: "测试城", catalog: "http://page.invalid/market/index.json" } },
     ],
   };
@@ -118,7 +105,6 @@ const MODULES = {
   "@pol/app-workshop": () => import("../src/index.ts"),
 };
 
-/** The page, with nothing answering on the network and the person signed in. */
 async function start(): Promise<App> {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   history.replaceState(null, "", "/");
@@ -127,7 +113,6 @@ async function start(): Promise<App> {
   return page;
 }
 
-/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
 function mounted(ctx: Context): HTMLElement {
   const box = document.createElement("main");
   document.body.append(box);
@@ -143,7 +128,6 @@ test("with no network the workshop opens from what this device keeps, and says t
   await vi.waitFor(() => expect(box.querySelector(".ws-list .empty")?.textContent).toBe("暂无应用"), { timeout: 5000 });
   expect(box.querySelector(".ws-list .err")?.textContent).toBe("无法连接到本城。这一步需要联网。");
   expect(box.querySelector(".apptitle")?.textContent).toBe("工坊");
-  // 已装 is there too, with what came with pol.
   ctx.layout.go("/workshop/installed");
   await vi.waitFor(() => expect(box.querySelector(".ws-list .empty")?.textContent).toBe("还没有。"));
   expect(box.querySelector(".ws-list .ws-system")?.getAttribute("href")).toBe("/workshop/system");

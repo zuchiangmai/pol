@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 花园's exhibition hall, stationery editor, static upload studio, and visitor page
-// at /@name draw each screen as kept in screens/, under the made-up data in
-// screens/data.ts. Run with KEEP_SCREENS=1 to intentionally refresh snapshots.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

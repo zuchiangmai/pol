@@ -1,15 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 护照 as the device's page runs it: the page profile through the loader with
-// the page's module table, the device's row app-passport and its interface
-// row app-passport-ui (pol-page). With no network at all the booklet is in
-// `main` and an invitation is still taken: held on its city's page, and the
-// booklet asked to turn there. Unloaded, the model goes, the interface row
-// waits for it without failing, and the booklet is out of `main`; loaded
-// again, it is back once.
-//
-// What is checked here is the registry, not the page's HTML: the booklet's
-// HTML is booklet.test.tsx's and screens.test.tsx's.
 
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
@@ -29,7 +18,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** The way out to the city's host goes nowhere, as in a browser with no network. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -50,14 +38,12 @@ const layer: Layer = {
     { op: "config", id: "store", config: { directory: NOWHERE, dev: true } },
     { op: "config", id: "places", config: { directory: NOWHERE, dev: true } },
     { op: "config", id: "app-passport", config: { city: CITY, label: "本城" } },
-    // The rows whose code this test does not carry: the page stands without them.
     ...["app-log", "app-workshop", "app-push", "app-services", "app-hall", "garden", "upgrade"].map(
       (id) => ({ op: "disabled", id, disabled: true }) as const,
     ),
   ],
 };
 
-/** The keys of what is in `main`. */
 const inMain = (app: App): (string | undefined)[] =>
   app.ctx
     .get("slots")
@@ -78,7 +64,6 @@ test("with no network the booklet is in main and an invitation is taken; unloade
   const app = page;
   await vi.waitFor(() => expect(inMain(app)).toContain("app-passport"), { timeout: 5000 });
   const model = app.ctx.get("model.passport");
-  // No identity here: a guest's booklet. An invitation is held on its city's page, and signs nothing.
   const code = `${bodyCid({ hash: new Uint8Array(32) })}.${"cd".repeat(32)}`;
   expect(await app.ctx.get("passport")?.joinWith(`/join/${encodeURIComponent(CITY)}#${code}`)).toEqual({ city: CITY, state: "guest" });
   await vi.waitFor(() => expect(model?.sources.booklet.getSnapshot().pages.map((p) => [p.city, p.kind])).toEqual([[CITY, "held"]]));
@@ -89,7 +74,6 @@ test("with no network the booklet is in main and an invitation is taken; unloade
   await app.loader.update("app-passport", { disabled: true });
   await vi.waitFor(() => expect(inMain(app)).not.toContain("app-passport"));
   expect(app.ctx.get("model.passport")).toBeUndefined();
-  // The interface row is still in the tree, waiting for the model.
   expect(app.loader.store["app-passport-ui"]).toBeDefined();
 
   await app.loader.update("app-passport", { disabled: false });

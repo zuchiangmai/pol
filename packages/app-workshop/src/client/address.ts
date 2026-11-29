@@ -1,13 +1,3 @@
-// The workshop's addresses. Each of its pages has one of its own under
-// /workshop: the list, 已装 (/workshop/installed), the list of the parts that
-// came with pol (/workshop/system), the page of one of them
-// (/workshop/installed/<row id>), and an app's page
-// (/workshop/<name> for one that came with pol, where V0.2's /kiln/<name>
-// leads; /workshop/app/<ID> for any, as 出品 links to it). The layout keeps
-// the history (ctx.layout), so a page can be linked and both the browser's back
-// button and the page's own way back return to the list where it was
-// scrolled to. Nothing here touches the DOM.
-
 import { appId } from "@pol/contract/market";
 import { OWN, POL } from "../model.ts";
 
@@ -37,12 +27,7 @@ export function inWorkshop(address: string): string | undefined {
 /** The address of a place in the workshop, `path` as inWorkshop gives it. */
 export const addressOf = (path: string): string => (path === "" ? BASE : `${BASE}/${path.split("/").map(encodeURIComponent).join("/")}`);
 
-/**
- * The workshop's pages by their address (what follows /workshop/): the list; 已装 (installed); the list of the
- * plugins that came with pol (system) and the page of one (installed/<row id>); an app's page, by its ID (app/<id>) or, for one that came with
- * pol, by its name (events). Anything else is no page.
- */
-export type Place =
+type Place =
   | { readonly kind: "browse" }
   | { readonly kind: "installed" }
   | { readonly kind: "system" }

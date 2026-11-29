@@ -1,21 +1,9 @@
-/* 性能：一次打开城邦花了多久、下了多少，怎么算、算完合不合预算（水钟的界面插件里算）。
-   水钟每次打开记一笔：
-     rawFromPage()  在页面里取浏览器已经记着的原始数据（导航、资源、绘制、时间标记、长任务），只读，不发出去
-     summarize(raw) 整理成一条记录（时刻都从打开页面算起，毫秒；字节是线上真的传了多少）
-     judge(rec)     按 BUDGETS 逐项看，合不合预算
-   时间标记是城邦自己打的（performance.mark）：
-     pol:landing 加载页开始画   pol:boot 主包开始开机   pol:l10n 译文就绪   pol:open 放行启动
-     pol:facts   存着的记录都进了集合   pol:desk 桌面挂上页面   pol:landed 加载页让开   pol:sw 离线缓存装上
-   碰 performance、navigator 之前都在函数里，不在模块顶层。 */
-
 export const VERSION = 1;
 const MARKS = ["landing", "boot", "l10n", "open", "facts", "desk", "landed", "sw"] as const;
 
 /** One kind of request, by what it is for. */
 export type Group = "script" | "style" | "lang" | "image" | "api" | "doc" | "other";
 
-/* 资源按用途分组：接口（中继、设计助手、日志链…）、语言包、脚本、样式、图片、页面、其它 */
-/* pol：主机的接口都在 /.well-known/ 下（zu-recs、zu-diff、zu-live、zu-blob、zu-svc、rasl），也算接口 */
 const API = /^\/(\.well-known|hub|relay|near|ping|ai|log|l10n|stt|files|city|u|_node)(\/|$|\?)/;
 const LANG = /\/assets\/(de|en|es|fr|hi|id|ja|ko|my|pt|ru|th|vi|zh-Hant|zh-Hant-HK)-[\w-]{8}\.js$/;
 export function groupOf(path: string): Group {
@@ -157,7 +145,6 @@ export interface Probe {
   readonly env?: Env;
 }
 
-/** The parts of the browser's Performance API and Navigator the measures read, as they are where they are. */
 interface Browser {
   readonly performance: Performance;
   readonly navigator?: Navigator & {
@@ -171,7 +158,6 @@ interface Browser {
   matchMedia?(query: string): MediaQueryList;
 }
 
-/* 页面里取原始数据。只用浏览器早就记着的东西；长任务、最大内容绘制要开一下观察器（buffered 取回开机时的） */
 export async function rawFromPage(extra: Env = {}): Promise<Raw> {
   const g: Browser = {
     performance: globalThis.performance,
@@ -269,9 +255,6 @@ const bump = (g: Part["groups"], k: Group, bytes: number): void => {
 };
 const part = (): Part => ({ n: 0, net: 0, bytes: 0, body: 0, groups: {} });
 
-/* 一条记录。crit 是放行启动（pol:open）之前开始的请求：页面、主包、预载、样式、语言包、dsh 的两个脚本，
-   开机离不开的就这些（没有这个标记就按桌面挂上那一刻）；after 是之后的——各应用的常驻部分、中继，桌面不等它们。
-   net 是真走了网络的（离线缓存、浏览器缓存给的不算）。cold：关键路径上一大半走了网络，当作第一次来 */
 export function summarize(raw: Raw): Boot {
   const nav: Partial<RawNav> = raw.nav || {};
   const marks = Object.fromEntries(MARKS.map((k) => [k, r1(raw.marks?.[k])])) as Record<(typeof MARKS)[number], number | null>;
@@ -349,11 +332,6 @@ interface Budget {
   readonly value: (r: Boot) => number | null;
 }
 
-/* 预算。when：cold 只看第一次来的（关键路径走网络），warm 只看回访（离线缓存给的），all 都看。
-   value 算不出来（缺时间标记、浏览器不给长任务）就不评，记成 null。上限按 2026-09 的实测定：
-   HTML 到手后 150 毫秒内出第一帧（加载页只靠 head 里的内联样式）；第一次来 HTML 到手后两秒内出桌面、
-   关键路径 220 KB 以内；回访八百毫秒内出桌面、桌面出来之前最多两个请求走网络、中继数据 80 KB 以内；
-   桌面出来之前的长任务合计 300 毫秒以内 */
 export const BUDGETS: readonly Budget[] = [
   { key: "paint", when: "all", unit: "ms", max: 150, value: (r) => (r.t.paint != null && r.nav.html ? r.t.paint - r.nav.html : null) },
   { key: "desk", when: "cold", unit: "ms", max: 2000, value: (r) => (r.t.desk != null && r.nav.html ? r.t.desk - r.nav.html : null) },
@@ -375,7 +353,6 @@ export function judge(rec: Boot): Check[] {
   return out;
 }
 
-/* 一段时间里的几条记录合起来看：各项的中位数和第 90 百分位（水钟的历次用） */
 export function spread(values: readonly unknown[]): { n: number; min: number; p50: number; p90: number; max: number } | null {
   const v = values.filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
   if (!v.length) return null;

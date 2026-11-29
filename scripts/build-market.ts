@@ -93,7 +93,6 @@ export async function buildApp(dir: string): Promise<Built> {
   if (chunk.moduleIds.includes(CONTRACT_SOURCE)) {
     throw new Error(`${dir}: bundled ${CONTRACT_SOURCE} instead of externalizing @pol/contract/source`);
   }
-  // An app's interface plugin (src/client/) came with pol and runs on the page: it is never in what the workshop takes.
   const client = chunk.moduleIds.find((id) => id.startsWith(join(dir, "src", "client")));
   if (client) throw new Error(`${dir}: its object layer imports ${client}, which is its interface's`);
   const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${evadeHtmlComments(dir, chunk.code)}\nreturn module.exports;\n}`;
@@ -124,7 +123,6 @@ export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
   return built;
 }
 
-/** Non-`main` slot owners filled by an app's client plugin (`ctx.slots.inject("<owner>.<place>", ...)`). */
 async function readClientFills(dir: string): Promise<readonly string[]> {
   try {
     const src = await readFile(join(dir, "src", "client", "index.ts"), "utf8");
@@ -139,7 +137,6 @@ async function readClientFills(dir: string): Promise<readonly string[]> {
   }
 }
 
-/** Whether the app's model declares a top-level `tile` source read by `UiService` on the desktop. */
 async function readHasTile(dir: string): Promise<boolean> {
   try {
     const src = await readFile(join(dir, "src", "model.ts"), "utf8");
@@ -152,7 +149,6 @@ async function readHasTile(dir: string): Promise<boolean> {
 if (import.meta.main) {
   const out = join(ROOT, "dist");
   await mkdir(out, { recursive: true });
-  // The page serves the same files at /market/, for 出品 to publish from (apps/web/public is the page's static root).
   const served = join(ROOT, "..", "apps", "web", "public", "market");
   await rm(served, { recursive: true, force: true });
   const entries = await readdir(ROOT, { withFileTypes: true });

@@ -1,8 +1,3 @@
-// 广场's model tests: configurable live showcase (`_config`, `series~`, Hero
-// Bento ordering), V0.2 `arc/file` photo continuation across re-imported Social
-// Layer events, recurring flyer deduplication, future-event exclusion, canonical
-// `ZuChiangMai` naming, reference stability, office checks, and offline curation.
-
 import { readingsAsked, start } from "@pol/app-kit/testing";
 import { Cid } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -98,7 +93,6 @@ test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos
     ["正在开", "Asia/Bangkok"],
     ["下周的", ""],
   ]);
-  // Visual photo-backed events auto-present (`shown: true`); text-only notes stay in candidate library without cluttering the visual wall.
   expect(p.events.map((e) => [e.title, e.realPhotos, e.count, e.shown, e.pinned])).toEqual([
     ["开幕论坛", 1, 1, true, false],
     ["读书会", 0, 1, false, false],
@@ -120,7 +114,6 @@ test("V0.2 arc/file photos attach across re-imported Social Layer events via v02
   await device.settle();
 
   device.seed("did:zu:host", { type: "sola/auto", key: "4seas", to: CITY, body: { on: true, key: CITY } });
-  // V0.2 reading of the event originally imported from Social Layer:
   device.seed(CITY, {
     type: "ev/event",
     key: "v02-ethcm",
@@ -135,7 +128,6 @@ test("V0.2 arc/file photos attach across re-imported Social Layer events via v02
       v02: { id: "v02ev1", at: NOW - 5 * DAY, by: OLD_HOST, key: "ethcm-open", from: ["v02ev1"], listed: true },
     },
   });
-  // V0.3 sola-intake re-signs the same event as the city:
   device.seed(CITY, {
     type: "ev/event",
     key: "sola-2026",
@@ -149,7 +141,6 @@ test("V0.2 arc/file photos attach across re-imported Social Layer events via v02
       src: { from: "sola", id: "2026", gid: "4seas" },
     },
   });
-  // V0.2 city-signed `arc/file` still points at the old stand-in event ref:
   device.seed(CITY, {
     type: "arc/file",
     key: "v02-photo-1",
@@ -218,14 +209,11 @@ test("recurring flyers & smart configuration: excludes future flyers, deduplicat
   device.online(true);
   await device.settle();
 
-  // 1. Default `media: "photos"` keeps uncurated flyer-only events off the wall while real-photo events (`开幕论坛`) exist!
   const snap1 = model.sources.plaza.getSnapshot();
   expect(snap1.events.filter((e) => e.shown).map((e) => e.title)).toEqual(["开幕论坛"]);
-  // `soonOf` with `dedup: true` collapses recurring `Language & Culture Exchange` in Upcoming to at most 1 entry!
   const soonTitles = soonOf(snap1.coming, NOW, snap1.config.dedup).map((e) => e.title);
   expect(soonTitles.filter((t) => t === "Language & Culture Exchange")).toHaveLength(1);
 
-  // 2. Coordinator switches `media` to `"covers"`: past cover-backed events appear, future clones stay excluded, and recurring series folds to 1!
   expect(await model.configure({ media: "covers" })).toBe(true);
   const snap2 = model.sources.plaza.getSnapshot();
   expect(snap2.config.media).toBe("covers");
@@ -235,7 +223,6 @@ test("recurring flyers & smart configuration: excludes future flyers, deduplicat
     [`${CITY}~lang-past-1`, "Language & Culture Exchange"],
   ]);
 
-  // 3. Coordinator clicks `撤下` (`hideSeries = true`) on `Language & Culture Exchange`: blocks the entire recurring series from wall and Upcoming!
   expect(await model.show(`${CITY}~lang-past-1`, false, true)).toBe(true);
   const snap3 = model.sources.plaza.getSnapshot();
   expect(snap3.events.filter((e) => e.shown).map((e) => e.title)).toEqual(["开幕论坛", "Nimman Innovation Sandbox"]);
@@ -281,7 +268,6 @@ test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", a
     ["读书会", false, false],
   ]);
 
-  // Coordinator pins 圆桌夜谈 (#1) then 开幕论坛 (becomes #1, 圆桌夜谈 shifts to #2), then moves 圆桌夜谈 back up to #1!
   expect(await model.pin("did:zu:host~圆桌夜谈", true)).toBe(true);
   expect(await model.pin("did:zu:host~开幕论坛", true)).toBe(true);
   expect(
@@ -305,7 +291,6 @@ test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", a
     ["开幕论坛", 2],
   ]);
 
-  // Brand-new photo event arrives: auto-appears in `smart` mode, then hides when switched to `manual` mode!
   device.seed("did:zu:host", event("新峰会", NOW - 30 * 60_000));
   device.seed("did:zu:res", photo("p-new", "did:zu:host~新峰会", "bafkreinew"));
   device.online(true);
@@ -320,7 +305,6 @@ test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", a
       .map((e) => e.title),
   ).toEqual(["圆桌夜谈", "开幕论坛"]);
 
-  // Ordinary resident cannot curate or configure.
   const resident = seeded("did:zu:res", []);
   const theirs = resident.model<PlazaModel>("plaza");
   resident.online(true);
@@ -356,7 +340,6 @@ test("scraped link thumbnails, hidden photos, and private files never pollute sh
   device.seed("did:zu:res", photo("hid", evRef, "bafkreihid"));
   device.seed("did:zu:host", { type: "arc/hide", key: "did:zu:res~hid", to: CITY, body: {} });
   device.seed("did:zu:res", photo("priv", evRef, "bafkreipriv", NOW - HOUR, { private: true }));
-  // Link card scrape (e.g. login wall screenshot) is excluded from showcase visual frames.
   device.seed("did:zu:res", {
     type: "arc/item",
     key: "l1",
@@ -421,9 +404,7 @@ test("first-uploaded photo leads by default, setCover promotes any photo, and re
   const model = device.model<PlazaModel>("plaza");
   await device.settle();
 
-  // `p1` was uploaded at `NOW - HOUR` (first); `p2` is uploaded later (`NOW`): `p1` remains lead cover until `setCover` picks `p2`.
   device.seed("did:zu:res", photo("p2", "did:zu:host~开幕论坛", "bafkreiopen2", NOW));
-  // Add a `Test` card with no website, and a real scholar personal website (`site/index` + `site/page`) for `did:zu:host`.
   device.seed("did:zu:host", { type: "site/card", key: "card", to: CITY, at: NOW, body: { name: "Naitong Zhang", bio: "", links: [] } });
   device.seed("did:zu:host", { type: "garden/name", key: "naitongzhang", to: CITY, at: NOW, body: {} });
   device.seed("did:zu:host", { type: "site/index", key: "site", to: CITY, at: NOW, body: { kind: "garden", root: "home" } });
@@ -441,7 +422,6 @@ test("first-uploaded photo leads by default, setCover promotes any photo, and re
 
   const snap1 = model.sources.plaza.getSnapshot();
   expect(snap1.events.find((e) => e.title === "开幕论坛")?.photos.map((p) => p.cid)).toEqual(["bafkreiopen1", "bafkreiopen2"]);
-  // Only `Naitong Zhang` (who published `site/index`) appears in `residents`; `Test` (card-only, no website) is excluded, and subtitle comes from `site/page`!
   expect(snap1.residents).toEqual([
     {
       did: "did:zu:host",
@@ -452,7 +432,6 @@ test("first-uploaded photo leads by default, setCover promotes any photo, and re
     },
   ]);
 
-  // Coordinator overrides cover to `bafkreiopen2`:
   expect(await model.setCover("did:zu:host~开幕论坛", "bafkreiopen2")).toBe(true);
   expect(
     model.sources.plaza
@@ -465,7 +444,6 @@ test("first-uploaded photo leads by default, setCover promotes any photo, and re
 test("topic, organizer, and personal priority rules admit ETHChiangmai recording/cover events, Questions That Matter, and persist offline", async () => {
   const device = seeded("did:zu:host", ["coordinator"], true);
   device.seed("did:zu:host", { type: "sola/auto", key: "4seas", to: CITY, body: { on: true, key: CITY } });
-  // ETHChiangmai 2026 Opening with recordings only (no photos):
   device.seed("did:zu:host", event("ETHChiangmai 2026 Opening", NOW - 4 * DAY));
   device.seed("did:zu:res", {
     type: "tape/take",
@@ -502,7 +480,6 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
       parts: [{ n: 0, file: "bafkreifull", size: 8192, t0: 0, dur: 14_047_000, mime: "audio/webm", lv: "2244" }],
     },
   });
-  // Flyer-only warmup event matching `ethchiangmai` topic rule (no Archive items):
   device.seed(CITY, {
     type: "ev/event",
     key: "sola-warmup",
@@ -517,7 +494,6 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
       image: "https://datastore.sola.day/cat-meme-flyer.webp",
     },
   });
-  // Questions That Matter series with Archive summary note + Social Layer cover:
   device.seed(CITY, {
     type: "ev/event",
     key: "sola-qtm-1",
@@ -549,12 +525,10 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
   await device.settle();
 
   const snap1 = model.sources.plaza.getSnapshot();
-  // Flyer-only warmup post (`count === 0`) stays off the showcase under default `media: "photos"`!
   expect(snap1.events.find((e) => e.title === "Get ready for ETHChiangmai!")?.shown).toBe(false);
   const ethcm = snap1.events.find((e) => e.title === "ETHChiangmai 2026 Opening");
   expect(ethcm?.shown).toBe(true);
   expect(ethcm?.ruleId).toBe("ethchiangmai");
-  // Concise talk ("Vitalik Buterin", 15:20) sorts ahead of the 3h54m uncut "(full)" take!
   expect(ethcm?.materials?.map((m) => [m.title, m.meta])).toEqual([
     ["Vitalik Buterin", "15:20"],
     ["ETHChiangmai 2026 Opening (full)", "3:54:07"],
@@ -564,7 +538,6 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
   expect(qtm?.shown).toBe(true);
   expect(qtm?.ruleId).toBe("qtm");
 
-  // Coordinator reorders `Questions That Matter` to #1 while offline, then pauses it:
   expect(
     await model.configure({
       rules: [
@@ -602,7 +575,6 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
   await device.settle();
 
   const oldEvRef = `did:v02:${OLD_HOST}~v02-eth26`;
-  // Un-upgraded V0.2 host event reading:
   device.seed(CITY, {
     type: "ev/event",
     key: "v02-eth26",
@@ -616,7 +588,6 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
       v02: { id: "v02eth26", at: NOW - 6 * DAY, by: OLD_HOST, key: "v02-eth26", from: ["v02eth26"], listed: true },
     },
   });
-  // Author `OLD_AUTHOR` upgraded to `did:zu:res` before host `OLD_HOST`!
   device.seed(CITY, {
     type: "v02/link",
     key: OLD_AUTHOR,
@@ -625,7 +596,6 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
     body: { id: OLD_AUTHOR, did: "did:zu:res" },
   });
 
-  // 1. Portrait empty-stage backdrop uploaded first (`1071x1200`), re-signed with `v02.cut: ["event"]`:
   device.seed(CITY, {
     type: "arc/file",
     key: "v02-backdrop",
@@ -656,7 +626,6 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
     },
   });
 
-  // 2. Landscape Vitalik stage talk photo uploaded second (`1200x849`), also re-signed with `v02.cut: ["event"]`:
   device.seed(CITY, {
     type: "arc/file",
     key: "v02-vitalik",
@@ -687,7 +656,6 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
     },
   });
 
-  // 3. Landscape cube launch photo uploaded without `event`, then attached via `arc/connect`:
   device.seed("did:zu:res", {
     type: "arc/file",
     key: "cube",
@@ -709,7 +677,6 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
     body: { chan: oldEvRef, to: "did:zu:res~cube" },
   });
 
-  // 4. Co-occurring speaker post (`v02.cut: ["event"]`):
   device.seed(CITY, {
     type: "arc/item",
     key: "v02-post",
@@ -741,12 +708,10 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
 
   const ethcm = model.sources.plaza.getSnapshot().events.find((e) => e.title === "ETHChiangmai 2026 Opening");
   expect(ethcm?.realPhotos).toBe(3);
-  // Full-stage 3:2/16:10 frame (`bafkreivitalikstage` 1200x849) leads ahead of wide crop (`bafkreicubelaunch` 1200x761) and portrait (`bafkreibackdrop`):
   expect(ethcm?.photos.map((p) => p.cid)).toEqual(["bafkreivitalikstage", "bafkreicubelaunch", "bafkreibackdrop"]);
   expect(ethcm?.searchText).toContain("Vitalik Buterin");
   expect(ethcm?.searchText).not.toContain("HW1Fb5IaIAASU5_");
 
-  // Portrait A4 transcript PDF covers (`453x640`) are excluded from visual `photos` so events never render blank white A4 cards:
   device.seed("did:zu:host", event("ETHChiangmai 2025", NOW - 12 * DAY));
   device.seed("did:zu:res", {
     type: "arc/file",
@@ -768,7 +733,6 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
   expect(eth25?.photos).toEqual([]);
   expect(eth25?.materials?.[0]?.title).toBe("PIT - Transcript");
 
-  // Pinning a 4th event keeps only the newest 3 in `首屏 3 格` (`HERO_PINS_MAX = 3`):
   device.seed("did:zu:host", event("P1", NOW - 2 * DAY));
   device.seed("did:zu:host", event("P2", NOW - 3 * DAY));
   device.seed("did:zu:host", event("P3", NOW - 4 * DAY));

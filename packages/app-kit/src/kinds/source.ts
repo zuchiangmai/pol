@@ -1,7 +1,3 @@
-// Where an event taken in from another platform came from (kinds/events.ts
-// EventSource), compared: so a reader can tell two records of the same
-// Social Layer event apart from two events.
-
 /** The parts of an event's `src` that name the event: the platform, its id there, and its group's id there. */
 export interface SourceName {
   readonly from?: string;

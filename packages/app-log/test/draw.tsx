@@ -1,8 +1,3 @@
-// 日志's page as its registration would draw it, for the page's tests: the
-// made-up data of screens/data.ts given as sources, the store's state in a
-// cell, and actions that say what they were asked. A test file that uses it
-// pins the time zone (UTC) and the source words (zh-Hans) first.
-
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";

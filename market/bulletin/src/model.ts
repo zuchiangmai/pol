@@ -1,13 +1,7 @@
-// What 布告栏's two sides share (packages/ui/README.md): the object layer
-// (index.ts, board.ts) hands the page this model, and the interface plugin
-// (client/) draws it. Types only, and the one limit both sides hold a notice
-// to; neither side imports the other's code.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 布告栏's model, provided by the door for the app (packages/device views.ts show). */
     "model.bulletin": BulletinModel;
   }
 }
@@ -31,11 +25,10 @@ export interface BoardNotice {
   readonly archived?: boolean;
 }
 
-export interface BoardEvent {
+interface BoardEvent {
   readonly id: string;
   readonly start: number;
   readonly title: string;
-  /** The IANA zone the event's times are written in; none or empty: the viewer's. */
   readonly tz?: string;
 }
 

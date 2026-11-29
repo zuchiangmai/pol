@@ -1,15 +1,3 @@
-/* 合并（库 5.3，不覆盖；开发指导 M1 第 11 步）：把另一个库的数据并进来。
-   对端是一份明文库，已经 ATTACH 成 plain。明文库怎么得到：加密库上 VACUUM INTO 的目标仍是加密的（原型已证实），
-   所以用 exportPlain：ATTACH 一个空文件 KEY ''，在里面建同样的表，再按表拷贝。
-   全局身份：指标 metric.code、来源 (connector, external_id)、导入 import.uid。本地整数 id 一律翻译，不直接复制。
-   规则：合并 done / erased / review 的导入；观测按 import.uid 大者胜；更正按 at 大者胜（全程在 SQL 里比较，不经 JS 数字）；
-         erased 墓碑对本地同 uid 的导入执行同样的删除，本地没有的也记下墓碑，免得旧的 done 副本以后又把数据带回来；
-         本地已 erased 的导入，对端同 uid 是 done 也不复活。
-   ATTACH / DETACH 不能在事务里，由 mergeFrom 在事务外做；mergeAttached 自己开事务。
-   pol: with LAN sync this merge runs again and again between every pair of devices, so it follows the rules agreed
-   with the desktop app (the health repo's docs/merge-fixes.md v3, R1–R8 and G1–G4, plus the desktop's own guards):
-   merging in any order, any number of times, leaves every device with the same rows. */
-
 import { sameUnit } from "../ocr/unit.ts";
 import { uuidTimeStrict } from "./batches.ts";
 import { CORRECTION_WINS } from "./correction.ts";
@@ -26,7 +14,6 @@ const NAME = /^[a-z][a-z0-9_]*$/;
 export const MAX_SKEW_MS = 86_400_000;
 const NEXT_ID = "(SELECT coalesce(max(id), 0) + 1 FROM import)";
 const SHA = /^[0-9a-f]{64}$/;
-/** R13: a pack row's times within the writers' bound (write.ts MAX_TIME_MS) */
 const IN_TIME = `o.start_ms BETWEEN 0 AND ${MAX_TIME_MS} AND (o.end_ms IS NULL OR o.end_ms BETWEEN 0 AND ${MAX_TIME_MS})`;
 const ROW_SHAPE = `${IN_TIME} AND typeof(o.tz_min) = 'integer' AND o.tz_min BETWEEN -840 AND 840 AND (o.end_ms IS NULL OR o.end_ms >= o.start_ms)`;
 const SAFE = Number.MAX_SAFE_INTEGER;
@@ -38,7 +25,6 @@ const valueOk = (agg: string) =>
   `CASE ${agg} WHEN 'interval' THEN o.end_ms IS NOT NULL AND o.end_ms > o.start_ms AND o.value IS NULL WHEN 'none' THEN typeof(o.value) = 'text' AND length(o.value) > 0 WHEN 'level' THEN o.value IS NULL OR ${NUMBER_OK} ELSE ${NUMBER_OK} END`;
 const rowOk = (agg: string) => `(coalesce(${ROW_SHAPE}, 0) AND coalesce(${valueOk(agg)}, 0))`;
 
-/** A remote import's meta as it may arrive (R6b v6): meta.file if a sha, else the blob if a sha, else none */
 function withFile(meta: string | null, blob: string | null): string | null {
   const m = metaObj(meta);
   const had = "file" in m;
@@ -49,8 +35,7 @@ function withFile(meta: string | null, blob: string | null): string | null {
 }
 
 const utf8 = new TextEncoder();
-/** Strings in UTF-8 byte order, as SQLite's BINARY collation and Rust compare them */
-export function byteCmp(a: string, b: string): number {
+function byteCmp(a: string, b: string): number {
   const x = utf8.encode(a);
   const y = utf8.encode(b);
   const n = Math.min(x.length, y.length);
@@ -58,11 +43,9 @@ export function byteCmp(a: string, b: string): number {
   return x.length - y.length;
 }
 
-/** a beats b where a NULL loses to any value (a plain `>` is NULL there) */
 const GT = (a: string, b: string) => `((${b} IS NULL AND ${a} IS NOT NULL) OR ${a} > ${b})`;
 const U_NEW = "(SELECT uid FROM import WHERE id = excluded.import_id)";
 const U_OLD = "(SELECT uid FROM import WHERE id = observation.import_id)";
-/** R1: a larger uid wins; the same import on both sides is decided by the row's value, so neither side takes the other's */
 const OBSERVATION_WINS = `${U_NEW} > ${U_OLD}
    OR (${U_NEW} = ${U_OLD} AND (
         typeof(excluded.value) > typeof(observation.value)
@@ -74,8 +57,7 @@ const OBSERVATION_WINS = `${U_NEW} > ${U_OLD}
               ${GT("excluded.tz_min", "observation.tz_min")}
            OR (excluded.tz_min IS observation.tz_min AND ${GT("excluded.detail", "observation.detail")})))))))))`;
 
-/** Connector defaults for a source's priority, shared with the desktop (R3) */
-export const defaultPriority = (connector: string): number => (connector === "manual" ? 0 : connector === "derived" ? 1000 : 100);
+const defaultPriority = (connector: string): number => (connector === "manual" ? 0 : connector === "derived" ? 1000 : 100);
 
 const I64_MAX = (1n << 63n) - 1n;
 /** meta.set_at of a source: an HLC as a decimal string that fits in i64 (G5); 0 when absent or anything else */
@@ -143,7 +125,6 @@ export function upgradeForMerge(db: Db, now: number): void {
   });
 }
 
-/** `span` widened to cover `rows`; null when it already does */
 function widen(span: Span, rows: Span): Span | null {
   const out: Span = { ...span };
   let changed = false;
@@ -158,7 +139,6 @@ function widen(span: Span, rows: Span): Span | null {
   return changed ? out : null;
 }
 
-/** R11: every text value in the attached pack is valid UTF-8, or the whole pack is refused (before any transaction) */
 function checkUtf8(db: Db, P: string): void {
   for (const t of ["metric", "metric_alias", "source", "import", "observation", "correction", "genotype", "report_text"]) {
     const cols = db.all<{ name: string }>(`PRAGMA ${P}.table_info("${t}")`).map((c) => String(c.name));
@@ -241,7 +221,6 @@ export const definition = (sql: string): string =>
     .filter(Boolean)
     .join(" ");
 
-/** (type, name, definition) of every object in a schema, sorted, as one string to compare */
 function objectsOf(db: Db, schema: string): string {
   return JSON.stringify(
     db
@@ -251,7 +230,6 @@ function objectsOf(db: Db, schema: string): string {
   );
 }
 
-/** The objects a database made from the schema has: the schema run once into an empty in-memory database */
 function expectedObjects(db: Db): string {
   db.exec("ATTACH DATABASE ':memory:' AS expect KEY ''");
   try {
@@ -264,10 +242,8 @@ function expectedObjects(db: Db): string {
 
 type Span = Record<string, [number, number]>;
 
-export interface MergeOptions {
+interface MergeOptions {
   now?: number;
-  /** pol: run inside the merge's transaction before anything is merged (LAN sync's pack check); a throw leaves
-      nothing merged */
   check?: (db: Db, schema: string) => void;
 }
 
@@ -298,7 +274,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
     db.exec("CREATE TEMP TABLE merge_import (p INTEGER PRIMARY KEY, l INTEGER NOT NULL)");
     const num = (v: unknown) => Number(v);
 
-    /* 1. 指标：按 code 对 */
     for (const m of db.all<{ id: number; code: string; name: string; unit: string; agg: string }>(
       `SELECT id, code, name, unit, agg FROM ${P}.metric ORDER BY id`,
     )) {
@@ -309,11 +284,9 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
         db.exec("INSERT INTO merge_metric VALUES (?, ?)", [m.id, id]);
         rep.addedMetrics++;
       } else if (local.agg !== m.agg || (local.unit !== m.unit && !(m.code.startsWith("x:ocr/") && sameUnit(local.unit, m.unit))))
-        /* 用户建的 x:ocr 指标，单位按印的写法存（mmol/L 和 mmol/l 是同一个代码）：写法不同但同一个单位就照常对上（数据流分析 2026-11-16） */
         rep.skippedMetrics.push(m.code);
       else db.exec("INSERT INTO merge_metric VALUES (?, ?)", [m.id, local.id]);
     }
-    /* G3: one (alias, unit) mapped to two measures on two devices: the smaller metric code wins, on both */
     db.exec(
       `INSERT INTO metric_alias (alias, unit, metric_id)
        SELECT a.alias, a.unit, mm.l FROM ${P}.metric_alias a JOIN merge_metric mm ON mm.p = a.metric_id WHERE true
@@ -321,8 +294,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
        WHERE (SELECT code FROM metric WHERE id = excluded.metric_id) < (SELECT code FROM metric WHERE id = metric_alias.metric_id)`,
     );
 
-    /* 2. 来源：按 (connector, external_id) 对。两边都有的（R3）：(set_at, set_by, priority, name) 大的一边的名字和优先级胜；
-          set_at 在 MAX_SKEW_MS 以后的不算数 */
     for (const s of db.all<{ id: number; connector: string; external_id: string; name: string; priority: number; meta: string | null }>(
       `SELECT id, connector, external_id, name, priority, meta FROM ${P}.source ORDER BY id`,
     )) {
@@ -357,7 +328,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
           ]);
         }
       } else {
-        /* a stamp from the future would let a later HLC here run ahead: the new source comes in unstamped (R3, G1) */
         let meta = s.meta;
         const rm = metaObj(s.meta);
         if (setAtOf(rm) > BigInt(maxAt)) {
@@ -381,7 +351,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       db.exec("INSERT INTO merge_source VALUES (?, ?)", [s.id, local.id]);
     }
 
-    /* 3. 导入：按 uid 对，只看 done / erased */
     const mapMetric = new Map(db.all<{ p: number; l: number }>("SELECT p, l FROM merge_metric").map((r) => [num(r.p), num(r.l)]));
     const mapSource = new Map(db.all<{ p: number; l: number }>("SELECT p, l FROM merge_source").map((r) => [num(r.p), num(r.l)]));
     const translate = (meta: string | null): { meta: Record<string, unknown>; span: Span } => {
@@ -394,16 +363,11 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       return { meta: { ...m, span }, span };
     };
     const scopes: Scope[] = [];
-    /* imports on both sides already done here: their full text is decided by R1 below */
     const doneBoth: number[] = [];
     const newImports: number[] = [];
     const touched: Array<{ localId: number; sourceId: number; span: Span }> = [];
     const known = (uid: string) => db.all("SELECT 1 FROM import WHERE uid = ?", [uid]).length > 0;
-    /* P1 (the desktop's plausible_uid): a larger uid wins rows, so a crafted backup could take every row with uid "zzzz".
-       Taken: a uid known here; else a UUIDv7 not from the future, written hyphenated in lower case; else, on a lab,
-       staff or room source, any uid (signed results are ingested under their own id) */
     const plausible = (uid: string, sourceId: number): boolean => {
-      /* P5 first, so a bad uid already stored here can't pass either */
       if (!PLAIN_UID.test(uid)) return false;
       if (known(uid)) return true;
       const t = uuidTimeStrict(uid);
@@ -411,15 +375,12 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       const c = db.all<{ connector: string }>("SELECT connector FROM source WHERE id = ?", [sourceId])[0]?.connector;
       return c === "lab" || c === "staff" || c === "room";
     };
-    /* R6: a file has one owner, the non-erased import with the smallest uid among those that brought it. True when
-       `uid` may hold `blob` (another holder with a larger uid lets it go first, for the unique index) */
     const claim = (blob: string, uid: string, self: number | null): boolean => {
       const h = db.all<{ id: number; uid: string; status: string }>("SELECT id, uid, status FROM import WHERE blob = ? AND id IS NOT ?", [
         blob,
         self,
       ])[0];
       if (!h) return true;
-      /* R6c: a running import keeps its file while it is written */
       if (h.status === "running" || byteCmp(uid, h.uid) >= 0) return false;
       db.exec("UPDATE import SET blob = NULL WHERE id = ?", [h.id]);
       return true;
@@ -433,10 +394,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       status: string;
       meta: string | null;
     }>(`SELECT id, uid, source_id, parser, blob, status, meta FROM ${P}.import WHERE status IN ('done', 'erased', 'review') ORDER BY id`)) {
-      /* P5: a blob that isn't a sha arrives as NULL */
       if (i.blob !== null && !SHA.test(i.blob)) i.blob = null;
-      /* R6b (v6), one place for every path: the file the import brought is its meta.file when that is a sha, else its
-         blob (packs from before R6b carry none); a meta.file that isn't a sha is dropped from what is copied */
       if (i.status !== "erased") i.meta = withFile(i.meta, i.blob);
       const sourceId = mapSource.get(num(i.source_id));
       if (sourceId === undefined) continue;
@@ -462,8 +420,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
           blob = null;
           rep.droppedBlobs++;
         }
-        /* 待审的（OCR 候选还没确认）：「无损导出导入」要带上，不然换手机时没确认的就没了。它没有观测行，候选（按全局指标代码写的）原样在 meta 里；
-           确认之前对所有查询不可见（库不变式 6），所以不进 newImports / touched（没有 daily 要重建） */
         if (i.status === "review") {
           db.exec(`INSERT INTO import (id, uid, source_id, parser, blob, status, meta) VALUES (${NEXT_ID}, ?, ?, ?, ?, 'review', ?)`, [
             i.uid,
@@ -492,14 +448,11 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
         if (blob) rep.neededBlobs.push(blob);
         continue;
       }
-      /* 本地还在待确认、对方已丢弃（或确认后擦除）：这边也擦掉，不然一台设备上丢弃的在另一台还挂着（数据流分析 2026-11-16） */
       if ((local.status === "done" || local.status === "review") && i.status === "erased") {
         const r = erase(db, num(local.id), opts);
         rep.orphanBlobs.push(...r.orphanBlobs);
         rep.erasedImports++;
       } else if (local.status === "review" && i.status === "done") {
-        /* R2: confirmed there, still pending here: it becomes the other side's import, renumbered as confirmReview does,
-           and its rows, genotypes and full text come in as for a new import. A NULL there never clears the file here */
         let blob = local.blob;
         if (i.blob && i.blob !== local.blob && claim(i.blob, i.uid, num(local.id))) {
           if (local.blob) rep.orphanBlobs.push(local.blob);
@@ -507,7 +460,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
           rep.neededBlobs.push(blob);
         }
         const t = translate(i.meta);
-        /* R6b: the other side's meta, keeping this side's meta.file when that one has none */
         const lf = metaObj(local.meta).file;
         if (typeof t.meta.file !== "string" && typeof lf === "string") t.meta.file = lf;
         db.exec(
@@ -521,7 +473,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
         touched.push({ localId: id, sourceId: num(local.source_id), span: t.span });
         rep.confirmedReviews++;
       } else if (local.status === "done" && i.status === "done") {
-        /* 同一个导入：行照常按规则并，span 取并集（R8：本地的 span 本来就是本地的指标 id，不再翻译） */
         db.exec("INSERT INTO merge_import VALUES (?, ?)", [i.id, local.id]);
         const t = translate(i.meta);
         const lm = parseMeta(local.meta);
@@ -531,19 +482,16 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
           cur[k] = c ? [Math.min(c[0], a), Math.max(c[1], b)] : [a, b];
         }
         lm.span = cur;
-        /* R6b: meta.file from the other side when this one has none */
         const rf = metaObj(i.meta).file;
         if (typeof lm.file !== "string" && typeof rf === "string") lm.file = rf;
         db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify(lm), local.id]);
         touched.push({ localId: num(local.id), sourceId: num(local.source_id), span: t.span });
-        /* R6: the file there and not here: this import takes it, unless an import with a smaller uid holds it */
         if (i.blob && !local.blob && claim(i.blob, i.uid, num(local.id))) {
           db.exec("UPDATE import SET blob = ? WHERE id = ?", [i.blob, local.id]);
           rep.neededBlobs.push(i.blob);
         }
         doneBoth.push(num(local.id));
       } else if (local.status === "review" && i.status === "review") {
-        /* R6b: both pending: meta.file from the other side when this one has none, and its file under R6 */
         const lm = metaObj(local.meta);
         const rf = metaObj(i.meta).file;
         if (typeof lm.file !== "string" && typeof rf === "string") {
@@ -555,10 +503,8 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
           rep.neededBlobs.push(i.blob);
         }
       }
-      /* 本地已 erased：保持（墓碑总是胜）；本地 running / failed：不碰 */
     }
 
-    /* R7b: the manual imports here that hold a point the other side brings; one left with no rows below is erased */
     const displaced = db
       .all<{ id: number }>(
         `SELECT DISTINCT l.import_id AS id
@@ -586,8 +532,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       ).n,
     );
 
-    /* 4. 观测：翻译 id，uid 大者胜；同一个导入两边的行按值定（R1，只在合并里；本地写入仍是 >=）。
-          R9：行的来源要和它的导入的来源是同一个 */
     db.exec(
       `INSERT INTO observation (metric_id, start_ms, source_id, end_ms, tz_min, value, import_id, detail)
        SELECT mm.l, o.start_ms, ms.l, o.end_ms, o.tz_min, o.value, mi.l, o.detail
@@ -603,8 +547,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
        WHERE ${OBSERVATION_WINS}`,
     );
 
-    /* R10: each merged import's span covers the rows that came with it (rows that lost included: a wider span is
-       harmless, a row outside it can't be erased or exported) */
     const came = new Map<number, Span>();
     for (const r of db.all<{ l: number; m: number; a: number; b: number }>(
       `SELECT mi.l AS l, mm.l AS m, min(o.start_ms) AS a, max(o.start_ms) AS b
@@ -618,7 +560,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       came.set(num(r.l), span);
     }
     for (const [id, rows] of came) {
-      /* the days of those rows are built again too, also where they lie outside the span the other side sent */
       const sid = num(
         (db.all<{ source_id: number }>("SELECT source_id FROM import WHERE id = ?", [id])[0] as { source_id: number }).source_id,
       );
@@ -628,7 +569,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       if (span) db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify({ ...m, span }), id]);
     }
 
-    /* R7b: a manual import that held rows before and holds none now is erased, so its tombstone travels */
     for (const id of displaced) {
       const st = db.all<{ status: string; meta: string | null }>("SELECT status, meta FROM import WHERE id = ?", [id])[0];
       if (st?.status !== "done") continue;
@@ -648,8 +588,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       }
     }
 
-    /* 5. 更正：at 大者胜，at 相同比值（规则在 correction.ts 的 CORRECTION_WINS）。G1：at 在 MAX_SKEW_MS 以后的不收，
-          不然它会一直胜过之后本地的每一次更正 */
     rep.refusedCorrections = num(
       (db.all<{ n: number }>(`SELECT count(*) AS n FROM ${P}.correction WHERE at > CAST(? AS INTEGER)`, [maxAt])[0] as { n: number }).n,
     );
@@ -664,7 +602,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
        ON CONFLICT (metric_id, source_id, start_ms) DO UPDATE SET at = excluded.at, value = excluded.value WHERE ${CORRECTION_WINS}`,
       [maxAt],
     );
-    /* R5: the days of every point a merged correction now decides are built again */
     for (const r of db.all<{ metric_id: number; source_id: number; start_ms: number }>(
       `SELECT l.metric_id, l.source_id, l.start_ms
          FROM ${P}.correction c
@@ -675,7 +612,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
     ))
       scopes.push({ metricId: num(r.metric_id), sourceId: num(r.source_id), from: num(r.start_ms), to: num(r.start_ms) });
 
-    /* 6. 基因型和全文（rowid 翻成本地的导入 id）。同一个导入两边都有时按值定（R1）：基因型大者胜，全文本地没有就补上、两边都有时字节序大者胜 */
     db.exec(
       `INSERT INTO genotype (import_id, chrom, pos, rsid, genotype)
        SELECT mi.l, g.chrom, g.pos, g.rsid, g.genotype FROM ${P}.genotype g JOIN merge_import mi ON mi.p = g.import_id WHERE true
@@ -683,7 +619,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
        WHERE ${GT("excluded.genotype", "genotype.genotype")} OR (excluded.genotype IS genotype.genotype AND ${GT("excluded.rsid", "genotype.rsid")})`,
     );
     for (const id of [...newImports, ...doneBoth]) {
-      /* report_text is FTS5: a text that wins replaces the local one by DELETE then INSERT */
       const win = db.all<{ text: string }>(
         `SELECT t.text FROM ${P}.report_text t JOIN merge_import mi ON mi.p = t.rowid
           WHERE mi.l = ? AND (NOT EXISTS (SELECT 1 FROM report_text WHERE rowid = ?) OR t.text > (SELECT text FROM report_text WHERE rowid = ?))`,
@@ -695,7 +630,6 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       }
     }
     for (const id of newImports) {
-      /* 波形块指针要的文件 */
       const span = touched.find((t) => t.localId === id)?.span ?? {};
       for (const [k, [a, b]] of Object.entries(span)) {
         if (db.all<{ agg: string }>("SELECT agg FROM metric WHERE id = ?", [Number(k)])[0]?.agg !== "none") continue;
@@ -707,13 +641,10 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       }
     }
 
-    /* 7. 重建受影响的 daily（擦除的部分 erase 自己已经重建） */
     for (const t of touched)
       for (const [k, [from, to]] of Object.entries(t.span)) scopes.push({ metricId: Number(k), sourceId: t.sourceId, from, to });
     rebuildDaily(db, scopes, opts);
 
-    /* P2, P3, R4: as the desktop reports them. Erase (step 3) judged orphans before later steps added rows: a file
-       referenced again stays */
     rep.neededBlobs = [...new Set(rep.neededBlobs)].sort(byteCmp);
     rep.orphanBlobs = [...new Set(rep.orphanBlobs)].filter((sha) => !referenced(db, sha));
     rep.skippedMetrics.sort(byteCmp);

@@ -1,10 +1,3 @@
-// The signed record of specs/record.md: a small signed header, and a body tied
-// to it by its CID.
-//
-// What this module cannot decide by itself is handed in by the caller:
-// whether `pub` is a Zu signing key of `by` needs the DID document (Auth lane),
-// and the `at` of the records listed in `prev` needs the records one holds.
-
 import { Cid, DRISL } from "./cid.ts";
 import { DecodeError, decode, encode, type Value, type ValueMap } from "./drisl.ts";
 import type { Signer } from "./ed25519.ts";
@@ -87,16 +80,7 @@ export function bodyMatches(header: Header, bytes: Uint8Array): boolean {
   }
 }
 
-// ------------------------------------------------------------ verifying
-
-export type Invalid =
-  | "shape" // not a header with every required field of the right type
-  | "did" // `by` or `to` is not a DID of an accepted method
-  | "path" // `type` or `key` is not valid
-  | "prev" // `prev` has duplicates or is not sorted
-  | "sig" // the signature does not verify under `pub`
-  | "pub" // `pub` is not a Zu signing key of `by`
-  | "at"; // `at` is not greater than the `at` of a record in `prev`
+export type Invalid = "shape" | "did" | "path" | "prev" | "sig" | "pub" | "at";
 
 export type Verdict = { ok: true; cid: Cid } | { ok: false; invalid: Invalid; detail: string };
 
@@ -117,7 +101,6 @@ function isInteger(v: Value | undefined): v is number | bigint {
   return typeof v === "bigint" || (typeof v === "number" && Number.isSafeInteger(v));
 }
 
-/** Why `value` is not a header shape, or undefined when it is one. */
 function shapeProblem(value: Value): string | undefined {
   if (!isMap(value)) return "not a map";
   if (value.$type !== "record") return "$type is not record";
@@ -175,8 +158,6 @@ export async function verifyRecord(value: Value, ctx: VerifyContext): Promise<Ve
   return { ok: true, cid: recordCid(h) };
 }
 
-// ------------------------------------------------------------------ time
-
 export const HOLD_BACK_MS = 5 * 60 * 1000;
 
 /**
@@ -195,8 +176,6 @@ export function nextAt(now: number, prevAts: readonly (number | bigint)[], lastS
 export function isHeldBack(at: number | bigint, now: number): boolean {
   return BigInt(at) > BigInt(now) + BigInt(HOLD_BACK_MS);
 }
-
-// ----------------------------------------------- which record a path refers to
 
 export interface Held {
   cid: Cid;

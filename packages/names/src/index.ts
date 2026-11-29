@@ -1,11 +1,3 @@
-// What a person is called on this device, `ctx.names` (ARCHITECTURE.md
-// "UI slots and styles"): the name on their own card, the name the city keeps from
-// their V0.2 identity, the name of their space in the city. Read from the
-// records here (and the garden, for a space's name), asked once for each
-// person, and asked again when a card, the city's reading of a V0.2 card, a
-// link or a garden name changes. `names/changed` says whose name changed;
-// the page's interface makes a keyed source of it (packages/ui standard.ts).
-
 import {
   Cards,
   isReading,
@@ -30,12 +22,10 @@ declare module "cordis" {
     names: NameService;
   }
   interface Events {
-    /** A run event: the name this device knows for `did` became known or changed. */
     "names/changed"(did: string): void;
   }
 }
 
-/** The space a person keeps on the city's host (packages/garden), as far as a name goes. */
 interface Spaces {
   of(did: string): Promise<{ readonly name: string | null }>;
 }
@@ -49,7 +39,6 @@ export interface Cardbook {
 }
 const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), handles: new Map(), links: NO_LINKS };
 
-/** The record types a name is read from: when one of them changes, every name is asked again. */
 const NAMED_BY = ["site/card", LINK_TYPE, "garden/name"];
 
 function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
@@ -109,8 +98,6 @@ export { shortName } from "@pol/contract/names";
 export class NameService extends Service {
   static readonly about = { title: "名字", summary: "本机知道的每个人叫什么", version: VERSION };
 
-  // What changes is kept in one object: a service reached through another plugin's ctx is an object derived from
-  // this one, and a field set there would not be set here.
   private readonly m: {
     /** Each DID asked for, and its name once known; null while it is looked up or when none is known. */
     readonly names: Map<string, string | null>;
@@ -137,7 +124,6 @@ export class NameService extends Service {
     watching: false,
   };
 
-  /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
 
   constructor(ctx: Context) {
@@ -185,7 +171,6 @@ export class NameService extends Service {
     return this.m.known;
   }
 
-  /** From the first ask on, a change to what names are read from asks every name again. A device with no records names nobody. */
   private watch(): void {
     const projections = this.home.get("projections") as ProjectionService | undefined;
     const city = this.city()?.did ?? "";
@@ -193,7 +178,6 @@ export class NameService extends Service {
     this.m.watching = true;
     this.m.unit?.dispose();
     this.m.unitCity = city;
-    // The unit is an effect of this service's own fiber (projections was reached through it), gone when it unloads.
     const watched = projections.register(namesUnit(city));
     this.m.unit = watched;
     let ready = false;
@@ -210,7 +194,6 @@ export class NameService extends Service {
     );
   }
 
-  /** A card, a link or a garden name changed: every name asked for is looked up again, and keeps its old answer meanwhile. */
   private again(): void {
     const { m } = this;
     m.cards = undefined;

@@ -1,9 +1,3 @@
-// 档案馆's model, driven as its interface plugin drives it: the world folded
-// from the city's records, with what the person may do to each channel and
-// block, read into one source; and actions that decide in themselves who may
-// do them. Records are seeded right after the app starts: its first reading
-// waits for the city first, so they are there when it reads them.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { idOf } from "../src/fold.ts";
@@ -25,12 +19,9 @@ function open(me: string, roles: ("coordinator" | "curator")[] = [], options: { 
   const device = start(archive, { me, roles, residents, now, ...options });
   device.office("coordinator", [COORD]);
   device.seed(HOST, { type: "ev/event", key: "e1", to: CITY, at: now - 100_000_000, body: event });
-  // A coordinator put it on the calendar.
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
   const model = device.model<ArchiveModel>("archive");
-  /** The archive as the app holds it now. */
   const world = (): Archive => model.sources.archive.getSnapshot();
-  /** Reads the records again, as a change to them would have it: the test device says they changed when it goes online. */
   const read = async (): Promise<Archive> => {
     device.online(true);
     await device.settle();
@@ -38,15 +29,12 @@ function open(me: string, roles: ("coordinator" | "curator")[] = [], options: { 
   };
   return { device, model, world, read };
 }
-// The first reading asks the city as the app comes up, before the test has said who holds which office: each test reads
-// once more (read) before it looks.
 const EVENT = idOf(`${HOST}~e1`);
 
 test("the app hands one model, under its own name: the archive's page and its block on an event's page draw from it", () => {
   const { device, model } = open(ADA);
   expect(device.allShown().map((s) => s.view)).toEqual(["archive"]);
   expect(device.shown()?.api).toBe(model);
-  // Before anything is read: nothing to show.
   expect(model.sources.archive.getSnapshot()).toMatchObject({ read: false, chans: new Map(), dests: [] });
 });
 
@@ -68,7 +56,6 @@ test("a resident adds a text and a link to the city's event; the event's channel
 
   const note = await model.addItem(EVENT, { kind: "text", body: "会议笔记\n第二段" });
   const link = await model.addItem(EVENT, { kind: "link", url: "https://example.org/opening-night", tr: "开幕的回顾" });
-  // An item for an event is an arc/item with its `event`, as the other apps read it; no arc/connect is needed.
   const items = device.records("arc/item").map((r) => r.body);
   expect(items).toEqual([
     { kind: "note", title: "会议笔记", text: "会议笔记\n第二段", event: `${HOST}~e1` },
@@ -92,7 +79,6 @@ test("a resident adds a text and a link to the city's event; the event's channel
   expect(w.blocks.get(note)).toMatchObject({ kind: "text", title: "会议笔记", body: "会议笔记\n第二段" });
   expect(b?.in.map((x) => x.chan)).toEqual([EVENT]);
 
-  // A topic of her own, and the note placed into it too: an arc/connect.
   const topic = await model.newChannel("城史");
   await model.connect(topic, note, true);
   w = world();
@@ -103,17 +89,14 @@ test("a resident adds a text and a link to the city's event; the event's channel
       ?.in.map((x) => x.chan)
       .sort(),
   ).toEqual([EVENT, topic].sort());
-  // Events first, then topics.
   expect(w.dests.map((d) => [d.id, d.kind])).toEqual([
     [EVENT, "event"],
     [topic, "topic"],
   ]);
-  // Renamed by its owner; another resident may not.
   await model.edit("c", topic, "title", "本城的历史");
   expect(world().chans.get(topic)?.title).toBe("本城的历史");
   device.as(BOB);
   await expect(model.edit("c", topic, "title", "我的")).rejects.toThrow("仅作者可修改");
-  // A set only a coordinator makes.
   await expect(model.newChannel("精选", true)).rejects.toThrow("仅协调者可设置");
 });
 
@@ -125,7 +108,6 @@ test("a block's event is the one its own record names; placed into another event
   await read();
   const note = await model.addItem(EVENT, { kind: "text", body: "会议笔记" });
   expect(world().blocks.get(note)?.event).toBe(EVENT);
-  // Into the second event and a topic of hers as well: arc/connect, which is no origin.
   const topic = await model.newChannel("城史");
   await model.connect(E2, note, true);
   await model.connect(topic, note, true);
@@ -133,7 +115,6 @@ test("a block's event is the one its own record names; placed into another event
   expect(b?.event).toBe(EVENT);
   expect(b?.in.map((x) => x.chan).sort()).toEqual([EVENT, E2, topic].sort());
 
-  // Added to the topic only, then placed into an event: no event it came from.
   const loose = await model.addItem(topic, { kind: "text", body: "专题里的" });
   expect(world().blocks.get(loose)?.event).toBeUndefined();
   await model.connect(EVENT, loose, true);
@@ -141,7 +122,6 @@ test("a block's event is the one its own record names; placed into another event
   expect(b?.event).toBeUndefined();
   expect(b?.in.map((x) => x.chan)).toContain(EVENT);
 
-  // A record naming an event its author may not add to places nothing there, and names no event it came from.
   device.seed("did:zu:stranger", {
     type: "arc/item",
     key: "s1",
@@ -159,7 +139,6 @@ test("taken out of the event its record names, a block came from no event; put b
   await read();
   const note = await model.addItem(EVENT, { kind: "text", body: "会议笔记" });
   expect(world().blocks.get(note)?.event).toBe(EVENT);
-  // The event's host takes it out (an arc/connect with off): it is in the event no more, nor said to come from it.
   device.as(HOST);
   await model.connect(EVENT, note, false);
   let b = world().blocks.get(note);
@@ -170,7 +149,6 @@ test("taken out of the event its record names, a block came from no event; put b
       .chans.get(EVENT)
       ?.list.some((x) => x.block === note),
   ).toBe(false);
-  // Its author puts it back: the event her record names is where it came from again.
   device.as(ADA);
   await model.connect(EVENT, note, true);
   b = world().blocks.get(note);
@@ -190,7 +168,6 @@ test("a reading again reads this device only, and what did not change keeps its 
   expect(changes).toBe(0);
   expect(refresh).not.toHaveBeenCalled();
 
-  // A second item: the first keeps its reference, the event's channel does not.
   await model.addItem(EVENT, { kind: "text", body: "第二条" });
   const after = world();
   expect(after).not.toBe(before);
@@ -219,7 +196,6 @@ test("several blocks go into a topic with no way to the city: each placing is wr
   const c = await model.addItem(EVENT, { kind: "text", body: "第三条" });
   const topic = await model.newChannel("城史");
   device.online(false);
-  // As 添加到… does for several: one placing a block, one after another.
   for (const id of [a, b, c]) await model.connect(topic, id, true);
   const placings = device.records("arc/connect");
   expect(placings).toHaveLength(3);
@@ -230,7 +206,6 @@ test("several blocks go into a topic with no way to the city: each placing is wr
       ?.list.map((x) => x.block)
       .sort(),
   ).toEqual([a, b, c].sort());
-  // Taken out again offline: written here as well; the event it came from keeps it.
   await model.connect(topic, c, false);
   expect(
     world()
@@ -271,19 +246,16 @@ test("who may hide and delete: the author, the city's coordinators, the event's 
   const ref = `${ADA}~${device.records("arc/item")[0]?.header.key}`;
   expect(world().blocks.get(id)?.may).toMatchObject({ hide: true, drop: true, mine: true });
 
-  // Someone with no standing signs a hide and a delete: neither counts.
   device.seed(BOB, { type: "arc/mark", key: ref, to: CITY, at: now + 1, body: { to: "drop" } });
   device.seed(BOB, { type: "arc/hide", key: ref, to: CITY, at: now + 2, body: {} });
   let w = await read();
   expect(w.blocks.get(id)?.state).toBe("open");
 
-  // Bob may neither hide nor delete it.
   device.as(BOB);
   w = await read();
   expect(w.blocks.get(id)?.may).toMatchObject({ see: true, hide: false, drop: false, mine: false, share: false });
   await expect(model.mark(id, "hide")).rejects.toThrow("没有权限");
 
-  // The event's host hides it, but may not delete it; hidden, Bob no longer sees it, the host does.
   device.as(HOST);
   w = await read();
   expect(w.blocks.get(id)?.may).toMatchObject({ hide: true, drop: false });
@@ -294,7 +266,6 @@ test("who may hide and delete: the author, the city's coordinators, the event's 
   w = await read();
   expect(w.blocks.get(id)?.may.see).toBe(false);
 
-  // A coordinator of the city deletes it: no one sees it.
   device.as(COORD, ["coordinator"]);
   await read();
   await model.mark(id, "drop");
@@ -316,7 +287,6 @@ test("an author deletes her own item: the record goes; she makes another private
   expect((await read()).blocks.get(mine)?.may.see).toBe(false);
   device.as(COORD, ["coordinator"]);
   expect((await read()).blocks.get(mine)?.may.see).toBe(true);
-  // Opened again by its author.
   device.as(ADA);
   await read();
   await model.mark(mine, "open");
@@ -329,7 +299,6 @@ test("the sharer: set when adding, changed by the author or a coordinator, not b
   await read();
   const id = await model.addItem(EVENT, { kind: "text", body: "讲座笔记" }, false, { who: "一位讲者", url: "https://example.org/speaker" });
   expect(world().blocks.get(id)?.sharer).toEqual({ who: "一位讲者", url: "https://example.org/speaker" });
-  // Herself as the sharer is written as nothing: the adder is the sharer.
   const own = await model.addItem(EVENT, { kind: "text", body: "自己的" }, false, { by: ADA });
   expect(world().blocks.get(own)?.sharer).toEqual({ by: ADA });
 
@@ -337,7 +306,6 @@ test("the sharer: set when adding, changed by the author or a coordinator, not b
   let w = await read();
   expect(w.blocks.get(id)?.may.share).toBe(false);
   await expect(model.edit("b", id, "sharer", { by: BOB })).rejects.toThrow("没有权限");
-  // A sharer record from someone without the standing does not count.
   device.seed(BOB, { type: "arc/sharer", key: w.blocks.get(id)?.ref ?? "", to: CITY, at: now + 5, body: { sharer: { by: BOB } } });
   w = await read();
   expect(w.blocks.get(id)?.sharer).toEqual({ who: "一位讲者", url: "https://example.org/speaker" });
@@ -407,9 +375,7 @@ test("how the person looks is remembered on this device: the space the archive o
   await model.setPref("space", "me");
   await model.setPref("tidy", false);
   expect(model.sources.pref.getSnapshot()).toEqual({ space: "me", tidy: false });
-  // Kept in the device's data, where the next opening of the app reads it.
   expect(device.kept.get(`${Prefs.type}\u0000pref`)).toEqual({ space: "me", tidy: false });
-  // Back to the city's; a space that is neither is the city's, as when none was chosen.
   await model.setPref("space", "city");
   expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false });
   await model.setPref("space", "elsewhere");
@@ -435,7 +401,6 @@ test("an event's dates are drawn in its own zone, as 活动 draws them; in the p
   await device.settle();
   const w = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
   expect(w.chans.get(EVENT)?.ev?.tz).toBe("Asia/Bangkok");
-  // The person's zone, eight hours ahead of UTC.
   expect(w.chans.get(idOf(`${HOST}~e2`))?.ev?.tz).toBe("Etc/GMT-8");
 });
 
@@ -451,7 +416,6 @@ test("any resident may add to an event, offline too, though its host lives elsew
   expect(world().blocks.get(id)).toMatchObject({ kind: "text", pending: true });
   const held = world().chans.get(away)?.list ?? [];
   expect(held.some((x) => x.block === id)).toBe(true);
-  // Someone who does not live here and was not checked in still may not.
   device.as("did:zu:guest");
   await device.settle();
   expect(world().chans.get(away)?.may.add).toBe(false);
@@ -468,7 +432,6 @@ test("a secondary co-host or checked-in visitor may add materials and files whil
   const noteId = await model.addItem(EVENT, { kind: "text", body: "断网时联合主办补的现场纪要" });
   expect(world().blocks.get(noteId)).toMatchObject({ kind: "text", pending: true });
 
-  // Once a non-resident visitor is checked in by a host, they also unlock material & file upload offline.
   device.seed(COHOST, {
     type: "ev/seen",
     key: `e1~${VISITOR}`,

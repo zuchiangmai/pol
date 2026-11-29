@@ -1,8 +1,3 @@
-/* seca mBCA Pro 身体成分报告：仿 seca 网页 Measurement 的 Single 视图，21 张图同一顺序。
-   默认看最新一次；右上角「历史」列出全部测量，点一次看那一次。每张卡在数值旁边写和上一次比的变化（箭头和差值，不分好坏），
-   测满 3 次才在卡片底部画走势（每次一个点，本次实心，下面写起止日期）：两次只是一段直线，看着像画坏了的分隔线。
-   只有数值：seca 网页上的参考区间、评级、年龄百分位不在导出的数据里，这里不画。 */
-
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
@@ -40,7 +35,6 @@ const U = { kg: "kg", kgm2: "kg/m²", pct: "%", l: "L", ohm: "Ω", deg: "°", cm
 const segLabel = (s: Segment) =>
   s === "torso" ? t("躯干") : s === "rightArm" ? t("右臂") : s === "leftArm" ? t("左臂") : s === "rightLeg" ? t("右腿") : t("左腿");
 
-/** seca 给的分型名（Average、SarcopenicObesity 这类）：先去掉空格、下划线，大小写不论 */
 const bccLabel = (v: string) => {
   switch (v.replace(/[\s_-]+/g, "").toLowerCase()) {
     case "average":
@@ -62,7 +56,6 @@ const bccLabel = (v: string) => {
     case "sarcopenicobesity":
       return t("肌少型肥胖");
     default:
-      /* 没见过的分型：把驼峰拆开，至少能读 */
       return v.replace(/([a-z])([A-Z])/g, "$1 $2");
   }
 };
@@ -73,7 +66,6 @@ interface Ctx {
   i: number;
 }
 
-/** 和上一次比：箭头加差值的绝对值，不涂好坏的颜色（体脂降是好事，肌肉降不是）。label 为假时只有箭头和数（人形图里的五段） */
 function Delta({
   ctx,
   code,
@@ -90,7 +82,6 @@ function Delta({
   label?: boolean;
 }) {
   const raw = deltaOf(ctx.scans, ctx.i, code);
-  /* 按显示的位数四舍五入后是 0 的不显示（没变就不写「0.0」） */
   const d = raw === null ? null : Number((raw * scale).toFixed(digits));
   if (d === null || d === 0) return null;
   const signed = fmt.number(d, { signDisplay: "exceptZero", minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -108,7 +99,6 @@ function Delta({
   );
 }
 
-/** 走势：测满 TREND_MIN 次才画。线和底色用 SVG 拉伸铺满，点用 HTML 放，拉伸了也是圆的 */
 function Trend({ ctx, code }: { ctx: Ctx; code: string }) {
   const pts = trendOf(ctx.scans, ctx.i, code);
   if (pts.length < TREND_MIN) return null;
@@ -150,7 +140,6 @@ interface Main {
   code: string;
   unit: string;
   digits: number;
-  /** 库里是规范单位，显示时乘上（身高、腰围：米 → 厘米） */
   scale?: number;
 }
 
@@ -160,7 +149,6 @@ interface Sub {
   unit: string;
   digits: number;
   scale?: number;
-  /** 括号里再带一个百分比 */
   pct?: string;
 }
 
@@ -225,7 +213,6 @@ function Card({
   );
 }
 
-/** 肌肉偏少 ←→ 偏多：z 分数在 ±3 的标尺上 */
 function ZScale({ z }: { z: number | null }) {
   if (z === null) return null;
   return (
@@ -241,7 +228,6 @@ function ZScale({ z }: { z: number | null }) {
   );
 }
 
-/** 分段骨骼肌：人形居中，五段的值放在对应位置（右侧肢体在左边，和面对面看人一样） */
 function Segments({ ctx, codes }: { ctx: Ctx; codes: Record<Segment, string> }) {
   const s = ctx.scans[ctx.i];
   const val = (seg: Segment) => {
@@ -276,7 +262,6 @@ function Segments({ ctx, codes }: { ctx: Ctx; codes: Record<Segment, string> }) 
   );
 }
 
-/** 身体水分：总体水拆成细胞外水和其余（细胞内水） */
 function WaterBar({ tbw, ecw }: { tbw: number | null; ecw: number | null }) {
   if (tbw === null || ecw === null || tbw <= 0 || ecw < 0 || ecw > tbw) return null;
   const share = (ecw / tbw) * 100;
@@ -298,7 +283,6 @@ function WaterBar({ tbw, ecw }: { tbw: number | null; ecw: number | null }) {
   );
 }
 
-/** BIVA：Z(R/H) 横轴、Z(Xc/H) 纵轴，±4，网格在 ±2 */
 function Biva({ zr, zxc }: { zr: number | null; zxc: number | null }) {
   if (zr === null || zxc === null) return null;
   const S = 160;
@@ -326,7 +310,6 @@ function Biva({ zr, zxc }: { zr: number | null; zxc: number | null }) {
   );
 }
 
-/** BCC：分型名，加体重、肌肉两条四档 */
 function Bcc({ ctx }: { ctx: Ctx }) {
   const s = ctx.scans[ctx.i];
   const cls = textOf(s, C.bcc);
@@ -507,7 +490,6 @@ export function SecaReport({
 }: {
   scans: readonly BodyScan[] | null;
   back: () => void;
-  /** 这次测量的 PDF 报告地址（自助检测取到的，后端留 7 天）；没有或过期是 null */
   pdfFor?: (device: string, at: number) => Promise<string | null>;
 }) {
   const [i, setI] = useState(0);

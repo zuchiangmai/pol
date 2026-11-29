@@ -1,10 +1,3 @@
-/* 访客页 /@名字[/页面]：一个人发布的花园或独立上传的静态网页。
-   - 直接经外部链接打开时：整页只有这个人的网站，零城邦顶栏与导航（负责人 2026-11-22：「最小化网站的主体性」）。
-   - 从花园展厅（/garden）点入时：底部居中浮现极轻逛展条（‹ @上一个 · 花园 i/N · @下一个 ›），支持左右方向键切换，离开即隐去。
-   - 支持 ?v=<cid> 查看历史版本；/@nobody、离线、空花园或已撤下时给出清晰返回入口（返回花园 / 返回桌面）。
-   - /@<DID>（档案馆里「你的花园」「花园」去的地址）：这个人发布了花园，就换成他名下的 /@名字；是这台设备上的本人、还没有花园，
-     换成花园的首页 /garden，看很多人的花园（负责人 2026-11-26）。换的是这一条历史，返回不会再回到这里。 */
-
 import type { Source } from "@pol/app-kit";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -31,22 +24,16 @@ export interface ReadFace {
   readonly replace?: (address: string) => void;
 }
 
-/** What the reader reads of the garden: the gardens published here, who is on this device, whether they have been read. */
-export type ReadGarden = Pick<Garden, "exhibits" | "me" | "read">;
+type ReadGarden = Pick<Garden, "exhibits" | "me" | "read">;
 
-/**
- * Where /@<DID> leads: the garden under that person's name when they have published one; for the person on this
- * device who has none yet, the garden's home (/garden) and its many gardens. Undefined while the city's gardens are
- * not read here yet; null when it leads nowhere (someone else with no garden).
- */
-export function leadOf(did: string, g: ReadGarden): string | null | undefined {
+function leadOf(did: string, g: ReadGarden): string | null | undefined {
   if (!g.read) return undefined;
   const shown = g.exhibits.find((e) => e.owner === did);
   if (shown) return `/@${shown.handle}`;
   return did === g.me ? "/garden" : null;
 }
 
-export interface ReadProps {
+interface ReadProps {
   readonly sub: string;
   readonly open: GardenModel["open"];
   readonly useFile: (cid: string, type: string) => string | undefined;
@@ -80,7 +67,6 @@ export function ReadPage({
   const versionId = versionParam ? versionParam() : "";
   const strolling = useStroll((on) => on);
   const exhibits = useGarden((g) => g.exhibits ?? []);
-  /* /@<DID>: where it leads, once the gardens are read; the move takes this address's place in history */
   const byDid = name.startsWith("did:") ? name : "";
   const lead = useGarden((g) => (byDid ? leadOf(byDid, g) : null));
   useLayoutEffect(() => {
@@ -112,7 +98,6 @@ export function ReadPage({
   const prevEx = idx > 0 ? exhibits[idx - 1] : exhibits.length > 1 ? exhibits[exhibits.length - 1] : undefined;
   const nextEx = idx >= 0 && exhibits.length > 1 ? exhibits[(idx + 1) % exhibits.length] : undefined;
 
-  // Prewarm adjacent exhibits in the background while strolling.
   useEffect(() => {
     if (!strolling) return;
     if (prevEx) void open(prevEx.handle).catch(() => undefined);

@@ -26,7 +26,6 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createHandler, deliver, diffSet, type HostOptions, LiveBus, listen, personDir, query, Storage, staticKeys } from "../src/index.ts";
 
-// RFC 8032 test keys: public, never for real data.
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
 const stranger = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
@@ -61,7 +60,6 @@ async function make(signer: Signer, input: Omit<RecordInput, "body">, body: Valu
   return { header, body, id: recordCid(header).toString() };
 }
 
-/** Delivers as it goes over the wire: encoded in DRISL and decoded again. */
 async function send(recs: Made[], bodies: Made[] = recs) {
   const blocks: ValueMap = {};
   for (const m of bodies) if (m.body) blocks[bodyCid(m.body).toString()] = m.body;
@@ -444,7 +442,6 @@ describe("over HTTP", () => {
 });
 
 describe("with DIDs resolved from the directory", () => {
-  /** A real did:zu: a genesis signed with a P-256 rotation key, holding Alice's Zu signing key. */
   async function registered() {
     const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [alice.pub] });
     const log = [{ did, operation: op, cid: operationCid(op), nullified: false, createdAt: "2026-11-01T00:00:00.000Z" }];

@@ -1,9 +1,3 @@
-// 连接新设备 (link-check.ts, link.ts): the code and the number both devices
-// show. The new device shows its code at once with the time it has left; the
-// device that holds the identity asks before it seals and sends the key, and
-// both show six digits; the new device takes the key only on 一致. Made-up
-// keys through a stand-in relay; no camera, no network.
-
 import { keyMessage, newLoginCode, randomSecretKey, readKeyMessage, readLoginCode, sealKey } from "@pol/zu";
 import { expect, test } from "vitest";
 import { CODE_MS, type GiveEnv, giver, normalizeLoginCode, receiver } from "../src/link.ts";
@@ -27,7 +21,6 @@ test("both sides work out the same six digits; another sealer's key gives other 
   expect(epkOf(new Uint8Array([1, 2, 3]))).toBeUndefined();
 });
 
-/** A relay between two devices in one test: a room each code names. */
 function relay() {
   const rooms = new Map<string, Uint8Array>();
   return {
@@ -70,7 +63,6 @@ test("a phone's camera opens /link: it asks before anything is handed over, both
   });
   const stop = receiving.start();
   await flush();
-  // The code at once, with the time it has left.
   const shown = receiving.receiving.getSnapshot();
   if (shown.step !== "code") throw new Error(`no code: ${shown.step}`);
   expect(shown.until - NOW).toBe(CODE_MS);
@@ -80,7 +72,7 @@ test("a phone's camera opens /link: it asks before anything is handed over, both
   const left = giving.start(shown.url);
   await flush();
   expect(giving.giving.getSnapshot()).toEqual({ step: "confirm", name: "试用居民", city: "zutest", site: "city.test", sending: false });
-  expect(rooms.size).toBe(0); // opening the page hands nothing over
+  expect(rooms.size).toBe(0);
   await giving.allow();
   const sent = giving.giving.getSnapshot();
   if (sent.step !== "sent") throw new Error(`not sent: ${sent.step}`);

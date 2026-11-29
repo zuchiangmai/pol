@@ -1,9 +1,3 @@
-// pol: the web's LAN sync session against the desktop app's own, through its debug-only `health sync-pipe` (a Rust
-// session over stdin/stdout, frames as a u32 big-endian length and the bytes). A web database and a Rust profile, each
-// with different synthetic data, sync in one session; both end up to date with equal digests, and a second session
-// sends nothing. Local only: skipped when the desktop repository's debug binary isn't next to this one
-// (`cargo build -p health` there), as the desktop's web-import-check is.
-
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +67,6 @@ function webDevice() {
     },
   };
   const host = createSessionHost({ deviceId: "f".repeat(31) + "1", db: h, kept });
-  /* an import over 3 rows, so it goes in parts at batch_rows 3 */
   const now = Date.now();
   const { importId } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, { uid: uuidv7({ now: () => now }) });
   write(
@@ -86,7 +79,6 @@ function webDevice() {
   return { host, digest: async () => hex(sha256(new TextEncoder().encode(inventoryText(await host.inventory())))) };
 }
 
-/** One session: this side's Session against a sync-pipe process */
 async function viaPipe(env: NodeJS.ProcessEnv, host: Parameters<typeof Session.start>[0]) {
   const child = spawn(BIN, ["sync-pipe", "--allow", "--batch-rows", "3"], { env });
   const got: Uint8Array[] = [];

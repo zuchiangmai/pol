@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 健康's page as the device draws it: the app's page, given the plugin's sources as hooks and its wiring (deps.ts,
-// made from the model). In an app's built-in browser it asks the person to open it in a browser and makes nothing;
-// elsewhere, with a stand-in database (V0.2's handlers on node:sqlite, in place of the worker), its home shows what
-// was entered by hand. Every value is invented.
 
 import { readFileSync } from "node:fs";
 import { type Cell, cell } from "@pol/app-kit";
@@ -24,10 +19,8 @@ import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
 
-// The tests read V0.2's source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-// React's test helper: updates inside act() are drawn before it returns.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -50,13 +43,11 @@ const settle = async (rounds = 3): Promise<void> => {
   });
 };
 
-/** The page's wiring as the plugin makes it (wire.ts): deps from the model, with the sources the page draws. */
 function wired(shell: Pick<HealthShell, "go" | "toast">, model: HealthModel, backend: ReturnType<typeof quietBackend>) {
   const scan = cell<ScanAsk | null>(null);
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
   return createDeps(shell, model, { scan, apple }, backend);
 }
-/** The hooks the page would be given: its parts read the database's state, the inbox, the scan sheet and the rest live. */
 function liveOf(deps: Deps, handoff?: Handoff): Live {
   const mirror = <T,>(read: () => T, subscribe: (fn: () => void) => () => void) => {
     const c = cell(read());
@@ -72,7 +63,6 @@ function liveOf(deps: Deps, handoff?: Handoff): Live {
     useLan: mirror(deps.lan.live, deps.lan.subscribe),
   } as Live;
 }
-/** HealthApp inside its page's context, as page.tsx draws it. */
 function App({ deps, sub, handoff }: { deps: Deps; sub: string; handoff?: Handoff }) {
   const live = liveOf(deps, handoff);
   return (
@@ -82,7 +72,6 @@ function App({ deps, sub, handoff }: { deps: Deps; sub: string; handoff?: Handof
   );
 }
 
-/** V0.2's backend as the tests see it: an inbox with nothing in it. Nothing leaves the test. */
 const backendCalls: string[] = [];
 function quietBackend() {
   return {
@@ -90,7 +79,6 @@ function quietBackend() {
     aud: "backend.test",
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       backendCalls.push(String(input));
-      // A POST is a signed request: registering a key answers {} (protocol 3.1); a GET is the inbox, empty.
       return new Response(JSON.stringify(init?.method === "POST" ? {} : { items: [], more: false }), { status: 200 });
     },
   };
@@ -145,7 +133,6 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   const went: string[] = [];
   const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
   const deps = await wired(shell, api, quietBackend());
-  // The database is V0.2's handlers on node:sqlite instead of the worker, opened with what the wiring gives it.
   const inits: { uid: string; hexkey: string }[] = [];
   deps.db = createDbClient({
     os: deps.shell,
@@ -174,7 +161,6 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   expect(home.textContent).toContain("体重");
   expect(home.textContent).toContain("111 kg体重手动");
 
-  // 身份码: from the health account (its AMK sealed with the health space's secret, under this identity's partition); the code is SBH1.
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
   expect(id.textContent).toContain("已就绪，可出示给工作人员");
@@ -297,7 +283,6 @@ test("with nothing recorded, the 看板 says where to start, and each way in goe
   press(start, "出示身份码");
   act(() => (home.querySelector(".h-start-link") as HTMLButtonElement).click());
   expect(went).toEqual(["health/add", "health/id", "health/link"]);
-  // Apple 健康 opens its own import sheet right here, as on 更多
   press(start, "Apple 健康");
   await settle(2);
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -315,7 +300,6 @@ test("an Apple import finished from the getting-started card shows its result: t
   const { deps } = await openDeps();
   const apple = cell<AppleState>({ s: "idle" });
   deps.apple = apple;
-  /* the import, as the worker would do it: one value lands, and it says so */
   const rpc = deps.db.rpc;
   deps.db = {
     ...deps.db,
@@ -341,7 +325,6 @@ test("an Apple import finished from the getting-started card shows its result: t
   const input = sheet()?.querySelector('input[type="file"]') as HTMLInputElement;
   Object.defineProperty(input, "files", { value: [new File(["zip"], "export.zip", { type: "application/zip" })], configurable: true });
   act(() => void input.dispatchEvent(new Event("change", { bubbles: true })));
-  // The data is in, the board shows it, and the sheet is still there with what was imported
   await vi.waitFor(
     async () => {
       await settle(1);
@@ -351,7 +334,6 @@ test("an Apple import finished from the getting-started card shows its result: t
     { timeout: 10_000 },
   );
   expect(home.querySelector(".h-start")).not.toBeNull();
-  // Closed: the card goes, as there is data now
   act(() =>
     (
       [...(sheet()?.querySelectorAll("button") ?? [])].find(
@@ -413,9 +395,7 @@ test("the app tells its side panel where you are, and lists 报告 only with a r
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(home.querySelector('.h-side [aria-current="page"]')?.textContent).toBe("看板");
-  // the 看板's heading: the app's name on a phone, 看板 on a wide screen (CSS shows one of the two)
   expect(home.querySelector(".h-top h1 .h-top-w")?.textContent).toBe("看板");
-  // a seca measurement arrives: 报告 lists its report, marked current on that page
   await deps.db.rpc.ingest({
     doc: {
       v: 1,
@@ -452,7 +432,6 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
   await settle(8);
   expect(id.textContent).toContain("在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码");
 
-  // 其他设备: LAN sync, this device's link records, then one way in to linking, which asks which side this one is.
   const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
     (r) => r.textContent,
   );
@@ -498,7 +477,6 @@ test("出示连接码 shows the code as text beside the QR, and 复制 copies ex
 
 test("局域网同步 shows each device as it stands, asks before a first sync, and its switch turns sync off here", async () => {
   const { deps } = await openDeps();
-  /* the live rows as the LAN loop would make them; the answer goes to the loop */
   const answers: [string, boolean][] = [];
   let live = {
     clock_off: false,
@@ -523,7 +501,6 @@ test("局域网同步 shows each device as it stands, asks before a first sync, 
   };
   const page = mount(<App deps={deps} sub="sync" />);
   await settle(5);
-  /* an older desktop's name, worded as the desktop words its own */
   expect(page.textContent).toContain("Mac 版 Health");
   expect(page.textContent).toContain("第一次和这台设备同步");
   expect(page.textContent).toContain("另一台设备");
@@ -558,7 +535,6 @@ test("a value entered by hand opens from the board, and is changed or deleted; a
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
   const opens = () => [...home.querySelectorAll(".h-open")];
-  // Only the weight entered by hand is a button; the heart rate WHOOP sent is not.
   expect(opens().map((b) => b.textContent)).toEqual(["111 kg体重"]);
 
   act(() => (opens()[0] as HTMLButtonElement).click());
@@ -579,7 +555,6 @@ test("a value entered by hand opens from the board, and is changed or deleted; a
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(opens().map((b) => b.textContent)).toEqual(["110 kg体重"]);
 
-  // Deleting asks once more, then the entry is gone.
   act(() => (opens()[0] as HTMLButtonElement).click());
   await settle(5);
   press(sheet(), "删除");
@@ -611,7 +586,6 @@ test("隐私说明 says where the data lives and to back it up, and goes back to
   await settle(5);
   expect(page.textContent).toContain("加密保存在这个浏览器里");
   expect(page.textContent).toContain("请定期在「备份与换设备」里导出备份");
-  // Lab-report photos and WHOOP work again through V0.2's backend: the page says how each treats the data.
   expect(page.textContent).toContain("化验单识别完全在本机完成");
   expect(page.textContent).toContain("WHOOP");
   expect(page.textContent).not.toContain("后续会推出");
@@ -633,7 +607,6 @@ test("a database that fails its check is not opened: the page says so, offers no
   expect(home.textContent).toContain("本机数据库可能已损坏");
   expect(home.textContent).toContain("数据也没有改动");
   expect(home.textContent).not.toContain("重试");
-  // Only the opening message went to the worker: no request followed it.
   expect(log.filter((m) => !(m && typeof m === "object" && "init" in m))).toEqual([]);
   const add = mount(<App deps={deps} sub="add" />);
   await settle(3);
@@ -648,7 +621,6 @@ test("held in another tab: the page offers 在这里使用, which asks that tab 
   deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
   const sent: unknown[] = [];
   deps.channel = () => ({ onmessage: null, postMessage: (m) => sent.push(m), close() {} });
-  // The plugin's wiring asks the other tab (wire.ts); here it is made beside the page.
   const handoff = createHandoff({ db: deps.db, channel: deps.channel() });
   const home = mount(<App deps={deps} sub="" handoff={handoff} />);
   await settle(5);
@@ -680,11 +652,9 @@ test("数据来源: each time data came in is listed under its source, opens wit
   const press = (root: Element, text: string) =>
     act(() => ([...root.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement).click());
 
-  // 更多 leads here.
   const more = mount(<App deps={deps} sub="more" />);
   await settle(5);
   press(more, "管理数据");
-  // Each device's row says how far it has come: Apple 健康 was never imported here, WHOOP's relay is not offered.
   expect(more.textContent).toContain("未导入");
   expect(went.at(-1)).toBe("health/sources");
 
@@ -703,7 +673,6 @@ test("数据来源: each time data came in is listed under its source, opens wit
   expect(sheet().textContent).toContain("共 1 条");
   expect(sheet().textContent).toContain("71");
 
-  // Asked once, then once more; cancelling the second keeps everything.
   press(sheet(), "删除这一次");
   await settle(3);
   const ask = () => document.querySelector('[role="alertdialog"]') as HTMLElement;
@@ -781,7 +750,6 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   const { hpkeSeal } = await import("../src/client/lib/health/proto/hpke.ts");
   const { createFdSelf, FD_INFO } = await import("../src/client/fd-self-flow.ts");
   const { deps, went } = await openDeps();
-  /* the person's profile already has birth month and sex */
   deps.profile = { ...deps.profile, get: async () => ({ birth: "1990-05", gender: "Female" }) };
   const sk = x25519.utils.randomSecretKey();
   const pk = Buffer.from(x25519.getPublicKey(sk)).toString("base64url");
@@ -837,12 +805,10 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   });
   const page = mount(<App deps={deps} sub={`s/${DEV}`} />);
   await settle(8);
-  /* birth and sex are in the profile: no form, straight to ready */
   expect(posts[0]).toMatchObject({ op: "profile", device: DEV, birth: "1990-05", gender: "Female" });
   expect(posts[0]).not.toHaveProperty("ethnicity");
   expect(page.textContent).toContain("VALD ForceDecks 自助检测");
   expect(page.textContent).toContain("可以开始检测了");
-  /* someone is on it: nothing is sent */
   devState = "in_use";
   const press = (label: string) => act(() => [...page.querySelectorAll("button")].find((b) => b.textContent === label)?.click());
   press("开始检测");
@@ -856,7 +822,6 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   expect(posts[1]).not.toHaveProperty("testType");
   expect(page.textContent).toContain("请确认屏幕上方的名字是 20261124200002 K7Q2");
   expect(page.textContent).toContain("点 Stop Recording，再点 Analyse & Save");
-  /* the device drops off mid-test: say so, and stop saying it once it's back */
   const wait = () =>
     act(async () => {
       await new Promise((r) => setTimeout(r, 3_300));
@@ -867,7 +832,6 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   devState = "in_use";
   await wait();
   expect(page.textContent).not.toContain("设备暂时离线");
-  /* the result, sealed to this account's key */
   const payload = { v: 1, id: "r-1", device: DEV, at: Date.now(), tz: 480, obs: [{ code: "x:fd/cmj/jump_height", v: 31.2, u: "cm" }] };
   const { enc, ct } = await hpkeSeal(x25519.getPublicKey(sk), new TextEncoder().encode(JSON.stringify(payload)), { info: FD_INFO });
   items = [{ seq: 5, ct: Buffer.from([...enc, ...ct]).toString("base64url") }];
@@ -879,7 +843,6 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   expect(page.textContent).toContain("已收到这次检测的结果");
   press("查看测试结果");
   expect(went).toContain("health/fd");
-  /* the test ends: with its result in, the page opens the test record */
   went.length = 0;
   lease = { state: "closed", device: DEV, since: Date.now() };
   await act(async () => {
@@ -887,7 +850,6 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   });
   await settle(3);
   expect(went).toEqual(["health/fd"]);
-  /* a second visit: nothing new → no notice; a result of the earlier test that came in meanwhile is not "this test's" */
   lease = null;
   const again = mount(<App deps={deps} sub={`s/${DEV}`} />);
   await settle(8);
@@ -937,7 +899,6 @@ test("pol: leaving the page lets go of the database at once, and coming back ope
   mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(deps.db.status().state).toBe("ready");
-  /* into the back-forward cache (or frozen): the worker goes now, nothing is waited for */
   act(() => void dispatchEvent(new Event("pagehide")));
   expect(spawned[0]?.terminated).toBe(true);
   expect(deps.db.status().state).toBe("idle");
@@ -945,14 +906,12 @@ test("pol: leaving the page lets go of the database at once, and coming back ope
   await settle(5);
   expect(deps.db.status().state).toBe("ready");
   expect(spawned).toHaveLength(2);
-  /* an import running keeps it: it can't be cut */
   let finish = () => {};
   const importing = deps.db.longOp(() => new Promise<void>((r) => (finish = r)));
   act(() => void dispatchEvent(new Event("pagehide")));
   expect(deps.db.status().state).toBe("ready");
   finish();
   await importing;
-  /* given to another tab: shown again, it doesn't take it back */
   await act(async () => deps.db.yieldTo());
   act(() => void dispatchEvent(new Event("pagehide")));
   act(() => void dispatchEvent(new Event("pageshow")));
@@ -971,7 +930,6 @@ test("pol: when the tab holding the database doesn't answer, the page says so pl
     storage: {},
     hold: () => () => {},
   });
-  /* nobody answers on the channel: the other tab is frozen */
   const handoff = createHandoff({ db: deps.db, channel: { onmessage: null, postMessage: () => {}, close() {} }, silentMs: 20 });
   const home = mount(<App deps={deps} sub="" handoff={handoff} />);
   await settle(5);

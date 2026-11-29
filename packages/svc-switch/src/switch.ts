@@ -1,21 +1,3 @@
-// switch: the host service `switch` (zumind 0182). The machine's operator hands some of the host's rows to the city
-// in this row's config (`offer`, row id → on by default); coordinators turn those on and off in 大使馆, and the host
-// follows without a restart. A row that is not offered keeps what the layer says and is never switched.
-//
-// A coordinator's choice is a record the city signs (pol/svc, key: the row's id, body { on, by }), as pol/keys logs a
-// change of the city's keys: the host's state is rebuilt from the city's records, so a restart over the same data
-// keeps the choice. On start, and whenever such a record is kept, each offered row is turned on or off to match the
-// latest record; with none, the offer's default. Turning a row off unloads its plugin and nothing else: what it
-// keeps on disk (keys, credentials, queues) stays.
-//
-// A row turned on that does not start on this machine (shot with no browser, a row whose config is wrong) is turned
-// off again at once, so no row is left on in the tree and missing from the service table. When a coordinator turns
-// it on, that is tried before the city signs anything: the call answers `unready` with the row's own reason, and no
-// choice is kept that the machine cannot follow.
-//
-// Who. Only coordinators see the service at zu-svc and make its calls; the refusal is in the ward and again in the
-// handler, which is where the call acts. Nothing secret is told: which rows, whether each is on, and who chose so.
-
 import { failureOf, type PolLoader, REQUIRED } from "@pol/boot";
 import { ConfigIssue, fields } from "@pol/boot/config";
 import { description, SWITCH_TYPE } from "@pol/contract/svc/switch";
@@ -35,7 +17,6 @@ export interface Config {
   readonly offer: Readonly<Record<string, boolean>>;
 }
 
-/** A row id as a layer names one. */
 const ROW_ID = /^[A-Za-z0-9][\w-]{0,63}$/;
 
 function offerField(value: unknown): Readonly<Record<string, boolean>> {
@@ -87,7 +68,6 @@ export function offerProblem(loader: PolLoader, id: string): string | undefined 
   return undefined;
 }
 
-/** How long a row just turned on has to start before it counts as not starting. */
 const START_MS = 30_000;
 
 /** A row that was turned on and did not start here: it is off again. `reason` is the row's own (its plugin's error). */
@@ -141,7 +121,6 @@ export function switchProvider(o: SwitchOptions): Provider {
         const by = coordinator(ctx.asker);
         const id = input.id.trim();
         if (!Object.hasOwn(o.offer, id)) throw new SvcFailure("fixed", "the machine's operator decides this service");
-        // On is tried before it is signed: a row this machine cannot start is not the city's choice.
         if (input.on) {
           await o.turn(id, true).catch((err: unknown) => {
             if (err instanceof NotStarted) throw new SvcFailure("unready", err.message);
@@ -149,11 +128,9 @@ export function switchProvider(o: SwitchOptions): Provider {
           });
         }
         if (!(await o.sign(id, input.on, by))) {
-          // Back to what the city's records say.
           if (input.on) await o.follow(id).catch(() => undefined);
           throw new SvcFailure("busy", "the city could not sign the choice; try again");
         }
-        // The choice is signed and stays; a row that would not follow now follows at the next start or record.
         await o.follow(id).catch((err: unknown) => {
           throw new SvcFailure("busy", `the choice is kept, but the host could not turn ${id} ${input.on ? "on" : "off"}: ${String(err)}`);
         });
@@ -167,7 +144,6 @@ export function switchProvider(o: SwitchOptions): Provider {
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const ids = Object.keys(config.offer);
-  // Nothing offered: nothing to switch, and no service to list.
   if (ids.length === 0) return;
   const loader = ctx.get("loader") as PolLoader | undefined;
   if (!loader) throw new Error("switch: the host's tree was not started by a profile");
@@ -186,7 +162,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     "switch.closed",
   );
 
-  /** Why the row, just turned on, is not running; undefined once it is. Waits at most START_MS. */
   const notRunning = async (id: string): Promise<string | undefined> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<string>((done) => {
@@ -199,7 +174,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   };
 
-  // One change of the tree at a time, in the order asked.
   let work: Promise<void> = Promise.resolve();
   const queued = (id: string, on: () => boolean): Promise<void> => {
     const step = work.then(async () => {
@@ -212,7 +186,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         await loader.update(id, { disabled: !want });
         if (!want) return;
       }
-      // On: running, or off again with the row's own reason.
       const reason = await notRunning(id);
       if (reason === undefined || closed) return;
       log.warn("%s did not start, so it is turned off again: %s", id, reason);
@@ -227,7 +200,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const turn = (id: string, on: boolean): Promise<void> => queued(id, () => on);
   const follow = (id: string): Promise<void> => queued(id, () => choiceOf(storage, city, id)?.on ?? config.offer[id] === true);
 
-  // A choice kept by another way than this row's own call (a delivery of the city's records): followed all the same.
   ctx.on("records/kept", (header) => {
     if (header.type !== SWITCH_TYPE || header.by !== city || header.to !== city || !Object.hasOwn(config.offer, header.key)) return;
     setTimeout(() => void follow(header.key).catch(() => undefined), 0);
@@ -246,7 +218,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }),
   );
 
-  // On start: every offered row as the city last chose, or as offered.
   await Promise.all(ids.map((id) => follow(id).catch(() => undefined)));
 }
 

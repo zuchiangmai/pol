@@ -1,8 +1,3 @@
-// pol: LAN sync on the page (src/client/lib/health/sync/lan.ts) end to end between two web devices of one account:
-// an in-memory relay (the backend's /h/1/lan long poll) and a stand-in for WebRTC that links the two data channels.
-// Hellos meet, the smaller id offers, the channel opens, a session runs, and both reach up to date with the same data.
-// Every value is invented.
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +15,6 @@ import { freshDb, type NodeDb } from "./sqlite.ts";
 const root = mkdtempSync(join(tmpdir(), "pol-sync-lan-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-/** The backend's relay: items per rid with a seq, a long poll that answers as soon as something newer arrives */
 function relay() {
   const items = new Map<string, { seq: number; ct: string }[]>();
   const waiters = new Set<() => void>();
@@ -53,25 +47,15 @@ function relay() {
   };
 }
 
-/** What a test tells the stand-in's network to do, and what the stand-in saw */
 interface Seen {
   hellos: number;
-  /** The network is silent: nothing sent arrives */
   lost?: boolean;
   closed?: number;
-  /** Goes silent from just after a pack's first frame */
   cutInPack?: boolean;
-  /** Goes silent from just after a want */
   cutAfterWant?: boolean;
-  /**
-   * The network is back at the moment a channel closes. The devices connect again right after a close, within their
-   * next tick; a network a test turned back on later, when it next looked, was still silent for that session's hellos
-   * some of the time, and nothing wakes a session whose hellos were lost
-   */
   backOnClose?: boolean;
 }
 
-/** WebRTC stand-in: an offer names its connection; the answer links the two data channels */
 function fakeRtc(seen: Seen = { hellos: 0 }) {
   const offers = new Map<string, FakePc>();
   let n = 0;
@@ -90,15 +74,13 @@ function fakeRtc(seen: Seen = { hellos: 0 }) {
     }
     send(data: Uint8Array) {
       if (data[0] === 0x63 && new TextDecoder().decode(data.subarray(2)).startsWith('{"t":"hello"')) seen.hellos++;
-      if (seen.lost) return; /* the network goes silent */
-      /* … from just after a want */
+      if (seen.lost) return;
       if (seen.cutAfterWant && data[0] === 0x63 && new TextDecoder().decode(data.subarray(2)).startsWith('{"t":"want"')) {
         seen.cutAfterWant = false;
         seen.lost = true;
         setTimeout(() => this.peer?.fire("message", { data: data.slice().buffer }), 0);
         return;
       }
-      /* … from just after a pack's first frame */
       if (seen.cutInPack && data[0] === 0x70 && data[1] === 0) {
         seen.cutInPack = false;
         seen.lost = true;
@@ -142,7 +124,6 @@ function fakeRtc(seen: Seen = { hellos: 0 }) {
       const t = /a=fake:(\w+)/.exec(d.sdp)?.[1] ?? "";
       if (d.type === "offer") this.remote = offers.get(t) ?? null;
       else {
-        /* the offerer has the answer: link the channels and open them */
         const a = this as FakePc;
         const b = [...all].find((p) => p.token === t);
         if (!b || !a.channel) return;
@@ -259,8 +240,6 @@ const until = async (ok: () => boolean, ms = 15_000) => {
   }
 };
 
-/** Lets time pass, `step` at a go each second, until the channel closes: a stall counts from the device's last activity,
-    and on a loaded machine a pack still being built can finish after one jump and start that count again */
 const passUntilClosed = async (seen: { closed?: number }, clock: { skew: number }, step: number, ms = 15_000) => {
   const t0 = Date.now();
   clock.skew += step;
@@ -291,7 +270,6 @@ describe("LAN sync between two web devices of one account", () => {
       expect(text(a)).toBe(text(b));
       expect(a.synced + b.synced).toBeGreaterThan(0);
       expect(lives.some((l) => l.peers.some((p) => p.state === "connecting"))).toBe(true);
-      /* a change here starts another session, which ends up to date again */
       importRows(a.db, 3);
       a.lan.changed();
       await until(() => text(a) === text(b));
@@ -317,14 +295,12 @@ describe("LAN sync between two web devices of one account", () => {
     const row = (d: Dev) => d.lan.live().peers[0];
     try {
       await until(() => row(b)?.state === "asking");
-      /* a person takes 61 s: past the 60 s stall on both sides */
       clock.skew = 61_000;
       await new Promise((done) => setTimeout(done, 2500));
       expect(row(b)?.state).toBe("asking");
       await b.lan.answer(row(b)?.device ?? "", true);
       await until(() => row(a)?.state === "up_to_date" && row(b)?.state === "up_to_date");
       expect(ended).toEqual([]);
-      /* one session each: a stall would have started another, with another hello */
       expect(seen.hellos).toBe(2);
     } finally {
       a.lan.stop();
@@ -337,7 +313,6 @@ describe("LAN sync between two web devices of one account", () => {
     const seen = { hellos: 0 };
     const rtc = fakeRtc(seen);
     const clock = { skew: 0 };
-    /* the first pack's build takes 3 s, over which the clock moves 61 s: past the 60 s stall */
     let slowed = false;
     const slow = (h: SessionHost): SessionHost => ({
       ...h,
@@ -345,7 +320,6 @@ describe("LAN sync between two web devices of one account", () => {
       makePack: async (...args) => {
         if (!slowed) {
           slowed = true;
-          /* once the peer's frames have arrived, nothing moves while the build runs */
           await new Promise((done) => setTimeout(done, 500));
           clock.skew += 61_000;
           await new Promise((done) => setTimeout(done, 2500));
@@ -355,7 +329,6 @@ describe("LAN sync between two web devices of one account", () => {
     });
     const a = device(`${"0".repeat(31)}f`, r, rtc, clock, slow);
     const b = device(`${"0".repeat(30)}10`, r, rtc, clock);
-    /* several imports, so jobs stay queued while the first builds */
     for (let i = 0; i < 4; i++) importRows(a.db, 6);
     a.lan.start();
     b.lan.start();
@@ -377,14 +350,12 @@ describe("LAN sync between two web devices of one account", () => {
     const clock = { skew: 0 };
     const a = device(`${"0".repeat(30)}11`, r, rtc, clock);
     const b = device(`${"0".repeat(30)}12`, r, rtc, clock);
-    importRows(a.db, 3000); /* a pack of several frames */
+    importRows(a.db, 3000);
     a.lan.start();
     b.lan.start();
     const up = (d: Dev) => d.lan.live().peers.some((p) => p.state === "up_to_date");
     const text = (d: Dev) => JSON.stringify(d.db.all("SELECT o.start_ms, o.value FROM v_observation o ORDER BY 1, 2"));
     try {
-      /* the network goes silent mid-pack: 30 s is an honest pause (a merge in the worker), past 60 s a stall; the
-         network is back as the channel closes */
       await until(() => !!seen.lost);
       clock.skew += 30_000;
       await new Promise((done) => setTimeout(done, 2500));
@@ -412,8 +383,6 @@ describe("LAN sync between two web devices of one account", () => {
     const up = (d: Dev) => d.lan.live().peers.some((p) => p.state === "up_to_date");
     const text = (d: Dev) => JSON.stringify(d.db.all("SELECT o.start_ms, o.value FROM v_observation o ORDER BY 1, 2"));
     try {
-      /* the want reaches the peer and then the network goes silent: no pack has started; it is back as the channel
-         closes */
       await until(() => !!seen.lost);
       await new Promise((done) => setTimeout(done, 300));
       clock.skew += 61_000;
@@ -435,7 +404,6 @@ describe("LAN sync between two web devices of one account", () => {
     const r = relay();
     const seen = { hellos: 0 };
     const rtc = fakeRtc(seen);
-    /* starting a session here is slow (the worker reading the sync state) */
     const slow = (h: SessionHost): SessionHost => ({
       ...h,
       deviceId: h.deviceId,

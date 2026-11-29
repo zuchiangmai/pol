@@ -1,7 +1,3 @@
-// The device's one way out (ARCHITECTURE.md "Kernel and default plugins": device-link): what a
-// failure means for what happens next, who is taken to have said it, trying
-// again within a time limit, and knowing whether the host answers now.
-
 import { encode } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -17,9 +13,7 @@ const CONFIG = {
 };
 
 let device: Context;
-/** What the host answers next, oldest first; the last one is answered again and again. */
 let answers: (() => Response | Promise<Response>)[];
-/** What the host answers the link's own probe. */
 let probe: () => Response | Promise<Response>;
 let asked: string[];
 let states: LinkState[];
@@ -79,7 +73,6 @@ test("the host's own word is in the body; a proxy's plain text is read by its st
   expect(full.message).toBe("你在本城的空间用完了。");
   expect(full.detail).toContain("the allowance is used up");
 
-  // What the platform's proxy answered while the preview was being deployed (2026-11-18).
   answers = [text(500, "Internal server error\n")];
   const proxy = await failure(device.link.request("/.well-known/zu-recs", { method: "POST" }));
   expect(proxy).toMatchObject({ word: "busy", step: "wait", status: 500 });
@@ -123,11 +116,10 @@ test("after failing for long enough the link is down: requests fail at once, one
   const before = asked.length;
   const refused = await failure(device.link.request("/.well-known/zu-recs?type=a/b"));
   expect(refused).toMatchObject({ word: "offline", step: "wait" });
-  // Only the probe has asked since; the request itself did not reach the network.
   expect(asked.slice(before).every((a) => a === "GET /.well-known/zu-svc")).toBe(true);
 
   answers = [text(404, "not found")];
-  probe = text(404, "not found"); // any answer in earnest is a host that is there
+  probe = text(404, "not found");
   await vi.waitFor(() => expect(device.link.state).toBe("up"));
   expect(states).toEqual(["retrying", "down", "up"]);
   expect((await failure(device.link.request("/.well-known/zu-recs?by=x"))).word).toBe("none");
@@ -135,7 +127,6 @@ test("after failing for long enough the link is down: requests fail at once, one
 
 test("the link says it is down when the time is up, even while its probe is waiting to ask again", async () => {
   answers = [lost];
-  // A probe that never comes back: no later failure will say so.
   probe = () => new Promise<Response>(() => {});
   const started = Date.now();
   await failure(device.link.request("/.well-known/zu-recs?type=a/b", {}, { deadlineMs: 5, retry: false }));

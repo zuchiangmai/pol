@@ -1,14 +1,3 @@
-// Social Layer's interface plugin, as DeepSeek Harness writes one: it injects
-// the slot registry and the model the door provides for the app, registers
-// the app's own page under its name in `main`, and its parts in the places
-// other apps leave for it, each under the name V0.2 filled. What touches the
-// browser is here, in `apply`, not in a component (dsh's interface adapter;
-// zumind 0160): reading Social Layer's public interface (its groups, their
-// venues, tags and events: V0.2 read it from the page too), keeping what was
-// read a while, the time told again every half minute, what people are
-// called, and where this page is. The components are given them as sources
-// and actions, and draw.
-
 import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
@@ -24,12 +13,10 @@ import { solaStore } from "./store.ts";
 
 export const inject = ["slots", "model.sola"];
 
-/** How often the time is told again: what is over, and today. */
 const TICK = 30_000;
 
 export function apply(ctx: Context): void {
   const model = ctx["model.sola"];
-  // What an action throws is in source words (app-kit refusal); it reaches the page in the person's.
   const acts = withSaid(
     {
       save: model.save,
@@ -55,27 +42,23 @@ export function apply(ctx: Context): void {
     "sola",
   );
 
-  // The time, told again every half minute while the plugin is up.
   const now = cell(Date.now());
   ctx.effect(() => {
     const timer = setInterval(() => now.set(Date.now()), TICK);
     return () => clearInterval(timer);
   }, "sola.now");
 
-  // What people are called: a new snapshot whenever the device learns a name.
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
   const namesNow = (): Names => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
   const names = cell<Names>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
 
-  // Social Layer's public interface, with what was read kept while the plugin is up.
   const read = reader();
 
   const origin = globalThis.location?.origin ?? "";
   const face: SolaFace = {
     hooks: { layer: model.sources.layer, board: model.sources.board, now, names },
     ...acts,
-    // An event in a list carries no about: each is read whole before it is taken in, and as listed where it cannot be.
     async take(c, list) {
       const full: SolaRemote[] = [];
       for (const x of list) {
@@ -83,9 +66,7 @@ export function apply(ctx: Context): void {
         try {
           const got = await event(x.id);
           if (got && !("gone" in got)) y = { ...x, ...got, group: got.group?.id ? got.group : x.group };
-        } catch {
-          /* taken in as listed */
-        }
+        } catch {}
         full.push(y);
       }
       return acts.take(c, full);
@@ -93,7 +74,6 @@ export function apply(ctx: Context): void {
     ...read,
     origin,
     host: globalThis.location?.host ?? "",
-    // pol's page is at one address (it learns no other, as V0.2's door told it): this one is ours.
     ours: (url) => {
       try {
         return new URL(url).origin === origin;

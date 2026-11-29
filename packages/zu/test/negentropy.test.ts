@@ -21,7 +21,6 @@ import {
   toHex,
 } from "../src/index.ts";
 
-/** A small deterministic generator (mulberry32), so that every run compares the same sets. */
 function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -46,7 +45,6 @@ interface Sets {
   onlyServer: Set<string>;
 }
 
-/** Two overlapping sets: `shared` items in both, and some only on each side. `time` makes each timestamp. */
 function sets(seed: number, shared: number, onlyClient: number, onlyServer: number, time: (rand: () => number) => bigint): Sets {
   const rand = random(seed);
   const item = (): NegentropyItem => ({ timestamp: time(rand), id: randomId(rand) });
@@ -61,7 +59,6 @@ function sets(seed: number, shared: number, onlyClient: number, onlyServer: numb
   };
 }
 
-/** Runs a whole comparison in memory. The responder is a fresh object for each message: it keeps nothing. */
 function reconcile(client: NegentropyItem[], server: NegentropyItem[], clientLimit = 0, serverLimit = 0) {
   const ne = new Negentropy(NegentropyStorage.of(client), clientLimit);
   const serverSet = NegentropyStorage.of(server);
@@ -86,10 +83,9 @@ function reconcile(client: NegentropyItem[], server: NegentropyItem[], clientLim
   return { have, need, rounds, reported, largest };
 }
 
-const MS_2026 = 1794528000000n; // beyond 2^32
+const MS_2026 = 1794528000000n;
 const nowish = (rand: () => number) => MS_2026 + BigInt(Math.floor(rand() * 86_400_000));
 
-// The larger cases take about a second each on an idle machine; the timeout leaves room for a busy one.
 describe("reconciling two sets", { timeout: 120_000 }, () => {
   test("empty and empty: one round, no differences", () => {
     const r = reconcile([], []);
@@ -127,14 +123,12 @@ describe("reconciling two sets", { timeout: 120_000 }, () => {
   });
 
   test("large sets take several rounds and find exactly the symmetric difference", () => {
-    // Each message splits a differing range into 16, so a third round needs ranges still of 32 or more
-    // after four splits: more than 16^4 * 32 items.
     const s = sets(3, 150_000, 300, 400, nowish);
     const r = reconcile(s.client, s.server);
     expect(r.have).toEqual(s.onlyClient);
     expect(r.need).toEqual(s.onlyServer);
     expect(r.rounds).toBeGreaterThanOrEqual(3);
-    expect(r.reported).toBe(700); // without a frame limit nothing is reported twice
+    expect(r.reported).toBe(700);
   });
 
   test("large, mostly different sets with a frame size limit on both sides", () => {
@@ -142,7 +136,7 @@ describe("reconciling two sets", { timeout: 120_000 }, () => {
     const r = reconcile(s.client, s.server, 4096, 4096);
     expect(r.have).toEqual(s.onlyClient);
     expect(r.need).toEqual(s.onlyServer);
-    expect(r.largest).toBeLessThanOrEqual(4096 + 1100); // the limit is checked after each range, as in the reference
+    expect(r.largest).toBeLessThanOrEqual(4096 + 1100);
     expect(r.rounds).toBeGreaterThan(30);
   });
 
@@ -207,7 +201,6 @@ describe("reconciling two sets", { timeout: 120_000 }, () => {
     const id = new Uint8Array(32).fill(1);
     const other = new Uint8Array(32).fill(2);
     const shared = Array.from({ length: 40 }, (_, i) => ({ timestamp: 2n ** 53n + BigInt(i) * 2n, id: new Uint8Array(32).fill(i + 10) }));
-    // 2^53 + 1 cannot be a JavaScript number; a party that rounded it would see equal sets.
     const r = reconcile(
       [...shared, { timestamp: 2n ** 53n + 1n, id }],
       [...shared, { timestamp: 2n ** 53n + 1n, id }, { timestamp: 2n ** 53n + 3n, id: other }],
@@ -218,7 +211,6 @@ describe("reconciling two sets", { timeout: 120_000 }, () => {
 });
 
 describe("the messages", () => {
-  /** An independent reading of a message: each range's timestamp, prefix, mode and payload. */
   function parse(message: Uint8Array) {
     let pos = 1;
     const varint = () => {
@@ -263,7 +255,6 @@ describe("the messages", () => {
         { timestamp: 5, id: a },
       ]),
     ).initiate();
-    // version, bound (infinity = 0, no prefix), mode IdList, count 2, then the IDs in order
     expect(toHex(message)).toBe(`6100000202${toHex(a)}${toHex(b)}`);
   });
 
@@ -272,7 +263,6 @@ describe("the messages", () => {
       const items = Array.from({ length: 32 }, (_, i) => ({ timestamp: base + BigInt(i) * 3n, id: new Uint8Array(32).fill(i) }));
       const { version, ranges } = parse(new Negentropy(NegentropyStorage.of(items)).initiate());
       expect(version).toBe(NEGENTROPY_V1);
-      // 32 items: 16 ranges of 2, each up to the first item of the next, the last up to infinity
       expect(ranges.map((r) => r.timestamp)).toEqual([
         ...Array.from({ length: 15 }, (_, i) => base + BigInt(2 * (i + 1)) * 3n),
         2n ** 64n - 1n,
@@ -284,7 +274,7 @@ describe("the messages", () => {
   test("a bound between items with the same timestamp carries the shortest separating ID prefix", () => {
     const items = Array.from({ length: 32 }, (_, i) => {
       const id = new Uint8Array(32).fill(0x11);
-      id[2] = i; // the IDs share two bytes, then differ
+      id[2] = i;
       return { timestamp: MS_2026, id };
     });
     const { ranges } = parse(new Negentropy(NegentropyStorage.of(items)).initiate());
@@ -294,12 +284,11 @@ describe("the messages", () => {
   test("the fingerprint is SHA-256 of the IDs summed mod 2^256, little-endian, and the count as a varint", () => {
     const rand = random(9);
     const ids = Array.from({ length: 200 }, () => randomId(rand));
-    ids.push(new Uint8Array(32).fill(0xff), new Uint8Array(32).fill(0xff)); // carries out of the top
+    ids.push(new Uint8Array(32).fill(0xff), new Uint8Array(32).fill(0xff));
     const set = NegentropyStorage.of(ids.map((id, i) => ({ timestamp: i, id })));
     const le = (b: Uint8Array) => BigInt(`0x${toHex(b.slice().reverse())}`);
     const sum = ids.reduce((acc, id) => (acc + le(id)) % 2n ** 256n, 0n);
     const sumBytes = fromHex(sum.toString(16).padStart(64, "0")).reverse();
-    // 202 = 0b1_1001010: two digits, the first with the high bit
     const expected = createHash("sha256")
       .update(Buffer.concat([sumBytes, Buffer.from([0x81, 0x4a])]))
       .digest()
@@ -321,19 +310,19 @@ describe("the messages", () => {
     const set = NegentropyStorage.of(sets(10, 100, 0, 0, nowish).server);
     const respond = (hex: string) => new Negentropy(set).respond(fromHex(hex));
     const bad = [
-      "", // no version byte
-      "00", // not a version byte
+      "",
+      "00",
       "70",
-      "610000", // a bound without a mode
-      "61000001aabb", // a fingerprint cut short
-      "61000003", // no such mode
-      "61002100", // a prefix of 33 bytes
-      "61ffffffffffffffffffff7f0000", // a varint beyond 64 bits
-      "6100000205", // five IDs announced, none given
-      `61000002ffffffffffffffff7f${"00".repeat(32)}`, // a count far beyond the message
+      "610000",
+      "61000001aabb",
+      "61000003",
+      "61002100",
+      "61ffffffffffffffffffff7f0000",
+      "6100000205",
+      `61000002ffffffffffffffff7f${"00".repeat(32)}`,
     ];
     for (const hex of bad) expect(() => respond(hex), hex).toThrow(NegentropyError);
-    expect(respond("61").length).toBe(1); // no ranges: nothing to compare
+    expect(respond("61").length).toBe(1);
   });
 
   test("items must have 32-byte IDs and timestamps below 2^64 - 1", () => {
@@ -368,7 +357,6 @@ describe("records as items", () => {
 });
 
 describe("diffWithHost", () => {
-  /** A host in memory: answers zu-diff from a set chosen by the filter. */
   function host(setFor: (filter: DiffFilter) => NegentropyItem[], seen: string[]): typeof fetch {
     return (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -394,7 +382,7 @@ describe("diffWithHost", () => {
     });
     expect(new Set(diff.have.map(toHex))).toEqual(s.onlyClient);
     expect(new Set(diff.need.map(toHex))).toEqual(s.onlyServer);
-    expect(diff.have.length + diff.need.length).toBe(200); // no ID twice
+    expect(diff.have.length + diff.need.length).toBe(200);
     expect(diff.rounds).toBe(seen.length);
     expect(diff.rounds).toBeGreaterThanOrEqual(3);
     expect(new Set(seen)).toEqual(

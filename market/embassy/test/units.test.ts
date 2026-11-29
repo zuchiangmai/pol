@@ -42,7 +42,6 @@ test("embassyUnit is order-invariant and ignores unrelated records", () => {
       rec(6, CITY, "pol/keys", "ai", { by: ALICE, on: true }),
       rec(7, ALICE, "ev/event", "e1", { title: "Demo", start: 2000, end: 3000, place: "Hall", about: "" }),
       rec(8, ALICE, "ev/review", `${ALICE}~e1`, { ok: true }),
-      // A coordinator's switch of the host's social row (zumind 0182): the city's latest one counts.
       rec(13, CITY, "pol/svc", "social", { on: true, by: ALICE }),
       rec(14, CITY, "pol/svc", "social", { on: false, by: ALICE }),
     ],
@@ -51,7 +50,6 @@ test("embassyUnit is order-invariant and ignores unrelated records", () => {
       rec(10, ALICE, CARD_TYPE, CARD_KEY, { name: "Fake" }),
       rec(11, ALICE, "pol/keys", "ai", { by: ALICE, on: true }),
       rec(12, CITY, ROLE_TYPE, "r2", { who: ALICE, kind: "resident", ok: true }, "did:zu:other"),
-      // Signed by someone other than the city: no switch.
       rec(15, ALICE, "pol/svc", "link", { on: false, by: ALICE }),
     ],
   );

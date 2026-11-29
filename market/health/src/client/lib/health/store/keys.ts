@@ -1,8 +1,6 @@
-/* 收件钥匙、登记、游标和丢弃份数的接口（协议 1、3.1）。实现在 account-keys.ts：钥匙从健康账户派生，第一次要身份码时才登记；
-   开机、挂上都不生成、不登记、不发请求。不放界面文字：只返回代码。 */
 import type { Failure, PostOptions, Result } from "../proto/request.ts";
 
-export type IdentityResult = { ok: true; text: string; pk: string } | Failure;
+type IdentityResult = { ok: true; text: string; pk: string } | Failure;
 
 export interface KeyStore {
   /** 已登记成功的公钥（b64url）；没有钥匙或没登记成功是 null。只读，不生成 */

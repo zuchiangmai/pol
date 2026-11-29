@@ -1,7 +1,3 @@
-// Turnout cumulative registration curve, cross-app In-City Backlink Grid
-// (`live`, `tape`, `archive`, `garden`, `post`), and unified Cartesian
-// `T-7d..T+30d` timeline with incomplete `[p]` hatching and spike callouts.
-
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { EchoEventReport } from "../model.ts";

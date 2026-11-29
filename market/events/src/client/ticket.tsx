@@ -1,7 +1,3 @@
-/* 我的门票（/events/<一场>/ticket，spec #350 的 A5）：盖在这一场公开页上的一张纸（部件库的 Sheet），点外面、按 Esc、按关闭都收起、回到公开页（events/<一场>）。
-   已报名的人在门口出示的码：本人手机每 30 秒现签一张 ev/ticket（模型的 ticket，不进记录、从不发出去），整条画成二维码给主办扫；
-   签在签到之前 60 秒以外的不算，截图过一会儿就失效。码下面一圈随换码倒数（减少动效时不转，只写秒数）。
-   签名在本机，没网也能出示。签到以后换成纪念章，去护照能导出徽章；没有门票（待审批、未通过、没报名、取消了、结束了）写为什么，未通过的写主办给的原因 */
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -29,7 +25,6 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
       </>
     );
   } else {
-    /* no：未通过，标题写未通过，主办写了原因就先写原因 */
     let why = "";
     let no = false;
     if (role === "host") why = t("你是发起人，不需要门票");
@@ -70,7 +65,6 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
   );
 }
 
-/* 码：一打开就签一张，之后每 30 秒换一张；倒计时照钟算，标签页在后台慢下来也不会错。round 每换一张加一，那一圈跟着从头转 */
 function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   const { t } = k;
   const [code, setCode] = useState("");

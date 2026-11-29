@@ -1,7 +1,3 @@
-// Request authentication (specs/auth.md): a short-lived statement, signed with
-// a Zu signing key, naming the DID that asks and the host that is asked, sent
-// as `Authorization: Zu <base64url of the DRISL statement>`.
-
 import { base64urlDecode, base64urlEncode } from "./base.ts";
 import { DecodeError, decode, encode, type Value, type ValueMap } from "./drisl.ts";
 import type { Signer } from "./ed25519.ts";
@@ -123,7 +119,6 @@ export async function checkStatement(s: Statement, ctx: StatementContext): Promi
   if (skew > BigInt(STATEMENT_WINDOW_MS) || -skew > BigInt(STATEMENT_WINDOW_MS)) return { ok: false, why: "at is more than 5 minutes off" };
   if (!checkSignature(s, s.pub)) return { ok: false, why: "the signature does not verify" };
   if (!(await ctx.isCurrentKey(s.by, s.pub))) return { ok: false, why: "pub is not a current Zu signing key of by" };
-  // Last, so that a statement that fails another check does not use up its nonce.
   if (!ctx.nonces.remember(s.by, s.nonce, now)) return { ok: false, why: "the statement was used before" };
   return { ok: true, by: s.by };
 }

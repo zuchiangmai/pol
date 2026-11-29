@@ -1,4 +1,3 @@
-/* 健康应用界面背后的纯逻辑：首页分组与显示、手动填写的校验、待确认逐行、收件轮询的时间表。 */
 import { describe, expect, it, vi } from "vitest";
 import type { LatestRow, MetricHit } from "../src/client/db/handlers.ts";
 import { CATALOG } from "../src/client/lib/health/metrics/catalog.data.ts";
@@ -110,7 +109,6 @@ describe("display", () => {
       { maximumFractionDigits: 0 },
       { maximumFractionDigits: 3 },
     ]);
-    /* 化验的值照印的位数，不取舍（尿比重 1.025 不能变成 1.03） */
     expect(digits(1.025, true)).toEqual({ maximumFractionDigits: 6 });
   });
   it("puts recovery and strain with the heart and activity cards, skin temperature with the body, and orders key values first", () => {
@@ -119,7 +117,6 @@ describe("display", () => {
     expect(categoryOf({ code: "x:skin_temperature", name: "Skin Temperature", unit: "Cel" })).toBe("body");
     expect(categoryOf({ code: "loinc:59408-5", name: "Blood Oxygen", unit: "%" })).toBe("cardio");
     expect(categoryOf({ code: "x:daily_awake_time", name: "Daily Awake Time", unit: "ms" })).toBe("sleep");
-    /* 名字里有 activity、bone 的化验仍是化验（单位是浓度、酶活性） */
     expect(categoryOf({ code: "loinc:1795-4", name: "Amylase [Enzymatic activity/volume] in Serum or Plasma", unit: "U/L" })).toBe("lab");
     expect(categoryOf({ code: "loinc:1777-2", name: "Alkaline phosphatase.bone [Enzymatic activity/volume]", unit: "U/L" })).toBe("lab");
     expect(categoryOf({ code: "loinc:2339-0", name: "Blood Glucose", unit: "mg/dL" })).toBe("lab");
@@ -203,7 +200,7 @@ describe("manual entry validation", () => {
   });
 
   it("reads a comma as a thousands separator or as a decimal point, and refuses the one case it cannot tell", () => {
-    expect(parseNumber("10,000")).toBeNull(); /* 一万还是十？分不出来：拒收让人重输，不能静默存成 10 */
+    expect(parseNumber("10,000")).toBeNull();
     expect(parseNumber("12,345")).toBeNull();
     expect(parseNumber("1,234.5")).toBe(1234.5);
     expect(parseNumber("1,000,000")).toBe(1_000_000);
@@ -221,7 +218,7 @@ describe("manual entry validation", () => {
     expect(ok("2026-11-16T09:00").ok).toBe(true);
     expect(ok("2026-11-16T11:00")).toEqual({ ok: false, why: "future" });
     expect(ok("2099-01-01T00:00")).toEqual({ ok: false, why: "future" });
-    expect(checkManual(draft({ when: "2099-01-01T00:00", unit: "kg" })).ok).toBe(true); /* 不给 now 就不查（别的调用方） */
+    expect(checkManual(draft({ when: "2099-01-01T00:00", unit: "kg" })).ok).toBe(true);
   });
 
   it("reads numbers with a comma or a sign, and refuses what is not a plain number", () => {
@@ -309,14 +306,10 @@ describe("review lines: units that do not match, values the library would refuse
     const s = initLines(c, new Map([[bmi.code, bmi]]));
     expect(s[0]?.unit).toBeNull();
     expect(reviewReady(c, s)).toBe(false);
-    /* 每微升的个数（/uL）现在是白细胞的一个可选单位，带换算：预选它，入库时 5600 /uL 换成 5.6 10*3/uL，不会差 1000 倍 */
     expect(initLines(one([{ code: wbc.code, v: 5600, u: "/uL" }]), new Map([[wbc.code, wbc]]))[0]?.unit).toBe("/uL");
-    /* 对得上的写法（10^9/L = 10*3/uL）照样预选 */
     const c2 = one([{ code: wbc.code, v: 5.6, u: "10^9/L" }]);
     expect(initLines(c2, new Map([[wbc.code, wbc]]))[0]?.unit).toBe(wbc.units[0]);
-    /* 没印单位：白细胞现在有好几个可选单位，5.6 和 5600 分不出是哪个，和血糖一样留给用户点，不猜 */
     expect(initLines(one([{ code: wbc.code, v: 5.6 }]), new Map([[wbc.code, wbc]]))[0]?.unit).toBeNull();
-    /* 单单位的指标没印单位照样预选 */
     const bmiNone = hit("loinc:39156-5");
     expect(initLines(one([{ code: bmiNone.code, v: 22 }]), new Map([[bmiNone.code, bmiNone]]))[0]?.unit).toBe(bmiNone.units[0]);
   });

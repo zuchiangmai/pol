@@ -1,6 +1,3 @@
-// Pure projection unit for 大使馆 (embassy): folds city/role, city/invite, pol/city,
-// pol/card, pol/keys, pol/svc, ev/review, ev/event, and app/* into an order-invariant slice.
-
 import {
   compareCid,
   draftMap,
@@ -34,7 +31,7 @@ import type { InviteVersion } from "./city.ts";
 import { APP_TYPES, type AppWord, appIdOf, type Elsewhere, type ReviewWord } from "./elsewhere.ts";
 import { noteOfRole, type Town } from "./town.ts";
 
-export interface EmbassyState {
+interface EmbassyState {
   readonly latest: Paths<HeldRecord>;
   readonly roles: ReadonlyMap<string, HeldRecord>;
   readonly invites: ReadonlyMap<string, HeldRecord>;
@@ -43,19 +40,17 @@ export interface EmbassyState {
   readonly appWords: ReadonlyMap<string, HeldRecord>;
 }
 
-export interface EmbassySlice {
+interface EmbassySlice {
   readonly town: Town;
   readonly invites: readonly InviteVersion[];
   readonly keys: ReadonlyMap<string, string>;
   readonly card: CardRead;
   readonly keyChanges: readonly KeyChange[];
   readonly elsewhere: Elsewhere;
-  /** The city's latest choice for each of its host's rows a coordinator switched (pol/svc, zumind 0182), by row id. */
   readonly switches: ReadonlyMap<string, Switched>;
 }
 
-/** A coordinator's choice of one host row, as the city signed it. */
-export interface Switched {
+interface Switched {
   readonly on: boolean;
   readonly by: string;
   readonly at: number;

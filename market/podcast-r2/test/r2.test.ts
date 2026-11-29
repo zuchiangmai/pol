@@ -1,9 +1,3 @@
-// Unit & cryptography tests for `@pol-market/podcast-r2`:
-// - Compartment object layer (`pod-r2/config` persistence, validation, key rotation)
-// - Chunked `AES-256-GCM` (`PODV01`) multi-chunk roundtrip, O(1) single-chunk random
-//   access decryption, chunk-swap AAD tamper rejection, and truncation rejection
-// - Deterministic WebCrypto AWS Signature V4 (`HMAC-SHA256`) S3/R2 `PUT` signing.
-
 import { start } from "@pol/app-kit/testing";
 import { toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -102,26 +96,21 @@ test("opens locally under a hung dead host (hangHost: true), persists config, ro
 test("chunked AES-256-GCM vault encrypts across multiple chunks, supports O(1) single-chunk read, and rejects tampering", async () => {
   const keyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   const chunkSize = 1024;
-  // 3,500 bytes => 4 chunks (1024, 1024, 1024, 428)
   const plain = new Uint8Array(3500);
   for (let i = 0; i < plain.length; i++) plain[i] = (i * 31 + 7) & 0xff;
 
   const encrypted = await encryptVaultBytes(plain, keyHex, chunkSize);
   expect(encrypted.byteLength).toBe(24 + 3 * (12 + 1024 + 16) + (12 + 428 + 16));
 
-  // O(1) random-access decryption of chunk #2 without reading chunks #0 or #1
   const chunk2 = await decryptVaultSingleChunk(encrypted, keyHex, 2, chunkSize);
   expect(toHex(chunk2)).toBe(toHex(plain.subarray(2048, 3072)));
 
-  // Full multi-chunk roundtrip
   const full = await decryptVaultBytes(encrypted, keyHex, chunkSize);
   expect(toHex(full)).toBe(toHex(plain));
 
-  // Tamper test 1: truncating the final chunk causes chunk #2 (marked isFinal=0 in AAD) to fail when treated as final
   const truncated = encrypted.subarray(0, 24 + 3 * (12 + 1024 + 16));
   await expect(decryptVaultBytes(truncated, keyHex, chunkSize)).rejects.toThrow();
 
-  // Tamper test 2: swapping chunk #0 and chunk #1 fails AAD chunkIndex verification
   const swapped = new Uint8Array(encrypted);
   const stride = 12 + chunkSize + 16;
   const c0 = encrypted.slice(24, 24 + stride);

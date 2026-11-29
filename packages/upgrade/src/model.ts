@@ -1,36 +1,3 @@
-// The upgrade of one V0.2 identity on this device, as one table of steps
-// (zumind 整理/2026-11-20-升级插件-设计.md, section 三). Whatever way in the
-// person took (V0.2's keyring in this browser, or their old recovery key),
-// the same steps follow, in this order:
-//
-//   identity  the did:zu the old identity continues as: asked of the city
-//             first (continuity.ts), made here or taken again, and linked to
-//             the old identity both ways (v02/from). Its recovery key is the
-//             identity side's to show; the step only says one was made.
-//   name      their name in the city (garden/name): the old short name, taken
-//             by itself once the city links them; else a name they give.
-//   standing  entering the city and the roles: the device signs the join for
-//             someone on V0.2's roster, the city admits and gives roles back.
-//   records   what they wrote in V0.2, signed again (`carryOver`).
-//   intake    only for someone with Social Layer grants or follows: those
-//             wait for an office and are signed once the city gives it back.
-//
-// The model gives a view two things (zumind 整理/2026-11-20-前端质量标准.md,
-// section 三): a source, `getSnapshot` and `subscribe`, whose snapshot is the
-// same object until something changes; and actions, which throw a sentence
-// for the person (`refusal`) when they cannot be done.
-//
-// The table is kept on the device (ModelDeps.table: ctx.data under the
-// upgrade row's grant), written after every change, so a reload goes on from
-// where it stopped. A pass over the steps runs each of them again: each first
-// looks at what holds already (the keys on the device, the records in its
-// store, the city's word), so running twice changes nothing. With no way to
-// the city a step that needs it says `offline` and the pass is run again when
-// the link is up (`wake`), as it is when the city admits the person or gives
-// a role back. Nothing here keeps an old key: the keyring is read again when
-// it is needed, and a recovery key the person typed is held only as long as
-// the page.
-
 import { refusal } from "@pol/app-kit";
 import { type Settled, settle } from "./continuity.ts";
 import { NAME } from "./convert-site.ts";
@@ -77,14 +44,11 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
   let table: Table | undefined;
   let snapshot: Snapshot = EMPTY;
   const listeners = new Set<() => void>();
-  /** The old identity with its keys, as `begin` was given it: in memory only. */
   let given: OldIdentity | undefined;
   let busy = false;
   let running: Promise<void> | undefined;
   let again = false;
-  /** The records are to be carried over on the next pass: asked for, or something they wait for may have changed. */
   let carryDue = false;
-  /** What stopped the identity step in the last pass, for `begin` to throw. */
   let failure: unknown;
   let poll: (() => void) | undefined;
   let pollMs = POLL_MS;
@@ -93,8 +57,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
   let saving: Promise<void> = Promise.resolve();
 
   const debug = (err: unknown): void => deps.debug?.(err);
-
-  // ------------------------------------------------------ table and snapshot
 
   const publish = (): void => {
     const t = table;
@@ -112,23 +74,19 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
           }),
         }
       : EMPTY;
-    // The same object until something changes.
     if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
     snapshot = next;
     for (const listener of [...listeners]) listener();
   };
 
-  /** Writes the table down as it is now, one write after another. */
   const save = (): void => {
     const copy = table === undefined ? undefined : (JSON.parse(JSON.stringify(table)) as Table);
     saving = saving.then(() => deps.table.save(copy)).catch(debug);
   };
 
-  /** One step's state and detail; the time moves only when they change. */
   const set = <Id extends StepId>(t: Table, id: Id, state: StepState, detail: Extract<Step, { readonly id: Id }>["detail"]): void => {
     const steps = t.steps as Record<string, { state: StepState; detail: unknown; at: number } | undefined>;
     const had = steps[id];
-    // `undefined` members are left out, as the table is kept.
     const next = JSON.parse(JSON.stringify({ state, detail })) as { state: StepState; detail: unknown };
     if (had && JSON.stringify({ state: had.state, detail: had.detail }) === JSON.stringify(next)) return;
     steps[id] = { ...next, at: deps.now() };
@@ -147,7 +105,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     .load()
     .then((kept) => {
       if (!kept || table) return;
-      // A step that was running when the page closed did not end: it runs again.
       const steps = kept.steps as Record<string, { readonly state: StepState } | undefined>;
       for (const [id, step] of Object.entries(steps)) if (step?.state === "running") steps[id] = { ...step, state: "waiting" };
       table = kept;
@@ -155,15 +112,11 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     })
     .catch(debug);
 
-  // ----------------------------------------------------------------- steps
-
-  /** The old identity with its keys: the one `begin` was given, else V0.2's keyring on this origin, read again. */
   const keysFor = async (t: Table): Promise<OldIdentity | undefined> => {
     if (given?.id === t.old.id) return given;
     return (await deps.olds().catch(() => [])).find((o) => o.id === t.old.id);
   };
 
-  /** What the city says of the old identity, asked once a pass; what it said before when it cannot be asked now. */
   const about = async (t: Table): Promise<Preview | undefined> => {
     if (deps.online()) {
       const got = await deps.upgrade.preview(t.old.id).catch(() => undefined);
@@ -175,18 +128,12 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     return t.preview;
   };
 
-  /**
-   * Whether the identity on this device is an old identity's own: by a link it signed for it, or by its key (`old`
-   * is the old identity with its keys, when they are at hand).
-   */
   const owns = async (me: { readonly pub: string }, oldId: string, old: OldIdentity | undefined): Promise<boolean> =>
     (await deps.upgrade.ownLink(oldId)) !== "none" || (old !== undefined && (await zuPubOf(old)) === me.pub);
 
-  /** The did:zu on this device and its link to the old identity; false while the steps after it cannot go on. */
   const identity = async (t: Table): Promise<boolean> => {
     const me = deps.me();
     if (!me) {
-      // No identity on this device (none yet, or the person signed out): the city is asked where the old one went.
       delete t.did;
       delete t.made;
       const old = await keysFor(t);
@@ -194,7 +141,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
         set(t, "identity", "waiting", { why: "old-key" });
         return false;
       }
-      // What the last pass said, but not that the directory has the genesis: a page loaded again asks it afresh.
       const { registering: _, ...was } = t.steps.identity?.detail ?? {};
       set(t, "identity", "running", was);
       let settled: Settled;
@@ -232,7 +178,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       t.outcome = settled.made ? "new" : "same";
       given = old;
     } else if (t.did !== me.did) {
-      // An identity is on this device already: the steps go on only when it is this old identity's own.
       if (!(await owns(me, t.old.id, await keysFor(t)))) {
         failure = refusal(OTHER_PERSON);
         set(t, "identity", "failed", { why: "error", error: OTHER_PERSON });
@@ -244,14 +189,11 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     }
     const did = t.did as string;
     const made = t.made === true;
-    // The two-way link: signed here with the old key, unless this device holds one already.
     let sent = await deps.upgrade.ownLink(t.old.id);
     let denied: unknown;
     if (sent === "none") {
       const old = await keysFor(t);
       if (!old) {
-        // No key at hand to sign the link. When the city holds the old identity as another DID's, that is the answer;
-        // else the person gives the old key again (`begin`).
         const status = deps.online() ? await deps.upgrade.linkStatus(t.old.id).catch(() => undefined) : undefined;
         if (status?.state === "linked" && status.did !== did) {
           t.outcome = "taken";
@@ -262,7 +204,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       try {
         await deps.upgrade.link(old);
       } catch (err) {
-        // "deny": the city holds this old identity as another DID's (host.ts); what it says is read below.
         if (wordOf(err) !== "deny") {
           failure = err;
           set(t, "identity", "failed", { did, made, why: "error", error: messageOf(err) });
@@ -272,7 +213,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       }
       sent = await deps.upgrade.ownLink(t.old.id);
     }
-    // The city's word on the link, asked until it has one.
     const before = t.steps.identity?.detail;
     let link: IdentityDetail["link"] = before?.link === "linked" && before.did === did ? "linked" : sent === "none" ? undefined : sent;
     let code: LinkRefusal | undefined;
@@ -294,14 +234,12 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       set(t, "identity", "failed", { did, made, why: "error", error: messageOf(denied) });
       return false;
     }
-    // The link is signed: the old key has done all it is for, and is let go of.
     given = undefined;
     t.outcome = made ? "new" : "same";
     set(t, "identity", "done", { did, made, ...(link === undefined ? {} : { link }), ...(code === undefined ? {} : { code }) });
     return true;
   };
 
-  /** Their name in the city: the old short name by itself, else the one the person gives. */
   const name = async (t: Table, preview: Preview | undefined): Promise<void> => {
     const handle = preview?.handle;
     const old = handle === undefined ? {} : { old: handle.name };
@@ -314,10 +252,7 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     let want: { readonly name: string; readonly from?: { readonly id: string; readonly at: number } } | undefined;
     const link = t.steps.identity?.detail.link;
     if (t.given !== undefined) want = { name: t.given };
-    // A link the city refused gives them no old short name: the city keeps it for whoever it says continues the old identity.
     else if (handle && handle.name !== t.lost && link !== "refused") {
-      // It is asked for once the city has said so, which is a moment after it took the link. Until then the name's
-      // holder is their stand-in.
       const linked = link === "linked";
       let holder: string | undefined;
       try {
@@ -331,12 +266,10 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
         set(t, "name", deps.online() ? "waiting" : "offline", { ...old, why: "link" });
         return;
       }
-      // Someone took it in V0.3 before the city kept it for them: theirs stays theirs.
       if (holder !== undefined && holder !== t.did) t.lost = handle.name;
       else want = { name: handle.name, from: { id: handle.id, at: handle.at } };
     }
     if (!want) {
-      // Whether they had a short name is the city's to say; until it has, nothing is asked of the person.
       if (!preview) set(t, "name", deps.online() ? "waiting" : "offline", {});
       else {
         const had = t.steps.name?.detail;
@@ -346,8 +279,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       return;
     }
     const had = t.steps.name?.detail;
-    // Keep the asking reason while a person-given name is checked with the city so the name screen stays mounted until
-    // the city accepts it (done) or turns it down (waiting with tried). Automatic old-handle claims have no asking `why`.
     const asking = t.given !== undefined ? (had?.why && had.why !== "link" ? had.why : "none") : undefined;
     set(t, "name", "running", { name: want.name, ...old, ...(asking === undefined ? {} : { why: asking }) });
     try {
@@ -356,9 +287,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       set(t, "name", "done", { name: want.name, ...old });
     } catch (err) {
       const word = wordOf(err);
-      // The old short name turned down while the host's names still hold it for the old identity's stand-in (or for
-      // no one, or for them): the city has not yet signed who continues its owner (its v02/link comes a moment after
-      // the host takes the person's v02/from). Asked for again on the next pass, when the city admits them.
       if (word === "deny" && want.from !== undefined && t.given === undefined) {
         const holder = await deps.upgrade.holderOf(want.name).catch(() => STAND_IN);
         if (holder === undefined || holder === t.did || holder.startsWith(STAND_IN)) {
@@ -375,7 +303,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     }
   };
 
-  /** Entering the city and the roles: the join is signed here for someone on the roster; the city does the rest. */
   const standing = async (t: Table, preview: Preview | undefined): Promise<void> => {
     const id = t.steps.identity?.detail ?? {};
     let s: Standing;
@@ -393,18 +320,15 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       given: s.given,
     };
     if (s.resident) {
-      // The city gives each of the roster's roles back once, after it admits: one not given yet is on its way.
       const owed = (roster?.roles ?? []).filter((role) => !s.given.includes(role) && !s.roles.includes(role));
       set(t, "standing", owed.length > 0 && id.link === "linked" ? "waiting" : "done", base);
       return;
     }
     if (!s.loaded || !roster) return set(t, "standing", deps.online() ? "waiting" : "offline", base);
-    // Someone V0.2's roster does not list has nothing to be given back: they ask in 护照 like anyone.
     if (!roster.member) return set(t, "standing", "done", base);
     if (s.asked === "left") return set(t, "standing", "done", { ...base, left: true });
     if (s.asked === "waiting") return set(t, "standing", "waiting", { ...base, asked: true });
     if (id.link === "refused") return set(t, "standing", "failed", { ...base, ...(id.code === undefined ? {} : { refused: id.code }) });
-    // The join is signed once the city holds the link: it admits from the roster by that link.
     if (id.link !== "linked") return set(t, "standing", deps.online() ? "waiting" : "offline", base);
     set(t, "standing", "running", base);
     try {
@@ -413,22 +337,16 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       else if (word === "resident") again = true;
       else set(t, "standing", "waiting", { ...base, asked: true });
     } catch (err) {
-      // A governance record needs the host's word: with no way to the city nothing is kept, and it is signed later.
       if (waits(err)) set(t, "standing", "offline", base);
       else set(t, "standing", "failed", { ...base, error: messageOf(err) });
     }
   };
 
-  /**
-   * After the records are signed here: how many the city has not kept yet, looked at each second until it has them
-   * all (RecordsDetail.sending), so the person sees them arrive rather than a step that seems to wait.
-   */
   let watching: (() => void) | undefined;
   const sending = (t: Table): void => {
     watching?.();
     watching = undefined;
     const look = (): void => {
-      // Stopped, the row's services are gone: a pass that ends after stop() must not start counting again.
       if (stopped) return;
       const step = t.steps.records;
       if (step?.state !== "done" || !deps.upgrade.unsent) return;
@@ -439,30 +357,24 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     look();
   };
 
-  /** What they wrote in V0.2, signed again; and the grants and follows that wait for an office. */
   const records = async (t: Table, preview: Preview | undefined): Promise<void> => {
     const had = t.steps.records;
     if (!carryDue && had?.state === "done") return;
     const before = had?.detail ?? NO_RECORDS;
-    // Looked at again, a step that is done stays done: the snapshot's `busy` says a pass is running.
     if (had?.state !== "done") set(t, "records", "running", before);
     let carried: Carried;
     try {
       const kept = await deps.readOld(t.old.id);
       const lines = [...kept, ...(await deps.upgrade.fromHost(t.old.id))];
-      // What they sealed for themself (zumind 0166): only with their old key at hand, and never in the way of the rest.
       const old = deps.upgrade.carryOwn ? await keysFor(t) : undefined;
       const own = old ? await deps.upgrade.carryOwn?.(old, lines).catch((err: unknown) => deps.debug?.(err)) : undefined;
       deps.apps?.(t.old.id, [...kept, ...(own?.inner ?? [])]);
-      // As it goes: 正在重签 a / b (owner 2026-11-21: 「显示重签的条数，这样类似于一种进度感」).
-      // What waits for others is known before the pass from the city's preview, after it from the pass itself.
       const waiting = preview?.waiting ?? before.waiting;
       carried = await deps.upgrade.carryOver(t.old.id, lines, (signed, total) => {
         if (t.steps.records?.state !== "running") return;
         set(t, "records", "running", { ...before, written: signed, total: total + waiting, last: signed });
       });
     } catch (err) {
-      // Which V0.2 city this was is read from the city's roster, which a device that never reached the city lacks.
       set(t, "records", deps.online() ? "failed" : "offline", { ...before, error: messageOf(err) });
       if (preview && preview.office > 0 && !t.steps.intake) set(t, "intake", "waiting", { signed: 0, total: preview.office });
       return;
@@ -474,7 +386,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       set(t, "records", "failed", { ...NO_RECORDS, refused: carried.refused });
       return;
     }
-    // The name is the name step's; a grant or a follow is the intake's.
     const mine = carried.plan.done.filter((c) => c.type !== "garden/name");
     const gated = mine.filter((c) => BY_OFFICE.has(c.type));
     const turnedDown = (carried.turnedDown ?? []).filter((x) => x.type !== "garden/name").length;
@@ -487,9 +398,7 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       last: carried.written,
       ...(turnedDown > 0 ? { turnedDown } : {}),
     };
-    // Signed here with no way to the city: they are sent by themselves, and the host's own copy is read on a later pass.
     set(t, "records", deps.online() ? "done" : "offline", detail);
-    // Then, until the city has kept them all: 正在交给本城 · 本城已收到 x / y.
     sending(t);
     if (gated.length === 0) {
       if (t.steps.intake) {
@@ -500,20 +409,12 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     } else set(t, "intake", carried.forOffice.length === 0 ? "done" : "waiting", { signed: office, total: gated.length });
   };
 
-  // ------------------------------------------------------------------ passes
-
-  /**
-   * Whether the city is to be asked again by itself, after a while: it can be reached, and a word of its own is on
-   * its way that no record's arrival will tell of, or it could not say just now (a host that is still starting).
-   * With no way to the city nothing is asked: the pass runs again when the link is up (`wake`).
-   */
   const waitsForWord = (t: Table): boolean => {
     const id = t.steps.identity;
     if (!id || !deps.online()) return false;
     if (Object.values(t.steps).some((step) => step?.state === "offline")) return true;
     if (id.state === "waiting" && id.detail.why === "unchecked") return true;
     if (id.state !== "done") return false;
-    // The city's word on the link, and then its word on who continues the old identity (the name step waits for that).
     return id.detail.link === "unsent" || id.detail.link === "sent" || t.steps.name?.detail.why === "link";
   };
 
@@ -528,7 +429,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     try {
       if (await identity(t)) {
         const preview = await about(t);
-        // One step that breaks does not stop the next: each stands by itself.
         await name(t, preview).catch((err: unknown) => set(t, "name", "failed", { ...t.steps.name?.detail, error: messageOf(err) }));
         await standing(t, preview).catch((err: unknown) =>
           set(t, "standing", "failed", { ...(t.steps.standing?.detail ?? NO_STANDING), error: messageOf(err) }),
@@ -559,7 +459,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     }
   };
 
-  /** Runs a pass after whatever asked for it; a pass asked for while one runs is run once that one has ended. */
   const run = (): Promise<void> => {
     again = true;
     running ??= (async () => {
@@ -568,7 +467,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
           again = false;
           await pass();
         }
-        // An action ends once the table is written down as the pass left it.
         await saving;
       } finally {
         running = undefined;
@@ -584,7 +482,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     return r.detail.waiting > 0 && deps.now() - (t.carried ?? 0) >= (deps.recarryMs ?? RECARRY_MS);
   };
 
-  /** Whether nothing is left that the city or the link could move: every step done, the link held by the city. */
   const settledAll = (t: Table): boolean => {
     const s = t.steps;
     return (
@@ -661,8 +558,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       if (stopped) return;
       await running?.catch(() => undefined);
       const me = deps.me();
-      // A table of someone who is no longer the person on this device is not theirs to go on with; nor is one that
-      // made nothing yet (it waited for the city) once the device holds an identity that is not the old one's own.
       const others =
         table !== undefined &&
         (table.did !== undefined ? table.did !== me?.did : me !== undefined && !(await owns(me, table.old.id, await keysFor(table))));
@@ -672,7 +567,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
         publish();
       }
       if (!table && me) {
-        // Upgraded before there was a table, or on another device: the link this device holds says for which old identity.
         const [oldId] = await deps.upgrade.ownLinks().catch(() => []);
         if (oldId !== undefined) table = { ...fresh({ id: oldId }), did: me.did, made: false, outcome: "same" };
       }
@@ -688,7 +582,6 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       const t = table;
       if (stopped || !t || settledAll(t)) return;
       polled = 0;
-      // What was signed with no way to the city is read against the host's copy; an office given back lets the intake be signed.
       if ((why === "link" && leftToCarry(t)) || t.steps.intake?.state === "waiting") carryDue = true;
       void run().catch(debug);
     },
@@ -703,10 +596,3 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     },
   };
 }
-
-// ------------------------------------------------ for the page that is there
-
-/**
- * The snapshot in the words of the welcome that continues a V0.2 identity (apps/web continue-page.ts), until a view
- * of the steps replaces that page; undefined while the identity step has no outcome to tell.
- */

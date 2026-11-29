@@ -1,8 +1,3 @@
-// The parts every workshop app's page is drawn from. An app draws plain data
-// (packages/device view.ts) and brings no styles: the page's own stylesheet
-// (@pol/ui src/tree/kit.css) dresses these classes, so apps look like one system
-// and an app cannot dress an element any other way.
-
 import type { Tag, View, ViewElement, ViewProps } from "@pol/contract/view";
 
 export type { View };
@@ -18,8 +13,6 @@ const cls = (...names: (string | false | undefined)[]): string => names.filter(B
 
 /** One of the page's icons (i-* and a-* in its sprite). */
 export const icon = (name: string): View => v("icon", { name });
-
-// ------------------------------------------------------------------ frame
 
 export interface PageHead {
   readonly title: string;
@@ -60,8 +53,6 @@ export function tabs<K extends string>(items: readonly (readonly [K, string])[],
     ...items.map(([key, label]) => v("button", { class: cls(key === current && "on"), onClick: () => pick(key) }, label)),
   );
 }
-
-// ------------------------------------------------------------------ lists
 
 export interface Row {
   readonly title: View;
@@ -121,8 +112,6 @@ export const prose = (text: string): View =>
       .map((p) => v("p", {}, p)),
   );
 
-// ------------------------------------------------------------------ small parts
-
 export const chip = (text: View, tone: Tone = "plain"): View => v("span", { class: cls("k-chip", tone !== "plain" && tone) }, text);
 
 /**
@@ -173,8 +162,6 @@ export function who(did: string, name?: string): View {
 
 /** The last characters of a DID, enough to tell two apart on a page. */
 export const short = (did: string): string => (did.length > 10 ? `…${did.slice(-6)}` : did);
-
-// ------------------------------------------------------------------ doing
 
 export interface ButtonOptions {
   readonly tone?: "accent" | "plain" | "ghost" | "bad";

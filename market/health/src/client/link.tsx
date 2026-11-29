@@ -1,9 +1,3 @@
-/* 连接其他设备（link-flow.ts，后端协议 3.5；负责人 2026-11-24 定：一个入口，进去再选）。
-   码是单向的：出示码的一台收身份，扫码的一台交出身份，所以两个选项写明哪台做哪样。
-   出示连接码（新设备上）：显示二维码和可复制的连接码 → 等另一台交来 → 核对两边的核对码一致 → 存下，身份码从此和另一台的一样。
-   扫描连接码（已在使用的设备上）：扫或粘贴新设备的码 → 确认那是自己的设备 → 交出去 → 显示核对码，请用户到新设备上核对。
-   这台还没有健康账户时没有身份可交，不让扫，请它出示。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useRef, useState } from "react";
@@ -32,7 +26,6 @@ const failText = (code: Fail["code"]): string => {
 
 /** 连接其他设备：选这台是出示码还是扫码 */
 export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
-  /* null: still reading; false: no account here, so nothing to hand over */
   const [has, setHas] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
@@ -102,10 +95,8 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   }, [deps, round]);
 
   const confirm = async (got: Received, replaces: boolean) => {
-    /* 换掉这台原有的账户之前，先用它收一次件：之后发给旧账户的结果这台就收不到了 */
     if (replaces) {
       await deps.inbox.pollOnce().catch(() => undefined);
-      /* pol: and ForceDecks results still waiting for the old account */
       await deps.fd.catchUp().catch(() => 0);
     }
     await deps.link.adopt(got);

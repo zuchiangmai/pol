@@ -1,6 +1,3 @@
-// ai: the provider for zu-svc with a fake model, DeepSeek's request and
-// answer with a fake fetch, and who may call it. No call leaves this process.
-
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,7 +71,7 @@ test("limits: messages, characters, tokens, a day's allowance per person and for
   expect(await words(p.call("chat", hi, as))).toBe("ok");
   expect(await words(p.call("chat", hi, as))).toBe("full");
   expect(await words(p.call("chat", hi, { asker: COORD, to: CITY }))).toBe("ok");
-  expect(await words(p.call("chat", hi, { asker: COORD, to: CITY }))).toBe("full"); // the city's three are used
+  expect(await words(p.call("chat", hi, { asker: COORD, to: CITY }))).toBe("full");
   t = 86_400_000;
   expect(await words(p.call("chat", hi, as))).toBe("ok");
 });
@@ -165,7 +162,6 @@ test("the config's defaults are V0.2's provider and model", () => {
   expect(() => config({ who: "mayor" as Who })).toThrow();
 });
 
-/** Keys kept in memory, as fileKeys keeps them on disk. */
 function memoryKeys(): KeyStore & { kept: Map<string, string> } {
   const kept = new Map<string, string>();
   return { kept, read: (s) => kept.get(s), write: (s, k) => void (k === undefined ? kept.delete(s) : kept.set(s, k)) };
@@ -188,7 +184,6 @@ test("a coordinator sets the city's own key: the host keeps it, uses it instead 
     },
     noted: (by, on) => void noted.push([by, on]),
   });
-  // A resident who holds no coordinator's office cannot, and nothing is kept.
   expect(await words(p.call("key", { key: "sk-ana" }, { asker: ANA, to: CITY }))).toBe("deny");
   expect(store.kept.size).toBe(0);
 
@@ -198,7 +193,6 @@ test("a coordinator sets the city's own key: the host keeps it, uses it instead 
   expect(store.kept.get("ai")).toBe("sk-city");
   expect(probed).toBe(1);
   expect(noted).toEqual([[COORD, true]]);
-  // Residents can use the service now, with the city's key.
   expect(p.allows?.(ANA)).toBe(true);
   await p.call("chat", hi, { asker: ANA, to: CITY });
   expect(used).toEqual(["sk-city"]);
@@ -217,7 +211,6 @@ test("an empty key goes back to the host's own, and the state says where the key
   expect(await p.call("key", { key: "" }, { asker: COORD, to: CITY })).toMatchObject({ key: "unknown", from: "host" });
   expect(keys.key).toBe("sk-host");
   expect(store.kept.has("ai")).toBe(false);
-  // A host that keeps no keys for the city says so.
   expect(await words(provider().call("key", { key: "sk-x" }, { asker: COORD, to: CITY }))).toBe("busy");
 });
 

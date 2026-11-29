@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 日志's interface plugin on dsh's registry (client/index.ts): it comes up
-// once 日志 provides its model, registers the page in `main` under the
-// plugin's name, drawn in the layout's frame as /settings/log draws it, and
-// stops, its page with it, when the model goes. What it does with the
-// browser, in its `apply`: a file picked is read and handed to the model; an
-// export downloads, or in a frame is handed back to be shown; what an action
-// throws is said in the person's words.
 
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
@@ -41,7 +33,6 @@ const BOOK: LogBook = {
   signers: data.SIGNERS,
 };
 
-/** A model as 日志 hands it over, saying what it was asked. */
 function modelOf() {
   const asked: string[] = [];
   const model: LogModel = {
@@ -74,9 +65,7 @@ async function up() {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  // The standard kit every component is given (useName among it).
   await root.plugin(UiService);
-  // The plugin is there before 日志: it waits for the model.
   await root.plugin(client);
   expect(ours()).toBe(false);
   const { model, asked } = modelOf();
@@ -95,9 +84,7 @@ test("the plugin comes up with 日志's model, draws the page in main, and goes 
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("签名记录"), { timeout: 5000 });
   expect(box.querySelector(".lg > .city-line")).not.toBeNull();
   expect(box.querySelectorAll(".lg-row")).toHaveLength(data.RECORDS.length);
-  // A kind said by the app here that signs it, in the person's words.
   expect([...box.querySelectorAll(".lg-type span")].map((s) => s.textContent)).toContain("备忘录");
-  // A record's address opens it, its data asked of the model.
   frame.open("app-log", data.cid(6));
   await vi.waitFor(() => expect(box.querySelector(".lg-json")?.textContent).toContain('"memo/note"'));
 

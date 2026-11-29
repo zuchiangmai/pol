@@ -1,7 +1,3 @@
-/* 连接设备（后端协议 3.5）：把健康账户（AMK）从本人的一台设备加密交给另一台，两台从此是同一个身份码、同一个收件箱。
-   新设备：生成一次性 X25519 和通道号，显示 ZUHL1 码，轮询中转；收到后先算核对码给用户核对，确认了才存。
-   旧设备：扫到 ZUHL1 码，用户确认是自己的设备后，HPKE 封好 AMK 交给中转，显示核对码。
-   后端只是中转一份密文，不签名、不认账户。不放界面文字：只返回代码。 */
 import { accountOf, b64u, base32, LINK_PREFIX, linkCheck, linkCode, readLinkCode, unb64u } from "@pol/health-kit/account";
 import type { HealthAccount } from "./lib/account.ts";
 import { hpkeOpen, hpkeSeal } from "./lib/health/proto/hpke.ts";
@@ -10,8 +6,7 @@ import type { LinkLog } from "./link-log.ts";
 
 const enc = new TextEncoder();
 const INFO = enc.encode("health-link-1");
-/** 中转里一份最多留 10 分钟（协议 3.5） */
-export const LINK_MS = 10 * 60_000;
+const LINK_MS = 10 * 60_000;
 const POLL_MS = 2000;
 
 const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
@@ -50,7 +45,6 @@ export function linkFlow(d: LinkDeps) {
   const url = (channel: string) => `${d.net.base}/h/1/link/${channel}`;
 
   return {
-    /** 新设备：开始一次连接 */
     async join(): Promise<Join> {
       const x = await curve();
       const sk = x.utils.randomSecretKey();
@@ -59,7 +53,6 @@ export function linkFlow(d: LinkDeps) {
       return { text: linkCode(channel, pk), channel, pk, sk };
     },
 
-    /** 新设备：等旧设备交来的那一份，最多 LINK_MS；stop() 返回 true 就不等了 */
     async wait(j: Join, stop: () => boolean): Promise<{ ok: true; got: Received } | Fail> {
       const until = now() + LINK_MS;
       while (!stop()) {
@@ -95,22 +88,17 @@ export function linkFlow(d: LinkDeps) {
       return { ok: false, code: "stopped" };
     },
 
-    /** 新设备：用户核对过核对码，存下这个账户，记一条「从另一台接收」（记不下来不影响连接） */
     async adopt(got: Received): Promise<void> {
       await d.account.adopt(got.amk);
       await d.log.add(got.account, { dir: "got", check: got.check }).catch(() => undefined);
     },
 
-    /** 旧设备：读扫到的码；不是连接码返回 null */
     read: (text: string) => (text.trim().startsWith(LINK_PREFIX) ? readLinkCode(text) : null),
 
-    /** 旧设备：用户确认过是自己的设备，把账户封给它；成功返回核对码 */
     async give(link: { channel: string; pk: Uint8Array }): Promise<{ ok: true; check: string } | Fail> {
-      /* 这台还没有账户（从没出示过身份码）：现在建一个，交给新设备 */
       if (!(await d.account.get(true))) return { ok: false, code: "invalid" };
       const amk = await d.account.amk();
       if (!amk) return { ok: false, code: "invalid" };
-      /* The account handed over is the one sealed, not the one cached: another tab may have adopted since */
       const account = accountOf(amk);
       const plain = enc.encode(JSON.stringify({ v: 1, amk: b64u(amk) }));
       const { enc: e, ct } = await hpkeSeal(link.pk, plain, { info: INFO, aad: enc.encode(link.channel) });
@@ -130,7 +118,6 @@ export function linkFlow(d: LinkDeps) {
       const r = await readReply(res);
       if (!r.ok) return r;
       const check = linkCheck(link.channel, link.pk, account.id);
-      /* The relay has it now: this device can't know whether the new one confirms (the record says so) */
       await d.log.add(account.id, { dir: "gave", check }).catch(() => undefined);
       return { ok: true, check };
     },

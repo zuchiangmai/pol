@@ -1,16 +1,3 @@
-// The city index as a row (zumind 0153): it listens on its own port, beside
-// the directory, and reads the directory and the cities' sites every
-// `everyMs`. In the dev profile it reads the development directory; on the
-// preview nginx gives it /directory/cities; beside https://plc.zuzalu.ink it
-// is to be /cities. With `file`, what it read is kept there, so a restart goes
-// on from the last operation read; without it, it reads the directory from
-// the start. While the directory or a site cannot be reached, it answers from
-// what it read last.
-// A site that does not answer is asked again after `retryMs`, then twice as
-// long, up to `recheckMs`, so a host that was still starting is listed soon.
-// `via` asks a site at another address: on the preview the index runs on the
-// city's own machine, which cannot reach its public https address.
-
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
@@ -20,7 +7,6 @@ import { CityIndex } from "./index.ts";
 
 export const name = "city-index";
 
-/** An http or https address, refused when the config is loaded otherwise. */
 function address(fallback: string): Field<string> {
   const text = field.string(fallback);
   return (value) => {
@@ -36,7 +22,6 @@ function address(fallback: string): Field<string> {
   };
 }
 
-/** Sites' origins, each with the address to ask it at instead; refused when a key is not an origin or a value not an address. */
 const viaField: Field<Record<string, string>> = (value) => {
   if (value === undefined) return {};
   if (typeof value !== "object" || value === null || Array.isArray(value))

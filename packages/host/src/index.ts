@@ -1,8 +1,3 @@
-// @pol/host: the host of a city. It keeps each person's records in their own
-// SQLite file (zumind 0098), files once per CID under blobs/, and answers the
-// endpoints of the Zu specifications.
-
-// The city's Social Layer login and own keys, which the upgrade from V0.2 carries V0.2's into (packages/upgrade carry.ts).
 export { type Account, type CredentialStore, type Credentials, cityKeys, type KeyStore, solaCredentials } from "@pol/svc-kit";
 export * from "./auth.ts";
 export * from "./blobs.ts";

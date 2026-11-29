@@ -1,7 +1,3 @@
-// End to end: a service the city loads on its host becomes `svc.<name>` on the
-// device; unloading it on the host stops the device plugins that need it,
-// with nothing written to clean up on either side.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,12 +64,10 @@ test("a plugin that injects svc.echo runs while the city has echo loaded, and st
     },
   });
 
-  // The city has not loaded echo: the plugin waits.
   await device.host.refresh();
   expect(device.host.names).toEqual([]);
   expect(log).toEqual([]);
 
-  // A plugin on the host loads echo; the device sees it at its next refresh.
   const provider = host.plugin({
     name: "echo-provider",
     inject: ["svc"],
@@ -86,7 +80,6 @@ test("a plugin that injects svc.echo runs while the city has echo loaded, and st
   expect(device.host.names).toEqual(["echo"]);
   await vi.waitFor(() => expect(log).toEqual(["up: echo: hi"]));
 
-  // Disposing the host plugin unloads echo; the device plugin stops.
   await provider.dispose();
   expect(services.get(CITY, "echo")).toBeUndefined();
   await device.host.refresh();
@@ -101,7 +94,6 @@ test("two providers of the same service for one city are refused", () => {
   expect(() => services.load(CITY, echo)).not.toThrow();
 });
 
-/** A record header as store/batch hands it on; only who, to whom and the type matter here. */
 const header = (by: string, to: string, type: string): Header => ({
   $type: "record",
   v: 1,
@@ -120,11 +112,9 @@ test("records other than the city's own switch do not read the list again", asyn
   const changed: string[] = [];
   device.on("services/changed", (name) => changed.push(name));
   await device.host.refresh();
-  // The city turns a service on (zumind 0182); nothing on the device has asked since.
   services.load(CITY, echo);
   expect(device.host.names).toEqual([]);
 
-  // Another city's switch, and another of this city's records, read nothing again.
   const other = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
   device.emit("store/batch", [header(other, other, "pol/svc"), header(CITY, CITY, "pol/keys")]);
   await new Promise((resolve) => setTimeout(resolve, 50));

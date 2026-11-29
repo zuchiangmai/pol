@@ -1,6 +1,3 @@
-// www.<site> retires the V0.2 worker a browser kept there (issue #108): nginx answers /sw.js at www itself, with
-// deploy/zuchiangmai.com/www-sw.js, and sends every other path to the site; the worker removes itself and reloads.
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -18,7 +15,6 @@ test("www has its own server: /sw.js is the worker file, answered not redirected
   expect(sw).toContain("default_type application/javascript;");
   expect(sw).not.toMatch(/return/);
   expect(www).toContain("return 301 https://__DOMAIN__$request_uri;");
-  // The handles' pattern still sends a name to its page.
   expect(conf).toContain("return 302 https://__DOMAIN__/@$pol_name;");
 });
 

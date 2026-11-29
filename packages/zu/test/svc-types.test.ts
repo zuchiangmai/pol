@@ -1,6 +1,3 @@
-// service(): a description that keeps its literal shape, so that each call's input and output are types (svc.ts
-// "types from a description"). The type assertions are checked by `npm run typecheck`; the tests run them too.
-
 import { describe, expect, expectTypeOf, test } from "vitest";
 import {
   type Args,

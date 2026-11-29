@@ -1,5 +1,3 @@
-// Pol's landing sky palettes (local time + dark mode) and app route splash ground colors.
-
 export const CLAY = "#C8643C";
 export const SEA = "#2E6FA6";
 export const SEA_LIGHT = "#9CC3E6";
@@ -117,14 +115,12 @@ export function paletteFor(options?: { readonly dark?: boolean; readonly now?: D
  * Opening an app route directly fills its ground color instead of replaying the city descent.
  */
 export const APP_COLORS: ReadonlyMap<string, string> = new Map([
-  // Shell & core routes
   ["passport", "#1D3B6A"],
   ["workshop", "#C8643C"],
   ["push", "#C8643C"],
   ["settings", "#2A3B33"],
   ["notes", "#DCE3E8"],
   ["me", "#12263A"],
-  // Bundled market apps
   ["archive", "#E8DCC2"],
   ["bulletin", "#2E4A3A"],
   ["clock", "#1E4E5C"],

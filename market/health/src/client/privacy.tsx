@@ -1,17 +1,3 @@
-/* 隐私说明（health/privacy，「更多」最底下「关于」一组进来；Health Connect 的「为什么要这些权限」和应用商店也链到这里）：给不懂技术的人看，数据存在哪、怎样不丢、哪些东西会经过服务器。不用开库。
-   每一句都要和实际做法对得上（网页 2026-11-19 核对，原生版 2026-11-29 由 zuHealth 按其代码核对）：
-   - 网页：记录的数据在本机加密库里（db/），不上传；备份是用户自己导出的文件；
-   - 原生：一个 SQLCipher 文件，钥匙在 Keychain/Keystore（电脑上是钥匙串或口令），不离开设备；手机不进 iCloud/Google 备份和换机迁移；备份是用口令加密的导出文件；
-   - 化验单识别（ocr/）在本机跑，模型第一次从 Hugging Face 和 GitHub 下载；扫码只读码，不留画面；
-   - Apple 健康 / Health Connect 只在手机上、本人连接后读；检测室的身体成分写回（Health Connect 没有 BMI 和腰围）；断开后不读不写，已读已写的留着；
-   - MCP 只在授权内读、每次读都记录；Apple 健康 / Health Connect 的数据和由它算出的结果，授权没勾就看不到；
-   - 连接设备靠扫码交出账户；局域网直连加密同步，服务器只中转密封的信令；
-   - 身份码第一次出示时登记账户的收件公钥（account-keys.ts，POST /h/1/key）；检测室结果封给这个公钥，后端打不开；seca 报告 PDF 在后端是明文，文件名是 32 字节随机数，链接只在密封的结果里；后端记着谁哪天用过哪台设备（history 表），给服务台看历史；
-   - WHOOP 经后端中转，无状态、不存、不记日志；手机上登录完经 /health/whoop/app 回到 App；
-   - pol: ForceDecks 建档时，检测室电脑把出生年月（记为当月 1 日）、性别和后端给的随机编号（ext）填进 ForceDecks，
-     ForceDecks 的云端（VALD）会收到；名字填的是建档时间（yyyyMMddHHmmss）和 4 位随机字符（ForceDecks 系统实现文档 v1.0 §10）；
-   - Android 版只在点「检查更新」时问 GitHub 的接口最新版本，不带任何关于本人的信息。
-   做法改了，这里一起改。 */
 import { domain } from "@pol/locale/words";
 import type { Deps } from "./deps.ts";
 import { TopBar } from "./parts.tsx";

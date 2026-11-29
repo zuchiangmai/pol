@@ -1,7 +1,3 @@
-// art: the provider for zu-svc with a fake illustrator, OpenRouter's request,
-// answer and key probe with a fake fetch, the pictures kept as blobs and
-// discarded when no record refers to them. No call leaves this process.
-
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,7 +89,6 @@ test("a resident starts a round of four and gets each picture as a blob's CID; t
   expect(illustrator.seen[0]).toMatchObject({ prompt: "海边的灯塔，蓝色与橙色", aspect: "1:1" });
   expect(illustrator.seen[0]?.user).toMatch(/^[0-9a-f]{16}$/);
   expect(JSON.stringify(illustrator.seen)).not.toContain(ANA);
-  // Only the one who started it may ask.
   expect(await words(p.call("get", { job: job as string }, { asker: COORD, to: CITY }))).toBe("gone");
 });
 
@@ -108,15 +103,12 @@ test("limits: the prompt, n, aspect, pictures a person and the city may have a d
   expect(await words(p.call("start", { prompt: "x", aspect: "5:7" }, as))).toBe("bad");
   expect(await words(p.call("start", { prompt: "x", n: 4, aspect: "16:9" }, as))).toBe("ok");
   await p.idle();
-  // Four taken, two left: a round of four is refused whole, a round of two is not.
   expect(await words(p.call("start", { prompt: "x", n: 4 }, as))).toBe("full");
   expect(await words(p.call("start", { prompt: "x", n: 2 }, as))).toBe("ok");
   await p.idle();
-  // The city has two of its eight left.
   expect(await words(p.call("start", { prompt: "x", n: 3 }, { asker: COORD, to: CITY }))).toBe("full");
   t = 86_400_000;
   expect(await words(p.call("start", { prompt: "x", n: 4 }, as))).toBe("ok");
-  // One round at a time in all (running: 1).
   expect(await words(p.call("start", { prompt: "x" }, { asker: COORD, to: CITY }))).toBe("busy");
   await p.idle();
 });

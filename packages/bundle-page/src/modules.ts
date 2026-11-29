@@ -1,18 +1,3 @@
-// Where the code of pol-page's rows comes from, for the loader's module table
-// on the device's page (packages/boot loader.ts: the browser has no Node
-// resolution). The bundle that names the rows says where they live, as dsh's
-// module table is made from the client rows it composes; each entry loads
-// lazily. The React layer's own three come from @pol/ui.
-//
-// With them, the interface plugins the page carries: 设置, its 服务 section,
-// 护照's booklet, 出品, 工坊 and the upgrade's guide, whose rows are in the
-// bundle (each comes up with the device's row whose model it draws: app-hall,
-// app-services, app-passport, app-push, app-workshop, upgrade), and those of the apps pol
-// publishes. An app's interface row is not in the
-// bundle: the roster adds it when it adds the app's (packages/device
-// apps.ts), so an app's interface code is loaded only for an app installed
-// here.
-
 import type { ModuleTable } from "@pol/boot";
 import { uiModules } from "@pol/ui/modules";
 

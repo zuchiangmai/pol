@@ -1,14 +1,9 @@
-// The one set of made-up data 护照's booklet is drawn with: each screen's
-// HTML is kept in this folder. The tests that draw these run with the source
-// words (zh-Hans) and in UTC.
-
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
 
 /** The holder: a person with a name card in the city the page is in. */
 export const HOLDER = { did: "did:zu:linxia", name: "林夏" } as const;
 
-/** A page as the plugin hands it, with what most pages say left empty. */
 const page = (
   p: { readonly city: string; readonly name: string; readonly kind: "resident" | "past" | "held" | "waiting" | "visit" } & Partial<{
     about: string;

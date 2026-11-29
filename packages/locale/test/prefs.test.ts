@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Which language the interface is in: the browser's for a person who never picked one (zumind 0185); a language
-// picked on this device (pol's key, V0.2's keys) is kept; following the browser can also be picked, kept as an
-// empty list.
-//
-// The browser here reads Chinese, and nothing is kept, before the modules that read them are loaded.
 
 import { afterEach, expect, test, vi } from "vitest";
 import { applyPrefs, chain, chainOf, chosen, followsBrowser, lang, prefs, SOURCE } from "../src/locale/i18n.ts";
@@ -22,11 +16,9 @@ test("nothing kept: the interface follows the browser's languages", () => {
   expect(chosen()).toBe(false);
   expect(followsBrowser()).toBe(true);
   expect(prefs()).toEqual(["zh-CN", "zh"]);
-  // As the page started: the browser reads Chinese, the source words.
   expect(chain()[0]).toBe(SOURCE);
   expect(lang()).toBe(SOURCE);
   expect(document.documentElement.lang).toBe(SOURCE);
-  // 设置's 语言 shows following the browser.
   expect(langChoices().cur).toBe("");
 });
 
@@ -66,7 +58,6 @@ test("following the browser, once picked, is kept as an empty list and reads the
   expect(prefs()).toEqual(["zh-CN", "zh"]);
   expect(chain()[0]).toBe(SOURCE);
   expect(langChoices().cur).toBe("");
-  // Picking a language again keeps that one.
   await applyPrefs(["en"]);
   expect(localStorage.getItem("pol.langs")).toBe(JSON.stringify(["en"]));
   expect(followsBrowser()).toBe(false);

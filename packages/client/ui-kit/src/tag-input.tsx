@@ -1,20 +1,13 @@
-/* 标签框：一个框，标签是框里的小块，各带一个 ×（念「移除标签」由用的人给 removeLabel）；后面接着打字。
-   回车或逗号（中英文的都算）把打的字变成一块；框空着按退格删最后一块；离开框时打了一半的字也变成一块，不丢。
-   打字时框下面落下一张单子（suggestions 里对得上打的、还没加的，最多 8 项），点一项、或 ↑↓ 挪到一项回车就加那一项，Esc 收起。
-   不分大小写去重；最多 max 块（满了框就藏起来），每块最多 maxLength 个字（框打到这么多就打不进了），块里的字写全，长了折行，不省略。
-   中文输入法选字时的回车不算。框的样子由用的人加 className，前面的图标给 icon */
 import { X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import "@pol/ui-theme/tokens.css";
 import "./tag-input.css";
 
-/* 单子最多列几项 */
 const PICKS = 8;
 
 export type TagInputProps = {
   value: string[];
   onChange: (tags: string[]) => void;
-  /* 框念的名字 */
   label: string;
   removeLabel: (tag: string) => string;
   placeholder?: string;
@@ -51,7 +44,6 @@ export function TagInput({
     setLit(-1);
     setShut(false);
   };
-  /* 加上几块：去首尾空格、截到 maxLength 个字、去重、到 max 为止 */
   const add = (list: string[]) => {
     const out = [...value];
     for (const x of list) {
@@ -82,7 +74,6 @@ export function TagInput({
     }
   };
   return (
-    /* 点框里空着的地方也落到打字的地方；键盘直接 Tab 到框里，这一层不用接键 */
     // biome-ignore lint/a11y/useKeyWithClickEvents: 键盘用户直接进框
     // biome-ignore lint/a11y/noStaticElementInteractions: 同上
     <div className={className ? `ui-tags ${className}` : "ui-tags"} onClick={(e) => e.target === e.currentTarget && box.current?.focus()}>
@@ -112,7 +103,6 @@ export function TagInput({
           value={q}
           onChange={(e) => {
             const s = e.target.value;
-            /* 打了逗号：逗号前面的变成块，后面的留在框里 */
             const parts = s.split(/[,，]/);
             if (parts.length > 1) {
               add(parts.slice(0, -1));
@@ -134,7 +124,6 @@ export function TagInput({
               tabIndex={-1}
               aria-selected={i === lit}
               className="ui-tags-item"
-              /* 按下去不让框失焦（失焦会把打的字先变成块） */
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => add([s])}
             >

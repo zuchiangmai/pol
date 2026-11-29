@@ -1,5 +1,3 @@
-// What happens next after a failure with a host's word (packages/device link.ts).
-
 export type NextStep = "wait" | "again" | "you" | "no" | "bug";
 
 const STEPS: Readonly<Record<string, NextStep>> = {

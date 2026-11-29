@@ -1,33 +1,3 @@
-// The record type of a recording (录制), shared by the apps that write or
-// play one (录制 writes it, 档案馆 plays a take put into the archive).
-//
-// One recording is one record and a few files (owner 2026-11-21: 「一段录音 =
-// 一条签名记录 + 几个文件」): what is small rides in the record, and what
-// grows with the length of the recording, its transcript and its
-// translations, is a file named in it by content id. Signing the record signs
-// the files too, as a file's content id changes with every byte of it.
-//
-//   tape/take  by the recorder, to the city; key newKey; body:
-//              { event: <event ref>, title, start, end?, mime?, tr?,
-//                parts?: [{ n, file, size, t0, dur, mime, lv, blob? }]  the audio, one file every five minutes
-//                marks?: [{ at, text? }]                                moments marked, ms from the start
-//                speakers?: [{ sp, name }]                              what each speaker of the transcript is called
-//                turns?: [{ deck?, src?, flips: [{ t, page }], end? }] when a slide deck turned to which page
-//                text?: { file, size, blob? }                           the transcript (TranscriptFile)
-//                translations?: [{ lang, file, size, blob? }] }         one file a language (TranslationFile)
-//              mime: the recorder's audio type; tr: the language the captions were translated into. A part's
-//              `file` is the CID of its bytes and `blob` the reference that makes the city's host take and keep
-//              them; the same for the transcript and each translation.
-//
-// While a take is recorded the same record is written again as each part is
-// kept, as a moment is marked and as a part's transcript comes back (one
-// path, each version replacing the one before): the audio reaches the city
-// as it is recorded, and a recording cut short keeps what was kept.
-//
-// Standing is judged where records are read: a take counts only from a
-// resident. What the city keeps from V0.2 (kinds/v02.ts) stands as V0.2
-// showed it.
-
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import { blobSchema } from "./archive.ts";
@@ -70,8 +40,6 @@ export type TakeBody = Infer<typeof TakeBody>;
 export type Take = Item<TakeBody>;
 export type TakePart = Infer<typeof PartEntry>;
 export type TakeMark = NonNullable<TakeBody["marks"]>[number];
-
-// ------------------------------------------------------------------ the files
 
 /** The media type of a take's transcript and translations: JSON, as below. */
 export const TAPE_FILE_TYPE = "application/json";

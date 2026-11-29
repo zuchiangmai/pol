@@ -1,19 +1,3 @@
-// 活动's interface plugin, as DeepSeek Harness writes one (its ui-slots
-// README): a plain Cordis plugin that injects the slot registry and its
-// object layer's service, the model the door provides for the app
-// (packages/device views.ts show). It registers the app's page under its name
-// in `main`, declaring the six places it leaves for other apps (model.ts
-// EventsPlaces); when the app unloads, the model goes, this plugin stops, and
-// the registration with it.
-//
-// What touches the browser is here, in `apply`, not in a component (dsh's
-// interface adapter; zumind 0160): the names of people, all at once (the
-// page sorts and searches by them; dsh's keyed useName gives one), the
-// minute, the clipboard, handing a link to another app, saving a file (or
-// showing it to copy in a frame), making a picked picture small, the camera's
-// viewfinder, the city's public address, the browser's history for the
-// drawer, and Esc. The page is given them as sources and functions, and draws.
-
 import { cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
@@ -35,7 +19,6 @@ const PLACES = {
   "events.new": { kind: "list", scope: "root" },
 } as const;
 
-/** The minute: the page draws again as one passes, for what is under way, today, over. */
 function minute(ctx: Context): Source<number> {
   const now = cell(Date.now());
   ctx.effect(() => {
@@ -45,7 +28,6 @@ function minute(ctx: Context): Source<number> {
   return now;
 }
 
-/** What people are called, as ctx.names knows them: a new function each time a name or handle becomes known. */
 function namesOf(ctx: Context): Source<NameOf> {
   const lookup = (): NameOf => {
     const names = ctx.get("names", false) as NameService | undefined;
@@ -63,20 +45,15 @@ function namesOf(ctx: Context): Source<NameOf> {
   return names;
 }
 
-// ---------- the city's address: what is written in links and codes for others ----------
-
 const SITE = "sibian:site";
 const ORIGIN = /^https?:\/\/[^/?#\s]+$/;
-/** The address the city's site goes by, and those it went by, as its door last told this device (V0.2's address.js). */
 function site(): { canonical: string; aliases: string[] } | undefined {
   try {
     const v = JSON.parse(localStorage.getItem(SITE) ?? "null") as { at?: unknown; canonical?: unknown; aliases?: unknown } | null;
     if (v && v.at === location.origin && typeof v.canonical === "string" && ORIGIN.test(v.canonical) && Array.isArray(v.aliases)) {
       return { canonical: v.canonical, aliases: v.aliases.filter((s): s is string => typeof s === "string" && ORIGIN.test(s)) };
     }
-  } catch {
-    // Not readable: this page's own address.
-  }
+  } catch {}
   return undefined;
 }
 const publicUrl = (path: string): string => new URL(path, `${site()?.canonical ?? location.origin}/`).href;
@@ -91,15 +68,12 @@ const ours = (url: string): boolean => {
   return origin === location.origin || origin === known?.canonical || !!known?.aliases.includes(origin);
 };
 
-/** Writes the clipboard; where the browser will not (an app's web view, a page without focus), the old way in the same press. */
 async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
-    } catch {
-      // The old way.
-    }
+    } catch {}
   }
   const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
   ta.setAttribute("aria-hidden", "true");
@@ -119,7 +93,6 @@ async function copyText(text: string): Promise<boolean> {
   return ok;
 }
 
-/** Whether the page is in a frame, where a browser does not let it download. */
 const framed = (): boolean => {
   try {
     return window.self !== window.top;
@@ -128,7 +101,6 @@ const framed = (): boolean => {
   }
 };
 
-/** Downloads `text` as a file named `name`; in a frame, answers it to be shown and copied instead. */
 function save(name: string, text: string, type: string): Dump | undefined {
   if (framed()) return { name, text };
   const a = document.createElement("a");
@@ -139,10 +111,6 @@ function save(name: string, text: string, type: string): Dump | undefined {
   return undefined;
 }
 
-/**
- * A picked picture made small and pressed into JPEG (V0.2's image.js shrink: the long side at most 1200, some
- * 400 KB), as bytes: a record is signed and synced, and its picture goes with it.
- */
 async function picture(file: File): Promise<Picture> {
   if (!/^image\//.test(file.type)) throw new Error("仅支持图片");
   const url = URL.createObjectURL(file);
@@ -174,7 +142,6 @@ async function picture(file: File): Promise<Picture> {
   }
 }
 
-/** V0.2's viewfinder (the shell's camera, kept in @pol/ui for now), opened in `box` once it has loaded. */
 function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   let stop: (() => void) | undefined;
   let gone = false;
@@ -190,7 +157,6 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   };
 }
 
-/** Esc pressed on the page: not in a field, not over a sheet or a dialog, and nothing else took it. */
 function onEscape(fn: () => void): () => void {
   const on = (k: KeyboardEvent): void => {
     if (k.key !== "Escape" || k.defaultPrevented) return;
@@ -205,7 +171,6 @@ function onEscape(fn: () => void): () => void {
 
 export function apply(ctx: Context): void {
   const model: EventsModel = ctx["model.events"];
-  // What an action throws is in source words (app-kit refusal); it reaches the page in the person's.
   const said = withSaid(model, "events");
   const actions: EventsActions = {
     inRange: said.inRange,

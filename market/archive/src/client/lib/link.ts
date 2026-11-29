@@ -1,8 +1,3 @@
-// How a link is named (V0.2's lib/arc.js): its site, without www., and a line
-// for people. With no title of its own but the site, the line is the last
-// part of its address (percent-signs undone, hyphens as spaces), so the site
-// is not written twice; the site only when the address has nothing more.
-
 export const hostOf = (u: string): string => {
   try {
     return new URL(u).hostname.replace(/^www\./, "");

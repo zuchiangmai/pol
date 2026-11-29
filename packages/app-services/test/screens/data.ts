@@ -1,8 +1,3 @@
-// The one set of made-up data 设置's 服务 section is drawn with: each
-// screen's HTML is kept in this folder. The city's host is labelled with its
-// address, as the kernel labels it; the page says the city's name instead.
-// The tests that draw these run with the source words (zh-Hans).
-
 /** The city this page is in. */
 export const CITY = { did: "did:zu:zutest", name: "zutest" } as const;
 

@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 录制's page draws each screen as kept in screens/, under the made-up data in
-// screens/data.ts: the page given the model's desk as the app's model makes
-// it, the recorder's take as its plugin holds it, the standard kit's city and
-// apps, and driven as a person would. A change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,9 +28,7 @@ afterEach(() => {
 });
 
 interface Shape {
-  /** The person lives in the city; otherwise they visit it. */
   readonly member?: boolean;
-  /** The city runs speech-to-text. */
   readonly stt?: boolean;
   readonly candidates?: readonly data.Ev[];
   readonly takes?: readonly data.Take[];
@@ -46,11 +38,9 @@ interface Shape {
   readonly sub?: string;
 }
 
-/** The page over `shape`, as its registration draws it; what the test then does to it. */
 async function screen(shape: Shape, then?: (box: HTMLElement) => Promise<void>): Promise<string> {
   const member = shape.member ?? true;
   const rec = shape.rec;
-  // A moderator of the event under way runs its live page.
   const events = data.EVENTS.map((e): TapeEvent => (shape.moderates && e.id === rec?.e.id ? { ...e, mods: [data.ME] } : e));
   const desk: TapeDesk = {
     me: data.ME,
@@ -58,7 +48,6 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => Promise<void>):
     resident: member,
     stt: shape.stt ?? false,
     events: new Map(events.map((e) => [e.id, e])),
-    // The model lists them in the calendar's order; the page puts them in its own.
     candidates: [...(shape.candidates ?? [data.OPEN, data.CLOSE])].reverse(),
     takes: rec
       ? [{ id: rec.take, event: rec.e.id, at: rec.started, dur: 0, left: 0, sent: rec.sent, block: "", pending: true }]
@@ -103,7 +92,6 @@ const click = async (box: HTMLElement, selector: string): Promise<void> => {
   await act(async () => found.click());
 };
 
-/** A take of 开幕夜 under way: marked twice, its first file at the city, words heard, two photos. */
 const busy: data.Rec = { ...data.REC, marks: 2, sent: 300_000, shown: data.SEGS, levels: data.LEVELS, stt: "on", photos: data.PHOTOS };
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {

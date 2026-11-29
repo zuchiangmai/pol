@@ -1,12 +1,3 @@
-// Queries: GET /.well-known/zu-recs (specs/query.md).
-//
-// Both history queries (`all`) and live-state queries (without `all`) execute
-// as single contiguous B-tree range scans on `catalog.sqlite`:
-// - With `all`: scans shadow table `heads` (`catalog.recent`).
-// - Without `all`: scans winning main table `current` (`catalog.recentCurrent`),
-//   which holds at most one current winning record per `(by, type, key)` path
-//   and zero tombstones, avoiding per-person store fan-out or full-set sorting.
-
 import { Cid, decode, decodeHeader, type Header, isDid, isKey, isType, type ValueMap } from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
@@ -90,7 +81,6 @@ export interface QueryOptions {
   maxN?: number;
 }
 
-/** Bodies of the records of a page, from their writers' stores. */
 function blocksOf(storage: Storage, page: Header[]): ValueMap {
   const blocks: ValueMap = {};
   for (const h of page) {
@@ -101,7 +91,6 @@ function blocksOf(storage: Storage, page: Header[]): ValueMap {
   return blocks;
 }
 
-/** Contiguous range scan against `catalog.heads` (`all: true`) or `catalog.current` (`all` omitted). */
 function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   const from = q.from === undefined ? undefined : parseCursor(q.from);
   const cursor = from && { at: from.at, cid: from.cid.bytes };
@@ -120,7 +109,6 @@ function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
 }
 
 export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answer {
-  // "A query that gives neither by nor type is one a host may refuse."
   if (q.by === undefined && q.type === undefined) throw new BadRequest("give by or type");
   storage.releaseHeldBack();
   const limit = Math.min(q.n ?? opts.maxN ?? 100, opts.maxN ?? 100);

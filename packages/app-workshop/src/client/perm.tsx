@@ -1,11 +1,3 @@
-// An app's 权限 on its page: what the app asks for, in up to four groups of
-// plain words (signing as the person, data on this device, files, the city's
-// services), each a short title and one sentence; and under it 明细, one flat
-// row per group with the same words and the codes at the end. The codes are
-// said only there. What signing a record type as the person means is said as
-// V0.2 said it (@pol/locale/perm describe, in its domain, so it is translated).
-// What the app opens nearby (同网) has no group of its own: its row is in 明细.
-//
 // The words of `t`: pol-workshop.
 
 import type { Listing } from "@pol/contract/market";
@@ -18,14 +10,12 @@ import type { Parts } from "./parts.tsx";
 import type { Grants } from "./rows.tsx";
 import { fileKinds, serviceTitle, spaced, titleOf } from "./words.tsx";
 
-/** One line of a group: what, then what it means. `tone` marks a service the city has not loaded. */
 interface Line {
   readonly what: string;
   readonly means: string;
   readonly tone?: "warn" | "danger";
 }
 
-/** One group of 权限, and its row in 明细. */
 interface Group {
   readonly kind: "sign" | "local" | "files" | "services";
   readonly title: string;
@@ -33,7 +23,6 @@ interface Group {
   readonly lines: readonly Line[];
 }
 
-/** One row of 明细: the kind, the words, the codes. */
 interface DetailRow {
   readonly kind: string;
   readonly words: string;
@@ -42,7 +31,6 @@ interface DetailRow {
 
 const unique = (xs: readonly string[]): string[] => [...new Set(xs)];
 
-/** An app's groups of 权限 and its rows of 明细, from its listing and what the city has loaded here. */
 function permissionsOf(
   l: Listing,
   optional: readonly string[],
@@ -55,15 +43,12 @@ function permissionsOf(
 
   const signs = unique(grants.keys?.types ?? []);
   if (signs.length > 0) {
-    // What signing a type means: V0.2's sentence; for a type of the app's own, which V0.2 has no sentence for, the word
-    // the app declares for it (its name, for one that came with pol, in the person's language); else V0.2's general line.
     const signed = (type: string): string => {
       const said = describe(type, "write");
       const word = said.own ? (l.types ?? []).find((x) => x.type === type)?.word : undefined;
       if (!word) return said.text;
       return spaced(t("写入{word}的记录", { word: l.publisher === POL && word === l.title ? titleOf(say, l) : word }));
     };
-    // Who can read what is signed, from the type's declared reach where the listing carries it.
     const open = (l.types ?? []).some((x) => signs.includes(x.type) && x.reach === "public");
     groups.push({
       kind: "sign",
@@ -114,7 +99,6 @@ function permissionsOf(
   if (l.services.length > 0) {
     const named = (svc: string): string =>
       optional.includes(svc) ? t("{name}（可选）", { name: serviceTitle(say, svc) }) : serviceTitle(say, svc);
-    // The ones it cannot run without that the city has not loaded first, then those it can do without, then the loaded.
     const needed = l.services.filter((svc) => !active.has(svc) && !optional.includes(svc));
     const spare = l.services.filter((svc) => !active.has(svc) && optional.includes(svc));
     const loaded = l.services.filter((svc) => active.has(svc));
@@ -164,13 +148,11 @@ export function Permissions({ l, useMarket, useDevice, say, t }: Parts & { reado
           <div key={row.kind} className="dt">
             <span className="k">{row.kind}</span>
             <span>{row.words}</span>
-            {/* Each code whole where it can be: the line breaks between codes, and inside one only when it is longer than the line. */}
             <code>
               {row.codes.map((code, i) => (
                 <span key={code}>
                   {i > 0 ? " " : null}
                   <span className="code">
-                    {/* A long code (a media type) breaks after a dot or a slash before it breaks anywhere else. */}
                     {(code.length > 32 ? code.split(/(?<=[./])/) : [code]).map((part, j) => (
                       // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one code, in order, never reordered
                       <span key={j}>

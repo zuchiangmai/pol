@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 活动's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the app hands its model, registers the app's page under its name in
-// `main` with the nine places it leaves for other apps, says what an action
-// throws in the person's words (here English), and goes, its entries and
-// what fills its places with it, when the app unloads. What it does on the
-// page's side (apply): the address it gives others is the city's, as its door
-// last told this device.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -39,7 +31,6 @@ afterEach(async () => {
 
 const PLACES = ["events.live", "events.says", "events.materials", "events.poap", "events.curate", "events.out", "events.new"];
 
-/** A model as 活动 hands it over, kept in memory; joining is refused as the app refuses it. */
 function modelOf(): EventsModel {
   const snap: EventsSnap = {
     loaded: true,
@@ -89,7 +80,6 @@ function modelOf(): EventsModel {
   };
 }
 
-/** The page's layer, the app handing `m` through the door, and the plugin. */
 async function up(m: EventsModel) {
   await applyLanguages(["en"]);
   root = new Context();
@@ -98,7 +88,6 @@ async function up(m: EventsModel) {
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("events")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("events", m) }, "events"));
@@ -132,7 +121,6 @@ test("the plugin comes up with the app's model, draws 活动 in main, says a ref
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "events")).toBe(false);
 });
 
-/** A registry another app fills 活动's places with. */
 interface AnyPlace {
   register(options: object, component: unknown): () => void;
   inject(name: string, callback: () => () => void): () => void;

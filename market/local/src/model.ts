@@ -1,16 +1,7 @@
-// What 在地传输's two sides share (packages/ui/README.md): the object layer
-// (index.ts, history.ts) keeps what was sent and received on this device and
-// opens the device's 同网 for the page; the interface plugin (client/) keeps
-// the page on the channel while it is open, finds where the device is, reads
-// the files picked and saves the ones received, all of which touch the page.
-// Types only, and the limits both sides hold an entry to; neither side imports
-// the other's code.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 在地传输's model, provided by the door for the app (packages/device views.ts show). */
     "model.local": LocalModel;
   }
 }

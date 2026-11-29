@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Screen snapshot and interactive tests for `@pol-market/post`: verifies
-// deterministic HTML output across Write, Instagram 4:5 carousel, Plan calendar,
-// and Replies screens, plus two-step publish confirmation.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -314,7 +310,6 @@ test("post surfaces X, Instagram, Bluesky, and Farcaster directly without Garden
   const connTabs = [...document.body.querySelectorAll(".ps-conn-tab")].map((el) => el.textContent?.trim());
   expect(connTabs).toEqual(["X", "Instagram", "Bluesky", "Farcaster"]);
 
-  // Since X and Instagram are already connected in SAMPLE, openConnect() defaults to the first unconnected platform (Bluesky)
   expect(document.body.textContent).toContain("打开 Bluesky 设置生成应用专用密码");
 
   const fcTab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) =>
@@ -358,8 +353,8 @@ test("post Posted tab opens published post receipt view with external links", as
 });
 
 test("post renders dedicated Bluesky and Farcaster previews and displays arbitrary custom schedule times in Queue & Plan", async () => {
-  const customRunAt = Date.UTC(2026, 10, 25, 15, 23, 0); // 15:23 UTC — not in preset ["12:00", "17:00"]
-  const farRunAt = Date.UTC(2026, 11, 20, 9, 45, 0); // Beyond 14-day grid
+  const customRunAt = Date.UTC(2026, 10, 25, 15, 23, 0);
+  const farRunAt = Date.UTC(2026, 11, 20, 9, 45, 0);
   const snapWithAll: PostSnapshot = {
     ...SAMPLE,
     platforms: [
@@ -458,26 +453,22 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
   const compTabs = [...box.querySelectorAll(".ps-comp-tab")].map((el) => el.textContent);
   expect(compTabs).toEqual(["素材库", "X", "Ins 4:5", "Bluesky", "Farcaster"]);
 
-  // Switch to Bluesky dedicated preview: shows 300-char meter and link facet card
   const bskyTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Bluesky") as HTMLButtonElement;
   await act(async () => bskyTab.click());
   expect(box.textContent).toContain("单段上限 300 字");
   expect(box.textContent).toContain("zuchiangmai.com");
 
-  // Switch to Farcaster dedicated preview: shows /channel selector and byte meter
   const fcTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Farcaster") as HTMLButtonElement;
   await act(async () => fcTab.click());
   expect(box.textContent).toContain("/zuzalu");
   expect(box.textContent).toContain("/320B");
 
-  // Switch left rail to Queue: custom 15:23 and beyond-14-day scheduled drafts both appear
   const queueTab = [...box.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "队列") as HTMLButtonElement;
   await act(async () => queueTab.click());
   expect(box.textContent).toContain("15:23");
   expect(box.textContent).toContain("下午三点二十三分的自定义排期内容");
   expect(box.textContent).toContain("下个月二十号的远期预告");
 
-  // Switch mode to Plan calendar: custom 15:23 appears in today's cell, and beyond-14-day appears in 更远日期排期
   const planBtn = [...box.querySelectorAll(".ps-nav-btn")].find((el) => el.textContent?.includes("排期")) as HTMLButtonElement;
   await act(async () => planBtn.click());
   expect(box.textContent).toContain("15:23 · 下午三点二十三分的自定义排期内容");
@@ -588,7 +579,6 @@ test("post Material Studio bridges City Archive quotes/wave-cards, event tag fil
   act(() => root.unmount());
 });
 
-// Two X accounts (the person's and the city's), one Instagram account, and a scheduled draft whose sending stopped.
 const CITY_X = { platform: "x", id: "x-zuchiangmai", handle: "zuchiangmai", name: "Zu Chiang Mai", owner: "city", broken: false } as const;
 const ACCOUNTS: PostSnapshot = {
   ...SAMPLE,
@@ -623,16 +613,13 @@ test("the target row shows one chip per account, marks the city's, and a stopped
   const chips = [...box.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent);
   expect(chips.slice(0, 3)).toEqual(["✓X · @kant_zu", "✓X · @zuchiangmai城", "○Instagram · @kant.studio"]);
   expect(box.textContent).toContain("已发出 1/2 条后中断");
-  // The host's own words are a quoted detail under the app's sentence, never the message itself.
   expect(box.querySelector(".ps-stopped-why")?.textContent).toBe("平台的回答：「x rate limit reached (429)」");
   expect(box.textContent).toContain("已过时间");
 
-  // Leaving out the city's account keeps the person's own.
   const cityChip = [...box.querySelectorAll(".ps-dest-pill")].find((el) => el.textContent?.includes("@zuchiangmai")) as HTMLButtonElement;
   await act(async () => cityChip.click());
   expect(savedDrafts.at(-1)?.targets).toEqual([{ platform: "x", owner: "me", account: "x-kant_zu" }]);
 
-  // 「立即发出」 sends the stopped accounts now; the time has passed, so there is nothing to submit again.
   expect([...box.querySelectorAll(".ps-tool-link")].some((el) => el.textContent === "重新提交")).toBe(false);
   const sendNow = [...box.querySelectorAll(".ps-tool-link")].find((el) => el.textContent === "立即发出") as HTMLButtonElement;
   await act(async () => sendNow.click());
@@ -649,11 +636,9 @@ test("a coordinator's sheet lists the platform's accounts with 断开连接 and 
   checkOrWriteScreen("connect", lines(dialog().outerHTML));
   const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
   expect(rows).toEqual(["@kant_zu断开连接", "@zuchiangmai城断开连接"]);
-  // X goes through the city's application: no token field, no developer portal.
   expect(document.body.querySelector('input[type="password"]')).toBeNull();
   expect(document.body.textContent).not.toContain("开发者后台");
 
-  // Disconnecting is a quiet action on the account's row, not a heavy button.
   expect(document.body.querySelectorAll(".ps-conn-row .ui-button")).toHaveLength(0);
   expect(document.body.querySelectorAll(".ps-conn-row .ps-conn-out")).toHaveLength(2);
   const choice = (): (string | null)[] =>
@@ -706,7 +691,6 @@ test("X and Instagram need the city's application: not set up or not offered, th
   };
   noOffer();
 
-  // The host has not answered for Instagram yet: the sign-in is still offered, and the host's auth call decides.
   await act(async () => pickTab("Instagram")());
   expect([...document.body.querySelectorAll("button")].some((el) => el.textContent?.includes("官方页面授权"))).toBe(true);
   act(() => root.unmount());
@@ -715,12 +699,10 @@ test("X and Instagram need the city's application: not set up or not offered, th
     ...SAMPLE,
     platforms: SAMPLE.platforms.map((p) => (p.platform === "x" ? { ...p, available: false, known: false, accounts: [] } : p)),
   };
-  // No posting service on this device: the line says who can change that, by who the person is here.
   const asked = [
     [{}, "本城还没有打开「社交发布」。请协调者在大使馆打开后，再来这里连接 X 账号。"],
     [{ roles: ["coordinator"] }, "本城还没有打开「社交发布」。在大使馆「服务与密钥」的「主机服务」里打开后，就能在这里连接 X 账号。"],
     [{ resident: false }, "成为本城居民后，才能在这里连接 X 账号。"],
-    // The host lists these services to residents only, so a coordinator who does not live here is told that first.
     [{ resident: false, roles: ["coordinator"] }, "成为本城居民后，才能在这里连接 X 账号。"],
   ] as const;
   for (const [who, line] of asked) {
@@ -801,22 +783,18 @@ test("in a closed city drafts and posts stay but nothing is published, scheduled
   const city = cell<CityNow>({ ...open, closed: NOW - 86_400_000 });
   const buttons = (b: HTMLElement): (string | null)[] => [...b.querySelectorAll("button")].map((el) => el.textContent);
   const { box, root, published } = await draw([], ACCOUNTS, { city });
-  // The draft is shown and can still be written; it cannot be sent or scheduled.
   expect(box.querySelector(".ps-btn-pub")).toBeNull();
   expect(box.querySelector(".ps-btn-sched")).toBeNull();
   expect(box.textContent).toContain("这座城已关闭，不能再发布。");
   expect(box.querySelector("textarea")).not.toBeNull();
-  // Where a schedule stopped is still said, with nothing to send or submit again.
   expect(box.textContent).toContain("已发出 1/2 条后中断");
   expect(buttons(box)).not.toContain("立即发出");
   expect(buttons(box)).not.toContain("重新提交");
   expect(buttons(box)).not.toContain("改时间");
-  // The queue offers no 填入: filling a slot would schedule the draft.
   const queueTab = [...box.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "队列") as HTMLButtonElement;
   await act(async () => queueTab.click());
   expect(buttons(box)).not.toContain("填入");
   expect(buttons(box).some((x) => x?.includes("新建"))).toBe(true);
-  // A post already published is shown, with no 撤下.
   const postedTab = [...box.querySelectorAll(".ps-seg-btn")].find((el) => el.textContent === "已发") as HTMLButtonElement;
   await act(async () => postedTab.click());
   await act(async () => (box.querySelector(".ps-rail-scroll .ps-draft-select") as HTMLButtonElement).click());
@@ -826,7 +804,6 @@ test("in a closed city drafts and posts stay but nothing is published, scheduled
   expect(buttons(box)).not.toContain("撤下");
   expect(published).toEqual([]);
 
-  // Opened again: the same page, not drawn anew, offers them again.
   act(() => city.set(open));
   expect(buttons(box)).toContain("撤下");
   expect(box.textContent).not.toContain("这座城已关闭");

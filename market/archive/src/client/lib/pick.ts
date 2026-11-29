@@ -1,7 +1,3 @@
-/* Choosing several materials on a wall and adding them to topics and events at once (the design draft's 「⑤ 选择与
-   「添加到…」」, decided 2026-11-26): who is offered 选择, what a click and a Shift-click select, the places the 添加到…
-   sheet lists in its three groups, and how each place's checkbox stands for the blocks being added. It draws nothing
-   and reads no records. */
 import type { Archive, Block, Chan } from "../../model.ts";
 
 /** Whether 选择 is offered: something is on the wall, and the person may add to this page or has some place to add to. */
@@ -38,8 +34,7 @@ export function picked(
   return next;
 }
 
-/** The places the 添加到… sheet lists: the person's own topics, the events, and the other topics; each in `dests` order. */
-export interface Places {
+interface Places {
   readonly mine: readonly Chan[];
   readonly events: readonly Chan[];
   readonly others: readonly Chan[];

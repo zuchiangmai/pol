@@ -1,17 +1,3 @@
-// The pictures of V0.2's apps (sibian-os src/lib/art.js), as they were: each on a 96×96 canvas, drawn
-// in the city's own colours (marble, clay, bronze, the sea's blue, olive, papyrus). The desktop's
-// tiles, the page bars and the workshop draw them by name, from the page's sprite (ART_SPRITE):
-// "p-heroes" is the picture `heroes`. A tile's ground and ink are V0.2's for the app that had the
-// picture (TILE); the loading page knows the same values by route (apps/web landing.ts).
-//
-// What each shows: heroes, the monument where notices were posted; logographos, a scroll and a pen;
-// seal, a clay seal on a ring; passport; acropolis; pinakotheke, a picture gallery; layers;
-// symbolon, the two halves of a token; shelves, of scrolls; stoa, a colonnade with stalls; stele, a
-// cut stone; theatre; echo; garden; bema, the speaker's platform; tablet, a wax tablet and a stylus;
-// salpinx, a trumpet; lampas, a torch; clepsydra, a water clock; asklepios, the rod and the snake;
-// deskstaff, a staff clipboard; kline, a couch; orchestra, the round floor with people about it;
-// tholos, the round hall; health, 健康's own icon, three layers with a pulse (not V0.2's).
-
 const MARBLE = "#F2EFE8",
   MARBLE_SHADE = "#D6CFC2";
 const BRONZE = "#C9A45C",
@@ -26,10 +12,8 @@ const OLIVE = "#6B7F3A",
 const PAPYRUS = "#EFE3C4",
   PAPYRUS_SHADE = "#CDB88A",
   WOOD = "#6E5230";
-/** A picture's own markup, on a 96×96 canvas; the sprite wraps it in a symbol. */
 const svg = (inner: string): string => inner;
 
-/** A row of columns: from x0, each w wide and gap apart. */
 const columns = (x0: number, y: number, h: number, n: number, w: number, gap: number, fill: string, flute: string): string =>
   Array.from({ length: n }, (_, i) => {
     const x = x0 + i * (w + gap);
@@ -39,27 +23,22 @@ const columns = (x0: number, y: number, h: number, n: number, w: number, gap: nu
     );
   }).join("");
 
-/** The theatre's rows: arcs about (48,60), from 170° over the top to 370°. */
 const at = (r: number, deg: number): string =>
   [48 + r * Math.cos((deg * Math.PI) / 180), 60 + r * Math.sin((deg * Math.PI) / 180)].map((v) => v.toFixed(1)).join(" ");
 const tier = (r: number, fill: string): string =>
   `<path d="M${at(r, 170)}A${r} ${r} 0 1 1 ${at(r, 370)}" fill="none" stroke="${fill}" stroke-width="6.5"/>`;
 
-/** People standing in a ring about (48,48), open at the bottom. */
 const crowd = (r: number, n: number, size: number, fills: readonly string[]): string =>
   Array.from({ length: n }, (_, i) => {
     const a = ((115 + (i * 310) / (n - 1)) * Math.PI) / 180;
     return `<circle cx="${(48 + r * Math.cos(a)).toFixed(1)}" cy="${(48 + r * Math.sin(a)).toFixed(1)}" r="${size}" fill="${fills[i % fills.length]}"/>`;
   }).join("");
-/** An aisle of the theatre, in the colour of the ground the picture stands on (--c). */
 const aisle = (deg: number): string => `<path d="M${at(15, deg)}L${at(42, deg)}" style="stroke:var(--c,#4E1F2B)" stroke-width="2.2"/>`;
 
-// The lists the pictures are drawn from, typed: points, points with a colour, and rows of points.
 const points = (list: [number, number][]): [number, number][] => list;
 const dots = (list: [number, number, string][]): [number, number, string][] => list;
 const rows = (list: [number, number[]][]): [number, number[]][] => list;
 
-/** A snake: a dark outline and a light body. */
 const snake = (d: string): string =>
   `<path d="${d}" fill="none" stroke="${OLIVE}" stroke-width="9" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${OLIVE_LIGHT}" stroke-width="5.4" stroke-linecap="round"/>`;
 const snakeBack1 = "M69 66C60 56 36 61 27 52",
@@ -362,7 +341,6 @@ const PICTURES = {
 
   asklepios: svg(rod()),
 
-  /* 健康's own icon (the owner's, 2026-11-25): three layers with a pulse, drawn on 1024 and scaled to the 96 canvas */
   health: svg(
     `<g transform="scale(.09375) translate(0 -22)">` +
       `<ellipse cx="512" cy="838" rx="270" ry="26" fill="#000" fill-opacity="0.14"/><polygon points="212,650 512,800 512,828 212,678" fill="#F4A697"/><polygon points="212,650 512,800 512,828 212,678" fill="#000" fill-opacity="0.12"/><polygon points="512,800 812,650 812,678 512,828" fill="#F4A697"/><polygon points="512,800 812,650 812,678 512,828" fill="#000" fill-opacity="0.24"/><polygon points="512,500 812,650 512,800 212,650" fill="#F4A697"/><polygon points="212,530 512,680 512,708 212,558" fill="#F7CCBE"/><polygon points="212,530 512,680 512,708 212,558" fill="#000" fill-opacity="0.12"/><polygon points="512,680 812,530 812,558 512,708" fill="#F7CCBE"/><polygon points="512,680 812,530 812,558 512,708" fill="#000" fill-opacity="0.24"/><polygon points="512,380 812,530 512,680 212,530" fill="#F7CCBE"/><polygon points="212,390 512,540 512,568 212,418" fill="#FBF4E6"/><polygon points="212,390 512,540 512,568 212,418" fill="#000" fill-opacity="0.1"/><polygon points="512,540 812,390 812,418 512,568" fill="#FBF4E6"/><polygon points="512,540 812,390 812,418 512,568" fill="#000" fill-opacity="0.2"/><polygon points="512,240 812,390 512,540 212,390" fill="#FBF4E6"/><polygon points="512,274 744,390 512,506 280,390" fill="none" stroke="#000" stroke-opacity="0.06" stroke-width="8" stroke-linejoin="round"/><polyline points="332,390 440,390 470,336 520,450 556,360 582,390 692,390" fill="none" stroke="#E5484D" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>` +
@@ -433,7 +411,6 @@ export const TILE: Readonly<Record<ArtName, { readonly c: string; readonly l: st
   layers: { c: "#14202B", l: "#DCE3EA" },
   symbolon: { c: "#1F6F6B", l: "#D2EFEA" },
   shelves: { c: "#E8DCC2", l: "#4A3620" },
-  // V0.2 had two apps with this picture: 黑客松 on this ground, 工坊 on clay (KILN).
   stoa: { c: "#1E3A34", l: "#CFEBDD" },
   stele: { c: "#DCE3E8", l: "#2E3E4E" },
   theatre: { c: "#4E1F2B", l: "#F4D9DF" },

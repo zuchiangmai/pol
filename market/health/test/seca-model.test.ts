@@ -1,7 +1,3 @@
-// The body composition report's trend: drawn only from the third measurement
-// on (two are one straight segment), oldest first up to the chosen one, with
-// points placed as percentages so the dots stay round when the line stretches.
-
 import { expect, test } from "vitest";
 import { TREND_MIN, trendOf, trendXY } from "../src/client/seca-model.ts";
 

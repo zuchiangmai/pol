@@ -7,10 +7,8 @@ const tId = domain("pol-identity");
 /** What is wrong with what was filled in, before anything is asked. */
 export type RecoverCheck = "no-key" | "bad-key" | "no-account";
 
-export interface RecoverModelEnv extends RecoverEnv {
-  /** The DID a handle names; undefined when it names none. */
+interface RecoverModelEnv extends RecoverEnv {
   readonly resolveName: (handle: string) => Promise<string | undefined>;
-  /** Keeps the keys on this device and unlocks them. */
   readonly keep: (held: Held) => Promise<void>;
 }
 

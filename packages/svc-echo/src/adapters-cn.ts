@@ -1,6 +1,3 @@
-// Chinese social media detail & search adapters (JustOneAPI and TikHub)
-// for Xiaohongshu, Weibo, WeChat Official Accounts, Bilibili, Douyin, Zhihu, and X fallback.
-
 import { asArray, asObject, providerJson, timedFetch } from "@pol/svc-kit";
 import {
   isBlockedDomain,
@@ -12,7 +9,7 @@ import {
   xhsTimeFromId,
 } from "./normalize.ts";
 
-export interface SearchWin {
+interface SearchWin {
   readonly query: string;
   readonly fromMs: number;
   readonly toMs: number;

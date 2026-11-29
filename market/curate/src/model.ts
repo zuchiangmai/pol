@@ -1,38 +1,15 @@
-// What 策展's two sides share (packages/ui/README.md): the object layer
-// (index.ts, desk.ts) hands the page this model, and the interface plugin
-// (client/) draws it. Types only, and the few limits both sides hold a place
-// list and a reason to; neither side imports the other's code.
-//
-// An event (`CurateEvent`) is in the shape V0.2's curate view read: one map
-// from the event's id to what the city's records say about it, folded as
-// every app folds the calendar (kinds/events.ts). In pol the id is the
-// event's ref, `<host DID>~<key>`.
-//
-// 策展 leaves four places on its page for other apps (CuratePlaces): their
-// names and what each is given are V0.2's, so an app written either way can
-// fill them. An app that fills one imports these types only.
-
 import type { Source, Tile } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 策展's model, provided by the door for the app (packages/device views.ts show). */
     "model.curate": CurateModel;
   }
 }
 
-/** What each place 策展 leaves is given by 策展 (the owner's share of its props, in dsh's words). */
-export interface CuratePlaces {
-  /** In the drawer of one event, under its facts: another app's lines about it (现场, Social Layer). */
+interface CuratePlaces {
   readonly "curate.review": { readonly sub: string; readonly city: string };
-  /** In the drawer of one event, beside its state: another app's small marks on it (Social Layer). */
   readonly "curate.row": { readonly sub: string };
-  /** On the row of one usual place: another app's line about it (Social Layer). */
   readonly "curate.place": { readonly sub: string; readonly city: string };
-  /**
-   * One more section of 策展, drawn in three spots: its key in the rail (`nav`), its key in the tabs at the foot
-   * (`tab`), and the section itself (`pane`), given the event open in it as `item`. `sub` is the section shown now.
-   */
   readonly "curate.section": {
     readonly sub: string;
     readonly place: "nav" | "tab" | "pane";
@@ -45,9 +22,6 @@ export interface CuratePlaces {
 /** The names of the places 策展 leaves. */
 export type CuratePlace = keyof CuratePlaces;
 
-// dsh's slot table, merged with 策展's places: each is a list on the root's scope, given what CuratePlaces says.
-// The module is named by its path: dsh's packages are @pol/ui's dependency, and a plugin's own package does not
-// resolve them (packages/ui/package.json).
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "curate.review": { kind: "list"; scope: "root"; owner: CuratePlaces["curate.review"] };
@@ -57,11 +31,9 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
   }
 }
 
-/** Where an event stands with the city's reviewers, in V0.2's words: waiting, let in, sent back; "" needs no review. */
-export type CurateReview = "wait" | "ok" | "no" | "";
+type CurateReview = "wait" | "ok" | "no" | "";
 
-/** Who sees an event on the city's calendar (V0.2's scope); an event that says none is "public". */
-export type CurateScope = "public" | "polis" | "link";
+type CurateScope = "public" | "polis" | "link";
 
 /**
  * A picture to show: a file the city keeps, by its CID and media type, or an address on another platform (an event

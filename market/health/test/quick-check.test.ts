@@ -1,4 +1,3 @@
-// What the check before opening says of a sound file, of a new one, and of one with a damaged page.
 import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +23,6 @@ describe("quickCheck", () => {
       const size = statSync(file).size;
       const pageSize = 4096;
       expect(size).toBeGreaterThan(pageSize * 2);
-      // Zero a page after the first: the header still reads, the tree under it does not.
       const fd = openSync(file, "r+");
       writeSync(fd, Buffer.alloc(pageSize, 0xff), 0, pageSize, pageSize);
       readSync(fd, Buffer.alloc(1), 0, 1, 0);

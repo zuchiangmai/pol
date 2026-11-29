@@ -1,7 +1,3 @@
-// The gardens V0.2's operator prepared (prepared.ts, zumind 0169): one V0.2 showed is the person's garden, in the
-// city's reading and when the person signs their own, in place of their own root plot; one never published, or one
-// the person's own complete garden came after, is not carried but is kept as it was.
-
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +40,6 @@ const write = (owner: string, more: Record<string, unknown>) =>
   writeFileSync(join(dir, `${owner}.json`), JSON.stringify({ owner, title: "一个花园", html: "<p>你好</p>", site, ...more }));
 const rev = (n: string) => n.repeat(64);
 
-/** A root site/tree of the person's own, with one file. */
 async function ownTree(p: ReturnType<typeof person>, at: number, title: string): Promise<{ line: Line; id: string }> {
   const entry: Entry = {
     v: 3,
@@ -80,27 +75,22 @@ test("which prepared gardens V0.2 showed, which the person's own came after, and
   write(hidden.id, {});
   write(ownLater.id, { publication: { baseline: [], revision: rev("b") } });
   write(incomplete.id, { publication: { baseline: [], revision: rev("c") } });
-  // The operator published over the person's own garden: it is in the baseline, so the prepared one is shown.
   write(over.id, { publication: { baseline: [overTree.id], revision: rev("d") } });
   writeFileSync(join(dir, "not-a-garden.json"), "{");
 
-  // Two people published a garden of their own after the operator's page; one of them never got its files across.
   const later = await ownTree(ownLater, 1_760_000_000_001, "我的");
   const unfinished = await ownTree(incomplete, 1_760_000_000_002, "没传完");
   const corpus = collect([later.line, unfinished.line, overTree.line]);
 
   const folder = readPrepared(dir);
   expect(folder.gardens.map((g) => g.owner).sort()).toEqual([shown.id, ownLater.id, incomplete.id, over.id].sort());
-  // Kept as they were: the unpublished one too, the one that does not read not.
   expect([...folder.files.keys()].sort()).toEqual([shown.id, hidden.id, ownLater.id, incomplete.id, over.id].sort());
   expect(folder.refused).toBe(1);
 
-  // V0.2 counted a version of the person's own only once its files had all arrived.
   const arrived = (owner: string) => owner !== incomplete.id;
   const { shown: on, ownFirst } = shownPrepared(folder.gardens, corpus, (owner) => arrived(owner));
   expect([...on.keys()].sort()).toEqual([shown.id, incomplete.id, over.id].sort());
   expect(ownFirst).toEqual([ownLater.id]);
-  // Without telling complete from not, the unfinished one counts.
   expect(shownPrepared(folder.gardens, corpus).ownFirst.sort()).toEqual([ownLater.id, incomplete.id].sort());
 });
 
@@ -121,10 +111,8 @@ test("a prepared garden V0.2 showed is the person's garden in the reading and wh
   );
   const ctx = { city: CITY, cityDid: CITY_DID, successor: () => undefined, withheld: new Map(), prepared: shown } as const;
 
-  // The city's reading: the prepared pages and index, standing for the publication.
   const reading = convert(corpus, { ...ctx, reading: true }).done;
   const freshSite = sites(reading, fresh.id);
-  // A home page with no title is called by the person's profile name; with none, 花园.
   expect(freshSite.filter((c) => c.type === "site/page").map((p) => [p.key, p.body.title, p.body.home ?? false])).toEqual([
     ["home", "花园", true],
     ["work", "作品", false],
@@ -133,13 +121,10 @@ test("a prepared garden V0.2 showed is the person's garden in the reading and wh
   expect(index?.body).toMatchObject({ kind: "garden", root: "home", pages: ["home", "work"], style: { theme: "paper" } });
   expect(index?.body.v02).toMatchObject({ id: rev("e"), cut: ["html"] });
   expect(index?.from).toEqual([rev("e")]);
-  // Published over the person's own garden: only the prepared one, so the old one's files are not asked for.
   const overSite = sites(reading, over.id);
   expect(new Set(overSite.map((c) => (c.body.v02 as { id: string }).id))).toEqual(new Set([rev("f")]));
-  // The person's own came after: theirs, as V0.2 showed it.
   expect(sites(reading, later.id).find((c) => c.type === "site/index")?.from).toEqual([laterTree.id]);
 
-  // On the person's device, the same records under the same v02, so theirs take the reading's place.
   const theirs = convert(corpus, ctx, over.id).done;
   expect(sites(theirs, over.id)).toEqual(overSite);
 });
@@ -151,7 +136,6 @@ test("while the host cannot say whether there is a prepared garden, a device car
   const base = { city: CITY, cityDid: CITY_DID, successor: () => undefined, withheld: new Map() } as const;
   expect(sites(convert(corpus, { ...base, prepared: "unknown" }, p.id).done, p.id)).toEqual([]);
   expect(sites(convert(corpus, { ...base, prepared: new Map() }, p.id).done, p.id).length).toBeGreaterThan(0);
-  // A conversion that knows nothing of prepared gardens (none were configured) carries it as before.
   expect(sites(convert(corpus, base, p.id).done, p.id).length).toBeGreaterThan(0);
 });
 

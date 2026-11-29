@@ -1,10 +1,3 @@
-/* 花园的页面（/garden…）：按地址分。
-   - /garden：三列预加载展厅（hall.tsx），看到所有人已发布的真实个人网页。
-   - /garden/edit、/garden/p/<页面>：极简信纸编辑器（editor.tsx）。
-   - /garden/upload：独立静态网页上传工作台（upload.tsx，支持 HTML / 文件夹 / .zip）。
-   - 兼容旧路径 /garden/write、/garden/choose，直接进入编辑器。
-   无居民门禁，无前置二选一，无强制引导遮罩。 */
-
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Editor } from "./editor.tsx";
 import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGardenUi } from "./face.ts";
@@ -44,12 +37,10 @@ export function GardenPage(props: GardenProps): ReactNode {
     [],
   );
 
-  // Returning to /garden resets exhibition strolling state without clobbering clicks into /@name.
   useEffect(() => {
     if (!sub) leaveStroll();
   }, [sub, leaveStroll]);
 
-  // A new site starts with these words in the person's language; the model keeps only their source words.
   useEffect(() => {
     void face.templateWords({
       doing: t("最近在做", { $ctx: "名片：这个人最近在做的事" }),
@@ -77,7 +68,6 @@ export function GardenPage(props: GardenProps): ReactNode {
   };
 
   const openCard = (mode: "publish" | "share" | "static" = "publish"): void => {
-    // The calling card publishes and takes a name, both written to the city: not in a closed one.
     if (g.busy || closed) return;
     void ask({ kind: "card", mode });
   };

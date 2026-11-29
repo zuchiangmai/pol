@@ -1,9 +1,3 @@
-// Draws 花园's page as its registration would, over the made-up data of
-// data.ts: the standard kit, the plugin's face with a model kept in memory and
-// made-up browser actions that say what they were asked, `t` for 花园's words.
-// For the screens and the page's tests; they pin the words to the source
-// (zh-Hans) and TZ to UTC.
-
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -125,7 +119,6 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     copy: note("copy") as GardenFace["copy"],
     copyBlocks: note("copyBlocks") as GardenFace["copyBlocks"],
     download: (...args) => void asked.push(["download", ...args]),
-    // A QR code of the size the library makes, as data React draws.
     qr: async () => ({ tag: "svg", attrs: { viewBox: "0 0 27 27" }, kids: [] }),
     canShare: false,
     share: note("share") as GardenFace["share"],

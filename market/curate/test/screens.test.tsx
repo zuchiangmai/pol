@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 策展's page draws each screen as kept in screens/, under the made-up data in
-// screens/data.ts given as its sources: the HTML of each page reads the same,
-// letter for letter, as V0.2's view drew it before the rewrite (in the form
-// screens/html.ts says), what it gives each of its four places included, and
-// so do its fills on 活动's and 大使馆's pages. A sheet V0.2 made of HTML is
-// now the parts library's Sheet, so of those the words and the buttons are
-// held to. A change to how a screen looks shows here, and its kept HTML is
-// changed with it, on purpose.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,7 +15,6 @@ vi.hoisted(() => {
 
 const DIR = join(import.meta.dirname, "screens");
 
-/** What a sheet says: its words in order (not those of its drawings), and the words of its buttons. */
 function words(html: string): { readonly words: string[]; readonly buttons: string[] } {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
   for (const x of doc.querySelectorAll("svg, style, script")) x.remove();
@@ -56,7 +46,6 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
 };
 
-/** The made-up city as the model hands it to `me`: a curator, or someone in no office. */
 function setting(me: string, over: Partial<Setting> = {}): Setting {
   return {
     me,
@@ -70,7 +59,6 @@ function setting(me: string, over: Partial<Setting> = {}): Setting {
   };
 }
 
-/** Draws 策展 (or one of its fills) at `sub`; `act` acts on it; answers the page's HTML, and the sheet open then. */
 async function screen(
   sub: string,
   {
@@ -139,7 +127,6 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "today-none": async () => (await screen(data.CITY, { view: "today", me: data.BEN })).page,
 };
 
-/** The sheets V0.2 made of HTML (os.sheet): held to their words and buttons. */
 const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-decline": async () => (await screen(at("inbox", id(data.READING)), { act: press("驳回", ".cu-actions") })).sheet,
   "sheet-withdraw": async () => (await screen(at("calendar", id(data.MARKET)), { act: press("关闭活动", ".cu-actions") })).sheet,
@@ -150,7 +137,6 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
 };
 
 const kept = (name: string): string => readFileSync(join(DIR, `${name}.html`), "utf8");
-/** SCREENS=write keeps what is drawn now, for a screen whose look is changed on purpose. */
 const keep = (name: string, html: string): void => {
   if (process.env.SCREENS === "write") writeFileSync(join(DIR, `${name}.html`), html);
 };

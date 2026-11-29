@@ -1,12 +1,7 @@
-// Shared types and limits between `@pol-market/zutalk`'s compartment object
-// layer (`src/`) and its page interface plugin (`src/client/`). Neither side
-// imports runtime code from the other.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** ZuTalk's model, provided by the app's door (`ctx.views.show("zutalk", ...)`). */
     "model.zutalk": ZutalkModel;
   }
 }

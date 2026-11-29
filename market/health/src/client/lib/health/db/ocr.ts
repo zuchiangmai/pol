@@ -1,8 +1,3 @@
-/* 化验单拍照（OCR）的入库（需求 5.2、开发指导 M5）：
-   文件的 SHA-256 已经导入过 → 拒绝（blob_dup）；否则建一个待审的导入，候选放 meta.candidates，observation 里一行都不写（不变式 6）。
-   每一项先按别名表（名称 + 单位都对上才算，带套组的先试）找指标，找得到的记在候选上，用户确认时仍可改；
-   别名表没有、向量匹配也没给（模型没下载下来、离线）的，再查一遍常见项目的对照（ocr/codes.ts），类型和单位都对得上才预选。
-   只返回代码，不放界面文字。 */
 import { allowedUnits } from "../metrics/units.ts";
 import { codeFor } from "../ocr/codes.ts";
 import type { Suggestion } from "../ocr/match.ts";
@@ -42,8 +37,7 @@ export interface OcrCandidates {
   text: string;
 }
 
-/** 解析器的名字（重新解析时据此判断）：模型 + 解析规则的版本 */
-export const OCR_PARSER = "ocr-ppv5@2";
+const OCR_PARSER = "ocr-ppv5@2";
 
 export interface OcrInput {
   /** 原始文件（图片或 PDF）的 SHA-256 十六进制 */
@@ -61,7 +55,6 @@ export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: num
   return db.tx(() => {
     let matched = 0;
     const exists = (code: string) => db.all("SELECT 1 FROM metric WHERE code = ?", [code]).length > 0;
-    /* 常见项目的对照：库里有这个指标、数字配数值型文字配文本型、单位换算得过来（比值不看单位）才算 */
     const known = (it: Omit<OcrItem, "code">): string | undefined => {
       const code = codeFor(it);
       const m = code
@@ -108,9 +101,6 @@ export function learnAliases(db: Db, list: readonly { name: string; unit: string
   return n;
 }
 
-/* ---------- 从化验单新建的指标（目录里没有的项目，2026-11-15 用户同意） ----------
-   代码 x:ocr/<名称>[.<单位>]，只在本机库里，随备份和合并带走（merge 按 code 对）；名称和单位取印刷的原样，规范单位就是印刷单位，不换算。 */
-
 export interface NewMetric {
   code: string;
   name: string;
@@ -118,7 +108,6 @@ export interface NewMetric {
   agg: "instant" | "none";
 }
 
-/** 代码里的写法：先把 µ（NFKC 会把它变没）、% 和 ‰ 换成字母，再把其余符号变成 -（单位 % 以前得到空的后缀，整个代码不合法，整张卡存不下，审核 E1） */
 const slug = (s: string): string =>
   s
     .replace(/[µμ]/g, "u")

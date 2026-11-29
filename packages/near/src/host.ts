@@ -35,7 +35,6 @@ export interface Config {
   readonly maxAnswerBytes: number;
 }
 
-// V0.2's NEAR_TTL, NEAR_MAX, NEAR_MSGS, NEAR_BYTES and NEAR_POST, and its 25-second wait.
 export const Config = fields<Config>({
   ttlMs: field.integer(1, 3_600_000, 30_000),
   waitMs: field.integer(1, 120_000, 25_000),
@@ -66,7 +65,6 @@ function refuse(status: number, err: string, detail: string): Response {
   return json({ err, detail }, status);
 }
 
-/** The JSON object a request carries; undefined when it carries none within `max` bytes. */
 async function readObject(req: Request, max: number): Promise<{ value: Record<string, unknown>; size: number } | undefined> {
   let bytes: Uint8Array;
   try {
@@ -85,12 +83,10 @@ async function readObject(req: Request, max: number): Promise<{ value: Record<st
   }
 }
 
-/** The network a request came from (../near.ts `netOf`). */
 function netOfRequest(req: Request, peer: Peer): string | undefined {
   return netOf(peer.address, req.headers.get("x-forwarded-for") ?? "");
 }
 
-/** `code` and `cell` as a card post gives them; empty when left out. */
 function codeAndCell(post: Record<string, unknown>): { code: string; cell: string } | undefined {
   const code = post.code ?? "";
   const cell = post.cell ?? "";
@@ -112,7 +108,6 @@ async function hold(req: Request, peer: Peer, deps: NearDeps): Promise<Response>
   if (net === undefined) return refuse(400, "bad", "the address this request came from cannot be read");
   const where = codeAndCell(post);
   if (!where) return refuse(400, "bad", "code is empty or 4 digits; cell is empty or a 7-character geohash");
-  // Before the work of verifying: a full room says so at once.
   const claimed = (post.card as { body?: { endpoint?: unknown } } | undefined)?.body?.endpoint;
   deps.room.sweep();
   if (deps.room.size >= deps.config.maxEndpoints && !(isEndpoint(claimed) && deps.room.has(claimed))) {
@@ -142,7 +137,6 @@ async function list(req: Request, peer: Peer, deps: NearDeps): Promise<Response>
     changes === null
       ? await deps.room.list(me, params.get("v") ?? "", net, req.signal)
       : await deps.room.changes(me, changes, net, req.signal);
-  // Nobody is there to read it.
   if (!answer) return new Response(null, { status: 204, headers: CORS });
   return json(answer);
 }
@@ -161,15 +155,8 @@ async function send(req: Request, to: string, deps: NearDeps): Promise<Response>
   return json({ ok: true });
 }
 
-/**
- * iroh-relay asks, for each endpoint that connects, whether to let it in
- * ([access.http]): only an endpoint held now. Only the relay on this machine
- * asks, straight at the host's port: a request through a proxy carries
- * X-Forwarded-For, and is answered 404 like anything from elsewhere.
- */
 async function access(req: Request, peer: Peer, deps: NearDeps): Promise<Response> {
   if (!isLoopback(peer.address) || req.headers.get("x-forwarded-for")) return problem(404, "not found");
-  // iroh-relay 1.x documents X-Iroh-Endpoint-Id and sends X-Iroh-NodeId: both are read.
   const endpoint = (req.headers.get("x-iroh-nodeid") || req.headers.get("x-iroh-endpoint-id") || "").toLowerCase();
   try {
     await readLimited(req, deps.config.maxMailBytes);
@@ -212,7 +199,6 @@ export function apply(ctx: Context, config: Config): void {
   const room = new NearRoom(config);
   const cards = new CardCheck({ city, keys: ctx.did.resolver, dev: ctx.did.dev, maxRemembered: config.maxEndpoints * 2 });
   ctx.effect(() => {
-    // Gone devices leave the lists of those still waiting, without waiting for someone to ask.
     const timer = setInterval(() => room.sweep(), Math.max(10, Math.floor(config.ttlMs / 3)));
     timer.unref();
     return () => {

@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 花园's interface plugin (client/index.ts) on dsh's registry: it comes up once
-// the app hands its model, registers the exhibition hall & stationery editor in
-// `main`, and the visitor's page in `garden.reader`, and cleans up when unloaded.
-// With no network the exhibition hall still shows published pages, the editor
-// keeps drafts locally, and publishing marks pending versions with <Unsent />.
 
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
@@ -44,7 +38,6 @@ const EXHIBIT = {
   resident: true,
 };
 
-/** A model as 花园 hands it over, kept in memory (screens/draw.tsx), its reader opening `ada`'s site. */
 function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: GardenModel; asked: unknown[][] } {
   const asked: unknown[][] = [];
   const { face, drafts, garden: snapshot } = faceOf({ exhibits }, asked);
@@ -61,7 +54,6 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
   return { model, asked };
 }
 
-/** The page's layer, the app handing `m` through the door (and saying it draws residents' pages), and the plugin. */
 async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed }> {
   root = new Context();
   await root.plugin(ViewService);
@@ -114,7 +106,6 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   const { model } = modelOf();
   const { frame } = await up(model);
 
-  // Direct external visit: no city bar, no stroll pill, no back-to-city link.
   act(() => root?.layout.go("/@ada/about"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-article")?.textContent).toContain("春天种。"), {
     timeout: 5000,
@@ -123,12 +114,10 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   expect(frame.box.querySelector(".dr-stroll")).toBeNull();
   expect(frame.box.querySelector('.dr-read-page a[href="/"]')).toBeNull();
 
-  // Unknown handle shows clean fallback with return links.
   act(() => root?.layout.go("/@nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
   expect(frame.box.querySelector('.dr-read-page a[href="/garden"]')).not.toBeNull();
 
-  // Entering from /garden exhibition hall: Slot #1 opens My Garden studio, while its ↗ button visits /@ada with stroll pill active.
   frame.open("garden", "");
   await vi.waitFor(() => expect(frame.box.querySelector(".gh-card-mine .gh-visit-btn")).not.toBeNull(), { timeout: 5000 });
   await act(async () => (frame.box.querySelector(".gh-card-mine .gh-visit-btn") as HTMLElement).click());
@@ -141,9 +130,7 @@ test("a person's page by their DID (档案馆's 你的花园) leads to their gar
   act(() => root?.layout.go(`/@${data.ME}`));
   await vi.waitFor(() => expect(root?.layout.panelInfo.getSnapshot().path).toBe("/@ada"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-article")).not.toBeNull(), { timeout: 5000 });
-  // One entry for the move there, none more: going back does not come to the DID's address again.
   expect(history.length).toBe(before + 1);
-  // Someone else's DID with no garden here: nothing to lead to, said as for a name no one holds.
   act(() => root?.layout.go("/@did:zu:nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
   expect(root?.layout.panelInfo.getSnapshot().path).toBe("/@did:zu:nobody");
@@ -176,13 +163,11 @@ test("with no network, /garden shows published exhibits, /garden/edit saves draf
   vi.spyOn(console, "warn").mockImplementation(() => {});
 
   const { frame } = await up(m);
-  // Exhibition hall opens offline and shows Ada's live preloaded webpage.
   frame.open("garden", "");
   await vi.waitFor(() => expect(frame.box.querySelector(".gh-card .dr-article")?.textContent).toContain("联网时写的。"), {
     timeout: 5000,
   });
 
-  // Written with no network: the draft takes it at once.
   frame.open("garden", "edit");
   await vi.waitFor(() => expect(frame.box.querySelector('[data-block="w1"] [data-text]')).not.toBeNull(), { timeout: 5000 });
   const text = frame.box.querySelector('[data-block="w1"] [data-text]') as HTMLElement;
@@ -192,7 +177,6 @@ test("with no network, /garden shows published exhibits, /garden/edit saves draf
   });
   await vi.waitFor(() => expect(JSON.stringify(m.sources.draft.getSnapshot())).toContain("断网时写的。"));
 
-  // Published with no network: open Calling Card Sheet and publish -> marked pending with <Unsent />.
   await act(async () => (frame.box.querySelector(".dr-bar-pub") as HTMLElement).click());
   const pubBtn = await vi.waitFor(() => {
     const got = document.querySelector<HTMLButtonElement>(".ui-sheet .dr-pub-btn");

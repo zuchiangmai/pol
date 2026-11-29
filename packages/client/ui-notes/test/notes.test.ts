@@ -1,11 +1,3 @@
-// 日志's notes (src/notes.ts): what the page writes is what it reads back.
-// A note is written through a plugin granted only its type, as the shell's
-// own is, on a real device store over a real host (packages/device's rig):
-// it is in the list at once, also while the city cannot be reached, and after
-// the page is opened again; one the city refuses at once is not kept, and the
-// write says why (the page shows it under the field). The model hands the
-// page the same list as a source, which follows the store by itself.
-
 import { afterEach, expect, test, vi } from "vitest";
 import { ALICE, CITY, type Rig, rig } from "../../../device/test/rig.ts";
 import { NOTE_TYPE, type NotesModel, notesModel, readNotes, writeNote } from "../src/notes.ts";
@@ -24,7 +16,6 @@ test("a note written is in the list at once, and again when the page is opened a
   const store = await r.granted([NOTE_TYPE], async (s) => s);
   expect(await writeNote(store, NOTE_TYPE, CITY, "  第一条  ")).toBe(true);
   expect(await writeNote(store, NOTE_TYPE, CITY, "第二条")).toBe(true);
-  // Nothing but space is not a note: nothing is signed.
   expect(await writeNote(store, NOTE_TYPE, CITY, "   ")).toBe(false);
   expect(texts(await readNotes(store, NOTE_TYPE, ALICE))).toEqual(["第二条", "第一条"]);
 
@@ -48,7 +39,6 @@ test("a note the city refuses at once is not kept, and the write says why", asyn
   expect(await readNotes(store, NOTE_TYPE, ALICE)).toEqual([]);
 });
 
-/** 日志's model on a store granted the notes' type alone, for the person `who` says. */
 const modelOn = (rigged: Rig, who: () => string | undefined = () => ALICE): Promise<NotesModel> =>
   rigged.granted([NOTE_TYPE], async (store) =>
     notesModel({
@@ -75,7 +65,6 @@ test("the model reads the person's notes from this device; one written through i
     ["第二条", false, false],
     ["早先的一条", false, false],
   ]);
-  // Nothing but space is not a note: nothing is signed, and the list stays the same list.
   const before = model.sources.notes.getSnapshot();
   expect(await model.write("   ")).toBe(false);
   expect(model.sources.notes.getSnapshot()).toBe(before);

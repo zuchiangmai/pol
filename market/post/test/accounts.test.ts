@@ -1,9 +1,3 @@
-// Accounts and read-back for `@pol-market/post` (zumind 0175), through the model's real actions with a fake host:
-// several accounts on one platform, a draft saved before accounts, a thread that stopped midway never sent twice, and
-// scheduled posts read back from the host's queue (one receipt however often and from whichever device it is read,
-// failed and partial jobs kept with their reasons, a schedule that never arrived submitted again or flagged), with
-// nothing changed while the host cannot be reached.
-
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
@@ -29,18 +23,15 @@ interface Job {
   id: string;
   runAt: number;
   status: string;
-  /** A job queued before accounts has none. */
   account?: string;
   owner: string;
   handle: string;
   posts: ValueMap[];
   items?: { id: string; url: string }[];
-  /** The first post's link: all a job run before the host kept `items` has. */
   url?: string;
   error?: string;
 }
 
-/** A platform's service on the city host as far as the app sees it: accounts, a queue, and calls it can make fail. */
 function fakeHost(platform: string, accounts: readonly Account[]) {
   const host = {
     accounts: [...accounts],
@@ -48,7 +39,6 @@ function fakeHost(platform: string, accounts: readonly Account[]) {
     calls: [] as { call: string; input: ValueMap }[],
     down: false,
     refuseSchedule: false,
-    /** What `publish` answers, given the posts it was asked to send. */
     publish: (posts: ValueMap[]): ValueMap => ({
       items: posts.map((_, i) => ({ id: `${platform}-${host.calls.length}-${i}`, url: `https://${platform}.example/${i}` })),
     }),
@@ -72,7 +62,6 @@ function fakeHost(platform: string, accounts: readonly Account[]) {
         if (host.refuseSchedule) throw new Error("x refused: too many scheduled posts queued");
         const account = host.accounts.find((a) => a.id === input.account);
         if (!account) throw new Error("name the account to use");
-        // As the host keeps them: one job per id and account, a job without an account being a different one.
         host.jobs = host.jobs.filter((j) => !(j.id === input.id && (j.account ?? "") === account.id));
         host.jobs.push({
           id: String(input.id),
@@ -114,7 +103,6 @@ function fakeHost(platform: string, accounts: readonly Account[]) {
   return host;
 }
 
-/** The host sends a job as its scheduler would: every post, or the first `upTo` and then a failure. */
 function run(job: Job | undefined, upTo?: number): void {
   if (!job) throw new Error("no such job");
   const n = upTo ?? job.posts.length;
@@ -153,7 +141,6 @@ test("two accounts on one platform: a draft picks both, each gets its own call, 
 
   const x0 = model.sources.studio.getSnapshot().platforms.find((p) => p.platform === "x");
   expect(x0?.accounts.map((a) => `${a.owner}:${a.handle}`)).toEqual(["me:ada_x", "city:zuchiangmai"]);
-  // A new draft goes to the person's own account, not the city's.
   const id = await model.createDraft("一份草稿发两个账号");
   expect(draftOf(model, id)?.targets).toEqual([{ platform: "x", owner: "me", account: "x-ada" }]);
 
@@ -179,7 +166,6 @@ test("two accounts on one platform: a draft picks both, each gets its own call, 
   const note = model.sources.studio.getSnapshot().posted[0];
   expect(note?.receipts.map((r) => `${r.owner}:${r.handle}`)).toEqual(["me:ada_x", "city:zuchiangmai"]);
 
-  // Disconnecting names the account, and the city's says whose it is.
   await model.disconnectPlatform("x", { owner: "city", id: "x-zu" });
   expect(x.calls.at(-3)).toEqual({ call: "logout", input: { owner: "city", account: "x-zu" } });
 });
@@ -210,7 +196,6 @@ test("a draft saved before accounts (its targets are platform names) goes to tha
   await device.settle();
   await model.refreshConnections();
   await model.saveDraft(hydrated);
-  // What is kept on the device still reads for an older app: its platforms stay in `targets`.
   expect(device.kept.get("post/draft\u0000old-draft")?.targets).toEqual(["x"]);
 
   const res = await model.publishDraft({ draftId: "old-draft" });
@@ -248,10 +233,8 @@ test("a thread that stopped midway keeps its draft, says where, and the posts th
     },
   ]);
   await device.settle();
-  // What went out is on record.
   expect(model.sources.studio.getSnapshot().posted[0]?.receipts.map((r) => r.id)).toEqual(["x-第一条-0"]);
 
-  // Scheduling it again does not queue the whole thread: the stopped account stays as it is.
   await model.scheduleDraft({ draftId: "thread", runAt: NOW + HOUR });
   expect(x.calls.filter((c) => c.call === "schedule")).toEqual([]);
   await model.unscheduleDraft("thread");
@@ -284,7 +267,6 @@ test("read-back writes one receipt per job however often it runs and from a devi
   await device.settle();
   expect(draftOf(model, id)?.scheduledAt).toBe(NOW + HOUR);
 
-  // The host sends it while the device is away.
   device.tick(2 * HOUR);
   run(x.jobs[0]);
   run(bsky.jobs[0]);
@@ -312,13 +294,11 @@ test("read-back writes one receipt per job however often it runs and from a devi
   });
   expect(model.sources.studio.getSnapshot().posted.map((n) => n.key)).toEqual([receiptKey(id)]);
 
-  // Again: the note already holds those receipts, so nothing is written.
   const cid = note?.cid.toString();
   await model.refreshConnections();
   await device.settle();
   expect(device.records("post/note").map((r) => r.cid.toString())).toEqual([cid]);
 
-  // Another device of the same person, which never held the draft, writes the same record from the jobs alone.
   const other = start(postApp, { me: ADA, now: NOW + 3 * HOUR, services });
   const otherModel = other.model<PostModel>("post");
   await other.settle();
@@ -330,7 +310,6 @@ test("read-back writes one receipt per job however often it runs and from a devi
   expect(theirs[0]?.header.at).toBe(note?.header.at);
   expect(theirs[0]?.body).toEqual(note?.body);
 
-  // A device that has already received that note from the city writes nothing more.
   const third = start(postApp, { me: ADA, now: NOW + 3 * HOUR, services });
   if (!note?.body) throw new Error("missing note");
   third.seed(ADA, { type: "post/note", key: note.header.key, to: CITY, at: Number(note.header.at), body: note.body });
@@ -369,10 +348,8 @@ test("a receipt the person took down stays down: read-back neither brings it bac
   }
   expect(model.sources.studio.getSnapshot().posted).toEqual([]);
   expect(device.records("post/note")).toEqual([]);
-  // The write and its removal, and nothing after them.
   expect(await versions()).toBe(2);
 
-  // The fold that tells a taken-down key from one never written does not depend on the order records arrive in.
   const all = await device.ctx.store.query({ to: CITY, all: true });
   const view = checkUnit(
     postNoteKeysUnit(CITY),
@@ -431,10 +408,8 @@ test("a failed job keeps its draft in the queue with the reason; a partial one s
       error: "x rate limit reached (429); try again shortly",
     },
   ]);
-  // What went out from the city's account has its receipt.
   expect(model.sources.studio.getSnapshot().posted[0]?.receipts.map((r) => `${r.owner}:${r.handle}`)).toEqual(["city:zuchiangmai"]);
 
-  // Sending now sends only the stopped accounts, and only what has not gone out.
   const retry = await model.publishDraft({ draftId: "both" });
   expect(retry).toEqual({ sentCount: 2, errors: [] });
   const sent = x.calls
@@ -460,14 +435,12 @@ test("a schedule that never reached the host shows 未送达, is submitted again
   expect(draftOf(model, id)?.scheduledAt).toBe(NOW + 2 * HOUR);
   expect(draftOf(model, id)?.outcomes?.map((o) => o.state)).toEqual(["undelivered"]);
 
-  // The host takes it now: the next reading submits it again, since its time has not come.
   x.refuseSchedule = false;
   await model.refreshConnections();
   await device.settle();
   expect(x.jobs.map((j) => `${j.id}:${j.status}`)).toEqual([`${id}:queued`]);
   expect(draftOf(model, id)?.outcomes).toBeUndefined();
 
-  // A new time that does not reach the host: the host still waits with the old one, so the next reading sends it again.
   x.refuseSchedule = true;
   await model.scheduleDraft({ draftId: id, runAt: NOW + 4 * HOUR });
   await device.settle();
@@ -479,7 +452,6 @@ test("a schedule that never reached the host shows 未送达, is submitted again
   expect(x.jobs.map((j) => j.runAt)).toEqual([NOW + 4 * HOUR]);
   expect(draftOf(model, id)?.outcomes).toBeUndefined();
 
-  // The job is lost on the host and the time passes: the draft is flagged for the person to reschedule.
   x.jobs = [];
   device.tick(5 * HOUR);
   await model.refreshConnections();
@@ -487,7 +459,6 @@ test("a schedule that never reached the host shows 未送达, is submitted again
   expect(x.jobs).toEqual([]);
   expect(draftOf(model, id)?.outcomes?.map((o) => o.state)).toEqual(["missed"]);
 
-  // Rescheduling clears it.
   await model.scheduleDraft({ draftId: id, runAt: NOW + 6 * HOUR });
   expect(draftOf(model, id)?.outcomes).toBeUndefined();
 });
@@ -514,7 +485,6 @@ test("with the host unreachable, read-back changes nothing and loses nothing", a
   expect(draftOf(model, id)?.outcomes).toBeUndefined();
   expect(device.records("post/note")).toEqual([]);
 
-  // Back: the receipt is written and the draft leaves the queue.
   x.down = false;
   device.online(true);
   await model.refreshConnections();
@@ -582,8 +552,6 @@ test("postNotesUnit folds notes with and without the account on their receipts i
   ]);
 });
 
-// ---- Read-back takes only what the person submitted, and loses nothing it reads (review of 0.1.12).
-
 test("a draft that only sits in a time slot is never submitted, flagged, or sent by read-back", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
@@ -591,9 +559,7 @@ test("a draft that only sits in a time slot is never submitted, flagged, or sent
   await device.settle();
   await model.refreshConnections();
 
-  // 「＋ 新建」 in a slot: a half-written draft with a time, never handed to the host.
   const slot = await model.createDraft("还没写完的半成品", NOW + HOUR);
-  // A draft kept by an older app, scheduled, with nothing saying it was ever submitted.
   const legacy = {
     id: "old-slot",
     segments: [{ id: "s1", text: "旧版本存下的时间槽草稿", media: [] }],
@@ -646,7 +612,6 @@ test("a job the host sent before it kept items still gets its receipt from its l
   expect(notes[0]?.receipts).toEqual([
     { platform: "x", id: "https://x.com/ada_x/status/1", url: "https://x.com/ada_x/status/1", handle: "ada_x", owner: "me" },
   ]);
-  // Sent, but with nothing to make a receipt of: the draft stays rather than vanish from both 队列 and 已发.
   expect(draftOf(model, bare)?.scheduledAt).toBe(NOW + HOUR);
 });
 
@@ -660,7 +625,6 @@ test("a job queued before accounts is cancelled with its draft, and changing the
   await device.settle();
   await model.refreshConnections();
 
-  // One account's job is from before accounts (the host kept no account for it); the other's names its account.
   const draft = blank(
     "two",
     ["连帖"],
@@ -715,7 +679,6 @@ test("a copy of a draft starts clean: nothing it was sent or submitted carries o
 test("read-back before the host's records arrive is safe: the same receipt twice is one note, a removal from elsewhere wins in any order", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const services = { x: x.service };
-  // Device A schedules; the host sends; A writes the receipt and later takes it down.
   const a = start(postApp, { me: ADA, now: NOW, services });
   const modelA = a.model<PostModel>("post");
   await a.settle();
@@ -731,7 +694,6 @@ test("read-back before the host's records arrive is safe: the same receipt twice
   const written = (await a.ctx.store.query({ type: "post/note", key }))[0];
   if (!written?.body) throw new Error("no receipt");
 
-  // Device B has received nothing from the city yet: it writes the receipt again, the same record under the same key.
   const b = start(postApp, { me: ADA, now: NOW + 3 * HOUR, services });
   await b.settle();
   await b.model<PostModel>("post").refreshConnections();
@@ -740,7 +702,6 @@ test("read-back before the host's records arrive is safe: the same receipt twice
   expect(again?.header.at).toBe(written.header.at);
   expect(again?.body).toEqual(written.body);
 
-  // When A's copy reaches B there is still one note.
   b.seed(ADA, { type: "post/note", key, to: CITY, at: Number(written.header.at), body: written.body });
   await b.settle();
   expect(
@@ -750,7 +711,6 @@ test("read-back before the host's records arrive is safe: the same receipt twice
       .posted.map((n) => n.key),
   ).toEqual([key]);
 
-  // A takes it down. Whichever order B's rewrite and A's removal arrive in, the note is gone and the key reads removed.
   a.tick(HOUR);
   await modelA.takeDownNote(key);
   await a.settle();
@@ -773,14 +733,12 @@ test("a draft taken off the queue while the host cannot be told is taken off the
   await model.scheduleDraft({ draftId: "later", runAt: NOW + HOUR });
   expect(x.jobs.map((j) => [j.id, j.status])).toEqual([["later", "queued"]]);
 
-  // The take-off does not reach the host: the draft leaves the queue here, and remembers the host was not told.
   x.down = true;
   await model.unscheduleDraft("later");
   expect(draftOf(model, "later")?.scheduledAt).toBeUndefined();
   expect(draftOf(model, "later")?.withdrawn).toBe(true);
   expect(x.jobs.map((j) => j.status)).toEqual(["queued"]);
 
-  // The host is back and its service with it: the job is taken off there, without a press, and the mark goes.
   x.down = false;
   device.serve("x", x.service);
   await vi.waitFor(() => expect(draftOf(model, "later")?.withdrawn).toBeUndefined());
@@ -800,7 +758,6 @@ test("a withdrawn draft whose job the host sent first leaves nothing to take off
   x.down = true;
   await model.unscheduleDraft("soon");
   expect(draftOf(model, "soon")?.withdrawn).toBe(true);
-  // Its time came while the host had not heard of the take-off.
   run(x.jobs[0]);
 
   x.down = false;
@@ -818,8 +775,6 @@ test("withdrawStep takes off only what still waits on the host", () => {
   expect(withdrawStep([{ status: "sent" }])).toBe("done");
   expect(withdrawStep([{ status: "partial" }])).toBe("done");
   expect(withdrawStep([{ status: "failed" }])).toBe("done");
-  // One account sent, another still waits: the waiting one is taken off.
   expect(withdrawStep([{ status: "sent" }, { status: "queued" }])).toBe("again");
-  // A state the host may add later is not taken for finished.
   expect(withdrawStep([{ status: "running" }])).toBe("again");
 });

@@ -26,7 +26,7 @@ export interface RegisterFace {
   readonly words: Words;
 }
 
-export type RegisterProps = EntryProps<"shell.overlay", RegisterFace, never, "pol-identity">;
+type RegisterProps = EntryProps<"shell.overlay", RegisterFace, never, "pol-identity">;
 
 export function RegisterAgain({ useRegistering, register, later, words, t }: RegisterProps): ReactNode {
   const { open, busy, error, did } = useRegistering((registering) => registering);

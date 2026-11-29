@@ -1,5 +1,3 @@
-// GET and POST /.well-known/zu-recs: queries (specs/query.md) and delivery (specs/record.md).
-
 import { decode } from "@pol/zu";
 import { deliver } from "./deliver.ts";
 import { parseQuery, query } from "./query.ts";

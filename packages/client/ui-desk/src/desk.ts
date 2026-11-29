@@ -72,9 +72,8 @@ export interface Widget {
   readonly view: View;
 }
 
-export interface Widgets {
+interface Widgets {
   readonly source: Source<readonly Widget[]>;
-  /** Once a callback of a tree has finished: the trees are drawn again, and again once the city's services settle. */
   readonly after: () => void;
 }
 

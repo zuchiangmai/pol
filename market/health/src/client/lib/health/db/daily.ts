@@ -1,8 +1,3 @@
-/* daily 重建（库 5.1、5.2）：从 v_observation 算，所以已经套用更正、排除被删的点。
-   日归属：instant / cumulative 按 start_ms + tz_min 的当地日；interval 按结束时刻的当地日（凌晨醒来的睡眠算醒来那天）；
-   level 按时间切分，每天积分自己那一段，没有变化的日子延续前值。带 detail.comparator 的行（刪失值）一律跳过。
-   instant / cumulative 只重算受影响的日（SQL 里聚合，不把行读进内存）；interval、level 是稀疏序列，整条序列重算。
-   level 的最后一个值一直延续到 now（默认当前时刻）。一天内换了时区时，每一段按它自己那行的 tz_min 切日。 */
 import type { Db } from "./engine.ts";
 
 export interface Scope {
@@ -16,14 +11,12 @@ export interface Scope {
 const MIN = 60_000;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
-/** tz_min 的合法范围是 ±14 小时，所以一个当地日的行落在 [当日零点 − 14h, 次日零点 + 14h) 之内。 */
 const TZ_PAD = 14 * HOUR;
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const localDay = (ms: number, tz: number): string => isoDay(ms + tz * MIN);
 const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 
-/** 不含刪失值：detail 里有 comparator 的行。 */
 const NOT_CENSORED = "(detail IS NULL OR NOT json_valid(detail) OR json_extract(detail, '$.comparator') IS NULL)";
 
 /** 一个导入写过的行所在的 (指标, 来源) 与范围，来自 import.meta.span。 */
@@ -66,7 +59,6 @@ export function rebuildAllDaily(db: Db, opts: { now?: number } = {}): void {
 }
 
 function rebuildWindow(db: Db, s: Scope): void {
-  /* 前后各多算一天：重导入时 tz_min 变了，行可能从相邻的一天移过来 */
   const lo = isoDay(s.from - TZ_PAD - DAY);
   const hi = isoDay(s.to + TZ_PAD + DAY);
   const a = dayStart(lo) - TZ_PAD;
@@ -100,7 +92,6 @@ function rebuildIntervals(db: Db, s: Scope): void {
     days.set(d, list);
   }
   for (const [day, list] of days) {
-    /* 区间取并集，不相加：重叠的部分只算一次 */
     let total = 0;
     let curStart = -1;
     let curEnd = -1;
@@ -126,14 +117,13 @@ function rebuildLevel(db: Db, s: Scope, now: number): void {
   const days = new Map<string, { sum: number; ms: number; n: number; min: number; max: number }>();
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i] as { start_ms: number; tz_min: number; value: number | null };
-    if (r.value === null) continue; /* 从此刻起没有读数：中断前一个值的延续 */
+    if (r.value === null) continue;
     const t0 = Number(r.start_ms);
     const t1 = i + 1 < rows.length ? Number((rows[i + 1] as { start_ms: number }).start_ms) : now;
     const tz = Number(r.tz_min);
     const v = Number(r.value);
     let cur = t0;
     while (cur < t1) {
-      /* 当地次日零点 */
       const next = (Math.floor((cur + tz * MIN) / DAY) + 1) * DAY - tz * MIN;
       const end = Math.min(t1, next);
       const day = localDay(cur, tz);

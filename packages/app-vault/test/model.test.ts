@@ -137,7 +137,6 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     const unsubA = devA.model.sources.vault.subscribe(() => {});
 
     await devA.personalData.write("local/history", "h1", { file: "slide.pdf", size: 1024 });
-    // Standalone Health writes stay strictly outside Personal Pod & Vault!
     await devA.healthData.write("health/secret", "vault", { key: Uint8Array.of(7, 8, 9, 10) });
 
     await devA.personalCtx.store.sealed("apps").write({ v: 1, apps: { [CITY_A]: { "app-1": { at: T0, on: true } } } });
@@ -176,7 +175,7 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
       expect(snap.rings.self.records).toBe(1);
       expect(snap.rings.public.mine).toBe(3);
       expect(snap.rings.public.others).toBe(1);
-      expect(snap.entries.length).toBe(5); // 3 public + 1 personal device + 1 me/box slot (zero health!)
+      expect(snap.entries.length).toBe(5);
     });
 
     const snapA = devA.model.sources.vault.getSnapshot();
@@ -185,11 +184,9 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(snapA.groups.some((g) => g.id === "space:personal" && g.badge === "device")).toBe(true);
     expect(snapA.groups.some((g) => g.id === "space:health")).toBe(false);
     expect(snapA.groups.some((g) => g.id === "self:box" && g.badge === "encrypted")).toBe(true);
-    // Current-city record has zero badge; foreign-city record has "foreign" badge
     expect(snapA.entries.find((e) => e.id === `rec:${recCityA.id}`)?.badge).toBe("");
     expect(snapA.entries.find((e) => e.id === `rec:${recCityB.id}`)?.badge).toBe("foreign");
 
-    // Inspect entries across Pod layers (while standalone health stays unreachable)
     const recDetail = await devA.model.inspectEntry(`rec:${recCityA.id}`);
     expect(recDetail?.title).toBe("清迈漫谈");
     expect(await devA.model.inspectEntry("data:health:health%2Fsecret:vault")).toBeUndefined();
@@ -202,18 +199,15 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     const boxDetail = await devA.model.inspectEntry(boxEntry.id);
     expect(boxDetail?.json).toContain("app-1");
 
-    // Evicting City A's foreign public cache removes Bob's cached record without touching Alice's own records.
     expect(snapA.cities.find((c) => c.did === CITY_A)?.cachedOthers).toBe(1);
     expect(await devA.model.clearCityCache(CITY_A)).toBe(1);
     expect(devA.model.sources.vault.getSnapshot().cities.find((c) => c.did === CITY_A)?.cachedOthers).toBeUndefined();
     expect(devA.ctx.store.has(recBob.id)).toBe(false);
     expect(devA.ctx.store.has(recCityA.id)).toBe(true);
 
-    // Offline .car export
     const carBytes = concatAll(await devA.model.exportCar({ scope: "mine" }));
     expect(carBytes.length).toBeGreaterThan(200);
 
-    // DID-rooted disk mirror tree (`did.json`, `<class>/<kind>/<key>.json`, `blobs/*`, `.zu/*`)
     const mirrorFiles = await devA.model.buildMirrorFiles({ scope: "mine" });
     const mirrorMap = new Map(mirrorFiles.map((f) => [f.path, f]));
     expect(mirrorMap.has("did.json")).toBe(true);
@@ -226,12 +220,11 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
 
     unsubA();
 
-    // Device 2 in City B: preview before import, then import `.car`
     const devB = await makeDevice(CITY_B, "B城");
     const preview = await devB.model.previewArchive(carBytes);
     expect(preview.cityName).toBe("B城");
-    expect(preview.syncCount).toBe(3); // me/box + site/card + ev/event(to B)
-    expect(preview.localOnlyCount).toBe(2); // tape/note(to A) + 1 personal local data item
+    expect(preview.syncCount).toBe(3);
+    expect(preview.localOnlyCount).toBe(2);
     expect(preview.needsPassphrase).toBe(false);
 
     const result = await devB.model.importArchive(carBytes, { syncToCity: true });
@@ -251,7 +244,6 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(await devB.healthData.read("health/secret")).toEqual([]);
     expect(await devB.personalData.read("local/history")).toEqual([{ key: "h1", value: { file: "slide.pdf", size: 1024 } }]);
 
-    // Device 3 in City B: restore directly from `.zu/` disk blocks!
     const devC = await makeDevice(CITY_B, "B城");
     const headers: Uint8Array[] = [];
     const bodies = new Map<string, Uint8Array>();

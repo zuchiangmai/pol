@@ -1,20 +1,3 @@
-// What an app published by someone else draws, drawn with React. Such an app
-// runs in an SES compartment (zumind 0132): its code cannot be a React
-// component on the page, so it hands the kernel a tree of plain data
-// (packages/device view.ts), and this trusted component draws it. dsh has no
-// such thing because every dsh plugin runs with a real ctx and registers its
-// own components; pol's other apps would too, were they not in compartments.
-//
-// What may be drawn, and what each element comes to, is the kernel's
-// checkView: TreeView takes and refuses the trees the kernel's DOM renderer
-// did, and draws the HTML it drew (its tests hold it to what that renderer
-// drew, before it was deleted). A redraw is a render with the app's new tree.
-// React keeps the elements that are still there, and with them the focus, the
-// caret, how far each part is scrolled and where a pager is; the rest is done
-// here by hand:
-// fields are given the app's value without fighting an input method
-// (field.ts), and a pager turns to the page the app asks for (pager.ts).
-
 import { type CheckedElement, type CheckedProp, type CheckedView, checkView, guard, type View } from "@pol/contract/view";
 import { createElement, Fragment, type KeyboardEvent, type ReactNode, type SyntheticEvent, useRef } from "react";
 import { drawIcon, drawQr, drawSigil } from "../figures.tsx";
@@ -47,10 +30,6 @@ interface Callbacks {
 
 const isList = (view: CheckedView): view is readonly CheckedView[] => Array.isArray(view);
 
-/**
- * One child as React elements. A redraw matches what was there by position, as the DOM renderer's redrawInto did;
- * the tag is part of the key, so an element that becomes another one starts afresh, its state with it.
- */
 function draw(view: CheckedView, key: string, callbacks: Callbacks): ReactNode {
   if (view === null || typeof view === "string") return view;
   if (isList(view)) return <Fragment key={key}>{drawAll(view, callbacks)}</Fragment>;
@@ -72,14 +51,10 @@ function drawAll(views: readonly CheckedView[], callbacks: Callbacks): ReactNode
   return nodes;
 }
 
-/** Void elements: the DOM renderer appends children to them, which the page never shows; React refuses them. */
 const VOID: ReadonlySet<string> = new Set(["input", "hr"]);
-/** Where `disabled` is a property of the element; on the others the DOM renderer's assignment draws nothing. */
 const DISABLABLE: ReadonlySet<string> = new Set(["button", "input", "select", "textarea", "option"]);
-/** Where `value` is the attribute of the same name. On a field it is what the field holds (field.ts); elsewhere it draws nothing. */
 const VALUE_ATTRIBUTE: ReadonlySet<string> = new Set(["option", "button", "li"]);
 
-/** The properties of a checked element by name; the kernel gives each at most once. */
 type Props = { readonly [P in CheckedProp as P["name"]]?: P["value"] };
 
 function byName(props: readonly CheckedProp[]): Props {
@@ -105,7 +80,6 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
   }
   if (props.type !== undefined) attributes.type = props.type;
   if (props.accept !== undefined) attributes.accept = props.accept;
-  // A list item's value is a whole number: the DOM turns other text into one (WebIDL `long`), "abc" into 0.
   if (props.value !== undefined && VALUE_ATTRIBUTE.has(tag))
     attributes.value = tag === "li" ? String(Number(props.value) | 0) : props.value;
   if (props.disabled !== undefined && DISABLABLE.has(tag)) attributes.disabled = props.disabled;
@@ -114,15 +88,12 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
   if (pressable) attributes.role = "button";
 
   if (props.onClick) {
-    // The innermost handler takes the click: an app has no event to stop it on, and a button inside a clickable card
-    // means the button.
     const click = guard(props.onClick, report, after);
     attributes.onClick = (event: SyntheticEvent) => {
       event.stopPropagation();
       click();
     };
     if (pressable) {
-      // Something clickable that is not a button is still reached and pressed from the keyboard.
       attributes.onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
         pager.handlers.onKeyDown?.(event);
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -133,9 +104,6 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
     }
   }
   if (props.onInput) {
-    // Typing does not draw again by itself, so a field is not drawn anew under every keystroke; an app whose page
-    // follows the text asks to be drawn. While an input method composes (pinyin, kana), the text in the field is not
-    // yet what the person means: the app hears it once it is composed.
     const typed = guard(props.onInput, report, () => {});
     const send = (event: SyntheticEvent<HTMLElement>): void => typed(field.heard((event.currentTarget as HTMLInputElement).value));
     attributes.onInput = (event: SyntheticEvent<HTMLElement>) => {
@@ -149,7 +117,6 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
   if (tag === "input" || tag === "textarea") attributes.onCompositionStart = () => field.composing(true);
   const change = changeHandler(element.props, report, after);
   if (change) attributes.onChange = change;
-  // A textarea's text children are the text it starts with: React takes them as its default value, and only as text.
   if (tag === "textarea") {
     const text = textOf(element.children);
     if (text !== "") attributes.defaultValue = text;
@@ -159,7 +126,6 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
   return createElement(tag, attributes, ...drawAll(element.children, { report, after }));
 }
 
-/** What a change does: a checkbox toggled, a file picked; in the order the app gave them, as the DOM renderer listens. */
 function changeHandler(
   props: readonly CheckedProp[],
   report: (err: unknown) => void,
@@ -179,7 +145,6 @@ function changeHandler(
           (text) => picked({ name: file.name, size: file.size, text }),
           (err: unknown) => report(err),
         );
-        // The same file picked again is a change too.
         input.value = "";
       });
     }
@@ -190,7 +155,6 @@ function changeHandler(
   };
 }
 
-/** The text among a textarea's children; an element there is not drawn. */
 function textOf(views: readonly CheckedView[]): string {
   let text = "";
   for (const view of views) {

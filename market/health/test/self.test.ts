@@ -1,11 +1,9 @@
-/* 自助短码流程（协议 3.3）：深链解析、扫码解析、拿码的各种结果。 */
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
 import { createAccount } from "../src/client/lib/account.ts";
 import { deviceFromScan, deviceOf, requestSelfCode } from "../src/client/self-flow.ts";
 import { type FakeOs, fakeOs } from "./fake-os.ts";
 
-/** The key store as health makes it: over the person's health account, kept in the stand-in os's scratch. */
 function createKeyStore(os: FakeOs, n: { fetch: typeof fetch; base: string; aud: string }) {
   const account = createAccount({ scratch: os.scratch, box: os.box });
   return accountKeyStore({ scratch: os.scratch, detach: account.detach }, account, n);
@@ -16,7 +14,6 @@ const script = (...replies: Array<Response | Error>) => {
   const seen: { url: string; e: { type: string; body: Record<string, unknown> } }[] = [];
   const f = (async (url: string, init: RequestInit) => {
     const b = JSON.parse(init.body as string);
-    /* A JWS of the account (protocol 0.1): its typ health-key, health-self… read as the request's type */
     const [h, p] = String(b.jws).split(".") as [string, string];
     const typ = String(JSON.parse(Buffer.from(h, "base64url").toString()).typ);
     seen.push({ url, e: { type: typ.replace("-", "/"), body: JSON.parse(Buffer.from(p, "base64url").toString()) } });

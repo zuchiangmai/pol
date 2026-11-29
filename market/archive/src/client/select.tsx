@@ -1,29 +1,20 @@
-/* 选择 on a wall (the design draft's 「⑤ 选择与「添加到…」」, decided 2026-11-26): an event's or a topic's page and the
-   space page's 素材 select materials the same way. 「选择」 starts it; while selecting the head shows 「全选」 in its place,
-   which selects every cell 查看 shows. A click on a cell selects it or lets it go; on a wide screen a Shift-click selects
-   the cells from the one clicked last to it, in the wall's order (lib/pick.ts). The bar at the bottom is the parts
-   library's bulk bar: 「已选 n」, 「添加到…」, what the page adds after it (制作海报, 生成纪要) and 「取消」. */
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { T } from "./face.ts";
 import { picked } from "./lib/pick.ts";
 
-/** A wall's selection: null while not selecting. */
-export interface Selecting {
+interface Selecting {
   readonly sel: ReadonlySet<string> | null;
   readonly start: () => void;
   readonly stop: () => void;
-  /** A click on a cell; `range` when Shift was held. */
   readonly pick: (id: string, range: boolean) => void;
-  /** Selects every cell the wall shows as well. */
   readonly all: () => void;
 }
 
 /** The selection of a wall whose cells stand in `order`; `setPicking` tells the page whether a selection is on. */
 export function useSelecting(order: readonly string[], wide: boolean, setPicking: (on: boolean) => void): Selecting {
   const [sel, setSel] = useState<ReadonlySet<string> | null>(null);
-  /* The cell clicked last: where a Shift-click's range starts */
   const last = useRef<string | null>(null);
   const put = (next: ReadonlySet<string> | null): void => {
     if (next === null) last.current = null;

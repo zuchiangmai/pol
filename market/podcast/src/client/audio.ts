@@ -1,10 +1,3 @@
-// Sound on the page, for `@pol-market/podcast`'s interface plugin: reading
-// files (WAV markers included), lining tracks up, measuring and setting
-// loudness (ITU-R BS.1770), writing WAV and ID3 tags, and recording from a
-// microphone. Pure functions except `decodeWithBrowser` (the browser's decoder,
-// for a browser that cannot decode with WebCodecs) and the recorder (the
-// microphone). Nothing here leaves the device.
-
 import { cell, type Source } from "@pol/app-kit";
 import { utf8 } from "@pol/zu";
 
@@ -216,8 +209,6 @@ export function alignOffsetMs(reference: DecodedSound, target: DecodedSound, max
   return Math.round((best / rate) * 1000);
 }
 
-// ---------------------------------------------------------------- loudness (ITU-R BS.1770-4)
-
 interface Biquad {
   b0: number;
   b1: number;
@@ -226,11 +217,6 @@ interface Biquad {
   a2: number;
 }
 
-/**
- * The two K-weighting filters of BS.1770 at any sample rate, by the bilinear
- * transform the standard's 48 kHz coefficients come from (at 48 kHz these give
- * its table exactly: b 1.53512486, -2.69169619, 1.19839281; a -1.69065929, 0.73248077).
- */
 function kWeighting(rate: number): [Biquad, Biquad] {
   const shelf = (() => {
     const G = 3.999843853973347;
@@ -288,7 +274,6 @@ export function integratedLufs(samples: Float32Array, rate: number): number {
     const ms = sum / Math.max(1, k.length);
     return ms <= 1e-10 ? -70 : -0.691 + 10 * Math.log10(ms);
   }
-  // Running sums of squares over 100 ms steps, four of them to a 400 ms block.
   const steps: number[] = [];
   for (let s = 0; s + hop <= k.length; s += hop) {
     let sum = 0;
@@ -326,7 +311,6 @@ export function truePeakDb(samples: Float32Array): number {
   for (let i = 0; i < samples.length; i++) {
     const s = Math.abs(samples[i] ?? 0);
     if (s > peak) peak = s;
-    // Only around loud samples is an inter-sample peak worth looking for.
     if (s < peak * 0.7) continue;
     for (let p = 1; p < phases; p++) {
       let v = 0;
@@ -347,7 +331,6 @@ export function master(samples: Float32Array, rate: number, targetLufs: number, 
   if (before <= -69) return { before };
   const gain = 10 ** (Math.max(-30, Math.min(30, targetLufs - before)) / 20);
   for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] ?? 0) * gain;
-  // Sample peaks kept 0.5 dB under the ceiling leave room for the peaks between samples.
   const limit = 10 ** ((ceilingDb - 0.5) / 20);
   const look = Math.max(1, Math.floor(rate * 0.005));
   const release = Math.exp(-1 / (rate * 0.08));
@@ -357,7 +340,6 @@ export function master(samples: Float32Array, rate: number, targetLufs: number, 
     const a = Math.abs(samples[i] ?? 0);
     need[i] = a > limit ? limit / a : 1;
   }
-  // The smallest gain needed from here to `look` samples ahead (a sliding minimum).
   const gain2 = new Float32Array(n);
   const queue = new Int32Array(n);
   let head = 0;
@@ -368,7 +350,6 @@ export function master(samples: Float32Array, rate: number, targetLufs: number, 
     while ((queue[head] ?? 0) > i + look) head++;
     gain2[i] = need[queue[head] ?? i] ?? 1;
   }
-  // Gain falls in a straight line over the look-ahead before a peak, then recovers slowly after it.
   const step = 1 / look;
   for (let i = n - 2; i >= 0; i--) gain2[i] = Math.min(gain2[i] ?? 1, (gain2[i + 1] ?? 1) + step);
   let g = 1;
@@ -378,8 +359,6 @@ export function master(samples: Float32Array, rate: number, targetLufs: number, 
   }
   return { before };
 }
-
-// ---------------------------------------------------------------- what a file holds
 
 /** The bitrate an MP3 or M4A episode is encoded at: speech in mono needs less than the same sound on two channels. */
 export const bitrateOf = (stereo: boolean): number => (stereo ? 128_000 : 96_000);
@@ -400,7 +379,6 @@ const frameOf = (id: string, payload: Uint8Array): Uint8Array => {
   return out;
 };
 
-/** A text frame: ID3v2.3 has no UTF-8, so UTF-16 with a byte order mark. */
 function textFrame(id: string, text: string): Uint8Array {
   const body = new Uint8Array(3 + text.length * 2);
   body[0] = 0x01;
@@ -414,7 +392,6 @@ function textFrame(id: string, text: string): Uint8Array {
   return frameOf(id, body);
 }
 
-/** The front cover: `APIC` with Latin-1 text, the MIME type, picture type 3 and no description. */
 function pictureFrame(cover: { readonly bytes: Uint8Array; readonly mime: string }): Uint8Array {
   const mime = utf8(cover.mime);
   const body = new Uint8Array(1 + mime.length + 1 + 1 + 1 + cover.bytes.length);
@@ -520,8 +497,6 @@ export function encodeWav(
   }
   return out;
 }
-
-// ---------------------------------------------------------------- microphone
 
 export async function listInputs(): Promise<readonly AudioInputInfo[]> {
   const md = globalThis.navigator?.mediaDevices;

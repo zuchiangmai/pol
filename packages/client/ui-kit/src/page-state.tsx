@@ -1,9 +1,3 @@
-// Shared loading skeleton and centered state card for shell and app pages.
-// `PageSkeleton` stays invisible for the first 160ms via CSS animation-delay so
-// fast local folds render with zero flicker, and draws structural blocks matching
-// the page's geometry (workbench, gallery, reader, or standard column) instead of
-// bare "正在打开…" text while `city.line` tracks host sync above.
-
 import type { ReactNode } from "react";
 import "./page-state.css";
 

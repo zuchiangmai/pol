@@ -1,10 +1,3 @@
-// check:ui (check-ui.ts) on a made-up repository: an interface plugin that
-// breaks the standard fails it, a package under packages/client/ as much as
-// an app's src/client/; listed, it passes; an entry that breaks nothing any
-// more fails, and so does one main's list does not have, unless it says the
-// code moved from where main's list has it; and the list is never longer
-// than main's.
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -69,7 +62,6 @@ test("what is listed passes; an entry that breaks nothing any more, or one main'
     expect.stringContaining("1 entries, origin/main's has 0; the list only shrinks"),
   ]);
   rmSync(root, { recursive: true, force: true });
-  // A folder's entry covers what is in it.
   const folder: Exempt = { file: "market/board/src/client/", rule: "dom-query", why: "not rewritten yet" };
   expect(check(repo({ [PAGE]: QUERY }, [folder]), [folder])).toEqual([]);
 });
@@ -115,11 +107,9 @@ test("code that moved keeps its entry by saying where it was; the list is never 
   const moved: Exempt = { file: MOVED, rule: "dom-query", why: "not rewritten yet", was: PAGE };
   expect(check(repo({ [MOVED]: QUERY }, [moved]), before)).toEqual([]);
   rmSync(root, { recursive: true, force: true });
-  // Where it was must be main's entry for the same rule.
   const elsewhere: Exempt = { ...moved, rule: "dom-query", was: "market/other/src/client/page.tsx" };
   expect(check(repo({ [MOVED]: QUERY }, [elsewhere]), before)).toEqual([expect.stringContaining("the list only shrinks")]);
   rmSync(root, { recursive: true, force: true });
-  // One file split in two may keep two entries from its one, as long as the list is not longer for it.
   const second: Exempt = { file: "packages/client/ui-y/src/picker.tsx", rule: "dom-query", why: "not rewritten yet", was: [PAGE] };
   expect(check(repo({ [MOVED]: QUERY, [second.file]: QUERY }, [moved, second]), before)).toEqual([
     expect.stringContaining("2 entries, origin/main's has 1; the list only shrinks"),

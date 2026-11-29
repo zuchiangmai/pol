@@ -1,19 +1,11 @@
-// Wall time in a zone, and the labels of days and months, as Social Layer's
-// parts write them (V0.2's lib/ev.js, the part they used): a time is kept as
-// an instant and a zone's name, and shown as the wall time in that zone. An
-// event with no zone name is shown in the viewer's. Days, months and weekdays
-// are in the person's language (Intl).
-
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 
 const HOUR = 3_600_000;
 
-/** The language dates are written in: the pseudo-language's are English (V0.2's i18n.js locale). */
 const locale = (): string => (lang() === "en-XA" ? "en" : lang());
 
-/** A wall time: its year, month (1–12), day, hour, minute, weekday (0 Sunday) and day's key (YYYY-MM-DD). */
-export interface Wall {
+interface Wall {
   readonly y: number;
   readonly mo: number;
   readonly d: number;

@@ -26,7 +26,6 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { blobPath, createHandler, deliver, type HandlerOptions, listen, Storage, staticKeys, usage } from "../src/index.ts";
 
-// RFC 8032 test keys: public, never for real data.
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -70,7 +69,6 @@ async function send(recs: Made[], bodies: Made[] = recs) {
   return deliver(opts, decode(encode(request)));
 }
 
-/** PUT the bytes at the CID in the path, which is theirs unless given. */
 async function put(bytes: Uint8Array, cid: Cid = Cid.of(RAW, bytes)): Promise<number> {
   const res = await handler(new Request(`${HOST}/.well-known/zu-blob/${cid}`, { method: "PUT", body: bytes.slice() }));
   return res.status;
@@ -81,7 +79,6 @@ const held = (bytes: Uint8Array) => existsSync(blobPath(root, Cid.of(RAW, bytes)
 const photo = utf8("the bytes of a photograph");
 const photoRef = blobRef(photo, "image/jpeg");
 
-/** A post of Alice's with the photo, or another body. */
 const post = (key: string, body: ValueMap = { text: "看", image: photoRef }, extra: Partial<RecordInput> = {}) =>
   make(alice, { by: ALICE, type: "ev/post", key, at: T, ...extra }, body);
 
@@ -173,7 +170,7 @@ describe("limits", () => {
     expect(await put(two)).toBe(413);
     const b = await make(bob, { by: BOB, type: "ev/post", key: "b1", at: T }, { f: blobRef(two) });
     await send([b]);
-    expect(await put(two)).toBe(201); // Bob has room; it counts against each of them in full
+    expect(await put(two)).toBe(201);
     expect(usage(storage, BOB)).toBe(60);
     expect(usage(storage, ALICE)).toBe(120);
   });
@@ -201,7 +198,7 @@ describe("keeping and discarding", () => {
     await send([p1, p2]);
     expect(await put(photo)).toBe(201);
     await send([await remove(p1, T + 1)]);
-    expect(held(photo)).toBe(true); // p2 still refers to it
+    expect(held(photo)).toBe(true);
     await send([await remove(p2, T + 1)]);
     expect(held(photo)).toBe(false);
     expect(await put(photo)).toBe(403);
@@ -262,7 +259,7 @@ describe("over HTTP", () => {
     expect(got.headers.get("access-control-allow-origin")).toBe("*");
     expect(got.headers.get("content-length")).toBe(String(photo.length));
     const bytes = new Uint8Array(await got.arrayBuffer());
-    expect(photoRef.ref.matches(bytes)).toBe(true); // what software must check (retrieval.md)
+    expect(photoRef.ref.matches(bytes)).toBe(true);
 
     const head = await fetch(`${base}/.well-known/rasl/${photoRef.ref}`, { method: "HEAD" });
     expect(head.status).toBe(200);
@@ -272,9 +269,9 @@ describe("over HTTP", () => {
 
   test("RASL: 404 for what the host does not hold, 400 for what is not a CID, 405 for PUT", async () => {
     const p = await post("p1");
-    expect((await fetch(`${base}/.well-known/rasl/${bodyCid(p.body as ValueMap)}`)).status).toBe(404); // a body no held record names
+    expect((await fetch(`${base}/.well-known/rasl/${bodyCid(p.body as ValueMap)}`)).status).toBe(404);
     await send([p]);
-    expect((await fetch(`${base}/.well-known/rasl/${photoRef.ref}`)).status).toBe(404); // not uploaded yet
+    expect((await fetch(`${base}/.well-known/rasl/${photoRef.ref}`)).status).toBe(404);
     expect((await fetch(`${base}/.well-known/rasl/nope`)).status).toBe(400);
     expect((await fetch(`${base}/.well-known/rasl/${photoRef.ref}`, { method: "PUT", body: photo.slice() })).status).toBe(405);
   });
@@ -311,7 +308,6 @@ describe("over HTTP", () => {
     const err = await uploadBlob(base, big).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BlobUploadError);
     expect((err as BlobUploadError).status).toBe(413);
-    // Without a Content-Length the host only learns the size by reading.
     const chunks = Array.from({ length: 16 }, () => new Uint8Array(256 * 1024).fill(7));
     const stream = new ReadableStream<Uint8Array>({
       pull(c) {

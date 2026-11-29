@@ -1,5 +1,3 @@
-// 连接记录 (link-log.ts): this device's own record of the links it took part in, one sealed value per partition.
-// Local only: nothing here touches the network.
 import { describe, expect, it } from "vitest";
 import { boxOf } from "../src/client/lib/box.ts";
 import { createLinkLog } from "../src/client/link-log.ts";
@@ -62,7 +60,6 @@ describe("连接记录", () => {
     expect(await other.list(A)).toEqual({ ok: false });
     await expect(other.add(A, { dir: "got", check: "2" })).rejects.toThrow();
     expect(kept.get("links")).toBe(before);
-    // The chain goes on after a refused add.
     await expect(other.add(A, { dir: "got", check: "3" })).rejects.toThrow();
   });
 });

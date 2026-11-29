@@ -1,7 +1,3 @@
-// The made-up data every screen of 出品 is drawn under (screens.test.tsx): one
-// resident with three apps of their own (one published, in two versions, one
-// withdrawn, one the city took down), and the city's services. Times are fixed against NOW.
-
 import { appId, type Listing, type PublishedApp, type PublishedStatus } from "@pol/device";
 
 export const NOW = Date.UTC(2026, 10, 20, 12, 0, 0);

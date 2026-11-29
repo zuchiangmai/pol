@@ -1,6 +1,3 @@
-/* The archive as a closed city shows it (zumind 0184): what it holds, and nothing the person may add, change or send.
-   Every place to add, every channel's 添加 and every block's comment, sharer and 「…」 go; what is shown stays. It draws
-   nothing and reads no records. */
 import type { Archive, Block, BlockMay, Chan } from "../../model.ts";
 
 const NO_ADD: Chan["may"] = { add: false, file: false };

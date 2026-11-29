@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 工坊's page, given made-up sources and actions as its registration would
-// give them: it follows the sources without being told; a card leads to its
-// app's page at the app's address and its 安装 reaches `install` there; the
-// way back steps back to the list it was opened from; a search finds an app
-// by its publisher's name; the switcher reaches `visit`; 已装's switch,
-// 卸载 and 同意并更新 reach their actions; new words come with a new `t`; and
-// in a closed city nothing that writes to the city is offered, while the
-// person still installs, opens and removes apps on this device.
 
 import { cell } from "@pol/app-kit";
 import type { Listing } from "@pol/device";
@@ -136,12 +127,9 @@ async function draw(over: { market?: Market; device?: Device; path?: string; cit
   return page;
 }
 
-/** The names of the rows the list shows, in order. */
 const rows = (box: HTMLElement): string[] => [...box.querySelectorAll(".ws-list .ws-row b")].map((b) => b.textContent ?? "");
-/** The row of the app called `title`. */
 const rowOf = (box: HTMLElement, title: string): Element | undefined =>
   [...box.querySelectorAll(".ws-list .ws-row")].find((r) => r.querySelector("b")?.textContent === title);
-/** The page beside the list (or, below the desktop's width, in its place). */
 const detail = (box: HTMLElement): Element | null => box.querySelector(".ws-detail");
 
 test("浏览 lists the apps in their categories' sections, in a fixed order; a row leads to its app's page, and its button installs, opens or cannot", async () => {
@@ -149,22 +137,18 @@ test("浏览 lists the apps in their categories' sections, in a fixed order; a r
   expect([...page.box.querySelectorAll(".ws-list .ws-section h5")].map((h) => h.textContent)).toEqual(["活动", "记录", "AI"]);
   expect(rows(page.box)).toEqual(["活动", "笔记", "会议纪要", "助手"]);
   expect([...page.box.querySelectorAll<HTMLAnchorElement>(".ws-list .ws-row > a:not(.btn)")].map((a) => a.getAttribute("href"))).toEqual([
-    // One that came with pol is at its name, where V0.2's /kiln/<name> leads.
     "/workshop/events",
     `/workshop/app/${data.NOTES.id}`,
     `/workshop/app/${data.MINUTES.id}`,
     `/workshop/app/${data.AIDE.id}`,
   ]);
-  // 笔记 can do without the service the city has not loaded; 会议纪要 cannot, and says which in red under its name.
   expect(rowOf(page.box, "会议纪要")?.querySelector(".err")?.textContent).toBe("本城未加载 llm");
   expect(rowOf(page.box, "会议纪要")?.querySelector<HTMLButtonElement>(":scope > button")?.disabled).toBe(true);
   expect(rowOf(page.box, "会议纪要")?.querySelector(":scope > button")?.textContent).toBe("无法安装");
-  // An app installed here opens; the row carries no marks.
   expect(rowOf(page.box, "助手")?.querySelector(":scope > a.btn")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
   expect(page.box.querySelector(".ws-list .mark")).toBeNull();
   await act(async () => rowOf(page.box, "笔记")?.querySelector<HTMLButtonElement>(":scope > button")?.click());
   expect(page.calls).toEqual([`install ${data.NOTES.id}`]);
-  // The tabs are the two addresses.
   expect([...page.box.querySelectorAll<HTMLAnchorElement>(".seg a")].map((a) => a.getAttribute("href"))).toEqual([
     "/workshop",
     "/workshop/installed",
@@ -222,9 +206,7 @@ test("an app's page steps back to the list it was opened from; 停用, 卸载 an
     `uninstall ${data.AIDE.id}`,
     `update ${data.AIDE.id}`,
   ]);
-  // Installed, its main button opens it at the address its tile leads to.
   expect(app?.querySelector<HTMLAnchorElement>(".hero a.accent")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
-  // One line of facts: 类别, 来源, 版本, how it came here.
   expect([...(app?.querySelectorAll(".facts .fact") ?? [])].map((f) => f.textContent)).toEqual([
     "类别AI",
     `来源${data.LABEL} 工坊`,
@@ -249,7 +231,6 @@ test("an app's 权限 is said in up to four groups of plain words, the codes onl
     ["保存图片和数据先存本机，再送到本城主机。"],
     ["llm（可选）本城未加载。应用仍可使用，用到它的功能不可用。", "链接预览本城已加载。"],
   ]);
-  // No count of sensitive kinds, and no code, above 明细.
   expect(app?.querySelector(".ws-perm code")).toBeNull();
   expect(app?.querySelector(".ws-perm")?.textContent).not.toContain("敏感");
   expect([...(app?.querySelectorAll(".ws-details .dt") ?? [])].map((r) => [...r.children].map((c) => c.textContent))).toEqual([
@@ -269,10 +250,8 @@ test("an app with no tile on the desktop says where it opens: in the page of the
   const alone: Listing = { ...data.MEMO_APP, fills: [] };
   await act(async () => page.sources.market.set({ ...market, listings: [...MARKET.listings, alone] }));
   expect(detail(page.box)?.querySelector(".ws-desk")?.textContent).toBe("此应用在桌面上没有图标，安装后从其他应用的页面中打开。");
-  // The city shows it on the desktop after all: it has its tile, and nothing is said.
   await act(async () => page.sources.market.set({ ...market, desk: new Set([...MARKET.desk, data.MEMO_APP.id]) }));
   expect(detail(page.box)?.querySelector(".ws-desk")).toBeNull();
-  // An app with a tile says nothing either.
   await act(async () => page.sources.at.set(at(`app/${data.NOTES.id}`)));
   expect(detail(page.box)?.querySelector(".ws-desk")).toBeNull();
 });
@@ -296,11 +275,9 @@ test("已装 is one list with no switches: what waits is said in the row, and wh
   const line = page.box.querySelector<HTMLAnchorElement>(".ws-list .ws-system");
   expect(line?.getAttribute("href")).toBe("/workshop/system");
   expect(line?.textContent).toBe(`随 pol 附带的系统组件 · ${data.SHIPPED.length} 个`);
-  // Their list is a page of its own, each part leading to its page.
   await act(async () => page.sources.at.set(at("system")));
   const parts = [...page.box.querySelectorAll<HTMLAnchorElement>(".ws-detail .item > a")].map((a) => a.getAttribute("href"));
   expect(parts).toContain("/workshop/installed/views");
-  // The list beside it stays 已装.
   expect(page.box.querySelector(".seg a[aria-current=page]")?.getAttribute("href")).toBe("/workshop/installed");
 });
 
@@ -309,11 +286,9 @@ test("the list's keys at the desktop's width: / goes to the search, ↑ ↓ move
   const press = (key: KeyPress["key"]) => act(async () => page.sources.keys.set({ n: page.sources.keys.getSnapshot().n + 1, key }));
   await press("search");
   expect(document.activeElement).toBe(page.box.querySelector(".ws-list .search input"));
-  // From the list's own address, the first row (活动) is selected: ↓ goes to the next, a step in history.
   await press("down");
   expect(page.calls).toEqual([`move app/${data.NOTES.id}`]);
   await act(async () => page.sources.at.set(at(`app/${data.NOTES.id}`)));
-  // Between apps' pages, one page in place of another.
   await press("down");
   await press("up");
   expect(page.calls.slice(1)).toEqual([`select app/${data.MINUTES.id}`, "select events"]);
@@ -331,7 +306,6 @@ test("the switcher offers the cities known and goes to one by its address", asyn
   await page.type(".ws-pop .field input", data.OTHER);
   await page.click(".ws-pop > .btn", "前往");
   expect(page.calls).toEqual([`visit ${data.OTHER}`]);
-  // It closes once a city is picked.
   expect(document.body.querySelector(".ws-pop")).toBeNull();
 });
 
@@ -373,7 +347,6 @@ test("in a closed city the list offers no 发布应用 and an app's page no way 
   const page = await draw({ city: closed });
   expect(rows(page.box)).toEqual(["活动", "笔记", "会议纪要", "助手"]);
   expect(page.box.querySelector('.bar a[href="/push"]')).toBeNull();
-  // Installing writes to this device and the person's own sealed record, not to the city.
   await act(async () => rowOf(page.box, "笔记")?.querySelector<HTMLButtonElement>(":scope > button")?.click());
   expect(page.calls).toEqual([`install ${data.NOTES.id}`]);
   await act(async () => page.sources.city.set(HOME));
@@ -409,10 +382,8 @@ test("a type of the app's own is said by the word it declares, the city's 回声
     path: `app/${data.AIDE.id}`,
   });
   const app = detail(page.box);
-  // aide/share has no V0.2 sentence; the listing declares it with the word 助手. aide/thread is only read on this device.
   expect(app?.querySelector(".ws-group.sign .line .t")?.textContent).toBe("写入助手的记录");
   expect(app?.querySelector(".ws-group.services .line .t")?.textContent).toBe("回声（可选）");
-  // Each code is a box of its own, so a line breaks between them.
   expect([...(app?.querySelectorAll(".ws-details .dt code .code") ?? [])].map((c) => c.textContent)).toEqual([
     "aide/share",
     "aide/thread",

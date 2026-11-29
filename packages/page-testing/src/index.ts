@@ -1,11 +1,3 @@
-// For a test of what is drawn on the page: the page's frame on a root that
-// already has dsh's renderer and the words (packages/ui renderer.ts,
-// locale.ts). It starts the layout's row (packages/client/ui-layout), which occupies `root`, and the
-// city's (ui-city), whose session scope and useCity the frame needs, and
-// mounts the renderer on a box in the document's body, as the page does
-// (apps/web main.ts). `open` draws one entry of `main` with a `sub`, as the
-// address of a page drawn by that entry would.
-
 import { type UiCityConfig, UiCityService } from "@pol/ui-city";
 import type { Drawn } from "@pol/ui-layout";
 import * as row from "@pol/ui-layout/client";
@@ -18,7 +10,6 @@ export interface Framed {
   open(key: string, sub?: string): void;
 }
 
-/** The city as the frame's tests take it: none, unless a test names one. */
 const NO_CITY: UiCityConfig = { city: "", own: "", host: "", label: "本城", about: "", other: false, index: "" };
 
 /**

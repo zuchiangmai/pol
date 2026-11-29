@@ -1,10 +1,3 @@
-// What 现场 puts into other apps' pages, each told the event by the place's
-// owner as `sub`: on an event's page, 想法 (events.says), the thoughts a host
-// writes before it starts, and 现场 (events.live), the recap once it is over,
-// where a host also puts thoughts into the archive (收入档案馆, a sheet); in
-// 策展, one line for an event opened there (curate.review). V0.2's markup and
-// class names (live.css). Each is given props and nothing else.
-
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronRight } from "lucide-react";
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
@@ -14,21 +7,16 @@ import { after, moderates, over } from "./lib/ev.ts";
 import { Mini, SeatsSvg } from "./parts.tsx";
 import "./live.css";
 
-/** What an action threw, already in the person's words (withSaid). */
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
-/** Most liked first; equal ones, the earlier first. */
 const byUps = (a: Thought, b: Thought): number => b.ups - a.ups || a.at - b.at;
 
-/* ---------- An event's page, 想法 (events.says): the thoughts a host writes before it ---------- */
 export function LiveSays({ sub, useLive, useNow, useCity, seed, hide, toast, t }: LiveProps): ReactNode {
   const id = sub ?? "";
   const e = useLive((l) => l.events.get(id));
   const room = useLive((l) => l.rooms.get(id));
   const me = useLive((l) => l.me);
   const ended = useNow((n) => (e ? over(e, n) : false));
-  // A closed city (zumind 0184): the host's thoughts stay, with no × and no field to add one.
   const closed = useCity((c) => c.closed !== undefined);
-  // The field is the page's own (what is half written stays as the list is drawn again); read and cleared by its ref.
   const field = useRef<HTMLInputElement>(null);
   const shown = e !== undefined && !!e.live && room !== undefined && moderates(e, me) && !ended;
   const mine = shown ? room.open.filter((x) => moderates(e, x.by)).sort((a, b) => a.at - b.at) : [];
@@ -86,16 +74,13 @@ export function LiveSays({ sub, useLive, useNow, useCity, seed, hide, toast, t }
   );
 }
 
-/* ---------- An event's page, 现场 (events.live): once it is over, the seats, how many thoughts and people, what the room agreed on; a host puts it into the archive here ---------- */
 export function LiveRecap(props: LiveProps): ReactNode {
   const { sub, useLive, useNow, useCity, t } = props;
   const id = sub ?? "";
   const e = useLive((l) => l.events.get(id));
   const room = useLive((l) => l.rooms.get(id));
   const me = useLive((l) => l.me);
-  // Over by the clock too, with no host pressing 结束: the minute tells.
   const shown = useNow((n) => (e ? after(e, n) : false));
-  // A closed city (zumind 0184): the recap stays, and a host can no longer put it into the archive.
   const closed = useCity((c) => c.closed !== undefined);
   const [collecting, setCollecting] = useState(false);
   if (!e?.live || !room || !shown || !room.open.length) return <div />;
@@ -147,10 +132,6 @@ export function LiveRecap(props: LiveProps): ReactNode {
   );
 }
 
-/**
- * 收入档案馆: pick thoughts to become the event's archive (most liked first, those liked already ticked); with the room's
- * summary, the whole room too.
- */
 function Collect({
   e,
   room,
@@ -242,7 +223,6 @@ function Collect({
   );
 }
 
-/* ---------- 策展, one event opened (curate.review): the small strip, how many thoughts and people, what the room agreed on; it leads to 全场. Nothing for an event with no thoughts ---------- */
 export function LiveReview({ sub, useLive, t }: LiveProps): ReactNode {
   const id = sub ?? "";
   const e = useLive((l) => l.events.get(id));

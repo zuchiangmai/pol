@@ -1,6 +1,3 @@
-// A record as the device's store reads it, asks for it and writes it (packages/device records.ts keeps them;
-// specs/record.md says what a record is): what an app and the kernel both know of records.
-
 import { Cid, type Header, type ValueMap } from "@pol/zu";
 
 export interface RecordQuery {

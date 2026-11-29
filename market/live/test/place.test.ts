@@ -1,5 +1,3 @@
-// Who sits where, and when to ask the city's AI: V0.2's rules, pure.
-
 import { expect, test } from "vitest";
 import type { Thought, ViewDoc } from "../src/model.ts";
 import { type Asked, nextAsk, place } from "../src/place.ts";
@@ -28,14 +26,12 @@ test("people sit with the view they liked most; the rest are undecided, left of 
     ],
   };
   const placed = place(says, view, { here: 6, me: "c" });
-  // c liked one of each: the lower view id wins. e wrote a thought no view rests on: undecided. One more was there.
   expect(placed.views).toEqual([
     { id: 0, slot: 0, n: 3 },
     { id: 1, slot: 1, n: 1 },
   ]);
   expect(placed).toMatchObject({ total: 6, people: 5, undecided: 2, mine: 0 });
   expect(placed.seats.map((b) => b.key)).toEqual([0, "u", 1]);
-  // With no summary, everyone who took part is undecided.
   expect(place(says, null, { me: "z" })).toMatchObject({ total: 5, undecided: 5, mine: null });
 });
 

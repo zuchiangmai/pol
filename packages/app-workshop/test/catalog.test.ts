@@ -1,7 +1,3 @@
-// Precompiled `/market/index.json` reading: when bundle metadata (`cid`, `grants`, `services`, `optional`, `types`,
-// `fills`, `hasTile`) is present in `index.json`, `readShipped` builds listings without fetching any `<name>.js`
-// bundle; when `cid` is absent, it falls back to fetching `<name>.js` and reading `manifestOf`.
-
 import { appId, codeCid } from "@pol/contract/market";
 import { afterEach, expect, test, vi } from "vitest";
 import { readShipped } from "../src/catalog.ts";

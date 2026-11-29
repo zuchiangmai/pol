@@ -1,5 +1,3 @@
-// provider(): one function for each call of a description, checked by the type checker and when the provider is made.
-
 import { provider, SvcFailure, ward } from "@pol/host";
 import { service } from "@pol/zu";
 import { describe, expect, test } from "vitest";

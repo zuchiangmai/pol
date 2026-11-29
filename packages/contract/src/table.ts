@@ -1,10 +1,3 @@
-// Unified Pod table driver contracts, ordered B-tree/binary-search range indexes,
-// and CLSet column-level CRDT merge primitives (`@pol/contract/table`).
-//
-// Shared across `@pol/pod` (device kernel), `@pol/app-kit` (`defineTable` and
-// `TestDevice`), and `@pol/app-vault` (table directory introspection) so real
-// devices and compartment tests execute identical range-scan and merge semantics.
-
 import { encode, type Value, type ValueMap } from "@pol/zu";
 import type { ProjectionState } from "./projection.ts";
 import { compareCid } from "./projection.ts";
@@ -116,10 +109,6 @@ export interface AppPod {
   live(spec: PodTableSpec, query?: PodTableQuery): PodLiveSource<ValueMap>;
 }
 
-// ---------------------------------------------------------------------------
-// Secondary index key extraction & cursor encoding
-// ---------------------------------------------------------------------------
-
 /** Extracts a scalar index key from `body` matching `def`, or `undefined` when absent/mismatched. */
 export function extractIndexKey(body: ValueMap, def: PodIndexDef): number | string | undefined {
   const parts = def.field.split(".");
@@ -174,10 +163,6 @@ function parseCursor(raw: string | undefined): ParsedCursor | undefined {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Ordered Materialized Table (`PodRangeTable`) with B-tree binary range scans
-// ---------------------------------------------------------------------------
-
 interface PrimaryEntry {
   readonly at: number;
   readonly cid: string;
@@ -211,7 +196,6 @@ function compareSecondaryAsc(a: SecondaryEntry, b: SecondaryEntry): number {
   return comparePrimaryAsc(a, b);
 }
 
-/** First index `i` in `arr` where `cmp(arr[i]) >= 0`. */
 function lowerBound<E>(arr: readonly E[], cmp: (item: E) => number): number {
   let lo = 0;
   let hi = arr.length;
@@ -223,7 +207,6 @@ function lowerBound<E>(arr: readonly E[], cmp: (item: E) => number): number {
   return lo;
 }
 
-/** First index `i` in `arr` where `cmp(arr[i]) > 0`. */
 function upperBound<E>(arr: readonly E[], cmp: (item: E) => number): number {
   let lo = 0;
   let hi = arr.length;
@@ -501,10 +484,6 @@ export class PodRangeTable {
   }
 }
 
-// ---------------------------------------------------------------------------
-// `self` Reach CRDT: Causal Length Set (`cl`) + Column-Level Versions
-// ---------------------------------------------------------------------------
-
 /**
  * State-based CRDT row metadata modeled after `cr-sqlite` CLSet:
  * - Odd `cl` (`1, 3, 5...`): row is alive (`body` holds active columns).
@@ -563,7 +542,6 @@ export function writeCausalRow(prev: CausalRow | undefined, key: string, body: V
       nextBody[col] = nextVal;
       nextCols[col] = !had || compareValueTieBreak(prev.body[col], nextVal) !== 0 ? oldVer + 1 : oldVer;
     } else if (had) {
-      // Explicit field omission deletes that column by bumping its version with an absent value.
       nextCols[col] = oldVer + 1;
     } else {
       nextCols[col] = oldVer;

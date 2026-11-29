@@ -1,7 +1,3 @@
-// Clock-backed exit guard for @pol/landing.
-// Animation frames drive the visual landing, while a 250 ms timer ensures the overlay still clears
-// when a background tab, covered window, or embedded webview suspends requestAnimationFrame.
-
 /** No frame for this long: the browser has stopped delivering animation frames. */
 export const STALLED_MS = 1000;
 

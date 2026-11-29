@@ -1,7 +1,3 @@
-// What the city keeps from V0.2 in its authors' place (kinds/v02.ts), read as
-// the kinds' items: the calendar and the archive show it until its author
-// signs it again, and refs to it follow it there.
-
 import type { CityView } from "@pol/device";
 import { expect, test } from "vitest";
 import {
@@ -46,10 +42,6 @@ interface Row {
   readonly at?: number;
 }
 
-/**
- * A store that answers by type (or a class written whole, `ev/*`), by and to from these rows; `asked` takes the type
- * of each query made, with `city:` before it for a query of what the city signed (the readings, and v02/link).
- */
 function storeOf(rows: readonly Row[], asked: string[] = []): AppServices["store"] {
   const query = async (q: { type?: string; by?: string; to?: string; key?: string }) => {
     const type = q.type ?? "";
@@ -71,10 +63,6 @@ function storeOf(rows: readonly Row[], asked: string[] = []): AppServices["store
   return { query } as unknown as AppServices["store"];
 }
 
-/**
- * A reading exactly as the contract says (zumind 0165): of the record's own type, its body the author's whose v02
- * names the author and the key, signed by `by` (the city unless a test says otherwise).
- */
 const entry = (
   type: string,
   key: string,
@@ -98,17 +86,14 @@ const event = (title: string, extra: Record<string, unknown> = {}) => ({
   about: "",
   ...extra,
 });
-/** The city's word that `did` continues the V0.2 identity `id` (v02/link); `by` is the city unless a test says otherwise. */
 const from = (did: string, id: string, by = CITY): Row => ({ type: "v02/link", by, key: id, body: { id, did } });
 const oldEvent = entry("ev/event", "talk", A, event("旧活动"), { id: "e1", listed: true });
 const oldJoin = entry("ev/join", `${standIn(A)}~talk`, B, {}, { id: "j1" });
 
 test("a reading is a record of the city's whose v02 names an author; the city's own records and anyone else's are none", () => {
   expect(isReading(oldEvent, CITY)).toBe(true);
-  // The city's own record (an event it took in itself) has no v02 author; an author's own record says its V0.2 id only.
   expect(isReading({ by: CITY, body: event("城自己的") }, CITY)).toBe(false);
   expect(isReading({ by: X, body: { ...event("作者重签"), v02: { id: "e1", at: 500 } } }, CITY)).toBe(false);
-  // Only the city's word counts: the same body signed by someone else is no reading.
   expect(isReading({ ...oldEvent, by: STRANGER }, CITY)).toBe(false);
 });
 
@@ -140,7 +125,6 @@ test("a reading of the types readings had before (v02-<class>/<kind>, v02/as) is
   const asked: string[] = [];
   const v02 = await readV02(storeOf([good, before("v02-ev/event"), before("v02/as"), noKey], asked), CITY, ["ev/*"]);
   expect(v02.of(Events).map((e) => e.key)).toEqual(["talk"]);
-  // The one whose v02 does not read is counted; the old types are never asked for.
   expect(v02.dropped).toBe(1);
   expect(asked.filter((type) => type.includes("v02-") || type.includes("v02/as"))).toEqual([]);
 });
@@ -159,13 +143,9 @@ test("a reader asks for the readings of the classes and kinds it names, and for 
     return asked.filter((type) => type.startsWith("city:")).sort();
   };
 
-  // The calendar: every reading of the events' class in one query, and who continues whom. No recording, item or card.
   expect(await asks((store) => readCalendar(store, city))).toEqual(["city:ev/*", "city:v02/link"]);
-  // A person's site: the cards and the pages, and not the lists of an uploaded site's files (site/index).
   expect(await asks((store) => readSite(store, CITY, X))).toEqual(["city:site/card", "city:site/page", "city:v02/link"]);
-  // The archive's items point at events and at each other: the items, and the events they follow.
   expect(await asks((store) => readArchive(store, city))).toEqual(["city:arc/item", "city:ev/event", "city:v02/link"]);
-  // A kind whose class is named whole is not asked for a second time; kinds of a class not named whole are asked one by one.
   expect(await asks((store) => readV02(store, CITY, ["ev/*", "ev/event", "tape/take", "tape/mark"]))).toEqual([
     "city:ev/*",
     "city:tape/mark",
@@ -173,7 +153,6 @@ test("a reader asks for the readings of the classes and kinds it names, and for 
     "city:v02/link",
   ]);
 
-  // What was read holds only what was asked for, and says so when asked for more.
   const v02 = await readV02(storeOf(rows), CITY, ["ev/*"]);
   expect(v02.of(Events).map((e) => e.key)).toEqual(["talk"]);
   expect(() => v02.of(Materials)).toThrow("readV02 was not asked for the readings of arc/item");
@@ -184,7 +163,6 @@ test("the real records are asked for only of the types followed, and only when t
   const item = entry("arc/item", "notes", B, { kind: "note", title: "旧笔记" }, { id: "i1" });
   const asked: string[] = [];
   await readV02(storeOf([oldEvent, item], asked), CITY, ["ev/*", "arc/item", "tape/take"]);
-  // Followed unless said: ev/event, arc/item and tape/take, as named. The city keeps no take, so takes are not asked for.
   expect(asked.filter((type) => !type.startsWith("city:")).sort()).toEqual(["arc/item", "ev/event"]);
   const none: string[] = [];
   await readV02(storeOf([oldEvent, item], none), CITY, ["ev/*", "arc/item"], []);
@@ -226,7 +204,6 @@ test("a curator's ev/trash hides an archived V0.2 event and follows it if its au
   expect(await readCalendar(storeOf([oldEvent, binned]), curatedCity)).toEqual([]);
   const restored: Row = { type: "ev/trash", by: CURATOR, key: `${standIn(A)}~talk`, at: 2000, body: { on: false } };
   expect((await readCalendar(storeOf([oldEvent, binned, restored]), curatedCity)).map((e) => e.ref)).toEqual([`${standIn(A)}~talk`]);
-  // If binned before the author upgrades, the upgraded event stays binned too.
   const again: Row = { type: "ev/event", by: X, key: "talk", body: { ...event("旧活动，新签"), v02: { id: "e1", at: 500 } } };
   expect(await readCalendar(storeOf([oldEvent, binned, from(X, A), again]), curatedCity)).toEqual([]);
 });
@@ -270,7 +247,6 @@ test("any card of their own takes the place of the archived card, with or withou
 
 test("only the city's word links an old identity to a DID: a link signed by anyone else changes nothing", async () => {
   const again: Row = { type: "ev/event", by: STRANGER, key: "talk", body: { ...event("冒领"), v02: { id: "e1", at: 500 } } };
-  // A stranger says they continue A, and signs A's event again: the entry stays, and the stranger's record is their own.
   const cal = await readCalendar(storeOf([oldEvent, from(STRANGER, A, STRANGER), again]), city);
   expect(cal.filter((e) => e.archived).map((e) => e.ref)).toEqual([`${standIn(A)}~talk`]);
   const v02 = await readV02(storeOf([from(STRANGER, A, STRANGER)]), CITY, ["ev/*"]);
@@ -291,16 +267,12 @@ test("an event V0.2 took in from elsewhere gives way to the city's own record of
       .map((e) => [e.key, e.standing, e.archived])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
-  // No intake yet: what V0.2 left is what the calendar shows.
   expect(await shown([kept])).toEqual([["sl-77", "on", true]]);
-  // The city took the same event in under a grant that holds: its own record is the event, shown once.
   expect(await shown([kept, own, other, grant(true)])).toEqual([
     ["sola-77", "on", undefined],
     ["sola-78", "on", undefined],
   ]);
-  // The grant is off: the city's record is the event still, and it waits for a review like any record of the city's.
   expect(await shown([kept, own, grant(false)])).toEqual([["sola-77", "pending", undefined]]);
-  // An event V0.2 took in by hand carries no group id in its source: it is the same event, shown once.
   const byHand = entry(
     "ev/event",
     "sl-78",
@@ -312,7 +284,6 @@ test("an event V0.2 took in from elsewhere gives way to the city's own record of
     },
   );
   expect(await shown([byHand, other, grant(true)])).toEqual([["sola-78", "on", undefined]]);
-  // A reviewer took the city's record off here: the event is gone, the one kept from V0.2 does not bring it back.
   const off: Row = { type: "ev/trash", by: CURATOR, key: `${CITY}~sola-77`, body: { on: true } };
   expect(await shown([kept, own, grant(true), off])).toEqual([]);
 });
@@ -329,19 +300,16 @@ test("what pointed at an event V0.2 took in from elsewhere counts for the city's
   const own: Row = { type: "ev/event", by: CITY, key: "sola-77", body: event("收进来的", { src }) };
   const grant: Row = { type: "sola/auto", by: CURATOR, key: "g1", body: { on: true, key: CITY }, at: 2000 };
 
-  // Before the city takes it in, everything is where V0.2 left it.
   const before = await readV02(storeOf([kept, join, item]), CITY, ["ev/*", "arc/item"]);
   expect([before.here(old), before.was(now), before.was(old)]).toEqual([old, [], []]);
 
   const store = storeOf([kept, join, item, own, grant]);
   const v02 = await readV02(store, CITY, ["ev/*", "arc/item"]);
-  // A ref to the kept event leads to the city's record; the kept ref and V0.2's id of the event led there.
   expect(v02.here(old)).toBe(now);
   expect(v02.was(now)).toEqual([old, "e7"]);
   expect(v02.with(Events, await Events.list(store, { to: CITY })).map((e) => [e.by, e.key, e.archived])).toEqual([
     [CITY, "sola-77", undefined],
   ]);
-  // V0.2's sign-up to it is a sign-up to the city's record, and the note made in it is in the city's record.
   const cal = await readCalendar(store, town);
   expect(cal.map((e) => [e.ref, e.standing, e.joined])).toEqual([[now, "on", [standIn(B)]]]);
   expect((await readArchive(store, town)).map((i) => [i.archived, i.body.event])).toEqual([[true, now]]);
@@ -359,9 +327,7 @@ test("whoever took the event in by hand in V0.2 and signed it again gives way to
   const grant: Row = { type: "sola/auto", by: CURATOR, key: "g1", body: { on: true, key: CITY }, at: 2000 };
   const refs = async (rows: readonly Row[]) => (await readCalendar(storeOf(rows), town)).map((e) => [e.ref, e.standing]);
 
-  // Signed again and the city has not taken it in: the person's record is the event, as for any event.
   expect(await refs([byHand, from(X, A), again])).toEqual([[`${X}~sl-78`, "on"]]);
-  // The city took the same one in: one event, the city's; the kept ref, V0.2's id and the person's ref led there.
   const rows = [byHand, from(X, A), again, own, grant];
   expect(await refs(rows)).toEqual([[now, "on"]]);
   const v02 = await readV02(storeOf(rows), CITY, ["ev/*"]);
@@ -403,7 +369,6 @@ test("when a material author upgrades before the event host, v02.with restores c
     },
     { id: "post-1" },
   );
-  // Bob upgrades first while host A has not upgraded yet: upgrade cut `event` (`v02.cut: ["event"]`).
   const bobPic: Row = {
     type: "arc/file",
     by: BOB,
@@ -438,7 +403,6 @@ test("when a material author upgrades before the event host, v02.with restores c
   const realFiles = await FileMaterials.list(store1, { to: CITY });
   expect(v02Before.with(FileMaterials, realFiles).map((f) => [f.by, f.body.event])).toEqual([[BOB, oldEvRef]]);
 
-  // Once host A also upgrades to X, the restored event ref follows `here` to `${X}~talk` (and archiveFilesFromHeld sees it too).
   const hostAgain: Row = { type: "ev/event", by: X, key: "talk", at: 2500, body: { ...event("旧活动"), v02: { id: "e1", at: 500 } } };
   const allRows = [...rowsBeforeHostUpgrade, from(X, A), hostAgain];
   const store2 = storeOf(allRows);

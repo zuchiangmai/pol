@@ -1,18 +1,10 @@
-// 大使馆's tables, each worked out from the city the model hands the page:
-// the residents (who, since when, how they came in), the lineage (who brought
-// in whom), the way in (joins waiting, invitations open, newcomers), and the
-// offices given (what each inviter and curator did). Pure functions; the
-// words are the components'.
-
 import type { EmbassyCity, EmbassyRecord } from "../../model.ts";
 import { isSteward, linkLive } from "./polis.ts";
 
 export const DAY = 864e5;
-/** A newcomer: someone who came in within this many days. */
-export const SETTLE = 30;
+const SETTLE = 30;
 
-/** How a person came in: the city had them before its records say (found); by an invitation (link, `by` opened it); after a join, admitted by `by`. */
-export interface Via {
+interface Via {
   readonly kind: "found" | "link" | "join";
   readonly by: string;
 }
@@ -28,7 +20,6 @@ export interface Resident {
   readonly admit: EmbassyRecord | null;
 }
 
-/** Each person's first admission (one may be admitted more than once). */
 function firstAdmits(c: EmbassyCity): Map<string, EmbassyRecord> {
   const first = new Map<string, EmbassyRecord>();
   for (const a of c.admits) {
@@ -39,7 +30,7 @@ function firstAdmits(c: EmbassyCity): Map<string, EmbassyRecord> {
   return first;
 }
 
-export function viaOf(c: EmbassyCity, a: EmbassyRecord | undefined): Via {
+function viaOf(c: EmbassyCity, a: EmbassyRecord | undefined): Via {
   if (!a) return { kind: "found", by: "" };
   const inv = c.invites.find((i) => i.key === a.by);
   if (inv) return { kind: "link", by: inv.by };
@@ -106,8 +97,7 @@ export function ancestors(tree: Lineage, who: string): string[] {
   return out;
 }
 
-/** A resident's facts, as a sheet that names them shows them: also how many days here and how many came in under them. */
-export interface Person extends Resident {
+interface Person extends Resident {
   readonly days: number;
   readonly brought: number;
 }
@@ -153,7 +143,6 @@ export function grants(c: EmbassyCity) {
       };
     })
     .sort((a, b) => a.at - b.at);
-  // pol's city carries no reviews of its own: a curator's are in the log, under 活动.
   const curators = [...c.curators]
     .map((who) => {
       const x = since(c.curatorLog, who);

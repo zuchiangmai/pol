@@ -1,5 +1,3 @@
-/* 短码（协议 3.3）：2 位日期 + 3 位当日流水 + 1 位 Luhn 校验位，共 6 位。纯函数，不放界面文字。 */
-
 export const luhn = (payload: string): number => {
   let sum = 0;
   for (let i = 0; i < payload.length; i++) {

@@ -1,5 +1,3 @@
-// Shared inline SVG icons for 广场's page and configuration drawer.
-
 export const NEXT_ICON = (
   <svg
     viewBox="0 0 24 24"

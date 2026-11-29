@@ -1,6 +1,3 @@
-// Record types defined by `@pol-market/echo` (zumind 0168; packages/app-kit/src/types.ts).
-// Legacy `echo/cat` and `echo/plan` remain declared so earlier city records fold seamlessly into `echo/seed`.
-
 import { declareTypes } from "@pol/app-kit";
 
 export const types = declareTypes([

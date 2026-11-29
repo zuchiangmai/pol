@@ -1,19 +1,3 @@
-// 档案馆's model: the world folded from the city's records (fold.ts), with
-// what the person may do to each channel and block, read into one source
-// (model.ts Archive), how this device remembers the person looks at it
-// (pref), and the actions, each deciding in itself who may do it. The
-// compartment has no clock, no timer and no network: time is ctx.clock's,
-// bytes go through files.ts (ctx.files), the city's services through
-// services.ts (svc.link, svc.ai, svc.stt, each optional).
-//
-// It reads when the app comes up, and again whenever records change here or
-// a file reaches the city's host. Only that first reading may ask the city's
-// host for the city's chain (ctx.city.refresh); a reading again reads this
-// device alone (ctx.city.settled): bringing it in line with the host is the
-// sync service's work. A channel or a block that did not change keeps its
-// reference, and the archive itself when nothing did, so a component that
-// picks one is not drawn again.
-
 import {
   type AppContext,
   cell,
@@ -98,8 +82,7 @@ const EMPTY: Archive = {
   cards: false,
 };
 
-/** The words a refusal says (V0.2's where it had them). */
-export const NO = {
+const NO = {
   add: "无法添加到此处",
   set: "仅协调者可设置",
   mark: "没有权限",
@@ -109,15 +92,13 @@ export const NO = {
   gone: "素材不存在",
 } as const;
 
-/** A body with nothing undefined in it: what a record may hold. */
 type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
   [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
 };
 const clean = <T extends object>(body: T): Clean<T> =>
   Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) as Clean<T>;
 
-/** Whether two readings are the same: plain data, arrays, maps and sets, compared by what they hold. */
-export function same(a: unknown, b: unknown): boolean {
+function same(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   if (a instanceof Map) {
@@ -138,7 +119,6 @@ export function same(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** `next`'s map, each entry that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
 function keptMap<K, V>(was: ReadonlyMap<K, V>, next: ReadonlyMap<K, V>): ReadonlyMap<K, V> {
   let changed = was.size !== next.size;
   const out = new Map<K, V>();
@@ -153,8 +133,7 @@ function keptMap<K, V>(was: ReadonlyMap<K, V>, next: ReadonlyMap<K, V>): Readonl
   return changed ? out : was;
 }
 
-/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
-export function kept(was: Archive, next: Archive): Archive {
+function kept(was: Archive, next: Archive): Archive {
   const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
   const archive: Archive = {
     read: next.read,
@@ -175,17 +154,8 @@ export function kept(was: Archive, next: Archive): Archive {
   return (Object.keys(archive) as (keyof Archive)[]).every((k) => archive[k] === was[k]) ? was : archive;
 }
 
-/** What the person may do with each channel and block of `w`, and where they may add: the archive the page draws. */
-export function archiveFrom(
-  w: World,
-  me: string,
-  here: Archive["here"],
-  services: { readonly ai: boolean; readonly cards: boolean },
-): Archive {
+function archiveFrom(w: World, me: string, here: Archive["here"], services: { readonly ai: boolean; readonly cards: boolean }): Archive {
   const resident = w.city.residents.includes(me);
-  // PDFs and PPTX go to any event or topic of a city the person may add to; the city's file service keeps them, so a
-  // topic takes them from the city's residents, an event also from its hosts and those signed up or seen there (an
-  // event whose host lives elsewhere: from the city's residents only).
   const fileOk = (c: ArcChan): boolean => {
     if ((c.city === "" && !(c.kind === "event" && resident)) || !canAdd(w, c, me)) return false;
     if (c.kind !== "event") return resident;
@@ -207,8 +177,6 @@ export function archiveFrom(
     };
     blocks.set(b.id, { ...b, may, inCity });
   }
-  // Where the person may add: an event of this city on the calendar, open to the city, not cancelled; a topic of this
-  // city, or their own. The others they may add to are offered only from their own page (`open: false`).
   const city = w.city.did;
   const offered = (c: Chan): boolean =>
     c.kind === "event"
@@ -250,21 +218,12 @@ export function archiveOf(
   const pref = cell<ArchivePref>({});
   let world: World = EMPTY_WORLD;
   let lastArchive: Archive = EMPTY;
-  /** The takes' transcripts and translations read so far, by the file's CID: a file's bytes never change. */
   const transcripts = new Map<string, TranscriptFile>();
   const translations = new Map<string, TranslationFile>();
-  /** A moment for the page to answer a tap before the reading goes on (none where the clock has no pause). */
   const breath = (ms?: number): Promise<void> => ctx.clock.pause?.(ms) ?? Promise.resolve();
 
-  /** The recordings drawn at the last reading: one that has not changed is the same object, not compared again. */
   const tapeMemo: TapeMemo = new Map();
-  /** Pending file CIDs and transcript/translation load revision, fed into `derive`. */
   const fileExtras = cell<{ readonly waiting: ReadonlySet<string>; readonly revision: number }>({ waiting: new Set(), revision: 0 });
-  /**
-   * Reads the files these takes name that were not read yet. When `remote` is false (automatic fold pass),
-   * reads only files already stored on this device so opening `/archive` never fires dozens of RASL requests;
-   * when `remote` is true (opening a recording or searching transcripts), fetches missing files from the host.
-   */
   const readTapeFiles = async (takes: readonly Take[], remote: boolean): Promise<boolean> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
     for (const t of takes) {
@@ -280,7 +239,6 @@ export function archiveOf(
         }
         const bytes = await files.read(cid).catch(() => undefined);
         if (bytes === undefined) return;
-        // A transcript is long: each is read in a task of its own, so that a tap is answered between two.
         await breath();
         if (kind === "text") {
           const file = readTranscript(bytes);
@@ -300,9 +258,7 @@ export function archiveOf(
     return loaded;
   };
 
-  /** Bumped by every file check: only the latest one decides which blocks still show unsent. */
   let generation = 0;
-  /** Reads locally-held take files and checks delivery state of own/pending files; no lock, the newest check wins. */
   const syncFiles = async (): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
@@ -331,7 +287,6 @@ export function archiveOf(
 
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(archiveUnit(cityDid));
-  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
   void ctx.city.refresh().catch(() => undefined);
 
   const archive = derive([slice, slice.status, ctx.city.source, fileExtras], (data, status, view, extras): Archive => {
@@ -385,8 +340,6 @@ export function archiveOf(
   const triggerSync = (): void => void syncFiles().catch(() => undefined);
   const stopRecords = slice.subscribe(triggerSync);
   ctx.effect(() => stopRecords, "archive.world");
-  // A file reaching the city's host takes its block's unsent mark away.
-  // Only those: a transcript this reading fetched, or another app's file, changes nothing that is drawn.
   ctx.effect(
     () =>
       files.watch((cid) => {
@@ -397,7 +350,6 @@ export function archiveOf(
   void localReady(slice).then(triggerSync, () => undefined);
   void readPref().catch(() => undefined);
 
-  // ---------- reading ----------
   const currentWorld = (): World => {
     archive.getSnapshot();
     return world;
@@ -422,8 +374,6 @@ export function archiveOf(
     return resident(who) || c.ev?.host === who || !!c.ev?.hosts?.includes(who) || !!c.ev?.going.has(who) || !!c.ev?.here.has(who);
   };
 
-  // ---------- writing ----------
-  /** Places a block (or a channel) into a channel, unless it is there already from its author writing it for an event. */
   const place = async (c: ArcChan, targetRef: string, off = false): Promise<void> => {
     const key = `${idOf(c.ref).slice(0, 24)}${idOf(targetRef).slice(0, 24)}`;
     await Connects.put(ctx.store, { key, to: to(), body: clean({ chan: c.ref, to: targetRef, off: off ? true : undefined }) });
@@ -446,7 +396,6 @@ export function archiveOf(
   const model: ArchiveModel = {
     sources: { archive, pref },
 
-    // A write to this device's own data (ctx.data), not a record of the city's: it is done offline as well.
     async setPref(key, value) {
       const was = pref.getSnapshot();
       const asked = key === "space" ? value : was.space;
@@ -543,7 +492,6 @@ export function archiveOf(
         });
       }
       const ref = `${me()}~${key}`;
-      // Into an event it went with the item (its `event`); a topic or a set takes an arc/connect.
       if (!event) await place(c, ref);
       await load();
       return idOf(ref);
@@ -617,7 +565,6 @@ export function archiveOf(
       const b = blockOf(id);
       if (!markable(world, b, me(), what)) throw new Error(NO.mark);
       if (what === "drop" && b.by === me()) {
-        // Its author deletes it: the record goes, from this device and from the city.
         const [item] = (await Materials.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
         if (item) await Materials.remove(ctx.store, { key: item.key, to: to() });
         else {

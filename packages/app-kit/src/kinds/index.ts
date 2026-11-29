@@ -1,5 +1,3 @@
-// Shared city record schemas and pure synchronous fold helpers (`@pol/app-kit/kinds`).
-
 export * from "./archive.ts";
 export * from "./events.ts";
 export * from "./materials.ts";

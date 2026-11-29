@@ -1,7 +1,3 @@
-/* pol: VALD ForceDecks测试记录（`/health/fd`）。默认看最近一次上 ForceDecks，上面写这次跳了几下，下面是最好的一跳的各项指标；
-   跳了不止一下时可以点开看每一跳。最好的一跳和上一次（同一种测试）最好的一跳比，写箭头和差值，不分好坏；同一种测试满 3 次，
-   关键指标下面画走势（每次一个点，本次实心）。右上角「历史」列出每一次。分组和比较在 fd-model.ts。 */
-
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
@@ -20,7 +16,6 @@ const clock = (ms: number) => fmt.dateTime(ms, { timeStyle: "short" });
 const testLabel = (test: string) => (test === "cmj" ? t("反向纵跳（CMJ）") : test.toUpperCase());
 const show = (v: number) => fmt.number(v, digits(v));
 
-/** The figure a jump is told apart by in lists: the test's key figure with its unit */
 function keyText(s: FdSession, k: number): string {
   const code = KEY[s.test];
   const tr = s.trials[k];
@@ -32,7 +27,6 @@ function keyText(s: FdSession, k: number): string {
 
 function Delta({ d, unit }: { d: number | null; unit: string }) {
   if (d === null) return null;
-  /* what shows as 0 at the shown digits isn't a change */
   if (/^[0.,\s]*$/.test(show(Math.abs(d)))) return null;
   const signed = fmt.number(d, { ...digits(d), signDisplay: "exceptZero" });
   return (
@@ -88,7 +82,6 @@ function Trend({ sessions, i, code }: { sessions: readonly FdSession[]; i: numbe
 
 export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | null; back: () => void }) {
   const [i, setI] = useState(0);
-  /* which jump of the session is shown; null is the best one */
   const [jump, setJump] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
   const list = sessions ?? [];

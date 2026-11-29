@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 「服务」's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the model is provided, puts the section into hall.section once 设置
-// has declared it (here a stand-in for 设置's frame, which draws the place in
-// the side list and as the section shown, and for the city's session scope,
-// which every page has: ui-city's, here bound to no city), says what an action throws in the
-// person's words (here English), and stops, its section with it, when the
-// model goes.
 
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
@@ -38,10 +30,6 @@ const TABLE: Services = {
 
 type Owner = { readonly section: string; readonly place: string; readonly sub?: string; readonly home: string };
 
-/**
- * The registry as this test meets the place 设置 leaves: 设置's frame stands in at the root and declares hall.section
- * (its type is 设置's, not in dsh's SlotMap yet), and the section's entries are read back.
- */
 interface Frame {
   register(
     options: { readonly name: "root"; readonly children: { readonly "hall.section": { readonly kind: "list"; readonly scope: "root" } } },
@@ -52,13 +40,10 @@ interface Frame {
   installScope(scope: "session", adapter: { readonly current: Still; readonly bindingSource: () => Still }): () => void;
 }
 
-/** A source that never changes. */
 type Still = { getSnapshot(): unknown; subscribe(listener: () => void): () => void };
-/** dsh's session scope with no city bound, as ui-city has it on a page that shows none. */
 const NO_CITY = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: { cityId: undefined } });
 const UNBOUND: Still = { getSnapshot: () => NO_CITY, subscribe: () => () => {} };
 
-/** 设置's frame as it draws the place: the side list's row, and the section shown (服务). */
 const stand = {
   name: "hall-frame",
   inject: ["slots"],
@@ -81,7 +66,6 @@ test("the plugin comes up with the model, draws the section in hall.section, say
   await root.plugin(renderer);
   await root.plugin(locale);
   await root.plugin(stand);
-  // The plugin is there before the model: it waits for it.
   await root.plugin(client);
   const slots = root.slots as unknown as Frame;
   expect(slots.entriesOfSlot("hall.section")).toEqual([]);
@@ -106,10 +90,8 @@ test("the plugin comes up with the model, draws the section in hall.section, say
   const unmount = root.uiRenderer.mount(box);
   await vi.waitFor(() => expect(box.querySelector("nav a.hl-item .grow")?.textContent).toBe("Services"), { timeout: 5000 });
   expect(box.querySelector("nav a.hl-item")?.classList.contains("on")).toBe(true);
-  // The city's host is called by the city's name, with no redundant dropdown when only one source exists.
   expect(box.querySelector("main .sv-source")?.textContent).toBe("zutest");
   expect(box.querySelector("main .sv-pick")).toBeNull();
-  // What an action throws reaches the section in the person's words; choose and deleteKey wire through the face.
   const face = slots.entriesOfSlot("hall.section")[0]?.inject?.() as ServicesFace;
   await face.choose("ai", "city");
   expect(chosen).toEqual(["ai city"]);

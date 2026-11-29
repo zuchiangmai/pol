@@ -1,15 +1,3 @@
-// The operated city's DID document in the did:zu directory, kept as the
-// operator's config says (zumind 0117, 0157): the service named `pol` of type
-// `city` gives the address of the city's host, and `zu://<handle>` in
-// alsoKnownAs gives the city's handle, which a page confirms both ways
-// (specs/map.md). The genesis carries both (plugins/cities.ts); after that the
-// host reads the city's latest operation on every start and, when it says
-// otherwise than the config, signs one update with the city's rotation key, so
-// a city that moves to another host or domain is found there.
-//
-// Only what the config gives is compared: without an endpoint the `pol` entry
-// is left as the directory has it, and without a handle the zu:// handles are.
-
 import {
   type AuditEntry,
   checkLog,
@@ -20,18 +8,13 @@ import {
   updateOperation,
 } from "@pol/zu";
 
-/** What the operator's config says the city's DID document holds. */
-export interface CityDocumentWish {
-  /** The origin of the city's host, for the `pol` entry. */
+interface CityDocumentWish {
   readonly endpoint: string | undefined;
-  /** The city's handle, lowercase, for `zu://<handle>`. */
   readonly handle: string | undefined;
 }
 
-/** What an update changes. */
-export type DocumentChanges = Partial<Pick<PlcOperation, "alsoKnownAs" | "services">>;
+type DocumentChanges = Partial<Pick<PlcOperation, "alsoKnownAs" | "services">>;
 
-/** How long one request to the directory may take. */
 const DIRECTORY_TIMEOUT_MS = 10_000;
 
 /** The directory could not answer now (unreachable, too slow, 5xx, or not JSON): worth asking again later. */
@@ -39,8 +22,7 @@ export class DirectoryBusy extends Error {
   override name = "DirectoryBusy";
 }
 
-/** The directory's answer stands: no use asking again until the config or the directory changes. */
-export class DocumentRefused extends Error {
+class DocumentRefused extends Error {
   override name = "DocumentRefused";
 }
 
@@ -53,13 +35,11 @@ export function documentChanges(op: PlcOperation, wish: CityDocumentWish): Docum
   if (wish.handle !== undefined) {
     const want = `zu://${wish.handle}`;
     const zu = op.alsoKnownAs.filter((aka) => aka.startsWith("zu://"));
-    // The config's handle is the city's only zu:// handle; other names (at:// and the like) stay, after it.
     if (zu.length !== 1 || zu[0] !== want) changes.alsoKnownAs = [want, ...op.alsoKnownAs.filter((aka) => !aka.startsWith("zu://"))];
   }
   return Object.keys(changes).length > 0 ? changes : undefined;
 }
 
-/** fetch with the directory's time limit, ended early when `stop` is aborted. */
 function limited(stop: AbortSignal, seen?: { status: number }): typeof fetch {
   return async (input, init) => {
     const signal = AbortSignal.any([stop, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
@@ -74,8 +54,7 @@ function limited(stop: AbortSignal, seen?: { status: number }): typeof fetch {
   };
 }
 
-/** The city's latest valid operation, from its audit log, whose signatures and links are checked first (checkLog). */
-export async function latestOperation(directory: string, did: string, stop: AbortSignal): Promise<PlcOperation> {
+async function latestOperation(directory: string, did: string, stop: AbortSignal): Promise<PlcOperation> {
   const url = `${directory.replace(/\/$/, "")}/${did}/log/audit`;
   const res = await limited(stop)(url, { headers: { accept: "application/json" }, redirect: "error" });
   if (res.status >= 500) throw new DirectoryBusy(`${res.status} from ${url}`);

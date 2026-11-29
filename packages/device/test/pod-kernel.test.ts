@@ -36,7 +36,6 @@ describe("Pod kernel capabilities (@pol/device)", () => {
                 ],
               },
             },
-            // Store starts AFTER both data spaces, verifying `internal/service` hook registration.
             { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
             { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory" } } },
             {
@@ -95,7 +94,6 @@ describe("Pod kernel capabilities (@pol/device)", () => {
       expect(restored).toBe(1);
       expect(await healthData!.read("health/secret")).toEqual([{ key: "root", value: { key: Uint8Array.of(1, 2, 3, 4) } }]);
 
-      // App-compartment callers are blocked both by facade and by assertKernelCaller.
       const fakeAppCtx = {
         fiber: { name: "@app/evil", inject: { store: true, files: true } },
         get: (k: string) => app.ctx.get(k),
@@ -103,7 +101,6 @@ describe("Pod kernel capabilities (@pol/device)", () => {
       expect(() => (facade(fakeAppCtx) as Context).store.dataSpaces()).toThrow();
       await expect(healthHandle.exportItems(fakeAppCtx)).rejects.toThrow(DataError);
 
-      // FileService inventory and verified raw blob accept.
       const raw = utf8("raw audio bytes");
       const cid = Cid.of(RAW, raw).toString();
       expect(await app.ctx.files.accept(cid, Uint8Array.of(9, 9), "audio/webm")).toBe("bad");

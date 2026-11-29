@@ -1,6 +1,3 @@
-// Browser abilities `@pol-market/podcast`'s interface plugin hands to its
-// components as actions: reading picked files, and saving a file to the device.
-
 export async function readFileBytes(file: File): Promise<{ readonly bytes: Uint8Array; readonly mime: string; readonly name: string }> {
   return { bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type || "application/octet-stream", name: file.name };
 }

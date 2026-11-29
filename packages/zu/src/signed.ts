@@ -1,7 +1,3 @@
-// "Signing Data" in specs/cryptography.md: everything signed with a Zu
-// signing key is a map with `$type` and `v`, encoded in DRISL without its
-// `sig` field, signed as it is, with the 64 signature bytes put back as `sig`.
-
 import { encode, type Value, type ValueMap } from "./drisl.ts";
 import { fromMultikey, type Signer, verify } from "./ed25519.ts";
 

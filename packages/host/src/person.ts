@@ -93,7 +93,6 @@ export interface StoreRoom {
   added(store: PersonStore, cid: Cid, bytes: Uint8Array, header: Header, seq: number): void;
 }
 
-/** The blob references in a stored body. A body that is not DRISL (ciphertext, say) has none the host can read. */
 function blobRefsOf(bytes: Uint8Array): BlobRef[] {
   try {
     return findBlobRefs(decode(bytes));

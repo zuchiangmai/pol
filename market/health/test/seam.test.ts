@@ -1,8 +1,3 @@
-// What V0.2's kernel gave health, made in pol from the app's api: the box
-// over the health space's secret, the scratch in the health space, a database
-// key for a database made under V0.3, and a V0.2 database found on this origin
-// and opened with what V0.2 left here. Every value is invented.
-
 import { signerOf } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
@@ -16,22 +11,16 @@ import type { HealthModel } from "../src/model.ts";
 const ME = "did:zu:test-person";
 const FORMER_ID = "ab".repeat(32);
 const OTHER_ID = "cd".repeat(32);
-/** A database key nobody uses: a0 a1 … af twice. */
 const K = "a0a1a2a3a4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
-// Sealed by V0.2's own lib/box.js (sibian-os) with the key it derives for "app:health":
-/** …from a version 2 keyring entry whose root is 32 bytes of 5. */
 const SEALED_V2 =
   "dHNh9Xkh3SmXPaBP.wAWTD-eL8UbfHN9z6C2uVcksKPtSHsM_Vvfo7RJvjaxzR_wGib7OpEg3Y_QUrVLvwoLOXIyNdYQl3V2TE45EgyVQPx5SjzNG_-uLU8MoeOtUeY7jwzpudQ";
-/** …from a version 1 entry whose recovery seed is 32 bytes of 6 (keyroot.js rootOf gives the root below). */
 const SEALED_V1 =
   "1ShIWQofvS3MkXoc.LX-LoR5Tbx7nfRw1XPPhJtpwwPwy2oofDXgh97VDL5wIAYkN7rZe63v7UpH3CBSwGGqzqNOVUU3AbmG_9iAD7d0AugwdLlm9iveu7FpU2ZRQqYcmYePWbQ";
 const ROOT_V1 = "84f828d89213be51bb64df02482d247dddddfa31d6c6ab9754f531d61489cf2b";
-/** A profile V0.2 sealed under the version 2 entry: { birth: "1900-01" }. */
 const PROFILE_V2 = "SRN-wi63SPzHIi5J.0AyLX1hTPksr9f74jPs_GP3Fy5LpmNSjhVUczRsaIiNlS2k";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
-/** The app's model as far as the page's wiring uses it, kept in memory. */
 function standInApi() {
   const kept = new Map<string, string>();
   let secretMade = 0;
@@ -57,7 +46,6 @@ function standInApi() {
   return { api, kept, took, made: () => secretMade };
 }
 
-/** A database worker that answers ready at once, and says what it was opened with. */
 function fakeWorker(inits: { uid: string; hexkey: string }[]): () => WorkerLike {
   return () => {
     const w: WorkerLike = {
@@ -84,7 +72,6 @@ describe("the box over the health space's secret", () => {
     expect(await box.open(sealed)).toEqual({ note: "an invented value" });
     const bytes = new TextEncoder().encode("not a real file");
     const file = await box.sealFile(bytes);
-    // Sealed by content: the same bytes seal the same way.
     expect(hex(await box.sealFile(bytes))).toBe(hex(file));
     expect(new TextDecoder().decode(await box.openFile(file))).toBe("not a real file");
     expect(made()).toBe(1);
@@ -123,20 +110,17 @@ describe("a database made under V0.3", () => {
     const [first] = inits;
     expect(first?.uid).toBe(ME);
     expect(first?.hexkey).toMatch(/^[0-9a-f]{64}$/);
-    // Only the sealed key is kept, never the key itself.
     const stored = kept.get("dbkey") ?? "";
     expect(stored).not.toContain(first?.hexkey ?? "?");
     expect(await box.open(JSON.parse(stored))).toEqual({ k: first?.hexkey });
     db.close();
 
-    // Opened again: the same key, and no longer the first time.
     const db2 = createDbClient({ os, spawn: fakeWorker(inits), storage: {}, hold: () => () => {} });
     expect(await db2.open()).toEqual({ state: "ready", first: false });
     expect(inits[1]).toEqual(first);
   });
 });
 
-/** The health backend as the key store sees it: each request is noted; a POST answers `answer`. */
 function backend(
   answer: (path: string, sent: Record<string, unknown>) => { status: number; body: unknown } = () => ({ status: 200, body: {} }),
 ) {
@@ -157,7 +141,6 @@ function backend(
   };
 }
 
-/** Health's account over the stand-in api, as deps.ts makes it: one partition per pol identity. */
 function accountOn(api: ReturnType<typeof standInApi>["api"]) {
   const scratch = partitioned(spaceScratch(api.scratch), `p:${ME}`);
   const account = createAccount({ scratch, box: boxOf(api.secret) });
@@ -183,11 +166,9 @@ describe("the key for results", () => {
     expect(Buffer.from(decoded?.pk ?? []).toString("base64url")).toBe(a.pk);
     expect(await keys.registeredPk()).toBe(a.pk);
     expect((await keys.secret())?.length).toBe(32);
-    // The AMK is kept sealed with the health box, under this identity's partition; nothing else of the account is kept.
     expect([...kept.keys()].filter((k) => k.endsWith(":amk"))).toEqual([`p:${ME}:amk`]);
     expect(String(kept.get(`p:${ME}:amk`))).not.toContain('"amk"');
     expect(await keys.register()).toEqual({ ok: true, pk: a.pk });
-    // Registered with the backend as a JWS of typ health-key, signed by the account, carrying the key and the audience.
     expect(server.sent[0]?.path).toBe("/h/1/key");
     const jws = String(server.sent[0]?.body.jws);
     expect(signerOf(jws)).toBe(uid);
@@ -251,7 +232,6 @@ describe("why the database didn't open", () => {
 });
 
 describe("the database key on first use", () => {
-  /** One Web Lock manager for the tabs of an origin: one holder per name at a time, the rest wait in turn */
   function oneLockManager() {
     const tails = new Map<string, Promise<unknown>>();
     return {
@@ -269,7 +249,6 @@ describe("the database key on first use", () => {
   it("is made once when two tabs open at the same moment: both get the same key", async () => {
     const { getDbKey } = await import("../src/client/db/key.ts");
     const { api } = standInApi();
-    /* the scratch is slow, as IndexedDB is: both tabs read before either writes */
     const slow = {
       get: async (k: string) => {
         await new Promise((r) => setTimeout(r, 5));

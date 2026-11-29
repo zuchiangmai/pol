@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// pol: the ForceDecks test record page (fd-report.tsx): the latest time on the plates with its best jump, each jump
-// on its own, the change from the time before, the history list, and the home page's row. Every value is invented.
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -54,13 +51,11 @@ test("shows the latest time's best jump, its change from the time before's best,
   expect(box.textContent).toContain("3 跳");
   expect(box.textContent).toContain("下面是这次最好的一跳（第 2 跳）");
   expect(value(box, "跳跃高度（冲量-动量法）")).toContain("23.3");
-  /* 23.25 against 20.5, the time before's best */
   expect(value(box, "跳跃高度（冲量-动量法）")).toContain("较上次");
   expect(box.querySelector(".h-fd-vals .h-sec-trend")).not.toBeNull();
   press(box, "第 3 跳");
   expect(box.textContent).toContain("下面是第 3 跳");
   expect(value(box, "跳跃高度（冲量-动量法）")).toContain("21");
-  /* another jump than the best: no comparison, no trend */
   expect(value(box, "跳跃高度（冲量-动量法）")).not.toContain("较上次");
   expect(box.querySelector(".h-sec-trend")).toBeNull();
 });

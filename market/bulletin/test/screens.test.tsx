@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 布告栏's page draws each screen as kept in screens/, under the made-up data
-// in screens/data.ts given as sources: a change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

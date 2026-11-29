@@ -1,16 +1,3 @@
-// What V0.2 kept, as one set: every verified record once, with the tags it
-// was kept under; and which of them V0.2 did not give to everyone.
-//
-// V0.2 kept each tag in KEEP/<tag>.jsonl, one record per line (server/state.py
-// `save`). The same record can be kept under several tags, and a version 3
-// record can carry different witness receipts in each copy: the copy kept is
-// the one whose text sorts first, so the same files always give the same choice.
-//
-// V0.3 has no records that are not public (zumind 0029), so what V0.2 did not
-// give to everyone stays out of the archive. `withheld` follows V0.2's
-// server/arcprivate.py and server/hold.py, and leans to withholding where the
-// rules there depend on things this package does not work out.
-
 import type { ItemVerdict } from "./records.ts";
 import { isId, read, type Signed, type Verdict } from "./v02.ts";
 
@@ -65,7 +52,6 @@ export async function collectSliced(lines: Iterable<Line>, sliceMs = 50): Promis
 function collector(): { add(line: Line): void; done(): Corpus } {
   const found = new Map<string, { best: Signed; tags: Set<string> }>();
   const refused: Refused[] = [];
-  // V0.2 kept a record on each tag it was posted to: the same line, verified once.
   const verdicts = new Map<string, ReturnType<typeof read>>();
   const add = ({ tag, raw }: Line): void => {
     const text = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
@@ -116,8 +102,6 @@ export const linkOf = (r: Kept, i: number): string | undefined => {
   return isId(x) ? x : undefined;
 };
 
-// ----------------------------------------------------------- withholding
-
 /**
  * Why V0.2 did not give a record to everyone, or might not have:
  * "undecided" is an archive item someone other than its author marked to
@@ -125,7 +109,6 @@ export const linkOf = (r: Kept, i: number): string | undefined => {
  */
 export type Withheld = "self" | "held" | "private" | "dropped" | "undecided";
 
-/** Kinds kept for their author alone, sealed or only on the author's own tag. */
 const SELF_TYPES: ReadonlySet<string> = new Set([
   "id/sealed",
   "id/index",
@@ -140,12 +123,7 @@ const SELF_TYPES: ReadonlySet<string> = new Set([
   "os/grant",
   "os/revoke",
 ]);
-/**
- * Kept on the author's own tag, but public all the same: V0.2 answered anyone
- * who asked which name a person holds (/hub/_name, the /@name address).
- */
 const SHOWN_FROM_SELF: ReadonlySet<string> = new Set(["id/handle"]);
-/** Kinds V0.2 never held back, whatever their body says (server/hold.py CORE). */
 const CORE = ["ev/", "polis/", "id/", "os/"];
 
 /**
@@ -173,11 +151,8 @@ export function withheld(
     else if (!CORE.some((c) => type.startsWith(c)) && bodyOf(r).hold !== undefined) out.set(r.id, "held");
   }
 
-  // An archive item is not public while its author's latest mine/open mark says mine, or its body says private
-  // and no mark followed; once dropped, by its author or a coordinator, it is gone.
   const hidden = new Map<string, Withheld>();
   const marks = ofType(corpus, "arc/mark");
-  // What V0.2 deleted and still kept a record of (KEEP/dropped.jsonl): gone, however it came back.
   for (const id of dropped) if (corpus.records.has(id)) hidden.set(id, "dropped");
   for (const [id, block] of blocks) {
     if (hidden.has(id)) continue;

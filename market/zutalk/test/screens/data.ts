@@ -1,5 +1,3 @@
-// Deterministic fixture data for ZuTalk's HTML screen snapshots.
-
 import type { ZutalkCity, ZutalkGrant } from "../../src/model.ts";
 
 export const FROM = Date.UTC(2026, 10, 18);

@@ -1,10 +1,3 @@
-// 设置's model on a device with no host: what the device keeps, counted, and
-// counted again as records change, reading this device alone; the person's
-// newest signed records, named by the app that signs each; the person's
-// space, asked for only when 数据 asks; reading again from the city's host,
-// which says so when there is none; and the page's cities, with their dot,
-// leaving one and taking one off the list.
-
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import PodService, { parsePodArchive } from "@pol/pod";
 import { bodyCid, fromHex, type RecordInput, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
@@ -13,7 +6,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as hall from "../src/index.ts";
 import type { Hall, HallModel } from "../src/model.ts";
 
-// RFC 8032 test keys: public, never for real data.
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -64,7 +56,6 @@ test("数据 is not known until the records are counted once: the page says noth
   const gate = new Promise<void>((resolve) => {
     open = resolve;
   });
-  // A store that is slow to answer, as one with thousands of records is on a cold start.
   ctx.provide("store");
   ctx.set("store", {
     query: async () => {
@@ -113,7 +104,6 @@ test("the space is asked for only when 数据 asks, and is unknown without the c
   const { ctx, model } = await device();
   await vi.waitFor(() => expect(now(model).settled).toBe(true));
   const mine = vi.fn(async () => ({ used: 88_000, quota: 200_000_000 }));
-  // Without the garden, asking says nothing.
   await model.readSpace();
   expect(now(model).space).toBeUndefined();
   ctx.provide("garden");
@@ -133,10 +123,8 @@ test("最近签过的 names the app on this device that signs each kind; one tha
     list: () => [
       { title: "回声", publisher: "pol", name: "echo", grants: { keys: { types: ["echo/plan", "arc/item"] } } },
       { title: "档案馆", publisher: "pol", name: "archive", grants: { keys: { types: ["arc/item", "arc/file", "arc/hide"] } } },
-      // A resident's app: its title is as they wrote it, with no short name to say it by.
       { title: "备忘录", publisher: "did:zu:someone", name: "memo", grants: { keys: { types: ["memo/note"] } } },
     ],
-    // The upgrade signs many kinds and has no page: it names none.
     shipped: () => [
       { id: "upgrade", title: "升级", home: undefined, grants: { keys: { types: ["note/text"] } } },
       { id: "app-passport", title: "护照", home: "/passport", grants: { keys: { types: ["city/role"] } } },
@@ -174,7 +162,6 @@ test("从城的服务器找回 asks the sync for the person's own records and co
     },
   });
   expect(await model.recover()).toEqual({ before: 0, after: 1 });
-  // The store asks too, for each query it answers (with no set to read): those are left out here.
   expect(asked.filter((a) => JSON.stringify(a) !== '["want",{"all":true}]')).toEqual([["want", { by: ALICE }], ["now"]]);
 });
 
@@ -198,7 +185,6 @@ test("counting again as records change asks the city's host nothing", async () =
 test("城 lists the page's cities with how much of each this device holds; their dot, taking one off, leaving one", async () => {
   const ctx = new Context();
   devices.push(ctx);
-  // A store that holds one record of the person's, written to a city the page keeps.
   ctx.provide("store");
   ctx.set("store", {
     query: async () => [{ header: { by: ALICE, type: "note/text", key: "a", at: T, to: "did:zu:there" }, body: undefined }],
@@ -243,7 +229,6 @@ test("城 lists the page's cities with how much of each this device holds; their
       lastCoordinator: false,
     },
   ]);
-  // The page's places changed: the list is read again, the records are not counted again.
   const before = now(model);
   kept[2] = { ...(kept[2] as (typeof kept)[number]), quiet: false };
   ctx.emit("places/changed");
@@ -253,7 +238,6 @@ test("城 lists the page's cities with how much of each this device holds; their
   await model.quiet("did:zu:there", true);
   expect(await model.forgetCity("did:zu:visited00")).toBe(true);
   expect(await model.forgetCity("did:zu:here")).toBe(false);
-  // Leaving is the passport's to sign; with no passport here it cannot be done.
   await expect(model.leave("did:zu:there")).rejects.toThrow("无法连接到本城");
   const left: string[] = [];
   ctx.provide("passport");
@@ -267,7 +251,6 @@ test("with no network at all the model comes up and counts what is here; unloade
   const ctx = new Context();
   devices.push(ctx);
   ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === alice.pub);
-  // Every way out to a host fails, as a browser with no network fails it.
   ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   await ctx.plugin(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
@@ -291,7 +274,6 @@ test("a closed city: how long the person lived there, its export holds its recor
   const seaside = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
   const keys: Record<string, string> = { [ALICE]: alice.pub, [BOB]: bob.pub, [SEASIDE]: seaside.pub };
   ctx.on("store/is-key", async (by, pub) => keys[by] === pub);
-  // No network at all: everything here is read from this device.
   ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   await ctx.plugin(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
@@ -307,7 +289,6 @@ test("a closed city: how long the person lived there, its export holds its recor
     get: (did: string) => (did === SEASIDE ? { did, closed: CLOSED_AT } : { did }),
     cityOf: () => undefined,
   } as never);
-  // The person became a resident on T + 10 days and never left: the stay ends on the day it closed.
   ctx.provide("passport");
   ctx.set("passport", { stay: async (did: string) => (did === SEASIDE ? { from: T + 10 * 86_400_000 } : undefined) } as never);
   await ctx.plugin(hall);
@@ -324,7 +305,6 @@ test("a closed city: how long the person lived there, its export holds its recor
   const archive = parsePodArchive(new Uint8Array(chunks.flatMap((c) => [...c])));
   expect(archive.records.map((r) => r.header.key).sort()).toEqual(["a1", "b1", "card"]);
 
-  // An open city has no such page: neither is done for it.
   await expect(model.exportCity(OPEN)).rejects.toThrow("只有已关闭的城可以这样做。");
   await expect(model.removeCity(OPEN)).rejects.toThrow("只有已关闭的城可以这样做。");
 

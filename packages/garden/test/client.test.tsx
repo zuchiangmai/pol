@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// garden's interface plugin (client/index.ts) on dsh's registry: a
-// resident's page at /@name is its own, address and all. With no app that
-// reads residents' pages it says there is no garden to find, under the way
-// back to the city; an app's reader in the place it leaves (garden.reader) is
-// drawn instead, given the name and the page within the site; the page, its
-// address and its place go with the plugin.
 
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -29,7 +22,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A reader as 花园's is: it says whose page and which page it was given. */
 function Reader({ sub }: { readonly sub: string }): ReactNode {
   return createElement("p", { className: "test-reader" }, `读 ${sub}`);
 }
@@ -46,22 +38,17 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
   const missing = { key: MISSING_PAGE, sub: "" };
   const { box } = frame;
 
-  // The page's own wait for a reader runs on a clock this test moves.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   layout.go("/@Ada");
   expect(layout.entriesAt(layout.panelInfo.getSnapshot())).toEqual([{ key: "garden.person", sub: "Ada" }, missing]);
   expect(layout.titleOf(layout.panelInfo.getSnapshot())).toBe("@Ada");
-  // A reader may still come up: the page shows a silent stationery skeleton, and
-  // nothing of the city's is around it.
   await vi.waitFor(() => expect(box.querySelector(".ui-skel.ui-skel-reader")).not.toBeNull());
   expect(box.querySelector("a.back")).toBeNull();
-  // None came in time: there is no garden to find, for the name as it is written lower-case.
   act(() => void vi.advanceTimersByTime(15_000));
   vi.useRealTimers();
   await vi.waitFor(() => expect(box.querySelector(".kit")?.textContent).toContain("未找到花园"));
   expect(box.querySelector(".kit")?.textContent).toContain("@ada");
 
-  // An app's reader in the place the page leaves: it draws the page, given the name and the page within the site.
   const reader = root.plugin({
     name: "test.reader",
     inject: ["slots"],
@@ -75,11 +62,9 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
   layout.go("/@Ada/%E7%95%AA%E8%8C%84");
   await vi.waitFor(() => expect(box.querySelector(".test-reader")?.textContent).toBe("读 Ada/番茄"));
 
-  // The reader goes: the line again.
   await reader.dispose();
   await vi.waitFor(() => expect(box.querySelector(".kit")?.textContent).toContain("未找到花园"));
 
-  // The plugin goes: its page, its address and its place with it.
   await plugin.dispose();
   expect(layout.entriesAt(layout.panelInfo.getSnapshot())).toEqual([missing]);
   expect(layout.pages().some((p) => p.key === "garden.person")).toBe(false);

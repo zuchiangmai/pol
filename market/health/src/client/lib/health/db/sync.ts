@@ -1,11 +1,3 @@
-/* pol: the sync core (the health repo's docs/lan-sync.md §6), ported rule for rule from the desktop app's
-   health-core/src/sync.rs: a device's inventory, the per-import fingerprints, the digest, the wire form with a
-   bounded parser, and what one side wants from the other. Pure data: no network, no clock.
-
-   Every value is written so Rust and JS agree byte for byte: integers in decimal (read from SQL as text, since
-   they may pass 2^53), reals as the 16 hex digits of their IEEE-754 bits, text as `<UTF-8 byte length>:<text>`,
-   null as `n`. Lines sort by UTF-8 bytes, never by UTF-16 code units. */
-
 import { sha256 } from "@noble/hashes/sha2.js";
 import { BIRTH, ETHNICITIES } from "../profile-values.ts";
 import type { Db } from "./engine.ts";
@@ -22,7 +14,6 @@ export function utf8Cmp(a: string, b: string): number {
     let x = a.charCodeAt(i);
     let y = b.charCodeAt(i);
     if (x === y) continue;
-    /* surrogates (U+D800–DFFF, code points above U+FFFF) sort after U+E000–FFFF in UTF-8 */
     x += x >= 0xd800 && x <= 0xdfff ? 0x2000 : x >= 0xe000 ? -0x800 : 0;
     y += y >= 0xd800 && y <= 0xdfff ? 0x2000 : y >= 0xe000 ? -0x800 : 0;
     return x - y;
@@ -44,19 +35,16 @@ const utf8Len = (s: string): number => {
   return n;
 };
 
-/** `<byte length>:<text>` */
-export const text = (s: string): string => `${utf8Len(s)}:${s}`;
+const text = (s: string): string => `${utf8Len(s)}:${s}`;
 const optText = (s: string | null): string => (s === null ? "n" : text(s));
 const optInt = (s: string | null): string => (s === null ? "n" : s);
 
 const bits = new DataView(new ArrayBuffer(8));
-/** `<typeof> <value>`, typeof as SQLite names it. An integer arrives as its decimal text (CAST in the query) */
-export function typed(type: string, v: unknown): string {
+function typed(type: string, v: unknown): string {
   switch (type) {
     case "integer":
       return `integer ${String(v)}`;
     case "real": {
-      /* -0.0 and 0.0 are equal to SQLite: one encoding (merge-fixes R12) */
       const r = Number(v);
       bits.setFloat64(0, r === 0 ? 0 : r);
       return `real ${bits.getBigUint64(0).toString(16).padStart(16, "0")}`;
@@ -76,7 +64,6 @@ const hex = (b: Uint8Array): string => {
   return s;
 };
 
-/** Sum modulo 2^256 of SHA-256 digests (big-endian): order-free, so rows need no sort */
 function add256(acc: Uint8Array, h: Uint8Array): void {
   let carry = 0;
   for (let i = 31; i >= 0; i--) {
@@ -86,11 +73,9 @@ function add256(acc: Uint8Array, h: Uint8Array): void {
   }
 }
 
-/** Rows read per query while scanning a table: the whole table never sits in memory */
 const PAGE = 20_000;
 
-/** Fingerprints of every done import, from one scan of each table (§6.2): import id → `<rows>:<sum>` */
-export function fingerprints(db: Db): Map<number, string> {
+function fingerprints(db: Db): Map<number, string> {
   const acc = new Map<number, { n: number; h: Uint8Array }>();
   const add = (id: number, row: string) => {
     let e = acc.get(id);
@@ -115,7 +100,6 @@ export function fingerprints(db: Db): Map<number, string> {
     v: unknown;
     detail: string | null;
   };
-  /* keyset pages over the primary key (metric_id, start_ms, source_id) */
   const cols = `o.metric_id AS m, CAST(o.start_ms AS TEXT) AS k, o.source_id AS s, o.import_id, m.code, s.connector, s.external_id,
        CAST(o.end_ms AS TEXT) AS end_ms, CAST(o.tz_min AS TEXT) AS tz, typeof(o.value) AS t,
        CASE typeof(o.value) WHEN 'integer' THEN CAST(o.value AS TEXT) ELSE o.value END AS v, o.detail
@@ -148,10 +132,9 @@ export function fingerprints(db: Db): Map<number, string> {
   return new Map([...acc].map(([id, { n, h }]) => [id, `${n}:${hex(h)}`]));
 }
 
-export interface ImportLine {
+interface ImportLine {
   status: "done" | "review" | "erased";
   blob: string | null;
-  /** `<rows>:<sum of row hashes>` for done imports, else null (`-`) */
   fp: string | null;
 }
 
@@ -168,7 +151,7 @@ export interface Inventory {
   running: Set<string>;
 }
 
-export const emptyInventory = (): Inventory => ({
+const emptyInventory = (): Inventory => ({
   imports: new Map(),
   corrections: [],
   settings: [],
@@ -190,7 +173,6 @@ export function inventory(db: Db, has: (sha: string) => boolean, settings: reado
   for (const r of db.all<{ id: number; uid: string; status: ImportLine["status"]; blob: string | null }>(
     "SELECT id, uid, status, blob FROM import WHERE status IN ('done', 'review', 'erased')",
   )) {
-    /* a done import that owns nothing now still has a fingerprint: zero rows */
     const fp = r.status === "done" ? (fps.get(Number(r.id)) ?? ZERO_FP) : null;
     if (r.blob !== null && r.status !== "erased" && !has(r.blob)) inv.lacks.add(r.blob);
     imports.push([r.uid, { status: r.status, blob: r.blob, fp }]);
@@ -198,7 +180,6 @@ export function inventory(db: Db, has: (sha: string) => boolean, settings: reado
   imports.sort((a, b) => utf8Cmp(a[0], b[0]));
   inv.imports = new Map(imports);
   for (const r of db.all<{ uid: string }>("SELECT uid FROM import WHERE status = 'running'")) inv.running.add(r.uid);
-  /* waveform pointers (agg 'none' values naming a file) */
   for (const r of db.all<{ value: string }>(
     "SELECT DISTINCT value FROM observation WHERE metric_id IN (SELECT id FROM metric WHERE agg = 'none') AND typeof(value) = 'text'",
   ))
@@ -252,7 +233,7 @@ export function wire(inv: Inventory): string {
 /** At most this many lines in an inventory from the other side (§6.5) */
 export const MAX_LINES = 500_000;
 
-export class InventoryError extends Error {
+class InventoryError extends Error {
   code: "bad_inventory" | "inventory_large";
   constructor(code: "bad_inventory" | "inventory_large", why: string) {
     super(`${code}: ${why}`);
@@ -272,7 +253,6 @@ const bytesCmp = (a: Uint8Array, b: Uint8Array): number => {
   return a.length - b.length;
 };
 
-/** A cursor over an inventory's bytes. Each read consumes one field and the single space before it (none before the line's tag) */
 class Cur {
   i = 0;
   readonly s: Uint8Array;
@@ -280,7 +260,6 @@ class Cur {
     this.s = s;
   }
 
-  /** The next space-free word; a leading space is consumed unless at the line start */
   word(): Uint8Array | null {
     const s = this.s;
     if (this.i > 0 && s[this.i - 1] !== NL) {
@@ -299,7 +278,6 @@ class Cur {
     return d.length > 0 && d.length <= 19 && d.every(isDigit);
   }
 
-  /** `<byte length>:<bytes>` */
   text(): boolean {
     const s = this.s;
     if (s[this.i] !== SP) return false;
@@ -341,10 +319,8 @@ class Cur {
     }
   }
 
-  /** `i <uid> <status> <blob or -> <fp or ->` */
   importLine(inv: Inventory): boolean {
     const uid = this.word();
-    /* merge-fixes P5: 1-64 bytes of printable ASCII */
     if (!uid || uid.length > 64 || !uid.every((b) => b >= 0x21 && b <= 0x7e)) return false;
     const status = this.word();
     const blob = this.word();
@@ -430,7 +406,6 @@ export function parseInventory(bytes: Uint8Array): Inventory {
     if (!ok || bytes[p.i] !== NL) throw bad("syntax");
     const line = bytes.subarray(start, p.i);
     p.i++;
-    /* sorted for the compares to mean anything; import lines are sorted by uid, which their bytes follow */
     if (last && bytesCmp(last, line) >= 0) throw bad("order");
     last = line;
     if (sec >= 2 && sec <= 4) {
@@ -455,15 +430,12 @@ export interface Want {
   blobs: string[];
 }
 
-export const wantIsEmpty = (w: Want): boolean => !w.imports.length && !w.corrections && !w.settings && !w.aliases && !w.blobs.length;
-
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i]);
 
 /** Compares this side's inventory with the other's. `skip` holds uids a negative cache keeps out (§6.4) */
 export function wants(local: Inventory, remote: Inventory, skip: (uid: string) => boolean = () => false): Want {
   const w: Want = { imports: [], corrections: false, settings: false, aliases: false, blobs: [] };
   for (const [uid, r] of remote.imports) {
-    /* being written here: its own writer finishes it (§6.4) */
     if (local.running.has(uid)) continue;
     const l = local.imports.get(uid);
     let want: boolean;
@@ -471,16 +443,13 @@ export function wants(local: Inventory, remote: Inventory, skip: (uid: string) =
     else if (r.status === "erased") want = l.status !== "erased";
     else if (l.status === "done" && r.status === "done") want = l.fp !== r.fp || l.blob !== r.blob;
     else if (l.status === "review" && r.status === "done") want = true;
-    /* the same review on both sides: only its file can differ (merge-fixes R6b) */ else if (l.status === "review" && r.status === "review")
-      want = l.blob !== r.blob;
+    else if (l.status === "review" && r.status === "review") want = l.blob !== r.blob;
     else want = false;
     if (want && !skip(uid)) w.imports.push(uid);
   }
   w.corrections = !sameLines(local.corrections, remote.corrections);
   w.settings = !sameLines(local.settings, remote.settings);
   w.aliases = !sameLines(local.aliases, remote.aliases);
-  /* a file missing here and not missing there; waveform pointers aren't listed, so the other side may simply not
-     reference it: it sends what it has, and the session's negative cache keeps the rest out (§6.4) */
   w.blobs = [...local.lacks].filter((b) => !remote.lacks.has(b));
   return w;
 }
@@ -516,8 +485,6 @@ export function settingLines(s: Settings): string[] {
   ];
 }
 
-// ---- synced settings kept outside the database (§8) -----------------------------------------------------------
-
 const SET_AT = /^(0|[1-9][0-9]{0,18})$/;
 const I64_MAX = (1n << 63n) - 1n;
 const PRINTABLE = /^[\x21-\x7e]*$/;
@@ -547,11 +514,9 @@ export function nextStamp(dbNext: bigint, here: Settings): bigint {
   return dbNext > top + 1n ? dbNext : top + 1n;
 }
 
-/** null: malformed; false: from more than MAX_SKEW_MS ahead (retried later); true: taken */
 function stampOk(s: Stamp, now: number): boolean | null {
   if (!SET_AT.test(s.set_at) || BigInt(s.set_at) > I64_MAX) return null;
   const at = BigInt(s.set_at);
-  /* unstamped (0, "") or a real stamp: set_by is a device id, printable ASCII */
   if (s.set_by.length > 64 || !PRINTABLE.test(s.set_by) || (at === 0n) !== (s.set_by === "")) return null;
   return at <= BigInt(Math.max(0, Math.floor(now)) + MAX_SKEW_MS) << HLC_SHIFT;
 }
@@ -663,9 +628,7 @@ export function applySettings(here: SettingsHere, incoming: Settings, now: numbe
   return { next, applied };
 }
 
-// ---- sync state (§9): per device, never synced, never in backups -------------------------------------------------
-
-export interface Peer {
+interface Peer {
   name: string;
   last_seen: number;
   last_synced?: number;

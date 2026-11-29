@@ -1,7 +1,3 @@
-// Pure order-invariant projection unit for `@pol-market/echo`: folds `ev/*`,
-// `arc/*`, `live/*`, `tape/take`, `site/page`, `garden/name`, `post/note`,
-// `echo/*`, `sola/auto`, and V0.2 readings into one record slice.
-
 import {
   archiveFilesFromHeld,
   archiveFromHeld,
@@ -60,7 +56,7 @@ import {
 
 type SeenItem = ReturnType<typeof Seen.parse> & {};
 
-export interface EchoSlice {
+interface EchoSlice {
   readonly events: readonly Item<EventBody>[];
   readonly joins: readonly Item<object>[];
   readonly seen: readonly SeenItem[];

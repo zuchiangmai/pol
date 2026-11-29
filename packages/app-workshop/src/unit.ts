@@ -11,7 +11,7 @@ import {
 import type { HeldRecord } from "@pol/contract/records";
 import type { Header } from "@pol/zu";
 
-export type WorkshopListingsState = Paths<HeldRecord>;
+type WorkshopListingsState = Paths<HeldRecord>;
 
 /** Pure order-invariant fold unit for a city's current `app/*` records. */
 export function workshopListingsUnit(city: string): Unit<WorkshopListingsState, readonly HeldRecord[]> {
@@ -38,7 +38,7 @@ interface WorkshopWatchItem {
   readonly pending: boolean;
 }
 
-export type WorkshopWatchState = ReadonlyMap<string, WorkshopWatchItem>;
+type WorkshopWatchState = ReadonlyMap<string, WorkshopWatchItem>;
 
 const EMPTY_WATCH: WorkshopWatchState = new Map();
 

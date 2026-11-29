@@ -121,11 +121,9 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     dirs.push(dir);
     const dbPath = join(dir, "scale.sqlite");
 
-    // Seed 1,200 records (including same-timestamp binary-CID ties and a pending local write).
     const total = 1_200;
     const seeded: Made[] = [];
     for (let i = 0; i < total; i++) {
-      // Cluster 10 records per timestamp so cursor pagination exercises binary-CID tie-breaking (`cid_bin desc`).
       const at = T + Math.floor(i / 10) * 100;
       seeded.push(await make(bob, { by: BOB, type: EVENT, key: `k-${i}`, at, to: CITY }, { idx: i }));
     }
@@ -150,7 +148,6 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     });
     await writer.fiber.dispose();
 
-    // Cold reopen: `open()` must read ONLY the 1 unsettled `waiting` record, NOT scan the 2,500 settled records!
     sqlite = new SqliteRecordDb(dbPath);
     const cold = new Context();
     cold.on("store/is-key", async () => true);
@@ -170,14 +167,12 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
       expect(await cold.store.hasHeld(lastSeeded.id)).toBe(true);
       expect(await cold.store.hasHeld("bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBe(false);
 
-      // Page 1 (`limit: 25`) reads ONLY 25 rows from SQLite `current` B-tree, NOT 1,201!
       sqlite.rowsRead = 0;
       const page1 = await cold.store.query({ to: CITY, type: "ev/*", limit: 25 });
       expect(page1).toHaveLength(25);
       expect(sqlite.rowsRead).toBe(25);
       expect(page1[0]?.header.key).toBe("mine-pending");
 
-      // Walk through same-timestamp clusters via `recordCursor` and verify strict `(at DESC, binary cid DESC)` order.
       const last1 = page1[page1.length - 1];
       if (!last1) throw new Error("expected page 1 tail");
       sqlite.rowsRead = 0;
@@ -200,23 +195,19 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
         expect(byAt > 0n || (byAt === 0n && prev.cid.compare(curr.cid) > 0)).toBe(true);
       }
 
-      // Negentropy `items()` streams `(at ASC, cid.digest)` directly from SQLite without loading `StoredRecord` rows.
       sqlite.rowsRead = 0;
       const items = await cold.store.items({ to: CITY, type: "ev/*" });
       expect(items).toHaveLength(1_201);
       expect(sqlite.rowsRead).toBe(0);
 
-      // Settle, refuse, future hold-back, shared-body removal GC, and `purgeForeignCache` all work on paged SQLite.
       const pendingId = recordCid(minePending).toString();
       await cold.store.settle(pendingId, "deny");
       expect(cold.store.refused().map((r) => [r.entry.id, r.word])).toEqual([[pendingId, "deny"]]);
-      // A refused record immediately disappears from `current` queries!
       const topAfterRefuse = await cold.store.query({ to: CITY, type: "ev/*", limit: 1 });
       expect(topAfterRefuse[0]?.header.key).not.toBe("mine-pending");
       await cold.store.discard(pendingId);
       expect(cold.store.refused()).toEqual([]);
 
-      // Shared body across two paths: removing one keeps the shared body for the other; removing the second drops it.
       const sharedBody = { shared: "keep-until-both-removed" };
       const sharedCid = bodyCid(sharedBody).toString();
       const s1 = await make(bob, { by: BOB, type: JOIN, key: "s1", at: T + 500_000, to: CITY }, sharedBody);
@@ -232,14 +223,12 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
       await cold.store.acceptAll(arrivals([rmS2]));
       expect(await sqlite.body(sharedCid)).toBeUndefined();
 
-      // Future-dated record (> 5m ahead) is held back from `query` until clock catches up, while included in `items`.
       const now = Date.now();
       const future = await make(bob, { by: BOB, type: JOIN, key: "future", at: now + 600_000, to: CITY }, { v: "later" });
       await cold.store.acceptAll(arrivals([future]));
       expect(await cold.store.query({ by: BOB, type: JOIN, key: "future" })).toEqual([]);
       expect((await sqlite.queryCurrentPage({ by: BOB, type: JOIN, key: "future", nowMs: now + 300_001 }))[0]?.key).toBe("future");
 
-      // Authoring a settled record by ALICE, then calling `purgeForeignCache(CITY, ALICE)` evicts Bob's 2,505 records in SQLite!
       const aliceKeep = await cold.intercept("keys", { types: [EVENT] }).store.write({
         type: EVENT,
         key: "alice-stays",

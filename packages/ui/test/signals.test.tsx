@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// What an app says on its desktop tile: its model's tile (app-kit Model.tile),
-// kept by the React layer under the app's name as the source the root's
-// useTile reads, told to whoever watches, and gone when the app unloads.
 
 import { cell, type Tile } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";

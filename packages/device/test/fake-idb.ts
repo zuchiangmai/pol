@@ -1,11 +1,3 @@
-// A stand-in for the browser's IndexedDB, as far as record-db.ts uses it: one
-// database for each name, at a version, with object stores with or without a
-// key path, indexes over them read whole or by a range of keys, a cursor over
-// a store, and transactions whose writes all stay when the transaction
-// completes and are all taken back when it aborts. It counts the transactions
-// it was asked for, and the rows it gave out, so a test can say how many a
-// piece of work took and how much it read.
-
 type Heard = (() => void) | null;
 
 class FakeRequest<T> {
@@ -20,7 +12,6 @@ class FakeRequest<T> {
 type Key = string | number | readonly Key[];
 type Rows = Map<string, unknown>;
 
-/** IndexedDB's order of keys: numbers, then strings, then arrays; arrays by their members, then by length. */
 function compare(a: Key, b: Key): number {
   const rank = (k: Key): number => (typeof k === "number" ? 0 : typeof k === "string" ? 1 : 2);
   if (rank(a) !== rank(b)) return rank(a) - rank(b);
@@ -69,7 +60,6 @@ interface Kept {
   version: number;
 }
 
-/** The key an index holds a row under; none when the row lacks a field of it, as IndexedDB leaves such a row out. */
 function indexKey(row: unknown, keyPath: string | string[]): Key | undefined {
   const field = (name: string): Key | undefined => {
     const value = (row as Record<string, unknown>)[name];
@@ -128,7 +118,6 @@ class FakeStore {
     if (keyPath === undefined) throw new Error(`no index ${name}`);
     return new FakeIndex(this.table, keyPath, this);
   }
-  /** Counts the rows given out. */
   gave<T>(rows: T[]): T[] {
     this.idb.rowsRead += rows.length;
     return rows;
@@ -139,7 +128,6 @@ class FakeStore {
     queueMicrotask(() => request.onsuccess?.());
     return request;
   }
-  /** Writes at once, so a later transaction reads it, and notes how to take the write back. */
   private write(key: string, value: unknown, keep: boolean): FakeRequest<undefined> {
     const rows = this.table.rows;
     const had = rows.has(key);
@@ -191,7 +179,6 @@ class FakeStore {
   count(): FakeRequest<number> {
     return this.answer(this.table.rows.size);
   }
-  /** Walks the rows in one turn: the request succeeds once for each row, and once more with no cursor at the end. */
   openCursor(): FakeRequest<{ value: unknown; update(value: unknown): void; continue(): void } | null> {
     const request = new FakeRequest<{ value: unknown; update(value: unknown): void; continue(): void } | null>();
     const keys = [...this.table.rows.keys()];
@@ -233,7 +220,6 @@ class FakeTransaction {
   constructor(kept: Kept, fails: boolean, idb: FakeIndexedDb) {
     this.kept = kept;
     this.idb = idb;
-    // A transaction completes once the task that opened it, and the requests made in it, are done.
     setTimeout(() => {
       if (fails) {
         this.error = new Error("the transaction was aborted");
@@ -336,7 +322,6 @@ export class FakeIndexedDb {
         request.transaction = new FakeTransaction(kept, false, this);
         request.onupgradeneeded?.({ oldVersion });
       }
-      // After what the upgrade asked for (reading the rows, writing them back a lot at a time) has run.
       setTimeout(() => request.onsuccess?.(), 0);
     });
     return request;

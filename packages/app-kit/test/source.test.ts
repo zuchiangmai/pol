@@ -1,6 +1,3 @@
-// A cell: the same snapshot between two changes, word only of a change, and
-// the shapes a model is checked by (isSource, isModel).
-
 import { expect, test } from "vitest";
 import { cell, isModel, isSource } from "../src/source.ts";
 

@@ -1,9 +1,3 @@
-/* 主线程这一端：起 db.worker、交钥匙、等 ready、把请求变成带类型的方法。界面只经它读写库。
-   第一次点开健康页面才会走到这里（index.ts 不 import 它）；开机时不开库、不载 wasm、不生成密钥。
-   第一次开库时请求 navigator.storage.persist()，并告诉界面这是第一次（提示加到主屏幕、定期导出：需求 6）。
-   长事务（导入、导出、合并）用 longOp 包起来，期间用 fresh.js 的 hold() 挡住新版自动重载。
-   关库不是直接终止 worker：先发 { close }，等它做完排着的请求、关库、放开文件和锁，回 closed 再终止（最多等 CLOSE_MS）；
-   再开库要等上一次关完，不然新起的 worker 抢锁时旧的还占着，这一页会说「已在另一个标签页打开」。 */
 import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
@@ -17,8 +11,7 @@ export interface WorkerLike {
   onerror: ((e: unknown) => void) | null;
 }
 
-/** busy 另一个标签页已打开；nostore 没有 OPFS；open 开库失败；crash worker 自己崩了；key 草稿区的库密钥解不开 */
-export type DbFail = FailCode | "crash" | "key";
+type DbFail = FailCode | "crash" | "key";
 /** away：让给了另一个标签页（handoff.ts），这里不再自动重开 */
 export type DbStatus =
   | { state: "idle" }
@@ -27,17 +20,12 @@ export type DbStatus =
   | { state: "fail"; code: DbFail; detail?: string }
   | { state: "away" };
 
-export interface DbDeps {
+interface DbDeps {
   os: Pick<HealthOs, "me" | "scratch" | "box">;
-  /** 起 worker；默认是真的 db.worker。测试给假的 */
   spawn?: () => WorkerLike;
-  /** persist() 的来源；默认 navigator.storage */
   storage?: { persist?: () => Promise<boolean> };
-  /** 默认 fresh.js 的 hold：返回 release */
   hold?: () => () => void;
-  /** 关库时等 worker 回 closed 最多多久，过了就直接终止；默认 CLOSE_MS */
   closeMs?: number;
-  /** Whether the database is already there (no new key is made for it); OPFS by default, tests give a stand-in */
   hasDb?: () => Promise<boolean>;
 }
 
@@ -61,8 +49,7 @@ export interface DbClient {
 }
 
 const K_OPENED = "opened";
-/** 等 worker 关好的最长时间 */
-export const CLOSE_MS = 1_000;
+const CLOSE_MS = 1_000;
 
 const realWorker = (): WorkerLike => new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike;
 
@@ -71,13 +58,9 @@ export function createDbClient(deps: DbDeps): DbClient {
   let status: DbStatus = { state: "idle" };
   let worker: WorkerLike | null = null;
   let opening: Promise<DbStatus> | null = null;
-  /* close() 之后，还在等钥匙或等 worker 的那一次开库作废：不能再起一个 worker 去抢锁 */
   let gen = 0;
-  /* 取库钥匙只取一次、大家共用：第一次用时钥匙还没有，开、关、再开两次一起取会各生成一把，
-     后写的那把盖掉前一把，用前一把开的库就再也打不开了。取失败才放开，下次重取（close 不放开） */
   let keyP: { uid: string; p: Promise<string> } | null = null;
   const dbKey = (uid: string) => {
-    /* 记着是谁的钥匙：换了身份就重取，不拿上一个人的钥匙去开这个人的库 */
     if (keyP?.uid !== uid) {
       const p = getDbKey(os, undefined, deps.hasDb ?? (() => opfsHasDb(dirOf(uid)))).catch((e) => {
         if (keyP?.p === p) keyP = null;
@@ -93,10 +76,8 @@ export function createDbClient(deps: DbDeps): DbClient {
     status = s;
     for (const fn of subs) fn(s);
   };
-  /* 在跑的长事务，和等它们跑完的人（yieldTo） */
   let running = 0;
   const idle: (() => void)[] = [];
-  /* 在关的那一次：再开库先等它 */
   let closing: Promise<void> | null = null;
   const shut = (now = false): Promise<void> => {
     gen++;
@@ -119,7 +100,6 @@ export function createDbClient(deps: DbDeps): DbClient {
         over = true;
         clearTimeout(timer);
         w.terminate();
-        /* what was asked before the close got its answer above; anything left can't be answered now */
         caller.failAll("closed");
         resolve();
       };
@@ -160,7 +140,6 @@ export function createDbClient(deps: DbDeps): DbClient {
 
   const doOpen = async (): Promise<DbStatus> => {
     const mine = gen;
-    /* 这一次开谁的库只认一次：取钥匙和交给 worker 用的是同一个身份 */
     const uid = os.me().id;
     set({ state: "opening" });
     let hexkey: string;
@@ -169,7 +148,6 @@ export function createDbClient(deps: DbDeps): DbClient {
     } catch (e) {
       if (mine !== gen) return { state: "idle" };
       set({ state: "fail", code: "key", detail: e instanceof Error ? e.message : String(e) });
-      /* 放开：下一次「重试」真的再取一次钥匙，不是原样交回这次的失败 */
       opening = null;
       return status;
     }
@@ -178,7 +156,6 @@ export function createDbClient(deps: DbDeps): DbClient {
     try {
       w = (deps.spawn ?? realWorker)();
     } catch {
-      /* 起不了 worker（比如页面的安全策略不许） */
       set({ state: "fail", code: "crash" });
       opening = null;
       return status;
@@ -186,7 +163,6 @@ export function createDbClient(deps: DbDeps): DbClient {
     worker = w;
     return new Promise<DbStatus>((resolve) => {
       const end = (s: DbStatus) => {
-        /* close() 过了：这一次作废，告诉等着的人库没开着（不是新一次的 opening） */
         if (mine !== gen) return resolve({ state: "idle" });
         set(s);
         if (s.state === "fail") {
@@ -200,7 +176,6 @@ export function createDbClient(deps: DbDeps): DbClient {
       w.onmessage = async ({ data }) => {
         if (isReply(data)) return caller.onReply(data);
         if (!isEvent(data)) return;
-        /* 长操作的进度：转给订阅的界面，和开库无关 */
         if (data.evt === "progress") {
           for (const fn of [...progressSubs]) fn({ op: data.op, done: data.done, total: data.total });
           return;
@@ -208,8 +183,6 @@ export function createDbClient(deps: DbDeps): DbClient {
         if (data.evt === "fail") return end({ state: "fail", code: data.code, ...(data.detail ? { detail: data.detail } : {}) });
         if (data.evt !== "ready") return;
         const isFirst = await first();
-        /* 等的这一下 worker 崩了（onerror 已经记成 crash、收了尾），或者已经换了新的一次在开：不能再把它改回 ready。
-           close() 了的（gen 变了）照样交给 end：它会把这次开库了结掉，等着的人不会一直等 */
         if (mine === gen && (status.state !== "opening" || worker !== w)) return;
         end({ state: "ready", first: isFirst });
       };
@@ -237,7 +210,6 @@ export function createDbClient(deps: DbDeps): DbClient {
     },
     open() {
       if (status.state === "ready") return Promise.resolve(status);
-      /* the close before this one finishes first: its worker lets go of the lock, then this one asks for it */
       opening ??= closing ? closing.then(() => doOpen()) : doOpen();
       return opening;
     },
@@ -262,7 +234,6 @@ export function createDbClient(deps: DbDeps): DbClient {
       while (running) await new Promise<void>((done) => idle.push(done));
       const p = shut();
       set({ state: "away" });
-      /* the other tab is told only once the lock is really free */
       await p;
     },
   };

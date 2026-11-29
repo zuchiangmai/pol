@@ -1,25 +1,3 @@
-// 设置, V0.2's 市政厅: on the left the name card and the list of sections, on
-// the right the one opened; on a phone one at a time, by data-at and
-// hall.css. The name card leads to 身份, and the place hall.section holds what
-// others bring: 身份 from the shell, which holds the keys, and 服务 from
-// packages/app-services, which stands where V0.2's 连接 stood. 城 (zumind
-// 0157) lists the cities the page keeps, as the city's sheet does and in its
-// order; a city's page turns its dot off, says how much of it this device
-// holds, and leaves it (pressed twice; the passport signs it) or, for a city
-// only visited, takes it off the list. 应用 leads to the workshop. 语言 and 数据
-// are in their own files.
-//
-// Over both columns, the city's bar (ui-city's factory city.bar: the way
-// back, the page's mark and name, and at its end the word that says how the
-// way to the city stands) and the city's line under it (city.line), as
-// on every page of the shell.
-//
-// Every component here is given props and nothing else: the model's source
-// as useHall, the standard kit (useMe, useName, useApps), the actions, `t`
-// for V0.2's hall and the words of the domains V0.2 said the rest in. The page
-// is drawn in V0.2's box (.ui-root.v02), whose base styles it and the
-// sections in hall.section are drawn with.
-
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
@@ -36,7 +14,6 @@ import "./hall.css";
 
 type Words = HallProps["words"];
 
-/* 分区：图标是一块有颜色的小方砖，像手机设置里那样一眼分得开 */
 const GLYPH: Readonly<Record<string, ReactNode>> = {
   cities: <path d="M4 20V9.5l5-3V20M9 20V4l6 3.5V20M15 20v-8.5l5 2V20M3 20h18" />,
   data: (
@@ -63,7 +40,6 @@ const GLYPH: Readonly<Record<string, ReactNode>> = {
 
 type Section = readonly [key: string, name: string, colour: string];
 
-/* 语言、数据在 hall.section 带来的「服务」之前，应用在它之后（V0.2：语言、数据、连接、应用） */
 const before = (t: T, words: Words): readonly Section[] => [
   ["cities", words.os("城"), "#3E7B3B"],
   ["lang", t("语言"), "#7B4FA3"],
@@ -86,7 +62,6 @@ function Glyph({ k, c }: { readonly k: string; readonly c: string }): ReactNode 
   );
 }
 
-/* 放进 hall.section 的东西拿到的 owner：同一个对象，重画时不让它白白跟着变 */
 function useOwners(): (key: string, make: () => HallSectionOwner) => HallSectionOwner {
   const cache = useRef(new Map<string, HallSectionOwner>());
   return (key, make) => {
@@ -98,7 +73,6 @@ function useOwners(): (key: string, make: () => HallSectionOwner) => HallSection
   };
 }
 
-/** 设置's mark in the bar: a gear, as a phone's settings are, on the city's blue. */
 const MARK = { icon: "i-gear", color: "blue" } as const;
 
 export function HallPage(props: HallProps): ReactNode {
@@ -110,10 +84,8 @@ export function HallPage(props: HallProps): ReactNode {
   const inner = rest.join("/");
   const owners = useOwners();
 
-  /* 换分区不重挂，滚动自己回顶 */
   const frame = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
-  // Back to the top each time the section changes, and the pane's each time the page in it does.
   useLayoutEffect(() => {
     void at;
     if (frame.current) frame.current.scrollTop = 0;
@@ -145,7 +117,6 @@ export function HallPage(props: HallProps): ReactNode {
       renderSlot("hall.section", paneOwner)
     ) : null;
   const title = words.kiln("设置");
-  // With no city's row on the page, the bar of the parts library, with the way back to the desktop.
   const plain = (
     <PageBar
       title={title}
@@ -167,14 +138,12 @@ export function HallPage(props: HallProps): ReactNode {
             <Nav {...props} shown={shown} navOwner={navOwner} />
           </aside>
           <main className="hl-main" ref={main}>
-            {/* 分区里的一页（身份的恢复密钥）：返回到这个分区。分区本身由顶栏的返回回到列表 */}
             <header className={`hl-head${inner ? " deep" : ""}`}>
               <a className="home ghost" href={inner ? `${HOME}/${shown}` : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
                 <Chevron />
               </a>
               <h2>{names[shown]}</h2>
             </header>
-            {/* 身份那一块一直挂着，只在不看它时藏起来：换分区不冲掉它 */}
             <section className={`hl-sec${shown === "me" ? " on" : ""}`}>{renderSlot("hall.section", meOwner)}</section>
             {body ? <section className="hl-sec on">{body}</section> : null}
           </main>
@@ -184,7 +153,6 @@ export function HallPage(props: HallProps): ReactNode {
   );
 }
 
-/* ---------- 左边：名片和分区列表，右边那一小格一眼看到值 ---------- */
 function Nav({
   useHall,
   useLanguages,
@@ -210,7 +178,6 @@ function Nav({
   const apps = useApps((a) => a.length);
   const appsAttention = hallApps.filter((a) => a.error !== undefined || a.waiting !== undefined).length;
   const appCount = hallApps.length || apps;
-  /* pol: until the records are counted once the number is not known; nothing is said rather than 0 条 */
   const peek: Readonly<Record<string, string>> = {
     cities: kept ? t("{n} 座", { n: kept }) : "",
     lang: fmt.language(here, here),
@@ -246,7 +213,6 @@ function Nav({
   );
 }
 
-/* ---------- 城：这个网页记着的城（zumind 0157），和城的面板同一张列表、同一个顺序；点进去是那一座 ---------- */
 const standingOf = (words: Words): Readonly<Record<NonNullable<HallCity["standing"]>, string>> => ({
   coordinator: words.os("协调者"),
   curator: words.os("策展人"),
@@ -255,7 +221,6 @@ const standingOf = (words: Words): Readonly<Record<NonNullable<HallCity["standin
   visitor: words.os("参观"),
 });
 
-/** The part of the address after /cities/, as written; as it is when it is not a well-formed escape. */
 const decoded = (part: string): string => {
   try {
     return decodeURIComponent(part);
@@ -295,7 +260,6 @@ function Cities(props: HallProps & { readonly inner: string }): ReactNode {
   );
 }
 
-/** The host of a city's site, as its link says it. */
 const hostOf = (url: string): string => {
   try {
     return new URL(url).host;
@@ -304,7 +268,6 @@ const hostOf = (url: string): string => {
   }
 };
 
-/* One city: its dot, what this device holds of it, and leaving it (pressed twice) or taking it off the list. */
 function City(props: HallProps & { readonly c: HallCity }): ReactNode {
   if (props.c.closed !== undefined) return <ClosedCity {...props} closed={props.c.closed} />;
   return <OpenCity {...props} />;
@@ -418,11 +381,6 @@ function OpenCity({ useHall, quiet, forgetCity, leave, setSyncCity, toast, t, wo
   );
 }
 
-/*
- * A closed city (zumind 0184): four rows only. How the person stood there and for how long, what this device holds of
- * it, saving that as a file, and removing it from this device (pressed twice). No dot and no leaving: nothing is
- * written to a closed city.
- */
 function ClosedCity({
   useHall,
   setSyncCity,

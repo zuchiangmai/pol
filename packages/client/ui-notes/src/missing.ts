@@ -1,17 +1,3 @@
-// The wait at the address of one of V0.2's apps that is not on this device
-// (ui-layout addresses.ts), as one source for its page (missing-page.tsx):
-// which app the address names, whether it is here now, whether it may still
-// come by itself, and whether it has been waited for long enough. Which apps
-// are here is known on the device, so an app that will not come by itself is
-// missing at once; only a city default, on a device that has taken none of
-// the city's defaults yet, may still arrive (the city's default installs come
-// a moment after the start), and the page waits for it APP_WAIT_MS from the
-// move to the address. Once the app is here, the layout answers the address
-// with the app's own page (it reads the apps on the device), so the page
-// that waits is gone by itself.
-//
-// The timer is here, beside the page's registration, not in a component.
-
 import { cell, type Source } from "@pol/app-kit/source";
 import { V02_DEFAULTS } from "@pol/contract/routes";
 import type { PanelInfo } from "@pol/ui-layout";
@@ -38,14 +24,10 @@ export interface AppHere {
   readonly byDefault?: boolean;
 }
 
-export interface AppWaitEnv {
-  /** Where the page is (ctx.layout panelInfo). */
+interface AppWaitEnv {
   readonly at: Source<Pick<PanelInfo, "missing" | "move">>;
-  /** The apps on this device now. */
   apps(): readonly AppHere[];
-  /** Hears the apps on this device change; what it returns stops it. */
   onApps(listener: () => void): () => void;
-  /** How long to wait for an app that may still come; APP_WAIT_MS unless a test says. */
   readonly waitMs?: number;
 }
 
@@ -55,7 +37,6 @@ const NONE: AppWait = { name: undefined, installed: false, coming: false, waited
 export function appWait(env: AppWaitEnv): { readonly source: Source<AppWait>; stop(): void } {
   const wait = cell<AppWait>(NONE);
   const waitMs = env.waitMs ?? APP_WAIT_MS;
-  /** The move the wait is for: a new move to the address waits afresh. */
   let move = -1;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const has = (key: string): boolean => env.apps().some((a) => a.name === key || a.id === key);

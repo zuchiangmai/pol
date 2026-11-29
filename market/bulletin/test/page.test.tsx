@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 布告栏's page, given made-up sources and actions as its registration would
-// give them: it follows its board without being told, its form reaches the
-// `post` action, 撤回 asks once more and reaches `takeDown`, what an action
-// throws is said at the foot of the page, and new words come with a new `t`.
 
 import { cell } from "@pol/app-kit";
 import { applyLanguages, domain } from "@pol/locale/words";
@@ -122,7 +117,6 @@ test("in a closed city the notices stay and nothing writes: no box, no 撤回, n
   expect(box.querySelector(".bb-note .bb-off")).toBeNull();
   expect(box.querySelector(".bb-prog")?.textContent).toContain("驻留");
   expect(box.querySelector("a.bb-prog")).toBeNull();
-  // Opened again: the same page, not drawn anew, shows them again.
   act(() => city.set({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: ["coordinator"] }));
   expect(box.querySelector(".bb-compose")).not.toBeNull();
   expect(box.querySelector(".bb-note .bb-off")).not.toBeNull();

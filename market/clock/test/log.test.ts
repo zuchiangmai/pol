@@ -1,7 +1,3 @@
-// 水钟's model, driven as its interface plugin drives it: the measurements,
-// kept on this device only, at most CLOCK_KEEP, each page opening once, and
-// forgotten on clear; its log source the same list until it changes.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as clock from "../src/index.ts";
@@ -14,13 +10,11 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-/** The model, with the reading of its log source as `list()`. */
 const logOn = (device: ReturnType<typeof start>) => {
   const model = device.model<ClockModel>("clock");
   return { ...model, list: () => model.sources.log.getSnapshot(), subscribe: model.sources.log.subscribe };
 };
 
-/** A device's ctx.data that already holds `kept`, for a run of the app that reads what an earlier one left. */
 const deviceWith = (kept: Map<string, unknown>) => ({
   data: {
     read: async (type: string) =>
@@ -48,11 +42,9 @@ test("a measurement is kept on the device, as it was given, and the page hears o
   expect(await log.add({ kind: "probe", at: NOW, rtt: 42 })).toBe(true);
   expect(log.list()).toEqual([boot(NOW - 9000), { kind: "probe", at: NOW, rtt: 42 }]);
   expect(heard).toBeGreaterThan(0);
-  // Kept with ctx.data only: nothing signed, nothing sent.
   expect(device.records()).toHaveLength(0);
   expect(device.kept.has("clock/log\u0000all")).toBe(true);
 
-  // Another run of the app on the same device reads what was kept; the opening in it is counted already.
   const read = logOf(deviceWith(new Map(device.kept)) as never);
   await settle();
   expect(read.sources.log.getSnapshot()).toHaveLength(2);
@@ -77,7 +69,6 @@ test("one page opening is counted once, even after a clear", async () => {
   await log.clear();
   expect(log.list()).toEqual([]);
   expect(await log.add(boot(NOW))).toBe(false);
-  // Probes are not openings: each is kept.
   expect(await log.add({ kind: "probe", at: NOW })).toBe(true);
   expect(await log.add({ kind: "probe", at: NOW })).toBe(true);
   expect(log.list()).toHaveLength(2);

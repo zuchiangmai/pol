@@ -1,9 +1,3 @@
-// The city as this app reads it: the governance chain (city/role, every
-// version) and the current invitations (city/invite), folded by @pol/zu's
-// cityState, and what the rules of specs/city.md let a person sign next. The
-// app makes no judgement of its own about who is a resident or holds an
-// office: every answer here comes from the folded state.
-
 import type { AppServices } from "@pol/app-kit";
 import {
   type Cid,
@@ -85,8 +79,7 @@ export const openProposals = (town: Town, now: number): Proposal[] => town.state
 /** How many votes pass a proposal: n / 2 + 1, rounded down. */
 export const needed = (proposal: Proposal): number => Math.floor(proposal.n / 2) + 1;
 
-/** A governance record the rules let `me` sign now: its body, and the records it acts on (listed in `prev` after the chain's last). */
-export interface Signing {
+interface Signing {
   readonly body: { readonly who: string; readonly kind: Kind; readonly ok: boolean };
   readonly acts: readonly Cid[];
 }

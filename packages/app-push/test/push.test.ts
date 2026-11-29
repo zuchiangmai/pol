@@ -1,16 +1,3 @@
-// 出品's model end to end, both trees booted from their shipped profiles: the
-// host (dev, operating an open city) and the device with 出品 and the workshop
-// loaded through the loader. The tests drive the model 出品 provides
-// (model.push), as its page does: a resident publishes an app file and the
-// city's workshop lists it at once (the workshop's own page is the
-// workshop's tests'); a new version, or the details alone, are
-// published again; withdrawing takes it out of the workshop while devices
-// that have it keep it; the city's takedown stops new versions; each refusal
-// is made by the action itself. No signature asks in a dialog (zumind 0142);
-// with the two types listed as sensitive again, the dialog says what 出品
-// describes. With the city's host stopped, publishing still works, and the
-// app says it is not sent yet.
-
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -44,7 +31,6 @@ import { type Context, Service } from "cordis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Push, PushModel } from "../src/model.ts";
 
-// The page reads the person's words (@pol/ui/words); these tests read the source words, so the person reads Simplified Chinese.
 vi.hoisted(() => {
   Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
@@ -56,13 +42,10 @@ let device: App;
 let city: string;
 let me: { did: string; signer: ReturnType<typeof secretKeySigner> };
 let directory: string;
-/** True once a test stopped the city's host itself. */
 let hostDown = false;
 
-/** Whether the device's layer lists 出品's two record types as sensitive again, so the dialog asks. */
 let asking = false;
 
-/** The person's dialog, in a test: it keeps what it was asked and answers `answer`. */
 class Dialog extends Service implements Confirmer {
   static answer = true;
   static asked: ConfirmRequest[] = [];
@@ -91,7 +74,6 @@ async function person(): Promise<{ did: string; signer: ReturnType<typeof secret
   return { did, signer };
 }
 
-/** Runs `fn` as a kernel-side plugin whose row grants it these record types. */
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
   await device.ctx.intercept("keys", { types }).plugin({
@@ -172,8 +154,6 @@ beforeEach(async () => {
   await device.ctx.plugin(Dialog);
   me = await person();
   device.ctx.get("keys")?.load(me);
-  // A host and a device are started for every test: on CI's two workers that has taken more than the ten seconds a
-  // hook gets by default (2026-11-26, twice in an hour, on changes that did not touch this package).
 }, 60_000);
 
 afterEach(async () => {
@@ -183,10 +163,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 }, 60_000);
 
-// ---- driving the model, as the page does ----
-
 const model = (): PushModel => device.ctx.get("model.push") as PushModel;
-/** Opens 出品, as its page does by listening to its source, and answers what it shows now. */
 const now = (): Push => {
   stops.push(model().sources.push.subscribe(() => {}));
   return model().sources.push.getSnapshot();
@@ -197,7 +174,6 @@ afterEach(() => {
   stops = [];
 });
 
-/** Waits until what 出品 shows passes `ok`. */
 async function until(ok: (push: Push) => boolean): Promise<Push> {
   await vi.waitFor(() => expect(ok(now())).toBe(true), { timeout: 4000 });
   return now();
@@ -223,8 +199,6 @@ async function publishMinutes(): Promise<string> {
   return model().publish({ ...DETAILS, name: "minutes", code: MINUTES });
 }
 
-// ---- the tests ----
-
 test("someone who is not a resident is shown so, and publishing refuses them", async () => {
   const push = await until((p) => p.loaded);
   expect(push.resident).toBe(false);
@@ -239,7 +213,6 @@ test("an app file is read for what it needs; a file that is not a pol app has no
   const zip = await model().inspect({ name: "notes.zip", size: 3, text: "PK\u0003\u0004 not a bundle" });
   expect(zip.manifest).toBeUndefined();
   await expect(model().publish({ ...DETAILS, name: "notes", code: zip.text })).rejects.toThrow("this is not a pol app's code");
-  // The city services loaded here are part of what is shown: llm is not.
   expect(now().services).not.toContain("llm");
 });
 
@@ -262,7 +235,6 @@ test("between two changes the source is the same object, and a part that did not
   await publishMinutes();
   const before = await until((p) => p.apps.length === 1 && !p.apps[0]?.pending);
   expect(model().sources.push.getSnapshot()).toBe(before);
-  // A record of the city that changes nothing 出品 shows is read again, and the apps stay the same objects.
   await granted(["note/x"], (s) => s.write({ type: "note/x", key: "a", to: city, body: { a: 1 } }));
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(now().apps).toBe(before.apps);
@@ -308,13 +280,11 @@ test("a new version is published once; a device that has the app follows it", as
     "1.3.0 is published already",
   );
 
-  // 1.3.0 asks for more than the person agreed to: 1.2.0 runs until they agree in the workshop (zumind 0108).
   await device.ctx.get("apps")?.follow(await listings());
   expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.2.0", waiting: { version: "1.3.0" } });
   await device.ctx.get("apps")?.update(id);
   expect(device.ctx.get("apps")?.installed(id)?.version).toBe("1.3.0");
 
-  // The same code under a new picture and name: the device shows those, the app is the one that was running, and the shell hears of it.
   const [now] = await listings();
   let heard = 0;
   device.ctx.on("apps/changed", () => {
@@ -329,12 +299,10 @@ test("an app's name and category change without a new file: the version stays, a
   await becomeResident();
   const id = await publishMinutes();
   const [before] = await listings();
-  // Installed with what it asks for, so a new listing of it is taken without asking again.
   await device.ctx.get("apps")?.install(before as Listing, city, (before as Listing).grants);
 
   await model().release(id, { ...DETAILS, title: "纪要", category: "活动", notes: "ignored" });
   await vi.waitFor(async () => expect((await listings())[0]?.title).toBe("纪要"));
-  // The details alone keep what the version said of itself.
   expect((await listings())[0]).toMatchObject({
     category: "活动",
     version: "1.2.0",
@@ -389,7 +357,6 @@ test("withdrawing takes the app out of the workshop; devices that have it keep i
 test("an app the city took down shows so, and takes no new version", async () => {
   await becomeResident();
   const id = await publishMinutes();
-  // The city takes it down, signed with its own key (marketOf: the city or a coordinator in office).
   const keys = JSON.parse(readFileSync(join(dir, "city.json"), "utf8")) as { did: string; secret: string };
   device.ctx.get("keys")?.load({ did: keys.did, signer: secretKeySigner(fromHex(keys.secret)) });
   await granted([TAKEDOWN_TYPE], (s) => s.write({ type: TAKEDOWN_TYPE, key: id, to: city, body: { app: id, ok: true } }));

@@ -1,35 +1,19 @@
-// The city's services the archive asks of its host (packages/host/SERVICES.md):
-// a link's card (svc.link), the design assistant (svc.ai: AI tidy, posters,
-// minutes) and speech to text (svc.stt). Each is optional for the archive: the
-// service is read afresh at every use, and undefined is a city that does
-// not run it now, for which the page shows V0.2's "not enabled" state.
-//
-// The design assistant's prompts and the checks of its answers are V0.2's
-// (sibian-os server/ai.py: ai_prompt, AI_POSTER, AI_MINUTES, tidy_prompt,
-// tidy_clean, ai_json), carried over word for word. Two of V0.2's steps have
-// no service here and are left out: looking at the pictures first (AI_LOOK;
-// pol's ai takes text only), and fetching a card's picture (the link service
-// gives the picture's address, and nothing fetches it for the person).
-
 import { type AppServices, notYet } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
 
-/** What the page at a link says of itself. The picture is the address the page names; nothing fetches it. */
-export interface LinkCard {
+interface LinkCard {
   readonly title?: string;
   readonly desc?: string;
   readonly site?: string;
   readonly image?: string;
 }
 
-/** Whether the city's design assistant is on for the person, and whether it can look at pictures. */
-export interface DesignPolicy {
+interface DesignPolicy {
   readonly on: boolean;
   readonly vision: boolean;
 }
 
-/** How a transcript stands (stt/get). */
-export interface Transcript {
+interface Transcript {
   readonly done: boolean;
   readonly failed?: string;
   readonly text?: string;
@@ -53,11 +37,9 @@ export interface ArchiveServices {
   transcript(job: string): Promise<Transcript>;
 }
 
-export const NO_AI = "本城尚未启用设计助手";
-export const NO_STT = "本城尚未启用转写";
-export const NO_TAPES = "recordings are not carried yet: pol keeps no transcripts to translate";
-
-// ---------------------------------------------------------------- V0.2's server/ai.py
+const NO_AI = "本城尚未启用设计助手";
+const NO_STT = "本城尚未启用转写";
+const NO_TAPES = "recordings are not carried yet: pol keeps no transcripts to translate";
 
 const AI_MISS = "设计助手这回没排好，再来一次";
 const AI_CUT = "设计助手写到字数上限还没写完";
@@ -97,18 +79,15 @@ const TIDY_TR = 120;
 const TIDY_TITLE = 60;
 const TIDY_OUT = 3000;
 const LOCALE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
-/** Tokens each mode may answer with (V0.2's ai_run). */
 const TOKENS = { poster: 2000, minutes: 6000 } as const;
 
 type Map_ = Record<string, unknown>;
 const isMap = (x: unknown): x is Map_ => x !== null && typeof x === "object" && !Array.isArray(x);
-/** Python's str(v or "")[:n], by code points. */
 const cut = (v: unknown, n: number): string => [...String(v || "")].slice(0, n).join("");
 const len = (text: string): number => [...text].length;
 const int = (v: unknown): number => Math.trunc(Number(v) || 0);
 
-/** V0.2's ai_json: the one JSON object of an answer, also inside a ``` fence or with words around it. */
-export function aiJson(text: string, wasCut = false): Map_ {
+function aiJson(text: string, wasCut = false): Map_ {
   let s = (text || "").trim();
   if (s.startsWith("```")) {
     s = s.includes("\n") ? s.slice(s.indexOf("\n") + 1) : "";
@@ -131,8 +110,7 @@ export function aiJson(text: string, wasCut = false): Map_ {
   return v;
 }
 
-/** V0.2's ai_prompt, for the two modes the archive asks: a poster and minutes. */
-export function designPrompt(p: Map_): { role: string; content: string }[] {
+function designPrompt(p: Map_): { role: string; content: string }[] {
   const themes = (Array.isArray(p.themes) ? p.themes : [])
     .slice(0, 20)
     .filter((x): x is Map_ => isMap(x) && typeof x.id === "string" && /^[a-z]{2,16}$/.test(x.id))
@@ -197,8 +175,7 @@ export function designPrompt(p: Map_): { role: string; content: string }[] {
   ];
 }
 
-/** V0.2's tidy_ok: the shape of a tidy request. The city is pol's DID, not V0.2's 64 hex digits. */
-export function tidyOk(p: Map_): boolean {
+function tidyOk(p: Map_): boolean {
   const items = p.items;
   if (typeof p.polis !== "string" || p.polis === "" || typeof p.lang !== "string" || !LOCALE.test(p.lang)) return false;
   if (!Array.isArray(items) || items.length === 0 || items.length > TIDY_ITEMS) return false;
@@ -212,8 +189,7 @@ export function tidyOk(p: Map_): boolean {
   return true;
 }
 
-/** V0.2's tidy_prompt. Line breaks in the material are pressed out, so it cannot forge a line of the prompt. */
-export function tidyPrompt(p: Map_): { role: string; content: string }[] {
+function tidyPrompt(p: Map_): { role: string; content: string }[] {
   const s = (v: unknown, n: number): string =>
     [
       ...String(v || "")
@@ -243,7 +219,6 @@ export function tidyPrompt(p: Map_): { role: string; content: string }[] {
   ];
 }
 
-/** V0.2's tidy_text: whitespace pressed to one space; not empty, no < >, no control characters, at most n. */
 function tidyText(v: unknown, n: number): string | undefined {
   if (typeof v !== "string") return undefined;
   const text = v.replace(/\s+/g, " ").replace(/^ +| +$/g, "");
@@ -254,8 +229,7 @@ function tidyText(v: unknown, n: number): string | undefined {
   return text;
 }
 
-/** V0.2's tidy_clean: only what was asked for, each item once, each field checked; items left with nothing dropped. */
-export function tidyClean(got: Map_, p: Map_): { items: Map_[] } {
+function tidyClean(got: Map_, p: Map_): { items: Map_[] } {
   const kinds = new Map((p.items as Map_[]).map((x) => [String(x.id), x.kind]));
   const out: Map_[] = [];
   const seen = new Set<string>();
@@ -273,11 +247,8 @@ export function tidyClean(got: Map_, p: Map_): { items: Map_[] } {
   return { items: out.filter((y) => Object.keys(y).length > 1) };
 }
 
-// ---------------------------------------------------------------- the services
-
 /** The archive's way to the city's services. `svc` is the app's ctx, read at each use; `here` says who the person is and whether they live in the city. */
 export function servicesOf(
-  /** The services, read when used: an optional one comes and goes while the app runs. */
   svc: Partial<Pick<AppServices, "svc.ai" | "svc.link" | "svc.stt">>,
   here: () => { readonly did: string; readonly resident: boolean },
 ): ArchiveServices {

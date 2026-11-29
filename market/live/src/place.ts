@@ -1,13 +1,6 @@
-// Who sits where in the room, and when to ask the city's AI again: V0.2's
-// pure computation (sibian-os src/lib/live.js, src/lib/live-views.ts), the
-// same records giving the same answer on every device. The summary itself
-// (which views there are, which thoughts each rests on) is the city's; this
-// places people by their likes at once, without waiting for it.
-
 import { type Placed, type SeatKey, type Thought, UNDECIDED, type View, type ViewDoc } from "./model.ts";
 
-/** How a view names a thought: the last 8 characters of its id. */
-export const tailOf = (id: string): string => id.slice(-8);
+const tailOf = (id: string): string => id.slice(-8);
 
 /** Newest first. */
 export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < b.id ? 1 : -1);
@@ -34,11 +27,9 @@ export function agreed(says: Iterable<Thought>, view: ViewDoc | null): Thought |
   return null;
 }
 
-/** How many thoughts before there is anything to summarise (V0.2's POKE_MIN). */
-export const POKE_MIN = 3;
-/** The least time between two pokes, and between two fetches, in milliseconds. */
-export const POKE_GAP = 20_000;
-export const LOOK_GAP = 60_000;
+const POKE_MIN = 3;
+const POKE_GAP = 20_000;
+const LOOK_GAP = 60_000;
 
 /** What the city's AI last said: off, idle, busy ("" not asked); how many thoughts it counts; how many its summary rests on; how many of those it no longer counts. */
 export interface Heard {
@@ -140,7 +131,6 @@ export function place(
   const ordered = seatOrder(view ? view.views : []).map((v) => ({ id: v.id, slot: v.slot, n: size.get(v.id) ?? 0 }));
   const undecided = total - of.size;
   const blocks: { key: SeatKey; slot: number; n: number }[] = ordered.map((v) => ({ key: v.id, slot: v.slot, n: v.n }));
-  // The undecided sit left of the rightmost view; with one view, right of it.
   blocks.splice(blocks.length < 2 ? blocks.length : blocks.length - 1, 0, { key: UNDECIDED, slot: -1, n: undecided });
   const mine: SeatKey | null = !me || !counts.has(me) ? null : (of.get(me) ?? UNDECIDED);
   return { total, people, views: ordered, undecided, mine, seats: blocks, of };

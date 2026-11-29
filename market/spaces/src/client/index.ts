@@ -1,7 +1,3 @@
-// Interface plugin for `@pol-market/spaces`: binds `model.spaces` sources and
-// actions into `main` under key `"spaces"`. Pure dsh registration: no DOM or
-// store subscriptions in components, and automatic teardown on app unload.
-
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { SpacesModel } from "../model.ts";

@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Real profile loader composition & offline test for @pol/app-vault + @pol/app-vault/client:
-// boots `profiles.page` completely offline (`NOWHERE`), navigates to `/settings/vault`,
-// verifies offline rendering & `.car` export, and verifies unloading `app-vault` removes
-// both `model.vault` and the UI route/slot registration.
 
 import { boot } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";

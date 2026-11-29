@@ -1,9 +1,3 @@
-/* 化验单拍照的待确认卡（2026-11-18 用户嫌原来的太复杂，改成「只露出要处理的」）：
-     顶上是检验日期和一句摘要；
-     「需要你处理」只列打开时没对上的几项，每项一行，点开才出选择（候选、新建、搜索、略过），一次只开一项；
-     自动对上的收成一行「已对上 N 项」，点开可查看、更改；
-     底下一个大按钮「保存 N 项」：没处理的自动略过、不保存（错配比漏配严重，略过不会配错）。 */
-
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -32,8 +26,7 @@ import { Confirm, MetricPicker, UnitChoice } from "./parts.tsx";
 
 const t = domain("health");
 
-/** confirmReview 抛的 conflict：取出撞上的指标代码；别的错误返回 null */
-export function conflictCodes(e: unknown): string[] | null {
+function conflictCodes(e: unknown): string[] | null {
   if ((e as { code?: unknown } | null)?.code !== "conflict") return null;
   const msg = e instanceof Error ? e.message : "";
   try {
@@ -48,7 +41,6 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   const c = item.candidates as OcrCandidates;
   const [day, setDay] = useState(() => (c.dated === false ? "" : msToDay(c.at)));
   const [lines, setLines] = useState<OcrLineState[]>(() => initOcr(c, known));
-  /* 哪几项要用户处理：按打开时定下，处理完也留在原处（打勾），不跳来跳去 */
   const [todo] = useState<number[]>(() => c.items.flatMap((it, i) => (lineReady(it, lines[i] as OcrLineState) ? [] : [i])));
   const auto = c.items.map((_, i) => i).filter((i) => !todo.includes(i));
   const [open, setOpen] = useState<number | null>(null);
@@ -59,7 +51,6 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   const save = ocrSave(c, lines);
   const dup = duplicateTargets(c, save.states);
   const [clash, setClash] = useState<string[]>([]);
-  /* 撞上的行：会保存、仍对着那些指标的 */
   const clashNames = c.items.filter((_, i) => {
     const s = save.states[i];
     const code = s && !s.skip ? (s.fresh?.code ?? s.metric?.code) : undefined;
@@ -81,7 +72,6 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
       });
       done();
     } catch (e) {
-      /* 同一天的另一张化验单已经有这几个指标的值：不覆盖，请用户略过（数据流分析 2026-11-16，用户选 A） */
       const codes = conflictCodes(e);
       if (codes) {
         setClash(codes);
@@ -174,13 +164,11 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   );
 }
 
-/** 印的数值：比较符、数值、单位；高低箭头 */
 function printed(it: OcrItem): string {
   const v = typeof it.v === "number" ? fmt.number(it.v, { maximumFractionDigits: 6 }) : it.v;
   return `${it.cmp ? `${it.cmp === "<=" ? "≤" : it.cmp === ">=" ? "≥" : it.cmp} ` : ""}${v}${it.unit ? ` ${it.unit}` : ""}${it.flag ? ` ${it.flag === "H" ? "↑" : "↓"}` : ""}`;
 }
 
-/** 一项：一行（印的名称、数值；右边是对上了什么或「待处理」），点开才出选择 */
 function OcrLine(p: {
   deps: Deps;
   it: OcrItem;
@@ -202,7 +190,6 @@ function OcrLine(p: {
     s.metric.agg !== "none" &&
     s.metric.agg !== "interval" &&
     (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null));
-  /* 选了指标：不用再选单位就收起 */
   const pick = (m: MetricHit) => {
     const unit = unitFor(m, it.unit);
     p.set({ metric: m, unit, fresh: null, skip: false });
@@ -262,7 +249,6 @@ function OcrLine(p: {
   );
 }
 
-/** 没对上时的选择：最多三个候选，新建，搜索其他 */
 function Choices({
   deps,
   it,

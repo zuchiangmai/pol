@@ -1,7 +1,3 @@
-// Booting a tree and auditing REQUIRED rows (decision 0171 step 2):
-// kernel/platform rows stop boot with BootError if enabled and failing;
-// default-installed plugin rows (views, apps, ui) warn and leave the tree up.
-
 import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
 import { type App, audit, BootError, boot, type ModuleTable, type Profile, REQUIRED } from "../src/index.ts";

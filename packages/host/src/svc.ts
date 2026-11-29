@@ -1,9 +1,3 @@
-// GET /.well-known/zu-svc and POST /.well-known/zu-svc/<service>/<call>
-// (specs/svc.md). The host lists the services it has loaded for a city and
-// makes their calls. Who does the work is a Provider, in this process or a
-// proxy to one elsewhere; how a city records which services it loads is not
-// specified yet, so the host's own code loads them.
-
 import { type Provider, SvcFailure } from "@pol/svc-kit";
 import {
   argsOf,
@@ -22,8 +16,6 @@ import {
 import { type AuthOptions, askingDid } from "./auth.ts";
 import { CORS, drisl, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
 
-// What a provider is and how a call fails (SvcFailure, Provider, provider) live in @pol/svc-kit, which the city's
-// services build with; the registry here takes them as they are and passes them on.
 export { type CallContext, type CallWard, type CallWards, type Handlers, type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
 
 /** The services a host has loaded, for each city it runs. */
@@ -42,7 +34,6 @@ export class Services {
     }
     if (m.has(name)) throw new Error(`service ${name} is already loaded for ${city}`);
     m.set(name, provider);
-    // The city stays known after its last service is unloaded, so that `to` still names it.
     return () => {
       if (m.get(name) === provider) m.delete(name);
     };
@@ -89,7 +80,6 @@ export const svcList: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
     if (!services || services.size === 0) return drisl({ svcs: {} });
     const to = new URL(req.url).searchParams.get("to");
     const city = services.city(to);
-    // "A host that runs several cities ... answers a request without `to` with status 400."
     if (city === undefined) return problem(400, to === null ? "give to: this host runs several cities" : "this host runs no such city");
     const asker = await askingDid(req, authOf(opts));
     const svcs: ValueMap = {};
@@ -123,7 +113,6 @@ export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
 
     const asker = await askingDid(req, authOf(opts));
     if (provider.allows && !provider.allows(asker)) {
-      // without a statement the host cannot tell whether it would make the call: 401, as svc.md says
       if (asker === undefined)
         return new Response("this call needs an authentication statement\n", {
           status: 401,
@@ -152,7 +141,6 @@ export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
     } catch (err) {
       if (!(err instanceof SvcFailure)) throw err;
       const common = COMMON_ERRORS[err.word as keyof typeof COMMON_ERRORS];
-      // a word from the call's own errs has status 400
       return failure(err.word, common ?? 400, err.message === err.word ? undefined : err.message);
     }
     const wrong = valueProblem(retOf(d, call), output, "output");

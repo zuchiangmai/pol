@@ -1,15 +1,9 @@
-/* 文字检测（PP-OCRv5 mobile det，DB 算法）：缩放、归一化、概率图二值化、连通域取框。
-   只出轴对齐的框。拍歪的照片（几度）框住的是斜着的字，识别会丢字：所以 detSkew 从概率图里量出文字行的倾角，
-   engine.ts 把整张图转正再检测、识别一遍（rotate）。倾斜超过 ±10° 的不管（量不准，也不常见）。 */
 import type { Box, Img } from "./types.ts";
 
-export interface DetInput {
-  /** [1,3,h,w]，NCHW */
+interface DetInput {
   tensor: Float32Array;
-  /** 送进模型的宽高（32 的倍数） */
   w: number;
   h: number;
-  /** 模型坐标 → 原图坐标的比例 */
   sx: number;
   sy: number;
 }
@@ -112,7 +106,6 @@ export function detBoxes(prob: Float32Array | number[], w: number, h: number, sx
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
     if (Math.min(bw, bh) * Math.min(sx, sy) < minSize) continue;
-    /* DB 的外扩：距离 = 面积 × 比例 / 周长，四边各外扩这么多 */
     const d = (bw * bh * unclip) / (2 * (bw + bh));
     const ex0 = Math.max(0, x0 - d);
     const ey0 = Math.max(0, y0 - d);
@@ -167,7 +160,6 @@ export function detSkew(prob: Float32Array | number[], w: number, h: number, sx 
     const cxx = mxx / n - mx * mx;
     const cyy = myy / n - my * my;
     const cxy = mxy / n - mx * my;
-    /* 主轴方向和长短轴之比：细长（长轴是短轴的 4 倍以上）、接近水平的才是文字行 */
     const a = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
     const tr = cxx + cyy;
     const disc = Math.sqrt(Math.max(0, ((cxx - cyy) / 2) ** 2 + cxy * cxy));

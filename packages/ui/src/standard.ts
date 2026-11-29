@@ -1,22 +1,9 @@
-// The standard kit's sources (dsh's GlobalStandardProps, declared in dsh.ts):
-// the kernel's services as they are read today, and the events that say a
-// reading changed, made into sources. The kernel's services are not changed
-// for this (zumind 0160 plan 5.4); the React layer puts these on the root with
-// `ctx.slots.provideRoot` (service.ts), and every component gets `useMe`,
-// `useApps`, `useLink`, and the keyed `useName(did)` and `useFile(cid, type)`.
-// `useCity` is ui-city's (packages/client/ui-city), made with `sourceOf`.
-//
-// Each source is read again only on the events of what it reads, and keeps
-// the same reference while the reading is the same: a record that arrives
-// does not draw again every component on the page.
-
 import { type Cell, cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { appTitle } from "@pol/locale/words";
 import type { Context, Events } from "cordis";
 import type { AppEntry, LinkNow, Me } from "./dsh.ts";
 
-/** Narrow structural faces of the optional device services this layer reads from `ctx`. */
 interface KeyFace {
   did(): string | undefined;
 }
@@ -62,8 +49,6 @@ export function sourceOf<T>(
   for (const event of events) ctx.on(event, again);
   return {
     getSnapshot: value.getSnapshot,
-    // Read again as a component starts listening: a service that was still coming up when this source was made
-    // (the roster, which starts the installed apps first) has said nothing since.
     subscribe(listener) {
       const off = value.subscribe(listener);
       again();

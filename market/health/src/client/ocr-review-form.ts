@@ -1,7 +1,3 @@
-/* 化验单拍照的待确认：逐项把印刷的名称对上指标、选单位，或略过，纯函数。
-   别名表对上的预选（可以改）；对不上的用户自己选；定性的结果（阴性、+）只能放在文本型指标上；
-   用户确认过的「名称 + 单位 → 指标」交给库记进别名表，下次同样的字样自动对上。 */
-
 import type { MetricHit } from "./db/handlers.ts";
 import { type NewMetric, newMetricOf, type OcrCandidates, type OcrItem } from "./lib/health/db/ocr.ts";
 import type { ObsRow } from "./lib/health/db/write.ts";
@@ -22,13 +18,11 @@ export function unitFor(m: MetricHit, printed: string): string | null {
   return pickUnit(m.units, printed);
 }
 
-/** 数值配数值型指标，文字结果（阴性、+）配文本型指标 */
-export const kindFits = (it: OcrItem, m: MetricHit): boolean =>
+const kindFits = (it: OcrItem, m: MetricHit): boolean =>
   isNumeric(m) ? typeof it.v === "number" : m.agg === "none" && typeof it.v === "string";
 
 export function initOcr(c: OcrCandidates, known: ReadonlyMap<string, MetricHit>): OcrLineState[] {
   return c.items.map((it) => {
-    /* 预选的指标类型对不上（空单位的「阴性」被预选到数值指标）就不要预选：留着只会让确认键灰着又说不清为什么 */
     const hit = (it.code ? known.get(it.code) : undefined) ?? null;
     const metric = hit && kindFits(it, hit) ? hit : null;
     return { metric, unit: metric ? unitFor(metric, it.unit) : null, skip: false, fresh: null };
@@ -39,7 +33,6 @@ export function lineReady(it: OcrItem, s: OcrLineState): boolean {
   if (s.skip) return true;
   if (s.fresh) return true;
   if (!s.metric) return false;
-  /* 无单位的数值指标，单位是空串：用 !== null 判断，不能用真假值 */
   if (isNumeric(s.metric))
     return typeof it.v === "number" && (s.metric.units.length === 0 || (s.unit !== null && s.metric.units.includes(s.unit)));
   return s.metric.agg === "none" && typeof it.v === "string";
@@ -56,11 +49,6 @@ export function duplicateTargets(c: OcrCandidates, states: readonly OcrLineState
   });
   return [...by.values()].filter((names) => names.length > 1).flat();
 }
-
-export const ocrReady = (c: OcrCandidates, states: readonly OcrLineState[]): boolean =>
-  c.items.every((it, i) => lineReady(it, states[i] as OcrLineState)) &&
-  states.some((s) => !s.skip) &&
-  duplicateTargets(c, states).length === 0;
 
 /** 保存时用的状态：没处理完的（没选指标、单位没选好）一律当略过，不写半截的行（2026-11-18 用户定：未处理的自动略过，照样保存）。
     count 是会保存几项，left 是没处理、不保存的几项；ok：至少保存一项，且保存的几项里没有两项对着同一个指标 */
@@ -105,7 +93,6 @@ export function ocrRows(c: OcrCandidates, states: readonly OcrLineState[], at: n
       value: it.v,
       ...(s.fresh ? (s.fresh.unit ? { unit: s.fresh.unit } : {}) : s.unit && s.metric && isNumeric(s.metric) ? { unit: s.unit } : {}),
       detail: {
-        /* 带比较符的值（<0.5）：库设计放在 detail.comparator，看板和导出据此显示，不当成精确值 */
         ...(it.cmp ? { comparator: it.cmp } : {}),
         printed: {
           name: it.name,

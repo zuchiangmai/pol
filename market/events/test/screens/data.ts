@@ -1,10 +1,3 @@
-// The one set of made-up data 活动's screens are drawn with, before the view
-// was rewritten (the V0.2 view pol carried until then) and after
-// (src/client): each screen's HTML is kept in this folder, and the rewritten
-// view must draw the same. The person on this device (ME) lives in the city
-// and hosts some of the events; the clock is fixed at AT. Times are UTC; the
-// tests run with TZ=UTC and the source words (zh-Hans).
-
 import type { Ev, OsRecord, Person, PersonLog } from "../../src/model.ts";
 
 export const AT = Date.UTC(2026, 10, 18, 4, 0);
@@ -134,7 +127,6 @@ export function ev(id: string, host: string, title: string, start: number, over:
   };
 }
 
-/** The people of an event, with the records that put the going and the checked in there. */
 function listOf(people: readonly Person[]): Pick<Ev, "people" | "going" | "here" | "seen" | "checked"> {
   const going = new Map<string, OsRecord>();
   const here = new Map<string, OsRecord>();
@@ -151,27 +143,16 @@ function listOf(people: readonly Person[]): Pick<Ev, "people" | "going" | "here"
   };
 }
 
-// The person's own reading group, two days on: sign-ups wait for them, it has a run sheet, and the city let it on.
 export const READING = `${ME}~read`;
-// Today, by Ann: the person is going.
 export const TEA = `${ANN}~tea`;
-// Next month, by Ben, in Bangkok's time.
 export const RUN = `${BEN}~run`;
-// The person's, ended last week, with people checked in.
 export const MARKET = `${ME}~market`;
-// The person's, waiting for review.
 export const TALK = `${ME}~talk`;
-// The person's, sent back by the city.
 export const SHARE = `${ME}~share`;
-// Kept by the city from V0.2 for a host who has not upgraded.
 export const ARCHIVED = `${OLD_HOST}~v02-talk`;
-// Cancelled by Ben; the person had signed up.
 export const PICNIC = `${BEN}~picnic`;
-// Taken in from Social Layer.
 export const SOLA = `${CITY}~sola-42`;
-// The person's, starting in two hours: the door is open.
 export const OPEN = `${ME}~open`;
-// Ann's, under way since an hour ago.
 export const LIVE = `${ANN}~live`;
 
 export const EVENTS: readonly Ev[] = [

@@ -1,6 +1,3 @@
-/* 花园发布出去的样子：访客页（/@名字）、城里的花园、主题卡片上的缩略、导出的文件和剪贴板都用这一份，长得一样（V0.2 lib/garden-html.js）。
-   进来的都是洗过的网站（blocks.ts 的 cleanBlock），字全是文本，React 照文本放；链接只有洗过的 http(s)、mailto 和城里的地址；
-   图片按 CID 经 useImg 取（导出的文件里是 data: 地址）；视频只嵌认得的几家、关在 sandbox 里。 */
 import { fmt } from "@pol/ui/helpers";
 import { sha256, toHex } from "@pol/zu";
 import { Fragment, type ReactNode } from "react";
@@ -33,21 +30,17 @@ export interface SiteCtx {
 }
 
 const untitled = (t: T): string => t("未命名", { $ctx: "标题没写时" });
-/* 一页叫什么：首页没有自己的标题，就是网站的名字（发布出来的是 site.name，草稿是名片上的名字） */
 const nameOf = (site: Drawn, id: string, t: T): string =>
   site.pages[id]?.title || (id === site.root ? site.name || site.profile?.name : "") || untitled(t);
 
-/** A box the reader only looks at: it takes no click. */
 const still = (): void => {};
 const outside = (href: string): boolean => !href.startsWith("/");
-/** A link's attributes: one out of the city opens on its own, and says nothing of where it came from. */
 const linkAttrs = (href: string): { href: string; target?: string; rel?: string } =>
   outside(href) ? { href, target: "_blank", rel: "noopener noreferrer nofollow" } : { href };
 
 const mimeOf = (ctx: SiteCtx, cid: string): string => ctx.mimeOf?.(cid) ?? "application/octet-stream";
 
-/* 一串 run：换行是 <br>，样式一层层包起来，链接最外面 */
-export function Runs({ runs }: { readonly runs: readonly Run[] | undefined }): ReactNode {
+function Runs({ runs }: { readonly runs: readonly Run[] | undefined }): ReactNode {
   let offset = 0;
   return (runs || []).map((r) => {
     const start = offset;
@@ -83,7 +76,6 @@ export function PageIcon(): ReactNode {
   );
 }
 
-/* 平台的图标：品牌色的圆角方块里一个白色的标志（深色、浅色主题下都看得清）。没有图标的写字母 */
 export function BrandIcon({ b, size = 36 }: { readonly b: Found; readonly size?: number }): ReactNode {
   const path = P[b.key];
   return (
@@ -100,7 +92,6 @@ export function BrandIcon({ b, size = 36 }: { readonly b: Found; readonly size?:
   );
 }
 
-/* 印纹：由身份号画出一枚 5×5 的对称图案，同一个人在哪里都是同一枚（V0.2 lib/sigil.js；DID 先取 SHA-256 再读字节，和桌面的头像同一个算法） */
 export function Sigil({ id, size = 36 }: { readonly id: string; readonly size?: number }): ReactNode {
   const hex = toHex(sha256(new TextEncoder().encode(String(id))));
   const b = (i: number): number => Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0;
@@ -167,8 +158,6 @@ const dayOf = (ts: number, tz = "UTC"): string => {
   }
 };
 
-/* 链接卡片：标题、摘要、网站和地址，预览图在右边（这台服务器上存的那份，不去那边取）。
-   Instagram、X、小红书这些认得的平台：前面画它的图标，没有标题时写账号，底下一行是平台名和账号 */
 function Bookmark({ p, src, t }: { readonly p: Readonly<Record<string, unknown>>; readonly src: string; readonly t: T }): ReactNode {
   const url = String(p.url ?? "");
   const host = hostOf(url);
@@ -210,11 +199,9 @@ function MediaBookmark({
   return <Bookmark p={p} src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} t={ctx.t} />;
 }
 
-/* 驻留的起止：两天都写，同一年只写一次年份交给 Intl（没写的那头空着） */
 const spanOf = (from: number, to: number): string =>
   from && to ? fmt.dateRange(from, to) : from ? fmt.date(from) : to ? fmt.date(to) : "";
 
-/* 证明块：到过的场、住的城、我的频道。没有可画的就什么都不画（编辑器里预览也用它） */
 export function Proof({
   type,
   proofs: given,
@@ -228,7 +215,6 @@ export function Proof({
   readonly eventHref?: (id: string) => string;
   readonly channelHref?: (id: string) => string;
 }): ReactNode {
-  /* 没给证明（草稿里没有，发布时才从记录里算）就当一条都没有 */
   const proofs: Proofs = { stamps: [], cities: [], channels: [], programs: [], ...given };
   if (type === "stamps") {
     if (!proofs.stamps.length) return null;
@@ -283,13 +269,11 @@ export function Proof({
     </ul>
   );
 }
-/** Whether a proof block draws anything. */
 const proofShown = (type: string, proofs: Proofs | undefined): boolean => {
   const list = proofs?.[type as keyof Proofs];
   return Array.isArray(list) && list.length > 0;
 };
 
-/** Whether a block, with what lies under it, draws anything. */
 function drawn(node: Nested, ctx: SiteCtx): boolean {
   const { b } = node;
   const p = propsOf(b);
@@ -307,7 +291,6 @@ function drawn(node: Nested, ctx: SiteCtx): boolean {
 }
 const LISTS = ["bulletListItem", "numberedListItem", "checkListItem"];
 
-/** What lies under a block, indented. */
 function Under({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): ReactNode {
   return node.kids.length && node.kids.some((k) => drawn(k, ctx)) ? (
     <div className="dr-indent">
@@ -315,7 +298,6 @@ function Under({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }):
     </div>
   ) : null;
 }
-/** What lies under a block that draws nothing itself: the blocks, not indented. */
 function Only({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): ReactNode {
   return node.kids.length ? <Kids nodes={node.kids} ctx={ctx} /> : null;
 }
@@ -324,7 +306,6 @@ function Picture({ node, src, ctx }: { readonly node: Nested; readonly src: stri
   const p = propsOf(node.b);
   if (!src) return <Only node={node} ctx={ctx} />;
   const size = p.w && p.h ? { width: Number(p.w), height: Number(p.h) } : {};
-  /* 留了原图的：点开是原图（照上游 person-os） */
   const pic = <img src={src} {...size} alt={String(p.caption ?? "")} loading="lazy" decoding="async" />;
   return (
     <>
@@ -350,7 +331,6 @@ function MediaPicture({ node, media, ctx }: { readonly node: Nested; readonly me
   return <Picture node={node} src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} ctx={ctx} />;
 }
 function OwnVideo({ node, media, ctx }: { readonly node: Nested; readonly media: string; readonly ctx: SiteCtx }): ReactNode {
-  /* 自己传的视频：按 CID 取，点了播放才去取头一段（preload="metadata"） */
   const src = ctx.useImg(media, mimeOf(ctx, media)) ?? "";
   if (!src) return <Only node={node} ctx={ctx} />;
   return (
@@ -362,7 +342,6 @@ function OwnVideo({ node, media, ctx }: { readonly node: Nested; readonly media:
   );
 }
 
-/* 一块（带着它下面缩进更深的几块） */
 function One({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): ReactNode {
   const { b } = node;
   const p = propsOf(b);
@@ -413,7 +392,6 @@ function One({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): R
     case "divider":
       return wrap(<hr />);
     case "video":
-      /* 缩略里不放播放器、不去视频网站取：一块黑底 */
       if (ctx.lite) return wrap(<div className="dr-video" />);
       if (p.media) return <OwnVideo node={node} media={String(p.media)} ctx={ctx} />;
       return wrap(<Video url={String(p.url ?? "")} t={ctx.t} />);
@@ -456,7 +434,6 @@ function One({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): R
       );
     }
     case "image":
-      /* 草稿里还没签的图（编辑器里预览）直接用它的 data: 地址；发布出来的按 CID 取 */
       if (p.src) return <Picture node={node} src={String(p.src)} ctx={ctx} />;
       return p.media ? <MediaPicture node={node} media={String(p.media)} ctx={ctx} /> : <Only node={node} ctx={ctx} />;
     case "stamps":
@@ -477,9 +454,7 @@ function One({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): R
   }
 }
 
-/* 一串同级的块：相邻、同一种的列表项收进一个 ul / ol，列表项下面的东西画在 li 里面；
-   连着的几张图（下面没挂东西的）收进一组，画廊、拼贴按组排 */
-export function Kids({ nodes, ctx }: { readonly nodes: readonly Nested[]; readonly ctx: SiteCtx }): ReactNode {
+function Kids({ nodes, ctx }: { readonly nodes: readonly Nested[]; readonly ctx: SiteCtx }): ReactNode {
   const out: ReactNode[] = [];
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i] as Nested;
@@ -571,20 +546,17 @@ function MediaCover({ media, title, ctx }: { readonly media: string; readonly ti
   return <Cover src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} title={title} />;
 }
 
-/* 一页：标题和正文。首页上面是封面 */
 export function SitePage({ pageId, ctx }: { readonly pageId: string; readonly ctx: SiteCtx }): ReactNode {
   const { site } = ctx;
   const id = pageOf(site, pageId) ? pageId : site.root;
   const page = site.pages[id] as Page;
   const cover = id === site.root ? site.style?.cover : undefined;
-  /* 大标题（一级、二级）开一节：海报一节一整屏、幻灯一节一屏、便当一节一张卡片，纸上的一节看不出来 */
   const secs: Nested[][] = [];
   for (const n of nest(page.blocks)) {
     const last = secs[secs.length - 1];
     if (!last || (n.b.type === "heading" && propsOf(n.b).level <= 2 && last.length)) secs.push([n]);
     else last.push(n);
   }
-  /* 首页没标题也没封面：名片就是页头，不留一条空的大标题栏 */
   const title = page.title || id !== site.root ? <h1>{page.title || untitled(ctx.t)}</h1> : null;
   return (
     <>
@@ -602,7 +574,6 @@ export function SitePage({ pageId, ctx }: { readonly pageId: string; readonly ct
   );
 }
 
-/* 面包屑：首页之外的页面，上面一行是它的来处 */
 export function Crumbs({
   site,
   pageId,
@@ -628,8 +599,7 @@ export function Crumbs({
   );
 }
 
-/** A published version, as its foot shows it. */
-export interface Signed {
+interface Signed {
   readonly id: string;
   readonly at: number;
   readonly by: string;
@@ -640,7 +610,6 @@ export interface Signed {
   readonly proofs?: Proofs;
 }
 
-/* 页脚：主人的印纹、名字、发布的日子；「查验」折起来，点开才看：谁签的、签的是哪一条、上一版是哪一条 */
 export function Sign({
   site,
   sigil,
@@ -666,7 +635,6 @@ export function Sign({
       : null,
     (site.forks ?? 1) > 1 ? [t("分叉", { $ctx: "查验：同时有几版" }), t("{n} 个版本并存，当前显示最新版本", { n: site.forks })] : null,
   ].filter((r): r is [string, string] => r !== null);
-  /* 访客只看到「谁 · 哪天」和一个小标记；所有者、版本这些给要核对的人，点小标记才弹出来（details，阅读副本没有脚本也能开） */
   return (
     <footer className="dr-sign">
       <div className="dr-signed">

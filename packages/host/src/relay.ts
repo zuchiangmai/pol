@@ -208,12 +208,6 @@ export function clientOf(direct: string, forwarded: string | null): string {
   return "inside";
 }
 
-/**
- * A person opened the room's address in a browser: a phone's own camera opens a QR code that way. The room has
- * nothing for a person to see, so they are sent to the page that reads the code (apps/web /link); the code's key
- * is after the #, which the browser keeps across the redirect and never sends here. The pages' own requests are
- * fetches (Sec-Fetch-Mode cors), and an older browser without Sec-Fetch headers is known by asking for a page.
- */
 function openedInBrowser(req: Request): boolean {
   const mode = req.headers.get("sec-fetch-mode");
   return mode === null ? /\btext\/html\b/.test(req.headers.get("accept") ?? "") : mode === "navigate";

@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Each identity screen, step and failure as the components draw it, under the
-// made-up data in screens/data.ts given as sources and actions: a change to
-// how a screen looks shows here, and its kept HTML is changed with it, on
-// purpose. A page is kept as its title and its body; a sheet or a card as
-// itself. The bar above a page is the city's row's (ui-city's factory
-// city.bar, asked with the seal and the page's name, as the last test here
-// checks); drawn here as with that row away, the plain bar, kept once
-// (page-bar.html). No spelling of the signing key is on any of them.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,7 +34,6 @@ const { SaveCard } = await import("../src/client/save-card.tsx");
 const { VerifyCard } = await import("../src/client/verify.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
 
-/** What the pages asked of the city's row's factories, in order: each one's name and props. */
 const asked: [string, unknown][] = [];
 
 afterEach(() => {
@@ -57,7 +47,6 @@ const flush = async (n = 10): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 const never = <T,>(): Promise<T> => new Promise<T>(() => {});
-/** The 恢复单 as the screens draw it: still being made (a picture's URL differs at each drawing), and nothing to read. */
 const sheetTools: SheetTools = {
   site: "city.test",
   make: never,
@@ -84,7 +73,6 @@ const personOf = (
     due,
   };
 
-/** The standard kit as the page has it here: this city, the page at a key, opened from the desktop's link; the city reached unless `down`. */
 function kit(key: string | null = null, down = false) {
   const standard = standardKit({
     useLink: hookOf(down ? ("down" as const) : ("up" as const)),
@@ -102,16 +90,13 @@ function kit(key: string | null = null, down = false) {
       moved: true,
       y: 0,
     }),
-    // The city's row away: each factory draws its fallback.
     renderFactorySlot: (name, props, options) => {
       asked.push([name, props]);
       return options?.fallback ?? null;
     },
   });
-  // What `main` gives a page as its owner: the address after the page's own (none here).
   return { ...standard, sub: "" };
 }
-/** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
 const words = {
   kernel: domain("kernel"),
   identity: domain("identity"),
@@ -122,7 +107,6 @@ const words = {
 };
 const chrome = { back: () => {}, words, need: () => {}, useRegistration: hookOf({ state: "registered" as const }) };
 
-/** Draws `node` in a box; `then` acts on it; what is kept is `pick` of the box (the page's title and body by default). */
 async function draw(
   node: ReactNode,
   then?: ((box: HTMLElement) => Promise<void> | void) | readonly ((box: HTMLElement) => Promise<void> | void)[],
@@ -133,7 +117,6 @@ async function draw(
   const root = createRoot(box);
   await act(async () => root.render(node));
   await act(async () => flush());
-  // Each step in its own act, so what the one before it changed is drawn before it acts.
   for (const step of then === undefined ? [] : Array.isArray(then) ? then : [then]) {
     await act(async () => step(box));
     await act(async () => flush());
@@ -142,7 +125,6 @@ async function draw(
   act(() => root.unmount());
   return html;
 }
-/** A page as kept: its title, and its body. */
 const page = (box: HTMLElement): string =>
   `<section class="v2page"><h1>${box.querySelector(".v2bar h1")?.textContent ?? ""}</h1><div class="body">${box.querySelector(".body")?.innerHTML ?? ""}</div></section>`;
 const bar = (box: HTMLElement): string => box.querySelector(".v2bar")?.outerHTML ?? "";
@@ -157,7 +139,6 @@ const press = (root: ParentNode, label: string): void => {
 const submit = (root: ParentNode): void => {
   root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 };
-/** Types into a field React holds, as a person would. */
 function typeInto(input: HTMLInputElement | null, value: string): void {
   if (!input) throw new Error("no field");
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
@@ -166,8 +147,6 @@ function typeInto(input: HTMLInputElement | null, value: string): void {
 const fill = (root: ParentNode, selector: string, value: string): void => {
   (root.querySelector(selector) as HTMLInputElement).value = value;
 };
-
-// ---- the pages
 
 function create(
   over: {
@@ -304,8 +283,6 @@ const confirmAt = (name: string | undefined, city: string | undefined): Giving =
 
 const login = (at: Asked): ReactNode => <LoginPage {...kit()} {...chrome} useAsked={hookOf(at)} give={() => {}} refuse={() => {}} t={t} />;
 
-// ---- over the page
-
 const NO_ACCOUNTS: readonly AccountItem[] = [];
 const TWO_ACCOUNTS: readonly AccountItem[] = [
   { did: data.DID, name: data.NAME, handle: data.HANDLE, recovery: "kept", current: true },
@@ -352,8 +329,6 @@ const verify = (person = personOf(data.KEPT, data.NAME, true, data.HANDLE)): Rea
 const verifyBox = (box: HTMLElement): string => box.querySelector(".verify-card")?.outerHTML ?? "";
 const cardBox = (box: HTMLElement): string => box.querySelector(".save-remind")?.outerHTML ?? "";
 
-// ---- 设置's 身份
-
 function section(person: Person | undefined, sub = "", refusal?: string, state: RegistrationStatus["state"] = "registered"): ReactNode {
   return (
     <IdentitySection
@@ -378,8 +353,6 @@ function section(person: Person | undefined, sub = "", refusal?: string, state: 
     />
   );
 }
-
-// ---- 新建身份's last parts
 
 function joining(
   standing: Standing,
@@ -410,9 +383,7 @@ const made = async (_name: string, progress?: (phase: MakePhase) => void): Promi
 };
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
-  // The bar every identity page stands under.
   "page-bar": () => draw(create(), undefined, bar),
-  // 新建身份
   new: () => draw(create()),
   "new-continue": () => draw(create({ held: true })),
   "new-bad": () => draw(create(), typed("A!")),
@@ -423,13 +394,11 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "new-refused": () => draw(create({ make: failed({ made: true, word: "deny", why: "deny" }) }), sent(data.NAME)),
   "new-offline": () => draw(create({ check: "unknown", down: true }), typed(data.NAME)),
   "new-made": () => draw(create({ make: made }), sent(data.NAME)),
-  // 注册's third part, 恢复密钥, and its last two, 入城 and 欢迎
   "key-learn-joining": () => draw(key({ joining: true })),
   join: () => draw(joining("visitor").join),
   "done-waiting": () => draw(joining("waiting").done),
   "done-resident": () => draw(joining("resident", personOf(data.KEPT), true).done),
   "done-later": () => draw(joining("visitor").done),
-  // 恢复密钥
   "key-learn": () => draw(key()),
   "key-save": () => draw(key()),
   "key-save-copied": () =>
@@ -463,7 +432,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       fill(box, 'input[type="password"][autocomplete="current-password"]', "p256:wrong");
       submit(box);
     }),
-  // 升级后的新恢复密钥：原来的不再使用
   "key-upgraded": () => draw(key({ upgraded: true })),
   "key-upgraded-old": () =>
     draw(key({ upgraded: true }), async (box) => {
@@ -484,7 +452,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       await flush();
       press(box, "我已存好");
     }),
-  // 登录
   receive: () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(true)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
   "receive-plain": () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
   "receive-offline": () =>
@@ -503,11 +470,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     ),
   "add-account": () =>
     draw(<AddAccountPage {...kit()} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(TWO_ACCOUNTS)} t={t} />),
-  // 我已有身份
   ways: () => draw(<WaysPage {...kit()} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
   "ways-offline": () =>
     draw(<WaysPage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} useAccounts={hookOf(NO_ACCOUNTS)} t={t} />),
-  // 用手机扫码登录
   scan: () => draw(scan({ step: "code", url: data.CODE, until: NOW + 5 * 60_000 })),
   "scan-expired": () => draw(scan({ step: "expired" })),
   "scan-unreadable": () => draw(scan({ step: "unreadable" })),
@@ -517,7 +482,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "scan-failed": () => draw(scan(compare({ taking: true }), data.WHY)),
   "scan-refused": () => draw(scan(compare({ taking: true, refused: true }))),
   "scan-welcome": () => draw(scan(compare()), (box) => press(box, "一致，登录")),
-  // 用恢复密钥登录
   recover: () => draw(recovering(never)),
   "recover-offline": () => draw(recovering(never, true)),
   "recover-no-key": () => draw(recovering(never), recoverWith("", "")),
@@ -536,7 +500,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       recovering(async () => {}),
       [recoverWith(data.DID, data.KEY), (box) => press(box, "是我，登录")],
     ),
-  // 连接新设备：取景框
   give: () => draw(giving({ step: "scan" }).give),
   "give-invalid": () => {
     let hit: (code: string) => void = () => {};
@@ -550,26 +513,20 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "give-sent": () => draw(giving({ step: "sent", number: data.NUMBER }).give),
   "give-used": () => draw(giving({ step: "used" }).give),
   "give-failed": () => draw(giving({ step: "failed", why: data.WHY, answered: true }).give),
-  // 连接新设备：手机相机打开的 /link
   "link-cut": () => draw(giving({ step: "cut" }).link),
   "link-none": () => draw(giving({ step: "none" }).link),
   "link-confirm": () => draw(giving(confirmAt(data.NAME, data.CITY_NAME)).link),
   "link-failed": () => draw(giving({ step: "failed", why: data.WHY, answered: false }).link),
-  // 登录的弹出页
   "login-alone": () => draw(login({ step: "alone" })),
   "login-none": () => draw(login({ step: "none" })),
   "login-waiting": () => draw(login({ step: "waiting" })),
   "login-asked": () => draw(login({ step: "asked", origin: data.OTHER_SITE, did: data.DID })),
-  // 「我」的弹纸
   me: () => draw(me(personOf(data.SAVED)), undefined, sheet),
   "me-multi": () => draw(me(personOf(data.KEPT), "registered", TWO_ACCOUNTS), undefined, sheet),
   "me-unsaved": () => draw(me(personOf(data.UNSAVED)), undefined, sheet),
   "me-unnamed": () => draw(me(personOf(data.SAVED, null)), undefined, sheet),
-  // The directory lacks the identity: 身份未注册 under the name.
   "me-unregistered": () => draw(me(personOf(data.SAVED), "unregistered"), undefined, sheet),
-  // 保存恢复密钥的卡片
   card: () => draw(card(), undefined, cardBox),
-  // Saved and kept here, and due: 验证你的恢复密钥, after Signal's (verify.tsx).
   verify: () => draw(verify(), undefined, verifyBox),
   "verify-named": () => draw(verify(personOf(data.KEPT, data.NAME, true)), undefined, verifyBox),
   "verify-sheet": () =>
@@ -612,14 +569,12 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       },
       sheet,
     ),
-  // 设置里的「身份」
   "section-kept": () => draw(section(personOf(data.KEPT)), undefined, inner),
   "section-kept-due": () => draw(section(personOf(data.KEPT, data.NAME, true)), undefined, inner),
   "section-key-kept": () => draw(section(personOf(data.KEPT), "key"), undefined, inner),
   section: () => draw(section(personOf(data.UNSAVED)), undefined, inner),
   "section-saved": () => draw(section(personOf(data.SAVED)), undefined, inner),
   "section-elsewhere": () => draw(section(personOf(data.ELSEWHERE)), undefined, inner),
-  // The directory lacks the identity: PLC 注册 · 未注册 under the person's card.
   "section-unregistered": () => draw(section(personOf(data.SAVED), "", undefined, "unregistered"), undefined, inner),
   "section-none": () => draw(section(undefined), undefined, inner),
   "section-leaving": () => draw(section(personOf(data.SAVED)), (box) => press(box, "从本机移除此账户…"), inner),
@@ -644,7 +599,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     ),
 };
 
-/** The signing key in its usual spellings: none is on any screen. */
 const SPELLINGS = [toHex(data.SECRET), base64Encode(data.SECRET), base64urlEncode(data.SECRET)];
 
 for (const [name, drawn] of Object.entries(SCREENS)) {

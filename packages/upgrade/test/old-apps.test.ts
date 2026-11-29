@@ -1,7 +1,3 @@
-// What a person had on their V0.2 desktop, read from their own install and
-// uninstall records as V0.2 read them (src/old-apps.ts). The records carry
-// V0.2's own signatures, by fresh keys.
-
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { expect, test } from "vitest";
 import type { Line } from "../src/corpus.ts";
@@ -30,13 +26,9 @@ test("the apps a person installed and did not remove are kept, the ones they rem
     await rec(me, "os/uninstall", { app: "live" }),
     await rec(me, "os/uninstall", { app: "clock" }),
     await rec(me, "os/install", { app: "clock" }),
-    // An id V0.2 renamed counts for the id it has now.
     await rec(me, "os/install", { app: "door" }),
-    // Another shell's desktop with the same key is not this one.
     await rec(me, "os/install", { app: "site", shell: "person-os" }),
-    // Someone else's installs are theirs.
     await rec(other, "os/install", { app: "sleep" }),
-    // A line whose body was changed after signing does not verify, and counts for nothing.
     { tag: good.tag, raw: good.raw.replace('"tape"', '"hack"') },
   ];
   expect(oldApps(lines, me.id)).toEqual({ kept: ["clock", "garden", "health"], removed: ["aide", "live"] });
@@ -52,13 +44,10 @@ test("an app V0.2 split out of another is kept for whoever has its records, unle
     return { tag: `me:${me.id.slice(0, 16)}`, raw: JSON.stringify(signed) };
   };
   const lines = [
-    // Records of the types 录制, 布告栏 and 友人 took over: those apps were on this desktop without a word.
     await rec("tape/take", { title: "t" }),
     await rec("notice/post", { text: "n" }),
     await rec("link/know", {}),
-    // 友人 was removed by the person: their word stands.
     await rec("os/uninstall", { app: "friends" }),
-    // A record another shell signed with the same key brings nothing.
     await rec("site/tree", { shell: "person-os" }),
   ];
   expect(oldApps(lines, me.id)).toEqual({ kept: ["bulletin", "tape"], removed: ["friends"] });

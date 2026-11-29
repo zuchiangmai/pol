@@ -1,30 +1,3 @@
-// The archive as V0.2's view reads it (sibian-os src/lib/arc.js, rewritten):
-// channels (events and topics), blocks, the connections between them and
-// the comments, folded from the city's records. Pure: the same records and
-// offices give the same world.
-//
-// Offices are judged here, where records are read, from the city as the
-// kernel tells it now and from who signed each record:
-// - a topic (arc/channel) is its owner's; open ones take anyone's blocks
-//   (a topic of the city: its residents'), closed ones only the owner's. A
-//   set takes only coordinators', and counts only if a coordinator made it.
-// - an event is a channel of its own; its host, those the host saw there,
-//   the city's coordinators and any of its residents add to it, whoever
-//   hosts it and whether or not it has been reviewed.
-// - a block belongs to the channels its author placed it in, and to those
-//   of the city its author lives in (a topic of the city; an event of the
-//   city that is on the calendar). Its author, the coordinators of the city
-//   of a place it belongs to, and the hosts of events it belongs to may
-//   hide it; only its author and those coordinators may delete it or set
-//   its sharer; only its author may make it private (mine) or open again.
-// - the event a block's own record names, when that places it there, is the
-//   one it came from (`event`), for as long as it is in it (taken out, it is
-//   none); being placed into another event later is a connection, as into a
-//   topic.
-// - the newest mark that counts decides; a block made private is seen only
-//   by its author and those coordinators; a hidden one only by those who
-//   may open it again; a deleted one by no one.
-
 import {
   compareCid,
   type FileMaterial,
@@ -93,26 +66,17 @@ export interface Records {
   };
 }
 
-export interface Fold {
-  /** Where the record a ref names is now (kinds/v02.ts V02Archive.here): the record its author signed again. */
+interface Fold {
   readonly here?: (ref: string) => string;
-  /** Whether a file, by content id, is kept on this device and not yet on the city's host. */
   readonly waiting: (cid: string) => boolean;
-  /** The IANA zone the person's dates are drawn in. */
   readonly tz: string;
-  /** The DID a signer writes as now (kinds/v02.ts V02Links.did): a stand-in's person once they upgraded. */
   readonly who?: (did: string) => string;
-  /**
-   * The recordings drawn at an earlier reading, kept across readings (`TapeMemo`): a take whose record and files are
-   * the same is handed out as the very object it was, so nothing compares its sentences again.
-   */
   readonly tapes?: TapeMemo;
 }
 
 /** The recordings drawn so far, by the take's ref: what each was drawn from, and the recording. */
 export type TapeMemo = Map<string, { readonly from: string; readonly tape: ArcTape }>;
 
-/** The writable shapes the fold fills in; handed out as the read-only ones. */
 type Chan = { -readonly [K in keyof ArcChan]: ArcChan[K] } & { list: ArcConn[]; in: ArcConn[] };
 type Block = { -readonly [K in keyof ArcBlock]: ArcBlock[K] } & { in: ArcConn[]; markedBy?: string; markedAt?: number };
 type Conn = { -readonly [K in keyof ArcConn]: ArcConn[K] };
@@ -143,8 +107,7 @@ export function cleanSharer(v: unknown): ArcSharer | null {
   return who !== "" ? { who, ...(url !== "" ? { url } : {}) } : null;
 }
 
-/** A link's site: its host without www. */
-export const hostOf = (u: string): string => {
+const hostOf = (u: string): string => {
   const m = /^https?:\/\/([^/?#:]+)/i.exec(u);
   return m?.[1] ? m[1].replace(/^www\./i, "") : u;
 };
@@ -157,9 +120,7 @@ export function linkTitle(url: string, title = ""): string {
   let tail = path.split("/").filter(Boolean).pop() ?? "";
   try {
     tail = decodeURIComponent(tail);
-  } catch {
-    // Left as written.
-  }
+  } catch {}
   return tail.replace(/[-_]+/g, " ").trim() || host;
 }
 
@@ -167,7 +128,6 @@ export function linkTitle(url: string, title = ""): string {
 export function zoneName(minutes: number): string {
   if (minutes === 0 || minutes % 60 !== 0) return "UTC";
   const h = minutes / 60;
-  // Etc/GMT zones are named with the sign turned around.
   return `Etc/GMT${h > 0 ? "-" : "+"}${Math.abs(h)}`;
 }
 
@@ -183,8 +143,6 @@ export function tapesOf(r: Records["tapes"], here: (ref: string) => string, memo
   for (const take of r.takes) {
     const ref = refOf(take);
     const b = take.body;
-    // What this recording is drawn from: its record, where its event is now, and which of its files have been read
-    // (a file's bytes never change). The same as last time: the recording drawn then.
     const from = [
       take.cid,
       here(b.event),
@@ -197,7 +155,6 @@ export function tapesOf(r: Records["tapes"], here: (ref: string) => string, memo
       out.set(ref, had.tape);
       continue;
     }
-    // The first of each number, as V0.2's player took them.
     const files = new Map<number, ArcTapePart>();
     for (const p of b.parts ?? [])
       if (!files.has(p.n)) files.set(p.n, { n: p.n, file: p.file, size: p.size, t0: p.t0, dur: p.dur, mime: p.mime, lv: p.lv });
@@ -244,7 +201,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const byRef = new Map<string, string>();
   const tapes = tapesOf(r.tapes, how.here ?? ((ref) => ref), how.tapes);
 
-  // Topics and sets.
   for (const c of r.channels) {
     const ref = refOf(c);
     const id = idOf(ref);
@@ -273,7 +229,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
     byRef.set(ref, id);
   }
-  // Each event of the calendar is a channel of its own.
   for (const e of r.calendar) {
     const id = idOf(e.ref);
     const ev: ArcEvent = {
@@ -286,7 +241,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       about: e.body.about,
       start: e.body.start,
       end: e.body.end,
-      // The event's own zone, as 活动 draws it; the person's when its host named none.
       tz: e.body.tz || how.tz,
       place: e.body.place,
       ...(e.body.tags && e.body.tags.length > 0 ? { tags: e.body.tags } : {}),
@@ -307,7 +261,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       title: e.body.title,
       about: e.body.about,
       status: "event",
-      // What the city keeps from V0.2 is the city's own event, whoever hosted it then.
       city: residents.has(e.host) || e.archived === true ? city.did : "",
       ev,
       list: [],
@@ -317,7 +270,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     byRef.set(e.ref, id);
   }
 
-  // Blocks: links and notes, pictures and documents.
   const common = (item: Item<Material> | Item<FileMaterial>, kind: ArcKind): Block => {
     const ref = refOf(item);
     const id = idOf(ref);
@@ -367,7 +319,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       }
     } else {
       b.body = item.body.text ?? "";
-      // The note 录制 writes for a finished take plays it, as V0.2's recording did.
       const take = item.key.startsWith("tape-")
         ? tapes.get((how.here ?? ((x: string) => x))(`${item.by}~${item.key.slice(5)}`))
         : undefined;
@@ -383,7 +334,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const item of r.files) {
     const b = common(item, item.body.kind);
     b.body = item.body.about ?? "";
-    // A picture or a document is shown from this device at once, and is unsent until the city's host has the file too.
     b.pending ||= how.waiting(item.body.file.cid) || (item.body.cover !== undefined && how.waiting(item.body.cover.cid));
     if (item.body.kind === "image") {
       b.pic = item.body.file.cid;
@@ -412,7 +362,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const [b, from] of fromOf)
     b.from = from.map((ref) => byRef.get(how.here?.(ref) ?? ref)).filter((id): id is string => id !== undefined && blocks.has(id));
 
-  // An author's own edits: title, caption or text, a link's card.
   for (const e of [...r.edits].sort(byTime)) {
     const id = byRef.get(e.key);
     const b = id === undefined ? undefined : blocks.get(id);
@@ -437,8 +386,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
   }
 
-  // Connections, in the order they were signed: the first that may put a thing somewhere places it; an "off" from
-  // the one who placed it, the channel's owner, an event's host or (in a set) a coordinator takes it out.
   const conns = new Map<string, Conn>();
   type Placing = {
     readonly chan: string;
@@ -447,18 +394,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     readonly at: number;
     readonly cid: string;
     readonly off: boolean;
-    /** What the city keeps from V0.2 is in the event V0.2 put it in, whoever may add to that event now. */
     readonly kept?: boolean;
-    /** Made from the item's own `event`: the event it places the item into is the one it came from. */
     readonly named?: boolean;
   };
   const here = how.here ?? ((ref: string) => ref);
   const placings: Placing[] = [];
-  /** The event each block's own record places it into, when that placing counts. */
   const origins = new Map<Block, string>();
   for (const c of r.connects)
     placings.push({ chan: here(c.body.chan), to: here(c.body.to), by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
-  // An item written for an event is placed into it by its author.
   for (const item of [...r.items, ...r.files]) {
     if (item.body.event !== undefined)
       placings.push({
@@ -493,8 +436,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (!had) conns.set(k, { chan: c.id, ...(b ? { block: toId } : { sub: toId }), by: p.by, at: p.at, own: !!b && p.by === b.by });
     else if (b && p.by === b.by) had.own = true;
   }
-  // The event a block came from is the one its own record names, while it is still in it: taken out (an "off"), it is
-  // not shown as where the block came from; put back, it is again.
   for (const [b, chanId] of origins) if (conns.has(`${chanId}|${b.id}`)) b.event = chanId;
   for (const x of conns.values()) {
     const c = chans.get(x.chan);
@@ -509,7 +450,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const w = { chans, blocks, conns, comments: new Map<string, ArcComment[]>(), cities: new Map(), events, city, byRef, tapes };
   w.cities.set(city.did, { id: city.did, name: city.label, members: residents, coordinators });
 
-  // Sharers: the author's, or a coordinator's of a city the block belongs to; the newest that counts.
   for (const s of [...r.sharers].sort(byTime)) {
     const id = byRef.get(s.key);
     const b = id === undefined ? undefined : blocks.get(id);
@@ -517,7 +457,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (b && !b.archived && sharer && (s.by === b.by || steers(w, b, s.by))) b.sharer = sharer;
   }
 
-  // Marks, with the hides written before them: the newest that counts decides how a block stands.
   type Marking = { readonly key: string; readonly by: string; readonly at: number; readonly cid: string; readonly to: ArcMarkTo };
   const marking: Marking[] = [
     ...r.marks.map((m) => ({ key: m.key, by: m.by, at: m.at, cid: m.cid, to: m.body.to })),
@@ -536,11 +475,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
   }
 
-  // Comments, from those who may talk about the block.
   for (const c of [...r.comments].sort(byTime)) {
     const id = byRef.get(here(c.body.item));
     const b = id === undefined ? undefined : blocks.get(id);
-    // What the city keeps from V0.2 was said where V0.2 let it be said.
     if (!b || c.body.text.trim() === "" || (c.archived !== true && !mayTalk(w, b, c.by))) continue;
     const list = w.comments.get(b.id) ?? [];
     list.push({
@@ -556,8 +493,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   return w;
 }
 
-/** Who may put a thing into a channel. */
-export function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordinators: ReadonlySet<string>): boolean {
+function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordinators: ReadonlySet<string>): boolean {
   if (who === "") return false;
   if (c.kind === "set") return coordinators.has(who);
   if (c.kind === "event") {
@@ -590,15 +526,13 @@ export function homes(w: World, b: ArcBlock): ArcChan[] {
   return out;
 }
 
-/** A coordinator of the city of a channel the block belongs to. */
-export function steers(w: World, b: ArcBlock, who: string): boolean {
+function steers(w: World, b: ArcBlock, who: string): boolean {
   const { coordinators } = cityOf(w);
   return who !== "" && coordinators.has(who) && homes(w, b).some((c) => c.city !== "" || c.kind === "event");
 }
 
 /** Whether `who` may set the block to open, hide, drop (delete) or mine (private). */
 export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): boolean {
-  // What the city keeps from V0.2 is nobody's to hide or delete until its author signs it again.
   if (who === "" || b.archived === true) return false;
   if (b.by === who) return true;
   if (what === "mine") return false;

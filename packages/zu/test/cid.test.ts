@@ -47,14 +47,12 @@ describe("vectors/cid.json (written by an independent Python implementation)", (
 test("CIDs order by their binary form", () => {
   const a = Cid.of(RAW, fromHex("00"));
   const b = Cid.of(DRISL, fromHex("a0"));
-  expect(a.compare(b)).toBeLessThan(0); // codec 0x55 before 0x71
+  expect(a.compare(b)).toBeLessThan(0);
   expect(a.equals(Cid.parse(a.toString()))).toBe(true);
 });
 
 describe("cross-compartment and duplicate-bundle Cid compatibility", () => {
-  /** Simulates a second bundled copy of `class Cid` evaluated inside an app compartment (without Symbol brand). */
   function makeForeignCid(source: Cid, branded: boolean): Cid {
-    // Named `Cid` like a pre-0.1.14 unminified Vite/Rollup workshop bundle, or branded like >=0.1.14.
     const LegacyCid = (() =>
       class Cid {
         readonly bytes: Uint8Array;
@@ -143,7 +141,7 @@ describe("cross-compartment and duplicate-bundle Cid compatibility", () => {
       toJSON: () => ({ $link: "b" }),
     };
     const badCodec = new Uint8Array(valid.bytes);
-    badCodec[1] = 0x70; // dag-pb, forbidden in DASL
+    badCodec[1] = 0x70;
     const badCodecObj = { [Symbol.for("pol.zu.cid")]: true, bytes: badCodec, toString: () => "b", toJSON: () => ({ $link: "b" }) };
     const plainObject = { bytes: valid.bytes, toString: () => valid.toString(), toJSON: () => ({ $link: valid.toString() }) };
 

@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The bar at the top of a page of the shell (src/page-bar.tsx): the way back
-// says what it does and does it, the page's name is said once, and the two
-// places the city fills hold what the page gives them.
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -42,7 +38,6 @@ test("the way back says what it does and does it; the name is said in the bar, a
   expect(backs).toBe(1);
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("日志");
   expect(box.querySelector(".v2bar .dot.p-stele use")?.getAttribute("href")).toBe("#p-stele");
-  // The city's mark is at the bar's end; its line is under the bar, as wide as it, before the body.
   expect(box.querySelector(".v2bar")?.lastElementChild?.className).toBe("mark");
   expect([...(box.querySelector(".v2page")?.children ?? [])].map((c) => c.tagName)).toEqual(["DIV", "P", "DIV"]);
   expect([...(box.querySelector(".v2page > .body")?.children ?? [])].map((c) => c.tagName)).toEqual(["H2"]);

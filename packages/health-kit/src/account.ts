@@ -1,12 +1,3 @@
-// The health account (the health backend's protocol 0.1, 0.2, 2.1, 3.5): what 健康 and 健康服务台 sign their
-// requests to the health backend with, as that protocol asks. An account is 32 random bytes, the AMK, kept on the
-// person's own devices; everything else is derived from it, so any device or app holding the same AMK has the same
-// account id, signing key and receiving key. The backend trusts the key itself: the account id is the SHA-256 of
-// the Ed25519 public key, and nothing is looked up anywhere.
-//
-// Pure functions only, so the same code runs in 健康's view and in 健康服务台's compartment (which has no
-// crypto, atob, btoa or clock): random bytes and the time are always handed in by the caller.
-
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";

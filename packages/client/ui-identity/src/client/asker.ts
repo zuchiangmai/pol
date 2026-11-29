@@ -6,8 +6,7 @@ import type { Context } from "cordis";
 import { type AskFace, AskIdentity } from "./ask.tsx";
 import type { Words } from "./page.tsx";
 
-/** How long after the person's tap or key a write that needs an identity is still theirs. */
-export const GESTURE_MS = 10_000;
+const GESTURE_MS = 10_000;
 
 export function askWhenNeeded(ctx: Context, words: Words): void {
   const layout = ctx.layout as LayoutService;

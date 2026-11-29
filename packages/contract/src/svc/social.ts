@@ -1,14 +1,3 @@
-// Social publishing and reply services (bsky, farcaster, x, ins) shared by
-// host providers (@pol/svc-social), device settings (@pol/app-services), and
-// the publishing workshop app (@pol-market/post). Each platform has its own
-// service name so the device's ServiceTable can keep all four active at once
-// while sharing one typed call contract.
-//
-// An account has a holder: the caller ("me") or the city ("city"). A holder may
-// keep several accounts on one platform; a call names the one it means by
-// `account` (the platform's own id for it) and, for the city's, `owner`.
-// Both are optional so a caller with a single account of their own needs neither.
-
 import { type CallShape, type FieldShape, service } from "@pol/zu";
 
 export const SOCIAL_PLATFORMS = ["x", "ins", "bsky", "farcaster"] as const;
@@ -109,10 +98,6 @@ const REPLY_OUT = {
 
 const REFUSED = { refused: "The external platform did not accept the request; text says why." } as const;
 
-/**
- * One of the city's application credentials for a platform (zumind 0179): which one, whether it is set, and where
- * it comes from. Never the value.
- */
 const APP_KEY = {
   type: "map",
   req: ["name", "key", "from"],

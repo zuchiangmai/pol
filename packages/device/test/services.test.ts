@@ -1,6 +1,3 @@
-// The service table: where `svc.<name>` comes from, and what happens to the
-// plugins that use it when the source changes or goes away.
-
 import { descriptionCid, service, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -21,7 +18,6 @@ function source(id: string, kind: Source["kind"]): Source {
 let device: Context;
 let log: string[];
 
-/** A plugin that offers a source for llm while it is loaded. */
 function offer(s: Source) {
   return device.plugin({
     name: `offer-${s.id}`,
@@ -143,8 +139,6 @@ test("one source cannot offer the same service twice", async () => {
   await expect(again).rejects.toThrow(/source city already offers llm/);
   expect(device.services.list()[0]?.sources).toHaveLength(1);
 });
-
-// checkedCall: what reaches an app follows the description, whichever source answered.
 
 const echo = service({
   $type: "svc",

@@ -1,7 +1,3 @@
-// pol: LAN sync signalling (src/client/lib/health/sync/signal.ts), as the desktop's health-proto/src/lan.rs tests it:
-// day keys and rids rotating at UTC midnight, only the same account and day opening a message, the checks on receipt,
-// only private host candidates kept. Every value is invented.
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -66,7 +62,6 @@ describe("LAN sync signalling", () => {
     const [a, b] = [await dayOf(AMK, "2026-11-18"), await dayOf(AMK, "2026-11-19")];
     expect(a.rid).toMatch(/^[a-z2-7]{26}$/);
     expect(a.rid).not.toBe(b.rid);
-    /* RFC 4648 test vectors */
     expect(["", "f", "fo", "foo", "foob", "fooba", "foobar"].map((s) => base32(enc.encode(s)))).toEqual([
       "",
       "MY",
@@ -106,7 +101,6 @@ describe("LAN sync signalling", () => {
     inbox.sentOffer("o9", PEER, T);
     expect(await inbox.receive([d], await sealed(d, ans("a2")), ME, T)).toMatchObject({ type: "answer" });
     expect(await inbox.receive([d], "not base64!", ME, T)).toBe("undecryptable");
-    /* the previous day's key still opens near midnight */
     const y = await dayOf(AMK, "2026-11-17");
     expect(await inbox.receive([d, y], await sealed(y, sig("h9", PEER, T, { type: "hello", name: "", proto: [1] })), ME, T)).toMatchObject({
       type: "hello",

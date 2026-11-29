@@ -1,24 +1,3 @@
-// The gate a shot's browser reaches the network through: an HTTP proxy on
-// 127.0.0.1 that takes plain requests (absolute-form GET and the like) and
-// CONNECT tunnels, and passes on only those to the public internet. It is
-// where the decision is made: the browser is started with this proxy as its
-// only way out (shot-chrome.ts), so the page, every redirect, subresource,
-// frame, fetch, worker and WebSocket asks here, one request at a time.
-//
-// Each request: port 80 or 443 only; the host name resolved here, every
-// address it resolves to must be public (isPublicAddress, link.ts), and the
-// connection goes to the address that was checked, so a second DNS answer
-// cannot point elsewhere (DNS rebinding). An IP literal is checked as it is.
-// A refused request gets no answer: its connection is closed, so a refused
-// page fails to load instead of showing this gate's words. The bytes passed
-// through, both ways, are counted against one limit for the whole shot.
-//
-// Sources: OWASP Server-Side Request Forgery Prevention Cheat Sheet
-// (https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html:
-// allow-list the scheme and port, resolve and validate every address, do not
-// follow redirects unchecked, guard against DNS rebinding); RFC 9110 §9.3.6
-// (CONNECT) and §7.6.1 (hop-by-hop fields, Connection).
-
 import { lookup } from "node:dns/promises";
 import { createServer, type IncomingMessage, request, type ServerResponse } from "node:http";
 import { isIP, connect as netConnect, type Socket } from "node:net";
@@ -41,14 +20,10 @@ export interface GateOptions {
   onRefused?: (host: string) => void;
 }
 
-export interface Gate {
-  /** Where the proxy listens, as `127.0.0.1:<port>`. */
+interface Gate {
   readonly proxy: string;
-  /** The hosts of the requests refused, in order. */
   readonly refused: readonly string[];
-  /** The bytes passed through so far. */
   readonly used: number;
-  /** Whether the shot passed more than `maxBytes`, after which everything was cut. */
   readonly over: boolean;
   close(): Promise<void>;
 }
@@ -89,7 +64,6 @@ export async function checkedAddress(host: string, port: number, resolve: (host:
   return first;
 }
 
-/** Fields of one hop only (RFC 9110 §7.6.1), and the browser's words to this proxy: not passed on. */
 const HOP = new Set([
   "connection",
   "proxy-connection",
@@ -117,7 +91,6 @@ function passable(headers: IncomingMessage["headers"]): Record<string, string | 
   return out;
 }
 
-/** `host:port` of a CONNECT request, IPv6 in brackets. */
 function authority(text: string): { host: string; port: number } | undefined {
   const m = /^(\[[0-9a-fA-F:.]+\]|[^:/\s]+):(\d{1,5})$/.exec(text);
   if (!m?.[1] || !m[2]) return undefined;
@@ -178,7 +151,6 @@ export async function openGate(opts: GateOptions): Promise<Gate> {
         method: req.method,
         path: `${url.pathname}${url.search}`,
         headers: { ...passable(req.headers), host: url.host },
-        // The address that was checked, and no other.
         createConnection: () => track(connect(address.address, Number(url.port || 80))),
         setHost: false,
       },
@@ -231,7 +203,6 @@ export async function openGate(opts: GateOptions): Promise<Gate> {
   const server = createServer((req, res) => void onRequest(req, res));
   server.on("connection", (s: Socket) => track(s));
   server.on("connect", (req, socket, head) => void onConnect(req, socket, head));
-  // A WebSocket over plain HTTP asks to upgrade the proxy's own connection: refused.
   server.on("upgrade", (req: IncomingMessage, socket: Duplex) => refuse(String(req.headers.host ?? ""), socket));
   server.on("clientError", (_err, socket) => socket.destroy());
 

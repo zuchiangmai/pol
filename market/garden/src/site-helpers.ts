@@ -1,4 +1,3 @@
-// Constants, read/snapshot interfaces, and structural equality helpers for gardenOf (site.ts).
 import type { AppContext, PAGE_SERVICES, Space } from "@pol/app-kit";
 import type { Exhibit, Garden, GardenView, Published, Shown, Tree, Unpublished, Version } from "./model.ts";
 import type { Person } from "./units.ts";

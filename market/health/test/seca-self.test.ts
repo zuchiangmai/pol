@@ -1,5 +1,3 @@
-/* seca mBCA Pro 自助檢測（App 一側）：填一次資料拿 IDP 存本機 → 開始前看設備忙不忙 → 開始拿票 → 輪詢到結果，解密入庫、記下 PDF 鏈接。
-   後端是假的（只回 JSON），結果用真的 HPKE 封給這把鑰匙。 */
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it } from "vitest";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
@@ -147,7 +145,6 @@ describe("measuring", () => {
       },
     ]);
     expect(await r.s.pdfFor("seca-mbca-01", at)).toBe(`https://api.example/h/1/seca/pdf/${"P".repeat(43)}`);
-    /* 取過了：票清掉，再輪詢就是沒有票 */
     expect(await r.s.poll()).toEqual({ state: "none" });
     r.tick(8 * 86_400_000);
     expect(await r.s.pdfFor("seca-mbca-01", at)).toBeNull();

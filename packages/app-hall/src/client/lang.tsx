@@ -1,11 +1,3 @@
-// 设置's 语言: which language the interface is in, and how far each language is
-// covered. Interface language uses @pol/ui-kit's Select (following the browser
-// by default; another language once picked, kept on this device
-// and applied at once). Below,
-// every language is named in its own words with its coverage ratio only;
-// clicking a language opens /settings/hall/lang/<locale> for per-domain ratios
-// and language pack export/upload.
-
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
@@ -15,7 +7,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HOME } from "../model.ts";
 import type { Dump, HallProps, LangRow, T } from "./kit.ts";
 
-/** Sentinel value for Radix Select while the browser's languages are followed (the default, or picked). */
 const AUTO = "__pol_auto__";
 
 interface DisplayDomain {
@@ -64,7 +55,6 @@ export function Lang({
   const source = useLanguages((l) => l.source);
   const [cov, setCov] = useState<readonly LangRow[] | null>(null);
 
-  // Coverage loads every pack, so it is read only while 语言 is shown.
   useEffect(() => {
     let on = true;
     coverage().then(
@@ -165,7 +155,6 @@ export function Lang({
   );
 }
 
-/** One language at /settings/hall/lang/<locale>: overall ratio, per-domain ratios, and language pack actions. */
 function LangDetail({
   c,
   here,
@@ -249,7 +238,6 @@ function Bar({ pct }: { readonly pct: number }): ReactNode {
   );
 }
 
-/** A file the page may not download (it is in a frame), shown to copy in the parts library's Sheet. */
 function Copy({
   dump,
   onClose,
@@ -267,7 +255,6 @@ function Copy({
   const take = async (): Promise<void> => {
     if (!dump) return;
     if (await copy(dump.text)) return toast(os("已复制"));
-    // The browser would not copy: select the text for the person to copy manually.
     const node = pre.current;
     const selection = globalThis.getSelection?.();
     if (node && selection) {

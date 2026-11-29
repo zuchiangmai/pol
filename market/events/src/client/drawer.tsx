@@ -1,8 +1,3 @@
-/* 首页右边的抽屉（/events/peek/<一场>，负责人 2026-11-09 照 Luma）：宽屏上在城的日历、你的活动里点一张卡，不离开列表，右边拉出这一场。
-   顶上一排：复制链接、活动页面 ↗（去完整的公开页）、上一场 / 下一场（照列表上看得到的顺序）、关闭（Esc 也关）。
-   下面是封面、标题、主办、时间地点（parts.tsx 的 WhenWhere），再按我是谁摆：主办「管理」「签到」（pol: no 签到 for a rejected one）；别人摆公开页那一块报名（public.tsx 的 Join）；
-   最后是介绍。打开就算看过这一场（page.tsx 照样 look）。
-   窄屏上卡片直接去完整的活动页（home.tsx 的 open）；拿着这个地址在手机上打开，抽屉铺满整屏 */
 import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
@@ -33,7 +28,6 @@ interface DrawerProps {
   readonly k: Kit;
   readonly e: Ev | undefined;
   readonly id: string;
-  /* 列表上看得到的那几场，按列表的顺序：上一场、下一场照它走 */
   readonly ids: readonly string[];
   readonly run: Run;
 }
@@ -43,7 +37,6 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
   const i = ids.indexOf(id);
   const prev = i > 0 ? (ids[i - 1] ?? "") : "";
   const next = i >= 0 && i < ids.length - 1 ? (ids[i + 1] ?? "") : "";
-  /* 从列表点开的（上一条历史就是 /events）退回去，滚到哪儿还在哪儿；直接打开的地址换成 /events */
   const close = (): void => {
     if (!k.a.leavePeek()) k.go("/events");
   };
@@ -103,13 +96,11 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const { t } = k;
   const now = k.now;
   const m = moment(e, now);
-  /* 收进来的一场，能审的人是代管（steward）：照来的人看报名那一块，底下多一行去管理和签到（同公开页，#456） */
   const role = partOf(e, k.me);
   const owner = useMemo(() => ({ sub: e.id }), [e.id]);
   const props: PageProps = { k, e, m, now, role, run, owner };
   const materials = m === "cancelled" || rejected(e) ? null : k.renderSlot("events.materials", owner);
   const p = phase(e, now);
-  /* pol: as on the public page, one its city closed before has the pill and no kicker */
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
   const hosts = e.hosts.length ? e.hosts : [e.host];
@@ -124,7 +115,6 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
       <h2 className="ev-drawer-t">{e.title || t("未命名")}</h2>
       {e.src ? (
-        /* 收进来的一场写那边的主办，不写来源（#456）。只有一位、是那边的人时，这一行点了去他在那边的个人页 */
         <p className="ev-card-m ev-drawer-hosts">
           {faces.map((f) => (
             <FaceIcon key={faceKey(f)} f={f} size={18} />
@@ -148,7 +138,6 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       <WhenWhere k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
       {role === "host" && k.closed !== undefined ? (
-        /* pol: in a closed city the host's box is the public page's (public.tsx Join): no 管理, no 签到 */
         <Join {...props} />
       ) : role === "host" ? (
         <Box head={t("你是发起人")}>

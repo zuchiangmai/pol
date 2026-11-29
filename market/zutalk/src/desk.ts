@@ -1,7 +1,3 @@
-// ZuTalk's object-layer model: registers `zutalkUnit` on `ctx.projections`,
-// derives `desk` synchronously from `(slice, status, city, day)` with
-// `keepFields`, and exposes coordinator `grant` and `revoke` actions.
-
 import {
   type AppContext,
   cell,
@@ -32,13 +28,13 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 const DAY_MS = 86_400_000;
 
-export const EMPTY_MINE: ZutalkMine = {
+const EMPTY_MINE: ZutalkMine = {
   cents: 0,
   count: 0,
   until: 0,
 };
 
-export const EMPTY_DESK: ZutalkDesk = {
+const EMPTY_DESK: ZutalkDesk = {
   loaded: false,
   city: null,
   me: "",

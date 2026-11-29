@@ -1,12 +1,3 @@
-// Blobs on the host (specs/blob.md): which records give a file a reason to be
-// kept, uploads, the limits, and discarding.
-//
-// A file is stored once per CID, whoever refers to it ("Usage and
-// Implementation Guidelines"), at <root>/blobs/<first byte of the digest in
-// hex>/<cid>; the fan-out keeps any one folder small. Which bodies refer to
-// which blobs is noted in each person's store (person.ts); the city-wide
-// catalog (catalog.ts) says whose stores to ask.
-
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
@@ -93,13 +84,7 @@ export function discardBodiesAndBlobs(storage: Storage, store: PersonStore, reco
 }
 
 /** What the host did with an upload. */
-export type Upload =
-  | "stored" // the bytes are the CID and are kept
-  | "held" // the host held the blob already; nothing changed
-  | "unreferred" // no current record the host holds refers to it: 403
-  | "mismatch" // the bytes are not the CID: 400
-  | "big" // larger than the host accepts or than the records state: 413
-  | "full"; // the allowance of every individual who refers to it is used up: 413
+export type Upload = "stored" | "held" | "unreferred" | "mismatch" | "big" | "full";
 
 /**
  * PUT /.well-known/zu-blob/<cid> (specs/blob.md, "Uploading"). `cid` has the
@@ -113,9 +98,6 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
   let refs = referrers(storage, cid);
   if (refs.length === 0) return "unreferred";
   if (blobSize(storage.root, cid) !== undefined) return "held";
-  // Stop reading past the size the records state ("Limits"). When records
-  // disagree, the largest is used, so that no one can cut off another's file
-  // by stating a smaller size for it.
   const limitOf = (list: Referrer[]): number => {
     let stated = 0n;
     for (const r of list) if (r.size > stated) stated = r.size;
@@ -141,8 +123,6 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
         const { done, value } = await reader.read();
         if (done) break;
         size += value.length;
-        // Stop here and answer. Not cancel(): under node:http that resets the
-        // connection before the answer is sent; listen() discards the rest.
         if (size > limit) {
           reader.releaseLock();
           return "big";
@@ -155,8 +135,6 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
     }
     if (!equalBytes(hash.digest(), cid.digest)) return "mismatch";
 
-    // Records may have been removed while the bytes arrived: decide again, with
-    // nothing awaited between deciding and keeping.
     refs = referrers(storage, cid);
     if (refs.length === 0) return "unreferred";
     if (blobSize(storage.root, cid) !== undefined) return "held";

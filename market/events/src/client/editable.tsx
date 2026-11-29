@@ -1,6 +1,3 @@
-/* 行内编辑（V0.2 lib/ui.js 的 bindEdit）：点了就改，停手 0.7 秒或离开就存，不需要保存按钮。回车收起（multi 的除外），贴进来的只要字。
-   onSave(新的字) 给回 false 是没存上，给回一句话就把那句话挂在旁边（data-flag），过一会儿收起。
-   字由这一格自己管（打着字时 React 不重画它）：外面换了值、这一格又没在打字，才换成新的值 */
 import { createElement, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 type Saved = boolean | string;
@@ -25,7 +22,6 @@ export function Editable({
   readonly className?: string | undefined;
 }): ReactNode {
   const ref = useRef<HTMLElement>(null);
-  /* 存上的值；存着的时候又来一次，存完再看要不要再存 */
   const saved = useRef(value);
   const saving = useRef(false);
   const again = useRef(false);

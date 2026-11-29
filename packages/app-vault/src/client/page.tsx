@@ -1,8 +1,4 @@
 // The words of `t`: pol-vault.
-// Minimalist master-detail view for @pol/app-vault:
-// - Desktop (>= 760px): left directory sidebar + right item list / media grid.
-// - Mobile (< 760px): 2-step drill-in (Directory -> `<- 数据舱` Item list).
-// - Exception-only badges (`仅此设备`, `加密`, `未安装`, `未发送`).
 
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
@@ -321,7 +317,6 @@ export function VaultPage(props: VaultProps): ReactNode {
       {renderFactorySlot("city.line", {})}
 
       <div className="vault-page">
-        {/* 顶栏：数量体积 + DID + 本机磁盘/导入/导出 */}
         <header className="vault-top" data-mobile-hide={mobileIn && !isEmpty ? "true" : "false"}>
           <div className="vault-top-row">
             <div className="vault-summary">
@@ -392,7 +387,6 @@ export function VaultPage(props: VaultProps): ReactNode {
           </div>
         ) : (
           <div className="vault-split" data-mobile-in={mobileIn ? "true" : "false"}>
-            {/* 左栏：目录索引 */}
             <aside className="vault-master">
               <nav className="vault-side" aria-label={t("数据舱")}>
                 <div className="vault-side-sec">
@@ -454,7 +448,6 @@ export function VaultPage(props: VaultProps): ReactNode {
               </nav>
             </aside>
 
-            {/* 右栏：条目列表 / 照片与音频网格 */}
             <section className="vault-detail">
               <div className="vault-mobile-head">
                 <button type="button" className="vault-back-btn" onClick={() => actions.backToIndex()}>

@@ -1,16 +1,11 @@
-/* 备份的导出与导入（需求 7、开发指导 M1 第 10、11 步）：库在 worker 里导成一份明文库的字节，这里用密码封成一个文件；
-   导入是反过来，解开以后交给 worker 合并（库 5.3，不覆盖）。长事务期间用 db.longOp 挡住新版自动重载。
-   现在没有原始文件（blobs），所以包里只有 db.sqlite 和 manifest.json。
-   只返回代码，界面翻成话。 */
-
 import type { DbClient } from "./db/client.ts";
 import type { MergeReport } from "./lib/health/db/merge.ts";
 import { collect, PackError, type PackOptions, packExport, unpackExport } from "./lib/health/export/pack.ts";
 
 type Db = Pick<DbClient, "rpc" | "longOp">;
 
-export const BACKUP_EXT = "zuhealth";
-export const MIN_PASSWORD = 8;
+const BACKUP_EXT = "zuhealth";
+const MIN_PASSWORD = 8;
 const READ = 1 << 20;
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -25,7 +20,7 @@ export function passwordProblem(a: string, b: string): "short" | "mismatch" | nu
   return a === b ? null : "mismatch";
 }
 
-export type BackupFail = "auth" | "format" | "truncated" | "container" | "nodb" | "merge";
+type BackupFail = "auth" | "format" | "truncated" | "container" | "nodb" | "merge";
 
 export async function makeBackup(db: Db, password: string, now: number, opts: PackOptions = {}): Promise<Blob> {
   return db.longOp(async () => {
@@ -49,7 +44,7 @@ async function* chunksOf(b: Blob): AsyncGenerator<Uint8Array> {
   for (let i = 0; i < b.size; i += READ) yield new Uint8Array(await b.slice(i, i + READ).arrayBuffer());
 }
 
-export type RestoreResult = { ok: true; report: MergeReport } | { ok: false; code: BackupFail };
+type RestoreResult = { ok: true; report: MergeReport } | { ok: false; code: BackupFail };
 
 export async function restoreBackup(db: Db, file: Blob, password: string): Promise<RestoreResult> {
   return db.longOp(async () => {

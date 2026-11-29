@@ -1,17 +1,8 @@
-// Pure WebCrypto S3 / Cloudflare R2 client & chunked `AES-256-GCM` vault
-// encryptor for `@pol-market/podcast-r2`.
-//
-// - Vault encryption splits raw multitrack files into `4 MiB` chunks with
-//   `fileId + chunkIndex + finalFlag` bound in `AES-256-GCM` `additionalData`
-//   (AAD), enabling O(1) single-chunk decryption and mobile-safe RAM usage.
-// - S3 / R2 uploads sign requests directly on the device with AWS Signature V4
-//   (`HMAC-SHA256` via `crypto.subtle`) — zero server proxy or heavy SDK needed.
-
 import { sha256, toHex, utf8 } from "@pol/zu";
 import type { R2BucketConfig } from "../model.ts";
 
-export const VAULT_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MiB plaintext per chunk
-const HEADER_MAGIC = "PODV01\u0000\u0000"; // 8 bytes + 16-byte random fileId = 24-byte header
+const VAULT_CHUNK_BYTES = 4 * 1024 * 1024;
+const HEADER_MAGIC = "PODV01\u0000\u0000";
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
@@ -143,10 +134,6 @@ export async function decryptVaultBytes(encrypted: Uint8Array, keyHex: string, p
   }
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Pure WebCrypto AWS Signature V4 (`HMAC-SHA256`) for Cloudflare R2 & AWS S3
-// ---------------------------------------------------------------------------
 
 async function hmacSha256(keyBytes: Uint8Array, message: string): Promise<Uint8Array> {
   const keyCopy = new Uint8Array(keyBytes.byteLength);

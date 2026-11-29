@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Each screen of `@pol-market/podcast` drawn from the same fake studio, compared
-// word for word with the HTML kept in `screens/` (KEEP_SCREENS=1 rewrites them).
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -114,7 +111,6 @@ test("in a closed city the show's details are shown and cannot be changed, the m
   document.body.append(box);
   const root = createRoot(box);
   await act(async () => root.render(page("", city)));
-  // The home lists the episodes as before.
   expect(box.textContent).toContain("山谷来信");
   const details = [...box.querySelectorAll("button")].find((b) => b.textContent === "节目资料") as HTMLButtonElement;
   await act(async () => details.click());
@@ -125,11 +121,9 @@ test("in a closed city the show's details are shown and cannot be changed, the m
   expect(sheet.querySelector("input[type=text], textarea, select")).toBeNull();
   expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("保存");
   expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("选择图片");
-  // The music for every episode is kept on this device: it stays.
   expect(sheet.textContent).toContain("片头音乐");
   expect([...sheet.querySelectorAll("button")].some((b) => b.textContent === "选择音频" || b.textContent === "换一段")).toBe(true);
 
-  // Opened again: the same sheet, not drawn anew, has the form again.
   act(() => city.set(open));
   const again = document.body.querySelector('[role="dialog"]') as HTMLElement;
   expect(again.textContent).not.toContain("这座城已关闭");

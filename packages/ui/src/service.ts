@@ -1,14 +1,3 @@
-// The device's React layer, `ctx.ui` (zumind 0144), drawn through DeepSeek
-// Harness's slot registry and renderer on the root (`ctx.slots`,
-// `ctx.uiRenderer`: the ui-renderer row, renderer.ts), with dsh's store for
-// what the layer itself keeps. The root is the layout's (packages/client
-// ui-layout). This layer gives every component the standard kit (dsh.ts
-// GlobalStandardProps: standard.ts, and what each app says on its desktop
-// tile). Each page registers its own address with the
-// layout, in its own plugin: 设置, 日志, 护照, the upgrade, a resident's page
-// (packages/garden) and an installed app's data tree (packages/client
-// ui-tree) as much as the shell's.
-
 import "./ui.css";
 import { type Cell, cell, isModel, type Source, type Tile } from "@pol/app-kit";
 import { type Context, Service } from "cordis";
@@ -16,7 +5,6 @@ import { filesOf, namesOf, standardSources } from "./standard.ts";
 import { type AppSignal, tileSignalOf } from "./tile.ts";
 import { VERSION } from "./version.ts";
 
-/** The door surface this layer reads from `ctx.views`. */
 interface ViewFace {
   shown(): readonly { readonly plugin: string; readonly api: unknown }[];
   watch(listener: () => void): () => void;
@@ -41,8 +29,6 @@ export class UiService extends Service {
   static readonly inject = ["slots", "views", "layout"];
   static readonly about = { title: "界面", summary: "用 React 画随 pol 来的视图，照 DeepSeek Harness 的插槽与渲染器", version: VERSION };
 
-  // What changes is kept in one object: a service reached through another
-  // plugin's ctx is an object derived from this one, and a field set there would not be set here.
   private readonly m: {
     readonly tile: (name: string) => Source<AppSignal | undefined>;
   };
@@ -51,7 +37,6 @@ export class UiService extends Service {
     super(ctx, "ui");
     const registry = ctx.slots;
 
-    // Popovers and dialogs open in a box of their own on the body (@pol/ui-kit host.ts).
     ctx.effect(() => {
       if (typeof document === "undefined") return () => {};
       const portals = document.createElement("div");
@@ -60,9 +45,6 @@ export class UiService extends Service {
       return () => portals.remove();
     }, "ui.portals");
 
-    // The standard kit every component is given (dsh.ts GlobalStandardProps): the kernel's readings as sources
-    // (standard.ts), and what each app says on its tile (useTile). The city is ui-city's; moving to an address (`go`)
-    // and saying a line (`toast`) are ui-layout's.
     registry.provideRoot({
       hooks: standardSources(ctx),
       keyedHooks: { name: namesOf(ctx), file: filesOf(ctx), tile: (name) => this.tile(name) },

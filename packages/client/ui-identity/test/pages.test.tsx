@@ -1,14 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The identity pages' components given stand-in sources and actions: what
-// each does when pressed. 保存恢复密钥 in Signal's order (what the key is, the
-// key with the ways to keep it, the whole key filled back), where only the
-// right key ends it; the card over the desktop, which lets the key go only
-// when it is typed back whole; 新建身份, which makes nothing until the city
-// says the handle is free and says what went wrong; 用恢复密钥登录, which
-// says what is missing before it asks anything; and 设置's 身份, which says
-// PLC 注册 · 未注册 only while the directory lacks the identity and asks for
-// the recovery key when pressed.
 
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -50,7 +40,6 @@ const unsaved: Person = {
   snooze: true,
   checked: null,
 };
-/** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
 const words = {
   kernel: domain("kernel"),
   identity: domain("identity"),
@@ -95,7 +84,6 @@ const fill = (root: ParentNode, selector: string, value: string): void => {
   (root.querySelector(selector) as HTMLInputElement).value = value;
 };
 
-/** A device keeping the key, shown kept once it is brought back whole (person.ts confirm, without the keys). */
 function keeping() {
   let saved = 0;
   let later = 0;
@@ -116,7 +104,6 @@ function keeping() {
   };
 }
 
-/** The 恢复单, made as a stand-in picture; a chosen picture reads as `read` says (sheet.ts and @pol/ui/qr in the page). */
 function tools(read: (file: Blob) => string | undefined = () => undefined) {
   const made: string[] = [];
   const shared: string[] = [];
@@ -206,18 +193,15 @@ test("保存恢复密钥 through the password manager: two crisp steps (save dir
     />,
   );
   expect(box.textContent).toContain("换设备或设备丢失时，只有它能找回你的账号。");
-  // Two ways right on the first screen, the password manager first and chosen (owner 2026-11-25: security first).
   const ways = [...box.querySelectorAll(".kp-way")];
   expect(ways.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
     ["密码管理器", "true"],
     ["恢复单图片", "false"],
   ]);
   expect(box.textContent).not.toContain("推荐");
-  // The key, in groups, and how to file it: the site, the username, the key as the password.
   expect(box.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
   expect(box.querySelector(".kp-fill")?.textContent).toContain("city.test");
   expect(box.querySelector(".kp-fill")?.textContent).toContain(`lin · ${DID}`);
-  // 我已存好 only once the key was copied.
   const next = () => [...box.querySelectorAll("button")].find((b) => b.textContent === "我已存好") as HTMLButtonElement;
   expect(next().disabled).toBe(true);
   await press(box, "复制密钥");
@@ -225,7 +209,6 @@ test("保存恢复密钥 through the password manager: two crisp steps (save dir
   expect(box.textContent).toContain("已复制");
   expect(next().disabled).toBe(false);
   await press(box, "我已存好");
-  // Brought back: from the password manager, under the same username, the way chosen before.
   expect(box.textContent).toContain("确认存好了");
   expect((box.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin · ${DID}`);
   const field = 'input[autocomplete="current-password"]';
@@ -258,7 +241,6 @@ test("保存恢复密钥 as a picture: the 恢复单 shown on first screen, save
   await flush();
   expect(sheet.shared).toEqual(["恢复单-lin.png"]);
   await press(box, "我已存好");
-  // The same way first when bringing it back: the picture, read on this device.
   expect(box.querySelector('.kp-way[aria-pressed="true"]')?.textContent).toBe("恢复单图片");
   await choose(box);
   expect(device.saved()).toBe(1);
@@ -373,13 +355,11 @@ test("验证你的恢复密钥, after Signal's: the card asks; the sheet brings 
   expect(sheetBox.querySelector(".verify-who")?.textContent).toBe("lin.city.testzu://lin.city.test");
   await press(sheetBox, "密码管理器");
   expect((sheetBox.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin.city.test · ${DID}`);
-  // 忘记密钥？: the copy kept here, the same two ways to keep it again; then back to bring it back.
   await press(sheetBox, "忘记密钥？");
   const lost = document.querySelector(".verify-sheet") as HTMLElement;
   expect(lost.querySelector(".ui-sheet-title")?.textContent).toBe("这台设备上还有一份");
   expect(lost.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
   await press(lost, "存好了，去验证");
-  // The picture: read on this device, and it is the one.
   const back = document.querySelector(".verify-sheet") as HTMLElement;
   await press(back, "恢复单图片");
   await choose(back);
@@ -430,17 +410,13 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
     return { box, field, button, type };
   };
   let { box, field, button, type } = await open();
-  // The first of 注册's four parts.
   expect([...box.querySelectorAll(".jr-names li")].map((li) => li.textContent)).toEqual(["名字", "创建", "恢复密钥", "入城"]);
-  // Not a handle: said at once, the city is not asked.
   await type("A!");
   expect(box.textContent).toContain("2 到 32 位：小写字母、数字、-");
   expect(asked).toEqual([]);
-  // The city cannot be asked: nothing can be made (the button says 要联网 then).
   await type("Lin ");
   expect(asked).toEqual(["lin"]);
   expect(button().disabled).toBe(true);
-  // The card the person will be shown as, drawn as they type, with a steady sigil that does not flash per letter.
   const firstSigil = box.querySelector(".jr-mark svg")?.outerHTML;
   expect(box.querySelector(".jr-name")?.textContent).toBe("lin");
   await submit(box);
@@ -454,7 +430,6 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
   await type("lin3");
   expect(box.textContent).toContain("可以使用");
   expect(button().disabled).toBe(false);
-  // Re-typing a known-free handle after editing keeps 继续 enabled immediately without re-asking or flashing.
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field(), "lin34");
     field().dispatchEvent(new Event("input", { bubbles: true }));
@@ -468,13 +443,11 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
   expect(box.textContent).toContain("可以使用");
   await submit(box);
   expect(made).toEqual(["lin3"]);
-  // 正在创建你的账号: each part ticked off, then the next part a moment later.
   expect(box.textContent).toContain("正在创建你的账号");
   expect([...box.querySelectorAll(".jr-row")].map((r) => r.getAttribute("data-state"))).toEqual(["done", "done", "done"]);
   expect(box.textContent).toContain("@lin3");
   await vi.waitFor(() => expect(went).toEqual(["/new/key"]));
 
-  // Not made: why, and the field can be changed again.
   ({ box, field, button, type } = await open());
   make = async () => Promise.reject(Object.assign(new Error("Failed to fetch"), { made: false, word: undefined, why: "Failed to fetch" }));
   await type("lin4");
@@ -482,7 +455,6 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
   expect(box.textContent).toContain("没有建成：Failed to fetch");
   expect(field().disabled).toBe(false);
   expect(button().textContent).toBe("继续");
-  // Made, but the name went to someone else first: 继续 takes another.
   make = async () => Promise.reject(Object.assign(new Error("deny"), { made: true, word: "deny", why: "deny" }));
   await type("lin5");
   await submit(box);
@@ -514,14 +486,12 @@ test("用恢复密钥登录 says what is missing before it asks anything, shows 
   fill(box, 'input[type="password"]', KEY);
   await submit(box);
   expect(box.textContent).toContain("请填写账号");
-  // A handle no identity has.
   fill(box, 'input[type="text"]', "nobody");
   await submit(box);
   await vi.waitFor(() => expect(box.textContent).toContain("找不到这个句柄的身份"));
   expect(calls).toEqual([]);
   fill(box, 'input[type="text"]', DID);
   await submit(box);
-  // Whose identity it is, and what happens to the other devices, before the button.
   await vi.waitFor(() => expect(box.textContent).toContain("登录这个身份？"));
   expect(box.textContent).toContain("用恢复密钥登录后，你其他设备上的登录会退出；之后可以从这台设备再把它们连上。");
   expect(calls).toEqual([]);
@@ -657,16 +627,13 @@ test("设置's 恢复密钥 and account actions: key hidden once kept, 退出登
   await choose(check);
   expect(toasts.at(-1)).toBe("确认好了：你拿得回这把密钥。");
   expect(went.at(-1)).toBe("/settings/hall/me/key");
-  // 退出登录: immediate, never asks to re-enter the recovery key.
   const overview = await draw(page("", kept));
   await press(overview, "退出登录");
   expect(actions).toEqual(["signOut"]);
-  // 从本机移除此账户…: two-step inline confirmation, no recovery key prompt for a kept account.
   await press(overview, "从本机移除此账户…");
   expect(overview.textContent).not.toContain("核对恢复密钥");
   await press(overview, "确认从本机移除");
   expect(actions).toEqual(["signOut", "remove:false"]);
-  // Unsaved account: warns first and offers saving the key or discarding explicitly.
   const unsavedOverview = await draw(page("", unsaved));
   await press(unsavedOverview, "从本机移除此账户…");
   expect(unsavedOverview.querySelector('.me-confirm a[href="/settings/hall/me/key"]')?.textContent).toBe("先去保存恢复密钥");
@@ -687,7 +654,6 @@ test("入城 (/new/join) adapts to held invitations, open cities, manual-review 
   );
   expect(embeddedReceive.textContent).toContain("建议在系统浏览器中打开");
 
-  // 1) Held invitation: one-tap 接受邀请，立即入城 claims it without requiring manual review.
   const actions: string[] = [];
   const went: string[] = [];
   const invited = await draw(
@@ -721,7 +687,6 @@ test("入城 (/new/join) adapts to held invitations, open cities, manual-review 
   expect(actions).toEqual(["claimHeld"]);
   expect(went).toEqual(["/new/done"]);
 
-  // 2) Manual-admission city without invite: carries optional self-intro note, and offline lets user skip cleanly.
   const notes: (string | undefined)[] = [];
   const manual = await draw(
     <JoinPage

@@ -1,6 +1,3 @@
-// Pure projection unit for 策展 (curate): folds current ev/*, sola/auto, v02/link
-// plus full ev/review and ev/trash history into an order-invariant slice.
-
 import {
   type CityView,
   calendarOf,
@@ -29,13 +26,13 @@ import {
 } from "@pol/app-kit";
 import { Places } from "./records.ts";
 
-export interface CurateState {
+interface CurateState {
   readonly latest: Paths<HeldRecord>;
   readonly reviewHistory: ReadonlyMap<string, HeldRecord>;
   readonly trashHistory: ReadonlyMap<string, HeldRecord>;
 }
 
-export interface CurateSlice {
+interface CurateSlice {
   readonly events: readonly Item<EventBody>[];
   readonly joins: readonly Item<object>[];
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];

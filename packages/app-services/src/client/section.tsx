@@ -1,14 +1,3 @@
-// 设置's 服务 section (pol; zumind 0122, 0128): at a glance whether every
-// service apps need is available and who provides it; each service with a
-// plain description and a @pol/ui-kit Select only when there is actually more
-// than one source to choose from (or a broken choice to clear); device-side
-// sources and keys in full-width cards with edit and delete in a Sheet; and
-// importing .env as a dedicated setting row opening a Sheet.
-//
-// Every component here is given props and nothing else: the table as a hook
-// (useServices), the city's name and toast from the standard kit, the four
-// actions, and `t` for pol's words of this section (pol-services).
-
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -56,10 +45,8 @@ export type ServicesProps = Omit<MainProps<ServicesFace, "pol-services">, "sub">
 type T = ServicesProps["t"];
 type Actions = Pick<ServicesProps, "choose" | "setKey" | "deleteKey" | "importEnv">;
 
-/** Sentinel value for Radix Select when no explicit source is chosen (follows the default). */
 const AUTO = "__pol_auto__";
 
-/** Order for known services: core AI & media first, then web & sync helpers. */
 const ORDER: Readonly<Record<string, number>> = {
   ai: 1,
   stt: 2,
@@ -75,7 +62,6 @@ const ORDER: Readonly<Record<string, number>> = {
   farcaster: 12,
 };
 
-/** The services pol's hosts and devices offer, said as people say them; another keeps its own name. */
 const named = (name: string, t: T): string =>
   ({
     ai: "AI",
@@ -91,7 +77,6 @@ const named = (name: string, t: T): string =>
     ins: "Instagram",
   })[name] ?? name;
 
-/** One-line plain description of what each built-in service does for apps. */
 const describe = (name: string, t: T): string =>
   ({
     ai: t("观点归纳、翻译与内容整理"),
@@ -110,16 +95,13 @@ const describe = (name: string, t: T): string =>
 
 const kindLabel = (kind: SourceKind, t: T): string => (kind === "city" ? t("城提供") : kind === "local" ? t("本机") : t("应用"));
 
-/** A source as people say it: the city's host is the city (its label is the host's address), others keep their label. */
 const sourceName = (s: ServiceSource, city: string): string => (s.kind === "city" && city ? city : s.label);
 
-/** Whether a row is currently served by a non-city source (local or app). */
 const isNonCity = (row: ServiceRow): boolean => {
   const active = row.sources.find((s) => s.id === row.active);
   return active !== undefined && active.kind !== "city";
 };
 
-/** Rank a row for display: unavailable first, customized/local next, then known semantic order. */
 const rankOf = (row: ServiceRow): number => {
   if (row.active === undefined) return 0;
   if (isNonCity(row)) return 1;

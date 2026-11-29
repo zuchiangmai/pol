@@ -1,7 +1,3 @@
-/* 化验单拍照的入口卡片，在「记录」页上（「更多」里只有一行，点了来这里）。
-   拍照（调系统相机）或选文件（图片、PDF）→ 第一次先问要不要下载模型 → 进度（可取消）→ 去待确认。
-   识别和匹配的细节在 ocr-flow.ts；这里只管界面的状态。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
@@ -42,7 +38,6 @@ const failText = (code: Failure): string => {
   }
 };
 
-/** ask 第一次要先问用户下载模型；run 进行中；fail 失败 */
 type State = null | { k: "ask"; file: File } | { k: "run"; stage: Stage; frac: number } | { k: "fail"; code: Failure; detail?: string };
 
 export function ReportImport({ deps, changed, onBusy }: { deps: Deps; changed: () => void; onBusy?: (busy: boolean) => void }) {
@@ -51,10 +46,8 @@ export function ReportImport({ deps, changed, onBusy }: { deps: Deps; changed: (
   const files = useRef<HTMLInputElement>(null);
   const cancelled = useRef(false);
   const busy = st?.k === "run";
-  /* 识别中、或者正问着要不要下载模型：告诉「记录」页手动填写先让开，免得一点指标卡片就收起、这一步被悄悄丢掉 */
   const engaged = busy || st?.k === "ask";
   useEffect(() => onBusy?.(engaged), [engaged, onBusy]);
-  /* 离开这个页面（或这张卡片收起来，比如开始手动填写）：停掉识别，不入库，也不再把人带去待确认 */
   useEffect(() => {
     return () => {
       cancelled.current = true;
@@ -76,7 +69,6 @@ export function ReportImport({ deps, changed, onBusy }: { deps: Deps; changed: (
     changed();
     deps.shell.go("health/review");
   };
-  /** 取消：收掉 worker，下载和识别立刻停；下载到一半的文件不存（核对不过），下次再下 */
   const cancel = () => {
     cancelled.current = true;
     deps.ocr.close();

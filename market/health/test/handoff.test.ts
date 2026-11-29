@@ -1,7 +1,3 @@
-// Two tabs of health on one origin: one holds the database, the other asks it to let go (db/handoff.ts). Each tab
-// is a real database client over a stand-in worker; the workers share one lock, as db.worker.ts's Web Lock, and the
-// tabs share one stand-in BroadcastChannel. Every value is invented.
-
 import { describe, expect, it } from "vitest";
 import { createDbClient, type DbClient, type WorkerLike } from "../src/client/db/client.ts";
 import { type Channel, createHandoff, type Handoff } from "../src/client/db/handoff.ts";
@@ -10,7 +6,6 @@ import { spaceScratch } from "../src/client/scratch.ts";
 
 const ME = "did:zu:test-person";
 
-/** One lock for the person's database, held by a worker until it is terminated. */
 function lockedWorkers() {
   let holder: object | null = null;
   return (): WorkerLike => {
@@ -22,7 +17,6 @@ function lockedWorkers() {
         if (holder === me) holder = null;
       },
       postMessage(m) {
-        /* as db.worker.ts: closes, lets go of the lock, then says so */
         if ((m as { close?: unknown }).close) {
           if (holder === me) holder = null;
           return queueMicrotask(() => w.onmessage?.({ data: { evt: "closed" } }));
@@ -37,7 +31,6 @@ function lockedWorkers() {
   };
 }
 
-/** Channels that hear each other, as BroadcastChannels of one name do (never their own messages). */
 function bus() {
   const all = new Set<Channel>();
   return (): Channel => {
@@ -55,7 +48,6 @@ function bus() {
   };
 }
 
-/** The scratch and box the tabs share: the same origin, so the same database key. */
 function shared() {
   const kept = new Map<string, string>();
   const secret = crypto.getRandomValues(new Uint8Array(32));
@@ -96,7 +88,6 @@ describe("letting the database go to another tab", () => {
     expect(a.db.status().state).toBe("away");
     expect(b.db.status().state).toBe("ready");
     expect(b.h.state()).toBe("idle");
-    // The tab that let go asks for it back.
     await a.h.take();
     await settle();
     expect(b.db.status().state).toBe("away");
@@ -128,7 +119,6 @@ describe("letting the database go to another tab", () => {
     await new Promise((r) => setTimeout(r, 60));
     expect(b.h.state()).toBe("silent");
     expect(a.db.status().state).toBe("ready");
-    // Closed by hand: the asker's own retry opens it, and it stops asking.
     a.db.close();
     expect((await b.db.open()).state).toBe("ready");
     expect(b.h.state()).toBe("idle");
@@ -149,7 +139,6 @@ describe("letting the database go to another tab", () => {
 });
 
 describe("closing and opening again in one tab", () => {
-  /** As a real worker: terminating it frees the lock only a little later; a { close } frees it before saying closed */
   function slowFree(answerClose = true) {
     let holder: object | null = null;
     const spawned: WorkerLike[] = [];
@@ -186,7 +175,6 @@ describe("closing and opening again in one tab", () => {
     const db = createDbClient({ os: shared(), spawn, storage: {}, hold: () => () => {} });
     expect((await db.open()).state).toBe("ready");
     void db.close();
-    /* straight away, as a remount or a page shown again does */
     expect((await db.open()).state).toBe("ready");
   });
 
@@ -197,7 +185,6 @@ describe("closing and opening again in one tab", () => {
     const t0 = Date.now();
     await db.close();
     expect(Date.now() - t0).toBeGreaterThanOrEqual(15);
-    /* terminated: the lock comes free a little later; the page's retry gets it */
     await new Promise((r) => setTimeout(r, 40));
     expect((await db.open()).state).toBe("ready");
   });

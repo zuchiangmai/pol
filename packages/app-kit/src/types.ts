@@ -1,17 +1,3 @@
-// The table of record types (zumind 0168): every type is declared before it
-// is used, by the app that defines it. An app exports `types`, one line for
-// each type of its own; pol's own types are POL_TYPES below. Put together
-// (typeTable) they answer what a type is called, who reads it and how it
-// grows, for the record list, for the grants an app asks for, and for the
-// check that keeps a type from being used undeclared (scripts/check-market.ts).
-//
-// A type belongs to the app that declares it: two declarations of one type
-// do not go together. Any app may read a public type; to sign another app's
-// type it asks for it in its grants, as before.
-//
-// Changing a type: add optional fields only; when the meaning changes, declare
-// a new type; a type is never renamed.
-
 /** Who reads a type: everyone the city gives it to, its signer alone (sealed), or nobody (kept on the device, never a record). */
 export type Reach = "public" | "self" | "device";
 
@@ -68,7 +54,6 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "city/invite", word: "城", reach: "public", growth: "event", sign: "office" },
   { type: "pol/city", word: "城", reach: "public", growth: "state", sign: "city", key: "city" },
   { type: "pol/card", word: "城", reach: "public", growth: "state", sign: "office", key: "card" },
-  // A coordinator's choice to turn one of the host's services on or off (zumind 0182), signed by the city: { on, by }.
   { type: "pol/svc", word: "城", reach: "public", growth: "state", sign: "city", key: "the host row's id, such as social" },
   { type: "pol/passport", word: "护照", reach: "public", growth: "state" },
   { type: "app/listing", word: "发布", reach: "public", growth: "state", key: "the app's short name" },
@@ -78,7 +63,6 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "app/desk", word: "发布", reach: "public", growth: "state", sign: "office", key: "the app's id" },
   { type: "me/box", word: "私人", reach: "self", growth: "state", key: "opaque: worked out from the slot's name with the person's key" },
   { type: "near/card", word: "在地传输", reach: "device", growth: "state" },
-  // A show and its episodes, carried from V0.2; nothing here reads or writes them now (decision 0167).
   { type: "pod/show", word: "播客", reach: "public", growth: "state", key: "podcast" },
   { type: "pod/episode", word: "播客", reach: "public", growth: "state" },
   { type: "v02/record", word: "升级", reach: "public", growth: "state", sign: "city", key: "the V0.2 record's id" },

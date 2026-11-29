@@ -1,4 +1,3 @@
-/* 化验单拍照的流程：导入过的先拦下；模型下载、识别、排表、进待确认；各种失败给出代码；识别完收掉 worker。 */
 import { describe, expect, it, vi } from "vitest";
 import type { Img, OcrLine } from "../src/client/lib/health/ocr/types.ts";
 import type { OcrClient } from "../src/client/ocr-client.ts";

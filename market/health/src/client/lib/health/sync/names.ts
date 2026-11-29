@@ -1,7 +1,3 @@
-/* pol: the device names LAN sync hellos carry (the health repo's docs/lan-sync.md §5.2), agreed with the desktop app
-   (health e535bbb): the web sends `Health web · <browser>`, the desktop `Health for Mac|Windows|Linux`, and desktops
-   before that `Health <version> · <os>`. Reading one gives what kind of device it is, for the page to word. */
-
 /** The browser this page runs in, by name: Chrome, Safari, Firefox, Edge or Opera; "" when it can't tell */
 export function browserName(ua: string, brands: readonly { brand: string }[] = []): string {
   const b = brands.map((x) => x.brand);
@@ -22,10 +18,7 @@ export function webName(ua: string, brands?: readonly { brand: string }[]): stri
   return b ? `Health web · ${b}` : "Health web";
 }
 
-export type PeerKind =
-  | { kind: "desktop"; os: "Mac" | "Windows" | "Linux" }
-  | { kind: "web"; browser: string }
-  | { kind: "other"; name: string };
+type PeerKind = { kind: "desktop"; os: "Mac" | "Windows" | "Linux" } | { kind: "web"; browser: string } | { kind: "other"; name: string };
 
 const OS = { mac: "Mac", macos: "Mac", windows: "Windows", linux: "Linux" } as const;
 

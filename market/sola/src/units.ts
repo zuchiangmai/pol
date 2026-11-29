@@ -1,6 +1,3 @@
-// Pure projection unit for Social Layer's board: folds ev/*, sola/*, and city
-// V0.2 readings into an order-invariant record slice.
-
 import {
   type CityView,
   calendarFromHeld,
@@ -65,7 +62,7 @@ export function solaBoardUnit(city: string): Unit<Paths<HeldRecord>, SolaBoardSl
   };
 }
 
-export interface SolaLayerSlice {
+interface SolaLayerSlice {
   readonly held: ReturnType<typeof parseHeld<typeof Events extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly binds: ReturnType<typeof parseHeld<typeof Binds extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;

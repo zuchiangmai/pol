@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The start's guard (index.html, <script id="boot-guard">): what the page does when its modules do not run. On
-// 2026-11-26 the page was opened with one file of the entry lost on the way, for each of six files in turn: every
-// time the sky stayed up for good, with no word and no reload, because the script that reloads once for a lost file
-// is part of that entry. The real script from index.html runs here, against the page as index.html has it.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,11 +12,9 @@ const root = document.documentElement;
 const app = (): HTMLElement => document.getElementById("app") as HTMLElement;
 const landing = (): HTMLElement => document.getElementById("landing") as HTMLElement;
 
-// The listeners and the observer one run of the guard leaves, taken away after each test.
 let undo: (() => void)[] = [];
 let reload = vi.fn<() => void>();
 
-/** Runs the guard as the page does: once, before the page's modules. */
 function guard(): void {
   const add = window.addEventListener.bind(window);
   const listen = vi.spyOn(window, "addEventListener").mockImplementation((...args: Parameters<typeof window.addEventListener>) => {
@@ -43,7 +36,6 @@ function guard(): void {
   vi.stubGlobal("MutationObserver", Observer);
 }
 
-/** The entry's script, as the built page carries it; an error on it is a file of the entry that did not arrive. */
 function entry(): HTMLScriptElement {
   const script = document.createElement("script");
   script.type = "module";
@@ -51,13 +43,10 @@ function entry(): HTMLScriptElement {
   return script;
 }
 
-/** A script of the page stopping with an error, as the browser reports it. */
 const stopped = (message: string, filename: string): boolean => window.dispatchEvent(new ErrorEvent("error", { message, filename }));
 
-/** The observer's turn, which comes once the script that set the mark is done. */
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-/** A browser older than the page is built for, or not. */
 const browser = (old: boolean): void => {
   vi.stubGlobal("CSS", { supports: () => !old });
 };
@@ -165,11 +154,9 @@ test("an error from somewhere else, or one with no file, is not the page's", () 
 
 test("a script a browser or an extension put into the page is not the page's either", () => {
   guard();
-  // A script written into the page reports the page's own address as its file.
   stopped("Uncaught TypeError: Cannot read properties of null (reading 'style')", location.href);
   stopped("Uncaught ReferenceError: nightMode is not defined", `${location.origin}${location.pathname}?from=reader#top`);
   const theirs = entry();
-  // Given as a property of this one element: setting `src` would have the test's DOM go and fetch it.
   Object.defineProperty(theirs, "src", { value: "https://injected.example/reader.mjs" });
   theirs.dispatchEvent(new Event("error"));
   vi.advanceTimersByTime(5_000);
@@ -187,7 +174,6 @@ test("pol's start begins after the guard spoke: the guard takes its words back, 
   root.setAttribute("data-pol-boot", "0.1");
   await vi.waitFor(() => expect(app().textContent).toBe(""));
   expect(landing().classList.contains("gone")).toBe(false);
-  // From here the start reports its own failures, and an old browser is still told it is old.
   browser(true);
   root.setAttribute("data-pol-boot", "failed");
   app().textContent = "pol 没有启动起来：structuredClone is not defined";
@@ -243,7 +229,6 @@ test("once pol's start has begun, the loading page's own script says its lines",
 
 test("a browser with no modules is told it is too old, at once", () => {
   const had = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "noModule");
-  // The property has to be absent, as in a browser from before modules.
   delete (HTMLScriptElement.prototype as { noModule?: boolean }).noModule;
   try {
     expect("noModule" in HTMLScriptElement.prototype).toBe(false);
@@ -255,7 +240,6 @@ test("a browser with no modules is told it is too old, at once", () => {
   }
 });
 
-/** The browser's languages, as the guard reads them. */
 const browserSays = (languages: string[]): void => {
   vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
   vi.spyOn(navigator, "language", "get").mockReturnValue(languages[0] ?? "");
@@ -299,7 +283,6 @@ test("Traditional Chinese is written in its own characters", () => {
 });
 
 test("the sentences pol also says are said in pol's own words, in each language the guard writes", () => {
-  // The guard cannot read the packs, so it carries these three sentences itself: they must stay the packs' words.
   const pack = (name: string): Record<string, Record<string, string>> =>
     JSON.parse(readFileSync(join(import.meta.dirname, `../../../packages/locale/src/locale/l10n/packs/${name}.json`), "utf8"));
   const shared: [domain: string, source: string][] = [

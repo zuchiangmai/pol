@@ -1,25 +1,14 @@
-// Every byte 花园 keeps goes through here: a picture in a page, a
-// cover, an avatar of the person's own, a video. They are the device's file
-// service (ctx.files): a file is kept on this device at once, and given to the
-// city's host after a record that refers to it, so a version of the site lists
-// each file with the blob reference `keep` gave (records.ts). The page shows a
-// file by its CID through the device (useFile).
-
 import type { AppServices } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
 
-/** What the file service answers for a file it keeps. */
-export interface KeptFile {
-  /** The file's CID: the name a page refers to it by. */
+interface KeptFile {
   readonly cid: string;
   readonly size: number;
   readonly type: string;
-  /** What a record holds to refer to it. */
   readonly blob: BlobRef;
 }
 
-/** How a file stands (the device's FileState): here and not on the host yet, on the host, refused by it, not here. */
-export type FileState = "pending" | "sent" | "refused" | "absent";
+type FileState = "pending" | "sent" | "refused" | "absent";
 
 export interface Files {
   /** Keeps `bytes` (of MIME type `type`) on this device, to be delivered to the city's host with the records that refer to them. */

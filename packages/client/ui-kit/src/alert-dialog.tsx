@@ -1,6 +1,3 @@
-/* 确认一件收不回或者要想一下的事：照 shadcn/ui 的 AlertDialog，Radix 的 AlertDialog 打底。焦点先落在「取消」上，点外面不收起，Esc 和取消收起。
-   标题是动宾加问号（删除「读书会」？），说明一行写后果；动作按钮重复标题里的那个动词，danger 时是危险的样子。
-   给 trigger 就由它打开（asChild）；也可以由用的人管开关（open、onOpenChange）。按下动作就收起，再叫 onAction */
 import { AlertDialog as Dialog } from "radix-ui";
 import type { ReactNode } from "react";
 import "@pol/ui-theme/tokens.css";
@@ -19,7 +16,6 @@ export type AlertDialogProps = {
   actionLabel: string;
   danger?: boolean;
   onAction: () => void;
-  /* 挂在哪个元素里（默认 pol 的浮层盒子）：挂进应用自己的那一格，就跟着那一格的配色和层级（和 Sheet 一样） */
   container?: HTMLElement | null;
 };
 

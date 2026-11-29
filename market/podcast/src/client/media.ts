@@ -72,7 +72,6 @@ export async function encodeEpisode(
 ): Promise<{ bytes: Uint8Array; mime: string; ext: ExportFormat }> {
   if (format === "wav") return { bytes: encodeWav(samples, rate, stereo, id3Tag(tags)), mime: MIME.wav, ext: "wav" };
   const codec = format === "mp3" ? "mp3" : "aac";
-  // Asked with the episode's own settings: a browser may encode AAC in general but not at this rate and bitrate.
   const settings = { numberOfChannels: stereo ? 2 : 1, sampleRate: rate, bitrate: bitrateOf(stereo) };
   if (!(await canEncodeAudio(codec, settings))) {
     if (codec === "mp3") (await import("@mediabunny/mp3-encoder")).registerMp3Encoder();
@@ -84,7 +83,6 @@ export async function encodeEpisode(
   });
   const source = new AudioSampleSource({ codec, bitrate: bitrateOf(stereo) });
   output.addAudioTrack(source);
-  // M4A keeps its title and cover in its own boxes; an MP3's ID3 tag, chapters too, is put in front below.
   if (format === "m4a" && (tags.title || tags.cover)) {
     output.setMetadataTags({
       ...(tags.title ? { title: tags.title } : {}),

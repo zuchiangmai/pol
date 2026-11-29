@@ -1,16 +1,3 @@
-// What an app's interface plugin takes from the React layer, besides the
-// widget library (@pol/ui-kit: Chevron, Sheet, Unsent, zoneSuffix and the
-// rest) and its own components (packages/ui/README.md):
-//
-//   fmt          dates, times, numbers and lists in the person's language
-//   withSaid     a model's actions, saying what they throw in the person's words
-//   PAGE_VERSION the version of the page (this package's), for what is measured on it
-//   defineStore  dsh's store declaration: the state a registration's `store` keeps for its components
-//                (what several of them share, or what is to be kept, such as words typed halfway)
-//   backTitle    what a page's back button says it does, by history state
-//   v02AppTitle  what a person calls one of V0.2's apps in their language
-//   clockOf      a timestamp as a person says it relative to `now`
-
 import { cameFrom, SHIPPED_APPS } from "@pol/contract/routes";
 import { clockOpts, domain, fmt } from "@pol/locale/words";
 

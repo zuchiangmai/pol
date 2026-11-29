@@ -1,12 +1,3 @@
-// Zu signing keys (specs/cryptography.md): plain Ed25519, verified by one
-// strict set of rules so that every implementation gives the same answer.
-//
-// noble-curves supplies the curve arithmetic. Its own verify() is not used:
-// even with zip215 off it checks the equation with the cofactor and does not
-// reject a small-order R, while Zu requires the equation without the cofactor
-// and rejects small-order A and R. The spec says software adds what its
-// library leaves out; here that is the whole check, written out step by step.
-
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { base58Decode, base58Encode } from "./base.ts";
@@ -24,7 +15,6 @@ function numberLE(bytes: Uint8Array): bigint {
   return n;
 }
 
-/** Point decoding as RFC 8032 section 5.1.3; throws on a y that is not below the field prime. */
 function canonicalPoint(bytes: Uint8Array) {
   return Point.fromBytes(bytes, false);
 }
@@ -34,11 +24,9 @@ function canonicalPoint(bytes: Uint8Array) {
  * rule of specs/cryptography.md "Verifying Signatures".
  */
 export function verify(publicKey: Uint8Array, message: Uint8Array, sig: Uint8Array): boolean {
-  // 1. sizes
   if (publicKey.length !== PUBLIC_KEY_LENGTH || sig.length !== SIGNATURE_LENGTH) return false;
   const rBytes = sig.subarray(0, 32);
   const sBytes = sig.subarray(32);
-  // 2. A and R are canonical encodings of points on the curve
   let A: ReturnType<typeof canonicalPoint>;
   let R: ReturnType<typeof canonicalPoint>;
   try {
@@ -47,12 +35,9 @@ export function verify(publicKey: Uint8Array, message: Uint8Array, sig: Uint8Arr
   } catch {
     return false;
   }
-  // 3. neither is of small order (one of the 8 points whose order divides 8)
   if (A.isSmallOrder() || R.isSmallOrder()) return false;
-  // 4. S < L
   const S = numberLE(sBytes);
   if (S >= L) return false;
-  // 5. [S]B = R + [k]A, without the cofactor; k = SHA-512(R || A || M) mod L
   const k = numberLE(sha512(concat(rBytes, publicKey, message))) % L;
   const left = Point.BASE.multiplyUnsafe(S);
   const right = R.add(A.multiplyUnsafe(k));
@@ -73,8 +58,6 @@ export function signBytes(secretKey: Uint8Array, message: Uint8Array): Uint8Arra
   return ed25519.sign(message, secretKey);
 }
 
-// ------------------------------------------------------------ multikey
-
 const ED25519_PUB_PREFIX = Uint8Array.of(0xed, 0x01);
 
 /** The multikey string of a public key: "z" + base58btc(0xed 0x01 || key). Starts with "z6Mk". */
@@ -92,8 +75,6 @@ export function fromMultikey(text: string): Uint8Array {
   }
   return bytes.slice(2);
 }
-
-// ------------------------------------------------------------ signers
 
 /**
  * Whatever holds a private key and signs with it. In the browser this will be

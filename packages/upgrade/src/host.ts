@@ -1,60 +1,3 @@
-// The upgrade on the host (README.md "主机一面"): reads what V0.2 kept, and
-// signs as the city only what is the city's to say. Nothing runs unless the
-// operator turns the row on and says where V0.2's data is.
-//
-// Before the passes, when the row names them (`keys`, `sola`): the city's own
-// provider keys and Social Layer login V0.2 kept, carried into the host's
-// stores where the host holds none for the city (carry.ts).
-//
-// Passes, each of which can run again and then signs nothing new:
-//   1. read and verify KEEP/*.jsonl; nothing else in KEEP is opened, apart
-//      from KEEP/files/<sha-256> for files a public record names,
-//      KEEP/sites/<id16>/<sha-256> for the files of a person's site and card
-//      the city's reading names (pass 5a), and the did:webvh witness proofs and logs V0.2's server kept in
-//      KEEP/did/<scid>.witness.json and KEEP/did/<scid>.log.jsonl;
-//   2. leave out what V0.2 did not give to everyone;
-//   3. archive the rest: one v02/record each, signed by the city, the files
-//      they name handed to the host's blobs;
-//   4. the roster, as v02/roster;
-//   5. the city's name, when the city has signed none;
-//   5a. the city's reading of its archive in V0.3's shapes: one record each
-//      for every record an author would sign on upgrading, of that record's
-//      own type (ev/event; zumind 0165), its v02 naming the author, people
-//      named by stand-ins, so apps show the city as V0.2 did until authors
-//      sign. A city imported while readings had the types v02-<class>/<kind>
-//      (zumind 0159) or v02/as is moved: each old entry is removed once its
-//      reading is kept under its own type;
-//   5b. the apps V0.2 installed without a record, as app/default, where no
-//      one has signed one at that path;
-//   5c. a sola/skip for each Social Layer event V0.2's reviewers deleted or
-//      skipped, so the intake does not take it in again;
-//   6. links and admissions: for each v02/from link that holds the city
-//      says so in a v02/link, which apps read (they cannot verify the old
-//      key's statement); when a person on the roster joins with such a
-//      link, the city admits them and gives them their roles back, once
-//      each (specs/city.md rule 2). One old identity is one did:zu: once a
-//      link holds, a v02/from for the same old identity from another DID is
-//      not kept ("deny" at delivery, in records/check);
-//   7. the rest waits for its authors: GET /.well-known/pol-upgrade/v02/<id>
-//      gives a person's public V0.2 records, those they refer to, and what
-//      they sealed for themself (only their device opens it), for
-//      their own device to verify, convert and sign.
-//
-//   GET /.well-known/pol-upgrade/report    what the last run did
-//   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
-//   GET /.well-known/pol-upgrade/prepared/<id> the garden V0.2's operator prepared for the person that V0.2 showed
-//        (prepared.ts), for their device to sign as their own: { garden: { owner, title, site, revision, baseline,
-//        at } | null }
-//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, the events it had
-//        deleted, and the Social Layer records it counted, from the roster:
-//        { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null, sola: [<record id>…] | null }
-//   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked, to which DID, and the Zu key
-//        the v02/from that holds was signed with:
-//        { state: "linked", did, key } | { state: "refused", code, why } | { state: "none" }
-//   GET /.well-known/pol-upgrade/person/<id> what the city knows of an old identity, for anyone who asks:
-//        { id, name: <V0.2's profile name> | null, member, roles, records, waiting, office,
-//          handle: { name, id, at } | null, link: <as above> }
-
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -159,10 +102,8 @@ export const Config = fields<Config>({
   settleMs: field.integer(0, 600_000, 500),
 });
 
-/** The city's own record of its name (packages/host cities.ts). */
 const CITY_CARD_TYPE = "pol/city";
 const CITY_CARD_KEY = "card";
-/** A logo the city's card takes (packages/host cities.ts): a PNG, JPEG or WebP data: URL. */
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 import {
@@ -189,7 +130,6 @@ export { type Report, readDidFiles, readDropped, readKeep, type Word, whileBusy 
 export function apply(ctx: Context, config: Config): void {
   const cities = ctx.cities as CitiesService;
   const log = ctx.logger("upgrade");
-  // A wrong config fails here, as the row loads.
   if (!isId(config.city)) throw new Error(`upgrade: city is not a V0.2 city id: ${config.city}`);
   const from = resolve(config.from);
   if (!existsSync(from) || !statSync(from).isDirectory()) throw new Error(`upgrade: no V0.2 folder at ${from}`);
@@ -199,7 +139,6 @@ export function apply(ctx: Context, config: Config): void {
   if (typeof keys.did !== "string" || typeof keys.secret !== "string") throw new Error("upgrade: the key file has no did and secret");
   const cityDid = keys.did;
   const signer: Signer = secretKeySigner(fromHex(keys.secret));
-  // What V0.2 kept for the city outside its records; read now, so a wrong path fails as the row loads.
   const oldKeys = config.keys === "" ? undefined : readOldKeys(resolve(config.keys));
   const oldSola: Credentials | undefined = config.sola === "" ? undefined : readOldSola(resolve(config.sola));
   if (oldKeys && oldKeys.unknown.length > 0)
@@ -227,7 +166,6 @@ export function apply(ctx: Context, config: Config): void {
     "upgrade",
   );
 
-  /** Runs after what the city is already signing here; a failure is logged and the next task still runs. */
   const queue = (task: () => Promise<void>): Promise<void> => {
     work = work
       .then(async () => {
@@ -237,10 +175,8 @@ export function apply(ctx: Context, config: Config): void {
     return work;
   };
 
-  // The city's own archive: the operator's data, so no per-person allowance stops it.
   const archiveOpts: Partial<HostOptions> = { maxBlobTotalBytes: Number.MAX_SAFE_INTEGER };
 
-  /** Signs as the city and keeps; a path whose current body is this one already is left alone. */
   const keepAsCity = async (items: readonly { type: string; key: string; body: ValueMap }[]): Promise<Word[]> => {
     const words: Word[] = [];
     for (let i = 0; i < items.length; i += BATCH) {
@@ -275,11 +211,6 @@ export function apply(ctx: Context, config: Config): void {
     return words;
   };
 
-  /**
-   * Removes, as the city, what each of its paths refers to: a record with no body that follows the records current
-   * there, so the host discards their bodies (specs/record.md "Updating and Removing"). A path that refers to
-   * nothing is left alone ("same").
-   */
   const removeAsCity = async (paths: readonly { type: string; key: string }[]): Promise<Word[]> => {
     const words: Word[] = [];
     for (let i = 0; i < paths.length; i += BATCH) {
@@ -310,14 +241,6 @@ export function apply(ctx: Context, config: Config): void {
     return words;
   };
 
-  /**
-   * The move from the types readings had before (zumind 0159's v02-<class>/<kind>, and v02/as before that) to the
-   * record's own type (zumind 0165). An old reading's key is the key its reading has now (asKey names the author,
-   * the type and the key), so `kept` says, for the readings this run computed, whether the new one is kept: then the
-   * old one is removed. An old reading this run did not compute is first signed again as it is, under its own type,
-   * so it stays as an earlier run left it. One whose body does not read as a reading stood for nothing an app could
-   * read, and is removed. A second run finds nothing standing.
-   */
   const moveOld = async (kept: ReadonlyMap<string, boolean>): Promise<Report["as"]["old"]> => {
     const old = { removed: 0, gone: 0, carried: 0, failed: 0 };
     const store = storage.existing(cityDid);
@@ -365,7 +288,6 @@ export function apply(ctx: Context, config: Config): void {
     return old;
   };
 
-  /** Signs a governance record as the city, after the chain's latest (specs/city.md "The Chain"); again when someone's came first. */
   const signRole = async (body: ValueMap, key: string, acts: readonly Cid[] = []): Promise<Stat> => {
     for (let attempt = 0; ; attempt++) {
       const latest = cities.chain(cityDid).chain.at(-1);
@@ -381,19 +303,14 @@ export function apply(ctx: Context, config: Config): void {
     }
   };
 
-  /** Why each old identity's links do not hold: the latest refused link's code, for those with none that holds. */
   let refusals = new Map<string, LinkRefusal>();
-  /** The Zu key each link that holds was signed with, by old identity: a device tells its own link from another's by it. */
   let linkKeys = new Map<string, string>();
-  /** What V0.2 called each person, and the short name it gave them with the claim that holds it, from the city's reading. */
   let known = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
   let preparedCount: Report["prepared"] = { read: 0, carried: 0, ownFirst: [], kept: 0, refused: 0 };
-  /** The prepared gardens V0.2 showed, by owner (prepared.ts), once the run has read them. */
   let prepared = new Map<string, Prepared>();
 
   let links: Map<string, string> | undefined;
 
-  /** Each old identity's new DID, from the v02/from records written to the city that hold; the earliest when two claim one. */
   const successors = (): Map<string, string> => {
     if (links) return links;
     const found = new Map<string, { did: string; at: bigint; cid: string; key: string }>();
@@ -420,7 +337,6 @@ export function apply(ctx: Context, config: Config): void {
     return links;
   };
 
-  /** The conversion as every old identity's device would run it, with the links that hold now. */
   const convertContext = (links: ReadonlyMap<string, string>): ConvertContext => ({
     city: config.city,
     cityDid,
@@ -437,7 +353,6 @@ export function apply(ctx: Context, config: Config): void {
 
   const paths = new Map<string, AtPath[]>();
 
-  /** What each signer's path of this type and key to the city refers to now. */
   const atPath = (type: string, key: string): AtPath[] => {
     const had = paths.get(`${type}\n${key}`);
     if (had) return had;
@@ -495,7 +410,6 @@ export function apply(ctx: Context, config: Config): void {
     written = text;
   };
 
-  /** The report's people worked out again, as someone links, joins, is given a role back or signs a grant or a follow. */
   const refreshPeople = (): void => {
     const c = corpus;
     if (!c || !report) return;
@@ -530,7 +444,7 @@ export function apply(ctx: Context, config: Config): void {
             if (r.header.by === r.body?.who && r.body.kind === "resident") joins.set(r.header.by, r.body.ok ? r : undefined);
         }
         const join = joins.get(did);
-        if (!join) continue; // they have not asked to join yet
+        if (!join) continue;
         const word = await signRole({ who: did, kind: "resident", ok: true }, `admit-${join.cid.toString().slice(-16)}`, [join.cid]);
         if (word !== "ok" && word !== "deny") log.warn("the admission of %s was not kept: %s", did, word);
         if (!cities.state(cityDid).residents.has(did)) continue;
@@ -550,7 +464,6 @@ export function apply(ctx: Context, config: Config): void {
     }
   };
 
-  /** The name V0.2's city last had: the latest polis/edit by a coordinator on the roster, else the founding name. */
   const oldName = (c: Corpus): string | undefined => {
     const named = (r: Kept): string => (typeof bodyOf(r).name === "string" ? (bodyOf(r).name as string).trim().slice(0, 40) : "");
     const edits = ofType(c, "polis/edit").filter((r) => linkOf(r, 0) === config.city && stewards.has(r.author ?? "") && named(r) !== "");
@@ -558,11 +471,6 @@ export function apply(ctx: Context, config: Config): void {
     return last && named(last) !== "" ? named(last) : undefined;
   };
 
-  /**
-   * V0.2's city's description and logo, for its card: the latest polis/edit (or the founding) and polis/logo by a
-   * coordinator on the roster. A description is cut to the card's 200 characters; a logo that is not a PNG, JPEG or
-   * WebP data: URL within the card's size is left out.
-   */
   const oldLook = (c: Corpus): { about: string; logo: string } => {
     const found = c.records.get(config.city);
     const ours = (r: Kept): boolean => linkOf(r, 0) === config.city && stewards.has(r.author ?? "");
@@ -574,7 +482,6 @@ export function apply(ctx: Context, config: Config): void {
     return { about, logo };
   };
 
-  /** What V0.2's city said about itself that V0.3 has no place for: a logo it cannot take, its own server, its door listing. */
   const notCarried = (c: Corpus): string[] => {
     const said = (type: string): boolean => ofType(c, type).some((r) => linkOf(r, 0) === config.city);
     const lastLogo = ofType(c, "polis/logo")
@@ -585,10 +492,6 @@ export function apply(ctx: Context, config: Config): void {
     return [...(lostLogo ? ["logo"] : []), ...(said("polis/home") ? ["home"] : []), ...(said("polis/open") ? ["open"] : [])];
   };
 
-  /**
-   * The city's keys and Social Layer login from V0.2, where the host holds none for the city yet; a service whose
-   * key was written here follows it at once ("svc/key"). Says which way each went, never a key or the token.
-   */
   const carryOver = (): void => {
     if (oldKeys) {
       const { words, written } = carryKeys(ctx.records.cityKeys(cityDid), oldKeys.keys);
@@ -604,15 +507,12 @@ export function apply(ctx: Context, config: Config): void {
 
   const run = async (): Promise<void> => {
     const started = Date.now();
-    // Passes 1 and 2, sliced: verifying every line takes seconds, and the host goes on answering meanwhile.
     const c = await collectSliced(readKeep(from));
     corpus = c;
     keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
     hidden = withheld(c, roster.items, readDropped(from));
     links = undefined;
     planned = undefined;
-    // The gardens V0.2's operator prepared: those V0.2 showed are their people's gardens in every conversion below, and
-    // every manifest is kept as it was beside the report, shown or not (prepared.ts).
     const folder = readPrepared(config.prepared);
     const decided = shownPrepared(folder.gardens, c, (owner, files) =>
       Object.values(isMap(files) ? files : {}).every(
@@ -627,7 +527,6 @@ export function apply(ctx: Context, config: Config): void {
     const counts: Record<Withheld, number> = { self: 0, held: 0, private: 0, dropped: 0, undecided: 0 };
     for (const why of hidden.values()) counts[why]++;
 
-    // Pass 3: the archive, and the files it names.
     const items: { type: string; key: string; body: ValueMap }[] = [];
     const uploads = new Map<string, { file: KeptFile; bytes?: Uint8Array }>();
     for (const r of c.records.values()) {
@@ -666,16 +565,13 @@ export function apply(ctx: Context, config: Config): void {
       }
     }
 
-    // Pass 4: the roster.
     const [rosterWord] = await keepAsCity([{ type: ROSTER_TYPE, key: config.city, body: rosterBody(roster) }]);
 
-    // Pass 5: the city's name, when it has none.
     let named: Report["name"] = "kept";
     if ((storage.existing(cityDid)?.atPath(CITY_CARD_TYPE, CITY_CARD_KEY).length ?? 0) === 0) {
       const n = oldName(c);
       named = "none";
       const { about, logo } = oldLook(c);
-      // With how the city admits joins on it, as a card the city signs itself has (packages/host cities.ts).
       const body =
         n === undefined
           ? undefined
@@ -683,7 +579,6 @@ export function apply(ctx: Context, config: Config): void {
       if (body && (await keepAsCity([{ type: CITY_CARD_TYPE, key: CITY_CARD_KEY, body }]))[0] === "ok") named = "signed";
     }
 
-    // Pass 5a: the city's reading of its archive, every V0.2 identity standing in for its upgraded self.
     const asStarted = Date.now();
     const reading = convert(c, {
       city: config.city,
@@ -704,7 +599,6 @@ export function apply(ctx: Context, config: Config): void {
       kept: folder.files.size,
       refused: folder.refused,
     };
-    // What V0.2 called each person and the short name it gave them, for whoever asks before upgrading (person/<id>).
     const said = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
     for (const x of reading.done) {
       const v02 = x.body.v02 as { id?: unknown; at?: unknown } | undefined;
@@ -715,8 +609,6 @@ export function apply(ctx: Context, config: Config): void {
       }
     }
     known = said;
-    // A device reads a set from the newest record back, and reads the readings by class or by kind (v02-ev/*):
-    // within a class, what a first visit wants first is signed last, so the events come before their sign-ups.
     const ordered = [...reading.done].sort((x, y) => urgency(x.type) - urgency(y.type));
     const entries = ordered.map((x) => ({ type: x.type, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
     const asWords = await whileBusy(entries, keepAsCity);
@@ -731,7 +623,6 @@ export function apply(ctx: Context, config: Config): void {
       old: { removed: 0, gone: 0, carried: 0, failed: 0 },
       ms: 0,
     };
-    /** Whether each reading computed now is kept under its type, by its key (the key says the type: asKey). */
     const kept = new Map<string, boolean>();
     asWords.forEach((w, i) => {
       const x = ordered[i] as (typeof ordered)[number];
@@ -752,7 +643,6 @@ export function apply(ctx: Context, config: Config): void {
         as.old.carried,
         as.old.failed,
       );
-    // The readings an earlier run signed that this one did not compute, those just carried over among them.
     const stale = new Set<string>();
     const cityStore = storage.existing(cityDid);
     for (const { header } of cityStore?.select({}) ?? []) {
@@ -763,14 +653,12 @@ export function apply(ctx: Context, config: Config): void {
       const [type = "", key = ""] = path.split("\n");
       if (resolvePath(storage.existing(cityDid)?.atPath(type, key) ?? [], storage.lookup).refersTo) as.stale++;
     }
-    // Pictures V0.2 wrote into a record itself: the reading names them by CID, so the host keeps their bytes now.
     for (const { file, bytes } of inlinePictures(c, hidden).values()) {
       const got = await ctx.records.putBlob(blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size, archiveOpts);
       if (got === "stored") files.stored++;
       else if (got === "held") files.held++;
       else if (got !== "unreferred") files.failed++;
     }
-    // A take's transcript and translations, made of V0.2's records (convert-tape.ts): the reading names them by CID.
     for (const x of reading.done) {
       for (const { file, bytes } of x.files ?? []) {
         const got = await ctx.records.putBlob(blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size, archiveOpts);
@@ -782,7 +670,6 @@ export function apply(ctx: Context, config: Config): void {
         }
       }
     }
-    // A site's files and a card's picture: V0.2 kept them under KEEP/sites/<id16>/<sha-256>; the reading names them by CID.
     for (const x of reading.done) {
       if (!SITE_FILE_TYPES.has(x.type)) continue;
       for (const file of blobRefsIn(x.body).values()) {
@@ -806,7 +693,6 @@ export function apply(ctx: Context, config: Config): void {
     as.ms = Date.now() - asStarted;
     if (!roster.listed) log.warn("THE ROSTER HAS NO listed: V0.2's calendar is not known, so no event of the city's reading is listed");
 
-    // Pass 5b: V0.2's default apps, where no one has set a default install at the app's path.
     const apps = roster.defaults ? defaultApps(roster.defaults) : { names: [], none: [] };
     const skipped: string[] = [];
     for (const name of apps.names) {
@@ -823,7 +709,6 @@ export function apply(ctx: Context, config: Config): void {
     }
     if (!roster.defaults) log.warn("the roster has no defaults: V0.2's default apps are not known, none is set");
 
-    // Pass 5c: what V0.2's reviewers deleted or skipped on Social Layer is not taken in again: a sola/skip by the city each.
     const toSkip = citySkips(c, {
       city: config.city,
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
@@ -847,7 +732,6 @@ export function apply(ctx: Context, config: Config): void {
     });
     if (!roster.sola) log.warn("the roster has no sola: every V0.2 skip counts, and of Social Layer settings the newest of each");
 
-    // Pass 6, and what waits for each person (pass 7).
     await admitAll();
     const now = successors();
     const { plan } = planFor(c, now);
@@ -893,10 +777,6 @@ export function apply(ctx: Context, config: Config): void {
       log.warn("the roster has no items: V0.2's verdict on archive items marked by others is not known (%d undecided)", leftOut.undecided);
   };
 
-  /**
-   * A person's public V0.2 records, and the ones they refer to, for their own device to check and convert; and the
-   * records they sealed for themself (id/sealed, id/index), which only their device opens.
-   */
   const recordsOf = (oldId: string): { raw: string; tags: string[] }[] => {
     const c = corpus;
     if (!c) return [];
@@ -907,17 +787,11 @@ export function apply(ctx: Context, config: Config): void {
     };
     for (const r of c.records.values()) {
       if (r.author !== oldId) continue;
-      // What they sealed for themself is theirs too: ciphertext only their device opens (sealed-v02.ts), as V0.2's
-      // relays gave it to anyone who asked.
       if (hidden.has(r.id) && !(hidden.get(r.id) === "self" && SEALED_OWN.has(r.rec.e.type))) continue;
       picked.add(r.id);
-      // One step out: the event a join names, the item a comment names; the event a review names.
       for (const link of r.rec.e.links) pick(link);
     }
-    // The records of others that refer to theirs, so the device can tell what was taken down or hidden.
     for (const r of c.records.values()) if (r.rec.e.links.some((l) => picked.has(l) && c.records.get(l)?.author === oldId)) pick(r.id);
-    // The did:webvh logs of everyone these records are by or name, so the device can check whose key is whose
-    // (keyCheckOf) as the host does. V0.2 gave a person's log to anyone (/u/<id>/did.jsonl).
     const people = new Set<string>([oldId]);
     for (const id of picked) {
       const r = c.records.get(id) as Kept;
@@ -931,16 +805,12 @@ export function apply(ctx: Context, config: Config): void {
     });
   };
 
-  // One old identity, one did:zu. Decided here, in the step that keeps the record: once a link holds for an old
-  // identity, a v02/from for it from another DID is not kept. The DID that holds the link may deliver its own again.
-  // (Before, the second was kept and only the earliest linked; its DID had been made all the same.)
   ctx.on("records/check", (header) => {
     if (header.type !== FROM_TYPE || header.to !== cityDid || header.body === null) return undefined;
     const linked = successors().get(header.key);
     return linked !== undefined && linked !== header.by ? "deny" : undefined;
   });
 
-  /** The city's word on an old identity's link. */
   const linkWord = (
     oldId: string,
   ): { state: "linked"; did: string; key?: string } | { state: "refused"; code: LinkRefusal; why: string } | { state: "none" } => {
@@ -990,7 +860,6 @@ export function apply(ctx: Context, config: Config): void {
         new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json", ...CORS } });
       if (what === "report") return report ? json(report) : problem(404, "the upgrade has not run yet");
       if (what === "v02" && isId(arg)) return corpus ? json({ recs: recordsOf(arg) }) : problem(503, "the upgrade is still reading");
-      // The prepared garden V0.2 showed for this person, for their device to sign as their own (prepared.ts); null for none.
       if (what === "prepared" && isId(arg))
         return corpus ? json({ garden: prepared.get(arg) ?? null }) : problem(503, "the upgrade is still reading");
       if (what === "items")
@@ -1004,7 +873,6 @@ export function apply(ctx: Context, config: Config): void {
         return json(linkWord(arg));
       }
       if (what === "person" && isId(arg)) {
-        // The counts are the report's, which the first run makes.
         if (!corpus || !report) return problem(503, "the upgrade is still reading");
         const link = linkWord(arg);
         const row = report.people.find((p) => p.id === arg);
@@ -1025,7 +893,6 @@ export function apply(ctx: Context, config: Config): void {
     },
   });
 
-  // After the cities row has started the city: its key must be the one given here.
   setTimeout(
     () =>
       void queue(async () => {

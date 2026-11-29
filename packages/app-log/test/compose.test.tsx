@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 日志 as the device's page runs it: the page profile through the loader with
-// the page's module table, the device's row app-log and its interface row
-// app-log-ui (pol-page). With no network at all the page opens at
-// /settings/log under the layout's frame, mounted as the page mounts it, and
-// a file of records pasted into it is read and listed. Unloaded, the model
-// goes, the interface row waits for it without failing, and the page is out
-// of `main`; loaded again, it is back once, with what this device holds.
 
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
@@ -30,7 +22,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** The way out to the city's host goes nowhere, as in a browser with no network. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -51,21 +42,18 @@ const layer: Layer = {
     { op: "config", id: "host", config: { origin: NOWHERE } },
     { op: "config", id: "store", config: { directory: NOWHERE, dev: true } },
     { op: "config", id: "places", config: { directory: NOWHERE, dev: true } },
-    // The rows whose code this test does not carry: the page stands without them.
     ...["app-workshop", "app-push", "app-services", "app-hall", "app-passport", "garden", "upgrade"].map(
       (id) => ({ op: "disabled", id, disabled: true }) as const,
     ),
   ],
 };
 
-/** The keys of what is in `main`. */
 const inMain = (app: App): (string | undefined)[] =>
   app.ctx
     .get("slots")
     ?.entriesOfSlot("main")
     .map((e) => e.options.key) ?? [];
 
-/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
 function mounted(ctx: Context): HTMLElement {
   const box = document.createElement("main");
   document.body.append(box);
@@ -92,7 +80,6 @@ test("with no network 日志 opens and reads a file pasted into it; unloaded it 
   });
   const app = page;
   const signer = secretKeySigner(randomSecretKey());
-  // The directory cannot be reached: whose keys are whose is said here.
   app.ctx.on("store/is-key", async (by, pub) => by === ME && pub === signer.pub);
   await vi.waitFor(() => expect(inMain(app)).toContain("app-log"), { timeout: 5000 });
   const box = mounted(app.ctx);
@@ -100,7 +87,6 @@ test("with no network 日志 opens and reads a file pasted into it; unloaded it 
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("签名记录"), { timeout: 5000 });
   await vi.waitFor(() => expect(box.querySelector(".lg-none")?.textContent).toBe("暂无记录"));
 
-  // A file with one of the person's records, as another device of theirs wrote it.
   const body = { text: "你好" };
   const header = await signRecord(
     { by: ME, to: CITY, type: "note/text", key: "a", at: Date.UTC(2026, 10, 18), body: bodyCid(body) },
@@ -118,7 +104,6 @@ test("with no network 日志 opens and reads a file pasted into it; unloaded it 
   await vi.waitFor(() => expect(box.querySelectorAll(".lg-row")).toHaveLength(1), { timeout: 5000 });
   expect(box.querySelector(".lg-sum")?.textContent).toBe("1 条");
 
-  // 日志's addresses are its own, under 设置's (which this page does not carry): /settings/log and a record under it.
   const layout = app.ctx.layout;
   const missing = { key: MISSING_PAGE, sub: "" };
   const at = (address: string) => {
@@ -134,11 +119,9 @@ test("with no network 日志 opens and reads a file pasted into it; unloaded it 
   await app.loader.update("app-log", { disabled: true });
   await vi.waitFor(() => expect(inMain(app)).not.toContain("app-log"));
   await vi.waitFor(() => expect(box.querySelector(".lg")).toBeNull());
-  // Its addresses go with it.
   expect(at("/settings/log").drawn).toEqual([missing]);
   layout.go("/settings/log");
   expect(app.ctx.get("model.log")).toBeUndefined();
-  // The interface row is still in the tree, waiting for the model.
   expect(app.loader.store["app-log-ui"]).toBeDefined();
 
   await app.loader.update("app-log", { disabled: false });

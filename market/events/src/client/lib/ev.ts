@@ -1,15 +1,8 @@
-// What 活动's page computes from an event (V0.2's lib/ev.js, the part its
-// views used): wall-clock time in an event's zone, where an event stands now,
-// who is who on it, the poster's colours, the .ics file and the names typed
-// in bulk. Pure functions of an event (model.ts Ev) and the time; the fold
-// itself is the app's (src/fold.ts).
-
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import type { Ev, EvCity, Person } from "../../model.ts";
 
-/** A translate function, as the page's registration gives it. */
-export type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
+type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
 
 export const HOUR = 3_600_000;
 
@@ -31,8 +24,6 @@ export const SCOPE_HINTS = (t: Say): Readonly<Record<string, string>> => ({
   polis: t("只有本城居民看得到", { $key: true }),
   link: t("不进任何列表，只有收到链接的人能打开和报名", { $key: true }),
 });
-
-// ---------- time: an instant and a zone name; shown as the wall clock in that zone ----------
 
 export const localTz = (): string => {
   try {
@@ -59,8 +50,7 @@ const fmtOf = (tz: string): Intl.DateTimeFormat => {
   return f;
 };
 
-/** A wall clock: year, month, day, hour, minute, weekday (0 is Sunday), and the day as YYYY-MM-DD. */
-export interface Wall {
+interface Wall {
   readonly y: number;
   readonly mo: number;
   readonly d: number;
@@ -159,8 +149,6 @@ export function gmt(ts: number, tz: string): string {
   return `GMT${o < 0 ? "-" : "+"}${h}${m ? `:${two(m)}` : ""}`;
 }
 
-// ---------- tags ----------
-
 export const TAGS_MAX = 3;
 export const TAG_LEN = 20;
 /** A host's tags: trimmed, at most 20 characters each, the same tag once whatever its case, at most three. */
@@ -190,8 +178,6 @@ export function tagCounts(list: readonly Pick<Ev, "tags">[]): string[] {
   }
   return [...by.values()].sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1)).map((x) => x.name);
 }
-
-// ---------- where an event stands ----------
 
 const hostsAt = (e: Ev): readonly string[] => e.hosts;
 
@@ -230,14 +216,12 @@ export function csvRows(e: Ev, nameOf: (who: string) => string): [string, string
 
 /** On the city's calendar: no review is needed, or it passed. */
 export const listed = (e: Ev): boolean => e.review === "" || e.review === "ok";
-/** Held in this city: its host lives here, visitors may publish, it passed review, it was taken in, or V0.2 kept it. */
-export const hostedIn = (c: EvCity, e: Ev): boolean =>
+const hostedIn = (c: EvCity, e: Ev): boolean =>
   !!e.src || !!e.archived || c.members.has(e.host) || c.allowVisitors !== false || e.review === "ok";
 /** It belongs to this city and is on its calendar. */
 export const inCity = (e: Ev, c: EvCity | null): boolean => !!c && e.polis === c.id && hostedIn(c, e) && listed(e);
-export const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + 3 * HOUR;
-/** A host who pressed 开始 and never 结束 has it over half a day after its end. */
-export const LIVE_GRACE = 12 * HOUR;
+const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + 3 * HOUR;
+const LIVE_GRACE = 12 * HOUR;
 const lastStep = (e: Ev, now: number): Ev["steps"][number] | null => {
   let cur: Ev["steps"][number] | null = null;
   for (const x of e.steps) if (x.at <= now && (!cur || x.at > cur.at)) cur = x;
@@ -261,8 +245,7 @@ export const over = (e: Ev, now = Date.now()): boolean => {
   const p = phase(e, now);
   return p === "ended" || p === "past" || (e.state === "cancelled" && now > endOf(e));
 };
-/** The day of it: under way, or from two hours before its start to its end. */
-export const checkInOpen = (e: Ev, now = Date.now()): boolean => {
+const checkInOpen = (e: Ev, now = Date.now()): boolean => {
   const p = phase(e, now);
   return p === "live" || p === "due" || (p === "upcoming" && e.start - now <= 2 * HOUR);
 };
@@ -279,7 +262,6 @@ export function moment(e: Ev, now = Date.now()): "cancelled" | "after" | "day" |
   return checkInOpen(e, now) ? "day" : "before";
 }
 
-/** .ics: text escaped, lines folded at 75 bytes (RFC 5545); UID the event's id (RFC 7986 §5.3). */
 const icsText = (v: string): string =>
   String(v || "")
     .replace(/\\/g, "\\\\")
@@ -339,7 +321,6 @@ export const namedHost = (e: Ev, who: string): boolean => !!who && (e.src ? e.ho
 export const partOf = (e: Ev, who: string): string =>
   namedHost(e, who) ? "host" : isHost(e, who) ? "steward" : !who ? "" : e.mods.includes(who) ? "mod" : e.crew.includes(who) ? "crew" : "";
 
-/** What this device remembers the person has seen. */
 type SeenMarks = { readonly since: number; readonly ids: Readonly<Record<string, string>> };
 
 /** The reviews of the person's own events (not those taken in) not seen on this device, the newest first. */
@@ -389,9 +370,6 @@ export const pickable = (
   who: string,
   { city, mine, going }: { city: EvCity | null; mine: readonly string[]; going: boolean },
 ): boolean => !isHost(e, who) && (going || !city || city.members.has(who) || mine.includes(who));
-/** Who may record it: its hosts, its crew, and the residents of its city. */
-export const mayRecord = (e: Ev, city: EvCity | null, who: string): boolean =>
-  !!who && (isHost(e, who) || e.crew.includes(who) || (inCity(e, city) && !!city?.members.has(who)));
 const lastStepIn = (e: Ev, now: number): Ev["steps"][number] | null => lastStep(e, now);
 /** Which part of the run sheet it is in now: under way only. */
 export function nowIn(e: Ev, now = Date.now()): number {
@@ -440,11 +418,8 @@ export function matchNames(
   return { add, miss };
 }
 
-// ---------- the poster ----------
-
 export const hue = (id: string): number => {
   if (/^[0-9a-f]{4}/.test(id)) return Number.parseInt(id.slice(0, 4), 16) % 360;
-  // pol: a ref, not a fingerprint — the same sum of its characters, always the same hue
   let h = 0;
   for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return h % 360;
@@ -531,8 +506,6 @@ export function buildSeriesDates(startDay: string, mode: "daily" | "weekly", cou
   const total = Math.max(2, Math.min(12, Math.round(count)));
   return Array.from({ length: total }, (_, i) => shiftDay(startDay, i * step));
 }
-
-// ---------- places ----------
 
 /** A place as one: trimmed, its spaces one, whatever its case. */
 export const placeKey = (p: string): string =>

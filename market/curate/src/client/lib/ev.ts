@@ -1,18 +1,9 @@
-// What 策展's page computes from an event (V0.2's lib/ev.js, the part its
-// curate view drew with): wall-clock time in an event's zone, where an event
-// stands now, the colour of its cover, the usual places and search. Pure
-// functions of an event (model.ts CurateEvent) and the time; the fold itself
-// is the app's (src/desk.ts). Two things are pol's, marked where they are:
-// an event with no zone is shown in the viewer's own, and an id that is not
-// a fingerprint still gets a colour.
-
 import { lang } from "@pol/locale/words";
 import type { CurateEvent } from "../../model.ts";
 
-/** A translate function, as the page's registration gives it. */
-export type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
+type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
 
-export const HOUR = 3_600_000;
+const HOUR = 3_600_000;
 
 /** Who sees an event: the keys are what records hold, the names in the person's words (V0.2's os words). */
 export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
@@ -20,8 +11,6 @@ export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
   polis: t("仅本城居民", { $key: true, $ctx: "活动的日历范围" }),
   link: t("不公开 · 凭链接", { $key: true, $ctx: "活动的日历范围：不进任何列表，有链接才打得开" }),
 });
-
-// ---------- time: an instant and a zone name; shown as the wall clock in that zone ----------
 
 const localTz = (): string => {
   try {
@@ -45,7 +34,6 @@ const validTz = (tz: string): boolean => {
   }
   return ok;
 };
-/* pol: an event with no zone (pol's events may carry none) is shown in the viewer's own */
 const zoneOf = (tz: string): string => (tz && validTz(tz) ? tz : localTz());
 const fmts = new Map<string, Intl.DateTimeFormat>();
 const fmtOf = (tz: string): Intl.DateTimeFormat => {
@@ -97,12 +85,10 @@ const offsetOf = (ts: number, tz: string): number => {
 const two = (n: number): string => String(n).padStart(2, "0");
 const hm = (w: Wall): string => `${two(w.h)}:${two(w.mi)}`;
 
-/** The language dates are written in: the person's, or English for the pseudo-language translators check with. */
 const localeNow = (): string => {
   const l = lang();
   return l === "en-XA" ? "en" : l;
 };
-/* 星期、月、日按现在的语言排（Intl）。墙上时间已经换好了时区，这里把那一天当 UTC 的那一天排，不再换 */
 const labels = new Map<string, Intl.DateTimeFormat>();
 const df = (opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
   const loc = localeNow();
@@ -121,7 +107,6 @@ const df = (opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
 /** A wall clock (with at least its year and month; no day is the 1st) as Intl's options say. */
 export const wallFmt = (w: Pick<Wall, "y" | "mo"> & { readonly d?: number }, opts: Intl.DateTimeFormatOptions): string =>
   df(opts).format(Date.UTC(w.y, w.mo - 1, w.d ?? 1));
-/* 给人看的钟点，按语言的习惯 */
 const cycles = new Map<string, boolean>();
 const twelve = (): boolean => {
   const loc = localeNow();
@@ -130,9 +115,7 @@ const twelve = (): boolean => {
     let cycle = "h23";
     try {
       cycle = new Intl.DateTimeFormat(loc, { hour: "numeric" }).resolvedOptions().hourCycle || "h23";
-    } catch {
-      // A language Intl does not know: 24 hours.
-    }
+    } catch {}
     c = cycle === "h11" || cycle === "h12";
     cycles.set(loc, c);
   }
@@ -153,12 +136,8 @@ export function gmt(ts: number, tz: string): string {
   return `GMT${o < 0 ? "-" : "+"}${h}${m ? `:${two(m)}` : ""}`;
 }
 
-// ---------- where an event stands now ----------
-
-/** Its end: the end written, else three hours after the start. */
 const endOf = (e: CurateEvent): number => e.end ?? e.start + 3 * HOUR;
-/** Called off; over; begun; or still to come. pol's events in 策展 carry no live or ended state of their own. */
-export type Phase = "cancelled" | "past" | "due" | "upcoming";
+type Phase = "cancelled" | "past" | "due" | "upcoming";
 export function phase(e: CurateEvent, now: number): Phase {
   if (e.state === "cancelled") return "cancelled";
   if (now > endOf(e)) return "past";
@@ -181,7 +160,6 @@ export function findEvents(list: readonly CurateEvent[], q: string, name: (did: 
   );
 }
 
-/* pol: an id is a ref (<did>~<key>), not a hex fingerprint: its colour is a hash of the text */
 const hue = (id: string): number => {
   if (/^[0-9a-f]{4}/.test(id)) return Number.parseInt(id.slice(0, 4), 16) % 360;
   let n = 0;
@@ -191,8 +169,6 @@ const hue = (id: string): number => {
 const TINTS: Readonly<Record<string, number>> = { wine: 345, brick: 12, amber: 36, olive: 75, pine: 150, teal: 185, ocean: 212, plum: 272 };
 /** The hue of an event's cover: the ground its hosts picked, else one worked out from its id. */
 export const hueOf = (e: CurateEvent): number => (e.tint && Object.hasOwn(TINTS, e.tint) ? (TINTS[e.tint] ?? 0) : hue(e.id));
-
-// ---------- the city's places ----------
 
 /** A place as it is compared: trimmed, its runs of spaces one, in any case. */
 export const placeKey = (p: string): string => p.trim().replace(/\s+/g, " ").toLowerCase();

@@ -1,7 +1,3 @@
-// The one set of made-up data the screens of this row are drawn with: each
-// screen's HTML is kept in this folder. Times are UTC; the tests that draw
-// these run with TZ=UTC and the source words (zh-Hans).
-
 export const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 export const CITY_NAME = "测试城";
 export const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";

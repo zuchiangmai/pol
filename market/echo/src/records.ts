@@ -1,6 +1,3 @@
-// Record schemas, device-local storage schemas, and compartment-safe URL
-// canonicalization for `@pol-market/echo` (runs inside SES with no node:crypto).
-
 import { type Infer, local, record, type Schema, s, utf8 } from "@pol/app-kit";
 import { CAT_MAX, NOTE_MAX } from "./model.ts";
 
@@ -59,7 +56,6 @@ const JudgeSchema = s.object({
 export const Judges = record("echo/judge", JudgeSchema);
 export type JudgeBody = Infer<typeof JudgeSchema>;
 
-// Legacy records folded into `seed` for backward compatibility
 const CatSchema = s.object({ cat: s.string(CAT_MAX) });
 export const Cats = record("echo/cat", CatSchema);
 export type CatBody = Infer<typeof CatSchema>;
@@ -75,7 +71,6 @@ const LegacyPlanSchema = s.object({
 export const Plans = record("echo/plan", LegacyPlanSchema);
 export type LegacyPlanBody = Infer<typeof LegacyPlanSchema>;
 
-// Cross-app public records read for the in-city ripple backlink graph
 const LiveSaySchema = s.object({ event: s.string(600), text: s.text(280) });
 export const LiveSays = record("live/say", LiveSaySchema);
 export type LiveSayBody = Infer<typeof LiveSaySchema>;
@@ -105,7 +100,6 @@ const PostNoteSchema = s.object({
 export const PostNotes = record("post/note", PostNoteSchema);
 export type PostNoteBody = Infer<typeof PostNoteSchema>;
 
-// Device-local preferences and private recap drafts
 export const Prefs = local(
   "echo/pref",
   s.object({
@@ -116,8 +110,6 @@ export const Prefs = local(
 );
 
 export const Notes = local("echo/note", s.object({ text: s.string(NOTE_MAX) }));
-
-// ------------------------------------------------------------------ Pure-JS SHA-256 & URL canonicalizer
 
 const SHA256_K = [
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
@@ -235,7 +227,7 @@ const TRACKING = new Set([
   "ref_src",
 ]);
 
-export interface ParsedLocalUrl {
+interface ParsedLocalUrl {
   readonly key: string;
   readonly url: string;
   readonly pf: string;

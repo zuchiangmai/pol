@@ -1,8 +1,3 @@
-// Compartment model and order-invariant unit tests for `@pol-market/post`:
-// verifies `checkUnit` order-invariance, offline local-first writing (`pending: true`
-// while offline, settled once back online), draft lifecycle, schedule slots,
-// multi-platform cross-posting, AI polish, and unified replies.
-
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
@@ -81,7 +76,6 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
   await device.settle();
   await model.refreshConnections();
 
-  // Go completely offline: drafts, pin, duplicate, slot edits, and local notes all work without network.
   device.online(false);
 
   const id = await model.createDraft("离线写下的第一段思考");
@@ -94,13 +88,11 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
   expect(draft?.pinned).toBe(true);
   if (!draft) throw new Error("missing draft");
 
-  // External social publish fails gracefully while offline and keeps the draft intact locally.
   const offlineRes = await model.publishDraft({ draftId: id });
   expect(offlineRes.sentCount).toBe(0);
   expect(offlineRes.errors.length).toBe(1);
   expect(model.sources.studio.getSnapshot().drafts.some((d) => d.id === id)).toBe(true);
 
-  // Local `post/note` record written while offline stays `pending: true` until online.
   await Notes.put(device.ctx.store, {
     to: CITY,
     key: "offline-note",
@@ -115,7 +107,6 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
   expect(snap.posted).toHaveLength(1);
   expect(snap.posted[0]?.pending).toBe(true);
 
-  // Reconnect: pending flag clears and the preserved draft now publishes cleanly to X.
   device.online(true);
   await device.settle();
   snap = model.sources.studio.getSnapshot();
@@ -127,7 +118,6 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
   await device.settle();
   expect(model.sources.studio.getSnapshot().posted).toHaveLength(2);
 
-  // Take down note.
   await model.takeDownNote("offline-note");
   await device.settle();
   expect(model.sources.studio.getSnapshot().posted).toHaveLength(1);
@@ -196,11 +186,9 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   await device.settle();
   await model.refreshConnections();
 
-  // AI polish
   const polished = await model.polishSegment("原始草稿句子", "polish");
   expect(polished).toBe("润色后的精炼段落。");
 
-  // Upload JPEG slide and cross-post across all 4 targets (x, ins, bsky, farcaster)
   const slide = await model.uploadMedia(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
   const draftId = await model.createDraft("第一段跨平台同发");
   const current = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId);
@@ -232,7 +220,6 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   const note = model.sources.studio.getSnapshot().posted[0];
   expect(note?.receipts).toHaveLength(4);
 
-  // Schedule & unschedule
   const schedId = await model.createDraft("明天中午排期帖");
   await model.setSlotTimes(["09:30", "18:00"]);
   expect(model.sources.studio.getSnapshot().slotTimes).toEqual(["09:30", "18:00"]);
@@ -241,7 +228,6 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   await model.unscheduleDraft(schedId);
   expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === schedId)?.scheduledAt).toBeUndefined();
 
-  // Unified replies inbox + send reply
   await model.refreshReplies();
   const replies = model.sources.studio.getSnapshot().replies;
   expect(replies).toHaveLength(4);
@@ -251,7 +237,6 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
   expect(replySent).toHaveLength(1);
   expect(model.sources.studio.getSnapshot().replies[0]?.repliedText).toBe("收到，多谢反馈！");
 
-  // Calling createDraft("") twice reuses the single blank draft instead of creating duplicate empty drafts.
   const blank1 = await model.createDraft("");
   const blank2 = await model.createDraft("");
   expect(blank2).toBe(blank1);

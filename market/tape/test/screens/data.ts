@@ -1,9 +1,3 @@
-// The made-up data 录制's screens are drawn under (screens/*.html): a city,
-// three events on its calendar and one past, the person's takes, and what
-// the recorder holds while a take runs. The same for V0.2's view and for the
-// page rewritten after DeepSeek Harness, so that the two can be held to the
-// same HTML.
-
 export const NOW = Date.UTC(2026, 10, 20, 12, 0);
 export const CITY = "did:zu:city";
 export const CITY_NAME = "测试城";
@@ -87,9 +81,7 @@ export interface Take {
 }
 
 export const TAKES: readonly Take[] = [
-  // Two files have not reached the city.
   { id: `${ME}~t1`, event: WEEK.id, at: NOW - 7 * DAY + 10 * MIN, dur: 125_000, left: 2, block: "", pending: false, sent: 0 },
-  // Ended and put into the archive.
   {
     id: `${ME}~t2`,
     event: WEEK.id,
@@ -100,7 +92,6 @@ export const TAKES: readonly Take[] = [
     pending: false,
     sent: 3_725_000,
   },
-  // Of an event no longer on the calendar; every file there.
   { id: `${ME}~t3`, event: `${HOST}~gone`, at: NOW - 9 * DAY, dur: 59_000, left: 0, block: "", pending: false, sent: 59_000 },
 ];
 

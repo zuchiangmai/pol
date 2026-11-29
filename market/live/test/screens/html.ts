@@ -1,22 +1,3 @@
-// How 现场's screens are kept: the HTML a box holds, in one canonical form, so
-// that V0.2's view (partly drawn from HTML strings: the seats, and the two
-// boxes it filled on an event's page) and the view rewritten after DeepSeek
-// Harness (drawn by React) can be held to the same text. The form changes
-// nothing a person sees:
-//
-// - adjacent text is one text (React may give a sentence and the space after it as two);
-// - text of nothing but white space between two elements is left out: V0.2's HTML strings
-//   were indented, and every place they were (between blocks, inside a flex row) draws none;
-// - each element's attributes are in the order of their names;
-// - a style is as the page's CSSOM writes it back (React sets a style through the CSSOM,
-//   where V0.2 wrote it into a string).
-//
-// Then each tag starts a line, as the other apps' kept screens do.
-//
-// A sheet is kept as its words and its controls (sheetOf): V0.2's view made it
-// of HTML, the rewritten page draws the parts library's Sheet, framed
-// differently, whose close button is its own.
-
 const ELEMENT = 1;
 const TEXT = 3;
 
@@ -52,7 +33,6 @@ export function kept(box: Element): string {
   return `${copy.innerHTML.replace(/></g, ">\n<")}\n`;
 }
 
-/** What a control says: its text, else its label, else its placeholder. */
 const said = (el: Element): string =>
   (el.textContent ?? "").replace(/\s+/g, " ").trim() || el.getAttribute("aria-label") || el.getAttribute("placeholder") || "";
 

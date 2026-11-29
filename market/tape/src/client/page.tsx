@@ -1,19 +1,3 @@
-// 录制's page. Not recording: the event to record (pressed, the next one),
-// the red key, and the takes made. Recording: the timer, the level, the words
-// heard, 标重点, 停止 and a photo. The look is tape.css: a dark ground and one
-// red key; while recording the whole page does one thing. Where the city does
-// not transcribe, a resident reads the city's line in place of the words
-// (V0.2's city-off.js); pol's host runs no key to set for it, so the line has
-// no 前往配置. In a closed city (zumind 0184) every take, mark and photo
-// would sign a record to the city, which it takes no more: the red key, 标重点,
-// a photo and 重试 are not there, one line says why, and 停止 stays so that a
-// take under way when the city closed can still turn the microphone off.
-//
-// Every component here is given props and nothing else: the desk, the take
-// under way, the clock and whether the browser is online as hooks (useDesk,
-// useRec, useClock, useOnline), the standard kit (useApps, useCity, toast),
-// the recorder's actions, and `t` for 录制's words.
-
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -49,7 +33,6 @@ type T = TapeProps["t"];
 const ROW_COLORS = ["#8FC1EA", "#E09A5F", "#B9A6F0", "#8CC98A", "#F0A6C8"];
 const colorOf = (sp: string): string => ROW_COLORS[(Number.parseInt(sp, 10) || 0) % ROW_COLORS.length] ?? "";
 
-/* keep：这一场存得到城的服务器（属于一座城、我住在那里）。存不到的，录音只在这台设备上，开录之前就写明 */
 const destination = (t: T, on: boolean, keep: boolean): string =>
   !keep
     ? on
@@ -59,7 +42,6 @@ const destination = (t: T, on: boolean, keep: boolean): string =>
       ? t("声音将发送至 Soniox 转写 · 录音保存至城的服务器", { $key: true })
       : t("录音保存至城的服务器", { $key: true });
 
-/** The city's line that it does not transcribe, for one who lives there (V0.2's cityOff); null when nothing is to be said. */
 function offLine(
   t: T,
   desk: TapeDesk,
@@ -117,7 +99,6 @@ export function TapePage(props: TapeProps): ReactNode {
 
 type Run = (fn: () => Promise<void>) => () => Promise<void>;
 
-/* ---------- 没在录：选一场、红键、录过的 ---------- */
 function Home({
   useDesk,
   useClock,
@@ -141,7 +122,6 @@ function Home({
   const line = renderFactorySlot("city.line", {});
   const list = useMemo(() => candidatesOf(desk, now), [desk, now]);
   const { takes, events: w, me } = desk;
-  /* 从活动里点「录制」进来的：地址上带着那一场（the event's ref, <host>~<key>） */
   const at = (sub || "").split("/")[0] ?? "";
   const from = /^did:[^/~]+~[^/]+$/.test(at) ? at : "";
   const pickedEvent = useStore((s) => s.pickedEvent);
@@ -247,7 +227,6 @@ function Home({
   );
 }
 
-/* ---------- 在录 ---------- */
 function Recording({
   useDesk,
   useRec,
@@ -271,7 +250,6 @@ function Recording({
   if (rec === null) return null;
   const el = now - rec.started;
   const sent = desk.takes.find((tk) => tk.id === rec.take)?.sent ?? 0;
-  /* 流程单讲到哪一段：录的人看得到，录音在档案馆里也按它分章 */
   const ev = desk.events.get(rec.e.id) ?? rec.e;
   const i = nowIn(ev, now);
   const seg = i >= 0 ? ev.agenda[i] : undefined;
@@ -320,7 +298,6 @@ function Recording({
           ) : null}
         </div>
         {closed ? <p className="tp-why">{t("这座城已关闭，不能再录制。")}</p> : null}
-        {/* 转写停了、在等着重连：原因一行，停了的后面跟「重试」 */}
         {!closed && (rec.stt === "failed" || rec.stt === "retry") && (rec.why || rec.stt === "failed") ? (
           <p className="tp-why">
             {rec.why}

@@ -1,11 +1,3 @@
-// Personal Pod archive builder and reader (`@pol/pod`):
-// 1. DASL CAR v1 (primary portable single-file bundle, zumind 0043).
-// 2. DID-rooted directory layout (`<did_dir>/`): Git-style separation between
-//    human working tree (`did.json`, `<class>/<kind>/<key>.json`, `blobs/<cid>.<ext>`)
-//    and hidden content-addressed truth store (`.zu/headers/<cid>.cbor`,
-//    `.zu/bodies/<cid>.cbor`, `.zu/local/<space>.seal`).
-// 3. Legacy `pol/records` JSON reader & human-readable JSON export.
-
 import {
   base64Decode,
   bodyMatches,
@@ -30,9 +22,9 @@ import {
 import { isPodAttachedSpace, type SealedSpacesBundle, spacesToValue, valueToSpaces } from "./crypto.ts";
 import type { PodDiskBlocks, PodMirrorFile } from "./folder.ts";
 
-export const POD_MANIFEST_TYPE = "pol/vault";
+const POD_MANIFEST_TYPE = "pol/vault";
 const LEGACY_POD_MANIFEST_TYPE = "pol/pod";
-export const POD_MANIFEST_VERSION = 1;
+const POD_MANIFEST_VERSION = 1;
 const LEGACY_RECORDS_FORMAT = "pol/records";
 const SEALED_TYPE = "me/box";
 
@@ -58,7 +50,7 @@ export interface IncomingRecord {
   readonly body: ValueMap | undefined;
 }
 
-export interface IncomingBlob {
+interface IncomingBlob {
   readonly cid: string;
   readonly mime: string;
   readonly bytes: Uint8Array;
@@ -526,7 +518,6 @@ export function buildMirrorFileTree(input: {
     },
   ];
 
-  // Working tree: `<class>/<kind>/<key>.json` (current active public records, clean human JSON)
   for (const { header, body } of input.activeRecords) {
     if (header.body === null || header.type === SEALED_TYPE || body === undefined) continue;
     const [cls = "misc", kind = "record"] = header.type.split("/");
@@ -538,7 +529,6 @@ export function buildMirrorFileTree(input: {
     });
   }
 
-  // Originals layer: `blobs/<cid>.<ext>`
   for (const blob of input.blobs) {
     const ext = extForMime(blob.mime);
     files.push({
@@ -548,7 +538,6 @@ export function buildMirrorFileTree(input: {
     });
   }
 
-  // Truth layer: `.zu/headers/<cid>.cbor` and `.zu/bodies/<cid>.cbor`
   const seenHeaders = new Set<string>();
   const seenBodies = new Set<string>();
   for (const { header, body } of sortRecordsChronologically(input.records)) {
@@ -578,7 +567,6 @@ export function buildMirrorFileTree(input: {
     }
   }
 
-  // Encrypted Pod-attached local spaces: `.zu/local/<space>.seal` (never `health`)
   if (input.localSeals) {
     for (const s of input.localSeals) {
       if (!isPodAttachedSpace(s.space)) continue;

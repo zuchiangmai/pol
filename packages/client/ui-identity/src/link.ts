@@ -8,12 +8,10 @@ export const CODE_MS = 5 * 60_000;
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export interface ReceiveEnv {
+interface ReceiveEnv {
   readonly newCode: () => Promise<LoginCode>;
   readonly wait: (roomUrl: string, signal: AbortSignal) => Promise<Uint8Array | undefined>;
-  /** Checks and keeps a key message (login.md "Receiving the Key"); false when it does not check. */
   readonly accept: (bytes: Uint8Array) => Promise<boolean>;
-  /** The identity this device holds now, which taking the key replaces (login.md "Implementation Notes"). */
   readonly current: () => Promise<string | undefined>;
   readonly now?: () => number;
 }

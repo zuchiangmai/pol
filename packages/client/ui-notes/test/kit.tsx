@@ -1,7 +1,3 @@
-// What the pages' tests draw them with: the props their registrations would
-// give them (src/face.ts), made up, each part a test may give its own. The
-// words are the source words (zh-Hans), as the tests pin them.
-
 import { cell } from "@pol/app-kit/source";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";

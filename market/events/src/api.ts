@@ -1,37 +1,3 @@
-// 活动's model (model.ts EventsModel): every event the device knows of,
-// folded as V0.2's views read them (fold.ts), with the city, this device's
-// choices for the page and what the person has seen, as one source; and the
-// record actions of V0.2's index.js. Read from the records on this device and
-// kept in memory, so the page never waits. The compartment has no clock,
-// timer or network: time is ctx.clock's.
-//
-// It reads when the app comes up, and again whenever records change here.
-// Only the first reading may ask the city's host for the city's chain, and
-// only when the device has none yet (ctx.city.refresh); a reading again reads
-// this device alone (ctx.city.settled): bringing it in line with the host is
-// the sync service's work. An event that did not change keeps its object, and
-// a part of the snapshot that did not change keeps its reference, so a
-// component that picks it is not drawn again.
-//
-// Pictures are kept with ctx.files: the page makes a picked picture small and
-// hands its bytes; the app keeps them on this device at once and writes the
-// file's reference into the event (coverFile), so the file reaches the city
-// with the record. Link cards, place suggestions and taking in a Social Layer
-// group's events are the city's services (svc.link, svc.geo, svc.sola); each
-// is optional: when the city does not run one, the method rejects in words
-// the page shows.
-//
-// A door ticket (app-kit/ticket.ts) is signed by the person's key on the spot and
-// travels only in its QR; the host's device reads it, and checking someone in with
-// it writes ev/seen `how: "scan"`. The ticket is checked again in checkIn, from
-// its signed header: the page hands back what readTicket gave, but the decision
-// is made where the record is written.
-//
-// Who may do what is judged in each action, as V0.2's rules say (EVENTS.md):
-// anyone with an identity makes an event and signs up; a host edits, starts,
-// ends, cancels, lets people in and checks them in; the first host or a
-// curator or coordinator sets the host list; a curator or coordinator reviews.
-
 import {
   type AppContext,
   Marks as ArchiveMarks,
@@ -88,7 +54,7 @@ import { eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
 
 /** Where this device keeps the page's choices and what the person has seen (`ctx.pod` device tables). */
 export const PREF = "events/pref";
@@ -112,23 +78,18 @@ const MarksTable = defineTable({
 const HOUR = 3_600_000;
 const LIVE_GRACE = 12 * HOUR;
 const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list", f: "all" };
-/** The source name of events taken in from Social Layer (V0.2's FROM). */
 const SOLA = "Social Layer";
-/** The languages the city's geo service names places in; otherwise each place's own. */
 const GEO_LANGS = new Set(["en", "de", "fr"]);
-/** Why a host's or a reviewer's action refuses an event the city keeps from V0.2 (signing up is open, zumind 0165). */
-export const ARCHIVED = "这场活动来自旧版，发起人还没有升级，暂时不能在这里报名或管理。";
-/** What a service the city does not run is called in the words the view shows. */
+const ARCHIVED = "这场活动来自旧版，发起人还没有升级，暂时不能在这里报名或管理。";
 const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
 
-/** Where an event is now (V0.2's phase, without the run sheet's steps). */
-export function phase(e: Ev, now: number): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
+function phase(e: Ev, now: number): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
   if (e.state === "cancelled" || e.state === "ended") return e.state;
   if (e.state === "live") return now > Math.max(endOf(e), e.stateAt) + LIVE_GRACE ? "past" : "live";
   if (now > endOf(e)) return "past";
   return now >= e.start ? "due" : "upcoming";
 }
-export const over = (e: Ev, now: number): boolean => {
+const over = (e: Ev, now: number): boolean => {
   const p = phase(e, now);
   return p === "ended" || p === "past" || (e.state === "cancelled" && now > endOf(e));
 };
@@ -268,8 +229,7 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
   return out;
 }
 
-/** A Social Layer group's page (sola.day/<group>, …/group/<group>) or its id: the group's id. */
-export function groupOfUrl(text: string): string | undefined {
+function groupOfUrl(text: string): string | undefined {
   const s = text.trim();
   if (/^[\w.:-]{1,80}$/.test(s)) return s;
   let url: URL;
@@ -287,8 +247,7 @@ export function groupOfUrl(text: string): string | undefined {
 const text = (v: unknown, max: number): string => (typeof v === "string" ? clip(v, max) : "");
 const https = (v: unknown): string => (typeof v === "string" && /^https:\/\/\S{1,1990}$/.test(v) ? v : "");
 
-/** The ev/event body for an event read from Social Layer's group (svc.sola pull), with where it came from. */
-export function takenBody(x: Record<string, unknown>, group: string, now: number): EventBody | undefined {
+function takenBody(x: Record<string, unknown>, group: string, now: number): EventBody | undefined {
   const id = text(x.id, 80);
   const start = Number(x.start);
   if (id === "" || !Number.isSafeInteger(start)) return undefined;
@@ -308,7 +267,6 @@ export function takenBody(x: Record<string, unknown>, group: string, now: number
   };
 }
 
-/** Why a ticket did not let someone in, in V0.2's words (the view's checkin.tsx says the same). */
 const TICKET_WHY: Readonly<Record<Exclude<TicketWhy, "">, string>> = {
   bad: "这不是门票，或者门票被改过",
   city: "这是别场活动的门票",
@@ -318,17 +276,14 @@ const TICKET_WHY: Readonly<Record<Exclude<TicketWhy, "">, string>> = {
   early: "对方手机的时间比本机快，请对方校准手机时间后再出示",
 };
 
-/** A ticket that does not count. A `stale` one (older than a minute) lets the view offer a manual check-in instead. */
 const ticketRefused = (why: Exclude<TicketWhy, "">): Error =>
   Object.assign(new Error(TICKET_WHY[why]), why === "old" ? { stale: true } : {});
 
-/** The signed header a ticket handed back by the view carries; undefined when it carries none. */
 const headerOf = (ticket: unknown): Header | undefined => {
   const header = typeof ticket === "object" && ticket !== null ? (ticket as { header?: unknown }).header : undefined;
   return typeof header === "object" && header !== null ? (header as Header) : undefined;
 };
 
-/** What a failed service call says to the person: the service's sentence. */
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 interface Marks {
@@ -336,8 +291,7 @@ interface Marks {
   join: SeenMarks;
 }
 
-/** Whether two readings say the same: maps and sets entry by entry in their order, arrays, plain objects, the rest as they are. */
-export function same(a: unknown, b: unknown): boolean {
+function same(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   if (a instanceof Map || b instanceof Map) {
@@ -366,8 +320,7 @@ export function same(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** `next`, with each event that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
-export function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>): ReadonlyMap<string, Ev> {
+function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>): ReadonlyMap<string, Ev> {
   const out = new Map<string, Ev>();
   const order = [...was.keys()];
   let changed = was.size !== next.size;
@@ -388,20 +341,16 @@ export function eventsOf(ctx: Ctx): EventsModel {
   const initialCity = ctx.city.now();
   const cityDid = initialCity.did;
   const slice = ctx.projections.register(eventsUnit(cityDid));
-  // Only ask the host for the city's chain when this device has never folded it yet.
   if (!initialCity.loaded) void ctx.city.refresh().catch(() => undefined);
 
   let read: Folded | undefined;
-  /** The events as last handed to the page, and the reading they were kept from. */
   let world: ReadonlyMap<string, Ev> = new Map();
   let keptFrom: Folded | undefined;
   let pref: Readonly<Record<string, string>> = DEFAULT_PREF;
   let marks: Marks | undefined;
   const localTick = cell(0);
   const publish = (): void => localTick.set(localTick.getSnapshot() + 1);
-  /** The files pol keeps that events point at, by CID: what a cover id is written as. */
   const files = new Map<string, FileRef>();
-  /** The archive's pictures offered as covers, by CID, with their media types. */
   const offered = new Map<string, string>();
 
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
@@ -409,7 +358,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
   const now = (): number => ctx.clock.now();
   const reviewer = (who = me()): boolean => who !== "" && reviewersOf(ctx.city.source.getSnapshot()).has(who);
   const isHost = (e: Ev, who = me()): boolean => who !== "" && hostAt(read?.turns.get(e.id) ?? [], who);
-  /** A host named on the list; an event taken in from elsewhere is managed by the reviewers, who are not its hosts. */
   const namedHost = (e: Ev, who: string): boolean => who !== "" && (e.src ? e.hosts.includes(who) : isHost(e, who));
 
   const decisionMark = (e: Ev, who: string): { at: number; mark: string } | null => {
@@ -420,7 +368,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
     return null;
   };
 
-  /** What the desktop's tile says: the sign-ups waiting in the events the person hosts that are not over, and a dot for what they have not seen. */
   const tileOf = (s: EventsSnap): Tile => {
     const who = s.me;
     if (who === "" || !read) return {};
@@ -513,13 +460,11 @@ export function eventsOf(ctx: Ctx): EventsModel {
     snap.getSnapshot();
   };
 
-  /** The event as it is now, read again from what was folded (the page may hold an older copy). */
   const fresh = (e: Ev): Ev => {
     const x = read?.world.get(e.id);
     if (!x) throw new Error("未找到活动");
     return x;
   };
-  /** The event as it is now, when its hosts or reviewers may act on it: not one the city keeps from V0.2 for its host. */
   const open = (e: Ev): Ev => {
     const x = fresh(e);
     if (x.archived === true) throw new Error(ARCHIVED);
@@ -530,12 +475,10 @@ export function eventsOf(ctx: Ctx): EventsModel {
     if (!isHost(x)) throw new Error("仅发起人可执行此操作");
     return x;
   };
-  /** Writes the event as a host leaves it: the first host rewrites the event, a co-host signs their own edit. */
   const write = async (e: Ev, body: EventBody): Promise<void> => {
     if (me() === e.host) await EventsTable.put(ctx.pod, { key: e.key, to: e.polis, body });
     else await Edits.put(ctx.store, { key: e.id, to: e.polis, body });
   };
-  /** The file a cover id names: one kept here or pointed at already, or an archive picture, kept here now. */
   const coverFile = async (id: string | undefined): Promise<FileRef | undefined> => {
     if (id === undefined || id === "") return undefined;
     const known = files.get(id);
@@ -569,8 +512,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
     void MarksTable.put(ctx.pod, { key, body: marks[key] }).catch(() => undefined);
   };
 
-  // Written with no check of who is here first: with no identity the store asks the person for one, then refuses
-  // (store/no-identity, docs/前端质量标准.md 12), and that refusal is what the page is given.
   const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
     const at = now();
     const body = bodyFor(fields, undefined, at, await coverFile(fields.cover));
@@ -587,7 +528,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       body: undo ? { who, event: e.id, undo: true } : { who, event: e.id, how },
     });
   };
-  /** Whether `ticket` lets `who` into `e` now: read again from its signed header, checked, and its signature verified. */
   const admit = async (e: Ev, who: string, ticket: unknown): Promise<void> => {
     const header = headerOf(ticket);
     let read: ReturnType<typeof readTicketCode>;
@@ -622,7 +562,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
           out.push(ev);
         }
       }
-      // Include co-host `ev/edit` or V0.2 archived events whose effective `start` moved into `[from, until)`.
       for (const [id, ev] of world) {
         if (!seenIds.has(id) && (ev.hosts.length > 1 || ev.archived === true) && ev.start >= from && ev.start < until) {
           seenIds.add(id);
@@ -727,7 +666,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await load();
     },
     async hostNow(e) {
-      // Asked before signing up on a host-only address: what the host holds is fetched first, then read.
       await ctx.city.refresh({ force: true });
       await load();
       const x = read?.world.get(e.id);
@@ -844,8 +782,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       return kept.cid;
     },
     async covers(e) {
-      // The archive's pictures that belong to the event, as everyone sees them: not those kept to their author,
-      // nor those a curator or coordinator hid, nor those their author or a coordinator put away.
       const city = ctx.city.now();
       const q = { to: e.polis };
       const [pictures, hidden, put] = await Promise.all([
@@ -908,7 +844,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       }
       const at = now();
       const city = to();
-      // The same Social Layer event is taken in once: by its id, whoever took it in.
       const have = new Set([...(read?.world.values() ?? [])].filter((x) => x.src?.from === SOLA).map((x) => x.src?.id ?? ""));
       const taken: string[] = [];
       for (const x of Array.isArray(got.events) ? got.events : []) {

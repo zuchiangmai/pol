@@ -1,9 +1,3 @@
-// Services (specs/svc.md): what a host does for applications besides keeping
-// records. Descriptions and their field descriptions, checking an input or an
-// output against them, the bounds within which a description may change,
-// turning a description into JSON Schema for AI (zumind 0095), and calling a
-// host's services with fetch.
-
 import type { BlobRef } from "./blob.ts";
 import { Cid, DRISL } from "./cid.ts";
 import { decode, encode, type Value, type ValueMap } from "./drisl.ts";
@@ -39,7 +33,6 @@ function isMap(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !Cid.isCid(v);
 }
 
-/** Why a field description is not one, or undefined. */
 function fieldProblem(f: unknown, at: string): string | undefined {
   if (!isMap(f)) return `${at} is not a map`;
   if (typeof f.type !== "string" || !TYPES.includes(f.type as FieldType)) return `${at}.type is not a type`;
@@ -156,14 +149,6 @@ export function retOf(d: Description, call: string): FieldDescription {
   return ((d.calls[call] as CallDescription | undefined)?.ret as FieldDescription | undefined) ?? EMPTY_MAP;
 }
 
-// ------------------------------------------------------- types from a description
-//
-// After AT Protocol's lex-cli (bluesky-social/atproto, packages/lex-cli), which writes TypeScript types from Lexicon
-// documents. Here the types are read from the description itself: written with `service()`, a description keeps its
-// literal shape, and the input and output of each call follow from it. There is no generated file to keep in step,
-// and the description stays the one the host states by CID. The checks above still run on every call: a type says
-// what this code sends and expects, not what another host or device sends.
-
 /** A field description as written in code: readonly, so that literals fit. */
 export type FieldShape =
   | { readonly type: "boolean" | "integer" | "string" | "bytes" | "link" | "blob" | "any"; readonly doc?: string }
@@ -217,7 +202,6 @@ export function service<const S extends ServiceShape>(shape: S): TypedDescriptio
   return shape;
 }
 
-/** The shape a description was written with: from `service()`, or a literal shape itself. */
 type ShapeOf<S> = S extends { readonly [SHAPE]?: infer T } ? Exclude<T, undefined> : S;
 
 type Flat<T> = { [K in keyof T]: T[K] } & {};
@@ -225,7 +209,6 @@ type Flat<T> = { [K in keyof T]: T[K] } & {};
 type FieldsOf<F> = F extends { readonly fields: infer P extends { readonly [name: string]: FieldShape } } ? P : Record<never, never>;
 type ReqOf<F> = F extends { readonly req: infer R extends readonly string[] } ? R[number] : never;
 
-/** A map's value: the names in `req` are required, other described fields optional, fields not described absent. */
 type MapValue<F> = Flat<
   { -readonly [K in Extract<keyof FieldsOf<F>, ReqOf<F>>]: FieldValue<FieldsOf<F>[K]> } & {
     -readonly [K in Exclude<keyof FieldsOf<F>, ReqOf<F>>]?: FieldValue<FieldsOf<F>[K]>;
@@ -290,8 +273,6 @@ export interface ServiceClient<S> {
   readonly call: CallFunction<S>;
 }
 
-// ------------------------------------------------------- changing a description
-
 /** Why `next` is not a change of `prev` within the bounds of svc.md "Changing a Description", or undefined. */
 export function changeProblem(prev: Description, next: Description): string | undefined {
   if (prev.name !== next.name) return "the name differs: a new name is a new service";
@@ -327,8 +308,6 @@ export function changeProblem(prev: Description, next: Description): string | un
   }
   return undefined;
 }
-
-// ------------------------------------------------------------ JSON Schema
 
 /** A field description as JSON Schema (zumind 0095): same expressiveness, `doc` as description. */
 export function toJsonSchema(f: FieldDescription): Record<string, unknown> {
@@ -375,12 +354,9 @@ export function toJsonSchema(f: FieldDescription): Record<string, unknown> {
   return out;
 }
 
-// ----------------------------------------------------------------- calling
-
 /** The words every call may fail with, and their statuses (svc.md "A Call"). */
 export const COMMON_ERRORS = { bad: 400, deny: 403, none: 404, big: 413, full: 429, busy: 503 } as const;
 
-/** The word for a failure that carries none of its own, from its status: the table above read the other way. */
 function wordOfStatus(status: number): string {
   if (status >= 500) return "busy";
   for (const [word, code] of Object.entries(COMMON_ERRORS)) if (code === status) return word;
@@ -417,13 +393,10 @@ async function answer(res: Response): Promise<ValueMap> {
   try {
     value = decode(body);
   } catch {
-    // An answer that is not DRISL is not the service speaking: a proxy in front of the host, or a host in
-    // trouble. Its status says what it means; "deny" is for a word that is not known, not for no word at all.
     throw new SvcError(res.ok ? "bad" : wordOfStatus(res.status), res.status, new TextDecoder().decode(body).trim());
   }
   if (!isMap(value)) throw new SvcError("bad", res.status, "the answer is not a map");
   if (res.ok) return value;
-  // "Software treats a word it does not know as deny": the word is kept as sent; callers compare.
   throw new SvcError(
     typeof value.err === "string" ? value.err : "deny",
     res.status,
@@ -447,7 +420,6 @@ export async function listServices(
     if (isMap(entry) && Cid.isCid(entry.spec)) svcs[name] = Cid.fromBytes(entry.spec.bytes);
   const blocks: Record<string, ValueMap> = {};
   for (const [id, block] of Object.entries(isMap(a.blocks) ? a.blocks : {})) {
-    // a description sent along is used only if it is the one its CID names
     if (isMap(block) && Cid.parse(id).matches(encode(block))) blocks[id] = block;
   }
   return { svcs, blocks };

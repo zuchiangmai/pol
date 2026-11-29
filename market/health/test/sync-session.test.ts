@@ -1,8 +1,3 @@
-// pol: the LAN sync session (src/client/lib/health/sync/session.ts) between web devices over an in-memory channel,
-// as the desktop's health-api/tests/sync_engine.rs and sync_random.rs run theirs: frames go from one session's poll
-// to the other's onFrame, in random interleavings, sometimes cut off midway. Every device keeps no files, as the
-// web. Every value is invented.
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,8 +26,6 @@ import { type Limits, Session, type Status, WEB_LIMITS } from "../src/client/lib
 import { uuidv7 } from "../src/client/lib/health/uuidv7.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
-/* uuidv7 is monotonic across the process and the manual-entry handler mints its uids at the real time, so the
-   clock here is the real one: a fixed past clock would see those uids as from the future (merge-fixes P1) */
 const T0 = Math.floor(Date.now() / 1000) * 1000;
 const RHR = "loinc:40443-4";
 const DAY = 86_400_000;
@@ -41,7 +34,6 @@ const SMALL: Limits = { ...WEB_LIMITS, batchRows: 100 };
 const root = mkdtempSync(join(tmpdir(), "pol-sync-session-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-/** xorshift64*, as the desktop's tests */
 class Rng {
   private s: bigint;
   constructor(seed: number) {
@@ -132,7 +124,6 @@ function importRows(db: NodeDb, t0: number, n: number, now: number, value = (i: 
 const inv = async (d: Device): Promise<Inventory> => host(d).inventory();
 const digest = async (d: Device) => inventoryText(await inv(d));
 
-/** Moves frames both ways until neither side has anything to send. `cut`: stop after this many frames */
 async function pump(a: Session, b: Session, now: number, r: Rng, cut?: number): Promise<number> {
   let moved = 0;
   for (;;) {
@@ -182,7 +173,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const [a, b] = [device(), device()];
     const r = new Rng(2);
     for (let i = 0; i < 5; i++) importRows(a.db, T0 - DAY + i * 3_600_000, 30, T0);
-    importRows(b.db, T0 - 2 * DAY, 250, T0); // split: over the 100-row batches
+    importRows(b.db, T0 - 2 * DAY, 250, T0);
     expect(await syncPair(a, b, T0 + 1000, r)).toEqual([UP, UP]);
     expect(await digest(a)).toBe(await digest(b));
     expect(await syncPair(a, b, T0 + 2000, r)).toEqual([UP, UP]);
@@ -229,7 +220,6 @@ describe("LAN sync sessions between devices that keep no files", () => {
     await sb.answer(T0 + 5, true);
     await pump(sa, sb, T0 + 5, r);
     expect(await digest(a)).toBe(await digest(b));
-    /* erasing imports that hold nothing never asks; small erases neither */
     erase(a.db, ids[22] as number, { now: T0 + 6 });
     expect((await syncPair(a, b, T0 + 7, r))[1]).toEqual(UP);
   });
@@ -237,7 +227,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
   it("an interrupted split import resumes where it stopped, and the cursor goes once it is complete", async () => {
     const [a, b] = [device(), device()];
     const r = new Rng(5);
-    importRows(a.db, T0 - 3 * DAY, 450, T0); // 5 parts of 100
+    importRows(a.db, T0 - 3 * DAY, 450, T0);
     const [sa, sb] = [await session(a, T0), await session(b, T0)];
     for (let tries = 0; !Object.keys(b.state.resume).length; tries++) {
       expect(tries).toBeLessThan(10_000);
@@ -420,7 +410,6 @@ describe("LAN sync sessions between devices that keep no files", () => {
   it("a pack too large for the peer is split in half, or left out, never ending the session", async () => {
     const [a, b] = [device(), device()];
     const r = new Rng(12);
-    /* two imports whose rows fit a 1 MiB pack apart, not together */
     for (let i = 0; i < 2; i++) importRows(a.db, T0 - (40 + 20 * i) * DAY, 25_000, T0, (k) => 1000 + k);
     const wide: Limits = { ...WEB_LIMITS, batchRows: 50_000 };
     const [sa, sb] = [await session(a, T0, wide), await session(b, T0, { ...wide, pack: 1024 * 1024 })];
@@ -437,7 +426,6 @@ describe("LAN sync sessions between devices that keep no files", () => {
     importRows(a.db, T0 - DAY, 300, T0);
     let [sa, sb] = [await session(a, T0), await session(b, T0)];
     await pumpUntil(sa, sb, T0, r, () => wanting(sb) && sa.transferring);
-    /* a's side drops its session (a stall there) and starts a new one: its hello reaches b mid-session */
     sa = await session(a, T0);
     const hello = (await sa.poll(T0)) as Uint8Array;
     await sb.onFrame(T0, hello);
@@ -516,8 +504,6 @@ describe("LAN sync packs", () => {
 });
 
 describe("LAN sync under random cuts and interleavings", () => {
-  /* three web devices make random changes and sync in random pairs, sometimes cut off, sometimes changed mid-session;
-     then sessions until every digest agrees, and the tables must be identical, daily equal to a full rebuild */
   const step = (d: Device, r: Rng, now: number) => {
     const k = r.below(4);
     if (k === 0)

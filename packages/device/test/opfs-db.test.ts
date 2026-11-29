@@ -1,7 +1,3 @@
-// Browser OPFS WASM SQLite pieces: the OPFS directory names and their removal, and the real `@aztec/sqlite3mc-wasm`
-// driver under `SqliteCore`. Which store a page settles on, the move from IndexedDB, and pages that share the
-// database are in opfs-move.test.ts.
-
 import { encode, recordCid } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import { opfsRecordSubdir, purgeOpfsRecordDb, recordCursor } from "../src/index.ts";

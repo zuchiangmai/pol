@@ -66,12 +66,10 @@ test("a matching record that reaches the host is announced; others are not", asy
   const reading = (async () => {
     try {
       for await (const e of liveEvents(liveUrl(base, { to: CITY, type: "ev/*" }), controller.signal)) seen.push(e);
-    } catch {
-      // aborted
-    }
+    } catch {}
   })();
   await waitFor(() => bus.size === 1);
-  await deliverEvent("ev/note", "elsewhere"); // no city: does not match
+  await deliverEvent("ev/note", "elsewhere");
   const cid = await deliverEvent("ev/event", "k1", CITY);
   await waitFor(() => seen.length > 0);
   expect(seen).toEqual([{ cid, by: ALICE, to: CITY, type: "ev/event" }]);

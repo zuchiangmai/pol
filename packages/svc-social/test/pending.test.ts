@@ -1,6 +1,3 @@
-// A sign-in started on the host waits for the platform's callback in `PendingAuthTable`. The host may restart in
-// between (every merge restarts the preview's host): the table kept on disk still knows the sign-in afterwards.
-
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

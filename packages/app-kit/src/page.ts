@@ -1,9 +1,3 @@
-// Resident-app data-tree page builder (`@pol/app-kit/tree`).
-//
-// Domain state comes from pure `Unit` projections registered on `ctx.projections`,
-// and `render` is a synchronous function of `(page.slices, page.city, page.state)`.
-// There is no imperative `load` loop or store-wide watcher.
-
 import type { CityView } from "@pol/contract/city";
 import type { ProjectionSource, Unit } from "@pol/contract/projection";
 import type { View } from "@pol/contract/view";

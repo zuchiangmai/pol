@@ -1,16 +1,11 @@
-/* 从化验单的文字里找检验日期（采样、采集、检验、报告日期）。只认不会弄错的写法：
-   2021-11-07、2021/11/07、2021年11月7日，以及 dd/mm/yyyy 里日大于 12（只能是日/月）或月大于 12（只能是月/日）的。
-   「07/11/2021」这种日月都不超过 12 的，日/月和月/日分不出来，不猜：返回 null，让用户自己填（日和月相同的「09/09」两种读法一样，认）。
-   两位的年份（「09/09/26」）当 20xx，但不能晚于明年（泰国的报告也有用佛历两位年份的，「69」就不认）。纯函数。 */
 import type { OcrLine } from "./types.ts";
 
-export interface Ymd {
+interface Ymd {
   y: number;
   m: number;
   d: number;
 }
 
-/** 采样日期优先；其次是报告日期。单独的「date」不认（会匹配出生日期），带出生、生日、DOB 的行一律跳过 */
 const LABELS: RegExp[] = [
   /(采样|采集|送检|检验日期|检测日期|检查日期|collected|collection|sample\s*date|sampled|specimen\s*date|test\s*date)/i,
   /(报告日期|报告时间|reported|report\s*date)/i,

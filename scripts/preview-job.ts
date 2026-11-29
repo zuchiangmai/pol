@@ -1,4 +1,3 @@
-// Decisions and GitHub Actions entry point for the preview machine.
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,

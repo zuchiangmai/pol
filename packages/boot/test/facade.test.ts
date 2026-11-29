@@ -1,6 +1,3 @@
-// The ctx an app plugin sees: verbs and declared services only, and of a
-// service only what it offers apps. Checked through real Cordis fibers.
-
 import { Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { type AppFacing, appSurface, facade, guarded, SandboxError } from "../src/sandbox/index.ts";
@@ -42,7 +39,6 @@ afterEach(async () => {
   await root.fiber.dispose();
 });
 
-/** Runs `body` as an app plugin named `name` and returns what it returned, or the error it threw. */
 async function asApp(name: string, inject: string[], body: (ctx: Context) => unknown): Promise<unknown> {
   let out: unknown;
   await root.plugin(

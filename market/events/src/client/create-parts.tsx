@@ -1,9 +1,3 @@
-/* 新建/复制活动页（new.tsx）的拆件：
-   - CreateWhen：开始/结束时间、实时时长徽标、全天开关、时区、重复（不重复/每天/每周 + 场次 + 可点日期跳过）
-   - InlinePlace：原地直输地点 + 聚焦轻量联想（最近使用、本城常用与办过、svc.geo 搜索）+ 独立会议链接（粘贴邀请自动提取 URL）
-   - InlineAgenda：平铺 0..N 议程行（不设点击收缩），空时仅一行「添加议程环节」
-   - CoHostPicker：联合主办内联搜索增减
-   - PosterWorkbench：右栏粘性实时海报预览 + 下方直接选图/随机/8色/6纹样（不再弹 cover-new / style-new Sheet） */
 import { type CitySpace, spaceConflict } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { DatePicker } from "@pol/ui-kit/date-picker";
@@ -41,7 +35,7 @@ import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { Mark } from "./parts.tsx";
 import type { Style } from "./sheets.tsx";
 
-export type RepeatMode = "none" | "daily" | "weekly";
+type RepeatMode = "none" | "daily" | "weekly";
 
 export interface RepeatState {
   readonly mode: RepeatMode;

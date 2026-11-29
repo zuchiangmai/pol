@@ -1,4 +1,3 @@
-/* 多行输入：和输入框一样的标签、出错，框能往下拉高 */
 import type { TextareaHTMLAttributes } from "react";
 import { Field, type FieldProps } from "./field.tsx";
 

@@ -1,6 +1,3 @@
-// pol: the LAN sync vectors shared with the health desktop app (fixtures/sync/, made by its Rust code): the web's
-// inventory, fingerprints and digest must match them byte for byte (the health repo's docs/lan-sync.md §6).
-
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +30,6 @@ const V = JSON.parse(readFileSync(join(HERE, "vectors.json"), "utf8")) as {
 
 const tmp = mkdtempSync(join(tmpdir(), "pol-sync-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
-/** A copy of a vector's database, so the fixture is never written */
 const open = (name: string) => {
   const f = join(tmp, `${Math.random().toString(36).slice(2)}-${name}`);
   copyFileSync(join(HERE, name), f);
@@ -99,16 +95,13 @@ describe("LAN sync vectors shared with the desktop app", () => {
     const b = "a 1:b 2:kg 3:x:b\n";
     expect(() => parseInventory(utf8.encode(b + a))).toThrow(/order/);
     expect(() => parseInventory(utf8.encode(a + a))).toThrow(/order/);
-    /* a section after a later one, and a repeated uid */
     expect(() => parseInventory(utf8.encode(`${a}i u1 erased - -\n`))).toThrow(/order/);
     expect(() => parseInventory(utf8.encode("i u1 erased - -\ni u1 erased - -\n"))).toThrow(/syntax/);
-    /* a newline inside a text field is read by its length, so it can't forge a line */
     expect(parseInventory(utf8.encode("a 3:a\nb 2:kg 3:x:a\n")).aliases).toEqual(["a 3:a\nb 2:kg 3:x:a"]);
     expect(() => parseInventory(utf8.encode("s profile 0 0: 0: 0: 1:x\nx"))).toThrow(/tag|syntax/);
   });
 
   it("sorts in UTF-8 byte order, not by UTF-16 code units", () => {
-    /* U+FF5E (3 bytes) sorts before U+1F9EA (4 bytes, a surrogate pair in UTF-16) */
     expect(["🧪", "～", "a"].sort(utf8Cmp)).toEqual(["a", "～", "🧪"]);
     expect(["🧪", "～"].sort()).toEqual(["🧪", "～"]);
   });

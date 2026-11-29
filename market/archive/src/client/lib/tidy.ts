@@ -1,13 +1,3 @@
-/* 档案馆「添加素材」的 AI 整理（#491，spec #488「AI 整理」）：托盘里还没添加的链接和文件交给城的 DeepSeek 看一遍
-   （server/ai.py 的 tidy 模式），回三样：外文标题译成看的人的语言的一句（tr）、
-   标题只是网站的通用名称（generic，这一项标 ask 等人填）、文件照第一页的字起的名字（title）。
-   不判哪几项内容相同（#497）：一次放进来的一串链接常是几家媒体报同一件事，都是要收的素材，一条一行。
-   这里只有纯逻辑，不碰 DOM；请求交给模型的设计助手（askTidy，由界面插件排着队交，client/index.ts）：
-     tidyTodo 挑哪几项交；tidyPayload 拼请求（40 项一批，按服务器的上限截好，编号换成短号）；
-     cleanTidy 把回话再校验一遍（和服务器的 tidy_clean 同一套规则，两端谁都不信），换回托盘里的 id；joinTidy 几批并成一份；
-     applyTidy 并进托盘；clearTidy 收起来（关掉开关、按了「不公开」）；tidyBusy 标、取「整理中」。
-   都不改传进来的数组和对象，给回新的；没变的项原样给回。 */
-
 /** 托盘里的一项（#489 的「添加素材」那张纸定的形状；这里按结构用，只碰下面这几样）。
  * busy、tr、ask、orig 由这里填：整理中、译的一句、要人处理、AI 换名之前的标题 */
 export type TidyItem = {
@@ -29,13 +19,12 @@ export type TidyItem = {
   orig?: string;
 };
 
-/** 服务器的上限（server/ai.py 的 TIDY_ITEMS、TIDY_MAX、TIDY_TR、TIDY_TITLE），按字（码点）数 */
-export const TIDY_BATCH = 40;
-export const TIDY_MAX = { title: 300, desc: 400, site: 80, host: 100, text: 600 } as const;
-export const TIDY_TR = 120;
-export const TIDY_TITLE = 60;
+const TIDY_BATCH = 40;
+const TIDY_MAX = { title: 300, desc: 400, site: 80, host: 100, text: 600 } as const;
+const TIDY_TR = 120;
+const TIDY_TITLE = 60;
 
-export type TidyPayloadItem = {
+type TidyPayloadItem = {
   id: string;
   kind: "link" | "file";
   title: string;
@@ -44,12 +33,9 @@ export type TidyPayloadItem = {
   host?: string;
   text?: string;
 };
-/** 交给 /ai/ask 的 payload（签 arc/ask 时签的就是它的指纹） */
-export type TidyPayload = { v: 1; mode: "tidy"; polis: string; lang: string; items: TidyPayloadItem[] };
-/** 一批请求：payload 原样签、原样交；ids 是请求里的短编号 → 托盘里那一项的 id */
-export type TidyRequest = { payload: TidyPayload; ids: Record<string, string> };
-/** 一项的结果（托盘里的 id） */
-export type TidyOut = { id: string; tr?: string; generic?: true; title?: string };
+type TidyPayload = { v: 1; mode: "tidy"; polis: string; lang: string; items: TidyPayloadItem[] };
+type TidyRequest = { payload: TidyPayload; ids: Record<string, string> };
+type TidyOut = { id: string; tr?: string; generic?: true; title?: string };
 /** ids：这一次交过去的全部（有的没回什么，也算整理过了）；items：回来的 */
 export type TidyResult = { ids: string[]; items: TidyOut[] };
 
@@ -57,7 +43,6 @@ type Sent = TidyItem & { kind: "link" | "file" };
 const sendable = (x: TidyItem): x is Sent => x.kind === "link" || x.kind === "file";
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const own = (o: object, k: string) => Object.hasOwn(o, k);
-/* 按字数：和服务器的 len() 一样数码点，截的时候也不把一个字（比如表情）切成两半 */
 const chars = (s: string) => Array.from(s);
 const clip = (v: unknown, n: number) =>
   chars(typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "")
@@ -72,7 +57,6 @@ const hostOf = (u?: string) => {
   }
 };
 const TIDY_KEYS = ["busy", "tr", "ask"];
-/* 去掉几样字段的一份新的（不用 delete，原来的不动） */
 const without = <T extends object>(x: T, keys: readonly string[]): T =>
   Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k))) as T;
 
@@ -81,9 +65,7 @@ export function tidyTodo<T extends TidyItem>(items: readonly T[], done: Readonly
   return items.filter((x) => sendable(x) && !x.skip && !x.dup && !x.loading && !x.busy && !done.has(x.id));
 }
 
-/** 拼请求：一批最多 40 项，编号换成短号（i1、i2…）；host 从网址取；texts 是文件那一项的 id → 第一页的字（只给文件）；
- * 各字段压掉换行、按服务器的上限截好，空的不写。人没改过、AI 换过名的文件交原来的文件名 */
-export function tidyPayload(
+function tidyPayload(
   items: readonly TidyItem[],
   { polis, lang, texts = {} }: { polis: string; lang: string; texts?: Readonly<Record<string, string>> | ReadonlyMap<string, string> },
 ): TidyRequest[] {
@@ -110,16 +92,13 @@ export function tidyPayload(
   return out;
 }
 
-/** 译的一句、起的名字：空白压成一个空格、去掉首尾的；不空、不带 < >、没有控制字符、不超过 n 个字。不合格的是 null */
-export function tidyText(v: unknown, n: number): string | null {
+function tidyText(v: unknown, n: number): string | null {
   if (typeof v !== "string") return null;
   const s = v.replace(/\s+/g, " ").trim();
   return s && chars(s).length <= n && !/[<>]/.test(s) && !/\p{Cc}/u.test(s) ? s : null;
 }
 
-/** 服务器的回话再校验一遍：编号是这一批里有的（重复的只认第一次）；tr、title（只给文件）照 tidyText；generic 只认 true；
- * 别的字段（包括旧版的 same：不判内容相同，#497）、什么都不剩的项都丢掉。编号换回托盘里的 id */
-export function cleanTidy(result: unknown, req: TidyRequest): TidyResult {
+function cleanTidy(result: unknown, req: TidyRequest): TidyResult {
   const kinds = new Map(req.payload.items.filter((x) => own(req.ids, x.id)).map((x) => [x.id, x.kind]));
   const raw = isObj(result) && Array.isArray(result.items) ? result.items : [];
   const seen = new Set<string>();
@@ -141,8 +120,7 @@ export function cleanTidy(result: unknown, req: TidyRequest): TidyResult {
   };
 }
 
-/** 几批并成一份（编号已经换回托盘里的 id，直接接起来） */
-export function joinTidy(results: readonly TidyResult[]): TidyResult {
+function joinTidy(results: readonly TidyResult[]): TidyResult {
   return { ids: results.flatMap((r) => r.ids), items: results.flatMap((r) => r.items) };
 }
 
@@ -180,19 +158,12 @@ export function tidyBusy<T extends TidyItem>(items: readonly T[], ids: Iterable<
   return items.map((x) => (!on.has(x.id) || !!x.busy === busy ? x : busy ? { ...x, busy: true } : without(x, ["busy"])));
 }
 
-/** What a tidy is handed: the design assistant, where the items go, and what to send. */
-export interface TidyAsk {
-  /** The model's design assistant (svc.ai of the city): its answer, checked as V0.2's server checked it. */
+interface TidyAsk {
   readonly design: (payload: unknown) => Promise<unknown>;
-  /** The city of the place the items go to (the design assistant is on there for the person). */
   readonly polis: string;
-  /** The person's language, BCP 47. */
   readonly lang: string;
-  /** What to send (tidyTodo's pick; pictures and texts go nowhere). */
   readonly items: readonly TidyItem[];
-  /** A file's first page, by its id in the tray. */
   readonly texts?: Readonly<Record<string, string>> | ReadonlyMap<string, string>;
-  /** Whether to send still: asked once more before each batch (the person may have turned it off meanwhile). */
   readonly ok?: () => boolean;
 }
 

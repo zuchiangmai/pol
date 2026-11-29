@@ -1,9 +1,3 @@
-// The space page's rows and materials (src/client/lib/shelf.ts): which events
-// and topics each space lists and in what order (the most recently updated
-// first, no months), which materials its 素材 wall holds (a block in no
-// channel among the city's), how many cells a row shows, and which space the
-// home opens on.
-
 import { expect, test } from "vitest";
 import { cityBlocks, cityRows, personBlocks, personRows, previewOf, restCount, rowOf, spaceOf } from "../src/client/lib/shelf.ts";
 import type { ArcConn, ArcEvent, Block, BlockMay, Chan } from "../src/model.ts";
@@ -84,7 +78,6 @@ const chan = (id: string, kind: Chan["kind"], list: readonly ArcConn[], more: Pa
   ...more,
 });
 
-/* The world: placed into a channel, a block is in its `in` and the channel's `list`, the last placed first. */
 function worldOf(chans: readonly Chan[], blocks: readonly Block[]) {
   const ins = new Map<string, ArcConn[]>();
   for (const c of chans) for (const x of c.list) if (x.block) ins.set(x.block, [...(ins.get(x.block) ?? []), x]);
@@ -95,9 +88,6 @@ function worldOf(chans: readonly Chan[], blocks: readonly Block[]) {
 }
 
 const hidden = { ...SEE, see: false };
-// An event last added to at 50 (what was put in at 90 is not the person's to see); a topic updated at 70; an event
-// last added to at 30; one with only a material the person may not see; a topic of no city; a set updated at 60; an
-// empty topic of the person's and an empty one of someone else's.
 const W = worldOf(
   [
     chan("ev-a", "event", [conn("ev-a", "h1", 90), conn("ev-a", "b1", 50), conn("ev-a", "b2", 10)], { updated: 95 }),
@@ -129,7 +119,6 @@ test("an event's row was updated when a material the person may see was last put
   expect(rowOf(W, W.chans.get("ev-a") as Chan)).toMatchObject({ topic: false, at: 50 });
   expect(rowOf(W, W.chans.get("ev-a") as Chan).items.map((b) => b.id)).toEqual(["b1", "b2"]);
   expect(rowOf(W, W.chans.get("topic") as Chan)).toMatchObject({ topic: true, at: 70 });
-  // With nothing the person may see, an event's own `updated`.
   expect(rowOf(W, W.chans.get("ev-c") as Chan)).toMatchObject({ at: 0, items: [] });
 });
 
@@ -141,10 +130,7 @@ test("the city's rows: its events with material and its topics and sets, the mos
     ["ev-b", 30],
     ["mine", 5],
   ]);
-  // An empty topic is listed for its owner only; an event of no material the person may see, a topic of no city and an
-  // event only for those with its link are not.
   expect(cityRows(W, { here: HERE, me: ADA }).map((r) => r.chan.id)).toEqual(["topic", "set", "ev-a", "ev-b", "theirs"]);
-  // The city's events with nothing the person may see, begun and not cancelled, are counted after the rows.
   expect(restCount(W, { here: HERE, now: 1 })).toBe(1);
 });
 
@@ -155,7 +141,6 @@ test("a person's rows: the topics and sets they made, the most recently updated 
 
 test("the city's materials: those in its events and topics and those in none, the latest added first, none hidden from the person", () => {
   expect(cityBlocks(W, HERE).map((b) => b.id)).toEqual(["b6", "b1", "loose", "b3", "b4", "b2"]);
-  // In no city, every event on a calendar and every topic is the space's.
   expect(cityBlocks(W, null).map((b) => b.id)).toEqual(["b6", "b1", "loose", "b3", "b4", "b5", "b2"]);
 });
 

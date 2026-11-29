@@ -1,6 +1,3 @@
-// Where the links people kept from V0.2 lead in pol: every address, with its
-// # kept, to a page that answers it, or to a page that says why none does.
-
 import { appId } from "@pol/contract/market";
 import { expect, test } from "vitest";
 import { type AppAt, appAt, appBase, type KnownListing, type Lead, leadOf, passportAt } from "../src/addresses.ts";
@@ -9,7 +6,6 @@ const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const CITY_IN_PATH = encodeURIComponent(CITY);
 const INVITE = "bafyreigh2akiscaildc.0a1b2c3d4e5f";
 
-// The shell's pages, as main.ts lists them.
 const EXACT = new Set([
   "/",
   "/me",
@@ -29,7 +25,6 @@ const drawn = (path: string): boolean => {
   const trimmed = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
   return EXACT.has(path) || EXACT.has(trimmed) || PREFIXED.some((p) => path.startsWith(p));
 };
-// The React layer's oldPath on a device that has 活动 installed (packages/ui service.ts).
 const SHELL: Record<string, string> = {
   kiln: "/workshop",
   passport: "/passport",
@@ -46,7 +41,6 @@ const moved = (path: string): string | undefined => {
   return name === "events" ? `/app/${EVENTS}${tail}` : undefined;
 };
 
-// 健康 and 活动 are on this device and 录制 is not, all as they came with pol (appId("pol", name)).
 const HEALTH = "kjgul7cvwd46av3srsqlfwfwoo";
 const EVENTS = "srdsd5yrnb6csixzlocpeb7ghq";
 const TAPE = "duiz6b2m6kyr772nkssslmybr4";
@@ -62,7 +56,6 @@ test("an invitation is the passport's join page, with its key after the # kept",
   expect(lead(`/join/${CITY_IN_PATH}#${INVITE}`)).toEqual({ kind: "to", address: `/passport/join/${CITY_IN_PATH}#${INVITE}` });
   expect(lead(`/join/${CITY_IN_PATH}/#${INVITE}`)).toEqual({ kind: "to", address: `/passport/join/${CITY_IN_PATH}#${INVITE}` });
   expect(lead(`/passport/join/${CITY_IN_PATH}#${INVITE}`)).toEqual({ kind: "here" });
-  // The passport is given the city and the code.
   expect(passportAt({ pathname: `/passport/join/${CITY_IN_PATH}`, hash: `#${INVITE}` })).toEqual({
     path: `join/${CITY_IN_PATH}`,
     invite: { city: CITY, code: INVITE },
@@ -102,7 +95,6 @@ test("an installed app's V0.2 address is its address in pol too: its short name,
   expect(lead("/events/did:zu:abc~k1")).toEqual({ kind: "here" });
   expect(lead("/events/did:zu:abc~k1/ticket?from=curate#top")).toEqual({ kind: "here" });
   expect(lead("/events")).toEqual({ kind: "here" });
-  // 大使馆 was polis: once it is installed, its old address is its short name.
   expect(lead("/polis/members#x", [...APPS, pol("crg3izhhbexvsi3bffkrrxby2p", "embassy")])).toEqual({
     kind: "to",
     address: "/embassy/members#x",
@@ -111,14 +103,12 @@ test("an installed app's V0.2 address is its address in pol too: its short name,
 
 test("V0.2's renamed pages lead to their new names", () => {
   expect(lead("/kiln/x07bb8043272d")).toEqual({ kind: "to", address: "/workshop/x07bb8043272d" });
-  // An app's page in V0.2's workshop is that app's page in pol's, at its name (packages/app-workshop client/address.ts).
   expect(lead("/kiln/events")).toEqual({ kind: "to", address: "/workshop/events" });
   expect(lead("/agora/events")).toEqual({ kind: "to", address: "/workshop/events" });
   expect(lead("/agora")).toEqual({ kind: "to", address: "/workshop" });
   expect(lead("/hall")).toEqual({ kind: "to", address: "/settings" });
   expect(lead("/identity")).toEqual({ kind: "to", address: "/me" });
   expect(lead("/log")).toEqual({ kind: "to", address: "/settings/log" });
-  // 大使馆 was polis: not installed here, so it waits for the app.
   expect(lead("/polis/members")).toEqual({ kind: "app", name: "embassy", title: "大使馆" });
 });
 
@@ -128,7 +118,6 @@ test("a V0.2 app that is not on this device waits for it; an address nothing ans
   expect(lead("/spaces/mine?day=1#top")).toEqual({ kind: "app", name: "spaces", title: "空间" });
   expect(lead("/post/plan")).toEqual({ kind: "app", name: "post", title: "发布" });
   expect(lead("/podcast/s/x")).toEqual({ kind: "app", name: "podcast", title: "播客" });
-  // An app pol no longer has (zumind 0168): nothing answers at its old address.
   expect(lead("/sleep/share#x")).toEqual({ kind: "none" });
   expect(lead("/friends")).toEqual({ kind: "none" });
   expect(lead("/hack")).toEqual({ kind: "none" });
@@ -147,7 +136,6 @@ test("a resident's app in the city's workshop resolves at its short name when un
     leadOf(new URL(address, "https://zuchiangmai.com"), drawn, moved, apps, undefined, listed);
   expect(withListed("/radio/live?x=1#now")).toEqual({ kind: "app", name: "radio", title: "电台", id: RADIO });
   expect(withListed("/settings/services")).toEqual({ kind: "here" });
-  // Installed collision on a short name is not overridden by listed apps.
   const [A, B] = ["cccccccccccccccccccccccccc", "dddddddddddddddddddddddddd"];
   const collided: readonly AppAt[] = [
     { id: A, name: "radio", publisher: "did:zu:alice", byDefault: false },
@@ -177,7 +165,6 @@ test("an app published under a name that is the page's own stays at its ID, and 
 test("of two apps with one short name, the one that came with pol is at the name, the other at its ID", () => {
   const MINE = "bbbbbbbbbbbbbbbbbbbbbbbbbb";
   const mine: AppAt = { id: MINE, name: "health", publisher: "did:zu:someone", byDefault: true };
-  // Whichever was installed first, and even when the city installs the other by default.
   for (const apps of [
     [mine, ...APPS],
     [...APPS, mine],
@@ -229,7 +216,6 @@ test("an uninstalled app's ID address stays at the deep link so it can open on d
   expect(lead(`/app/${TAPE}/share/today?from=x#top`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
   expect(lead(`/app/${SPACES}/mine`)).toEqual({ kind: "app", name: "spaces", title: "空间", id: SPACES });
   expect(lead(`/app/${OTHER}/post/1?from=x#top`)).toEqual({ kind: "app", name: "", title: "", id: OTHER });
-  // What is no app's ID is left to the app page, which says no such app is here.
   expect(lead("/app/garden")).toEqual({ kind: "here" });
   expect(lead("/app/")).toEqual({ kind: "here" });
 });

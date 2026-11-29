@@ -1,8 +1,3 @@
-// 设置's 数据, said after Apple's settings: the space the city gives, whether
-// everything reached the city (records and files), reading again from it,
-// keeping it when the browser clears space, and the newest signed records.
-// Reading again asks first, in the parts library's Sheet.
-
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -20,12 +15,10 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
   const cities = useHall((h) => h.cities);
   const space = useHall((h) => h.space);
   const files = useHall((h) => h.files);
-  /* pol: before the first count, the rows that depend on it say … (as 语言 does while it reads), not 0 条 or 已是最新 */
   const known = useHall((h) => h.settled);
   const kept = useKept((k) => k);
   const [asking, setAsking] = useState(false);
   const [pickingSync, setPickingSync] = useState(false);
-  // The space is the city's host's word: asked for as 数据 is shown.
   useEffect(() => {
     void readSpace();
   }, [readSpace]);
@@ -36,8 +29,6 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
       toast(e instanceof Error ? e.message : String(e), true);
     }
   };
-  /* pol: the whole line goes to translation, so each language orders it its own way; the amount used stays bold,
-     found in the translated line and wrapped there */
   const spaceLine = (used: string, quota: string): ReactNode => {
     const line = t("已用 {used}，共 {quota}", { used, quota });
     const at = line.indexOf(used);
@@ -137,9 +128,6 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
           <ul className="plain set hl-rows">
             {signed.map((r) => (
               <li key={r.type + r.at}>
-                {/* pol: named by the app that signs its kind, in the person's language as the workshop says it; the kind's
-                    word otherwise (perm.js: every class pol signs has one), and a class no word names as itself, never as
-                    其他 (zumind 0166) */}
                 <span>{named(r)}</span>
                 <span className="meta">{fmt.date(r.at)}</span>
               </li>
@@ -167,7 +155,6 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
   );
 }
 
-/* 从城的服务器找回：pol's device talks to its city's host, so the sheet names it instead of asking for an address */
 function Recover({
   open,
   onOpenChange,

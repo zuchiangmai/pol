@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 在地传输's page, given made-up sources and actions as its registration
-// would give them: it follows the channel and what this device kept without
-// being told; a person with no identity is offered the two ways in, both to
-// the identity page; four digits typed reach setCode; 文件 hands each file
-// picked to sendFile for that person, 文字 opens a sheet whose words reach
-// sendText; 复制 and 保存 reach their actions, and what went wrong is said at
-// the foot of the page.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -46,7 +38,6 @@ const entry = (over: Partial<LocalEntry>): LocalEntry => ({
   ...over,
 });
 
-/** The page over the two sources, with actions that say what they were asked and answer as `answers` says. */
 function draw(
   nearby: ReturnType<typeof cell<Nearby>>,
   history: ReturnType<typeof cell<readonly LocalEntry[]>> = cell<readonly LocalEntry[]>([]),
@@ -134,7 +125,6 @@ test("what came in is listed under 已接收, not what went out; 复制 copies i
   await act(async () => (box.querySelector("[data-copy=e1]") as HTMLElement).click());
   expect(calls.copy).toEqual(["你好"]);
   expect(calls.said).toEqual([["已复制", undefined]]);
-  // A file received by a page opened before: its bytes went with that page.
   await act(async () => (box.querySelector("[data-save=e2]") as HTMLElement).click());
   expect(calls.save).toEqual(["e2"]);
   expect(calls.said.at(-1)).toEqual(["文件只在收到它的那一页里，已经不在了", true]);

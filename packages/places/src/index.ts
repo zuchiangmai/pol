@@ -1,33 +1,3 @@
-// The cities a page keeps, and where each one is (zumind 0157), `ctx.places`.
-//
-// A page shows one city at a time: the one its address names, or the page's
-// own (the city whose host serves the page). It keeps others: cities the
-// person lives in, waits to be admitted to, or visited. This device knows a
-// city only by its DID, and finds where the city is through the did:zu
-// directory: the DID document's service named `pol` of type `city` is its
-// host (zumind 0117), and its first handle (`zu://<domain>`, confirmed both
-// ways) is the readable name in the page's addresses. What was found last is
-// kept here, so a page with no network still opens every city it kept.
-//
-// The shown city's rows are the page's own (link, host, sync, city, apps…,
-// configured by the page for that city). Every other city the person lives in,
-// or waits for, and the page's own city when another is shown, gets a group of
-// its own (link, city and sync, each isolated in the group): it keeps that
-// city's sets in line in the background and sends what was written to it, and
-// no app runs there. Records are carried by city: one written to a city goes
-// to that city's sync, a person's own (no `to`) to the page's own city's; a
-// query that names no city reads from the shown city. Each sync says it is
-// there (`attach`), so the store finds it here.
-//
-// Something new in a city the person is not looking at is told by a dot: a
-// record written to that city by someone else arrived, signed later than the
-// person last looked at the city. The shown city is looked at all along.
-//
-// A city whose card says it is closed (zumind 0184: the card on this device,
-// or its host's pol-city) is listed last, lights no dot and gets no group of
-// its own, but when it carries the person's own records (the sync anchor):
-// what this device holds of it stays, and it is only viewed.
-
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
@@ -56,14 +26,12 @@ declare module "cordis" {
     places: PlacesService;
   }
   interface Events {
-    /** A run event: the cities kept, where one is, how the person stands in one, or a dot changed. */
     "places/changed"(): void;
   }
 }
 
 const RANK: Record<CityStanding, number> = { coordinator: 0, curator: 1, resident: 2, waiting: 3, visitor: 4 };
 
-/** Standings whose city is kept in line in the background while another city is shown. */
 const MEMBER: ReadonlySet<CityStanding> = new Set(["coordinator", "curator", "resident", "waiting"]);
 
 /** A kept city with how it stands now, for the city's sheet and 设置 › 城. */
@@ -86,9 +54,7 @@ function writePlaces(storage: Storage | undefined, key: string, list: readonly K
   if (key === "") return;
   try {
     storage?.setItem(key, JSON.stringify(list));
-  } catch {
-    // no storage: the list lives as long as the page
-  }
+  } catch {}
 }
 
 export interface PlacesConfig {
@@ -140,16 +106,13 @@ export class PlacesService extends Service {
   });
 
   private readonly config: PlacesConfig;
-  /** The context this service was made in: its events and its groups belong to it, not to a caller. */
   private readonly home: Context;
-  // One object for what changes, so that a call made for another plugin reads and writes the same state.
   private readonly s = {
     anchor: "",
     unanchored: false,
     kept: [] as KeptCity[],
     syncs: new Map<string, SyncService>(),
     cities: new Map<string, CityService>(),
-    /** Cities with a group of their own on this page, by DID, with the host the group was made for. */
     groups: new Map<string, string>(),
     loader: undefined as PolLoader | undefined,
     stopped: false,
@@ -170,11 +133,8 @@ export class PlacesService extends Service {
     this.s.kept = readPlaces(storage(), config.key);
     for (const did of [this.own, this.shown, this.s.anchor])
       if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: Date.now() });
-    // The shown city is looked at from now on.
     if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: Date.now() } : c));
     this.save();
-    // Records arriving for a city, a batch at a time: the shown one is seen as they come; another one may light its
-    // dot. One write of the list for a batch, not one for each record (a first reading brings thousands).
     ctx.on("store/batch", (headers) => this.arrived(headers));
     ctx.on("link/state", (state, was, origin) => {
       if (state === "down" && was !== "down") this.lost(origin);
@@ -188,9 +148,7 @@ export class PlacesService extends Service {
       this.s.stopped = true;
       for (const did of [...this.s.groups.keys()]) this.close(did);
     };
-    // What was found last opens the groups at once, network or not; the directory may say otherwise later.
     for (const city of this.s.kept) if (this.wants(city)) await this.open(city);
-    // Whether a kept city closed, from the cards this device holds.
     for (const city of [...this.s.kept]) void this.readCard(city.did);
     void this.findDue();
     if (this.config.findMs > 0) {
@@ -360,9 +318,7 @@ export class PlacesService extends Service {
     const before = this.s.kept.find((c) => c.did === did);
     if (before) {
       const { did: _did, checked, closed, ...said } = found;
-      // A host that answered says whether the city is closed; one that did not says nothing of it.
       this.note(did, { ...said, found: Date.now(), ...(checked ? { closed: closed ?? 0 } : {}) });
-      // A city that moved: its group follows it to its new host.
       const was = this.s.groups.get(did);
       if (was !== undefined && was !== found.host) {
         this.close(did);
@@ -372,8 +328,6 @@ export class PlacesService extends Service {
     }
     return found;
   }
-
-  // -------------------------------------------------------------- inside
 
   private place(city: KeptCity): Place {
     const status = this.s.syncs.get(city.did)?.status();
@@ -389,7 +343,6 @@ export class PlacesService extends Service {
     };
   }
 
-  /** How the person stands in a city: from its city service when one runs here, else as noted last. */
   private standingOf(city: KeptCity): CityStanding | undefined {
     const view = this.s.cities.get(city.did)?.now();
     if (!view?.loaded || view.me === undefined) return city.standing;
@@ -404,7 +357,6 @@ export class PlacesService extends Service {
     return city.heard > (city.seen ?? city.since);
   }
 
-  /** Records written to kept cities reached this device: seen at once in the shown city, heard of in another. */
   private arrived(
     headers: readonly {
       readonly to?: string;
@@ -417,7 +369,6 @@ export class PlacesService extends Service {
     const me = this.ctx.get("keys")?.did();
     const latest = new Map<string, number>();
     for (const header of headers) {
-      // A kept city signed its card again: it may have closed, or opened again.
       if (
         header.type === CITY_CARD_TYPE &&
         header.key === CITY_CARD_KEY &&
@@ -427,7 +378,6 @@ export class PlacesService extends Service {
         void this.readCard(header.by);
       const at = Number(header.at);
       if (header.to === undefined || !Number.isFinite(at)) continue;
-      // The shown city is seen whoever wrote; another city lights only for someone else's record.
       if (header.to !== this.shown && header.by === me) continue;
       latest.set(header.to, Math.max(latest.get(header.to) ?? 0, at));
     }
@@ -476,23 +426,14 @@ export class PlacesService extends Service {
     }
   }
 
-  /**
-   * When the city's card on this device says it was closed, noted (zumind 0184). Read from this device alone, so a
-   * page with no network knows it as well.
-   */
   private async readCard(did: string): Promise<void> {
     const store = this.home.get("store");
     if (!store || this.s.stopped) return;
     const held = await store.localQuery({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY }).catch(() => []);
     const card = cardOf(held.find((r) => r.header.by === did)?.body);
-    // No card here says nothing of it: the city's host may still say (find).
     if (card !== undefined && !this.s.stopped) this.note(did, { closed: card.closed ?? 0 });
   }
 
-  /**
-   * A city kept in line in the background: not the one shown; the page's own, the account's sync anchor, or one the
-   * person lives in or waits for. A closed city only when it is the sync anchor, which carries the person's own records.
-   */
   private wants(city: KeptCity): boolean {
     if (!this.config.background || city.did === this.shown || city.host === undefined || city.closed !== undefined) return false;
     return city.did === this.own || (!this.s.unanchored && city.did === this.s.anchor) || MEMBER.has(this.standingOf(city) ?? "visitor");
@@ -508,7 +449,6 @@ export class PlacesService extends Service {
         id,
         name: "group",
         group: true,
-        // Each city's link, city and sync are its own: the page's rows and the other groups do not see them.
         isolate: { link: true, city: true, sync: true },
         config: [
           { id: `${id}-link`, name: "@pol/device/link", config: { origin: city.host } },
@@ -526,9 +466,7 @@ export class PlacesService extends Service {
     if (!this.s.groups.delete(did)) return;
     try {
       this.s.loader?.remove(groupId(did));
-    } catch {
-      // gone already
-    }
+    } catch {}
     this.s.syncs.delete(did);
     this.s.cities.delete(did);
   }
@@ -538,7 +476,6 @@ export class PlacesService extends Service {
   }
 }
 
-/** Leaves out what is undefined, so that a note does not erase what was known. */
 function strip<T extends object>(x: T): Partial<T> {
   return Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as Partial<T>;
 }

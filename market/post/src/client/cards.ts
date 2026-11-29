@@ -1,16 +1,5 @@
-// Browser-side 1080×1350 (4:5) rendering & file helpers for `@pol-market/post`'s
-// interface plugin (`client/index.ts`):
-//   1. Renders editorial 1080×1350 (4:5) Instagram typography cards across 4
-//      themes (`paper`, `noir`, `sand`, `emerald`) with adaptive cover-slide
-//      typography and pagination badges.
-//   2. Frames arbitrary-aspect-ratio user photos (`9:16`, `16:9`, `1:1`) onto
-//      compliant 1080×1350 (4:5) canvases via either `matte` (rounded gallery
-//      border, zero cropping) or `crop` (center cover fill) so Instagram Graph
-//      API never rejects aspect ratios during direct multi-platform publishing.
-
 import type { InsFrame, InsTheme, ThreadSegment } from "../model.ts";
 
-// Minimal valid 1×1 JPEG fallback for headless/happy-dom test environments without 2D canvas.
 const MINIMAL_JPEG = new Uint8Array([
   0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08, 0x07, 0x07, 0x07, 0x09, 0x09, 0x08, 0x0a, 0x0c, 0x14,
   0x0d, 0x0c, 0x0b, 0x0b, 0x0c, 0x19, 0x12, 0x13, 0x0f, 0x14, 0x1d, 0x1a, 0x1f, 0x1e, 0x1d, 0x1a, 0x1c, 0x1c, 0x20, 0x24, 0x2e, 0x27, 0x20,
@@ -21,7 +10,7 @@ const MINIMAL_JPEG = new Uint8Array([
   0xd9,
 ]);
 
-export interface ThemePalette {
+interface ThemePalette {
   readonly bg: string;
   readonly ink: string;
   readonly muted: string;
@@ -30,7 +19,7 @@ export interface ThemePalette {
   readonly pillBg: string;
 }
 
-export const INS_PALETTES: Readonly<Record<InsTheme, ThemePalette>> = {
+const INS_PALETTES: Readonly<Record<InsTheme, ThemePalette>> = {
   paper: {
     bg: "#FAF9F5",
     ink: "#111318",
@@ -145,11 +134,9 @@ function drawEditorialChrome(
     ctx.fillText(badge, 988 - pillW + 18, 120);
   }
 
-  // Subtle top hairline
   ctx.fillStyle = palette.border;
   ctx.fillRect(92, 162, 896, 1.5);
 
-  // Footer
   ctx.fillStyle = palette.muted;
   ctx.font = '400 28px -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif';
   ctx.fillText(opts.footer, 92, 1258);
@@ -162,8 +149,7 @@ function drawEditorialChrome(
   }
 }
 
-/** Renders one 1080×1350 (4:5) editorial typography card as `image/jpeg` bytes. */
-export async function renderSlideJpeg(opts: {
+async function renderSlideJpeg(opts: {
   readonly text: string;
   readonly handle: string;
   readonly index: number;
@@ -239,8 +225,7 @@ async function loadImageElement(blobUrl: string): Promise<HTMLImageElement | nul
   });
 }
 
-/** Renders a user photo onto a compliant 1080×1350 (4:5) JPEG slide (`matte` gallery frame or `crop` full-bleed). */
-export async function renderFramedPhotoJpeg(opts: {
+async function renderFramedPhotoJpeg(opts: {
   readonly imageUrl: string;
   readonly captionOverlay?: string;
   readonly handle: string;
@@ -442,8 +427,6 @@ export async function copyText(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     }
-  } catch {
-    // Fall back when clipboard permission is unavailable.
-  }
+  } catch {}
   return false;
 }

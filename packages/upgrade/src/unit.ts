@@ -1,6 +1,3 @@
-// Pure order-invariant fold of `city/role` records per target city, waking
-// device upgrade steps once per batch.
-
 import type { Unit } from "@pol/contract/projection";
 import { ROLE_TYPE } from "@pol/zu";
 

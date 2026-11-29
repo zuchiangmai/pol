@@ -12,7 +12,7 @@ export interface Opts {
   readonly live?: boolean;
 }
 
-export const PLAN_START = 20;
+const PLAN_START = 20;
 
 export function Options({
   t,
@@ -89,7 +89,6 @@ export function Options({
   );
 }
 
-/* 计划人数：开关在右边，开着时左边是 − 数字 ＋。框里打的字认得出才交出去；打空了离开框就回到原来的数 */
 function Plan({
   t,
   value,

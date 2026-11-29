@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Interface plugin lifecycle test for `@pol-market/post`: mounts into `main`
-// when `model.post` is shown, translates refusals into the person's language,
-// and cleanly removes its registration when the app fiber unloads.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -158,7 +154,6 @@ test("post interface plugin registers into main when model arrives and unregiste
     ),
   );
 
-  // Unload app fiber: registration disappears from `main`.
   await app.dispose();
   await vi.waitFor(() => expect(root.ui.has("post")).toBe(false));
 });

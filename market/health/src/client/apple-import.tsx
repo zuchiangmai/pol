@@ -1,6 +1,3 @@
-/* 「更多」里的 Apple 健康导入（一行，点开纸看步骤、选文件；进度和结果也写在行上）：选 iPhone「健康」导出的 zip，整个在库的 worker 里读（只解压主 XML、边读边写），这里只显示进度和结果。
-   文件几十 MB、解压后近 1 GB：导入时用 longOp 挡住新版自动重载，并提示保持页面打开。 */
-
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -35,12 +32,9 @@ export function AppleRow({
   changed: () => void;
   dbReady?: boolean;
   last?: number | null | undefined;
-  /** pol: word when its sheet opens or closes (the 看板 keeps its getting-started card while the sheet is open) */
   onOpen?: (open: boolean) => void;
 }) {
   const host = useSheetHost();
-  /* 导入的进度和结果跟着页面的连线（apple-state.ts）：导入中切到别的页再回「更多」，行上照样是「导入中」，也不会再开一次。
-     导完的结果只留到离开「更多」（这一行卸下时清掉），下次进来是干净的一行 */
   const state = useLive().useApple((x) => x);
   const setState = deps.apple.set;
   useEffect(
@@ -54,7 +48,6 @@ export function AppleRow({
     setShown(o);
     onOpen?.(o);
   };
-  /* gone while open (the page changed): the sheet went with it */
   const told = useRef(onOpen);
   told.current = onOpen;
   useEffect(() => () => told.current?.(false), []);
@@ -69,7 +62,6 @@ export function AppleRow({
       if (p.op === "apple" && p.total > 0) setState({ s: "running", pct: Math.min(99, Math.floor((p.done / p.total) * 100)) });
     });
     try {
-      /* 库还在开（刚打开页面就选了文件）：等开好再导 */
       const st = await deps.db.open();
       if (st.state !== "ready") throw Object.assign(new Error("db"), { code: "db" });
       const r = await deps.db.longOp(() => deps.db.rpc.importApple({ file }));
@@ -83,7 +75,6 @@ export function AppleRow({
   };
 
   const running = state.s === "running";
-  /* 行上的状态：导入时关掉纸也看得到进度和结果 */
   const value =
     state.s === "running"
       ? t("导入中 {pct, number}%", { pct: state.pct })

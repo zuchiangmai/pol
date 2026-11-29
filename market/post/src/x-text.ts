@@ -1,24 +1,15 @@
-// Pure text measurement, thread-splitting, and Instagram caption helpers shared
-// by `@pol-market/post`'s model (`src/`) and React studio (`src/client/`).
-// Implements X's official 280-weight rules (URLs = 23, CJK/Emoji/fullwidth = 2,
-// ASCII/Latin = 1) and clean sentence-boundary splitting.
-
 const URL_RE = /https?:\/\/[^\s<>()]+/gi;
 const HASHTAG_RE = /(?:^|\s)(#[\p{L}\p{N}_]{1,60})/gu;
 
-export interface XPostMetrics {
-  /** Official X weighted count (limit: 280). */
+interface XPostMetrics {
   readonly weighted: number;
-  /** Remaining weighted units before hitting 280. */
   readonly remaining: number;
-  /** Equivalent CJK character count (`Math.ceil(weighted / 2)` out of 140). */
   readonly cjkUsed: number;
   readonly over: boolean;
   readonly urls: readonly string[];
 }
 
-/** Weight of a single Unicode code point under X's v3 weighted-tweet specification. */
-export function codePointXWeight(cp: number): number {
+function codePointXWeight(cp: number): number {
   if (cp <= 0x10ff) return 1;
   if (cp >= 0x2000 && cp <= 0x200d) return 1;
   if (cp >= 0x2010 && cp <= 0x201f) return 1;
@@ -78,7 +69,6 @@ export function splitIntoXThread(raw: string, maxWeight = 268): string[] {
         chunks.push(rest);
         break;
       }
-      // Find largest prefix within maxWeight, preferring sentence boundaries.
       let bestEnd = 0;
       let lastPunctEnd = 0;
       let lastSpaceEnd = 0;

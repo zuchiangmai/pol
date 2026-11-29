@@ -1,13 +1,3 @@
-/* 「添加到…」 for one material or several (the design draft's 「⑤ 选择与「添加到…」」, decided 2026-11-26, after Are.na),
-   opened from a block's page with its one block and from a wall's selection bar with those selected. Top to bottom: the
-   blocks being added (up to three small pictures and 「n 件素材」; one block, its picture and its name), a search box,
-   the places the person may add to in three groups (「我的专题」, 「活动」, 〈城名〉的专题; lib/pick.ts placesOf), each a
-   row with its name, a short fact and a checkbox at the end, then 「或新建专题」 with 「新建并添加」, and 「完成」.
-   A row's checkbox is ticked when every block is there, a dash when some are (lib/pick.ts markOf). Ticking adds those
-   not there yet; unticking takes out those the person may take out and leaves the others. A block stays in the event it
-   came from: a row where nothing can be taken out stays ticked and cannot be changed.
-   On a wide screen the parts library's Sheet is a dialog in the middle, on a phone a sheet from the bottom. Focus starts
-   in the search box; ↑ and ↓ go from row to row, Space and Enter tick. */
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Check, Minus } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type Ref, useId, useMemo, useRef, useState } from "react";
@@ -17,12 +7,10 @@ import { KindIcon, nameOf, Square } from "./home.tsx";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { type Mark, markOf, placesOf } from "./lib/pick.ts";
 
-/** How many of the blocks being added are drawn at the top. */
 const THUMBS = 3;
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-/** One place: its name, a fact (a topic's count and its owner when not the person's; an event's day in its zone), its checkbox. */
 function Place({
   c,
   mark,
@@ -94,9 +82,7 @@ export function AddTo({
   const [q, setQ] = useState("");
   const [fresh, setFresh] = useState("");
   const find = useRef<HTMLInputElement | null>(null);
-  /* The rows by place, to move the focus with ↑ and ↓ */
   const rows = useRef(new Map<string, HTMLButtonElement>());
-  /* The places whose blocks are being added or taken out: a tick on one of them meanwhile does nothing */
   const busy = useRef(new Set<string>());
   if (!blocks.length) return null;
   const places = placesOf(w, q);
@@ -107,7 +93,6 @@ export function AddTo({
   ];
   const listed = [...places.mine, ...places.events, ...places.others];
   const marks = new Map(listed.map((c) => [c.id, markOf(blocks, c, w.me)]));
-  /* ↑ and ↓ go through the rows that can be ticked; ↑ from the first goes back to the search box */
   const order = listed.filter((c) => !marks.get(c.id)?.locked).map((c) => c.id);
   const move = (from: string | null, by: 1 | -1): void => {
     const at = from === null ? -1 : order.indexOf(from);

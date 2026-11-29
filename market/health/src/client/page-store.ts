@@ -1,19 +1,3 @@
-// pol: Health's own secret and scratch, kept by the page in its own IndexedDB, not in pol's ctx.data (owner,
-// 2026-11-25: depend on pol's DID as little as possible). pol's data spaces follow the signed-in identity (a
-// store per DID, and memory only while signed out), so the database key kept there changed with sign-in and the
-// one database on this device stopped opening (SQLITE_NOTADB). Here nothing depends on who is signed in.
-//
-// It gives the page the same two things the model did (HealthModel's `secret` and `scratch`), so everything
-// above it is unchanged: the health account, link codes, LAN sync, the inbox, exports and merges.
-//
-// - Every value is sealed with AES-GCM under one key the browser made and keeps (a non-extractable CryptoKey,
-//   kept in IndexedDB as the browser's own object: it can be used here, never read out). The key name is bound to
-//   each ciphertext, so a value can't be moved to another key.
-// - The key and the secret are made once, under a cross-tab lock: two tabs opening for the first time at once get
-//   the same ones.
-// - `fresh()` says whether this browser's store was just made: the page then clears what the old storage left
-//   (health databases whose keys it can no longer find), once.
-
 import type { HealthModel } from "../model.ts";
 
 /** The little of IndexedDB used here; tests give a map */
@@ -25,8 +9,7 @@ export interface Kv {
   clear(): Promise<void>;
 }
 
-/** The part of the Web Locks API used here */
-export interface Locks {
+interface Locks {
   request<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }
 
@@ -61,7 +44,6 @@ export function createPageStore({ kv, locks, crypto: c = crypto }: { kv: Kv; loc
     keyP ??= serially(async () => {
       const kept = await kv.get(K_KEY);
       if (kept instanceof CryptoKey) return kept;
-      /* no key: whatever is still here was sealed under one that is gone (a tab writing while 「清空数据」 ran) */
       await kv.clear();
       const k = await c.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
       await kv.put(K_KEY, k);

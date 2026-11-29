@@ -1,9 +1,3 @@
-// The host's import of a V0.2 city with a Social Layer setup (sola-city.ts):
-// the city signs one sola/skip for each Social Layer event V0.2's reviewers
-// deleted or skipped, says so in the report, signs nothing of the settings
-// itself (no reading of them: they wait for their signers), hands V0.2's
-// verdict on them to devices, and a second run signs nothing new.
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -91,7 +85,6 @@ test("the city skips what V0.2's reviewers deleted or skipped on Social Layer, o
   expect(first.skips).toEqual({ deleted: 1, skipped: 2, series: 1, signed: 3, same: 0, failed: 0, known: true });
   expect(skipsSigned().map((x) => x.key)).toEqual(["s1", "s2", "s3"]);
   expect(skipsSigned().find((x) => x.key === "s3")?.body).toMatchObject({ series: "ser1", v02: { id: made.ids.taken } });
-  // The settings are the signers' to sign again: no reading of them by the city.
   expect(Object.keys(first.as.byType).filter((t) => t.startsWith("sola/"))).toEqual([]);
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
   const readings = (store?.select({}) ?? [])
@@ -100,10 +93,8 @@ test("the city skips what V0.2's reviewers deleted or skipped on Social Layer, o
     .filter(({ body }) => isReadingBody(body));
   expect(readings.length).toBeGreaterThan(0);
   for (const { header } of readings) expect(header.type).not.toMatch(/^sola\//);
-  // What waits for the two coordinators and the curator.
   const convertOf = (id: string): number => first.people.find((p) => p.id === id)?.convert ?? -1;
-  expect(convertOf(made.who.b)).toBeGreaterThanOrEqual(2); // the grant and the rule
-  // Devices get V0.2's verdict on which settings counted.
+  expect(convertOf(made.who.b)).toBeGreaterThanOrEqual(2);
   const items = (await (await fetch(`${origin}/.well-known/pol-upgrade/items`)).json()) as { sola: string[] | null };
   expect(items.sola).toEqual(made.roster.sola);
 

@@ -1,15 +1,3 @@
-// pol-device: the device kernel (ARCHITECTURE.md "Kernel and default plugins"), the health group
-// (zumind 0132) and the boot-group apps. The page adds a layer with its own
-// origin for the host row.
-//
-// Sensitive record types, signed only with the person's yes each time in the
-// kernel's dialog: passes (cap/grant) alone. Signing asks as little as it can
-// (zumind 0142): a city's governance records (city/role) and publishing or
-// withdrawing an app (app/listing, app/withdrawal) are signed without a
-// dialog. The person agreed when they installed the app that signs them, and
-// again with the button they pressed. The list is this row's config, so a
-// layer can put a type back; 出品 keeps what the dialog says of its two types.
-
 import type { Layer } from "@pol/boot";
 
 export const bundle = {
@@ -41,47 +29,33 @@ export const bundle = {
         config: [{ id: "data-health", name: "@pol/device/data", config: { space: "health", attachToPod: false } }],
       },
     },
-    // The one way out to the city's host; the page gives it its own origin.
     { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: "http://127.0.0.1:4100" } } },
     { op: "insert", row: { id: "host", name: "@pol/device/host-link", config: { origin: "http://127.0.0.1:4100" } } },
-    // Local first: the store answers from this device; sync keeps it in line with the host.
     { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },
-    // The directory lost the person's identity: it is registered again, and nothing is sent until it is (registration.ts).
     { op: "insert", row: { id: "registration", name: "@pol/device/registration" } },
-    // Files for apps: kept here first, given to the host after the records that refer to them.
     { op: "insert", row: { id: "files", name: "@pol/device/files" } },
-    // 同网: devices nearby see each other and hand each other bytes, end-to-end encrypted (packages/device near.ts).
-    // It signs only its own card, never written; an app opens it with a `near.topics` grant on its own row.
     { op: "insert", row: { id: "near", name: "@pol/near/device", intercept: { keys: { types: ["near/card"] } } } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
-    // What each person is called: their card, the city's reading of their V0.2 card, their space's name.
     { op: "insert", row: { id: "names", name: "@pol/names" } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
     { op: "insert", row: { id: "random", name: "@pol/device/random" } },
-    // Each resident's space on the city's host, and the page at /@name (packages/garden).
     {
       op: "insert",
       row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "本城" } },
     },
     { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps" } } },
-    // What the person chose among apps follows them to their other devices, in one sealed record of their own
-    // (packages/apps roster.ts, zumind 0163); the page says which city's roster this is.
     {
       op: "insert",
       row: { id: "roster", name: "@pol/apps/roster", config: { part: "" }, intercept: { keys: { types: ["me/box"] } } },
     },
-    // The cities this page keeps and where each one is (zumind 0157). The page names its own city and the one it
-    // shows; with neither, as in a test, it keeps nothing and carries nothing.
     { op: "insert", row: { id: "places", name: "@pol/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
-    // Unified Personal Pod middle layer (`@pol/pod`), granted `me/box` to sync `places` and first-city `anchor`.
     {
       op: "insert",
       row: { id: "pod", name: "@pol/pod", config: { anchor: "" }, intercept: { keys: { types: ["me/box"] } } },
     },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
-    // 日志, 数据舱 (Vault) and 设置 (语言, 数据 and the places others fill): their interface plugins draw them under /settings/.
     { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },
     { op: "insert", row: { id: "app-vault", name: "@pol/app-vault" } },
     { op: "insert", row: { id: "app-hall", name: "@pol/app-hall" } },
@@ -112,10 +86,6 @@ export const bundle = {
         intercept: { keys: { types: ["city/role", "pol/passport"] } },
       },
     },
-    // The upgrade from V0.2 on this device (packages/upgrade README.md "设备一面"): it signs, as the person, the
-    // two-way link, their application to enter the city and what they wrote in V0.2, and keeps its table of steps
-    // on the device. The V0.2 city is read from the city's v02/roster. Its grant is the upgrade's WRITES and its
-    // TABLE_TYPE (packages/upgrade/test/continuity.test.ts keeps the lists the same).
     {
       op: "insert",
       row: {

@@ -1,8 +1,3 @@
-// The thinnest path through pol, end to end over HTTP: make a did:zu on a
-// directory, sign a record with its key, deliver it to a city's host, and
-// read it back on another device that knows only the DID and checks
-// everything itself. Then add a second device's key and sign from there.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -54,7 +49,6 @@ beforeAll(async () => {
   directory = url(dirServer);
   root = mkdtempSync(join(tmpdir(), "pol-tracer-"));
   storage = new Storage(root);
-  // refreshMs 0: the host looks again as soon as it meets a key it does not know
   const keys = new DidResolver({ directory, refreshMs: 0 });
   hostServer = await listen(createHandler({ storage, keys }), 0);
   host = `${url(hostServer)}/.well-known/zu-recs`;
@@ -75,7 +69,6 @@ async function deliver(header: Header, body: ValueMap): Promise<Record<string, V
 }
 
 test("make a DID, sign on one device, read and check on another, add a device", async () => {
-  // Device A makes an identity: a Zu signing key it keeps, and a rotation key the person saves.
   const deviceA = secretKeySigner(randomSecretKey());
   const rotation = rotationKey("p256", randomRotationSecret("p256"));
   const { did, op } = await createGenesis({ rotation, zuKeys: [deviceA.pub], handles: ["alice.pol.test"] });
@@ -84,7 +77,6 @@ test("make a DID, sign on one device, read and check on another, add a device", 
   const doc = await (await fetch(`${directory}/${did}`)).json();
   expect(readDidDocument(doc, did)).toEqual({ did, keys: [deviceA.pub], handles: ["alice.pol.test"], services: {} });
 
-  // Device A writes an event for the city and delivers it.
   const body = { title: "读书会", starts: 1794614400000 };
   const event = await signRecord(
     { by: did, to: CITY, type: "ev/event", key: randomKey(), at: nextAt(Date.now(), []), body: bodyCid(body) },
@@ -92,7 +84,6 @@ test("make a DID, sign on one device, read and check on another, add a device", 
   );
   expect(await deliver(event, body)).toEqual({ [recordCid(event).toString()]: "ok" });
 
-  // Device B knows only the DID. It asks the host, and believes nothing it was told.
   const reader = new DidResolver({ directory });
   const answer = decode(new Uint8Array(await (await fetch(`${host}?by=${did}&type=ev/event`)).arrayBuffer())) as {
     recs: Header[];
@@ -105,7 +96,6 @@ test("make a DID, sign on one device, read and check on another, add a device", 
   expect(bodyMatches(got, encode(gotBody))).toBe(true);
   expect(gotBody).toEqual(body);
 
-  // A second device gets its own Zu signing key, added with the rotation key.
   const deviceC = secretKeySigner(randomSecretKey());
   await submitOperation(directory, did, await updateOperation(op, { zuKeys: [deviceA.pub, deviceC.pub] }, rotation));
   const note = { text: "到了" };
@@ -115,12 +105,10 @@ test("make a DID, sign on one device, read and check on another, add a device", 
   );
   expect(await deliver(fromC, note)).toEqual({ [recordCid(fromC).toString()]: "ok" });
 
-  // A key that was never added is refused.
   const intruder = secretKeySigner(randomSecretKey());
   const forged = await signRecord({ by: did, type: "ev/note", key: randomKey(), at: Date.now(), body: bodyCid(note) }, intruder);
   expect(await deliver(forged, note)).toEqual({ [recordCid(forged).toString()]: "bad" });
 
-  // Device B holds nothing yet; comparing with the host (zu-diff) names exactly the two records it lacks.
   const { need, have } = await diffWithHost(host.replace("zu-recs", "zu-diff"), { by: did }, []);
   expect(have).toEqual([]);
   expect(need.map((id) => recordCidOfId(id).toString()).sort()).toEqual([recordCid(event).toString(), recordCid(fromC).toString()].sort());

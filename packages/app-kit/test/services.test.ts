@@ -1,7 +1,3 @@
-// The test device's city services: a test gives fakes, the device keeps every
-// call, and a service it was not given fails as the real one does when the
-// city does not run it. The types let app code call without casts.
-
 import { expect, test } from "vitest";
 import type { AppContext } from "../src/context.ts";
 import { failure, start } from "../src/testing.ts";
@@ -9,7 +5,6 @@ import { failure, start } from "../src/testing.ts";
 const inject = { required: ["clock", "svc.ai"], optional: ["svc.link"] } as const;
 type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 
-/** An app's logic: tidies a note with AI, and shows a link card only when the city has the service. */
 function app() {
   let ctx: Ctx | undefined;
   return {

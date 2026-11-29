@@ -1,12 +1,3 @@
-// 同网, `ctx.near` (near.ts): the card is signed and posted before the
-// endpoint starts; only devices whose card checks here, for this city and this
-// topic, are listed; the host is asked again with its fingerprint and given
-// the card again when it has forgotten it; a send waits a moment for a direct
-// channel and otherwise goes by the relay; what an unlisted device sends is
-// dropped; a session says bye when it closes, with the app or the service.
-// The host and the iroh module are stand-ins: what goes over the wire is the
-// fixed protocol of /.well-known/pol-near.
-
 import { guarded } from "@pol/boot/sandbox";
 import { CityService, KeyService, LinkService, MemoryDb, RecordClient } from "@pol/device";
 import {
@@ -36,13 +27,11 @@ import {
   type NearSession,
 } from "../src/device.ts";
 
-// RFC 8032 test key 3: public, never for real data.
 const carol = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
 const CAROL = "did:zu:carolcarolcarolcarolcaro";
 const OTHER_CITY = "did:zu:otherotherotherotherothe";
 const KEYS: Record<string, string[]> = { [ALICE]: [alice.pub], [BOB]: [bob.pub], [CAROL]: [carol.pub] };
 const CONFIG: NearConfig = { module: "/near/near.js", directMs: 2_500, retryMs: 20, pollMs: 5_000 };
-/** This device's first endpoint: the stand-in module makes key n into n repeated. */
 const ME = "01".repeat(32);
 const ep = (byte: string): string => byte.repeat(32);
 
@@ -56,7 +45,6 @@ interface Posted {
   readonly bye?: string;
 }
 
-/** The city's host as far as /.well-known/pol-near goes: it keeps what it is told and answers polls as the test says. */
 class FakeHost {
   readonly posts: Posted[] = [];
   readonly polls: URLSearchParams[] = [];
@@ -72,7 +60,6 @@ class FakeHost {
     this.log = log;
   }
 
-  /** The answer to the next poll, or to the one waiting now. */
   answer(value: unknown): void {
     const [first] = this.waiting;
     if (first) {
@@ -93,7 +80,6 @@ class FakeHost {
     if (url.pathname === "/.well-known/pol-near" && request.method === "GET") {
       this.polls.push(url.searchParams);
       if (this.answers.length > 0) return json(this.answers.shift());
-      // A long poll: held until the test answers, or the device gives up.
       return new Promise((resolve, reject) => {
         const give = (value: unknown): void => resolve(json(value));
         this.waiting.add(give);
@@ -111,7 +97,6 @@ class FakeHost {
   }
 }
 
-/** wasm/near's endpoint as a stand-in: what it was asked to send, and what the test hands it. */
 class FakeNode implements NearNode {
   readonly sent: { readonly to: string; readonly direct: boolean; readonly data: Uint8Array }[] = [];
   closed = false;
@@ -135,7 +120,6 @@ class FakeNode implements NearNode {
     return new Promise((resolve, reject) => this.takers.push({ resolve, reject }));
   }
 
-  /** Something arrives from `from`, as iroh would give it. */
   push(from: string, data: Uint8Array, via = "relay"): void {
     const taker = this.takers.shift();
     if (taker) taker.resolve({ from, data, via });
@@ -156,11 +140,9 @@ class FakeNode implements NearNode {
 interface Rig {
   readonly ctx: Context;
   readonly host: FakeHost;
-  /** What happened, in order: "card", "start", "bye". */
   readonly log: string[];
   readonly nodes: FakeNode[];
   readonly near: Fiber;
-  /** How many times the module was loaded. */
   loads(): number;
   online(up: boolean): void;
 }
@@ -225,7 +207,6 @@ async function device(options: { offline?: boolean; nobody?: boolean; config?: P
   return r;
 }
 
-/** An app, through the compartment's facade, whose row grants these topics; its ctx.near, and its fiber. */
 async function app(ctx: Context, topics?: readonly string[]): Promise<{ near: NearService; fiber: Fiber }> {
   let near!: NearService;
   const row = topics === undefined ? ctx : ctx.intercept("near", { topics });
@@ -244,7 +225,6 @@ async function app(ctx: Context, topics?: readonly string[]): Promise<{ near: Ne
   return { near, fiber };
 }
 
-/** Opens a session for 在地传输, keeping what it is told. */
 async function open(near: NearService): Promise<{ session: NearSession; peers: (readonly NearPeer[])[]; got: NearArrival[] }> {
   const peers: (readonly NearPeer[])[] = [];
   const got: NearArrival[] = [];
@@ -252,7 +232,6 @@ async function open(near: NearService): Promise<{ session: NearSession; peers: (
   return { session, peers, got };
 }
 
-/** Waits for `done`, by the clock that a test's Date.now does not move. */
 async function until(done: () => boolean, ms = 2_000): Promise<void> {
   const end = performance.now() + ms;
   while (!done()) {
@@ -268,7 +247,6 @@ interface CardBody {
   name: string;
 }
 
-/** A card as another device posts it, signed by `signer` as `by`; `over` changes what the header says. */
 async function cardOf(
   signer: Signer,
   by: string,
@@ -315,7 +293,6 @@ test("the card is signed and posted before the endpoint starts, on the city's re
   expect(Math.abs(Number(card.at) - Date.now())).toBeLessThan(5_000);
   expect(await r.ctx.store.verify(card)).toBe(true);
   expect(await r.ctx.store.query({ type: "near/card" })).toEqual([]);
-  // It asks the host who is here, as this endpoint.
   await until(() => r.host.polls.length > 0);
   expect(r.host.polls[0]?.get("me")).toBe(ME);
   expect(r.host.polls[0]?.get("d")).toBe("");
@@ -326,7 +303,6 @@ test("the card is signed and posted before the endpoint starts, on the city's re
   expect(r.nodes[0]?.closed).toBe(true);
   await expect(session.send(ep("bb"), utf8("hi"))).rejects.toMatchObject({ word: "gone" });
 
-  // A second session loads nothing again, and has an endpoint of its own.
   const second = await open(near);
   expect(r.loads()).toBe(1);
   expect(r.host.posts.at(-1)?.card?.body.endpoint).toBe("02".repeat(32));
@@ -363,23 +339,16 @@ test("only devices whose card checks are listed: this city, this topic, fresh, s
     peers: [
       { card: await cardOf(bob, BOB, take(ep("bb"), "Bob")), how: "net" },
       { card: await cardOf(carol, CAROL, { ...take(ep("cc"), "Carol"), role: "give" }), how: "geo" },
-      // Signed with another key than the DID's.
       { card: await cardOf(alice, BOB, take(ep("d1"), "Mallory")), how: "net" },
-      // For another city.
       { card: await cardOf(bob, BOB, take(ep("d2"), "Bob"), { to: OTHER_CITY }), how: "net" },
-      // Another topic.
       { card: await cardOf(bob, BOB, take(ep("d3"), "Bob", "log")), how: "net" },
-      // This device's own endpoint, and this person on another device.
       { card: await cardOf(bob, BOB, take(ME, "Bob")), how: "net" },
       { card: await cardOf(alice, ALICE, take(ep("d4"), "Ada")), how: "net" },
-      // Stale, or from too far ahead.
       { card: await cardOf(bob, BOB, take(ep("d5"), "Bob"), { at: now - 11 * 60_000 }), how: "net" },
       { card: await cardOf(bob, BOB, take(ep("d6"), "Bob"), { at: now + 11 * 60_000 }), how: "net" },
-      // A body that is not the one the header names, a key that is not the endpoint, another type.
       { card: await cardOf(bob, BOB, take(ep("d7"), "Bob"), { bodyCid: take(ep("d7"), "Alice") }), how: "net" },
       { card: await cardOf(bob, BOB, take(ep("d8"), "Bob"), { key: ep("d9") }), how: "net" },
       { card: await cardOf(bob, BOB, take(ep("da"), "Bob"), { type: "near/note" }), how: "net" },
-      // Not a card at all.
       { card: { header: "!!!", body: take(ep("db"), "Bob") }, how: "net" },
       "nonsense",
     ],
@@ -475,7 +444,6 @@ test("place posts the card again with the code and the cell; the same place twic
   await session.close();
 });
 
-/** A WebRTC stand-in. `opens`: the data channel opens a moment after the offer is made; otherwise it never does. */
 function rtc(opens: boolean): void {
   class Peer {
     onicecandidate: unknown = null;
@@ -527,7 +495,6 @@ test("a send waits for a direct channel, then goes by the relay; the offer goes 
   ]);
   await until(() => r.host.says.length > 0);
   expect(r.host.says[0]).toEqual({ to: ep("bb"), msg: { from: ME, offer: { type: "offer", sdp: "v=0" } } });
-  // Only to a device listed now.
   await expect(session.send(ep("ee"), utf8("hi"))).rejects.toBeInstanceOf(NearError);
   await session.close();
 });
@@ -567,7 +534,6 @@ test("no app opens 同网 without a grant for the topic, and the facade offers a
   await expect(other.near.open("take", { topic: "local" })).rejects.toMatchObject({ word: "deny" });
   const granted = await app(r.ctx, ["local"]);
   await expect(granted.near.open("send" as never, { topic: "local" })).rejects.toMatchObject({ word: "bad" });
-  // Refused before anything is loaded, signed or posted.
   expect(r.loads()).toBe(0);
   expect(r.host.posts).toEqual([]);
   expect(() => (granted.near as unknown as { peerOf: unknown }).peerOf).toThrow("does not offer peerOf");
@@ -648,7 +614,6 @@ test("the page going away says bye by beacon at once, so the others do not list 
     target.dispatchEvent(new Event("pagehide"));
     await until(() => beacons.length > 0);
     expect(beacons).toEqual([{ url: "http://host.test/.well-known/pol-near", body: JSON.stringify({ bye: ME }) }]);
-    // Once the session is closed, the page going away sends nothing more.
     await session.close();
     target.dispatchEvent(new Event("pagehide"));
     await new Promise((resolve) => setTimeout(resolve, 20));

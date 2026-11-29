@@ -1,13 +1,3 @@
-/* 收到的结果文件入库（协议 2.3 第 4、5 步）。签名和解密在它前面（proto/result.ts、inbox.ts）。
-     id 已入过库（含擦除留下的墓碑）→ seen，什么也不写；
-     有不认得的指标或单位，或有哪一行会被拒收（例如数值指标的 v 是 "<5"）→ 整份先进待审（status = review），用户处理后才可见；
-       不这样的话被拒的行只记个数、导入照样 done，重发回 seen，那几行就永远丢了（数据流分析 2026-11-16）；
-     文件本身的 at、tz 不合格（不是毫秒整数、tz 超出 ±840）→ bad_result，丢弃并计数；
-     否则整份是一个导入批次：import.uid = 结果文件的 id，来源 (lab|staff|room, 设备或房间 id)。
-   staff: 的录入人（签名记录里的 e.by）放进 import.meta.by，首页据此写「录入人」。
-   只返回代码，不放界面文字。
-   已知缺口：room: 的观测协议要求记在 (home_assistant, s) 上，但 write() 一个批次只有一个来源，所以现在都记在 (room, 房间) 上，s 留在 detail。
-   房间指标现在也都不在目录里（P22），所以 room: 的整份会先进待审。 */
 import { allowedUnits } from "../metrics/units.ts";
 import { uuidTimeStrict } from "./batches.ts";
 import type { Db } from "./engine.ts";
@@ -47,7 +37,6 @@ export function ingestResult(db: Db, doc: Record<string, unknown>, opts: { now?:
   const m = typeof doc.src === "string" ? SRC.exec(doc.src) : null;
   if (typeof id !== "string" || !PLAIN_UID.test(id) || !m) throw new HealthDbError("bad_result", "id or src");
   const at = doc.at;
-  /* tz 不写按 0（协议没要求一定写）；写了就要是 ±840 内的整数 */
   const tz = doc.tz === undefined ? 0 : doc.tz;
   if (!Number.isSafeInteger(at) || (at as number) < 0 || !Array.isArray(doc.obs)) throw new HealthDbError("bad_result", "at or obs");
   if (!Number.isInteger(tz) || Math.abs(tz as number) > 840) throw new HealthDbError("bad_result", "tz");
@@ -84,11 +73,9 @@ export function ingestResult(db: Db, doc: Record<string, unknown>, opts: { now?:
       const numeric = met.agg !== "none" && met.agg !== "interval";
       if (!numeric) return false;
       const units = allowedUnits(met);
-      /* 多单位的指标没写单位：不能默认成规范单位（血糖 5.5 没单位，按 mg/dL 存，要是原本是 mmol/L 就差 18 倍）；整份进待审，让用户选（需求 5.1） */
       if (units.length > 1 && (typeof l.u !== "string" || l.u === "")) return true;
       return typeof l.u === "string" && l.u !== "" && !units.includes(l.u);
     });
-    /* 和 write() 同一套检查：这一行写进去会被拒收，就整份进待审 */
     const wouldReject = (l: ResultLine) => {
       const met = metricOf(l.code) as { code: string; unit: string; agg: string };
       return "reject" in checkRow({ id: 0, ...met } as Parameters<typeof checkRow>[0], rowOf(l));

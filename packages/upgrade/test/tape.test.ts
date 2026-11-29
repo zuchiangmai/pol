@@ -1,12 +1,3 @@
-// Recordings and the archive's files, from a small made-up V0.2 city with
-// fresh keys: a take converts to one record and a few files (app-kit
-// kinds/tape.ts) holding what V0.2's player displayed (fixes, a coordinator's
-// filled-in sentences, the recorder's own winning at the same moment), what
-// V0.3 cannot hold is cut and said, a file's bytes are named by CID and
-// referred to as a blob only when V0.2 kept them, the transcript's and the
-// translations' bytes come with the record, and the city's reading has an
-// entry for each.
-
 import { readFileSync } from "node:fs";
 import { readTranscript, readTranslation, TAPE_FILE_TYPE, Takes } from "@pol/app-kit";
 import { base64Encode, randomSecretKey, secretKeySigner, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
@@ -107,7 +98,6 @@ beforeAll(async () => {
     [take],
     et,
   );
-  // A coordinator fills in what the recorder missed; the recorder's sentence wins at the same moment.
   await put(
     "text-filled",
     coordinator,
@@ -131,7 +121,6 @@ beforeAll(async () => {
   const audio = await put("audio", recorder, "arc/block", { kind: "audio", title: "录音 · 开幕夜", take, dur: 421_000 }, [take]);
   await put("audio-in", recorder, "arc/connect", {}, [event, audio]);
 
-  // Files in the archive: a picture by hash (not kept), one written into the record, a document (kept).
   await put("image", recorder, "arc/block", { kind: "image", title: "", file: lost, type: "image/png", size: 23, w: 640, h: 480 });
   await put("inline", host, "arc/block", {
     kind: "image",
@@ -179,14 +168,12 @@ test("a take converts to one record and a few files holding what V0.2 displayed,
   const takeKey = `v02-${ids.take}`;
   const take = one(plan.done, "tape/take");
   expect(take).toMatchObject({ author: recorder.id, key: takeKey });
-  // Everything the recording is made of in V0.2 is one record now: the take, its end, files, sentences, names, marks.
   expect(new Set(take.from)).toEqual(
     new Set([ids.take, ids.end, ids["part-0"], ids["part-1"], ids["text-1"], ids.fix, ids["text-filled"], ids.who, ids.tr, ids.mark]),
   );
   expect(plan.done.filter((x) => x.type.startsWith("tape/")).map((x) => x.type)).toEqual(["tape/take"]);
   expect(take.body).toMatchObject({
     event: `${standIn(host.id)}~v02-${ids.event}`,
-    // The name V0.2 showed for a take: its event's title, as the event's host last left it.
     title: "开幕之夜",
     start: T0 + 1000,
     end: expect.any(Number),
@@ -198,14 +185,12 @@ test("a take converts to one record and a few files holding what V0.2 displayed,
   });
   expect(Takes.fits(take.body)).toBe(true);
 
-  // The recorder's parts only, the first of each number; the bytes by CID, a blob only where V0.2 kept them.
   const parts = take.body.parts as ValueMap[];
   expect(parts.map((p) => [p.n, p.file, p.dur, p.lv, p.blob !== undefined])).toEqual([
     [0, blobCidOf(kept).toString(), 300_000, "123", true],
     [1, blobCidOf(lost).toString(), 120_500, "456", false],
   ]);
 
-  // The transcript as V0.2 displayed it, one file: fixed, emptied sentences gone, the coordinator's filling the gaps.
   const files = new Map((take.files ?? []).map((f) => [blobCidOf(f.file.hash).toString(), f]));
   const text = take.body.text as ValueMap;
   const transcriptFile = files.get(text.file as string);
@@ -218,13 +203,11 @@ test("a take converts to one record and a few files holding what V0.2 displayed,
     [400_000, "2-1", "补上的一句"],
   ]);
   expect(transcript?.tr).toEqual([{ t: 9000, text: "Hello everyone" }]);
-  // Each language's translation, one file.
   const translations = take.body.translations as ValueMap[];
   expect(translations.map((x) => x.lang)).toEqual(["en"]);
   const english = readTranslation(files.get(translations[0]?.file as string)?.bytes ?? new Uint8Array());
   expect(english).toEqual({ lang: "en", segs: [{ t: 1000, text: "Hi all", of: "00000000" }] });
 
-  // The take in the archive: the note 录制 writes for a finished take, in its event.
   const note = plan.done.find((x) => x.type === "arc/item" && x.key === `tape-${takeKey}`);
   expect(note?.body).toMatchObject({
     kind: "note",
@@ -266,11 +249,9 @@ test("pictures and documents become arc/file with their bytes by CID; live quest
   });
   expect(((file?.file ?? {}) as ValueMap).blob).toBeDefined();
   expect(((file?.cover ?? {}) as ValueMap).blob).toBeUndefined();
-  // A live question is a record of its own (zumind 0166).
   const qa = plan.done.find((x) => x.from.includes(ids.qa as string));
   expect(qa).toMatchObject({ type: "arc/question", body: { done: expect.any(Boolean), ups: expect.any(Number) } });
 
-  // Each becomes an entry of the city's reading.
   const entries = plan.done.map((x) => ({ type: x.type, body: asBody(x) }));
   expect(entries.filter((e) => e.type === "arc/file")).toHaveLength(3);
   expect(entries.filter((e) => e.type === "tape/take")).toHaveLength(1);
@@ -287,15 +268,12 @@ test("the recorder signs their own again, the same files the city keeps; a take 
   expect(plan.done.every((x) => x.author === recorder.id)).toBe(true);
   const take = one(plan.done, "tape/take");
   expect(take.body.event).toBe(`${standIn(host.id)}~v02-${ids.event}`);
-  // The same transcript and translation files the city's reading names: the device signs them again, byte for byte.
   const reading = one(convert(collect(lines), context(standIn)).done, "tape/take");
   expect(take.body.text).toEqual(reading.body.text);
   expect(take.body.translations).toEqual(reading.body.translations);
-  // A document's event follows the rule for links and notes: cut until the event's host has upgraded.
   const file = plan.done.find((x) => x.type === "arc/file" && x.from[0] === ids.file);
   expect(file?.body.event).toBeUndefined();
   expect(((file?.body.v02 ?? {}) as ValueMap).cut).toEqual(["event"]);
-  // Without the roster's coordinators, the filled-in sentences are not the recorder's to sign.
   const alone = convert(
     collect(lines),
     { ...context((id) => (id === recorder.id ? did : undefined)), coordinators: new Set() },
@@ -309,7 +287,6 @@ test("the recorder signs their own again, the same files the city keeps; a take 
 test("the upgrade row on a device may sign every type these conversions give, and the device bundle grants it those", () => {
   const plan = convert(collect(lines), context(standIn));
   for (const type of new Set(plan.done.map((x) => x.type))) expect(WRITES).toContain(type);
-  // The bundle's row is read as text: the bundle depends on this package, not the other way round.
   const bundle = readFileSync(new URL("../../bundle-device/src/index.ts", import.meta.url), "utf8");
   for (const type of WRITES) expect(bundle).toContain(`"${type}"`);
 });

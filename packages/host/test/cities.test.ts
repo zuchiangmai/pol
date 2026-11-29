@@ -1,7 +1,3 @@
-// The city chain as the host keeps it (specs/city.md "The Chain"): records
-// delivered through deliver(), checked on the records/check event in the same
-// step as keeping them, and the state worked out from what was kept.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +34,6 @@ const BEN = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 const signer = secretKeySigner(randomSecretKey());
 const keys = staticKeys({ [CITY]: [signer.pub], [ANA]: [signer.pub], [BEN]: [signer.pub] });
 
-/** Stands in for the records service: the cities service needs only its storage. */
 class Records extends Service {
   readonly storage: Storage;
   constructor(ctx: Context, config: { dir: string }) {

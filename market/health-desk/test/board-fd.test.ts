@@ -1,6 +1,3 @@
-// pol: ForceDecks devices on the desk's board (ForceDecks system document v1.0 §8.2): the backend's fd part is read
-// when it's there, left out when it's malformed, and a lease held over an hour shows red. Every value is invented.
-
 import { expect, test } from "vitest";
 import { FD_LONG_MS, fdRow } from "../src/client/lib/board.ts";
 import { parseBoard } from "../src/client/lib/desk.ts";

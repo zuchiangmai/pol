@@ -1,5 +1,3 @@
-// Small Node HTTP helpers shared by pol's host, devdir, city-index, garden, and upgrade.
-
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { Readable } from "node:stream";
 
@@ -60,15 +58,8 @@ function toRequest(msg: IncomingMessage, origin: string, signal: AbortSignal): R
   } as RequestInit);
 }
 
-/** How long to keep discarding a request body that was answered before it ended. */
 const DISCARD_MS = 5_000;
 
-/**
- * The handler answered before the request body ended, as when an upload is
- * refused. Discard the rest, as node:http does with a body nobody reads, so
- * that the client gets the answer instead of a reset connection and the
- * connection stays in step; give up after a few seconds.
- */
 function discardRest(msg: IncomingMessage): void {
   msg.removeAllListeners("data");
   msg.resume();
@@ -94,7 +85,6 @@ export function listen(handler: (req: Request, peer: Peer) => Promise<Response>,
         res.end();
         return;
       }
-      // Streamed, so that an answer that does not end (zu-live) reaches the client as it is written.
       const body = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream<Uint8Array>);
       res.on("close", () => body.destroy());
       body.pipe(res);

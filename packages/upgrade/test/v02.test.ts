@@ -1,6 +1,3 @@
-// Reading and verifying V0.2 records against V0.2's own test vectors, and
-// records of both versions signed here.
-
 import { readFileSync } from "node:fs";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { describe, expect, test } from "vitest";

@@ -1,8 +1,3 @@
-// ZuTalk's page: macOS client download, the viewer's own granted quota, and
-// (for coordinators in an open city) a quota allocation form and ledger of
-// coordinator-signed `talk/grant` records. Every component is driven purely by
-// props (`useDesk`, `useCity`, `useApps`, `useName`, `grant`, `revoke`, `toast`, `t`).
-
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";

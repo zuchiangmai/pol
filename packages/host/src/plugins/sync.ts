@@ -5,10 +5,6 @@ import { live } from "../live.ts";
 import { DiffSets } from "../sets.ts";
 import { mountEndpoints } from "./http.ts";
 
-// No `ctx.sync` is declared for the host's tree: the service has no members, nothing on the host asks for
-// it, and the name is the device's too (packages/device sync.ts), whose service does have members. The two
-// trees never meet in one process; one declaration keeps the types of both honest.
-
 export interface HostSyncConfig {
   /**
    * How many items of the sets compared are kept between comparisons, across all sets (72 bytes each, up to twice

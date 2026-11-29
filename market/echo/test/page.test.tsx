@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Component interaction tests for `@pol-market/echo`'s redesigned UI:
-// - Coordinator Period Pulse (`30d / 90d / all`) & sortable sparkline table;
-// - Single-event inverted-pyramid report, expandable KPI definitions, and timeline day filter;
-// - `SeedAndListenSheet`, `CheckSheet` (`Y` confirm & `Z` undo shortcuts), `ShareSheet` (`9:16` & `1200×630`),
-//   and `SettingsSheet` provider key configuration;
-// - CSS wrap discipline (zero `text-overflow: ellipsis` truncation);
-// - a closed city: the echoes stay, and nothing that writes to the city is offered.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -160,7 +152,6 @@ test("coordinator overview shows period pulse, resident self-hosted rate, and sw
   const { box, asked } = await draw("");
   expect(box.textContent).toContain("居民发起 100%");
   expect(box.querySelector("svg.ec-spark")).not.toBeNull();
-  // Zero polar theatre arcs anywhere
   expect(box.querySelector(".ec-th")).toBeNull();
 
   const btn90 = [...box.querySelectorAll(".ec-seg-btn")].find((b) => b.textContent?.includes("近 90 天"));
@@ -174,7 +165,6 @@ test("single-event report expands KPI definition cards and filters evidence stre
   expect(box.textContent).toContain("城内反链与沉淀");
   expect(box.textContent).toContain("How do signatures sync?");
 
-  // Click first KPI card to reveal exact metric definition
   const firstKpi = box.querySelector(".ec-kpi-card.interactive");
   await press(firstKpi);
   expect(box.textContent).toContain("口径：");
@@ -235,7 +225,6 @@ test("in a closed city an event's report shows its echoes and no way to change t
   expect(labels()).toContain("保存本机草稿");
   expect(box.querySelector(".ec-add-link")).toBeNull();
   expect(box.querySelector(".ec-ev-ops")).toBeNull();
-  // The 待确认 sheet at the address is not drawn.
   expect(document.body.querySelector(".ec-sheet-wide")).toBeNull();
   await act(async () => city.set(HOME));
   expect(box.querySelector(".ec-report-actions .ec-muted")).toBeNull();

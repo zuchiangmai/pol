@@ -1,9 +1,3 @@
-// Compartment model for `@pol-market/post`: combines pure order-invariant
-// projections over `post/note` and city/private archive materials (`arc/*`,
-// `tape/take`, `ev/*`), encrypted device-local drafts (`post/draft`), schedule
-// preferences + Pod clips (`post/slot`), optional `svc.{x,ins,bsky,farcaster}`
-// bridges, and `svc.ai` into `{ sources, actions }`.
-
 import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript, refusal } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
@@ -46,8 +40,8 @@ import {
 import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
-export type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
-export type PostOptional = "svc.x" | "svc.ins" | "svc.bsky" | "svc.farcaster" | "svc.ai";
+type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
+type PostOptional = "svc.x" | "svc.ins" | "svc.bsky" | "svc.farcaster" | "svc.ai";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -65,12 +59,10 @@ function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | u
   }
 }
 
-/** Why a call to the host did not get through: the link's word (`timeout`, `offline`, `busy`, …), or `broken`. */
 function troubleOf(err: unknown): string {
   return typeof err === "object" && err !== null && "word" in err && typeof err.word === "string" ? err.word : "broken";
 }
 
-/** A new draft goes to the person's first working account on each platform. */
 function defaultTargets(platforms: readonly PlatformStatus[]): DraftTarget[] {
   const out: DraftTarget[] = [];
   for (const p of platforms) {
@@ -82,12 +74,10 @@ function defaultTargets(platforms: readonly PlatformStatus[]): DraftTarget[] {
 
 const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = { x: "X", ins: "Instagram", bsky: "Bluesky", farcaster: "Farcaster" };
 
-/** How a message names one account: `X @ada`, or the platform alone when the handle is unknown. */
 function accountLabel(platform: SocialPlatform, account: SocialAccount | undefined): string {
   return account?.handle ? `${PLATFORM_LABEL[platform]} @${account.handle}` : PLATFORM_LABEL[platform];
 }
 
-/** The fields a call uses to name the account it acts for. */
 function accountArgs(target: DraftTarget, account: SocialAccount | undefined): { owner?: string; account?: string } {
   const id = account?.id ?? target.account;
   return { ...(target.owner === "city" ? { owner: "city" } : {}), ...(id ? { account: id } : {}) };
@@ -115,12 +105,10 @@ interface ReadJob {
   readonly posts?: readonly { readonly text: string; readonly media?: readonly { cid: string; mime: string; alt?: string }[] }[];
 }
 
-/** A job of a withdrawn draft as one platform's host holds it: how it stands. */
-export interface WithdrawnJob {
+interface WithdrawnJob {
   readonly status: string;
 }
 
-/** The states of a job the host is done with (specs of `svc.<platform>` `queue`): nothing of it goes out any more. */
 const FINISHED: ReadonlySet<string> = new Set(["sent", "partial", "failed"]);
 
 /**
@@ -129,9 +117,6 @@ const FINISHED: ReadonlySet<string> = new Set(["sent", "partial", "failed"]);
  * nothing there to take off, so the platform no longer keeps the draft's mark.
  */
 export function withdrawStep(jobs: readonly WithdrawnJob[]): "again" | "done" {
-  // Only a finished job is left alone. A queued one whose time has passed may still go out (the host fails an overdue
-  // job only when its service starts again), and a state the host adds later is not known to be finished: taking one
-  // off again costs a call, since `unschedule` takes off only what waits, and not taking it off lets the post go out.
   return jobs.some((j) => !FINISHED.has(j.status)) ? "again" : "done";
 }
 
@@ -140,7 +125,6 @@ interface SocialPost {
   media?: { cid: string; mime: string; alt?: string }[];
 }
 
-/** The draft with each target, and its outcome, naming the account it means now (a draft from before accounts names none). */
 function pinDraft(draft: PostDraft, platforms: readonly PlatformStatus[]): PostDraft {
   const pin = <T extends DraftTarget>(t: T): T => {
     if (t.account) return t;
@@ -343,7 +327,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (!svc) return off;
     try {
       const res = await svc.call("state", {});
-      // A host that lists no accounts still names the caller's one account the old way.
       const accounts: SocialAccount[] = res.accounts
         ? res.accounts.map((a) => ({
             platform,
@@ -386,14 +369,11 @@ export function postStudio(ctx: PostCtx): PostModel {
       ).catch(() => new Set<string>());
       return gone.size === 0 ? status : { ...status, accounts: accounts.filter((a) => a.owner !== "me" || !gone.has(a.id)) };
     } catch (err) {
-      // What was read before stays shown; the reading says why it did not get through this time.
       const was = localCell.getSnapshot().platforms.find((p) => p.platform === platform);
       return { ...(was?.known && was.available ? was : off), trouble: troubleOf(err) };
     }
   };
 
-  // What the host ran from the queue while the device was away is read back from it: receipts for what went out, and
-  // the drafts brought up to date (zumind 0175). A platform that does not answer changes nothing.
   const loaded = loadLocal();
   let reading: Promise<void> = Promise.resolve();
 
@@ -415,7 +395,6 @@ export function postStudio(ctx: PostCtx): PostModel {
             ...(j.account ? { account: j.account } : {}),
             owner: j.owner === "city" ? "city" : "me",
             ...(j.handle ? { handle: j.handle } : {}),
-            // A job the host ran before it kept `items` has only the first post's link: that is its receipt.
             items: j.items ? j.items.map((x) => ({ id: x.id, url: x.url })) : j.url ? [{ id: j.url, url: j.url }] : [],
             ...(j.posts
               ? {
@@ -427,14 +406,11 @@ export function postStudio(ctx: PostCtx): PostModel {
               : {}),
           })),
         );
-      } catch {
-        // Unreachable or refused: this platform's drafts stay as they are.
-      }
+      } catch {}
     }
     return out;
   };
 
-  /** Writes the `post/note` for each scheduled job that went out, from the jobs alone, unless the note already has it. */
   const writeReceipts = async (city: string, me: string, jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
     const order = (j: ReadJob): string => `${SOCIAL_PLATFORMS.indexOf(j.platform)}|${j.owner}|${j.account ?? ""}`;
     const byId = new Map<string, ReadJob[]>();
@@ -454,12 +430,10 @@ export function postStudio(ctx: PostCtx): PostModel {
         owner: j.owner,
       }));
       const key = receiptKey(id);
-      // A receipt the person took down stays down: nothing is written for it again.
       if (noteKeysSlice.getSnapshot()[noteKeyOf(me, key)] === "removed") continue;
       const held = notesSlice.getSnapshot().find((n) => n.key === key && n.by === me);
       const want = new Set(receipts.map((r) => `${r.platform}|${r.id}`));
       if (held && held.receipts.length === want.size && held.receipts.every((r) => want.has(`${r.platform}|${r.id}`))) continue;
-      // The text comes from the first job that carries it, Instagram's caption last.
       const source = [...jobs].sort((a, b) => Number(a.platform === "ins") - Number(b.platform === "ins")).find((j) => j.posts);
       const posts = source?.posts ?? [];
       const segments = posts.slice(0, 25).map((p) => p.text.slice(0, 5000));
@@ -488,16 +462,11 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
   };
 
-  /**
-   * Takes off the host what still waits there of a draft the person withdrew while the host could not be told. The
-   * draft keeps its mark until every one of its platforms' queues was read and holds nothing of it to take off.
-   */
   const withdrawAgain = async (draft: PostDraft, jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
     let left = false;
     for (const platform of new Set(draft.targets.map((t) => t.platform))) {
       const jobs = jobsBy.get(platform);
       const svc = socialBridge(ctx, platform);
-      // This platform's queue was not read now: its jobs are looked at again at the next read-back.
       if (!jobs || !svc) {
         left = true;
         continue;
@@ -516,7 +485,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     await putDraft(rest);
   };
 
-  /** Brings each scheduled draft up to date with what the host says of its accounts. */
   const reconcileDrafts = async (jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
     const now = ctx.clock.now();
     for (const held of localCell.getSnapshot().drafts) {
@@ -528,7 +496,6 @@ export function postStudio(ctx: PostCtx): PostModel {
       const runAt = held.scheduledAt;
       const platforms = platformsNow();
       const draft = pinDraft(held, platforms);
-      // Submitted: marked so, or kept by 0.1.12 (before the mark) with a schedule it already said had not arrived.
       const submitted =
         held.submitted === true ||
         (held.submitted === undefined && (held.outcomes ?? []).some((o) => o.state === "undelivered" || o.state === "missed"));
@@ -547,8 +514,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         const account = accountOf(platforms, target);
         const job = jobs.find((j) => j.id === draft.id && (j.account ? j.account === target.account : j.owner === target.owner));
         let next: TargetOutcome | undefined;
-        // Sent, and its receipt written (or already there): the account is done. Sent with nothing to make a receipt
-        // of, the draft stays, so the post is not lost from both 队列 and 已发.
         if (job?.status === "sent" && job.items.length > 0) {
           changed = true;
           continue;
@@ -569,18 +534,14 @@ export function postStudio(ctx: PostCtx): PostModel {
         } else if (job?.status === "sent") {
           next = prev;
         } else if (job && job.runAt !== runAt && runAt > now && submitted) {
-          // The host waits with another time than this device's (a change of time that did not reach it): send it again.
           next = await submitOne(draft, target, account, runAt, undefined);
         } else if (job) {
           next = undefined;
         } else if (prev?.state === "partial" || prev?.state === "failed") {
-          // Already stopped and told; the host keeps no job for it any more.
           next = prev;
         } else if (!submitted) {
-          // Never submitted (a slot draft, or one kept before submissions were marked): nothing to send again or flag.
           next = prev;
         } else if (runAt > now) {
-          // The schedule never reached the host: submit it again while there is time.
           next = await submitOne(draft, target, account, runAt, undefined);
         } else {
           next = { ...base, state: "missed" };
@@ -606,22 +567,17 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (!alive || jobsBy.size === 0) return;
     const view = ctx.city.now();
     if (view.did && view.me) {
-      // What this device already holds is read first, so a receipt held or taken down is not written again. It is
-      // the device's own records that are waited for, not the host's first sync: with no host the reading goes on.
       await Promise.all([localReady(notesSlice), localReady(noteKeysSlice)]).catch(() => {});
       await writeReceipts(view.did, view.me, jobsBy);
     }
     await reconcileDrafts(jobsBy);
   };
 
-  // Readings run one after another, each with what the host says when it starts, so two never write the same draft.
   const readBackOnce = (): Promise<void> => {
     reading = reading.catch(() => {}).then(readBack);
     return reading;
   };
 
-  // Each reading of a platform is numbered; what a reading finds is kept only while no later reading of that platform
-  // has started, so a service that went while it was being read is not shown again.
   const readings = new Map<SocialPlatform, number>();
   const readPlatforms = async (list: readonly SocialPlatform[]): Promise<void> => {
     const asked = new Map<SocialPlatform, number>();
@@ -648,9 +604,6 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   void refreshConnections();
 
-  // A city service came or went on this device (the city turned it on or off, or the device read the city's list after
-  // this app opened): that platform, or the AI buttons, are read again. A platform that came also has its queue read
-  // back, as at opening. Older devices do not tell, and the app reads services at opening and after its own actions.
   const stopHearing = ctx.on?.("services/changed", (name) => {
     if (name === "ai") {
       updateLocal({ aiAvailable: ctx["svc.ai"] !== undefined });
@@ -708,8 +661,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     };
   });
 
-  // Update in-memory source synchronously before IndexedDB write so controlled
-  // textareas preserve cursor position and Chinese Pinyin IME composition.
   const putDraft = async (draft: PostDraft): Promise<void> => {
     const cleaned = cleanDraft(draft, ctx.clock.now());
     const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== cleaned.id);
@@ -733,7 +684,6 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const contentOf = (draft: PostDraft): ThreadSegment[] => draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
 
-  /** What goes to one platform: the thread as that platform takes it, or Instagram's carousel with its caption. */
   const postsFor = (draft: PostDraft, platform: SocialPlatform, insSlides: readonly MediaAttachment[] | undefined): SocialPost[] => {
     const segments = contentOf(draft);
     const xTexts = formatXPosts({ texts: segments.map((s) => s.text), numbered: draft.xNumbered });
@@ -759,11 +709,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     };
   };
 
-  /**
-   * Takes off the host the waiting jobs of a draft's id on a platform where one names no account (queued before
-   * accounts): the host keeps a job per account, so a new time would otherwise leave that one to go out as well. The
-   * draft's accounts on that platform are all submitted again right after, so none is lost.
-   */
   const dropAccountless = async (draft: PostDraft): Promise<void> => {
     for (const platform of new Set(draft.targets.map((t) => t.platform))) {
       const svc = socialBridge(ctx, platform);
@@ -773,9 +718,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         if (res.jobs.some((j) => j.id === draft.id && !j.account && j.status === "queued")) {
           await svc.call("unschedule", { id: draft.id });
         }
-      } catch {
-        // Unreachable: the new time goes out as it can, and read-back sees the queue again later.
-      }
+      } catch {}
     }
   };
 
@@ -822,7 +765,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
   };
 
-  /** Submits one account's schedule; what comes back is how it stands: nothing when the host has it. */
   const submitOne = async (
     draft: PostDraft,
     target: DraftTarget,
@@ -889,7 +831,6 @@ export function postStudio(ctx: PostCtx): PostModel {
       const draft: PostDraft = {
         ...defaultDraft(now, platformsNow()),
         segments,
-        // A draft made in a time slot has a time but is not submitted until the person schedules it.
         ...(scheduledAt !== undefined ? { scheduledAt: Math.round(scheduledAt), submitted: false } : {}),
       };
       await putDraft(draft);
@@ -915,7 +856,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         pinned: false,
         updatedAt: now,
       };
-      // A copy starts clean: what the original sent, stopped at or submitted is the original's.
       const { scheduledAt: _, outcomes: __, submitted: ___, ...unscheduledCopy } = copy;
       await putDraft(unscheduledCopy);
       return unscheduledCopy.id;
@@ -959,8 +899,6 @@ export function postStudio(ctx: PostCtx): PostModel {
       const nonEmptySegments = contentOf(draft);
       if (nonEmptySegments.length === 0) throw new Error("请先输入正文内容");
 
-      // A scheduled draft keeps its waiting accounts with the host: sending it now sends only the ones that stopped.
-      // Held by the host: submitted, or kept before submissions were marked (it may have been). A slot draft is not.
       const scheduled = draft.scheduledAt !== undefined && draft.submitted !== false;
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
       const chosen = draft.targets.filter((tg) => {
@@ -1077,7 +1015,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         });
       }
 
-      // What is left: the chosen accounts that did not go out (and for a scheduled draft, the ones still waiting).
       const remaining = (scheduled ? draft.targets : chosen).filter((tg) => !done.has(targetKey(tg)));
       const nextOutcomes = [...outcomes.values()];
       const outcomesChanged = nextOutcomes.length !== before.size || nextOutcomes.some((o) => !sameOutcome(before.get(targetKey(o)), o));
@@ -1133,7 +1070,6 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       if (targets.length === 0) throw new Error("请至少选择一个发布目标");
 
-      // Scheduled again: the host holds this id's jobs as just submitted, so nothing withdrawn waits to be taken off.
       const { withdrawn: _, ...kept } = draft;
       await putDraft({ ...kept, targets, outcomes, scheduledAt: Math.round(runAt), submitted: true });
       void refreshConnections();
@@ -1143,10 +1079,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     async unscheduleDraft(draftId) {
       const draft = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("草稿不存在");
-      // The whole draft leaves the queue: every job of its id on each of its platforms, a job queued before accounts
-      // (which names none) included. Only waiting jobs are taken off; what went out stays the host's record.
-      // A platform whose host could not be told may still send the draft at its time: the draft is marked withdrawn,
-      // and read-back takes the jobs off that host once it can (withdrawAgain). One never submitted has none there.
       let told = true;
       for (const platform of new Set(draft.targets.map((t) => t.platform))) {
         const svc = socialBridge(ctx, platform);
@@ -1158,7 +1090,6 @@ export function postStudio(ctx: PostCtx): PostModel {
           told = false;
         });
       }
-      // A thread that stopped midway still remembers what went out; the rest belonged to the schedule.
       const { scheduledAt: _, outcomes, submitted, withdrawn: __, ...rest } = draft;
       const partial = (outcomes ?? []).filter((o) => o.state === "partial");
       const kept: PostDraft = partial.length > 0 ? { ...rest, outcomes: partial } : rest;
@@ -1208,7 +1139,6 @@ export function postStudio(ctx: PostCtx): PostModel {
         await AccountTable.put(ctx.pod, { key: accountKey(city, platform, a.id), body });
       }
       await refreshConnections();
-      // The person's own new account joins the unscheduled drafts that have none on this platform yet.
       if (input.owner === "city") return;
       const added: DraftTarget = { platform, owner: "me", account: res.account.id };
       for (const d of localCell.getSnapshot().drafts) {
@@ -1510,9 +1440,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             .map((p) => p.trim())
             .filter(Boolean);
           if (aiParts.length >= 2) return aiParts.slice(0, 8);
-        } catch {
-          // Fall back to deterministic offline X thread splitting below.
-        }
+        } catch {}
       }
       return splitTextDeterministic(title, trimmed);
     },

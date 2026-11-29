@@ -1,6 +1,3 @@
-// Vault (数据舱): personal data vault. Runs in the device tree (`pol-device`) with its real ctx
-// and provides `model.vault` for `@pol/app-vault/client`.
-
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { VAULT_HOME } from "./model.ts";

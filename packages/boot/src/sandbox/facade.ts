@@ -1,14 +1,3 @@
-// The ctx an app plugin receives (zumind 0132), after dsh's sandbox context
-// (cordis-host-runner/src/guard.ts): a few lifecycle verbs and the services the
-// plugin declared, nothing of the framework. Unlike dsh's, a service shows an
-// app only the members it lists under `appSurface`; a service that lists none
-// shows nothing. Fail closed: a new kernel method is not reachable by accident.
-//
-// An app may also name services it can do without: `inject: { required: [...],
-// optional: [...] }`. Cordis waits only for the required ones; an optional one
-// is read when the app reads it, so it is the service as the device has it
-// now, or undefined (e.g. `svc.ai` when the city does not run AI).
-
 import { type Component, Context, Fiber, Service } from "cordis";
 
 /** The members of a service that app plugins may use. */
@@ -22,7 +11,6 @@ export class SandboxError extends Error {
   override name = "SandboxError";
 }
 
-/** Each is a fiber effect that ends when the plugin unloads. */
 const VERBS: ReadonlySet<string> = new Set(["effect", "on", "once"]);
 
 /**
@@ -47,7 +35,6 @@ function safeEventVerb(
     if (typeof listener !== "function") {
       throw new SandboxError(`${verb} expects a listener function`);
     }
-    // Strip extra options (such as `{ global: true }`), check payloads, and bind `undefined` instead of Cordis's raw `ctx`.
     const wrapped = (...args: unknown[]): unknown => {
       for (const arg of args) checked(arg, event);
       return Reflect.apply(listener as (...a: unknown[]) => unknown, undefined, args);
@@ -114,12 +101,10 @@ export function facade(ctx: Context, optional: readonly string[] = [], events: R
   return view as Context;
 }
 
-/** The part of a service an app may use, with every return value checked and underlying instance hidden. */
 function surfaceOf(service: unknown, name: string): unknown {
   if (service === undefined) return undefined;
   if (service === null || typeof service !== "object") return service;
   const allowed = new Set(isAppFacing(service) ? service[appSurface] : []);
-  // Null-prototype dummy target so reflection traps never expose `service.ctx`, secrets, or live prototypes.
   return new Proxy(Object.create(null) as object, {
     get(_target, prop) {
       if (typeof prop !== "string" || !allowed.has(prop)) {
@@ -160,7 +145,6 @@ function isAppFacing(value: object): value is AppFacing {
   return Array.isArray((value as Partial<AppFacing>)[appSurface]);
 }
 
-/** A service hands apps data and callbacks; never a Context, Fiber, Service, or CryptoKey. Only the top level is checked. */
 function checked(value: unknown, name: string): unknown {
   if (value instanceof Context) throw new SandboxError(`service ${name} returned a Context`);
   if (value instanceof Fiber) throw new SandboxError(`service ${name} returned a Fiber`);
@@ -188,7 +172,6 @@ export function guarded(component: unknown, name: string): AppPlugin {
   throw new SandboxError(`${name} does not export a plugin`);
 }
 
-/** What Cordis is told the plugin needs, and the services it may do without. */
 function declared(source: Declared, name: string): Declared & { optional: readonly string[] } {
   const inject: unknown = source.inject;
   const split = inject !== null && typeof inject === "object" && !Array.isArray(inject) && ("required" in inject || "optional" in inject);

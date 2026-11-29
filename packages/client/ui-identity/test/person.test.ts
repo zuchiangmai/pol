@@ -1,8 +1,3 @@
-// The person on this device (person.ts): what the pages are told about them,
-// where their recovery key is, multi-account switching, frictionless sign-out
-// (keeping every account in the keyring), and removing an account from this
-// device. Made-up keys only.
-
 import { base64Encode, base64urlEncode, publicKeyOf, randomRotationSecret, randomSecretKey, toHex, toMultikey } from "@pol/zu";
 import { expect, test } from "vitest";
 import { type Held, keysHere } from "../src/keys.ts";
@@ -150,14 +145,12 @@ test("signing out never asks for the recovery key and keeps every account in the
   const { api, keys, left, purged, held, clock } = device(first);
   await api.refresh();
 
-  // Even while unsaved, signing out to visitor mode works immediately because the account stays in the keyring.
   expect(await api.signOut()).toBeUndefined();
   expect(await held()).toBeUndefined();
   expect(api.person.getSnapshot()).toBeUndefined();
   expect(api.accounts.getSnapshot()).toMatchObject([{ did: "did:zu:abc", name: "试用居民", current: false }]);
   expect(left).toEqual([undefined]);
 
-  // One-tap sign-in back to the saved account, then save its recovery key and add a second account alongside it.
   expect(await api.switchAccount("did:zu:abc")).toBe(true);
   expect(api.person.getSnapshot()?.did).toBe("did:zu:abc");
   expect(await api.confirm(recoveryText(rotation))).toBe("saved");
@@ -168,7 +161,6 @@ test("signing out never asks for the recovery key and keeps every account in the
     ["did:zu:abc", false],
   ]);
 
-  // Removing an unsaved account warns unless forced; forcing discards it and purges its local stores.
   expect(api.removeRefusal()).toBe(NOT_SAVED);
   expect(await api.removeAccount()).toBe(NOT_SAVED);
   expect(await api.removeAccount(undefined, true)).toBeUndefined();
@@ -176,7 +168,6 @@ test("signing out never asks for the recovery key and keeps every account in the
   expect(api.person.getSnapshot()).toBeUndefined();
   expect(api.accounts.getSnapshot().map((a) => a.did)).toEqual(["did:zu:abc"]);
 
-  // Switch back to abc long after 10 minutes: removing a kept account never asks to re-enter the recovery key.
   clock.now += 30 * 86_400_000;
   await api.switchAccount("did:zu:abc");
   expect(api.removeRefusal()).toBeUndefined();

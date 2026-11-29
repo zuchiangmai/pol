@@ -207,7 +207,6 @@ describe("@pol/pod unified kernel service", () => {
     const devB = await bootCityDevice(CITY_B);
     appCtxInCityB = devB.appCtx;
 
-    // Accept records in City A, City B, and self-sealed me/box into the same Pod store.
     const recA = await makeSigned(
       aliceId.signer,
       { by: ALICE, to: CITY_A, type: "note/item", key: "a1", at: T0 + 1 },
@@ -220,26 +219,21 @@ describe("@pol/pod unified kernel service", () => {
     );
     await devB.ctx.store.accept(recA.header, recA.body);
     await devB.ctx.store.accept(recB.header, recB.body);
-    // Wait for PodService's self-sealed `me/box` ("places" slot) to exist in the local store so we prove @app/* cannot read `me/box`.
     await vi.waitFor(async () => {
       const allMeBox = await devB.ctx.store.localQuery({ type: "me/box" });
       expect(allMeBox.length).toBeGreaterThan(0);
     });
 
-    // 1. Unscoped @app/* query locks strictly to activeCity (CITY_B).
     const seenByApp = await appCtxInCityB.store.localQuery({ type: "note/item" });
     expect(seenByApp.map((r) => r.body?.title)).toEqual(["Montenegro Note"]);
 
-    // 2. Explicit foreign-city query and `me/box` query by @app/* both return empty!
     expect(await appCtxInCityB.store.localQuery({ to: CITY_A, type: "note/item" })).toEqual([]);
     expect(await appCtxInCityB.store.localQuery({ type: "me/box" })).toEqual([]);
 
-    // 3. Cross-city write from @app/* to CITY_A while viewing CITY_B is rejected at signing!
     await expect(
       appCtxInCityB.store.write({ to: CITY_A, type: "note/item", key: "forged", body: { title: "Cross-city leak" } }),
     ).rejects.toThrow("应用只能写给它所在的城。");
 
-    // 4. Projection unit registered by @app/* folds ONLY CITY_B records even when CITY_A records arrive later.
     const projSrc = appCtxInCityB.projections.register(noteTitlesUnit);
     await vi.waitFor(() => {
       expect(projSrc.getSnapshot()).toEqual(["Montenegro Note"]);
@@ -253,11 +247,9 @@ describe("@pol/pod unified kernel service", () => {
     expect(projSrc.getSnapshot()).toEqual(["Montenegro Note"]);
     projSrc.dispose();
 
-    // 5. `ctx.data` (`personal` space) partitions keys + AAD per city for @app/* callers.
     await appCtxInCityB.data.write("local/draft", "shared-key", { text: "Draft in City B" });
     expect(await appCtxInCityB.data.read("local/draft")).toEqual([{ key: "shared-key", value: { text: "Draft in City B" } }]);
 
-    // Switch the active city on the SAME device/DataDb via `places` to prove AAD/key isolation on the same underlying DB!
     const devA = await bootCityDevice(CITY_A);
     appCtxInCityA = devA.appCtx;
     await appCtxInCityA.data.write("local/draft", "shared-key", { text: "Draft in City A" });
@@ -268,13 +260,11 @@ describe("@pol/pod unified kernel service", () => {
   });
 
   it("propagates first-city sync anchor (homeCity) via QR keyMessage and synchronizes kept cities via me/box ('places')", async () => {
-    // 1. Protocol login envelope carries optional `home` (`homeCity` DID) while staying backwards-compatible when omitted.
     const withHome = keyMessage(ALICE, ALICE_SEED, CITY_A);
     expect(readKeyMessage(withHome)).toEqual({ $type: "key", v: 1, did: ALICE, key: ALICE_SEED, home: CITY_A });
     const legacy = keyMessage(ALICE, ALICE_SEED);
     expect(readKeyMessage(legacy)).toEqual({ $type: "key", v: 1, did: ALICE, key: ALICE_SEED });
 
-    // 2. Boot device viewing foreign CITY_B while anchored to first city CITY_A.
     const profile: Profile = {
       name: "test-pod-anchor-roaming",
       kind: "device",
@@ -312,10 +302,8 @@ describe("@pol/pod unified kernel service", () => {
     app.ctx.keys.load(aliceId);
 
     expect(app.ctx.pod.anchor()).toBe(CITY_A);
-    // Anchor city cannot be accidentally dropped from kept places!
     expect(app.ctx.places.remove(CITY_A)).toBe(false);
 
-    // Adding a third city seals the CRDT choice into `me/box` ("places" slot) with `to === undefined`!
     app.ctx.places.add({ did: CITY_C, name: "C城", host: "https://c.example", standing: "resident", since: T0 });
     await vi.waitFor(async () => {
       const versions = await app.ctx.store.sealed(PLACES_SLOT).read();
@@ -326,7 +314,6 @@ describe("@pol/pod unified kernel service", () => {
       expect(folded.cities[CITY_C]?.name).toBe("C城");
     });
 
-    // Removing C城 records a CRDT tombstone (`on: false`) in `me/box` ("places") so other devices converge!
     expect(app.ctx.places.remove(CITY_C)).toBe(true);
     await vi.waitFor(async () => {
       const versions = await app.ctx.store.sealed(PLACES_SLOT).read();
@@ -395,7 +382,6 @@ describe("@pol/pod unified kernel service", () => {
     const diskFiles = new Map<string, { bytes: Uint8Array; mtime: number }>();
     const fakeRootDir = makeFakeDisk(diskFiles);
 
-    // Boot Device 1 for Alice (with standalone Health explicitly detached from Pod).
     let healthData1: DataService | undefined;
     let personalData1: DataService | undefined;
 
@@ -540,21 +526,17 @@ describe("@pol/pod unified kernel service", () => {
       },
     } as unknown as IDBFactory;
 
-    // Purge Alice locally ("从本机移除账号"):
     await purgePodStorage(ALICE, { idb: fakeIdb });
     offPurge();
 
-    // 1. Live disk mirror handle is severed synchronously; Alice's `pod-fs:<did>` DB is deleted; Bob's is untouched.
     expect(purgeNotified).toBe(true);
     expect(folder1.source.getSnapshot().status).toBe("idle");
     expect(deletedDbs).toContain(podFsDbName(ALICE));
     expect(deletedDbs).not.toContain(podFsDbName(BOB));
 
-    // 2. OS disk files in `did_zu_ewvi7nxzyoun6zhxrhs64oiz/` remain 100% untouched!
     expect(diskFiles.size).toBe(fileCountBeforePurge);
     expect(diskFiles.has(`${didPrefix}/garden/page/home.json`)).toBe(true);
 
-    // 3. Boot a brand-new empty Pod for Alice and connect the same folder -> Pull-Before-Push restores everything!
     const dev2 = await makePodBoot();
     expect(dev2.ctx.store.has(rec1.id)).toBe(false);
 

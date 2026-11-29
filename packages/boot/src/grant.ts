@@ -1,8 +1,3 @@
-// What the person granted a plugin (zumind 0132): its row's `intercept`,
-// written by the person's patch. Cordis's own Service.resolveIntercept also
-// merges what the plugin wrote in its `inject`; a grant must not, or a plugin
-// could grant itself. The plugin asks in `inject`; the person grants here.
-
 import { Context } from "cordis";
 
 /** The caller's grant for one service, nearest row first; undefined when none. */

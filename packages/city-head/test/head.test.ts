@@ -1,6 +1,3 @@
-// The head of the city's page, worked out from its card and where the page is (zumind 0173): what is added, what
-// is escaped, what is left out, and that nothing else of the page changes.
-
 import { expect, test } from "vitest";
 import {
   type Card,
@@ -20,7 +17,6 @@ import {
 const SITE = "https://zuchiangmai.com";
 const home: Place = { site: SITE, path: "/", logo: undefined, noindex: false };
 
-/** A built page as Vite writes it: scripts, a preload, an inline style, the home-screen icon and the icon. */
 const PAGE = [
   "<!doctype html>",
   '<html lang="zh-CN">',
@@ -66,7 +62,6 @@ test("text and attributes are escaped; JSON-LD cannot close its script", () => {
     "<title>A&amp;B &lt;&quot;city&quot;&gt; &#39;x&#39; &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>",
   );
   expect(page).toContain('<meta name="description" content="&quot;about&quot; &amp; &lt;b&gt;">');
-  // One script element of JSON-LD: between its tags, the name as JSON with no "<" left, each written \u003c.
   const open = '<script type="application/ld+json">';
   const element = head.tags.find((tag) => tag.startsWith(open)) ?? "";
   expect(element.endsWith("</script>")).toBe(true);
@@ -98,7 +93,6 @@ test("an empty name, or no card: the built title stays, and nothing names the si
     expect(page).not.toContain("og:site_name");
     expect(page).not.toContain("og:title");
     expect(page).not.toContain("application/ld+json");
-    // The canonical link does not need a name.
     expect(page).toContain('<link rel="canonical" href="https://zuchiangmai.com/">');
   }
 });
@@ -119,10 +113,8 @@ test("a page other than the city's home: og:url is its address, and there is no 
   expect(head.tags).toContain('<meta property="og:url" content="https://zuchiangmai.com/@logan">');
   expect(head.tags.join("\n")).not.toContain("canonical");
   expect(head.tags.join("\n")).not.toContain("ld+json");
-  // Nobody said which page it is: no address at all.
   const unknown = headOf({ name: "ZuChiangMai" }, { ...home, path: undefined });
   expect(unknown.tags.join("\n")).not.toMatch(/og:url|canonical|ld\+json/);
-  // No site: nothing that needs an absolute address.
   const nowhere = headOf({ name: "ZuChiangMai" }, { site: undefined, path: "/", logo: { path: "/x", icon: undefined }, noindex: false });
   expect(nowhere.tags.join("\n")).not.toMatch(/og:url|canonical|ld\+json/);
 });
@@ -139,11 +131,9 @@ test("the page is filled after its title; every other byte stays as built", () =
   const [before, after] = PAGE.split("<title>城</title>");
   expect(page.startsWith(`${before}<title>ZuChiangMai</title>\n    <meta name="description" content="About.">`)).toBe(true);
   expect(page.endsWith(after ?? "")).toBe(true);
-  // What is added is the tags, each on a line of its own, and the title's change.
   expect(page.length - PAGE.length).toBe(
     head.tags.reduce((n, tag) => n + "\n    ".length + tag.length, 0) + "ZuChiangMai".length - "城".length,
   );
-  // A <title> in the body is not the page's.
   expect(page).toContain("<svg><title>not the page's</title></svg>");
 });
 
@@ -208,12 +198,10 @@ test("a logo a search engine takes as a site's icon is the page's icon, on every
     const page = fillPage(PAGE, head);
     expect(page).toContain(`<link rel="icon" href="${ICON.path}" type="image/png" />`);
     expect(page).not.toContain('href="/icon-192.png"');
-    // The home screen's icon and the manifest are the app's (zumind 0180).
     expect(page).toContain('<link rel="apple-touch-icon" href="/icon-180.png" />');
     const without = fillPage(PAGE, { ...head, icon: undefined });
     expect(page.replace(`href="${ICON.path}" type="image/png"`, 'href="/icon-192.png"')).toBe(without);
   }
-  // No site told: the icon's address is the site's own path, so it is still the page's icon; og:image needs the site.
   const nowhere = headOf({ name: "Z" }, { ...home, site: undefined, logo: ICON });
   expect(nowhere.icon?.href).toBe(ICON.path);
   expect(nowhere.tags.join("\n")).not.toContain("og:image");
@@ -242,12 +230,10 @@ test("the icon link is found however it is written; its type is the logo's, its 
   );
   expect(fill("<LINK REL=icon HREF=/a.png>")).toContain(`<LINK REL=icon ${at}>`);
   expect(fill('<link rel="icon">')).toContain(`<link ${at} rel="icon">`);
-  // Only the head's first icon link; a link in the body, and one that is not an icon, stay.
   const two = fill('<link rel="preload" href="/f.woff2"><link rel="icon" href="/a.png"><link rel="icon" href="/c.png">');
   expect(two).toContain('<link rel="preload" href="/f.woff2">');
   expect(two).toContain(`<link rel="icon" ${at}><link rel="icon" href="/c.png">`);
   expect(two).toContain('<body><link rel="icon" href="/b.png">');
-  // A head with no icon link: nothing to point.
   expect(fill("<title>x</title>")).toBe('<html><head><title>x</title></head><body><link rel="icon" href="/b.png"></body></html>');
 });
 
@@ -258,7 +244,6 @@ test("a tagline follows the name on the home page's title and og:title only; the
   expect(home.tags).toContain('<meta property="og:title" content="ZuChiangMai · A lasting Zuzalu hub in Chiang Mai">');
   expect(home.tags).toContain('<meta property="og:site_name" content="ZuChiangMai">');
   expect(home.tags.join("\n")).toContain('"@type":"WebSite","name":"ZuChiangMai"');
-  // The page reads the tagline on every page, to title the home page as the host does.
   expect(home.tags).toContain('<meta name="pol:tagline" content="A lasting Zuzalu hub in Chiang Mai">');
   for (const path of ["/@logan", undefined]) {
     const other = headOf(card, { site: SITE, path, logo: undefined, noindex: false });
@@ -266,7 +251,6 @@ test("a tagline follows the name on the home page's title and og:title only; the
     expect(other.tags).toContain('<meta property="og:title" content="ZuChiangMai">');
     expect(other.tags).toContain('<meta name="pol:tagline" content="A lasting Zuzalu hub in Chiang Mai">');
   }
-  // None, empty, or no name to follow: no tagline anywhere.
   for (const c of [{ name: "ZuChiangMai" }, { name: "ZuChiangMai", tagline: "  " }, { name: "", tagline: "x" }]) {
     const head = headOf(c, { site: SITE, path: "/", logo: undefined, noindex: false });
     expect(head.tags.join("\n")).not.toContain("pol:tagline");

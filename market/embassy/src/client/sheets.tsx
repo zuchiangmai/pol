@@ -1,12 +1,3 @@
-// 大使馆's sheets, each the parts library's Sheet, opened and closed as the
-// page's state (page.tsx `sheet`): choosing how to invite, an invitation's
-// link to share, a named visa, the cities the person runs, scanning a code,
-// a key for the city's host, putting the city on the public list or taking
-// it off, its logo, picking a resident, and the steps about offices (a
-// nomination, a dismissal, a vote, an objection, an appointment, a new
-// identity, declining a join). Each asks once more before it signs; its words
-// and buttons are V0.2's, and an error it meets is written on it.
-
 import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -38,8 +29,7 @@ export type Open =
   | { readonly kind: "rekeyFor"; readonly from: string }
   | { readonly kind: "rekey"; readonly from: string; readonly join: EmbassyRecord };
 
-/** What every sheet is given: the page's props, the city as now read, who is here, and the way to open another sheet or close this one. */
-export interface SheetProps {
+interface SheetProps {
   readonly props: EmbassyProps;
   readonly c: EmbassyCity;
   readonly me: string;
@@ -51,10 +41,8 @@ export interface SheetProps {
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** The link an invitation travels in: the city, and after # the code 护照 takes (the invitation's CID and its secret); what follows # never reaches a server. */
-export const inviteLink = (origin: string, cityId: string, code: string): string => `${origin}/join/${encodeURIComponent(cityId)}#${code}`;
+const inviteLink = (origin: string, cityId: string, code: string): string => `${origin}/join/${encodeURIComponent(cityId)}#${code}`;
 
-/* pol's invitation admits one person and stays until it is used or withdrawn (specs/city.md): one line of status */
 export const terms = (t: T, inv: EmbassyInvite): string =>
   inv.used.length
     ? t("已使用", { $ctx: "邀请链接的状态：有人凭它入城了" })
@@ -91,7 +79,6 @@ export const roleOf = (t: T, c: EmbassyCity, me: string): string =>
     ...(c.inviters.has(me) && !isSteward(c, me) ? [t("邀请人")] : []),
   ]) || t("居民", { $ctx: "我在这座城里的角色：不管事的居民" });
 
-/** A sheet's frame: the parts library's Sheet, its title, its close button, and any error. */
 function Frame({
   t,
   title,
@@ -124,7 +111,6 @@ function Frame({
   );
 }
 
-/** A sheet's button that signs: grey while it signs, the sheet closes when it is done, an error is written on the sheet. */
 function useYes(close: () => void): {
   readonly busy: boolean;
   readonly err: string;
@@ -228,7 +214,6 @@ const tallyLine = (t: T, c: EmbassyCity): string => {
   return k <= 1 ? t("签名后立即生效") : t("需 {k} / {n} 位协调者同意 · {days} 天内有效", { k, n, days: APPROVE_DAYS });
 };
 
-/** Choosing how to invite: a named visa, or a link for one person. */
 function InviteSheet(s: SheetProps): ReactNode {
   const { t, close } = s;
   const busy = useRef(false);
@@ -255,14 +240,12 @@ function InviteSheet(s: SheetProps): ReactNode {
   );
 }
 
-/* pol: the link itself is not written out (it carries the city's DID, the invitation's CID and its secret): its code, and one way to copy it */
 function LinkSheet(s: SheetProps & { readonly title: string; readonly url: string; readonly invite: string }): ReactNode {
   const { t, close, props, names } = s;
   const { toast } = props;
   const inv = s.c.invites.find((i) => i.key === s.invite);
   const usedBy = inv?.used.join("\u0000") ?? "";
   const told = useRef<ReadonlySet<string>>(new Set(inv?.used));
-  // Someone came in by it while it is open: say who.
   useEffect(() => {
     for (const who of usedBy ? usedBy.split("\u0000") : []) {
       if (told.current.has(who)) continue;
@@ -299,7 +282,6 @@ function LinkSheet(s: SheetProps & { readonly title: string; readonly url: strin
   );
 }
 
-/** A named visa for one person not here yet, and how long it lasts. */
 function SeatSheet(s: SheetProps): ReactNode {
   const { t, close, props } = s;
   const DAYS: readonly (readonly [number, string])[] = [
@@ -354,7 +336,6 @@ function SeatSheet(s: SheetProps): ReactNode {
   );
 }
 
-/* Scanning: the camera where there is one (V0.2's viewfinder, opened by the plugin's apply), else the code pasted in. pol has no application codes: a link of pol still opens */
 function ScanSheet(s: SheetProps): ReactNode {
   const { t, close, props } = s;
   const { lens } = props;
@@ -372,7 +353,6 @@ function ScanSheet(s: SheetProps): ReactNode {
   };
   const taking = useRef(take);
   taking.current = take;
-  // The viewfinder comes with its box, which the sheet draws once it is open, and goes with it.
   const cam = useCallback((box: HTMLDivElement | null) => (box ? lens(box, (hit) => taking.current(hit)) : undefined), [lens]);
   const ok = (): void => {
     if (code.trim()) take(code);
@@ -404,7 +384,6 @@ function ScanSheet(s: SheetProps): ReactNode {
   );
 }
 
-/* pol: the host keeps the key and tries it at once; clearing the city's key falls back to the host's own */
 function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embassy }): ReactNode {
   const { t, close, props } = s;
   const [name] = KEYS(t)[s.kind] ?? [s.kind, ""];
@@ -446,8 +425,6 @@ function KeySheet(s: SheetProps & { readonly kind: string; readonly state: Embas
   );
 }
 
-/* pol: a social platform's application credentials (zumind 0179), all of them at once; the host keeps them and never
-   gives one back. Clearing the city's falls back to the host's own, as with a key */
 function AppKeySheet(s: SheetProps & { readonly platform: string; readonly state: Embassy }): ReactNode {
   const { t, close, props } = s;
   const [name, , parts] = APP_KEYS(t)[s.platform] ?? [s.platform, "", []];
@@ -499,7 +476,6 @@ function AppKeySheet(s: SheetProps & { readonly platform: string; readonly state
   );
 }
 
-/** On the public list or off it, and with it open to search engines or not (zumind 0173): asked once more, then the city's card says so. */
 function ListingSheet(s: SheetProps & { readonly on: boolean }): ReactNode {
   const { t, close, props, on } = s;
   const yes = async (): Promise<void> => {
@@ -527,7 +503,6 @@ function ListingSheet(s: SheetProps & { readonly on: boolean }): ReactNode {
   );
 }
 
-/** Turning one of the host's services off (zumind 0182): asked once more, saying what stops; then the city signs it. */
 function ServiceOffSheet(s: SheetProps & { readonly id: string }): ReactNode {
   const { t, close, props, id } = s;
   const row = CITY_SVC(t).find(([k]) => k === id);
@@ -553,7 +528,6 @@ function ServiceOffSheet(s: SheetProps & { readonly id: string }): ReactNode {
   );
 }
 
-/** The city's logo: a picture chosen on this device, made small; or none, and the city's sigil again. */
 function LogoSheet(s: SheetProps): ReactNode {
   const { t, close, props } = s;
   const file = useRef<HTMLInputElement>(null);
@@ -596,7 +570,6 @@ function LogoSheet(s: SheetProps): ReactNode {
   );
 }
 
-/** Picking a resident: the ones the step can be about first, the longest here first; searched by name or account. */
 function PickSheet(
   s: SheetProps & { readonly for: "nominate" | "curator" | "inviter" | "rekey"; readonly join?: EmbassyRecord | undefined },
 ): ReactNode {
@@ -708,14 +681,12 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
   );
 }
 
-/** A vote for an open proposal; a vote about the same person and direction joins it (specs/city.md rule 5). */
 const approve = (props: EmbassyProps, c: EmbassyCity, me: string, id: string): Promise<void> => {
   const m = c.motions.find((x) => x.id === id);
   if (!m || m.votes.has(me)) return Promise.resolve();
   return props.vote(m.who, m.on);
 };
 
-/* Dismissing a coordinator: one's own office ends at once (rule 6); another's is a vote, or joins the open proposal */
 function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, me, props } = s;
   const self = who === me;
@@ -843,7 +814,6 @@ function GrantSheet(s: SheetProps & { readonly role: "curator" | "inviter"; read
   );
 }
 
-/** A resident's new identity, picked among the joins waiting: its signer is the resident under another key. */
 function RekeyForSheet(s: SheetProps & { readonly from: string }): ReactNode {
   const { t, close, c, names, from } = s;
   const list = [...c.pending].filter((j) => j.by !== from).sort((a, b) => b.at - a.at);
@@ -907,7 +877,6 @@ function RekeySheet(s: SheetProps & { readonly from: string; readonly join: Emba
   );
 }
 
-/** A reason shown to the person when a join is declined: V0.2's limit */
 const WHY_MAX = 200;
 
 function DeclineSheet(s: SheetProps & { readonly join: EmbassyRecord; readonly reasons: readonly string[] }): ReactNode {
@@ -915,7 +884,6 @@ function DeclineSheet(s: SheetProps & { readonly join: EmbassyRecord; readonly r
   const [why, setWhy] = useState("");
   const [err, setErr] = useState("");
   const box = useRef<HTMLTextAreaElement | null>(null);
-  // The reason is where the sheet starts, as it opens (the parts library's sheet keeps the focus it finds inside).
   const attach = useCallback((node: HTMLTextAreaElement | null) => {
     box.current = node;
     node?.focus();

@@ -1,11 +1,7 @@
-/* pol: LAN sync's browser parts (the health repo's docs/lan-sync.md §4, §5.1): the backend relay's long poll over
-   fetch, a peer connection with no ICE servers, and the Web Lock that lets one tab run sync, following the database
-   and the page's visibility. Kept out of lan.ts so that stays testable without a browser. */
-
 import type { Net } from "../proto/request.ts";
 import type { Lan, Rtc } from "./lan.ts";
 
-export const LOCK = "health-lan-sync";
+const LOCK = "health-lan-sync";
 
 /** The relay (§5.1): unauthenticated, like the link relay; a rid names nothing the backend can tie to an account */
 export function relayOf(net: Pick<Net, "fetch" | "base">) {
@@ -70,7 +66,6 @@ export function runLan(d: {
       .request(LOCK, { ifAvailable: true }, async (lock) => {
         asking = false;
         if (!lock) {
-          /* another tab runs sync: try again in a while, it may have closed */
           d.lan.stop("other_tab");
           retry = setTimeout(decide, 30_000);
           return;

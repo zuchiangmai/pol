@@ -1,12 +1,9 @@
-/* 文字识别（PP-OCRv5 mobile rec，CTC）：裁剪一行、缩放到高 48、归一化、贪心解码。 */
 import type { Box, Img } from "./types.ts";
 
 export const REC_H = 48;
-/** 一行最宽（模型输入宽）；更长的整体压缩，识别会变差，但不至于崩 */
-export const REC_MAX_W = 1600;
+const REC_MAX_W = 1600;
 
-export interface RecInput {
-  /** [1,3,48,w]，NCHW */
+interface RecInput {
   tensor: Float32Array;
   w: number;
 }

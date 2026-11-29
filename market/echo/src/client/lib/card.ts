@@ -1,7 +1,3 @@
-// Clean static share-card renderer for `@pol-market/echo` (no polar theatre, no rankings).
-// Supports both 9:16 vertical cards (`1080×1620`) and 1200×630 OpenGraph cards (`"og"`).
-// Runs strictly inside `client/index.ts` `apply`, never inside a React component.
-
 import { sigilFigure } from "@pol/contract/view";
 import { fmt } from "@pol/ui/helpers";
 import type { EchoCity, EchoEventReport } from "../../model.ts";
@@ -84,7 +80,6 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
   const mark = report.ageDays >= 0 && report.ageDays < 30 ? t("截至第 {n} 天", { n: report.ageDays }) : "";
 
   if (isOg) {
-    // 1200×630 horizontal OpenGraph card
     g.fillStyle = tone(hue);
     g.fillRect(0, 0, 18, H);
 
@@ -124,7 +119,6 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
       g.fillText(st.label, bx + 24, statY + 106);
     });
 
-    // Mini timeline strip
     drawTimelineStrip(g, report, 68, 456, W - 136, 92);
 
     if (city) {
@@ -136,7 +130,6 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
     return cv.toDataURL("image/png");
   }
 
-  // 1080×1620 vertical share card
   g.fillStyle = tone(hue);
   g.fillRect(0, 0, W, 380);
   g.fillStyle = "rgba(255,255,255,0.85)";
@@ -151,7 +144,6 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
     g.fillText(ln, 72, 185 + idx * (titleFont + 14));
   });
 
-  // 3 core metrics
   const statY = 432;
   const cols = [
     {
@@ -185,7 +177,6 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
     }
   });
 
-  // Cartesian timeline card
   g.fillStyle = PALETTE.card;
   g.beginPath();
   g.roundRect(72, 656, W - 144, 280, 20);
@@ -197,7 +188,6 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
   g.fillText(t("传播与沉淀时间轴（T-7d 至 T+14d）"), 104, 710);
   drawTimelineStrip(g, report, 104, 738, W - 208, 164);
 
-  // Up to 2 verbatim evidence quotes
   const quotes = report.confirmed.filter((m) => (m.quote || m.title) && m.role !== "own").slice(0, 2);
   let qY = 976;
   for (const q of quotes) {
@@ -220,7 +210,6 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
     qY += 234;
   }
 
-  // Footer
   const footY = H - 92;
   if (city) {
     drawSigil(g, city.id, 72, footY - 12, 48);

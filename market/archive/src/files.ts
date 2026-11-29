@@ -1,11 +1,3 @@
-// Every byte the archive keeps or reads goes through here: pictures, link
-// cards' pictures, documents (PDF, PPTX). They are the device's file service
-// (ctx.files): a file is kept on this device at once and given to the city's
-// host after the record that refers to it. A record names a file by `cid` and
-// carries the blob reference `keep` gave in `blob`, which is what lets the
-// host take it. A view shows a file by its CID with os.file (FileImage,
-// useFile); there is no address to hand it from here.
-
 import type { AppServices } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
 
@@ -17,8 +9,7 @@ export interface KeptFile {
   readonly blob: BlobRef;
 }
 
-/** How a file stands (the device's FileState): here and not on the host yet, on the host, refused by it, not here. */
-export type FileState = "pending" | "sent" | "refused" | "absent";
+type FileState = "pending" | "sent" | "refused" | "absent";
 
 export interface ArchiveFiles {
   /** Keeps the bytes on this device at once; the host gets them after a record refers to them. */
