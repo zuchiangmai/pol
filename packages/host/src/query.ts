@@ -105,7 +105,7 @@ function blocksOf(storage: Storage, page: Header[]): ValueMap {
 function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   const from = q.from === undefined ? undefined : parseCursor(q.from);
   const cursor = from && { at: from.at, cid: from.cid.bytes };
-  const rows = q.all ? storage.catalog.recent(q, limit + 1, cursor) : storage.catalog.recentCurrent(q, limit + 1, cursor);
+  const rows = q.all ? storage.catalog.recent(q, limit + 1, cursor, storage.now()) : storage.catalog.recentCurrent(q, limit + 1, cursor);
   const page = rows.slice(0, limit).map((r) => {
     const h = decodeHeader(r.header);
     if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
@@ -122,6 +122,7 @@ function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
 export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answer {
   // "A query that gives neither by nor type is one a host may refuse."
   if (q.by === undefined && q.type === undefined) throw new BadRequest("give by or type");
+  storage.releaseHeldBack();
   const limit = Math.min(q.n ?? opts.maxN ?? 100, opts.maxN ?? 100);
   return fromCatalog(storage, q, limit);
 }

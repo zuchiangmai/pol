@@ -11,6 +11,8 @@ import {
   findBlobRefs,
   type Header,
   type Held,
+  HOLD_BACK_MS,
+  isHeldBack,
   type Lookup,
   resolvePath,
 } from "@pol/zu";
@@ -235,19 +237,34 @@ export class PersonStore {
     });
   }
 
-  /** Re-evaluates `resolvePath` for `(type, key)` and updates `catalog.current`. */
-  syncCurrentPath(type: string, key: string, lookup: Lookup): void {
+  /** Re-evaluates `resolvePath` for `(type, key)` at `nowMs` and updates `catalog.current` and `held_back_paths`. */
+  syncCurrentPath(type: string, key: string, lookup: Lookup, nowMs = Date.now()): void {
     const catalog = this.room?.catalog;
     if (!catalog) return;
-    const rows = this.stmt("select cid, header from records where type = ? and key = ?").all(type, key);
+    const nowInt = Math.trunc(nowMs);
+    const s = this.stmt("select cid, at, header from records where type = ? and key = ?");
+    s.setReadBigInts(true);
+    const rows = s.all(type, key);
     const byId = new Map<string, Uint8Array>();
-    const held: Held[] = rows.map((row) => {
+    const held: Held[] = [];
+    let minFutureAt: bigint | undefined;
+    for (const row of rows) {
+      const rowAt = row.at as bigint;
+      if (isHeldBack(rowAt, nowInt)) {
+        if (minFutureAt === undefined || rowAt < minFutureAt) minFutureAt = rowAt;
+        continue;
+      }
       const cid = Cid.fromBytes(row.cid as Uint8Array);
       const bytes = row.header as Uint8Array;
       byId.set(cid.toString(), bytes);
-      return { cid, header: this.header(bytes) };
-    });
-    const { refersTo } = resolvePath(held, lookup);
+      held.push({ cid, header: this.header(bytes) });
+    }
+    catalog.setHeldBackPath(this.did, type, key, minFutureAt !== undefined ? minFutureAt - BigInt(HOLD_BACK_MS) : undefined);
+    const activeLookup: Lookup = (id) => {
+      const h = lookup(id);
+      return h && !isHeldBack(h.at, nowInt) ? h : undefined;
+    };
+    const { refersTo } = resolvePath(held, activeLookup);
     if (refersTo && refersTo.header.body !== null) {
       const bytes = byId.get(refersTo.cid.toString());
       if (bytes) {
@@ -256,6 +273,13 @@ export class PersonStore {
       }
     }
     catalog.setCurrent(this.did, type, key, undefined);
+  }
+
+  /** Records at `(type, key)` whose `at` lies in `[minAt, maxAt]`, oldest first. */
+  maturedAtPath(type: string, key: string, minAt: bigint, maxAt: bigint): Held[] {
+    return this.stmt("select cid, header from records where type = ? and key = ? and at >= ? and at <= ? order by at asc, cid asc")
+      .all(type, key, minAt, maxAt)
+      .map((row) => this.asHeld(row));
   }
 
   /** How far this store has got: what the catalog compares with what it has taken in. */

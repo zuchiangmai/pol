@@ -13,14 +13,18 @@ import {
   encode,
   type GovernanceRecord,
   type Header,
+  HOLD_BACK_MS,
   heldAt,
+  INVITE_TYPE,
   orderChain,
   parseRoleBody,
   ROLE_TYPE,
   randomSecretKey,
   recordCid,
   secretKeySigner,
+  sha256,
   signRecord,
+  utf8,
   type ValueMap,
 } from "@pol/zu";
 import { Context, Service } from "cordis";
@@ -239,4 +243,64 @@ test("a word for the city's card takes a tagline of at most 60 characters, trimm
   expect(cardChange({ tagline: "" })).toEqual({ tagline: "" });
   expect(cardChange({ tagline: "城".repeat(60) })).toEqual({ tagline: "城".repeat(60) });
   for (const tagline of ["城".repeat(61), 3, null]) expect(cardChange({ name: "polis", tagline })).toBeUndefined();
+});
+
+test("future-dated governance and invitation records do not take effect in CitiesService until at - HOLD_BACK_MS", async () => {
+  let now = 1_794_528_000_000;
+  const localDir = mkdtempSync(join(tmpdir(), "pol-cities-holdback-"));
+  const ctx = new Context();
+  class TimedRecords extends Service {
+    readonly storage: Storage;
+    constructor(c: Context) {
+      super(c, "records");
+      this.storage = new Storage(localDir, { now: () => now });
+    }
+  }
+  await ctx.plugin(TimedRecords);
+  await ctx.plugin(CitiesService);
+  try {
+    const s = ctx.get("records")?.storage as Storage;
+    const cities = ctx.get("cities") as CitiesService;
+
+    const anaJoinBody = { who: ANA, kind: "resident", ok: true };
+    const anaJoin = await role(ANA, anaJoinBody, [], now);
+    s.person(ANA).put(recordCid(anaJoin), encode(anaJoin), anaJoin);
+    s.person(ANA).putBody(bodyCid(anaJoinBody), encode(anaJoinBody));
+
+    const anaAdmit = await role(CITY, anaJoinBody, [recordCid(anaJoin)], now + 1);
+    s.person(CITY).put(recordCid(anaAdmit), encode(anaAdmit), anaAdmit);
+    s.person(CITY).putBody(bodyCid(anaJoinBody), encode(anaJoinBody));
+
+    const inviterGrant = { who: ANA, kind: "inviter", ok: true };
+    const granted = await role(CITY, inviterGrant, [recordCid(anaAdmit)], now + 2);
+    s.person(CITY).put(recordCid(granted), encode(granted), granted);
+    s.person(CITY).putBody(bodyCid(inviterGrant), encode(inviterGrant));
+
+    const futureAt = now + 10 * 60_000;
+    const secret = utf8("invite-secret-token");
+    const inviteBody = { hash: sha256(secret) };
+    const invite = await signRecord({ by: ANA, to: CITY, type: INVITE_TYPE, key: "inv1", at: futureAt, body: bodyCid(inviteBody) }, signer);
+    s.person(ANA).put(recordCid(invite), encode(invite), invite);
+    s.person(ANA).putBody(bodyCid(inviteBody), encode(inviteBody));
+
+    const joinBody = { who: BEN, kind: "resident", ok: true, code: secret };
+    const benJoin = await role(BEN, joinBody, [recordCid(granted), recordCid(invite)], futureAt + 1);
+    s.person(BEN).put(recordCid(benJoin), encode(benJoin), benJoin);
+    s.person(BEN).putBody(bodyCid(joinBody), encode(joinBody));
+
+    expect(cities.invitations(CITY)).toEqual([]);
+    expect(cities.state(CITY).residents.has(BEN)).toBe(false);
+
+    now = futureAt + 1 - HOLD_BACK_MS - 1;
+    expect(cities.invitations(CITY)).toHaveLength(1);
+    expect(cities.state(CITY).residents.has(BEN)).toBe(false);
+
+    now = futureAt + 1 - HOLD_BACK_MS;
+    expect(cities.invitations(CITY)).toHaveLength(1);
+    expect(cities.state(CITY).residents.has(BEN)).toBe(true);
+  } finally {
+    ctx.get("records")?.storage.close();
+    await ctx.fiber.dispose();
+    rmSync(localDir, { recursive: true, force: true });
+  }
 });

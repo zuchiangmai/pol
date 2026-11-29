@@ -1,22 +1,8 @@
 // Records delivered to the host: POST /.well-known/zu-recs (specs/record.md "Delivering").
 
-import {
-  bodyMatches,
-  Cid,
-  DRISL,
-  encode,
-  type Header,
-  type Held,
-  type Lookup,
-  ResolveError,
-  toHex,
-  type Value,
-  type ValueMap,
-  verifyRecord,
-} from "@pol/zu";
+import { bodyMatches, Cid, DRISL, encode, type Header, isHeldBack, ResolveError, type Value, type ValueMap, verifyRecord } from "@pol/zu";
 import { discardBodiesAndBlobs } from "./blobs.ts";
 import type { LiveBus } from "./live.ts";
-import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
 /** What the host did with each record: ok, want, bad, big, full, deny, busy. */
@@ -85,35 +71,6 @@ export function readDelivery(value: Value): { recs: Value[]; blocks: Map<string,
   return { recs: value.recs, blocks };
 }
 
-function removedAfter(store: PersonStore, cid: Cid, h: Header, storage: Storage): boolean {
-  const followers = storage.catalog.followers(cid);
-  if (followers.size === 0) return false;
-  return store.atPath(h.type, h.key).some((r) => r.header.body === null && followers.has(toHex(r.cid.bytes)));
-}
-
-function followedAt(from: Header, self: Cid, atPath: readonly Held[], lookup: Lookup): Cid[] {
-  const want = new Map(atPath.filter((r) => !r.cid.equals(self)).map((r) => [r.cid.toString(), r.cid]));
-  const found: Cid[] = [];
-  const seen = new Set<string>();
-  const stack = [...from.prev];
-  while (stack.length > 0 && found.length < want.size) {
-    const id = (stack.pop() as Cid).toString();
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const cid = want.get(id);
-    if (cid) found.push(cid);
-    const rec = lookup(id);
-    if (rec) stack.push(...rec.prev);
-  }
-  return found;
-}
-
-/** Applies a removal: discards the bodies of the records at its path that it follows, and their files. */
-function applyRemoval(store: PersonStore, removal: Header, cid: Cid, storage: Storage): void {
-  const records = followedAt(removal, cid, store.atPath(removal.type, removal.key), storage.lookup);
-  discardBodiesAndBlobs(storage, store, records);
-}
-
 function afterWhatItFollows(h: Header, atOf: (cid: Cid) => number | bigint | undefined): boolean {
   for (const prev of h.prev) {
     const earlier = atOf(prev);
@@ -163,6 +120,8 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
     valid.push({ h: rec as Header, cid, bytes, id });
   }
 
+  storage.releaseHeldBack();
+  const nowInt = Math.trunc(storage.now());
   const fresh: [Header, Cid][] = [];
   storage.write(() => {
     const used = new Set<string>();
@@ -198,11 +157,11 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       if (isNew) fresh.push([h, cid]);
 
       if (h.body === null) {
-        applyRemoval(store, h, cid, storage);
+        if (!isHeldBack(h.at, nowInt)) storage.applyActiveRemoval(store, h, cid, nowInt);
         stat[id] = "ok";
         continue;
       }
-      if (isNew && removedAfter(store, cid, h, storage)) discardBodiesAndBlobs(storage, store, [cid]);
+      if (isNew && storage.isRemovedAfterActive(store, cid, h, nowInt)) discardBodiesAndBlobs(storage, store, [cid]);
       else if (!store.hasBody(h.body) && !store.isGone(cid) && inline !== undefined && bodyMatches(h, inline))
         store.putBody(h.body, inline);
       stat[id] = store.hasBody(h.body) || store.isGone(cid) ? "ok" : "want";
@@ -214,8 +173,14 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       const bodyCid = Cid.parse(bodyId);
       for (const store of storage.bodyHolders(bodyCid)) if (store.wants(bodyCid)) store.putBody(bodyCid, bytes);
     }
-  });
-  for (const [header, cid] of fresh) opts.live?.publish(cid, header);
-  for (const [header, cid] of fresh) opts.kept?.(header, cid);
+  }, nowInt);
+
+  const active: [Header, Cid][] = [];
+  for (const [header, cid] of fresh) {
+    if (isHeldBack(header.at, nowInt)) storage.deferRelease(cid, opts.live, opts.kept);
+    else active.push([header, cid]);
+  }
+  for (const [header, cid] of active) opts.live?.publish(cid, header);
+  for (const [header, cid] of active) opts.kept?.(header, cid);
   return stat;
 }

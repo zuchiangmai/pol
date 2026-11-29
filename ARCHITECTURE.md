@@ -84,7 +84,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | Row / package | Key | Role |
 |---|---|---|
 | `@pol/host/http` | `ctx.http` | HTTP router for `/.well-known/*`, peer info, request abort signals |
-| `@pol/host/records` | `ctx.records` | Per-DID SQLite (`store.sqlite`), `catalog.sqlite` (`current` winners + `heads`), `zu-recs`; durability, repair: `host/src/storage.ts` |
+| `@pol/host/records` | `ctx.records` | Per-DID SQLite (`store.sqlite`), `catalog.sqlite` (`current` + `heads`), `zu-recs`, timed hold-back release; durability: `host/src/storage.ts` |
 | `@pol/host/sync` | `ctx.sync` | Range set diff (`zu-diff`, Negentropy v1) and live push (`zu-live`) |
 | `@pol/host/blobs` | `ctx.blobs` | Content-addressed blob store (`zu-blob`, `rasl`) |
 | `@pol/host/did` | `ctx.did` | `did:zu` and `did:web` lookup, cached on disk |
@@ -93,7 +93,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/host/svc` | `ctx.svc` | Typed host service registry (`zu-svc`) |
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
-| `@pol/city-head` | — | The page's head from the city's card for search engines and link previews (`pol-head/`, zumind 0173) |
+| `@pol/city-head` | — | SSR head tags from city card (`pol-head/`, zumind 0173) |
 | `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`): off until a layer turns one on, or `switch` lets coordinators (`pol/svc`) |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)

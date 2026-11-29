@@ -69,6 +69,7 @@ import {
   INVITE_TYPE,
   type Invitation,
   isHandle,
+  isHeldBack,
   nextAt,
   normalizeHandle,
   type OfficeTerm,
@@ -202,7 +203,7 @@ export default class CitiesService extends Service {
     if (config.admit !== "open" && config.admit !== "manual") throw new CityError(`admit is open or manual, not ${config.admit}`);
     this.storage = ctx.records.storage;
     this.config = config;
-    ctx.on("records/check", (header, cid) => this.check(header, cid, Date.now()));
+    ctx.on("records/check", (header, cid) => this.check(header, cid, this.storage.now()));
     ctx.on("records/kept", (header, cid) => {
       const city = this.operated?.did;
       if (header.type === CARD_ASK_TYPE && header.to === city && header.by !== city) {
@@ -319,6 +320,7 @@ export default class CitiesService extends Service {
 
   /** The card of the city this host operates: the pol/city record its path refers to now. */
   card(): CardBody | undefined {
+    this.storage.releaseHeldBack();
     const city = this.operated?.did;
     const store = city === undefined ? undefined : this.storage.existing(city);
     if (!store) return undefined;
@@ -326,7 +328,9 @@ export default class CitiesService extends Service {
     // whether the city is closed for every record it is handed.
     const stamp = this.storage.catalog.version(store.did, CITY_CARD_TYPE);
     if (this.cardKept?.stamp === stamp) return this.cardKept.card;
-    const { refersTo } = resolvePath(store.atPath(CITY_CARD_TYPE, CITY_CARD_KEY), this.storage.lookup);
+    const nowInt = Math.trunc(this.storage.now());
+    const active = store.atPath(CITY_CARD_TYPE, CITY_CARD_KEY).filter((r) => !isHeldBack(r.header.at, nowInt));
+    const { refersTo } = resolvePath(active, (id) => this.storage.activeLookup(id, nowInt));
     const card = cardOf((refersTo && bodyOf(store, refersTo.header)) ?? undefined);
     this.cardKept = { stamp, card };
     return card;
@@ -449,8 +453,11 @@ export default class CitiesService extends Service {
     const did = this.ctx.get("did");
     if (type === ROLE_TYPE || type === INVITE_TYPE) throw new CityError(`${type} records are signed through the chain`);
     if (!operated || !did || this.closed) return "busy";
+    this.storage.releaseHeldBack();
+    const nowInt = Math.trunc(this.storage.now());
     const held = this.storage.existing(operated.did)?.atPath(type, key) ?? [];
-    const { current } = resolvePath(held, this.storage.lookup);
+    const active = held.filter((r) => !isHeldBack(r.header.at, nowInt));
+    const { current } = resolvePath(active, (id) => this.storage.activeLookup(id, nowInt));
     const prev = sortPrev(current.map((r) => r.cid));
     const last = held.reduce((m, r) => Math.max(m, Number(r.header.at)), Number.NEGATIVE_INFINITY);
     const signed = await signRecord(
@@ -460,7 +467,7 @@ export default class CitiesService extends Service {
         type,
         key,
         at: nextAt(
-          Date.now(),
+          nowInt,
           current.map((r) => r.header.at),
           Number.isFinite(last) ? last : undefined,
         ),
@@ -470,7 +477,12 @@ export default class CitiesService extends Service {
       operated.signer,
     );
     const stat = await deliver(
-      { storage: this.storage, keys: did.resolver, live: this.ctx.records.live, check: (h, c) => this.check(h, c, Date.now()) },
+      {
+        storage: this.storage,
+        keys: did.resolver,
+        live: this.ctx.records.live,
+        check: (h, c) => this.check(h, c, this.storage.now()),
+      },
       { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
     );
     return stat[recordCid(signed).toString()] ?? "bad";
@@ -542,7 +554,7 @@ export default class CitiesService extends Service {
       const prev = latest ? [latest, ...acts.filter((c) => !c.equals(latest))] : [...acts];
       // After the records it follows (specs/record.md "Time"): a join may be signed in this very millisecond, or by a clock ahead of the host's.
       const at = nextAt(
-        Date.now(),
+        Math.trunc(this.storage.now()),
         prev.flatMap((c) => this.storage.atOf(c) ?? []),
       );
       const signed = await signRecord(
@@ -555,7 +567,7 @@ export default class CitiesService extends Service {
           keys: did.resolver,
           // The city's own record is announced like anyone's, so that a device waiting for it hears of it (zu-live).
           live: this.ctx.records.live,
-          check: (h, c) => this.check(h, c, Date.now()),
+          check: (h, c) => this.check(h, c, this.storage.now()),
         },
         { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
       );
@@ -636,7 +648,7 @@ export default class CitiesService extends Service {
   }
 
   /** The host's decision on a record about to be kept (specs/city.md "The Chain"); undefined keeps it. */
-  check(header: Header, cid: Cid, now: number): Stat | undefined {
+  check(header: Header, cid: Cid, now = this.storage.now()): Stat | undefined {
     const city = this.operated?.did;
     // A closed city keeps what it holds and takes nothing new written to it (zumind 0184), but what the city signs
     // itself and a coordinator's word for its card, which may open it again (takeCard). Delivered again is held already.
@@ -659,6 +671,7 @@ export default class CitiesService extends Service {
   }
 
   private governed(city: string): Governed {
+    this.storage.releaseHeldBack();
     const catalog = this.storage.catalog;
     let kept = this.kept.get(city);
     if (!kept) {
@@ -680,9 +693,10 @@ export default class CitiesService extends Service {
   }
 
   private catchUp(city: string, kept: Kept): void {
+    const nowInt = Math.trunc(this.storage.now());
     const catalog = this.storage.catalog;
     const filter = { to: city, type: ROLE_TYPE };
-    const more = catalog.items(filter).length - kept.counted;
+    const more = catalog.activeCount(filter, nowInt) - kept.counted;
     if (more < 0) {
       this.readAgain(city, kept);
       return;
@@ -693,11 +707,11 @@ export default class CitiesService extends Service {
       if (!kept.bodiless.has(id)) records.push(record);
     }
     if (more > 0) {
-      const rows = catalog.recent(filter, more);
+      const rows = catalog.recent(filter, more, undefined, nowInt);
       for (const row of rows) {
         const cid = Cid.fromBytes(row.cid);
         const header = decodeHeader(row.header);
-        if (typeof header === "string" || header.at < 0 || kept.governance.has(cid.toString())) {
+        if (typeof header === "string" || header.at < 0 || isHeldBack(header.at, nowInt) || kept.governance.has(cid.toString())) {
           this.readAgain(city, kept);
           return;
         }
@@ -709,10 +723,14 @@ export default class CitiesService extends Service {
   }
 
   private readAgain(city: string, kept: Kept): void {
+    const nowInt = Math.trunc(this.storage.now());
     const records: GovernanceRecord[] = [];
     kept.bodiless.clear();
     for (const store of this.storage.holders({ type: ROLE_TYPE, to: city })) {
-      for (const { cid, header } of store.select({ type: ROLE_TYPE, to: city })) records.push(this.governing(store.did, cid, header, kept));
+      for (const { cid, header } of store.select({ type: ROLE_TYPE, to: city })) {
+        if (isHeldBack(header.at, nowInt)) continue;
+        records.push(this.governing(store.did, cid, header, kept));
+      }
     }
     kept.counted = records.filter((r) => r.header.at >= 0).length;
     kept.governance.hold(records);
@@ -746,13 +764,17 @@ export default class CitiesService extends Service {
   }
 
   private readInvitations(city: string): Invitation[] {
+    const nowInt = Math.trunc(this.storage.now());
+    const lookup = (id: string) => this.storage.activeLookup(id, nowInt);
     const found: Invitation[] = [];
     for (const store of this.storage.holders({ type: INVITE_TYPE, to: city })) {
       for (const { cid, header } of store.select({
         type: INVITE_TYPE,
         to: city,
       })) {
-        const { refersTo } = resolvePath(store.atPath(header.type, header.key), this.storage.lookup);
+        if (isHeldBack(header.at, nowInt)) continue;
+        const activeAtPath = store.atPath(header.type, header.key).filter((r) => !isHeldBack(r.header.at, nowInt));
+        const { refersTo } = resolvePath(activeAtPath, lookup);
         if (!refersTo?.cid.equals(cid)) continue;
         const body = bodyOf(store, header);
         const hash = body && parseInviteBody(body);

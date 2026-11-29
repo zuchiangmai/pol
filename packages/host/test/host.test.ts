@@ -11,6 +11,7 @@ import {
   encode,
   fromHex,
   type Header,
+  HOLD_BACK_MS,
   operationCid,
   type RecordInput,
   randomRotationSecret,
@@ -23,7 +24,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHandler, deliver, type HostOptions, LiveBus, listen, personDir, query, Storage, staticKeys } from "../src/index.ts";
+import { createHandler, deliver, diffSet, type HostOptions, LiveBus, listen, personDir, query, Storage, staticKeys } from "../src/index.ts";
 
 // RFC 8032 test keys: public, never for real data.
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
@@ -181,6 +182,140 @@ describe("delivering", () => {
     expect(storage.dids()).toEqual([ALICE, BOB].sort());
     expect(existsSync(join(personDir(root, ALICE), "store.sqlite"))).toBe(true);
     expect(personDir(root, ALICE)).toMatch(/actors\/[0-9a-f]{2}\/did:zu:ewvi7nxzyoun6zhxrhs64oiz$/);
+  });
+
+  test("holds back 5 future-dated records from queries, LiveBus, and kept until exact at - HOLD_BACK_MS, including across reopen", async () => {
+    let now = T;
+    storage.close();
+    storage = new Storage(root, { now: () => now });
+
+    const live = new LiveBus();
+    const published: string[] = [];
+    const keptIds: string[] = [];
+    const unsub = live.listen({ to: CITY }, (news) => published.push(news.cid.toString()));
+    opts = {
+      storage,
+      keys: staticKeys({ [ALICE]: [alice.pub], [BOB]: [bob.pub] }),
+      live,
+      kept: (_header, cid) => keptIds.push(cid.toString()),
+    };
+
+    const present = await make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "p0", at: now }, { title: "now" });
+    const futureAt = now + 10 * 60_000;
+    const future = await Promise.all([
+      make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "f0", at: futureAt }, { i: 0 }),
+      make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "f1", at: futureAt + 1 }, { i: 1 }),
+      make(bob, { by: BOB, to: CITY, type: "ev/event", key: "f2", at: futureAt + 2 }, { i: 2 }),
+      make(bob, { by: BOB, to: CITY, type: "ev/event", key: "f3", at: futureAt + 3 }, { i: 3 }),
+      make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "p0", at: futureAt + 4, prev: [recordCid(present.header)] }, null),
+    ]);
+
+    const stat = await send([present, ...future]);
+    expect(stat).toEqual(Object.fromEntries([present, ...future].map((m) => [m.id, "ok"])));
+
+    expect(diffSet(storage, { to: CITY, type: "ev/event" }).size).toBe(6);
+    expect(storage.catalog.items({ to: CITY, type: "ev/event" })).toHaveLength(6);
+    for (const m of [present, ...future]) {
+      expect(storage.block(recordCid(m.header))).toEqual(encode(m.header));
+      if (m.body) expect(storage.block(bodyCid(m.body))).toEqual(encode(m.body));
+    }
+
+    expect(ids(query(storage, { to: CITY, type: "ev/event", n: 2 }))).toEqual([present.id]);
+    expect(query(storage, { to: CITY, type: "ev/event" }).blocks).toEqual({
+      [bodyCid(present.body as ValueMap).toString()]: present.body,
+    });
+    expect(ids(query(storage, { to: CITY, type: "ev/event", all: true, n: 2 }))).toEqual([present.id]);
+
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(published).toEqual([present.id]);
+    expect(keptIds).toEqual([present.id]);
+
+    now = futureAt - HOLD_BACK_MS - 1;
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }))).toEqual([present.id]);
+    expect(ids(query(storage, { to: CITY, type: "ev/event", all: true }))).toEqual([present.id]);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(published).toEqual([present.id]);
+    expect(keptIds).toEqual([present.id]);
+
+    now = futureAt - HOLD_BACK_MS;
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }))).toEqual([(future[0] as Made).id, present.id]);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(published).toEqual([present.id, (future[0] as Made).id]);
+    expect(keptIds).toEqual([present.id, (future[0] as Made).id]);
+
+    storage.close();
+    storage = new Storage(root, { now: () => now });
+    createHandler({
+      storage,
+      keys: staticKeys({ [ALICE]: [alice.pub], [BOB]: [bob.pub] }),
+      live,
+      kept: (_header, cid) => keptIds.push(cid.toString()),
+    });
+
+    now = futureAt + 4 - HOLD_BACK_MS - 1;
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }))).toEqual([
+      (future[3] as Made).id,
+      (future[2] as Made).id,
+      (future[1] as Made).id,
+      (future[0] as Made).id,
+      present.id,
+    ]);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(published).toEqual([present.id, (future[0] as Made).id, (future[1] as Made).id, (future[2] as Made).id, (future[3] as Made).id]);
+    expect(keptIds).toEqual([present.id, (future[0] as Made).id, (future[1] as Made).id, (future[2] as Made).id, (future[3] as Made).id]);
+
+    now = futureAt + 4 - HOLD_BACK_MS;
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }))).toEqual([
+      (future[3] as Made).id,
+      (future[2] as Made).id,
+      (future[1] as Made).id,
+      (future[0] as Made).id,
+    ]);
+    expect(storage.existing(ALICE)?.hasBody(bodyCid(present.body as ValueMap))).toBe(false);
+    expect(ids(query(storage, { to: CITY, type: "ev/event", all: true }))).toEqual([
+      (future[4] as Made).id,
+      (future[3] as Made).id,
+      (future[2] as Made).id,
+      (future[1] as Made).id,
+      (future[0] as Made).id,
+      present.id,
+    ]);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(published).toEqual([present.id, ...future.map((m) => m.id)]);
+    expect(keptIds).toEqual([present.id, ...future.map((m) => m.id)]);
+    unsub();
+  });
+
+  test("background Storage alarm automatically releases due records onto onReleased and LiveBus with zero query calls", async () => {
+    const live = new LiveBus();
+    const liveIds: string[] = [];
+    const releasedIds: string[] = [];
+    const keptIds: string[] = [];
+    const unsubLive = live.listen({ to: CITY }, (news) => liveIds.push(news.cid.toString()));
+    const unsubReleased = storage.onReleased((_header, cid) => releasedIds.push(cid.toString()));
+    opts.live = live;
+    opts.kept = (_header, cid) => keptIds.push(cid.toString());
+
+    const futureAt = Date.now() + HOLD_BACK_MS + 40;
+    const ev = await make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "timer", at: futureAt }, { title: "timed" });
+    expect(await send([ev])).toEqual({ [ev.id]: "ok" });
+
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(releasedIds).toEqual([]);
+    expect(liveIds).toEqual([]);
+    expect(keptIds).toEqual([]);
+
+    const deadline = Date.now() + 1_000;
+    while (liveIds.length === 0 && Date.now() < deadline) {
+      await new Promise<void>((r) => setTimeout(r, 10));
+    }
+
+    expect(releasedIds).toEqual([ev.id]);
+    expect(liveIds).toEqual([ev.id]);
+    expect(keptIds).toEqual([ev.id]);
+    expect(ids(query(storage, { to: CITY, type: "ev/event" }))).toEqual([ev.id]);
+    unsubReleased();
+    unsubLive();
   });
 });
 

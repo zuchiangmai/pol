@@ -52,10 +52,12 @@ export default class RecordsService extends Service {
   readonly storage: Storage;
   readonly live = new LiveBus();
   private readonly home: Context;
+  private readonly emitKept: (header: Header, cid: Cid) => void;
 
   constructor(ctx: Context, config: RecordsConfig) {
     super(ctx, "records");
     this.home = ctx;
+    this.emitKept = (header, cid) => ctx.emit("records/kept", header, cid);
     const root = resolve(config.data);
     mkdirSync(root, { recursive: true });
     const log = ctx.logger("records");
@@ -66,14 +68,23 @@ export default class RecordsService extends Service {
       log: (line) => log.info(line),
     });
     this.storage = storage;
-    ctx.effect(() => () => storage.close(), "record storage");
+    const unbindLive = storage.bindLive(this.live);
+    const unbindKept = storage.onReleased(this.emitKept);
+    ctx.effect(
+      () => () => {
+        unbindLive();
+        unbindKept();
+        storage.close();
+      },
+      "record storage",
+    );
     mountEndpoints(ctx, [recs], {
       storage,
       keys: ctx.did.resolver,
       live: this.live,
       dev: ctx.did.dev,
       check: (header, cid) => ctx.bail("records/check", header, cid),
-      kept: (header, cid) => ctx.emit("records/kept", header, cid),
+      kept: this.emitKept,
     });
     log.info("data in %s", root);
   }
@@ -121,7 +132,7 @@ export default class RecordsService extends Service {
       live: this.live,
       ...(ctx.did.dev ? { dev: true } : {}),
       check: (header, cid) => ctx.bail("records/check", header, cid),
-      kept: (header, cid) => ctx.emit("records/kept", header, cid),
+      kept: this.emitKept,
       ...extra,
     };
   }
