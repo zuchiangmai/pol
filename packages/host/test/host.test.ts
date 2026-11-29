@@ -24,7 +24,19 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHandler, deliver, diffSet, type HostOptions, LiveBus, listen, personDir, query, Storage, staticKeys } from "../src/index.ts";
+import {
+  createHandler,
+  deliver,
+  diffSet,
+  HOST_DB_FILE,
+  type HostOptions,
+  LiveBus,
+  listen,
+  personDir,
+  query,
+  Storage,
+  staticKeys,
+} from "../src/index.ts";
 
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
@@ -174,11 +186,12 @@ describe("delivering", () => {
     expect(await send([reply])).toEqual({ [reply.id]: "bad" });
   });
 
-  test("each person's records are in actors/<prefix>/<did>/store.sqlite", async () => {
+  test("all people's records live in unified host.sqlite without per-actor store.sqlite files", async () => {
     await send([await make(alice, { by: ALICE, type: "ev/event", key: "k1", at: T }, { n: 1 })]);
     await send([await make(bob, { by: BOB, type: "ev/event", key: "k1", at: T }, { n: 1 })]);
     expect(storage.dids()).toEqual([ALICE, BOB].sort());
-    expect(existsSync(join(personDir(root, ALICE), "store.sqlite"))).toBe(true);
+    expect(existsSync(join(root, HOST_DB_FILE))).toBe(true);
+    expect(existsSync(join(personDir(root, ALICE), "store.sqlite"))).toBe(false);
     expect(personDir(root, ALICE)).toMatch(/actors\/[0-9a-f]{2}\/did:zu:ewvi7nxzyoun6zhxrhs64oiz$/);
   });
 

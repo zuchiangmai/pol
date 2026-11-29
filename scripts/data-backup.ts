@@ -71,7 +71,7 @@ function kindOf(path: string): "database" | "file" | "skipped" {
  * read again whole.
  */
 export function catalogFirst(paths: readonly string[]): string[] {
-  const rank = (path: string): number => (path === "catalog.sqlite" ? 0 : 1);
+  const rank = (path: string): number => (path === "host.sqlite" || path === "catalog.sqlite" ? 0 : 1);
   return [...paths].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 

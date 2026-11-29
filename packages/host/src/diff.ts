@@ -1,4 +1,4 @@
-import { Negentropy, NegentropyError, type NegentropyItem, NegentropyStorage, type NegentropyView } from "@pol/zu";
+import { Negentropy, NegentropyError, NegentropyStorage, type NegentropyView } from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import { parseQuery } from "./query.ts";
@@ -44,10 +44,7 @@ export function parseDiffFilter(params: URLSearchParams): Filter {
  * removed and those held back because their `at` is ahead of its clock (specs/sync.md "The Set").
  */
 export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
-  if (filter.by === undefined) return NegentropyStorage.of(storage.catalog.items(filter));
-  const items: NegentropyItem[] = [];
-  for (const item of storage.existing(filter.by)?.items(filter) ?? []) items.push(item);
-  return NegentropyStorage.of(items);
+  return NegentropyStorage.of(storage.catalog.items(filter));
 }
 
 export const diff: Endpoint<Pick<HandlerOptions, "storage" | "maxRequestBytes" | "diffFrameSizeLimit" | "diffSets">> = {

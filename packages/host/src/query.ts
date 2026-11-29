@@ -1,14 +1,17 @@
 import { Cid, decode, decodeHeader, type Header, isDid, isKey, isType, type ValueMap } from "@pol/zu";
+import type { CatalogRow } from "./catalog.ts";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
+/** Parsed `zu-recs` query parameters. */
 export interface Query extends Filter {
   n?: number;
   from?: string;
   all?: boolean;
 }
 
+/** Decoded `zu-recs` page response (`recs`, optional inline `blocks`, optional `next` cursor). */
 export interface Answer extends ValueMap {
   recs: Header[];
 }
@@ -23,6 +26,7 @@ function int(name: string, text: string): bigint {
   return n;
 }
 
+/** Parses and validates URL query parameters for `GET /.well-known/zu-recs`. */
 export function parseQuery(params: URLSearchParams): Query {
   const q: Query = {};
   const one = (name: string): string | undefined => {
@@ -76,38 +80,41 @@ function parseCursor(from: string): { at: bigint; cid: Cid } {
   }
 }
 
+/** Options bounding `query()` page size. */
 export interface QueryOptions {
   /** The most records in one answer. Default 100. */
   maxN?: number;
 }
 
-function blocksOf(storage: Storage, page: Header[]): ValueMap {
-  const blocks: ValueMap = {};
-  for (const h of page) {
-    if (h.body === null) continue;
-    const bytes = storage.existing(h.by)?.getBody(h.body);
-    if (bytes) blocks[h.body.toString()] = decode(bytes);
-  }
-  return blocks;
-}
-
 function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   const from = q.from === undefined ? undefined : parseCursor(q.from);
   const cursor = from && { at: from.at, cid: from.cid.bytes };
-  const rows = q.all ? storage.catalog.recent(q, limit + 1, cursor, storage.now()) : storage.catalog.recentCurrent(q, limit + 1, cursor);
-  const page = rows.slice(0, limit).map((r) => {
+  const rows: CatalogRow[] = q.all
+    ? storage.catalog.recent(q, limit + 1, cursor, storage.now())
+    : storage.catalog.recentCurrent(q, limit + 1, cursor);
+  const page: Header[] = [];
+  const blocks: ValueMap = {};
+  let hasBlocks = false;
+  for (const r of rows.slice(0, limit)) {
     const h = decodeHeader(r.header);
     if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
-    return h;
-  });
+    page.push(h);
+    if (h.body !== null && r.body !== null) {
+      const id = h.body.toString();
+      if (!(id in blocks)) {
+        blocks[id] = decode(r.body);
+        hasBlocks = true;
+      }
+    }
+  }
   const answer: Answer = { recs: page };
-  const blocks = blocksOf(storage, page);
-  if (Object.keys(blocks).length > 0) answer.blocks = blocks;
+  if (hasBlocks) answer.blocks = blocks;
   const last = rows[limit - 1];
   if (rows.length > limit && last) answer.next = `${last.at}.${Cid.fromBytes(last.cid)}`;
   return answer;
 }
 
+/** Answers `q` from `host.sqlite` in a single `LEFT JOIN bodies` range scan, opening zero extra SQLite files. */
 export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answer {
   if (q.by === undefined && q.type === undefined) throw new BadRequest("give by or type");
   storage.releaseHeldBack();

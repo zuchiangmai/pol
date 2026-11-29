@@ -83,9 +83,14 @@ export default class RecordsService extends Service {
     log.info("data in %s", root);
   }
 
-  /** Where one person's SQLite files live under this host's data folder. */
+  /** Legacy actor directory path under this host's data folder. */
   personDir(did: string): string {
     return personDir(this.storage.root, did);
+  }
+
+  /** Exact bytes of headers and owned bodies kept for `did` in `host.sqlite`. */
+  recordBytes(did: string): number {
+    return this.storage.recordBytes(did);
   }
 
   /** Opens a blob held under this host's data folder by CID, or undefined when absent. */

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
@@ -57,16 +57,6 @@ export interface Space {
   readonly used: number;
   readonly quota: number;
   readonly resident: boolean;
-}
-
-function sizeOf(dir: string): number {
-  if (!existsSync(dir)) return 0;
-  let total = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    total += entry.isDirectory() ? sizeOf(path) : statSync(path).size;
-  }
-  return total;
 }
 
 export function apply(ctx: Context, config: Config): void {
@@ -167,7 +157,7 @@ export function apply(ctx: Context, config: Config): void {
     const c = city();
     return c !== undefined && ctx.cities.state(c).residents.has(did);
   };
-  const used = (did: string): number => sizeOf(ctx.records.personDir(did));
+  const used = (did: string): number => ctx.records.recordBytes(did);
   const quotaOf = (did: string): number => (resident(did) ? config.quota : config.guestQuota);
 
   ctx.on("records/check", (header) => {

@@ -1,28 +1,55 @@
 import { type ChildProcess, fork } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  blobRef,
   bodyCid,
   type Cid,
   decode,
   encode,
   fromHex,
   type Header,
+  HOLD_BACK_MS,
   recordCid,
   secretKeySigner,
   signRecord,
   toHex,
+  utf8,
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { deliver, PersonStore, personDir, query, Storage, type StorageOptions, staticKeys } from "../src/index.ts";
+import { deliver, HOST_DB_FILE, PersonStore, personDir, query, referrers, Storage, type StorageOptions, staticKeys } from "../src/index.ts";
 
 const key = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const T = 1794528000000;
 const person = (i: number) => `did:zu:${String.fromCharCode(97 + (i % 26)).repeat(23)}${String.fromCharCode(97 + Math.floor(i / 26))}`;
+
+const LEGACY_ACTOR_SCHEMA = `
+  create table if not exists records (
+    cid       blob primary key,
+    type      text not null,
+    key       text not null,
+    to_did    text,
+    at        integer not null,
+    header    blob not null,
+    body_cid  blob,
+    body_gone integer not null default 0
+  ) strict;
+  create table if not exists bodies (
+    cid   blob primary key,
+    bytes blob not null
+  ) strict;
+  create table if not exists blob_refs (
+    body_cid blob not null references bodies(cid) on delete cascade,
+    blob_cid blob not null,
+    size     integer not null,
+    primary key (body_cid, blob_cid)
+  ) strict;
+  pragma user_version = 1;
+`;
 
 let roots: string[] = [];
 let open: Storage[] = [];
@@ -79,8 +106,28 @@ async function town(s: Storage): Promise<Header[]> {
   return all;
 }
 
-function catalogOf(root: string): Record<string, string[]> {
-  const db = new DatabaseSync(join(root, "catalog.sqlite"), { readOnly: true });
+function writeLegacyRecord(root: string, did: string, h: Header, body: ValueMap | null, bodyGone = false): void {
+  const dir = personDir(root, did);
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, "store.sqlite"));
+  try {
+    db.exec("pragma journal_mode = wal; pragma foreign_keys = on;");
+    db.exec(LEGACY_ACTOR_SCHEMA);
+    const cid = recordCid(h);
+    const headerBytes = encode(h);
+    db.prepare(
+      "insert into records (cid, type, key, to_did, at, header, body_cid, body_gone) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing",
+    ).run(cid.bytes, h.type, h.key, h.to ?? null, BigInt(h.at), headerBytes, h.body?.bytes ?? null, bodyGone ? 1 : 0);
+    if (body && h.body && !bodyGone) {
+      db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(h.body.bytes, encode(body));
+    }
+  } finally {
+    db.close();
+  }
+}
+
+function hostStateOf(root: string): Record<string, string[]> {
+  const db = new DatabaseSync(join(root, HOST_DB_FILE), { readOnly: true });
   try {
     const rows = (sql: string) =>
       db
@@ -93,116 +140,163 @@ function catalogOf(root: string): Record<string, string[]> {
         )
         .sort();
     return {
-      heads: rows("select cid, by_did, to_did, type, key, at, body_cid from heads"),
+      heads: rows("select cid, by_did, to_did, type, key, at, body_cid, is_gone from heads"),
+      bodies: rows("select cid, length(bytes) from bodies"),
+      owners: rows("select by_did, body_cid, size from body_owners"),
       prev: rows("select prev_cid, child_cid, by_did, type, key from prev_refs"),
       current: rows("select by_did, type, key, cid from current"),
-      blobs: rows("select blob, by_did from blob_holders"),
-      marks: rows("select by_did, n from marks"),
+      blobs: rows("select by_did, body_cid, blob_cid, size from blob_refs"),
     };
   } finally {
     db.close();
   }
 }
 
-function filledFrom(root: string): Record<string, string[]> {
+function rebuiltFromTruth(root: string): Record<string, string[]> {
   const copy = newRoot();
-  cpSync(join(root, "actors"), join(copy, "actors"), { recursive: true });
+  cpSync(join(root, HOST_DB_FILE), join(copy, HOST_DB_FILE));
+  const db = new DatabaseSync(join(copy, HOST_DB_FILE));
+  db.exec("update meta set v = 'no' where k = 'filled'");
+  db.close();
   const s = storageAt(copy);
   expect(s.catalog.fresh).toBe(true);
   s.close();
-  return catalogOf(copy);
-}
-
-function leaveOpen(root: string): void {
-  const db = new DatabaseSync(join(root, "catalog.sqlite"));
-  db.exec("update meta set v = 'open' where k = 'state'");
-  db.close();
+  return hostStateOf(copy);
 }
 
 const ids = (hs: readonly Header[]) => hs.map((h) => recordCid(h).toString()).sort();
 
-describe("start-up", () => {
-  test("a store written to while the catalog did not hear of it is taken in past its mark, and nothing else is read again", async () => {
+describe("start-up and migration", () => {
+  test("automatically migrates legacy actors/<prefix>/<did>/store.sqlite into host.sqlite once in a single transaction", async () => {
+    const root = newRoot();
+    const now = T + 1000;
+    const photoBytes = utf8("legacy-resident-photo");
+    const photo = blobRef(photoBytes, "image/png");
+
+    const ev0Body: ValueMap = { title: "legacy 0", photo };
+    const ev0 = await sign(person(0), "ev/event", "e0", T + 1, ev0Body);
+    writeLegacyRecord(root, person(0), ev0, ev0Body);
+
+    const join1Body: ValueMap = { going: true };
+    const join1 = await sign(person(1), "ev/join", "j1", T + 2, join1Body, [recordCid(ev0)]);
+    writeLegacyRecord(root, person(1), join1, join1Body);
+
+    const goneTargetBody: ValueMap = { secret: "discarded" };
+    const goneTarget = await sign(person(2), "ev/event", "del", T + 3, goneTargetBody);
+    const tombstone = await sign(person(2), "ev/event", "del", T + 4, null, [recordCid(goneTarget)]);
+    writeLegacyRecord(root, person(2), goneTarget, goneTargetBody, true);
+    writeLegacyRecord(root, person(2), tombstone, null);
+
+    const futureAt = now + HOLD_BACK_MS + 60_000;
+    const futureBody: ValueMap = { title: "future" };
+    const futureRec = await sign(person(0), "ev/event", "f0", futureAt, futureBody);
+    writeLegacyRecord(root, person(0), futureRec, futureBody);
+
+    writeFileSync(join(root, "actors", "stray.sqlite"), "ignored");
+
+    const logs: string[] = [];
+    let s = storageAt(root, { now: () => now, log: (line) => logs.push(line) });
+    expect(logs.join("\n")).toMatch(/migrated 5 records and 3 bodies from 3 legacy stores/);
+    expect(s.openCount()).toBe(1);
+    expect(s.dids()).toEqual([person(0), person(1), person(2)].sort());
+
+    const live = query(s, { to: CITY, type: "ev/*" });
+    expect(ids(live.recs)).toEqual(ids([ev0, join1]));
+    expect(live.blocks).toEqual({
+      [bodyCid(ev0Body).toString()]: ev0Body,
+      [bodyCid(join1Body).toString()]: join1Body,
+    });
+
+    const allP2 = query(s, { by: person(2), type: "ev/event", all: true });
+    expect(ids(allP2.recs)).toEqual(ids([goneTarget, tombstone]));
+    expect(allP2.blocks).toBeUndefined();
+    expect(s.existing(person(2))?.isGone(recordCid(goneTarget))).toBe(true);
+
+    expect(referrers(s, photo.ref)).toEqual([{ did: person(0), size: BigInt(photoBytes.length) }]);
+    expect(s.recordBytes(person(0))).toBe(
+      encode(ev0).byteLength + encode(ev0Body).byteLength + encode(futureRec).byteLength + encode(futureBody).byteLength,
+    );
+    expect(s.recordBytes(person(2))).toBe(encode(goneTarget).byteLength + encode(tombstone).byteLength);
+    expect(s.catalog.earliestHeldBackReleaseAt()).toBe(futureAt - HOLD_BACK_MS);
+
+    const staleBody: ValueMap = { title: "stale-actor-write" };
+    const staleRec = await sign(person(3), "ev/event", "stale", T + 5, staleBody);
+    writeLegacyRecord(root, person(3), staleRec, staleBody);
+
+    s.close();
+    const reopenLogs: string[] = [];
+    s = storageAt(root, { now: () => now, log: (line) => reopenLogs.push(line) });
+    expect(reopenLogs).toEqual([]);
+    expect(s.dids()).not.toContain(person(3));
+    expect(s.lookup(recordCid(staleRec).toString())).toBeUndefined();
+  });
+
+  test("standalone PersonStore writes directly into host.sqlite and updates current paths", async () => {
     const root = newRoot();
     let s = storageAt(root);
     const all = await town(s);
     s.close();
+
     const alone = new PersonStore(root, person(2));
     const late = await keep(alone, "ev/event", "late", T + 900, { title: "late" });
     const update = await keep(alone, "ev/event", "e2", T + 901, { title: "event 2, again" }, [recordCid(all[10] as Header)]);
     alone.close();
-    leaveOpen(root);
 
-    const lines: string[] = [];
-    s = storageAt(root, { log: (line) => lines.push(line) });
-    expect(s.catalog.clean).toBe(false);
-    expect(s.catalog.fresh).toBe(false);
-    expect(lines.join("\n")).toMatch(/compared 5 of 5 people, took in 2 records, took 0 people in again/);
+    s = storageAt(root);
+    expect(s.catalog.clean).toBe(true);
     expect(ids(query(s, { to: CITY, type: "ev/event", key: "late" }).recs)).toEqual(ids([late]));
     expect(ids(query(s, { to: CITY, type: "ev/event", key: "e2" }).recs)).toEqual(ids([update]));
     s.close();
-    expect(catalogOf(root)).toEqual(filledFrom(root));
+    expect(hostStateOf(root)).toEqual(rebuiltFromTruth(root));
   });
 
-  test("a store that lost writes the catalog holds is taken in again whole, and the path goes back to what it holds", async () => {
+  test("forget(did) and recordBytes(did) stay exact across content-addressed shared bodies and downstream paths", async () => {
     const root = newRoot();
-    let s = storageAt(root);
-    const all = await town(s);
-    const lost = await keep(s.person(person(1)), "ev/event", "e1", T + 500, { title: "event 1, lost" }, [recordCid(all[8] as Header)]);
-    expect(ids(query(s, { to: CITY, type: "ev/event", key: "e1" }).recs)).toEqual(ids([lost]));
-    s.close();
-    const db = new DatabaseSync(join(personDir(root, person(1)), "store.sqlite"));
-    db.prepare("delete from records where cid = ?").run(recordCid(lost).bytes);
-    db.close();
-    leaveOpen(root);
+    const s = storageAt(root);
+    const sharedBody: ValueMap = { going: true };
+    const uniqueBody: ValueMap = { title: "only-zero" };
 
-    const lines: string[] = [];
-    s = storageAt(root, { log: (line) => lines.push(line) });
-    expect(lines.join("\n")).toMatch(/took 1 people in again/);
-    expect(s.lookup(recordCid(lost).toString())).toBeUndefined();
-    expect(ids(query(s, { to: CITY, type: "ev/event", key: "e1" }).recs)).toEqual(ids([all[8] as Header]));
-    s.close();
-    expect(catalogOf(root)).toEqual(filledFrom(root));
+    const p0Shared = await keep(s.person(person(0)), "ev/join", "j", T + 1, sharedBody);
+    const p0Unique = await keep(s.person(person(0)), "ev/event", "u", T + 2, uniqueBody);
+    const p1Shared = await keep(s.person(person(1)), "ev/join", "j", T + 3, sharedBody);
+
+    const sharedBytes = encode(sharedBody).byteLength;
+    const uniqueBytes = encode(uniqueBody).byteLength;
+    expect(s.recordBytes(person(0))).toBe(encode(p0Shared).byteLength + encode(p0Unique).byteLength + sharedBytes + uniqueBytes);
+    expect(s.recordBytes(person(1))).toBe(encode(p1Shared).byteLength + sharedBytes);
+
+    s.forget(person(0));
+    expect(s.recordBytes(person(0))).toBe(0);
+    expect(s.dids()).toEqual([person(1)]);
+    expect(s.block(bodyCid(uniqueBody))).toBeUndefined();
+    expect(s.block(bodyCid(sharedBody))).toEqual(encode(sharedBody));
+    expect(s.recordBytes(person(1))).toBe(encode(p1Shared).byteLength + sharedBytes);
+    expect(query(s, { by: person(1), type: "ev/join" }).blocks).toEqual({
+      [bodyCid(sharedBody).toString()]: sharedBody,
+    });
+
+    s.forget(person(1));
+    expect(s.recordBytes(person(1))).toBe(0);
+    expect(s.dids()).toEqual([]);
+    expect(s.block(bodyCid(sharedBody))).toBeUndefined();
   });
 
-  test("after a clean close only stores that came or went are looked at: new ones are taken in, gone ones dropped", async () => {
-    const root = newRoot();
-    let s = storageAt(root);
-    await town(s);
-    s.close();
-    const elsewhere = newRoot();
-    const other = storageAt(elsewhere);
-    const newcomer = await keep(other.person(person(7)), "ev/event", "new", T + 700, { title: "new" });
-    other.close();
-    cpSync(personDir(elsewhere, person(7)), personDir(root, person(7)), { recursive: true });
-    rmSync(personDir(root, person(3)), { recursive: true });
-
-    const lines: string[] = [];
-    s = storageAt(root, { log: (line) => lines.push(line) });
-    expect(s.catalog.clean).toBe(true);
-    expect(lines.join("\n")).toMatch(/compared 1 of 5 people, took in 1 records, took 0 people in again, dropped 1 gone/);
-    expect(s.lookup(recordCid(newcomer).toString())).toBeDefined();
-    expect(s.holders({ to: CITY }).map((x) => x.did)).not.toContain(person(3));
-    s.close();
-    expect(catalogOf(root)).toEqual(filledFrom(root));
-  });
-
-  test("a catalog of an older layout, or whose fill did not finish, is filled from every store", async () => {
+  test("an older or unfilled derived layout rebuilds prev_refs, current, and held_back_paths from heads", async () => {
     const root = newRoot();
     let s = storageAt(root);
     await town(s);
     s.close();
-    const before = catalogOf(root);
-    const db = new DatabaseSync(join(root, "catalog.sqlite"));
+    const before = hostStateOf(root);
+    const db = new DatabaseSync(join(root, HOST_DB_FILE));
     db.exec("update meta set v = 'no' where k = 'filled'");
     db.close();
     s = storageAt(root);
     expect(s.catalog.fresh).toBe(true);
     s.close();
-    expect(catalogOf(root)).toEqual(before);
+    expect(hostStateOf(root)).toEqual(before);
   });
 
-  test("a host killed while it writes leaves stores the next start brings the catalog up to", async () => {
+  test("a host killed with SIGKILL mid-write recovers atomically with zero torn cross-resident batches", async () => {
     const root = newRoot();
     const child: ChildProcess = fork(join(import.meta.dirname, "storage-writer.ts"), [root], {
       stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -218,9 +312,11 @@ describe("start-up", () => {
 
     const s = storageAt(root);
     expect(s.catalog.clean).toBe(false);
-    expect(query(s, { to: CITY, type: "ev/*", all: true, n: 1000 }).recs.length).toBeGreaterThan(0);
+    const allRecs = query(s, { to: CITY, type: "ev/*", all: true, n: 10_000 }).recs;
+    expect(allRecs.length).toBeGreaterThan(0);
+    expect(allRecs.length % 4).toBe(0);
     s.close();
-    expect(catalogOf(root)).toEqual(filledFrom(root));
+    expect(hostStateOf(root)).toEqual(rebuiltFromTruth(root));
   }, 60_000);
 });
 
@@ -249,6 +345,7 @@ describe("writes", () => {
     await expect(deliver(thrower, decode(encode({ recs, blocks })))).rejects.toThrow("a plugin failed");
     expect(query(s, { to: CITY, type: "ev/event", all: true }).recs).toEqual([]);
     expect(s.existing(person(0))?.select({})).toEqual([]);
+    expect(s.recordBytes(person(0))).toBe(0);
     expect(s.catalog.version(CITY, "ev/event")).toBeGreaterThan(before);
 
     const stat = await deliver({ storage: s, keys }, decode(encode({ recs, blocks })));
@@ -304,21 +401,27 @@ describe("writes", () => {
   });
 });
 
-describe("open stores", () => {
-  test("at most maxOpenStores databases are open; a closed one opens again when used", async () => {
+describe("single-DB file descriptor invariance", () => {
+  test("writing and querying across 50 people keeps exactly 1 SQLite database open", async () => {
     const root = newRoot();
     const fds = () => readdirSync("/dev/fd").length;
-    const s = storageAt(root, { maxOpenStores: 3 });
     const before = fds();
+    const s = storageAt(root, { maxOpenStores: 3 });
     const held: Header[] = [];
-    for (let p = 0; p < 12; p++) held.push(await keep(s.person(person(p)), "ev/event", "e", T + p, { p }));
-    expect(s.openCount()).toBeLessThanOrEqual(3);
-    expect(fds() - before).toBeLessThanOrEqual(3 * 3 + 2);
-    for (let p = 0; p < 12; p++) expect(s.existing(person(p))?.get(recordCid(held[p] as Header))).toBeDefined();
-    expect(s.openCount()).toBeLessThanOrEqual(3);
+    for (let p = 0; p < 50; p++) held.push(await keep(s.person(person(p)), "ev/event", "e", T + p, { p }));
+    expect(s.openCount()).toBe(1);
+    expect(fds() - before).toBeLessThanOrEqual(4);
+    const sqliteFiles = readdirSync(root, { recursive: true }).filter((f) => String(f).endsWith(".sqlite"));
+    expect(sqliteFiles).toEqual([HOST_DB_FILE]);
+    const page = query(s, { to: CITY, type: "ev/event", n: 50 });
+    expect(page.recs).toHaveLength(50);
+    expect(Object.keys(page.blocks ?? {})).toHaveLength(50);
+    expect(fds() - before).toBeLessThanOrEqual(4);
+    for (let p = 0; p < 50; p++) expect(s.existing(person(p))?.get(recordCid(held[p] as Header))).toBeDefined();
+    expect(s.openCount()).toBe(1);
   });
 
-  test("a store with an iteration or a transaction open is not closed under it", async () => {
+  test("an open keptAfter iteration reads a consistent snapshot across interleaved writes", async () => {
     const root = newRoot();
     const s = storageAt(root, { maxOpenStores: 1 });
     const a = s.person(person(0));
@@ -334,6 +437,33 @@ describe("open stores", () => {
     });
     for (const h of headers) expect(s.lookup(recordCid(h).toString())).toBeDefined();
     s.close();
-    expect(catalogOf(root)).toEqual(filledFrom(root));
+    expect(hostStateOf(root)).toEqual(rebuiltFromTruth(root));
+  });
+
+  test("100-row cross-resident query joins bodies inside host.sqlite without opening extra files or leaking unowned bodies", async () => {
+    const root = newRoot();
+    const s = storageAt(root);
+    const sharedBody: ValueMap = { rsvp: "yes" };
+    for (let p = 0; p < 100; p++) {
+      const store = s.person(person(p));
+      if (p < 50) {
+        await keep(store, "ev/join", "j", T + p, sharedBody);
+      } else if (p < 95) {
+        await keep(store, "ev/join", "j", T + p, { p });
+      } else {
+        const wanted = await sign(person(p), "ev/join", "j", T + p, sharedBody);
+        store.put(recordCid(wanted), encode(wanted), wanted);
+      }
+    }
+    const page = query(s, { to: CITY, type: "ev/join", n: 100 });
+    expect(page.recs).toHaveLength(100);
+    const blocks = (page.blocks ?? {}) as ValueMap;
+    expect(Object.keys(blocks)).toHaveLength(46);
+    expect(blocks[bodyCid(sharedBody).toString()]).toEqual(sharedBody);
+
+    const unownedOnly = query(s, { by: person(99), type: "ev/join" });
+    expect(unownedOnly.recs).toHaveLength(1);
+    expect(unownedOnly.blocks).toBeUndefined();
+    expect(s.openCount()).toBe(1);
   });
 });
