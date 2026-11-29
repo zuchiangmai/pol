@@ -34,6 +34,7 @@ import {
   isDid,
   isValueMap,
   KEYCHAIN_KEY,
+  mergeVaultKeyring,
   openAgeBlob,
   RAW,
   ResolveError,
@@ -591,6 +592,14 @@ export class PodService extends Service implements AppFacing, AppPod {
     }
   }
 
+  private async activeAccountPubs(who: string): Promise<ReadonlySet<string> | undefined> {
+    const hooked = this.home.bail("pod/current-keys", who);
+    if (hooked !== undefined) return new Set(hooked);
+    const { resolver } = this.checker();
+    const doc = await resolver.identity(who, { check: true }).catch(() => resolver.identity(who).catch(() => undefined));
+    return doc ? new Set(doc.keys) : undefined;
+  }
+
   private async settleKeychain(): Promise<void> {
     if (this.s.stopped) return;
     const keys = this.home.get("keys");
@@ -599,6 +608,8 @@ export class PodService extends Service implements AppFacing, AppPod {
     if (!keys || !store || !who) return;
     const allHeld = await store.localQuery({ by: who, type: SEALED_TYPE, key: KEYCHAIN_KEY, all: true });
     if (allHeld.length === 0) return;
+    const activePubs = await this.activeAccountPubs(who);
+    const selfPub = keys.pub();
     const byCid = new Map<string, Header>();
     const valid = [];
     const heldByCid = new Map<string, (typeof allHeld)[number]>();
@@ -617,6 +628,8 @@ export class PodService extends Service implements AppFacing, AppPod {
       return kvB !== kvA ? kvB - kvA : Number(BigInt(b.header.at) - BigInt(a.header.at));
     });
     for (const tip of frontier) {
+      const signerAuthorized = activePubs ? activePubs.has(tip.header.pub) : tip.header.pub === selfPub;
+      if (!signerAuthorized) continue;
       const held = heldByCid.get(tip.cid.toString());
       const cipher = held?.body?.age;
       if (!(cipher instanceof Uint8Array)) continue;
@@ -625,10 +638,9 @@ export class PodService extends Service implements AppFacing, AppPod {
       if (currentRing && currentRing.currentKv >= tipKv) continue;
       const opened = await keys.openKeychain(cipher);
       if (!opened) continue;
-      const latestRing = keys.vaultKeyring();
-      if (!latestRing || opened.currentKv > latestRing.currentKv) {
-        keys.adoptKeyring(opened);
-      }
+      const merged = mergeVaultKeyring(keys.vaultKeyring(), opened);
+      if (!merged) continue;
+      keys.adoptKeyring(merged);
       break;
     }
   }
@@ -660,6 +672,8 @@ export class PodService extends Service implements AppFacing, AppPod {
     const recipients = [...sortedPubs.map((pub) => zuPubToAgeRecipient(pub)), ...(ring.recoveryRecipient ? [ring.recoveryRecipient] : [])];
     if (recipients.length === 0) return ring;
 
+    const selfPub = keys.pub();
+    const selfEnrolled = selfPub !== undefined && sortedPubs.includes(selfPub);
     const [currentTip] = await store.localQuery({ by: who, type: SEALED_TYPE, key: KEYCHAIN_KEY });
     if (
       currentTip?.body &&
@@ -670,6 +684,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       (currentTip.body.recovery ?? undefined) === ring.recoveryRecipient &&
       currentTip.body.age instanceof Uint8Array
     ) {
+      if (selfEnrolled) keys.clearRecoveryAge();
       return ring;
     }
 
@@ -686,6 +701,7 @@ export class PodService extends Service implements AppFacing, AppPod {
         age,
       },
     });
+    if (selfEnrolled) keys.clearRecoveryAge();
     return ring;
   }
 

@@ -1,5 +1,5 @@
 import { asksToCarry, base64urlEncode, type Cid, type Header, isDid, isType } from "@pol/zu";
-import { gatePrivateRead } from "./auth.ts";
+import { gatePrivateStream, isPrivateType } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
 import { CORS, type Endpoint, type HandlerOptions } from "./respond.ts";
 import type { Storage } from "./storage.ts";
@@ -142,8 +142,8 @@ export const live: Endpoint<
     const bus = opts.live;
     if (!bus) throw new BadRequest("this host does not offer zu-live");
     const rawFilter = parseLiveFilter(new URL(req.url).searchParams);
-    const includePrivate = await gatePrivateRead(req, rawFilter, opts);
-    const filter: LiveFilter = includePrivate ? { ...rawFilter, includePrivate: true } : rawFilter;
+    const gated = await gatePrivateStream(req, rawFilter, opts);
+    const filter: LiveFilter = gated.includePrivate ? { ...rawFilter, includePrivate: true } : rawFilter;
     const storage = asksToCarry(req.headers.get("accept")) ? opts.storage : undefined;
     const most = opts.liveCarryBytes ?? 4096;
     const encoder = new TextEncoder();
@@ -157,7 +157,23 @@ export const live: Endpoint<
             stop();
           }
         };
-        const unlisten = bus.listen(filter, (news) => send(`data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`));
+        const unlisten = bus.listen(filter, (news) => {
+          const line = `data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`;
+          if (isPrivateType(news.header.type)) {
+            if (!opts.keys || !gated.pub) {
+              stop();
+              return;
+            }
+            void Promise.resolve(opts.keys.isCurrentKey(news.header.by, gated.pub))
+              .then((ok) => {
+                if (ok) send(line);
+                else stop();
+              })
+              .catch(() => stop());
+            return;
+          }
+          send(line);
+        });
         const beat = setInterval(() => send(":\n\n"), opts.liveHeartbeatMs ?? 15_000);
         let closed = false;
         stop = () => {

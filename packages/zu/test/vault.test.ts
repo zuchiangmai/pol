@@ -159,6 +159,19 @@ describe("vault key derivation, Ed25519-to-age bridge, keyring rotation, and age
       home: CITY,
       vault,
     });
+
+    const garbageVault = keyMessage(ALICE, secret, CITY, new Uint8Array([1, 2, 3, 4]));
+    expect(readKeyMessage(garbageVault)).toBeUndefined();
+
+    const nonDidHome = keyMessage(ALICE, secret, "javascript:alert(1)", vault);
+    expect(readKeyMessage(nonDidHome)).toBeUndefined();
+
+    const maxSafeRing = {
+      currentKv: Number.MAX_SAFE_INTEGER,
+      namingSecret: vault,
+      keys: { [Number.MAX_SAFE_INTEGER]: vault },
+    };
+    expect(() => rotateVaultKeyring(maxSafeRing)).toThrow(RangeError);
   });
 
   it("property: arbitrary 1..6 Ed25519 device keys + rotations preserve namingSecret, historical kv keys, and strict recipient isolation", async () => {

@@ -331,6 +331,10 @@ export class UiIdentityService extends Service {
       void note(did, { vault });
     });
 
+    ctx.on("keys/recovery-cleared", (did) => {
+      void note(did, { recoveryAge: null });
+    });
+
     ctx.effect(
       () =>
         watchPodAccountChanges((ev) => {

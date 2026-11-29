@@ -3,7 +3,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bech32 } from "@scure/base";
 import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from "age-encryption";
-import { utf8 } from "./bytes.ts";
+import { equalBytes, utf8 } from "./bytes.ts";
 import { DecodeError, decode, encode, isValueMap, type ValueMap } from "./drisl.ts";
 import { fromMultikey } from "./ed25519.ts";
 
@@ -68,6 +68,7 @@ export function rotateVaultKeyring(ring: VaultKeyring, nextSecret?: Uint8Array):
   const secret = nextSecret ? nextSecret.slice() : globalThis.crypto.getRandomValues(new Uint8Array(32));
   if (secret.length !== 32) throw new RangeError("vault sealing key must be 32 bytes");
   const nextKv = ring.currentKv + 1;
+  if (!Number.isSafeInteger(nextKv) || nextKv < 2) throw new RangeError("vault key generation overflow");
   const nextKeys: Record<number, Uint8Array> = {};
   for (const [k, v] of Object.entries(ring.keys)) {
     nextKeys[Number(k)] = v.slice();
@@ -78,6 +79,41 @@ export function rotateVaultKeyring(ring: VaultKeyring, nextSecret?: Uint8Array):
     namingSecret: ring.namingSecret.slice(),
     keys: nextKeys,
     ...(ring.recoveryRecipient === undefined ? {} : { recoveryRecipient: ring.recoveryRecipient }),
+  };
+}
+
+/** Validates continuity (`namingSecret`, historical keys, `recoveryRecipient`) and merges a newer `VaultKeyring`. */
+export function mergeVaultKeyring(current: VaultKeyring | undefined, incoming: VaultKeyring): VaultKeyring | undefined {
+  if (!Number.isSafeInteger(incoming.currentKv) || incoming.currentKv < 1 || !(incoming.currentKv in incoming.keys)) {
+    return undefined;
+  }
+  if (!current) return incoming;
+  if (incoming.currentKv <= current.currentKv) return undefined;
+  if (!equalBytes(incoming.namingSecret, current.namingSecret)) return undefined;
+  if (
+    current.recoveryRecipient !== undefined &&
+    incoming.recoveryRecipient !== undefined &&
+    incoming.recoveryRecipient !== current.recoveryRecipient
+  ) {
+    return undefined;
+  }
+  const mergedKeys: Record<number, Uint8Array> = {};
+  for (const [k, prevSecret] of Object.entries(current.keys)) {
+    const gen = Number(k);
+    const incSecret = incoming.keys[gen];
+    if (incSecret !== undefined && !equalBytes(prevSecret, incSecret)) return undefined;
+    mergedKeys[gen] = prevSecret.slice();
+  }
+  for (const [k, incSecret] of Object.entries(incoming.keys)) {
+    const gen = Number(k);
+    if (!(gen in mergedKeys)) mergedKeys[gen] = incSecret.slice();
+  }
+  const rec = incoming.recoveryRecipient ?? current.recoveryRecipient;
+  return {
+    currentKv: incoming.currentKv,
+    namingSecret: current.namingSecret.slice(),
+    keys: mergedKeys,
+    ...(rec === undefined ? {} : { recoveryRecipient: rec }),
   };
 }
 

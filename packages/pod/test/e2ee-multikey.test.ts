@@ -8,8 +8,10 @@ import { createHandler, LiveBus, Storage } from "@pol/host";
 import { PlacesService } from "@pol/places";
 import {
   type AuditEntry,
+  bodyCid,
   createGenesis,
   createVaultKeyring,
+  decode,
   deriveRecoveryAgeIdentity,
   deriveVaultKey,
   encode,
@@ -20,11 +22,15 @@ import {
   publicKeyOf,
   randomRotationSecret,
   randomSecretKey,
+  recordCid,
   rotationKey,
+  sealVaultKeychain,
   secretKeySigner,
+  signRecord,
   toMultikey,
   updateOperation,
   utf8,
+  zuPubToAgeRecipient,
 } from "@pol/zu";
 import { identityToRecipient } from "age-encryption";
 import type { Context } from "cordis";
@@ -583,5 +589,216 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it("defends against backdated revoked-key me/box wipes on host and forged age keychain hijacks or non-monotonic downgrades", async () => {
+    const rotSecret = randomRotationSecret("p256");
+    const recoveryAgeId = deriveRecoveryAgeIdentity(ALICE, rotSecret);
+    const recoveryRecip = await identityToRecipient(recoveryAgeId);
+    const honestRoot = deriveVaultKey(ALICE, rotSecret);
+    const honestRing = createVaultKeyring(honestRoot, recoveryRecip);
+
+    const sMac = randomSecretKey();
+    const pMac = toMultikey(publicKeyOf(sMac));
+    const sStolen = randomSecretKey();
+    const pStolen = toMultikey(publicKeyOf(sStolen));
+
+    activeKeys.add(pMac);
+    activeKeys.add(pStolen);
+
+    const mac = await bootDevice({ name: "mac-defend", secret: sMac, vault: encodeVaultKeyring(honestRing) });
+    await mac.ctx.pod.syncKeychain();
+    await mac.appCtx.pod.put(NOTE_SPEC, { key: "n1", body: { title: "Protected Note" } });
+    await mac.ctx.sync.now();
+
+    const [kv1Tip] = await mac.ctx.store.localQuery({ by: ALICE, type: SEALED_TYPE, key: "keychain" });
+    expect(kv1Tip).toBeDefined();
+
+    const revokeAt = Number(kv1Tip?.header.at ?? Date.now()) + 10_000;
+    activeKeys.delete(pStolen);
+    removedKeys.set(pStolen, revokeAt);
+
+    await mac.ctx.pod.rotateVault();
+    await mac.ctx.sync.now();
+    expect(mac.ctx.keys.kv()).toBe(2);
+
+    const attackerKnownSecret = new Uint8Array(32).fill(0xee);
+    const forgedRing = {
+      currentKv: 999,
+      namingSecret: new Uint8Array(32).fill(0xaa),
+      keys: { 999: attackerKnownSecret },
+    };
+    const forgedAge = await sealVaultKeychain(forgedRing, [zuPubToAgeRecipient(pMac)]);
+    const forgedBody = {
+      v: 2,
+      kind: "keychain",
+      kv: 999,
+      pubs: [pMac],
+      age: forgedAge,
+    };
+    const forgedBodyCid = bodyCid(forgedBody);
+    const backdatedAt = revokeAt - 100;
+    const forgedHeader = await signRecord(
+      {
+        by: ALICE,
+        type: SEALED_TYPE,
+        key: "keychain",
+        at: backdatedAt,
+        prev: kv1Tip ? [kv1Tip.cid] : [],
+        body: forgedBodyCid,
+      },
+      secretKeySigner(sStolen),
+    );
+    const forgedCid = recordCid(forgedHeader).toString();
+
+    const hostDeliverRes = await handle(
+      new Request(`${ORIGIN}/.well-known/zu-recs`, {
+        method: "POST",
+        headers: { "content-type": "application/cbor" },
+        body: encode({ recs: [forgedHeader], blocks: { [forgedBodyCid.toString()]: forgedBody } }).slice(),
+      }),
+    );
+    const hostAnswer = decode(new Uint8Array(await hostDeliverRes.arrayBuffer())) as { stat: Record<string, string> };
+    expect(hostAnswer.stat[forgedCid]).not.toBe("ok");
+
+    const backdatedTombstone = await signRecord(
+      {
+        by: ALICE,
+        type: SEALED_TYPE,
+        key: "keychain",
+        at: backdatedAt + 1,
+        prev: kv1Tip ? [kv1Tip.cid] : [],
+        body: null,
+      },
+      secretKeySigner(sStolen),
+    );
+    const tombCid = recordCid(backdatedTombstone).toString();
+    const tombRes = await handle(
+      new Request(`${ORIGIN}/.well-known/zu-recs`, {
+        method: "POST",
+        headers: { "content-type": "application/cbor" },
+        body: encode({ recs: [backdatedTombstone], blocks: {} }).slice(),
+      }),
+    );
+    const tombAnswer = decode(new Uint8Array(await tombRes.arrayBuffer())) as { stat: Record<string, string> };
+    expect(tombAnswer.stat[tombCid]).not.toBe("ok");
+
+    await mac.ctx.store.acceptAll([{ header: forgedHeader, body: forgedBody }]);
+    await mac.ctx.pod.syncKeychain({ pulled: true });
+    expect(mac.ctx.keys.kv()).toBe(2);
+    expect(mac.ctx.keys.keyring()?.namingSecret).toEqual(honestRoot);
+    expect(mac.ctx.keys.keyring()?.recoveryRecipient).toBe(recoveryRecip);
+
+    const nonMonotonicHeaderBody = {
+      v: 2,
+      kind: "keychain",
+      kv: 50,
+      pubs: [pMac],
+      age: forgedAge,
+    };
+    const nonMonotonicCid = bodyCid(nonMonotonicHeaderBody);
+    const nonMonotonicHeader = await signRecord(
+      {
+        by: ALICE,
+        type: SEALED_TYPE,
+        key: "keychain",
+        at: Date.now() + 20_000,
+        prev: kv1Tip ? [kv1Tip.cid] : [],
+        body: nonMonotonicCid,
+      },
+      secretKeySigner(sMac),
+    );
+    await mac.ctx.store.acceptAll([{ header: nonMonotonicHeader, body: nonMonotonicHeaderBody }]);
+    await mac.ctx.pod.syncKeychain({ pulled: true });
+    expect(mac.ctx.keys.kv()).toBe(2);
+    expect(mac.ctx.keys.keyring()?.namingSecret).toEqual(honestRoot);
+    expect(mac.ctx.keys.keyring()?.recoveryRecipient).toBe(recoveryRecip);
+  });
+
+  it("isolates in-memory self-table state across account switches and rejects cross-slot pod.row spoofing", async () => {
+    const bobDid = "did:zu:bobbobbobbobbobbobbobbob";
+    const sAlice = randomSecretKey();
+    const pAlice = toMultikey(publicKeyOf(sAlice));
+    const sBob = randomSecretKey();
+    const pBob = toMultikey(publicKeyOf(sBob));
+    activeKeys.add(pAlice);
+
+    const shared = await bootDevice({
+      name: "shared-runtime",
+      secret: sAlice,
+      vault: encodeVaultKeyring(createVaultKeyring(deriveVaultKey(ALICE, randomRotationSecret("p256")))),
+      offline: true,
+    });
+    shared.ctx.on("store/is-key", (by, pub) => (by === bobDid && pub === pBob ? Promise.resolve(true) : undefined));
+
+    await shared.appCtx.pod.put(NOTE_SPEC, { key: "alice-only", body: { title: "Alice Top Secret" } });
+    expect((await shared.appCtx.pod.query(NOTE_SPEC)).map((r) => r.key)).toEqual(["alice-only"]);
+
+    const spoofSlot = shared.sealerCtx.store.sealed("apps");
+    await spoofSlot.write({
+      v: 2,
+      kind: "pod.row",
+      type: "note/item",
+      row: {
+        key: "spoofed-from-apps-slot",
+        cl: 1,
+        at: Date.now() + 1_000,
+        cols: { title: 1 },
+        body: { title: "Injected via wrong me/box slot" },
+      },
+    });
+    const currentRing = shared.ctx.keys.keyring();
+    if (currentRing) shared.ctx.keys.adoptKeyring(currentRing);
+    await vi.waitFor(async () => {
+      expect((await shared.appCtx.pod.query(NOTE_SPEC)).map((r) => r.key)).toEqual(["alice-only"]);
+    });
+
+    const bobVault = encodeVaultKeyring(createVaultKeyring(deriveVaultKey(bobDid, randomRotationSecret("p256"))));
+    shared.ctx.keys.load(identityOf(bobDid, sBob, bobVault));
+    await vi.waitFor(async () => {
+      expect(await shared.appCtx.pod.query(NOTE_SPEC)).toEqual([]);
+    });
+
+    await shared.appCtx.pod.put(NOTE_SPEC, { key: "bob-only", body: { title: "Bob Private Note" } });
+    expect((await shared.appCtx.pod.query(NOTE_SPEC)).map((r) => r.key)).toEqual(["bob-only"]);
+  });
+
+  it("scrubs transient recoveryAge after keychain enrollment and cuts off revoked zu-live streams so later revocation preserves forward secrecy", async () => {
+    const rotSecret = randomRotationSecret("p256");
+    const recoveryAgeId = deriveRecoveryAgeIdentity(ALICE, rotSecret);
+    const recoveryRecip = await identityToRecipient(recoveryAgeId);
+    const rootKey = deriveVaultKey(ALICE, rotSecret);
+
+    const s0 = randomSecretKey();
+    const p0 = toMultikey(publicKeyOf(s0));
+    activeKeys.add(p0);
+    const dev0 = await bootDevice({
+      name: "dev0-survivor",
+      secret: s0,
+      vault: encodeVaultKeyring(createVaultKeyring(rootKey, recoveryRecip)),
+    });
+    await dev0.ctx.pod.syncKeychain();
+
+    const sRecovered = randomSecretKey();
+    const pRecovered = toMultikey(publicKeyOf(sRecovered));
+    activeKeys.add(pRecovered);
+    const devRecovered = await bootDevice({
+      name: "dev1-recovered-then-revoked",
+      secret: sRecovered,
+      vault: encodeVaultKeyring(createVaultKeyring(rootKey, recoveryRecip)),
+      recoveryAgeIdentity: recoveryAgeId,
+    });
+    await devRecovered.ctx.pod.syncKeychain();
+    await devRecovered.ctx.sync.now();
+
+    activeKeys.delete(pRecovered);
+    removedKeys.set(pRecovered, Date.now() + 2_000);
+    await dev0.ctx.pod.rotateVault();
+    await dev0.appCtx.pod.put(NOTE_SPEC, { key: "post-revoke", body: { title: "Must Stay Secret From Revoked Recovered Device" } });
+    await dev0.ctx.sync.now();
+
+    expect(devRecovered.ctx.keys.kv()).toBe(1);
+    const leakedRows = await devRecovered.appCtx.pod.query(NOTE_SPEC);
+    expect(leakedRows.some((r) => r.key === "post-revoke")).toBe(false);
   });
 });

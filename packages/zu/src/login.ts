@@ -2,6 +2,8 @@ import { base64urlDecode, base64urlEncode } from "./base.ts";
 import { concat, fromHex, toHex } from "./bytes.ts";
 import { DecodeError, decode, encode, type Value, type ValueMap } from "./drisl.ts";
 import { publicKeyOf, toMultikey } from "./ed25519.ts";
+import { isDid } from "./path.ts";
+import { decodeVaultKeyring } from "./vault.ts";
 
 export interface LoginRequest extends ValueMap {
   $type: "login";
@@ -65,8 +67,8 @@ export function readKeyMessage(bytes: Uint8Array, expectedDid?: string): KeyMess
     const v = decode(bytes);
     if (!isMap(v) || v.$type !== "key" || v.v !== 1 || typeof v.did !== "string") return undefined;
     if (!(v.key instanceof Uint8Array) || v.key.length !== 32) return undefined;
-    if (v.home !== undefined && typeof v.home !== "string") return undefined;
-    if (v.vault !== undefined && (!(v.vault instanceof Uint8Array) || v.vault.length === 0)) return undefined;
+    if (v.home !== undefined && (typeof v.home !== "string" || (v.home !== "" && !isDid(v.home)))) return undefined;
+    if (v.vault !== undefined && (!(v.vault instanceof Uint8Array) || decodeVaultKeyring(v.vault) === undefined)) return undefined;
     if (expectedDid !== undefined && v.did !== expectedDid) return undefined;
     return v as KeyMessage;
   } catch (err) {

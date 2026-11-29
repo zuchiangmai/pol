@@ -32,6 +32,7 @@ declare module "cordis" {
     "keys/keyring"(): KeyringKv | undefined;
     "identity/keyring"(): KeyringKv | undefined;
     "keys/vault"(did: string, vault: Uint8Array): void;
+    "keys/recovery-cleared"(did: string): void;
   }
 }
 
@@ -264,6 +265,16 @@ export class KeyService extends Service implements AppFacing, AppKeys {
       ...(legacySelf ? { legacySelf } : {}),
     };
     this.ctx.emit("keys/vault", identity.did, encodeVaultKeyring(ring));
+  }
+
+  /** Kernel only: scrubs transient recovery `age` key material once this device's own `#zu-*` key is enrolled. */
+  clearRecoveryAge(): void {
+    const st = this.state();
+    const identity = st.identity;
+    if (!identity?.recoveryAgeIdentity) return;
+    const { recoveryAgeIdentity: _dropped, ...rest } = identity;
+    st.identity = rest;
+    this.ctx.emit("keys/recovery-cleared", identity.did);
   }
 
   /** Whether this device can seal and open for the person: their keys are loaded, with the key that seals. */

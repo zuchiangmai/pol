@@ -430,6 +430,22 @@ export class PodTableEngine {
   private readonly selfPulledDids = new Set<string>();
   private selfSyncChain: Promise<void> = Promise.resolve();
   private selfWatchWired = false;
+  private selfOwner = "";
+
+  private resetSelfAccount(nextOwner: string): void {
+    if (this.selfOwner === nextOwner) return;
+    this.selfOwner = nextOwner;
+    this.selfStates.clear();
+    this.decodedMeBox.clear();
+    this.selfSealing.clear();
+    for (const t of this.tables.values()) {
+      if (t.reach === "self") {
+        t.range.clear();
+        t.initPromise = undefined;
+        this.notifySubs(t);
+      }
+    }
+  }
 
   private ensureSelfWatcher(): void {
     if (this.selfWatchWired) return;
@@ -440,9 +456,11 @@ export class PodTableEngine {
       if (who === "" || !headers.some((h) => h.by === who && h.type === SEALED_RECORD_TYPE && h.to === undefined)) return;
       void this.scheduleSelfSync();
     });
-    const offKeys = this.home.on("keys/loaded", () => {
-      if (this.stopped || this.selfProjectors.size === 0) return;
+    const offKeys = this.home.on("keys/loaded", (did) => {
+      if (this.stopped) return;
+      this.resetSelfAccount(did);
       this.decodedMeBox.clear();
+      if (this.selfProjectors.size === 0) return;
       void this.scheduleSelfSync();
     });
     const offVault = this.home.on("keys/vault", () => {
@@ -468,6 +486,7 @@ export class PodTableEngine {
     const store = this.home.get("store");
     const keys = this.home.get("keys");
     const who = keys?.did();
+    this.resetSelfAccount(who ?? "");
     const typesToProject = new Set<string>(this.selfProjectors.keys());
     if (targetType !== undefined) typesToProject.add(targetType);
 
@@ -542,6 +561,12 @@ export class PodTableEngine {
 
         const rowEntry = parseCausalRowRecord(value);
         if (rowEntry) {
+          const expectedName = selfRowSlotName(rowEntry.type, rowEntry.row.key);
+          const expectedKey = await keys.slotOf(expectedName);
+          const legacyRowKey = await keys.legacySlotOf(expectedName);
+          if (slotKey !== expectedKey && (legacyRowKey === undefined || slotKey !== legacyRowKey)) {
+            continue;
+          }
           let map = discovered.get(rowEntry.type);
           if (!map) {
             map = {};

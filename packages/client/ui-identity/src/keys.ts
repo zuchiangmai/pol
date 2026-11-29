@@ -28,6 +28,7 @@ function applyNote(
     readonly handle?: string | null;
     readonly homeCity?: string;
     readonly vault?: Uint8Array;
+    readonly recoveryAge?: string | null;
   },
 ): Held {
   const prevCity = info.city ? before.profiles?.[info.city] : undefined;
@@ -39,12 +40,15 @@ function applyNote(
           ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
         }
       : undefined;
+  const { recoveryAge: prevRecoveryAge, ...rest } = before;
+  const nextRecoveryAge = info.recoveryAge === null ? undefined : (info.recoveryAge ?? prevRecoveryAge);
   return {
-    ...before,
+    ...rest,
     ...(info.name !== undefined && info.name !== null ? { name: info.name } : {}),
     ...(info.handle !== undefined && info.handle !== null ? { handle: info.handle } : {}),
     ...(info.homeCity !== undefined ? { homeCity: info.homeCity } : {}),
     ...(info.vault !== undefined ? { vault: info.vault } : {}),
+    ...(nextRecoveryAge !== undefined ? { recoveryAge: nextRecoveryAge } : {}),
     ...(info.city && nextCity ? { profiles: { ...(before.profiles ?? {}), [info.city]: nextCity } } : {}),
   };
 }
@@ -222,6 +226,7 @@ export interface Keys {
       readonly handle?: string | null;
       readonly homeCity?: string;
       readonly vault?: Uint8Array;
+      readonly recoveryAge?: string | null;
     },
   ): Promise<void>;
   /** Makes a held account the active one; false when `did` is not held on this device. */
