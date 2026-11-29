@@ -1,5 +1,3 @@
-// Pure disk and retention decisions, with a small CLI for install.sh.
-
 import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
@@ -23,7 +21,6 @@ export function outdated(releases: readonly ReleaseLiveAt[], live: string, previ
   if (!releases.some((release) => release.name === live)) {
     throw new Error("the live release is not one of the releases; nothing is removed");
   }
-  // Of two with the same time, the later name counts as the newer.
   const newestFirst = [...releases].sort((a, b) => b.at - a.at || (a.name < b.name ? 1 : -1));
   const kept = new Set(newestFirst.filter((release) => release.name === live || release.name === previous).map((release) => release.name));
   for (const release of newestFirst) {
@@ -72,7 +69,6 @@ function releasesIn(releases: string): ReleaseLiveAt[] {
     .map(({ name }) => ({ name, at: statSync(join(releases, name)).mtimeMs }));
 }
 
-/** The name of the release a path leads to; null when it leads to none of this directory's. */
 function named(releases: string, path: string): string | null {
   return path !== "" && dirname(path) === releases ? basename(path) : null;
 }

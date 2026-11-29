@@ -9,8 +9,7 @@ import "./tray.css";
 /** Source tabs shown inside `@pol-market/post` Material Studio. */
 export type TraySource = PickerSourceTab;
 
-/** Props for `@pol-market/post` Material Studio (`素材库`). */
-export interface MaterialTrayProps {
+interface MaterialTrayProps {
   readonly initialSource?: TraySource;
   readonly targetSegIdx: number;
   readonly segmentIds: readonly string[];

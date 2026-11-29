@@ -1,12 +1,8 @@
-/* 指标给人看的名字。目录（catalog.data.ts、lab.ts）里的名字是 LOINC 的英文全称或 mirobody 的英文名，直接给人看太长、也不是用户的语言；
-   这里给常见的（可穿戴、体征、化验单常见项目）配上界面文字，跟着界面语言走；没配的照目录原样显示。
-   分类（model.ts 的 categoryOf）仍按目录的英文名分，和这里无关。 */
 import { domain } from "@pol/locale/words";
 
 const t = domain("health");
 
 const NAMES: Record<string, () => string> = {
-  /* 可穿戴（WHOOP 等） */
   "x:hrv_rmssd": () => t("心率变异性（RMSSD）"),
   "loinc:40443-4": () => t("静息心率"),
   "loinc:59408-5": () => t("血氧饱和度"),
@@ -32,7 +28,6 @@ const NAMES: Record<string, () => string> = {
   "x:heart_rate_max": () => t("运动最高心率"),
   "loinc:55412-1": () => t("运动距离"),
   "x:max_heart_rate_profile": () => t("最大心率（档案）"),
-  /* Apple 健康 */
   "loinc:112429-6": () => t("心率变异性（SDNN）"),
   "x:walking_heart_rate": () => t("步行平均心率"),
   "x:recovery_time": () => t("心率恢复（1 分钟）"),
@@ -60,7 +55,6 @@ const NAMES: Record<string, () => string> = {
   "x:sleep_awake": () => t("清醒片段"),
   "x:sleep_unspecified": () => t("睡眠片段（未分期）"),
   "loinc:2339-0": () => t("血糖"),
-  /* 体征 */
   "loinc:8867-4": () => t("心率"),
   "loinc:8302-2": () => t("身高"),
   "loinc:29463-7": () => t("体重"),
@@ -69,7 +63,6 @@ const NAMES: Record<string, () => string> = {
   "loinc:8462-4": () => t("舒张压"),
   "loinc:8310-5": () => t("体温"),
   "loinc:55423-8": () => t("步数"),
-  /* 化验：血常规 */
   "loinc:26464-8": () => t("白细胞计数"),
   "loinc:789-8": () => t("红细胞计数"),
   "loinc:718-7": () => t("血红蛋白"),
@@ -85,7 +78,6 @@ const NAMES: Record<string, () => string> = {
   "loinc:713-8": () => t("嗜酸性粒细胞百分比"),
   "loinc:706-2": () => t("嗜碱性粒细胞百分比"),
   "loinc:6742-1": () => t("红细胞形态"),
-  /* 化验：血糖、血脂、肝肾功能 */
   "loinc:2345-7": () => t("血糖"),
   "loinc:1558-6": () => t("空腹血糖"),
   "loinc:4548-4": () => t("糖化血红蛋白"),
@@ -107,10 +99,8 @@ const NAMES: Record<string, () => string> = {
   "loinc:2132-9": () => t("维生素 B12"),
   "loinc:62292-8": () => t("25-羟基维生素 D"),
   "loinc:19171-8": () => t("甲胎蛋白（AFP）"),
-  /* 化验：乙肝 */
   "loinc:16935-9": () => t("乙肝表面抗体"),
   "loinc:22322-2": () => t("乙肝表面抗体（定性）"),
-  /* 化验：尿常规 */
   "loinc:5778-6": () => t("尿颜色"),
   "loinc:5767-9": () => t("尿外观"),
   "loinc:5811-5": () => t("尿比重"),
@@ -127,7 +117,6 @@ const NAMES: Record<string, () => string> = {
   "loinc:25145-4": () => t("尿细菌"),
   "loinc:32356-8": () => t("尿酵母菌"),
   "loinc:8247-9": () => t("尿黏液"),
-  /* pol: VALD ForceDecks（CMJ）；名字照 ForceDecks 的叫法译 */
   "x:fd/cmj/jump_height_imp_mom": () => t("跳跃高度（冲量-动量法）"),
   "x:fd/cmj/jump_height_flight_time": () => t("跳跃高度（腾空时间法）"),
   "x:fd/cmj/rsi_modified": () => t("改良反应力量指数（RSI-mod）"),
@@ -158,7 +147,6 @@ export function codesNamed(q: string): string[] {
   return Object.keys(NAMES).filter((code) => (NAMES[code] as () => string)().toLowerCase().includes(k));
 }
 
-/** 定性结果常见的英文写法（化验单原样存的）→ 界面语言；别的（「0-1」「+」、中文）原样 */
 const RESULTS: Record<string, () => string> = {
   positive: () => t("阳性"),
   pos: () => t("阳性"),

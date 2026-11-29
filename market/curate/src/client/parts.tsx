@@ -1,6 +1,3 @@
-/* 策展每一区都用的零件：日子的小方块、标题行、一场的名字和主办、一场现在能走的几步（stepsOf）、审核状态和小标记（Tags）。
-   一场能走的几步，抽屉底下、一行的状态下拉、底下那一条都照这一份（负责人 2026-11-09） */
-
 import type { ReactNode } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Ico } from "./icons.tsx";
@@ -78,9 +75,6 @@ export interface Step {
   readonly run: (list: readonly CurateEvent[]) => Promise<unknown>;
 }
 
-/* 一场现在能走的几步，抽屉底下、一行的状态下拉、底下那一条都照这一份（负责人 2026-11-09）：
-   待审核 通过、驳回；已发布 撤回；驳回了的 改为通过；撤回了的 恢复发布；删了的 恢复。驳回、撤回是同一张纸（sheets.tsx 的 SendBack），没签就关上给回 false。
-   run 拿同一步的几场：通过、驳回、撤回一场签一条（模型的 pass、decline）；恢复一场一场来 */
 export const ORDER = ["pass", "back", "repass", "relist", "off", "restore", "trash"];
 export function trashStep(k: Kit): Step {
   const { t } = k;
@@ -93,7 +87,6 @@ export function trashStep(k: Kit): Step {
 }
 export function stepsOf(k: Kit, e: CurateEvent): Step[] {
   const { t } = k;
-  /* A closed city (zumind 0184): no step at all, as each one signs a record to it */
   if (k.closed) return [];
   if (e.trash)
     return [
@@ -106,8 +99,6 @@ export function stepsOf(k: Kit, e: CurateEvent): Step[] {
         },
       },
     ];
-  /* pol: an event the city keeps from V0.2 (e.archived) stays as V0.2 left it for review until its host upgrades,
-     but curators/coordinators can delete (ev/trash) and restore it */
   if (e.archived) return [];
   const pass = (l: readonly CurateEvent[]): Promise<boolean> => k.a.pass(l);
   const back = (l: readonly CurateEvent[]): Promise<boolean> => new Promise((done) => k.open({ kind: "back", list: l, done }));

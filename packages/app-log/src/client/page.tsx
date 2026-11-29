@@ -1,13 +1,3 @@
-/* 日志的界面。界面插件（index.ts）管导出、导入的文件和剪贴板，这里只管画：
-   记录进来了只重画变了的那几行（每一行的记录不变就是同一个引用）。
-   筛到哪一类、翻到多少条记在登记的 store 里，滚到哪儿记在登记给的 scrolled 里：离开这一页再回来还在原处。
-   pol: the records come from the model's source (useBook), not V0.2's facts; a record is named by its CID; the page is
-   at /settings/log; a record written here that the city has not kept says so on its row (Unsent), and one the city
-   refused says 没收下 with the host's word; the side's numbers are pol's (pending and refused instead of V0.2's waiting
-   records and gaps). The page is 签名记录, not 日志, which is the notes app's name. The list says a kind in people's
-   words (kindOf); the type, the fingerprint and the data are on the record's own page, not in the list. The sheets
-   are the parts library's (sheets.tsx). */
-
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
@@ -26,13 +16,11 @@ type T = LogProps["t"];
 type UseName = LogProps["useName"];
 
 const HOME = "/settings/log";
-/* A CID in its string form: base32, starting with b */
 const ID = /^b[a-z2-7]{20,}$/;
 
 const when = (at: number, t: T): string => (at ? fmt.stamp(at) : t("身份创建", { $ctx: "日志的时间一栏：开户记录没有时间，写这个" }));
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** The sheet open over the page, if any. */
 type Open =
   | { readonly kind: "menu" }
   | { readonly kind: "paste" }
@@ -40,7 +28,6 @@ type Open =
   | { readonly kind: "dump"; readonly dump: Dump }
   | null;
 
-/** The mark of 导出与导入: three dots. */
 function MoreIcon(): ReactNode {
   return (
     <span style={{ display: "contents" }}>
@@ -53,7 +40,6 @@ function MoreIcon(): ReactNode {
   );
 }
 
-/** The signer's mark, small, before their name. */
 function Mark({ did }: { readonly did: string }): ReactNode {
   return (
     <span style={{ display: "contents" }}>
@@ -62,7 +48,6 @@ function Mark({ did }: { readonly did: string }): ReactNode {
   );
 }
 
-/* A record the city would not keep: the word, and the host's word for why */
 function Refused({ word, t }: { readonly word: string | undefined; readonly t: T }): ReactNode {
   return word === undefined ? null : (
     <span className="unkept" title={word}>
@@ -79,8 +64,6 @@ export function LogPage(props: LogProps): ReactNode {
   const limit = useStore((s) => s.limit);
   const at = ID.test(sub || "") ? sub : "";
 
-  /* pol: a record's kind in people's words, asked once per type while the apps here and the words stay the same */
-  // A kind's word changes with the language, which a new t stands for.
   const word = useMemo(() => {
     void t;
     const words = new Map<string, string>();
@@ -98,7 +81,6 @@ export function LogPage(props: LogProps): ReactNode {
     for (const r of all) c.set(word(r.type), (c.get(word(r.type)) ?? 0) + 1);
     return c;
   }, [all, word]);
-  /* 筛着的那一类没了，回到全部（之后它再出现也不跳回去） */
   const type = chosen && counts.has(chosen) ? chosen : "";
   useEffect(() => {
     if (chosen && !counts.has(chosen)) actions.drop();
@@ -106,11 +88,9 @@ export function LogPage(props: LogProps): ReactNode {
   const shown = useMemo(() => all.filter((r) => !type || word(r.type) === type).reverse(), [all, type, word]);
   const kinds = useMemo(() => [...counts].sort((a, b) => a[0].localeCompare(b[0])), [counts]);
 
-  /* 换地址组件不重挂：自己把滚动摆回去。点进一条从顶上看起，回来时列表还在原来的地方 */
   const frame = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLElement>(null);
   const rec = useRef<HTMLElement>(null);
-  // Put back once for each record opened or closed, not as the positions are kept.
   const scrolledRef = useRef(scrolled);
   scrolledRef.current = scrolled;
   useLayoutEffect(() => {
@@ -204,7 +184,6 @@ export function LogPage(props: LogProps): ReactNode {
   );
 }
 
-/* 一行。记录没变就不重画：同步进来一批，只多出新的几行 */
 const Row = memo(function Row({
   r,
   kind,
@@ -234,7 +213,6 @@ const Row = memo(function Row({
   );
 });
 
-/* 右栏：点开的那一条；没点的时候是这本账的几个数 */
 function Rec(props: LogProps & { readonly at: string; readonly total: number }): ReactNode {
   const { at, total, useBook, t } = props;
   const r = useBook((b) => (at ? b.byId.get(at) : undefined));
@@ -244,7 +222,6 @@ function Rec(props: LogProps & { readonly at: string; readonly total: number }):
   return <Stats total={total} stats={stats} t={t} />;
 }
 
-/** The CIDs a record names, each by its end: a link to the record when it is held here. */
 function refs(ds: readonly string[], known: (d: string) => boolean): ReactNode {
   const out: ReactNode[] = [];
   ds.forEach((d, i) => {
@@ -262,11 +239,9 @@ function refs(ds: readonly string[], known: (d: string) => boolean): ReactNode {
   return out.length ? out : "—";
 }
 
-/** The record opened: its type, who signed it and when, its fingerprint, what it follows and whom it is to, its data. */
 function Opened({ r, useBook, useName, json, t }: LogProps & { readonly r: LogRecord }): ReactNode {
   const byId = useBook((b) => b.byId);
   const name = useName(r.by);
-  // The record's data is asked of the model each time the records were read again; it is shown once it is here.
   const [data, setData] = useState<{ readonly id: string; readonly value: unknown } | undefined>(undefined);
   useEffect(() => {
     void byId;
@@ -338,12 +313,10 @@ function Stats({ total, stats, t }: { readonly total: number; readonly stats: Lo
   );
 }
 
-/** 重新逐条验证, the button of 导出与导入, and the sheets they open; what they say after is said at the foot of the page. */
 function Actions({ check, importFile, importText, exportFile, give, take, copy, toast, t }: LogProps): ReactNode {
   const [open, setOpen] = useState<Open>(null);
   const close = (): void => setOpen(null);
 
-  /* 已接收 · 已存在 · 拒收; the ones not kept on a sheet, with why */
   const took = (r: LogImport): void => {
     const parts = [t("已接收 {n} 条", { n: r.kept })];
     if (r.held) parts.push(t("已存在 {n}", { n: r.held }));
@@ -362,7 +335,6 @@ function Actions({ check, importFile, importText, exportFile, give, take, copy, 
       toast(said(e), true);
     }
   };
-  /* 不常用的几样收进一张纸：导出、导入、当面递 */
   const choose = async (choice: Choice): Promise<void> => {
     if (choice === "paste") return setOpen({ kind: "paste" });
     close();

@@ -1,6 +1,3 @@
-/* 扫码纸：有相机就用相机（@pol/qr 的 lens，人点了才开），也能把码粘进来。onCode 返回 true 表示收下了，纸收起；
-   返回字符串就写在纸上。V0.2 的 scan 靠外壳的 os.sheet 画 HTML，pol 的外壳已经没有它，这里改用健康自己的 Sheet。 */
-
 import { domain } from "@pol/locale/words";
 import { lens } from "@pol/qr";
 import { Button } from "@pol/ui-kit/button";
@@ -15,25 +12,6 @@ export interface ScanAsk {
   hint: string;
   onCode(code: string): true | string | Promise<true | string>;
 }
-
-/** 一次只有一张扫码纸：deps.scan 放进来，app.tsx 画出来 */
-export function scanAsks() {
-  let now: ScanAsk | null = null;
-  const subs = new Set<() => void>();
-  const set = (a: ScanAsk | null) => {
-    now = a;
-    for (const fn of [...subs]) fn();
-  };
-  return {
-    get: () => now,
-    set,
-    subscribe(fn: () => void) {
-      subs.add(fn);
-      return () => void subs.delete(fn);
-    },
-  };
-}
-export type ScanAsks = ReturnType<typeof scanAsks>;
 
 export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
   const host = useSheetHost();

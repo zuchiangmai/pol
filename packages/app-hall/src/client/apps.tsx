@@ -1,11 +1,4 @@
 // The words of `t`: pol-hall.
-//
-// 设置's 应用 section: manage every installed app on this device without
-// leaving 设置. First layer lists all installed apps (attention-needed first,
-// then active, then disabled) with a top overview card; clicking any app drills
-// into /settings/hall/apps/<id> to toggle it on/off, inspect human-readable
-// permissions and live service dependencies, approve pending permission
-// updates, or uninstall it with two-step confirmation.
 
 import { describe, type PermissionWord } from "@pol/locale/perm";
 import { appTitle } from "@pol/locale/words";
@@ -24,10 +17,8 @@ const decoded = (part: string): string => {
   }
 };
 
-/** Display name of an installed app: built-in apps follow the person's language, resident apps stay as written. */
 const displayTitle = (app: HallApp): string => (app.publisher === "pol" ? appTitle(app.name, app.title) : app.title);
 
-/** Human-readable service name, reusing pol-services words. */
 const serviceName = (name: string, tSvc: Say): string =>
   ({
     ai: "AI",
@@ -43,7 +34,6 @@ const serviceName = (name: string, tSvc: Say): string =>
     ins: "Instagram",
   })[name] ?? name;
 
-/** Turn a row's intercept grants into deduplicated human-readable permission lines. */
 function grantLines(grants: Readonly<Record<string, unknown>>): readonly PermissionWord[] {
   const out: PermissionWord[] = [];
   const seen = new Set<string>();

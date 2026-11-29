@@ -1,8 +1,3 @@
-// Record types declared by `@pol-market/post` (zumind 0168):
-// - `post/note`: public POSSE original note signed to the city, carrying thread segments, media refs, and external links.
-// - `post/draft`: encrypted device-local drafts (threads, target platforms, channel, card theme, tags, pinned flag).
-// - `post/slot`: encrypted device-local schedule configuration and locally queued items.
-
 import { declareTypes } from "@pol/app-kit";
 
 export const types = declareTypes([

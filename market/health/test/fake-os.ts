@@ -1,6 +1,3 @@
-/* 测试用的假 os：健康模块用到的那几样（HealthOs：me、box、scratch、detach），用 Map 和 WebCrypto 凑。
-   detach 不真签：记下签了什么，交回一份带编号的假 JWS（真签名在 lib/account.ts，见 account.test.ts）。
-   keyOf 给检测室网关的 Ed25519 钥匙（did:key），signBytes 用它签结果。 */
 import { ed25519 } from "@noble/curves/ed25519.js";
 import type { HealthOs } from "../src/client/lib/health/os.ts";
 import { b64url, unb64url } from "../src/client/lib/sig.ts";

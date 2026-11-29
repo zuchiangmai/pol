@@ -1,7 +1,3 @@
-// The design's icons (apps/web/design/kiln-ui.html, push-ui.html), as one sprite the page
-// puts in the document once. Apps draw them by name with the `icon` view tag;
-// the names are fixed here, so an app never writes SVG.
-
 export const ICONS = [
   "a-wave",
   "a-branch",

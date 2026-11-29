@@ -1,19 +1,3 @@
-// A small city V0.2's own code made (fixtures/v02-city): sibian-os's keyring,
-// facts, relay rules and serve.py, driven as a browser does, then its KEEP
-// folder copied as the server left it (the tag files and the did:webvh
-// witness files; never its keys). The people are invented; their keys were
-// made fresh by V0.2's keyring for the rehearsal.
-//
-//   coordinator-a  founded the city; a notice, a topic, a comment, a check-in to sign
-//   curator-a      curator; approves events; an item hidden by itself, one another person tried to hide
-//   resident-a     hosts two events (Asia/Shanghai, one edited); a note, a link, a private note
-//   webvh-a        moved to did:webvh (keyring version 2, K₁); hosts an event in version 3 records
-//   webvh-b        moved to did:webvh and rotated once (K₁ out, K₂ in); a link under K₁, a note under K₂
-//
-// keyrings.json: each version 2 keyring as V0.2 left it in the browser (its
-// signing key as JWK), and webvh-b's from before the rotation (a device left
-// behind, still on K₁).
-
 import { cpSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { base64urlDecode, type Signer, secretKeySigner } from "@pol/zu";

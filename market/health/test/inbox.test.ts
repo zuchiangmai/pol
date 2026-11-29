@@ -1,7 +1,3 @@
-/* 开发指导 M2「health-inbox」：游标只在处理完后推进；later 停住且后面的不处理；同 id 二次到达跳过；
-   unknown 后游标归零且不重复入库；丢弃计数；崩溃重放（提交后、写游标前）。
-   后端用假的：GET /h/1/inbox/<pk>?after= 和 POST /h/1/key。 */
-
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { b64u } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
@@ -12,7 +8,6 @@ import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 import { b64url, bytesOf, sha256, unb64url } from "../src/client/lib/sig.ts";
 import { type FakeOs, fakeOs, keyOf, signBytes } from "./fake-os.ts";
 
-/* The backend's attestation key as the app holds it: null is "not configured" (a manual result waits) */
 const ATT_SEED = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 let attKey: Uint8Array | null = null;
 const attOf = () => ({ key: attKey, iss: "h" });
@@ -29,7 +24,6 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 type Doc = Record<string, unknown>;
 
-/** The key store as health makes it: over the person's health account, kept in the stand-in os's scratch. */
 function createKeyStore(os: FakeOs, net: { fetch: typeof fetch; base: string; aud: string }) {
   const account = createAccount({ scratch: os.scratch, box: os.box });
   return accountKeyStore({ scratch: os.scratch, detach: account.detach }, account, net);
@@ -113,7 +107,6 @@ async function setup(opts: { pageSize?: number } = {}) {
   const states: InboxState[] = [];
   const mk = (over: { ingest?: Ingest } = {}) => {
     const inbox = createInbox({
-      /* the backend's seq is milliseconds × 1000; these tests' seqs are small, so "now" is near them */
       now: () => 1,
       att: attOf(),
       os,
@@ -206,7 +199,6 @@ describe("later (no attestation key in the app yet) stops the poll", () => {
     expect(await t.keys.cursor(t.pk)).toBe(s1);
     expect(await t.keys.drops(t.pk)).toBe(0);
 
-    /* 附签公钥配上了：这一份和后面的都收下 */
     void h;
     attKey = ed25519.getPublicKey(ATT_SEED);
     const r2 = await t.mk().pollOnce();
@@ -282,7 +274,6 @@ describe("unknown (backend lost the registration)", () => {
     expect(t.server.keyPosts).toBe(1);
     expect(r).toMatchObject({ status: "done", saved: 0, seen: 2 });
     expect(t.stored.size).toBe(2);
-    /* 第一次 404；重新登记后游标归零，所以没有 after */
     expect(t.server.gets).toEqual([`/h/1/inbox/${t.pk}?after=${t.server.items[1]?.seq}`, `/h/1/inbox/${t.pk}`]);
   });
 

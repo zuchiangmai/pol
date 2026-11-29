@@ -1,9 +1,3 @@
-// near: same-network transfer, the host's half. Who sees whom (a network, as
-// V0.2 tells one; a code and cells next to each other), the long poll, the
-// mailbox, the time an endpoint stays, and the pass the iroh relay asks for.
-// The cards are verified by the host: the tests through HTTP run the dev
-// profile with real did:zu identities in its directory.
-
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -34,9 +28,6 @@ import { afterEach, expect, test } from "vitest";
 import { Config, nearRoutes } from "../src/host.ts";
 import { CardCheck, cellsAround, type NearCard, type NearLimits, NearRoom, netOf } from "../src/room.ts";
 
-// ------------------------------------------------- the network, the cells
-
-// What V0.2's server/near.py `net_of` and `around` answer for these (Python 3.14's ipaddress).
 const V02_NETS: [string, string, string | null][] = [
   ["8.8.8.8", "", "a397d3c3f42a88b2"],
   ["8.8.8.8", "1.2.3.4", "a397d3c3f42a88b2"],
@@ -70,7 +61,6 @@ const V02_AROUND: Record<string, string[]> = {
 test("a network is told as V0.2 told it: X-Forwarded-For's last entry only behind a proxy here, IPv6 by its /64", () => {
   for (const [direct, forwarded, net] of V02_NETS)
     expect([direct, forwarded, netOf(direct, forwarded) ?? null]).toEqual([direct, forwarded, net]);
-  // A public peer that says where it forwards for is not believed.
   expect(netOf("8.8.8.8", "1.1.1.1")).toBe(netOf("8.8.8.8", ""));
   expect(netOf("8.8.8.8", "1.1.1.1")).not.toBe(netOf("127.0.0.1", "1.1.1.1"));
 });
@@ -78,8 +68,6 @@ test("a network is told as V0.2 told it: X-Forwarded-For's last entry only behin
 test("a cell and the 8 around it, as V0.2 counted them, past neither pole and across the date line", () => {
   for (const [cell, around] of Object.entries(V02_AROUND)) expect([cell, [...cellsAround(cell)].sort()]).toEqual([cell, around]);
 });
-
-// ------------------------------------------------------------- the room
 
 const NET1 = "1111111111111111";
 const NET2 = "2222222222222222";
@@ -109,10 +97,10 @@ test("the same code and cells next to each other: seen, by place; a cell further
   const room = new NearRoom(LIMITS);
   const [a, b, c, d, e] = [endpoint(), endpoint(), endpoint(), endpoint(), endpoint()];
   room.hold(...fake(a), NET1, "1234", "w4rqnpj");
-  room.hold(...fake(b), NET2, "1234", "w4rqnpk"); // one of the 8 around
-  room.hold(...fake(c), "3333333333333333", "1234", "w4rqnpr"); // two cells away
-  room.hold(...fake(d), "4444444444444444", "", "w4rqnpk"); // no code: only the network counts
-  room.hold(...fake(e), "5555555555555555", "1234", ""); // a code but no cell
+  room.hold(...fake(b), NET2, "1234", "w4rqnpk");
+  room.hold(...fake(c), "3333333333333333", "1234", "w4rqnpr");
+  room.hold(...fake(d), "4444444444444444", "", "w4rqnpk");
+  room.hold(...fake(e), "5555555555555555", "1234", "");
   expect(await seen(room, a, NET1)).toEqual([[b, "geo"]]);
   expect(await seen(room, b, NET2)).toEqual([[a, "geo"]]);
   expect(await seen(room, d, "4444444444444444")).toEqual([]);
@@ -143,7 +131,6 @@ test("a list waits while nothing changes, and answers at once when a card comes 
   const mail = room.list(a, changed?.v ?? "", NET1);
   expect(room.send(a, { from: b, offer: "sdp" }, 20)).toBe("ok");
   expect((await mail)?.msgs).toEqual([{ from: b, offer: "sdp" }]);
-  // Taken: the next list has none, and with nothing changed it answers when the wait is over.
   const quiet = new NearRoom(LIMITS);
   quiet.hold(...fake(a), NET1, "", "");
   const v = (await quiet.list(a, "", NET1))?.v ?? "";
@@ -186,7 +173,7 @@ test("words go only between devices that see each other, at most mailPerEndpoint
   small.hold(...fake(b), NET1, "", "");
   expect(small.send(a, { from: b, offer: "x" }, 60)).toBe("ok");
   expect(small.send(b, { from: a, answer: "y" }, 60)).toBe("full");
-  await small.list(a, "", NET1); // taken: the room has room again
+  await small.list(a, "", NET1);
   expect(small.send(b, { from: a, answer: "y" }, 60)).toBe("ok");
 });
 
@@ -203,7 +190,6 @@ test("an endpoint not asked about for ttlMs is gone with its mail; asking keeps 
   room.sweep();
   expect([room.has(a), room.has(b), room.size]).toEqual([true, false, 1]);
   expect(await room.list(b, "", NET1)).toEqual({ here: false, v: "", peers: [], msgs: [] });
-  // Held again, it has no old mail.
   room.hold(...fake(b), NET1, "", "");
   expect((await room.list(b, "", NET1))?.msgs).toEqual([]);
 });
@@ -340,8 +326,6 @@ test("a thousand devices behind one network: a change costs a thousand steps and
   await Promise.all(waits);
 });
 
-// ------------------------------------------------- cards, without a host
-
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -370,8 +354,6 @@ test("a card whose signer's keys cannot be read now is busy, not bad; one verifi
   expect(asked).toBe(1);
   await expect(cards.check(await signCard(ANA, signer, CITY, endpoint()))).rejects.toMatchObject({ word: "busy" });
 });
-
-// --------------------------------------------- the routes, from elsewhere
 
 const config = (over: Partial<Config> = {}): Config => {
   const read = Config["~standard"].validate(over);
@@ -405,8 +387,6 @@ test("from a peer that is not a proxy on this machine: X-Forwarded-For is not be
   expect((await access("8.8.8.8")).status).toBe(404);
   expect(await (await access("::1")).text()).toBe("true");
 });
-
-// ------------------------------------------------------ through the host
 
 let dir = "";
 let host: App | undefined;
@@ -505,15 +485,12 @@ test("the host holds only a card it verified: signed by a key of its signer, to 
   expect(await refused(await card(ana, ep, { key: endpoint() }))).toEqual([400, "bad"]);
   expect(await refused(await card(ana, ep, { at: Date.now() - 11 * 60_000 }))).toEqual([400, "bad"]);
   expect(await refused(await card(ana, ep, { type: "near/other" }))).toEqual([400, "bad"]);
-  // A signature that does not verify.
   const good = await card(ana, ep);
   const h = decode(base64urlDecode(good.header)) as Header;
   const sig = h.sig.slice();
   sig[0] = (sig[0] as number) ^ 1;
   expect(await refused({ ...good, header: base64urlEncode(encode({ ...h, sig })) })).toEqual([400, "bad"]);
-  // Signed well, by a key that is not the signer's.
   expect(await refused(await signCard(ana.did, secretKeySigner(randomSecretKey()), city, ep))).toEqual([400, "bad"]);
-  // The body changed after signing.
   expect(await refused({ ...good, body: { ...good.body, name: "Ben" } })).toEqual([400, "bad"]);
   expect(await refused({ header: good.header, body: { ...good.body, extra: 1 } })).toEqual([400, "bad"]);
   expect(await post({ card: good, code: "12345" })).toMatchObject([400, { err: "bad" }]);
@@ -529,27 +506,22 @@ test("through the host: who sees whom, a list that waits, the mailbox, bye, and 
   await start({ waitMs: 5000 });
   const [ana, ben, cai] = [await person(), await person(), await person()];
   const [a, b, c, d] = [endpoint(), endpoint(), endpoint(), endpoint()];
-  // From loopback the last entry of X-Forwarded-For is believed: that is where the platform's proxy writes the device's address.
   expect(await post({ card: await card(ana, a) }, "9.9.9.9, 8.8.8.8")).toMatchObject([200, { ok: true }]);
   expect(await post({ card: await card(ben, b) }, "8.8.8.8")).toMatchObject([200, { ok: true }]);
   expect(await post({ card: await card(cai, c) }, "1.1.1.1")).toMatchObject([200, { ok: true }]);
-  // In another network, the same code and the cell next to Ben's: seen by place.
   expect(await post({ card: await card(cai, d), code: "1234", cell: "w4rqnpk" }, "2.2.2.2")).toMatchObject([200, { ok: true }]);
 
   const first = await list(a, "", "8.8.8.8");
   expect([first.here, first.peers.map((p) => [p.card.body.endpoint, p.how])]).toEqual([true, [[b, "net"]]]);
-  // The card as Ben's device posted it: each device verifies it again for itself.
   expect(first.peers[0]?.card.body).toEqual({ endpoint: b, role: "take", topic: "files", name: "Ana" });
   expect(typeof first.peers[0]?.card.header).toBe("string");
 
-  // A list that waits answers once Ben moves to a code and a cell next to Cai's other device.
   const waiting = list(b, (await list(b, "", "8.8.8.8")).v, "8.8.8.8");
   await sleep(50);
   expect(await post({ card: await card(ben, b), code: "1234", cell: "w4rqnpj" }, "8.8.8.8")).toMatchObject([200, { ok: true }]);
   expect((await waiting).peers.map((p) => [p.card.body.endpoint, p.how])).toEqual([[d, "geo"]]);
   expect((await list(a, "", "8.8.8.8")).peers).toEqual([]);
 
-  // Words: only between the two that see each other, taken by the next list.
   const v = (await list(d, "", "2.2.2.2")).v;
   const mail = list(d, v, "2.2.2.2");
   await sleep(50);
@@ -559,14 +531,12 @@ test("through the host: who sees whom, a list that waits, the mailbox, bye, and 
   expect(await send(d, { from: b, note: "not a word" })).toMatchObject([400, { err: "bad" }]);
   expect(await send(d, { from: "B", ice: {} })).toMatchObject([400, { err: "bad" }]);
 
-  // The relay's pass: only an endpoint held now, and only asked straight from this machine.
   expect(await access(b)).toEqual([200, "true"]);
   expect(await access(b.toUpperCase())).toEqual([200, "true"]);
   expect(await access("", { "x-iroh-endpoint-id": d })).toEqual([200, "true"]);
   expect(await access(endpoint())).toEqual([200, "false"]);
   expect((await access(b, { "x-forwarded-for": "127.0.0.1" }))[0]).toBe(404);
 
-  // bye: gone from the list of the one that saw it, and from the relay.
   const before = (await list(d, "", "2.2.2.2")).v;
   const leaving = list(d, before, "2.2.2.2");
   await sleep(50);
@@ -602,7 +572,6 @@ test("an endpoint nobody asks about leaves the room, and the lists of those stil
   await post({ card: await card(ana, a) });
   await post({ card: await card(ben, b) });
   expect((await list(a)).peers).toHaveLength(1);
-  // a keeps asking (a list waiting counts); b does not, and goes.
   let v = (await list(a)).v;
   const t0 = Date.now();
   for (;;) {

@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 日志's page draws each screen as kept in screens/, under the made-up data
-// in screens/data.ts given as sources: a change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose (SCREENS=write
-// writes it). The sheets are the parts library's Sheet (its frame, its
-// title): of them, the words and the buttons are held to what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,17 +20,13 @@ afterEach(() => document.body.replaceChildren());
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   list: async () => lines((await draw(data.RECORDS)).box.innerHTML),
   empty: async () => lines((await draw([])).box.innerHTML),
-  // The kinds filter the list: 布告栏's two notices and the pin of the app named 布告栏.
   filtered: async () => {
     const { box } = await draw(data.RECORDS);
     await click([...box.querySelectorAll(".lg-type")].find((b) => b.textContent === "布告栏3"));
     return lines(box.innerHTML);
   },
-  // A record opened: what it follows (one held, one not), whom it is to, its data.
   record: async () => lines((await draw(data.RECORDS, data.cid(6))).box.innerHTML),
-  // A removal not sent yet, following a record held.
   removal: async () => lines((await draw(data.RECORDS, data.cid(2))).box.innerHTML),
-  // One the host refused: its word for why.
   refused: async () => lines((await draw(data.RECORDS, data.cid(4))).box.innerHTML),
   missing: async () => lines((await draw(data.RECORDS, data.cid(9))).box.innerHTML),
 };

@@ -1,10 +1,3 @@
-// The record store keeps in memory the part of the records that was asked
-// for, not all of them (records.ts "What is held in memory"): a store opened
-// on a database that holds many records reads the CIDs, and then only the
-// part a question is about; what it answers, signs and keeps from there is
-// what a store with every record in memory would. A database kept in the
-// first shape (headers by CID alone) is brought to the indexed one once.
-
 import { bodyCid, encode, recordCid } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -48,7 +41,6 @@ test("a store opened again reads the records still to be delivered, then only th
   db.read = 0;
   const store = (await r.reopen()).store;
   await store.ready();
-  // Only the two records whose delivery is not settled were read; the others are known by their CIDs.
   expect(db.read).toBe(2);
   expect(store.pending().map((e) => e.key)).toEqual(["mine", "mine too"]);
   const tally = tallies[0] as Made;
@@ -57,12 +49,10 @@ test("a store opened again reads the records still to be delivered, then only th
 
   expect(await store.query({ by: BOB, type: NOTE })).toHaveLength(30);
   expect(db.read).toBe(32);
-  // What is in memory answers again, and answers a narrower question, without another reading.
   expect(await store.query({ by: BOB, type: NOTE })).toHaveLength(30);
   expect(await store.query({ by: BOB, type: NOTE, key: "k3" })).toHaveLength(1);
   expect(await store.items({ by: BOB, type: NOTE })).toHaveLength(30);
   expect(db.read).toBe(32);
-  // The other type was never read until it is asked for; a record of it alone is read by its CID.
   expect((await store.entryOf(tally.id))?.type).toBe(TALLY);
   expect(db.read).toBe(33);
   expect(await store.query({ type: TALLY })).toHaveLength(20);
@@ -97,12 +87,10 @@ test("a store with a part of the records in memory answers as one with all of th
   };
   const whole = await answers(r.device.store);
   expect(whole[0]).toHaveLength(7);
-  // Each question alone, on a store that has read nothing yet: the narrowest part is read each time.
   for (const [i, q] of asked.entries()) {
     const store = (await r.reopen()).store;
     expect((await store.query(q)).map((rec) => `${rec.cid.toString()} ${String(rec.body?.text ?? rec.body?.n)}`)).toEqual(whole[i]);
   }
-  // And all of them one after another, as parts add up in memory.
   expect(await answers((await r.reopen()).store)).toEqual(whole);
 });
 
@@ -113,7 +101,6 @@ test("a record signed on a store that has read nothing follows what the path hol
   expect(second.prev.map(String)).toEqual([recordCid(first).toString()]);
 
   await r.reopen();
-  // The path's record is read from the database, so the new one lists it and comes after it.
   const third = await write(NOTE, "a", "third", T);
   expect(third.prev.map(String)).toEqual([recordCid(second).toString()]);
   expect(Number(third.at)).toBe(T + 51);
@@ -132,7 +119,6 @@ test("a removal that arrives on a store that has read nothing drops the body it 
   let store = (await r.reopen()).store;
   const goneX = await make(bob, { by: BOB, type: NOTE, key: "x", at: T + 3, to: CITY, prev: [recordCid(x.header)] }, null);
   expect(await store.acceptAll(arrivals([goneX]))).toEqual(["kept"]);
-  // `y` still names the body: the database is asked which kept records name it, in memory or not.
   expect(await db.body(bodyCid(same).toString())).toBeDefined();
   expect(await store.isRemoved(x.id)).toBe(true);
   expect(await store.isRemoved(y.id)).toBe(false);
@@ -141,7 +127,6 @@ test("a removal that arrives on a store that has read nothing drops the body it 
   const goneZ = await make(bob, { by: BOB, type: NOTE, key: "z", at: T + 4, to: CITY, prev: [recordCid(z.header)] }, null);
   expect(await store.acceptAll(arrivals([goneZ]))).toEqual(["kept"]);
   expect(await db.body(bodyCid(own).toString())).toBeUndefined();
-  // The body of a removed record is not kept again, however it arrives: the removal is found at its path.
   store = (await r.reopen()).store;
   await store.keepBody(z.header, own);
   expect(await db.body(bodyCid(own).toString())).toBeUndefined();
@@ -157,7 +142,6 @@ test("a database kept as headers by CID alone is given its indexes once, and wha
     ...[...notes, ...tallies].map((m) => ({ cid: m.id, header: encode(m.header) })),
     { cid: mine.id, header: encode(mine.header), delivery: "pending", queued: 7 },
     { cid: "bafynotaheader", header: new Uint8Array([1, 2, 3]) },
-    // Bytes that are a header, kept under a CID that is not theirs.
     { cid: "bafywrongname", header: encode((notes[0] as Made).header) },
   ]);
   vi.stubGlobal("indexedDB", idb);
@@ -174,7 +158,6 @@ test("a database kept as headers by CID alone is given its indexes once, and wha
     expect(store.pending().map((e) => [e.key, e.queued])).toEqual([["queued", 7]]);
     const before = idb.rowsRead;
     expect((await store.query({ by: BOB, type: TALLY })).map((rec) => rec.header.key).sort()).toEqual(["k0", "k1", "k2", "k3"]);
-    // The index gave the four records of the part, not the eleven kept.
     expect(idb.rowsRead - before).toBe(4);
     expect(await store.query({ type: NOTE, all: true })).toHaveLength(7);
   } finally {
@@ -182,7 +165,6 @@ test("a database kept as headers by CID alone is given its indexes once, and wha
   }
 });
 
-/** A device with the store alone, kept in the stand-in IndexedDB under `name`. */
 async function onIndexedDb(name: string): Promise<Context> {
   const device = new Context();
   device.on("store/is-key", async () => true);
@@ -197,11 +179,9 @@ test("the database is opened at the version it is kept at, and a later one is us
   const notes = await bobs(NOTE, 3);
   let device = await onIndexedDb("later");
   await device.store.acceptAll(arrivals(notes));
-  // A new database: asked for as it is first, found below this shape, then brought to it by number.
   expect(idb.opened.map((o) => o.version)).toEqual([undefined, 2]);
   await device.fiber.dispose();
 
-  // A later page brought it further, adding to it. This code names no version, so the browser opens it.
   idb.raise("later", 5);
   idb.opened.length = 0;
   device = await onIndexedDb("later");
@@ -216,9 +196,6 @@ test("the database is opened at the version it is kept at, and a later one is us
 });
 
 test("a page from before the indexed shape asks for version 1 by number, and is refused once the database is at 2", async () => {
-  // This is the one step that cannot be taken back: after a device has opened its records with this code, the
-  // page that came before it cannot open them. The test keeps the fact in view; `connect` is why no later step
-  // repeats it.
   const idb = new FakeIndexedDb();
   vi.stubGlobal("indexedDB", idb);
   vi.stubGlobal("IDBKeyRange", FakeKeyRange);

@@ -1,15 +1,3 @@
-// A small made-up V0.2 city with a Social Layer setup, for the tests of
-// convert-sola.ts and of the host's skips: fresh keys, no real people. Roles
-// stand for them:
-//
-//   a  coordinator: follows the group, binds it, set the rule first, granted the intake first
-//   b  coordinator: granted the intake last, set the rule last
-//   c  curator: picks an event to send, skips two events, matches an account to r
-//   r  resident: hosts an event and says it is not to be sent
-//
-// Also an event the intake took in, deleted with the rest of its series, and
-// one still on the calendar.
-
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import type { Line } from "../src/corpus.ts";
 import { type Entry, fingerprint, identityOf, signV3 } from "../src/v02.ts";

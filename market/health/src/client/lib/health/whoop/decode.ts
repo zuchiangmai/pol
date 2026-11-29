@@ -1,10 +1,3 @@
-/* Whoop developer API v2 的回应 → 观测行（纯函数）。字段到指标的对应照 mirobody res/crosswalks/whoop.tsv。
-   只取 score_state 为 SCORED 的分数。「这是哪一天」和 Whoop App 一致：一天从醒来算起（daily.ts 里 instant / cumulative 按 start_ms 归日），所以
-     夜间睡眠的各项、恢复、日循环（cycle）都记在那次夜间睡眠醒来的时刻（日循环有几段取最早醒来的；进行中、还没有夜间睡眠的日循环先不写）；在床时长是区间 [入睡, 醒来]，按醒来那天归日；
-     小睡只记一条小睡时长（不混进夜间睡眠的指标），记在开始时刻；
-     运动记在开始时刻，end_ms 是结束时刻；
-     身高、体重、档案里的最大心率没有时刻，记在同步当天当地 0 点（一天最多一点）。
-   重拉同一段时间时锚点不变，(指标, start_ms, 来源) 相同就覆盖，不会多出行。detail 带 Whoop 记录 id。 */
 import type { ObsRow } from "../db/write.ts";
 
 type Rec = Record<string, any>;
@@ -45,7 +38,6 @@ export function decode(d: WhoopData, now?: number): ObsRow[] {
     const tz = tzMin(s?.timezone_offset);
     if (start === null || end === null || tz === null || end <= start) continue;
     const detail = { whoop: String(s.id) };
-    /* 小睡的时长只看起止，不用等计分 */
     if (s.nap) {
       out.push({ metric: "x:sleep_nap", start_ms: start, end_ms: end, tz_min: tz, value: end - start, unit: "ms", detail });
       continue;
@@ -68,7 +60,6 @@ export function decode(d: WhoopData, now?: number): ObsRow[] {
     out.push({ metric: "loinc:103213-5", start_ms: start, end_ms: end, tz_min: tz, value: null, detail });
   }
 
-  /* 夜间睡眠醒来的时刻：按睡眠 id 找（恢复用），按日循环 id 找（日循环用） */
   const wakeBySleep = new Map<string, { at: number; tz: number }>();
   const wakeByCycle = new Map<string, { at: number; tz: number }>();
   for (const s of d.sleeps ?? []) {
@@ -76,7 +67,6 @@ export function decode(d: WhoopData, now?: number): ObsRow[] {
     const tz = tzMin(s?.timezone_offset);
     if (s?.nap || end === null || tz === null) continue;
     wakeBySleep.set(String(s.id), { at: end, tz });
-    /* 一个日循环有几段夜间睡眠时取最早醒来的：后来多出来的一段不会挪动锚点 */
     const k = String(s.cycle_id);
     if (s.cycle_id != null && !((wakeByCycle.get(k)?.at ?? Number.POSITIVE_INFINITY) <= end)) wakeByCycle.set(k, { at: end, tz });
   }
@@ -111,7 +101,6 @@ export function decode(d: WhoopData, now?: number): ObsRow[] {
     if (start === null || tz === null) continue;
     const wake = wakeByCycle.get(String(c.id));
     const end = ms(c.end);
-    /* 还在进行、又没有夜间睡眠的日循环先不写：等睡眠出来，锚点就是醒来时刻，不会前后各留一条 */
     if (!wake && end === null) continue;
     const at = wake?.at ?? start;
     const detail = { whoop: String(c.id) };
@@ -133,7 +122,6 @@ export function decode(d: WhoopData, now?: number): ObsRow[] {
     put("x:daily_heart_rate_max", c.score.max_heart_rate);
   }
 
-  /* 运动的平均心率不写：crosswalk 说明 8867-4 是单点心率，对不上一段运动的平均 */
   for (const w of d.workouts ?? []) {
     if (!scored(w)) continue;
     const start = ms(w.start);

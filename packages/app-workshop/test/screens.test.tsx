@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The workshop's screens as kept in screens/, each drawn under the made-up
-// data in screens/data.ts (read through the stand-in ctx of screens/fake.ts):
-// a change to how a screen looks shows here, and its kept HTML is changed
-// with it, on purpose.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,13 +54,11 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** Lets the reads the page started finish. */
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
-/** Where the page is, as ui-layout says it: at /workshop/<path>. */
 const at = (path: string): PanelInfo => ({
   activePanelId: "workshop",
   app: null,
@@ -130,7 +123,6 @@ async function open(shape: Shape, path: string, draw: (model: WorkshopModel) => 
   return p;
 }
 
-/** The workshop's page at `path`, drawn with the model's sources as its registration would hand them. */
 const page =
   (path: string) =>
   (model: WorkshopModel): ReactNode => (
@@ -161,15 +153,12 @@ async function screen(shape: Shape, path: string, then?: (page: Page) => Promise
     await then(p);
     await act(settle);
   }
-  // What lies over the page (the city switcher) is drawn after it, at the end of the document.
-  // Radix numbers what it draws by how many it drew before: the number says nothing of the screen.
   const over = [...document.body.children].filter((e) => e !== p.box).map((e) => e.outerHTML);
   const html = lines([p.box.innerHTML, ...over].join("").replace(/radix-_r_[0-9a-z]+_/g, "radix-id"));
   p.close();
   return html;
 }
 
-/** 大使馆's 本城的应用, the list the workshop puts into embassy.apps. */
 async function cityApps(shape: Shape): Promise<string> {
   const p = await open(shape, "", (model) => (
     <CityApps
@@ -236,7 +225,6 @@ for (const [name, draw] of Object.entries(SCREENS)) {
   test(`the workshop's screen ${name} is as kept`, async () => {
     const file = join(import.meta.dirname, "screens", `${name}.html`);
     const html = await draw();
-    // A screen changed on purpose is kept anew with POL_KEEP_SCREENS=1, and the change goes in with the code.
     if (process.env.POL_KEEP_SCREENS === "1") writeFileSync(file, html);
     expect(html).toBe(readFileSync(file, "utf8"));
   });

@@ -1,6 +1,3 @@
-// The page's addresses are paths: which page a path is, which links the shell
-// keeps to itself, and what an old #/ address becomes.
-
 import { expect, test } from "vitest";
 import { documentTitle, keepsInShell, legacyPath, pageFor, scrollOf } from "../src/routes.ts";
 
@@ -31,9 +28,7 @@ test("a path is drawn by its exact page, else by the longest prefix, else by the
   expect(page("/app/abc/notes/1")).toBe("app");
   expect(page("/@alice/hello")).toBe("person");
   expect(page("/nowhere")).toBe("home");
-  // Inherited names are not routes.
   expect(page("/constructor")).toBe("home");
-  // The longest prefix answers, wherever it is in the list.
   const nested = [
     ["/settings/", "settings"],
     ["/settings/log/", "log"],

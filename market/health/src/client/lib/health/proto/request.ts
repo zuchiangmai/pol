@@ -1,7 +1,3 @@
-/* 签名请求（协议 0.1）：os.detach 签 → fetch POST → 收到 auth 时重新登记一次再试。
-   不放界面文字：只返回代码，由应用翻成话。本文件不判断时间：at 由 os.detach 取设备时刻，时钟差由后端判（clock），
-   所以没有 now 参数。 */
-/* What is signed is a request of health's own account, `{ jws }` (lib/account.ts, protocol 0.1), sent as it is */
 import type { HealthOs } from "../os.ts";
 
 type Rec = { jws: string };
@@ -85,7 +81,6 @@ export async function post<T = Record<string, unknown>>(
   const first = await send<T>(os, net, path, type, body, opts.signed);
   if (first.ok || !(opts.retryOn ?? ["auth"]).includes(first.code)) return first;
   const again = await opts.reregister();
-  /* 重新登记失败：只回错误码，不带重新登记那条 health/key 的签名，免得调用方把它当成本请求的重试件再发（数据流分析 2026-11-16） */
   if (!again.ok) return { ok: false, code: again.code, ...(again.status !== undefined ? { status: again.status } : {}) };
   return send<T>(os, net, path, type, body);
 }

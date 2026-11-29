@@ -1,19 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The page's one React tree, as the page starts it (apps/web main.ts): the
-// page profile through the loader, with no network at all (zumind 0143), and
-// the renderer mounted on <main id="app">. The layout's frame occupies the
-// root: the desktop is drawn (a visitor's, with nothing over it, when nobody
-// is here: a write they start asks them for an identity), and the loading
-// page is told; a move to another
-// page puts its name in the tab, says it to screen readers and moves focus to
-// it, and going back scrolls the page to where it was left; a new language
-// draws the page again without taking the tree down; the desktop keeps its
-// nodes when the apps change, and a record it does not read draws nothing
-// again; a view that came with
-// pol (设置) and an interface plugin's page (工坊) are drawn in `main`; and when the city's
-// row, which the frame's session scope is, does not come up, the page does
-// not start. An app installed and removed: samples.test.tsx.
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, BootError, boot, type Layer } from "@pol/boot";
@@ -47,7 +32,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -58,7 +42,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request through ctx.link fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -77,7 +60,6 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "garden", config: { origin: nowhere } },
       { op: "config", id: "store", config: { directory: nowhere, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
-      // The workshop shows this page's city, as main.ts configures it; its catalogue is not asked for in these tests.
       {
         op: "config",
         id: "app-workshop",
@@ -87,7 +69,6 @@ function layer(nowhere: string): Layer {
   };
 }
 
-/** The page's module table, as apps/web main.ts has it: the shell's own core plugins too. */
 const MODULES = {
   ...deviceModules,
   ...pageModules,
@@ -96,10 +77,8 @@ const MODULES = {
   "test-offline": async () => OFFLINE,
 };
 
-/** The page started at `address` with no network at all, and the renderer mounted on <main id="app">, as main.ts does. */
 async function open(address = "/"): Promise<{ ctx: Context; app: HTMLElement }> {
   history.replaceState(null, "", address);
-  // What does not go through ctx.link fails as the browser's fetch would with no network.
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
   const app = Object.assign(document.createElement("main"), { id: "app" });
@@ -116,15 +95,12 @@ const tShell = domain("pol-shell");
 test("the page is one tree: the frame on the root, the desktop in main, the line at its foot over it, and the loading page told", async () => {
   const { app } = await open("/");
   await vi.waitFor(() => expect(app.querySelector(".pol-page #desk .tile.add")).not.toBeNull(), { timeout: 5000 });
-  // Nobody on this device: a visitor's desktop, with nothing over it (asked for an identity only when it is needed).
   expect(app.querySelector(".welcome")).toBeNull();
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(app.querySelector("#route-announcer")).not.toBeNull();
   expect(app.querySelector("#toast")).not.toBeNull();
-  // Everything in the page is in the one container: nothing is drawn beside it but the widgets' own boxes.
   expect(app.querySelectorAll(".pol-page")).toHaveLength(1);
   await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"));
-  // The page is opened, not moved to: focus is not taken, nothing is said.
   expect(document.activeElement).not.toBe(app.querySelector(".pol-page"));
   expect(app.querySelector("#route-announcer")?.textContent).toBe("");
 });
@@ -147,13 +123,11 @@ test("a move names the page in the tab, says it, moves focus to it; going back s
   history.back();
   await back;
   await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull());
-  // Scrolled once the desktop is there, not before.
   await vi.waitFor(() => expect(window.scrollY).toBe(240));
   expect(document.title).not.toContain(title);
 });
 
 test("a head the host filled names the city: the tab holds that name from the first page on, the next page's beside it", async () => {
-  // The host's head (@pol/city-head, zumind 0173): og:site_name is the city's card's name, and the title is it.
   const meta = Object.assign(document.createElement("meta"), { content: "测试城邦" });
   meta.setAttribute("property", "og:site_name");
   document.head.append(meta);
@@ -164,7 +138,6 @@ test("a head the host filled names the city: the tab holds that name from the fi
   });
   watch.observe(document.head, { subtree: true, childList: true, characterData: true });
   try {
-    // No network: the city's name is not known here, only the one the head came with.
     const { ctx, app } = await open("/");
     await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
     await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"));
@@ -178,7 +151,6 @@ test("a head the host filled names the city: the tab holds that name from the fi
 });
 
 test("a head with the city's tagline: the home page holds the name and tagline from the first page on, and again after a move back", async () => {
-  // The host's head (zumind 0180): the tagline in pol:tagline on every page, after the name in the home page's title.
   const metas = [
     ["property", "og:site_name", "测试城邦"],
     ["name", "pol:tagline", "一座做东西的城"],
@@ -230,7 +202,6 @@ test("a new language draws the page in new words and keeps the tree; the desktop
   }
   await vi.waitFor(() => expect(passport()).toBe("护照"));
 
-  // The apps changed: the desktop reads them again where it is, its nodes and the frame and the overlay with it.
   const grid = app.querySelector("#desk .grid");
   const toast = app.querySelector("#toast");
   ctx.emit("apps/changed");
@@ -238,7 +209,6 @@ test("a new language draws the page in new words and keeps the tree; the desktop
   expect(app.querySelector("#desk .grid")).toBe(grid);
   expect(app.querySelector(".pol-page")).toBe(frame);
   expect(app.querySelector("#toast")).toBe(toast);
-  // A record arriving that the desktop does not read draws nothing again.
   ctx.emit("store/batch", []);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(app.querySelector("#desk")).toBe(desk);
@@ -255,11 +225,9 @@ test("nobody here: a write the person starts asks them for an identity over the 
     target.click();
   };
 
-  // Not after a tap of the person's: refused at once, nothing over the page.
   expect(await note()).toMatchObject({ name: "RecordError", word: "auth" });
   expect(sheet()).toBeNull();
 
-  // Right after one: asked, with the ways in; the write waits until they answer.
   app.dispatchEvent(new Event("pointerdown", { bubbles: true }));
   const waiting = note();
   await vi.waitFor(() => expect(sheet()?.querySelector(".ui-sheet-title")?.textContent).toBe("欢迎来到本城"));
@@ -269,7 +237,6 @@ test("nobody here: a write the person starts asks them for an identity over the 
   expect(await waiting).toMatchObject({ name: "RecordError", word: "auth" });
   await vi.waitFor(() => expect(sheet()).toBeNull());
 
-  // 新建身份 leads to its page.
   app.dispatchEvent(new Event("pointerdown", { bubbles: true }));
   const again = note();
   await vi.waitFor(() => expect(sheet()?.querySelector('[data-variant="primary"]')).toBeTruthy());
@@ -285,8 +252,6 @@ test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is the pa
   await vi.waitFor(() => expect(app.querySelector(".ui-root")?.textContent).not.toBe(""), { timeout: 10_000 });
 
   ctx.layout.go("/workshop");
-  // The city's bar over the workshop (the way back, the workshop's picture, the city's word), the city's line under
-  // it; the workshop says its name under them.
   await vi.waitFor(() => expect(app.querySelector(".pol-page .app .apptitle")?.textContent).toBe(domain("kiln")("工坊")), {
     timeout: 10_000,
   });

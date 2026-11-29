@@ -1,6 +1,3 @@
-// pol: 「清空数据」 (src/client/wipe.ts): the other tabs are told first, this tab's database is closed, the database
-// files go before the page's store, and nothing more is deleted while another tab still holds the files.
-
 import { expect, test } from "vitest";
 import { createPageStore, mapKv } from "../src/client/page-store.ts";
 import { type WipeDeps, wipe } from "../src/client/wipe.ts";

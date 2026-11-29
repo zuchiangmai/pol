@@ -1,32 +1,15 @@
-// What happened on a city's chain, record by record: who was admitted when
-// and by what, who took or left which office and who signed it, and which
-// votes about coordinators counted. V0.2's embassy shows these (since when a
-// person lives here, who let them in, who appointed an inviter, the city's
-// log); @pol/zu's cityState answers only how things stand at the end.
-//
-// The walk applies the six rules of specs/city.md in the same order
-// cityState does, and only notes what each record changed. cityState stays
-// the answer to who is a resident and who holds what: when the walk ends
-// somewhere else, `agrees` is false and the notes are not used.
-
 import { type CityState, equalBytes, type GovernanceRecord, type Invitation, PROPOSAL_MS, type Role, sha256 } from "@pol/zu";
 
-/** Someone became a resident. */
-export interface Admitted {
-  /** The record that let them in: the admission, or the join itself when an invitation let them in. */
+interface Admitted {
   readonly id: string;
   readonly who: string;
-  /** The join it admits. */
   readonly join: string;
-  /** Who signed the admission: a coordinator, or the city; for an invitation, its CID. */
   readonly by: string;
   readonly at: number;
-  /** The invitation that let them in, if one did. */
   readonly invite: string | undefined;
 }
 
-/** An office given or ended. `by` is who signed what made it so; for a passed proposal, who opened it. */
-export interface Changed {
+interface Changed {
   readonly id: string;
   readonly who: string;
   readonly role: Role;
@@ -35,16 +18,13 @@ export interface Changed {
   readonly at: number;
 }
 
-/** A vote about a coordinator that counted (rule 5). */
-export interface Counted {
+interface Counted {
   readonly id: string;
   readonly by: string;
   readonly at: number;
   readonly who: string;
   readonly ok: boolean;
-  /** The vote that opened the proposal this one counts for. */
   readonly proposal: string;
-  /** This vote opened it. */
   readonly opened: boolean;
 }
 
@@ -110,7 +90,6 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
     const prev = new Set(header.prev.map(String));
     const at = Number(header.at);
 
-    // Rule 2: the city acts at once.
     if (by === city) {
       if (body.kind === "resident") {
         const join = body.ok ? joinListed(prev, body.who) : undefined;
@@ -120,7 +99,6 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
       continue;
     }
 
-    // Rule 3: residents join with an admission, and leave on their own.
     if (body.kind === "resident") {
       if (by === body.who && body.ok) {
         joinsByCid.set(id, by);
@@ -142,21 +120,18 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
       continue;
     }
 
-    // Rule 6: anyone gives up a role they hold.
     if (by === body.who) {
       if (!body.ok) revoke(by, body.kind, id, by, at);
       continue;
     }
     if (!holds(by, "coordinator")) continue;
 
-    // Rule 4: a coordinator appoints and dismisses curators and inviters at once.
     if (body.kind !== "coordinator") {
       if (body.ok) grant(body.who, body.kind, id, by, at);
       else revoke(body.who, body.kind, id, by, at);
       continue;
     }
 
-    // Rule 5: coordinators vote on another coordinator; n / 2 + 1 of those in office when it opened.
     const key = `${body.who}\u0000${body.ok}`;
     let proposal = proposals.get(key);
     if (proposal && at > proposal.at + PROPOSAL_MS) {

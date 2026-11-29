@@ -1,5 +1,3 @@
-// Names of Zu signing keys in a DID document (specs/did.md, DID Documents).
-
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base32Encode } from "./base.ts";
 

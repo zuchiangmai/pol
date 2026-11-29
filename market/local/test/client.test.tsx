@@ -1,14 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 在地传输's interface plugin (client/index.ts) and its hold on the device's
-// 同网 (client/nearby.ts). On dsh's registry the plugin comes up with the
-// app's model, draws the page in `main`, puts the page on 同网 while it is
-// shown, and goes with the app, taking the page off. The hold, on the page's
-// side: the channel is open only while someone looks, never for a person with
-// no identity; a code asks where the device is and tells 同网 only its cell;
-// what comes in is unframed and kept by the model, its bytes held while the
-// page is; what is sent goes framed and is kept too. With no network the page
-// opens on the app's own model, lists what this device kept, and keeps more.
 
 import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
@@ -42,10 +32,8 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** Lets what the channel answered reach the hold. */
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** A model as 在地传输 hands it over, kept in memory, its 同网 a made-up one saying what it was asked. */
 function modelOf({ sends = "direct" as string | Error } = {}) {
   const history = cell<readonly LocalEntry[]>([]);
   const noted: Omit<LocalEntry, "id" | "at">[] = [];
@@ -80,7 +68,6 @@ function modelOf({ sends = "direct" as string | Error } = {}) {
   return { model, noted, placed, sent, asked, closed: () => closed, how: () => asked.at(-1) as LocalOpen };
 }
 
-/** The page's layer with `keys` saying who is on this device, the app handing `m` through the door, and the plugin. */
 async function up(m: LocalModel, keys: { did(): string | undefined }) {
   root = new Context();
   root.provide("keys", keys);
@@ -104,7 +91,6 @@ async function up(m: LocalModel, keys: { did(): string | undefined }) {
 test("the plugin comes up with the app's model, draws the page in main, puts it on 同网 while shown, and goes with the app", async () => {
   const fake = modelOf();
   const { app, box } = await up(fake.model, { did: () => ME });
-  // Beside the shell's own pages (shell.*), the app's page under its name.
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["local"]);
   await vi.waitFor(() => expect(box.querySelector("[data-people]")?.textContent).toBe("同一网络中暂无他人"));
   expect(fake.asked.map((how) => how.topic)).toEqual(["local"]);
@@ -149,7 +135,6 @@ test("the hold is on 同网 only while someone looks: it opens with the first an
   hold.dispose();
   expect(fake.closed()).toBe(2);
   three();
-  // Off for good: looking again opens nothing.
   hold.source.subscribe(() => {})();
   await flush();
   expect(fake.asked).toHaveLength(2);
@@ -239,7 +224,6 @@ test("what comes in is unframed and kept as received; a picture is shown from it
     data: pack({ kind: "file", name: "猫.png", type: "image/png" }, new Uint8Array([1, 2])),
     via: "direct",
   });
-  // Not a frame: nothing is kept.
   how.onGot({ who: BOB, name: "Bob", data: new Uint8Array([0, 0, 0, 99, 1]), via: "direct" });
   await flush();
   expect(fake.noted).toEqual([
@@ -249,7 +233,6 @@ test("what comes in is unframed and kept as received; a picture is shown from it
   expect(hold.source.getSnapshot().thumbs).toEqual({ e2: "blob:picture" });
   expect(hold.save("e2")).toBe(true);
   expect(clicked).toEqual([["猫.png", "blob:picture"]]);
-  // Kept by an earlier page: its bytes went with it.
   expect(hold.save("e0")).toBe(false);
   hold.dispose();
   expect(revoked).toHaveBeenCalledWith("blob:picture");
@@ -309,7 +292,6 @@ test("with no network, the page opens on the app's own model, lists what this de
   await model.note({ dir: "in", who: BOB, name: "Bob", kind: "text", file: "", type: "", size: 6, text: "上次的", via: "direct" });
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const { box } = await up(model, { did: () => ME });
-  // The test device has no 同网.
   await vi.waitFor(() => expect(box.querySelector("[data-people]")?.textContent).toBe("同网服务未开启"));
   expect([...box.querySelectorAll(".ld-got .ld-text")].map((e) => e.textContent)).toEqual(["上次的"]);
   await model.note({ dir: "in", who: BOB, name: "Bob", kind: "text", file: "", type: "", size: 6, text: "这次的", via: "direct" });

@@ -1,5 +1,3 @@
-/* OCR 管线的公共类型。不放界面文字。 */
-
 /** RGBA 像素（和 ImageData 同一个布局） */
 export interface Img {
   data: Uint8ClampedArray;

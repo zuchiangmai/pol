@@ -1,7 +1,3 @@
-// 健康服务台's object layer (desk.ts): the staff member's own desk account signs each request to the health
-// backend (a JWS, protocol 0.1) and the code they show an admin. Notes and the codes read
-// lately stay on this device. Local only, as the other health tests.
-
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { start } from "@pol/app-kit/testing";
 import { signerOf } from "@pol/health-kit/account";
@@ -32,13 +28,10 @@ test("the desk makes its own account the first time, and every request is a JWS 
   const [h, p, s] = jws.split(".") as [string, string, string];
   const pub = Buffer.from(part(jws, 0).jwk.x, "base64url");
   expect(ed25519.verify(Buffer.from(s, "base64url"), new TextEncoder().encode(`${h}.${p}`), pub)).toBe(true);
-  // Two requests never share a jti.
   expect(part((await model.sign("health-desk", { aud: "a", op: "board" })).jws, 1).jti).not.toBe(part(jws, 1).jti);
-  // The pass is the same account; other typs are refused.
   expect(signerOf((await model.sign("health-pass", { aud: "api.example" })).jws)).toBe(id);
   await expect(model.sign("health-key", { aud: "a" })).rejects.toThrow("the desk does not sign health-key");
   expect(device.records()).toHaveLength(0);
-  // One account, kept on this device only.
   expect([...device.kept.keys()].filter((k) => k.startsWith("desk/account"))).toHaveLength(1);
 });
 

@@ -1,15 +1,8 @@
-// Where a platform's OAuth callback sends the browser. It always goes back to the page that started the sign-in
-// (`returnTo`, when the host still knows the sign-in), and says how it went: `connected=<platform>`, or
-// `social_err=<reason>&platform=<platform>` with reason `denied` (the person said no on the platform), `missing_code`,
-// `expired` (the sign-in is not known here: too old, or started on another host) or `failed` (the platform did not
-// accept the code). Why it failed goes to the host's log, never to the address.
-
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import type { PendingAuthTable } from "./store.ts";
 
 const FALLBACK = "/post";
 
-/** A path of this site: one leading slash, no `..`, and safe URL path characters including city handles and DIDs. */
 function safePath(path: string | undefined): string {
   return path && /^\/[A-Za-z0-9._:/-]*$/.test(path) && !path.startsWith("//") && !path.includes("..") ? path : FALLBACK;
 }

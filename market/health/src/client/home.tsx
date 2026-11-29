@@ -1,9 +1,3 @@
-/* 首页：只有最近值列表，按类别分组，每行标明来源（检测室、人工录入加录入人、手动）。不画曲线，不做仪表盘卡片。
-   每张卡前 3 项大字，下面的列表先列 4 行，其余点「展开」原地列出（化验单一次几十项，不收起首页有好几屏长）。
-   有 seca mBCA Pro 的身体成分测量时，身体组成卡里多一行「身体成分报告」，点进报告页（seca.tsx）；
-   体重、身高、BMI 照常在卡上（取最新的一次），报告里其余的值不在卡上重复。
-   顶上：身份码、记录；横幅：新结果、待确认、丢弃份数、第一次启用的提示。 */
-
 import { domain, fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import {
@@ -64,14 +58,11 @@ const ICON: Record<Category, ReactNode> = {
 };
 
 const day = (ms: number) => fmt.date(ms, "short");
-/** 一行算哪天：时段（在床时长）按结束（醒来）那天，和睡眠的其他各项同一天 */
 const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
   r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
 
-/** 单位的写法：每分钟的（心率、呼吸）按界面语言写 */
 const unitText = (u: string): string => (u === "/min" ? t("次/分") : u);
 
-/** 几小时几分（7 小时 12 分；不满 1 小时只写分）：数字和单位分开，单位用小字，和别的数值一样 */
 function Duration({ ms }: { ms: number }) {
   const total = Math.round(ms / 60_000);
   const h = Math.floor(total / 60);
@@ -93,8 +84,7 @@ function Duration({ ms }: { ms: number }) {
   );
 }
 
-/** lab：化验的值照印的位数显示，不取舍 */
-export function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
+function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
   switch (s.kind) {
     case "num":
       return (
@@ -113,8 +103,6 @@ export function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
   }
 }
 
-/** 一张卡里的来源：看起来一样的（同一种来源、同一台设备、同一个录入人）只列一次，日期取最新的那条 */
-/* 设备名一样的（直连的 WHOOP 和经 Apple 健康导进来的 WHOOP）看起来就是同一个来源，合成一个 */
 const srcKey = (r: LatestRow) => {
   const kind = sourceKind(r);
   return kind === "lab" || kind === "room"
@@ -130,14 +118,13 @@ const sources = (rows: LatestRow[]): LatestRow[] => {
   for (const r of rows) {
     const k = srcKey(r);
     const had = newest.get(k);
-    /* 「已更正」：这个来源里任何一条更正过就标，不只看最新的那条 */
     const corrected = r.corrected || !!had?.corrected;
     newest.set(k, { ...(!had || when(r) > when(had) ? r : had), corrected });
   }
   return [...newest.values()];
 };
 
-export function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string }) {
+function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string }) {
   const kind = sourceKind(r);
   return (
     <div className="h-m">
@@ -182,42 +169,29 @@ export function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => st
   );
 }
 
-export interface HomeProps {
+interface HomeProps {
   view: DbView;
   rows: LatestRow[] | null;
-  /** 身体成分测量（最新在前）；还没取到时是 null */
   scans?: BodyScan[] | null;
-  /** pol: ForceDecks times on the plates, newest first */
   fd?: FdSession[] | null;
   counts: Counts | null;
-  /** 这一次打开页面期间收到的新结果份数 */
   fresh: number;
-  /** 这一次打开页面期间丢弃的份数 */
   dropped: number;
-  /** 第一次启用，提示加到主屏幕 */
   first: boolean;
   onDismissFirst(): void;
   onDismissFresh(): void;
   onRetry(): void;
-  /** 点了重试、这次打开还没结果 */
   trying?: boolean | undefined;
-  /** 库开着，但读首页的数据失败了 */
   readFailed?: boolean;
-  /** Why the database didn't open, as the worker said it (damaged, broken): shown small, for whoever looks into it */
   dbDetail?: string | undefined;
   onReload?(): void;
   go(path: string): void;
   nameOf(id: string): string;
-  /** pol: opens a value the person entered by hand, to change or delete it (record.tsx); without it nothing opens */
   open?(r: LatestRow): void;
-  /** pol: the Apple Health import's row (apple-import.tsx, it needs the deps), shown in the getting-started card */
   apple?: ReactNode;
-  /** pol: keep the getting-started card although there is data now (the Apple import's sheet, opened from it, is open) */
   keepStart?: boolean;
 }
 
-/** pol: with nothing recorded yet, the home page is where to start (owner, 2026-11-26, the 晨光草地 design): the ways
-    to add the first data, each going where it is done */
 function Start({ go, apple }: { go(path: string): void; apple?: ReactNode }) {
   return (
     <>
@@ -248,7 +222,6 @@ export function Home(p: HomeProps) {
   const scans = p.scans ?? [];
   const latestFd = p.fd?.[0];
   const grouped = p.rows ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd)) : [];
-  /* 只有身体成分测量、没有别的身体数据时，也要有身体组成卡来放报告那一行 */
   const groups =
     view === "ready" && p.rows && scans[0] && !grouped.some((g) => g.category === "body")
       ? [{ category: "body" as Category, rows: [] as LatestRow[] }, ...grouped]
@@ -304,9 +277,7 @@ export function Home(p: HomeProps) {
         </Banner>
       ) : null}
 
-      {/* 库在开（解密）和开好了还在读数据，都是同一个等待页：中间不空白 */}
       {view === "opening" || (view === "ready" && !p.rows && !p.readFailed) ? <Wait /> : null}
-      {/* 已经显示着数据，后来再读失败：卡片是上一次的，要说出来 */}
       {view === "ready" && p.rows && p.readFailed ? (
         <Banner
           tone="warn"
@@ -330,7 +301,6 @@ export function Home(p: HomeProps) {
 
       {start ? <Start go={p.go} apple={p.apple} /> : null}
 
-      {/* 只在库开着时画卡片：重开库（开着 → 坏了 → 重试）时不在等待页下面留着旧的 */}
       {view === "ready" && groups.length ? (
         <div className="h-cards">
           {groups.map((g) => (
@@ -351,10 +321,8 @@ export function Home(p: HomeProps) {
   );
 }
 
-/** 大字下面的列表先列几行；多出来的收起。只多一行时不收（按钮和那一行一样高） */
 const SHOWN = 4;
 
-/** 一类一张卡：前 3 项大字，其余一行一项（多了先收起），最底下是来源 */
 function CategoryCard({
   category,
   rows,
@@ -373,14 +341,12 @@ function CategoryCard({
   open?: ((r: LatestRow) => void) | undefined;
 }) {
   const [all, setAll] = useState(false);
-  /* 顺序由 groupLatest 定：关键的几项在前，其余新的在前 */
   const newest = rows.length ? day(Math.max(...rows.map(when))) : report ? day(report.start_ms) : "";
   const top = rows.slice(0, 3);
   const rest = rows.slice(3);
   const folds = rest.length > SHOWN + 1;
   const listed = folds && !all ? rest.slice(0, SHOWN) : rest;
   const lab = category === "lab";
-  /* pol: only what the person entered by hand opens; a lab's, a staff member's or a device's value does not */
   const opens = (r: LatestRow): (() => void) | undefined => (open && sourceKind(r) === "manual" ? () => open(r) : undefined);
   const tap = (r: LatestRow, body: ReactNode): ReactNode => {
     const act = opens(r);
@@ -458,8 +424,7 @@ function CategoryCard({
   );
 }
 
-/** 打开时的等待页：数据加密存在本机，每次打开要先在本机解密再读，要等一会儿。下面几张骨架卡示意版面 */
-export function Wait() {
+function Wait() {
   return (
     <div className="h-hold" role="status" aria-label={t("正在解密数据")}>
       <span className="h-hold-ico" data-pulse="" aria-hidden="true">
@@ -488,8 +453,7 @@ function TakeButton() {
   );
 }
 
-/** 数据库被另一个标签页占着：整页说清楚为什么、怎么办；点「在这里使用」请它让出，它一关这里也会自动继续 */
-export function Busy() {
+function Busy() {
   const { state } = useContext(TakeCtx);
   const body =
     state === "waiting"
@@ -503,7 +467,6 @@ export function Busy() {
         <AppWindow />
       </span>
       <p className="h-hold-t">{t("已在另一个标签页打开")}</p>
-      {/* no answer: said plainly and announced, not just a line that changes under the button */}
       {state === "silent" ? (
         <p className="h-hold-alert" role="alert">
           {t("另一个标签页没有回应")}
@@ -515,8 +478,7 @@ export function Busy() {
   );
 }
 
-/** 这一页把库让给了另一个标签页 */
-export function Away() {
+function Away() {
   return (
     <div className="h-hold">
       <span className="h-hold-ico" aria-hidden="true">
@@ -529,8 +491,6 @@ export function Away() {
   );
 }
 
-/** 「重试」：点了以后到有结果之前写「正在打开…」、灰着，看得出在试。
-    20 秒还没结果（比如网络慢、模块一直没下完）就说一声可以刷新：不设硬超时，第一次打开要下载，慢的时候硬判失败反而误报 */
 function RetryButton({ onRetry, trying }: { onRetry: () => void; trying?: boolean | undefined }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -618,7 +578,6 @@ export function Notice({
 }: {
   title: string;
   body?: string;
-  /** The error as the software said it, small: for whoever looks into it */
   detail?: string | undefined;
   action?: React.ReactNode;
 }) {

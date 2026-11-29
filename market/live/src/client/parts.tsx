@@ -1,8 +1,3 @@
-// The pieces 现场's page and its boxes elsewhere share: the way back, the
-// seats and the small strip of views, a thought on its slip, and the city's
-// line when it makes no summary. V0.2's markup and class names (live.css).
-// Each is given props and nothing else.
-
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { ChevronLeft, ThumbsUp } from "lucide-react";
@@ -47,7 +42,6 @@ export function SeatsSvg({
   const dots: ReactNode[] = [];
   let at = 0;
   for (const b of placed.seats) {
-    // The person sits in the middle of their block.
     const mine = ring && placed.mine !== null && b.key === placed.mine ? at + Math.floor(b.n / 2) : -1;
     for (let k = 0; k < b.n && at < h.seats.length; k++, at++) {
       const s = h.seats[at];

@@ -1,9 +1,3 @@
-// The signing service: each signature is decided per calling plugin, from the
-// grant on its row (intercept.keys.types), and sensitive types need the
-// person's yes. What the dialog says belongs to the record type: its form
-// reads the record and body being signed. Plugins reach the service only
-// through the app facade.
-
 import { guarded, SandboxError } from "@pol/boot/sandbox";
 import { bodyCid, checkSignature, fromHex, type RecordInput, secretKeySigner } from "@pol/zu";
 import { Context, Service } from "cordis";
@@ -29,7 +23,6 @@ afterEach(async () => {
   await device.fiber.dispose();
 });
 
-/** Runs `body` as an app plugin `name` whose row grants it `types`; returns its result or its error. */
 async function asApp(name: string, types: readonly string[] | undefined, body: (ctx: Context) => Promise<unknown>): Promise<unknown> {
   let out: Promise<unknown> = Promise.resolve();
   const row = types === undefined ? device : device.intercept("keys", { types });
@@ -85,7 +78,6 @@ test("a sensitive type needs the person's yes; with no dialog at all, the answer
   expect(asked).toEqual(["passes zu.pass"]);
 });
 
-/** The person's dialog, in a test: it keeps what it was asked and says yes. */
 function dialog(asked: ConfirmRequest[]): new (ctx: Context) => Service {
   return class Dialog extends Service implements Confirmer {
     constructor(ctx: Context) {
@@ -121,7 +113,6 @@ test("the dialog's words come from the type's form and the body being signed, wh
   expect(await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass(body), body))).toMatchObject({ type: "zu.pass" });
   expect(asked).toMatchObject([{ plugin: "other", prompt: { title: "发通行证给alice", rows: [["路径", "p1"]], yes: "签名并发出" } }]);
 
-  // Once the owner is unloaded the type has no form, and the kernel's own sentence is shown.
   await owner.dispose();
   await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass(body), body));
   expect(asked[1]?.prompt).toBeUndefined();

@@ -1,8 +1,3 @@
-// Which did:zu a V0.2 identity continues as (continuity.ts): one old identity
-// is one person, on every device; nothing is made when that cannot be told, or
-// when the city links the old identity to a DID of another key; a DID whose
-// key was rotated elsewhere is not taken. Made-up keys only.
-
 import type { Layer } from "@pol/boot";
 import { bundle } from "@pol/bundle-device";
 import type { HeldRecord } from "@pol/device";
@@ -19,7 +14,6 @@ const v2: OldIdentity = { id: OLD_ID, v: 2, sign: { privateKey: { type: "seed", 
 const PUB = secretKeySigner(SEED).pub;
 const OTHER = secretKeySigner(new Uint8Array(32).fill(9)).pub;
 
-/** A v02/from as the store holds it: only the header matters here. */
 function link(by: string, at: number, pub = PUB, key = OLD_ID): HeldRecord {
   const header = { $type: "record", v: 1, by, to: "did:zu:city", type: FROM_TYPE, key, at, prev: [], body: null, pub } as unknown as Header;
   return { cid: Cid.of(DRISL, utf8(`${by}${at}`)), header, body: undefined };
@@ -40,7 +34,6 @@ test("with no answer from the city nothing is made; a link the host names but th
   expect(choose(OLD_ID, PUB, { verified: [], reached: false, claims: [] })).toEqual({ kind: "wait", why: "offline" });
   expect(choose(OLD_ID, PUB, { verified: [], reached: true, claims: ["did:zu:x"] })).toEqual({ kind: "wait", why: "unchecked" });
   expect(choose(OLD_ID, PUB, nothing)).toEqual({ kind: "new" });
-  // Another identity's link, or this identity's under another key, is not this one's.
   expect(
     choose(OLD_ID, PUB, { verified: [link("did:zu:y", 1, PUB, "b".repeat(64)), link("did:zu:z", 1, OTHER)], reached: true, claims: [] }),
   ).toEqual({
@@ -49,24 +42,19 @@ test("with no answer from the city nothing is made; a link the host names but th
 });
 
 test("an old identity the city links to a DID of another key is taken: nothing is made, on any device", () => {
-  // The city names the key that signed the link that holds: another key's is someone else's did:zu for this device.
   expect(choose(OLD_ID, PUB, { ...nothing, linked: { did: "did:zu:theirs", key: OTHER } })).toEqual({
     kind: "taken",
     did: "did:zu:theirs",
   });
-  // This key's link, checked here: the same DID again, whatever the city's word.
   expect(
     choose(OLD_ID, PUB, { verified: [link("did:zu:mine", 5)], reached: true, claims: [], linked: { did: "did:zu:mine", key: PUB } }),
   ).toEqual({ kind: "same", did: "did:zu:mine" });
-  // This key's link that this device has not checked yet waits; it is never made a second time.
   expect(choose(OLD_ID, PUB, { ...nothing, linked: { did: "did:zu:mine", key: PUB } })).toEqual({ kind: "wait", why: "unchecked" });
-  // A host that names no key is read by the headers it holds: a link none of which this key signed is another's.
   expect(choose(OLD_ID, PUB, { ...nothing, linked: { did: "did:zu:theirs" } })).toEqual({ kind: "taken", did: "did:zu:theirs" });
   expect(choose(OLD_ID, PUB, { verified: [], reached: true, claims: ["did:zu:mine"], linked: { did: "did:zu:mine" } })).toEqual({
     kind: "wait",
     why: "unchecked",
   });
-  // With no answer from the city nothing is said of it.
   expect(choose(OLD_ID, PUB, { verified: [], reached: false, claims: [], linked: { did: "did:zu:theirs", key: OTHER } })).toEqual({
     kind: "wait",
     why: "offline",

@@ -1,7 +1,3 @@
-// What a person sealed for themself in V0.2, opened on their own device (sealed-v02.ts, zumind 0166): V0.2's boxes,
-// made here the way V0.2 made them (src/lib/box.js), open with the person's old key and with no one else's; what is
-// inside counts only when it verifies.
-
 import { base64urlEncode, randomSecretKey, secretKeySigner, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
 import type { Line } from "../src/corpus.ts";
@@ -19,7 +15,6 @@ function person() {
   return { seed, signer, id, old };
 }
 
-/** V0.2's box: HKDF-SHA-256 of S (salt sibian-box-1, info the purpose), AES-GCM, base64url(iv) "." base64url(ct). */
 async function seal(seed: Uint8Array, purpose: string, value: unknown): Promise<string> {
   const base = await crypto.subtle.importKey("raw", seed.slice(), "HKDF", false, ["deriveKey"]);
   const key = await crypto.subtle.deriveKey(
@@ -49,14 +44,11 @@ test("the person's own boxes open with their old key: whom they know, the names 
     await line(me, "id/sealed", { box: await seal(me.seed, "self", [know, ""]) }, [], T0 + 10),
     await line(me, "id/sealed", { box: await seal(me.seed, "self", [pet, ""]) }, [], T0 + 11),
     await line(me, "id/sealed", { box: await seal(me.seed, "self", [install, ""]) }, [], T0 + 12),
-    // Their index of where they had written is not carried (zumind 0168): it opens nothing here.
     await line(me, "id/index", { box: await seal(me.seed, "index", { v: 1, me: [], polis: [] }) }, [], T0 + 20),
   ];
   const got = await openOwn(me.old, lines);
   expect([got.opened, got.failed]).toEqual([3, 0]);
-  // Whom they know and the names they gave, as V0.2 kept them.
   expect(got.people.map((raw) => JSON.parse(raw).e.type).sort()).toEqual(["link/know", "name/pet"]);
-  // Every record inside goes on, the installs to the app roster.
   expect(got.inner.map((l) => JSON.parse(l.raw).e.type).sort()).toEqual(["link/know", "name/pet", "os/install"]);
 });
 
@@ -72,7 +64,6 @@ test("another person's key opens nothing, a changed box opens nothing, and a rec
     await line(me, "id/sealed", { box: changed }, [], T0 + 11),
     await line(me, "id/sealed", { box: await seal(me.seed, "self", [forged, ""]) }, [], T0 + 12),
   ];
-  // The stranger holds another key: none of the person's boxes opens, and the person's records are not theirs anyway.
   const theirs = await openOwn(stranger.old, lines);
   expect([theirs.opened, theirs.inner.length]).toEqual([0, 0]);
   const got = await openOwn(me.old, lines);

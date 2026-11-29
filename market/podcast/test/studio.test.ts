@@ -1,7 +1,3 @@
-// The object layer of `@pol-market/podcast`: its projection units are order-invariant
-// (`checkUnit`) and read V0.2's shows and episodes; drafts live on this device only,
-// open while the host hangs, take edits with undo, and import 录音's recordings whole.
-
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, utf8, type ValueMap } from "@pol/zu";
@@ -78,7 +74,6 @@ test("podShowsUnit, podEpisodesUnit, and podTapeUnit are order-invariant and bac
           { t: 420_000, title: "分轨对齐" },
         ],
       }),
-      // Tombstone ep1
       makeRecord("did:zu:ada", "pod/episode", "ep1", NOW - 5_000),
     ],
     [makeRecord("did:zu:ada", "pod/show", "main", NOW, { title: "无关", about: "" })],
@@ -144,16 +139,13 @@ test("opens from this device while the host hangs, and edits, undoes and redoes 
   await model.addSounds(id, [sound("host.wav", 60_000), sound("guest.wav", 59_700, -300)], "session");
   let d = model.sources.studio.getSnapshot().drafts[0];
   if (!d) throw new Error("no draft");
-  // One session: the guest started 300 ms early, so the host is shifted to keep both inside it.
   expect(d.sessions).toHaveLength(1);
   expect(d.assets.map((a) => [a.name, a.offsetMs])).toEqual([
     ["host.wav", 300],
     ["guest.wav", 0],
   ]);
   expect(d.clips.map((c) => [c.fromMs, c.toMs])).toEqual([[0, 60_300]]);
-  // The recorder's marker became a chapter, in session time.
   expect(d.chapters.map((c) => [c.title, c.atMs])).toEqual([["开场", 5_300]]);
-  // Kept on this device; nothing was sent while offline.
   expect([...dev.files.values()].every((f) => f.state === "pending")).toBe(true);
   expect(dev.kept.has(`pod/draft\u0000${id}`)).toBe(true);
 
@@ -179,7 +171,6 @@ test("opens from this device while the host hangs, and edits, undoes and redoes 
   expect([d?.title, d?.episodeNumber, d?.export.lufs]).toEqual(["把录音室装进手机", 12, -14]);
   await expect(model.setFields(id, { export: { format: "wav", stereo: false, lufs: -20, chapters: true, tags: true } })).rejects.toThrow();
 
-  // An export made offline is kept with its measurements in whole tenths.
   const made = { at: NOW, format: "wav", size: 4, durationMs: 50_300, lufsTenths: -161, peakTenths: -12, chapters: 1, from: NOW } as const;
   await model.recordExport(id, made, new Uint8Array([1, 2, 3, 4]), "audio/wav");
   const last = model.sources.studio.getSnapshot().drafts[0]?.lastExport;
@@ -212,7 +203,6 @@ test("imports every part of a recording made with 录音, with its marks", async
       marks: [{ at: 65_000, text: "第二个话题" }],
     },
   });
-  // Someone else's recording is not offered.
   dev.seed("did:zu:bob", {
     type: "tape/take",
     key: "take-bob",
@@ -308,7 +298,6 @@ test("a 0.1.x draft becomes clips: what its transcript marked cut stays cut; the
     [12_000, 30_200],
   ]);
   expect(d?.mutes.map((m) => [m.asset, m.fromMs, m.toMs])).toEqual([["t2", 1200, 2200]]);
-  // Every unit cut: 0.1.x played the whole recording, and so does the converted draft.
   const allCut = fromLegacy({ ...old, units: old.units.map((u) => ({ ...u, startMs: 0, endMs: 40_000, cut: true })) }, NOW);
   expect(allCut?.clips.map((c) => [c.fromMs, c.toMs])).toEqual([[0, 30_200]]);
   expect(fromLegacy({ ...old, title: "第 1 期", tracks: [], units: [] }, NOW)).toBeUndefined();

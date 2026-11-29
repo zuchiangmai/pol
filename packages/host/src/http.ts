@@ -1,7 +1,3 @@
-// The host's HTTP endpoints, as one fetch-style handler (Request → Response),
-// so that the same code runs under Node, Bun or Deno. `listen` adapts it to
-// node:http (@pol/boot/http).
-
 import { DecodeError, NonceStore } from "@pol/zu";
 import { Unauthorized, unauthorized } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
@@ -24,8 +20,6 @@ export function findEndpoint<E extends Pick<Endpoint, "path">>(list: Iterable<E>
 }
 
 export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = endpoints): (req: Request) => Promise<Response> {
-  // One nonce store for the whole host, so a statement cannot be used twice across endpoints.
-  // Set on the options themselves, not a copy: the host reads its options on every request.
   opts.nonces ??= new NonceStore();
   if (opts.live) opts.storage.bindLive(opts.live);
   if (opts.kept) opts.storage.onReleased(opts.kept);

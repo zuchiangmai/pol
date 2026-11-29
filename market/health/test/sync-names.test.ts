@@ -1,5 +1,3 @@
-// pol: the device names LAN sync hellos carry (src/client/lib/health/sync/names.ts), as agreed with the desktop app.
-
 import { describe, expect, it } from "vitest";
 import { browserName, peerKind, webName } from "../src/client/lib/health/sync/names.ts";
 

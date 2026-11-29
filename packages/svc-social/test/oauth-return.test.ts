@@ -1,6 +1,3 @@
-// A platform's OAuth callback always sends the browser back to the page that started the sign-in, says how it went,
-// and logs why it failed.
-
 import { expect, test } from "vitest";
 import { type OAuthReturnDeps, oauthReturn, PendingAuthTable } from "../src/social.ts";
 

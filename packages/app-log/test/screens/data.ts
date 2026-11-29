@@ -1,7 +1,3 @@
-// The one set of made-up data 日志's screens are drawn with: each screen's
-// HTML is kept in this folder. Times are UTC; the tests that draw these run
-// with TZ=UTC and the source words (zh-Hans).
-
 /** The person on this device. */
 export const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 export const BOB = "did:zu:bobbobbobbobbobbobbobbob";

@@ -4,12 +4,8 @@ import { vector, vectorDir } from "./vectors.ts";
 
 type Fixture = { type: "roundtrip" | "invalid_in" | "invalid_out"; data: string; name: string; tags: string[] };
 
-// The DASL test suite tags each case with the specifications it applies to.
-// DRISL is DAG-CBOR with DASL CIDs, under the rules of RFC 8949.
 const DRISL_TAGS = new Set(["basic", "dag-cbor", "dasl-cid", "rfc8949"]);
 
-// Valid DRISL that Zu does not allow: integers beyond signed 64 bits, CIDs that
-// are not sha-256 (specs/data-model.md), and every float (floats.json).
 const ZU_REJECTS = new Set(["largest CBOR integer, 2^64-1", "smallest CBOR integer, -(2^64)", "Big DASL CID"]);
 
 describe("upstream DASL fixtures (hyphacoop/dasl-testing a747efb)", () => {
@@ -23,7 +19,6 @@ describe("upstream DASL fixtures (hyphacoop/dasl-testing a747efb)", () => {
         if (expectRoundtrip) {
           expect(toHex(encode(decode(bytes)))).toBe(f.data);
         } else {
-          // invalid_out values cannot even be built in Zu's data model, so decoding them fails too
           expect(() => decode(bytes)).toThrow();
         }
       });
@@ -97,7 +92,6 @@ describe("decoder guards", () => {
 });
 
 test("a value of more parts than a call takes as arguments is encoded, and reads back the same", () => {
-  // A page of large records (a recording's transcript is thousands of sentences) is hundreds of thousands of parts.
   const many = Array.from({ length: 300_000 }, (_, i) => i % 1000);
   const bytes = encode({ list: many, text: "一句话".repeat(10) });
   expect(decode(bytes)).toEqual({ list: many, text: "一句话".repeat(10) });

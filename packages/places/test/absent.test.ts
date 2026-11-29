@@ -1,6 +1,3 @@
-// Decision 0171: when @pol/places is disabled or unloaded, the device still
-// boots offline and routes records for the home city through the shown city's sync.
-
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";

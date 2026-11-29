@@ -1,5 +1,3 @@
-/* OCR 的 worker：下载并核对模型、建会话、识别。单线程 WASM（城邦页面没有跨源隔离，多线程用不了）。
-   onnxruntime 的 wasm（约 15 MB）经相对路径从 node_modules 引入：不拷进应用目录、不放 public/，构建时是资源、service worker 不预存。 */
 import * as ort from "onnxruntime-web/wasm";
 import { allowedUnits } from "./lib/health/metrics/units.ts";
 import { createEmbedder, EMBED_DIM, type Embedder } from "./lib/health/ocr/embed.ts";
@@ -9,7 +7,6 @@ import { OCR_METRICS } from "./lib/health/ocr/metrics.ts";
 import { cacheStore, loadEmbedModels, loadModels, ModelError } from "./lib/health/ocr/models.ts";
 import type { OcrEvent, OcrRequest } from "./ocr-protocol.ts";
 
-/* 目录里每个指标预先算好的向量（scripts/gen-ocr-vectors.ts 生成，int8，约 0.35 MB） */
 const VECTORS = new URL("./lib/health/ocr/catalog-vectors.bin", import.meta.url).href;
 const WASM = new URL("../../../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", import.meta.url).href;
 
@@ -24,7 +21,6 @@ async function prepare(id: number, base: string) {
   try {
     const models = await loadModels({ base, store: cacheStore(), onProgress: (done, total) => post({ id, evt: "download", done, total }) });
     ort.env.wasm.numThreads = 1;
-    /* 只给 wasm：onnxruntime-web/wasm 默认是把胶水脚本打进去的版本；再给 mjs 路径，它会去另外加载那个文件，开发服务器会把它改写坏（TypeError: a is not a function） */
     ort.env.wasm.wasmPaths = { wasm: WASM };
     ocr = await createOcr(ort as unknown as OrtLike, models);
     post({ id, evt: "ready" });
@@ -72,7 +68,6 @@ async function prepareMatch(id: number, base: string) {
 async function match(id: number, req: Extract<OcrRequest, { op: "match" }>) {
   if (!embedder || !index) return post({ id, evt: "error", code: "engine" });
   try {
-    /* 用户自己建的指标：现算向量，和目录的一起排 */
     let idx = index;
     if (req.extra.length) {
       const ev = await embedder.embed(
@@ -114,7 +109,6 @@ async function recognize(id: number, req: Extract<OcrRequest, { op: "recognize" 
 
 self.onmessage = (ev: MessageEvent<OcrRequest>) => {
   const m = ev.data;
-  /* 一个一个来：识别很吃 CPU，别的请求排队 */
   queue = queue.then(() => {
     switch (m.op) {
       case "prepare":

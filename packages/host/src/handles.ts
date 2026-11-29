@@ -1,15 +1,3 @@
-// GET /.well-known/zu-did (specs/map.md, HTTPS well-known method): the host
-// confirms the handles it issues. Which handle names which DID is kept in one
-// SQLite file next to the people's folders; who may take a handle is the
-// city's rule, decided elsewhere (zumind 0099-0101), so this table is only set
-// by the host's own code for now.
-//
-// The handle asked for is the hostname the request was sent to: the Host
-// header, which the proxies in deploy/ pass on unchanged (`proxy_set_header
-// Host $host`). The handle of the city this host operates comes from the
-// cities row's config, not from the file: the row holds it in memory while it
-// is loaded (zumind 0157), and it comes before the file's.
-
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,7 +6,6 @@ import { CORS, type Endpoint, type HandlerOptions, problem } from "./respond.ts"
 
 export class HandleTable {
   private readonly db: DatabaseSync;
-  /** Handles held while their holder is loaded, such as the operated city's own; not kept in the file. */
   private readonly held = new Map<string, string>();
 
   constructor(root: string) {
@@ -74,7 +61,6 @@ export const zuDid: Endpoint<Pick<HandlerOptions, "handles">> = {
     const hostname = new URL(req.url).hostname;
     const did = opts.handles?.get(hostname);
     if (!did) return problem(404, "no handle here");
-    // the DID alone, no prefix or wrapper; readable from other origins
     return new Response(did, { status: 200, headers: { "content-type": "text/plain", ...CORS } });
   },
 };

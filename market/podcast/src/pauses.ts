@@ -1,8 +1,3 @@
-// Long pauses, found the way Auto-Editor's audio method finds silence (github.com/WyattBlue/auto-editor, public
-// domain): each track's loudness per short frame against a threshold, and a stretch counts when it lasts long
-// enough. Here a stretch counts only when every track of a recording session is quiet together, and shortening a
-// pause keeps a little of it on each side (Auto-Editor's margin). Pure: the page passes the tracks' levels in.
-
 import { episodeTimeOf } from "./edit.ts";
 import type { Clip, EpisodeDraft, PauseRule, SessionSpan } from "./model.ts";
 
@@ -31,7 +26,6 @@ export const pauseKey = (p: SessionSpan): string => `${p.session}@${p.fromMs}`;
  * A long pause is a run of quiet moments.
  */
 export function quietAt(levels: readonly number[]): boolean {
-  // Every track heard is under the threshold; with none heard (all muted), the moment is quiet too.
   return levels.every((level) => level < QUIET_LEVEL);
 }
 
@@ -80,13 +74,11 @@ export function findPauses(
   return out;
 }
 
-/** The part of a pause that shortening cuts: all but `keepMs`, half of it kept on each side. */
-export function innerOf(p: SessionSpan, keepMs: number): SessionSpan {
+function innerOf(p: SessionSpan, keepMs: number): SessionSpan {
   const half = Math.round(keepMs / 2);
   return { session: p.session, fromMs: p.fromMs + half, toMs: p.toMs - half };
 }
 
-/** How much of a session stretch the episode plays. */
 function playedMs(clips: readonly Clip[], span: SessionSpan): number {
   let n = 0;
   for (const c of clips) {

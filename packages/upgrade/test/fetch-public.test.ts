@@ -1,9 +1,3 @@
-// scripts/fetch-public.mjs against a local stand-in for a V0.2 site (made-up
-// records, fresh keys; never the real site): it reads the door, every page of
-// the city's tag, the board and each event's tag, and the did:webvh files;
-// asks again when the line drops; sends only GETs; and lays the result out
-// so the host's import reads it as V0.2's data directory.
-
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -32,13 +26,10 @@ test("the public records of a V0.2 site, page by page, laid out as V0.2 keeps th
   const events = recs.filter((r) => r.e.type === "ev/event");
   const someone = made.who.a;
   const log = `${JSON.stringify({ parameters: { scid: SCID }, state: { id: `did:webvh:${SCID}:x:${someone.slice(0, 16)}` } })}\n`;
-  // The city's tag in pages of four; the board empty; each event's own tag holds the event again. Each first page
-  // says one record is held back from visitors.
   const pages = (list: unknown[], since: number) => {
     const page = list.slice(since, since + 4);
     return { recs: page, n: since + page.length, more: since + page.length < list.length, hid: since === 0 ? ["x"] : [] };
   };
-  // An id/did record by someone, so the script asks for their log.
   const withDid = [...recs, { e: { type: "id/did", by: someone } }];
   const methods = new Set<string>();
   let dropped = false;
@@ -52,7 +43,6 @@ test("the public records of a V0.2 site, page by page, laid out as V0.2 keeps th
     if (url.pathname === "/hub/_door") return json({ home: { id: made.city, members: 4 } });
     const since = Number(url.searchParams.get("since") ?? 0);
     if (url.pathname === `/hub/polis:${made.city.slice(0, 16)}`) {
-      // The second page drops the line once.
       if (since === 4 && !dropped) {
         dropped = true;
         req.socket.destroy();
@@ -87,14 +77,12 @@ test("the public records of a V0.2 site, page by page, laid out as V0.2 keeps th
     didLogs: 1,
   });
   expect(counts.byType["polis/sola"]).toBe(2);
-  // Only counts and type names: no text of any record.
   expect(JSON.stringify(counts)).not.toContain("builders");
 
-  // Laid out as V0.2's data directory: the host's import reads it, and every record verifies.
   expect(readdirSync(out).filter((f) => f.endsWith(".jsonl"))).toContain(`polis%3A${made.city.slice(0, 16)}.jsonl`);
   const corpus = collect(readKeep(out));
   expect(corpus.records.size).toBe(recs.length);
-  expect(corpus.refused).toHaveLength(1); // the made-up id/did line, which carries no signature
+  expect(corpus.refused).toHaveLength(1);
   expect(readDidFiles(out).logs).toHaveLength(1);
   expect(existsSync(join(out, "did", `${SCID}.witness.json`))).toBe(true);
   expect(readFileSync(join(out, "did", `${SCID}.log.jsonl`), "utf8")).toBe(log);

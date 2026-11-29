@@ -1,13 +1,7 @@
-// What 水钟's two sides share (packages/ui/README.md): the object layer
-// (index.ts, log.ts) keeps the measurements on this device and hands the page
-// this model; the interface plugin (client/) measures the page, probes the
-// network, exports and asks before clearing, all of which touch the page.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 水钟's model, provided by the door for the app (packages/device views.ts show). */
     "model.clock": ClockModel;
   }
 }

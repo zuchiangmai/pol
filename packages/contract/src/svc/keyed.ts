@@ -1,6 +1,3 @@
-// The two calls every service with a provider key has (ai, stt, art), so that one piece of code can ask any of them
-// (packages/host svc-kit.ts answers them): whether the key is set and works, and setting it.
-
 import type { CallShape } from "@pol/zu";
 
 /** The `state` call every keyed service has: for coordinators, never the key itself. */

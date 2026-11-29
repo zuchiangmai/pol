@@ -1,13 +1,3 @@
-// 护照 end to end, through its model: a host from the dev profile operating a
-// city whose coordinators admit (its first coordinator appointed by the
-// operator), and a device from the shipped profile with the passport, which
-// provides `model.passport`. A coordinator opens an invitation; another
-// person takes its link through `ctx.passport.joinWith`, which signs nothing,
-// holds it on the city's page as 待领签证 and asks the booklet to turn there;
-// 入城 signs the join that carries it, and the city admits them. A visitor's
-// 申请加入 signs one join, and the visa says 待准入 until a coordinator admits
-// it. With the host gone the booklet still reads what this device holds.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -75,7 +65,6 @@ async function granted<T>(types: readonly string[], fn: (store: RecordClient) =>
 
 const store = (): RecordClient => device.ctx.get("store") as RecordClient;
 
-/** A person whose DID exists before the host starts, so the operator can appoint them. */
 async function person(): Promise<Person> {
   const signer = secretKeySigner(randomSecretKey());
   const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
@@ -88,10 +77,8 @@ function model(): PassportModel {
   return provided;
 }
 const booklet = (): Booklet => model().sources.booklet.getSnapshot();
-/** The page of the city the device is in. */
 const visa = (): VisaPage | undefined => booklet().pages.find((p) => p.city === city);
 
-/** Signs a resident record as whoever is on the device now: a join (ok) or leaving (not ok), after the chain's latest. */
 const sign = (who: string, ok: boolean, also: readonly Header["prev"][number][] = []) =>
   granted([ROLE_TYPE], async (s) => {
     const latest = (await readCity(s, city)).chain.at(-1)?.cid;
@@ -104,7 +91,6 @@ const sign = (who: string, ok: boolean, also: readonly Header["prev"][number][] 
     });
   });
 
-/** Ada joins, and the operator's appointment admits her and makes her coordinator. */
 async function coordinator(ada: Person): Promise<void> {
   device.ctx.get("keys")?.load(ada);
   await sign(ada.did, true);
@@ -113,7 +99,6 @@ async function coordinator(ada: Person): Promise<void> {
   });
 }
 
-/** An invitation opened as the embassy opens one: the hash of a secret, and the link with the code `<cid>.<hex>`. */
 async function invitation(by: Person): Promise<{ link: string; cid: string; secret: Uint8Array }> {
   const secret = crypto.getRandomValues(new Uint8Array(32));
   await granted([INVITE_TYPE], (s) => s.write({ type: INVITE_TYPE, key: "inv-1", to: city, body: { hash: sha256(secret) } }));
@@ -181,10 +166,8 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
   await submitOperation(directory, bob.did, bob.op);
   await coordinator(ada);
   const { link, cid, secret } = await invitation(ada);
-  // Her card in the city names her.
   await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿达", bio: "", links: [] } }));
 
-  // Bob, on this device, opens the link: the shell hands it to the passport.
   device.ctx.get("keys")?.load(bob);
   const passport = device.ctx.get("passport");
   const before = (await store().query({ by: bob.did, type: ROLE_TYPE, all: true })).length;
@@ -192,7 +175,6 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
   const off = model().sources.booklet.subscribe(() => told++);
   expect(await passport?.joinWith(link)).toEqual({ city, state: "held" });
   expect((await store().query({ by: bob.did, type: ROLE_TYPE, all: true })).length).toBe(before);
-  // One page, held; whoever invited is named by their card, and no DID is said.
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
   expect(booklet().holder.did).toBe(bob.did);
   expect(booklet().pages.map((p) => [p.city, p.kind, p.here])).toEqual([[city, "held", true]]);
@@ -200,7 +182,6 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
   expect(visa()?.inviter).toBe("阿达");
   expect(told).toBeGreaterThan(0);
   off();
-  // The booklet is asked to turn to the city's page until it says it did: reading the ask does not answer it.
   const wanted = model().sources.wanted.getSnapshot();
   expect(wanted).toMatchObject({ city });
   expect(model().sources.wanted.getSnapshot()).toBe(wanted);
@@ -209,7 +190,6 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
   await model().turned(wanted?.n ?? 0);
   expect(model().sources.wanted.getSnapshot()).toBeNull();
 
-  // 入城 signs the join carrying the invitation; the city admits him by it, from the day it did, with no day of leaving.
   const admitted = Date.now();
   await model().claim(city);
   const [joined] = await store().query({ by: bob.did, type: ROLE_TYPE, all: true });
@@ -222,11 +202,9 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
   expect(visa()?.until).toBeUndefined();
   expect(visa()?.error).toBe("");
 
-  // Opened again by a resident, the link holds nothing.
   expect(await passport?.joinWith(link)).toEqual({ city, state: "resident" });
   expect(visa()?.kind).toBe("resident");
 
-  // A V0.2 link and text that is no invitation are refused with a reason, and nothing is held.
   expect(await passport?.joinWith("https://old.example/passport/join/0123456789abcdef#seed")).toMatchObject({
     error: expect.stringContaining("旧版"),
   });
@@ -248,7 +226,6 @@ test("a resident who leaves keeps the city's page in the past, with both days, a
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   const lived = visa();
 
-  // He leaves with a record of his own: the store tells the model, which reads again.
   await device.ctx.get("passport")?.leave(city);
   await vi.waitFor(() => expect(visa()?.kind).toBe("past"));
   expect(visa()?.from).toBe(lived?.from);
@@ -270,14 +247,12 @@ test("a city that closes (zumind 0184): a resident's page goes into the past, to
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   const lived = visa();
 
-  // Ada closes the city from 大使馆: a pol/card to it, which the city's host signs into its card (a card has a name).
   device.ctx.get("keys")?.load(ada);
   await granted(["pol/card"], (s) => s.write({ type: "pol/card", key: "close", to: city, body: { name: "测试城", closed: true } }));
   const cities = host?.ctx.get("cities");
   await vi.waitFor(() => expect(cities?.closedAt()).toBeTypeOf("number"));
   const closed = cities?.closedAt() as number;
 
-  // Bob lived there: his page is in the past, from the day he came to the day it closed; the ribbon lies after it.
   device.ctx.get("keys")?.load(bob);
   await vi.waitFor(
     async () => {
@@ -287,10 +262,8 @@ test("a city that closes (zumind 0184): a resident's page goes into the past, to
     { timeout: 10_000, interval: 200 },
   );
   expect(booklet().now).toBe(1);
-  // Nor can he leave it: nothing is signed to a closed city.
   await expect(device.ctx.get("passport")?.leave(city)).rejects.toMatchObject({ word: "closed" });
 
-  // Cy only visits: there is no page for the city, and 申请加入 is refused where it is decided.
   device.ctx.get("keys")?.load(cy);
   await vi.waitFor(() => expect(visa()).toBeUndefined());
   await expect(device.ctx.get("passport")?.ask()).rejects.toMatchObject({ word: "closed" });
@@ -317,7 +290,6 @@ test("with no identity an invitation waits on its page, and the booklet is a gue
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
   expect(booklet().holder).toEqual({ did: undefined, name: "" });
   expect(booklet().pages).toHaveLength(1);
-  // Signing a code needs an identity.
   await expect(model().code(undefined)).rejects.toThrow("没有身份");
 });
 
@@ -331,13 +303,11 @@ test("with no identity, 入城 and 申请加入 go to the store, which asks for 
   const code = `${bodyCid({ hash: new Uint8Array(32) })}.${"cd".repeat(32)}`;
   await device.ctx.get("passport")?.joinWith(`/join/${encodeURIComponent(city)}#${code}`);
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
-  // The passport does not turn them away itself: the store asks for an identity, then refuses, and the page says so.
   await model().claim(city);
   expect(asked).toEqual([ROLE_TYPE]);
   expect(visa()).toMatchObject({ kind: "held", busy: false, error: "这台设备上还没有打开身份。" });
   await model().ask(city, "");
   expect(asked).toEqual([ROLE_TYPE, ROLE_TYPE]);
-  // The city's sheet asks through the passport, and is given the store's refusal.
   await expect(device.ctx.get("passport")?.ask()).rejects.toMatchObject({ name: "RecordError", word: "auth" });
   expect(asked).toEqual([ROLE_TYPE, ROLE_TYPE, ROLE_TYPE]);
   expect(await roles()).toBe(before);
@@ -362,21 +332,17 @@ test("anyone checks a code by pol's rules: the signature, the time, and the city
     who: ada.did,
     city: { city, standing: "coordinator" },
   });
-  // A city this device's host does not hold: residence is unchecked, not denied.
   const elsewhere = "did:zu:eeeeeeeeeeeeeeeeeeeeeeee";
   expect(await checkCode(await visaCode(ada.signer, w.now, elsewhere), w)).toMatchObject({ ok: true, city: { standing: "unknown" } });
-  // Old, from the future, signed by another key in her name, or not a code.
   expect(await checkCode(await visaCode(ada.signer, w.now - CODE_MS - 1), w)).toEqual({ ok: false, why: "old" });
   expect(await checkCode(await visaCode(ada.signer, w.now + 120_000), w)).toEqual({ ok: false, why: "future" });
   expect(await checkCode(await visaCode(mal.signer, w.now), w)).toEqual({ ok: false, why: "sig" });
   expect(await checkCode("hello", w)).toEqual({ ok: false, why: "read" });
 
-  // Scanned, her code is a person met: who, as a coordinator of the city it shows, called by the page's word for it.
   expect(await model().take(await visaCode(ada.signer, Date.now()))).toMatchObject({
     kind: "met",
     met: { who: ada.did, city, cityName: "本城", standing: "coordinator" },
   });
-  // The code the model signs for her is one anyone can check; a ticket is not for the passport.
   expect(await checkCode(await model().code(city), { ...w, now: Date.now() })).toMatchObject({ ok: true, who: ada.did });
   expect(await model().take("os:ticket:abc")).toEqual({ kind: "no", why: "此码应由发起人扫描" });
 });
@@ -388,7 +354,6 @@ test("申请加入 signs one join however often it is pressed; the visa says 待
   await submitOperation(directory, ada.did, ada.op);
   await submitOperation(directory, bob.did, bob.op);
   await coordinator(ada);
-  // She names the city and says on its card what it is; the city signs its card again with them.
   await granted(["pol/card"], (s) =>
     s.write({ type: "pol/card", key: "about", to: city, body: { name: "测试城", about: "一座测试城，欢迎来访" } }),
   );
@@ -396,28 +361,23 @@ test("申请加入 signs one join however often it is pressed; the visa says 待
   device.ctx.get("keys")?.load(bob);
   const passport = device.ctx.get("passport");
   expect(await passport?.standing()).toBe("visitor");
-  // The visitor's visa introduces the city by what its card says.
   await vi.waitFor(() => expect(visa()).toMatchObject({ kind: "visit", about: "一座测试城，欢迎来访" }), {
     timeout: 15_000,
     interval: 300,
   });
 
-  // Pressed twice before the first is done: one join. An invitation typed that is not one is said on the page.
   await model().ask(city, "hello");
   expect(visa()?.error).toBe("不是邀请码");
   await Promise.all([model().ask(city, ""), model().ask(city, "")]);
   const joins = async () =>
     (await store().query({ by: bob.did, to: city, type: ROLE_TYPE, all: true })).filter((r) => r.body?.who === bob.did);
   expect(await joins()).toHaveLength(1);
-  // The visa says it waits for a coordinator.
   await vi.waitFor(() => expect(visa()?.kind).toBe("waiting"));
   expect(visa()?.error).toBe("");
-  // The city's sheet asks through the passport: while the join waits nothing more is signed.
   expect(await passport?.ask()).toBe("waiting");
   expect(await passport?.standing()).toBe("waiting");
   expect(await joins()).toHaveLength(1);
 
-  // Ada admits the join; Bob is a resident, and his visa is a visa.
   const [asked] = await joins();
   if (!asked) throw new Error("no join");
   device.ctx.get("keys")?.load(ada);
@@ -439,18 +399,14 @@ test("with the city's host gone the booklet still holds what this device read, a
   await host?.dispose();
   host = undefined;
 
-  // Records change behind it (the person is told again): it reads this device again, and what it read stays.
   device.ctx.get("keys")?.load(ada);
   await vi.waitFor(() => expect(booklet().holder.did).toBe(ada.did));
   expect(visa()).toMatchObject({ kind: "resident", coordinator: true });
-  // A code is signed on this device.
   expect(await model().code(city)).not.toBe("");
-  // Another person takes the invitation with no way to the city: it is held, and the booklet is asked to turn there.
   device.ctx.get("keys")?.load(bob);
   expect(await model().take(link)).toEqual({ kind: "city", city });
   expect(model().sources.wanted.getSnapshot()).toMatchObject({ city });
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
-  // A join needs the city's word: it is not signed, and the page says why.
   await model().claim(city);
   expect(visa()).toMatchObject({ kind: "held", busy: false });
   expect(visa()?.error).not.toBe("");
@@ -462,11 +418,8 @@ test("a join waits while it is the person's latest word on the chain and they ar
     ({ state: { residents: new Set(residents) }, chain }) as unknown as Parameters<typeof waitsIn>[0];
   expect(waitsIn(town([], []), "did:zu:b")).toBe(false);
   expect(waitsIn(town([], [record("did:zu:b", "did:zu:b", true)]), "did:zu:b")).toBe(true);
-  // Admitted: a resident.
   expect(waitsIn(town(["did:zu:b"], [record("did:zu:b", "did:zu:b", true)]), "did:zu:b")).toBe(false);
-  // Asked, then took it back.
   expect(waitsIn(town([], [record("did:zu:b", "did:zu:b", true), record("did:zu:b", "did:zu:b", false)]), "did:zu:b")).toBe(false);
-  // Someone else's records about them are not their asking.
   expect(waitsIn(town([], [record("did:zu:c", "did:zu:b", true)]), "did:zu:b")).toBe(false);
 });
 
@@ -511,7 +464,6 @@ test("the booklet's pages: the cities left (or closed while the person lived the
     "waits",
     "visited",
   ]);
-  // Being in a city moves its page only among those of its kind: a city visited stays after where the person lives.
   expect(inBooklet([page("visited", "visit", { here: true }), page("lives", "resident")]).map((p) => p.city)).toEqual(["lives", "visited"]);
 });
 
@@ -550,7 +502,6 @@ test("a held invitation survives a page reload via sessionStorage and claimHeld 
     await coordinator(ada);
     const { link } = await invitation(ada);
 
-    // Guest device (with no identity loaded) takes the invitation, then reloads (new device boot).
     await device.dispose();
     const rebootLayer: Layer = {
       source: "test",
@@ -584,7 +535,6 @@ test("a held invitation survives a page reload via sessionStorage and claimHeld 
     expect(passport?.heldInvite?.(city)).toBeUndefined();
     expect(mem.size).toBe(0);
 
-    // Cal has no invitation in a manual city: ask("自我介绍") returns "waiting" rapidly and stores the note.
     device.ctx.get("keys")?.load(cal);
     expect(await passport?.admission?.(city)).toBe("manual");
     const t0 = Date.now();
@@ -593,7 +543,6 @@ test("a held invitation survives a page reload via sessionStorage and claimHeld 
     const [joinRec] = await store().query({ by: cal.did, to: city, type: ROLE_TYPE, all: true });
     expect(joinRec?.body?.note).toBe("你好，我是阿卡");
 
-    // Scanning a device-login QR code (or its redirected /link?room=… URL) in Passport resolves as a login handoff.
     const login = await newLoginCode(origin);
     expect(await model().take(login.url)).toEqual({ kind: "login", code: login.url });
     const parsed = new URL(login.url);

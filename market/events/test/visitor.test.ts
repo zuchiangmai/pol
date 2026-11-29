@@ -1,7 +1,3 @@
-// Someone with no identity here reads the city's events, and what they do that is to be signed goes to the store,
-// which asks them for an identity and refuses it (docs/前端质量标准.md 12, owner 2026-11-20 「改成需要時才問」):
-// 活动 does not turn them away itself. The ticket is signed, not written, so it is 活动 that says one is needed.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";

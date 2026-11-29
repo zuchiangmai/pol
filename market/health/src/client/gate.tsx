@@ -1,7 +1,3 @@
-/* 在 App 内置的网页里打开健康时（微信、QQ、Instagram……，见 env.ts）：整屏请用户换到手机浏览器，不建依赖、不开库。
-   国内 App 都封了程序跳转，只能指着右上角「···」请用户手动选「在浏览器打开」；别的 App 给一个按钮直接跳
-   （Android 用 Chrome 的 intent，iPhone 用 x-safari-https）；都有「复制链接」保底。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useState } from "react";
@@ -59,7 +55,6 @@ export function InAppGate({
             {t("复制链接")}
           </Button>
         </div>
-        {/* 认不出是哪个 App 的 Android 网页：也可能是基于系统网页组件的浏览器，让用户自己决定留下 */}
         {env.app === null ? (
           <Button variant="ghost" onClick={() => leave(urls.page)}>
             {t("仍在此打开")}

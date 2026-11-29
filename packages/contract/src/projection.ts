@@ -1,6 +1,3 @@
-// Projections: the framework drives folding from local records; domain code supplies pure units.
-// A unit folds records into state regardless of arrival order, and exposes a view as a Source.
-
 import { Cid, type Header } from "@pol/zu";
 import type { HeldRecord, RecordQuery } from "./records.ts";
 import type { Source } from "./source.ts";

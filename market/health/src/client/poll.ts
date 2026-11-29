@@ -1,20 +1,14 @@
-/* 收件轮询的时间表（协议 3.2）：只在健康页面开着时。
-   打开时取一次；切回前台取一次；开着时每 5 分钟；出示过身份码或扫过自助码后 1 小时内每 30 秒。
-   没有后台轮询、没有 Web Push（协议 7）：页面在后台时不取。纯函数加一个很小的调度器，计时器和可见性都由外面给。 */
-
 export const SLOW_MS = 5 * 60_000;
 export const FAST_MS = 30_000;
-export const BOOST_MS = 60 * 60_000;
+const BOOST_MS = 60 * 60_000;
 
 /** 下一次隔多久：加速期内 30 秒，否则 5 分钟 */
 export const nextDelay = (now: number, boostUntil: number): number => (now < boostUntil ? FAST_MS : SLOW_MS);
 
-export interface PollerDeps {
-  /** 取一趟；重叠由它自己处理（inbox.pollOnce 同一时刻只跑一趟） */
+interface PollerDeps {
   run(): Promise<unknown>;
   now?: () => number;
   visible(): boolean;
-  /** 页面切回前台时调 fn；返回取消订阅 */
   onVisible(fn: () => void): () => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;

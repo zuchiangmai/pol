@@ -1,8 +1,3 @@
-// Events the city's reviewers deleted in V0.2 (polis/trash) stay deleted: V0.2
-// showed them nowhere, so their authors do not sign them again in V0.3, and
-// sign-ups and reviews of them do not come over either. A small made-up city
-// with fresh keys: no real people.
-
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { beforeAll, describe, expect, test } from "vitest";
 import { type ConvertContext, convert } from "../src/convert.ts";
@@ -54,7 +49,6 @@ beforeAll(async () => {
   await put("trash-deleted", coordinator, "polis/trash", { on: true }, [CITY, deleted]);
   await put("trash-restored", coordinator, "polis/trash", { on: true }, [CITY, restored]);
   await put("restore-restored", coordinator, "polis/trash", { on: false }, [CITY, restored]);
-  // V0.2 does not count this one: the visitor could not review.
   await put("trash-by-visitor", visitor, "polis/trash", { on: true }, [CITY, byVisitor]);
   await put("join-deleted", resident, "ev/join", {}, [deleted]);
   await put("join-restored", resident, "ev/join", {}, [restored]);

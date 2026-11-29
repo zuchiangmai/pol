@@ -1,7 +1,3 @@
-// Interface plugin for @pol/app-vault (`./client`): binds browser capabilities
-// (`.car` download/upload and DID-rooted File System Access API disk sync)
-// outside React components and registers `/settings/vault` (plus legacy `/settings/pod`).
-
 import { domain } from "@pol/locale/words";
 import type { PodMirrorTarget, PodMirrorTargetSnapshot } from "@pol/pod";
 import { withSaid } from "@pol/ui/helpers";
@@ -18,7 +14,6 @@ function archiveStamp(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** What the Pod's disk mirror (`ctx.pod.createFolderController`) reads of the vault: one snapshot for each of the vault's. */
 function mirrorOf(model: VaultModel): PodMirrorTarget {
   let seen: VaultSnapshot | undefined;
   let last: PodMirrorTargetSnapshot | undefined;

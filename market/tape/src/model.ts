@@ -1,21 +1,12 @@
-// What 录制's two sides share (packages/ui/README.md): the object layer
-// (index.ts, desk.ts) reads the city's calendar and the person's takes into
-// one source and records what the recorder hands it; the interface plugin
-// (client/) holds the microphone, the recorder, the meter and the camera, all
-// of which touch the page, and draws. Types only; neither side imports the
-// other's code.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 录制's model, provided by the door for the app (packages/device views.ts show). */
     "model.tape": TapeModel;
   }
 }
 
-/** One step of an event's running order (the shared events kind's `agenda`). */
-export interface TapeStep {
+interface TapeStep {
   readonly at: number;
   readonly title: string;
   readonly who: string;
@@ -83,14 +74,11 @@ export interface TapeDesk {
   readonly takes: readonly TapeTake[];
 }
 
-/** One file of a take, as the recorder hands it over: it cuts a take every five minutes into files that play on their own. */
-export interface TapePart {
+interface TapePart {
   readonly n: number;
-  /** Where it starts in the take, and how long it is, in milliseconds. */
   readonly t0: number;
   readonly dur: number;
   readonly mime: string;
-  /** A loudness from 0 to 9 for each second. */
   readonly lv: string;
 }
 
@@ -110,8 +98,7 @@ export interface TapeHeard {
   readonly segs: readonly TapeSeg[];
 }
 
-/** A photo taken during a take, made small on the page. */
-export interface TapePicture {
+interface TapePicture {
   readonly bytes: Uint8Array;
   readonly type: string;
   readonly w: number;

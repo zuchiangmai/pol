@@ -1,6 +1,4 @@
 // The words of `t`: pol-vault.
-// Minimalist sheets for @pol/app-vault: Export, Import (with pre-flight sync vs local-only preview),
-// DID-rooted Disk Mirror, and Item Detail reader.
 
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";

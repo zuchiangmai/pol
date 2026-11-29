@@ -28,6 +28,7 @@ const LINE_DIRECTIVES = [
   "vite-ignore",
   "/ <reference ",
   "/ <amd-",
+  "The words of `t`: ",
 ];
 
 const BLOCK_DIRECTIVES = ["biome-ignore", "@vite-ignore", "@__PURE__", "#__PURE__", "@__NO_SIDE_EFFECTS__", "#__NO_SIDE_EFFECTS__"];

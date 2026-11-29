@@ -1,9 +1,3 @@
-// 大使馆's page as its registration would draw it, for a view's test: the
-// made-up city of data.ts given as sources, the standard kit with nothing
-// behind it, and made-up actions that note what they were asked. What the
-// page does on its side is made up too, but for V0.2's viewfinder, which is
-// drawn as the plugin's apply draws it.
-
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { lens } from "@pol/qr";
@@ -123,7 +117,6 @@ export async function draw({
   const store = embassyStore().create();
   const props = {
     ...standardKit({
-      // The city's card says when it closed (zumind 0184), as the device tells every page.
       useCity: hookOf({
         did: data.CITY,
         name: c.name,

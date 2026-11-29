@@ -1,8 +1,3 @@
-// Pure-props left sidebar for `@pol-market/post`: Typefully-grade crisp navigation
-// (`写作 / 排期 / 回复`), creator identity & connected-platform pill, outlined
-// `草稿 | 队列 | 已发` segmented switcher, draft context menu, day-grouped queue
-// slots, clickable published-post history, and unified cross-platform reply list.
-
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
 import {
@@ -45,7 +40,6 @@ export function outcomeText(o: TargetOutcome, t: PostTranslate): string {
     : t("已发出 {n} 条后中断；再次发出时只发余下的部分", { n: o.sent ?? 0 });
 }
 
-/** A short word for where a queued draft stands, when its sending stopped. */
 function stoppedWord(outcomes: readonly TargetOutcome[] | undefined, t: PostTranslate): string {
   const first = outcomes?.[0];
   if (!first) return "";
@@ -58,7 +52,7 @@ function stoppedWord(outcomes: readonly TargetOutcome[] | undefined, t: PostTran
         : t("中途中断");
 }
 
-export interface QueueDaySlot {
+interface QueueDaySlot {
   readonly dayLabel: string;
   readonly dateLabel: string;
   readonly time: string;
@@ -133,7 +127,6 @@ export function buildUpcomingSlots(
     if (slots.length > 0) dayMap.set(dayMs, { dayLabel, dateLabel, slots });
   }
 
-  // Always include every custom-timed or beyond-5-day scheduled draft so arbitrary times never disappear.
   for (const d of scheduledDrafts) {
     if (matchedIds.has(d.id)) continue;
     const dayMs = dayStartOf(d.scheduledAt).getTime();
@@ -161,7 +154,7 @@ export function buildUpcomingSlots(
     }));
 }
 
-export interface PostRailProps {
+interface PostRailProps {
   readonly title: string;
   readonly authorLabel: string;
   readonly collapsed: boolean;

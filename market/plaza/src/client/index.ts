@@ -1,7 +1,3 @@
-// 广场's interface plugin (dsh ui-slots adapter): binds `model.plaza` from the
-// object layer into `main` under key `plaza`, supplies the minute clock source
-// and Escape handler from `apply`, and tears everything down cleanly on unload.
-
 import { cell, type Source } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";

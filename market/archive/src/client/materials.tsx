@@ -1,8 +1,3 @@
-/* 档案馆's block on an event's public page and manage page (the place "events.materials", left by 活动):
-   - Shows the event's newest open items that are not private (up to six thumbnails + link rows);
-   - Keeps 「+ 添加素材」 always available whenever `c.may.add` holds (both before/after the first item is added),
-     opening `AddSheet` directly in place with the destination locked to this event instead of navigating away;
-   - Supports `variant === "manage"` so 活动's manage views (活动中 and 会后概览) get a native card with 1-tap upload. */
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -40,7 +35,6 @@ export type MaterialsProps = MainProps<MaterialsFace, "archive"> & {
   readonly variant?: "public" | "manage";
 };
 
-/* The event's channel: by its ref (the event page's `sub`), or by its own id */
 const chanOf = (w: Archive, sub: string): Chan | undefined =>
   w.chans.get(sub) ?? [...w.chans.values()].find((c) => c.kind === "event" && c.ref === sub);
 
@@ -105,7 +99,6 @@ function Thumb({
   );
 }
 
-/* A link: its title and its site or host, one line each, wrapped whole */
 function LinkLine({ c, b }: { readonly c: Chan; readonly b: Block }): ReactNode {
   const lp = linkParts(b);
   return (
@@ -140,7 +133,6 @@ export function Materials(props: MaterialsProps): ReactNode {
     t,
   } = props;
   const read = useArchive((a) => a);
-  // A closed city (zumind 0184): the event's materials stay, with no way to add to them.
   const closed = useCity((c) => c.closed !== undefined);
   const w = useMemo(() => (closed ? viewOnly(read) : read), [read, closed]);
   const pref = usePref((p) => p);
@@ -180,7 +172,6 @@ export function Materials(props: MaterialsProps): ReactNode {
           .filter((b): b is Block => !!b && b.state === "open" && !b.private)
       : [];
   if (!c || (!items.length && !c.may.add)) return null;
-  /* Where 添加素材 stood before the city closed, the reason it is not there */
   const shut = closed && sub && chanOf(read, sub)?.may.add ? <p className="arm-hint">{t("这座城已关闭，不能再添加或更改内容。")}</p> : null;
 
   const tidyApi: TidyApi = {

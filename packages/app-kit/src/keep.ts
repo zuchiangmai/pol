@@ -1,10 +1,3 @@
-// Structural value comparison and top-level reference preservation without
-// `JSON.stringify`, plus calendar day bounds (`dayBounds`).
-//
-// `sameData` compares primitives (`Object.is`), `Cid` (`equals`), `Uint8Array`,
-// arrays, `Map`, `Set`, and plain records directly, never serializing object
-// graphs to strings or conflating `Cid`, `NaN`, or functions.
-
 import { Cid } from "@pol/zu";
 
 const DAY_MS = 86_400_000;

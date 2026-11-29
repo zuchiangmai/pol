@@ -1,6 +1,3 @@
-// pol: 数据来源 (lib/health/db/batches.ts through db/handlers.ts): every connector's batches listed, looked into and
-// deleted one at a time or all together, on node:sqlite. Every value is invented.
-
 import { describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { uuidTime } from "../src/client/lib/health/db/batches.ts";
@@ -55,7 +52,6 @@ describe("数据来源", () => {
     const one = h.batch({ importId: manual[0]!.importId });
     expect(one.rows).toBe(1);
     expect(one.items).toEqual([{ code: WEIGHT, name: expect.any(String), unit: "kg", start_ms: AT + 24 * HOUR, value: 71 }]);
-    // A lab result's id is its time when it is a UUIDv7.
     expect(h.batches({ connector: "lab" })[0]?.at).toBe(uuidTime(LAB_ID));
   });
 
@@ -70,7 +66,6 @@ describe("数据来源", () => {
     expect(visible(db)).toBe(1);
     expect(daily(db)).toBe(1);
     expect(h.batches({ connector: "manual" }).map((b) => b.importId)).toEqual([older!.importId]);
-    // Deleted already: not a batch any more, and not one to delete again.
     expect(() => h.eraseBatch({ importId: newer!.importId })).toThrow();
   });
 

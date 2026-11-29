@@ -1,9 +1,3 @@
-// What a city's service is to the host's registry (specs/svc.md): a Provider
-// that answers each call of its description, the typed way to make one
-// (provider), and the failure with a word a call ends in (SvcFailure). The
-// registry in @pol/host loads providers and turns an SvcFailure into the
-// answer; each service package builds its provider with these.
-
 import type { Args, CallName, Description, Ret, TypedDescription, ValueMap } from "@pol/zu";
 
 /** A failure with a word: one of svc.md's common words, or one of the call's own `errs`. */

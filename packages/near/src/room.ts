@@ -1,21 +1,6 @@
-// Same-network transfer (在地传输), the host's half: who sees whom, and the
-// few words two devices pass through the host to open a WebRTC data channel.
-// It follows V0.2's server/near.py, with one change: the host verifies each
-// card before it holds it, so that a slot in the room, and with it a pass
-// through the iroh relay, is held only under a real identity.
-//
-// Two devices see each other when they gave the same code (no code is a
-// code too) and either reach the host from the same network (the same public
-// address; for IPv6 the same /64), or, with a code given, report geohash
-// cells next to each other (the same cell or one of the 8 around it). The
-// room is in memory only; an endpoint not asked about for `ttlMs` is gone.
-// The host keeps no address: a network is a fingerprint of one.
-
 import { createHash, randomBytes } from "node:crypto";
 import type { KeyResolver } from "@pol/host";
 import { base64urlDecode, bodyCid, Cid, DRISL, decodeHeader, isValueMap, isWellFormed, ResolveError, verifyRecord } from "@pol/zu";
-
-// ------------------------------------------------------------- networks
 
 type Address = { v: 4; bytes: number[] } | { v: 6; groups: number[] };
 
@@ -24,7 +9,6 @@ function parse4(text: string): number[] | undefined {
   if (parts.length !== 4) return undefined;
   const out: number[] = [];
   for (const part of parts) {
-    // As Python's ipaddress reads it: decimal, no leading zeros.
     if (!/^(0|[1-9][0-9]{0,2})$/.test(part)) return undefined;
     const n = Number(part);
     if (n > 255) return undefined;
@@ -64,12 +48,10 @@ function parse6(text: string): number[] | undefined {
   const right = groups(halves[1] as string);
   if (!right) return undefined;
   const fill = 8 - left.length - right.length - tail.length;
-  // "::" stands for one group at least.
   if (fill < 1) return undefined;
   return [...left, ...new Array<number>(fill).fill(0), ...right, ...tail];
 }
 
-/** An IP address without its zone; an IPv4-mapped IPv6 address is read as the IPv4 address. */
 function parseAddress(text: string): Address | undefined {
   const bare = text.split("%")[0] as string;
   const v4 = parse4(bare);
@@ -95,7 +77,6 @@ const net6 = (text: string): Net6 => {
   return [parse6(a) as number[], Number(bits)];
 };
 
-// Python's ipaddress (3.14): the networks it calls private, from IANA's special-purpose registries.
 const PRIVATE4 = [
   "0.0.0.0/8",
   "10.0.0.0/8",
@@ -127,7 +108,6 @@ const PRIVATE6 = [
 ].map(net6);
 const PRIVATE6_EXCEPT = ["2001:1::1/128", "2001:1::2/128", "2001:3::/32", "2001:4:112::/48", "2001:20::/28", "2001:30::/28"].map(net6);
 
-/** Whether the first `bits` bits of two addresses, as units of `width` bits each, are the same. */
 function samePrefix(a: readonly number[], b: readonly number[], bits: number, width: number): boolean {
   for (let i = 0; bits > 0; i++, bits -= width) {
     const take = Math.min(width, bits);
@@ -137,7 +117,6 @@ function samePrefix(a: readonly number[], b: readonly number[], bits: number, wi
   return true;
 }
 
-/** Private, loopback or link-local, as Python's ipaddress says (all three are in its private list). */
 function isPrivate(a: Address): boolean {
   if (a.v === 4) {
     const within = ([net, bits]: Net4) => samePrefix(a.bytes, net, bits, 8);
@@ -147,7 +126,6 @@ function isPrivate(a: Address): boolean {
   return PRIVATE6.some(within) && !PRIVATE6_EXCEPT.some(within);
 }
 
-/** An IPv6 address as Python writes it: lowercase, the longest run of two zero groups or more as "::". */
 function format6(groups: readonly number[]): string {
   let best = -1;
   let bestLength = 0;
@@ -197,8 +175,6 @@ export function netOf(direct: string, forwarded: string, v6 = 64): string | unde
   } else key = a.bytes.join(".");
   return createHash("sha256").update(`near:${key}`).digest("hex").slice(0, 16);
 }
-
-// -------------------------------------------------------------- geohash
 
 const B32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 
@@ -260,7 +236,6 @@ export function cellsAround(cell: string): Set<string> {
     const la = lat + i * h;
     if (la <= -90 || la >= 90) continue;
     for (const j of [-1, 0, 1]) {
-      // Python's % is never negative for a positive divisor; JavaScript's is.
       const lo = ((((lng + j * w + 180) % 360) + 360) % 360) - 180;
       out.add(cellOf(la, lo, cell.length));
     }
@@ -268,13 +243,10 @@ export function cellsAround(cell: string): Set<string> {
   return out;
 }
 
-// ---------------------------------------------------------------- cards
-
 /** The type of a card's record. */
 export const NEAR_CARD_TYPE = "near/card";
 /** How far a card's `at` may be from the host's clock: a card is made when its device opens the room. */
 export const NEAR_CARD_SKEW_MS = 10 * 60_000;
-/** How long a card that verified is remembered, so that posting it again is cheap. */
 const VERIFIED_MS = 60_000;
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -403,7 +375,6 @@ export class CardCheck {
   private remember(id: string, now: number): void {
     if (this.verified.size >= (this.options.maxRemembered ?? 10_000)) {
       for (const [k, until] of this.verified) if (until <= now) this.verified.delete(k);
-      // Still full: the oldest go first.
       for (const k of this.verified.keys()) {
         if (this.verified.size < (this.options.maxRemembered ?? 10_000)) break;
         this.verified.delete(k);
@@ -475,7 +446,6 @@ export const NEAR_PAGE = { maxPerNet: 256, pagePeers: 64, maxAnswerBytes: 256 * 
 
 interface Held {
   card: NearCard;
-  /** The CID of the card's record: the list's fingerprint changes with it. */
   id: string;
   size: number;
   net: string;
@@ -563,7 +533,6 @@ export class NearRoom {
     if (!group?.has(endpoint) && (group?.size ?? 0) >= this.limits.maxPerNet) return "crowded";
     const seen = before ? this.view(endpoint, before) : new Map<string, How>();
     if (before) this.unindex(endpoint, before);
-    // Held again, an endpoint keeps its place in the list, as in V0.2.
     const now: Held = {
       card,
       id,
@@ -725,7 +694,6 @@ export class NearRoom {
         const mine = this.held.get(me);
         if (!mine) return absent;
         this.touch(me);
-        // Only when asked: a device that asks from two networks at once is not flipped back and forth.
         if (first && mine.net !== net) this.move(me, mine, net);
         if (signal?.aborted) return undefined;
         const out = answer(mine, expired || this.closed);

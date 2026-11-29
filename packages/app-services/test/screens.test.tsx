@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 设置's 服务 section draws each screen as kept in screens/, under the
-// made-up data in screens/data.ts given as a source: its row in the side
-// list, the section in city-only and multi-source states, and the Sheets for
-// importing .env and editing/deleting a key. A change to how a screen looks
-// shows here, and its kept HTML is changed with it, on purpose.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,7 +34,6 @@ const setValue = (input: HTMLInputElement | HTMLTextAreaElement, value: string):
   input.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
-/** Draws the section where 设置 puts it (`owner`) over `shape`; each of `steps` acts on it in turn; answers the HTML. */
 async function screen(owner: Record<string, string>, shape: Shape = {}, ...steps: ((box: HTMLElement) => void)[]): Promise<string> {
   const { rows = data.ROWS, cards = data.CARDS, loose = data.LOOSE } = shape;
   const box = document.createElement("div");

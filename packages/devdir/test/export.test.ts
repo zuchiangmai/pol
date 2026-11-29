@@ -1,8 +1,3 @@
-// GET /export of the development directory, as did:plc's directory gives it:
-// with a numeric `after`, the operations numbered after it in the order they
-// were taken, one JSON line each, `count` at a time; with none, the older form
-// without numbers.
-
 import { createGenesis, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner } from "@pol/zu";
 import { expect, test } from "vitest";
 import { MemoryDirectory } from "../src/index.ts";
@@ -38,7 +33,6 @@ test("export gives the operations in the order taken, numbered, a page at a time
   expect((await lines(await get("?after=2"))).map((l) => l.seq)).toEqual([3]);
   expect(await lines(await get("?after=3"))).toEqual([]);
 
-  // No `after`: the older form, by time, without numbers.
   const old = await lines(await get(""));
   expect(old.map((l) => l.did)).toEqual(dids);
   expect(old[0]?.seq).toBeUndefined();

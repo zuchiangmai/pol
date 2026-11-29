@@ -1,7 +1,3 @@
-// The city's own keys (svc-kit.ts cityKeys) and the "svc/key" event: a
-// service follows a key another plugin wrote for it, only its own, and stops
-// following once its plugin is unloaded.
-
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -1,18 +1,3 @@
-// ai: a language model for the city's apps (ARCHITECTURE.md "Kernel and default plugins"
-// 5). An app sends a conversation and gets the model's next message back. The
-// provider is DeepSeek's chat completions, as in V0.2, behind `Completer`, so
-// a city can be given another one and tests use a fake. The key is read from
-// the host's environment (svc-kit.ts); limits are V0.2's: 30 calls a person a
-// day, 200 a city a day, one call at a time for each person, four in all.
-//
-// The key is probed with DeepSeek's balance, which costs nothing:
-// GET <base>/user/balance → { is_available, balance_infos: [{ currency,
-// total_balance, … }] } (https://api-docs.deepseek.com/api/get-user-balance).
-//
-//   ai/chat   { messages, json?, max?, think?, tools? } → { text, calls?, model, tokens, cut }
-//   ai/state  { check? } → svc-kit.ts STATE_CALL            (coordinators)
-//   ai/key    { key } → as ai/state                         (coordinators: the city's own key, svc-kit.ts)
-
 import { createHash } from "node:crypto";
 import { field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/ai";
@@ -158,7 +143,6 @@ export function deepseek(base: string, model: string, timeoutMs: number, fetcher
       try {
         answer = await post(req.think ? body : { ...body, thinking: { type: "disabled" } }, key);
       } catch (err) {
-        // V0.2: a model that takes no `thinking` answers 400; ask once more with the least reasoning instead.
         if (req.think || !(err instanceof ProviderError) || err.status !== 400) throw err;
         answer = await post({ ...body, reasoning_effort: "low" }, key);
       }
@@ -209,7 +193,6 @@ export interface AiOptions {
   noted?: (by: string, on: boolean) => void;
 }
 
-/** A tool or a tool call, as plain data for the provider: DRISL values with no bytes or links. */
 function plain(v: unknown): unknown {
   return JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? Number(x) : x)));
 }
@@ -288,7 +271,6 @@ export function aiProvider(opts: AiOptions): Provider {
         });
       },
     },
-    // Without a key only coordinators see the service, so they can ask for its state.
     (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
     keyWards(is),
   );

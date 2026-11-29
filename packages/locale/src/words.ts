@@ -1,18 +1,3 @@
-// The person's words for the shell and the plugins that came with pol: the
-// same language state as the views (V0.2's i18n.js, one instance for the
-// page), reached without loading the React layer.
-//
-//   const t = domain("os");      // a domain of V0.2's catalogue, or "pol-<page>" for pol's own sentences
-//   t("护照");                     // called while drawing, never at a module's top level
-//   t("{n} 项待处理", { n: 3 });
-//
-// A sentence V0.2 had is written as V0.2 wrote it, in V0.2's domain, so its
-// translations apply; pol's own sentences live in domains named "pol-…"
-// (apps/web/test/words-catalog.test.ts holds both to that). The words arrive after the
-// page starts (the locale row loads the packs) and change when the person
-// picks another language; the locale row says when (locale/change), and a
-// component registered with a `locale` is drawn again with them.
-
 import { applyPrefs, clockOpts, dirOf, fmt, lang, type T, domain as v02Domain } from "./locale/i18n.ts";
 
 export type { T, Values } from "./locale/i18n.ts";

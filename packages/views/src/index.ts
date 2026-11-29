@@ -1,19 +1,3 @@
-// The door through which apps hand the device's pages what they show
-// (ARCHITECTURE.md "UI slots and styles"), `ctx.views`: an app hands its model to the
-// page (show), or puts a data tree into a slot the shell opened (register).
-// The root's `slots` is dsh's registry (packages/ui). The shell's slots are
-// opened by configuration, as the service starts, so no app can come too
-// early; apps fill only open slots (dsh: declaration is authorization). A
-// registration is an effect of the app, gone when the app unloads.
-//
-// `show` is the one piece of the way from model to page that DeepSeek Harness
-// has no need of: a dsh plugin is given its real ctx and provides its object
-// layer's service itself. A workshop app runs in its compartment behind the
-// facade (zumind 0132) and cannot provide a service, so the door provides
-// `model.<name>` for it, on the app's own fiber (named as the city's services
-// are, `svc.<name>`). From there on the way is dsh's: the app's interface
-// plugin injects that service, and goes when it goes.
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppViews } from "@pol/contract/app";
@@ -22,7 +6,6 @@ import type { SlotComponent, View } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
-// What the contract keeps for an app and the kernel both, given here too.
 export type { SlotComponent } from "@pol/contract/view";
 
 declare module "cordis" {
@@ -31,9 +14,7 @@ declare module "cordis" {
   }
 }
 
-/** The publisher of the apps that come with pol (packages/app-workshop POL); a resident's listing is published under their DID. */
 const POL = "pol";
-/** The name of the loader's rows for installed apps (packages/device apps.ts). */
 const APP_ROW = "@app/";
 
 export class ViewError extends Error {

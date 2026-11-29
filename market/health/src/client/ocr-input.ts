@@ -1,11 +1,9 @@
-/* 把用户选的文件变成 OCR 要的像素：图片直接解码，PDF 逐页渲染。只在浏览器里用（要 canvas）。
-   最长边限在 MAX_SIDE：手机原图动辄上万像素，不限会把内存吃光；检测那一步本来也会缩到 1920。 */
 import { sha256Hex } from "./lib/health/ocr/models.ts";
 import type { Img } from "./lib/health/ocr/types.ts";
 
-export const MAX_SIDE = 3200;
-export const MAX_PAGES = 12;
-export const MAX_BYTES = 40 * 1024 * 1024;
+const MAX_SIDE = 3200;
+const MAX_PAGES = 12;
+const MAX_BYTES = 40 * 1024 * 1024;
 
 export interface Input {
   /** 原始文件的 SHA-256（判断是不是导入过） */
@@ -13,8 +11,7 @@ export interface Input {
   pages: Img[];
 }
 
-/** password：PDF 要密码才能打开；load：读文件的组件下载不下来（页面是旧的、断网），刷新再试 */
-export type InputError = "too_big" | "unsupported" | "unreadable" | "password" | "load";
+type InputError = "too_big" | "unsupported" | "unreadable" | "password" | "load";
 
 export class InputFail extends Error {
   code: InputError;
@@ -60,7 +57,6 @@ const realDecoders: Decoders = {
     const { PDF_ASSET_OPTIONS } = await import("./pdf-assets.ts");
     const task = pdfjs.getDocument({ data: bytes.slice(), enableXfa: false, disableAutoFetch: true, ...PDF_ASSET_OPTIONS });
     const out: Img[] = [];
-    /* 打开失败（要密码、文件坏了）也要关掉 pdf.js 的 worker：不然每试一次就多留一个 */
     try {
       const doc = await task.promise;
       for (let i = 1; i <= Math.min(doc.numPages, MAX_PAGES); i++) {
@@ -77,7 +73,6 @@ const realDecoders: Decoders = {
           const d = g.getImageData(0, 0, c.width, c.height);
           out.push({ data: d.data, width: c.width, height: c.height });
         } finally {
-          /* 像素已经拿出来了（或者渲染失败）：马上把画布缩成 0，iOS 的画布内存有总上限，多页时不放掉会拿不到下一张画布 */
           c.width = 0;
           c.height = 0;
           p.cleanup();
@@ -102,13 +97,11 @@ export async function readInput(file: File, dec: Decoders = realDecoders): Promi
     return { sha, pages };
   } catch (e) {
     if (e instanceof InputFail) throw e;
-    /* 原因留在控制台：界面上只说用户能做什么 */
     console.warn("health: cannot read file", e);
     throw new InputFail(whyNot(e));
   }
 }
 
-/** 读不了的原因：要密码的 PDF；组件模块下载不下来（Chrome、Safari 的说法不一样）；其余算文件本身读不了 */
 function whyNot(e: unknown): InputError {
   const err = e as { name?: unknown; message?: unknown } | null;
   if (err?.name === "PasswordException") return "password";

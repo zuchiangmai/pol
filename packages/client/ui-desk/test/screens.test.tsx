@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The desktop draws each screen as kept in screens/, under the made-up data in
-// screens/data.ts: its interface plugin on dsh's renderer under the layout's
-// frame, the apps and the city as the kernel's services would hold them, the
-// standard kit's me, apps, link and tiles as sources. The city's button is
-// ui-city's Component Factory, drawn by the city's row the layout's frame
-// starts. The card about the recovery key is ui-identity's, over the page, and
-// not the desktop's any more. A change to how a screen looks shows here, and
-// its kept HTML is changed with it, on purpose.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +25,6 @@ afterEach(async () => {
 });
 
 interface Shape {
-  /** The person on this device; none with no identity here. */
   readonly me?: boolean;
   readonly apps?: readonly data.DeskApp[];
   readonly resident?: boolean;
@@ -54,7 +44,6 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   root.set("keys", { did: () => did });
   root.provide("city");
   root.set("city", { now: () => ({ did: data.CITY, loaded: true, me: did, resident: me && resident, roles: me ? roles : [] }) });
-  // The standard kit's me, apps, link and tiles, as the React layer would give them.
   const tiles = new Map<string, Source<TileNow | undefined>>();
   root.slots.provideRoot({
     hooks: {
@@ -79,7 +68,6 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
       });
     }
   }
-  // ui-identity's row, whose 登录 the visitor's desktop leads to: only what the desktop asks of it.
   root.provide("uiIdentity");
   root.set("uiIdentity", { openMe: () => {}, login: () => {} });
   await root.plugin(desk);
@@ -90,15 +78,10 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
 }
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
-  // A coordinator who lives here: every tile, the counts and dots.
   desk: () => screen({}),
-  // Someone with an identity who does not live here: 参观 beside the city, no tile for the people who run it.
   visiting: () => screen({ resident: false, roles: [] }),
-  // Nothing installed: the passport and 添加应用.
   "no-apps": () => screen({ apps: [] }),
-  // What apps published by others draw into home.apps, under the tiles.
   widgets: () => screen({ apps: data.APPS.slice(0, 1), widgets: true }),
-  // No identity here: the visitor's desktop, with 登录 at the top's end.
   visitor: () => screen({ me: false }),
 };
 

@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The desktop's page given made-up sources as props (src/client/page.tsx):
-// each tile reads its own app, so a count changing draws that tile alone; a
-// tile for the people who run the city waits for the city to be read and for
-// the office; the tiles open the passport, the app and the workshop; what
-// apps draw into home.apps is there for someone signed in, and so is their
-// mark, which opens the sheet about them; the city's button (ui-city's
-// factory) is drawn in the top.
 
 import { type Cell, cell, type Source } from "@pol/app-kit";
 import { v } from "@pol/contract/view";
@@ -40,7 +32,6 @@ const LOOKS: Looks = {
   "id-live": { icon: "p-theatre", color: "ink", error: undefined, for: [], desk: false },
 };
 
-/** A keyed selector hook over one source for each key, as dsh binds `keyedHooks`; `drawn` counts the reads per key. */
 function keyedOf<T>(sources: ReadonlyMap<string, Source<T | undefined>>, drawn: Map<string, number>): Props["useTile"] {
   const none: Source<undefined> = { getSnapshot: () => undefined, subscribe: () => () => {} };
   return ((key: string, pick?: (value: T | undefined) => unknown) => {
@@ -120,14 +111,12 @@ test("each tile reads what its own app says: one app's count changing draws that
   expect(drawn.get("events")).toBeGreaterThan(before.get("events") ?? 0);
   expect(drawn.get("archive")).toBe(before.get("archive"));
 
-  // Something new and nothing waiting: a dot.
   await act(async () => archive.set({ waiting: 0, label: "", unread: true }));
   expect(box.querySelector('[aria-label="档案馆：有新消息"] .tile-dot')).not.toBeNull();
 });
 
 test("the tile of an app for the people who run the city waits for the city to be read and for the office, after the others", async () => {
   const city = cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: false, resident: true, roles: ["coordinator"] });
-  // First in the roster, it is drawn after the other apps: when it comes, no other tile moves.
   const box = await draw({ apps: [entry("curate", "策展"), entry("events", "活动"), entry("archive", "档案馆")], city });
   expect(names(box)).toEqual(["护照", "活动", "档案馆", "添加应用"]);
   await act(async () => city.set({ ...city.getSnapshot(), loaded: true }));
@@ -183,7 +172,6 @@ test("the city's button stands in the top; someone signed in has their mark, whi
   expect(go).toHaveBeenCalledWith("/new");
   expect(openMe).toHaveBeenCalledTimes(1);
 
-  // Without ui-identity's row there is no 登录 to go to, and no button.
   act(() => root?.unmount());
   root = undefined;
   document.body.replaceChildren();

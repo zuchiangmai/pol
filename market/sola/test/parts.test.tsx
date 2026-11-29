@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Social Layer's page and parts, given their sources and actions as the
-// plugin hands them: they say where an event stands on Social Layer, their
-// buttons reach the model's actions, a sheet opens on its button, and the
-// app's own page saves the group and says a refusal.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -104,7 +99,6 @@ test("策展's row tag and the section's list of sent events say where each stan
   expect(box.querySelector(".cu-head h1")?.textContent).toBe("Social Layer");
   expect(box.querySelector(".sl-head b")?.textContent).toBe("Our City");
   expect(box.querySelector(".sl-head .cu-tag")?.textContent).toBe("已连接");
-  // Those not over yet first, the one that failed on top; then those over.
   expect(texts(box, ".cu-rows b")).toEqual(["城墙散步", "夜谈", "上周的课"]);
   expect(texts(box, ".cu-rows .sl-st")).toEqual(["发送失败", "排队中", "已发送"]);
   await press(box, ".sl-policy button", "逐场选择");
@@ -123,7 +117,6 @@ test("not connected: a coordinator is offered 连接, whose sheet asks for an em
   expect(box.querySelector(".sl-empty .cu-quiet")?.textContent).toBe("尚未连接 Social Layer");
   await press(box, ".sl-coord button", "连接");
   expect(document.querySelector(".ui-sheet-title")?.textContent).toBe("连接 Social Layer");
-  // An address that is not one is said so in the sheet, and nothing is asked.
   await press(document, ".ui-sheet button", "发送验证码");
   expect(document.querySelector(".ui-sheet-error")?.textContent).toBe("邮箱格式不正确");
   expect(asked).toEqual([]);
@@ -220,14 +213,12 @@ test("in a closed city the page and the parts show the group, the rule and where
   const useCity = hookOf(city);
   const failed: SolaStatus = { ...data.STATUS, broken: true, events: { [data.WALK]: { state: "failed", at: data.NOW } } };
 
-  // The app's own page: the group as words, the events without their switches, a sentence where the form stood.
   const page = await draw(C(SolaPage), faceOf({}, { may: true, served: true, read: BOARD }), { useCity });
   expect(page.querySelector('.sl-bind input, .sl-bind button, [role="switch"]')).toBeNull();
   expect(page.querySelector(".sl-group-name")?.textContent).toBe("our-city");
   expect(page.querySelector(".sl-closed")?.textContent).toBe("这座城已关闭，不能再更改发送设置。");
   expect(texts(page, ".sl-ev-t b")).toEqual(["夜谈"]);
 
-  // 活动's side column: its host has no 不发送; 策展's opened event: no switch, no choosing, and the sentence.
   const out = await draw(C(EventOut), faceOf({ status: SENT }), { sub: data.TALK, useCity });
   expect(out.querySelector(".sl-acts")).toBeNull();
   expect(out.querySelector(".sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
@@ -242,7 +233,6 @@ test("in a closed city the page and the parts show the group, the rule and where
   const place = await draw(C(PlaceVenue), faceOf(), { sub: "Hall A", city: data.CITY.id, useCity });
   expect(place.querySelector("select")).toBeNull();
 
-  // 策展's section: the group and the rule as words, nothing to connect, change, send again or match.
   const pane = await draw(C(Section), faceOf({ status: failed }), {
     sub: "sola",
     place: "pane",
@@ -260,11 +250,9 @@ test("in a closed city the page and the parts show the group, the rule and where
   expect(texts(pane, ".cu-card h3 button")).toEqual([]);
   expect(pane.querySelector(".sl-from")?.textContent).toBe("这座城已关闭，不能再收入活动。");
 
-  // 大使馆's today: no asking to connect again; what was not sent is still said.
   const today = await draw(C(TodayRows), faceOf({ status: failed }), { sub: data.CITY.id, useCity });
   expect(texts(today, ".cu-today b")).toEqual(["1 场未发送至 Social Layer"]);
 
-  // Opened again: the same parts, not drawn anew, have them back.
   act(() => city.set(open));
   await settle();
   expect(page.querySelector(".sl-bind input")).not.toBeNull();

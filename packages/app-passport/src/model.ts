@@ -9,14 +9,7 @@ declare module "cordis" {
 /** While it is shown, a code is signed again this often (V0.2's REDO); the line under it runs out in this time. */
 export const REDO_MS = 30_000;
 
-/**
- * How the person stands in a city, which is what its page is:
- * `resident` they live there; `past` they lived there and left, or it closed
- * while they did; `held` an invitation was taken and not used yet; `waiting`
- * their join waits for a coordinator; `visit` the city the page is in, which
- * they have not joined.
- */
-export type VisaKind = "resident" | "past" | "held" | "waiting" | "visit";
+type VisaKind = "resident" | "past" | "held" | "waiting" | "visit";
 
 export interface VisaPage {
   /** The city's DID. */

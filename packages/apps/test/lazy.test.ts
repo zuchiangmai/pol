@@ -1,7 +1,3 @@
-// On-demand activation of precompiled catalog apps on browser pages (`ui-layout` present):
-// default installs sit unmounted on `/` (zero `.js` bundle fetches and zero client imports), expose precompiled
-// `types()` immediately, and mount their object + client rows (plus `fills` companions) as soon as navigated to.
-
 import { cell } from "@pol/app-kit";
 import { boot, type Profile } from "@pol/boot";
 import { appId, codeCid, type Listing } from "@pol/contract/market";
@@ -116,19 +112,16 @@ test("precompiled catalog defaults defer bundle and client loading on /, expose 
   await apps.applyDefaults(CITY, [events, sola, garden], new Set([events.id, sola.id, garden.id]));
   await running.loader.await();
 
-  // On Desktop (`/`): all three apps are installed in the roster and their declared types are known, with zero `.js` fetches.
   expect(apps.list().map((a) => a.name)).toEqual(["events", "sola", "garden"]);
   expect(apps.types().get("ev/event")).toMatchObject({ appTitle: "events", reach: "public" });
   expect(fetched).toEqual([]);
   expect(importedClients).toEqual([]);
 
-  // Navigating to `/events` mounts `events` and its slot companion `sola`, while leaving `garden` untouched.
   panelInfo.set({ activePanelId: "events", app: events.id, path: "/events" });
   await vi.waitFor(() => expect(importedClients.sort()).toEqual(["events", "sola"]));
   expect(fetched.sort()).toEqual(["https://zuchiangmai.com/market/events.js", "https://zuchiangmai.com/market/sola.js"]);
   expect(running.loader.store[`app-${garden.id}`]).toBeUndefined();
 
-  // Navigating to `/@ada` (`garden.person`) activates `garden` via its `fills: ["garden"]` declaration.
   panelInfo.set({ activePanelId: "garden.person", app: null, path: "/@ada" });
   await vi.waitFor(() => expect(importedClients).toContain("garden"));
 });
@@ -268,12 +261,10 @@ test("transient 502 on bundle fetch does not permanently wedge an app and recove
   await apps.applyDefaults(CITY, [plaza], new Set([plaza.id]));
   await running.loader.await();
 
-  // First click hits 502: records the error instead of crashing.
   panelInfo.set({ activePanelId: "plaza", app: plaza.id, path: "/plaza" });
   await vi.waitFor(() => expect(apps.installed(plaza.id)?.error).toContain("502"));
   expect(importedClients).toEqual([]);
 
-  // Server recovers and link comes back up: dead row is unmounted and plaza mounts cleanly without reload.
   failFetch = false;
   running.ctx.emit("link/state", "up", "down", "https://zuchiangmai.com");
   await vi.waitFor(() => expect(importedClients).toEqual(["plaza"]));
@@ -288,7 +279,6 @@ test("idle warm-up pre-caches enabled visible apps (skipping disabled and role-g
     const gardenCode = `(require) => ({ name: "garden", inject: ["views"], apply(ctx) { ctx.views.show("garden", { sources: {} }); } })`;
     const embassyCode = `(require) => ({ name: "embassy", inject: ["views"], apply(ctx) { ctx.views.show("embassy", { sources: {} }); } })`;
 
-    // Browser Cache Storage stand-in persisting across sessions.
     const cacheBuckets = new Map<string, Map<string, string>>();
     const mockCaches = {
       async open(name: string) {
@@ -310,7 +300,6 @@ test("idle warm-up pre-caches enabled visible apps (skipping disabled and role-g
     };
     vi.stubGlobal("caches", mockCaches);
 
-    // Persisted localStorage for the user's app roster.
     const localData = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => localData.get(k) ?? null,
@@ -398,20 +387,15 @@ test("idle warm-up pre-caches enabled visible apps (skipping disabled and role-g
     await apps.applyDefaults(CITY, [events, plaza, garden, embassy], new Set([events.id, plaza.id, garden.id, embassy.id]));
     await apps.setEnabled(garden.id, false);
 
-    // First screen (`/`): zero network bundle fetches before idle timer fires.
     expect(fetched).toEqual([]);
     expect(mountedClients).toEqual([]);
 
-    // Advance past idle warm-up settle + worker slices.
     await vi.advanceTimersByTimeAsync(2_500);
 
-    // Only enabled visible apps (`events`, `plaza`) were pre-cached; disabled (`garden`) and coordinator-only (`embassy`) were skipped.
     expect(fetched.sort()).toEqual(["https://zuchiangmai.com/market/events.js", "https://zuchiangmai.com/market/plaza.js"]);
     expect(clientFactoryCalls.sort()).toEqual(["events", "plaza"]);
-    // Pre-warming did NOT mount rows prematurely on `/`.
     expect(mountedClients).toEqual([]);
 
-    // Cut network completely and cold-boot a fresh page session from persisted localStorage + Cache Storage.
     await running.dispose();
     stop = undefined;
     online = false;

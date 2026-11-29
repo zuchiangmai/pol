@@ -1,8 +1,3 @@
-// One set of made-up data for 花园's screens: a draft with every kind of
-// block, the same site published, and what the proof blocks show. The view
-// that came with pol and the page rewritten after DeepSeek Harness are drawn
-// over it, and held to the same HTML (screens/*.html).
-
 /** A picture of a page, as a draft keeps one before it is published: a data: URL. */
 export const PNG = "data:image/png;base64,iVBORw0KGgo=";
 export const PHOTO = `bafkrei${"a".repeat(52)}`;
@@ -113,7 +108,6 @@ export const DRAFT = {
   meta: { base: {} },
 };
 
-/** The draft as published: its pictures are kept by the file service, the cover too. */
 const published = (blocks: Block[]): Block[] =>
   blocks.map((b) => (b.type === "image" && b.props?.src ? { ...b, props: { media: CLIP, w: 4, h: 3, caption: b.props.caption } } : b));
 

@@ -1,24 +1,3 @@
-// Continuing as the person V0.2 knew (README.md "设备一面"): one V0.2 identity
-// is one did:zu, on every device and every origin it is opened on. Before a
-// new did:zu is made, the city is asked two things: whether it holds this old
-// identity as linked to a DID (its own word, `linkStatus`), and whether a
-// v02/from of this old identity was signed with this same key. The answers
-// decide:
-//
-//   - the city links the old identity to a DID whose v02/from was signed with
-//     another key: nothing is made. The old identity has its did:zu already;
-//     the person logs in to it (`taken`);
-//   - a checked v02/from with this key: that DID is taken again (continueAs),
-//     after the directory confirms the key still signs for it;
-//   - the city answers and has none: a new did:zu, its genesis given to the
-//     directory before anything is kept, as the README says is safe for now;
-//   - the city cannot be reached, or names one this device could not check
-//     yet: nothing is made. Two devices offline would otherwise make two
-//     people of one; the page says it will look again with the network.
-//
-// Then the old key and the DID name each other (`upgrade.link`) and the
-// person's own V0.2 records are signed again under the DID (`carryOver`).
-
 import type { HeldRecord } from "@pol/device";
 import { decode, type PlcOperation } from "@pol/zu";
 import { continueAs, type OldIdentity, zuPubOf } from "./identity.ts";
@@ -55,11 +34,9 @@ export interface Found {
 export type Choice =
   | { readonly kind: "same"; readonly did: string }
   | { readonly kind: "new" }
-  /** The city links the old identity to this DID, whose link another key signed: no second did:zu is made. */
   | { readonly kind: "taken"; readonly did: string }
   | { readonly kind: "wait"; readonly why: "offline" | "unchecked" };
 
-/** The checked v02/from records that continue `oldId` with the Zu key `pub`. */
 function linksOf(verified: readonly HeldRecord[], oldId: string, pub: string): HeldRecord[] {
   return verified.filter((r) => r.header.type === FROM_TYPE && r.header.key === oldId && r.header.pub === pub);
 }
@@ -69,9 +46,6 @@ export function choose(oldId: string, pub: string, found: Found): Choice {
   const mine = linksOf(found.verified, oldId, pub).sort(
     (a, b) => Number(BigInt(a.header.at) - BigInt(b.header.at)) || a.cid.compare(b.cid),
   );
-  // The city's word comes first, when it gave one just now: an old identity it links by another key's v02/from has
-  // its did:zu, whatever this key signed before (a device left behind when the person changed their key). The key
-  // the city names decides; a host that names none is read by its v02/from headers (`claims`) and those checked here.
   const linked = found.reached ? found.linked : undefined;
   const byThisKey = (did: string): boolean => found.claims.includes(did) || mine.some((r) => r.header.by === did);
   if (linked && (linked.key === undefined ? !byThisKey(linked.did) : linked.key !== pub)) return { kind: "taken", did: linked.did };
@@ -134,11 +108,8 @@ export interface ContinueEnv extends IdentitySide {
 /** Where an old identity stands on this device once the city was asked. */
 export type Settled =
   | { readonly state: "wait"; readonly why: "offline" | "unchecked" }
-  /** The DID this identity went to no longer has this key: another device rotated it. */
   | { readonly state: "moved"; readonly did: string }
-  /** The city links this old identity to a DID another key signed for: none is made here. */
   | { readonly state: "taken"; readonly did: string }
-  /** The keys are kept on this device; `made` when a new did:zu was made here (its recovery key is to be saved). */
   | { readonly state: "kept"; readonly did: string; readonly made: boolean };
 
 export type Outcome =
@@ -176,7 +147,6 @@ export async function settle(old: OldIdentity, env: IdentitySide & Pick<Continue
   } else {
     const c = await continueAs(old);
     if (!c.genesis || !c.rotation) throw new Error("a new identity came without its genesis");
-    // The directory takes the genesis before the keys are kept: a DID the directory does not know signs nothing the host keeps.
     await env.submit(c.did, c.genesis);
     held = { did: c.did, secret: c.secret, rotation: { curve: c.rotation.curve, secret: c.rotation.secret } };
   }

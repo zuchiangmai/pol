@@ -16,7 +16,6 @@ const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const OTHER_CITY = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const stt = fromJson(vector("svc.json").valid[0].description) as Description;
 
-/** The stt example, done in memory: a job per start, done on the second get. */
 function sttProvider(allows?: (asker: string | undefined) => boolean): Provider {
   const jobs = new Map<string, number>();
   return {

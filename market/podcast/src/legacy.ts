@@ -1,9 +1,3 @@
-// Drafts kept on this device by podcast 0.1.x (until 2026-11-26), converted
-// to the clip model when the studio opens. The old draft kept the whole
-// recording and marked transcript units `cut`; its kept stretches become clips.
-// Removable once no device still holds a 0.1.x draft (the first load of 0.2
-// rewrites every one of them).
-
 import { s } from "@pol/app-kit";
 import type { Asset, Chapter, Clip, EpisodeDraft, MuteSpan } from "./model.ts";
 
@@ -26,7 +20,7 @@ const OldTrack = s.object({
 
 const OldUnit = s.object({ id: s.string(64), trackId: s.string(64), startMs: s.int(), endMs: s.int(), cut: s.boolean() });
 
-export const OldDraftSchema = s.object({
+const OldDraftSchema = s.object({
   id: s.string(64),
   title: s.string(120),
   about: s.string(4000),
@@ -44,12 +38,10 @@ function parseOld(value: unknown) {
   return OldDraftSchema.is(value) ? value : undefined;
 }
 
-/** The old seed drafts the studio made on its own: nothing the person did is in them. */
 function isEmptySeed(old: OldDraft): boolean {
   return old.tracks.length === 0 && old.units.length === 0 && !old.cover && /^第 \d+ 期$/.test(old.title);
 }
 
-/** Session time [0, length) minus the stretches of units marked cut. */
 function kept(length: number, cuts: readonly { startMs: number; endMs: number }[]): [number, number][] {
   const sorted = [...cuts].sort((a, b) => a.startMs - b.startMs);
   const out: [number, number][] = [];
@@ -85,7 +77,6 @@ export function fromLegacy(value: unknown, now: number): EpisodeDraft | undefine
     muted: t.muted,
   }));
   const length = Math.max(0, ...assets.map((a) => a.offsetMs + a.durationMs));
-  // 0.1.x rendered the whole recording when every unit was cut; the conversion keeps what it played.
   const left =
     length > 0
       ? kept(

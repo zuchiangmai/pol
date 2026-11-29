@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 录制's recorder (client/recorder.ts), on the page's side, with the
-// microphone, the recorder and the clock stood in for: a take is cut into
-// five-minute files handed to the model, each transcribed where the city
-// transcribes and its words shown; a part the host does not hold yet is
-// handed again later, and a failure stops transcription until 重试; the page
-// going ends a take still running and asks nothing more.
 
 import { cell } from "@pol/app-kit";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -33,7 +26,6 @@ beforeEach(() => {
     stop(): void {
       this.state = "inactive";
       this.ondataavailable?.({ data: new Blob(["sound"], { type: "audio/webm" }) });
-      // Dispatching calls `onstop` too, as a browser's recorder does.
       this.dispatchEvent(new Event("stop"));
     }
   }
@@ -45,7 +37,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A model as 录制 hands it over, kept in memory; it notes what the recorder asked it to do, and hears as told. */
 function modelOf(stt: boolean, heard: (n: number) => Promise<TapeHeard> = async () => ({ done: true, segs: [] })) {
   const did: string[] = [];
   const desk = cell<TapeDesk>({
@@ -102,7 +93,6 @@ function modelOf(stt: boolean, heard: (n: number) => Promise<TapeHeard> = async 
 test("a take is cut into five-minute files, each handed to the model and, where the city transcribes, its words shown", async () => {
   const words = [{ t: 1000, d: 500, sp: "1-1", text: "大家好" }];
   const { recorder, did, said } = modelOf(true, async () => ({ done: true, segs: words }));
-  // The page looks at it.
   const off = recorder.rec.subscribe(() => {});
   await recorder.start(data.OPEN);
   expect(did).toEqual([`begin ${data.OPEN.id} audio/webm;codecs=opus`]);
@@ -113,7 +103,6 @@ test("a take is cut into five-minute files, each handed to the model and, where 
   expect(did).toContain(`mark ${data.TAKE} 65000`);
   expect(recorder.rec.getSnapshot()?.marks).toBe(1);
 
-  // Five minutes in: the first file is handed over, transcribed, and its words are shown.
   await vi.advanceTimersByTimeAsync(PART - 65_000);
   expect(did).toContain(`part ${data.TAKE} 0 0 5`);
   expect(did).toContain(`transcribe ${data.TAKE} 0`);
@@ -141,16 +130,13 @@ test("a part the host does not hold yet is handed again later; a failure stops t
   });
   await recorder.start(data.OPEN);
   await vi.advanceTimersByTimeAsync(PART);
-  // Not held yet: waited for quietly, then handed again; busy: said, and waited for.
   expect(tries).toBe(1);
   await vi.advanceTimersByTimeAsync(2000);
   expect(tries).toBe(2);
   expect(recorder.rec.getSnapshot()).toMatchObject({ stt: "retry", why: "转写服务繁忙，请稍后重试" });
-  // Something a person must see to: stopped, saying why.
   await vi.advanceTimersByTimeAsync(5000);
   expect(tries).toBe(3);
   expect(recorder.rec.getSnapshot()).toMatchObject({ stt: "failed", why: "本城的转写额度已用完" });
-  // 重试: the part is handed again, and asked after every few seconds until done.
   recorder.retry();
   await vi.advanceTimersByTimeAsync(0);
   expect(tries).toBe(4);
@@ -159,7 +145,6 @@ test("a part the host does not hold yet is handed again later; a failure stops t
   await vi.advanceTimersByTimeAsync(3000);
   expect(did.filter((x) => x.startsWith("heard")).length).toBe(asked + 1);
 
-  // The page goes: the take is ended and kept, and nothing more is asked.
   off();
   await vi.advanceTimersByTimeAsync(0);
   expect(did).toContain(`end ${data.TAKE} ${PART + 10_000}`);

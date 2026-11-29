@@ -1,7 +1,3 @@
-/* 更多：一组一组的行，每行一个入口，右边是当前状态；细节和表单收在点开的纸里（用户 2026-11-18：WHOOP 只要一行）。
-   个人资料；「数据来源」（WHOOP、Apple 健康、化验单拍照→「记录」页、检测室扫码）；「备份与导出」（备份、CSV）。
-   文字照实说明哪个加密、哪个是明文（需求 7）。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -34,8 +30,6 @@ const backupFail = (code: string): string => {
 };
 
 type Form = null | "export" | "import" | "wipe";
-/** 「备份与换设备」一行和它的纸：导出（设密码）、导入（选文件、输密码）、清空数据（照打确认的字，wipe.ts）。
-    清空不要库开着：库打不开时正好用它重新开始 */
 function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () => void; dbReady?: boolean }) {
   const host = useSheetHost();
   const [open, setOpen] = useState(false);
@@ -81,7 +75,6 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     close();
     changed();
     const done = t("已导入，新增 {n, number} 批数据", { n: r.report.addedImports });
-    /* 备份里有和本机同代码、但单位或类型不同的指标：那些行没有并进来，要说出来 */
     const skipped = r.report.skippedMetrics.length;
     setMsg({ bad: false, text: skipped ? `${done}。${t("有 {n, number} 个指标和本机的单位不同，这些数据未导入", { n: skipped })}` : done });
   };
@@ -98,7 +91,6 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     }
     setBusy(false);
     setMsg({ bad: true, text: r.code === "busy" ? t("PhysiMind 在其他标签页中仍在使用，请关闭其他标签页后再试") : t("清空失败") });
-    /* nothing was deleted, or not the store: this tab opens its database again */
     void deps.db.open();
   };
   const chosen = (e: ChangeEvent<HTMLInputElement>) => {
@@ -110,7 +102,6 @@ function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () 
     setPw("");
     setMsg(null);
   };
-  /* 导出、导入进行中不让关：关了结果就没处说了 */
   const shut = (o: boolean) => {
     if (!o && busy) return;
     setOpen(o);
@@ -241,7 +232,6 @@ export function More({
   dbReady?: boolean;
 }) {
   const [past, setPast] = useState(0);
-  /* 每种设备最近一次进来的时间（数据来源），写在设备那一行上 */
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
   useEffect(() => {
     if (!dbReady) return;
@@ -255,7 +245,6 @@ export function More({
       live = false;
     };
   }, [deps, dbReady, stamp]);
-  /* 纸挂在健康这一格里：健康的样式只在 .health 里有效 */
 
   useEffect(() => {
     let live = true;
@@ -293,7 +282,6 @@ export function More({
         <li>
           <RowButton icon={<History />} label={t("管理数据")} value={t("查看与删除")} onClick={() => deps.shell.go("health/sources")} />
         </li>
-        {/* Every device health can take data from is listed, with how far it has synced */}
         <li>
           <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
         </li>
@@ -346,7 +334,6 @@ export function More({
           <RowButton icon={<Scale />} label={t("开源许可")} onClick={() => deps.shell.go("health/licenses")} />
         </li>
         <li>
-          {/* pol: not a button: the version, to say which one it was when something goes wrong */}
           <div className="h-rowbtn h-rowstatic">
             <Info aria-hidden="true" />
             <span className="h-rowbtn-l">{t("版本")}</span>

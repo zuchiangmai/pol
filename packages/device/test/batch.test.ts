@@ -1,11 +1,3 @@
-// Records that come together are taken together (records.ts, sync.ts;
-// ARCHITECTURE.md "Device and host sync"): a page of an answer, or what one round of
-// a comparison fetches, is checked, kept in one write, and told to whoever
-// watches once, not once for each record. A record that does not check is
-// left out and the others are kept; one whose signer's keys cannot be read
-// now is asked for again later. With no network what was kept is all there,
-// also after the page is opened again.
-
 import { bodyCid, ResolveError, recordCid } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -31,7 +23,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** `n` events written to the city, signed in turn by Alice, Bob and the city, oldest first. */
 async function events(n: number, from = 0): Promise<Made[]> {
   const out: Made[] = [];
   for (let i = from; i < from + n; i++) {
@@ -44,7 +35,6 @@ async function events(n: number, from = 0): Promise<Made[]> {
 const arrivals = (recs: readonly Made[]): Arrival[] =>
   recs.map((m) => (m.body ? { header: m.header, body: m.body } : { header: m.header }));
 
-/** What a device tells of its records: the calls of a watcher of everything, the records told of, and how many came in each batch. */
 function watching(device: Context): { watcher: number; changed: number; batches: number[] } {
   const seen = { watcher: 0, changed: 0, batches: [] as number[] };
   device.store.watch({}, () => {
@@ -63,7 +53,6 @@ const count = (call: string): number => (r as Rig).calls.filter((c) => c === cal
 const texts = async (device: Context): Promise<string[]> =>
   (await device.store.query({ ...PUBLIC, all: true })).map((h) => String(h.body?.text));
 const idle = (device: Context): Promise<void> => vi.waitFor(() => expect(device.sync.status().syncing).toBe(false));
-/** Bob's keys cannot be read while `down` says so, and how often they were asked for. */
 function bobUnread(device: Context): { down: boolean; asked: number } {
   const keys = { down: true, asked: 0 };
   device.on(
@@ -95,14 +84,11 @@ test("records that come together are kept and told of once: one call for each wa
   expect(calls).toEqual({ bob: 1, pages: 0 });
   expect((await texts(r.device)).sort()).toEqual(recs.map((m) => String(m.body?.text)).sort());
 
-  // The same page again: all of it is held, nothing changes and nobody is told.
   expect(await store.acceptAll(arrivals(recs))).toEqual(recs.map(() => "held"));
   expect(seen).toEqual({ watcher: 1, changed: 30, batches: [30] });
-  // A record that comes alone is a batch of one, told of at once.
   const [alone] = await events(1, 30);
   expect(await store.accept((alone as Made).header, (alone as Made).body ?? undefined)).toBe("kept");
   expect(seen).toEqual({ watcher: 2, changed: 31, batches: [30, 1] });
-  // None of it asked anything of a network.
   expect(r.calls).toEqual([]);
   expect(r.tried).toEqual([]);
 });
@@ -112,9 +98,7 @@ test("a record of a batch that does not check is left out, and the others are ke
   const store = r.device.store;
   const seen = watching(r.device);
   const [a, b, c] = (await events(3)) as [Made, Made, Made];
-  // Signed by Bob's key in Alice's name: the signature is good, the key is not hers.
   const forged = await make(bob, { by: ALICE, to: CITY, type: EVENT, key: "forged", at: T + 9 }, { text: "not alice's" });
-  // Bob's header under a signature that was made over other bytes.
   const broken = { header: { ...b.header, sig: a.header.sig }, body: { text: "event 1" } };
 
   expect(await store.acceptAll([...arrivals([a, forged]), broken, ...arrivals([c])])).toEqual(["kept", "bad", "bad", "kept"]);
@@ -133,11 +117,9 @@ test("a signer whose keys cannot be read now is asked for once: their records wa
   const mine = (m: Made): boolean => m.header.by !== BOB;
 
   expect(await store.acceptAll(arrivals(recs))).toEqual(recs.map((m) => (mine(m) ? "kept" : "later")));
-  // Three records of Bob's in the batch, and his keys were asked for once.
   expect(keys.asked).toBe(1);
   expect(seen).toEqual({ watcher: 1, changed: 6, batches: [6] });
   expect(recs.map((m) => store.has(m.id))).toEqual(recs.map(mine));
-  // Alone, such a record still fails with the reason, for whoever gave it.
   const bobs = recs.find((m) => !mine(m)) as Made;
   await expect(store.accept(bobs.header, bobs.body ?? undefined)).rejects.toBeInstanceOf(ResolveError);
 
@@ -155,10 +137,8 @@ test("a first reading tells whoever watches once for each page, with every recor
   await vi.waitFor(() => expect(seen.changed).toBe(50));
   await idle(r.device);
   expect(count("GET zu-recs")).toBe(3);
-  // Fifty records in pages of twenty: three notices, not fifty.
   expect(seen).toEqual({ watcher: 3, changed: 50, batches: [20, 20, 10] });
   expect((await texts(r.device)).sort()).toEqual(recs.map((m) => String(m.body?.text)).sort());
-  // The bodies came with the pages: none was fetched by itself.
   expect(count("GET rasl")).toBe(0);
 });
 
@@ -169,7 +149,6 @@ test("a page with records whose signer's keys cannot be read now: the rest is ke
   await r.hostGets(...recs);
   await r.device.store.query(PUBLIC);
   await vi.waitFor(async () => expect(await texts((r as Rig).device)).toHaveLength(6));
-  // Not whole: the set is not written down as read, and the device goes on asking for it.
   expect(r.device.store.sets()).toEqual([]);
   expect(r.device.sync.status().syncedAt).toBeUndefined();
   const asked = count("GET zu-recs");
@@ -192,7 +171,6 @@ test("what a comparison finds missing is fetched by CID and kept together: told 
   const seen = watching(r.device);
   const rasl = count("GET rasl");
   await r.device.sync.now(PUBLIC);
-  // Six records and six bodies, each by its CID.
   expect(count("GET rasl") - rasl).toBe(12);
   expect(seen).toEqual({ watcher: 2, changed: 12, batches: [6, 6] });
   expect(await texts(r.device)).toHaveLength(9);
@@ -223,7 +201,6 @@ test("a record the stream tells of without carrying it is fetched, and told of a
   const seen = watching(r.device);
   await r.hostGets(...(await events(1, 2)));
   await vi.waitFor(async () => expect(await texts((r as Rig).device)).toContain("event 2"));
-  // The record, then its body: each a batch of one.
   expect(seen).toEqual({ watcher: 2, changed: 2, batches: [1, 1] });
 });
 
@@ -243,19 +220,15 @@ test("a removal counts for the whole batch, wherever it stands in it: the body o
   expect(await store.acceptAll(arrivals([earlyGone, early, late, lateGone, stays]))).toEqual(["kept", "kept", "kept", "kept", "kept"]);
   expect(seen).toEqual({ watcher: 1, changed: 5, batches: [5] });
   expect(await Promise.all([early, late, stays].map((m) => store.hasBody(m.id)))).toEqual([false, false, true]);
-  // Not in the database either, and a body handed over again later is not kept.
   const bodyId = (m: Made): string => bodyCid(m.body ?? {}).toString();
   await store.keepBodies(arrivals([early, late]));
   expect(await r.db.bodiesHeld([early, late, stays].map(bodyId))).toEqual(new Set([bodyId(stays)]));
   expect(seen.batches).toEqual([5]);
-  // A body for a record this device does not hold is not kept.
   const stranger = await posted("w", T + 5, "not held");
   await store.keepBodies(arrivals([stranger]));
   expect(await r.db.bodiesHeld([bodyId(stranger)])).toEqual(new Set());
   await r.stop();
 
-  // A host that sends no bodies along: the headers of the page are all kept before any body is fetched, so
-  // the body of a removed record is not asked for.
   r = await rig({ noBlocks: true, sync: { page: 20, live: false } });
   await r.hostGets(early, late, stays);
   await r.hostGets(earlyGone, lateGone);
@@ -264,7 +237,6 @@ test("a removal counts for the whole batch, wherever it stands in it: the body o
   await idle(r.device);
   expect(count("GET zu-recs")).toBe(1);
   expect(count("GET rasl")).toBe(1);
-  // The page of headers, then the one body that was fetched for it.
   expect(bare.batches).toEqual([5, 1]);
   expect(await r.device.store.query({ ...PUBLIC, all: true })).toHaveLength(5);
 });
@@ -273,7 +245,6 @@ test("with no network the pages that were read are all there, also when the page
   let cut = true;
   r = await rig({
     sync: { page: 20, live: false, staleMs: 3_600_000 },
-    // The network goes as the second page is asked for.
     intercept: (call, url) => {
       if (!cut || call !== "GET zu-recs" || !url.searchParams.has("from")) return undefined;
       cut = false;
@@ -286,7 +257,6 @@ test("with no network the pages that were read are all there, also when the page
   const seen = watching(r.device);
   await r.device.store.query(PUBLIC);
   await vi.waitFor(() => expect((r as Rig).device.link.state).toBe("down"));
-  // The first page, the newest twenty, in one notice.
   expect(seen).toEqual({ watcher: 1, changed: 20, batches: [20] });
   const newest = recs
     .slice(30)
@@ -294,13 +264,11 @@ test("with no network the pages that were read are all there, also when the page
     .sort();
   expect((await texts(r.device)).sort()).toEqual(newest);
 
-  // Opened again with no network: every record of that page and its body were kept.
   const again = await r.reopen();
   await vi.waitFor(() => expect(again.link.state).toBe("down"));
   expect((await texts(again)).sort()).toEqual(newest);
   expect(r.tried.filter((call) => call === "GET rasl")).toEqual([]);
 
-  // Back: the reading goes on, one notice for each page it still had to read.
   const after = watching(again);
   r.online(true);
   await vi.waitFor(() => expect(after.changed).toBe(30), { timeout: 5_000 });
@@ -309,7 +277,6 @@ test("with no network the pages that were read are all there, also when the page
   expect(await texts(again)).toHaveLength(50);
 });
 
-/** A device with the store alone, kept in IndexedDB under `name`. */
 async function onIndexedDb(name: string): Promise<Context> {
   vi.stubGlobal("IDBKeyRange", FakeKeyRange);
   const device = new Context();
@@ -345,7 +312,6 @@ test("a batch whose write fails is not kept in part: nothing of it is held, nobo
   expect(seen).toEqual({ watcher: 0, changed: 0, batches: [] });
   expect(recs.some((m) => device.store.has(m.id))).toBe(false);
   expect(await texts(device)).toEqual([]);
-  // Nothing reached the database: a store opened on it holds none of the batch.
   const other = await onIndexedDb("fails");
   expect(await texts(other)).toEqual([]);
   await other.fiber.dispose();
@@ -369,16 +335,13 @@ test("in IndexedDB the records queued together, and those settled together, are 
   await device.store.queueAll(ids);
   expect(idb.writesSince(before)).toEqual(one);
   expect(seen).toEqual({ watcher: 1, changed: 40, batches: [40] });
-  // They wait in the order given, however many were queued in the same moment.
   expect(device.store.pending().map((e) => e.id)).toEqual(ids);
-  // Queued again: each keeps its place, nothing is written and nobody is told.
   before = idb.transactions.length;
   await device.store.queueAll([...ids].reverse());
   expect(idb.writesSince(before)).toEqual([]);
   expect(device.store.pending().map((e) => e.id)).toEqual(ids);
   expect(seen.batches).toEqual([40]);
 
-  // The host's words for them all, in a write that fails: they still wait, and nobody is told.
   const words = ids.map((id, i) => [id, i === 3 ? "deny" : "ok"] as const);
   idb.failNextWrite = true;
   await expect(device.store.settleAll(words)).rejects.toThrow("aborted");
@@ -394,7 +357,6 @@ test("in IndexedDB the records queued together, and those settled together, are 
   expect(device.store.refused().map(({ entry, word }) => [entry.id, word])).toEqual([[ids[3], "deny"]]);
   await device.fiber.dispose();
 
-  // A store opened on the same database reads how each of them stands.
   const again = await onIndexedDb("queue");
   expect(again.store.pending()).toEqual([]);
   expect(again.store.refused().map(({ entry, word }) => [entry.id, word])).toEqual([[ids[3], "deny"]]);

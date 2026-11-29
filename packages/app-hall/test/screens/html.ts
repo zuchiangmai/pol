@@ -1,19 +1,5 @@
-// How 设置's screens are kept: the HTML a box holds, in one canonical form,
-// so that V0.2's view (parts of it drawn from HTML strings) and the page
-// rewritten after DeepSeek Harness (drawn by React) are held to the same
-// text. The form changes nothing a person sees:
-//
-// - adjacent text is one text (React may give a sentence and the space after it as two);
-// - a span that draws as its contents (display: contents) is its contents: the parts library's Chevron sits in one,
-//   where V0.2 put the same SVG straight into its button;
-// - each element's attributes are in the order of their names;
-// - a style is written one way, as the page's CSSOM writes it back.
-//
-// Then each tag starts a line, as the other apps' kept screens do.
-
 const ELEMENT = 1;
 
-/** A style attribute written one way: as the page's CSSOM writes it back. */
 function styled(value: string): string {
   const probe = document.createElement("span");
   probe.setAttribute("style", value);

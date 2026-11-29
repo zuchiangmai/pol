@@ -1,17 +1,9 @@
-/* The wall of an event's or a topic's page (decided 2026-11-26, after Are.na): all its materials in one grid, not in
-   sections by kind. This works out which cells stand on it, in what order, which take two columns, and what 查看
-   shows; it draws nothing and reads no records.
-
-   Order: the blocks the person may see, as itemsOf gives them (the order they were put into this page, newest first),
-   sorted by the rank of their role (wall-rank.ts). The sort is stable, so cells of one rank keep that order.
-   Recordings and minutes are wide: two columns, as tall as one cell. */
 import type { Block, Chan } from "../../model.ts";
 import { itemsOf, niceTitle, type Shelf } from "./shelf.ts";
 import { type WallRole, wallRank } from "./wall-rank.ts";
 
-/** What 查看 can show one of: minutes (texts made from other blocks), and each kind of block; in the order it lists them. */
-export type WallKind = "minutes" | "audio" | "image" | "file" | "link" | "text";
-export const WALL_KINDS: readonly WallKind[] = ["minutes", "audio", "image", "file", "link", "text"];
+type WallKind = "minutes" | "audio" | "image" | "file" | "link" | "text";
+const WALL_KINDS: readonly WallKind[] = ["minutes", "audio", "image", "file", "link", "text"];
 /** What 查看 shows: everything, or one kind. */
 export type WallView = "all" | WallKind;
 

@@ -1,23 +1,3 @@
-// 现场's model: the city's events, and each one's room (its thoughts, likes
-// and hides, who sits where, the city's summary of it), read from the records
-// on this device into one source (model.ts Live); and what people do in a
-// room, as actions. The app's compartment has no clock, no timer and no
-// network; the time is ctx.clock's. Polling the summary while a room is shown
-// needs a timer, so it is the interface plugin's: it calls `poll`.
-//
-// It reads when the app comes up, and again whenever records change here.
-// Only that first reading may ask the city's host for the city's chain
-// (ctx.city.refresh); a reading again reads this device alone
-// (ctx.city.settled): bringing it in line with the host is the sync service's
-// work. A part that did not change keeps its reference, so a component that
-// picks it is not drawn again.
-//
-// The room's views: when the page polls and the summary is stale, the device
-// of someone who moderates the event asks the city's AI service (svc.ai,
-// optional) with V0.2's prompt (summary.ts) and signs the summary as a
-// live/view record; every device draws the newest one a moderator signed.
-// Others only read.
-
 import {
   type AppContext,
   cell,
@@ -56,27 +36,18 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.ai">;
 
 /** What the room rejects with: its source words, which the page says in the person's language (withSaid). */
 export const REFUSED = {
-  /** Thoughts are residents': someone else writes nothing here. */
   resident: "仅本城居民可发表想法",
-  /** Hiding, restoring and collecting are for those who moderate the event. */
   host: "仅发起人可执行此操作",
-  /** A hide is its signer's own record: another host's stays until they take it back. */
   mine: "此条由另一位发起人隐藏，仅隐藏者可恢复",
-  /** Live room is disabled unless enabled in the event's settings. */
   off: "本场活动未开启现场",
 } as const;
 
-/** Where a host has taken the event: started, ended, cancelled, or not yet (""). */
 function hostState(e: Happening): LiveEvent["state"] {
   if (e.standing === "cancelled" || e.body.state === "cancelled") return "cancelled";
   return e.body.state === "live" || e.body.state === "ended" ? e.body.state : "";
 }
 
-/**
- * An event of the city's calendar as 现场 reads one. `reviewers`: the curators and coordinators in office, who may
- * hide in any event (V0.2 let those who curate act as hosts); with the moderators the hosts named.
- */
-export function eventOf(e: Happening, city: string, reviewers: readonly string[]): LiveEvent {
+function eventOf(e: Happening, city: string, reviewers: readonly string[]): LiveEvent {
   const review = e.standing === "on" || e.standing === "cancelled" ? "ok" : e.standing === "pending" ? "pending" : "no";
   return {
     id: e.ref,
@@ -97,14 +68,9 @@ export function eventOf(e: Happening, city: string, reviewers: readonly string[]
   };
 }
 
-/** Who may hide in this event: its hosts, the moderators they named, and the curators and coordinators in office now. */
-export const moderates = (e: LiveEvent, who: string): boolean => who !== "" && (e.hosts.includes(who) || e.mods.includes(who));
+const moderates = (e: LiveEvent, who: string): boolean => who !== "" && (e.hosts.includes(who) || e.mods.includes(who));
 
-/**
- * One event's thoughts. A thought counts when a resident wrote it for this event; a like is a live/lean at the
- * thought's ref; a thought is hidden while someone who moderates the event holds a live/hide at its ref.
- */
-export function fold(
+function fold(
   e: LiveEvent,
   says: readonly Item<Say>[],
   leans: readonly Item<object>[],
@@ -133,7 +99,6 @@ export function fold(
       likes: liked,
       ups: liked.size,
       state: hidden.has(id) ? "hide" : "open",
-      // The writer's likes are by the same key, so their thoughts count as theirs; a host's do not (V0.2).
       anon: !moderates(e, say.by),
       pending: say.pending,
     });
@@ -169,11 +134,9 @@ export function roomFrom(
   };
 }
 
-/** A value as text, sets and maps as their entries: two parts that read the same are the same. */
 const json = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) => (x instanceof Set ? [...x].sort() : x instanceof Map ? [...x.entries()] : x));
 
-/** `next`, with each entry of a map that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
 function keptMap<T>(was: ReadonlyMap<string, T>, next: ReadonlyMap<string, T>): ReadonlyMap<string, T> {
   const out = new Map<string, T>();
   let same = was.size === next.size;
@@ -186,8 +149,7 @@ function keptMap<T>(was: ReadonlyMap<string, T>, next: ReadonlyMap<string, T>): 
   return same ? was : out;
 }
 
-/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
-export function kept(was: Live, next: Live): Live {
+function kept(was: Live, next: Live): Live {
   const live: Live = {
     read: next.read,
     settled: next.settled,
@@ -205,33 +167,27 @@ interface Read {
   readonly me: string;
   readonly residents: ReadonlySet<string>;
   readonly events: ReadonlyMap<string, LiveEvent>;
-  /** Each event's thoughts, by its id; an event with none has no entry. */
   readonly thoughts: ReadonlyMap<string, readonly Thought[]>;
   readonly hides: readonly Item<object>[];
   readonly views: readonly Item<ViewBody>[];
 }
 
-/** What this device knows of asking the city's AI for one event's summary. */
 interface Asking {
   busy: boolean;
-  /** When it last asked the model, how many times, and until when it waits after a failure. */
   tried: number;
   calls: number;
   wait: number;
-  /** The page's last poke and look (place.ts's Asked). */
   asked: Asked;
 }
 
 const NO_CITY: LiveCity = { id: "", name: "", resident: false, manage: false };
 const EMPTY: Live = { read: false, settled: false, me: "", city: NO_CITY, ai: false, events: new Map(), rooms: new Map() };
 const NO_THOUGHTS: readonly Thought[] = [];
-/** The city's AI has never been asked. */
 const NEVER: Asked = { post: -Infinity, ask: -Infinity, count: null, miss: "" };
 
 export function liveOf(ctx: Ctx): LiveModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(liveUnit(cityDid));
-  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
   void ctx.city.refresh().catch(() => undefined);
 
   const askTick = cell(0);
@@ -249,7 +205,6 @@ export function liveOf(ctx: Ctx): LiveModel {
   };
   const ai = () => ctx["svc.ai"];
 
-  /** The newest summary of the room that someone who moderates it signed. */
   const viewOf = (e: LiveEvent): ViewDoc | null => {
     const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by));
     const best = mine.sort((a, b) => b.body.t - a.body.t || b.at - a.at)[0];
@@ -257,7 +212,6 @@ export function liveOf(ctx: Ctx): LiveModel {
   };
   const thoughtsOfEvent = (e: LiveEvent): readonly Thought[] => read?.thoughts.get(e.id) ?? NO_THOUGHTS;
   const openOf = (e: LiveEvent): Thought[] => thoughtsOfEvent(e).filter((x) => x.state === "open");
-  /** What V0.2's server said of the room: off (no AI here, or the room is closed), busy, or idle; how many thoughts it counts. */
   const heardOf = (e: LiveEvent): Heard => {
     const view = viewOf(e);
     const out = outOf(openOf(e));
@@ -321,7 +275,6 @@ export function liveOf(ctx: Ctx): LiveModel {
 
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
   const city = (): string => ctx.city.source.getSnapshot().did;
-  /** The event, once read; an event not read is nothing to act in. */
   const eventAt = async (id: string): Promise<LiveEvent | undefined> => {
     await localReady(slice);
     live.getSnapshot();
@@ -337,7 +290,6 @@ export function liveOf(ctx: Ctx): LiveModel {
     await Says.put(ctx.store, { key: newKey(ctx.clock.now(), tx), to: city(), body: { event: e.id, text: tx } });
     await localReady(slice);
   };
-  /** The room's views written out (V0.2's mapText): each view's name, people, sentence and three most liked thoughts; the undecided; the agreed thought. */
   const mapText = (e: LiveEvent, view: ViewDoc): string => {
     const r = roomFrom(e, thoughtsOfEvent(e), view, me(), "off", 0);
     const lines = [`${r.placed.total} 人 · ${r.open.length} 条想法`, ""];
@@ -360,10 +312,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     const now = ctx.clock.now();
     const open = openOf(e);
     a.asked = poke ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), open).join(",") } : { ...a.asked, ask: now };
-    // What the page draws of the room goes by the time: say it as of now.
     bump();
-    // Only the device of someone who moderates the room asks the model: the summary is signed by them. A closed city
-    // takes no new record (zumind 0184), so its rooms are not summarised again.
     if (!poke || !moderates(e, me()) || heardOf(e).state !== "idle" || ctx.city.source.getSnapshot().closed !== undefined) return;
     const out = outOf(open);
     const prev = viewOf(e);
@@ -391,7 +340,6 @@ export function liveOf(ctx: Ctx): LiveModel {
         made = true;
       }
     } catch {
-      // The city's AI said no: the room stays as it was, and it is asked again after a while.
     } finally {
       a.busy = false;
       if (!made) a.wait = ctx.clock.now() + BACKOFF_MS;
@@ -433,7 +381,6 @@ export function liveOf(ctx: Ctx): LiveModel {
       const holders = (read?.hides ?? []).filter((h) => h.key === thought && moderates(e, h.by)).map((h) => h.by);
       if (holders.includes(by)) await Hides.remove(ctx.store, { key: thought, to: city() });
       await localReady(slice);
-      // A hide is its signer's own record: another host's stays until they take it back.
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.mine);
     },
     async seed(id, text) {
@@ -451,7 +398,6 @@ export function liveOf(ctx: Ctx): LiveModel {
       const open = new Map(openOf(e).map((x) => [x.id, x]));
       let n = 0;
       for (const thought of picked.map((x) => open.get(x)).filter((x) => x !== undefined)) {
-        // V0.2 kept each thought as a question with its likes; pol's archive keeps a note.
         await Materials.put(ctx.store, {
           key: newKey(ctx.clock.now(), thought.id),
           to,
@@ -461,7 +407,6 @@ export function liveOf(ctx: Ctx): LiveModel {
       }
       const view = viewOf(e);
       if (map && view) {
-        // The room's views as text (V0.2's mapText), one note under the event.
         await Materials.put(ctx.store, {
           key: newKey(ctx.clock.now(), `${e.id}-map`),
           to,

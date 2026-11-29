@@ -1,9 +1,3 @@
-// Whether the city a page shows is closed (zumind 0184), as ctx.city says it
-// (city.ts): from the city's card on this device alone, read as soon as the
-// store is there and again whenever the city signs its card anew, so a page
-// with no network knows it and a city that opened again shows as open, with
-// no reload. Apps and the shell read it from ctx.city.source and now().
-
 import { Context } from "cordis";
 import { expect, test } from "vitest";
 import { CityService } from "../src/city.ts";
@@ -23,7 +17,6 @@ function device(): { ctx: Context; city: CityService; sign(card: Card): void; as
   ctx.provide("store");
   ctx.set("store", {
     query: async () => [],
-    // Only this device's records are read: a host is never asked whether the city is closed.
     localQuery: async (q: { by?: string; type?: string }) => {
       asked += 1;
       return q.type === "pol/city" && q.by === CITY ? [{ header: { by: CITY, to: CITY, type: "pol/city", key: "card" }, body: card }] : [];
@@ -58,7 +51,6 @@ test("a card that says closed is read at once, from this device, and the source 
   await city.settled();
   expect(city.now().closed).toBe(CLOSED_AT);
   expect(city.source.getSnapshot().closed).toBe(CLOSED_AT);
-  // Opened again: the next card drops `closed`, and the view follows with no reload.
   sign({ name: "海边村" });
   await city.settled();
   expect(city.now().closed).toBeUndefined();

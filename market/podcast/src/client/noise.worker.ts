@@ -1,7 +1,3 @@
-// Takes a voice track's background noise out with DeepFilterNet3 (github.com/Rikorose/DeepFilterNet, MIT or
-// Apache-2.0; the browser build @lofcz/deepfilternet-web), off the page's thread. In: the track as mono at 48 kHz;
-// out: the same length, frame by frame, with progress along the way.
-
 import { DeepFilter } from "@lofcz/deepfilternet-web";
 
 export interface NoiseRequest {

@@ -1,10 +1,3 @@
-// The city index against a real development directory over HTTP and a few
-// sites: a city whose site confirms its DID is found by its name, its handle
-// and its site; a DID with no city service, a site that says another DID, a
-// city its coordinators took off the list and a site that never answers are
-// not. With the directory gone the index answers from what it read; a city
-// whose site stops answering stays listed for keepMs, then is not.
-
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { MemoryDirectory } from "@pol/devdir";
@@ -41,14 +34,12 @@ const close = (server: Server): Promise<void> =>
     server.close(() => resolve());
   });
 
-/** A site whose host says this of its city at pol-city. */
 function site(card: () => Record<string, unknown>): Promise<string> {
   return serve((req) =>
     new URL(req.url).pathname === "/.well-known/pol-city" ? Response.json(card()) : new Response("not found", { status: 404 }),
   );
 }
 
-/** Makes a did:zu on the directory, with these services and handles; returns it with what updates it. */
 async function identity(services: PlcOperation["services"], handles: string[] = []) {
   const rotation = rotationKey("p256", randomRotationSecret("p256"));
   const { did, op } = await createGenesis({ rotation, zuKeys: [secretKeySigner(randomSecretKey()).pub], services, handles });
@@ -83,18 +74,13 @@ test("a city whose site confirms its DID is found by name, handle and site; the 
   let did = "";
   const good = await site(() => ({ did, name: "清迈", about: "Zuzalu 在清迈的城", listed: true }));
   did = (await identity({ pol: { type: "city", endpoint: good } }, ["chiangmai.zuzalu.example"])).did;
-  // A person: no city service.
   await identity({});
-  // A site that runs another city.
   const liar = await site(() => ({ did, name: "冒名" }));
   await identity({ pol: { type: "city", endpoint: liar } });
-  // A city its coordinators took off the list.
   let hiddenDid = "";
   const hidden = await site(() => ({ did: hiddenDid, name: "不公开的城", listed: false }));
   hiddenDid = (await identity({ pol: { type: "city", endpoint: hidden } })).did;
-  // A site nobody answers at.
   await identity({ pol: { type: "city", endpoint: "http://127.0.0.1:9" } });
-  // Not an address a city may have.
   await identity({ pol: { type: "city", endpoint: "ftp://example.com" } });
 
   const cities = index();
@@ -109,7 +95,6 @@ test("a city whose site confirms its DID is found by name, handle and site; the 
   expect(cities.search("冒名")).toEqual([]);
   expect(cities.search("不公开")).toEqual([]);
 
-  // Over HTTP, as the page asks it.
   const res = await cities.handler(new Request("http://index.example/cities?q=%E6%B8%85&limit=5"));
   expect(res.headers.get("access-control-allow-origin")).toBe("*");
   expect(await res.json()).toEqual({ cities: [found] });
@@ -157,7 +142,6 @@ test("it reads on from where it stopped, and a city that moves its site is asked
   await cities.checkSites();
   expect(cities.search("").map((c) => c.origin)).toEqual([first]);
 
-  // Kept and taken back: it goes on from the same operation.
   const again = index();
   expect(again.restore(JSON.parse(JSON.stringify(cities.save())))).toBe(true);
   expect(again.position).toBe(1);
@@ -171,7 +155,6 @@ test("it reads on from where it stopped, and a city that moves its site is asked
     await updateOperation(made.op, { services: { pol: { type: "city", endpoint: second } } }, made.rotation),
   );
   expect(await again.readDirectory()).toBe(1);
-  // Not listed at the new site until that site has confirmed it.
   expect(again.search("")).toEqual([]);
   await again.checkSites();
   expect(again.search("")).toEqual([{ did, name: "新址", origin: second }]);
@@ -185,12 +168,10 @@ test("offline, it answers from what it read; a site that stops answering is list
   await cities.readDirectory();
   await cities.checkSites();
 
-  // The directory is gone: reading it fails, and the cities read before are still found.
   await close(dirServer);
   await expect(cities.readDirectory()).rejects.toThrow();
   expect(cities.search("清迈").map((c) => c.name)).toEqual(["清迈"]);
 
-  // The site is gone too: asked again later, it still lists what the site said, until keepMs has passed.
   await Promise.all(servers.map(close));
   clock += 86_400_000;
   await cities.checkSites();
@@ -211,10 +192,8 @@ test("a site that did not answer is asked again after retryMs, doubling while it
   did = (await identity({ pol: { type: "city", endpoint: at } })).did;
   const cities = index();
   await cities.readDirectory();
-  // As on the preview: the index asks while the city's host is still starting.
   await cities.checkSites();
   expect(cities.search("")).toEqual([]);
-  // Twice in a row: the next wait is two retries long.
   clock += 60_000;
   await cities.checkSites();
   up = true;

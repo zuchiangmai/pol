@@ -1,11 +1,3 @@
-// Social Layer's section of 策展 (curate.section): one place drawn three
-// times, as 策展 hands it `place` (its entry in the left column, its tab on a
-// narrow page, and the pane). The pane: the group the city sends to, its
-// login and what goes out; then three tabs: the events sent (还没结束的 on
-// top, those that failed first), 收入 (pull.tsx), and the accounts that made
-// events taken in, each matched to a resident. Connecting (an email, a code,
-// a group), changing the group and disconnecting are sheets on the pane.
-
 import { Sigil } from "@pol/ui-kit/figures";
 import { type ReactNode, useState } from "react";
 import type { SolaAccount, SolaAccountRow, SolaEvent } from "../model.ts";
@@ -73,7 +65,6 @@ export function Section(props: SolaPageProps & SectionOwner): ReactNode {
   return <Pane {...props} />;
 }
 
-/** A sheet open on the pane. */
 type Sheet =
   | { readonly kind: "connect" }
   | { readonly kind: "code"; readonly email: string }
@@ -83,7 +74,6 @@ type Sheet =
 function Pane(props: SolaPageProps & SectionOwner): ReactNode {
   const { city, item, useLayer, useCity, useStore, actions, group, setRule, origin, toast, t } = props;
   const [run, busy] = useRun(toast);
-  // A closed city (zumind 0184): its group, its rule and what went are shown; nothing connects, changes or sends.
   const closed = useCity((x) => x.closed !== undefined);
   const storeTab = useStore((s) => s.tab);
   const tab = storeTab || (item === "in" || item === "who" ? item : "out");
@@ -97,7 +87,6 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
   const img = useGroup(group, b)?.image || "";
   if (!c) return null;
   const close = (): void => setSheet(null);
-  /* 只换组不重新登录：凭证还在原来那台主机上，via 照旧指着它。列哪个账号的组：主机上存着凭证的那个，问不到用 sola/bind 的 */
   const connect = (regroup = false): void => {
     if (!coord) {
       toast(t("仅协调者可连接 Social Layer"), true);
@@ -149,7 +138,6 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
       {sheet?.kind === "unbind" ? <UnbindSheet c={c} unbindGroup={props.unbindGroup} logout={props.logout} onClose={close} t={t} /> : null}
     </>
   );
-  /* 还没挑组、但主机上已经存着这座城登录过的账号（登录成功、组没挑成）：直接挑组，不用再收一次验证码。凭证已经失效的不算，只能重新连接 */
   if (!b) {
     const held = coord && st?.here && !st.broken ? st.account : null;
     return (
@@ -289,18 +277,14 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
   );
 }
 
-/** The city as the pane's tabs pass it on. */
 interface Here {
   readonly c: { readonly id: string; readonly name: string };
 }
 
-/* 主办账号：收进来的活动里出现过的那边的账号，办得多的在前。能审的人把一个账号对到一位本城居民，对上以后这个账号的每一场，
-   活动页的主办一栏画这位居民城里的身份；解除了换回那边的名字。名字点了去他在那边的个人页 */
 function Accounts({ c, useLayer, useCity, useNames, unlinkAccount, linkAccount, toast, t }: SolaProps & SectionOwner & Here): ReactNode {
   const [run, busy] = useRun(toast);
   const [picking, setPicking] = useState<SolaAccountRow | null>(null);
   const rows = useLayer((l) => (here(l, c.id) ? l.accounts : []));
-  // In a closed city (zumind 0184) an account is shown as it was matched, and none is matched or unmatched.
   const closed = useCity((x) => x.closed !== undefined);
   const reviewer = useLayer((l) => reviews(l, c.id)) && !closed;
   const residents = useLayer((l) => l.residents);
@@ -369,7 +353,6 @@ const startOf = (ts: number, tz: string): string => {
   return `${dayLabel(w)} ${clock(w)}`;
 };
 
-/* 发出去的：这座城的公开活动每场走到哪了。没结束的在上（没发出去的排最上），结束了的另起一段、最近的在前——结束了的照样发、照样跟着改 */
 function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & SectionOwner): ReactNode {
   const [run, busy] = useRun(toast);
   const closed = useCity((x) => x.closed !== undefined);

@@ -1,15 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 档案馆's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the app hands its model, registers the archive's page under its name in
-// `main` and its block in the place an event's page leaves (events.materials),
-// says what an action throws in the person's words (here English), and goes,
-// its entries with it, when the app unloads. Under the shell's frame, a block's
-// layer takes focus as it opens and gives it back to its cell as it closes,
-// after the shell has given focus to the page. What it does on the page's side
-// (apply): an item of the add sheet reaches the model as the app takes it, a
-// link's card is asked once, a file is checked before it is read, and AI 整理
-// goes to the design assistant one batch after another.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -42,7 +31,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A model as 档案馆 hands it over, kept in memory, saying what it was asked. */
 function modelOf(archive: Archive = archiveOf({})) {
   const added: { chan: string; item: ArcNewItem; priv: boolean }[] = [];
   const designed: unknown[] = [];
@@ -77,7 +65,6 @@ function modelOf(archive: Archive = archiveOf({})) {
   return { model, added, designed, cards };
 }
 
-/** The page's layer, the app handing `m` through the door, and the plugin. */
 async function up(m: ArchiveModel) {
   await applyLanguages(["en"]);
   root = new Context();
@@ -86,7 +73,6 @@ async function up(m: ArchiveModel) {
   await root.plugin(locale);
   frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("archive")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("archive", m) }, "archive"));
@@ -118,7 +104,6 @@ test("the plugin comes up with the app's model, draws the archive in main, says 
 });
 
 test("under the shell, a block's layer has the focus once it is open, and its cell has it again once it is closed", async () => {
-  // A wide frame: a block opened in an event is a layer over its wall.
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
   const { model } = modelOf();
   await up(model);
@@ -129,12 +114,10 @@ test("under the shell, a block's layer has the focus once it is open, and its ce
     if (!got) throw new Error("no wall yet");
     return got;
   });
-  // The cell is pressed; here the move is made below, as the shell would (its own taking of the link is held back).
   const hold = (e: Event): void => e.preventDefault();
   window.addEventListener("click", hold, true);
   cell.click();
   window.removeEventListener("click", hold, true);
-  // Each move gives focus to the page once it has drawn (ui-layout's frame): the layer takes it after that.
   frame?.open("archive", `c/${data.EVENT}/b/${data.PHOTO}`);
   const dialog = await vi.waitFor(() => {
     const got = box.querySelector<HTMLElement>('[role="dialog"]');
@@ -147,14 +130,12 @@ test("under the shell, a block's layer has the focus once it is open, and its ce
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement).toBe(cell);
-  // Another page of the shell is focused as the shell does it: the page itself.
   frame?.open("archive", "");
   await vi.waitFor(() => expect(box.querySelector(".ar-wall")).toBeNull());
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement?.classList.contains("pol-page")).toBe(true);
 });
 
-/** What a drag or a paste carries, as the page reads it: its types, its files (none while dragging), its words by type. */
 interface Carried {
   readonly types: readonly string[];
   readonly files: readonly File[];
@@ -167,9 +148,7 @@ const carrying = (files: readonly File[], words: Readonly<Record<string, string>
   dropEffect: "none",
   getData: (type) => words[type] ?? "",
 });
-/** Files being dragged: the browser says they are files, and gives them only once they are dropped. */
 const FILES: Carried = { types: ["Files"], files: [], dropEffect: "none", getData: () => "" };
-/** A drag event (enter, over, leave, drop) or a paste, sent at `at` as the browser sends it; whether the page took it. */
 function send(at: EventTarget, type: string, what: Carried): boolean {
   const e = new Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(e, type === "paste" ? "clipboardData" : "dataTransfer", { value: what });
@@ -177,7 +156,6 @@ function send(at: EventTarget, type: string, what: Carried): boolean {
   return e.defaultPrevented;
 }
 
-/** A wide frame (archive.css's breakpoint is 700px), the plugin up with the app's model, and the archive at `sub`. */
 async function wideAt(sub: string, archive?: Archive, width = 1280) {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
   const m = modelOf(archive);
@@ -202,7 +180,6 @@ test("on a wide screen, files dragged over an event's page show one quiet line, 
   expect(send(cell, "dragenter", FILES)).toBe(false);
   expect(send(cell, "dragover", FILES)).toBe(true);
   await vi.waitFor(() => expect(document.querySelector(".ar-drop")?.textContent).toBe("Drop files here, or paste links and text"));
-  // Leaving the page takes the line away; nothing is opened.
   send(cell, "dragleave", FILES);
   await vi.waitFor(() => expect(document.querySelector(".ar-drop")).toBeNull());
   expect(sheet()).toBeNull();
@@ -217,7 +194,6 @@ test("on a wide screen, files dragged over an event's page show one quiet line, 
   expect(trayOf()).toEqual(["image", "file"]);
   expect(document.querySelector(".ar-drop")).toBeNull();
 
-  // The page's ears go with it.
   const off = vi.spyOn(document, "removeEventListener");
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".ar-frame")).toBeNull());
@@ -255,7 +231,6 @@ test("words pasted on a topic's page, with the focus in no field, open 添加素
 
 test("a paste in a field or an editable element is typing: nothing opens", async () => {
   const { box } = await wideAt(`c/${data.TOPIC}`);
-  // The topic is the person's own: its title is edited in place, and takes what is pasted as plain words itself.
   Object.assign(document, { execCommand: () => true });
   const title = box.querySelector('[data-edit="title"]') as HTMLElement;
   title.focus();
@@ -285,7 +260,6 @@ test("with a sheet open, what is dropped or pasted on the page is not taken: the
 });
 
 test("someone who may not add to the page, the space page, and a phone take no drop and no paste", async () => {
-  // The topic is closed to the person (they may still add to the event: 添加素材 has no place chosen).
   const base = archiveOf({});
   const closed: Archive = {
     ...base,
@@ -320,7 +294,6 @@ test("someone who may not add to the page, the space page, and a phone take no d
   expect(sheet()).toBeNull();
 });
 
-/** A registry that takes the place an event's page leaves (活动's view declares it; here a stand-in does). */
 interface AnyPlace {
   register(options: object, component: unknown): () => void;
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
@@ -333,7 +306,6 @@ test("the archive's block goes into the place an event's page leaves, and goes w
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
-  // An event's page, as 活动's view leaves its places.
   slots.register(
     { name: "main", key: "events", children: { "events.materials": { kind: "list", scope: "root" } }, inject: () => ({}) },
     TestArchiveEvent,
@@ -365,9 +337,7 @@ test("a file is checked before it is read: only PDF and PPTX where documents may
   const { face } = await up(model);
   const ppt = new File([new Uint8Array([1, 2, 3])], "talk.ppt", { type: "application/vnd.ms-powerpoint" });
   const pdf = new File([new Uint8Array([1, 2, 3])], "talk.pdf", { type: "application/pdf" });
-  // A topic takes no documents.
   await expect(face.add(data.TOPIC, { id: "f0", kind: "file", title: "talk", file: pdf }, false, null)).rejects.toThrow();
-  // An event takes them, but not the old format; and a PDF that is not one is not read.
   await expect(face.add(data.EVENT, { id: "f1", kind: "file", title: "talk", file: ppt }, false, null)).rejects.toThrow();
   await expect(face.add(data.EVENT, { id: "f2", kind: "file", title: "talk", file: pdf }, false, null)).rejects.toThrow();
   expect(added).toEqual([]);

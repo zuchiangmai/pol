@@ -1,9 +1,3 @@
-// What V0.2's records carry comes over where V0.3's kinds now have a place
-// for it, on a city V0.2's own code made (fixtures/v02-city): an event's time
-// zone, poster, tags and run sheet; a link's caption and card; a note whose
-// title is its first line is not said twice. Every body still fits V0.3's
-// own schemas.
-
 import { Events, Materials, Seen } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
@@ -39,7 +33,6 @@ describe("events", () => {
     const ev = from("event-approved");
     expect(ev.body).toMatchObject({ title: "读书会：理想国", place: "花园", tz: "Asia/Shanghai", motif: "rings", about: "第一卷" });
     expect(fits(Events, ev)).toBe(true);
-    // The event with no end still says so, and nothing else is cut.
     expect((from("event-waiting").body.v02 as ValueMap).cut).toEqual(["end"]);
   });
 

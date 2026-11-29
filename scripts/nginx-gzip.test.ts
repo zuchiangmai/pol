@@ -1,6 +1,3 @@
-// What nginx compresses is the same on every machine that serves the page, WebAssembly included: an app's model
-// (播客's noise model is 34 MB) would otherwise cross the network whole, at roughly three times its gzipped size.
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";

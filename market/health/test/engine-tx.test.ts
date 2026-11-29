@@ -1,4 +1,3 @@
-/* makeTx：COMMIT / RELEASE 失败（磁盘满、OPFS 配额）以后，连接还能接着用。 */
 import { describe, expect, it } from "vitest";
 import { makeTx } from "../src/client/lib/health/db/engine.ts";
 

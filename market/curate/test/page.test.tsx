@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 策展's page given made-up sources (face.tsx): the queue, the calendar and
-// the log as they read, the steps on an event reaching the model, the sheets
-// that ask before signing, and what the page asks of the browser.
 
 import { cell } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
@@ -45,7 +41,6 @@ const press = async (where: ParentNode, text: string): Promise<void> => {
   await settle();
 };
 
-/** The page at `sub`, the curator looking, over the made-up city. */
 async function page(sub: string, over: Partial<Setting> = {}): Promise<Drawn> {
   const drawn = await draw(sub, {
     me: data.ME,
@@ -68,9 +63,7 @@ test("the inbox draws the city's queue: the city and the office in the rail, 4 p
   expect(texts(box, ".cu-tabs .cu-tl")).toEqual(["待审核", "日历", "地点", "更多"]);
   expect($(box, ".cu-head h1").textContent).toBe("待审核");
   expect($(box, ".cu-nav .cu-badge").textContent).toBe("3");
-  // Those still to come first, soonest first; the one over after them.
   expect(texts(box, ".cu-rows .cu-what b")).toEqual(["读书会", "夜跑", "旧茶会"]);
-  // An approved event is 已发布, the word its hosts see on it in 活动; 已通过 is a sign-up's word there.
   expect(texts(box, ".cu-seg a")).toEqual(["待审核3", "已驳回2", "已发布7"]);
   expect(box.textContent).not.toContain("已通过");
   expect($(box, ".cu-lhead span").textContent).toBe("全选");
@@ -86,7 +79,6 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   expect($(before.box, ".ui-empty-title").textContent).toBe("仅协调者和策展人可访问");
   expect(before.box.textContent).not.toContain("读书会");
 
-  // While the city service already knows the person curates, do not flash the refusal before the model catches up.
   const catching = await page("places", {
     loaded: true,
     office: "",
@@ -95,7 +87,6 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   });
   expect(catching.box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull();
 
-  // A direct section path (/curate/places) opens that section without needing the city DID prefix.
   const direct = await page("places");
   expect($(direct.box, ".cu-head h1").textContent).toBe("地点");
 });
@@ -165,7 +156,6 @@ test("approving in the drawer reaches the model and moves on to the next; 撤回
   expect(texts(box, ".cu-drawer .cu-actions button")).toEqual(["通过", "驳回", "删除"]);
   await press($(box, ".cu-drawer .cu-actions"), "通过");
   expect(asked).toEqual([["pass", ["读书会"]]]);
-  // Done with this one, the page moves on to the next in the list.
   expect(went).toEqual([`/curate/${at("inbox", data.RUN.id)}`]);
 
   await drawn.at(at("calendar", data.READING.id));
@@ -233,11 +223,9 @@ test("an event taken off is put back from 已删除; deleting asks first and adv
 
 test("calendar rows expose a subtle more-actions menu, bulk bar deletes multiple events (including archived), and archived events in 已删除 can be restored", async () => {
   const { box, asked } = await page(at("calendar"), { actions: { bin: async () => true } });
-  // Calendar rows have no redundant status pill, but each row has a more-actions menu trigger.
   expect(box.querySelector(".cu-day .cu-st")).toBeNull();
   expect(box.querySelectorAll(".cu-day .cu-row-more").length).toBe(6);
 
-  // Select two upcoming events on the calendar (including the archived V0.2 event) and batch-delete them.
   const checks = [...box.querySelectorAll<HTMLInputElement>('.cu-day li input[type="checkbox"]')];
   await act(async () => {
     checks[0]?.click();
@@ -254,7 +242,6 @@ test("calendar rows expose a subtle more-actions menu, bulk bar deletes multiple
   ]);
   expect(box.querySelector(".ui-bulk")).toBeNull();
 
-  // An archived V0.2 event inside 已删除 still gets 恢复.
   const archivedTrashed: CurateEvent = { ...data.ARCHIVED, trash: { by: data.ME, at: data.AT - 1000 } };
   const trashView = await page(at("trash", archivedTrashed.id), {
     events: [archivedTrashed],
@@ -294,7 +281,6 @@ test("in a closed city the queue, an event and the places are shown and nothing 
   expect(places.box.querySelector('[aria-label^="移除"]')).toBeNull();
   expect(texts(places.box, ".cu-card button")).not.toContain("添加");
 
-  // Opened again: the same page, not drawn anew, has them back.
   act(() => city.set(open));
   expect(texts($(box, ".cu-drawer"), ".cu-actions button")).toEqual(["通过", "驳回", "删除"]);
   expect(box.querySelector(".cu-closed")).toBeNull();
@@ -352,7 +338,6 @@ test("the places: the usual ones with how often used, those hosts wrote offered,
   const offered = $(box, ".cu-card:not(.cu-flush)");
   expect($(offered, "h3").textContent).toBe("发起人填写过的地点");
   expect(texts(offered, "li b")).toEqual(["咖啡馆", "https://meet.example/talk", "广场"]);
-  // An address on the web is not looked up on a map.
   expect(texts(offered, "li:nth-child(2) button")).toEqual(["添加"]);
   await act(async () => $(offered, "li:first-child button:last-child").click());
   await settle();

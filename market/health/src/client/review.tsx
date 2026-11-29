@@ -1,6 +1,3 @@
-/* 待确认：检测结果里不认得的指标或单位整份先到这里（协议 2.3 第 4 步），用户逐行对上指标、选单位或略过，确认后才写入、才可见。
-   丢弃是擦除，同一份以后不再收（id 留墓碑），要先弹确认。 */
-
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { CircleCheck } from "lucide-react";
@@ -33,7 +30,6 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
   const confirm = async () => {
     setBusy(true);
     try {
-      /* strict：有一行被拒收就整个回滚、留在待确认，不能一边显示保存成功一边丢行 */
       await deps.db.rpc.confirmReview({ importId: item.importId, rows: reviewRows(c, lines), strict: true });
       done();
     } catch {
@@ -147,10 +143,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
     const hits = codes.length ? await deps.db.rpc.metricsByCode({ codes }) : [];
     return { list, hits };
   }, [deps]);
-  /* 库还没开好就 rpc 会被拒、结果悄悄丢掉（直接打开 /health/review 时会这样）：等就绪再取 */
   const ready = useLive().useDb((x) => x.state === "ready");
-  /* 读不出来要说，不能空白一片 */
-  /* 只认最后一次读的结果（连按重试时早发的晚回来不算），离开页面后也不再动 */
   const seq = useRef(0);
   useEffect(
     () => () => {
@@ -168,7 +161,6 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
         setItems(list);
       },
       () => {
-        /* 读不出来：旧的列表不再摆着（刚处理的那张还在上面，再点只会出错） */
         if (n !== seq.current) return;
         setFailed(true);
         setItems(null);

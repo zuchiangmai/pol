@@ -1,15 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 录制 as the device's page runs it (as apps/cli/test/samples.test.tsx runs
-// the two samples): the page profile through the loader with the page's
-// module table and its interface plugin in it; the app built as the workshop
-// takes it, installed as pol's, run in its compartment. Installed with no
-// network at all, its page opens on what this device holds; uninstalled, it
-// is gone, and its interface row with it. The page is drawn at its address
-// under the layout's frame, mounted as the page mounts it.
-//
-// The city is a stand-in for the kernel's that says the person lives there;
-// this device holds none of the city's records yet.
 
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
@@ -45,7 +34,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -56,7 +44,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -64,7 +51,6 @@ const OFFLINE = {
   },
 };
 
-/** The city, standing in for the kernel's: the person on this device lives there. */
 class StandInCity extends Service {
   readonly [appSurface] = ["now", "refresh", "settled", "source"];
   readonly source: Source<CityView>;
@@ -108,7 +94,6 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "store", config: { directory: nowhere, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
       { op: "config", id: "city", config: { city: CITY, label: "测试城" } },
-      // A set read for the first time answers from what is here at once: nothing will come from the host.
       { op: "config", id: "sync", config: { city: CITY, firstReadMs: 0 } },
     ],
   };
@@ -121,16 +106,13 @@ const MODULES = {
   ...pageModules,
 };
 
-/** The page, with nothing answering on the network and the person signed in. */
 async function start(): Promise<App> {
-  // No network at all: what does not go through ctx.link (the garden's names) fails as the browser's fetch would.
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
   page.ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
   return page;
 }
 
-/** One app under market/, built as the workshop takes it and listed as pol's. */
 async function listing(name: string): Promise<Listing> {
   const built = await buildApp(join(MARKET, name));
   const manifest = manifestOf(built.code);
@@ -155,7 +137,6 @@ async function listing(name: string): Promise<Listing> {
   };
 }
 
-/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
 function mounted(ctx: Context): HTMLElement {
   const box = document.createElement("main");
   document.body.append(box);
@@ -174,9 +155,7 @@ test("录制 installed with no network: its page opens on what this device holds
   const ui = ctx.get("ui");
   await vi.waitFor(() => expect(ui?.has("tape")).toBe(true));
   const box = mounted(ctx);
-  // An installed app's page is at its short name.
   ctx.layout.go("/tape");
-  // This device holds no event of the city's: nothing to record, and the red key waits.
   await vi.waitFor(() => expect(box.querySelector(".tp-empty")?.textContent).toBe("暂无可录制的活动"), { timeout: 5000 });
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("录制");
   expect(box.querySelector<HTMLButtonElement>(".tp-rec")?.disabled).toBe(true);

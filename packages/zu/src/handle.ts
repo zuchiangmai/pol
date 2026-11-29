@@ -1,10 +1,3 @@
-// Handles (specs/map.md): resolving a handle to a DID by the domain's DNS TXT
-// record or its /.well-known/zu-did, and confirming it in both directions
-// against the handles the DID document claims.
-//
-// DNS is not reachable from a browser; the caller passes a TXT lookup where it
-// has one (on the host, node:dns), and the HTTPS method is used everywhere.
-
 import { isDid, isHandle, normalizeHandle } from "./path.ts";
 
 export type TxtLookup = (name: string) => Promise<string[][]>;
@@ -31,7 +24,6 @@ export async function didByDns(handle: string, txt: TxtLookup): Promise<string |
     const did = value.slice(4);
     if (isDid(did)) dids.add(did);
   }
-  // "If multiple valid records with different DIDs are present, confirmation should fail."
   return dids.size === 1 ? [...dids][0] : undefined;
 }
 

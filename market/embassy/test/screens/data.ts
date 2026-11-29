@@ -1,9 +1,3 @@
-// The made-up city every kept screen of 大使馆 is drawn from: two
-// coordinators, an inviter, a curator and a resident, two joins waiting, four
-// invitations (one used, one open, one withdrawn, one not sent yet), one open
-// proposal, the city's two keyed services, and a log over three days. The
-// clock stands at NOW; the page's zone is UTC.
-
 import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyKey, EmbassyRecord, LogEntry } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 20, 10, 0);

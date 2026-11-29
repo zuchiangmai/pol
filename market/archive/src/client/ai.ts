@@ -1,10 +1,3 @@
-// Whether the city's design assistant (posters, minutes, AI 整理) is there for
-// the person in a place of the archive, as the model says (Archive.ai): it is
-// asked in the city the place belongs to, else the city the person lives in.
-// Where it is not on, the city's line says so to those who live there (V0.2's
-// city-off.js): pol's host runs no key of its own for it, so there is no
-// 前往配置 to follow.
-
 import type { Archive } from "../model.ts";
 import type { T } from "./face.ts";
 
@@ -15,12 +8,9 @@ export function cityFor(w: Archive, chanId: string): string {
   return w.here?.member ? w.here.id : "";
 }
 
-export interface Design {
-  /** The city asked. */
+interface Design {
   readonly city: string;
-  /** On for the person there. */
   readonly on: boolean;
-  /** The line that says it is not on, for one who lives in the city; null when nothing is to be said. */
   readonly off: string | null;
 }
 

@@ -1,5 +1,3 @@
-/* 数据库密钥（需求 6、开发指导 M1 第 2 步）：随机 32 字节，用 os.box.seal 封好存草稿区；明文只在主线程解封后经 postMessage 给 worker。
-   没有就生成。草稿区里只有封好的串，没有明文字节。 */
 import type { HealthOs } from "../lib/health/os.ts";
 
 const K_DBKEY = "dbkey";
@@ -25,7 +23,6 @@ const defaultLocks = (): KeyLocks | undefined => {
 export async function getDbKey(
   os: Pick<HealthOs, "scratch" | "box">,
   locks: KeyLocks | undefined = defaultLocks(),
-  /** pol: whether a database is already there; a new key is never made for one (it would never open with it) */
   hasDb?: () => Promise<boolean>,
 ): Promise<string> {
   const make = async (): Promise<string> => {
@@ -52,9 +49,7 @@ export async function opfsHasDb(dir: string): Promise<boolean> {
     let d = await getDir.call(navigator.storage);
     for (const part of [...dir.split("/"), ".opaque"]) d = await d.getDirectoryHandle(part);
     for await (const h of d.values()) if (h.kind === "file" && (await (h as FileSystemFileHandle).getFile()).size > 4096) return true;
-  } catch {
-    /* no such directory */
-  }
+  } catch {}
   return false;
 }
 

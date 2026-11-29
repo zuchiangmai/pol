@@ -1,5 +1,3 @@
-/* 多语言（设计见 I18N.md）：协商语言、逐句挑译文、按 ICU MessageFormat 的常用部分排字、假语言。 */
-
 export type Values = Readonly<Record<string, unknown>>;
 
 export interface T {
@@ -54,16 +52,12 @@ const store = {
   set(k: string, v: string): void {
     try {
       globalThis.localStorage?.setItem(k, v);
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   },
   del(k: string): void {
     try {
       globalThis.localStorage?.removeItem(k);
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   },
 };
 
@@ -131,18 +125,12 @@ export const dirOf = (tag: string): "ltr" | "rtl" => (RTL.has(String(tag).split(
 /** The interface's language when the browser names none (zumind 0185: a person who never picked one follows the browser). */
 export const DEFAULT_LANG = "en";
 
-/**
- * The languages kept on this device, most wanted first: pol's list, else V0.2's (its older "zh" or "en" as well). An
- * empty list is the choice to follow the browser; undefined is no choice at all.
- */
 function kept(): string[] | undefined {
   for (const key of [PREF, LEGACY_PREF]) {
     try {
       const v: unknown = JSON.parse(store.get(key) || "null");
       if (Array.isArray(v)) return v.filter((x): x is string => typeof x === "string");
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   }
   const old = store.get(OLD);
   if (old === "en") return ["en"];
@@ -150,7 +138,6 @@ function kept(): string[] | undefined {
   return undefined;
 }
 
-/** The browser's languages, for a person who never picked one or chose to follow them; English when the browser names none. */
 function browserLangs(): string[] {
   const nav = globalThis.navigator;
   return nav?.languages?.length ? [...nav.languages] : nav?.language ? [nav.language] : [DEFAULT_LANG];
@@ -673,9 +660,7 @@ export function use(dict: ResolvedDict, { save = true, rev = "" }: { save?: bool
   page();
   try {
     globalThis.dispatchEvent?.(new Event(WORDS_EVENT));
-  } catch {
-    /* ignore */
-  }
+  } catch {}
 }
 
 function fromCache(): void {
@@ -691,9 +676,7 @@ function fromCache(): void {
         new Map(Object.entries(m).map(([id, [text, loc, stale, tier]]) => [id, { text, loc, stale: !!stale, tier }])),
       ]),
     );
-  } catch {
-    /* ignore */
-  }
+  } catch {}
 }
 fromCache();
 

@@ -1,28 +1,3 @@
-// sola: the city's account on Social Layer (sola.day), as V0.2 kept it
-// (ARCHITECTURE.md "Kernel and default plugins" 7). A coordinator signs the city in with
-// an email and the code Social Layer sends to it; the host keeps the token in
-// its own data folder (sola/<city>.json, readable only by the host), never in
-// a record and never in an answer. Coordinators and curators then send the
-// city's events to a Social Layer group, change them and cancel them;
-// residents read a group's events. A refused token marks the account broken
-// until a coordinator signs in again.
-//
-// With `auto` on, the host also runs the automatic intake (sola-intake.ts,
-// V0.2's solaauto.py): every `pullMs` it takes in the events of the groups a
-// reviewer handed to the city (sola/auto), signed by the city, and follows
-// them; a grant counts by the office its signer held when signing it. It
-// reads Social Layer's public listing and needs no Social Layer key.
-// Sending the city's events out stays with the devices of reviewers
-// (market/sola layer.ts).
-//
-//   sola/state   {} → { on, broken, account? }
-//   sola/code    { email } → {}                         (coordinators)
-//   sola/login   { email, code } → { account }          (coordinators)
-//   sola/logout  {} → {}                                (coordinators)
-//   sola/push    { group, event, id? } → { id, url, status }   (coordinators, curators)
-//   sola/cancel  { id } → {}                            (coordinators, curators)
-//   sola/pull    { group?, from?, to? } → { events }
-
 import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/sola";
@@ -127,7 +102,6 @@ export interface SolaApi {
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const data = (j: unknown) => asObject(j)?.data ?? j;
 
-/** Seconds-precision ISO time, as Social Layer takes it. */
 function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
@@ -181,7 +155,6 @@ export function solaApi(base: string, web: string, timeoutMs: number, fetcher: t
   const listRaw: SolaReader["listRaw"] = async ({ group, from, to, tags = [] }) => {
     const out: unknown[] = [];
     let page = 1;
-    // V0.2 followed meta.next_page for at most ten pages of 200.
     for (let n = 0; n < 10; n++) {
       const q = new URLSearchParams({ group_id: group, limit: "200", page: String(page) });
       if (from !== undefined && to !== undefined) {
@@ -250,7 +223,6 @@ export interface SolaOptions {
   now?: () => number;
 }
 
-/** Social Layer's failure as the caller hears it: what it refused, or busy. A refused token (401 on a call that sends it) breaks the account. */
 function failure(err: unknown, onRefusedToken?: () => void): SvcFailure {
   if (err instanceof SvcFailure) return err;
   if (!(err instanceof ProviderError)) return new SvcFailure("busy", "Social Layer failed");
@@ -359,7 +331,6 @@ export function solaProvider(opts: SolaOptions): Provider {
   );
   return {
     ...calls,
-    // Only a call made with the token can find it refused.
     call: (call, input, ctx) =>
       calls.call(call, input, ctx).catch((err: unknown) => {
         throw failure(err, call === "push" || call === "cancel" ? broken : undefined);
@@ -397,7 +368,6 @@ export function apply(ctx: Context, config: Config): void {
     log: (message) => logger.warn(message),
   });
   ctx.effect(() => job.start(), "sola intake");
-  // A grant or a follow kept: a round soon, as V0.2 ran one when a grant came.
   ctx.on("records/kept", (header) => {
     if (header.to === city && header.by !== city && (header.type === "sola/auto" || header.type === "sola/follow")) job.soon();
   });

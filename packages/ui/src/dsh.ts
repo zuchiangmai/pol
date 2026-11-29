@@ -1,15 +1,3 @@
-// DeepSeek Harness's React renderer (@deepseek-ai/dsh-client-ui-renderer),
-// loaded as it ships. Its browser file is not an ES module: it hands a
-// factory to dsh's module table (window.__ModuleLoader__) and asks that table
-// for React, the slot registry and Cordis. pol has no such table, so this file
-// stands in for it once: it takes the factory and gives it pol's own modules.
-// The Cordis it gets is pol's (vendor/cordis), not dsh's fork (zumind 0109).
-//
-// The types are dsh's own: the tsconfigs map `@deepseek-ai/cordis` to pol's
-// Cordis, so `ctx.slots` is dsh's SlotRegistry and `ctx.uiRenderer` its mount
-// face, and pol's slots merge into dsh's SlotMap here. This is the one file
-// in pol that imports dsh's packages.
-
 import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-store";
 import type * as Client from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {
@@ -34,65 +22,34 @@ import * as reactDomClient from "react-dom/client";
 import type { ShellFactories, ShellKit } from "./index.ts";
 
 export type { SlotRegistry, UiRendererService as UiRenderer } from "@deepseek-ai/dsh-client-ui-renderer/client";
-export type { LocaleFace, SlotScopeAdapter, StandardSourceBinding } from "@deepseek-ai/dsh-client-ui-slots";
+export type { SlotScopeAdapter, StandardSourceBinding } from "@deepseek-ai/dsh-client-ui-slots";
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
-    /**
-     * A page, by key, as dsh's ui-layout dispatches its main area (declared by the layout's frame, packages/client
-     * ui-layout): an app's page under the app's short name, a page of the shell under its key ("shell.home"). The
-     * owner says where in itself the page is (for an app, the part of the address after the app). Which entry draws
-     * an address is ctx.layout's (entriesAt).
-     */
     main: { kind: "keyed"; scope: "root"; owner: { readonly sub: string } };
-    /** What lies over every page, as dsh's ui-layout's overlay: a list, each entry drawn over the page. */
     "shell.overlay": { kind: "list"; scope: "root" };
   }
-  /**
-   * What every component is given, whatever it is registered into (dsh's global seat): who is here, the apps, the
-   * way to the host, a person's name, a file to show (the React layer, service.ts from standard.ts); the city this
-   * page is in (ui-city); two actions, to move to an address and to say a line at the foot of the page (ui-layout);
-   * and what the page's plugins add of their own (ShellKit: the layout's usePanelInfo).
-   */
   interface GlobalStandardProps extends ShellKit {
-    /** The person on this device. */
     useMe: SnapshotSelectorHook<Me>;
-    /** The city this page is in, as this device holds it. Given by ui-city. */
     useCity: SnapshotSelectorHook<CityNow>;
-    /** The apps installed here, each with its name in the person's words. */
     useApps: SnapshotSelectorHook<readonly AppEntry[]>;
-    /** How the way to the city's host stands. */
     useLink: SnapshotSelectorHook<LinkNow>;
-    /** What a person is called (`useName(did)`): their name, or the end of their DID while none is known. */
     useName: KeyedSnapshotSelectorHook<string>;
-    /** An address an <img>, <audio> or <a> can show for a file (`useFile(cid, mediaType)`); undefined until it can be had. */
     useFile: (cid: string, type: string) => string | undefined;
-    /** What an app says on its desktop tile (`useTile(app's name)`): a count, its line, a dot; undefined when it says nothing. */
     useTile: KeyedSnapshotSelectorHook<TileNow>;
-    /** Moves to an address of this page, as a link in the page would: pol's (/workshop) or V0.2's (/events/abc). Given by ui-layout. */
     go: (address: string) => void;
-    /** Says one line at the foot of the page; `bad` for bad news, which stays longer. Given by ui-layout. */
     toast: (text: string, bad?: boolean) => void;
   }
-  /** The city a session-scoped area is bound to (ui-city): dsh's session is the city this page shows, by its DID. */
   interface SlotScopeTargetMap {
     session: string;
   }
-  /** What a component in a session-scoped place is given (ui-city): the DID of the city it is bound to. */
   interface SessionStandardProps {
     cityId: string;
   }
-  /** The same in a place where a city may be bound or not: undefined while none is. */
   interface SessionMaybeStandardProps {
     cityId: string | undefined;
   }
-  /**
-   * dsh's reusable Component Factories (its ui-slots README): a part one plugin defines with its own sources and
-   * words, which any component draws with `renderFactorySlot(name, props)`; with the plugin away, the fallback. The
-   * page's plugins name theirs in ShellFactories.
-   */
   interface SlotFactoryMap extends ShellFactories {}
-  /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (locale/i18n.js `domain`). */
   interface LocaleNamespaceMap {
     [domain: string]: string;
   }
@@ -210,7 +167,6 @@ const given: Readonly<Record<string, unknown>> = {
 };
 
 type Table = { __ModuleLoader__?: { load(registration: Registration): void } };
-// The file reaches for `window`; in a browser that is the global object, in a test's DOM it may be another.
 const tables = [...new Set([globalThis as Table, (globalThis as { window?: Table }).window ?? (globalThis as Table)])];
 const before = tables.map((table) => table.__ModuleLoader__);
 let taken: Registration | undefined;

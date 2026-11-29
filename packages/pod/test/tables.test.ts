@@ -129,7 +129,6 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
       booted.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
       booted.ctx.keys.load(aliceId);
 
-      // 1. SES Compartment surface: `tables()` and `exportCar()` are hidden behind `appSurface`.
       expect(() => (appCtx.pod as unknown as { tables(): unknown }).tables()).toThrow(/does not offer tables/);
       await expect(EventRow.put(evilCtx.pod, { key: "x", body: { title: "Denied", start: 1, end: 2 } })).rejects.toThrow();
       await expect(DraftRow.put(evilCtx.pod, { key: "d", body: { title: "No", text: "No", rank: 1 } })).rejects.toThrow();
@@ -137,7 +136,6 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
         EventRow.put(appCtx.pod, { key: "cross", to: CITY_B, body: { title: "Wrong city", start: 1, end: 2 } }),
       ).rejects.toThrow();
 
-      // 2. Public table with live secondary range subscription (`start` in [1500, 3500)) + incremental edit & removal.
       const windowLive = EventRow.live(appCtx.pod, {
         where: { index: "start", gte: 1500, lt: 3500 },
         order: "asc",
@@ -156,7 +154,6 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
         ["e2", "Mid B"],
       ]);
 
-      // Edit `e1` into the range (start: 2100) and remove `e3` -> incremental single-path updates!
       await EventRow.put(appCtx.pod, { key: "e1", body: { title: "Moved In", start: 2100, end: 2300 } });
       await EventRow.remove(appCtx.pod, { key: "e3" });
       await new Promise((r) => setTimeout(r, 15));
@@ -166,7 +163,6 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
         ["e2", "Mid B"],
       ]);
 
-      // 3. Self table (`me/box` encrypted CLSet): write, range-query by `rank`, remove, resurrect.
       await DraftRow.put(appCtx.pod, { key: "d1", body: { title: "Second", text: "B", rank: 20 } });
       await DraftRow.put(appCtx.pod, { key: "d2", body: { title: "First", text: "A", rank: 10 } });
       const drafts = await DraftRow.query(appCtx.pod, { where: { index: "rank", gte: 0 }, order: "asc" });
@@ -181,12 +177,10 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
         "Second",
       ]);
 
-      // 4. Device table (`ctx.data` encrypted): round-trip and unauthorized read returns empty.
       await PrefRow.put(appCtx.pod, { key: "pref", body: { view: "calendar", when: "week" } });
       expect((await PrefRow.get(appCtx.pod, "pref"))?.body).toEqual({ view: "calendar", when: "week" });
       expect(await PrefRow.query(evilCtx.pod)).toEqual([]);
 
-      // 5. Kernel `pod.tables()` introspection lists all three active tables and their secondary indexes.
       const tableInfos = booted.ctx.pod.tables();
       expect(tableInfos.map((t) => [t.reach, t.type, t.rows, t.indexes])).toEqual([
         ["device", "events/pref", 1, []],
@@ -194,7 +188,6 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
         ["self", "notes/draft", 2, ["rank"]],
       ]);
 
-      // 6. Windowed public table queries forward `[since, until)` to `store.want(...)` instead of pulling unbounded history.
       const WindowedNotice = defineTable({
         type: "notice/post",
         reach: "public",
@@ -207,7 +200,6 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
       try {
         await WindowedNotice.query(appCtx.pod, { since: 1_000, until: 2_000 });
         expect(wanted).toEqual([{ to: CITY_A, type: "notice/post", since: 1_000, until: 2_000 }]);
-        // Repeating the same window does not re-ask; asking an older window asks only for that window.
         await WindowedNotice.query(appCtx.pod, { since: 1_000, until: 2_000 });
         await WindowedNotice.query(appCtx.pod, { since: 500, until: 1_000 });
         expect(wanted).toEqual([

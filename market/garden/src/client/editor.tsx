@@ -1,9 +1,3 @@
-/* 花园编辑器（/garden/edit、/garden/p/<页面>）：极简信纸式写作台。
-   - 外壳严格使用 Pol --ui-* 浅/深色变量；仅居中信纸卡片承载作者选定的纸张主题（StylePanel）。
-   - 三元素顶栏：左 ‹ 花园；右 纸张 · ⋯ · 发布（无侧边栏、无双顶栏）。
-   - 首页信纸顶部即就地名片报头（头像、昵称、@handle、一句话简介、外链），直接写进 site/card。
-   - 细线横向子页签取代 248px 左侧栏；保留完整的块编辑、撤销重做、斜杠菜单、拖图与手机底栏。 */
-
 import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
 import { Unsent } from "@pol/ui-kit/unsent";
 import {
@@ -26,7 +20,6 @@ import {
   CoverEdit,
   clipOf,
   type Drag,
-  EDITOR,
   frameProps,
   type MenuAt,
   nameOf,
@@ -47,11 +40,8 @@ import { formatSpace } from "./sheets.tsx";
 import { Sigil } from "./site.tsx";
 import { StudioBar } from "./studio-bar.tsx";
 
-export { EDITOR, frameProps, nameOf, pageAddress };
-
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-/* 首页顶部的就地名片报头：头像（可点换图或回印纹）、名字、@handle、一句话简介、外链，不加表单框 */
 function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () => void }): ReactNode {
   const { face, g, draft: d, t, toast, useFile } = env;
   const [addingLink, setAddingLink] = useState(false);
@@ -178,7 +168,6 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
   );
 }
 
-/* 细线横向子页签：取代 248px 左侧目录栏，支持切换、新建与删除子页 */
 function PageStrip({
   env,
   pageId,
@@ -190,7 +179,6 @@ function PageStrip({
 }): ReactNode {
   const { face, draft: d, t, go, ask } = env;
 
-  // Flatten reachable pages in reading order starting from root.
   const ordered = useMemo(() => D.order(d), [d]);
 
   const addPage = (): void => {
@@ -443,9 +431,7 @@ export function Editor({
           try {
             const text = D.blocksText(bs, (pid) => nameOf(cur, pid, t));
             await face.copyBlocks(text, clipOf(bs, cur, t));
-          } catch {
-            /* 剪贴板不可用 */
-          }
+          } catch {}
           if (k === "x") {
             setPicked(null);
             void ops.removeRange(ids);

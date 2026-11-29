@@ -1,10 +1,3 @@
-// Event-level sheets for `@pol-market/echo`:
-// 1. `SeedAndListenSheet`: hosts & coordinators manage category, tags, accounts, and links;
-//    coordinators additionally pick pluggable channels, generate AI multi-angle queries,
-//    set hard call caps, and launch multi-channel discovery.
-// 2. `CheckSheet`: responsive triage queue with verbatim `<mark>` quotes, zero fake AI
-//    percentage scores, role switcher, keyboard shortcuts (`J/K/Y/N/U/Z`), and undo stack.
-
 import type { EchoChannelId } from "@pol/contract/svc/echo";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";

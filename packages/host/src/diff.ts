@@ -16,9 +16,6 @@ export interface DiffOptions {
   diffSets?: DiffSets;
 }
 
-// Parameters of a query that narrow or paginate an answer rather than naming a set to compare.
-// Time bounds `since` and `until` name a contiguous `[since, until)` sub-range of the `(at, cid)` B-tree
-// (Willow-style windowed set reconciliation), whereas `key`, `from`, and `n` are declined.
 const NOT_A_SET = ["key", "from", "n"];
 
 /** The filter of a comparison: `by`, `to`, `type`, and optional `[since, until)`, checked as in a query (specs/query.md). */
@@ -29,8 +26,6 @@ export function parseDiffFilter(params: URLSearchParams): Filter {
     if (name === "by" || name === "to" || name === "type" || name === "since" || name === "until") named.append(name, value);
   }
   const { by, to, type, since, until } = parseQuery(named);
-  // A set may be declined as a query may (specs/sync.md "The Set"); this host declines the same
-  // filters it declines as queries, those with neither by nor type (specs/query.md "What a Host Does").
   if (by === undefined && type === undefined) throw new BadRequest("give by or type");
   if (since !== undefined && since < 0n) throw new BadRequest("since must be non-negative");
   if (until !== undefined && until < 0n) throw new BadRequest("until must be non-negative");
@@ -49,8 +44,6 @@ export function parseDiffFilter(params: URLSearchParams): Filter {
  * removed and those held back because their `at` is ahead of its clock (specs/sync.md "The Set").
  */
 export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
-  // One person's set, a city's own included, is in their own store; a set across people, such as a
-  // city's public data (zumind 0158), is one range of the city-wide catalog.
   if (filter.by === undefined) return NegentropyStorage.of(storage.catalog.items(filter));
   const items: NegentropyItem[] = [];
   for (const item of storage.existing(filter.by)?.items(filter) ?? []) items.push(item);

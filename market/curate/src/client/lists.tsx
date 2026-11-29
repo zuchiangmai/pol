@@ -1,10 +1,3 @@
-/* 待审核、已驳回、已发布、日历、已删除：同一种一行（Row）、同一个抽屉（drawer.tsx），能走的几步、一行的菜单、多选都照 stepsOf 这一份。
-   一行是对齐的几列：勾、日子、名字和一行灰字（主办 · 几点 · 在哪）、已取消、已结束这类小标记、最右边的审核状态（本身是下拉，点开就是能走的几步）；
-   别的小标记都在抽屉里（负责人 2026-11-09）。勾了几场，底下浮一条（Bulk，部件库的 BulkBar），状态不一样的每一步写着办几场。
-   待审核、日历顶上一个搜索框：标题、地点、主办的名字里有这几个字的（lib/ev.ts 的 findEvents），几页一起找，页上的数跟着变；
-   搜的时候「已发布」不止最近 14 天，通过了的都找。日历的往期按月分组（月份带年），月里照旧按天。
-   pol: an approved event is 已发布 here as its hosts see it in 活动 (one word for one state); 通过 is the step that makes it so */
-
 import { fmt } from "@pol/ui/helpers";
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
@@ -18,10 +11,8 @@ import type { Kit } from "./kit.ts";
 import { dayLabel, findEvents, monthLabel, over, type Wall, wall } from "./lib/ev.ts";
 import { DateTile, Find, Head, hostName, ORDER, type Step, startOf, stateOf, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
-/** 「已发布」列还没结束的，和结束不到这么久的 */
 const RECENT = 14 * 864e5;
 
-/* 等审的先排还没开始的（近的在前），已经过去的放在后面（近的在前） */
 const soonest =
   (now: number) =>
   (a: CurateEvent, b: CurateEvent): number =>
@@ -37,10 +28,8 @@ interface Pick {
   clear(): void;
 }
 
-/* 多选：只算现在列着的（搜出来的就是那几场）；换一页、改了搜的字就清空（reset 是这两样拼起来的）。策展的列表不分页，列着的就是全部 */
 function usePick(list: readonly CurateEvent[], reset: string): Pick {
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
-  /* 换一页、改了搜的字（reset）就清空 */
   useEffect(() => {
     void reset;
     setPicked(new Set());
@@ -69,12 +58,6 @@ function usePick(list: readonly CurateEvent[], reset: string): Pick {
   };
 }
 
-/* 一行：勾、日子、名字和一行灰字（主办 · 几点 · 在哪）、已取消 / 已结束这类小标记（Tags）、最右边审核状态。
-   审核状态本身就是下拉（像 Linear、Notion 的状态格）：点开列这一场能走的几步，没有单独的「改状态」（负责人 2026-11-09）。
-   每一行同一套列（curate.css 的 .cu-inbox）；点勾、点菜单以外的地方打开抽屉。
-   菜单收起时把焦点还给状态：等焦点回来了再走这一步（万一没回来，过一会儿也走），驳回的纸才拿得到焦点
-   pol: `plain` is the state every row of the page has (日历、已发布: pass); a row in it shows no state, and its one step,
-   撤回, stays in the drawer and the bar below */
 function Row({
   k,
   e,
@@ -158,11 +141,8 @@ function Row({
   );
 }
 
-/* 列表顶上一行：全选（只选列着的）
-   pol: where the tabs above already say how many (待审核、日历), it says only 全选: each number is said once */
 function ListHead({ k, pick, children }: { readonly k: Kit; readonly pick: Pick; readonly children?: ReactNode }): ReactNode {
   const { t } = k;
-  /* In a closed city nothing is done to the events, so there is nothing to pick them for */
   if (k.closed) return children ? <div className="cu-lhead">{children}</div> : null;
   return (
     <label className="cu-lhead">
@@ -180,8 +160,6 @@ function ListHead({ k, pick, children }: { readonly k: Kit; readonly pick: Pick;
   );
 }
 
-/* 勾了几场：底下浮一条（部件库的 BulkBar），「已选 N 场」和这几场能走的几步；选的状态不一样时，每一步写着能办几场，只办那几场。
-   放在列表那一栏的最后、贴着这一栏的底（curate.css），不压在抽屉、手机底下一排键上，滚到底也不挡最后一行 */
 function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode {
   const { t } = k;
   const n = pick.keep.length;
@@ -218,7 +196,6 @@ function Bulk({ k, pick }: { readonly k: Kit; readonly pick: Pick }): ReactNode 
   );
 }
 
-/* ---------- 待审：等审的像收件箱；旁边两页：驳回、撤回了的，通过了的（还没结束、刚结束的）。驳回、撤回共用一句理由 ---------- */
 export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: string; readonly section: string }): ReactNode {
   const { t, evs, base, now } = k;
   const q = k.useStore((s) => s.inboxQuery);
@@ -238,7 +215,6 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
     returned: t("已驳回", { $ctx: "标题：审过、没让进城的日历的活动，和从日历上撤回的" }),
     passed: t("已发布", { $ctx: "标题：通过了、进了城的日历的活动" }),
   };
-  /* 待审核一直在；另外两页没有的不摆（正看着的除外） */
   const tabs = (
     [
       ["inbox", wait.length],
@@ -293,12 +269,10 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
   );
 }
 
-/* ---------- 日历：进了城的日历的，按天排；即将、往期两页。点开能撤回、加减主办 ---------- */
 export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, evs, base, now, c } = k;
   const allowId = useId();
   const sel = evs.find((e) => e.id === item) || null;
-  /* 地址里点开的是往期的一场：打开就在往期那一页 */
   const calendarTab = k.useStore((s) => s.calendarTab);
   const past = calendarTab === "auto" ? !!sel && over(sel, now) : calendarTab === "past";
   const setPast = (next: boolean): void => k.ui.setCalendarTab(next ? "past" : "upcoming");
@@ -309,7 +283,6 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
   const old = on.filter((e) => over(e, now)).sort((a, b) => b.start - a.start);
   const list = past ? old : up;
   const pick = usePick(list, `${past}\n${q}`);
-  /* 按天分组；往期再按月分组（一个月一个带年的标题） */
   const days: { key: string; w: Wall; list: CurateEvent[]; month: boolean }[] = [];
   for (const e of list) {
     const w0 = wall(e.start, e.tz);
@@ -386,7 +359,6 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
   );
 }
 
-/* ---------- 已删除：删除了的活动各个应用都不再显示，只列在这里，删得近的在前；恢复就回到删之前的样子（待审、日历、已驳回） ---------- */
 export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string; readonly bin: readonly CurateEvent[] }): ReactNode {
   const { t, base } = k;
   const sel = bin.find((e) => e.id === item) || null;

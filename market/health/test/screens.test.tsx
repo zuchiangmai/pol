@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 健康's screens, each drawn as kept in screens/: the page's own (opened in an app's built-in browser, opening,
-// failed to open) and, over a stand-in database (V0.2's handlers on node:sqlite, as in health.test.tsx), the
-// screens that do not depend on the clock or on random keys. A change to how a screen looks shows here, and its kept
-// HTML is changed with it, on purpose. Every value is invented.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +21,6 @@ import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
 
-/* the version would change the kept 更多 screen at every release */
 vi.mock("../src/client/version.ts", () => ({ VERSION: "0.0.0" }));
 
 vi.hoisted(() => {
@@ -73,7 +67,6 @@ function page(wiring: Wiring): Promise<string> {
   return draw(<HealthPage {...props} />);
 }
 
-/** The page's wiring over a stand-in database and backend: nothing leaves the test. */
 async function wired(fetch: typeof globalThis.fetch = async () => new Response(JSON.stringify({ items: [], more: false }))): Promise<Deps> {
   const kept = new Map<string, string>();
   const model: HealthModel = {
@@ -133,7 +126,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     app("s/room-1", async (deps) => {
       deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "lab", name: "Room" }) };
     }),
-  /* pol: the 看板 on the 晨光草地 backdrop: with nothing yet (where to start), and with one value */
   home: () => app(""),
   "home-data": () =>
     app("", async (deps) => {
@@ -143,7 +135,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     }),
 };
 
-/** pol: a ForceDecks device's page as the backend would have it: no profile here yet, or one with this lease */
 function fdAs(lease: FdView["lease"] | null) {
   return async (deps: Deps) => {
     const view: FdView = { profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2", code: null }, lease };
@@ -157,7 +148,6 @@ function fdAs(lease: FdView["lease"] | null) {
   };
 }
 
-/** 连接记录 with two links, at fixed times, of a fixed account: one handed over from here, one received here */
 async function linked(deps: Deps): Promise<void> {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
@@ -196,13 +186,10 @@ for (const [name, make] of Object.entries(SCREENS)) {
   });
 }
 
-// After the kept screens: the ids React gives fields count up across the file.
-/** HealthApp at the address in `sub`, so that deps.shell.go moves it */
 function At({ sub, deps, live }: { sub: Cell<string>; deps: Deps; live: Live }) {
   return <HealthApp sub={useSyncExternalStore(sub.subscribe, sub.getSnapshot)} deps={deps} live={live} take={() => {}} />;
 }
 
-/** A seca measurement as the backend hands it over: two values, one of seca's own */
 const scan = (id: string, at: number) => ({
   v: 1,
   id,
@@ -231,14 +218,12 @@ test("the report the self-service page opens shows the measurement it has just t
     shouldWarn: async () => ({ warn: false, queue: 0 }),
     start: async () => ({ ok: true }),
     poll: async () => {
-      /* held until the steps have been looked at: the page waits meanwhile */
       await measured;
       await deps.db.rpc.ingest({ doc: scan("new", newer) });
       return { state: "ready", at: newer };
     },
     pdfFor: async () => null,
   } as Deps["seca"];
-  /* the backend says this device is the seca one */
   deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "seca", name: "seca mBCA Pro" }) };
   const db = cell(deps.db.status());
   deps.db.subscribe(() => db.set(deps.db.status()));
@@ -263,14 +248,12 @@ test("the report the self-service page opens shows the measurement it has just t
     ),
   );
   await settle();
-  /* first the device's photo and Start, no steps yet (as on the ForceDecks page) */
   expect(box.querySelector(".h-dev-photo img")?.getAttribute("alt")).toBe("seca mBCA Pro");
   expect(box.querySelector(".h-steps")).toBeNull();
   const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
   if (!start) throw new Error(box.innerHTML);
   await act(async () => start.click());
   await settle();
-  /* then the steps as the device's screen goes: BIA, the warning, the date of birth, then the report here */
   const steps = [...box.querySelectorAll(".h-steps li")].map((li) => li.textContent ?? "");
   expect(steps).toHaveLength(5);
   expect(steps[1]).toContain("BIA");

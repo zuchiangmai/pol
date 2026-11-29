@@ -1,8 +1,3 @@
-// pol: merging two devices' databases again and again (lib/health/db/merge.ts), as LAN sync will, under the rules
-// agreed with the desktop app (the health repo's docs/merge-fixes.md v3: R1–R8, G1–G4 and the web parity fixes
-// P1–P4). Each case builds two devices on node:sqlite, merges them both ways and checks that both hold the same rows,
-// that daily is what a full rebuild makes, and that merging once more changes nothing. Every value is invented.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,7 +44,6 @@ interface Device {
   file: string;
 }
 
-/** A device's database in a file of its own; `shift` puts metrics ahead of the catalog, so its metric ids differ */
 function device(name: string, shift = 0): Device {
   if (!dirs.length) dirs.push(mkdtempSync(join(tmpdir(), "pol-merge-")));
   const file = join(dirs[0] as string, `${name}-${Math.random().toString(36).slice(2)}.db`);
@@ -60,7 +54,6 @@ function device(name: string, shift = 0): Device {
   return { db, h: createHandlers(db, { now: () => NOW }), file };
 }
 
-/** `into` ← `from` */
 function merge(into: Device, from: Device, now = NOW): MergeReport {
   into.db.exec("ATTACH DATABASE ? AS plain", [from.file]);
   try {
@@ -70,7 +63,6 @@ function merge(into: Device, from: Device, now = NOW): MergeReport {
   }
 }
 
-/** What the target property compares, by identity rather than local ids */
 function snap(d: Device) {
   const q = (sql: string) =>
     d.db.all<Record<string, unknown>>(sql).map((r) => JSON.stringify(r, (_, v) => (typeof v === "bigint" ? String(v) : v)));
@@ -100,7 +92,6 @@ const daily = (d: Device) =>
     )
     .map((r) => JSON.stringify(r, (_, v) => (typeof v === "bigint" ? String(v) : v)));
 
-/** daily as a rebuild of everything makes it */
 function rebuilt(d: Device) {
   const pairs = d.db.all<{ metric_id: number; source_id: number }>(
     "SELECT DISTINCT metric_id, source_id FROM observation UNION SELECT DISTINCT metric_id, source_id FROM daily",
@@ -110,7 +101,6 @@ function rebuilt(d: Device) {
   return daily(d);
 }
 
-/** Both ways and back again: both devices the same, daily as rebuilt, and one more round changes nothing */
 function converge(a: Device, b: Device) {
   merge(a, b);
   merge(b, a);
@@ -535,7 +525,6 @@ describe("merging two devices, again and again", () => {
     const w = write(b.db, importId, [row(MAX), row(MAX + 1), row(-1), row(AT, MAX + 1)]);
     expect([w.written, w.rejected.time]).toEqual([1, 3]);
     finish(b.db, importId, { now: NOW });
-    /* as an older writer or a crafted pack could hold them */
     b.db.exec(
       "INSERT INTO observation (metric_id, start_ms, source_id, tz_min, value, import_id) SELECT metric_id, ?, source_id, tz_min, 71, import_id FROM observation",
       [MAX + 1],
@@ -619,7 +608,6 @@ describe("merging two devices, again and again", () => {
     ])
       expect(() => mergeFrom(a.db, file(change.slice(7, 20).replace(/\W/g, "_"), change), { now: NOW }), change).toThrow(/backup_db/);
     expect(weight(a)).toEqual([]);
-    /* an exact copy goes through, and comments or spacing in the definitions don't matter */
     mergeFrom(a.db, file("same"), { now: NOW });
     expect(weight(a)).toEqual([[AT, 70]]);
     expect(definition("CREATE TABLE x (\n  a INTEGER, -- note\n  b TEXT\n)")).toBe("CREATE TABLE x ( a INTEGER, b TEXT )");

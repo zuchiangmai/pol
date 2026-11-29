@@ -1,12 +1,6 @@
-/* 常见化验项目的中文名称和缩写 → 英文名称（指标目录里的名字是英文的）。
-   向量模型对中文医学词的跨语言匹配很差（葡萄糖会排到「Dietary Sugar」），所以先把常见的译成英文再去找；
-   词典里没有的原样去找（英文印刷名本来就能用）。键是折叠后的写法（全半形、大小写、空白统一）。纯数据加一个函数，不碰界面文字。 */
-
 const fold = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
-/** [键…, 英文]：键可以是中文名、缩写；最长的键优先 */
 const ROWS: readonly (readonly string[])[] = [
-  /* 血常规 */
   ["白细胞计数", "白细胞", "wbc", "totalwbccount", "whitebloodcell", "leukocytes", "White blood cell count Leukocytes"],
   ["红细胞计数", "红细胞", "rbc", "redbloodcell", "erythrocytes", "Red blood cell count Erythrocytes"],
   ["血红蛋白", "hgb", "hb", "haemoglobin", "hemoglobin", "Hemoglobin"],
@@ -22,13 +16,11 @@ const ROWS: readonly (readonly string[])[] = [
   ["单核细胞百分比", "单核细胞", "monocytes", "mono", "Monocytes"],
   ["嗜酸性粒细胞", "嗜酸细胞", "eosinophils", "eos", "Eosinophils"],
   ["嗜碱性粒细胞", "嗜碱细胞", "basophils", "baso", "Basophils"],
-  /* 血糖、糖代谢 */
   ["空腹血糖", "fbg", "fastingglucose", "fastingbloodglucose", "Fasting glucose in blood"],
   ["葡萄糖", "血糖", "glucose", "glu", "Glucose in blood"],
   ["糖化血红蛋白", "hba1c", "a1c", "glycatedhemoglobin", "glycosylatedhemoglobin", "Hemoglobin A1c"],
   ["胰岛素", "insulin", "Insulin"],
   ["c肽", "cpeptide", "C-peptide"],
-  /* 血脂 */
   ["总胆固醇", "胆固醇", "tc", "totalcholesterol", "cholesterol", "Cholesterol total"],
   ["甘油三酯", "三酰甘油", "tg", "triglycerides", "triglyceride", "Triglycerides"],
   ["高密度脂蛋白胆固醇", "高密度脂蛋白", "hdlc", "hdl-c", "hdl", "HDL cholesterol"],
@@ -36,7 +28,6 @@ const ROWS: readonly (readonly string[])[] = [
   ["载脂蛋白a1", "apoa1", "Apolipoprotein A1"],
   ["载脂蛋白b", "apob", "Apolipoprotein B"],
   ["脂蛋白a", "lp(a)", "lipoprotein(a)", "Lipoprotein(a)"],
-  /* 肝功能 */
   ["谷丙转氨酶", "丙氨酸氨基转移酶", "alt", "gpt", "alanineaminotransferase", "Alanine aminotransferase ALT"],
   ["谷草转氨酶", "天门冬氨酸氨基转移酶", "天冬氨酸氨基转移酶", "ast", "got", "aspartateaminotransferase", "Aspartate aminotransferase AST"],
   ["谷氨酰转肽酶", "γ-谷氨酰转移酶", "ggt", "gammaglutamyltransferase", "Gamma glutamyl transferase GGT"],
@@ -48,13 +39,11 @@ const ROWS: readonly (readonly string[])[] = [
   ["白蛋白", "清蛋白", "alb", "albumin", "Albumin"],
   ["球蛋白", "glb", "globulin", "Globulin"],
   ["乳酸脱氢酶", "ldh", "lactatedehydrogenase", "Lactate dehydrogenase LDH"],
-  /* 肾功能、尿酸 */
   ["肌酐", "cr", "creatinine", "scr", "Creatinine"],
   ["尿素氮", "尿素", "bun", "urea", "ureanitrogen", "Urea nitrogen BUN"],
   ["尿酸", "ua", "uricacid", "urate", "Uric acid Urate"],
   ["胱抑素c", "cystatinc", "Cystatin C"],
   ["肾小球滤过率", "egfr", "Estimated glomerular filtration rate eGFR"],
-  /* 电解质 */
   ["钾", "k", "potassium", "Potassium"],
   ["钠", "na", "sodium", "Sodium"],
   ["氯", "cl", "chloride", "Chloride"],
@@ -63,13 +52,11 @@ const ROWS: readonly (readonly string[])[] = [
   ["磷", "phosphorus", "phosphate", "Phosphate"],
   ["铁", "fe", "iron", "Iron"],
   ["铁蛋白", "ferritin", "Ferritin"],
-  /* 甲状腺 */
   ["促甲状腺激素", "tsh", "Thyrotropin TSH"],
   ["游离三碘甲状腺原氨酸", "游离t3", "ft3", "Free triiodothyronine FT3"],
   ["游离甲状腺素", "游离t4", "ft4", "Free thyroxine FT4"],
   ["总三碘甲状腺原氨酸", "t3", "Triiodothyronine T3"],
   ["总甲状腺素", "t4", "Thyroxine T4"],
-  /* 炎症、凝血、其他 */
   ["c反应蛋白", "crp", "creactiveprotein", "C reactive protein CRP"],
   ["超敏c反应蛋白", "hs-crp", "hscrp", "High sensitivity C reactive protein"],
   ["同型半胱氨酸", "hcy", "homocysteine", "Homocysteine"],
@@ -80,11 +67,9 @@ const ROWS: readonly (readonly string[])[] = [
   ["活化部分凝血活酶时间", "aptt", "Activated partial thromboplastin time aPTT"],
   ["纤维蛋白原", "fib", "fibrinogen", "Fibrinogen"],
   ["d-二聚体", "d二聚体", "ddimer", "D-dimer"],
-  /* 肿瘤标志物 */
   ["甲胎蛋白", "afp", "alphafetoprotein", "Alpha-1-Fetoprotein AFP"],
   ["癌胚抗原", "cea", "carcinoembryonicantigen", "Carcinoembryonic antigen CEA"],
   ["前列腺特异性抗原", "psa", "Prostate specific antigen PSA"],
-  /* 生命体征、体成分 */
   ["收缩压", "高压", "systolicbloodpressure", "Blood pressure systolic"],
   ["舒张压", "低压", "diastolicbloodpressure", "Blood pressure diastolic"],
   ["静息心率", "restingheartrate", "Resting heart rate"],

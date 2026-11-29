@@ -1,62 +1,11 @@
-// The smoke check of a pol release, used by the rehearsal on a developer's
-// machine (scripts/rehearse-release.sh) and by the production deploy, which
-// runs it against the new release on a side port before switching
-// (deploy/zuchiangmai.com/deploy.sh). It is a client only: it starts nothing.
-//
-//   node scripts/release-smoke.ts identity <file>
-//       makes a throwaway identity (keys and its did:zu genesis, not yet sent
-//       to any directory), writes it to <file>, prints its DID
-//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--head] [--commit <sha>] [--write <identity file>] [--appointed <did>] [--upgrade]
-//       read-only unless --write:
-//         the page answers 200 with HTML, /sw.js and /precache.json answer
-//         --commit: the page's version document (/version.json, scripts/version.ts) answers and names this
-//         commit, the full SHA; with --headers, it is never kept either. Without --commit the document is
-//         not asked for: a release built before there was one passes as it did
-//         zu-svc answers; pol-city names the city; the city's DID document resolves in the directory
-//         --headers: the cache headers nginx sets (page and /sw.js never kept, hashed files kept for good)
-//         --head: the page's head is the city's card, filled by the host behind nginx (packages/city-head,
-//         zumind 0173), as `head` below. Not for a release from before the host filled it (rollback.sh)
-//         --write: sends the identity's genesis to the directory, resolves it, asks to join the
-//         city, writes a record and reads it back through the host, and waits until the city
-//         has admitted the identity and made it coordinator (the config's `appoint`)
-//         --appointed: the city has made this DID coordinator exactly once (a restart signs nothing twice)
-//         --upgrade: the import of V0.2's data (the `upgrade` row) is on and has run: its report
-//         answers within ten minutes, with nothing failed. A row that did not start leaves the
-//         host running without it, so the rest of the check would pass
-//   node scripts/release-smoke.ts head <origin>
-//       read-only: the home page's title is the name pol-city gives, and its tagline after it when it gives one
-//       (zumind 0180), and it has the head's og: tags and its canonical link; a path of the app has the name alone
-//       as its title and no canonical link; noindex whenever pol-city
-//       says the city is off the public list; robots.txt and sitemap.xml answer, never with the page; both
-//       pages' icon is the city's logo when the host's logo is a picture a search engine takes as a site's icon
-//       (a square PNG or JPEG, @pol/contract/logo, zumind 0180), and never the logo when it is not
-//
-// --write changes the directory and the host it talks to. The production
-// deploy never passes it; only the rehearsal does, against its own throwaway
-// directory and host.
-//
-// Read-only, without --write and --appointed, it needs nothing but Node: @pol/zu
-// is loaded only by what makes an identity or reads records, so the check runs
-// from a checkout with no dependencies installed (the preview's check after a
-// switch, scripts/preview-rollback.ts, is run from one). Nothing else is loaded
-// by its package name: the logo's rule is read from its source by path, as it
-// imports nothing, and the home page's title is worked out here
-// (release-smoke.test.ts runs `head` from a copy with no node_modules).
-
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Cid, Header, PlcOperation, ValueMap } from "@pol/zu";
 import { readback } from "./version.ts";
 
-/** The protocol library, loaded by the steps that sign, encode or decode. */
 const zu = (): Promise<typeof import("@pol/zu")> => import("@pol/zu");
-/** Which logo a search engine takes as a site's icon (@pol/contract/logo, by path: it imports nothing). */
 const logos = (): Promise<typeof import("../packages/contract/src/logo.ts")> => import("../packages/contract/src/logo.ts");
 
-/**
- * The title of the city's home page, as @pol/contract/routes' homeTitle writes it: the name, then " · " and the
- * tagline when there is one (zumind 0180). Not imported: routes.ts loads the protocol library.
- */
 function homeTitle(name: string, tagline: string): string {
   const line = tagline.trim();
   return line === "" ? name : `${name} · ${line}`;
@@ -79,8 +28,6 @@ function ok(what: string): void {
 }
 
 async function get(url: string, init?: RequestInit): Promise<Response> {
-  // A host importing V0.2's data on its start (the upgrade row) may not answer for a minute: a request that times
-  // out or finds nothing listening is asked again, for up to two minutes, before it fails the check.
   const until = Date.now() + 120_000;
   for (;;) {
     try {
@@ -114,13 +61,11 @@ async function makeIdentity(file: string): Promise<void> {
   console.log(did);
 }
 
-/** The page, its worker and its file list; with `headers`, what nginx says about keeping them. */
 async function checkPage(origin: string, headers: boolean): Promise<void> {
   const page = await expectStatus(`${origin}/`, 200);
   const html = await page.text();
   if (!/<script/i.test(html)) fail(`${origin}/: no <script> in the page`);
   ok("page 200");
-  // Any path of the app is the page too (/@name, /login): the shell draws it.
   await expectStatus(`${origin}/@smoke-check`, 200);
   ok("a path of the app answers with the page");
   const sw = await expectStatus(`${origin}/sw.js`, 200);
@@ -146,7 +91,6 @@ async function checkPage(origin: string, headers: boolean): Promise<void> {
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
-/** The page's head is the city's card (packages/city-head, zumind 0173), filled by the host behind nginx. */
 async function checkHead(origin: string): Promise<void> {
   const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as {
     name?: unknown;
@@ -170,7 +114,6 @@ async function checkHead(origin: string): Promise<void> {
   if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
   const other = await read("/@smoke-check", name);
   if (other.includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
-  // The page's icon: the logo, at the address its version names, when a search engine takes it as a site's icon.
   const logo = await get(`${origin}/.well-known/pol-head/logo`);
   const picture = logo.status === 200 ? new Uint8Array(await logo.arrayBuffer()) : undefined;
   const icon = picture && (await logos()).iconType((logo.headers.get("content-type") ?? "").split(";")[0] ?? "", picture);
@@ -201,7 +144,6 @@ async function checkHead(origin: string): Promise<void> {
   );
 }
 
-/** The page says it is built from `expected`; with `headers`, nginx has the browser ask for that again each time. */
 async function checkVersion(origin: string, expected: string, headers: boolean): Promise<void> {
   const url = `${origin}/version.json`;
   const res = await get(url);
@@ -219,7 +161,6 @@ async function resolveDocument(directory: string, did: string): Promise<Record<s
   return doc;
 }
 
-/** What the host holds for a query, decoded. */
 async function query(origin: string, params: string): Promise<{ recs: Header[]; blocks: Record<string, ValueMap> }> {
   const { decode } = await zu();
   const res = await expectStatus(`${origin}/.well-known/zu-recs?${params}`, 200);
@@ -248,7 +189,6 @@ async function waitFor(what: string, test: () => Promise<boolean>, ms = 10_000):
   fail(`${what}: not within ${ms / 1000} s`);
 }
 
-/** An identity is made, joins the city, writes a record and reads it back; the city admits and appoints it. */
 async function checkWrite(origin: string, directory: string, city: string, file: string): Promise<void> {
   const { bodyCid, fromHex, ROLE_TYPE, recordCid, secretKeySigner, signRecord, submitOperation } = await zu();
   const identity = JSON.parse(readFileSync(file, "utf8")) as Identity;
@@ -291,7 +231,6 @@ async function checkWrite(origin: string, directory: string, city: string, file:
   ok("the city admitted the listed person and made them coordinator");
 }
 
-/** How many times the city has signed `who` in as coordinator. */
 async function appointments(origin: string, city: string, who: string): Promise<number> {
   const { ROLE_TYPE } = await zu();
   const roles = await query(origin, `to=${encodeURIComponent(city)}&type=${ROLE_TYPE}&all`);
@@ -301,7 +240,6 @@ async function appointments(origin: string, city: string, who: string): Promise<
   }).length;
 }
 
-/** The import of V0.2's data has run on this host, and nothing in it failed. */
 async function checkUpgrade(origin: string): Promise<void> {
   const url = `${origin}/.well-known/pol-upgrade/report`;
   let report: { records?: unknown; refused?: unknown; archived?: { signed?: unknown; same?: unknown; failed?: unknown } } = {};

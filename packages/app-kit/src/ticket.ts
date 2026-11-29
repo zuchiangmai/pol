@@ -1,23 +1,3 @@
-// 门票: what a person shows at an event's door, and what the host reads (V0.2's
-// lib/ticket.ts, on pol's records and keys).
-//
-// A ticket is a record header the person's key signs on the spot and never
-// writes: type ev/ticket, key the event's ref, to the event's city, body the
-// empty map. It names that one event and nothing else, and it is not kept on
-// the device or sent to the host: it travels only in the QR, as
-// `os:ticket:<base64url of the header in DRISL>` (about 300 bytes). Signing it
-// asks nothing in a dialog (zumind 0142: only cap/grant does): the app
-// injects `keys` and lists ev/ticket in its grant's `keys.types`.
-//
-// The host reads it in two steps. `checkTicket` is synchronous and looks at
-// the shape, the city, the event, the person if one is expected, and the time
-// (signed at most 60 seconds before it is read, and not more than 5 seconds
-// after: a screenshot is stale, a fast phone is early). `verifyTicket` adds
-// the signature against the signer's DID document (ctx.store.verify), the
-// moment the host scans it. The check-in the host then signs is the ev/seen
-// record as before; the ticket is not attached to it (ev/seen has no field
-// for it, and record shapes stay as they are).
-
 import {
   base64urlDecode,
   base64urlEncode,

@@ -1,15 +1,3 @@
-/* 档案馆的页面。记录变了、换了城，只重画变了的那几块；添加框里写了一半的字、评论、搜索框里的字、正在改的标题都留着。
-   The home is a space page (space.tsx) with two tabs, the city and 「我的」, the city's unless 「我的」 was chosen last on
-   this device (the pref `space`); a person's page is a space page too, the person's own with the tabs. On a wide screen
-   the tabs and 添加素材 are at the top bar's right, before the shell's own (the owner's polish round, 2026-11-26).
-   一场活动、一个专题是同一种页面（这里的 Channel 画页头，wall.tsx 画一面墙）。一件素材（block.tsx）照旧。
-   A block opened inside an event or a topic is, on a wide screen, a layer over that page (layer.tsx): the page stays
-   drawn underneath, inert, where it was scrolled to.
-   样子照这座城别的应用：同一条顶栏、同一套按钮和分段、同一种卡片。
-   Every component here is given props and nothing else: the archive, how the person looks and what people are called
-   as hooks (useArchive, usePref, useNames), the standard kit (useApps, useFile, go, toast), the actions, and `t` for
-   档案馆's words. The six sheets (sheets.tsx) and the add sheet are opened and closed by this page's state. */
-
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -40,16 +28,13 @@ import "@pol/ui-kit/kiln.css";
 import "./archive.css";
 
 const ID = /^[0-9a-f]{64}$/;
-/** Where archive.css's wide rules begin (@container app, min-width 700px), in the frame's width. */
 const WIDE = 700;
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 export function ArchivePage(props: ArchiveProps): ReactNode {
   const { useArchive, usePref, useNames, useApps, useCity, useFile, useStore, actions, renderFactorySlot, go, toast, sub, t } = props;
   const read = useArchive((a) => a);
-  // A closed city (zumind 0184) can be viewed and not changed: the archive as it holds it, with nothing to add or change.
   const closed = useCity((c) => c.closed !== undefined);
-  // The city's name as the shell read it from the city's signed card; the object layer may still hold a stand-in.
   const shellName = useCity((c) => c.name);
   const thisCity = t("本城", { $ctx: "城的名字还没读到时，代替城名" });
   const w = useMemo(() => {
@@ -58,21 +43,13 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   }, [read, closed, shellName, thisCity]);
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
-  // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "archive")?.title ?? "archive");
   const parts = (sub || "").split("/");
-  /* 像 Are.na：从一场活动、一个专题里点开一件素材，是在那一页里看它 */
   const inChan = parts[0] === "c" && parts[2] === "b" && ID.test(parts[1] ?? "") ? (parts[1] ?? "") : "";
   const kind = inChan ? "b" : (parts[0] ?? "");
   const id = inChan ? (parts[3] ?? "") : (parts[1] ?? "");
-  /* 最上一层是首页：左上角回桌面。再往里一层（一场、一件、一个人），左上角是返回 */
   const root = !kind;
   const frame = useRef<HTMLDivElement | null>(null);
-  /* How wide the frame is, against archive.css's breakpoint (@container app at 700px): on a wide one a block opened
-     inside an event or a topic is a layer over that page (layer.tsx), which stays drawn, and stays where it was
-     scrolled to, underneath; on a narrow one it is a page of its own. Null until the frame has been measured (before
-     the page is first painted): a block is drawn once that is known, so that it is not drawn first as a page and then
-     again in the layer */
   const [measured, setMeasured] = useState<boolean | null>(null);
   useLayoutEffect(() => {
     const f = frame.current;
@@ -86,18 +63,13 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   }, []);
   const wide = measured === true;
   const layered = wide && inChan !== "" && w.chans.has(inChan);
-  /* The page the frame draws: under a layer, the event or topic it was opened over */
   const under = layered ? "c" : kind;
   const underId = layered ? inChan : id;
-  /* 换了一页：从顶上看起（回到原来滚到的地方是外壳的事）。A layer opened over a page, or closed, leaves it as it was */
   const base = layered ? `c/${inChan}` : sub;
   useLayoutEffect(() => {
     void base;
     if (frame.current) frame.current.scrollTop = 0;
   }, [base]);
-  /* The cell a layer was opened from takes focus back when it closes. The shell gives focus to the page once a move
-     has drawn (ui-layout frame.tsx Arrival), after this effect: the cell takes it again after the shell, in a task of
-     its own */
   const opener = useRef<HTMLElement | null>(null);
   const layeredWas = useRef(layered);
   useEffect(() => {
@@ -113,10 +85,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     return () => clearTimeout(timer);
   }, [layered]);
 
-  /* 返回：点进来的，退一步回到原处（滚到的地方还在）；直接打开的（分享来的链接），换成上一级（同一条历史）。
-     A layer closes to the page it is over: one step back when it was opened from there, else that page in its place.
-     Its steps (上一件, 下一件) replace each other in history (block.tsx), so that after any number of them it closes to
-     the page once, and going back from the page does not open a block again */
   const back = (): void => {
     if (layered) {
       const wallAt = `/archive/c/${inChan}`;
@@ -134,16 +102,12 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const backRef = useRef(back);
   backRef.current = back;
 
-  /* 开着的纸：添加素材（托盘在纸里），或者六张纸里的一张 */
-  /* The add sheet opened by a drop or a paste starts with what was dropped or pasted in its tray (initial) */
   const [adding, setAdding] = useState<{ readonly dest: string; readonly n: number; readonly initial?: IntakeItem[] } | null>(null);
   const [sheet, setSheet] = useState<SheetAsk | null>(null);
   const over = useRef(false);
   over.current = !!adding || !!sheet;
   const ask: Ask = (s) => setSheet(s);
 
-  /* Esc：在输入框里不交给桌面（不然一按就回了桌面，写了一半的字也没了）：搜索框里有字照常清空，别的停下不写；
-     里面一层退一步，像 Are.na 关掉一件素材；最上一层才交给桌面回桌面。纸开着时由纸自己管 */
   const rootRef = useRef(root);
   rootRef.current = root;
   const { keys } = props;
@@ -165,7 +129,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       }),
     [keys],
   );
-  /* 点的正是刚才来的那一页（素材页上那个频道、频道页上的作者）：当成返回，回到原处，历史也不越叠越长 */
   const toFrom = (e: MouseEvent<HTMLDivElement>): void => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
@@ -176,16 +139,13 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     }
   };
 
-  /* 「选择」的时候底边是选择那一条，「添加素材」那个粘在底边的键让开 */
   const [picking, setPicking] = useState(false);
   const minutesOk: MinutesOk = (chanId) => {
     const d = designOf(w, chanId, t);
     return d.on || d.off !== null;
   };
-  /* 每一页按地址起 key：换到别的活动、专题、素材，整页重来，不把上一页正在改的字段带过去 */
   const c = w.here;
   const onNew = (): void => ask({ kind: "channel" });
-  /* The person's own page is 「我的」; the home shows the space remembered on this device */
   const mine = kind === "u" && w.me !== "" && id === w.me;
   const space = root ? spaceOf(pref, w.me, c) : mine ? "me" : null;
   const pickSpace = (to: "me" | "city"): void => {
@@ -193,9 +153,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     if (!root && to !== space) go("/archive");
   };
   const tabs: SpaceTabs | null = c && w.me !== "" && space ? { on: space, city: c.name, label: title, pick: pickSpace } : null;
-  /* A block is drawn once it is known whether in a layer or on a page of its own (measured) */
   const blockNow = kind !== "b" || measured !== null;
-  /* Whose space is drawn: a person's, or the city's (null) */
   const who = under === "u" ? id : space === "me" ? w.me : null;
   const coldSyncing = !w.read;
   const page = coldSyncing ? (
@@ -255,9 +213,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       t={t}
     />
   );
-  /* 「添加素材」（#489 的那张纸）：首页、活动页、专题页上都有，能往某处添加的人才有；
-     在一场、一个专题里点的，去处就是这里（能往这里添加的话）。电脑上在顶栏右边，手机上粘在底边。一件素材的页上没有。
-     Not on someone else's page either; the person's own page is 「我的」, and has it as the home does */
   const chan = under === "c" ? w.chans.get(underId) : undefined;
   const addHere = chan?.may.add ? chan.id : undefined;
   const canAddSome = w.dests.some((d) => d.open);
@@ -271,11 +226,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       <span>{t("添加素材")}</span>
     </button>
   ) : null;
-  /* On a wide screen, files dropped anywhere on an event's or a topic's page, links and words dropped on it, and what is
-     pasted on it outside a field, open 添加素材 with this page as the place and them in its tray (the design draft's
-     ②, decided 2026-11-26), for someone who may add here; not under a block's layer, nor while a sheet is open (the add
-     sheet takes what is dropped and pasted on it itself). While such a drag is over the page, an outline round it and
-     one line. The plugin hears the page (drops); the tray's items are made as the sheet makes its own, named apart */
   const dropHere = wide && !layered && addHere ? addHere : "";
   const dropTo = useRef(dropHere);
   dropTo.current = dropHere;
@@ -295,8 +245,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     () => drops({ want: () => dropTo.current !== "" && !over.current, over: setHint, take: (got) => takeRef.current(got) }),
     [drops],
   );
-  /* The pictures' previews made for a tray the sheet opened with are let go once that sheet is closed, as the sheet lets
-     go of those it made itself */
   const unpreview = useRef(props.unpreview);
   unpreview.current = props.unpreview;
   useEffect(() => {
@@ -305,10 +253,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       for (const u of made) unpreview.current(u);
     };
   }, [adding]);
-  /* On a wide screen the space's 「〈城名〉 | 我的」 at the bar's right, before 添加素材 */
   const barTabs = wide && tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null;
-  /* The home's bar is the city's (ui-city's city.bar: the app switcher, the city's mark at its end), what the archive
-     does most at its right on a wide screen: the tabs and 添加素材. On a phone 添加素材 is at the bottom */
   const homeActs =
     wide && (barTabs || addButton) ? (
       <>
@@ -327,8 +272,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       )
     : null;
   const cityLine = root ? renderFactorySlot("city.line", {}) : null;
-  /* 顶栏和别的应用一样：左上角、应用名、在哪座城，右边是这里最常做的事。应用名不是链接：点标题不会把人送回首页 */
-  /* 顶栏放不下（窄屏、长的语言）时，「添加素材」只留加号：量实际宽度，不按语言猜 */
   const bar = useRef<HTMLElement | null>(null);
   const hasAdd = !!add;
   const hasTabs = !!barTabs;
@@ -340,7 +283,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     void hasTabs;
     const b = bar.current;
     if (!b) return undefined;
-    /* 先让每一样都按本来的宽度排（measure），放不下才收起「添加素材」的字；应用名和城名宁可不截断 */
     const fit = (): void => {
       b.classList.remove("tight");
       b.classList.add("measure");
@@ -389,7 +331,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     run: (dest, items, texts, ok) => props.tidy(cityFor(w, dest), items, texts, ok),
     firstPage: props.firstPage,
   };
-  /* A click on a link of the page: the cell a layer is about to open from, and toFrom */
   const onFrame = (e: MouseEvent<HTMLDivElement>): void => {
     const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
     if (a instanceof HTMLElement) opener.current = a;
@@ -416,7 +357,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       />
     </BlockLayer>
   ) : null;
-  /* Under a layer the page is inert: nothing in it is reached, by pointer, keys or a screen reader, until it closes */
   return (
     <>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on a link inside the archive, heard on its way up */}
@@ -488,15 +428,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   );
 }
 
-/* 仅协调者可添加的专题里能放整场活动、整个专题：手上有这样的专题时，页上多一个「收入专题」 */
 const setsOf = (w: Archive): Chan[] => [...w.chans.values()].filter((x) => x.kind === "set" && x.may.add);
 
-/* An event and a topic are one kind of page (decided 2026-11-26, after Are.na). Its head, on a wide screen: a title line
-   「city or owner / title」 with what can be done here on the right, and under it three columns: 信息 (the description,
-   then the facts), 收入于 (the topics it is collected in) and 查看 (everything or one kind, with counts; the page's own
-   state, not kept). On a phone the same stacked: the title, the line of facts, the description, the buttons, 查看 as a
-   row of chips. Then one wall (wall.tsx), a set's 「活动和专题」 after it, the empty state, and while 选择 is on the bar
-   at the bottom (select.tsx: 添加到…, 制作海报, 生成纪要). A topic's owner edits its title and description in place. */
 function Channel({
   w,
   id,
@@ -518,24 +451,20 @@ function Channel({
   readonly ask: Ask;
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
-  /** The city has closed: its owner no longer edits a topic, and the page says why nothing here changes. */
   readonly closed: boolean;
   readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
   readonly useStore: ArchiveProps["useStore"];
   readonly actions: ArchiveProps["actions"];
-  /** The frame is wide (archive.css's breakpoint): a set's rows show five cells, else four; a Shift-click selects a range. */
   readonly wide: boolean;
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
-  /* 查看: what the wall shows */
   const chosen = useStore((s) => s.chanViews[id] ?? "all");
   const c = w.chans.get(id);
   const cells = useMemo(() => (c ? wallOf(w, c) : []), [w, c]);
   const counts = countsOf(cells);
   const view = viewOf(chosen, counts);
   const shown = useMemo(() => shownOf(cells, view), [cells, view]);
-  /* 选择: the materials chosen to add elsewhere or to make a poster or minutes of, in the wall's order */
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
   const select = useSelecting(order, wide, setPicking);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
@@ -565,7 +494,6 @@ function Channel({
   const hidden = cells.filter((x) => x.b.state === "hide").length;
   const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
   const owner = <a href={`/archive/u/${c.by}`}>{names.of(c.by)}</a>;
-  /* Before the title on a wide screen: the event's city, the topic's owner */
   const whose = e ? (w.cities.get(c.city)?.name ?? "") : owner;
   const title = mine ? (
     <Editable
@@ -581,8 +509,6 @@ function Channel({
   ) : (
     c.title || t("未命名")
   );
-  /* 活动：日子、周几、时刻（活动所在地的）、地点. The time is in the event's zone, followed by (GMT…) when the device's
-     differs, as 活动 writes it; the day leads, the page having no date tile any more */
   const at = e ? wall(e.start, e.tz) : null;
   const when = e && at ? `${mdLabel(at)} ${weekday(at.wd)} ${hourOf(at)}${zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""}` : "";
   const hiddenN = hidden ? (
@@ -590,9 +516,7 @@ function Channel({
       {t("已隐藏 {n}", { n: hidden })}
     </span>
   ) : null;
-  /* The line of facts under the title on a phone */
   const meta = <Meta items={e ? [when, e.place || null, hiddenN] : [t("专题", { $ctx: "种类：这一个是专题" }), who, owner, hiddenN]} />;
-  /* The same facts in 信息 on a wide screen */
   const facts: (readonly [string, ReactNode] | null)[] = e
     ? [[t("时间"), when], e.place ? [t("地点"), e.place] : null]
     : [
@@ -601,7 +525,6 @@ function Channel({
         [t("素材"), t("{n} 件", { n: cells.length })],
       ];
   if (hidden) facts.push([t("已隐藏"), fmt.number(hidden)]);
-  /* The description: an event's as its host wrote it (its whole text is on 活动页面), a topic's as today, its owner edits it */
   const about = e ? (
     c.about ? (
       <p className="ar-about ev">{c.about}</p>

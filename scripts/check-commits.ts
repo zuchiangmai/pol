@@ -1,14 +1,6 @@
-// Commit messages are written in English, all of them: a word of the
-// interface is said in English too ("Settings", not its Chinese). Checks the
-// commits this branch has that origin/main does not (AGENTS.md "约定"), so
-// that a message is put right before it is pushed. Run by `npm run verify`.
-//
-//   node scripts/check-commits.ts
-
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
-/** Han, kana, Hangul, and the full-width forms and punctuation that come with them. */
 const NOT_ENGLISH = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
 
 /** What is wrong with each message: its first line and the first character that is not English. */

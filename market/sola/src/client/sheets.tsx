@@ -1,10 +1,3 @@
-// Social Layer's sheets, each the parts library's Sheet, open while its part
-// says so: connecting the city (an email, then the code Social Layer mails,
-// then the group it sends to), disconnecting it, following a group, matching
-// an account to a resident, and turning a group's automatic intake on (or
-// changing it) and off. The words and buttons are V0.2's. The login is kept
-// by the city's host (the city's sola service), never on this device.
-
 import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
@@ -19,12 +12,10 @@ type City = { readonly id: string; readonly name: string };
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** A sheet that is open while it is drawn: closing it tells its part. */
 const shut = (onClose: () => void) => (open: boolean) => {
   if (!open) onClose();
 };
 
-/* ---------- 连上：协调者交邮箱 → 验证码 → 挑一个组（签 sola/bind）；凭证只到主机 ---------- */
 export function ConnectSheet({
   c,
   requestCode,
@@ -156,7 +147,6 @@ export function CodeSheet({
   );
 }
 
-/** A list of groups to pick from, each with its picture, names, how many events, and a tag. */
 function Groups({
   gs,
   tag,
@@ -185,10 +175,8 @@ function Groups({
   ));
 }
 
-/** What a search for groups found: nothing asked yet, the groups, or that Social Layer could not be reached. */
 type Found = readonly Group[] | "bad" | null;
 
-/** Searches groups as the person types, once they stop for a moment; `now` asks at once. */
 function useSearch(searchGroups: SolaFace["searchGroups"], q: string, now: boolean): Found {
   const [found, setFound] = useState<Found>(null);
   useEffect(() => {
@@ -242,8 +230,6 @@ function FoundList({
   );
 }
 
-/* 挑组：上面是登录的账号在那边所在的组（全列，owner、manager 在前，标身份；别的身份都算成员），下面是搜索框。
-   账号一个组都不在、取不到时，拿城名去搜 */
 export function GroupSheet({
   c,
   account,
@@ -279,7 +265,6 @@ export function GroupSheet({
     manager: t("管理员", { $ctx: "Social Layer 组里的身份：管理员" }),
     member: t("成员", { $ctx: "Social Layer 组里的身份：成员" }),
   };
-  /* 没有账号所在的组：搜索框填上城名去搜（人已经在搜别的就不动） */
   useEffect(() => {
     let live = true;
     const byName = (): void => {
@@ -336,7 +321,6 @@ export function GroupSheet({
   );
 }
 
-/* 断开：签一条空的 sola/bind，再请主机删掉凭证。先问一句，写明后果 */
 export function UnbindSheet({
   c,
   unbindGroup,
@@ -358,9 +342,7 @@ export function UnbindSheet({
       await unbindGroup(c);
       try {
         await logout(c);
-      } catch {
-        /* 主机上的凭证删不掉也不要紧：没有组就不发 */
-      }
+      } catch {}
       onClose();
     } catch (x) {
       setBusy(false);
@@ -390,7 +372,6 @@ export function UnbindSheet({
   );
 }
 
-/* ---------- 收进来：订一个组 ---------- */
 export function FollowSheet({
   c,
   searchGroups,
@@ -433,7 +414,6 @@ export function FollowSheet({
   );
 }
 
-/* 挑一位本城居民：按名字排，能搜；重名的名字后面带灰的身份号前几位 */
 export function ResidentSheet({
   c,
   a,
@@ -509,7 +489,6 @@ export function ResidentSheet({
   );
 }
 
-/** The wanted part of V0.2's solaauto.wanted: one not cancelled, on or after the first day, and of a series only when weekly ones are taken. */
 const wanted = (
   x: { readonly cancelled: boolean; readonly series: string },
   auto: { readonly since: string; readonly weekly: boolean },
@@ -517,7 +496,6 @@ const wanted = (
 ): boolean => !x.cancelled && day >= auto.since && (auto.weekly || !x.series);
 const shift = (k: string, n: number): string => new Date(Date.parse(`${k}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
-/* 开启（也是改设置、卸任以后重新开启）：起始日期默认今天，范围全部或几个标签，每周重复的收不收；底下写现在符合几场 */
 export function AutoSheet({
   c,
   f,
@@ -557,8 +535,6 @@ export function AutoSheet({
       live = false;
     };
   }, [f.group.id, tagsOf]);
-  /* 现在符合几场：读那边接下来的（只要选了的标签）；起始日期在今天以前的，再加起始日期到今天那一段（和主机收的一样，前后各多一天）。
-     按起始日期、每周重复数一数，同一场只算一次。读不到就不写 */
   useEffect(() => {
     let live = true;
     const only = scope === "tags" ? tags : [];
@@ -669,7 +645,6 @@ export function AutoSheet({
   );
 }
 
-/* 停止：写明收进来的留着 */
 export function StopSheet({
   c,
   f,

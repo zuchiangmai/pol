@@ -43,13 +43,13 @@ afterEach(async () => {
 
 test("a key handed between devices through the relay, which cannot read it", async () => {
   const sk = randomSecretKey();
-  const code = await newLoginCode(origin); // the receiving page shows this
-  const { roomUrl, sealed } = await sealKey(code.url, keyMessage(DID, sk)); // the login page, on the other device
+  const code = await newLoginCode(origin);
+  const { roomUrl, sealed } = await sealKey(code.url, keyMessage(DID, sk));
   const empty = await fetch(roomUrl);
-  expect(empty.status).toBe(404); // nothing yet
+  expect(empty.status).toBe(404);
   expect(empty.headers.get("cache-control")).toBe("no-store");
   await postSealed(roomUrl, sealed);
-  await expect(postSealed(roomUrl, sealed)).rejects.toThrow(/used already/); // one message per room: 409
+  await expect(postSealed(roomUrl, sealed)).rejects.toThrow(/used already/);
   const got = await waitForSealed(code.roomUrl, { intervalMs: 10, timeoutMs: 1000 });
   const msg = readKeyMessage((await unsealKey(code, got as Uint8Array)) as Uint8Array, DID);
   expect(msg?.key).toEqual(sk);
@@ -155,7 +155,6 @@ test("over HTTP, the limit per client is told apart by who connected", async () 
 test("a browser opening a room's address, as a phone's camera does with the QR code, is sent to the page that reads it", async () => {
   const id = "00112233445566778899aabbccddeeff";
   const room = `${origin}/.well-known/zu-relay/${id}`;
-  // Node's fetch sends Sec-Fetch-Mode: cors whatever it is given, so a browser's navigation is sent with node:http.
   const browse = (url: string, headers: Record<string, string>): Promise<{ status: number; location: string | undefined }> =>
     new Promise((resolve, reject) => {
       get(url, { headers }, (res) => {
@@ -164,9 +163,7 @@ test("a browser opening a room's address, as a phone's camera does with the QR c
       }).on("error", reject);
     });
   expect(await browse(room, { "sec-fetch-mode": "navigate", accept: "text/html" })).toEqual({ status: 302, location: `/link?room=${id}` });
-  // An older browser that sends no Sec-Fetch headers is known by asking for a page.
   expect((await browse(room, { accept: "text/html,application/xhtml+xml" })).location).toBe(`/link?room=${id}`);
-  // The pages' own requests are fetches: the room answers them as before, and the visit opened nothing in it.
   expect((await browse(room, { "sec-fetch-mode": "cors", accept: "*/*" })).status).toBe(404);
   expect((await fetch(room)).status).toBe(404);
   expect((await fetch(room, { method: "POST", body: new Uint8Array(3) })).status).toBe(204);

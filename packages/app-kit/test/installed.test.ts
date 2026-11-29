@@ -1,9 +1,3 @@
-// One workshop app end to end: built as 出品 takes it, installed on a device
-// booted from the shipped profile, run in its compartment behind the facade,
-// against a real host operating an open city. It draws its own page from the
-// city the kernel worked out, reads records through ctx.store, and the
-// kernel's `remove` takes a record off its path on the host.
-
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,7 +12,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Board } from "../../../market/bulletin/src/model.ts";
 import { buildApp } from "../../../scripts/build-market.ts";
 
-/** The workshop's apps come with pol: their listings are pol's (packages/app-workshop), and only pol's apps hand a model to the page. */
 const POL = "pol";
 
 let dir: string;
@@ -27,7 +20,6 @@ let device: App;
 let city: string;
 let me: { did: string; signer: ReturnType<typeof secretKeySigner> };
 
-/** The person's dialog, in a test: it says yes. */
 class Dialog extends Service {
   constructor(ctx: Context) {
     super(ctx, "confirm");
@@ -37,8 +29,6 @@ class Dialog extends Service {
   }
 }
 
-/** `n` distinct free ports: every server stays open until all have a port, so two asks can't get the same one (they
-    did: the host and the directory then fought for one port, EADDRINUSE, and the setup hung until its timeout) */
 async function freePorts(n: number): Promise<number[]> {
   const servers = await Promise.all(
     Array.from(
@@ -59,7 +49,6 @@ async function freePorts(n: number): Promise<number[]> {
   return ports;
 }
 
-/** Runs `fn` as a kernel-side plugin whose row grants it these record types. */
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
   await device.ctx.intercept("keys", { types }).plugin({
@@ -167,10 +156,8 @@ test("an installed app reads the city and the records in its compartment, and ha
   await apps?.install(listing, city, listing.grants);
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
 
-  // A notice signed by a resident who holds no office: on the host, and not on the board.
   await granted(["notice/post"], (s) => s.write({ type: "notice/post", key: "n1", to: city, body: { title: "不是协调者写的", text: "" } }));
 
-  // The app's model (market/bulletin model.ts), provided for it by the door: its board, read from what is here.
   const board = (): Board | undefined =>
     (device.ctx.get("model.bulletin") as { sources: { board: { getSnapshot(): Board } } } | undefined)?.sources.board.getSnapshot();
   await vi.waitFor(() => expect(board()?.residents).toBe(1));
@@ -186,9 +173,6 @@ test("an installed app reads the city and the records in its compartment, and ha
   expect(device.ctx.get("model.bulletin")).toBeUndefined();
 });
 
-// Every workshop app, as a device runs it: in its compartment, behind the facade, with only the grants its
-// manifest asks for. What an app's own tests cannot see shows here: a service it uses and does not inject, a type
-// it signs or keeps and did not ask for, something a compartment does not have.
 const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
 const APPS = readdirSync(MARKET).filter((name) => {
   try {
@@ -224,7 +208,6 @@ test.each(APPS)("%s comes up in its compartment with the grants it asks for, and
   await apps?.install(listing, city, listing.grants);
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
   const views = device.ctx.get("views");
-  // The app's first reading runs after it came up: let it finish, so that what it is refused shows.
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
   const shown = views?.shown().filter((s) => s.plugin === built.name) ?? [];

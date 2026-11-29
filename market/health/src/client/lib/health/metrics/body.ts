@@ -1,8 +1,3 @@
-/* 身体成分指标：mirobody 目录（catalog.data.ts，自动生成）里没有、seca mBCA Pro 报告要用的。手写，只增不改。
-   通用的量用通用码（x:fat_mass_index 这类），别的设备也能用；只有 seca 自己的算法（TBS 评分、BCC 分型、随年龄的 SMM、
-   不依赖 BMI 的分段肌肉、z 分数）用 x:seca/…。
-   体重、身高、BMI、体脂率、骨骼肌、腰围、电阻沿用目录里已有的码。
-   码表和后端的 seca 导出解析一一对应，两边要一起改。 */
 import type { CatalogRow } from "./catalog.data.ts";
 
 export const BODY_METRICS: readonly CatalogRow[] = [

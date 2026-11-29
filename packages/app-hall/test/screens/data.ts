@@ -1,9 +1,3 @@
-// The made-up device 设置's screens are kept under (screens/*.html): the
-// person, what the device keeps and how it stands with the city, the cities
-// the page keeps, and the languages, with how far each is translated. The
-// same data draws V0.2's view (before it was rewritten) and the page after
-// DeepSeek Harness; nothing here is anyone's.
-
 export const T = 1794528000000;
 
 /** The person on this device, and the name the city knows them by. */

@@ -1,9 +1,3 @@
-// The one set of made-up data the identity screens are drawn with: each
-// screen's HTML is kept in this folder. Made-up keys only: the signing key
-// and the recovery key are fixed bytes, so what is derived from them (the
-// public key, the recovery key as written) is the same at each drawing. The
-// tests that draw these run with the source words (zh-Hans).
-
 import { publicKeyOf, toMultikey } from "@pol/zu";
 import type { Held } from "../../src/keys.ts";
 

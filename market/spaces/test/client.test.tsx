@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Interface plugin composition test for `@pol-market/spaces/client`: registers
-// in `main` when `model.spaces` arrives, translates action refusals via `withSaid`,
-// and unregisters cleanly when the app fiber disposes.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";

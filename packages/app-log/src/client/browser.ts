@@ -1,11 +1,5 @@
-// What 日志's page reaches of the browser, in the interface plugin and not in
-// a component (dsh's interface adapter; zumind 0160): writing a file to
-// download (or, in a frame, where a browser does not let the page download,
-// handing it back to be shown), and the clipboard.
-
 import type { Dump } from "./face.ts";
 
-/** Whether the page is in a frame, where a browser does not let it download. */
 const framed = (): boolean => {
   try {
     return window.self !== window.top;
@@ -25,16 +19,12 @@ export function save(name: string, text: string): Dump | undefined {
   return undefined;
 }
 
-/* 写剪贴板。浏览器的剪贴板接口不让写时（App 里的 WebView 常这样），同一下点击里改用老办法：
-   一格看不见的只读文本框，选中、execCommand("copy")。两样都不行才回 false，由页面选中那一段字，请本人自己复制 */
 export async function copy(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
-    } catch {
-      /* 换老办法 */
-    }
+    } catch {}
   }
   const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
   ta.setAttribute("aria-hidden", "true");

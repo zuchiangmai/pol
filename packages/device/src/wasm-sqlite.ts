@@ -1,6 +1,6 @@
 import type { SqlDriver, SqlStatement, SqlValue } from "./sqlite-core.ts";
 
-export interface WasmPreparedStmt {
+interface WasmPreparedStmt {
   bind(index: number, value: number | bigint | string | Uint8Array | null): WasmPreparedStmt;
   reset(clearBindings?: boolean): WasmPreparedStmt;
   step(): boolean;
@@ -8,7 +8,7 @@ export interface WasmPreparedStmt {
   finalize(): void;
 }
 
-export interface WasmDatabase {
+interface WasmDatabase {
   exec(sql: string): void;
   prepare(sql: string): WasmPreparedStmt;
   close(): void;
@@ -31,7 +31,7 @@ export interface WasmSqlite3Module {
   }): Promise<WasmOpfsPool>;
 }
 
-export interface WasmSqlDriverOptions {
+interface WasmSqlDriverOptions {
   readonly filename?: string;
   readonly vfs?: string;
   readonly pragmas?: string;

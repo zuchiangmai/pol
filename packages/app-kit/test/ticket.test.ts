@@ -1,7 +1,3 @@
-// 门票: a ticket signed on the spot reads back for the host at the door; one
-// for another event or city, one that is old or early, and one that was
-// changed or signed by another key do not count.
-
 import { decodeHeader, encode, randomSecretKey, secretKeySigner, signRecord, verifyRecord } from "@pol/zu";
 import { expect, test } from "vitest";
 import { checkTicket, mintTicket, readTicketCode, type Sign, TICKET_CODE, TICKET_FRESH, ticketInput, verifyTicket } from "../src/ticket.ts";
@@ -18,7 +14,6 @@ const sign =
   (signer: typeof ada): Sign =>
   (input) =>
     signRecord(input, signer);
-// As the store checks a header: the signature, and that the key is one of the signer's (here: Ada's key is Ada's).
 const verify = async (h: Parameters<typeof verifyRecord>[0]): Promise<boolean> =>
   (await verifyRecord(h, { isKeyOf: (by, pub) => by === ADA && pub === ada.pub })).ok;
 const expected = { city: CITY, event: EVENT, now: T0 + 2_000 };
@@ -51,18 +46,14 @@ test("a forged ticket does not count: changed after signing, signed by another k
   const code = await mintTicket(sign(ada), ADA, CITY, EVENT, T0);
   const header = readTicketCode(code)?.header;
   if (!header) throw new Error("no header");
-  // The same ticket with a later time written in: the signature no longer checks.
   const moved = { ...header, at: T0 + 30_000 };
   const changed = `${TICKET_CODE}${Buffer.from(encode(moved)).toString("base64url")}`;
   expect(await verifyTicket(changed, { ...expected, now: T0 + 30_000 }, verify)).toMatchObject({ who: ADA, why: "bad" });
-  // Signed by Mallory's key in Ada's name: the key is not Ada's.
   const posed = await signRecord(ticketInput(ADA, CITY, EVENT, T0), mal);
   const forged = `${TICKET_CODE}${Buffer.from(encode(posed)).toString("base64url")}`;
   expect(typeof decodeHeader(encode(posed))).toBe("object");
   expect((await verifyTicket(forged, expected, verify)).why).toBe("bad");
-  // Not a ticket at all.
   expect(await verifyTicket("os:ticket:xyz", expected, verify)).toEqual({ who: "", why: "bad", ticket: undefined });
   expect(await verifyTicket("pol:meet:{}", expected, verify)).toMatchObject({ why: "bad" });
-  // A ticket whose signer cannot be checked (offline, no DID document) does not count either.
   expect((await verifyTicket(code, expected, () => Promise.reject(new Error("offline")))).why).toBe("bad");
 });

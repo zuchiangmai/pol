@@ -1,6 +1,3 @@
-// What an app keeps with ctx.data is there on the next visit: the sealed
-// items and the space's key are read back from the database (data-db.ts).
-
 import { guarded } from "@pol/boot/sandbox";
 import { Context } from "cordis";
 import { expect, test } from "vitest";
@@ -9,7 +6,6 @@ import { MemoryDataDb } from "../src/data-db.ts";
 
 const GRANT = { read: ["clock/log"], write: ["clock/log"] };
 
-/** One visit: a device on this database, with an app that may read and write the type. Returns the app's ctx and the way to end the visit. */
 async function visit(db: MemoryDataDb): Promise<{ app: Context; end: () => Promise<void> }> {
   const root = new Context();
   root.on("data/db", () => db);

@@ -1,8 +1,3 @@
-/* 新建活动（/events/new）与复制活动（/events/new/copy/<一场>）：
-   桌面端左表单 + 右粘性实时海报工作台，窄屏海报自动收至顶部 16:9。
-   全页消灭多余弹层：地点原地输入+聚焦联想（不做选空间/占用条）、会议链接独立一行（粘贴邀请自动提取 URL）、
-   介绍原地自增高输入、封面直接唤起选图且 8 色 + 6 纹样排在海报下方直选。
-   不设点击收缩：议程空时仅占一行「添加议程环节」，点按原地增行；所属城与可见范围放在底部发布区，并实时一句话说明审核与同步后果。 */
 import { isStandIn } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { TagInput } from "@pol/ui-kit/tag-input";

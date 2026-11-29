@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 大使馆's page given made-up sources (screens/draw.tsx): what a coordinator,
-// an inviter and a resident are shown, the steps that reach the model's
-// actions and the ones asked once more on a sheet, the places it leaves for
-// other apps, and the old addresses it still opens.
 
 import { cell } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
@@ -49,12 +44,10 @@ test("a coordinator's embassy opens on its overview: the shell's city bar, the r
   expect(texts(box, ".em-stat span")).toEqual(["居民", "待审核"]);
   expect(texts(box, ".em-stat b")).toEqual(["5", "2"]);
   expect(box.querySelector(".em-todo")?.textContent).toContain("2 份入城申请");
-  // The keys: Soniox's not set, DeepSeek's refused by the provider.
   expect(box.querySelector(".em-todo")?.textContent).toContain("Soniox 密钥未配置");
   expect(box.querySelector(".em-todo")?.textContent).toContain("祖城：DeepSeek API 密钥无效");
   expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "主机", "记录"]);
   expect(texts(box, ".em-tabs .em-tl")).toEqual(["概览", "入城", "居民", "全部"]);
-  // Other apps put their lines into 待处理: the place is drawn with the city it is the page of.
   expect(places).toContainEqual(["embassy.today", { sub: CITY }]);
 });
 
@@ -134,7 +127,6 @@ test("the council shows the open proposal with its votes, and agreeing to it is 
 test("nominating picks a resident, then asks before the vote", async () => {
   const { box, asked } = await draw({ sub: `${CITY}/coords` });
   await click(button(box, ".em-head button", "提名协调者"));
-  // Those who may be nominated first; the coordinators are there, and cannot be picked.
   const picks = (await sheet()).querySelectorAll("[data-who]");
   expect([...picks].map((b) => [b.getAttribute("data-who"), (b as HTMLButtonElement).disabled])).toEqual([
     [data.CAL, false],
@@ -166,7 +158,6 @@ test("an inviter who is not a coordinator sees only the invitations and the char
   const { box } = await draw({ me: data.CAL });
   expect(box.querySelector(".em-head h1")?.textContent).toBe("邀请");
   expect(texts(box, ".em-nav a span.grow")).toEqual(["邀请", "城规"]);
-  // The invitation he opened let 邓迪 in; the one he opened today is open.
   expect(texts(box, ".em-stat b")).toEqual(["1", "1"]);
   expect(box.querySelector(".em-rows .unsent")).not.toBeNull();
 });
@@ -209,7 +200,6 @@ test("城的资料 shows the city as a search engine lists it: its name, the pub
   expect(serp.querySelector(".em-serp-note")?.textContent).toBe(
     "取自城的名称、副标题和简介。搜索引擎更新需要数天至数周，实际显示由搜索引擎决定",
   );
-  // The row that lists the city says it lets search engines in.
   expect(box.querySelector(".em-rows .em-say")?.textContent).toBe("列在服务器门口，搜索引擎可以收录");
 });
 
@@ -220,7 +210,6 @@ test("the search result preview follows the model's source: a new name or an emp
   const serp = box.querySelector(".em-serp") as HTMLElement;
   expect(texts(serp, ".em-serp-site b, .em-serp-title")).toEqual(["新城", "新城"]);
   expect(serp.querySelector(".em-serp-desc.none")?.textContent).toBe("未填写城的简介，搜索结果中没有说明文字");
-  // The field edited in place takes the emptied description too, and says what goes there.
   const about = box.querySelector(".em-about") as HTMLElement;
   expect(about.textContent).toBe("");
   expect(about.hasAttribute("data-empty")).toBe(true);
@@ -247,7 +236,6 @@ test("a field edited in place says what goes there while it holds no text, a lin
       about.dispatchEvent(new Event("input", { bubbles: true }));
     });
   expect(about.hasAttribute("data-empty")).toBe(false);
-  // Deleting every letter may leave the browser's line break behind: the field is still empty.
   await type("\n");
   expect(about.hasAttribute("data-empty")).toBe(true);
   await type("做");
@@ -306,10 +294,8 @@ test("城志's filters are what pol logs, and a filter shows its lines only", as
 test("an old address opens where its page is now", async () => {
   expect((await draw({ sub: `${CITY}/events/abc` })).went).toEqual([`/curate/${CITY}/inbox/abc`]);
   await unmount();
-  // A city that is not the one this person runs: back to the embassy's first page.
   expect((await draw({ sub: "did:zu:another" })).went).toEqual(["/embassy"]);
   await unmount();
-  // settings/keys is 服务与密钥, scrolled to the keys.
   const { box } = await draw({ sub: `${CITY}/settings/keys` });
   expect(box.querySelector(".em-head h1")?.textContent).toBe("服务与密钥");
   expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("服务与密钥");
@@ -336,7 +322,6 @@ test("服务与密钥 shows a row per social platform whose application credenti
   expect(box.querySelector('[data-app="ins"] .em-tag')?.textContent).toBe("未配置");
   expect(box.querySelector('[data-app="ins"] [data-facts]')).toBeNull();
   expect(box.querySelector('[data-app="farcaster"] [data-facts]')?.textContent).toBe("主机密钥");
-  // No 检测: the host does not try these on its own.
   expect(box.querySelector("[data-app] [data-probe]")).toBeNull();
 
   await click(box.querySelector('[data-app="ins"] .em-b'));
@@ -349,7 +334,6 @@ test("服务与密钥 shows a row per social platform whose application credenti
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
-  // Nothing set by the city: no 移除; both are asked for before anything goes to the host.
   expect(open.querySelector("[data-clear]")).toBeNull();
   await fill("appId", "1234");
   await click(open.querySelector("[data-yes]"));
@@ -359,7 +343,6 @@ test("服务与密钥 shows a row per social platform whose application credenti
   await click(open.querySelector("[data-yes]"));
   expect(asked).toEqual(['setAppKeys ins {"appId":"1234","appSecret":"s3cret"}']);
 
-  // The city's own X credentials: 移除 clears them all, back to the host's.
   await click(box.querySelector('[data-app="x"] .em-b'));
   open = await sheet();
   await click(open.querySelector("[data-clear]"));
@@ -496,7 +479,6 @@ test("in a closed city a coordinator sees every section as it stands and nothing
   expect(texts(gate.box, ".em-k-acts button")).not.toContain("撤回");
   await unmount();
 
-  // The one-by-one review: the join is shown; where 准入, 拒绝 and 更换身份 stood, one sentence; A admits nobody.
   let heard: (e: KeyboardEvent) => void = () => {};
   const review = await draw({
     ...closed,
@@ -539,7 +521,6 @@ test("in a closed city a coordinator sees every section as it stands and nothing
   expect(texts(inviter.box, ".em-body button")).not.toContain("撤回");
   await unmount();
 
-  // 城的资料: the card as it stands, and the one write a closed city takes.
   const profile = await draw({ ...closed, sub: `${CITY}/profile` });
   expect(profile.box.querySelector("[contenteditable], button.em-logo")).toBeNull();
   expect(texts(profile.box, ".em-body button")).toEqual(["重开本城"]);

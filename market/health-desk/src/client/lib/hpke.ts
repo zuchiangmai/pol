@@ -1,6 +1,3 @@
-/* HPKE（RFC 9180）base 模式、单次：DHKEM(X25519, HKDF-SHA256)、HKDF-SHA256、AES-128-GCM（协议 2.2）。
-   X25519 用倉庫已有的 @noble/curves，HKDF 和 AES-GCM 用浏览器自带的 WebCrypto。info、aad 都是参数（RFC 向量不是本协议的值）。 */
-/* 懒加载：@noble 不许静态引进首屏（test/ed25519.test.mjs 卡），第一次封 / 开时才取 */
 const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
 
 const te = new TextEncoder();
@@ -24,7 +21,6 @@ async function hmac(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
   const k = await crypto.subtle.importKey("raw", bs(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, bs(data)));
 }
-/* RFC 5869：空 salt 等于 32 个零字节（WebCrypto 不收长度 0 的钥匙） */
 const extract = (salt: Uint8Array, ikm: Uint8Array) => hmac(salt.length ? salt : new Uint8Array(32), ikm);
 async function expand(prk: Uint8Array, info: Uint8Array, len: number): Promise<Uint8Array> {
   let t: Uint8Array = new Uint8Array(0);
@@ -55,7 +51,7 @@ async function schedule(dh: Uint8Array, enc: Uint8Array, pkR: Uint8Array, info: 
   return { key: await crypto.subtle.importKey("raw", bs(key), "AES-GCM", false, ["encrypt", "decrypt"]), nonce };
 }
 
-export interface HpkeOptions {
+interface HpkeOptions {
   info: Uint8Array;
   aad?: Uint8Array;
 }
@@ -76,18 +72,4 @@ export async function hpkeSeal(
     bs(plaintext),
   );
   return { enc, ct: new Uint8Array(ct) };
-}
-
-/** 任何一步不对（enc 长度、认证、钥匙）都返回 null，不抛。 */
-export async function hpkeOpen(skR: Uint8Array, enc: Uint8Array, ct: Uint8Array, o: HpkeOptions): Promise<Uint8Array | null> {
-  try {
-    if (enc.length !== 32) return null;
-    const x25519 = await curve();
-    const pkR = x25519.getPublicKey(skR);
-    const { key, nonce } = await schedule(x25519.getSharedSecret(skR, enc), enc, pkR, o.info);
-    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bs(nonce), additionalData: bs(o.aad ?? new Uint8Array(0)) }, key, bs(ct));
-    return new Uint8Array(pt);
-  } catch {
-    return null;
-  }
 }

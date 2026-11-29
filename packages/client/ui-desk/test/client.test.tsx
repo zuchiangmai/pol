@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The desktop's interface plugin on dsh's registry (src/client/index.ts),
-// under the layout's frame with the React layer: it registers "/" and its
-// page under shell.home in `main`; a model's tile reaches its app's tile
-// through the root's useTile; the city's button, ui-city's factory, stands in
-// the desktop's top; what an app draws into home.apps is drawn, and drawn
-// again after its callback; a tile opens its app's page; and when the row
-// unloads, its page and its address go with it.
 
 import { type Cell, cell, type Tile } from "@pol/app-kit";
 import type { AppStatus } from "@pol/apps";

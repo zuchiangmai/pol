@@ -1,14 +1,3 @@
-// The one set of made-up data 现场's screens are drawn with, before the view
-// was rewritten (V0.2's view, which came with pol) and after (src/client):
-// each screen's HTML is kept in this folder (html.ts says in what form), as
-// V0.2's view drew it, and the rewritten view draws the same. Times are UTC;
-// the tests that draw these run with TZ=UTC, the clock at NOW and the source
-// words (zh-Hans).
-//
-// The city's AI summary of the room, its state (busy, waiting thoughts) and
-// the city's line when no summary is made are here so that every part of the
-// page is held to what it drew.
-
 import type { LiveEvent, Thought, ViewDoc } from "../../src/model.ts";
 
 const MIN = 60_000;

@@ -1,7 +1,3 @@
-// Object-layer model for `@pol-market/spaces`: registers `spacesUnit` with
-// `ctx.projections`, derives the reactive board and desktop tile count, and
-// provides write-only actions for spaces, bookings/requests, and reviews.
-
 import {
   type AppContext,
   canManageSpaces,
@@ -42,8 +38,7 @@ const ERR_SLOT_TAKEN = "该时段已有安排";
 const ERR_HOLD_MISSING = "记录不存在";
 const ERR_CANCEL_OWN = "只能取消自己的预订";
 
-/** Local day `[from, to)` around `now`, for a zone `zone` minutes ahead of UTC. */
-export function dayBounds(now: number, zone: number): readonly [from: number, to: number] {
+function dayBounds(now: number, zone: number): readonly [from: number, to: number] {
   const shift = zone * 60_000;
   const from = Math.floor((now + shift) / DAY_MS) * DAY_MS - shift;
   return [from, from + DAY_MS];
@@ -66,7 +61,7 @@ const EMPTY_TILE: Tile = {};
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-export function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
+function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
   const keep = <T>(a: T, b: T): T => (sameJson(a, b) ? a : b);
   const out: SpacesBoard = {
     loaded: next.loaded,

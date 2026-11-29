@@ -1,10 +1,3 @@
-// 新建身份's model (create.ts): a handle the city says is free, then the
-// identity and its name. While the city or the directory cannot be reached,
-// nothing is made: no identity without its name, no keys kept for an identity
-// the directory never heard of. A device left part-way with an identity and no
-// name only takes the name. The directory and the city stand in here; the
-// keys are held in memory. Made-up keys only.
-
 import { afterEach, expect, test, vi } from "vitest";
 import { type CreateEnv, createModel, isHandle, NAME_TYPE } from "../src/create.ts";
 import type { Held } from "../src/keys.ts";
@@ -16,13 +9,10 @@ afterEach(() => vi.unstubAllGlobals());
 const CITY = "did:zu:citycitycitycitycity";
 
 interface Shape {
-  /** Who holds each name; a throw when the city cannot be asked. */
   readonly names?: Map<string, string>;
   readonly offline?: boolean;
   readonly held?: Held | undefined;
-  /** What the host says of a name written. */
   readonly write?: (record: { key: string }) => Promise<void>;
-  /** Someone else's name for the city once the name is written: it took the name first. */
   readonly raced?: boolean;
 }
 
@@ -110,7 +100,6 @@ test("a new identity: made, sent to the directory, kept here, unlocked, its name
   expect(unlocked).toEqual([me?.did]);
   expect(written).toEqual([{ type: NAME_TYPE, key: "lin", to: CITY, body: {}, confirmed: true }]);
   expect(person.person.getSnapshot()).toMatchObject({ did: me?.did, name: "lin", recovery: "unsaved" });
-  // Back at /new with the name taken: there is nothing to make, the recovery key is next.
   expect(await model.opening()).toBe("/new/key");
 });
 
@@ -128,7 +117,6 @@ test("the city cannot be reached after the identity is made: the name is not tak
   expect(await failure(offline.model.make("lin"))).toMatchObject({ made: true, why: "Failed to fetch" });
   const made = offline.held();
   expect(made).toBeDefined();
-  // The same device, the city back: the identity it holds takes the name; no second identity is made.
   const back = device({ held: made });
   expect(await back.model.opening()).toBeUndefined();
   expect(await back.model.make("lin")).toBe("/new/key");

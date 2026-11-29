@@ -1,18 +1,3 @@
-// Checks every workshop app as the device will run it:
-// 1. Built and evaluated inside a real `lockdown()` SES compartment (no fetch,
-//    no document, no timers, no clock, frozen intrinsics).
-// 2. Manifest, audience, icon, and global record-type ownership table (`0168`).
-// 3. Dead-host local-first readiness gate (`hangHost: true`): while `city.refresh`,
-//    `ProjectionSource.settled()` (`initialSync`), `garden.*`, and all injected
-//    `svc.*` services hang forever (`status.syncing: true`), every model source
-//    must finish folding local records, populate its local city/identity fields
-//    (never stuck on `EMPTY` behind `await city.refresh()` or `await settled()`),
-//    and clear its readiness flags (`ready`, `loaded`, `read`, `settled`, `status`).
-// 4. Cold-start visitor gate (`me: ""`, `cityLoaded: false`, `hangHost: true`)
-//    and clean fiber disposal (`0` active projection units, `0` shown views).
-//
-// Run by `npm run verify`, or for one app: `node scripts/check-market.ts garden`.
-
 import "ses";
 import { isModel, type Model } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
@@ -27,7 +12,6 @@ lockdown({ errorTaming: "unsafe", consoleTaming: "unsafe" });
 const TEST_CITY = "did:zu:city";
 const TEST_ME = "did:zu:me";
 
-/** Verifies every source of `model` has reached its local-first ready state while host services hang. */
 function assertModelReady(appName: string, model: Model, options: { readonly allowEmptyMe?: boolean } = {}): void {
   const entries = Object.entries(model.sources);
   for (const [key, source] of entries) {
@@ -52,7 +36,6 @@ function assertModelReady(appName: string, model: Model, options: { readonly all
       if (rec.loading === true || rec.status === "loading" || rec.state === "loading") {
         throw new Error(`model source "${key}" stayed in loading state while host hung`);
       }
-      // Catch sources stuck on initial `EMPTY` (`me: ""` or `city: null` / `""`) because an async loop awaited `city.refresh()` or `settled()`.
       if (!options.allowEmptyMe && typeof rec.me === "string" && rec.me === "" && appName !== "health-desk") {
         throw new Error(`model source "${key}" left me="" instead of reading local identity (${TEST_ME}) while host hung`);
       }
@@ -73,9 +56,7 @@ const declared: Record<string, readonly TypeDecl[]> = { pol: POL_TYPES };
 for (const app of built) {
   try {
     declared[app.name] = manifestOf(app.code).types as TypeDecl[];
-  } catch {
-    // Reported below when the app itself is checked.
-  }
+  } catch {}
 }
 let table: ReturnType<typeof typeTable> | undefined;
 try {
@@ -98,7 +79,6 @@ for (const app of built) {
     const manifest = manifestOf(app.code);
     const exports = evaluateBundle(app.name, app.code, { shared: MARKET_SHARED, print: () => {} }) as AppModule;
 
-    // 1. Seeded coordinator on a dead/502 host (both offline and navigator.onLine=true while host hangs).
     const device = start(exports, { me: TEST_ME, city: TEST_CITY, roles: ["coordinator"], offline: true, hangHost: true });
     device.seed(TEST_CITY, {
       type: "city/role",
@@ -119,8 +99,6 @@ for (const app of built) {
       await device.settle();
       assertModelReady(app.name, model);
       if (app.name === "archive") {
-        // Cross-compartment Cid regression gate: `device.ctx.files.put` returns a kernel `Cid` inside `BlobRef`,
-        // while `archive` validates the record body with its own SES-bundled `isValueMap` (`RecordType.put`).
         const arc = model as Model & {
           newChannel(title: string): Promise<string>;
           addItem(
@@ -159,7 +137,6 @@ for (const app of built) {
       throw new Error(`leaked ${device.allShown().length} shown view(s) after fiber dispose`);
     }
 
-    // 2. Cold-start visitor with `cityLoaded: false` and dead host: must reach local ready state and not leak on unload.
     const cold = start(exports, { me: "", resident: false, residents: [], cityLoaded: false, offline: true, hangHost: true });
     await cold.settle();
     const coldHanded = cold.allShown().find((s) => s.view === app.name);

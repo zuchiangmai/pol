@@ -1,10 +1,3 @@
-// The recovery key a V0.2 person holds (oldKey.ts): read with or without its
-// prefix and with the spaces a printed sheet has; a wrong character is told
-// from something that is no such key; person-os's backup code is the same
-// seed. What comes out is the identity a keyring of version 1 holds, so a
-// person who never changed their key continues as the same did:zu by either
-// way in. Made-up keys only.
-
 import type { HeldRecord } from "@pol/device";
 import { Cid, DRISL, type Header, randomSecretKey, secretKeySigner, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -45,7 +38,6 @@ test("nothing typed, and what is no old key: other characters, another length, a
     OLD_KEY_PREFIX,
     "hello world",
     "p256:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169",
-    // 0, O, I and l are not base58 characters.
     `${KEY.slice(0, -1)}0`,
     KEY.slice(0, -3),
     `${KEY}22`,
@@ -61,7 +53,6 @@ test("person-os's backup code is the same seed; one wrong character in it is a c
   expect(code).toMatch(/^PC[1-9A-HJ-NP-Za-km-z]{50}$/);
   const whole = { old: { id: ID, privateKey: { type: "seed", seed: SEED } } };
   expect(parseOldKey(code)).toEqual(whole);
-  // The recovery page put V0.2's prefix before whatever was pasted: with it in front the code is read all the same.
   expect(parseOldKey(OLD_KEY_PREFIX + code)).toEqual(whole);
   expect(parseOldKey(`${code.slice(0, 26)} ${code.slice(26)}`)).toEqual(whole);
   const typo = `${code.slice(0, 20)}${code[20] === "2" ? "3" : "2"}${code.slice(21)}`;
@@ -71,18 +62,15 @@ test("person-os's backup code is the same seed; one wrong character in it is a c
 test("the recovery key of someone who never changed their key gives what their keyring of version 1 gives, and the same did:zu", async () => {
   const seed = randomSecretKey();
   const id = identityOf(`did:key:${secretKeySigner(seed).pub}`);
-  // V0.2's keyring of version 1 keeps the key whose seed is the recovery secret.
   const keyring: OldIdentity = { id, privateKey: { type: "seed", seed } };
   const parsed = parseOldKey(keyStringOf(seed));
   if (!("old" in parsed)) throw new Error(parsed.reason);
   expect(parsed.old).toEqual(keyring);
-  // The statement is signed by the key the identity began with, and the did:zu signs with K1 derived from it, either way.
   const [a, b] = [await keysOf(keyring), await keysOf(parsed.old)];
   expect(b.statement.pub).toBe(a.statement.pub);
   expect(b.zuSeed).toEqual(a.zuSeed);
   expect(await zuPubOf(parsed.old)).toBe(await zuPubOf(keyring));
   expect(await zuPubOf(parsed.old)).not.toBe(secretKeySigner(seed).pub);
-  // A device with the keyring upgraded first: its link names a DID with that key, and the recovery key takes the same one.
   const first = await continueAs(keyring);
   const header = {
     $type: "record",

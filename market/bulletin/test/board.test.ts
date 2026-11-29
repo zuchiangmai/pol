@@ -1,9 +1,3 @@
-// 布告栏's model, driven as its interface plugin drives it: its board source
-// read from the records on this device, the same reference while nothing
-// changed, and changed only by someone in office. Records are seeded right
-// after the app starts: its first reading waits for the city first, so they
-// are there when it reads them.
-
 import { checkUnit } from "@pol/app-kit";
 import { readingsAsked, start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
@@ -19,7 +13,6 @@ const NOW = Date.UTC(2026, 10, 18, 12, 0);
 test("the board is read from the records here: the city, today, the notices of those in office", async () => {
   const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], residents: ["did:zu:ada", "did:zu:bob"], now: NOW });
   const model = device.model<BulletinModel>("bulletin");
-  // Before anything is read: no city, nothing to show, and no waiting.
   expect(model.sources.board.getSnapshot()).toMatchObject({ city: null, notices: [], can: false });
 
   device.seed("did:zu:ada", {
@@ -46,22 +39,18 @@ test("the board is read from the records here: the city, today, the notices of t
   expect(board.city).toEqual({ id: "did:zu:city", name: "本城" });
   expect(board.can).toBe(true);
   expect(board.residents).toBe(2);
-  // A notice with a title reads as V0.2's board shows it: the title on a line above the text. The one signed by no one in office is not there.
   expect(board.notices.map((n) => n.body.text)).toEqual(["周五停水\n上午九点到十二点。"]);
   expect(board.today).toMatchObject({ joined: 1, posted: 1, events: [] });
-  // Of what the city keeps from V0.2, the board asks for the notices and today's events: no recording, no item, no card.
   expect(readingsAsked(device, "did:zu:city")).toEqual(["ev/*", "notice/post"]);
 });
 
 test("reading again reads this device alone, and a board that did not change is the same board; a part that did not change is the same part", async () => {
   const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
-  // The first open asked the host for the city's chain once; from here on updates flow through ctx.projections and ctx.city.source.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
   const model = device.model<BulletinModel>("bulletin");
   await device.settle();
   const first = model.sources.board.getSnapshot();
 
-  // The records changed (what waited was delivered): folded again, and nothing on the board changed.
   device.online(true);
   await device.settle();
   expect(model.sources.board.getSnapshot()).toBe(first);
@@ -121,7 +110,6 @@ test("today's events come with their own zone, for the page to write their times
   const model = device.model<BulletinModel>("bulletin");
   await device.settle();
   const events = [...model.sources.board.getSnapshot().today.events].sort((a, b) => (a.id < b.id ? -1 : 1));
-  // An event written with no zone hands an empty one: the page draws it in the viewer's.
   expect(events).toEqual([
     { id: "did:zu:ada~talk", start: start1, title: "夜谈", tz: "Asia/Bangkok" },
     { id: "did:zu:ada~walk", start: start1, title: "散步", tz: "" },
@@ -131,7 +119,6 @@ test("today's events come with their own zone, for the page to write their times
 test("the viewer's day follows their zone, and a notice's text is what V0.2's board shows", () => {
   const noonUtc = Date.UTC(2026, 10, 18, 12, 0);
   expect(dayOf(noonUtc, 0)).toEqual([Date.UTC(2026, 10, 18), Date.UTC(2026, 10, 19)]);
-  // 20:00 in a zone eight hours ahead is still the 18th there; 02:00 the next day is the 19th.
   expect(dayOf(noonUtc, 480)).toEqual([Date.UTC(2026, 10, 17, 16), Date.UTC(2026, 10, 18, 16)]);
   expect(dayOf(Date.UTC(2026, 10, 18, 18), 480)[0]).toBe(Date.UTC(2026, 10, 18, 16));
   expect(textOf({ text: "只有正文" })).toBe("只有正文");

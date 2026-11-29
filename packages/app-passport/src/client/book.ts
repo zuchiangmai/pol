@@ -3,12 +3,9 @@ const BEND = 46;
 const LIFT = 12;
 const RIFFLE = 640;
 
-export interface BookOptions {
-  /** Two pages lie open side by side; a leaf's back is a page too. */
+interface BookOptions {
   readonly wide: boolean;
-  /** Told where the booklet is turning to, at the start of a turn and when it rests. */
   onTurn(turned: number): void;
-  /** The closed cover was pressed, or Enter pressed on it: the booklet opens where its ribbon lies. */
   onOpen(): void;
 }
 

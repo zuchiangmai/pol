@@ -1,6 +1,3 @@
-// Shared model contract between `@pol-market/echo`'s object layer (`src/`)
-// and its React interface plugin (`src/client/`). Types and constants only.
-
 import type { Source } from "@pol/app-kit/source";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 

@@ -1,11 +1,3 @@
-// The upgrade on a person's device, end to end and local first (zumind 0143):
-// with the city's host not running, a person on V0.2's roster continues as
-// themselves: the did:zu is worked out on the device, the two-way link and
-// their converted records are signed and kept there. When the host comes up
-// with the upgrade row on, the records reach it by themselves; the person
-// joins and the city admits them from the roster. Running it again writes
-// nothing. A second device with the same old key takes the same DID.
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -61,7 +53,6 @@ test("a person continues offline; their records reach the city later and the cit
   writeFileSync(join(dir, "roster.json"), JSON.stringify(old.roster));
   mkdirSync(join(dir, "data"), { recursive: true });
 
-  // The directory alone: the dev profile with every host row off.
   apps.push(
     await boot(profiles.dev, [
       {
@@ -74,7 +65,6 @@ test("a person continues offline; their records reach the city later and the cit
       },
     ]),
   );
-  // The city's keys, made as the cities row makes them, so the device knows the city before its host runs.
   const citySecret = randomSecretKey();
   const cityRotation = randomRotationSecret("p256");
   const { did: city, op } = await createGenesis({
@@ -103,7 +93,6 @@ test("a person continues offline; their records reach the city later and the cit
         { op: "config", id: "link", config: { origin, deadlineMs: 300, downAfterMs: 300, retryBaseMs: 50, retryMaxMs: 200 } },
         { op: "config", id: "store", config: { directory, dev: true, keep: "memory", name } },
         { op: "config", id: "city", config: { city, label: "本城" } },
-        // The row comes with the device bundle, granted WRITES; the test names the V0.2 city itself.
         ...(v02City === undefined ? [] : [{ op: "config" as const, id: "upgrade", config: { v02City } }]),
       ],
     };
@@ -114,32 +103,26 @@ test("a person continues offline; their records reach the city later and the cit
     return app;
   };
 
-  // On the device, with no host: V0.2's keyring of version 1 keeps the recovery secret.
   const phone = await device("phone");
   const { resident } = old.people;
   const oldIdentity: OldIdentity = { id: resident.id, privateKey: { type: "seed", seed: resident.seed } };
   const continued = await continueAs(oldIdentity);
   expect(continued.genesis).toBeDefined();
-  // For now the shell gives the genesis to the directory before any record goes out (README.md "没做的").
   await submitOperation(directory, continued.did, continued.genesis as never);
   phone.ctx.get("keys")?.load({ did: continued.did, signer: secretKeySigner(continued.secret) });
   const upgrade = phone.ctx.get("upgrade") as UpgradeService;
   expect(await upgrade.link(oldIdentity, city)).toBe(true);
   const lines = [...old.tags].flatMap(([tag, list]) => list.map((raw) => ({ tag, raw })));
   const first = await upgrade.carryOver(resident.id, city, lines);
-  // The link they added, their name and their link-only event; their join waits for the event's host. Their uploaded
-  // site waits for the city to say whether V0.2's operator had prepared a garden for them (prepared.ts).
   expect(first.written).toBe(3);
   expect(first.plan.waiting.map((w) => w.type)).toEqual(["ev/join"]);
   const store = phone.ctx.get("store") as RecordClient;
   const mine = await store.query({ by: continued.did });
   expect(mine.map((r) => r.header.type).sort()).toEqual([FROM_TYPE, "arc/item", "ev/event", "garden/name"].sort());
   expect(mine.every((r) => r.pending)).toBe(true);
-  // Again: nothing new.
   expect(await upgrade.link(oldIdentity, city)).toBe(false);
   expect((await upgrade.carryOver(resident.id, city, lines)).written).toBe(0);
 
-  // The host comes up, with the upgrade on; the device's records reach it by themselves.
   const host = await boot(profiles.dev, [
     {
       source: "test",
@@ -168,28 +151,21 @@ test("a person continues offline; their records reach the city later and the cit
         ?.select({})
         .map((r) => r.header.type) ?? []
     ).sort();
-  // Their name is refused while they are not admitted yet: the city's reading holds it for them (garden host.ts). The
-  // host answers while it imports, so a name that arrives before the reading is signed is free, and is theirs.
   await vi.waitFor(() => expect(theirs().filter((type) => type !== "garden/name")).toEqual([FROM_TYPE, "arc/item", "ev/event"].sort()), {
     timeout: 20_000,
     interval: 100,
   });
 
-  // What the host keeps for them is what this browser had: carrying it over again writes nothing.
   await vi.waitFor(async () => expect((await fetch(`${origin}/.well-known/pol-upgrade/report`)).status).toBe(200), {
     timeout: 20_000,
     interval: 100,
   });
   const fromHost = await upgrade.fromHost(resident.id);
   expect(fromHost.length).toBeGreaterThan(0);
-  // Read only now: the name can still land while the import runs, and the report is there once the reading is signed.
   const nameEarly = theirs().includes("garden/name");
-  // New now: their site, the city saying there was no prepared garden for them; and their name, when the host turned it
-  // down before the city knew them, which it takes now (garden host.ts).
   expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(nameEarly ? 1 : 2);
   await vi.waitFor(() => expect(theirs()).toContain("site/index"), { timeout: 20_000, interval: 100 });
 
-  // They join, as the passport does; the city admits them from the roster.
   await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
     name: "passport",
     inject: ["store"],
@@ -207,12 +183,9 @@ test("a person continues offline; their records reach the city later and the cit
   const cities = host.ctx.get("cities") as CitiesService;
   await vi.waitFor(() => expect(cities.state(city).residents.has(continued.did)).toBe(true), { timeout: 20_000, interval: 100 });
 
-  // The city says who continues the old identity, for apps, which cannot check the old key's statement themselves.
   const vouched = host.ctx.get("records")?.storage.existing(city)?.atPath(LINK_TYPE, oldIdentity.id) ?? [];
   expect(vouched.map((r) => r.header.by)).toEqual([city]);
 
-  // A second device with the same old key finds the link and takes the same DID. Its upgrade row is the
-  // bundle's, with no V0.2 city: it reads which one from the roster the city signed.
   const laptop = await device("laptop", undefined);
   await vi.waitFor(async () => expect(await (laptop.ctx.get("upgrade") as UpgradeService).v02CityOf(city)).toBe(old.city), {
     timeout: 20_000,

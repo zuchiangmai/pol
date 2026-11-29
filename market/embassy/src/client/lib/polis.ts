@@ -1,9 +1,3 @@
-// The few rules of a city the page reads off the city the model hands it
-// (model.ts EmbassyCity), by specs/city.md: n / 2 + 1 votes of the n
-// coordinators in office pass a proposal, a proposal closes 14 days after it
-// opened, and an invitation admits one person and stays until it is used or
-// withdrawn. The model folds the chain; these only read what it worked out.
-
 import type { EmbassyCity, EmbassyInvite, EmbassyMotion } from "../../model.ts";
 
 /** What a named visa that never ends lasts until: V0.2's "never expires". */

@@ -1,7 +1,3 @@
-// PUT /.well-known/zu-blob/<cid>: giving a host a file (specs/blob.md, "Uploading").
-// The request carries no authentication; the record that refers to the file
-// says whose it is, and the CID fixes the bytes.
-
 import { Cid, RAW } from "@pol/zu";
 import { putBlob } from "./blobs.ts";
 import { CORS, type Endpoint, type HandlerOptions, problem } from "./respond.ts";
@@ -25,8 +21,6 @@ export const upload: Endpoint<Pick<HandlerOptions, "storage" | "keys" | "maxBlob
     const length = req.headers.get("content-length");
     const declared = length !== null && /^[0-9]{1,15}$/.test(length) ? Number(length) : undefined;
     switch (await putBlob(opts, cid, req.body, declared)) {
-      // HTTP's own words for PUT (RFC 9110, section 9.3.4): 201 when the blob is
-      // new, 204 when it was held already and nothing changed.
       case "stored":
         return new Response(null, { status: 201, headers: CORS });
       case "held":

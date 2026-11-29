@@ -1,11 +1,3 @@
-// 策展's page drawn as its registration draws it (src/client/index.ts), with
-// the face held in memory: the model's source a cell over the events given,
-// the names and the minute plain values, every action written down in
-// `asked` as it reaches the model, and what the page asks of the browser
-// answered here. What other apps put into 策展's places is drawn as a mark
-// naming the place and what 策展 gives it there. A test gives only what it
-// looks at.
-
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { shortName } from "@pol/ui";
@@ -82,7 +74,6 @@ export const renderSlot = ((name: string, owner?: object): ReactNode =>
 const written = (x: unknown): unknown =>
   Array.isArray(x) ? x.map(written) : x !== null && typeof x === "object" && "title" in x && "id" in x ? (x as CurateEvent).title : x;
 
-/** What the page gives each place and the fills get, made from a setting. */
 function parts(s: Setting) {
   const snap = cell<CurateSnap>(snapOf(s));
   const asked: [string, ...unknown[]][] = [];

@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 大使馆's page draws each screen as kept in screens/, under the made-up city
-// in screens/data.ts given as sources: a change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose. The sheets are the
-// parts library's Sheet (its frame, its title): of them, the words and the
-// buttons are held to what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -79,7 +73,6 @@ for (const [name, drawn] of Object.entries(SCREENS)) {
   });
 }
 
-/** The text of a kept sheet: its words and buttons, in order. */
 const keptText = (name: string): string => {
   const box = document.createElement("div");
   box.innerHTML = keptHtml(name);

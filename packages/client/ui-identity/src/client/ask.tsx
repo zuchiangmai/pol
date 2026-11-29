@@ -16,7 +16,7 @@ export interface AskFace {
   readonly words: Words;
 }
 
-export type AskProps = EntryProps<"shell.overlay", AskFace, never, "pol-identity">;
+type AskProps = EntryProps<"shell.overlay", AskFace, never, "pol-identity">;
 
 export function AskIdentity({ useAsking, make, login, close, words, t }: AskProps): ReactNode {
   const open = useAsking((asking) => asking);

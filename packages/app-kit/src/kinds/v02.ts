@@ -1,59 +1,3 @@
-// What the city keeps from V0.2 in its authors' place, read as the records
-// its authors would sign (packages/upgrade README.md; the host signs them):
-//
-//   <class>/<kind>, the record's own type
-//              the city's reading of one V0.2 record (zumind 0165): a record
-//              of the type the author's would have (ev/event for an event),
-//              so a reader asks for the types it reads and gets the readings
-//              of those with them. By the city, to the city; key: opaque
-//              (never read). Body: exactly the body the author's device
-//              would sign, whose `v02` also says where it came from:
-//              { id, at, cut?, by, key, from, listed? }: the V0.2 record's id
-//              and time, the author's V0.2 identity id (64 hex), the key the
-//              author's record has, the V0.2 record ids it came from, and,
-//              for ev/event only, whether V0.2 listed the event on the city's
-//              public calendar. That `by` is what makes a record of the
-//              city's a reading (isReading): no record an author signs has
-//              it, and a record of the city's own, such as an event it took
-//              in from another platform, has none.
-//   v02/link   by the city, to the city; key: a V0.2 identity id; body
-//              { id, did }: the city has checked that this DID continues
-//              the old identity (the person's own v02/from, whose statement
-//              by the old key only the host can verify).
-//
-// An entry reads as an item of its kind (Item<T>), by the author's stand-in
-// `did:v02:<id>` (people inside the body are written the same way), marked
-// `archived`. It counts only when the city signed it. It goes away once its
-// author signs the record again: a real record of the same type whose
-// body's v02.id is the entry's, signed by the DID the city's v02/link names
-// for the author (for site/card: any card of theirs at the same key). A ref to an entry that went away leads to the record that took its
-// place (`here`); a stand-in leads to the DID it continues as (`links`).
-//
-// An event V0.2 took in from another platform has one more way to go away:
-// the city takes the same event in itself (packages/host sola-intake.ts
-// signs it as the city). The city kept the entry and has now signed the
-// event again, so the city's own record is the event from then on, listed or
-// not like any record of the city's. V0.2's intake key will never sign
-// again, and whoever took the event in by hand in V0.2 and signs that again
-// gives way with it: two records of one event are one event.
-//
-// The app compartment cannot check the old key's statement inside a person's
-// v02/from (V0.2's own signature rules, packages/upgrade), and a link taken
-// by its shape could be claimed by anyone first. So only the city's word
-// counts here: the host verifies each v02/from and signs a v02/link for the
-// one that holds (the earliest, when two verify).
-//
-// A device fetches records by type, so a reader gets the readings of the
-// types it reads and no others (readV02's `read`): the calendar asks for
-// ev/*, a name for site/card, and neither fetches the recordings'
-// transcripts. A reading is no record of the city's own: Kind.list gives it
-// like any record, and `with` puts it in its author's place, so an app that
-// takes what it lists through `with` shows the city as V0.2 did.
-//
-// The reading itself is pure (v02ArchiveOf): readV02 queries the store for
-// it, and the shared events method (pub/events.ts) runs it on the records a
-// city's public data holds, so both read the archive the same way.
-
 import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { AppServices } from "../context.ts";
@@ -63,21 +7,14 @@ import { type SourceName, sameSource } from "./source.ts";
 export const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
-/** The record types other records point at by ref, whose refs `here` follows. */
 const REFERRED = ["ev/event", "arc/item", "tape/take", "live/say", "arc/deck"] as const;
-/** The type whose entries the city itself can sign again: an event taken in from another platform. */
 const EVENT = "ev/event";
-/** Types whose entry gives way to any record its author signs at the same key, whether or not it says v02.id. */
 const WHOLE_PATH = new Set(["site/card"]);
-/** Types whose key is the ref of the record they speak of (kinds/events.ts). */
 const KEYED_BY_REF = new Set(["ev/join", "ev/review", "ev/hosts", "ev/edit", "ev/trash", "live/lean", "live/hide", "live/answer"]);
-/** Fields of a body that hold a ref, or a list of refs. */
 const REF_FIELDS = new Set(["event", "item", "take", "deck"]);
 const REF_LISTS = new Set(["from"]);
 
-/** The class of a type: `ev` for `ev/event` and for `ev/*`. */
 const classOf = (type: string): string => type.slice(0, Math.max(0, type.indexOf("/")));
-/** Whether a list of types, and of classes written whole (`ev/*`), names a type. */
 const names = (list: readonly string[], type: string): boolean => list.includes(type) || list.includes(`${classOf(type)}/*`);
 
 /** The stand-in a V0.2 identity is written as until its person signs with a DID of their own. */
@@ -189,7 +126,6 @@ export function v02IdOf(body: unknown): string | undefined {
   return isMap(v02) && typeof v02.id === "string" && v02.id !== "" ? v02.id : undefined;
 }
 
-/** Field names listed in `body.v02.cut` when `upgrade` omitted cross-author refs whose targets had not upgraded yet. */
 function cutFieldsOf(body: unknown): ReadonlySet<string> | undefined {
   const v02 = isMap(body) ? body.v02 : undefined;
   const cut = isMap(v02) ? v02.cut : undefined;
@@ -242,17 +178,14 @@ export interface V02Archive {
   readonly dropped: number;
 }
 
-/** Where an event's body says it was taken in from. */
 const srcOf = (body: unknown): SourceName | undefined => (isMap(body) && isMap(body.src) ? (body.src as SourceName) : undefined);
 const named = (src: SourceName): string => `${src.from}\n${src.id}`;
 
-/** What stands in the entries' place, by V0.2 id; and the records that gave way with an entry, with what stands instead. */
 interface Stands {
   readonly at: Map<string, string>;
   readonly gone: Map<string, string>;
 }
 
-/** Points the refs inside an entry at where their records are now. */
 function moveRefs(type: string, key: string, body: Record<string, unknown>, here: (ref: string) => string) {
   const out: Record<string, unknown> = { ...body };
   for (const [field, value] of Object.entries(body)) {
@@ -262,7 +195,6 @@ function moveRefs(type: string, key: string, body: Record<string, unknown>, here
   return { key: KEYED_BY_REF.has(type) ? here(key) : key, body: out };
 }
 
-/** An item with the refs it holds, and its key when that is a ref, pointed at where their records are now. */
 function follows<T>(type: string, item: Item<T>, here: (ref: string) => string): Item<T> {
   if (!isMap(item.body)) return item;
   const at = moveRefs(type, item.key, item.body, here);
@@ -358,8 +290,6 @@ export function v02ArchiveOf(
     byType.set(e.type, [...(byType.get(e.type) ?? []), e]);
   }
 
-  // The entries whose authors signed them again, by type: the real record's DID, by V0.2 id.
-  // A card is the person's whatever they wrote on it: any card of their own at the same key takes the old one's place.
   const again = (type: string, all: readonly RealRecord[]): Stands => {
     const real = all.filter((r) => !isReading(r, city));
     const at = new Map<string, string>();
@@ -372,7 +302,6 @@ export function v02ArchiveOf(
       if (id !== undefined && wanted.get(id) === r.by) at.set(id, `${r.by}~${r.key}`);
     }
     if (type !== EVENT) return { at, gone };
-    // The city's own records of events from elsewhere, by the platform and the id there.
     const own = new Map<string, { by: string; key: string; src: SourceName }[]>();
     for (const r of real) {
       const src = r.by === city ? srcOf(r.body) : undefined;
@@ -448,7 +377,6 @@ export function v02ArchiveOf(
     was: (ref) => [...(led.get(ref) ?? [])],
     of,
     with<T>(kind: RecordType<T>, given: readonly Item<T>[]): Item<T>[] {
-      // What an app listed holds the readings too, as records of the city's: they are put in their authors' place.
       const real = given.filter((r) => r.archived !== true && !isReading(r, city));
       const stands = again(kind.type, real);
       const entries = of(kind);
@@ -462,8 +390,6 @@ export function v02ArchiveOf(
         return id === undefined || !stands.at.has(id);
       });
       const left = stands.gone.size === 0 ? real : real.filter((r) => !stands.gone.has(`${r.by}~${r.key}`));
-      // A record someone signed about an entry follows it to where it is now; if upgrade omitted a cross-author ref
-      // (`v02.cut`) because that target's author had not upgraded yet, inherit the city reading's followed ref.
       const shown = left.map((r): Item<T> => {
         const next = moved.size === 0 ? r : follows(kind.type, r, here);
         const id = v02IdOf(next.body);

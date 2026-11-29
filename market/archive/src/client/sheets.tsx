@@ -1,12 +1,3 @@
-/* 档案馆的六张纸（V0.2 拼 HTML 的 os.sheet，这里是部件库的 Sheet，开和关是 ArchivePage 的状态）：
-   - 新建专题：一个名字；协调者多一个「仅协调者可添加」。
-   - 添加到…（一件或几件素材）：add-to.tsx。
-   - 收入专题（一场活动、一个专题，只收进仅协调者可添加的专题）：能放的去处一行一个，已添加的再点就拿出来。
-   - 删除此素材？：删除，或者只隐藏。
-   - 纪要：选的字和链接交给设计助手整理成一份纪要（城没开设计助手的写一句），或者自己写，放回这个频道。
-   - 海报：选几件素材，排一张竖版海报（画在 canvas 上），「重新排版」交给设计助手，PNG 存下来，或者存成一件图片素材放回这个频道。
-   纸上的字和按钮照 V0.2 的；用了不公开的素材，不交给设计助手，做出来的也不公开。 */
-
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -62,7 +53,6 @@ export function Sheets({ open, ...common }: Common & { readonly open: SheetAsk |
   }
 }
 
-/* ---------- 新建专题 ---------- */
 function NewChannel({ w, face, close, go, t }: Common): ReactNode {
   const [title, setTitle] = useState("");
   const [set, setSet] = useState(false);
@@ -124,7 +114,6 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
   );
 }
 
-/* ---------- 收入专题 ---------- */
 function Connect({ w, names, face, close, toast, t, target }: Common & { readonly target: string }): ReactNode {
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
@@ -192,7 +181,6 @@ function Connect({ w, names, face, close, toast, t, target }: Common & { readonl
   );
 }
 
-/* ---------- 删除之前问一句 ---------- */
 function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; readonly after?: () => void }): ReactNode {
   const [err, setErr] = useState("");
   const b = w.blocks.get(id);
@@ -252,15 +240,12 @@ function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; 
   );
 }
 
-/* 交给设计助手的活动时间：按我的语言写，时区是活动的 */
 const whenOf = (e: ArcEvent): string =>
   fmt.dateTime(e.start, { month: "long", day: "numeric", weekday: "short", ...clockOpts(), ...(zoneOk(e.tz) ? { timeZone: e.tz } : {}) });
 
-/** The status at the top of the two design sheets: what the design assistant is doing. */
 type Status = { readonly text: string; readonly cls: string };
 const IDLE: Status = { text: "", cls: "mp-st" };
 
-/* ---------- 做成纪要：选的字和链接，交给设计助手整理成一份纪要，或者自己写，放回这个频道 ---------- */
 function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly chan: string; readonly ids: readonly string[] }): ReactNode {
   const c = w.chans.get(chan);
   const picked = useMemo(() => ids.map((id) => w.blocks.get(id)).filter((b): b is Block => !!b), [ids, w]);
@@ -287,7 +272,6 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
         .map((b, i) => {
           const id = `m${i + 1}`;
           if (b.kind === "link") return { id, kind: "link", url: b.url, title: b.title };
-          /* 图、文件、录音不交 */
           return b.kind === "image" || b.kind === "file" || b.kind === "audio"
             ? null
             : { id, kind: "text", name: b.title, text: b.body.slice(0, 60000) };
@@ -394,9 +378,6 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
   );
 }
 
-/* ---------- 做成海报 ---------- */
-/* pol: the design assistant here takes words only (services.ts: no pictures to look at), so a poster's pictures go
-   to it as their names and sizes, as V0.2 sent them to a city whose assistant could not see */
 function PosterSheet({
   w,
   names,
@@ -409,7 +390,6 @@ function PosterSheet({
   const c = w.chans.get(chan);
   const city = (c?.city && w.cities.get(c.city)) || null;
   const picked = useMemo(() => ids.map((id) => w.blocks.get(id)).filter((b): b is Block => !!b), [ids, w]);
-  /* 用了不公开的素材：不交给设计助手，做出来的也不公开 */
   const priv = picked.some((b) => b.private);
   const design = designOf(w, chan, t);
   const on = design.on && !priv;
@@ -420,9 +400,7 @@ function PosterSheet({
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [putting, setPutting] = useState(false);
-  /* The fields are typed in freely; what the design assistant sends back is put into them afresh */
   const [rev, setRev] = useState(0);
-  /* pol's: the pictures picked are shown by their CIDs; their addresses are had first and let go with the sheet */
   const [shown, setShown] = useState<ReadonlyMap<string, Shown>>(new Map());
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
@@ -448,7 +426,6 @@ function PosterSheet({
   }, [face]);
   const srcOf = (id: string): string => shown.get(id)?.url || "";
   const canvas = useRef<HTMLCanvasElement | null>(null);
-  /* 改一个字就重画；上一次还没画完就等它画完再画一次 */
   const drawing = useRef<{ busy: boolean; again: boolean; p: Poster; src: string }>({ busy: false, again: false, p, src: "" });
   drawing.current.p = p;
   drawing.current.src = srcOf(p.photo);
@@ -529,7 +506,6 @@ function PosterSheet({
           fallback: was,
         }),
       );
-      /* The fields show what came back */
       setRev((n) => n + 1);
       setSt({ text: t("排版完成"), cls: "mp-st ok" });
     } catch (x) {

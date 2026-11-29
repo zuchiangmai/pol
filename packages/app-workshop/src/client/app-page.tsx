@@ -1,10 +1,3 @@
-// An app's page in the workshop: its icon, name and summary with the buttons
-// at the end (安装; or 打开, 停用 / 启用 and 卸载 once installed), where an app
-// with no tile on the desktop opens (zumind 0187), one line of facts, 权限 and
-// 明细 (perm.tsx), the card to agree to a newer version that asks for more
-// (rows.tsx), the versions when there is more than one, and who published a
-// resident's app. 安装 installs at once, with no card to agree on first (0150).
-//
 // The words of `t`: pol-workshop.
 
 import type { Listing } from "@pol/contract/market";
@@ -24,8 +17,6 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
   const coordinator = useMarket((m) => m.coordinator);
   const error = useMarket((m) => m.error);
   const shown = useCities((c) => c.shown);
-  // A closed city (zumind 0184) is not managed any more: no way to 大使馆's switches. Installing, opening, turning off
-  // and removing the app stay: they change this device and the person's own sealed record (me/box), nothing of the city's.
   const closed = useClosed(useCity, shown);
   const missing = useMissing(useMarket, useDevice)(l);
   const byDefault = useByDefault(useMarket, useCities);
@@ -34,8 +25,6 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
   const versions = listings.filter((x) => x.id === l.id);
   return (
     <div className="ws-app">
-      {/* Back to the list the page was opened from, the list or 已装, as it was left. At the desktop's width the list
-          is beside the page, and this is not drawn (workshop.css). */}
       <Crumb to={tKiln("工坊")} onClick={() => back(["", "installed"])} />
       <div className="hero">
         <AppIcon app={l} size="xl" />
@@ -44,7 +33,6 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
           <div className="tagline">{summaryOf(say, l)}</div>
         </div>
         <div className="acts">
-          {/* Whether the city installs it for everyone, or has taken it down, a coordinator turns in 大使馆's 本城的应用. */}
           {coordinator && !closed ? (
             <a className="btn ghost more" href={`/embassy/${shown}/apps`}>
               {t("在大使馆管理")}
@@ -60,7 +48,6 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
               {tKiln("卸载")}
             </button>
           ) : null}
-          {/* An installed app's main button opens it (the layout follows the link without loading the page again). */}
           {installed ? (
             <a className="btn accent lg" href={`/app/${l.id}`}>
               {tKiln("打开", { $ctx: "按钮：打开这个应用" })}
@@ -78,7 +65,6 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
       <Err text={error} />
       <Facts l={l} installedHow={installed ? (byDefault(installed) ? t("本城默认") : t("自行安装")) : undefined} {...parts} />
       <Permissions l={l} {...parts} />
-      {/* 历史版本 only when there is more than one: a single version is the 版本 above. */}
       {versions.length > 1 ? (
         <section>
           <h5>{tKiln("历史版本")}</h5>
@@ -98,11 +84,6 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
   );
 }
 
-/**
- * Where an app with no tile on the desktop opens (zumind 0187): in the page of the app it fills a place in, when the
- * listing names it (`fills`) and that app is listed here; else from another app's page. An app the city shows on the
- * desktop after all (app/desk) has its tile, and this says nothing.
- */
 function DeskLine({ l, useMarket, say, t }: Parts & { readonly l: Listing }): ReactNode {
   const onDesk = useMarket((m) => m.desk.has(l.id));
   const listings = useMarket((m) => m.listings);
@@ -120,7 +101,6 @@ function DeskLine({ l, useMarket, say, t }: Parts & { readonly l: Listing }): Re
   );
 }
 
-/** The line of facts: 类别, 来源, 版本, how it was installed (installed only), and the city's services (when it uses any). */
 function Facts({
   l,
   installedHow,
@@ -165,7 +145,6 @@ function Fact({ k, v, tone }: { readonly k: string; readonly v: string; readonly
   );
 }
 
-/** Who published a resident's app, by the name on their card; an app that came with pol has no person behind it. */
 function Author({ l, useMarket, useCities, say }: Parts & { readonly l: Listing }): ReactNode {
   const name = useMarket((m) => m.names.get(l.publisher) ?? "");
   const shown = useCities((c) => c.shown);

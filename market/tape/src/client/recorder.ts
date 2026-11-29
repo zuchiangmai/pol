@@ -1,24 +1,3 @@
-// 录制's recorder: the part of V0.2's recorder that works the page, in the
-// interface plugin (dsh's interface adapter; zumind 0160), handed to the page
-// as sources (`rec`, `clock`, `online`) and a few actions.
-//
-// - The recording is cut every five minutes into a file that plays on its own; each one is handed to the model
-//   (part), which keeps the bytes on this device at once and records the part with the file's blob reference; the
-//   file goes to the city's host after the record. The meter draws the level and keeps one loudness a second for
-//   the file.
-// - Transcription: where the city runs speech-to-text (sttOn), each part, once kept, is handed to it (transcribe)
-//   and the recorder asks again every few seconds until it is done (heard), which records the part's sentences.
-//   While the host does not hold the file yet (it goes after the record) the recorder waits and hands it again,
-//   longer each time (STT_WAIT); a failure that needs someone to act stops it, saying why, and the person presses
-//   重试.
-// - 标重点 records a moment (mark); a photo is made small and kept, and put into the archive with the event
-//   (photo). Stopping ends the take and puts it into the archive (end).
-// - The recorder works while the page is looked at, as V0.2's did while its page was open: once nobody watches
-//   `rec`, a take still running is ended and kept, so nothing is lost, and what was being asked of the
-//   speech-to-text service is no longer asked.
-// - While a take runs the page is not reloaded into a new release (a reload would stop the recorder and lose the
-//   last part: @pol/ui/fresh's hold), and the screen is kept on where the browser lets it.
-
 import { cell, type Source } from "@pol/app-kit";
 import { hold } from "@pol/ui/fresh";
 import type { TapeDesk, TapeEvent, TapeModel, TapeSeg } from "../model.ts";
@@ -26,17 +5,14 @@ import { sttOn } from "./lib/ev.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { clock as lengthOf, PART_MS, STT_WAIT } from "./lib/tape.ts";
 
-/** How often the recorder asks how far a part's transcription has come (the city's service says every few seconds). */
 const ASK_MS = 3000;
-/** How often the page's clock moves: every second while a take runs, every minute otherwise. */
 const TICK_REC = 1000;
 const TICK_IDLE = 60_000;
 
 /** A translate function, as the plugin binds 录制's words. */
 export type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
 
-/** Where transcription stands: "" off, "on", "retry" waiting to hand a part again, "failed" stopped (`why` says why). */
-export type Stt = "" | "on" | "retry" | "failed";
+type Stt = "" | "on" | "retry" | "failed";
 
 /** A take under way, as the page draws it. */
 export interface Rec {
@@ -58,43 +34,30 @@ export interface Rec {
   readonly photos: readonly string[];
 }
 
-export interface Recorder {
-  /** The take under way; null when none is. Watching it is the page being looked at. */
+interface Recorder {
   readonly rec: Source<Rec | null>;
-  /** The time, moving every second while a take runs and every minute otherwise. */
   readonly clock: Source<number>;
-  /** Whether the browser says it is online. */
   readonly online: Source<boolean>;
-  /** Starts a take of `e` with the microphone; rejects, in the person's words, when it cannot. */
   start(e: TapeEvent): Promise<void>;
-  /** Stops the take under way, ends it and puts it into the archive. */
   stop(): Promise<void>;
-  /** Marks this moment of the take under way. */
   mark(): Promise<void>;
-  /** Keeps a photo taken during the take under way. */
   photo(file: File): Promise<void>;
-  /** Hands again the parts whose transcription stopped. */
   retry(): void;
-  /** Ends a take under way and lets go of everything. */
   dispose(): void;
 }
 
-/** What the recorder records through: the model's actions (said in the person's words) and its desk. */
-export interface RecorderDeps {
+interface RecorderDeps {
   readonly model: Pick<TapeModel, "begin" | "part" | "mark" | "transcribe" | "heard" | "photo" | "end">;
   readonly desk: Source<TapeDesk>;
-  /** Says a line at the foot of the page. */
   readonly say: (text: string, bad?: boolean) => void;
   readonly t: Say;
 }
 
-/** While the page is looked at: what its takes ask after stops when it goes. */
 interface Session {
   gone: boolean;
   readonly timers: Set<ReturnType<typeof setTimeout>>;
 }
 
-/** The take under way, as the recorder holds it. */
 interface Running {
   readonly e: TapeEvent;
   readonly take: string;
@@ -120,7 +83,6 @@ interface Running {
   segLv?: number[];
 }
 
-/** An error's message; `fallback` when it has none. */
 const messageOf = (x: unknown, fallback: string): string =>
   x !== null && typeof x === "object" && typeof (x as { message?: unknown }).message === "string" && (x as { message: string }).message
     ? (x as { message: string }).message
@@ -132,7 +94,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
   let session: Session = { gone: true, timers: new Set() };
   let watchers = 0;
 
-  // ---------- the page's clock ----------
   const time = cell(Date.now());
   let clockWatchers = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
@@ -170,7 +131,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
     s.timers.add(id);
   };
 
-  /* ---------- 正在录的这一段 ---------- */
   async function start(e: TapeEvent): Promise<void> {
     if (running) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error(t("此浏览器不支持录音"));
@@ -190,7 +150,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
       stream,
       mime,
       session,
-      // While recording, a new release does not reload the page: a reload would stop the recorder and lose the last part.
       held: hold(),
       failed: new Set(),
       n: 0,
@@ -207,18 +166,14 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
       r.lock = await (
         navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }
       ).wakeLock?.request("screen");
-    } catch {
-      /* 屏幕常亮要不到也照录 */
-    }
+    } catch {}
     meter(r);
     segment(r);
     arm();
     publish();
-    // The page went while the microphone was being asked for: the take is ended and kept at once.
     if (r.session.gone) await stop();
   }
 
-  /* 一段文件：五分钟到了就停下这一个、马上接着录下一个，每一段都是完整能播的文件 */
   function segment(r: Running): void {
     if (running !== r || r.closing) return;
     const mr = new MediaRecorder(r.stream, { ...(r.mime ? { mimeType: r.mime } : {}), audioBitsPerSecond: 64000 });
@@ -245,7 +200,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
     try {
       const blob = new Blob(chunks, { type: r.mime || chunks[0]?.type || "" });
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      /* 这一段先存进本机、签进记录；记录送到城以后文件跟着送 */
       await model.part(r.take, { n, t0, dur, mime: blob.type, lv }, bytes);
       if (sttOn(desk.getSnapshot(), r.e)) void listen(r, n);
     } catch (x) {
@@ -253,7 +207,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
     }
   }
 
-  /* 音量：画电平，也每秒记一个 0–9 存进这一段（档案馆里画波形） */
   function meter(r: Running): void {
     const AC = globalThis.AudioContext ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
@@ -279,9 +232,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
     }, 200);
   }
 
-  /* 转写：存好的一段交给城的转写服务，隔几秒问一次，转好了由应用写进这段录音的转写稿（一个文件，录音的记录里写它的 CID），字幕显示最后几句。
-     主机还没有这段文件（gone：文件在记录之后才送）、没联网、服务忙的：过一会儿再交，越等越久；连着 STT_WAIT 那么多回都不行、
-     或者要人去管的：停下，写明原因和「重试」 */
   async function listen(r: Running, n: number, tries = 0): Promise<void> {
     let job: string;
     try {
@@ -314,7 +264,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
       publish();
     }
   }
-  /* 等一等能好的（gone、offline、busy、timeout）：过一会儿再试；别的停下 */
   function trouble(r: Running, n: number, x: unknown, tries: number, again: () => void): void {
     if (r.session.gone) return;
     const said = (x ?? {}) as { word?: unknown; step?: unknown };
@@ -351,7 +300,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
       mr.addEventListener("stop", () => ok(), { once: true });
       mr.stop();
     });
-    /* 最后一段在 onstop 里交给应用；它的转写在后台接着问，页面开着就签上 */
     for (const tk of r.stream.getTracks()) tk.stop();
     void r.ac?.close();
     void r.lock?.release().catch(() => undefined);
@@ -366,7 +314,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
     say(t("已添加至本场活动"));
   }
 
-  // The page went: a take still running is ended and kept, and what its parts asked of the service is asked no more.
   const close = (): void => {
     if (running) stop().catch((x: unknown) => say(messageOf(x, ""), true));
     session.gone = true;
@@ -438,7 +385,6 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
       r.photos = [...r.photos, img.src].slice(-6);
       if (running === r) publish();
     },
-    /* 录的人按「重试」：停下的几段从头再交 */
     retry() {
       const r = running;
       if (!r || r.closing || (r.stt !== "failed" && r.stt !== "retry")) return;

@@ -1,4 +1,3 @@
-// Draft mutation operations and link dialog for the garden editor.
 import type { MutableRefObject } from "react";
 import type { Block, Run } from "../model.ts";
 import { type MenuAt, nameOf, P, type Picked, SLASH_HEAD, TITLE, TURN, type Want } from "./editor-meta.tsx";
@@ -7,8 +6,6 @@ import * as D from "./lib/blocks.ts";
 
 export type Ops = ReturnType<typeof makeOps>;
 
-/* 对草稿的一样样改动：变换本身在 lib/blocks.ts，这里接上草稿（change）和光标（want、place）。
-   都在事件发生时从 draftNow() 拿最新的，不靠画的时候留下的旧值 */
 export function makeOps(
   env: Env,
   pageId: string,
@@ -23,7 +20,6 @@ export function makeOps(
   const focus = (id: string, pos: number | "end" = 0, end?: number | "end"): void => {
     want.current = { id, at: pos, ...(end === undefined ? {} : { end }) };
   };
-  /* 一个变换：{ blocks, focus } 换进草稿，画完把光标放到 focus；草稿没变（不会重画）就当场放 */
   const apply = (fn: (bs: readonly Block[]) => D.Step): void => {
     const before = face.draftNow();
     let f: Want | null = null;
@@ -38,7 +34,6 @@ export function makeOps(
       else want.current = w;
     }
   };
-  /* 这几块里有下面还有东西的页面，删之前问一句 */
   const confirmPages = async (ids: readonly string[]): Promise<boolean> => {
     const d = face.draftNow();
     const links = blocks().filter((b) => ids.includes(b.id) && b.type === "pageLink");
@@ -51,11 +46,8 @@ export function makeOps(
     return true;
   };
   const ops = {
-    /* 光标挪过去，不改草稿（也就不进撤销） */
     select: (id: string, s: number, e?: number): boolean => place(id, s, e),
-    /* 打字：DOM 已经是这个样子了，只存下来 */
     typed: (id: string, content: readonly Run[]): void => edit((bs) => bs.map((b) => (b.id === id ? { ...b, content } : b)), `t:${id}`),
-    /* 从外面换内容：整块重写，光标放到 pos（或者选中 pos..end） */
     setText(id: string, content: readonly Run[], pos: number | "end", end?: number): void {
       edit((bs) => bs.map((b) => (b.id === id ? { ...b, content } : b)));
       focus(id, pos, end);
@@ -73,13 +65,11 @@ export function makeOps(
     forward: (id: string, runs: readonly Run[]): void => apply((bs) => D.forward(bs, id, runs)),
     paste: (id: string, runs: readonly Run[], s: number, e: number, lines: readonly (string | Block)[]): void =>
       apply((bs) => D.paste(bs, id, runs, s, e, lines)),
-    /* 空的一行贴了一个网址：换成链接卡片，再去取标题、摘要 */
     bookmark(id: string, url: string, replace = true): void {
       const nb = D.block("bookmark", { props: { url, title: "" } });
       apply((bs) => D.place(bs, id, [nb], replace));
       void face.fillCard(nb.id, url).catch(() => undefined);
     },
-    /* 从别的网页拖进来的图：取回来放在 after 后面，取不到就放一张链接卡片 */
     async imageUrl(after: string, url: string): Promise<void> {
       try {
         const img = await face.imageFrom(url);
@@ -98,7 +88,6 @@ export function makeOps(
       if (focusId) focus(focusId, pos);
     },
     remove: (id: string): Promise<void> => ops.removeRange([id]),
-    /* 整页所有块（第二次 ⌘A） */
     ends(): Picked | null {
       const bs = blocks();
       const first = bs[0];
@@ -114,7 +103,6 @@ export function makeOps(
       edit((list) => list.filter((x) => !ids.includes(x.id)));
       if (near) focus(near.id, D.isText(near) ? "end" : 0);
     },
-    /* 转换为页面：开着那一页，光标放到新页面的标题末尾 */
     toPage(id: string): void {
       const [x, nid] = D.blockToPage(face.draftNow(), pageId, id);
       if (!nid) return;
@@ -122,7 +110,6 @@ export function makeOps(
       want.current = { title: nid };
       go(`/garden/p/${nid}`);
     },
-    /* 移动到别的页面（连同下面缩进的几块），提示挪到了哪 */
     moveToPage(id: string, to: string): void {
       const before = face.draftNow();
       const x = D.moveBlock(before, pageId, id, to);
@@ -130,7 +117,6 @@ export function makeOps(
       void face.change(() => x);
       env.toast(t("已移到「{title}」", { title: nameOf(x, to, t) }));
     },
-    /* 选中的几块复制一份接在后面，选中换成复制出来的那几块 */
     duplicateRange(ids: readonly string[]): Picked | null {
       const bs = blocks();
       const copies = ids
@@ -156,10 +142,8 @@ export function makeOps(
     },
     moveRange: (ids: readonly string[], delta: number): void => edit((bs) => D.moveRange(bs, ids, delta)),
     moveTo: (id: string, target: string, before: boolean): void => edit((bs) => D.moveTo(bs, id, target, before)),
-    /* 表格：改一格、加减行列、首行做表头 */
     table: (id: string, fn: (props: Record<string, any>) => Record<string, unknown>, key?: string): void =>
       edit((bs) => bs.map((b) => (b.id === id ? { ...b, props: { ...b.props, ...fn(P(b)) } } : b)), key),
-    /* 斜杠菜单选了一样：先把 /… 这几个字拿掉，再变成那一种，或者在这里放一块别的 */
     async pick(id: string, k: string): Promise<void> {
       const b = blocks()[at(id)];
       if (!b) return;
@@ -193,7 +177,6 @@ export function makeOps(
         go(`/garden/p/${nid}`);
         return;
       }
-      /* 视频、链接卡片、图片要先等一张纸或者选图：这之前先把 /… 拿掉 */
       edit(strip);
       focus(id, 0);
       if (k === "video" || k === "bookmark") {
@@ -201,7 +184,6 @@ export function makeOps(
           k === "video"
             ? await env.ask({ kind: "video" })
             : (await env.ask({ kind: "url", title: t("链接卡片"), ph: t("网址"), was: "" })) || null;
-        /* 传了一个视频文件：原样留在这台设备上（按内容的指纹），发布时传上去 */
         if (got && typeof got === "object") {
           try {
             const media = await face.keepFile(got.file);
@@ -222,11 +204,9 @@ export function makeOps(
         if (files.length) await ops.images(id, files, empty);
       }
     },
-    /* 放几张图：在 after 后面（replace 就换掉 after 那一块空的） */
     async images(after: string, files: readonly File[], replace = false): Promise<void> {
       try {
         const got: Block[] = [];
-        /* 页面上画压过的那张；原图（比它大的）原样留着，发布时一起传，访客点开看原图 */
         for (const f of files.slice(0, 12)) {
           const img = await face.shrink(f);
           const orig = await face.keepOriginal(f, img);
@@ -237,7 +217,6 @@ export function makeOps(
         env.toast(e instanceof Error ? e.message : String(e), true);
       }
     },
-    /* 标题上回车：到第一块（第一块不是字就在最上面垫一块正文） */
     top(): void {
       const first = blocks()[0];
       if (first && D.isText(first)) {
@@ -248,7 +227,6 @@ export function makeOps(
       edit((bs) => [nb, ...bs]);
       focus(nb.id, 0);
     },
-    /* 点页面下面的空白：最后一块是空的正文就到那里，不是就加一块 */
     tail(): void {
       const bs = blocks();
       const last = bs[bs.length - 1];
@@ -260,7 +238,6 @@ export function makeOps(
       edit((list) => [...list, nb]);
       focus(nb.id, 0);
     },
-    /* 手机键盘上的「+」：这一块是空的正文就在这里打开斜杠菜单，不是就在下面加一块再打开 */
     slash(id: string, setMenu: (m: MenuAt | null) => void): void {
       const b = blocks()[at(id)];
       if (!b) return;
@@ -277,7 +254,6 @@ export function makeOps(
   return ops;
 }
 
-/* 给选中的字加链接。取消了只把选区放回去，草稿不动（也就不进撤销） */
 export async function link(env: Env, ops: Ops, id: string, runs: readonly Run[], s: number, end: number): Promise<void> {
   const was = D.splitRuns(D.splitRuns(runs, s)[1], end - s)[0].find((r) => r.href)?.href || "";
   const url = await env.ask({ kind: "url", title: env.t("链接"), ph: "https://", was });

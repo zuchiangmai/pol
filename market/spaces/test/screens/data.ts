@@ -1,11 +1,9 @@
-// Deterministic fixture data for `@pol-market/spaces` screen snapshots.
-
 import type { CityHold, CitySpace } from "../../src/model.ts";
 
 export const CITY = { id: "did:zu:city", name: "清迈" } as const;
 export const FROM = Date.UTC(2026, 10, 25);
 export const TO = FROM + 86_400_000;
-export const NOW = FROM + 14 * 3_600_000 + 20 * 60_000; // 14:20 UTC
+export const NOW = FROM + 14 * 3_600_000 + 20 * 60_000;
 
 export const NAMES: Readonly<Record<string, string>> = {
   "did:zu:ada": "苏珊",

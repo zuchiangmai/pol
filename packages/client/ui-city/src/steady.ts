@@ -5,13 +5,10 @@ export const DROP = 1500;
 /** A way that comes back is believed once it has stayed this long, ms; until then the page says 正在连接…. */
 export const HOLD = 3000;
 
-/** What the page says of the way: `up` (nothing), `back` (it came back and is not believed yet: 正在连接…), `down` (离线). */
-export type Shown = "up" | "back" | "down";
+type Shown = "up" | "back" | "down";
 
-export interface Steady {
-  /** What the page says at `at`, the link being `raw`. */
+interface Steady {
   read(raw: LinkState, at: number): Shown;
-  /** When what is said may change with no new word from the link: read again then; undefined when it will not. */
   readonly due: number | undefined;
 }
 

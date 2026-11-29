@@ -1,6 +1,3 @@
-// @pol/app-kit: what a workshop app is written with (zumind 0132: an app
-// runs in its own compartment and sees only the services it injects).
-
 export * from "./context.ts";
 export * from "./keep.ts";
 export * from "./kinds/index.ts";

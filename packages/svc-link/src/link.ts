@@ -1,14 +1,3 @@
-// link: a link's card, its title, description, site name and picture
-// (ARCHITECTURE.md "Kernel and default plugins" 5), as V0.2's link preview made it. The
-// host fetches the page itself: only http(s), only addresses on the public
-// internet (checked at every redirect, and the connection goes to the address
-// that was checked), at most five redirects, the first 512 KB of a page, six
-// fetches at once, 30 cards a person a minute, a card kept ten minutes. No
-// headless browser here: a picture of the page is the shot service's (shot.ts).
-// No key.
-//
-//   link/card  { url } → { url, kind, title, desc, site, image }
-
 import { lookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -76,15 +65,8 @@ export interface Fetched {
 /** Who fetches: a page on the public internet. Throws SvcFailure blocked or unreachable. */
 export type Fetcher = (url: string, opts: { maxBytes: number; timeoutMs: number }) => Promise<Fetched>;
 
-// ------------------------------------------------------------ addresses
-
-// isPublicAddress and checkUrl are in @pol/svc-kit (address.ts): shot checks its addresses the same way.
-
-// ------------------------------------------------------------ fetching
-
 const UA = "Mozilla/5.0 (compatible; pol link preview)";
 
-/** The address to connect to for a host name: every address it resolves to must be public, and the first is used. */
 async function publicAddress(host: string): Promise<{ address: string; family: number }> {
   const bare = host.replace(/^\[|\]$/g, "");
   if (isIP(bare)) {
@@ -102,7 +84,6 @@ async function publicAddress(host: string): Promise<{ address: string; family: n
   return first;
 }
 
-/** One GET, connecting to the address that was checked. */
 function get(url: URL, address: { address: string; family: number }, opts: { maxBytes: number; timeoutMs: number }) {
   return new Promise<{ status: number; location?: string; type: string; bytes: Uint8Array }>((resolve, reject) => {
     const request = url.protocol === "https:" ? httpsRequest : httpRequest;
@@ -115,7 +96,6 @@ function get(url: URL, address: { address: string; family: number }, opts: { max
       {
         method: "GET",
         headers: { "user-agent": UA, "accept-language": "zh-CN,zh;q=0.9,en;q=0.8", "accept-encoding": "identity" },
-        // The name was resolved and checked already: connect there, so a second answer cannot point elsewhere.
         lookup: fixedLookup,
         timeout: opts.timeoutMs,
       },
@@ -133,7 +113,6 @@ function get(url: URL, address: { address: string; family: number }, opts: { max
         res.on("data", (chunk: Buffer) => {
           chunks.push(chunk);
           size += chunk.length;
-          // A page is read only so far: the card is at its start.
           if (size >= opts.maxBytes) res.destroy();
         });
         const done = () => resolve({ status, type, bytes: new Uint8Array(Buffer.concat(chunks).subarray(0, opts.maxBytes)) });
@@ -176,8 +155,6 @@ export const fetchPublic: Fetcher = async (text, opts) => {
   throw new SvcFailure("unreachable", "too many redirects");
 };
 
-// ------------------------------------------------------------ reading a card
-
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
 function unentity(text: string): string {
@@ -190,7 +167,6 @@ function unentity(text: string): string {
   });
 }
 
-/** Whitespace collapsed, cut to `max` characters with an ellipsis. */
 function clean(text: string, max: number): string {
   const t = unentity(text).replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
@@ -247,9 +223,7 @@ export function cardOf(html: string, url: string): Card {
     try {
       const u = new URL(unentity(image), url);
       if ((u.protocol === "http:" || u.protocol === "https:") && u.toString().length <= 2000) absolute = u.toString();
-    } catch {
-      // not a URL: no picture
-    }
+    } catch {}
   }
   return {
     url,

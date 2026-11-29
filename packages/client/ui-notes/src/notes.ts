@@ -1,18 +1,3 @@
-// 日志's notes: what is written and what is read back, in one place, so the
-// two stay one pair. A note is a NOTE_TYPE record signed by the person to the
-// city, at a fresh key; the list is every note of theirs this device holds,
-// newest first: kept or on its way (`pending`), and the ones the city would
-// not keep, which stay on this device and say so (`unkept`).
-//
-// The model hands the page one source, the notes (`notes`), and one action,
-// writing one (`write`). It reads this device alone: when the page's row
-// starts, and again whenever a note of this type changes here (written here,
-// delivered, refused, arriving from another device of the person's) or
-// another person is on this device (the store tells its watchers then). One
-// reading at a time; a change that comes meanwhile is read once more after
-// it. Writing needs no way to the city: the note is kept here first and
-// listed as waiting until the city has it (zumind 0143).
-
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppProjections } from "@pol/contract/app";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
@@ -22,12 +7,10 @@ import { type Header, randomKey, type ValueMap } from "@pol/zu";
 /** A demonstration type, until record types are designed: the one type this row signs. */
 export const NOTE_TYPE = "pol/note";
 
-export interface Note {
+interface Note {
   readonly header: Header;
   readonly body: ValueMap | undefined;
-  /** Written here; the city has not kept it yet. */
   readonly pending: boolean;
-  /** The city would not keep it. */
   readonly unkept: boolean;
 }
 
@@ -43,9 +26,7 @@ export async function writeNote(store: Pick<Store, "write">, type: string, city:
 
 /** Every note `did` signed that this device holds, newest first. */
 export async function readNotes(store: Pick<Store, "query" | "refused" | "bodyOf">, type: string, did: string): Promise<Note[]> {
-  // Every record the store gives out was checked when it arrived: the signature, the key against the directory, the body against its CID.
   const kept = await store.query({ by: did, type });
-  // A note the city would not keep is still on this device: it stays in the list, and says so.
   const unkept = await Promise.all(
     store
       .refused()
@@ -85,16 +66,11 @@ export interface NotesModel {
   write(text: string): Promise<boolean>;
 }
 
-export interface NotesEnv {
-  /** The store, granted this row's type; undefined when the page has none. */
+interface NotesEnv {
   readonly store: Store | undefined;
-  /** Projection registry driving reactive reloads for this row's notes. */
   readonly projections?: Pick<AppProjections, "register">;
-  /** Called when the active identity on this device changes. */
   readonly onIdentity?: (listener: () => void) => () => void;
-  /** The city the notes are signed to. */
   readonly city: string;
-  /** The person on this device; undefined with no identity here. */
   who(): string | undefined;
 }
 
@@ -108,14 +84,12 @@ const rowOf = (n: Note): NoteRow => ({
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** `next`, keeping `was`'s list where it reads the same; `was` itself when nothing changed. */
 function kept(was: Notes, next: Notes): Notes {
   const list = same(was.list, next.list) ? was.list : next.list;
   return list === was.list && next.by === was.by && next.ready === was.ready ? was : { ...next, list };
 }
 
-/** One folded local note kept by `notesUnit`. */
-export interface FoldedNote extends NoteRow {
+interface FoldedNote extends NoteRow {
   readonly by: string;
   readonly cid: string;
 }
@@ -152,11 +126,9 @@ export function notesUnit(type = NOTE_TYPE): Unit<Paths<FoldedNote>, readonly Fo
 export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
   const { store } = env;
   const notes = cell<Notes>({ by: store ? env.who() : undefined, ready: false, list: [] });
-  /** The reading on now, and the one more that follows it for whatever changed meanwhile. */
   let reading: Promise<void> | undefined;
   let next: Promise<void> | undefined;
 
-  // Only this row's own type: a note written, delivered or refused here, or one from another device of the person's.
   const unit = store ? env.projections?.register(notesUnit(NOTE_TYPE)) : undefined;
 
   const read = async (): Promise<Notes> => {
@@ -178,7 +150,6 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     }
     return { by, ready: true, list: (await readNotes(store, NOTE_TYPE, by)).map(rowOf) };
   };
-  /** Reads; resolves once a reading that began after the call is in the source. */
   const load = (): Promise<void> => {
     if (reading === undefined) {
       reading = (async () => {
@@ -190,7 +161,6 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
       })();
       return reading;
     }
-    // One reading at a time: whatever changed meanwhile is read once more after it, for all who asked.
     next ??= reading
       .catch(() => undefined)
       .then(() => {
@@ -201,7 +171,6 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Another person on this device: the page is theirs from now on, and is not ready until their notes are read.
   const changed = (): void => {
     const was = notes.getSnapshot();
     const by = store ? env.who() : undefined;

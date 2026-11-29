@@ -1,8 +1,3 @@
-// Object layer of `@pol-market/echo`, running inside its SES compartment:
-// folds in-city event attendance, cross-app backlinks (`live/*`, `tape/take`,
-// `arc/*`, `site/page`, `post/note`), and outward mentions (`echo/seed`,
-// `echo/mention`, `echo/judge`) into `model.echo`.
-
 import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { echoOf } from "./echo.ts";
 

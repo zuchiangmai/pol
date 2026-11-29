@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 档案馆's page draws each screen as kept in screens/, under the made-up data
-// in screens/data.ts given as sources: a change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose. The sheets are the
-// parts library's Sheet (its frame, its title): of them, the words and the
-// buttons are held to what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +19,6 @@ const kept = (name: string): string => readFileSync(join(import.meta.dirname, "s
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(data.NOW);
-  // A canvas that draws nothing: the poster's sheet draws on one.
   const context = new Proxy({}, { get: (_, key) => (key === "measureText" ? () => ({ width: 10 }) : () => undefined) });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
 });
@@ -36,23 +29,18 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-// The parts library's menu names its button with an id React counts up across every drawing in this file: kept as one
-// name, so that a screen is the same drawn alone or among the others.
 const pageHtml = (box: HTMLElement): string => lines(box.innerHTML.replace(/\bradix-_r_[0-9a-z]+_/g, "radix-id"));
 const ev = `c/${data.EVENT}`;
 
-/** Chooses the space page's 素材 view. */
 const blocksView = (box: HTMLElement): void => click(box, ".ar-sp-tools .ar-seg button:nth-child(2)");
 
 const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   home: async () => pageHtml(await page("")),
-  // On a wide screen a row shows five cells, the last 「+N」 when there are more.
   "home-wide": async () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
     return pageHtml(await page(""));
   },
   "home-empty": async () => pageHtml(await page("", { empty: true })),
-  // On a wide screen the person's own page has the choice of space in its bar, before 添加素材.
   "person-wide": async () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
     return pageHtml(await page(`u/${data.ME}`));
@@ -61,7 +49,6 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "home-me": async () => pageHtml(await page("", { pref: { space: "me" } })),
   "home-blocks": async () => pageHtml(await page("", {}, blocksView)),
   event: async () => pageHtml(await page(ev)),
-  // The pictures' files are not to be had on this device: the picture's icon and name, the document's name.
   "event-no-files": async () => {
     const none = new Set(["bafy-photo", "bafy-cover"]);
     return pageHtml(await page(ev, {}, undefined, [], { useFile: (cid: string) => (cid && !none.has(cid) ? `blob:${cid}` : undefined) }));
@@ -86,7 +73,6 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "block-private": async () => pageHtml(await page(`c/${data.TOPIC}/b/${data.NOTE}`)),
   "block-kept": async () => pageHtml(await page(`c/${data.TOPIC}/b/${data.KEPT}`)),
   "block-gone": async () => pageHtml(await page(`b/${"9".repeat(64)}`)),
-  // On a wide screen a block opened inside the event is a layer over the event's wall.
   "block-layer": async () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
     return pageHtml(await page(`${ev}/b/${data.PHOTO}`));
@@ -105,7 +91,6 @@ for (const [name, draw] of Object.entries(PAGES)) {
   });
 }
 
-/** Starts 选择 and selects these cells, one click each. */
 async function picks(box: HTMLElement, ids: readonly string[]): Promise<void> {
   click(box, ".ar-sel-b");
   await act(async () => {});
@@ -114,14 +99,12 @@ async function picks(box: HTMLElement, ids: readonly string[]): Promise<void> {
     await act(async () => {});
   }
 }
-/** A button of the bar at the bottom while selecting, by its words. */
 const barButton = (box: HTMLElement, words: string): HTMLElement => {
   const found = [...box.querySelectorAll<HTMLElement>(".ui-bulk button")].find((b) => b.textContent === words);
   if (!found) throw new Error(`no button ${words}`);
   return found;
 };
 
-/** The words of a sheet and its buttons, in order: what is typed into its fields is not among them. */
 const textOf = (html: string): string => {
   const box = document.createElement("div");
   box.innerHTML = html;
@@ -168,7 +151,6 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
       barButton(box, "制作海报").click();
     });
   },
-  // Four materials chosen on the city's 素材 wall: one in the person's topic, two from the event, one in neither.
   "add-to-several": async () => {
     await page("", {}, async (box) => {
       blocksView(box);

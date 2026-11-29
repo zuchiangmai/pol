@@ -1,34 +1,3 @@
-// 同网 (nearby), `ctx.near`: devices in one place with the same page open see
-// each other and hand each other bytes, with no QR code (V0.2's near service,
-// ported; like Snapdrop or WeChat's face-to-face group). Two halves:
-//
-//   Who sees whom. The city's host (/.well-known/pol-near) puts together the
-//   devices on one network (the same public address), or, once the person
-//   types a four-digit code, the devices with that code on one network or near
-//   each other (a geohash cell of about 150 m: a VPN breaks the first, not the
-//   second). What a device posts is a card its person signs, "I am this DID,
-//   and this time my endpoint is this key"; it is never written to the store.
-//   The host checks it, and this device checks every other card again before
-//   it lists anyone: the host can hold a card back, but it cannot pass one
-//   person off as another.
-//
-//   How bytes go. An iroh endpoint, from V0.2's wasm (apps/web/public/near).
-//   It dials the other's endpoint, a public key; what goes is end-to-end
-//   encrypted. Two paths: the iroh relay behind the city's host
-//   (<origin>/relay), always there; and on one Wi-Fi a WebRTC data channel set
-//   up here, signalled through the host's mailbox, which iroh takes as a
-//   direct path. No STUN server is asked: the page tells no third party its
-//   address, so only devices on one network connect directly.
-//
-// An endpoint is new each time a session opens and is dropped when it closes;
-// it is not tied to the identity for long. The host's relay admits only the
-// endpoints whose card is posted, so the card goes before the endpoint starts.
-//
-// Grants come from the caller's row: `intercept.near.topics` lists the topics
-// it may open (`local` for 在地传输), judged in `open`. The card is signed with
-// this row's own grant, `keys.types: ["near/card"]`. Apps see only `open`; a
-// session closes when the app that opened it unloads, or when this service goes.
-
 import { field, fields } from "@pol/boot/config";
 import { grantedList, grantOf } from "@pol/boot/grant";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
@@ -40,7 +9,6 @@ import { base64urlDecode, base64urlEncode, bodyCid, Cid, decodeHeader, encode, t
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
-// What the contract keeps for an app and the kernel both, given here too.
 export type { NearArrival, NearOpen, NearPeer, NearPlace, NearRole, NearSendState, NearSession } from "@pol/contract/near";
 
 declare module "cordis" {
@@ -48,10 +16,6 @@ declare module "cordis" {
     near: NearService;
   }
   interface Events {
-    /**
-     * A capability event: a plugin that has the iroh endpoint's module another
-     * way gives it (a test's stand-in); undefined leaves it to loading the URL.
-     */
     "near/module"(url: string): Promise<NearModule> | undefined;
   }
 }
@@ -111,11 +75,8 @@ export class NearError extends Error {
 
 /** The type of the card a device posts. */
 export const NEAR_CARD = "near/card";
-/** A card counts for this long either side of now. */
 const CARD_FRESH_MS = 10 * 60_000;
-/** A session signs its card again at this age, so that it does not go stale while the page stays open. */
 const CARD_RENEW_MS = CARD_FRESH_MS / 2;
-/** The most one send carries: what the other endpoint reads at once (wasm/near's MAX). */
 const MAX_BYTES = 64 * 1024 * 1024;
 const PATH = "/.well-known/pol-near";
 const JSON_TYPE = { "content-type": "application/json" };
@@ -125,13 +86,11 @@ const CODE = /^(\d{4})?$/;
 const CELL = /^([0-9b-hjkmnp-z]{7})?$/;
 const NAME_MAX = 40;
 const HEADER_MAX = 4096;
-/** The most signatures a service remembers having checked. */
 const CHECKED_MAX = 500;
 
 type Map_ = Record<string, unknown>;
 const isMap = (value: unknown): value is Map_ => value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** A card as it goes over the wire: its header in DRISL, base64url, and its body. */
 interface WireCard {
   readonly header: string;
   readonly body: { readonly endpoint: string; readonly role: NearRole; readonly topic: string; readonly name: string };
@@ -156,10 +115,7 @@ export class NearService extends Service implements AppFacing, AppNear {
 
   readonly [appSurface] = ["open"];
   private readonly config: NearConfig;
-  /** The context this service was made in: its signing grant, its requests and its logs belong to it, not to a caller. */
   private readonly home: Context;
-  // One object for what changes, so that a call made for another plugin (on
-  // an object derived from this one) reads and writes the same state.
   private readonly s: {
     module: Promise<NearModule> | undefined;
     live: Set<NearSession>;
@@ -184,8 +140,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     );
   }
 
-  // ------------------------------------------------------------ for apps
-
   /**
    * Opens a session: signs and posts this device's card, starts an endpoint,
    * and from then on lists the devices nearby with the same topic open
@@ -193,7 +147,6 @@ export class NearService extends Service implements AppFacing, AppNear {
    * caller's row grants. Ends with `close`, or when the caller unloads.
    */
   async open(role: NearRole, how: NearOpen = {}): Promise<NearSession> {
-    // `this.ctx` is the caller's context, so the check is per plugin.
     const caller = this.ctx.fiber.name;
     const topic = how.topic ?? "";
     if (role !== "take" && role !== "give") {
@@ -212,8 +165,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     if (this.s.stopped) throw new NearError("gone", "the near service has stopped", "同网已经停了。");
     const me = this.home.keys.did();
     if (me === undefined) {
-      // Sending or taking nearby is done as the person: they are asked for an identity first, where the page can ask,
-      // as the store asks before it refuses a write (records.ts).
       await this.home.bail("store/no-identity", `near/${role}`)?.catch(() => {});
       throw new NearError("auth", "the keys are locked", "要先有身份。");
     }
@@ -235,7 +186,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     let peers = new Map<string, NearPeer>();
     let unbind = (): void => {};
 
-    // The card first, then the endpoint: the relay admits only an endpoint whose card is posted.
     const sign = (): Promise<{ wire: WireCard; at: number }> => this.card(me, city, endpoint, role, topic, name);
     let card = await sign();
     const post = (): Promise<unknown> => this.post({ card: card.wire, ...where }, signal);
@@ -248,24 +198,17 @@ export class NearService extends Service implements AppFacing, AppNear {
       throw err;
     }
 
-    // ---------------- the direct path: WebRTC data channels, unordered, never sent again
     const RTC = (globalThis as { RTCPeerConnection?: typeof RTCPeerConnection }).RTCPeerConnection;
     const dcs = new Map<string, RTCDataChannel>();
     const pcs = new Map<string, RTCPeerConnection>();
-    /** Candidates that came before the offer or answer they belong to. */
     const early = new Map<string, RTCIceCandidateInit[]>();
-    /** Sends waiting for a data channel to open. */
     const waits = new Set<Held>();
-    // iroh calls this to put a packet on the direct path: with no open channel, or a full one, the packet is
-    // dropped, as UDP drops it; QUIC sends it again.
     const datagram = (to: string, bytes: Uint8Array): void => {
       const ch = dcs.get(to);
       if (ch?.readyState !== "open" || ch.bufferedAmount >= 1 << 20) return;
       try {
         ch.send(bytes as Uint8Array<ArrayBuffer>);
-      } catch {
-        // the channel has just closed
-      }
+      } catch {}
     };
     let node: NearNode;
     try {
@@ -289,9 +232,7 @@ export class NearService extends Service implements AppFacing, AppNear {
       ch.onmessage = (e: MessageEvent) => {
         try {
           node.datagram(to, new Uint8Array(e.data as ArrayBuffer));
-        } catch {
-          // the endpoint is closed
-        }
+        } catch {}
       };
       ch.onopen = () => {
         dcs.set(to, ch);
@@ -352,11 +293,8 @@ export class NearService extends Service implements AppFacing, AppNear {
           if (p?.currentRemoteDescription) await p.addIceCandidate(ice).catch(() => undefined);
           else early.set(from, [...(early.get(from) ?? []), ice].slice(-32));
         }
-      } catch {
-        // This round did not settle a channel: this time the bytes go by the relay.
-      }
+      } catch {}
     };
-    /** Opens a data channel to `to` if none is open: true once it is, false after `directMs`. */
     const direct = (to: string): Promise<boolean> => {
       if (dcs.get(to)?.readyState === "open") return Promise.resolve(true);
       if (!RTC || stopped) return Promise.resolve(false);
@@ -425,7 +363,6 @@ export class NearService extends Service implements AppFacing, AppNear {
           const answer: unknown = await res.json();
           if (stopped) return;
           if (!isMap(answer)) throw new Error("the host's answer is not a map");
-          // The host has forgotten this device (it restarted, or the card went stale there): post the card again.
           if (answer.here !== true) {
             await post();
             v = "";
@@ -468,7 +405,6 @@ export class NearService extends Service implements AppFacing, AppNear {
       }
     };
 
-    // ---------------- what comes in: only from a device whose card checked and is listed now
     const receive = async (): Promise<void> => {
       while (!stopped) {
         let got: Awaited<ReturnType<NearNode["next"]>>;
@@ -524,23 +460,16 @@ export class NearService extends Service implements AppFacing, AppNear {
         for (const p of pcs.values()) {
           try {
             p.close();
-          } catch {
-            // closed already
-          }
+          } catch {}
         }
         pcs.clear();
         dcs.clear();
         try {
           await node.close();
-        } catch {
-          // closed already
-        }
+        } catch {}
       },
     };
 
-    // The page going away (a reload, another address, the tab closed) says bye while it still can: a fetch started
-    // as the page unloads is cut, and the others would list this device twice, its old endpoint and its new one, until
-    // the host's time for an endpoint that stopped asking runs out.
     const page = globalThis as {
       addEventListener?: (type: string, fn: () => void) => void;
       removeEventListener?: (type: string, fn: () => void) => void;
@@ -552,14 +481,11 @@ export class NearService extends Service implements AppFacing, AppNear {
       const body = JSON.stringify({ bye: endpoint });
       try {
         if (page.navigator?.sendBeacon?.(url, new Blob([body], { type: "application/json" }))) return;
-      } catch {
-        // no beacon here: the plain request below
-      }
+      } catch {}
       void fetch(url, { method: "POST", headers: JSON_TYPE, body, keepalive: true }).catch(() => undefined);
     };
     page.addEventListener?.("pagehide", leave);
 
-    // The session ends with the caller, and with this service.
     if (this.s.stopped) {
       await session.close();
       throw new NearError("gone", "the near service has stopped", "同网已经停了。");
@@ -576,9 +502,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     return session;
   }
 
-  // -------------------------------------------------------------- inside
-
-  /** The module, loaded once, the first time a session opens; a load that failed is tried again next time. */
   private module(): Promise<NearModule> {
     const had = this.s.module;
     if (had) return had;
@@ -592,7 +515,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     return loading;
   }
 
-  /** Signs this device's card with this row's grant: by the person, to the city, at the endpoint. Never written. */
   private async card(
     me: string,
     city: string,
@@ -615,7 +537,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     );
   }
 
-  /** The person's own name as the city shows it: the name on their newest site/card; "" when there is none. */
   private async nameOf(me: string, city: string): Promise<string> {
     try {
       let best: { at: number; name: string } | undefined;
@@ -630,11 +551,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     }
   }
 
-  /**
-   * A device as the host lists it, when its card checks: a near/card to this
-   * city, signed by its DID's key, fresh, for its endpoint, with the body its
-   * header names, the same topic, and not this device or this person.
-   */
   private async peerOf(
     raw: unknown,
     mine: { did: string; city: string; endpoint: string; topic: string },
@@ -665,7 +581,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     };
   }
 
-  /** Whether a card's signature checks against its signer's DID document; a yes is remembered, a no is asked again. */
   private signed(text: string, header: Header): Promise<boolean> {
     const had = this.s.checked.get(text);
     if (had) return had;
@@ -684,13 +599,11 @@ export class NearService extends Service implements AppFacing, AppNear {
     return checking;
   }
 
-  /** Now, by the host's clock where it is known: the host and the others judge a card's age by theirs. */
   private now(): number {
     return this.home.link.hostNow() ?? Date.now();
   }
 }
 
-/** Loads the module from its URL and its wasm from beside it. */
 async function importModule(url: string): Promise<NearModule> {
   const loaded = (await import(/* @vite-ignore */ url)) as NearModule & { default?: () => Promise<unknown> };
   await loaded.default?.();

@@ -2,7 +2,7 @@ import type { EntryProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
 import type { Said } from "../said.ts";
 
-export interface ToastFace {
+interface ToastFace {
   readonly hooks: { readonly said: Source<Said> };
 }
 

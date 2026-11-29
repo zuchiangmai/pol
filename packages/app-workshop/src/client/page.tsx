@@ -1,25 +1,3 @@
-// 工坊's page: the list (浏览 and 已装, list.tsx), one page per app
-// (app-page.tsx), the parts that came with pol (system.tsx), and the city
-// switcher. Each page is at an address of its own (address.ts): which one is
-// drawn follows the layout's.
-//
-// At the desktop's width (workshop.css) the list stands on the left and the page
-// of the app selected in it on the right: the app at the address, or at the
-// list's own address the first row's. There `/` goes to the search, ↑ and ↓ move
-// from row to row, Enter installs or opens the app selected (the keys come from
-// the interface plugin, index.ts). Below that width the list and an app's page
-// are pages of their own, as on a phone.
-//
-// Over every page of it, the city's bar (ui-city's factory city.bar: the way
-// back, the workshop's picture, and at its end the word that says how the way
-// to the city stands) and the city's line under it (city.line), as on every
-// page of the shell; the workshop says its name under the bar.
-//
-// Every component here is given props and nothing else: the workshop's three
-// sources as hooks (useCities, useMarket, useDevice), where the page is (useAt)
-// and the keys pressed (useKeys), the model's actions, the ways to move, `t` for
-// the workshop's own words and `say` for the domains of V0.2's sentences.
-//
 // The words of `t`: pol-workshop.
 
 import type { Listing } from "@pol/contract/market";
@@ -63,8 +41,6 @@ export function WorkshopPage({
 }: WorkshopProps): ReactNode {
   const shown = useCities((c) => c.shown);
   const path = useAt((at) => inWorkshop(at.path) ?? "");
-  // What the person searched for in each tab stays while they move between the workshop's pages; so does the tab an
-  // app's page was opened from, which the list beside it shows at the desktop's width.
   const [search, setSearch] = useState<Readonly<Record<Tab, string>>>({ browse: "", installed: "" });
   const [lastTab, setLastTab] = useState<Tab>("browse");
   const parts: Parts = {
@@ -85,7 +61,6 @@ export function WorkshopPage({
     update,
   };
   const title = say("kiln")("工坊");
-  // With no city's row on the page, the bar of the parts library, with the way back to the desktop.
   const plain = (
     <PageBar
       title={title}
@@ -115,7 +90,6 @@ export function WorkshopPage({
   );
 }
 
-/** The tab a place of the workshop belongs to; an app's page belongs to none, and shows the one it was opened from. */
 const tabOf = (kind: ReturnType<typeof placeOf>["kind"]): Tab | undefined =>
   kind === "browse" ? "browse" : kind === "installed" || kind === "system" || kind === "shipped" ? "installed" : undefined;
 
@@ -148,7 +122,6 @@ function Workshop({
   const entries = useEntries(parts, tab, search[tab]);
   const listingOf = (id: string): Listing | undefined => listings.find((x) => x.id === id);
 
-  // The page beside the list: the one at the address; at the list's own address, the first row's app.
   const listed = place.kind === "browse" || place.kind === "installed";
   const first = listed ? entries.all[0] : undefined;
   const shownApp =
@@ -161,7 +134,6 @@ function Workshop({
           : undefined;
   const selected = shownApp ? pageOf(shownApp) : undefined;
 
-  // The keys of the list at the desktop's width, each press once.
   const press = useKeys((k) => k);
   const handled = useRef(press.n);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -175,7 +147,6 @@ function Workshop({
     if (press.key === "search") searchRef.current?.focus();
     else if (press.key === "up" || press.key === "down") {
       const next = entries.all[at === -1 ? 0 : Math.max(0, Math.min(entries.all.length - 1, at + (press.key === "up" ? -1 : 1)))];
-      // From the list's own address the first move is a step in history; between apps' pages, one page in place of another.
       if (next && (listed || next.path !== selected)) {
         keyed.current = true;
         (listed ? move : select)(next.path);
@@ -186,8 +157,6 @@ function Workshop({
       else if (current.act === "view") move(current.path);
     }
   }, [press, entries, selected, listed, install, go, move, select]);
-  // A row selected by ↑ or ↓ is kept in sight in the list; one clicked is in sight already, and the page opened at an
-  // app's address is left where it is.
   useEffect(() => {
     if (selected === undefined || !keyed.current) return;
     keyed.current = false;
@@ -241,7 +210,6 @@ function Workshop({
           {...parts}
         />
       </aside>
-      {/* Each address is drawn afresh: arriving at another closes what was open on the page before. */}
       <main key={path} className="ws-detail">
         {detail}
       </main>
@@ -249,7 +217,6 @@ function Workshop({
   );
 }
 
-/** The line over the list, under the city's bar: 工坊, the city switcher, and 发布应用 for a resident. */
 function Bar({ useCity, useCities, useMarket, t, say, visit }: Parts): ReactNode {
   const cities = useCities((c) => c);
   const closed = useClosed(useCity, cities.shown);
@@ -258,8 +225,6 @@ function Bar({ useCity, useCities, useMarket, t, say, visit }: Parts): ReactNode
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const tKiln = say("kiln");
-  // 发布应用 at the bar's end: 出品 has no tile on the desktop, and it publishes only a resident's apps, only to the
-  // home city's workshop (zumind 0124), so it is offered there and to them; a closed city takes no new app (zumind 0184).
   const publishes = cities.shown === cities.home && mayUse({ for: ["resident"] }) && !closed;
   const to = (city: string): void => {
     setOpen(false);
@@ -334,14 +299,12 @@ function Visiting({ useCities, t, visit }: Parts): ReactNode {
   );
 }
 
-/** The apps that came with pol could not be had: the list holds what the city's residents published, as this device keeps it. */
 function Unreachable({ useMarket, say }: Parts): ReactNode {
   const unreachable = useMarket((m) => m.unreachable);
   const tSaid = say("pol-said");
   return unreachable ? <Err text={tSaid("无法连接到本城。这一步需要联网。")} /> : null;
 }
 
-/** An address in the workshop that leads to no page here (V0.2's link to an app pol does not have, an app taken down): said so once the market is read. */
 function Nowhere({ useMarket, say, back }: Parts): ReactNode {
   const read = useMarket((m) => m.read);
   const error = useMarket((m) => m.error);

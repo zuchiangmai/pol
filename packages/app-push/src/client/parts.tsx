@@ -1,7 +1,3 @@
-// The small parts 出品's screens share: an app's icon, its status, a line
-// that says what went wrong, and what an app needs (the city services, what
-// it does with records), read from its code (0135) and said in people's words.
-
 import { isPicture, type Listing, type Manifest, type PublishedStatus, type RecordAccess, recordAccess } from "@pol/contract/market";
 import { Icon } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";
@@ -51,8 +47,7 @@ export function Group({ label, children }: { readonly label: string; readonly ch
 /** V0.2's 无 for an empty fact. */
 export const none = (words: PushFace["words"]): string => words.embassy("无", { $ctx: "事实的一项：没有担任任何角色" });
 
-/** A city service as people call it, as the workshop says it (the two share no code). */
-export function serviceTitle(svc: string, words: PushFace["words"]): string {
+function serviceTitle(svc: string, words: PushFace["words"]): string {
   switch (svc) {
     case "ai":
       return "AI";

@@ -1,9 +1,3 @@
-// What Social Layer's parts work out from what they were given, the same
-// way V0.2's lib/sola.js did: where a followed group's event stands for the
-// city, the rest of its series, a month's days on the calendar, and what
-// changed on Social Layer for an event taken in. Also the shapes of what
-// Social Layer's public interface answers (remote.ts reads it).
-
 import type { SolaDrift, SolaEvent, SolaGroupRef, SolaHost, SolaRemote } from "../../model.ts";
 import { placeKey, wall } from "./ev.ts";
 

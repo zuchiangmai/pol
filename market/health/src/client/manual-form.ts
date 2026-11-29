@@ -1,26 +1,19 @@
-/* 手动填写的校验：纯函数。多单位的指标不预选单位，没选不能保存（需求 5.1）。 */
-
 import type { MetricHit } from "./db/handlers.ts";
 import type { ManualEntry } from "./lib/health/db/manual.ts";
 
-export interface ManualDraft {
+interface ManualDraft {
   metric: MetricHit | null;
   value: string;
   unit: string | null;
-  /** <input type="datetime-local"> 的值：本地时间 YYYY-MM-DDTHH:mm */
   when: string;
-  /** 现在（毫秒）。给了就拒绝比现在晚一天以上的时刻：写错年份的值会一直占着「最新值」，又删不掉 */
   now?: number;
 }
 
-export const FUTURE_SLACK_MS = 24 * 3_600_000;
+const FUTURE_SLACK_MS = 24 * 3_600_000;
 
-export type Why = "metric" | "value" | "unit" | "time" | "future";
-export type Checked = { ok: true; entry: ManualEntry } | { ok: false; why: Why };
+type Why = "metric" | "value" | "unit" | "time" | "future";
+type Checked = { ok: true; entry: ManualEntry } | { ok: false; why: Why };
 
-/** pol: every metric whose canonical unit is kg is a body mass (weight, fat-free mass, bone mass…). The database
-    converts every mass unit (g, mg, ug, oz, st); typing one in offers only kg and lb, as a scale reads. The units
-    table has no 斤, so it is not offered. */
 const BODY_MASS = ["kg", "[lb_av]"];
 
 /** The units offered when typing a value in: kg and lb for a body mass, every unit the database converts otherwise. */

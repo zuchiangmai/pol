@@ -1,20 +1,11 @@
-// 水钟's model: the measurements its interface takes,
-// kept on this device only with ctx.data: never signed, never sent. They are
-// kept as one item, the whole list, so
-// that clearing really forgets them. Each measurement is kept as its JSON
-// text: a measurement carries fractions (a screen's pixel ratio, a link's
-// speed), which a Zu value does not. The app reads no further than `kind`
-// and `at`.
-
 import { type AppContext, cell, local, s } from "@pol/app-kit";
 import { CLOCK_KEEP, type ClockEntry, type ClockModel } from "./model.ts";
 
 type Ctx = AppContext<"data">;
 
-/** The longest measurement kept, as JSON text. */
-export const ENTRY_MAX = 20_000;
+const ENTRY_MAX = 20_000;
 
-export const Log = local("clock/log", s.object({ entries: s.array(s.string(ENTRY_MAX), CLOCK_KEEP) }));
+const Log = local("clock/log", s.object({ entries: s.array(s.string(ENTRY_MAX), CLOCK_KEEP) }));
 const KEY = "all";
 
 /** The measurement in `value`, when it is one. */
@@ -37,7 +28,6 @@ const parse = (text: string): ClockEntry | undefined => {
 export function logOf(ctx: Ctx): ClockModel {
   const log = cell<readonly ClockEntry[]>([]);
   let texts: string[] = [];
-  // The openings counted in this run, kept after a clear: one page is counted once.
   const counted = new Set<number>();
 
   const set = (next: string[]): void => {
@@ -47,7 +37,6 @@ export function logOf(ctx: Ctx): ClockModel {
     log.set(list);
   };
 
-  // One change at a time, each after the device's copy has been read.
   let queue: Promise<unknown> = (async () => {
     const kept = await Log.list(ctx.data);
     const found = kept.find((item) => item.key === KEY);

@@ -1,6 +1,3 @@
-// How the page tells the way to the city, held steady (steady.ts): a change is said only once it has held, so a
-// network that comes and goes does not make the page say 离线, take it back and say it again.
-
 import { expect, test } from "vitest";
 import { DROP, HOLD, steady } from "../src/steady.ts";
 
@@ -39,12 +36,10 @@ test("a way that comes back is 正在连接… until it has stayed; then nothing
 test("a way that comes and goes is said 离线 and 正在连接…, never that the city was back", () => {
   const way = steady("down");
   const said: string[] = [];
-  // Up for a second, down for two, again and again: a weak signal.
   for (let t = 0; t < 30_000; t += 3000) {
     said.push(way.read("up", t), way.read("up", t + 1000), way.read("down", t + 1000), way.read("down", t + 2999));
   }
   expect(new Set(said)).toEqual(new Set(["back", "down"]));
-  // It stays: believed once it has held.
   expect(way.read("up", 30_000)).toBe("back");
   expect(way.read("up", 30_000 + HOLD)).toBe("up");
 });

@@ -264,6 +264,11 @@ function discoverPackages(root: string): { pkgs: PkgInfo[]; brokenExports: strin
           if (statSync(join(root, webEntry), { throwIfNoEntry: false })?.isFile()) entryFiles.add(webEntry);
         }
       }
+      if (dir === "apps/cli") {
+        if (statSync(join(root, "apps/cli/src/main.ts"), { throwIfNoEntry: false })?.isFile()) {
+          entryFiles.add("apps/cli/src/main.ts");
+        }
+      }
       if (entryFiles.size === 0) {
         for (const fallback of [`${dir}/src/index.ts`, `${dir}/src/index.tsx`, `${dir}/src/main.ts`]) {
           if (statSync(join(root, fallback), { throwIfNoEntry: false })?.isFile()) entryFiles.add(fallback);

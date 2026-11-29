@@ -1,18 +1,3 @@
-// The record types of the city's archive, shared by the apps that add to it
-// or read it (档案馆, 广场, 录制, 现场, 回声…).
-//
-//   arc/item   by who added it, to the city; key: the item's own key
-//   arc/hide   by a curator or coordinator, to the city; key: the item's ref
-//   arc/file   by who added it, to the city; key: the item's own key. A
-//              picture or a document (PDF, PPTX), its bytes kept by the
-//              city's file service and named here by content id.
-//   arc/mark   by whoever may, to the city; key: the item's ref. Open, hide,
-//              drop (delete), or mine (only its author and coordinators see
-//              it). Who may is judged where it is read (档案馆's logic).
-//
-// A link or a note is an arc/item; a picture or a document is an arc/file,
-// so the apps that read arc/item see only what they know how to draw.
-
 import type { CityView } from "@pol/contract/city";
 import type { HeldRecord } from "@pol/contract/records";
 import type { BlobRef } from "@pol/zu";
@@ -37,27 +22,18 @@ export const blobSchema: Schema<BlobRef> = {
 const ItemBody = s.object({
   kind: s.oneOf("link", "note"),
   title: s.text(120),
-  /** For a link: where it points, http(s). */
   url: s.optional(s.string(2000)),
-  /** For a note: what it says. */
   text: s.optional(s.string(20_000)),
-  /** The event it belongs to, as a ref; none when it belongs to the city at large. */
   event: s.optional(s.string(600)),
   tags: s.optional(s.array(s.string(40), 12)),
-  /** A link's caption, in its adder's words (V0.2's body of a link). */
   about: s.optional(s.string(1000)),
-  /** A link's card: what the page says of itself, and the site's name. */
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
-  /** A link's card picture. */
   pic: s.optional(
     s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) }),
   ),
-  /** Only its author and the coordinators of the city it belongs to see it. */
   private: s.optional(s.boolean()),
-  /** Who shared it, when not its adder: a person of the city, or a name (with a link, maybe). */
   sharer: s.optional(s.object({ by: s.optional(s.string(600)), who: s.optional(s.string(40)), url: s.optional(s.string(500)) })),
-  /** The items it was made from (minutes, a poster), as refs. */
   from: s.optional(s.array(s.string(600), 60)),
 });
 export type Material = Infer<typeof ItemBody>;
@@ -65,7 +41,6 @@ export type Material = Infer<typeof ItemBody>;
 export const Materials = record("arc/item", ItemBody);
 export const Hidden = record("arc/hide", s.object({}));
 
-/** Bytes kept by the city's file service, by content id; `blob` is the reference that lets the host take them. */
 const FileRef = s.object({
   cid: s.string(200),
   type: s.string(120),
@@ -73,17 +48,13 @@ const FileRef = s.object({
   name: s.optional(s.string(120)),
   blob: s.optional(blobSchema),
 });
-/** A picture kept by the city's file service, and its size in pixels. */
 const PicRef = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
 
 const FileBody = s.object({
   kind: s.oneOf("image", "file"),
   title: s.text(120),
-  /** The caption, in its adder's words. */
   about: s.optional(s.string(1000)),
-  /** The picture itself, or the document. */
   file: FileRef,
-  /** A picture's size; a document's first page. */
   w: s.optional(s.int()),
   h: s.optional(s.int()),
   pages: s.optional(s.int()),
@@ -158,7 +129,6 @@ export async function readArchive(store: AppServices["store"], city: CityView, v
     Marks.list(store, { to: city.did }),
     v02 ?? readV02(store, city.did, ["arc/item"], ["ev/event", "arc/item"]),
   ]);
-  // An item put into an event the city kept from V0.2 follows it to the record its host signed again.
   const items = old.with(Materials, real).map((item): Item<Material> => {
     const was = item.body.event;
     const event = was === undefined ? was : old.here(was);
@@ -167,10 +137,6 @@ export async function readArchive(store: AppServices["store"], city: CityView, v
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
   const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
-  // 档案馆's own marks (arc/mark, keyed by the item's ref): what its author put away, hid or keeps to themselves,
-  // and what a coordinator in office hid or put away, is not for the city's other pages either. The newest
-  // mark of each signer is the one that stands; "open" takes that signer's earlier mark back. (A host hiding
-  // an item of their own event is 档案馆's to judge: it knows the events.)
   const authors = new Map(items.map((item) => [ref(item.by, item.key), item.by]));
   for (const mark of marks) {
     if (mark.body.to === "open") continue;

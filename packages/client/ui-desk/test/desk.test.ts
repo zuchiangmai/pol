@@ -1,9 +1,3 @@
-// What the desktop reads beside the standard kit (src/desk.ts): how each
-// installed app looks on its tile, kept object for object while it does not
-// change; and what apps published by others draw into home.apps, drawn only
-// while the desktop is shown, again when an app asks, and a tree the kernel
-// does not draw as what is wrong with it. Both from this device alone.
-
 import type { AppStatus } from "@pol/apps";
 import { v } from "@pol/contract/view";
 import { ViewService } from "@pol/views";
@@ -45,12 +39,10 @@ test("each app's look is read from the device's apps, and keeps its object while
   let told = 0;
   looks.subscribe(() => told++);
 
-  // Nothing changed: nothing is told, the same snapshot.
   root.emit("apps/changed");
   expect(told).toBe(0);
   expect(looks.getSnapshot()).toBe(first);
 
-  // One app did not come up: its look is new, the other's is the same object.
   apps = [status("events"), status("clock", { icon: "a-clock", color: "teal", for: ["coordinator"], error: "did not load" })];
   root.emit("apps/changed");
   expect(told).toBe(1);
@@ -59,7 +51,6 @@ test("each app's look is read from the device's apps, and keeps its object while
   expect(second.clock).not.toBe(first.clock);
   expect(second.clock?.error).toBe("did not load");
 
-  // One removed: it is gone from the looks.
   apps = [status("events")];
   root.emit("apps/changed");
   expect(Object.keys(looks.getSnapshot())).toEqual(["events"]);
@@ -97,19 +88,16 @@ test("what apps draw into home.apps is drawn while the desktop is shown, again w
     inject: ["views"],
     apply: (c: Context) => void c.views.register(HOME_APPS, () => v("p", {}, word)),
   });
-  // Not shown: nothing is drawn, the apps' code is not run.
   expect(widgets.source.getSnapshot()).toEqual([]);
 
   shown = true;
   widgets.read();
   expect(widgets.source.getSnapshot()).toEqual([{ key: "weather#0", plugin: "weather", view: v("p", {}, "晴") }]);
 
-  // The app asks to be drawn again.
   word = "雨";
   root.views.refresh();
   expect(widgets.source.getSnapshot()).toEqual([{ key: "weather#0", plugin: "weather", view: v("p", {}, "雨") }]);
 
-  // A tree the kernel does not draw is drawn as what is wrong with it; the others are drawn as they are.
   await root.plugin({
     name: "broken",
     inject: ["views"],

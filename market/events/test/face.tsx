@@ -1,9 +1,3 @@
-// 活动's page drawn as its registration draws it (src/client/index.ts), with
-// the face held in memory: the model's source a cell over the events given,
-// the names and the minute plain values, every action written down in `asked`
-// as it reaches the model, and what the page asks of the browser answered
-// here. A test gives only what it looks at.
-
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { shortName } from "@pol/ui";

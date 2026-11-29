@@ -125,12 +125,10 @@ describe("making a did:zu", () => {
     for (const curve of ["p256", "k256"] as const) {
       const secret = randomRotationSecret(curve);
       const { did, op } = await createGenesis({ rotation: rotationKey(curve, secret), zuKeys: [zuKey] });
-      // Nothing of the first time is kept: the keys alone give the operation the directory took.
       expect(await genesisOf(did, rotationKey(curve, secret), zuKey)).toEqual(op);
       expect(await genesisOf(did, rotationKey(curve, randomRotationSecret(curve)), zuKey)).toBeUndefined();
       expect(await genesisOf(did, rotationKey(curve, secret), toMultikey(publicKeyOf(randomSecretKey())))).toBeUndefined();
     }
-    // A genesis that named a handle is not one these two keys give.
     const rot = randomRotationSecret("p256");
     const named = await createGenesis({ rotation: rotationKey("p256", rot), zuKeys: [zuKey], handles: ["alice.4seas.example"] });
     expect(await genesisOf(named.did, rotationKey("p256", rot), zuKey)).toBeUndefined();
@@ -188,9 +186,7 @@ describe("recovery: nullified operations", () => {
     const recoveryKey = rotationKey("p256", randomRotationSecret("p256"));
     const everyday = rotationKey("p256", randomRotationSecret("p256"));
     const { did, op } = await createGenesis({ rotation: recoveryKey, otherRotationKeys: [everyday.didKey], zuKeys: [signing] });
-    // the everyday key (index 1) is stolen and used to change the keys
     const theft = await updateOperation(op, { rotationKeys: [everyday.didKey], zuKeys: [] }, everyday);
-    // a key forks from the genesis, undoing the theft
     const recovery = await updateOperation(op, { zuKeys: [signing] }, recoveryKeyIndex === 0 ? recoveryKey : everyday);
     const t0 = Date.parse("2026-11-01T00:00:00.000Z");
     const at = (ms: number) => new Date(ms).toISOString();

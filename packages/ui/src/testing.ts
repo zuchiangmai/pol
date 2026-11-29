@@ -1,10 +1,3 @@
-// For a view's test. A component registered after DeepSeek Harness is drawn
-// with the props its registration would give it: `hookOf` makes a selector
-// hook of a source (or of a plain value), as dsh's renderer does, and
-// `standardKit` is the standard kit with nothing behind it, each member a
-// test may give its own; a member added later is answered here and breaks no
-// test.
-
 import type { Source } from "@pol/app-kit/source";
 import { useSyncExternalStore } from "react";
 import type { SourceHook, StandardKit } from "./dsh.ts";

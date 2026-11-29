@@ -1,8 +1,3 @@
-/* 自助检测拿短码（协议 3.3、开发指导 M3 第 1 步）：存账号 → 确保钥匙已登记 → 签 health/self 发出 → 短码和到期时刻。
-   unknown（后端不认这把公钥）→ 重新登记再试一次（keys.post 的 retryOn）；gone → 此设备未开放自助。
-   只返回代码，界面翻成话。 */
-
-import type { HealthOs } from "./lib/health/os.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 
 export const DEVICE = /^[a-z0-9-]{1,64}$/;
@@ -30,7 +25,7 @@ export function deviceFromScan(text: string, prefix: string): string | null {
   return DEVICE.test(rest) ? rest : null;
 }
 
-export type SelfCode = { ok: true; code: string; until: number } | { ok: false; code: string };
+type SelfCode = { ok: true; code: string; until: number } | { ok: false; code: string };
 
 export async function requestSelfCode(keys: Pick<KeyStore, "registeredPk" | "register" | "post">, device: string): Promise<SelfCode> {
   if (!DEVICE.test(device)) return { ok: false, code: "gone" };

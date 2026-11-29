@@ -1,8 +1,3 @@
-// Tests for `@pol/svc-zutalk`: verifies `Config` validation, collection of
-// coordinator-signed `talk/grant` records (including replacements and removal
-// tombstones), filtering of unauthorized signers, HTTP delivery to `/grants`,
-// `0600` disk deduplication across restarts, and retry/dispose lifecycle.
-
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -202,7 +197,6 @@ test("relays grants over HTTP to /grants, retries 502 responses, persists 0600 s
     expect(received).toHaveLength(1);
     expect(statSync(stateFile).mode & 0o777).toBe(0o600);
 
-    // Second relay over the same state folder does not re-send already delivered CIDs.
     const secondRelay = createGrantRelay({
       collect: () => collectGrantDeliveries(storage, CITY, (by) => by === COORD, [COORD]),
       store: fileDeliveredStore(stateDir, CITY),

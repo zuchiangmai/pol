@@ -1,9 +1,3 @@
-/* 抽屉：点开的那一场，每一区都是这一个。宽屏在列表右边，窄屏、手机上盖满。
-   顶上一条：关上、复制链接（公开网址）、活动页面（带着 from，活动页的返回键回到这里）、上一场、下一场（照这一页现在列着的顺序）。
-   底下：封面、名字和状态（别的应用放进来的小标记 curate.row 也在这里）、主办（能加、减，hosts.tsx）、什么时候、在哪、谁看得到、谁审的、介绍；
-   动作是这一场能走的几步（lists.tsx 的 stepsOf），删了的只有恢复。办完这一场就离开这一页了，跳到下一场
-   pol: the cover is a file the city keeps, shown by the address useFile gives, or a picture's address elsewhere */
-
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import type { CSSProperties, ReactNode } from "react";
@@ -36,7 +30,6 @@ export function Drawer({
   const at = list.findIndex((x) => x.id === e.id);
   const prev = at > 0 ? (list[at - 1] ?? null) : null;
   const next = at >= 0 ? list[at + 1] || null : null;
-  /* 办完这一场：翻到下一场（没有就上一场，再没有就回列表） */
   const onward = (): void => k.go(next ? href(next) : prev ? href(prev) : close);
   const act = (fn: () => Promise<unknown>): (() => Promise<void>) =>
     k.run(async () => {
@@ -143,7 +136,6 @@ export function Drawer({
               {hostName(k, e)}
             </dd>
           ) : (
-            /* 收进来的一场：上面一行是那边的主办，下面能审的人加、减本城的主办（ev/hosts；名单空着时由能审的人代管，#456） */
             <dd>
               {e.src ? <span className="cu-inline">{hostName(k, e)}</span> : null}
               <Hosts k={k} e={e} />
@@ -207,7 +199,6 @@ export function Drawer({
           </section>
         ) : null}
         {k.closed ? (
-          /* A closed city (zumind 0184): where the steps and 删除 stood, why they are not there */
           <p className="cu-actions cu-closed">{t("这座城已关闭，不能再审核活动。")}</p>
         ) : (
           <div className="cu-actions">
@@ -227,13 +218,11 @@ export function Drawer({
             )}
           </div>
         )}
-        {/* pol: no 「发送至本城」 under the actions: a review only ever goes to the city it is made in, so the line told nothing (as 活动 dropped its own) */}
       </div>
     </aside>
   );
 }
 
-/* 封面：城里存着的文件（拿到地址以前照样画底色），或者收进来的那一场在那边的图；都没有就是一块底色 */
 function Cover({ k, e }: { readonly k: Kit; readonly e: CurateEvent }): ReactNode {
   if (e.cover !== "" && e.coverType !== "") return <Kept k={k} e={e} />;
   return <Shown e={e} url={e.src !== null ? e.image : ""} />;

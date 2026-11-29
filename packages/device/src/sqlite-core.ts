@@ -150,7 +150,7 @@ function cidBytesOf(cid: string): Uint8Array {
   }
 }
 
-export function rowToStored(row: Record<string, unknown>): StoredRecord {
+function rowToStored(row: Record<string, unknown>): StoredRecord {
   const delivery = asOptionalText(row.delivery);
   const rawQueued = row.queued;
   const queued = typeof rawQueued === "number" ? rawQueued : typeof rawQueued === "bigint" ? Number(rawQueued) : undefined;

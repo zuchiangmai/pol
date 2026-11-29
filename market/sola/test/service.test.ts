@@ -1,8 +1,3 @@
-// Social Layer through the city's sola service (svc.sola): the city's login,
-// sending an approved event and following it as it changes, what failed and a
-// send by hand, and reading a group's events. The host signs nothing: the
-// curator or coordinator whose device sent an event signs sola/sent.
-
 import { type FakeService, failure, start, type TestDevice } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -11,16 +6,15 @@ import type { SolaModel } from "../src/model.ts";
 
 const CITY = "did:zu:city";
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
-const ADA = "did:zu:ada"; // a coordinator
-const CY = "did:zu:cy"; // a curator
-const BOB = "did:zu:bob"; // a resident
+const ADA = "did:zu:ada";
+const CY = "did:zu:cy";
+const BOB = "did:zu:bob";
 const DAY = 86_400_000;
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-/** A Social Layer service in memory: what was pushed, under which id; `fail` makes the next push fail. */
 function service() {
   const pushed: ValueMap[] = [];
   const cancelled: string[] = [];
@@ -107,7 +101,6 @@ const layerOn = async (device: TestDevice): Promise<SolaModel> => {
   await settle();
   return model;
 };
-/** What the model's parts read now. */
 const now = (model: SolaModel) => model.sources.layer.getSnapshot();
 const pushes = (device: TestDevice) => device.calls.filter((c) => c.call === "push" || c.call === "cancel");
 
@@ -152,19 +145,16 @@ test("an approved event goes out from the device of the curator who approved it,
   expect(sent.map((r) => [r.header.by, r.header.key])).toEqual([[CY, `${BOB}~talk`]]);
   expect(now(api).status?.events[`${BOB}~talk`]).toMatchObject({ state: "sent", id: "5", url: "https://sola.day/event/detail/5" });
 
-  // Read again: nothing new to send.
   await api.refresh();
   await settle();
   expect(pushes(device)).toHaveLength(1);
 
-  // The host changes it: the change goes to the same event there.
   device.tick(1000);
   device.seed(BOB, { ...talk("夜谈 · 改期"), at: NOW + 1000 });
   await api.refresh();
   await settle();
   expect(sl.pushed.at(-1)).toMatchObject({ group: "42", id: "5", event: { title: "夜谈 · 改期" } });
 
-  // Cancelled: it is cancelled there.
   device.seed(BOB, { ...talk("夜谈 · 改期", { cancelled: true, state: "cancelled" }), at: NOW + 2000 });
   await api.refresh();
   await settle();
@@ -188,7 +178,6 @@ test("another reviewer's device leaves the event to its sender, and may send it 
   expect(sl.pushed).toHaveLength(1);
   expect(device.records("sola/sent").find((r) => r.header.by === ADA)?.body).toMatchObject({ state: "sent", id: "5" });
 
-  // A resident cannot send.
   device.as(BOB);
   await expect(api.retry(e)).rejects.toThrow("仅协调者和策展人可执行此操作");
 });
@@ -196,7 +185,6 @@ test("another reviewer's device leaves the event to its sender, and may send it 
 test("an event that came from V0.2 is not sent on a device's own account, since V0.2 sent it or kept it back; by hand it goes, and is then followed", async () => {
   const sl = service();
   const device = city(CY, ["curator"], sl.fake);
-  // The host signed it again on upgrading: the record says which V0.2 record it was.
   device.seed(BOB, { ...talk("旧版里办的", { v02: { id: "a".repeat(64), at: NOW - 9 * DAY } }), at: NOW - 3000 });
   device.seed(CY, { type: "ev/review", key: `${BOB}~talk`, to: CITY, at: NOW - 2000, body: { ok: true } });
   const api = await layerOn(device);
@@ -208,7 +196,6 @@ test("an event that came from V0.2 is not sent on a device's own account, since 
   await api.retry(e);
   expect(sl.pushed).toHaveLength(1);
 
-  // Sent from here once, it is this city's on Social Layer like any other: a change follows on its own.
   device.tick(1000);
   device.seed(BOB, { ...talk("旧版里办的 · 改期", { v02: { id: "a".repeat(64), at: NOW - 9 * DAY } }), at: NOW + 1000 });
   await api.refresh();

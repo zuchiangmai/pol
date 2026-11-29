@@ -1,10 +1,3 @@
-// What 出品's page keeps while the person works in it (the registration's
-// `store`, dsh's store seat): which screen is open, and the form they are
-// filling in, words typed halfway included. It is kept for as long as the
-// page's registration stands, so leaving /push and coming back finds the
-// form as it was left. Records are not kept here: what the city holds comes
-// from the model's source.
-
 import { defineStore } from "@pol/ui/helpers";
 import type { Code } from "../model.ts";
 
@@ -58,20 +51,16 @@ export const pushStore = () =>
   defineStore({
     init: (): PushUi => ({ screen: { kind: "list" }, draft: BLANK }),
     actions: {
-      /** Opens a screen; the form is left as it is. */
       open(state, screen: Screen) {
         state.screen = screen;
       },
-      /** Opens a form on `screen`, filled in with `draft`. */
       start(state, screen: Screen, draft: Draft) {
         state.screen = screen;
         state.draft = draft;
       },
-      /** Changes parts of the form; any change clears what went wrong at the last press. */
       write(state, patch: Partial<Omit<Draft, "error">>) {
         state.draft = { ...state.draft, ...patch, error: undefined };
       },
-      /** Says why the form's button did not publish. */
       fail(state, error: string) {
         state.draft = { ...state.draft, error };
       },

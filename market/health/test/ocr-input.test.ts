@@ -1,5 +1,4 @@
 // @vitest-environment node
-/* 化验单拍照：把选的文件读成页面图像。读不了的时候要分清是什么原因，用户才知道该怎么办 */
 import { File } from "node:buffer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Decoders, readInput } from "../src/client/ocr-input.ts";

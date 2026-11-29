@@ -1,8 +1,3 @@
-// The pure half of the upgrade, on a small made-up V0.2 city: collecting and
-// verifying what V0.2 kept, what stays out of the archive, the three record
-// types, and the converters, whose bodies are checked against V0.3's own
-// schemas.
-
 import { Events, Joins, Materials, Names, Reviews, Seen } from "@pol/app-kit";
 import { bodyCid, Cid, type Header, randomSecretKey, secretKeySigner, sha256, signRecord, toHex, type ValueMap } from "@pol/zu";
 import { Comments } from "@pol-market/archive/records";
@@ -39,7 +34,6 @@ const didOf = (role: string): string =>
 let old: OldCity;
 let corpus: Corpus;
 
-/** A block's text runs, joined. */
 const plain = (block: ValueMap | undefined): string =>
   ((block?.content as { text: string }[] | undefined) ?? []).map((r) => r.text).join("");
 
@@ -138,9 +132,7 @@ describe("the two-way link", () => {
     const did = didOf("resident");
     const body = fromBody(resident.id, await successorStatement(device, resident.id, did, 1));
     const header = { type: FROM_TYPE, by: did, key: resident.id } as Header;
-    // No evidence at all: no did:webvh log for this identity.
     expect(readFrom(header, body)).toMatchObject({ ok: false, code: "no-did-log" });
-    // V0.2 having taken records signed with the key is no longer enough: the city kept none of its logs here.
     expect(readFrom(header, body, keyCheckOf(didLogs(corpus)))).toMatchObject({ ok: false, code: "no-did-log" });
     expect(
       readFrom(header, body, (id, key) =>
@@ -190,7 +182,7 @@ describe("the converters", () => {
         cid: { toString: () => "b" },
       });
       expect(parsed, `${c.type} ${JSON.stringify(c.body)}`).toBeDefined();
-      expect(JSON.stringify(c.body)).not.toMatch(/\d\.\d/); // no floats
+      expect(JSON.stringify(c.body)).not.toMatch(/\d\.\d/);
     }
   });
 
@@ -205,7 +197,6 @@ describe("the converters", () => {
     const all = of(plan(["curator"]).done, "ev/event");
     const event = all.find((e) => e.body.scope === undefined);
     if (!event) throw new Error("no event");
-    // The link-only event comes over too, saying who V0.2 showed it to (zumind 0166).
     expect(all.filter((e) => e !== event).map((e) => e.body.scope)).toEqual(["link"]);
     expect(event.body.place).toBe("花园");
     expect((event.body.title as string).length).toBe(80);
@@ -275,7 +266,7 @@ describe("the converters", () => {
       ["about1", "关于", 1, undefined],
     ]);
     const home = pages[0]?.body.blocks as ValueMap[];
-    expect(plain(home[0])).toBe("你好"); // the second version, not the first
+    expect(plain(home[0])).toBe("你好");
     const photo = [...old.sites].find(([, f]) => new TextDecoder().decode(f.bytes).startsWith("a picture"))?.[0] as string;
     const cid = blobCidOf(photo).toString();
     expect(home[1]?.props).toMatchObject({ media: cid, w: 640 });
@@ -299,7 +290,6 @@ describe("the converters", () => {
     expect(episode?.body).toMatchObject({ show: `${didOf("curator")}~podcast`, title: "第一集", about: "开场", n: 1, dur: 2 });
     const file = episode?.body.file as ValueMap;
     expect(file).toMatchObject({ path: "/e/ep-1.m4a", mime: "audio/mp4", cid: blobCidOf(file.hash as string).toString() });
-    // The podcast plot is not the person's site.
     expect(of(done, "site/index")).toHaveLength(1);
   });
 

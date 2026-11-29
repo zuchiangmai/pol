@@ -1,13 +1,3 @@
-// The apps pol no longer ships (apps.ts retire, zumind 0168). pol's catalogue,
-// as the page serves it, stops listing an app pol published (友人 and 睡眠 on
-// 2026-11-21, then 黑客松 and 助手); a device that has it, as a city default or as the person's
-// choice, takes it off when the workshop next reads the catalogue: its row and
-// its interface's go and it is not in the list the desktop draws its tiles
-// from. That is no choice of the person's, so nothing goes to their other
-// devices; a start afterwards does not bring it back, and a catalogue that
-// lists it again does. A resident's app with the same name stays. Booted
-// through the loader with the device's module table.
-
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type App, boot, type Profile } from "@pol/boot";
@@ -38,7 +28,6 @@ const profile: Profile = {
   ],
 };
 
-/** A listing whose app hands the page a model when pol published it; a resident's app may not, and hands nothing. */
 function listing(publisher: string, name: string): Listing {
   const apply = publisher === "pol" ? `ctx.views.show("${name}", { sources: {} });` : "";
   return {
@@ -62,7 +51,6 @@ function listing(publisher: string, name: string): Listing {
   };
 }
 
-// The roster keeps itself in localStorage: one storage for every start in a test, as a browser keeps it.
 let kept = new Map<string, string>();
 beforeEach(() => {
   kept = new Map();
@@ -80,7 +68,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** A device whose page has 睡眠's interface, as the page had it before 睡眠 went. */
 async function start(): Promise<{ apps: AppsService; running: App; seen: { up: number; down: number }; chosen: () => number }> {
   await stop?.();
   const seen = { up: 0, down: 0 };
@@ -110,7 +97,6 @@ async function start(): Promise<{ apps: AppsService; running: App; seen: { up: n
   return { apps: running.ctx.get("apps") as AppsService, running, seen, chosen: () => choices };
 }
 
-/** 友人 and 活动 as city defaults, 睡眠 installed by the person, and a resident's app also called friends. */
 async function installed(apps: AppsService, running: App): Promise<void> {
   await apps.applyDefaults(CITY, [listing("pol", "friends"), listing("pol", "events")], new Set([FRIENDS, EVENTS]));
   await apps.install(listing("pol", "sleep"), CITY, {});
@@ -132,7 +118,6 @@ test("an app pol no longer ships goes from the device with its interface, as no 
   const choices = apps.choices();
   const said = chosen();
 
-  // pol's catalogue lists 活动 and no longer 友人 or 睡眠.
   apps.retire(new Set([EVENTS]));
   await running.loader.await();
 
@@ -145,15 +130,12 @@ test("an app pol no longer ships goes from the device with its interface, as no 
     expect(running.loader.store[`app-${id}`]).toBeUndefined();
     expect(running.loader.store[`app-${id}-ui`]).toBeUndefined();
   }
-  // 睡眠's interface stopped with its model.
   expect(seen).toEqual({ up: 1, down: 1 });
   expect(running.loader.store[`app-${EVENTS}`]?.innerFiber).toBeDefined();
   expect(running.loader.store[`app-${THEIRS}`]?.innerFiber).toBeDefined();
-  // Not the person's choice: nothing is kept for it, and nothing is said to their other devices.
   expect(apps.choices()).toEqual(choices);
   expect(chosen()).toBe(said);
 
-  // The same catalogue read again changes nothing.
   apps.retire(new Set([EVENTS]));
   expect(apps.list()).toHaveLength(2);
 });
@@ -163,7 +145,6 @@ test("a start after it does not bring it back; a catalogue that lists it again d
   await installed(first.apps, first.running);
   first.apps.retire(new Set([EVENTS]));
 
-  // The page starts again on the same storage, with no network: neither row comes up.
   const again = await start();
   expect(again.apps.list().map((a) => a.name)).toEqual(["events", "friends"]);
   expect(again.running.loader.store[`app-${FRIENDS}`]).toBeUndefined();
@@ -171,7 +152,6 @@ test("a start after it does not bring it back; a catalogue that lists it again d
   expect(again.running.loader.store[`app-${SLEEP}-ui`]).toBeUndefined();
   expect(again.seen.up).toBe(0);
 
-  // Should pol ship them again: 友人 comes back as the city's default (it was not marked as taken off), 睡眠 as the person's.
   await again.apps.applyDefaults(CITY, [listing("pol", "friends"), listing("pol", "sleep")], new Set([FRIENDS]));
   await again.running.loader.await();
   expect(again.apps.installed(FRIENDS)).toMatchObject({ byDefault: true, error: undefined });
@@ -180,7 +160,6 @@ test("a start after it does not bring it back; a catalogue that lists it again d
 });
 
 test("黑客松 and 助手 are not in the catalogue the page builds from market/, and go from a device that has them", async () => {
-  // What build:market lists (scripts/build-market.ts): the short name in each market/ folder's package.json.
   const market = join(import.meta.dirname, "..", "..", "..", "market");
   const shipped = readdirSync(market, { withFileTypes: true }).flatMap((d) => {
     try {
@@ -193,7 +172,6 @@ test("黑客松 and 助手 are not in the catalogue the page builds from market/
   expect(shipped).toContain("podcast");
   for (const name of ["hack", "aide"]) expect(shipped).not.toContain(name);
 
-  // As before pol stopped shipping them: 黑客松 and 活动 as city defaults, 助手 and 播客 installed by the person.
   const { apps, running, chosen } = await start();
   await apps.applyDefaults(CITY, [listing("pol", "hack"), listing("pol", "events")], new Set([appId("pol", "hack"), EVENTS]));
   await apps.install(listing("pol", "aide"), CITY, {});

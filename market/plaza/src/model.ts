@@ -1,11 +1,7 @@
-// Shared types between 广场's object layer (src/) and interface plugin (src/client/).
-// Pure TypeScript types only; neither side imports the other's runtime code.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 广场's model, provided by the door for the app (packages/views show). */
     "model.plaza": PlazaModel;
   }
 }
@@ -13,11 +9,9 @@ declare module "cordis" {
 /** What a host pressed on an event (ev/event's state): started, ended, cancelled, removed; "" for nothing. */
 export type Pressed = "" | "live" | "ended" | "cancelled" | "removed";
 
-/** Showcase curation policy: smart auto-fill + pinned order, or strictly manual whitelist. */
-export type AutoMode = "smart" | "manual";
+type AutoMode = "smart" | "manual";
 
-/** Which uncurated past/live events auto-enter the visual showcase in "smart" mode. */
-export type AutoMedia = "photos" | "covers";
+type AutoMedia = "photos" | "covers";
 
 /** Dimension matched by an operator priority rule. */
 export type RuleKind = "topic" | "organizer" | "group" | "tag" | "resident" | "person";

@@ -1,10 +1,4 @@
-// A site's themes (V0.2 lib/garden-themes.js): five, each with its own
-// colours and heading font; the names and descriptions are the view's
-// (client/lib/themes.ts), this is what the logic
-// needs to clean a style before it is signed. Colours are #rrggbb only, and
-// text stays readable on its background (WCAG contrast 4.5 for body text).
-
-export interface Theme {
+interface Theme {
   readonly bg: string;
   readonly ink: string;
   readonly accent: string;
@@ -30,7 +24,7 @@ const lum = (hex: string): number => {
     .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
-export function contrast(a: string, b: string): number {
+function contrast(a: string, b: string): number {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number];
   return (x + 0.05) / (y + 0.05);
 }

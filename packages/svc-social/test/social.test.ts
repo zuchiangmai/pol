@@ -1,8 +1,3 @@
-// Host service tests for `@pol/svc-social`: verifies resident-scoped credential
-// isolation, Bluesky thread & reply flows, Farcaster channel casts, X OAuth 2.0
-// PKCE exchange + daily `Allowance` quota enforcement, Instagram 4:5 carousel
-// container pull, background scheduled-post execution, and ward rejection.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,10 +98,8 @@ test("Bluesky login, thread publishing, notifications, and replies stay isolated
     who: "resident",
   });
 
-  // Non-resident is rejected at the ward gate.
   await expect(bsky.call("state", {}, { asker: OUTSIDER, to: CITY })).rejects.toMatchObject({ word: "deny" });
 
-  // Resident logs in and publishes a 2-post thread.
   const loginOut = await bsky.call(
     "login",
     { kind: "password", handle: "ada.bsky.social", secret: "app-pw-1234" },
@@ -207,20 +200,17 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
     now: () => clock,
   });
 
-  // Start PKCE OAuth and complete token exchange.
   const authStart = await xProv.call("auth", {}, { asker: ADA, to: CITY });
   expect(authStart.kind).toBe("oauth");
   expect(String(authStart.url)).toContain("code_challenge_method=S256");
 
   await xProv.call("login", { kind: "oauth", code: "oauth-code", state: String(authStart.state) }, { asker: ADA, to: CITY });
 
-  // Resident quota is 2 tweets/day: a 2-tweet thread succeeds, the 3rd tweet is rejected with `full`.
   await xProv.call("publish", { posts: [{ text: "Tweet 1" }, { text: "Tweet 2" }] }, { asker: ADA, to: CITY });
   await expect(xProv.call("publish", { posts: [{ text: "Tweet 3 over daily quota" }] }, { asker: ADA, to: CITY })).rejects.toBeInstanceOf(
     SvcFailure,
   );
 
-  // Instagram 2-slide carousel pull via public JPEG URLs.
   const insProv = socialPlatformProvider({
     city: CITY,
     description: descriptions.ins,
@@ -250,7 +240,6 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
   expect(igPub.items).toEqual([{ id: "pub-ig-1", url: "https://www.instagram.com/p/ABC123/" }]);
   expect(igCalls.some((b) => b.includes("media_type=CAROUSEL"))).toBe(true);
 
-  // Farcaster scheduled cast executed by background scheduler when due.
   const fcAdapter = farcasterAdapter(env);
   const fcAllow = new Allowance(86_400_000, () => clock);
   const fcProv = socialPlatformProvider({
@@ -395,7 +384,6 @@ test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRES
   expect(String(auth.url)).toContain("media.write");
   await xProv.call("login", { kind: "oauth", code: "c1", state: String(auth.state) }, { asker: ADA, to: CITY });
 
-  // Advance clock past the 2-hour OAuth access token expiry: publish auto-refreshes token & uploads media.
   clock += 7300 * 1000;
   const xOut = await xProv.call(
     "publish",
@@ -407,7 +395,6 @@ test("X v2 chunked media upload + refresh_token renewal and Instagram IN_PROGRES
   expect((xOut.items as { url: string }[])[0]?.url).toBe("https://x.com/ada_x/status/tw-media-1");
   expect(creds.list("x", ADA)[0]?.token).toBe("x-tok-refreshed");
 
-  // Instagram polls IN_PROGRESS -> FINISHED on both child items and parent carousel before publishing.
   const insProv = socialPlatformProvider({
     city: CITY,
     description: descriptions.ins,
@@ -444,9 +431,7 @@ test("a post that came due while the service was off is marked failed when it st
   const now = 1_800_000_000_000;
   const job = { platform: "x", by: ADA, posts: [{ text: "hi" }], preview: "hi", status: "queued", createdAt: now - 86_400_000 } as const;
   queue.upsert({ ...job, id: "hours", runAt: now - 3 * 3_600_000 });
-  // Tried once and waiting for its next try, which also passed while the service was off.
   queue.upsert({ ...job, id: "retry", runAt: now - 3_600_000, attempts: 1, retryAt: now - 3_000_000, error: "x failed (503)" });
-  // Within the grace a restart takes: still sent.
   queue.upsert({ ...job, id: "restart", runAt: now - 30_000 });
   queue.upsert({ ...job, id: "later", runAt: now + 60_000 });
 
@@ -458,7 +443,6 @@ test("a post that came due while the service was off is marked failed when it st
     restart: ["queued", undefined, undefined],
     later: ["queued", undefined, undefined],
   });
-  // Started again with nothing more come due: nothing is marked.
   expect(failMissed(queue, now, 120_000)).toBe(0);
 });
 

@@ -1,16 +1,3 @@
-// The page for an address that leads nowhere yet (the layout's shell.missing,
-// drawn when no page answers an address): one nothing answers to, one that
-// carried what only V0.2 could read, and an uninstalled app when the workshop
-// is not loaded.
-//
-// While a city default app may still arrive on its own, its page skeleton
-// stands under the app's bar; once a screen settles on a missing, retired, or
-// uninstalled state, it draws as a single borderless focal point on the canvas
-// with no pseudo-app top bar and clear next-step actions.
-//
-// Every component here is given props and nothing else: where the page is
-// (usePanelInfo), the wait, the layout's way back and `go`, and the words.
-
 import { appId } from "@pol/contract/market";
 import { SHIPPED_APPS } from "@pol/contract/routes";
 import { v02AppTitle as appTitle, backTitle } from "@pol/ui/helpers";
@@ -30,7 +17,6 @@ export function MissingPage(props: MissingProps): ReactNode {
     return <AppComing {...props} path={path} name={missing.name} rawTitle={missing.title} id={missing.id} />;
   }
   if (missing?.kind === "gone") {
-    // deploy/zuchiangmai.com/v02-gone.html says the same.
     return (
       <MissingStage
         path={path}

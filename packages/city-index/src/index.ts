@@ -1,20 +1,3 @@
-// The city index (zumind 0153). The did:zu directory only resolves DIDs and
-// gives out every operation it took (/export); it keeps no names and searches
-// nothing (zumind 0016). Beside it this index reads /export from where it left
-// off, keeps the DIDs whose document names a `city` service (specs/city.md:
-// the `pol` entry, whose endpoint is the city's site), and asks each site's
-// /.well-known/pol-city what it is. A city is listed only when its site says
-// the same DID the directory has (the two directions of zumind 0016) and its
-// card does not take it off the list (`listed: false`, V0.2's 公开本城) nor say
-// it is closed (`closed`, zumind 0184).
-// GET /cities?q=&limit= finds listed cities by name, description, handle and
-// the host of their site, as Bluesky's AppView answers searchActors beside
-// the PLC directory.
-//
-// What it holds is worked out from the directory and the sites, so it can be
-// thrown away and read again; it is kept in a file only to start where it
-// stopped.
-
 import { normalizeOperation, type ValueMap } from "@pol/zu";
 
 /** A city as /cities gives it. */
@@ -70,7 +53,6 @@ export interface CityIndexOptions {
   readonly now?: () => number;
 }
 
-/** The largest page /export gives. */
 const PAGE = 1000;
 /** The most cities one search gives, and how many it gives when the request says none. */
 export const SEARCH_MAX = 100;
@@ -90,7 +72,6 @@ export function siteOrigin(endpoint: string): string | undefined {
   }
 }
 
-/** Text as the search compares it: the same letters however they were typed (full-width, case). */
 function folded(text: string): string {
   return text.normalize("NFKC").toLowerCase().trim();
 }
@@ -137,7 +118,6 @@ export class CityIndex {
     }
   }
 
-  /** One operation, the DID's latest: its city service and handles, or none. */
   private take(did: string, operation: ValueMap): void {
     let op: ReturnType<typeof normalizeOperation>;
     try {
@@ -154,12 +134,10 @@ export class CityIndex {
     }
     const handles = op.alsoKnownAs.filter((aka) => aka.startsWith("zu://")).map((aka) => aka.slice("zu://".length));
     const before = this.entries.get(did);
-    // A new site is asked again before anything it says is believed.
     if (before && before.origin === origin) before.handles = handles;
     else this.entries.set(did, { did, origin, handles, seen: undefined, askedAt: 0, goodAt: 0, failures: 0 });
   }
 
-  /** How long after its last asking a site is due: `recheckMs`, or sooner while it does not answer. */
   private wait(entry: Entry): number {
     if (entry.failures === 0) return this.options.recheckMs;
     return Math.min(this.options.recheckMs, this.options.retryMs * 2 ** Math.min(entry.failures - 1, 30));
@@ -182,7 +160,6 @@ export class CityIndex {
     const at = this.now();
     entry.askedAt = at;
     if (body === undefined || typeof body.did !== "string") {
-      // No answer: what the site said last stands for a while, then the city is no longer listed.
       entry.failures++;
       if (entry.seen && at - entry.goodAt > this.options.keepMs) entry.seen = undefined;
       return;
@@ -194,7 +171,6 @@ export class CityIndex {
     }
     const name = typeof body.name === "string" && body.name.trim() !== "" ? body.name.trim() : new URL(entry.origin).host;
     const about = typeof body.about === "string" && body.about.trim() !== "" ? body.about.trim() : undefined;
-    // A closed city (zumind 0184) is not listed: no one is to find it and ask to join.
     entry.seen = { name, ...(about === undefined ? {} : { about }), listed: body.listed !== false && body.closed === undefined };
     entry.goodAt = at;
   }

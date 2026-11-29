@@ -1,8 +1,3 @@
-// Zero-dependency browser ZIP archive reader and sandboxed static-site preview builder.
-// Supports STORE (method 0) and DEFLATE (method 8, via DecompressionStream("deflate-raw")).
-// Used by client/index.ts to unpack uploaded .zip websites and assemble live srcdoc previews
-// before or after publishing without touching any server.
-
 import type { SiteFile } from "../../model.ts";
 
 const EOCD_SIG = 0x06054b50;
@@ -95,7 +90,6 @@ export async function readZip(bytes: Uint8Array): Promise<SiteFile[]> {
     else throw new Error("不支持此 ZIP 压缩格式，请使用标准 ZIP 压缩或直接选择文件夹");
     raw.push({ name: parts.join("/"), bytes: data });
   }
-  // If every file lives inside one shared top-level folder (e.g. `mysite/index.html`), strip that folder prefix.
   const roots = new Set(raw.map((r) => (r.name.includes("/") ? r.name.split("/")[0] : "")));
   const stripRoot = roots.size === 1 && ![...roots][0]?.includes(".") && raw.every((r) => r.name.includes("/"));
   return raw.map((r) => {
@@ -105,7 +99,6 @@ export async function readZip(bytes: Uint8Array): Promise<SiteFile[]> {
   });
 }
 
-/** Resolves a relative asset path inside a static site to its normalized `/...` key. */
 function resolveRel(baseDir: string, rawRef: string): string | null {
   const ref = rawRef.trim();
   if (!ref || /^(https?:|data:|blob:|mailto:|tel:|javascript:|#)/i.test(ref)) return null;
@@ -134,7 +127,6 @@ export function buildStaticPreview(list: readonly SiteFile[]): { readonly docume
     const existing = urls.get(path);
     if (existing) return existing;
     let body: BlobPart = file.bytes as BlobPart;
-    // Inline/rewrite url(...) inside CSS files so relative images and fonts resolve in the preview.
     if (/^text\/css/i.test(file.type) || /\.css$/i.test(path)) {
       const dir = path.slice(0, path.lastIndexOf("/") + 1) || "/";
       const css = new TextDecoder().decode(file.bytes).replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, q: string, target: string) => {
@@ -151,7 +143,6 @@ export function buildStaticPreview(list: readonly SiteFile[]): { readonly docume
   };
 
   let html = new TextDecoder().decode(index.bytes);
-  // Rewrite src="..." and href="..." references to local assets in the picked site.
   html = html.replace(/\b(src|href|poster)=(['"])([^'"]+)\2/gi, (full, attr: string, q: string, target: string) => {
     const resolved = resolveRel("/", target);
     const found = resolved ? byPath.get(resolved) : undefined;
@@ -159,7 +150,6 @@ export function buildStaticPreview(list: readonly SiteFile[]): { readonly docume
     if (/\.html?$/i.test(found.path) && attr.toLowerCase() === "href") return full;
     return `${attr}=${q}${blobUrl(resolved as string, found)}${q}`;
   });
-  // Rewrite inline CSS url(...) in <style> blocks.
   html = html.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, q: string, target: string) => {
     const resolved = resolveRel("/", target);
     const found = resolved ? byPath.get(resolved) : undefined;

@@ -1,15 +1,3 @@
-/* 策展的页。index.ts 交来模型的源和动作，这里只管画。
-   按「来做什么」分区：待审（等审的像收件箱，旁边两页是驳回、撤回了的和通过了的）、日历（进了城的日历的，按天排）、地点（常用地点和主办们常写的）、记录，
-   有删除了的活动时多一区「已删除」（恢复就回到删之前的样子）。
-   插件还能往左边一栏多放一区（curate.section：同一个位置画三处，place 是 nav、tab、pane）。
-   宽的时候左边一列：回桌面、换城、几个区；右边这一区自己滚。手机上顶上一行（回桌面、换城），底下一排区的键。
-   地址：/curate/<城>/<区>/<一场>——区是 inbox、returned、passed、calendar、places、log、trash，或者插件的区；一场是点开的那一场。
-   数字只有等着你的（待审核）是红的，别的是灰的；不在待审那几页时，顶上一条「N 场活动等你审核」。
-   各区在 lists.tsx（待审核、日历、已删除）和 more.tsx（地点、记录），点开的那一场在 drawer.tsx，纸在 sheets.tsx。
-   pol: every component here is given props and nothing else: the registration's face (the model's source as useCurate,
-   the names as useNames, the minute as useClock, the actions and what the page asks of the browser), the standard kit
-   (useCity, useApps, useFile, go, toast), renderSlot for the places left to other apps, and `t` for 策展's words */
-
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
@@ -52,14 +40,12 @@ export function CuratePage(props: CurateProps): ReactNode {
   const now = useClock((n) => n);
   const ready = useCity((x) => x.loaded);
   const closed = useCity((x) => x.closed !== undefined);
-  /* The city the city service says the person curates: while the two disagree, do not say they hold no office */
   const theirs = useCity((x) => (x.roles.includes("coordinator") || x.roles.includes("curator") ? x.did : ""));
   const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("策展"));
   const plain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "pinakotheke" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
-  /* 放进位置时给的 props 要一直是同一个对象：不然每次重画，放进来的那几块都跟着重画 */
   const owners = useRef(new Map<string, object>());
   const scroller = useRef<HTMLElement>(null);
   const parts = (sub || "").split("/");
@@ -72,19 +58,16 @@ export function CuratePage(props: CurateProps): ReactNode {
   const opening = !ready || !loaded || differ;
   const evs = useMemo(() => cityEvents(world), [world]);
   const bin = useMemo(() => binned(world), [world]);
-  /* 地址里的城不是当前这座：回到本城策展首页 */
   useEffect(() => {
     if (cid && c && cid !== c.id) go("/curate");
     else if (cid && !c && !opening) go("/curate");
   }, [cid, c, opening, go]);
-  /* 换了城、换了一区，从顶上看起 */
   useEffect(() => {
     void c?.id;
     void section0;
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [c?.id, section0]);
 
-  /* pol: no office is said until the app has read the city once (loaded), as the embassy waits */
   if (!c)
     return (
       <div className="frame cu-frame">
@@ -150,7 +133,6 @@ export function CuratePage(props: CurateProps): ReactNode {
   const role = office === "coordinator" ? t("协调者") : t("策展人");
   const navOwner = owner(`nav:${c.id}:${nav}`, () => ({ sub: nav, place: "nav" as const, city: c.id, base }));
   const paneOwner = owner(`pane:${c.id}:${nav}:${item}`, () => ({ sub: nav, place: "pane" as const, city: c.id, base, item }));
-  /* 「已删除」有删除了的才出现（正看着它的时候也留着） */
   const sections = SECTIONS(t).filter((s) => s.key !== "trash" || bin.length || nav === "trash");
   const tabs = sections.filter((s) => s.tab);
   const rest = sections.filter((s) => !s.tab);
@@ -246,7 +228,6 @@ export function CuratePage(props: CurateProps): ReactNode {
   );
 }
 
-/* 手机底栏「更多」：记录、已删除（若有）与插件放进来的分区（如 Social Layer） */
 function MoreSections({
   t,
   sections,

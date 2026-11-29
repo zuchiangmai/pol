@@ -1,7 +1,3 @@
-// The switch row's config (zumind 0182): `offer` maps row ids to whether each is on while no coordinator has chosen,
-// and a wrong one fails the row as it loads. What it does through the loaded host is in
-// packages/bundle-host/test/service-switches.test.ts.
-
 import { expect, test } from "vitest";
 import { Config } from "../src/switch.ts";
 

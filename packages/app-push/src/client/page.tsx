@@ -1,16 +1,3 @@
-// 出品's page (apps/web/design/push-ui.html), at /push. Its bar says 出品
-// and the city, with the way back to the desktop; under it one of four
-// screens, as the page's store says (draft.ts): the person's apps; a new
-// app's form; one app's page, with its versions; and the form for a change to it.
-// One thing is pol's: an app whose latest record the city's host has not
-// kept yet says so (Unsent), as every record written offline does. In a
-// closed city (zumind 0184) the apps are shown and nothing is written: no
-// form, no 新应用, 编辑, 发新版本 or 撤下.
-//
-// Every component here is given props and nothing else: the model's source
-// as a hook (usePush), the store's state and actions, the actions of the
-// model, and `t` and the other domains' words.
-
 import type { PublishedStatus } from "@pol/device";
 import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
@@ -34,7 +21,6 @@ export function PushPage(props: PushProps): ReactNode {
   const { usePush, useMe, useCity, renderFactorySlot, go, t, words } = props;
   const push = usePush((p) => p);
   const me = useMe((m) => m.did);
-  // Every form and button here signs a record to the city (app/listing, app/withdrawal), which a closed city takes no more.
   const closed = useCity((c) => c.closed !== undefined);
   const title = t("出品");
   const plain = <PageBar title={title} picture={null} back={{ label: words.os("返回桌面"), go: () => go("/") }} />;
@@ -51,16 +37,11 @@ export function PushPage(props: PushProps): ReactNode {
 
 type Shown = PushProps & { readonly push: Push; readonly me: string | undefined; readonly closed: boolean };
 
-/**
- * Whether the person may start a new app: a resident, or someone with no identity yet, whom the store asks for one
- * when they publish (store/no-identity) and refuses until they have one; the form says so as it says any refusal.
- */
 const mayPublish = ({ push, me }: Pick<Shown, "push" | "me">): boolean => push.resident || me === undefined;
 
 function Screen(props: Shown): ReactNode {
   const { useStore, push, me, closed } = props;
   const screen = useStore((s) => s.screen);
-  // A form left open when the city closed is not drawn; what was typed stays in the store.
   if (screen.kind === "new" && mayPublish(props) && !closed) return <NewForm {...props} me={me} />;
   if (screen.kind === "app" || screen.kind === "edit") {
     const a = push.apps.find((x) => x.id === screen.id);
@@ -70,7 +51,6 @@ function Screen(props: Shown): ReactNode {
   return <List {...props} />;
 }
 
-/** The page's own action bar (e.g. 新建应用), under the city bar. */
 function Bar({ children }: Pick<Shown, "push" | "t" | "words"> & { readonly children?: ReactNode }): ReactNode {
   if (!children) return null;
   return (
@@ -93,7 +73,6 @@ function List(props: Shown): ReactNode {
       {t("新应用")}
     </button>
   );
-  // The empty states carry their own 新应用 button.
   const bar = (
     <Bar push={push} t={t} words={words}>
       {may && push.apps.length > 0 ? newButton(true) : null}
@@ -175,7 +154,6 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
   const l = a.latest;
   const status: PublishedStatus = a.status;
   const here = push.label === "本城" ? t("本城") : push.label;
-  // A change of details is written as the same version again: each version is listed once, as it last stood.
   const versions = a.versions.filter((x, i, all) => all.findIndex((y) => y.version === x.version) === i);
   const flip = (): void => {
     setError(undefined);

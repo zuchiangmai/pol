@@ -14,16 +14,12 @@ export function stageNames(t: Say): Readonly<Record<Stage, string>> {
   return { name: t("名字"), make: t("创建"), key: t("恢复密钥"), join: t("入城") };
 }
 
-/** 新建身份's parts, in order. */
-export type Stage = "name" | "make" | "key" | "join";
+type Stage = "name" | "make" | "key" | "join";
 const STAGES: readonly Stage[] = ["name", "make", "key", "join"];
 
-export interface StagesProps {
-  /** The part the person is in. */
+interface StagesProps {
   readonly at: Stage;
-  /** How far into it, from 0 to 1 (the parts before it are full). */
   readonly part?: number;
-  /** Each part's name, in the person's words. */
   readonly names: Readonly<Record<Stage, string>>;
   readonly label: string;
 }
@@ -64,13 +60,10 @@ export function CityMark({ did, pop = false }: { readonly did: string; readonly 
   );
 }
 
-export interface WhoCardProps {
-  /** What the sigil is drawn from: the person's DID, or the name they are typing while they have none yet. */
+interface WhoCardProps {
   readonly mark: string;
   readonly name: string;
-  /** The line under the name: their handle, or what they are. */
   readonly line?: string;
-  /** Rows after the head: [label, value]. */
   readonly rows?: readonly (readonly [string, ReactNode])[];
   readonly i?: number;
 }
@@ -98,8 +91,7 @@ export function WhoCard({ mark, name, line, rows = [], i = 1 }: WhoCardProps): R
   );
 }
 
-/** How one row stands. */
-export type RowState = "done" | "doing" | "wait" | "bad";
+type RowState = "done" | "doing" | "wait" | "bad";
 
 export interface Row {
   readonly id: string;

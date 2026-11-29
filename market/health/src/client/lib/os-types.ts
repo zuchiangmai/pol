@@ -1,7 +1,3 @@
-// The members of V0.2's OsHandle (sibian-os src/lib/os.d.ts) that health
-// used, in V0.2's shapes. In pol they are made in deps.ts from the shell's
-// `os` and the app's `api`; nothing here reaches a kernel.
-
 /** A box only this person and this app can open (V0.2: BoxApi). */
 export interface BoxApi {
   seal(value: unknown): Promise<string>;

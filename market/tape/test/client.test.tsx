@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 录制's interface plugin (client/index.ts). On dsh's registry the plugin
-// comes up with the app's model, draws the page in `main` under the layout's
-// frame, and goes with the app, taking the page off. The red key records
-// through the model with the microphone stood in for; leaving the page ends a
-// take still running and keeps it. With no network the page opens on the
-// app's own model, records, and says what has not reached the city.
 
 import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
@@ -28,10 +21,8 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 let root: Context | undefined;
 
 beforeEach(() => {
-  // The sample events run around data.NOW (which one is on now); the clock stands there, and nothing else is faked.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(data.NOW);
-  // A microphone, and a recorder that hands over one chunk of sound when stopped.
   const track = { stop: vi.fn() };
   vi.stubGlobal("AudioContext", undefined);
   Object.defineProperty(navigator, "mediaDevices", {
@@ -48,7 +39,6 @@ beforeEach(() => {
     stop(): void {
       this.state = "inactive";
       this.ondataavailable?.({ data: new Blob(["sound"], { type: "audio/webm" }) });
-      // Dispatching calls `onstop` too, as a browser's recorder does.
       this.dispatchEvent(new Event("stop"));
     }
   }
@@ -63,7 +53,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A model as 录制 hands it over, kept in memory; it notes what it was asked to do. */
 function modelOf() {
   const did: string[] = [];
   const desk = cell<TapeDesk>({
@@ -111,7 +100,6 @@ function modelOf() {
   return { model, did };
 }
 
-/** The page's layer (in `city`, when given), the app handing `m` through the door, and the plugin. */
 async function up(m: TapeModel, held?: { readonly did: string; readonly city: unknown }) {
   root = new Context();
   root.provide("keys", { did: () => data.ME });
@@ -121,7 +109,6 @@ async function up(m: TapeModel, held?: { readonly did: string; readonly city: un
   await root.plugin(locale);
   const frame = await framed(root, held ? { city: held.did, label: data.CITY_NAME } : {});
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("tape")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("tape", m) }, "tape"));
@@ -142,7 +129,6 @@ const press = async (box: HTMLElement, selector: string): Promise<void> => {
 test("the plugin comes up with the app's model, draws the page in main, and goes with the app", async () => {
   const { model } = modelOf();
   const { app, box, frame } = await up(model);
-  // Beside the shell's own pages (shell.*), the app's page under its name.
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["tape"]);
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("tape");
   expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("开幕夜");
@@ -175,7 +161,6 @@ test("the red key records the event through the model: a take, a mark, its file,
 
   await press(box, ".tp-rec.stop");
   await vi.waitFor(() => expect(box.querySelector(".tp-home")).not.toBeNull());
-  // The take is ended; its file, with its bytes, is handed to the model, which keeps it here until the city has it.
   expect(did).toContain(`part ${data.TAKE} 0 5`);
   expect(did).toContain(`end ${data.TAKE}`);
   await vi.waitFor(() => expect(box.querySelector(".tp-take .tp-chip")?.textContent).toBe("1 段未上传"));
@@ -197,7 +182,6 @@ test("leaving the page while recording ends the take and keeps it", async () => 
 
 test("with no network, the page opens on the app's own model, records, and says what has not reached the city", async () => {
   const device = start(tape, { me: data.ME, residents: [data.ME, data.HOST], offline: true, now: data.NOW });
-  // The person's own event, kept on this device: theirs to record whether or not it is on the calendar yet.
   device.seed(data.ME, {
     type: "ev/event",
     key: "open",
@@ -215,7 +199,6 @@ test("with no network, the page opens on the app's own model, records, and says 
   await press(box, ".tp-rec.stop");
   await vi.waitFor(() => expect(box.querySelector(".tp-home")).not.toBeNull());
   await device.settle();
-  // Written on this device first: the take with its mark and its file in it, and its note in the archive, none sent yet.
   expect(device.records("tape/take").map((r) => r.pending)).toEqual([true]);
   expect((device.records("tape/take")[0]?.body as { marks?: unknown[] } | undefined)?.marks).toHaveLength(1);
   expect(device.records("arc/item").map((r) => r.pending)).toEqual([true]);

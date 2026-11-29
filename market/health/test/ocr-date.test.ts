@@ -9,8 +9,8 @@ describe("report date", () => {
     expect(parseYmd("2021-11-07 13:38")).toEqual({ y: 2021, m: 11, d: 7 });
     expect(parseYmd("2021年11月7日")).toEqual({ y: 2021, m: 11, d: 7 });
     expect(parseYmd("2021/1/7")).toEqual({ y: 2021, m: 1, d: 7 });
-    expect(parseYmd("25/11/2021")).toEqual({ y: 2021, m: 11, d: 25 }); /* 日 > 12，只能是日/月 */
-    expect(parseYmd("11/25/2021")).toEqual({ y: 2021, m: 11, d: 25 }); /* 月 > 12 的位置不可能，只能是月/日 */
+    expect(parseYmd("25/11/2021")).toEqual({ y: 2021, m: 11, d: 25 });
+    expect(parseYmd("11/25/2021")).toEqual({ y: 2021, m: 11, d: 25 });
   });
 
   it("does not guess when day and month cannot be told apart", () => {

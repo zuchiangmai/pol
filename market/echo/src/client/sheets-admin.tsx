@@ -1,6 +1,3 @@
-// Share card sheet (`9:16` vertical & `1200×630` OpenGraph horizontal) and
-// coordinator-only multi-channel API key & call quota settings sheet (`/echo/settings`).
-
 import type { EchoProviderId } from "@pol/contract/svc/echo";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";

@@ -235,7 +235,6 @@ export function soniox(
         }
         return tokens;
       } finally {
-        // Nothing of the recording stays at the provider; best effort, as in V0.2.
         const gone = (path: string) =>
           timedFetch(provider, fetcher, url(path), { method: "DELETE", headers: auth(key) }, 10_000).catch(() => {});
         if (jobId) await gone(`/v1/transcriptions/${jobId}`);

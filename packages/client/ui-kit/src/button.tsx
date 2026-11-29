@@ -1,4 +1,3 @@
-/* 按钮：全城邦一个。不写 type 时是 type="button"，放在表单里不会替表单提交 */
 import type { ButtonHTMLAttributes } from "react";
 import "@pol/ui-theme/tokens.css";
 import "./button.css";

@@ -1,8 +1,3 @@
-// Social Layer's own page, as its model hands it (the source `board` and the
-// actions save and choose): the group the city sends to, whether sending is
-// on, and which of its coming events go, honoured only from a coordinator or
-// a curator; read from this device again when records change.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as sola from "../src/index.ts";

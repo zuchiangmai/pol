@@ -9,7 +9,7 @@ export interface LogFoldEntry {
   readonly body: ValueMap | undefined;
 }
 
-export type LogFoldState = ReadonlyMap<string, LogFoldEntry>;
+type LogFoldState = ReadonlyMap<string, LogFoldEntry>;
 
 const EMPTY_STATE: LogFoldState = new Map();
 

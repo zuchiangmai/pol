@@ -1,7 +1,3 @@
-// The shipped dev profile, booted through the loader with a test layer on
-// top: the host answers, unloading closes it, and a required row that cannot
-// activate stops the start.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";

@@ -1,37 +1,3 @@
-// What the city's services (ai, stt, art, link, shot, geo, sola) share: who may
-// call them, how much each asker may use, how a provider's API key is read
-// and how its state is told, and how a provider's failure becomes one of
-// svc.md's words. Not a row of its own; each service imports it.
-//
-// Keys. A provider's API key is read from the host's environment, under the
-// variable the service's row names (`keyEnv`): the host's configuration is
-// printed (`pol --dump`), its environment is not. A coordinator may set the
-// city's own key in 大使馆 (the `key` call): the host keeps it in its data
-// folder (svc-keys/<city>.json, readable only by the host) and uses it instead
-// of the environment's; an empty key goes back to the environment's. The city
-// signs that a coordinator changed it (pol/keys, key: the service), never the
-// key. A key is never taken from a record, never logged and never returned; a
-// call's answer says only whether the key works and where it came from.
-//
-// Key state. A service whose key is missing is still loaded, for coordinators
-// only: they see it listed at zu-svc and its `state` call says the key is
-// missing; everyone else sees no such service, so the device's service table
-// shows it as not available (packages/app-services). Its other calls fail
-// with `busy` and a sentence that says no key is configured.
-//
-// One shape for every keyed service (STATE_CALL, KeyReport): the key's
-// standing in one word, where the key comes from, the balance when the
-// provider tells one, when the host last asked and when it last failed. It
-// carries no key, no prefix and no fingerprint: the state is kept beside the
-// key in use and starts over whenever the key changes, so nothing has to say
-// which key it belongs to.
-//
-// Probing. Each keyed service supplies a Prober, how to ask its provider about
-// a key with a request that costs nothing. KeyProbe here asks on load, when
-// the city's key changes, when a coordinator asks for a check, and every
-// `probeMs` (with a tenth either way of jitter); a probe has a deadline, runs
-// apart from residents' calls and stops with the plugin.
-
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigIssue, field } from "@pol/boot/config";
@@ -153,9 +119,7 @@ export function currencyOf(v: unknown): string | undefined {
 
 /** What a service knows about its key: set or not, and what the provider said about it last. */
 export class KeyState {
-  /** The key in the host's environment. */
   private readonly env: string | undefined;
-  /** The key a coordinator set for the city, which is used instead. */
   private own: string | undefined;
   private readonly now: () => number;
   private word: KeyWord;
@@ -286,7 +250,6 @@ export function cityKeys(root: string, city: string): KeyStore {
 
 declare module "cordis" {
   interface Events {
-    /** A run event: something other than the service changed the city's own key for `service` in cityKeys. Never carries the key. */
     "svc/key"(service: string): void;
   }
 }
@@ -668,7 +631,6 @@ export async function providerJson(provider: string, res: Response): Promise<unk
   }
 }
 
-/** The first message in a provider's error answer, at most 200 characters. */
 function said(text: string): string {
   try {
     const j = JSON.parse(text) as Record<string, unknown>;
@@ -678,9 +640,7 @@ function said(text: string): string {
       if (v && typeof v === "object" && typeof (v as { message?: unknown }).message === "string")
         return String((v as { message: string }).message).slice(0, 200);
     }
-  } catch {
-    // not JSON
-  }
+  } catch {}
   return text.slice(0, 200);
 }
 

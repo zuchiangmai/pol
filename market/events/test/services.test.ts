@@ -1,8 +1,3 @@
-// What 活动 does with files and the city's services: covers kept with
-// ctx.files and pointed at by the event, the archive's pictures offered as
-// covers, link cards (svc.link), place suggestions (svc.geo), a Social Layer
-// group's events taken in (svc.sola), and events a curator took off every app.
-
 import { failure, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
@@ -17,7 +12,6 @@ const at = (day: number, hour: number): number => Date.UTC(2026, 10, day, hour, 
 const body = (title: string, extra: object = {}) => ({ title, start: at(20, 19), end: at(20, 21), place: "天台", about: "", ...extra });
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
-/** The event record as it is now at `key`, as the host signed it. */
 const record = (device: TestDevice, key: string) => device.records("ev/event").find((r) => r.header.key === key);
 const coverCid = (device: TestDevice, key: string): string => {
   const file = (record(device, key)?.body as { coverFile?: { $type: string; ref: unknown; mime: string } } | undefined)?.coverFile;
@@ -44,12 +38,10 @@ test("a cover picked for an event is kept on this device and the event points at
   expect(after.cover).toBe(cid);
   expect([after.cover, after.coverType]).toEqual([cid, "image/jpeg"]);
 
-  // Taking the cover off leaves no file named in the event.
   await api.edit(after, { cover: "" });
   expect((record(device, "k1")?.body as { coverFile?: unknown } | undefined)?.coverFile).toBeUndefined();
   expect(one(api, `${HOST}~k1`).cover).toBe("");
 
-  // Only pictures; only a host.
   await expect(api.uploadCover(after, { name: "a.pdf", type: "application/pdf", bytes: JPEG })).rejects.toThrow("仅支持图片");
   device.as(GUEST);
   await expect(api.uploadCover(after, { name: "b.jpg", type: "image/jpeg", bytes: JPEG })).rejects.toThrow("仅发起人可执行此操作");
@@ -84,7 +76,6 @@ test("the archive's pictures of an event are offered as covers; picking one keep
   device.office("curator", [CURATOR]);
   const api = await modelOn(device);
   const e = one(api, `${HOST}~k1`);
-  // Bytes that are on the host: the test puts them on this device as if fetched.
   const picture = new Uint8Array([0xff, 0xd8, 9, 9, 9]);
   const shared = { kind: "image", title: "合影", w: 10, h: 10, event: e.id };
   device.seed(GUEST, {
@@ -119,7 +110,6 @@ test("the archive's pictures of an event are offered as covers; picking one keep
 
   await api.edit(e, { cover: "bafkreiaaa" });
   const cid = coverCid(device, "k1");
-  // The same bytes kept again under the kernel's reference.
   expect(device.files.get(cid)?.bytes).toEqual(picture);
   expect([one(api, e.id).cover, one(api, e.id).coverType]).toEqual([cid, "image/jpeg"]);
 });
@@ -140,7 +130,6 @@ test("link cards come from the city's link service; a city without it says so", 
   device.serve("link", undefined);
   await expect(api.linkCard("https://zuzalu.city")).rejects.toThrow("本城尚未启用链接卡片");
 
-  // The host says no: its sentence is the person's.
   device.serve("link", async () => {
     throw failure("full");
   });
@@ -155,13 +144,11 @@ test("place suggestions come from the city's geo service, in its languages; with
   expect(await api.places("天台", "zh-Hans")).toEqual([{ label: "天台", place: "天台, 清迈, 泰国" }]);
   await api.places("  Old   Town ", "de");
   expect(device.calls.map((c) => c.input)).toEqual([{ q: "天台" }, { q: "Old Town", lang: "de" }]);
-  // Too short to ask.
   expect(await api.places("天", "en")).toEqual([]);
   expect(device.calls).toHaveLength(2);
 
   device.serve("geo", undefined);
   await expect(api.places("天台", "en")).rejects.toThrow("本城尚未启用地点提示");
-  // Offline: the device's word.
   device.serve("geo", async () => ({ items: [] }));
   device.online(false);
   await expect(api.places("天台", "en")).rejects.toThrow("没有联网。");
@@ -196,9 +183,7 @@ test("a Social Layer group's coming events are taken in once, signed by the pers
   });
   expect(one(api, `${HOST}~sola-102`)).toMatchObject({ title: "Social Layer", end: at(23, 13) });
 
-  // Again: nothing new.
   expect(await api.importFrom("sola", "zuzalu")).toEqual([]);
-  // A single event's page is not a group; Luma has no service; a city without sola says so.
   await expect(api.importFrom("sola", "https://sola.day/event/detail/101")).rejects.toThrow("群组");
   await expect(api.importFrom("luma", "https://lu.ma/x")).rejects.toThrow("Luma");
   device.serve("sola", undefined);

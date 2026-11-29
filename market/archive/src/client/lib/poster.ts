@@ -1,7 +1,3 @@
-/* 海报：档案馆里选几件素材「做成海报」（V0.2 的 lib/poster.js）。以排版为主：用素材里的照片，套花园的主题（颜色、字体），
-   字由这里起一稿（活动频道就用这一场的名字、时间、地点），也可以交给城的设计助手再排一次；画面不靠模型画。
-   起稿、洗大模型给的结果、断行是纯函数；drawPoster 在浏览器的 canvas 上画（组件经 ref 交来那块画布）。
-   主题的名字和一句话按看的人的语言写：t 由调用的人给（V0.2 的 os 域里的句子）。 */
 import { fmt } from "@pol/ui/helpers";
 import type { Block, Chan } from "../../model.ts";
 import { hourOf, wall, zoneOk } from "./ev.ts";
@@ -9,9 +5,8 @@ import { hourOf, wall, zoneOk } from "./ev.ts";
 type T = (s: string, v?: Record<string, unknown>) => string;
 
 const W = 1080;
-const H = 1350; // 竖版 4:5
+const H = 1350;
 
-/** A poster's theme: its colours and font, and the words that name it. */
 interface Theme {
   readonly id: string;
   readonly name: (t: T) => string;
@@ -23,7 +18,6 @@ interface Theme {
 }
 const THEME_CTX = { $ctx: "花园的主题" };
 const ABOUT = { $note: "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题" };
-/* 花园的五套，加上花园下架了（#218）、海报还用的这几套；次序照下架以前 */
 const ALL: readonly Theme[] = [
   {
     id: "paper",
@@ -135,7 +129,7 @@ const LAYOUT: Readonly<Record<string, "bold" | "photo">> = {
   slides: "photo",
   bento: "photo",
 };
-export const layoutOf = (theme: string): "bold" | "photo" | "text" => LAYOUT[theme] ?? "text";
+const layoutOf = (theme: string): "bold" | "photo" | "text" => LAYOUT[theme] ?? "text";
 /** The themes to pick from, in the person's words. */
 export const posterThemes = (t: T): { id: string; name: string; bg: string; ink: string; accent: string }[] =>
   ALL.map(({ id, name, bg, ink, accent }) => ({ id, name: name(t), bg, ink, accent }));
@@ -163,13 +157,11 @@ export interface Poster {
   readonly photo: string;
 }
 
-/* 「城邦夜谈：身份怎么带走」→ 小标题「城邦夜谈」、大标题「身份怎么带走」 */
-export function splitTitle(s: string): [string, string] {
+function splitTitle(s: string): [string, string] {
   const m = /^(.{1,16}?)[：:｜|—]\s*(.+)$/.exec(String(s || "").trim());
   return m ? [(m[1] ?? "").trim(), (m[2] ?? "").trim()] : [String(s || "").trim(), ""];
 }
 
-/* 起一稿：活动频道用这一场本身；别的频道用频道名和选中的字 */
 export function draftPoster(
   w: { readonly chans: ReadonlyMap<string, Chan>; readonly blocks: ReadonlyMap<string, Block> },
   chanId: string,
@@ -209,7 +201,6 @@ export function draftPoster(
   };
 }
 
-/* 洗一遍大模型排的：主题要认得，字截短，照片只能用素材里的图（编号换回素材的指纹） */
 export function cleanPoster(
   raw: unknown,
   { photos, fallback }: { readonly photos: ReadonlyMap<string, string>; readonly fallback: Poster },
@@ -230,8 +221,7 @@ export function cleanPoster(
   };
 }
 
-/* 断行：中文一个字一个字断，西文整词不拆；手写的换行照留。measure(字) 回宽度 */
-export function wrap(measure: (s: string) => number, text: string, max: number): string[] {
+function wrap(measure: (s: string) => number, text: string, max: number): string[] {
   const out: string[] = [];
   for (const para of String(text || "").split("\n")) {
     const tokens = para.match(/[A-Za-z0-9’'.,:!?-]+\s*|\s+|./gu) || [];
@@ -247,7 +237,6 @@ export function wrap(measure: (s: string) => number, text: string, max: number):
   return out;
 }
 
-/* ---------- 画：在一块 1080×1350 的画布上 ---------- */
 const loadImage = (src: string): Promise<HTMLImageElement | null> =>
   new Promise((ok) => {
     if (!src) {
@@ -259,14 +248,12 @@ const loadImage = (src: string): Promise<HTMLImageElement | null> =>
     i.onerror = () => ok(null);
     i.src = src;
   });
-/* 图铺满一块矩形，多出来的裁掉 */
 function cover(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
   const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw = w / k;
   const sh = h / k;
   g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
 }
-/* 大标题：从 size 往小试，直到最多 rows 行、每行都放得下 */
 function fit(g: CanvasRenderingContext2D, text: string, family: string, weight: number, size: number, max: number, rows: number) {
   for (let s = size; s >= 40; s -= 6) {
     g.font = `${weight} ${s}px ${family}`;

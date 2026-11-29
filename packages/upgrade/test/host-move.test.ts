@@ -1,12 +1,3 @@
-// The move to readings of the record's own type (zumind 0165), through the
-// shipped host profile: a city imported while readings had the types
-// v02-<class>/<kind> (zumind 0159), and before that v02/as. The first run
-// signs each reading under its record's own type, its body the author's with
-// v02 naming the author, and then removes the old entry, so the host
-// discards the old body; an old entry the run did not compute is carried
-// over as it was; the files the readings name stay. The second run signs
-// nothing. Made-up city, fresh keys.
-
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -70,7 +61,6 @@ function freePort(): Promise<number> {
   });
 }
 
-/** The host, with the upgrade row on or as the bundle ships it: off. */
 async function start(upgrade: boolean): Promise<void> {
   origin = `http://127.0.0.1:${ports[0]}`;
   const directory = `http://127.0.0.1:${ports[1]}`;
@@ -115,10 +105,8 @@ async function report(after = 0): Promise<Report> {
 
 const cityDid = (): string => (host?.ctx.get("cities") as CitiesService | undefined)?.city() as string;
 const cityStore = (): PersonStore => host?.ctx.get("records")?.storage.existing(cityDid()) as PersonStore;
-/** What a path of the city refers to now, and the records current there. */
 const pathOf = (type: string, key: string) =>
   resolvePath(cityStore().atPath(type, key), (id) => host?.ctx.get("records")?.storage.lookup(id));
-/** Every path of the city's readings that refers to a record now: `<type> <key>` and the CID of its body. */
 const readings = (): Map<string, string> => {
   const out = new Map<string, string>();
   for (const { header } of cityStore().select({})) {
@@ -130,7 +118,6 @@ const readings = (): Map<string, string> => {
   }
   return out;
 };
-/** Every record of the city of the types readings had before that still refers to something. */
 const oldStanding = (): number =>
   cityStore()
     .select({})
@@ -139,8 +126,6 @@ const oldStanding = (): number =>
 
 beforeAll(async () => {
   old = await oldCity();
-  // A resident records the city's event and adds a picture written into its record: readings of three classes
-  // (ev, arc, tape) beside the cards, and a file only a reading names.
   const who = old.people.resident;
   let clock = 1_770_000_000_000;
   const put = async (tag: string, type: string, body: unknown, links: string[] = []): Promise<string> => {
@@ -172,14 +157,11 @@ afterAll(async () => {
 });
 
 test("a city imported with the types readings had before: one run moves every reading to its record's own type and removes the old; a second run changes nothing", async () => {
-  // The city exists, and the upgrade has not run with this version: its row is off.
   await start(false);
   const city = cityDid();
   const keys = JSON.parse(readFileSync(join(dir, "city.json"), "utf8")) as { secret: string };
   const signer = secretKeySigner(fromHex(keys.secret));
 
-  // The readings as an import of zumind 0159 signed them: the same keys, of the types v02-<class>/<kind>, each body
-  // { type, key, author, at, body, from, listed? }.
   const corpus = collect(readKeep(join(dir, "KEEP")));
   const roster = parseRoster(old.roster);
   const plan = convert(corpus, {
@@ -213,12 +195,9 @@ test("a city imported with the types readings had before: one run moves every re
     body: wasBody(c),
     now: asBody(c, roster.listed),
   }));
-  // Readings of many classes.
   expect([...new Set(before.map((x) => x.stands.split("/")[0]))].sort()).toEqual(
     expect.arrayContaining(["arc", "ev", "garden", "notice", "pod", "site", "tape"]),
   );
-  // One an earlier run (before zumind 0159) signed as v02/as that no run computes now: an event of a V0.2 record
-  // this KEEP does not hold.
   const event = before.find((x) => x.stands === "ev/event") as (typeof before)[number];
   const gone = "f".repeat(64);
   const ghostBody = {
@@ -234,7 +213,6 @@ test("a city imported with the types readings had before: one run moves every re
     body: ghostBody,
     now: asBodyFromBefore(ghostBody)?.body as ValueMap,
   };
-  // And one that never read as an entry: its body names no type.
   const junk = { type: AS_BEFORE, stands: "", key: "junk", body: { note: "no type" } as ValueMap, now: undefined };
   const signed: { header: Header; body: ValueMap }[] = [];
   let at = Date.now() - 60_000;
@@ -252,22 +230,18 @@ test("a city imported with the types readings had before: one run moves every re
   expect(new Set(Object.values(stat))).toEqual(new Set(["ok"]));
   expect(oldStanding()).toBe(before.length + 2);
   expect(readings().size).toBe(0);
-  // The picture V0.2 wrote into its record is named by the old readings alone: the host holds its bytes for them.
   const put = await fetch(`${origin}/.well-known/zu-blob/${blobCidOf(pictureHash)}`, { method: "PUT", body: picture.slice() });
   expect(put.status).toBe(201);
   const root = host?.ctx.get("records")?.storage.root as string;
 
-  // The first run with this version.
   await host?.dispose();
   await start(true);
   const first = await report();
   expect(first.as).toMatchObject({ signed: before.length, same: 0, failed: 0, stale: 1 });
   expect(first.as.old).toEqual({ removed: before.length + 2, gone: 0, carried: 1, failed: 0 });
 
-  // The records' own types hold the readings: every old entry that read, at the same key, in the new shape.
   const want = new Map([...before, ghost].map((x) => [`${x.stands} ${x.key}`, bodyCid(x.now as ValueMap).toString()]));
   expect(readings()).toEqual(want);
-  // As the apps read them back (packages/app-kit kinds/v02.ts): each an entry of its own type, by its author.
   for (const { cid, header } of cityStore().select({ type: "ev/*" })) {
     if (header.body === null) continue;
     const body = decode(cityStore().getBody(header.body as Cid) as Uint8Array);
@@ -275,7 +249,6 @@ test("a city imported with the types readings had before: one run moves every re
   }
   expect(oldStanding()).toBe(0);
 
-  // Each old record is followed by a removal at its path, and the host has discarded its body.
   for (const { header, body } of signed) {
     const was = recordCid(header);
     const { current, refersTo } = pathOf(header.type, header.key);
@@ -284,14 +257,11 @@ test("a city imported with the types readings had before: one run moves every re
     expect(current[0]?.header.body).toBeNull();
     expect(current[0]?.header.prev.map(String)).toEqual([was.toString()]);
     expect(cityStore().isGone(was)).toBe(true);
-    // The old shape is no reading's body now: its bytes go.
     expect(cityStore().hasBody(bodyCid(body))).toBe(false);
   }
-  // The files the readings name are still held: the picture only readings name, and the part's audio.
   expect(blobSize(root, blobCidOf(pictureHash))).toBe(picture.length);
   expect(blobSize(root, blobCidOf(audioHash))).toBe(audio.length);
 
-  // The second run: nothing signed, nothing removed, the same records.
   const held = [...cityStore().headers()].length;
   await host?.dispose();
   await start(true);

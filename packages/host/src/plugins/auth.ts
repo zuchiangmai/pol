@@ -1,8 +1,3 @@
-// host-auth (ARCHITECTURE.md "Kernel and default plugins"): checking the statements requests carry,
-// and the login relay, `ctx.auth`. Mounts zu-relay/ and zu-login; in
-// development also dev-handle. One nonce store for the whole host, so a
-// statement cannot be used twice across endpoints.
-
 import { field, fields } from "@pol/boot/config";
 import { NonceStore } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -60,7 +55,6 @@ export default class AuthService extends Service {
   }
 }
 
-/** Development only: a DID takes a .localhost handle on its own word. A city's rule decides this for real. */
 function devHandle(did: DidService, nonces: NonceStore): Endpoint<object> {
   const handles: HandleTable = did.handles;
   return {

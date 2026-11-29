@@ -1,9 +1,3 @@
-// What 出品's registration hands its page (index.ts), and the props the page
-// is drawn with: the model's source and actions, what the interface plugin
-// does with the browser (reading a picked file, where the page is served),
-// the words of the domains whose sentences the page says beside its own,
-// and the state its `store` keeps (draft.ts).
-
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import type { Code, Push, PushModel } from "../model.ts";
 import type { Draft, PushUi, Screen } from "./draft.ts";

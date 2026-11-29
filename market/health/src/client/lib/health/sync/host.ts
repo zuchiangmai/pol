@@ -1,8 +1,3 @@
-/* pol: the LAN sync session's host on the page (session.ts): the database worker exports and merges, the page
-   wraps and unwraps packs (iter = 1, as the desktop's: lan-sync §6.5) and keeps the sync state and the synced
-   settings in the sealed scratch (sync-store.ts). The web keeps no files yet: its packs carry none, and the files
-   in a peer's pack are not kept. */
-
 import type { MergeReport } from "../db/merge.ts";
 import type { Cursor } from "../db/subset.ts";
 import { type Inventory, type Settings, type SettingsApplied, type SyncState, settingLines } from "../db/sync.ts";
@@ -12,8 +7,7 @@ import type { SessionHost } from "./session.ts";
 
 type Maybe<T> = T | Promise<T>;
 
-/** The database worker's sync handlers (db/handlers.ts), over its RPC or called directly */
-export interface SyncDb {
+interface SyncDb {
   syncInventory(a: { settings: string[] }): Maybe<Inventory>;
   syncJoinable(): Maybe<number>;
   syncImportStatus(a: { uid: string }): Maybe<string | null>;
@@ -21,8 +15,7 @@ export interface SyncDb {
   syncMerge(a: { bytes: Uint8Array; check: PackCheck }): Maybe<MergeReport>;
 }
 
-/** What sync keeps outside the database (sync-store.ts) */
-export interface SyncKept {
+interface SyncKept {
   state(): Promise<SyncState>;
   save(s: SyncState): Promise<void>;
   settings(): Promise<Settings>;

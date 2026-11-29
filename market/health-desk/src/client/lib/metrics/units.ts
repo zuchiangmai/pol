@@ -1,17 +1,8 @@
-/* 一个指标可选的单位（健康服务台手动提交时选单位用；换算由顾客的应用在写入时做，库不变式 2）。
-   目录里每个指标只有一个单位，「多单位」完全由这里的表决定：
-     1. 同量纲的前缀与比例换算（质量、长度、能量、体积、压强、时间、速度、质量浓度、摩尔浓度、国际单位浓度）；
-     2. 个别指标的仿射或专用换算（摄氏/华氏、HbA1c 的 % 与 mmol/mol、电解质的 mEq/L、胰岛素的 pmol/L）；
-     3. 质量浓度与摩尔浓度之间要分子量，只给少数常见检验项，按指标码列出。
-   「物理上不可能」的范围目录里没有，不凭空编；这里只拒收未知单位，数值是否有限由写入时检查。
-   单位串用 UCUM 写法，不放界面文字。 */
-
-export interface MetricUnitRef {
+interface MetricUnitRef {
   code: string;
   unit: string;
 }
 
-/** 单位 -> 到本量纲基准单位的倍数。 */
 const FAMILIES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   mass: { kg: 1, g: 1e-3, mg: 1e-6, ug: 1e-9, "[lb_av]": 0.45359237, "[oz_av]": 0.028349523125, "[stone_av]": 6.35029318 },
   length: { m: 1, mm: 1e-3, cm: 1e-2, km: 1e3, "[in_i]": 0.0254, "[ft_i]": 0.3048, "[yd_i]": 0.9144, "[mi_i]": 1609.344 },
@@ -20,7 +11,6 @@ const FAMILIES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   pressure: { "mm[Hg]": 1, "cm[Hg]": 10, kPa: 760 / 101.325 },
   time: { s: 1, ms: 1e-3, min: 60, h: 3600 },
   speed: { "m/s": 1, "km/h": 1 / 3.6, "[mi_i]/h": 0.44704, "[ft_i]/s": 0.3048 },
-  /* 质量浓度，基准 g/L */
   massconc: {
     "g/L": 1,
     "g/dL": 10,
@@ -36,11 +26,8 @@ const FAMILIES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     "pg/mL": 1e-9,
     "pg/L": 1e-12,
   },
-  /* 摩尔浓度，基准 mol/L */
   molconc: { "mol/L": 1, "mmol/L": 1e-3, "umol/L": 1e-6, "nmol/L": 1e-9, "pmol/L": 1e-12 },
-  /* 国际单位浓度，基准 [IU]/L */
   iuconc: { "[IU]/L": 1, "k[IU]/L": 1e3, "m[IU]/L": 1e-3, "[IU]/mL": 1e3, "k[IU]/mL": 1e6, "m[IU]/mL": 1, "u[IU]/mL": 1e-3 },
-  /* 细胞计数浓度，基准 10*3/uL（= 10*9/L）。化验单上常印「Cells/uL」「/cumm」：4,260 /uL = 4.26 10*3/uL */
   cellconc: {
     "10*3/uL": 1,
     "10*9/L": 1,
@@ -58,14 +45,12 @@ const FAMILIES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
 const FAMILY_OF = new Map<string, string>();
 for (const [fam, units] of Object.entries(FAMILIES)) for (const u of Object.keys(units)) FAMILY_OF.set(u, fam);
 
-/** 与规范单位数值相同的写法，接受但不算「另一个单位」。 */
 const ALIASES: Record<string, readonly string[]> = {
   "/min": ["bpm", "{beats}/min", "1/min"],
   "mm[Hg]": ["mmHg"],
   Cel: ["°C", "C"],
 };
 
-/** 绝对温度：可以有摄氏/华氏。温差（delta）不能加 32，所以不在这里。 */
 const ABSOLUTE_TEMPERATURE: ReadonlySet<string> = new Set([
   "loinc:8310-5",
   "x:skin_temperature",
@@ -76,20 +61,17 @@ const ABSOLUTE_TEMPERATURE: ReadonlySet<string> = new Set([
 
 type Linear = readonly [factor: number, offset: number];
 
-/** 指标专用：unit -> 规范值 = 值 × factor + offset。 */
 const SPECIAL: Record<string, Record<string, Linear>> = {
-  "loinc:17856-6": { "mmol/mol": [0.09148, 2.152] } /* HbA1c：NGSP% = 0.09148 × IFCC + 2.152 */,
+  "loinc:17856-6": { "mmol/mol": [0.09148, 2.152] },
   "loinc:4548-4": { "mmol/mol": [0.09148, 2.152] },
-  "loinc:6768-6": { "U/L": [1, 0] } /* 碱性磷酸酶：酶活性的 U 就是 IU（µmol/min），化验单多印 U/L */,
-  "loinc:2951-2": { "meq/L": [1, 0] } /* 一价离子，mEq/L = mmol/L */,
+  "loinc:6768-6": { "U/L": [1, 0] },
+  "loinc:2951-2": { "meq/L": [1, 0] },
   "loinc:2823-3": { "meq/L": [1, 0] },
   "loinc:2075-0": { "meq/L": [1, 0] },
   "loinc:2028-9": { "meq/L": [1, 0] },
-  "loinc:20448-7": { "pmol/L": [1 / 6.945, 0] } /* 胰岛素：1 uIU/mL = 6.945 pmol/L */,
+  "loinc:20448-7": { "pmol/L": [1 / 6.945, 0] },
 };
 
-/** 分子量（g/mol），质量浓度与摩尔浓度互换用。来源：PubChem / IUPAC 原子量。
-    尿素氮（3094-0）按氮原子量 28.014（每个尿素分子 2 个 N），摩尔侧是尿素的 mmol/L。 */
 const MOLAR_MASS: Record<string, number> = {
   "loinc:2339-0": 180.156,
   "loinc:2345-7": 180.156,
@@ -121,7 +103,6 @@ const MOLAR_MASS: Record<string, number> = {
 
 const CELSIUS_OTHER: Record<string, Linear> = { "[degF]": [5 / 9, -160 / 9], K: [1, -273.15] };
 
-/** 把 unit 换成规范值的线性式：规范值 = v × f + o。不认识的单位返回 null。 */
 function linear(m: MetricUnitRef, unit: string): Linear | null {
   if (unit === m.unit || ALIASES[m.unit]?.includes(unit)) return [1, 0];
   const special = SPECIAL[m.code]?.[unit];

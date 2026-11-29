@@ -1,15 +1,10 @@
 // @vitest-environment happy-dom
-//
-// The theme row: light or dark as the system says unless <html data-theme>
-// says otherwise, a theme/change on each change and only then, and the
-// page's sprites in the document for as long as the row is loaded.
 
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ThemeSnapshot } from "../src/index.ts";
 import * as theme from "../src/index.ts";
 
-/** The system's colour scheme, as a page's matchMedia reports it, turned by the test. */
 function systemScheme(dark: boolean) {
   const listeners = new Set<() => void>();
   const query = {
@@ -40,7 +35,6 @@ async function start(): Promise<{ root: Context; changes: ThemeSnapshot[] }> {
   return { root, changes };
 }
 
-/** MutationObserver tells after the change, in a microtask. */
 const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("the page follows the system's scheme, and says so when it turns", async () => {
@@ -48,7 +42,6 @@ test("the page follows the system's scheme, and says so when it turns", async ()
   const { root, changes } = await start();
   const first = root.get("theme")?.getTheme();
   expect(first).toMatchObject({ preference: "system", active: { id: "light", colorScheme: "light" } });
-  // The same object while nothing changes.
   expect(root.get("theme")?.getTheme()).toBe(first);
 
   system.turn(true);
@@ -79,7 +72,6 @@ test("the icons and the pictures are in the page while the row is loaded, and th
   systemScheme(false);
   document.body.append(Object.assign(document.createElement("main"), { id: "app" }));
   const { root } = await start();
-  // First in the body, the pictures before the icons, as the shell put them.
   const [pictures, icons] = [...document.body.children];
   expect(pictures?.querySelector("symbol#p-heroes")).not.toBeNull();
   expect(icons?.querySelector("symbol#i-left")).not.toBeNull();

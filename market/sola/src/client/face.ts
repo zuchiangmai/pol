@@ -1,9 +1,3 @@
-// What Social Layer's interface plugin hands each of its registrations
-// (index.ts), and so what its components are given besides the standard kit:
-// the model's two sources and the clock and names as hooks, the model's
-// actions said in the person's words, what Social Layer's public interface
-// answers, and where this page is.
-
 import type { MainProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { SolaAccount, SolaBoard, SolaCity, SolaLayer, SolaModel, SolaRemote } from "../model.ts";
@@ -15,7 +9,6 @@ export interface Names {
   of(did: string): string;
 }
 
-/** The model's actions the parts take. */
 type Acts = Pick<
   SolaModel,
   | "save"
@@ -49,7 +42,6 @@ export interface SolaFace extends Acts {
   /** Takes these events into the city's calendar, each read whole from Social Layer first (a list does not carry its about). */
   take(c: SolaCity, list: readonly SolaRemote[]): Promise<boolean>;
 
-  // Social Layer's public interface: reject when it cannot be reached.
   /** A group, by its id: its names, picture and venues. Kept while the plugin is up; one that could not be read is asked again. */
   group(id: string): Promise<Group | null>;
   searchGroups(q: string): Promise<readonly Group[]>;

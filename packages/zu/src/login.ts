@@ -1,8 +1,3 @@
-// Login (specs/login.md): handing a Zu signing key from the page that holds it
-// to another page, on one device by postMessage, and between devices sealed
-// to a one-time P-256 key and passed through the receiving host's relay.
-// Only WebCrypto is used: ECDH P-256, HKDF-SHA-256, AES-256-GCM.
-
 import { base64urlDecode, base64urlEncode } from "./base.ts";
 import { concat, fromHex, toHex } from "./bytes.ts";
 import { DecodeError, decode, encode, type Value, type ValueMap } from "./drisl.ts";
@@ -84,8 +79,6 @@ export async function keyBelongs(
   return isCurrentKey(msg.did, toMultikey(publicKeyOf(msg.key)));
 }
 
-// ------------------------------------------------------- between devices
-
 const subtle = () => globalThis.crypto.subtle;
 const EC = { name: "ECDH", namedCurve: "P-256" } as const;
 const INFO = new TextEncoder().encode("zu-login-1");
@@ -138,7 +131,6 @@ export async function sealKey(code: string, message: Uint8Array): Promise<{ room
   const { roomUrl, publicKey: theirs } = readLoginCode(code);
   const pair = (await subtle().generateKey(EC, false, ["deriveBits"])) as CryptoKeyPair;
   const ours = new Uint8Array(await subtle().exportKey("raw", pair.publicKey));
-  // salt: the public key from the code first, then its own
   const key = await aesKey(pair.privateKey, theirs, concat(theirs, ours));
   const iv = new Uint8Array(12);
   crypto.getRandomValues(iv);
@@ -164,7 +156,7 @@ export async function unsealKey(code: LoginCode, sealedBytes: Uint8Array): Promi
     const aad = new TextEncoder().encode(code.roomUrl);
     return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: iv.slice(), additionalData: aad }, key, ct.slice()));
   } catch {
-    return undefined; // altered, or sealed to another code
+    return undefined;
   }
 }
 

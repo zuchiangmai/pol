@@ -1,14 +1,3 @@
-// Content-Addressed Archives, DASL CAR v1 (specs/data-model.md "Relationship
-// With DASL and IPLD"; https://dasl.ing/car.html, zumind 0043).
-//
-//   [varint header-len][DRISL { version: 1, roots: Cid[] }]
-//   [varint (36 + block-len)][36-byte binary DASL CID][block bytes] ...
-//
-// Every block is hashed and checked against its CID as it is read, and every
-// DRISL block is checked for canonical encoding. `writeCarChunks` yields byte
-// slices without joining them into one buffer so large archives with media
-// blobs can go straight into a browser Blob or stream.
-
 import { concatAll } from "./bytes.ts";
 import { CID_LENGTH, Cid, DRISL } from "./cid.ts";
 import { DecodeError, decode, encode, isValueMap } from "./drisl.ts";

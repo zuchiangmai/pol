@@ -1,9 +1,3 @@
-// 录制's model, driven as its interface plugin drives it: the desk read from
-// the records on this device (the calendar, the person's takes), the same
-// reference while nothing changed, and the actions the recorder records a
-// take with. A take is one record and a few files (app-kit kinds/tape.ts):
-// each action writes the take's record again.
-
 import { readTranscript, type TakeBody } from "@pol/app-kit";
 import { failure, start, type TestOptions } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
@@ -26,7 +20,6 @@ const event = (title: string, start: number, extra: object = {}) => ({
 
 function city(me: string, options: Pick<TestOptions, "resident" | "services" | "offline"> = {}) {
   const device = start(tape, { me, residents, now: NOW, ...options });
-  // The host is a curator, so what they put on the calendar is on it.
   device.office("curator", [HOST]);
   device.seed(HOST, { type: "ev/event", key: "near", to: CITY, body: event("开幕夜", NOW + 600_000) });
   device.seed(HOST, { type: "ev/event", key: "far", to: CITY, body: event("闭幕", NOW + 86_400_000) });
@@ -39,7 +32,6 @@ function city(me: string, options: Pick<TestOptions, "resident" | "services" | "
 async function model(device: ReturnType<typeof city>): Promise<TapeModel> {
   const shown = device.model<TapeModel>("tape");
   await device.settle();
-  // The office and the records were put there behind the app's back: say so, as the kernel's store says when records arrive.
   device.online(true);
   await device.settle();
   return shown;
@@ -50,7 +42,6 @@ test("a resident records an event: the take, its files, a mark, a photo, and its
   const tapeModel = await model(device);
   const desk = () => tapeModel.sources.desk.getSnapshot();
   expect(desk()).toMatchObject({ me: "did:zu:resident", city: CITY, resident: true, stt: false });
-  // Only events on the calendar, not cancelled.
   expect(desk().candidates.map((e) => e.title)).toEqual(["开幕夜", "闭幕"]);
   const e = desk().candidates.find((x) => x.title === "开幕夜");
   if (e === undefined) throw new Error("no event");
@@ -64,7 +55,6 @@ test("a resident records an event: the take, its files, a mark, a photo, and its
 
   const sound = new Uint8Array([1, 2, 3, 4]);
   const cid = await tapeModel.part(take, { n: 0, t0: 0, dur: 300_000, mime: "audio/webm", lv: "0123x9" }, sound);
-  // The bytes are kept on this device at once, and the take's record names them with a blob reference.
   expect(device.files.get(cid)).toMatchObject({ type: "audio/webm", state: "sent" });
   const body = (): TakeBody => device.records("tape/take")[0]?.body as unknown as TakeBody;
   expect(device.records("tape/take")).toHaveLength(1);
@@ -73,7 +63,6 @@ test("a resident records an event: the take, its files, a mark, a photo, and its
   expect(part.blob).toMatchObject({ $type: "blob", mime: "audio/webm", size: 4 });
   expect(String((part.blob as { ref: unknown }).ref)).toBe(cid);
   expect(desk().takes[0]).toMatchObject({ id: take, sent: 300_000, left: 0 });
-  // A photo: kept here too, and put into the archive with the event.
   const photo = await tapeModel.photo(take, { bytes: new Uint8Array([9, 9]), type: "image/jpeg", w: 640, h: 480, title: "现场 · 0:42" });
   const [pic] = device.records("arc/file");
   expect(pic?.body).toMatchObject({
@@ -85,13 +74,11 @@ test("a resident records an event: the take, its files, a mark, a photo, and its
     file: { type: "image/jpeg", size: 2 },
   });
   expect(photo).toBe(`did:zu:resident~${pic?.header.key}`);
-  // The city runs no speech-to-text here: it is off, and asking says so.
   expect(desk().stt).toBe(false);
   await expect(tapeModel.transcribe(take, 0)).rejects.toThrow(NO_STT);
 
   await tapeModel.mark(take, 65_000.4);
   expect(body().marks).toEqual([{ at: 65_000 }]);
-  // Still one record: the take, written again.
   expect(device.records().filter((r) => r.header.type.startsWith("tape/"))).toHaveLength(1);
 
   device.tick(300_000);
@@ -103,20 +90,17 @@ test("a resident records an event: the take, its files, a mark, a photo, and its
   expect(String(note?.body?.text)).toContain("01:05 重点");
   expect(block).toBe(`did:zu:resident~tape-${device.records("tape/take")[0]?.header.key}`);
 
-  // The list of takes: its event, its length from its files, none left to reach the city, its archive item.
   expect(desk().takes).toEqual([{ id: take, event: e.id, at: NOW, dur: 300_000, left: 0, sent: 300_000, block, pending: false }]);
 });
 
 test("reading again reads this device alone; a desk that did not change is the same desk, and a part that did not change the same part", async () => {
   const device = city("did:zu:resident");
-  // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
   const refresh = vi.spyOn(device.ctx.city, "refresh");
   const tapeModel = await model(device);
   const first = tapeModel.sources.desk.getSnapshot();
   let changes = 0;
   tapeModel.sources.desk.subscribe(() => changes++);
 
-  // The records changed behind the desk: read again, from here, and nothing on it changed.
   device.online(true);
   await device.settle();
   expect(tapeModel.sources.desk.getSnapshot()).toBe(first);
@@ -167,32 +151,26 @@ test("the city's speech-to-text service writes a part down: handed its file, ask
   const begun = device.calls[0];
   expect(begun).toMatchObject({ service: "stt", call: "start", input: { mime: "audio/webm" } });
   expect(String(begun?.input.ref)).toBe(cid);
-  // Not done yet: nothing is written, and the recorder asks again.
   expect(await tapeModel.heard(take, 2, job)).toEqual({ done: false, segs: [] });
   expect(device.records("tape/take")[0]?.body?.text).toBeUndefined();
   const done = await tapeModel.heard(take, 2, job);
-  // Times are put on the take's clock; speakers are told apart within the part only.
   const segs = [
     { t: 601_000, d: 800, sp: "3-1", text: "大家好。" },
     { t: 605_000, d: 600, sp: "3-2", text: "欢迎" },
   ];
   expect(done).toEqual({ done: true, segs });
-  // The part's sentences are in the take's transcript, a file its record names.
   const text = () => (device.records("tape/take")[0]?.body as unknown as TakeBody | undefined)?.text;
   const file = text()?.file as string;
   expect(device.files.get(file)).toMatchObject({ type: "application/json" });
   expect(readTranscript(device.files.get(file)?.bytes ?? new Uint8Array())).toEqual({ segs });
-  // Asked once more, the same transcript: the same file.
   await tapeModel.heard(take, 2, job);
   expect(text()?.file).toBe(file);
   expect(device.records().filter((r) => r.header.type.startsWith("tape/"))).toHaveLength(1);
 
-  // The host saying no comes back as the service's failure, for the page to show.
   device.serve("stt", async () => {
     throw failure("full");
   });
   await expect(tapeModel.transcribe(take, 2)).rejects.toMatchObject({ word: "full" });
-  // The city turns the service off: asking says so, and the desk says so once it is read again.
   device.serve("stt", undefined);
   await expect(tapeModel.transcribe(take, 2)).rejects.toThrow(NO_STT);
   await tapeModel.mark(take, 1000);
@@ -220,11 +198,9 @@ test("the host records their own event before it is reviewed; someone who is not
   const device = city("did:zu:other", { resident: false });
   const tapeModel = await model(device);
   const desk = tapeModel.sources.desk.getSnapshot();
-  // Their own event, waiting for review, is theirs to record; the host's events are not.
   expect(desk.candidates.map((e) => e.title)).toEqual(["待审的"]);
   expect(desk.resident).toBe(false);
   expect(desk.events.get("did:zu:other~wait")?.hosts).toEqual(["did:zu:other"]);
-  // Refused in the action itself, not only left out of the list.
   await expect(tapeModel.begin(`${HOST}~near`, { mime: "" })).rejects.toThrow("你不能为这场活动录音");
   await expect(tapeModel.begin(`${HOST}~off`, { mime: "" })).rejects.toThrow("你不能为这场活动录音");
   expect(device.records("tape/take")).toEqual([]);

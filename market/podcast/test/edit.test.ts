@@ -1,6 +1,3 @@
-// The clip model: cutting, restoring, splitting and moving keep every moment of
-// a session at most once, and chapters and mutes follow the edits.
-
 import { expect, test } from "vitest";
 import {
   applyEdit,
@@ -85,7 +82,6 @@ test("cutting removes the stretch and the rest closes up", () => {
 
 test("cutting across several clips, from either end, takes only what was selected", () => {
   const twice = cut(cut(one(60_000), 10_000, 20_000, ids()), 15_000, 5_000, ids());
-  // After the first cut, episode 5..15 s is session 5..10 s and 20..25 s.
   expect(ranges(twice)).toEqual([
     ["s1", 0, 5_000],
     ["s1", 25_000, 60_000],
@@ -93,7 +89,6 @@ test("cutting across several clips, from either end, takes only what was selecte
 });
 
 test("two tracks of one session are one clip: cutting never plays a moment twice", () => {
-  // The bug of 0.1.x: two overlapping transcript units played the recording twice over.
   const after = cut(one(30_000), 0, 0, ids());
   expect(episodeLength(after)).toBe(30_000);
 });
@@ -101,9 +96,7 @@ test("two tracks of one session are one clip: cutting never plays a moment twice
 test("restoring a cut puts the stretch back; it refuses when that stretch plays elsewhere", () => {
   const after = cut(one(60_000), 10_000, 25_000, ids());
   expect(ranges(restore(after, 10_000))).toEqual([["s1", 0, 60_000]]);
-  // Too far from the join: nothing happens.
   expect(ranges(restore(after, 30_000))).toEqual(ranges(after));
-  // The removed stretch was placed elsewhere: restoring would play it twice.
   const placed: Clip[] = [...after, { id: "x", session: "s1", fromMs: 12_000, toMs: 14_000 }];
   expect(ranges(restore(placed, 10_000))).toEqual(ranges(placed));
 });
@@ -123,7 +116,6 @@ test("episode time and session time map both ways", () => {
   expect(locate(clips, 45_000)).toMatchObject({ index: 1, sessionMs: 60_000 });
   expect(episodeTimeOf(clips, "s1", 27_000)).toBe(12_000);
   expect(episodeTimeOf(clips, "s1", 15_000)).toBeUndefined();
-  // The very end of the episode is a place too (a chapter added there).
   expect(episodeTimeOf(clips, "s1", 60_000)).toBe(45_000);
   expect(episodeTimeOf(clips, "s1", 10_000)).toBe(10_000);
   expect(sessionRanges(clips, 5_000, 15_000)).toEqual([

@@ -1,10 +1,7 @@
-/* OCR 引擎：把检测和识别两个 ONNX 模型接起来。onnxruntime 由调用方给（worker 里才加载，测试里换成假的）。
-   模型字节、字典由调用方取来并已核对过指纹（models.ts）。单线程 WASM：多线程要跨源隔离，城邦页面没有。 */
 import { type DetOptions, detBoxes, detPrepare, detSkew, rotate } from "./det.ts";
 import { ctcDecode, parseDict, REC_H, recPrepare } from "./rec.ts";
 import type { Img, OcrLine } from "./types.ts";
 
-/** 倾角超过这个（弧度，约 0.4°）才转正：再小的转了也没用，还要多跑一遍检测 */
 const SKEW_MIN = 0.007;
 
 /** 用到的 onnxruntime-web 的一小部分 */
@@ -14,7 +11,7 @@ export interface OrtLike {
   };
   Tensor: new (type: "float32" | "int64", data: Float32Array | BigInt64Array, dims: number[]) => unknown;
 }
-export interface SessionLike {
+interface SessionLike {
   inputNames: readonly string[];
   outputNames: readonly string[];
   run(feeds: Record<string, unknown>): Promise<Record<string, { data: Float32Array | number[]; dims: readonly number[] }>>;
@@ -50,7 +47,6 @@ export async function createOcr(
       let img = input;
       let found = await detect(img);
       if (!found) return [];
-      /* 拍歪了（超过 0.4°）：整张图转正，再检测一遍（坐标从此是转正后的图上的） */
       const a = detSkew(found.prob, found.d.w, found.d.h, found.d.sx, found.d.sy);
       if (Math.abs(a) > SKEW_MIN) {
         img = rotate(img, a);

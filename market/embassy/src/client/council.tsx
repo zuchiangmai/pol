@@ -1,8 +1,3 @@
-// What the city stands on: 议案 (proposals about coordinators, which half of the coordinators in office when one opened
-// must agree to, with who agreed and who has not said), 协调者 (those in office; a nomination or a dismissal starts
-// here, after a look at the person), 服务与密钥 (the services the city's host runs, and their keys), and 城规 (the
-// rules the city runs by, with the numbers in use now). Each is given the page's desk (face.ts Desk) and nothing else.
-
 import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
@@ -15,7 +10,6 @@ import { undecided } from "./work.tsx";
 
 const SEP = " · ";
 
-/* ---------- 议案: the open proposals ---------- */
 export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, me, open, props, closed } = desk;
   const now = Date.now();
@@ -88,7 +82,6 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
                 <div className="em-mfoot">
                   <span className="em-sub">{voted ? t("未表态：{who}", { who: fmt.list(undecided(t, names, c, m, me)) || "—" }) : ""}</span>
                   <span className="grow" />
-                  {/* A closed city (zumind 0184): how the proposal stood, and no word to add */}
                   {closed ? null : (
                     <button type="button" className="em-b sm ghost" onClick={() => open({ kind: "object", motion: m })}>
                       {t("提出异议…")}
@@ -141,7 +134,6 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 协调者: those in office; a nomination or a dismissal starts here, on a sheet that asks first ---------- */
 export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, me, open, closed } = desk;
   const all = stewardsOf(c);
@@ -198,10 +190,6 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 服务与密钥: the services the city's host runs, and their keys ---------- */
-/* The keys' card: another app's line that a feature is not on yet leads here (…/foundations/keys, and the older
-   …/settings/keys), scrolled to it. Each key set has a mark of what the host found when it tried it, and when;
-   「检测」 has the host try it again now. */
 const TONE: Readonly<Record<string, string>> = { ok: " on", low: " warn", empty: " seal", invalid: " seal" };
 const NO_APPS: NonNullable<Embassy["apps"]> = {};
 
@@ -264,7 +252,6 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
                 </li>
               );
             })}
-          {/* pol: a social platform's application credentials (zumind 0179): set or not, never tried by the host on its own */}
           {Object.entries(APP_KEYS(t))
             .filter(([p]) => p in apps)
             .map(([p, [name, use]]) => {
@@ -299,9 +286,6 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
   );
 }
 
-/* The host's services (zumind 0182): a row the machine's operator hands the city has a switch, turned on at once and
-   off after one more question; a row it keeps has its state and a note that the operator decides it. The rows are
-   pol's known services and any other the host offers, in that order. */
 const NO_SWITCHES: NonNullable<Embassy["switches"]> = [];
 
 function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
@@ -333,7 +317,6 @@ function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
                   </span>
                 )}
               </span>
-              {/* A closed city (zumind 0184): each service with its state, and no switch */}
               {own && !closed ? (
                 <Switch
                   checked={on}
@@ -356,8 +339,6 @@ function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
 export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
   const { t, props } = desk;
   const some = props.useEmbassy((s) => Object.keys(s.keys).length > 0 || Object.keys(s.apps ?? {}).length > 0);
-  /* pol: the services the city's host runs and their keys. V0.2's 公开本城 is under 城的资料; a short name, a server of
-     the city's own and allies are not shown: pol has no records for them yet. */
   return (
     <>
       <Head
@@ -366,7 +347,6 @@ export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly key
       />
       <div className="em-set">
         <div className="em-stack">
-          {/* pol: only the keyed services the city's host runs; with none, one line says so */}
           {some ? (
             <KeysCard desk={desk} keyed={keyed} />
           ) : (
@@ -383,8 +363,6 @@ export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly key
   );
 }
 
-/* ---------- 城规: the rules with the numbers in use now, for everyone in the city ---------- */
-/* The city's rules as pol runs them: specs/city.md, with the threshold worked out for the coordinators in office now. */
 type Tier = "half" | "one" | "self" | "all";
 function charterOf(t: T, c: EmbassyCity): readonly { readonly tier: Tier; readonly title: string; readonly text: string }[] {
   const n = stewardsOf(c).length;

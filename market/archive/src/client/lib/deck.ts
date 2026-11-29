@@ -1,15 +1,3 @@
-/* 演示文稿：PDF、PPTX 在这台设备上逐页画出来（档案馆的文件素材用），还有第一页的字和封面。文件不出这台设备，也不连别的网站（V0.2 的 lib/deck.js）。
-   - PDF：Mozilla 的 pdf.js（pdfjs-dist 的 legacy 版，老一点的浏览器也能跑），每一页画进一张 canvas。不画注释层（链接、表单），
-     不让它用 eval 编字体（isEvalSupported: false）。pol: pdf.js cannot load on the locked-down page, so it runs in a worker
-     of its own (pdf.worker.ts); a page comes back as a bitmap and is copied onto the canvas here.
-   - PPTX：pptxtojson 把幻灯片解析成带坐标的元素（文字、形状、图片、表格、组合），这里拼成一份独立的小页面（slideDoc），
-     放进 sandbox="" 的框里（不运行脚本、不同源、不能跳转、不能弹窗），页面里一条 CSP 不许取任何外面的东西（图片只认 data:）。
-     库已经把正文转义过；这里再按白名单清一遍标签和样式（clean），双保险。版式、字体、动画和 PowerPoint 会有出入，图表、视频只留一个框。
-   两个库都很大，第一次打开文稿时才载入（import()），不进首屏。它们装在 @pol/ui 里（V0.2 的版本）。
-   坐标：pptxtojson 给的是磅（pt），页面里照写 pt；整页先排成 W×H 磅，再按框的宽度缩放（scale 由外面算好交进来，框里不跑脚本）。
-   pol: this runs on the page, in the interface plugin (index.ts opens a deck for a component); the component hands it
-   the canvas or the frame it draws into, by a ref. */
-
 import type { PdfAnswer, PdfAsk, PdfHello } from "./pdf.worker.ts";
 
 /** One deck, opened: how many pages, each page's height over its width, a page drawn into a canvas (PDF) or a frame (PPTX). */
@@ -25,13 +13,11 @@ export interface Deck {
   close(): void;
 }
 
-export const PT = 4 / 3; // 1 磅 = 4/3 像素
+const PT = 4 / 3;
 const HEX_COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|transparent)$/i;
-/* 留下的标签：文字排版用的几样；别的标签去掉、里面的字留着 */
 const TAGS = new Set(["p", "span", "div", "br", "b", "strong", "i", "em", "u", "s", "sub", "sup", "ul", "ol", "li", "a"]);
 const VOID = new Set(["br"]);
 
-/** What pptxtojson hands back for an element: its own JSON, read field by field and checked here. */
 type El = Record<string, any>;
 
 const escAttr = (s: string): string => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -40,8 +26,7 @@ const color = (v: unknown): string => (typeof v === "string" && HEX_COLOR.test(v
 const dataImage = (v: unknown): string =>
   typeof v === "string" && /^data:image\/(png|jpeg|gif|webp|bmp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : "";
 
-/* 一段样式：去掉能取外面东西、能跑东西的写法；字体后面补上本机的无衬线字体（演示文稿里的字体这台设备上多半没有） */
-export function cleanStyle(style: unknown): string {
+function cleanStyle(style: unknown): string {
   return String(style || "")
     .replace(/url\s*\([^)]*\)/gi, "none")
     .replace(/expression\s*\(/gi, "")
@@ -53,11 +38,9 @@ export function cleanStyle(style: unknown): string {
     );
 }
 
-/* 标签之间的字：库给的已经是转义过的；剩下零散的 < > 再转义一遍 */
 const text = (s: string): string => s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/* 一段 HTML：只留白名单里的标签和它们的 style；a 变成 span（框里不能跳转，也不该让人以为能点） */
-export function clean(html: unknown): string {
+function clean(html: unknown): string {
   let out = "";
   const src = String(html || "")
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -199,13 +182,12 @@ function element(e: El | undefined, depth = 0): string {
         .slice(0, 400)
         .map((x) => element(x, depth + 1))
         .join("")}</div>`;
-    default: // 图表、视频、音频：留一个框
+    default:
       return `<div class="el ph" style="${at(e)}"></div>`;
   }
 }
 
-/* 一页幻灯片拼成的小页面。size 是整份的大小（磅），scale 是缩放（框宽 ÷ 页宽的像素数，外面算） */
-export function slideDoc(slide: El | undefined, size: El | undefined, scale = 1): string {
+function slideDoc(slide: El | undefined, size: El | undefined, scale = 1): string {
   const W = Math.max(1, num(size?.width, 960));
   const H = Math.max(1, num(size?.height, 540));
   const els = [
@@ -228,8 +210,7 @@ export function slideDoc(slide: El | undefined, size: El | undefined, scale = 1)
   );
 }
 
-/* 一段 HTML 里的字（PPTX 的文字框、表格、演讲者备注）：去掉标签、解开常见的转义，空白并成一个 */
-export function plain(html: unknown): string {
+function plain(html: unknown): string {
   return String(html || "")
     .replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, " ")
     .replace(/<[^>]*>/g, " ")
@@ -242,8 +223,7 @@ export function plain(html: unknown): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-/* PPTX 一页上所有的字：文字框、形状里的字、表格、组合里的，加上演讲者备注 */
-export function slideText(slide: El | undefined): string {
+function slideText(slide: El | undefined): string {
   const out: string[] = [];
   const walk = (e: El | undefined, depth = 0): void => {
     if (!e || typeof e !== "object" || depth > 8) return;
@@ -260,7 +240,6 @@ export function slideText(slide: El | undefined): string {
   return out.filter(Boolean).join(" ").slice(0, 20000);
 }
 
-/* ---------- 打开一份文稿（只在浏览器里） ---------- */
 export async function openDeck(bytes: Uint8Array, type: string): Promise<Deck> {
   if (type === "application/pdf") return openPdf(bytes);
   return openPptx(bytes);

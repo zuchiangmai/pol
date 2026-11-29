@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The line said at the foot of the page (the standard action `toast`, said.ts):
-// a confirmation goes after a moment and when the person moves to another
-// page; bad news stays longer, across pages. Its timing on its own with fake
-// timers, then the layout's moves, with the line drawn in the frame's overlay.
 
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
@@ -15,7 +10,6 @@ import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { BAD_MS, CARRIED_MS, SAID_MS, type Said, type SaidStore, sayer } from "../src/said.ts";
 
-// The words are the source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 afterEach(() => {
@@ -57,16 +51,13 @@ test("a confirmation goes when the person moves on, unless it was said as they w
   vi.useFakeTimers();
   const said = store();
   const line = sayer(said);
-  // Said, then taken to the next page at once: it goes along.
   line.say("已恢复到草稿，发布后生效", false);
   vi.advanceTimersByTime(50);
   line.moved();
   expect(said.value.show).toBe(true);
-  // A later move takes it down, before its time is up.
   vi.advanceTimersByTime(CARRIED_MS);
   line.moved();
   expect(said.value.show).toBe(false);
-  // Its timer is gone with it: a new line is not cut short by the old one's.
   line.say("已保存", false);
   vi.advanceTimersByTime(SAID_MS - CARRIED_MS - 50);
   expect(said.value.show).toBe(true);
@@ -80,7 +71,6 @@ test("bad news stays across pages until its time, even when the timer runs late"
   vi.advanceTimersByTime(SAID_MS + CARRIED_MS);
   line.moved();
   expect(said.value.show).toBe(true);
-  // A page in the background runs its timers late: the clock passes the line's time and the timer has not run.
   vi.setSystemTime(Date.now() + BAD_MS);
   expect(said.value.show).toBe(true);
   line.moved();
@@ -101,9 +91,6 @@ test("a new line takes the place of the one up, with its own time", () => {
   expect(said.value.show).toBe(true);
 });
 
-// ---- through the frame ----
-
-/** An app's page that says bad news at the foot of the page, as 布告栏's does when the city will not take a notice down. */
 function Page({ toast }: { toast: (text: string, bad?: boolean) => void }): ReactNode {
   return <button type="button" id="off" onClick={() => toast("没有网络", true)} />;
 }
@@ -111,7 +98,6 @@ function Page({ toast }: { toast: (text: string, bad?: boolean) => void }): Reac
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
 test("the layout's moves reach the line: bad news stays across pages until its time, an address replaced is not a move", async () => {
-  // Only the clock is faked: React and the view run on real timers.
   vi.useFakeTimers({ toFake: ["Date"] });
   const root = new Context();
   await root.plugin(ViewService);
@@ -135,13 +121,10 @@ test("the layout's moves reach the line: bad news stays across pages until its t
     await vi.waitFor(() => expect(toast()?.className).toBe("show bad"));
     expect(toast()?.textContent).toBe("没有网络");
 
-    // Another page: bad news is still up.
     vi.setSystemTime(Date.now() + SAID_MS);
     frame.open("bulletin", "other");
     await settle();
     expect(toast()?.className).toBe("show bad");
-    // Its time passes while its timer has not run (a page in the background): the address replaced in place leaves it
-    // up, the next move takes it down.
     vi.setSystemTime(Date.now() + BAD_MS);
     root.layout.go(`${root.layout.panelInfo.getSnapshot().path}?again`, { replace: true });
     await settle();

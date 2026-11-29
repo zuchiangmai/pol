@@ -1,6 +1,3 @@
-// Interface contract between `@pol/app-vault/client`'s `apply` adapter and its pure
-// React components (`page.tsx`, `sheets.tsx`).
-
 import type { PodFolderSnapshot } from "@pol/contract/pod";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
@@ -42,7 +39,7 @@ export interface VaultFace {
   readonly copyText: (text: string) => Promise<boolean>;
 }
 
-export interface VaultUiState {
+interface VaultUiState {
   nav: string;
   mobileIn: boolean;
 }
@@ -61,7 +58,7 @@ export const vaultUiStore = () =>
     },
   });
 
-export interface VaultStoreProps {
+interface VaultStoreProps {
   readonly useStore: SourceHook<VaultUiState>;
   readonly actions: {
     readonly pickNav: (nav: string) => void;

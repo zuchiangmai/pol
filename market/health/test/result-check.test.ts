@@ -1,6 +1,3 @@
-/* checkResult：「永远验不过」和「稍后再试」要分开：前者丢掉，后者才让游标等。
-   服务人员手工录入的结果（sig.att，协议 2.1）只用内建的后端附签公钥验。 */
-
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { b64u } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";

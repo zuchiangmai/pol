@@ -1,6 +1,3 @@
-// Pure projection unit for 录制 (tape): folds ev/*, tape/*, arc/*, sola/auto,
-// and v02/link into an order-invariant slice of calendar, takes, and archived materials.
-
 import {
   type CityView,
   calendarFromHeld,
@@ -20,7 +17,7 @@ import {
 } from "@pol/app-kit";
 import { type Take, Takes } from "./records.ts";
 
-export interface TapeSlice {
+interface TapeSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly takesOf: (me: string) => readonly Take[];
   readonly materialsOf: (me: string) => readonly Item<Material>[];

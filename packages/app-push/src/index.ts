@@ -1,18 +1,3 @@
-// 出品 (push; zumind 0133, 0135): where a resident publishes their apps to the
-// city's workshop, releases new versions, changes an app's name, summary,
-// category and icon, and withdraws them. It writes
-// app/listing and app/withdrawal records; the workshop reads them and
-// publishes nothing itself, and neither package imports the other. What an
-// app needs, services and record types, is read from its code (0135), not
-// typed in. Only residents publish (0124); a coordinator's takedown and
-// default install stay on the workshop's app page (0123).
-//
-// It is a core plugin of the boot group, so it runs with its real ctx (0132).
-// This is its object layer: the model (push.ts), which it provides as the
-// service model.push, and what the person's dialog says of the two record
-// types it signs. Its page is its interface plugin (client/), which draws the
-// model at /push.
-
 import { field, fields } from "@pol/boot/config";
 import { LISTING_TYPE, WITHDRAWAL_TYPE } from "@pol/contract/market";
 import { domain, fmt } from "@pol/locale/words";
@@ -40,7 +25,6 @@ export const Config = fields<Config>({
   label: field.string("本城"),
 });
 
-// The dialog's words (packages/ui words.ts): V0.2's sentences in their domains, so their translations apply; pol's own in pol-push.
 const tPol = domain("pol-push");
 const tKiln = domain("kiln");
 const tEmbassy = domain("embassy");
@@ -50,15 +34,9 @@ export function apply(ctx: Context, config: Config): void {
   ctx.provide("model.push", model);
 
   const me = (): string | undefined => ctx.get("keys")?.did();
-  // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
   const here = (): string => (config.label === "本城" ? tPol("本城") : config.label);
-  // Who signs, in the dialog: the person by the name on their card; the short form of the DID while they have none.
   const signer = (did: string): string => (did === me() && model.sources.push.getSnapshot().myName) || short(did);
 
-  // What the person's dialog says of the two record types 出品 owns (zumind
-  // 0137): read from the record and body being signed, whoever asks. The
-  // shipped device does not ask for these (zumind 0142); this is for a device
-  // whose layer lists them as sensitive again.
   const word = (body: Readonly<Record<string, unknown>> | undefined, field: string): string => {
     const value = body?.[field];
     if (typeof value !== "string") throw new PushError(`the record has no ${field}`);
@@ -103,7 +81,6 @@ function short(did: string): string {
   return did.length > 20 ? `${did.slice(0, 12)}…${did.slice(-4)}` : did;
 }
 
-/** The size of an app's code as a file: its UTF-8 bytes. */
 function bytesOf(code: string): number {
   return new TextEncoder().encode(code).length;
 }

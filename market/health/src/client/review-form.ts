@@ -1,6 +1,3 @@
-/* 待确认：逐行指定指标和单位，纯函数。结果文件里不认得的指标或单位整份先进待审（协议 2.3 第 4 步），
-   用户在这里把每一行对上指标、选好单位，或者略过这一行，之后才写入、才可见。 */
-
 import type { MetricHit } from "./db/handlers.ts";
 import type { ResultCandidates, ResultLine } from "./lib/health/db/ingest.ts";
 import { checkRow, type ObsRow } from "./lib/health/db/write.ts";

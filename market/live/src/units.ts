@@ -1,6 +1,3 @@
-// Pure projection unit for 现场 (live): folds ev/*, live/*, sola/auto, and city
-// V0.2 readings into an order-invariant record slice.
-
 import {
   type CityView,
   calendarFromHeld,
@@ -18,7 +15,7 @@ import {
 } from "@pol/app-kit";
 import { Hides, Leans, type Say, Says, type ViewBody, Views } from "./records.ts";
 
-export interface LiveSlice {
+interface LiveSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly says: readonly Item<Say>[];
   readonly leans: readonly Item<object>[];

@@ -1,14 +1,7 @@
-// The Cordis loader as pol runs it: rows live in memory (layers are composed
-// by rows.ts, never written back), and a row names its code by package name.
-// The host resolves names the way Node does (zumind 0131, as dsh does); a
-// tree without Node's resolution, such as the device page, hands the loader a
-// module table instead, as dsh's client modules do.
-
 import { Group, Loader } from "@cordisjs/loader";
 import type { Context } from "cordis";
 import { ConfigError } from "./rows.ts";
 
-/** A bare package specifier, with an optional subpath: no file paths, URLs or node: builtins. */
 const PACKAGE_NAME = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:\/[\w.-]+)*$/;
 
 /** Where each package's code comes from, for a tree without Node's module resolution. */

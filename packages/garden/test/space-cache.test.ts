@@ -1,6 +1,3 @@
-// A person's space as the shell and 设置 ask for it on every redraw (device.ts `of`): the host is asked once in a
-// while, not on each redraw, and a garden record of that person makes the next asking go to the host again.
-
 import { ProjectionService } from "@pol/device";
 import { Context } from "cordis";
 import { expect, test } from "vitest";
@@ -49,7 +46,6 @@ test("a space is asked of the host once, until a garden record of that person co
   expect(b.name).toBe(null);
   expect((await garden.of(ADA)).name).toBe(null);
   expect(asked).toBe(1);
-  // Ada takes a name: the next asking reads it.
   await records.add("garden/name", ADA, "cid-name-1");
   expect((await garden.of(ADA)).name).toBe("ada");
   expect(asked).toBe(2);
@@ -71,7 +67,6 @@ test("an answer read while a name was on its way is forgotten once the host has 
   const records = await withProjections(ctx);
   const garden = new GardenClient(ctx, { origin: "http://host.test", city: "did:zu:city", label: "城" });
   await new Promise((resolve) => setTimeout(resolve, 10));
-  // The record is kept on the device, then asked about before the host has taken it.
   await records.add("garden/name", ADA, "cid-name-1");
   expect((await garden.of(ADA)).name).toBe(null);
   named = true;

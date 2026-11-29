@@ -1,9 +1,3 @@
-// Choosing several materials and adding them at once (src/client/lib/pick.ts):
-// who is offered 选择, what a click and a Shift-click select in the wall's
-// order, the 添加到… sheet's three groups, and how each place's checkbox stands
-// for the blocks being added (ticked, a dash, empty; the event a block came
-// from cannot be unticked).
-
 import { expect, test } from "vitest";
 import { canSelect, markOf, picked, placesOf, rangeOf } from "../src/client/lib/pick.ts";
 import type { ArcConn, ArcDest, Block, BlockMay, Chan } from "../src/model.ts";
@@ -65,7 +59,6 @@ test("选择 is offered when something is on the wall and the person may add her
   expect(canSelect({ cells: 3, add: true, dests: 0 })).toBe(true);
   expect(canSelect({ cells: 3, add: false, dests: 2 })).toBe(true);
   expect(canSelect({ cells: 3, add: false, dests: 0 })).toBe(false);
-  // Nothing on the wall: no 选择.
   expect(canSelect({ cells: 0, add: true, dests: 2 })).toBe(false);
 });
 
@@ -74,7 +67,6 @@ test("a range runs from the cell clicked last to this one in the wall's order, e
   expect(rangeOf(order, "b", "d")).toEqual(["b", "c", "d"]);
   expect(rangeOf(order, "d", "b")).toEqual(["b", "c", "d"]);
   expect(rangeOf(order, "c", "c")).toEqual(["c"]);
-  // No cell clicked before, or one the wall no longer shows: just this one.
   expect(rangeOf(order, null, "c")).toEqual(["c"]);
   expect(rangeOf(order, "x", "c")).toEqual(["c"]);
   expect(rangeOf(order, "a", "x")).toEqual([]);
@@ -85,12 +77,9 @@ test("a click selects a cell or lets it go; a Shift-click adds the range and let
   const one = picked(new Set(), order, null, "b", false);
   expect([...one]).toEqual(["b"]);
   expect([...picked(one, order, "b", "b", false)]).toEqual([]);
-  // From b to e, in the wall's order; d was selected and stays.
   const range = picked(new Set(["b", "d"]), order, "b", "e", true);
   expect([...range].sort()).toEqual(["b", "c", "d", "e"]);
-  // Backwards from e to a.
   expect([...picked(new Set(["e"]), order, "e", "a", true)].sort()).toEqual(["a", "b", "c", "d", "e"]);
-  // A Shift-click with nothing clicked before is a click.
   expect([...picked(new Set(), order, null, "c", true)]).toEqual(["c"]);
   expect([...picked(new Set(["c"]), order, null, "c", true)]).toEqual([]);
 });
@@ -118,7 +107,6 @@ test("the sheet lists where the person may add in three groups, each in the orde
     ["theirs", "set"],
   ]);
   expect(ids(placesOf(w, " 读书"))).toEqual([["mine2"], ["ev2"], []]);
-  // A place gone from the archive is not listed.
   expect(ids(placesOf({ ...w, chans: new Map([[own.id, own]]) }, ""))).toEqual([["own"], [], []]);
 });
 
@@ -133,16 +121,12 @@ test("a place's checkbox: ticked when every block is there, a dash when some are
 });
 
 test("unticking takes out only what the person may take out: hers, any in her own topic, a set's as a coordinator", () => {
-  // Ada's topic: what Ada placed there stays; what the person placed comes out.
   const theirs = chan("t", "channel", ADA);
   const mine = block("m", [conn("t", "m", ME)]);
   const ada = block("x", [conn("t", "x", ADA)], { by: ADA });
   expect(markOf([mine, ada], theirs, ME)).toEqual({ on: "true", add: [], out: ["m"], locked: false });
-  // Only what someone else placed in someone else's topic: it stays ticked and cannot be changed.
   expect(markOf([ada], theirs, ME)).toEqual({ on: "true", add: [], out: [], locked: true });
-  // Her own topic: she takes out what anyone placed.
   expect(markOf([ada], chan("t", "channel", ME), ME).out).toEqual(["x"]);
-  // A set she may add to (a coordinator): she takes out what another coordinator placed.
   expect(markOf([ada], chan("t", "set", ADA), ME).out).toEqual(["x"]);
 });
 
@@ -151,11 +135,8 @@ test("a block stays in the event it came from: alone, that row is ticked and loc
   const origin = block("o", [conn("ev", "o", ME)], { event: "ev" });
   const later = block("l", [conn("ev", "l", ME)]);
   const none = block("n", []);
-  // Alone, even for the event's own host.
   expect(markOf([origin], ev, ME)).toEqual({ on: "true", add: [], out: [], locked: true });
-  // With one placed there later: unticking takes that one out and leaves the first, which then shows a dash.
   expect(markOf([origin, later], ev, ME)).toEqual({ on: "true", add: [], out: ["l"], locked: false });
   expect(markOf([origin, none], ev, ME)).toEqual({ on: "mixed", add: ["n"], out: [], locked: false });
-  // Another event it was never in: an empty box.
   expect(markOf([origin], chan("ev2", "event", ME), ME)).toEqual({ on: "false", add: ["o"], out: [], locked: false });
 });

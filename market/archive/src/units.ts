@@ -1,6 +1,3 @@
-// Pure projection unit for 档案馆 (archive): folds arc/*, ev/*, tape/*, sola/auto,
-// and city V0.2 readings into an order-invariant record slice.
-
 import {
   type CityView,
   calendarFromHeld,

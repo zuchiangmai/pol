@@ -1,6 +1,3 @@
-// Expandable KPI definition cards, filterable outward Evidence Card Stream,
-// non-ranking `T+7d` category interval benchmark, and private/public recap note editor.
-
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
 import type { EchoEventReport, EchoIntervalStat, EchoMentionRole, EchoMentionView, EchoVerdict } from "../model.ts";
@@ -102,7 +99,6 @@ export function EvidenceStreamSection({
 }: {
   readonly report: EchoEventReport;
   readonly canAdd: boolean;
-  /** Whether the viewer may archive and exclude mentions here: the report's canManage, and the city still open. */
   readonly canManage: boolean;
   readonly selectedDay: number | null;
   readonly onClearDay: () => void;
@@ -283,7 +279,6 @@ export function BenchmarkAndNoteSection({
   t,
 }: {
   readonly report: EchoEventReport;
-  /** False in a closed city: the note is still kept on this device, and not put into the city's archive. */
   readonly canPublish: boolean;
   readonly noteDraft: string | undefined;
   readonly onNoteDraftChange: (text: string) => void;

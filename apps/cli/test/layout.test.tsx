@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The page's addresses as the page starts them (ARCHITECTURE.md "Page layer"):
-// the page profile through the loader, with the page's module table, and
-// ctx.layout from the ui-layout row, with the shell's own pages registered by
-// their rows (shell.home, shell.notes, 出品's push and 工坊's workshop). Moving to
-// a page and back, with where it was scrolled to; old addresses turned into
-// pol's; another city's prefix; a page's addresses registered and gone with
-// its plugin, and the names they take reserved; the root's usePanelInfo and
-// go; the ui-theme row's sprites; and a start with no network (zumind 0143).
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, BootError, boot, type Layer } from "@pol/boot";
@@ -39,7 +30,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -50,7 +40,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request through ctx.link fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -58,7 +47,6 @@ const OFFLINE = {
   },
 };
 
-/** The page's own layer, with its host and directory at `nowhere`, the exit closed, and the shown city's prefix. */
 function layer(nowhere: string, prefix = ""): Layer {
   return {
     source: "test",
@@ -75,7 +63,6 @@ function layer(nowhere: string, prefix = ""): Layer {
   };
 }
 
-// 出品's row, whose page (/push) these tests move to, and 工坊's: their interface rows are the page bundle's.
 const MODULES = {
   ...deviceModules,
   ...pageModules,
@@ -84,14 +71,12 @@ const MODULES = {
   "@pol/app-workshop": () => import("@pol/app-workshop"),
 };
 
-/** Starts the page profile at `address` with nothing answering on the network. */
 async function start(address = "/", prefix = ""): Promise<App> {
   history.replaceState(null, "", address);
   page = await boot(profiles.page, [layer(await silentHost(), prefix)], { modules: MODULES });
   return page;
 }
 
-/** A plugin that registers pages as the shell's rows do: their addresses go with it. */
 function pages(...specs: { key: string; exact?: string[]; prefixes?: string[] }[]) {
   return {
     name: "test.pages",
@@ -115,7 +100,6 @@ test("going to a page adds a history entry, and going back returns to where the 
   ctx.layout.go("/push");
   expect(location.pathname).toBe("/push");
   expect(where(ctx)).toMatchObject({ activePanelId: "push", move: 1, moved: true, y: 0, from: "/notes" });
-  // The entry left keeps where it came from and where it was scrolled to.
   expect(told).toHaveLength(1);
 
   const back = popped();
@@ -123,7 +107,6 @@ test("going to a page adds a history entry, and going back returns to where the 
   await back;
   expect(location.pathname).toBe("/notes");
   expect(where(ctx)).toMatchObject({ activePanelId: "shell.notes", move: 2, moved: true, y: 240 });
-  // Between two changes the source hands out the same object.
   expect(where(ctx)).toBe(where(ctx));
   expect(told).toHaveLength(2);
 });
@@ -142,7 +125,6 @@ test("a same-origin link moves without loading the page; another city's, a new w
     document.body.append(a);
     return a;
   };
-  // Whether the layout took the click; then the test's own DOM is kept from loading anything.
   const clicked = (a: HTMLAnchorElement): boolean => {
     let taken = false;
     const after = (event: Event): void => {
@@ -154,7 +136,6 @@ test("a same-origin link moves without loading the page; another city's, a new w
     return taken;
   };
 
-  // 工坊's page is registered by its interface plugin, once its row's model is up.
   await vi.waitFor(() => expect(ctx.layout.pages().some((p) => p.key === "workshop")).toBe(true), { timeout: 5000 });
   expect(clicked(link("/workshop/app/abc?x=1#k"))).toBe(true);
   expect(`${location.pathname}${location.search}${location.hash}`).toBe("/workshop/app/abc?x=1#k");
@@ -181,10 +162,8 @@ test("old addresses become pol's: #/ addresses, V0.2's pages, a computer's login
     expect(location.pathname).toBe("/settings/log");
     ctx.layout.go("/link#s.abc");
     expect(`${location.pathname}${location.hash}`).toBe("/give#s.abc");
-    // One of V0.2's apps that is not on this device: no page answers, and why is said.
     ctx.layout.go("/tape/take");
     expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "app", name: "tape", title: "录制" } });
-    // An app pol no longer has (zumind 0167): nothing answers at its old address.
     ctx.layout.go("/sleep/share");
     expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "none" } });
     ctx.layout.go("/square");
@@ -200,7 +179,6 @@ test("another city's pages carry its prefix; the pages read their paths without 
   ctx.layout.go("/notes");
   expect(location.pathname).toBe("/zuchiangmai.com/notes");
   expect(where(ctx)).toMatchObject({ activePanelId: "shell.notes", path: "/notes", from: "/push?x=1" });
-  // V0.2's addresses become pol's under the prefix too.
   ctx.layout.go("/kiln");
   expect(location.pathname).toBe("/zuchiangmai.com/workshop");
 });
@@ -247,7 +225,6 @@ test("the names a page's addresses take are reserved: an app of that name is at 
   expect([...ctx.layout.names()]).toContain("zz-test");
   expect(ctx.layout.reserved("zz-test")).toBe(true);
   expect(ctx.layout.appBase(app)).toBe(`/app/${app.id}`);
-  // The kernel's list is reserved whatever is registered.
   expect(ctx.layout.reserved("market")).toBe(true);
 });
 

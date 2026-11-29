@@ -1,7 +1,3 @@
-/* 发布花园的纸上的「地址」（V0.2 由身份往 garden.handle 那一格画短名那一行，画法和样子照搬）。
-   pol 的名字归花园（garden/name，先到先得，一人一个），网站就在 /@名字：有名字的人这一行只写地址；没有名字的人在这里取一个，
-   边打边查，能用的框里右边一个勾，不能用的一个叉、下面一句为什么。纸给两个钩子：valid(能不能发) 让它把「发布」按住，
-   ready(取名的那一步) 让它点「发布」时先把名字取下来，取不下来就不发。 */
 import { SITE_NAME } from "@pol/app-kit";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { GardenModel } from "../model.ts";
@@ -9,26 +5,20 @@ import type { T } from "./face.ts";
 
 type State = "" | "ok" | "bad" | "busy";
 
-export interface NameRowProps {
-  /** The person's name in the city now ("" with none), and who they are. */
+interface NameRowProps {
   readonly name: string;
   readonly me: string;
-  /** The city's host as the page shows it. */
   readonly host: string;
   readonly resolve: GardenModel["resolve"];
   readonly takeName: GardenModel["takeName"];
   readonly t: T;
-  /** The sheet's hook: whether 发布 may be pressed. */
   readonly valid?: (ok: boolean) => void;
-  /** The sheet's hook: the step 发布 waits for before it publishes. */
   readonly ready?: (step: () => Promise<void>) => void;
-  /** Told the name once it is taken. */
   readonly changed?: (name: string) => void;
 }
 
 const MARK: Readonly<Record<State, string>> = { "": "", ok: "✓", bad: "✕", busy: "…" };
 
-/** Why taking a name failed, in the person's words: the city's host said no, or could not be asked. */
 function whyNot(err: unknown, t: T): string {
   const word = err !== null && typeof err === "object" && "word" in err ? String((err as { word: unknown }).word) : "";
   if (word === "deny") return t("这个名字已有人用", { $ctx: "花园的名字（网址 /@名字）已被别人取走" });
@@ -59,13 +49,11 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
     [valid],
   );
 
-  // With a name, the address is it: nothing to take, 发布 goes on.
   useEffect(() => {
     if (name !== "") valid?.(true);
     else valid?.(ok.current);
   }, [name, valid]);
 
-  // 发布 first takes the name typed, and publishes only once the city's host has given it.
   useEffect(() => {
     ready?.(async () => {
       if (named.current !== "") return;
@@ -91,7 +79,6 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
     });
   });
 
-  // Asked a moment after the last key: free, taken, or not a name.
   useEffect(() => {
     if (name !== "" || want === "") return undefined;
     const mine = ++asking.current;
@@ -136,7 +123,6 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
             aria-describedby="gardenNameWhy"
             readOnly={taking}
             onChange={(event) => {
-              // A name has only small letters: what is typed is turned into the name it will be.
               const next = event.target.value.toLowerCase();
               wanted.current = next;
               setWant(next);

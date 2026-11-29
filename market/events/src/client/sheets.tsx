@@ -1,8 +1,3 @@
-/* 活动的纸（部件库的 Sheet）：邀请、扫码、地图、封面、换样式、挑人（记录员、代为报名）、纪念章、讲者，
-   和页面不能下载时摆出来复制的文件。一次开一张：页面记着开的是哪一张（SheetSpec），关了就是 null。纸上的字、按钮照 V0.2；
-   记录的事交给模型（k.a 的动作），碰浏览器的（剪贴板、选图、相机、开新标签）交给界面插件（index.ts）。
-   pol 没有的（友人、待领签证、画图的 AI）：入口照旧，用到时由模型抛出说得清的错，写在纸上或页脚 */
-
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -18,8 +13,7 @@ export interface Style {
   readonly tint: string;
   readonly motif: string;
 }
-/** What the cover sheet gave back: a picked file, or a picture of the archive by its CID ("" takes the cover off). */
-export type CoverPick = { readonly file: File } | { readonly file?: undefined; readonly id: string };
+type CoverPick = { readonly file: File } | { readonly file?: undefined; readonly id: string };
 
 /** Which sheet is open, with what it is about. */
 export type SheetSpec =
@@ -61,7 +55,6 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
 
 type Props = { readonly k: Kit; readonly close: () => void };
 
-/** A sheet of the page: open while it is drawn, closed by its 关闭, Esc or a press outside. */
 function Paper({
   k,
   close,
@@ -83,8 +76,6 @@ function Paper({
   );
 }
 
-/* 邀请：谁都能邀人来。当面给人扫码，或者复制链接；手机上还能交给别的应用发。
-   用手机自带的相机扫，会在另一个浏览器里打开，那里没有城里人的身份；在城邦里扫（活动、护照、桌面上的扫码）就还是自己 */
 function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   const { t } = k;
   const url = k.a.publicUrl(`/events/${e.id}`);
@@ -142,7 +133,6 @@ function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode 
   );
 }
 
-/* 扫码：有相机就用相机（界面插件的 lens）；没有，或者不想开，就把码粘进来。城邦的链接在这里打开；门票交给主办在签到页扫 */
 const APP_LINK = /^\/(events|poap|live|archive|passport|kiln|agora|garden|friends|embassy|clock|tape|health)(\/[^\s]*)?$/;
 const TICKET = "os:ticket:";
 function Scan({ k, close }: Props): ReactNode {
@@ -150,7 +140,6 @@ function Scan({ k, close }: Props): ReactNode {
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const done = useRef(false);
-  /* 扫到的是城邦自己的链接：在这台设备、这个身份里直接打开；别的城邦网站开新标签页 */
   const openLink = (s: string): boolean => {
     let u: URL;
     try {
@@ -185,7 +174,6 @@ function Scan({ k, close }: Props): ReactNode {
   };
   const takeRef = useRef(take);
   takeRef.current = take;
-  /* The viewfinder opens once the sheet's box is there (the sheet draws its content after it opens), and closes with it */
   const cam = useCallback((node: HTMLDivElement | null) => (node ? k.a.lens(node, (s) => takeRef.current(s)) : undefined), [k.a.lens]);
   const ok = (): void => {
     if (code.trim()) take(code);
@@ -217,7 +205,6 @@ function Scan({ k, close }: Props): ReactNode {
   );
 }
 
-/* 在地图上找这个地点：开源的 OpenStreetMap 在前，再是 Google 地图，最后能把这句地点复制走。地点只是一句字、没有坐标，链接都新开一页 */
 function MapSheet({ k, close, place }: Props & { readonly place: string }): ReactNode {
   const { t } = k;
   const name = place.trim().replace(/\s+/g, " ");
@@ -258,7 +245,6 @@ function MapSheet({ k, close, place }: Props & { readonly place: string }): Reac
   );
 }
 
-/* 封面那张纸（编辑页）：从本机选一张图上传，或者挑这一场在档案馆里已有的图，有封面的能移除。选了就写：上传的先缩小再留在本机，挑的写它的 CID */
 function CoverSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   const [pics, setPics] = useState<readonly CoverChoice[]>([]);
   const evRef = useRef(e);
@@ -286,7 +272,6 @@ function CoverSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   return <CoverPicker k={k} close={close} pics={pics} on={e.cover} has={!!e.cover} pick={pick} />;
 }
 
-/* 封面那张纸本身：给回 { file }、{ id }（"" 是移除）；关掉什么也不给 */
 function CoverPicker({
   k,
   close,
@@ -347,7 +332,6 @@ function CoverPicker({
   );
 }
 
-/* 档案馆里的一张图：拿到地址才画 */
 function ArchivePicture({
   k,
   b,
@@ -368,7 +352,6 @@ function ArchivePicture({
   );
 }
 
-/* 换样式（编辑页）：确定了才写，只写变了的 */
 function EventStyle({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   const pick = (got: Style): void => {
     const body = {
@@ -380,8 +363,6 @@ function EventStyle({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   return <StylePicker k={k} close={close} cur={{ tint: e.tint, motif: motifOf(e), h: hueOf(e) }} cover={!!coverOf(e)} pick={pick} />;
 }
 
-/* 样式那张纸：上面一张大的预览，下面八种底色（lib/ev.ts 的 TINTS）、六种花纹（MOTIFS），「随机」两样一起换，点「确定」才算。
-   有封面图时海报照旧显示图片。cur 是现在的 { tint, motif, h }（h：没选底色时照指纹算的色相） */
 function StylePicker({
   k,
   close,
@@ -457,9 +438,6 @@ const randomPair = (): Style => {
   };
 };
 
-/* 挑人：记录员从报了名、签了到的人、这座城的居民里挑（pol：没有友人，还没有待领签证），最多 8 个；
-   报名：主办把人加进名单（guests），自己报了名的只标一个「已报名」；多一块批量加：贴一串名字，找得到的一次加进去，找不到的列出来。
-   列出来的照 lib/people.ts：已在名单上的在前、最多 30 个，重名的名字后面带灰的身份号前几位 */
 function People({ k, close, id, which }: Props & { readonly id: string; readonly which: "crew" | "guests" }): ReactNode {
   const { t } = k;
   const crew = which === "crew";
@@ -574,7 +552,6 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
             {people.map((who) => {
               const on = going ? e.going.has(who) : mine.includes(who);
               const full = !on && mine.length >= max;
-              /* 自己报的名，主办不替 TA 退 */
               const self = going && on && !mine.includes(who);
               return (
                 <li key={who}>
@@ -679,7 +656,6 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
   );
 }
 
-/* 页面被嵌在别处时浏览器不让下载：把文件摆出来复制；剪贴板也不让写时，选中那一段字，请本人自己复制 */
 function DumpSheet({ k, close, dump }: Props & { readonly dump: Dump }): ReactNode {
   const { t } = k;
   const pre = useRef<HTMLPreElement>(null);

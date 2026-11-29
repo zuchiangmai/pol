@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 设置's 服务 section, given the table as a source and its actions: its row in
-// the side list says whether anything is missing; the section summarizes overall
-// readiness, shows each service with a @pol/ui-kit Select only when there are
-// multiple sources to choose from, hides the redundant city-only source card,
-// opens a Sheet to edit or delete any key, and offers a dedicated row to import
-// .env variables via a Sheet.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -27,7 +20,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-// The city's host as the kernel labels it: its address. The page says the city's name instead.
 const city = { id: "city", label: "127.0.0.1:8993", kind: "city" as const };
 const own = { id: "ai-own", label: "自己的 AI", kind: "app" as const };
 const secret: SourceKey = { name: "OWN_AI_KEY", secret: true, value: undefined, set: false, hosts: ["api.example.com"] };
@@ -99,7 +91,6 @@ test("its row in the side list says how many services have no source, and follow
   expect(row.textContent).toContain("服务");
   expect(row.querySelector(".hl-peek")?.textContent).toBe("1 项不可用");
   expect(row.classList.contains("on")).toBe(false);
-  // 语音转写 gets a source: the row says so with no action of its own.
   const stt = { name: "stt", sources: [own], active: "ai-own", chosen: undefined };
   act(() => table.set({ ...TABLE, rows: [TABLE.rows[0] as Services["rows"][number], TABLE.rows[1] as Services["rows"][number], stt] }));
   expect(box.querySelector(".hl-peek")?.textContent).toBe("一切正常");
@@ -113,15 +104,11 @@ test("in the section shown it is the row that is on; elsewhere in 设置 the sec
 test("summary card and service rows show a Select only when switchable, quiet text for single source, and badge when unavailable", () => {
   const { box } = draw(PANE);
   expect(box.querySelector(".sv-summary")?.textContent).toContain("2 项可用，1 项不可用");
-  // Unavailable service sorts first, followed by AI and 链接预览.
   const rows = [...box.querySelectorAll(".sv-row")];
   expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["语音转写", "AI", "链接预览"]);
-  // Unavailable row has badge, no select.
   expect(rows[0]?.querySelector(".sv-status.bad")?.textContent).toBe("不可用");
   expect(rows[0]?.querySelector(".sv-pick")).toBeNull();
-  // Multi-source row uses @pol/ui-kit Select trigger showing the city's name, never its address.
   expect(rows[1]?.querySelector(".sv-pick")?.textContent).toBe("zutest");
-  // Single-source row shows quiet text with no select.
   expect(rows[2]?.querySelector(".sv-source")?.textContent).toBe("zutest");
   expect(rows[2]?.querySelector(".sv-pick")).toBeNull();
   expect(box.textContent).not.toContain("127.0.0.1");
@@ -130,7 +117,6 @@ test("summary card and service rows show a Select only when switchable, quiet te
 test("city-only source card with no keys is hidden; local/app cards and loose keys open a Sheet to edit or delete", async () => {
   const { box, calls, toasts } = draw(PANE);
   const cards = [...box.querySelectorAll(".sv-card")];
-  // Only 自己的 AI and 未使用的密钥 are shown; the keyless city card is omitted.
   expect(cards.map((c) => c.querySelector(".sv-card-title b")?.textContent)).toEqual(["自己的 AI", "未使用的密钥"]);
 
   const secretRow = cards[0]?.querySelector(".sv-key") as HTMLButtonElement;
@@ -139,7 +125,6 @@ test("city-only source card with no keys is hidden; local/app cards and loose ke
   expect(secretRow.querySelector(".sv-where")?.textContent).toBe("只发往 api.example.com");
   expect(cards[1]?.textContent).toContain("abc");
 
-  // Open KeySheet and save a new secret value.
   act(() => secretRow.click());
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
   expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("OWN_AI_KEY");
@@ -153,7 +138,6 @@ test("city-only source card with no keys is hidden; local/app cards and loose ke
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(box.textContent).not.toContain("sk-test");
 
-  // Open KeySheet on loose key and delete with two-step confirmation.
   const looseRow = cards[1]?.querySelector(".sv-key") as HTMLButtonElement;
   act(() => looseRow.click());
   const sheet2 = document.querySelector(".ui-sheet") as HTMLElement;

@@ -1,8 +1,3 @@
-// Health data in its own space (zumind 0132): a group row with
-// `isolate: { data: "health" }` gives its apps the health instance of
-// ctx.data; an app outside the group never reaches it, whatever it is granted.
-// Booted through the loader with the device's module table.
-
 import { boot, type Layer, type Profile } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
 import { encode } from "@pol/zu";
@@ -14,7 +9,6 @@ import { FakeIndexedDb } from "./fake-idb.ts";
 
 const seen: Record<string, unknown> = {};
 
-/** An app that writes one item of `type`, then reads all of it back. */
 function app(name: string, type: string, value: number) {
   return async () =>
     guarded(

@@ -1,17 +1,3 @@
-// 健康服务台's model (model.ts): what the desk takes from the app.
-// - The staff member's desk account (the health backend's protocol 0.2): an AMK
-//   kept on this device only (desk/account), made the first time the desk is
-//   opened; its id is who they are at the backend. Each request to the backend
-//   and the code they show an admin are signed by it (a JWS), on the spot and
-//   never written.
-// - Kept on this device only (ctx.data), as V0.2 kept them only on the staff's
-//   device: desk/note (a staff's own name for a person) and desk/recent (the
-//   codes read in the last 24 hours).
-// The compartment has no clock or crypto of its own; time is ctx.clock's and
-// random bytes ctx.random's. Changes are made one at a time, each after the
-// device's copy has been read, so the first reading does not undo what they
-// wrote.
-
 import { type AppContext, cell, local, type Schema, s } from "@pol/app-kit";
 import { type Account, accountOf, requestPayload } from "@pol/health-kit/account";
 import { sha256, toHex, utf8 } from "@pol/zu";
@@ -20,7 +6,6 @@ import { type DeskSeen, type HealthDeskModel, NOTE_MAX, RECENT_MAX, RECENT_MS } 
 
 type Ctx = AppContext<"clock" | "data" | "random">;
 
-/** What the desk account signs (protocol 0.1). */
 const TYPS = ["health-desk", "health-pass"] as const;
 
 const bytes32: Schema<Uint8Array> = { is: (x: unknown): x is Uint8Array => x instanceof Uint8Array && x.length === 32 };
@@ -41,7 +26,6 @@ export function deskOf(ctx: Ctx): HealthDeskModel {
   const notes = cell<Readonly<Record<string, string>>>({});
   const recent = cell<readonly DeskSeen[]>([]);
 
-  /** The codes read lately that still hold: in the last 24 hours, and whose UID is what the code says; newest first. */
   const fresh = (list: readonly DeskSeen[]): DeskSeen[] => {
     const now = ctx.clock.now();
     return list
@@ -51,7 +35,6 @@ export function deskOf(ctx: Ctx): HealthDeskModel {
       .slice(0, RECENT_MAX);
   };
 
-  // One change at a time, each after the device's copy has been read.
   let queue: Promise<unknown> = (async () => {
     const [kept, seen, accounts] = await Promise.all([Notes.list(ctx.data), Recent.list(ctx.data), Accounts.list(ctx.data)]);
     let amk = accounts.find((a) => a.key === ACCOUNT_KEY)?.value.amk;

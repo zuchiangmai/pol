@@ -1,9 +1,3 @@
-// Echo tracking and multi-channel discovery service (`svc.echo`), shared by
-// the host provider (`@pol/svc-echo`) and the Echo workshop app (`@pol-market/echo`).
-// Separates exact single-link inspection & batch snapshot revisit (`inspect`, `revisit`)
-// from seeded, budget-capped external discovery (`start`, `job`, `stop`), and exposes
-// coordinator key/quota management (`state`, `key`, `caps`) without ever leaking raw keys.
-
 import { type CallShape, type FieldShape, service } from "@pol/zu";
 
 export const ECHO_CHANNELS = [

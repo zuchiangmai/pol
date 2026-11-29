@@ -1,6 +1,3 @@
-// check-commits.ts: a message in English passes; one with a Chinese word, or
-// with full-width punctuation, fails, naming the commit and the character.
-
 import { expect, test } from "vitest";
 import { check } from "./check-commits.ts";
 

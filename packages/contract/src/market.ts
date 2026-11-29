@@ -1,14 +1,3 @@
-// The workshop's records (zumind 0123–0127, 0133, 0135; the record types are
-// pol's own, 0110). A resident publishes an app with an app/listing record
-// written to the city, at the path of the app's short name; publishing again
-// at that path is a new version, and devices follow it (0108). Its publisher
-// withdraws it with app/withdrawal at the same path, `ok: false` to put it
-// back; devices that have it keep it and stop following it. A coordinator in
-// office, or the city, takes an app down with app/takedown and sets a default
-// install with app/default, each at the path of the app's ID, `ok: false` to
-// undo. Only listings by residents show (0124); there is no review and no
-// featured list (0123).
-
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { base32Encode, Cid, type CityState, hasRole, RAW, sha256, utf8, type ValueMap } from "@pol/zu";
 import type { HeldRecord } from "./records.ts";
@@ -45,11 +34,8 @@ export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
  * own routes to this list.
  */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set([
-  // The page's own (apps/web main.ts).
   ...["app", "me", "notes", "new", "receive", "give", "recover", "upgrade", "link", "login", "settings", "workshop", "passport", "push"],
-  // V0.2's that lead somewhere else (apps/web shell/addresses.ts, packages/ui SHELL_PAGES).
   ...["join", "visit", "kiln", "agora", "polis", "hall", "identity", "log", "proof", "square"],
-  // What the hosts answer outside the page (deploy/*/nginx.conf, deploy/zuchiangmai.com/locations.inc).
   ...["assets", "market", "directory", "near", "relay", "ping", "hub", "drop", "geo", "ns", "l10n", "ai", "stt", "watcher"],
   ...["files", "sites", "u", "p", "pod", "did"],
 ]);
@@ -175,7 +161,6 @@ export function listingBody(
   input: Omit<Listing, "id" | "cid" | "publisher" | "at" | "services" | "category" | "icon" | "color" | "notes" | "for" | "desk"> &
     Partial<Pick<Listing, "services" | "category" | "icon" | "color" | "notes" | "for" | "desk">>,
 ): ValueMap {
-  // `for` and `desk` are written only when they say something, so a listing that says neither is what it was before them.
   const audience = audienceOf(input.for);
   return {
     ...(input.notes ? { notes: input.notes } : {}),
@@ -248,9 +233,6 @@ export interface Market {
 /** Folds a city's app/* records, as they stand now, with its state. */
 export function marketOf(city: string, records: readonly HeldRecord[], state: CityState): Market {
   const may = (by: string): boolean => by === city || hasRole(state, by, "coordinator");
-  // Each signer keeps one record per app (its path), so the city and each coordinator may each have said something:
-  // the newest word about an app decides, whoever in office said it. (Taking an app down is undone by a later
-  // `ok: false` from anyone who may; a default the city set at the upgrade is undone by a coordinator.)
   const said = (type: string): Map<string, boolean> => {
     const newest = new Map<string, { ok: boolean; at: number; cid: string }>();
     for (const { cid, header, body } of records) {
@@ -377,7 +359,6 @@ export function manifestOf(code: string): Manifest {
   } catch (err) {
     throw new ManifestError(err instanceof Error ? err.message : String(err));
   }
-  // A plugin is a function, or an object with apply (as the compartment's facade takes them).
   const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown; types?: unknown } | null;
   const isPlugin = typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function");
   if (!isPlugin || plugin === null) throw new ManifestError("the bundle does not export a plugin");
@@ -396,14 +377,9 @@ export function manifestOf(code: string): Manifest {
     }
     return { ...x, type: x.type, word: x.word, reach: x.reach, growth: x.growth };
   });
-  // A plain copy: what the compartment made stays there.
   return { services: servicesOf(plugin.inject), grants: JSON.parse(JSON.stringify(grants)) as Record<string, unknown>, types };
 }
 
-/**
- * Services pol has renamed, by the name a bundle built for an older pol knows them by: pol's own door for apps was
- * `slots` until the root's `slots` went to dsh's slot registry (packages/ui), and is `views` now.
- */
 const RENAMED: Readonly<Record<string, string>> = { slots: "views" };
 
 /**
@@ -420,7 +396,6 @@ export function outdated(inject: unknown): string | undefined {
   return undefined;
 }
 
-/** The names in an `inject`: its array, or its keys, or its required and optional lists. */
 function namesIn(inject: unknown): unknown[] {
   return Array.isArray(inject)
     ? inject
@@ -431,7 +406,6 @@ function namesIn(inject: unknown): unknown[] {
       : [];
 }
 
-/** The city services in an `inject`. */
 function servicesOf(inject: unknown): string[] {
   const out = new Set<string>();
   for (const name of namesIn(inject)) if (typeof name === "string" && name.startsWith("svc.")) out.add(name.slice(4));

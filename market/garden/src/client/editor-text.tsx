@@ -1,4 +1,3 @@
-// Block wrapper (drag, selection, handle) and contentEditable TextBlock for the garden editor.
 import {
   type ClipboardEvent,
   type CSSProperties,
@@ -22,7 +21,6 @@ import { edgeLine, markEmpty, ownBlocks, pastedBlocks, range, readRuns, showRuns
 import { useElement } from "./lib/dom.ts";
 import { PageIcon } from "./site.tsx";
 
-/* ---------- 一块 ---------- */
 interface BlockProps {
   readonly b: Block;
   readonly num: number;
@@ -56,7 +54,7 @@ export function BlockView({
   fold,
 }: BlockProps): ReactNode {
   const { t } = env;
-  const [hand, setHand] = useState(false); // 块左边的菜单
+  const [hand, setHand] = useState(false);
   const text = D.isText(b);
   const n = D.indentOf(b);
   const p = P(b);
@@ -109,7 +107,6 @@ export function BlockView({
           tabIndex={-1}
           draggable
           onClick={(e) => {
-            /* 点把手：按着 Shift 是把选中的范围接到这一块，不然打开这一块的菜单 */
             if (e.shiftKey) {
               setPicked((was) => ({ a: was?.a || b.id, b: b.id }));
               e.currentTarget.closest<HTMLElement>("[data-block]")?.focus();
@@ -175,8 +172,6 @@ export function BlockView({
   );
 }
 
-/* 一块字。DOM 不受 React 管：打字时只把读回来的 run 存进草稿，shown 记着 DOM 现在是哪一份，
-   内容从外面换了（不是这个元素打出来的）才整块重写 */
 function TextBlock({
   b,
   num,
@@ -208,9 +203,6 @@ function TextBlock({
   const p = P(b);
   const el = (): HTMLDivElement => ref.current as HTMLDivElement;
 
-  /* 回车、换行、开头退格、末尾删除：键盘上按的在 keydown 里接；安卓输入法的 keydown 多半是 229，
-     接不住，就在 beforeinput 里按 inputType 再接一次（keydown 接住了会 preventDefault，这里不会再来）。
-     代码块里回车就是换行 */
   const act = {
     newline: (s: number, end: number): void => ops.setText(b.id, D.insertText(D.cutRuns(readRuns(el()), s, end), s, "\n"), s + 1),
     enter: (s: number, end: number): void => (code ? act.newline(s, end) : ops.split(b.id, readRuns(el()), s, end)),
@@ -242,8 +234,6 @@ function TextBlock({
     if (composing.current) return;
     const runs = readRuns(el());
     const text = D.plain(runs);
-    /* 开头的 markdown 记号：# 标题、- 列表、1. 编号、[] 待办、> 引用、``` 代码、--- 分隔线。只在这一下刚打出记号时认
-       （原来就是「- 」开头的正文，在后面接着写不会变）；输入法、一次打进几个字也算 */
     if (b.type === "paragraph") {
       const s = D.shortcut(text);
       const r = range(el());
@@ -295,7 +285,6 @@ function TextBlock({
     const r = range(el());
     if (!r) return;
     const { start: s, end } = r;
-    /* ⌘A：第一次是这一块的字（浏览器自己选），这一块已经全选了（或者是空的）再按就是整页所有块 */
     if (mod && k.toLowerCase() === "a") {
       const len = D.lengthOf(readRuns(el()));
       if (!len || (s === 0 && end === len)) {
@@ -335,7 +324,6 @@ function TextBlock({
       ops.move(b.id, k === "ArrowUp" ? -1 : 1);
       return;
     }
-    /* 代码块：⌘回车跳出来，下面接一块正文；Tab 是两个空格 */
     if (code && k === "Enter" && mod) {
       e.preventDefault();
       const nb = D.para();
@@ -380,7 +368,6 @@ function TextBlock({
       if (ops.step(b.id, false)) e.preventDefault();
       return;
     }
-    /* Esc：不再打字，选中整块（再按一下取消选中，再按回桌面） */
     if (k === "Escape") {
       e.preventDefault();
       setTool(null);
@@ -389,8 +376,6 @@ function TextBlock({
     }
   };
 
-  /* 粘贴只收字：一行就插在光标处；几行就拆成几块（行首的 markdown 记号照认）；代码块里原样放进去；
-     选着字贴一个网址就是加链接；空的一行贴一个网址变成链接卡片；贴图片就放图片 */
   const onPaste = (e: ClipboardEvent<HTMLDivElement>): void => {
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
     if (files.length && !code) {
@@ -417,15 +402,12 @@ function TextBlock({
       ops.bookmark(b.id, url);
       return;
     }
-    /* 网页上复制的带着结构（段落、标题、列表），照它分块；只有纯文字就按段落重排（PDF 折的行接回去）。
-       从花园编辑器复制来的几块照原样还原（指着已经不在的页面的子页面链接不要） */
     const html = e.clipboardData.getData("text/html");
     const got = pastedBlocks(html);
     const fromHtml = ownBlocks(html) ? got.filter((x) => x.type !== "pageLink" || D.pageOf(face.draftNow(), P(x).pageId)) : got;
     ops.paste(b.id, runs, r.start, r.end, fromHtml.length ? fromHtml : D.reflow(clip));
   };
 
-  /* 链接：按着 ⌘（Ctrl）点才打开，平时点进去是改字 */
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const a = (e.target as HTMLElement).closest("a[href]");
     if (a && (e.metaKey || e.ctrlKey)) {

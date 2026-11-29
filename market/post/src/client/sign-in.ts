@@ -1,6 +1,3 @@
-// How a sign-in on a platform's own page came back: the host's OAuth callback says it in the address it sends the
-// browser to (`?connected=x`, or `?social_err=<reason>&platform=x`; packages/svc-social oauth-return.ts).
-
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 
 export interface SignInReturn {

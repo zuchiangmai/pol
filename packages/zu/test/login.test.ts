@@ -60,7 +60,6 @@ describe("between devices", () => {
     const s = decode(sealed) as { ct: Uint8Array };
     s.ct[0] = (s.ct[0] as number) ^ 1;
     expect(await unsealKey(code, encode(s as never))).toBeUndefined();
-    // Another room: change the last character to one it is not.
     const other = code.roomUrl.endsWith("0") ? "1" : "0";
     expect(await unsealKey({ ...code, roomUrl: `${code.roomUrl.slice(0, -1)}${other}` }, sealed)).toBeUndefined();
     expect(await unsealKey(await newLoginCode("https://pol.4seas.example"), sealed)).toBeUndefined();

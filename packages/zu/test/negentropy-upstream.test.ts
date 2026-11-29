@@ -1,9 +1,3 @@
-// An independent check: hoytech/negentropy's own JavaScript implementation, copied
-// unchanged into vectors/upstream/negentropy/ (see vectors/README.md), reconciles
-// against ours. Both run in lockstep on the same messages, and every message must
-// be the same byte for byte. Timestamps stay below 2^30, because that code uses
-// 32-bit integer operations (zumind 0068).
-
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -27,7 +21,6 @@ interface Upstream {
   NegentropyStorageVector: new () => UpstreamStorage;
 }
 
-/** Loads the CommonJS file as it is, without a package.json or a change to it. */
 function loadUpstream(): Upstream {
   const file = fileURLToPath(new URL("../../../vectors/upstream/negentropy/Negentropy.js", import.meta.url));
   const wrapper = runInThisContext(`(function (module, exports, require) {${readFileSync(file, "utf8")}\n})`, { filename: file });
@@ -76,7 +69,6 @@ function sets(seed: number, shared: number, onlyClient: number, onlyServer: numb
   };
 }
 
-/** Our client and theirs read the same answers; our responder and theirs answer the same messages. */
 async function lockstep(client: NegentropyItem[], server: NegentropyItem[], frameSizeLimit: number) {
   const ourClient = new Negentropy(NegentropyStorage.of(client), frameSizeLimit);
   const theirClient = theirs(client, frameSizeLimit);
@@ -107,11 +99,9 @@ async function lockstep(client: NegentropyItem[], server: NegentropyItem[], fram
   return { ...ours, rounds };
 }
 
-/** One implementation on each side, without the other's messages to lean on. */
 async function crossed(client: NegentropyItem[], server: NegentropyItem[], frameSizeLimit: number) {
   const result = (have: Set<string>, need: Set<string>) => ({ have, need });
 
-  // our client, their server
   const ne = new Negentropy(NegentropyStorage.of(client), frameSizeLimit);
   const theirServer = theirs(server, frameSizeLimit);
   const a = result(new Set(), new Set());
@@ -124,7 +114,6 @@ async function crossed(client: NegentropyItem[], server: NegentropyItem[], frame
     message = step.output;
   }
 
-  // their client, our server
   const theirClient = theirs(client, frameSizeLimit);
   const ourServerSet = NegentropyStorage.of(server);
   const b = result(new Set(), new Set());
@@ -141,7 +130,6 @@ async function crossed(client: NegentropyItem[], server: NegentropyItem[], frame
 
 describe("against hoytech/negentropy's JavaScript implementation", { timeout: 120_000 }, () => {
   test.each([
-    // shared, only client, only server, time span, frame size limit
     [0, 0, 0, 1000, 0],
     [0, 0, 500, 1000, 0],
     [0, 700, 0, 1000, 0],

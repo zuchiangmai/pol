@@ -1,15 +1,3 @@
-// The one set of made-up data Social Layer's screens are drawn with: each
-// screen's HTML is kept in this folder. Times are UTC; the tests that draw
-// these run with TZ=UTC, the clock stopped at NOW, and the source words
-// (zh-Hans).
-//
-// The city 测试城 sends to its group Our City. Its calendar: the person's own
-// talk (not sent yet), a walk whose send failed, last week's class (sent),
-// one event waiting for review, and one taken in from the group Builders. It
-// follows Builders (taken in automatically since 1 November) and Makers
-// (whose events cannot be read). Social Layer's public interface is answered
-// by `answer`, from the same data.
-
 import type { SolaAccountRow, SolaBind, SolaEvent, SolaFollow, SolaGrant, SolaRule, SolaStatus } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 18, 12);
@@ -135,8 +123,6 @@ export const ACCOUNTS: readonly SolaAccountRow[] = [
   { id: "u2", name: "Maker", image: "", url: "https://sola.day/profile/u2", n: 0, who: "" },
 ];
 
-/* ---------- Social Layer's public interface (api.sola.day), as it answers ---------- */
-
 const remote = (id: string, title: string, start: string, over: Record<string, unknown> = {}) => ({
   id,
   title,
@@ -150,7 +136,6 @@ const remote = (id: string, title: string, start: string, over: Record<string, u
   ...over,
 });
 
-/** The Builders' events this month and next: one taken in, one today in a series with one after, one cancelled, one skipped, one the city sent. */
 const BUILDERS_EVENTS = [
   remote("s1", "Builders night", "2026-11-25T12:00:00Z", { timezone: "Asia/Bangkok" }),
   remote("s2", "Morning build", "2026-11-18T15:00:00Z", { recurring_id: "r1" }),

@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 出品's page draws each screen as kept in screens/, under the made-up data in
-// screens/data.ts given as sources: a change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose. The screen and the
-// form are set through the page's store, as the person's presses set them.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,20 +1,4 @@
 // @vitest-environment happy-dom
-//
-// An app's logic and its interface are published apart: a device may run an
-// older package of an app while pol already carries the interface plugin
-// written for the app's new model. The page profile through the loader with
-// the page's module table: the roster holds 布告栏's older package, which hands
-// its old api, beside its interface row. Nothing throws; the interface row
-// waits for the model (the door provides model.<name> only in the new shape,
-// packages/device views.ts); the app's page is not blank but says it is
-// opening. The roster takes the newer package and the page draws the new
-// interface, with no reload. A newer package that asks for more than the
-// person agreed to waits for them: the page says so, with the way to the
-// workshop's card. An app that follows a newer version while its page is
-// open: the older version's rows are gone before the newer ones start (the
-// same plugin names, one showing each), so nothing throws. An app not
-// rewritten yet (an older package, no interface row) is drawn by the React
-// layer's old view, as before.
 
 import { existsSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -36,7 +20,6 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 
 const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
 const VIEWS = join(import.meta.dirname, "..", "..", "..", "packages", "ui", "src", "views");
-/** An app not rewritten yet: its view came with pol, and the page carries no interface plugin for it (health stays as it is). */
 const NOT_REWRITTEN = ["plaza", "tape", "podcast", "friends", "hack", "aide", "live"].find(
   (name) => existsSync(join(VIEWS, name)) && !(`@pol-market/${name}/client` in pageModules),
 );
@@ -49,7 +32,6 @@ const sockets = new Set<Socket>();
 
 afterEach(async () => {
   await page?.dispose();
-  // The roster is kept in this page's storage: each test starts with no app installed.
   globalThis.localStorage?.removeItem("pol.apps");
   vi.unstubAllGlobals();
   page = undefined;
@@ -59,7 +41,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -70,7 +51,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -78,7 +58,6 @@ const OFFLINE = {
   },
 };
 
-/** The city, standing in for the kernel's: the person on this device is its coordinator. */
 class StandInCity extends Service {
   readonly [appSurface] = ["now", "refresh", "settled", "source"];
   readonly source: Source<CityView>;
@@ -122,7 +101,6 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "store", config: { directory: nowhere, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
       { op: "config", id: "city", config: { city: CITY, label: "测试城" } },
-      // A set read for the first time answers from what is here at once: nothing will come from the host.
       { op: "config", id: "sync", config: { city: CITY, firstReadMs: 0 } },
     ],
   };
@@ -135,16 +113,13 @@ const MODULES = {
   ...pageModules,
 };
 
-/** The page, with nothing answering on the network and the person signed in. */
 async function start(): Promise<App> {
-  // No network at all: what does not go through ctx.link (the garden's names) fails as the browser's fetch would.
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
   page.ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
   return page;
 }
 
-/** One app under market/, built as the workshop takes it and listed as pol's. */
 async function listing(name: string): Promise<Listing> {
   const built = await buildApp(join(MARKET, name));
   const manifest = manifestOf(built.code);
@@ -169,7 +144,6 @@ async function listing(name: string): Promise<Listing> {
   };
 }
 
-/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
 function mounted(ctx: Context): HTMLElement {
   const box = document.createElement("main");
   document.body.append(box);
@@ -177,7 +151,6 @@ function mounted(ctx: Context): HTMLElement {
   return box;
 }
 
-/** 布告栏's older package: the same app, handing its page the old api (a view's api, with no sources), at an older version. */
 const OLD_CODE = `(require) => ({ name: "bulletin", inject: ["views"], apply(ctx) { ctx.views.show("bulletin", { notices: () => [] }); } })`;
 const older = (now: Listing, grants: Listing["grants"]): Listing => ({
   ...now,
@@ -197,7 +170,6 @@ test("an app's older package beside its new interface: no error, the interface w
   await apps?.install(older(bulletin, bulletin.grants), CITY, bulletin.grants);
   await loader.await();
   expect(apps?.installed(bulletin.id)).toMatchObject({ version: "0.0.1", error: undefined, client: true, waiting: undefined });
-  // The interface's row is there, waiting for a model in the new shape, which the older package does not hand.
   expect(loader.store[`app-${bulletin.id}-ui`]).toBeDefined();
   expect(ctx.get("model.bulletin")).toBeUndefined();
   expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "bulletin")).toBe(false);
@@ -206,12 +178,9 @@ test("an app's older package beside its new interface: no error, the interface w
   ctx.layout.go("/bulletin");
   await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-skel")).not.toBeNull(), { timeout: 5000 });
 
-  // The roster takes the newer package (it asks for nothing more): the app comes up again, hands its model, and the
-  // interface's page takes the place of the one that said it was opening, with no reload.
   await apps?.follow([bulletin]);
   await loader.await();
   expect(apps?.installed(bulletin.id)).toMatchObject({ version: bulletin.version, error: undefined });
-  // The older package's showing went before the newer one showed: one showing, the new model's, which is provided.
   const model = ctx.get("model.bulletin");
   expect(model).toBeDefined();
   expect(
@@ -229,7 +198,6 @@ test("a newer package that asks for more than the person agreed to waits for the
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
   expect(Object.keys(bulletin.grants).length).toBeGreaterThan(0);
-  // The older package was agreed to with nothing granted; the newer one asks for what 布告栏 signs.
   await apps?.install(older(bulletin, {}), CITY, {});
   await loader.await();
   await apps?.follow([bulletin]);
@@ -260,8 +228,6 @@ test("an app that follows a newer version while its page is open: no error, the 
   const before = ctx.get("model.bulletin");
   expect(before).toBeDefined();
 
-  // The same app at a newer version that asks for nothing more: the roster takes it while the page is open. Its
-  // plugin has the same name as the older one's, which shows the same view: the older one is gone first.
   const code = `${bulletin.code}\n// newer`;
   const newer: Listing = { ...bulletin, code, cid: codeCid(code), version: "9.9.9" };
   await apps?.follow([newer]);

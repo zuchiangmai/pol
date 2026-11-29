@@ -1,4 +1,3 @@
-/* 主线程和 ocr.worker 之间的消息。纯类型和小函数，不碰 Worker。 */
 import type { MatchItem, Suggestion } from "./lib/health/ocr/match.ts";
 import type { Img, OcrLine } from "./lib/health/ocr/types.ts";
 

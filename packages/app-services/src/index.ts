@@ -1,10 +1,3 @@
-// 「服务」(zumind 0128, 0129): the device's service table and variable store,
-// as a section of 设置. It belongs to the boot group, so it runs with its real
-// ctx (zumind 0132) and provides its model itself, as a DeepSeek Harness
-// plugin provides its object layer's service: `model.services` (model.ts,
-// table.ts), for as long as it stays loaded. Its interface plugin (client/)
-// injects that service and draws the section into 设置's place hall.section.
-
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { servicesModel } from "./table.ts";

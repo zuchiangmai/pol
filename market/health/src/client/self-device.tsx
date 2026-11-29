@@ -1,6 +1,3 @@
-/* pol: `/health/s/<设备>` 先问后端这台是什么设备（GET /h/1/dev/<id>），再交给 seca 或 ForceDecks 的自助检测页。
-   问不到不猜：找不到、连不上、不是自助设备，都直接说。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";

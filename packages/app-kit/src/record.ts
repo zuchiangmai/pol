@@ -1,7 +1,3 @@
-// A record type as an app uses it: its name, its schema, and reading and
-// writing through ctx.store. What comes back is what was signed, typed by the
-// schema; a record whose body does not fit is left out.
-
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { isValueMap } from "@pol/zu";
 import type { AppServices } from "./context.ts";

@@ -5,8 +5,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type FormEvent, type ReactNode, useRef } from "react";
 import type { CitySheetFace, CitySheetUi, CityStanding, CityWords, FoundCity, OtherCity } from "../model.ts";
 
-/** What the sheet's store hands it: the words typed, and the one way to change them. */
-export interface SheetStoreProps {
+interface SheetStoreProps {
   readonly useStore: SourceHook<CitySheetUi>;
   readonly actions: {
     readonly type: (text: string) => void;

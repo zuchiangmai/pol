@@ -1,11 +1,3 @@
-/* seca mBCA Pro 自助檢測（`/health/s/<設備>`）的邏輯，不碰界面文字，只返回代碼：
-   1. 第一次：出生年月、性別、種族 → 簽 health/seca {op:"patient"} → 後端經 seca-554 建匿名 patient，回 IDP，存草稿區，以後不再問；
-   2. 開始前：GET /h/1/seca/state，別人的測量還沒完成或上一次開始不到 1 分鐘，要用戶先確認設備上沒人（並說前面還有幾人在等）；
-   3. 開始：簽 {op:"start", idp, pk} → 票（存草稿區，頁面關了下次打開還能取，7 天內有效）。幾個人在後端排隊，各拿各的；
-      不量了就簽 {op:"cancel", ticket}，免得自己的時間段佔著後面的人的測量；
-   4. 輪詢 GET /h/1/seca/result/<票>：ready 時用本機私鑰解開，按這個人的檢測室結果入庫，PDF 鏈接連同到期時刻記在草稿區。
-   結果不帶檢測室簽名（用戶 2026-11-17 定的：App 信任自己的後端），所以只認這台設備的、封給這把鑰匙的。 */
-
 import { hpkeOpen } from "./lib/health/proto/hpke.ts";
 import { type Failure, type Net, readReply } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
@@ -13,7 +5,6 @@ import { unb64url } from "./lib/sig.ts";
 
 export const SECA_INFO = new TextEncoder().encode("sibian-health-seca-1");
 
-/** secacloud 接受的寫法（seca-554 README，2026-11-17 更正）；界面上的叫法在 seca-self.tsx */
 import type { Ethnicity } from "./lib/health/profile-values.ts";
 
 export { ETHNICITIES, type Ethnicity } from "./lib/health/profile-values.ts";
@@ -24,35 +15,29 @@ export interface Profile {
   ethnicity: Ethnicity;
 }
 
-/** 上一次開始不到這麼久，就提醒先看看設備上有沒有人 */
-export const RECENT_MS = 60_000;
+const RECENT_MS = 60_000;
 /** 點了開始以後輪詢多久 */
 export const WAIT_MS = 10 * 60_000;
 export const POLL_MS = 5_000;
-/** 票和 PDF 在後端留 7 天 */
 const KEEP_MS = 7 * 86_400_000;
 
 const K_IDP = "seca-idp";
 const K_TICKET = "seca-ticket";
-/** 资料的版本：个人设置一改就加一。登记回来时版本变了，拿到的 IDP 是按旧资料建的，不要（审核 2026-11-18） */
 const K_GEN = "seca-gen";
 const kPdf = (device: string, at: number) => `seca-pdf:${device}|${at}`;
 const IDP = /^[A-Za-z0-9-]{8,64}$/;
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
 
-export interface SecaSelfDeps {
+interface SecaSelfDeps {
   scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
   keys: Pick<KeyStore, "registeredPk" | "register" | "secret" | "post">;
   net: Pick<Net, "fetch" | "base">;
   ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
-  /** The person's account id, the uid a result names */
   me(): string | Promise<string>;
   now(): number;
 }
 
-export type PollState =
-  | { state: "none" | "waiting" | "timeout" | "replaced" | "cancelled" | "failed" | "error" }
-  | { state: "ready"; at: number };
+type PollState = { state: "none" | "waiting" | "timeout" | "replaced" | "cancelled" | "failed" | "error" } | { state: "ready"; at: number };
 
 export interface SecaSelf {
   /** 存在本機的 IDP；沒填過資料是 null */
@@ -99,7 +84,6 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
   };
   const clear = () => d.scratch.set(K_TICKET, undefined);
 
-  /** 解開、核對、入庫；不對的返回 false */
   const take = async (t: Ticket, ct: string): Promise<number | null> => {
     const sk = await d.keys.secret();
     if (!sk) return null;
@@ -144,7 +128,6 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
       if (!r.ok) return r;
       const idp = r.body.idp;
       if (typeof idp !== "string" || !IDP.test(idp)) return { ok: false, code: "server" };
-      /* 登记的时候资料改了（别的分页里改了个人设置）：这个 IDP 是按旧资料建的 */
       if ((Number(await d.scratch.get(K_GEN)) || 0) !== gen) return { ok: false, code: "server" };
       await d.scratch.set(K_IDP, idp);
       return { ok: true, idp };

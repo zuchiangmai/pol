@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 工坊's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the workshop provides its model, registers /workshop with the layout
-// and the page in `main`, puts 本城的应用 into embassy.apps, reads the
-// listings when the page is opened, goes back to the address of the app the
-// person came for once that app is installed, and stops, all of it with it,
-// when the workshop's row unloads.
 
 import { cell } from "@pol/app-kit";
 import { appId } from "@pol/contract/market";
@@ -71,7 +64,6 @@ function stand() {
     setDesk: async () => {},
     setDown: async () => {},
   };
-  // The workshop's row, standing in: it provides the model, and nothing else.
   const row = { name: "app-workshop", apply: (ctx: Context) => void ctx.provide("model.workshop", model) };
   return { model, device, opened, row };
 }
@@ -84,12 +76,10 @@ async function start() {
   await root.plugin(locale);
   frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the workshop: it waits for the model.
   await root.plugin(client);
   return root;
 }
 
-/** 大使馆 as its interface plugin registers its page in main (market/embassy client/index.ts): the place embassy.apps declared there. */
 const embassy = {
   name: "embassy",
   inject: ["slots"],
@@ -107,13 +97,11 @@ const embassy = {
   },
 };
 
-/** What is registered in embassy.apps, a place dsh's SlotMap does not name while 大使馆 is not rewritten. */
 const apps = (ctx: Context): readonly { readonly options: { readonly id?: string } }[] =>
   (ctx.slots as unknown as { entriesOfSlot(slot: string): readonly { readonly options: { readonly id?: string } }[] }).entriesOfSlot(
     "embassy.apps",
   );
 
-/** The pages the workshop registered with the layout (the shell's own are there too). */
 const ours = (ctx: Context) => ctx.layout.pages().filter((p) => p.key === "workshop");
 
 test("the plugin comes up with the model, takes /workshop, draws the page in main and 本城的应用 in embassy.apps, and goes with the workshop", async () => {
@@ -126,18 +114,15 @@ test("the plugin comes up with the model, takes /workshop, draws the page in mai
   await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
   expect(ours(ctx).map((p) => [p.key, p.exact, p.prefixes])).toEqual([["workshop", ["/workshop"], ["/workshop/"]]]);
   expect(ours(ctx)[0]?.title("/workshop")).toBe("工坊");
-  // 本城的应用 goes into embassy.apps once 大使馆 is there to leave the place.
   expect(apps(ctx)).toEqual([]);
   await ctx.plugin(embassy);
   await vi.waitFor(() => expect(apps(ctx).map((e) => e.options.id)).toEqual(["workshop"]));
 
-  // Opened, the page reads the listings, and draws them.
   ctx.layout.go("/workshop");
   expect(ctx.layout.panelInfo.getSnapshot().activePanelId).toBe("workshop");
   expect(opened).toHaveLength(1);
   const { box } = frame;
   await vi.waitFor(() => expect(box.querySelector(".ws-list .ws-row b")?.textContent).toBe("笔记"), { timeout: 5000 });
-  // Another page of the workshop is another move: read again (the model says whether that is needed).
   ctx.layout.go("/workshop/installed");
   expect(opened).toHaveLength(2);
   ctx.layout.go("/settings");
@@ -164,7 +149,6 @@ test("the way back steps back in history to the list the page was opened from, a
   (box.querySelector(".crumb") as HTMLElement).click();
   expect(back).toHaveBeenCalledTimes(1);
 
-  // Opened straight from another page of the shell: the way back is to the list.
   ctx.layout.go("/settings");
   ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
   await vi.waitFor(() => expect(box.querySelector(".crumb")).not.toBeNull());
@@ -181,12 +165,10 @@ test("opened for one of V0.2's apps that is not here, the workshop goes back the
   const back = vi.spyOn(LayoutService.prototype, "back");
   ctx.layout.go("/clock");
   ctx.layout.go(`/workshop/app/${appId("pol", "clock")}`);
-  // Something else installed: nothing.
   device.set({ ...device.getSnapshot(), apps: [{ ...(data.APPS[0] as Device["apps"][number]), name: "aide" }] });
   expect(back).not.toHaveBeenCalled();
   device.set({ ...device.getSnapshot(), apps: [{ ...(data.APPS[0] as Device["apps"][number]), name: "clock" }] });
   expect(back).toHaveBeenCalledTimes(1);
-  // By its name, as the workshop's own links name an app that comes with pol: the same.
   device.set({ ...device.getSnapshot(), apps: [] });
   ctx.layout.go("/clock");
   ctx.layout.go("/workshop/clock");
@@ -201,13 +183,11 @@ test("the list, or another app's page, opened from an app's address waits for no
   await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   const clock = { ...(data.APPS[0] as Device["apps"][number]), name: "clock" };
-  // The desktop's 添加应用 (or an app's link that fell to the workshop while the roster was read) opens the list.
   ctx.layout.go("/clock");
   ctx.layout.go("/workshop");
   device.set({ ...device.getSnapshot(), apps: [clock] });
   expect(back).not.toHaveBeenCalled();
   expect(location.pathname).toBe("/workshop");
-  // Another app's page: the same.
   device.set({ ...device.getSnapshot(), apps: [] });
   ctx.layout.go("/clock");
   ctx.layout.go(`/workshop/app/${data.NOTES.id}`);

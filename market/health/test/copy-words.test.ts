@@ -1,9 +1,3 @@
-// pol: words the owner keeps out of Health's Chinese text (owner 2026-11-24, as the desktop app's i18n check does):
-// 读数 / 讀數 reads as inaccurate. Say 数据 or 条数据, or 指标 for a measure. Checked in every sentence Health gives
-// t() and in the Traditional Chinese packs, which are made from the sources. 阅读数 (a view count) and 读数据 (to
-// read data) are other words. Medical devices keep their English names (owner 2026-11-25): never 力板 for
-// ForceDecks, here and in the desk's sentences, and the full name, VALD ForceDecks (owner 2026-11-25).
-
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";

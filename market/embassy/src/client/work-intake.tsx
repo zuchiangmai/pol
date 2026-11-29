@@ -1,4 +1,3 @@
-// 入城 (intake): joins to review, open invitations, newcomers, and per-item review.
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -12,22 +11,18 @@ import { showInvite, terms } from "./sheets.tsx";
 
 const SEP = " · ";
 
-/* ---------- 入城: one way in ---------- */
-/* pol: no 驻留 or 待领签证 source (pol has no residencies and no named visas) */
 const SOURCES = (t: T): readonly (readonly [string, string])[] => [
   ["", t("全部")],
   ["join", t("申请", { $ctx: "入城的来源：自己申请的" })],
   ["link", t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })],
 ];
 
-/* pol: how joins are admitted, on the city's card: one choice, said in one line under it */
 function Admission({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, run, props, closed } = desk;
   if (!c.admit) return null;
   const open = c.admit === "open";
   const pick = (mode: "open" | "manual") => run(() => props.setAdmit(mode));
   const said = <p className="em-quiet">{open ? t("申请加入的人马上成为居民。") : t("申请由协调者逐个审核。")}</p>;
-  // A closed city (zumind 0184): how it admitted, said, and no choosing another.
   if (closed) return <div className="em-admit">{said}</div>;
   return (
     <div className="em-admit">
@@ -82,7 +77,6 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
   const inviterOnly = (who: string): boolean => c.inviters.has(who) && !stewardsOf(c).includes(who);
   return (
     <>
-      {/* pol: V0.2's 驻留计划 and 申请链接 are left out until pol has records for them */}
       <Head title={gateWord(t)}>
         {closed ? null : (
           <>
@@ -111,7 +105,6 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
       </div>
       <div className="em-lanes">
         <section className="em-lane">
-          {/* pol: a lane's count is said only when there is something in it; 邀请 above is the page's one primary button */}
           <h2>
             {toReview(t)}
             {review.length ? <i>{review.length}</i> : null}
@@ -146,7 +139,6 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
             {claim.length ? <i>{claim.length}</i> : null}
           </h2>
           {claim.length ? (
-            /* pol: one invitation admits one person: no count of people, and every link here is still unused */
             claim.map((x) => (
               <div key={x.id} className="em-k">
                 <span className="em-k-top">
@@ -221,7 +213,6 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 逐个审核: one join at a time, admitted, declined or skipped, and on to the next ---------- */
 const REASONS = (t: T): string[] => [t("资料不足"), t("与本城方向不符"), t("名额已满")];
 
 export function Review({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
@@ -236,7 +227,6 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   const go = (x: typeof j | undefined): void => {
     if (x && x.id !== j?.id) props.go(`/embassy/${c.id}/review/${x.id}`);
   };
-  /* While one admission is being signed, a second press (A twice) signs nothing */
   const busy = useRef(false);
   const admit = run(async () => {
     if (busy.current || !j) return;
@@ -250,13 +240,11 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   const decline = (): void => {
     if (j) open({ kind: "decline", join: j, reasons: REASONS(t) });
   };
-  /* Keys: A admits, R declines, J skips (not in a field, not while a sheet is open) */
   const heard = useRef<(e: KeyboardEvent) => void>(() => {});
   heard.current = (e) => {
     const target = e.target as Element | null;
     if (!j || sheet || e.metaKey || e.ctrlKey || e.altKey || target?.closest?.("input, textarea, select, [contenteditable]")) return;
     const k = e.key.toLowerCase();
-    // In a closed city A and R admit and decline nothing; J still moves on.
     if (closed && k !== "j") return;
     if (k === "a") {
       e.preventDefault();
@@ -311,13 +299,11 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
         </section>
         <aside className="em-card em-rside">
           <h3>{t("依据", { $ctx: "逐个审的右栏：判断准不准入时看的几样" })}</h3>
-          {/* pol: no window onto who knows whom, and no allies */}
           <p className="em-quiet">{t("暂无认识此人的居民")}</p>
         </aside>
       </div>
       <footer className="em-rfoot">
         {closed ? (
-          /* A closed city (zumind 0184): where 准入, 拒绝 and 更换身份 stood, why they are not there */
           <p className="em-quiet em-closed">{t("这座城已关闭，不能再更改。")}</p>
         ) : (
           <>
@@ -348,8 +334,6 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   );
 }
 
-/* ---------- 全部邀请: the invitation links, those used or withdrawn too ---------- */
-/* pol: no named visas, so no 待领签证 tab and no tab bar: the invitation links, those used or withdrawn below their line */
 export function Invites({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, base, open, closed } = desk;
   const links = c.invites;
@@ -400,7 +384,6 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
   };
   return (
     <>
-      {/* pol: a new invitation is 邀请 at the head of the page */}
       {live.length ? (
         <div className="em-card em-flush">
           <ul className="em-rows em-pad">{live.map(row)}</ul>
@@ -408,7 +391,6 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
       ) : (
         <p className="em-empty">{t("暂无有效的邀请链接")}</p>
       )}
-      {/* pol: an invitation ends when it is used or withdrawn; shown flat without hiding behind a fold */}
       {done.length ? (
         <>
           <h3 className="em-sec-h">{t("已使用或撤回 {n} 个", { n: done.length })}</h3>

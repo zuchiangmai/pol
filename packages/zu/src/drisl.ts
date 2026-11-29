@@ -1,15 +1,3 @@
-// DRISL, the strict CBOR that Zu signs and hashes (specs/data-model.md;
-// https://dasl.ing/drisl.html, which defers to CBOR/c for what it does not say).
-//
-// One value has exactly one encoding, and the decoder accepts only that
-// encoding. That is what lets a header be decoded, re-encoded without `sig`,
-// and checked against a signature made by another implementation: if the
-// decoder accepted a second spelling of the same value, two programs could
-// hash the "same" record to two CIDs.
-//
-// Zu narrows DRISL further: no floats at all, integers within signed 64 bits,
-// and only the DASL CIDs of cid.ts inside tag 42.
-
 import { compareBytes, concatAll, fromUtf8, isWellFormed, utf8 } from "./bytes.ts";
 import { Cid } from "./cid.ts";
 
@@ -37,12 +25,9 @@ export function isValueMap(value: unknown): value is ValueMap {
 const INT64_MAX = 2n ** 63n - 1n;
 const INT64_MIN = -(2n ** 63n);
 
-// ---------------------------------------------------------------- encoding
-
 export function encode(value: Value): Uint8Array {
   const parts: Uint8Array[] = [];
   write(value, parts, 0);
-  // As a list: a page of large records is more parts than a call takes as arguments.
   return concatAll(parts);
 }
 
@@ -67,7 +52,6 @@ function head(major: number, n: number | bigint): Uint8Array {
   return out;
 }
 
-/** Map keys are ordered by their encoded bytes: shorter keys first, then byte by byte. */
 function compareKeys(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length || compareBytes(a, b);
 }
@@ -95,7 +79,6 @@ function write(value: Value, parts: Uint8Array[], depth: number): void {
   } else if (value instanceof Uint8Array) {
     parts.push(head(2, value.length), value);
   } else if (Cid.isCid(value)) {
-    // tag 42, holding a byte string of 0x00 followed by the binary CID
     parts.push(Uint8Array.of(0xd8, 42), head(2, value.bytes.length + 1), Uint8Array.of(0), value.bytes);
   } else if (Array.isArray(value)) {
     parts.push(head(4, value.length));
@@ -128,8 +111,6 @@ function describe(value: unknown): string {
   if (typeof value === "object") return value?.constructor?.name ?? "object";
   return typeof value;
 }
-
-// ---------------------------------------------------------------- decoding
 
 /** Deeper than any record needs; guards the decoder against stack exhaustion. */
 export const MAX_DEPTH = 64;
@@ -167,7 +148,6 @@ class Reader {
     return out;
   }
 
-  /** The argument of a head, which must be in its shortest form. */
   private argument(info: number): bigint {
     if (info < 24) return BigInt(info);
     if (info === 24) {
@@ -196,7 +176,6 @@ class Reader {
 
   private length(info: number): number {
     const n = this.argument(info);
-    // Every item takes at least one byte, so no honest length exceeds what is left.
     if (n > BigInt(this.bytes.length - this.pos)) throw new DecodeError("length runs past the end of input");
     return Number(n);
   }
@@ -243,7 +222,6 @@ class Reader {
         }
       }
       default: {
-        // major 7: only false, true and null
         if (info === 20) return false;
         if (info === 21) return true;
         if (info === 22) return null;
@@ -271,8 +249,6 @@ class Reader {
       const initial = this.byte();
       if (initial >> 5 !== 3) throw new DecodeError("map keys must be strings");
       const key = this.text(initial & 31);
-      // The whole encoding of the key, head included. Byte order over these is
-      // the order of RFC 8949 section 4.2.1, which encode() produces by length first.
       const keyBytes = this.bytes.subarray(start, this.pos);
       if (previous) {
         const order = compareBytes(previous, keyBytes);
@@ -280,7 +256,6 @@ class Reader {
         if (order > 0) throw new DecodeError("map keys are not in order");
       }
       previous = keyBytes;
-      // defineProperty, so that a key such as "__proto__" is an ordinary field.
       Object.defineProperty(out, key, {
         value: this.value(depth + 1),
         enumerable: true,

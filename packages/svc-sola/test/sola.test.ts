@@ -1,7 +1,3 @@
-// sola: signing the city in, sending and reading events, with a fake Social
-// Layer; the HTTP calls V0.2 made, with a fake fetch; the token kept in a
-// file only the host reads and never in an answer. No call leaves this process.
-
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

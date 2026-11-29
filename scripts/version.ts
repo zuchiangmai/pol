@@ -1,10 +1,3 @@
-// The version document of a built page: /version.json at the root of the
-// build, which says which commit the page was built from and when. The build
-// writes it (apps/web/vite.config.ts) and the release smoke check reads it
-// back from a running site (scripts/release-smoke.ts --commit).
-//
-//   {"commit": "<full 40-hex SHA>", "builtAt": "<ISO 8601, UTC>", "dirty": <boolean>}
-
 import { execFileSync } from "node:child_process";
 
 export interface Version {
@@ -51,7 +44,6 @@ export function stamp(tree: Tree, at: Date): Version {
   return { commit: tree.commit, builtAt: at.toISOString(), dirty: tree.dirty };
 }
 
-/** A value read as a version document; undefined when it is not one. */
 function asVersion(value: unknown): Version | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { commit, builtAt, dirty } = value as { commit?: unknown; builtAt?: unknown; dirty?: unknown };

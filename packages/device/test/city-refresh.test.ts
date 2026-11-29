@@ -1,11 +1,3 @@
-// The city as apps read it on a new device (city.ts): its chain arrives long
-// before the host's whole log has been copied, so ctx.city works out who holds
-// what from the records as they arrive, and refresh() answers with what is here
-// once the host has had REFRESH_WAIT_MS, instead of waiting for the whole copy.
-// And as apps read it on every change of the store: refresh() asks the host
-// for the chain when that is due (freshMs, a governance record that came, a
-// caller that says `force`), not every time it is called.
-
 import { bodyCid, type Header, ROLE_TYPE, recordCid } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test } from "vitest";
@@ -35,7 +27,6 @@ test("a governance record that arrives is folded at once, before any refresh: th
   ctx.emit("store/batch", [{ type: "city/role", to: CITY }] as never);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(city.now().loaded).toBe(true);
-  // A record for another city, or of another kind, changes nothing here.
   const other = device({ now: async () => {} });
   other.ctx.emit("store/batch", [{ type: "city/role", to: "did:zu:other" }] as never);
   other.ctx.emit("store/batch", [{ type: "ev/event", to: CITY }] as never);
@@ -53,7 +44,6 @@ test("the governance records that arrive together are folded once, not once for 
   ] as never);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(city.now().loaded).toBe(true);
-  // One fold reads the chain and the invitations.
   expect(queried()).toBe(2);
 });
 
@@ -161,27 +151,22 @@ test("a burst of refreshes asks the host once; it is asked again when forced, wh
     },
     400,
   );
-  // An app that reads the city on every change of the store, many changes in a row and at once.
   for (let i = 0; i < 20; i++) await city.refresh();
   await Promise.all(Array.from({ length: 20 }, () => city.refresh()));
   expect(syncs).toBe(1);
 
-  // A caller that is about to act on what the host holds.
   expect((await city.refresh({ force: true })).loaded).toBe(true);
   expect(syncs).toBe(2);
   await city.refresh();
   expect(syncs).toBe(2);
 
-  // A governance record arrives, or the person writes one: the host may hold more that follows it.
   const role = { type: "city/role", to: CITY, key: "a" };
   ctx.emit("store/batch", [role] as never);
   await city.refresh();
   expect(syncs).toBe(3);
-  // The same record told of again (its delivery was settled, its body came) has not come again.
   ctx.emit("store/batch", [role] as never);
   await city.refresh();
   expect(syncs).toBe(3);
-  // A record that does not govern this city changes nothing here.
   ctx.emit("store/batch", [
     { type: "ev/event", to: CITY, key: "b" },
     { type: "city/role", to: "did:zu:other", key: "c" },
@@ -220,7 +205,6 @@ test("settled answers once what arrived is folded, and asks the host nothing; ea
   ctx.on("city/changed", () => {
     changed += 1;
   });
-  // A batch with a governance record: the fold starts as the store tells of it, before any app reads again.
   ctx.emit("store/batch", [{ type: "city/role", to: CITY }] as never);
   const view = await city.settled();
   expect(view.loaded).toBe(true);

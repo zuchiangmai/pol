@@ -28,7 +28,6 @@ function header(hex: string): Header {
   return h;
 }
 
-// The records one holds, for the at rule: the valid ones of the vectors.
 const heldAt = new Map<string, number | bigint>();
 for (const c of v.valid) heldAt.set(c.cid, header(c.hex).at);
 
@@ -49,7 +48,6 @@ describe("vectors/record.json: valid records", () => {
       const verdict = await check(c.hex);
       expect(verdict).toMatchObject({ ok: true });
       if (verdict.ok) expect(verdict.cid.toString()).toBe(c.cid);
-      // the JSON form encodes to exactly the signed bytes
       expect(toHex(encode(fromJson(c.json)))).toBe(c.hex);
       expect(recordCid(header(c.hex)).toString()).toBe(c.cid);
     });
@@ -72,7 +70,6 @@ describe("vectors/record.json: invalid records", () => {
 
   test("a header with a float is not DRISL", () => {
     const valid = fromHex(v.valid[0].hex);
-    // replace the integer at (1b 0000 01a1 d27c 4800) with a float of the same length (fb ...)
     const i = toHex(valid).indexOf("1b000001");
     const bad = valid.slice();
     bad[i / 2] = 0xfb;

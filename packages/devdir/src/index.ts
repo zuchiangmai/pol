@@ -32,7 +32,6 @@ export interface SequencedOp {
 
 export class MemoryDirectory {
   private readonly logs = new Map<string, AuditEntry[]>();
-  /** Every operation taken, in the order taken: an operation's number is its place here, from 1. */
   private readonly taken: AuditEntry[] = [];
   private readonly now: () => number;
   private readonly onAccept: ((entry: AuditEntry) => void) | undefined;
@@ -89,10 +88,6 @@ export class MemoryDirectory {
     }));
   }
 
-  /**
-   * GET /export: JSON lines. A numeric `after` is a sequence number (the form the city index reads); any other
-   * `after` is a time, and the lines are the older form, without numbers. `count` is 1 to 1000, 1000 when absent.
-   */
   private exportResponse(url: URL): Response {
     const countParam = url.searchParams.get("count");
     const count = countParam === null ? EXPORT_MAX : Number.parseInt(countParam, 10);

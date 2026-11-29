@@ -1,26 +1,11 @@
-// The city's card as 大使馆 reads and changes it. The city signs its card
-// (pol/city, key "card": name, tagline, about, logo, admit, listed, asked, closed) to itself;
-// `listed: false` keeps it off the public list (zumind 0153), and a card
-// without it is listed. A coordinator in office changes it by signing
-// pol/card to the city with the fields to change; the city's host signs the
-// card again with them (packages/host cities.ts `takeCard`, the authority:
-// what it does not take is not taken).
-// Until the host's card comes back, this device shows the card as the host
-// will sign it: each pol/card by a coordinator in office written after the
-// card's `asked`, oldest first, on top of the card.
-
-import { CARD_ASK_TYPE, CARD_LIMITS, type CardChange, CITY_CARD_KEY, CITY_CARD_TYPE, cardChange } from "@pol/contract/city";
+import { CARD_ASK_TYPE, type CardChange, CITY_CARD_KEY, CITY_CARD_TYPE, cardChange } from "@pol/contract/city";
 
 export const CARD_TYPE = CITY_CARD_TYPE;
 export const CARD_KEY = CITY_CARD_KEY;
 /** A coordinator's word for the city's card. */
 export const ASK_TYPE = CARD_ASK_TYPE;
 
-/** The longest name, tagline, description and logo (a data: URL) a card takes; the host's. */
-export const LIMITS = CARD_LIMITS;
-
-/** What a pol/card asks the card to become (@pol/contract city.ts). */
-export type Change = CardChange;
+type Change = CardChange;
 
 /** The fields a pol/card body asks to change, as the host reads them (@pol/contract city.ts `cardChange`); undefined when none. */
 export const changeOf = cardChange;
@@ -76,7 +61,6 @@ export function cardNow(
   let { name, tagline, about, logo, admit, listed, closed } = read;
   for (const ask of read.asks) {
     if (ask.at <= read.asked || !coordinator(ask.by)) continue;
-    // A closed city's card changes only to open the city again.
     if (closed !== 0 && ask.change.closed !== false) continue;
     if (ask.change.closed !== undefined) closed = ask.change.closed ? closed || ask.at : 0;
     name = ask.change.name ?? name;

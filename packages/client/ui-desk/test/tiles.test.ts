@@ -1,5 +1,3 @@
-// The desktop's small signals: a tile's state, count and dot.
-
 import { readFileSync } from "node:fs";
 import { audienceOf } from "@pol/device";
 import { expect, test } from "vitest";
@@ -45,7 +43,6 @@ test("something unseen is a dot when nothing waits; an app that says nothing has
   expect(tileMarks("友人", undefined, undefined)).toEqual({ state: undefined, note: "", count: undefined, dot: false, label: "友人" });
 });
 
-/** What an app that came with pol says in its package.json about its tile, as the device keeps it once installed. */
 function shipped(name: string): OnDesk {
   const pkg = JSON.parse(readFileSync(new URL(`../../../../market/${name}/package.json`, import.meta.url), "utf8")) as {
     pol: { for?: unknown; desk?: unknown };
@@ -56,18 +53,14 @@ function shipped(name: string): OnDesk {
 test("the tiles V0.2 drew only for the people who run the city follow the person's office, by what each app's package.json says", () => {
   const who = (resident: boolean, ...roles: string[]) => ({ resident, roles: new Set(roles) });
   const [events, embassy, curate, echo] = ["events", "embassy", "curate", "echo"].map(shipped) as [OnDesk, OnDesk, OnDesk, OnDesk];
-  // Everyone has every other app's tile, read or not.
   expect(tileFor(events, undefined)).toBe(true);
   expect(forSome(events)).toBe(false);
-  // Until the city has been read, an office's tile is not drawn.
   expect(forSome(embassy)).toBe(true);
   expect(tileFor(embassy, undefined)).toBe(false);
-  // 策展: coordinators and curators.
   expect(tileFor(curate, who(true))).toBe(false);
   expect(tileFor(curate, who(true, "curator"))).toBe(true);
   expect(tileFor(curate, who(true, "coordinator"))).toBe(true);
   expect(tileFor(curate, who(true, "inviter"))).toBe(false);
-  // 大使馆: coordinators, and an inviter who lives here; 回声: open to everyone now.
   expect(tileFor(embassy, who(true, "curator"))).toBe(false);
   expect(tileFor(embassy, who(true, "coordinator"))).toBe(true);
   expect(tileFor(embassy, who(true, "inviter"))).toBe(true);
@@ -76,7 +69,6 @@ test("the tiles V0.2 drew only for the people who run the city follow the person
   expect(tileFor(echo, undefined)).toBe(true);
   expect(tileFor(echo, who(true, "inviter"))).toBe(true);
   expect(tileFor(echo, who(true, "coordinator"))).toBe(true);
-  // An app installed before listings said whom it is for is anyone's, until its listing is read again.
   expect(tileFor({}, who(true))).toBe(true);
   expect(forSome({})).toBe(false);
 });

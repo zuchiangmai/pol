@@ -1,12 +1,3 @@
-/* 界面用到的外部东西，一处汇总：界面（app.tsx 和各页）只认这个形状，测试里换成假的，不起 Worker、不联网。
-   createDeps 是真实的接线，只在 view.tsx 里用，所以 jsdom 测试不会 import 到它。 */
-// In pol the wiring is made from the shell's `os` and the app's `api` (page.tsx): the box is the health space's
-// secret (lib/box.ts) and the scratch is the health space (scratch.ts); the database goes by the person's DID.
-// Everything that talks to the health backend goes through lib/net.ts: requests are signed by the person's own
-// health account (lib/account.ts, the backend's protocol 0.2), its receiving key is registered there (account-keys.ts) and
-// results come back through its inbox (lib/health/inbox.ts), a manual result checked against the backend's
-// attestation key built into the app. The account and what belongs to it are kept per pol identity on this device
-// (a partition of the scratch).
 import type { Cell } from "@pol/app-kit";
 import { qr } from "@pol/qr";
 import type { HealthModel } from "../model.ts";
@@ -126,27 +117,22 @@ export interface Deps {
   reload(): void;
 }
 
-/** This device as other devices list it: "Health web · <platform>" */
 function lanName(): string {
   const n = typeof navigator !== "undefined" ? navigator : undefined;
   const brands = (n as { userAgentData?: { brands?: { brand: string }[] } } | undefined)?.userAgentData?.brands;
   return webName(n?.userAgent ?? "", brands);
 }
 
-export const DEVICE_SLOT = "device";
+const DEVICE_SLOT = "device";
 
 export function createDeps(
   shell: Pick<HealthShell, "go" | "toast">,
-  /** The page's own store (page-store.ts); `clear` is what 「清空数据」 forgets, tests may leave it out */
   model: Pick<HealthModel, "secret" | "scratch"> & { clear?(): Promise<void> },
-  /** Where the page's own state goes (the plugin's sources, index.ts) */
   sinks: { scan: Pick<Cell<ScanAsk | null>, "set">; apple: Pick<Cell<AppleState>, "getSnapshot" | "set"> },
-  /** The health backend (tests give a stand-in) */
   backend: Net = backendNet(),
 ): Deps {
   const box = boxOf(() => model.secret());
   const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
-  /* Device-scoped partition for the standalone health account and everything bound to it (independent of did:zu). */
   const own = partitioned(scratch, `p:${DEVICE_SLOT}`);
   const account = createAccount({ scratch: own, box });
   const os: HealthShell = {
@@ -162,7 +148,6 @@ export function createDeps(
   const db = createDbClient({ os });
   const ingest = async (doc: Record<string, unknown>) =>
     (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
-  /* A result names the person by the id in their code: their health account id. */
   const uids = async (): Promise<string[]> => {
     const a = await account.get(false);
     return a ? [a.id] : [];
@@ -186,7 +171,6 @@ export function createDeps(
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
-  /* the profile changed (here, in another tab or by LAN sync): what seca and ForceDecks made from it isn't used again */
   const profile = createProfile({
     scratch,
     box,
@@ -220,7 +204,6 @@ export function createDeps(
     },
   });
   const lanSynced = new Set<() => void>();
-  /* one channel for 「清空数据」, opened when first needed: a tab doesn't hear its own posts */
   const wipeHeard = new Set<(m: WipeMsg) => void>();
   let wipeCh: Channel | null | undefined;
   const wipeChannel = (): Channel | null => {
@@ -304,7 +287,6 @@ export function createDeps(
     ocr: createOcrClient(),
     ocrBase: modelBase(),
     ocrCached: () => (typeof caches === "undefined" ? Promise.resolve(false) : modelsCached(cacheStore())),
-    /* disconnecting here (also after deleting WHOOP's data) stamps the stop, so other devices stop too (lan-sync §8) */
     whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
     whoopRedirect,
     profile,

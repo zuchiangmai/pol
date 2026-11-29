@@ -1,5 +1,3 @@
-/* 扫码之后的页：备注、用过的设备、空闲的设备点「开始」、入住、手动提交、补发。 */
-
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -19,7 +17,6 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
   const uid = who.uid;
   const [busy, setBusy] = useState("");
   const note = p.useNotes((n) => n[uid] ?? "");
-  /* 正在打的字：每打一个字就存进本机（模型去掉首尾空白、截到上限），框里留着打的原样 */
   const [draft, setDraft] = useState<string | null>(null);
   const typed = draft ?? note;
   const b = p.useBoard((x) => x.board);
@@ -149,7 +146,6 @@ export function CheckInScreen({
     if (live.current) setBusy(false);
     p.refresh();
     if (!r.ok) return k.fail(r.code, "room");
-    /* 这位顾客已经住进这个房间（上一次其实成功了，只是网络出错）：后端回原来的场次，退房时刻不改。说清楚，别当成功 */
     if (r.body.until !== until) {
       p.toast(t("这个房间已经入住，退房时刻仍是 {when}。要改请先退房再入住", { when: fmt.stamp(r.body.until) }), true);
       return k.go({ k: "running", qr, session: r.body });

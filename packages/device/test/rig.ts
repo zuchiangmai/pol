@@ -1,8 +1,3 @@
-// A device and a host in one process, for the tests of the link, the store
-// and the sync: the host is the real handler over a real storage, the device
-// is the real services, and what lies between them is a function the test can
-// cut and mend, as a network is cut and mended.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +28,6 @@ import {
   selfKey,
 } from "../src/index.ts";
 
-// RFC 8032 test keys: public, never for real data.
 const ALICE_SECRET = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
 export const alice = secretKeySigner(ALICE_SECRET);
 export const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
@@ -172,9 +166,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           void reader.cancel().catch(() => undefined);
           try {
             controller.error(new TypeError("network lost"));
-          } catch {
-            // closed already
-          }
+          } catch {}
         };
         cut.add(stop);
         if (signal.aborted) stop();
@@ -201,7 +193,6 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     return new Response(body, { status: res.status, headers: res.headers });
   };
 
-  // What a test asks of the host's answers: a clock that is ahead, or queries answered without bodies.
   const dressed =
     (request: Request) =>
     async (res: Response): Promise<Response> => {
@@ -238,7 +229,6 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     device.on("store/db", () => kept);
     await device.plugin(KeyService, { sensitive: [] });
-    // Each device derives the key that seals from the same signing key, as the person's devices do.
     device.keys.load({ did: ALICE, signer: alice, self: selfKey(ALICE_SECRET) });
     await device.plugin(LinkService, LINK);
     await device.plugin(RecordClient, STORE);

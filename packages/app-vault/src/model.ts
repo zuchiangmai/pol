@@ -1,6 +1,3 @@
-// Shared types between Vault's object layer (src/) and interface plugin (src/client/).
-// Neither side imports runtime code from the other (docs/前端质量标准.md).
-
 import type { Growth, Reach, Source } from "@pol/app-kit";
 import type { FileState } from "@pol/contract/files";
 import type { PodTableInfo } from "@pol/contract/table";

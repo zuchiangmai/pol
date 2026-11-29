@@ -1,7 +1,3 @@
-// The configuration of a tree: rows, the patches that build and change them,
-// and how a profile's layers are stacked (ARCHITECTURE.md "Boot, bundles, and profiles";
-// zumind 0131). The same function serves loading and --dump.
-
 import { EntryTree, validateOptions } from "@cordisjs/loader";
 
 type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
@@ -112,7 +108,6 @@ export function compose(layers: readonly Layer[]): Composition {
     remember(copy);
   }
 
-  // A group inserted whole brings its rows with it, at any depth.
   function remember(row: Mutable<Row>): void {
     index.set(row.id, { row });
     if (!row.group || !Array.isArray(row.config)) return;
@@ -182,7 +177,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The loader evaluates no expressions (vendor/cordis-loader V2); a layer that writes one is wrong, not ignored. */
 function refuseExpressions(value: unknown, where: string): void {
   if (value === null || typeof value !== "object") return;
   if (Array.isArray(value)) {

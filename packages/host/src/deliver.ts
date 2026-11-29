@@ -1,5 +1,3 @@
-// Records delivered to the host: POST /.well-known/zu-recs (specs/record.md "Delivering").
-
 import { bodyMatches, Cid, DRISL, encode, type Header, isHeldBack, ResolveError, type Value, type ValueMap, verifyRecord } from "@pol/zu";
 import { discardBodiesAndBlobs } from "./blobs.ts";
 import type { LiveBus } from "./live.ts";
@@ -56,14 +54,13 @@ export function readDelivery(value: Value): { recs: Value[]; blocks: Map<string,
   if (value.blocks !== undefined) {
     if (!isMap(value.blocks)) throw new BadRequest("`blocks` is a map");
     for (const [id, body] of Object.entries(value.blocks)) {
-      if (!isMap(body)) continue; // a body is a map
-      // Decoding was strict, so encoding again gives the exact bytes that were sent.
+      if (!isMap(body)) continue;
       const bytes = encode(body);
       let cid: Cid;
       try {
         cid = Cid.parse(id);
       } catch {
-        continue; // a key that is no CID names no body; ignore it
+        continue;
       }
       if (cid.codec === DRISL && cid.matches(bytes)) blocks.set(id, bytes);
     }
@@ -109,7 +106,6 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       });
     } catch (err) {
       if (!(err instanceof ResolveError)) throw err;
-      // The DID's keys could not be read now: deliver again later. A DID that does not exist has no keys.
       stat[id] = err.failure === "unavailable" ? "busy" : "bad";
       continue;
     }
@@ -167,7 +163,6 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       stat[id] = store.hasBody(h.body) || store.isGone(cid) ? "ok" : "want";
     }
 
-    // Bodies sent for headers delivered earlier.
     for (const [bodyId, bytes] of blocks) {
       if (used.has(bodyId) || bytes.length > maxBody) continue;
       const bodyCid = Cid.parse(bodyId);

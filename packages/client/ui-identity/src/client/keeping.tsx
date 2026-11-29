@@ -107,12 +107,11 @@ export function KeyText({ text }: { readonly text: string }): ReactNode {
   );
 }
 
-export interface ManagerProps {
+interface ManagerProps {
   readonly person: Person;
   readonly recoveryKey: string;
   readonly site: string;
   readonly copy: (text: string) => Promise<boolean>;
-  /** After the key was copied. */
   readonly onCopied?: () => void;
   readonly words: Words;
   readonly t: T;
@@ -187,15 +186,12 @@ function useSheet(person: Person, recoveryKey: string, tools: SheetTools): { rea
   return made;
 }
 
-export interface SheetSaveProps {
+interface SheetSaveProps {
   readonly person: Person;
   readonly recoveryKey: string;
   readonly tools: SheetTools;
-  /** After it was handed to the share sheet or its download began. */
   readonly onSaved?: () => void;
-  /** The button drawn as the page's main one. */
   readonly primary?: boolean;
-  /** Without the picture above the button (设置 shows only the button). */
   readonly bare?: boolean;
   readonly t: T;
 }
@@ -239,18 +235,16 @@ export function SheetSave({ person, recoveryKey, tools, onSaved, primary, bare, 
   );
 }
 
-export interface ProveProps {
+interface ProveProps {
   readonly person: Person;
   readonly way: Way;
   readonly onWay: (way: Way) => void;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
   readonly paste?: () => Promise<string | undefined>;
   readonly tools: SheetTools;
-  /** It is the key: the step after. */
   readonly onProved: () => void;
   readonly words: Words;
   readonly t: T;
-  /** Under the button: a way back to keep it again, when there is one. */
   readonly children?: ReactNode;
 }
 

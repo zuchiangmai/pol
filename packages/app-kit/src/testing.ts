@@ -1,18 +1,3 @@
-// A device made of plain objects, for an app's tests: records kept in
-// memory, a city and a clock the test sets, and the app's page drawn and
-// used as a person would use it (by what a button or a field says). It checks
-// the app's own behaviour; the compartment and the grants are the kernel's
-// and are tested there (packages/boot, packages/device).
-//
-// City services are fakes the test gives (`services: { ai: async (call, input) => … }`); every call is kept in
-// `calls`. A service the app needs and the test did not give rejects with `none`, as a call does when the city
-// does not run it; one the app can do without is undefined. While offline, every call rejects with `offline`.
-// The device's 同网 (`near`) is a fake the test gives too; without one the device has none.
-//
-// With nobody signed in (`me: ""`, `as("")`), a write or a removal is refused as the kernel refuses it: word
-// `auth`, after the page has asked the person for an identity (packages/device records.ts store/no-identity). The
-// asks are counted in `askedForIdentity`.
-
 import type { CityView } from "@pol/contract/city";
 import type { FileState } from "@pol/contract/files";
 import { compareCid, type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
@@ -235,7 +220,6 @@ export interface ReadingInput {
   readonly listed?: boolean;
 }
 
-/** Monotonically ordered synthetic CID for in-memory test records (`seqCid(1).toString() < seqCid(2).toString() < ...`). */
 function seqCid(n: number): Cid {
   let v = n;
   const digits = new Array<string>(8).fill("a");
@@ -246,7 +230,6 @@ function seqCid(n: number): Cid {
   return Cid.parse(`bafyrei${"a".repeat(43)}${digits.join("")}a`);
 }
 
-/** Normalizes synthetic test values (including mock `{ toString() }` refs) into a valid DRISL Value. */
 function testValue(value: unknown): Value {
   if (
     value === null ||
@@ -311,7 +294,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   let where = "";
   let serial = 0;
   let away = options.offline ?? false;
-  /** What the app asked to hear of: called when what waited is delivered, as the kernel's store does. */
   const watchers = new Set<() => void>();
   const city = options.city ?? "did:zu:city";
   const kept = new Map<string, ValueMap>();
@@ -329,7 +311,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       (entry) => entry === "*/*" || (entry.endsWith("/*") ? essence.startsWith(entry.slice(0, -1)) : essence === entry),
     );
   };
-  // The host's garden, as far as an app sees it: the first resident to sign garden/name at a key holds that name.
   const names = new Map<string, string>();
   const spaceOf = (did: string): Space => ({
     did,
@@ -338,7 +319,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     quota: 200_000_000,
     resident: did === me ? resident : (options.residents ?? []).includes(did),
   });
-  // Each person who signs on this device has a key of their own, made when they first sign.
   const queries: RecordQuery[] = [];
   const signers = new Map<string, Signer>();
   const signerOf = (did: string): Signer => {
@@ -556,7 +536,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   let asked = 0;
   const mayWrite = (type: string): void => {
     if (!types.has(type)) throw new Error(`the app may not sign ${type}: it is not in its grants`);
-    // Nobody here: the kernel asks the person for an identity, then refuses (packages/device records.ts).
     if (me === "") {
       asked += 1;
       throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
@@ -576,10 +555,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   };
   const never = <T>(): Promise<T> => new Promise<T>(() => {});
   const hangHost = options.hangHost === true;
-  /** Who hears services/changed, as the device's service table tells it (serve() below). */
   const hearing = new Set<(name: string) => void>();
 
-  // ---- Simulated unified Personal Pod table driver (`ctx.pod`)
   const dataReadTypes = app.grants?.data?.read ? new Set(app.grants.data.read) : undefined;
   const dataWriteTypes = app.grants?.data?.write ? new Set(app.grants.data.write) : undefined;
   const mayReadData = (type: string): boolean => (dataReadTypes ? dataReadTypes.has(type) : true);
@@ -736,7 +713,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       },
       write: async (input: WriteInput) => {
         mayWrite(input.type);
-        // A record that only counts with the host's word is not kept to wait: the kernel fails it, in these words.
         if (away && input.confirmed) throw new Error("无法连接到本城。这一步需要联网。");
         if (input.type === "garden/name") {
           const held = names.get(input.key);
@@ -1026,7 +1002,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     serve(name, fake) {
       if (fake) fakes.set(name, fake);
       else fakes.delete(name);
-      // The device's service table says which service came or went (packages/device services.ts).
       for (const listener of [...hearing]) listener(name);
     },
     get askedForIdentity() {
@@ -1103,7 +1078,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       const candidates = elements(draw()).filter(
         (e) => e.props.onClick && !e.props.disabled && (squeeze(textOf(e)) || (e.props.title ?? "")).includes(label),
       );
-      // The innermost thing that says it: a button inside a card, not the card.
       const exact = candidates.filter((e) => (squeeze(textOf(e)) || (e.props.title ?? "")) === label);
       const target = (exact.length > 0 ? exact : candidates).at(-1);
       if (!target) throw new Error(`nothing to press says "${label}" in: ${squeeze(textOf(draw()))}`);

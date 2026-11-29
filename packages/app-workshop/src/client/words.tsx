@@ -1,11 +1,3 @@
-// The workshop's words that are not one sentence of its own: the names and
-// what they do of the parts that came with pol, as 已装 says them; a city
-// service's name; an app's name and summary in the person's language; how long
-// ago a listing was signed; and a city's name in a sentence. Each is said
-// through `say`, the domains' words the interface plugin binds (index.ts):
-// V0.2's sentences in V0.2's domains, so their translations apply; the
-// workshop's own in pol-workshop. Said while drawing, never at the top.
-
 import type { Shipped } from "@pol/apps";
 import type { T } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
@@ -15,9 +7,7 @@ import { POL } from "../model.ts";
 /** A domain's words: the person's for its sentences. */
 export type Say = (domain: string) => T;
 
-/** The context of a name a plugin that came with pol gives itself, as 已装 lists them. */
 const PLUGIN = { $ctx: "名字：随 pol 发布的一个系统组件" };
-/** The context of what such a part does, as its page in 已装 says under its name. */
 const ABOUT = { $ctx: "简介：随 pol 发布的一个系统组件做什么" };
 
 /**
@@ -31,7 +21,6 @@ export function ago(say: Say, at: number, now: number = Date.now()): string {
   return fmt.ago(at, now);
 }
 
-/** The scripts a city's name may be written in that set a sentence's words apart with no space, and those that do. */
 const CJK = String.raw`\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}`;
 const LATIN = String.raw`\p{Script=Latin}\p{Nd}`;
 const LATIN_CJK = new RegExp(`([${LATIN}])(?=[${CJK}])`, "gu");
@@ -82,7 +71,6 @@ export function serviceTitle(say: Say, name: string): string {
       return t("地点");
     case "sola":
       return "Social Layer";
-    // The city's service behind 回声 (svc.echo): called by that app's name, as 大使馆 says "回声的网页检索".
     case "echo":
       return say("echo")("回声", { $ctx: "manifest.name" });
     default:
@@ -97,10 +85,6 @@ export function pluginName(say: Say, p: Shipped): ReactNode {
   );
 }
 
-/**
- * The names of the parts whose own title would not do, by their row in pol's tree: two that share a title with
- * another part (the boot log and 日志, the health space's data and the person's), and two that give none.
- */
 function partTitle(say: Say, id: string): string | undefined {
   const tW = say("pol-workshop");
   switch (id) {
@@ -185,10 +169,6 @@ export function partSummary(say: Say, p: Shipped): string {
   }
 }
 
-/**
- * The names the plugins that came with pol give themselves (their about.title), in the person's words: an app's
- * page as V0.2 or the shell names it, a part of the device as pol does. Undefined for a name not listed here.
- */
 function pluginTitle(say: Say, title: string): string | undefined {
   const tW = say("pol-workshop");
   switch (title) {
@@ -271,7 +251,6 @@ export function categoryTitle(say: Say, category: (typeof CATEGORY_ORDER)[number
   }
 }
 
-/** The context of a kind of file an app keeps, as its page says it under 权限. */
 const FILE = { $ctx: "应用页：应用保存的一类文件" };
 
 /** The kinds of files an app keeps, in words, each once, from the media types it may write (image/*, audio/ogg …). */

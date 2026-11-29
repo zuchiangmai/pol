@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 设置's interface plugin on dsh's registry (client/index.ts): it comes up
-// once 设置 provides its model, registers the page in `main` under the
-// plugin's name with the place hall.section, drawn in the layout's frame as
-// the pages /settings and /settings/hall/… draw it; a section another plugin
-// puts into the place is drawn in the side list and as the section shown,
-// given what 设置 gives it; the page says its words in the person's language
-// (here English), what an action throws too; the languages are the page's
-// own; and it stops, its page with it, when the model goes.
 
 import { cell } from "@pol/app-kit/source";
 import * as locale from "@pol/locale";
@@ -71,7 +62,6 @@ function modelOf(): { model: HallModel; asked: string[] } {
   return { model, asked };
 }
 
-/** A stand-in for 服务 as it puts its section into the place: its row in the side list, and the section when it is shown. */
 function Section({ section, place }: HallSectionOwner): ReactNode {
   if (place === "nav") {
     return (
@@ -91,7 +81,6 @@ const SECTION = {
   },
 };
 
-/** The page's layer, the plugin, and 设置 handing `model` over. */
 async function up(model: HallModel) {
   await applyLanguages(["en"]);
   root = new Context();
@@ -101,7 +90,6 @@ async function up(model: HallModel) {
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before 设置: it waits for the model.
   await root.plugin(client);
   const provider = root.plugin({ name: "app-hall", apply: (ctx: Context) => void ctx.provide("model.hall", model) });
   await provider;
@@ -114,19 +102,16 @@ test("the plugin comes up with 设置's model, draws 设置 in main in the perso
   const { model, asked } = modelOf();
   const { frame, provider } = await up(model);
   await vi.waitFor(() => expect(ours()).toBe(true));
-  // Beside the shell's own pages (shell.*), 设置 under the plugin's name.
   expect(root.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual([
     "app-hall",
   ]);
   const { box } = frame;
   frame.open("app-hall", "data");
   await vi.waitFor(() => expect(box.querySelector(".ui-root .hl .hl-head h2")?.textContent).toBe(domain("hall")("数据")));
-  // The city's bar over both columns says the page's name, in the person's words, with the city's word at its end.
   expect(box.querySelector(".hl-frame > .v2bar h1")?.textContent).toBe(domain("kiln")("设置"));
   expect(box.querySelector(".hl-frame > .v2bar h1")?.textContent).not.toBe("设置");
   expect(box.querySelector(".hl-frame > .v2bar .city-bar-word")).not.toBeNull();
   expect(box.querySelector(".hl-frame > .city-line")).not.toBeNull();
-  // 数据 asks for the space as it is shown.
   await vi.waitFor(() => expect(asked).toEqual(["readSpace"]));
 
   await provider.dispose();
@@ -141,7 +126,6 @@ test("a section another plugin puts into hall.section is drawn in the side list 
   const { box } = frame;
   frame.open("app-hall", "services");
   await vi.waitFor(() => expect(box.querySelector(".hl-group .test-row")).not.toBeNull());
-  // The section's row stands between 数据 and 应用, as 服务 does; the section is the pane.
   expect(box.querySelector(".hl-sec.on .test-pane")?.textContent).toBe("the test section");
   expect([...box.querySelectorAll(".hl-group a")].map((a) => a.getAttribute("href"))).toEqual([
     "/settings/hall/cities",

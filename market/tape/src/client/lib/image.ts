@@ -1,19 +1,10 @@
-// A photo made small on the page before it is kept (V0.2's lib/image.js): a
-// record is signed and synced, so it may not be large. A long side of 1200
-// and some 400 KB of JPEG. This runs on the page, in the interface plugin
-// (recorder.ts).
-
-/** A picture made small: its data: address, width and height. */
-export interface Small {
+interface Small {
   readonly src: string;
   readonly w: number;
   readonly h: number;
 }
 
-/* 画好的一张按质量一档档压到限额以内。要 JPEG 以外的（WebP）先照它压，太大才铺白底压成 JPEG。
-   这个浏览器的画布出不了要的格式时（Safari 出不了 WebP，悄悄给 PNG）：画上没有透明的直接压 JPEG；
-   有透明的才留 PNG，放不下也铺白底压成 JPEG */
-export function pack(
+function pack(
   canvas: { encode(type: string, q: number): string; seeThrough(): boolean; flatten(): void },
   type: string,
   bytes: number,
@@ -64,7 +55,6 @@ export async function shrink(
     const src = pack(
       {
         encode: (ty, q) => c.toDataURL(ty, q),
-        /* JPEG 本来就没有透明；别的看一遍每个点 */
         seeThrough: () => {
           if (file.type === "image/jpeg") return false;
           const d = g.getImageData(0, 0, c.width, c.height).data;

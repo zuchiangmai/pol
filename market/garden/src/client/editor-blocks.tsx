@@ -1,4 +1,3 @@
-// Leaf and media block editors (Plain, Image, Video, Bookmark, Table, Proof) for the garden editor.
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import type { Block } from "../model.ts";
 import { composingKey, KIND, P, PROOF_NONE, useMedia } from "./editor-meta.tsx";
@@ -10,8 +9,6 @@ import { brandOf } from "./lib/brands.ts";
 import { focused, insertPlain, markEmpty } from "./lib/caret.ts";
 import { BrandIcon, Proof } from "./site.tsx";
 
-/* 一行字，不带样式（页面标题、图片说明、链接卡片的标题、表格的一格）：每一下都进草稿和撤销，目录、面包屑跟着字变。
-   value 从外面变了（撤销）且不在改的时候才换上 */
 export function Plain({
   value,
   onChange,
@@ -33,7 +30,6 @@ export function Plain({
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
-  /* 最后一次打出来的值：正在改的元素，只有值从外面变了才换上 */
   const typed = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -135,7 +131,6 @@ function ImageView({ b, src, env, ops }: { readonly b: Block; readonly src: stri
   );
 }
 
-/* 视频：认得的几家放它们的播放器（关在 sandbox 里），视频文件点了播放才去取，别的给一个链接 */
 export function Video({ url, t }: { readonly url: string; readonly t: T }): ReactNode {
   const v = D.videoEmbed(url);
   if (!v)
@@ -162,7 +157,6 @@ export function Video({ url, t }: { readonly url: string; readonly t: T }): Reac
   );
 }
 
-/* 自己传的视频：按 CID 取，本机那份先画 */
 export function OwnVideo({ env, media }: { readonly env: Env; readonly media: string }): ReactNode {
   const src = useMedia(env, media);
   return src ? (
@@ -173,7 +167,6 @@ export function OwnVideo({ env, media }: { readonly env: Env; readonly media: st
   );
 }
 
-/* 链接卡片：网址、标题、摘要（都改得了）、预览图。标题、摘要由页面所在的服务器替你去那边取，那边看不到是谁 */
 export function BookmarkBlock({ b, env, ops }: { readonly b: Block; readonly env: Env; readonly ops: Ops }): ReactNode {
   const p = P(b);
   return p.src || !p.media ? (
@@ -202,10 +195,7 @@ function BookmarkView({ b, src, env, ops }: { readonly b: Block; readonly src: s
   try {
     const u = new URL(p.url);
     host = u.hostname.replace(/^www\./, "") + (u.pathname.length > 1 ? u.pathname : "");
-  } catch {
-    /* 城里的地址 */
-  }
-  /* 认得的平台（Instagram、X、小红书……）：和访客看到的一样，前面是它的图标，没写标题时显示账号，底下一行是平台名和账号 */
+  } catch {}
   const br = brandOf(p.url, t);
   const foot = br
     ? [br.name, p.title && br.handle ? br.handle : ""].filter(Boolean).join(" · ")
@@ -251,7 +241,6 @@ function BookmarkView({ b, src, env, ops }: { readonly b: Block; readonly src: s
   );
 }
 
-/* 表格：一格一格直接改；加减行列、表头在块的菜单里 */
 export function TableBlock({ b, ops, t }: { readonly b: Block; readonly ops: Ops; readonly t: T }): ReactNode {
   const { rows, head } = P(b) as { rows: string[][]; head?: boolean };
   const cell = (i: number, j: number) => (v: string) =>
@@ -287,7 +276,6 @@ export function TableBlock({ b, ops, t }: { readonly b: Block; readonly ops: Ops
   );
 }
 
-/* 证明块在编辑器里：和访客看到的一样画出来（用我手上全部的记录），上面一行写明会给谁看 */
 export function ProofBlock({ type, env }: { readonly type: string; readonly env: Env }): ReactNode {
   const { t, g } = env;
   const hint = t("发布后，有链接的人都能看");

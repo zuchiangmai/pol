@@ -1,39 +1,3 @@
-// Recordings and the archive items that are files, from V0.2's records to the
-// V0.3 records their authors sign again (README.md "每一类"); part of
-// `convert`, which calls `carryTapesAndFiles` once with what it has worked out
-// of the city's events and archive.
-//
-// A recording is read the way V0.2 read it (sibian-os src/lib/tape.js `tape`):
-// only the recorder's parts, marks, fixes, names and ends count; transcripts
-// count from the recorder and from those V0.2's `mayFill` let fill one in (the
-// event's hosts and recorders, the city's coordinators), the recorder's
-// sentence winning where both have one at the same moment; a fix replaces the
-// sentence at its moment, and a sentence left empty is gone. Translations by
-// sentence and a slide deck's page turns count from the recorder and from
-// those who may fill one in. What V0.3 cannot hold is cut and named in
-// `v02.cut`:
-//   cap           the take's key for live captions (nothing reads it in V0.3).
-// A recording becomes one record, signed by its recorder, and a few files
-// (app-kit kinds/tape.ts; owner 2026-11-21, 「一段录音 = 一条签名记录 + 几个文件」):
-// the tape/take holds its files (parts), marks, speakers' names and page turns;
-// the transcript V0.2 displayed is one file it names (text), each language's
-// translation another (translations). The files' bytes ride with the record
-// (Conversion.files) for the city's host to keep, the same bytes on the host
-// and on the device that signs it again. A take V0.2 put into the archive (an
-// arc/block of kind audio) is the note 录制 writes for a finished take
-// (arc/item at tape-<take key>).
-//
-// The archive's pictures and documents (arc/block image, file) become arc/file
-// by the rules used for links and notes: on the city's tags, public, not
-// hidden, with the author's edits, sharer and event. Their bytes are named by
-// CID; `blob` when V0.2 kept the file (KEEP/files) or wrote the picture into
-// the record itself. Slide decks and live questions are records of their own
-// (zumind 0166), by the same rules:
-//   arc/deck      { title, take?, pages, files: [{ cid, name?, size, type, blob? }],
-//                 cover?, event?, sharer? }: a deck's pages as files, the take it goes with;
-//   arc/question  { title, text, ups, done, event? }: a question asked live, its
-//                 upvotes and whether it was answered.
-
 import { TAPE_FILE_TYPE, transcriptBytes, translationBytes } from "@pol/app-kit";
 import { base64Decode, sha256, toHex, type ValueMap } from "@pol/zu";
 import type { ConvertContext, LeftOut } from "./convert.ts";
@@ -41,11 +5,9 @@ import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType } from "./corpus
 import { blobCidOf, blobRefOf, type KeptFile, standIn } from "./records.ts";
 import { isId } from "./v02.ts";
 
-/** What `convert` has worked out that recordings and files need. */
-export interface Carrying {
+interface Carrying {
   readonly corpus: Corpus;
   readonly ctx: ConvertContext;
-  /** The records of a list that are public and have an author. */
   readonly open: (list: readonly Kept[]) => Kept[];
   readonly add: (
     r: Kept,
@@ -57,16 +19,11 @@ export interface Carrying {
     files?: readonly TapeFile[],
   ) => void;
   readonly leave: (r: Kept, why: LeftOut) => void;
-  /** The events carried, by V0.2 id. */
   readonly events: ReadonlyMap<string, Kept>;
   readonly eventRef: (id: string | undefined) => { ref: string } | { needs: string } | undefined;
-  /** The tags of the city and its events. */
   readonly cityTags: ReadonlySet<string>;
-  /** Into which channels each item's author put it. */
   readonly connects: ReadonlyMap<string, readonly string[]>;
-  /** The hide and open marks on each item. */
   readonly marks: ReadonlyMap<string, readonly Kept[]>;
-  /** The edits of each item. */
   readonly itemEdits: ReadonlyMap<string, readonly Kept[]>;
 }
 
@@ -87,19 +44,15 @@ export const TAPE_TYPES: readonly string[] = [
 const HEX = /^[0-9a-f]{64}$/;
 const keyOf = (id: string): string => `v02-${id}`;
 const v3ref = (did: string, key: string): string => `${did}~${key}`;
-/** V0.2's num: a finite number not below zero. */
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
 const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
-/** The caption languages V0.2 recorded with (lib/tape.js TR_LANGS). */
 const TR_LANGS = ["en", "zh", "ja", "ko", "th", "vi", "id", "hi", "es", "fr", "de", "pt", "ru"];
 const LANG_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
 const IMAGE_TYPE = /^image\/(png|jpeg|webp|gif)$/;
 const DATA = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
-/** V0.2's attachments (lib/media.js ATTACH_TYPES, ATTACH_MAX). */
 const ATTACH_TYPES = ["application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"];
 const ATTACH_MAX = 50 * 1024 * 1024;
 
-/** Text trimmed and cut to `max` UTF-16 units; `cut` hears the field's name when it was cut (as convert.ts). */
 function text(value: unknown, max: number, field: string, cut: Set<string>): string {
   const s = typeof value === "string" ? value.trim() : "";
   if (s.length <= max) return s;
@@ -113,13 +66,11 @@ function provenance(r: Kept, cut: ReadonlySet<string>): ValueMap {
   return v02;
 }
 
-/** A length of time as mm:ss, as 录制 writes it into a finished take's note. */
 const mmss = (ms: number): string => {
   const sec = Math.max(0, Math.floor(ms / 1000));
   return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 };
 
-/** A picture V0.2 wrote into a record (body.src, a data: address): its bytes and type; undefined for any other. */
 function inlinePicture(body: Record<string, unknown>): { bytes: Uint8Array; type: string } | undefined {
   const m = typeof body.src === "string" ? DATA.exec(body.src) : null;
   if (!m) return undefined;
@@ -152,7 +103,6 @@ export interface TapeFile {
   readonly bytes: Uint8Array;
 }
 
-/** A take's file from its bytes: what its record names it by, and what the host keeps. */
 function tapeFile(bytes: Uint8Array): { entry: ValueMap; file: TapeFile } {
   const hash = toHex(sha256(bytes));
   const file: KeptFile = { hash, size: bytes.length, mime: TAPE_FILE_TYPE };
@@ -175,7 +125,6 @@ export function carryTapesAndFiles(c: Carrying): void {
   };
   const cidOf = (hash: string): string => blobCidOf(hash).toString();
 
-  // Whether an item stays out as hidden, as convert.ts decides for links and notes.
   const hiddenWhy = (r: Kept): LeftOut | undefined => {
     const verdict = ctx.items?.get(r.id);
     const about = c.marks.get(r.id) ?? [];
@@ -184,7 +133,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     const last = [...about].sort(byTime).at(-1);
     return last && bodyOf(last).to === "hide" ? "hidden" : undefined;
   };
-  // An item as its author last left it: the fields of its record, then the author's own edits.
   const edited = (r: Kept): Record<string, unknown> => {
     const b = bodyOf(r);
     const f: Record<string, unknown> = { title: b.title, body: b.body, sharer: b.sharer };
@@ -195,7 +143,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     }
     return f;
   };
-  // Who shared it: a person of the city by their new DID, or a name (V0.2's arc.js cleanSharer); the author's word.
   const sharerOf = (r: Kept, value: unknown, cut: Set<string>): ValueMap | undefined => {
     const sharer = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
     if (sharer && typeof sharer.by === "string" && HEX.test(sharer.by)) {
@@ -215,7 +162,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     return undefined;
   };
 
-  // ------------------------------------------------------------ recordings
   const blocks = ofType(corpus, "arc/block");
   const onCity = (r: Kept): boolean => r.tags.some((t) => c.cityTags.has(t));
   const evEdits = new Map<string, Kept[]>();
@@ -228,7 +174,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     const id = linkOf(r, 0);
     if (id !== undefined && c.events.get(id)?.author === r.author) hostLists.set(id, r);
   }
-  // Each take's records, in V0.2's order.
   const ofTake = new Map<string, Kept[]>();
   for (const r of c.open([...corpus.records.values()].filter((x) => x.rec.e.type.startsWith("tape/") && x.rec.e.type !== "tape/take"))) {
     const id = linkOf(r, 0);
@@ -239,10 +184,8 @@ export function carryTapesAndFiles(c: Carrying): void {
   for (const take of c.open(ofType(corpus, "tape/take"))) {
     const by = take.author as string;
     const ev = c.events.get(linkOf(take, 0) ?? "");
-    // V0.2 showed a take with its event; one whose event did not come over has nothing to belong to.
     if (!ev) continue;
     const block = blocks.find((b) => b.author === by && bodyOf(b).kind === "audio" && bodyOf(b).take === take.id);
-    // What V0.2 did not show (or showed only to some) of the take's place in the archive keeps the take out too.
     if (block && ctx.withheld.has(block.id)) continue;
     const hidden = block ? hiddenWhy(block) : undefined;
     if (block && hidden) {
@@ -266,7 +209,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     const rawHosts = bodyOf(listed ?? ev).hosts;
     const hostList: readonly unknown[] = Array.isArray(rawHosts) ? rawHosts : [];
     const hosts = new Set([evAuthor, ...hostList.filter((x): x is string => typeof x === "string")]);
-    // V0.2's mayFill: the event's hosts and recorders, and the city's coordinators (as the roster has them now).
     const mayFill = (who: string): boolean => hosts.has(who) || crew.has(who) || ctx.coordinators?.has(who) === true;
 
     const cut = new Set<string>();
@@ -340,13 +282,11 @@ export function carryTapesAndFiles(c: Carrying): void {
     if (mime !== "") body.mime = mime;
     const tr = typeof tb.tr === "string" && TR_LANGS.includes(tb.tr) ? tb.tr : "";
     if (tr !== "") body.tr = tr;
-    /** Every V0.2 record the take is made of, in V0.2's order. */
     const from = new Set<string>([take.id]);
     const end = own.find((r) => r.rec.e.type === "tape/end");
     if (end) from.add(end.id);
     const files: TapeFile[] = [];
 
-    // Its files, as V0.2 had them; the bytes by CID, and a blob reference when V0.2 kept the file.
     let dur = 0;
     const partList: ValueMap[] = [];
     for (const [n, r] of [...parts].sort((a, b) => a[0] - b[0]).slice(0, 2000)) {
@@ -370,14 +310,12 @@ export function carryTapesAndFiles(c: Carrying): void {
     }
     if (partList.length > 0) body.parts = partList;
 
-    // Its marks: moments, as V0.2 marked them.
     const markList = marks.slice(0, 2000).map((r) => {
       from.add(r.id);
       return { at: Math.round(bodyOf(r).t as number) } as ValueMap;
     });
     if (markList.length > 0) body.marks = markList;
 
-    // What each speaker is called: the recorder's newest word for each.
     const speakers: ValueMap[] = [];
     for (const [sp, r] of [...whos].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, 200)) {
       const name = text(bodyOf(r).name, 40, "name", cut);
@@ -386,7 +324,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     }
     if (speakers.length > 0) body.speakers = speakers;
 
-    // A deck's page turns over the take: when (ms into the take) it turned to which page.
     const turns: ValueMap[] = [];
     for (const r of flips.slice(0, 50)) {
       const b = bodyOf(r);
@@ -410,7 +347,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     }
     if (turns.length > 0) body.turns = turns;
 
-    // The transcript V0.2 displayed: one file, its sentences in order of time, with the captions' translations.
     const shown = [...segs.values()]
       .map((s) => {
         const fix = fixes.get(s.seg.t);
@@ -423,7 +359,6 @@ export function carryTapesAndFiles(c: Carrying): void {
       if (s.fix) from.add(s.fix.id);
       return { t: Math.round(s.seg.t), d: Math.round(s.seg.d), sp: s.seg.sp, text: s.seg.text };
     });
-    // A translation of captions stays with the minutes it came with, even when none of their sentences shows now.
     const captions: { t: number; text: string }[] = [];
     for (const r of records) {
       const line = trOf.get(r.id);
@@ -442,7 +377,6 @@ export function carryTapesAndFiles(c: Carrying): void {
       files.push(made.file);
     }
 
-    // Translations by sentence: one file a language, its sentences in order of time (a later word at the same moment wins).
     const langs = new Map<string, Map<number, ValueMap>>();
     for (const r of trs) {
       const b = bodyOf(r);
@@ -472,7 +406,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     body.v02 = provenance(take, cut);
     c.add(take, by, "tape/take", takeKey, body, [...from], files);
 
-    // The take in the archive: the note 录制 writes for a finished take.
     if (block && onCity(block)) {
       const f = edited(block);
       const noteCut = new Set<string>();
@@ -491,13 +424,11 @@ export function carryTapesAndFiles(c: Carrying): void {
     }
   }
 
-  // ------------------------------------------------- slide decks and live questions
   const takeOf = new Map(c.open(ofType(corpus, "tape/take")).map((t) => [t.id, t]));
   for (const r of c.open(blocks)) {
     const b = bodyOf(r);
     if (!onCity(r) || (b.kind !== "deck" && b.kind !== "qa")) continue;
     const why = hiddenWhy(r);
-    // One hidden in V0.2 is carried hidden: the item, and an arc/hide by whoever hid it last (zumind 0166).
     if (why && why !== "hidden") {
       c.leave(r, why);
       continue;
@@ -573,7 +504,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     }
   }
 
-  // ------------------------------------------------- pictures and documents
   for (const r of c.open(blocks)) {
     const b = bodyOf(r);
     if (!onCity(r) || (b.kind !== "image" && b.kind !== "file")) continue;
@@ -597,14 +527,13 @@ export function carryTapesAndFiles(c: Carrying): void {
         file = { cid: cidOf(hash), type: b.type, size: Math.round(num(b.size) ?? 0) };
         const blob = fileRef(hash, b.type);
         if (blob) file.blob = blob;
-      } else continue; // V0.2 drew no picture for it
+      } else continue;
       body = { kind: "image", title: text(f.title, 120, "title", cut) || "图片", file };
       const w = num(b.w);
       const h = num(b.h);
       if (w !== undefined && w > 0) body.w = Math.round(w);
       if (h !== undefined && h > 0) body.h = Math.round(h);
     } else {
-      // V0.2's deckFiles: the first PDF or PPTX within its limits; its first page is the block's own picture.
       const deckFiles: readonly unknown[] = Array.isArray(b.files) ? b.files : [];
       const doc = deckFiles
         .map((x) => (x ?? {}) as Record<string, unknown>)
@@ -643,14 +572,12 @@ export function carryTapesAndFiles(c: Carrying): void {
     if (about !== "") body.about = about;
     const sharer = sharerOf(r, f.sharer, cut);
     if (sharer) body.sharer = sharer;
-    // The event it was put into by its author, when that event came over and its author has upgraded.
     const into = [...(c.connects.get(r.id) ?? [])].reverse().find((x) => c.events.has(x));
     if (into !== undefined) {
       const ev = c.eventRef(into);
       if (ev && "ref" in ev) body.event = ev.ref;
       else cut.add("event");
     }
-    // The items it was made from (V0.2's links of a picture), by their new refs once their authors came over.
     const made = r.rec.e.links.filter((x) => isId(x) && corpus.records.get(x)?.rec.e.type === "arc/block");
     const from = made.flatMap((x) => {
       const src = corpus.records.get(x) as Kept;

@@ -1,6 +1,3 @@
-// A recording as the page draws it (V0.2's lib/tape.js, the parts the archive
-// reads): its wave, its length, where a moment falls among its files, who spoke.
-
 import type { ArcTape, ArcTapePart } from "../../model.ts";
 
 type T = (s: string, v?: Record<string, unknown>) => string;

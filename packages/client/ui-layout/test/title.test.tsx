@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The tab's title, as the frame names it (frame.tsx Arrival, client/index.ts): the page's name and the city's.
-// While the city's name is not known here, the name the page's head came with (og:site_name, which the host
-// writes from the city's card, @pol/city-head, zumind 0173); 本城 only when the head named none, or when the page
-// shows another city at its prefix, whose name the site's head is not.
 
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
@@ -12,7 +7,6 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 
-// The words are the source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 afterEach(() => {
@@ -23,7 +17,6 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 
-/** The page's head as the host filled it: the city's name in og:site_name, its tagline in pol:tagline (zumind 0180). */
 function filled(name: string, tagline?: string): void {
   const meta = (attr: string, key: string, content: string): void => {
     const el = document.createElement("meta");
@@ -37,10 +30,6 @@ function filled(name: string, tagline?: string): void {
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 
-/**
- * Every title the frame put in the tab, in order, until a page of `page`'s name is drawn under the city `label` (the
- * frame's first page, at the address the test starts on, is the page not found).
- */
 async function titles(
   label: string,
   options: { readonly page?: string; readonly prefix?: string; readonly home?: boolean; readonly card?: Record<string, string> } = {},
@@ -56,7 +45,6 @@ async function titles(
     await root.plugin(renderer);
     await root.plugin(locale);
     if (options.prefix) history.replaceState(null, "", `${options.prefix}/`);
-    // The city's card as this device holds it: ui-city reads its tagline from there.
     const card = options.card;
     if (card !== undefined) {
       root.provide("store");
@@ -71,7 +59,6 @@ async function titles(
     await vi.waitFor(() => expect(document.title).not.toBe(""), { timeout: 5000 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     if (options.home) {
-      // Back to the home page from that one.
       root.layout.go("/");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }

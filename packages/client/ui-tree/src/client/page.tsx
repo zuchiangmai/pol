@@ -1,8 +1,3 @@
-// An installed app's page drawn from its data tree: the shell's bar (the way
-// back, the app's name and mark: ui-city's factory city.bar) and the city's
-// line under it (city.line), over the trees at the address, each drawn with
-// TreeView.
-
 import type { Source } from "@pol/app-kit/source";
 import type { View } from "@pol/contract/view";
 import type { EntryProps, ShellFactories } from "@pol/ui";
@@ -35,7 +30,6 @@ export function TreePage({
 }: EntryProps<"main", TreeFace>): ReactNode {
   const info = usePanelInfo((value) => value);
   const state = useTrees((value) => value);
-  // The bar says the page's name in the person's words: drawn again in new ones.
   useWords((n) => n);
   const barProps = head(info);
   return (

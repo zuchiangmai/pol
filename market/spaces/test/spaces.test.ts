@@ -1,6 +1,3 @@
-// Tests for `@pol-market/spaces` model, `spacesUnit` order-invariance, offline
-// local-first writes, and cross-plugin coordination with `@pol-market/events`.
-
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
@@ -11,7 +8,7 @@ import * as spacesApp from "../src/index.ts";
 import type { SpacesModel } from "../src/model.ts";
 import { spacesUnit } from "../src/units.ts";
 
-const NOW = Date.UTC(2026, 10, 25, 6, 20); // 14:20 in UTC+8
+const NOW = Date.UTC(2026, 10, 25, 6, 20);
 const H = 3_600_000;
 
 test("coordinators and curators manage spaces; unauthorized space/item records are ignored", async () => {
@@ -23,7 +20,6 @@ test("coordinators and curators manage spaces; unauthorized space/item records a
   });
   const model = device.model<SpacesModel>("spaces");
 
-  // Unauthorized record from someone without office does not count.
   device.seed("did:zu:mallory", {
     type: "space/item",
     key: "fake",
@@ -58,11 +54,9 @@ test("coordinators and curators manage spaces; unauthorized space/item records a
     [boothId, "电话亭 1", "direct", 1],
   ]);
 
-  // Removing a space writes `off: true` so it disappears from the active list.
   await model.removeSpace(boothId);
   expect(model.sources.board.getSnapshot().spaces.map((s) => s.id)).toEqual([podcastId]);
 
-  // A regular resident cannot create or remove spaces.
   const resident = start(spacesApp, { me: "did:zu:bob", residents: ["did:zu:bob"], now: NOW });
   const residentModel = resident.model<SpacesModel>("spaces");
   await resident.settle();
@@ -75,7 +69,6 @@ test("direct booking, review request, conflict rejection, and deterministic conc
     residents: ["did:zu:ada", "did:zu:bob", "did:zu:cal"],
     now: NOW,
   });
-  // Appoint ada as coordinator on bob's device.
   resDevice.office("coordinator", ["did:zu:ada"]);
   resDevice.seed("did:zu:ada", {
     type: "space/item",
@@ -94,7 +87,6 @@ test("direct booking, review request, conflict rejection, and deterministic conc
   const resModel = resDevice.model<SpacesModel>("spaces");
   await resDevice.settle();
 
-  // 1. Direct space booking immediately becomes "ok" and blocks overlapping slots.
   await resModel.book({
     space: "booth",
     start: NOW + H,
@@ -111,7 +103,6 @@ test("direct booking, review request, conflict rejection, and deterministic conc
     }),
   ).rejects.toThrow("该时段已有安排");
 
-  // 2. Concurrent direct hold arriving from another device with a later timestamp loses deterministically.
   resDevice.seed("did:zu:cal", {
     type: "space/hold",
     key: "late",
@@ -126,7 +117,6 @@ test("direct booking, review request, conflict rejection, and deterministic conc
     ["并发晚到预订", "no"],
   ]);
 
-  // 3. Review space request starts as "wait"; coordinator approves on coordinator device.
   const curDevice = start(spacesApp, {
     me: "did:zu:ada",
     roles: ["coordinator"],
@@ -183,7 +173,6 @@ test("offline local-first writes mark pending until online sync settles, without
 });
 
 test("cross-plugin coordination: events read spaces/conflicts and appear on the spaces schedule", async () => {
-  // 1. In spacesApp, an ev/event naming a space appears on the schedule automatically.
   const spDev = start(spacesApp, {
     me: "did:zu:ada",
     roles: ["coordinator"],
@@ -217,7 +206,6 @@ test("cross-plugin coordination: events read spaces/conflicts and appear on the 
     ["协议设计研讨", "events", "ok", true],
   ]);
 
-  // 2. In eventsApp, city.spaces exposes the space and rejects creating a conflicting event in that space.
   const evDev = start(eventsApp, {
     me: "did:zu:bob",
     residents: ["did:zu:ada", "did:zu:bob"],
@@ -335,7 +323,6 @@ test("city usual places (ev/places) lift into spaces and upgrade or hide cleanly
   ]);
   expect(initial.holds.map((h) => [h.title, h.space])).toEqual([["夜话", initial.spaces[0]?.id]]);
 
-  // Upgrading "播客室" to a review-required room keeps its key; removing "一楼客厅" hides it.
   const podId = initial.spaces[1]?.id ?? "";
   const livingId = initial.spaces[0]?.id ?? "";
   await model.saveSpace({ id: podId, name: "播客室", kind: "room", rule: "review", cap: 4 });

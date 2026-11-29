@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// What 水钟's interface plugin does with the browser, in its `apply`
-// (client/index.ts): this opening is taken once the loading page is gone, and
-// only once; a network test asks the page's own host and keeps what it
-// measured, and says what went wrong; an export downloads, or in a frame is
-// handed back to be shown. On dsh's registry the plugin comes up with the
-// app's model, draws in `main`, and goes with the app.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -32,7 +25,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A model as 水钟 hands it over, kept in memory, saying what it was asked. */
 function model(entries: ClockEntry[] = []) {
   const log = cell<readonly ClockEntry[]>(entries);
   const added: ClockEntry[] = [];
@@ -51,7 +43,6 @@ function model(entries: ClockEntry[] = []) {
   return { model: m, added };
 }
 
-/** The page's layer, the app handing `m` through the door, and the plugin; answers the face the plugin registered. */
 async function up(m: ClockModel): Promise<ClockFace> {
   root = new Context();
   await root.plugin(ViewService);
@@ -76,7 +67,6 @@ test("this opening is taken once the loading page is gone, and only once", async
   expect(added).toHaveLength(1);
   expect(added[0]).toMatchObject({ kind: "boot", at });
   stop();
-  // The same page again: counted already, nothing more.
   takeOnce(m)();
   const again = takeOnce(m);
   await vi.advanceTimersByTimeAsync(6000);

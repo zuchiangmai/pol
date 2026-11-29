@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Icon, Qr and Sigil, the components the shell draws its own icons, QR codes
-// and people's marks with, draw what the kernel's DOM renderer drew for an
-// app's `icon`, `qr` and `sigil` (kernel-drew.json, recorded from it before it
-// was deleted), and refuse what it refused.
 
 import { RenderError } from "@pol/contract/view";
 import { act, type ReactElement } from "react";

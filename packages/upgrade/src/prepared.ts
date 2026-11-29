@@ -1,23 +1,3 @@
-// The gardens V0.2's operator prepared for people (sibian-os server/prepared_gardens.py; zumind 0169): no records,
-// but one JSON file a person in a private folder of the server (SIBIAN_PREPARED_GARDENS), outside KEEP:
-//
-//   <owner: the person's 64-hex identity id>.json
-//   { owner, title, html, site, history?, publication?: { baseline, revision } }
-//
-// The file's name and its `owner` are the person's V0.2 identity: the same id their own records are signed under,
-// which the city links to the did:zu they continue as once they upgrade (v02/link). `site` is a garden's page tree,
-// its pages a map from id to { title, blocks }; `html` is the page V0.2 drew from it.
-//
-// V0.2 showed a prepared garden at the person's address when it was published and the person had published no
-// complete version of their own beyond `baseline` (prepared_gardens.py `active`, sites.py: a root site/tree whose
-// files had all arrived): their own always came first. `shownPrepared` decides the same.
-//
-// Each one shown becomes the person's garden (convert-site.ts carrySites, `ctx.prepared`), in place of their own root
-// plot: in the city's reading until they upgrade, and signed by them when they do, their device asking the host for
-// it (GET /.well-known/pol-upgrade/prepared/<id>). Every manifest that reads, shown or not, is also kept as it was in
-// the host's data (upgrade/prepared/), so an operator's page the person's own came after is not lost. Reading the
-// folder is the host's (prepared-folder.ts): this file is also the device's.
-
 import { bodyOf, type Corpus, ofType } from "./corpus.ts";
 
 const HEX64 = /^[0-9a-f]{64}$/;

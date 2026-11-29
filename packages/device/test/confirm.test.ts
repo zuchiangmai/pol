@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-// The kernel's dialog: shown in the top layer, answered by the person. A
-// sensitive signature waits for it.
 
 import { bodyCid, fromHex, type RecordInput, secretKeySigner } from "@pol/zu";
 import { Context } from "cordis";

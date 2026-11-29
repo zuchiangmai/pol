@@ -1,16 +1,3 @@
-// A small V0.2 city, made up for the tests, written as V0.2 kept it: one
-// KEEP/<tag>.jsonl per tag (the tag percent-encoded, one record per line,
-// server/state.py `save`) and KEEP/files/<sha-256>. No real people: roles
-// stand for them, keys are fresh.
-//
-//   founder    coordinator; posts two notices and takes one down; reviews
-//   curator    curator; hosts an event, edits it, checks the resident in; a profile and a card
-//   resident   joins the event, adds a link and a private note, comments
-//   visitor    not a member; joins and then leaves the event
-//
-// It also holds what must stay out: a sealed record on a me: tag, a held
-// score, a dropped item, a record whose signature does not verify.
-
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomSecretKey, type Signer, secretKeySigner, sha256, toHex, utf8 } from "@pol/zu";
@@ -58,7 +45,6 @@ export async function oldCity(): Promise<OldCity> {
   const files = new Map<string, Uint8Array>();
   const sites = new Map<string, { owner: string; bytes: Uint8Array }>();
   const keep = (tag: string, rec: Rec): void => {
-    // As server/state.py writes a line: json.dumps(ensure_ascii=False, separators=(",", ":")).
     tags.set(tag, [...(tags.get(tag) ?? []), JSON.stringify(rec)]);
   };
   let clock = T0;
@@ -92,7 +78,6 @@ export async function oldCity(): Promise<OldCity> {
   await put(pt, "notice-off", people.founder, "notice/off", {}, [city, gone]);
   await put(pt, "places", people.curator, "polis/places", { list: ["大厅", " 花园 ", "大厅"] }, [city]);
 
-  // An event, on its own tag; a long title is cut to V0.3's 80.
   const ev = await sign(people.curator, "ev/event", {
     polis: city,
     title: `一场活动${"长".repeat(100)}`,
@@ -116,7 +101,6 @@ export async function oldCity(): Promise<OldCity> {
   ids["event-link"] = linkOnly.id;
   keep(`ev:${linkOnly.id.slice(0, 16)}`, linkOnly.rec);
 
-  // The archive: a link, a private note, a dropped note, a hidden-by-hold score; a comment; a file.
   const pic = utf8("not really a picture");
   const hash = toHex(sha256(pic));
   files.set(hash, pic);
@@ -128,7 +112,6 @@ export async function oldCity(): Promise<OldCity> {
   await put(pt, "comment", people.founder, "arc/comment", { text: "好链接" }, [ids["item-link"] as string]);
   await put(et, "held", people.curator, "hack/score", { scores: [3], hold: { key: "k", to: [], open: [] } }, [ev.id]);
 
-  // A person's own: their profile and card (site tag), and what was sealed for them alone.
   const st = `site:${people.curator.id.slice(0, 16)}`;
   await put(pt, "profile", people.curator, "id/profile", { name: "策展人", bio: "管活动" });
   await put(st, "card", people.curator, "site/card", {
@@ -138,15 +121,12 @@ export async function oldCity(): Promise<OldCity> {
       { type: "links", title: "主页", links: [{ title: "主页", url: "https://example.org/me" }] },
     ],
   });
-  // Names, on each person's me: tag: the resident asks for the curator's and is not given it; the founder gives one back.
   await put(`me:${people.curator.id.slice(0, 16)}`, "handle-curator", people.curator, "id/handle", { name: "curator" });
   await put(`me:${people.resident.id.slice(0, 16)}`, "handle-taken", people.resident, "id/handle", { name: "curator" });
   await put(`me:${people.resident.id.slice(0, 16)}`, "handle-resident", people.resident, "id/handle", { name: "resident" });
   await put(`me:${people.founder.id.slice(0, 16)}`, "handle-founder", people.founder, "id/handle", { name: "founder" });
   await put(`me:${people.founder.id.slice(0, 16)}`, "handle-gone", people.founder, "id/handle", { name: "" });
 
-  // Sites. The curator's garden, published twice (the second replaces the first), with a picture and an avatar of
-  // their own; the resident's uploaded site; the founder's site, taken down.
   const keepSite = (owner: OldPerson, text: string): { hash: string; size: number } => {
     const bytes = utf8(text);
     const h = toHex(sha256(bytes));
@@ -212,10 +192,8 @@ export async function oldCity(): Promise<OldCity> {
   });
   await put(`me:${people.resident.id.slice(0, 16)}`, "sealed", people.resident, "link/know", {}, [people.curator.id]);
 
-  // A line whose signature does not verify: refused, not archived.
   const bad = await sign(people.visitor, "notice/post", { text: "x" }, [city]);
   keep(pt, { ...bad.rec, e: { ...bad.rec.e, body: { text: "改过" } } });
-  // The same record kept under a second tag.
   keep(et, JSON.parse((tags.get(pt) as string[])[4] as string) as Rec);
 
   const roster = {

@@ -1,9 +1,3 @@
-// The person's health account on this device (the health backend's protocol 0.2): the AMK, sealed with the health
-// box and kept in the scratch under this device's partition (in pol, one partition per pol identity on the device,
-// never sent anywhere). It is made the first time something needs it (the identity code, a self-service code, seca),
-// as the receiving key was before, and is replaced only by a link from another device (link.ts).
-// Requests to the backend are signed here, as compact JWS (protocol 0.1).
-
 import { type Account, accountOf, b64u, requestPayload, unb64u } from "@pol/health-kit/account";
 import type { BoxApi } from "./os-types.ts";
 
@@ -34,7 +28,6 @@ export function createAccount(o: {
   const random = o.random ?? ((n) => crypto.getRandomValues(new Uint8Array(n)));
   const now = o.now ?? Date.now;
   let held: Account | null = null;
-  // One at a time: two first uses at once would otherwise make two AMKs, and the later would replace the earlier.
   let making: Promise<Account | null> | null = null;
 
   const read = async (): Promise<Uint8Array | null> => {

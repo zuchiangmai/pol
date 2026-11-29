@@ -1,8 +1,3 @@
-// An old identity's keys, and the did:zu it continues as (README.md "设备一面"
-// steps 1 and 2). No network and no storage: what V0.2's keyring or a V0.2
-// recovery key (oldKey.ts) gives is read, and the did:zu is worked out from
-// its genesis. device.ts gives these out again under the names they had there.
-
 import type { HeldRecord } from "@pol/device";
 import { createGenesis, type PlcOperation, randomRotationSecret, rotationKey, type Signer, secretKeySigner } from "@pol/zu";
 import { FROM_TYPE } from "./records.ts";
@@ -29,7 +24,6 @@ export async function seedOf(key: unknown): Promise<Uint8Array> {
   throw new Error("not a V0.2 private key");
 }
 
-/** K₁ from the recovery secret: HKDF-SHA256(S, salt "sibian-did-1", info "sign/1"), V0.2's own derivation (src/lib/keyroot.js). */
 async function firstSigningSeed(secret: Uint8Array): Promise<Uint8Array> {
   const base = await crypto.subtle.importKey("raw", secret.slice(), "HKDF", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(

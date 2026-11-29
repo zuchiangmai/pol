@@ -1,7 +1,3 @@
-// The archive the model would hand over for the made-up world of data.ts,
-// as the screens and the plugin's tests draw it: who may do what is as
-// data.ts says.
-
 import type { ArcDest, Archive, Block, Chan } from "../../src/model.ts";
 import * as data from "./data.ts";
 

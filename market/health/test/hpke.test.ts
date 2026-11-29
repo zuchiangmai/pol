@@ -4,8 +4,6 @@ import { hpkeOpen, hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => Number.parseInt(b, 16));
 const toHex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-/* RFC 9180 appendix A.1.1 (DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM), base mode, sequence number 0.
-   Copied from https://www.rfc-editor.org/rfc/rfc9180.txt, not from memory. */
 const rfc = {
   info: hex("4f6465206f6e2061204772656369616e2055726e"),
   skEm: hex("52c4a758a802cd8b936eceea314432798d5baf2d7e9235dc084ab1b9cfa2f736"),

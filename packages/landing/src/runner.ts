@@ -1,6 +1,3 @@
-// Landing overlay controller: coordinates quiet app-ground splash, bamboo-copter descent,
-// one reload after a failed start, and clean teardown without global mutable state.
-
 import { SLOW_AFTER_MS, watchExit } from "./exit.ts";
 import { type BootDicts, createLandingLocale, type LandingLocale } from "./l10n.ts";
 import { isBrightColor, paletteFor, routeSegment, SEA, splashGroundFor } from "./palette.ts";
@@ -75,7 +72,6 @@ function surfaceColor(): string {
     : "#F7F6F2";
 }
 
-/** Runs the solid-color splash used for direct app routes, identity routes, quiet reloads, and /@name personal pages. */
 function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps, settleMs = 400): () => void {
   const { doc, locale, retry, onDispose } = deps;
   const root = doc.documentElement;
@@ -147,7 +143,6 @@ function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps, settleMs = 4
   };
 }
 
-/** Runs pol's bamboo-copter descent animation over the island city. */
 function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => void {
   const { doc, storage, locale, retry, visit, now: wallClock, onDispose } = deps;
   const root = doc.documentElement;
@@ -161,7 +156,6 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     return () => undefined;
   }
 
-  // Obtain context without aborting early so watchExit still installs in canvas-less DOM environments.
   const g = canvas.getContext("2d");
   host.setAttribute("aria-label", locale.t(fly ? "正在切换城" : "正在打开"));
   const still = prefersReducedMotion();
@@ -169,7 +163,6 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
   host.style.setProperty("--landing-line", P.line);
   root.dataset.landingNight = String(P.night);
 
-  // Defer scene building until the second frame so the inline sky/sea gradient paints immediately.
   let sc: Scene | undefined;
   let dpr = 1;
   let built = false;
@@ -269,7 +262,6 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     }
     if (state === "ready" && lastState !== "ready" && !fly) {
       retry.clearRetry();
-      // Pass clicks straight through to the ready page underneath while the descent finishes visually.
       host.style.pointerEvents = "none";
     }
     if (failedAt && now - failedAt > 500) {
@@ -292,7 +284,6 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     if (Math.abs(p - lastP) > 0.001) {
       lastP = p;
       since = now;
-      // Re-check pol.city once boot advances so first-time visitors see their city name before landing.
       if (!fly && !at.name) at.name = readPolCity(storage)?.name ?? "";
     }
     const litCount = Math.round(shown * 12 - 0.3);
@@ -337,7 +328,6 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     drawTraffic(g, sc, P, tm, shown);
     drawAltars(g, sc, P, lit, now);
 
-    // Flyer shadow grows darker and wider as altitude drops.
     g.fillStyle = P.night ? "rgba(0,0,0,.35)" : "rgba(20,32,43,.2)";
     g.globalAlpha = 0.25 + 0.75 * (1 - flying);
     g.beginPath();
@@ -345,7 +335,6 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     g.fill();
     g.globalAlpha = 1;
 
-    // Three landing ripples expanding from the central plaza on touchdown.
     if (finaleAt && k > 0.58) {
       for (let i = 0; i < 3; i++) {
         const q = clamp((k - 0.58 - i * 0.07) / 0.4);
@@ -383,7 +372,6 @@ function runDescent(host: HTMLElement, fly: boolean, deps: RunnerDeps): () => vo
     drawFlyer(g, fx, fy, fs, tm, clamp(-vx / 900, -0.25, 0.25) + (still ? 0 : Math.sin(tm * 1.3) * 0.04 * flying), key, 0.6 + 0.4 * flying);
 
     const slow = !finaleAt && now - since > SLOW_AFTER_MS;
-    // The opening line of the Republic (κατέβην χθὲς εἰς Πειραιᾶ): its first word is "went down", as the person here does.
     const opening = (): string =>
       at.name
         ? locale.t("我下到{city}", {
@@ -453,8 +441,6 @@ export function startLanding(options: LandingOptions = {}): () => void {
   locale.syncTitle(doc);
   const unlistenLocale = locale.listen();
 
-  // An entry file that does not arrive is not watched for here: this script is part of that entry and would not be
-  // running. The page's own guard reloads once for it (apps/web/index.html), with the same marker as `retry`.
   const retry = createRetryGuard(session, options.reload);
   const now = options.now ?? (() => new Date());
   const visit = readVisitState(storage, now());

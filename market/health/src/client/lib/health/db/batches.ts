@@ -1,11 +1,3 @@
-/* pol: where the data came from, and taking it back. A 数据来源 is a connector (manual, ocr, apple_health, whoop,
-   lab, staff, room…); each of its imports is a batch the person can look into and delete, or the connector's
-   batches can be deleted all at once. Deleting goes through erase(): the rows, the report text and the daily
-   aggregates go, and the import stays as a tombstone, so a lab result once deleted is not taken in again and a
-   backup merged later deletes it too.
-
-   A row belongs to the newest import that delivered it (write.ts), so what a batch holds now can be less than it
-   brought: counts and previews are of what it holds now. */
 import type { Db } from "./engine.ts";
 import { erase } from "./erase.ts";
 import { HealthDbError, parseMeta } from "./write.ts";
@@ -35,7 +27,7 @@ export interface BatchRow {
   to: number | null;
 }
 
-export interface BatchItem {
+interface BatchItem {
   code: string;
   name: string;
   unit: string;
@@ -173,8 +165,6 @@ export function eraseConnector(db: Db, connector: string, opts: { now?: number }
       )
       .map((r) => Number(r.id));
     let deleted = 0;
-    // erase() renumbers the import it deletes, so each is looked up by the id it has before any of them is erased:
-    // the new number is max(id) + 1, which none of the ids still waiting can be.
     for (const id of ids) deleted += erase(db, id, opts).deleted;
     return { deleted, batches: ids.length };
   });

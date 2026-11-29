@@ -53,7 +53,6 @@ describe("health config", () => {
     const good = "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z";
     const base = { VITE_HEALTH_BACKEND: "http://localhost:8787" };
     expect(envConfig({ ...base, VITE_HEALTH_LAB_KEYS: `${good}:lab` })?.labKeys).toHaveLength(1);
-    /* zsh 把 "$DID:lab" 里的 :l 当成小写修饰符：公钥被小写、:lab 变成 ab。原样的那一串 */
     const mangled = "did:key:z6mkvdqgt54cxesygvabpf1uapvnwjcqrcafi4px6thv5t3zab";
     const bad = [mangled, `${good.replace("z6Mk", "z6Nk")}:lab`, `${good.slice(0, -3)}:lab`, `${good}:lab,${mangled}`];
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});

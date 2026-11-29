@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 出品's page, given made-up sources and actions that keep what they were
-// asked: what the person types follows into the form at once; a picked file
-// is read by the interface plugin and fills in the short name and version;
-// the form's button hands the model what was written, and what it throws is
-// said under the form; the menu withdraws; the apps that came with pol are
-// published with one press; words typed halfway are still there when the
-// page is drawn again; and in a closed city the apps are shown with no way to
-// publish, change or withdraw one.
 
 import { cell } from "@pol/app-kit";
 import { manifestOf } from "@pol/device";
@@ -48,7 +39,6 @@ interface Asked {
 }
 
 let roots: Root[] = [];
-// The sample apps' dates are told from data.NOW ("前天"); the clock stands there, and nothing else is faked.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(data.NOW);
@@ -152,7 +142,6 @@ test("a picked file fills in the short name and version; the form follows typing
     category: "活动",
     code: data.MINUTES,
   });
-  // Published: the app's own page.
   await vi.waitFor(() => expect(box.querySelector(".hero h3")?.textContent).toBe("会议纪要"));
 });
 
@@ -168,7 +157,6 @@ test("what publishing throws is said under the form, and the form stays as it wa
   await press(box, "发布");
   await vi.waitFor(() => expect(box.querySelector(".err[role=alert]")?.textContent).toBe("settings is an address of the page's own"));
   expect((box.querySelector("label.fld input") as HTMLInputElement).value).toBe("会议纪要");
-  // Typing again clears it.
   await type(box, "名称", "纪要");
   expect(box.querySelector(".formfoot")?.previousElementSibling?.className).not.toBe("err");
 });
@@ -240,7 +228,6 @@ test("in a closed city the apps are shown and nothing writes: no 新应用, no f
   await pick(box, "minutes2-1.0.0.js", data.MINUTES);
   await type(box, "简介", "写了一半");
   await act(async () => city.set({ ...HOME, closed: data.NOW }));
-  // The form open when the city closed gives way to the list; what was typed stays in the store.
   expect(box.querySelector("label.fld")).toBeNull();
   expect(button(box, "新应用")).toBeUndefined();
   expect(box.textContent).toContain("会议纪要");

@@ -1,6 +1,3 @@
-// What every endpoint of the host shares: answers in DRISL, plain-text
-// problems, CORS open, and reading a request body within a limit.
-
 import { CORS, problem, readLimited, TooLarge } from "@pol/boot/http";
 import type { NonceStore } from "@pol/zu";
 import { encode, type ValueMap } from "@pol/zu";
@@ -47,6 +44,5 @@ export interface Endpoint<O extends object = HandlerOptions> {
 export const CBOR = "application/cbor";
 
 export function drisl(value: ValueMap, status = 200): Response {
-  // slice(): a copy on a plain ArrayBuffer, which is what a Response body takes
   return new Response(encode(value).slice(), { status, headers: { "content-type": CBOR, ...CORS } });
 }

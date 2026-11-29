@@ -1,9 +1,3 @@
-/* 花园的纸与确认框：
-   - 名片发布 / 分享纸（CardSheet）：标准 @pol/ui-kit/sheet，含 @名字 设置/展示、白底二维码、公开地址复制/打开、空间额度条与发布按钮。
-   - 历史版本纸（History）：支持查看（/@handle?v=<cid>）与恢复/重新展示（涵盖编辑器版与独立上传版）。
-   - 破坏性确认（yesNo / drop）：使用标准 @pol/ui-kit/alert-dialog。
-   - 轻量导出、链接地址、视频插入纸。 */
-
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
@@ -34,8 +28,7 @@ export function formatSpace(used: number, quota: number): string {
   return `${used === 0 ? "0 MB" : u} / ${q}`;
 }
 
-/** An SVG made elsewhere (a QR code), drawn by React from what the plugin read of it. */
-export function Svg({ node }: { readonly node: SvgNode }): ReactNode {
+function Svg({ node }: { readonly node: SvgNode }): ReactNode {
   const props: Record<string, string> = {};
   for (const [k, v] of Object.entries(node.attrs)) {
     if (k === "class") props.className = v;
@@ -137,7 +130,6 @@ function Paper({
   );
 }
 
-/* ---------- 唯一发布与分享名片纸：@名字、白底二维码、空间配额、一键发布 ---------- */
 function CardSheet({ env, mode, done }: Common & { readonly mode: "publish" | "share" | "static" }): ReactNode {
   const { face, g, draft: d, t, toast, ask } = env;
   const [busy, setBusy] = useState(false);
@@ -325,7 +317,6 @@ function CardSheet({ env, mode, done }: Common & { readonly mode: "publish" | "s
   );
 }
 
-/* ---------- 历史版本 ---------- */
 function History({ env, done }: Common): ReactNode {
   const { face, g, t, toast, ask } = env;
   const restore = async (v: Version): Promise<void> => {
@@ -379,7 +370,6 @@ function History({ env, done }: Common): ReactNode {
                       {t("查看")}
                     </a>
                   ) : null}
-                  {/* 展示 shows an uploaded version again, written to the city; 恢复 only fills this device's draft. */}
                   {v.kind === "static" && env.closed ? null : (
                     <button type="button" className="dr-ver-link" onClick={() => void restore(v)}>
                       {v.kind === "static" ? t("展示") : t("恢复")}
@@ -395,7 +385,6 @@ function History({ env, done }: Common): ReactNode {
   );
 }
 
-/* ---------- 导出 ---------- */
 function Export({ env, done, pageId }: Common & { readonly pageId: string }): ReactNode {
   const { face, g, draft: d, t, toast } = env;
   const page = pageOf(d, pageId);
@@ -449,7 +438,6 @@ function Export({ env, done, pageId }: Common & { readonly pageId: string }): Re
   );
 }
 
-/* ---------- 问一个地址 ---------- */
 function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string; readonly ph: string; readonly was: string }): ReactNode {
   const { t } = env;
   const [val, setVal] = useState(was);
@@ -511,7 +499,6 @@ function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string
   );
 }
 
-/* ---------- 插入视频 ---------- */
 function AskVideo({ env, done }: Common): ReactNode {
   const { t } = env;
   const [val, setVal] = useState("");

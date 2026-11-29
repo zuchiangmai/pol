@@ -1,6 +1,3 @@
-/* 个人资料（「更多 → 个人资料 → 编辑」进「个人档案」，用户 2026-11-18 定）：出生年月、性别，os.box 封好存在本机草稿区，不联网。
-   种族也存在这里，但只在 seca 自助检测页问（不在个人档案里显示）。seca 登记要这三样（seca-self-flow.ts）：都有就不再问；
-   改了任何一样，让 seca 下次重新登记（changed 回调），免得设备那边还按旧的资料算。身高、体重不放这里：取库里最新的一条，见 personal.tsx。 */
 import type { ProfileSetting, Stamp } from "./lib/health/db/sync.ts";
 import { BIRTH, ETHNICITIES, type Ethnicity } from "./lib/health/profile-values.ts";
 
@@ -29,7 +26,6 @@ export const isComplete = (p: Profile): p is Required<Profile> => !!p.birth && !
 /** 按月算的周岁：生日那个月起就算过了 */
 export function ageOf(birth: string, now: number): number {
   const [y, m] = birth.split("-").map(Number);
-  /* 按当地日历：时差几个小时不该让年龄差一岁 */
   const d = new Date(now);
   return Math.max(0, d.getFullYear() - (y as number) - (d.getMonth() + 1 < (m as number) ? 1 : 0));
 }
@@ -37,9 +33,7 @@ export function ageOf(birth: string, now: number): number {
 export function createProfile(d: {
   scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
   box: { seal(v: unknown): Promise<unknown>; open(b: unknown): Promise<unknown> };
-  /** 资料真的变了：让 seca 重新登记 */
   changed(): void | Promise<void>;
-  /** pol: the stamp for an edit made here (LAN sync's last writer wins); without it edits stay unstamped */
   stamp?: () => Promise<Stamp>;
 }): ProfileStore {
   const read = async (): Promise<{ p: Profile; stamp: Stamp | null } | null> => {
@@ -61,7 +55,6 @@ export function createProfile(d: {
   };
   const get = async (): Promise<Profile> => (await read())?.p ?? {};
   const same = (a: Profile, b: Profile) => a.birth === b.birth && a.gender === b.gender && a.ethnicity === b.ethnicity;
-  /* 一个接一个写：连点几下时，每次都读旧值合并再写，同时进行的会互相盖掉 */
   let chain: Promise<unknown> = Promise.resolve();
   const apply = async (patch: Profile): Promise<void> => {
     if (patch.birth !== undefined && !BIRTH.test(patch.birth)) throw new Error("birth");

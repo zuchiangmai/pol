@@ -1,8 +1,3 @@
-// What the person chose among apps follows them to their other devices
-// (roster.ts, sealed.ts; zumind 0163). Two devices of one person and one real
-// host; the roster is a stand-in that keeps choices as apps.ts does, since
-// what is tested here is the way between the devices.
-
 import { SEALED_TYPE } from "@pol/device";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -13,12 +8,10 @@ import * as roster from "../src/roster.ts";
 
 const AIDE = "aideaideaideaideaideaideai";
 const NOTES = "notesnotesnotesnotesnotesn";
-// What a choice says in plain words, looked for below in what reaches the host.
 const LISTING = "bafy-listing";
 const THREAD = "aide/thread";
 const SERVICE = "aide/llm";
 
-/** The roster's side of roster.ts: choices, taking what was chosen elsewhere, and saying when the person chose here. */
 class Roster extends Service {
   chosen: Record<string, Choice> = {};
   arranged: Arranged | undefined;
@@ -60,11 +53,6 @@ const on = (at: number): Choice => ({
 });
 const off = (at: number): Choice => ({ at, on: false });
 
-/**
- * None of `words` is readable in what reached the host. Those bytes hold hashes written in base32 and sealed bytes,
- * where a short word turns up by chance: three letters, about once in a thousand runs of the first test here. So a
- * word looked for is eight characters or longer, which chance does not write.
- */
 function unreadable(text: string, words: readonly string[]): void {
   for (const word of words) {
     expect(word.length, `"${word}" is short enough to be in the bytes by chance`).toBeGreaterThanOrEqual(8);
@@ -78,14 +66,12 @@ afterEach(async () => {
   r = undefined;
 });
 
-/** A device with the stand-in roster and roster.ts on it, its row allowed to sign sealed records and nothing else. */
 async function withRoster(device: Context): Promise<Roster> {
   await device.plugin(Roster);
   await device.intercept("keys", { types: [SEALED_TYPE] }).plugin(roster, { part: CITY });
   return device.get("apps") as unknown as Roster;
 }
 
-/** What reached the host in deliveries, as text: to look for what must not be readable in it. */
 function sent(): { text: () => string; intercept: NonNullable<RigOptions["intercept"]> } {
   const bodies: Uint8Array[] = [];
   return {
@@ -106,7 +92,6 @@ test("an app installed on one device is chosen on the other, and the host is giv
   phone.choose(AIDE, on(T));
   await vi.waitFor(() => expect(laptop.chosen[AIDE]).toEqual(on(T)));
 
-  // One record of the person's own, written to nobody, at a path that does not say what it is.
   const held = await r.device.store.query({ by: ALICE, type: SEALED_TYPE });
   expect(held).toHaveLength(1);
   expect(held[0]?.header.to).toBeUndefined();
@@ -134,7 +119,6 @@ test("with no network a choice is made all the same; two devices that chose mean
 
   phone.choose(AIDE, on(T));
   laptop.choose(NOTES, on(T + 5));
-  // Kept here at once, signed and waiting for the host.
   await vi.waitFor(async () => expect(await (r as Rig).device.store.query({ by: ALICE, type: SEALED_TYPE })).toHaveLength(1));
   expect(phone.chosen[AIDE]).toEqual(on(T));
   expect(laptop.chosen[AIDE]).toBeUndefined();
@@ -144,7 +128,6 @@ test("with no network a choice is made all the same; two devices that chose mean
   await vi.waitFor(() => expect(Object.keys(phone.chosen).sort()).toEqual([AIDE, NOTES].sort()), { timeout: 5_000 });
   expect(phone.chosen).toEqual(laptop.chosen);
 
-  // Put together once: after that neither device writes again.
   await vi.waitFor(() => expect((r as Rig).device.sync.status().syncing).toBe(false));
   const versions = async (): Promise<number> => (await (r as Rig).device.store.query({ by: ALICE, type: SEALED_TYPE, all: true })).length;
   const settled = await versions();
@@ -152,7 +135,6 @@ test("with no network a choice is made all the same; two devices that chose mean
   expect(await versions()).toBe(settled);
 });
 
-/** How many deliveries reached the host. */
 function deliveries(): { count: () => number; intercept: NonNullable<RigOptions["intercept"]> } {
   let n = 0;
   return {
@@ -197,7 +179,6 @@ test("a device on which the person chose nothing signs nothing", async () => {
 test("another city's part of the record is kept as it is", async () => {
   r = await rig();
   const phone = await withRoster(r.device);
-  // A second page of the same person, showing another city: its part is its own.
   const other = await r.another();
   await other.plugin(Roster);
   await other.intercept("keys", { types: [SEALED_TYPE] }).plugin(roster, { part: "did:zu:anothercityanothercityab" });
@@ -207,7 +188,6 @@ test("another city's part of the record is kept as it is", async () => {
   await vi.waitFor(() => expect(phone.adopted).toBeGreaterThan(1));
   phone.choose(AIDE, on(T + 1));
   await vi.waitFor(() => expect(elsewhere.adopted).toBeGreaterThan(2));
-  // Neither roster took the other city's choice, and neither lost its own.
   expect(Object.keys(phone.chosen)).toEqual([AIDE]);
   expect(Object.keys(elsewhere.chosen)).toEqual([NOTES]);
 });
@@ -222,10 +202,8 @@ test("how the person arranged the desktop goes to their other devices with their
   phone.arrange({ at: T + 1, order: [NOTES, AIDE] });
   await vi.waitFor(() => expect(laptop.arranged).toEqual({ at: T + 1, order: [NOTES, AIDE] }));
   expect(laptop.chosen[AIDE]).toEqual(on(T));
-  // Sealed as the choices are: the host reads no app in it.
   unreadable(wire.text(), [AIDE, NOTES]);
 
-  // Arranged again on the laptop: the phone takes it; an older arrangement changes nothing.
   laptop.arrange({ at: T + 2, order: [AIDE, NOTES] });
   await vi.waitFor(() => expect(phone.arranged).toEqual({ at: T + 2, order: [AIDE, NOTES] }));
   await phone.adopt({}, { at: T, order: [NOTES] });

@@ -1,11 +1,5 @@
-// The guide's motion that CSS alone cannot do (upgrade.css has the rest): a
-// number that counts up to its new value, and whether a part came after the
-// screen it is on was first drawn. Nothing moves for a person who asked for
-// less motion.
-
 import { useEffect, useRef, useState } from "react";
 
-/** How long a number takes to reach its new value. */
 const COUNT_MS = 600;
 
 /** Whether the person asked the system for less motion. */
@@ -31,7 +25,6 @@ export function useCountUp(target: number): number {
     const began = performance.now();
     const step = (now: number): void => {
       const p = Math.min(1, (now - began) / COUNT_MS);
-      // Fast at first, slowing into the number.
       const value = Math.round(start + (target - start) * (1 - (1 - p) ** 3));
       from.current = value;
       setShown(value);

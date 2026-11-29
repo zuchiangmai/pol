@@ -1,8 +1,3 @@
-// The city index as the dev profile's row, turned on as the preview turns it
-// on: the profile's own city, made with its `pol` entry on the development
-// directory, is found by its name once its host's pol-city has confirmed it;
-// unloading the row closes its port.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";

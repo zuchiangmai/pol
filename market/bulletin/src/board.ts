@@ -1,7 +1,3 @@
-// 布告栏's model: registers a pure projection unit with `ctx.projections`,
-// derives `board` synchronously from `(slice, city, day)` with `keepFields`,
-// and exposes write-only coordinator actions.
-
 import {
   type AppContext,
   cell,
@@ -31,7 +27,7 @@ export function textOf(body: NoticeBody): string {
   return [body.title ?? "", body.text].filter((part) => part.trim() !== "").join("\n");
 }
 
-export const EMPTY_BOARD: Board = {
+const EMPTY_BOARD: Board = {
   loaded: false,
   city: null,
   can: false,
@@ -41,16 +37,14 @@ export const EMPTY_BOARD: Board = {
   today: { from: 0, to: 0, events: [], joined: 0, posted: 0 },
 };
 
-export const kept = keepFields<Board>;
+const kept = keepFields<Board>;
 
 export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(bulletinUnit(cityDid, Notices));
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
-  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
   void ctx.city.refresh().catch(() => undefined);
 
-  /** Record key of each live notice shown, keyed by `<by>~<key>`. */
   let keys: ReadonlyMap<string, string> = new Map();
   let last: Board = EMPTY_BOARD;
 

@@ -1,4 +1,3 @@
-// 居民 (people): searchable, filterable, virtualized resident list and lineage drawer.
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -9,9 +8,7 @@ import { acct, Editable, Face, Head, Ico, RoleTags, roles, sinceText, viaLine, v
 
 const SEP = " · ";
 
-/* ---------- 居民: searched, filtered, sorted; of thousands only the rows in sight are drawn; one opened shows their lineage ---------- */
 const ROW = 60;
-/** The rows of a long list the scroller shows, and ten more each side; asked again as the page scrolls or resizes. */
 function useWindow(ref: RefObject<HTMLElement | null>, scroller: Desk["scroller"], count: number): readonly [number, number] {
   const [range, setRange] = useState<readonly [number, number]>([0, Math.min(count, 30)]);
   useLayoutEffect(() => {
@@ -76,7 +73,6 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
     ];
     props.download(`${c.name}.csv`, toCsv(rows), "text/csv;charset=utf-8");
   };
-  /* pol: no 经待领签证 filter (pol has no named visas) */
   const chips: readonly (readonly [string, string, number])[] = [
     ["all", t("全部"), all.length],
     ["settle", t("落脚", { $ctx: "居民的筛选：入城 30 天以内的" }), n.settle],
@@ -196,7 +192,6 @@ function LineageNode({
   );
 }
 
-/* One resident: their name (a coordinator may give another), their offices (each leading to where it is given), how they came in, and their lineage (who brought them, whom they brought) */
 function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; readonly tree: Lineage }): ReactNode {
   const { c, t, names, base, steward, closed, props, open, run } = desk;
   const me = p.id === desk.me;
@@ -319,7 +314,6 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
         ) : null;
       })()}
       {me || (!p.admit && !steward) ? null : closed ? (
-        /* A closed city (zumind 0184): where 签证码 and 更换身份 stood, why they are not there */
         <p className="em-quiet em-closed">{t("这座城已关闭，不能再更改。")}</p>
       ) : (
         <div className="em-actions">

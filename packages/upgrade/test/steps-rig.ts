@@ -1,10 +1,3 @@
-// What the tests of the upgrade's steps on real services stand on
-// (model-device.test.ts, model-office.test.ts): a did:zu directory, a city
-// whose keys exist before its host runs, the city's host with the upgrade on
-// or off over one data folder, and devices as the device bundle boots them,
-// each with the table of steps (`ctx.upgrade.model`) and an identity side that
-// keeps its keys in memory.
-
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -76,7 +69,6 @@ export async function rig(dir: string, v02City: string): Promise<Rig> {
   const [hostPort, dirPort] = [await freePort(), await freePort()];
   const origin = `http://127.0.0.1:${hostPort}`;
   const directory = `http://127.0.0.1:${dirPort}`;
-  // The directory alone: the dev profile with every host row off.
   apps.push(
     await boot(profiles.dev, [
       {
@@ -89,7 +81,6 @@ export async function rig(dir: string, v02City: string): Promise<Rig> {
       },
     ]),
   );
-  // The city's keys, made as the cities row makes them, so a device knows the city before its host runs.
   const citySecret = randomSecretKey();
   const cityRotation = randomRotationSecret("p256");
   const { did: city, op } = await createGenesis({
@@ -118,7 +109,6 @@ export async function rig(dir: string, v02City: string): Promise<Rig> {
             { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
             { op: "config", id: "did", config: { data: join(dir, "data"), directory, dev: true } },
             { op: "config", id: "records", config: { data: join(dir, "data") } },
-            // Manual admission: whoever is admitted here, the upgrade admitted from V0.2's roster.
             { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: false, endpoint: origin, admit: "manual" } },
             {
               op: "config",
@@ -148,7 +138,6 @@ export async function rig(dir: string, v02City: string): Promise<Rig> {
           { op: "config", id: "city", config: { city, label: "本城" } },
         ],
       };
-      // The upgrade's row is the device bundle's, with its grants: the types it signs and its own table on the device.
       const app = await boot(profiles.device, [layer], {
         modules: { ...deviceModules, "@pol/upgrade/device": () => import("../src/device.ts") },
       });
@@ -163,7 +152,6 @@ export async function rig(dir: string, v02City: string): Promise<Rig> {
           submitted.push(did);
         },
         isCurrentKey: (did, pub) => resolver.isCurrentKey(did, pub),
-        // As the shell keeps them (apps/web wire.ts), in memory here.
         async keep(held) {
           kept.push(held);
           app.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });

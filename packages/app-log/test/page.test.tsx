@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// What 日志's page does, given its sources and actions: it lists every record
-// newest first, its kind in people's words; filters by kind and goes back to
-// all when the kind is gone; shows the rows a page at a time; opens a record
-// with its data, asked of the model again when the records were read again;
-// and its sheets reach the actions: a file picked is read, what goes wrong
-// is said, a file shown to copy is copied.
 
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -25,14 +18,11 @@ const rows = (box: HTMLElement): string[] => [...box.querySelectorAll(".lg-row .
 
 test("every record, newest first, its kind in people's words; one not sent and one refused say so", async () => {
   const { box } = await draw(data.RECORDS);
-  // Its own title: 日志 is the notes app.
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("签名记录");
-  // A kind is said in V0.2's word, else by the app here that signs it; a class no word and no app names is shown as itself.
   expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["布告栏", "备忘录", "活动", "布告栏", "布告栏", "note", "note", "资料"]);
   expect(box.querySelector(".lg-list")?.textContent).not.toMatch(/note\/|notice\//);
   expect(box.querySelectorAll(".lg-row .unsent")).toHaveLength(1);
   expect(box.querySelector(".lg-row .unkept")?.getAttribute("title")).toBe("deny");
-  // What the city keeps from V0.2 is a record like any other, unmarked (zumind 0165).
   expect(box.textContent).not.toContain("旧版");
 });
 

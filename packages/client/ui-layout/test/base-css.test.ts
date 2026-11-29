@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("../src/client/base.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** Every rule's selector list (split on top-level commas) and its declarations, at any depth of @layer or @media. */
 function rules(text: string): { readonly selectors: readonly string[]; readonly body: string }[] {
   const out: { selectors: string[]; body: string }[] = [];
   for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

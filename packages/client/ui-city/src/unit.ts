@@ -13,7 +13,7 @@ import {
   ROLE_TYPE,
 } from "@pol/zu";
 
-export interface CityRolesState {
+interface CityRolesState {
   readonly roles: ReadonlyMap<string, HeldRecord>;
   readonly invites: ReadonlyMap<string, HeldRecord>;
   readonly card: HeldRecord | undefined;

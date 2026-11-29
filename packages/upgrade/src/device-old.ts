@@ -1,4 +1,3 @@
-// V0.2 browser IndexedDB readers (findOld, readOld), config/table types, and small helpers for UpgradeService.
 import { ROLE_TYPE } from "@pol/zu";
 import type { IdentitySide } from "./continuity.ts";
 import type { Conversion, Plan } from "./convert.ts";
@@ -13,15 +12,12 @@ import { FROM_TYPE, type LinkRefusal, type Role } from "./records.ts";
 
 export { GUIDE };
 
-// ------------------------------------------------- V0.2's data in this browser
-
 const KEYRING = "sibian-os-keys";
 
 /** How many of a person's records of V0.2 are signed and kept in one go (RecordClient.writeAll). */
 export const WRITE_BATCH = 50;
 const RECORDS = "sibian-os-";
 
-/** Opens an existing database, never making one; undefined when this origin has none of that name. */
 async function openExisting(idb: IDBFactory, name: string): Promise<IDBDatabase | undefined> {
   const names = (await idb.databases?.()) ?? [];
   if (!names.some((d) => d.name === name)) return undefined;
@@ -64,8 +60,6 @@ export async function readOld(id: string, idb: IDBFactory = indexedDB): Promise<
     db.close();
   }
 }
-
-// ----------------------------------------------------------- the service
 
 /** What carrying over did. */
 export interface Carried {
@@ -117,7 +111,6 @@ export const NAME_TYPE = "garden/name";
 /** The V0.3 types the upgrade writes for a person: its grant (`intercept.keys.types`) lists them. */
 export const WRITES = [
   FROM_TYPE,
-  // The person's own application to enter the city, which admits them from V0.2's roster (`join`).
   ROLE_TYPE,
   "notice/post",
   "ev/event",
@@ -130,15 +123,11 @@ export const WRITES = [
   "arc/item",
   "arc/comment",
   "site/card",
-  // A person's site and name (convert-site.ts).
   ...SITE_WRITES,
-  // Recordings, one record each, and the archive's files (convert-tape.ts): the recorder and the sharer sign theirs again.
   "tape/take",
   "arc/file",
   ...SOLA_WRITES,
-  // What V0.3 had no type for before (convert-more.ts, convert-tape.ts; zumind 0166).
   ...MORE_WRITES,
-  // What they sealed for themself in V0.2, sealed again for them alone (sealed-v02.ts).
   "me/box",
 ] as const;
 

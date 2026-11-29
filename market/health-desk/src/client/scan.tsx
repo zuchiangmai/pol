@@ -1,13 +1,9 @@
-/* 扫码的纸（V0.2 lib/ui.js 的 scan，改成部件库的 Sheet）：有相机就用相机（界面插件的 lens；相机只经它开，组件不碰
-   浏览器的相机接口）；没有，或者不想开，就把码粘进来。开和关是页面的状态，纸关了相机跟着关。
-   相机每 300ms 认一次，同一张码会连着来好几回：处理着的时候，同一张码等同一个结果，只发一次请求（V0.2 的 scanOnce）。 */
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { T } from "./face.ts";
 
-/** 同一张码失败以后，这么久之内不再重发：相机每 300 毫秒把同一张码递过来一次，不拦着的话对着一张没登记的码会一秒几次地打后端（审核 B8） */
-export const RETRY_AFTER_MS = 3000;
+const RETRY_AFTER_MS = 3000;
 
 /** 要扫什么：纸的标题、一句提示，和收到一张码以后做什么（true 收下并关纸，一句话写在框下面） */
 export interface ScanAsk {
@@ -29,7 +25,6 @@ export function Scan({
   readonly now: () => number;
   readonly t: T;
 }): ReactNode {
-  /* 取景框的节点：纸画出来（Radix 的 Portal 晚一拍）以后才有 */
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");

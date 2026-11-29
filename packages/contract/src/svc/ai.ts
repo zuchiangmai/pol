@@ -1,6 +1,3 @@
-// The city's ai service as an app and the host's provider both see it (packages/host/src/plugins/ai.ts
-// provides it; packages/host/SERVICES.md says what it is for): its calls, their inputs and outputs.
-
 import { type FieldShape, service } from "@pol/zu";
 import { KEY_CALL, STATE_CALL } from "./keyed.ts";
 

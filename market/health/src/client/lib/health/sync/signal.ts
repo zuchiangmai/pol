@@ -1,17 +1,9 @@
-/* pol: LAN sync signalling (the health repo's docs/lan-sync.md §4, §5), ported from the desktop app's
-   health-proto/src/lan.rs (health bcd4938): the day's key and rendezvous id from the AMK, sealed messages, the checks
-   on receipt, and keeping only host candidates of private addresses in an SDP. Pure apart from WebCrypto: the time,
-   random bytes and the messages are handed in. */
-
 import { b64url, unb64url } from "../../sig.ts";
 
 const SALT = new TextEncoder().encode("health-amk-v1");
-/** A message is accepted within this much of the local clock (§5.3) */
-export const MAX_AGE_MS = 120_000;
-/** Message ids are remembered this long, so a replay is ignored */
-export const SEEN_MS = 600_000;
-/** Largest sealed message (decoded) the relay carries */
-export const MAX_CT = 8 * 1024;
+const MAX_AGE_MS = 120_000;
+const SEEN_MS = 600_000;
+const MAX_CT = 8 * 1024;
 const DAY_MS = 86_400_000;
 const enc = new TextEncoder();
 
@@ -106,8 +98,7 @@ export type Body =
   | { type: "answer"; to: string; re: string; sdp: string };
 export type Signal = { v: number; t: number; id: string; from: string } & Body;
 
-/** Why a received message was ignored. `skew` repeated means this clock is off (§5.3) */
-export type Ignored = "undecryptable" | "malformed" | "skew" | "replay" | "mine" | "not_for_me" | "unknown_offer";
+type Ignored = "undecryptable" | "malformed" | "skew" | "replay" | "mine" | "not_for_me" | "unknown_offer";
 
 const DEVICE = /^[0-9a-f]{32}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

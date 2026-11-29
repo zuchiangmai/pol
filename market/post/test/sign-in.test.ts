@@ -1,5 +1,3 @@
-// The address the host's OAuth callback sends the browser back to says how the sign-in went.
-
 import { expect, test } from "vitest";
 import { signInFrom } from "../src/client/sign-in.ts";
 

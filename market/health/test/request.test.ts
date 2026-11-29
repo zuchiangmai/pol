@@ -12,7 +12,6 @@ interface Seen {
   method: string;
   body: { e: { type: string; body: Record<string, unknown>; at: number }; proof: unknown[] };
 }
-/* 按顺序回应；记下每次收到的请求 */
 const script = (...replies: Array<Response | Error>) => {
   const seen: Seen[] = [];
   const f = (async (url: string, init: RequestInit) => {

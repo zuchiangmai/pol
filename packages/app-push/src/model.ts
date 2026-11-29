@@ -1,14 +1,8 @@
-// What 出品's two sides share (packages/ui/README.md): the object layer
-// (index.ts, push.ts) provides this model as the service model.push, and the
-// interface plugin (client/) draws it. Types only, and the one limit both
-// sides hold a summary to; neither side imports the other's code.
-
 import type { Source } from "@pol/app-kit/source";
 import type { Manifest, PublishedApp } from "@pol/device";
 
 declare module "cordis" {
   interface Context {
-    /** 出品's model, provided by its own plugin (a core plugin, with its real ctx: zumind 0132). */
     "model.push": PushModel;
   }
 }

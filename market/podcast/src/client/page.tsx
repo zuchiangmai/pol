@@ -1,8 +1,3 @@
-/* 播客的页面：首页（节目和单集），点一期直接进剪辑器（editor.tsx），回收站。
-   The address after /podcast says which: "" the home, "e/<id>" an episode's editor, "bin" the bin.
-   Every component here takes props only: the studio, the recorder, the player and the work in progress as hooks,
-   the standard kit (useApps, go, toast) and the actions (face.ts). */
-
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";

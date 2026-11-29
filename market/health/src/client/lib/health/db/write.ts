@@ -1,8 +1,3 @@
-/* 导入批次与写入（库 3 的阶段 1–6、开发指导 M1 第 4 步），所有通道共用：
-     begin(source, parser, blobSha?)  建 import 行，status = running
-     write(importId, rows)            一个事务里：换算单位、按 agg 校验、UPSERT（uid 大者胜）、span 并入 import.meta
-     finish(importId)                 status = done，重建受影响的 daily
-   拒收的行不写入，按原因计数记进 import.meta.rejected。只返回代码，不放界面文字。 */
 import { toCanonical } from "../metrics/units.ts";
 import { uuidv7 } from "../uuidv7.ts";
 import { rebuildDaily, scopesOfImport } from "./daily.ts";
@@ -112,11 +107,9 @@ export function begin(
   return db.tx(() => {
     if (blobSha && db.all("SELECT 1 FROM import WHERE blob = ?", [blobSha]).length) throw new HealthDbError("blob_dup", blobSha);
     const uid = opts.uid ?? newUid(db);
-    /* pol (P5): a uid other devices take: 1–64 printable ASCII characters, no space */
     if (!PLAIN_UID.test(uid)) throw new HealthDbError("bad_uid", uid.slice(0, 80));
     const sid = sourceId(db, source);
     const status = opts.review ? "review" : "running";
-    /* pol (R6b): the file an import brought stays in meta.file, wherever the blob later goes */
     const m: Record<string, unknown> = {};
     if (opts.review) m.candidates = opts.review.candidates;
     if (blobSha) m.file = blobSha;
@@ -152,16 +145,14 @@ export function checkRow(m: MetricRow, r: ObsRow): { value: number | string | nu
   if (!inTime(r.start_ms) || !isInt(r.tz_min) || r.tz_min < -840 || r.tz_min > 840) return { reject: "time" };
   if (r.end_ms != null && (!inTime(r.end_ms) || r.end_ms < r.start_ms)) return { reject: "time" };
   switch (m.agg) {
-    case "interval" /* 只有时段，没有数值 */:
+    case "interval":
       if (r.end_ms == null || r.end_ms <= r.start_ms) return { reject: "time" };
       return r.value === null ? { value: null } : { reject: "value" };
-    case "none" /* 文本或 blob 指针 */:
+    case "none":
       return typeof r.value === "string" && r.value.length > 0 ? { value: r.value } : { reject: "value" };
     default: {
-      /* instant / cumulative 不许 NULL；level 的 NULL = 从此刻起没有读数 */
       if (r.value === null && m.agg === "level") return { value: null };
       if (typeof r.value !== "number" || !Number.isFinite(r.value)) return { reject: "value" };
-      /* 安全范围外的整数（5e18）：库按 INTEGER 存，日聚合的 sum() 会溢出，之后这个点所在的整天都算不出来（审核 C2） */
       if (Number.isInteger(r.value) && !Number.isSafeInteger(r.value)) return { reject: "value" };
       const v = toCanonical(m, r.value, r.unit ?? m.unit);
       if (v === null) return { reject: "unit" };

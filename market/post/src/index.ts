@@ -1,11 +1,3 @@
-// 发布 (`@pol-market/post`): multi-platform thread composer, queue scheduler,
-// and unified reply inbox for X, Instagram, Bluesky, and Farcaster.
-//
-// Object layer run inside an SES compartment: reads `post/note` via a pure
-// projection unit, keeps encrypted drafts (`post/draft`) and schedule slots
-// (`post/slot`) in `ctx.data`, keeps the person's connected accounts as their own sealed Pod rows (`post/account`), calls optional `svc.{x,ins,bsky,farcaster}` and
-// `svc.ai`, and hands `{ sources, actions }` to `ctx.views.show("post", model)`.
-
 import { type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { type PostCtx, postStudio } from "./studio.ts";
 

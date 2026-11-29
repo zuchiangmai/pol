@@ -1,17 +1,3 @@
-// From V0.2's records to the V0.3 records their authors sign again, for the
-// kinds V0.3 has types for today (README.md "每一类"). Pure: the same V0.2
-// records, city and links give the same records, so a run can be repeated.
-//
-// Each V0.3 record names the V0.2 records it comes from in its body, as
-// `v02: { id, at, cut? }`: the id of the V0.2 record it stands for, that
-// record's time (a record signed now cannot have an earlier `at`), and the
-// fields shortened or left out to fit V0.3's type. Its key comes from the V0.2
-// id where the type leaves the key free, so signing it again replaces it.
-//
-// A record that refers to someone else's (a join of another's event, a
-// comment on another's item) needs that person's new DID for the reference;
-// until they have upgraded it waits, and says for whom.
-
 import type { ValueMap } from "@pol/zu";
 import { carryMore, MORE_CONVERTED } from "./convert-more.ts";
 import { avatarOf, cardBlocksOf, carrySites, SITE_CONVERTED } from "./convert-site.ts";
@@ -133,7 +119,6 @@ const HOUR = 3_600_000;
 const v3ref = (did: string, key: string): string => `${did}~${key}`;
 const keyOf = (id: string): string => `v02-${id}`;
 
-/** Text trimmed and cut to `max` UTF-16 units; `cut` hears the field's name when it was cut. */
 function text(value: unknown, max: number, field: string, cut: Set<string>): string {
   const s = typeof value === "string" ? value.trim() : "";
   if (s.length <= max) return s;
@@ -151,7 +136,6 @@ function provenance(r: Kept, cut: ReadonlySet<string>): ValueMap {
 
 const latest = <T extends Kept>(list: readonly T[]): T | undefined => [...list].sort(byTime).at(-1);
 
-/** Groups by a key, keeping V0.2's order within each group. */
 function groups(list: readonly Kept[], keyOf: (r: Kept) => string | undefined): Map<string, Kept[]> {
   const out = new Map<string, Kept[]>();
   for (const r of [...list].sort(byTime)) {
@@ -163,21 +147,17 @@ function groups(list: readonly Kept[], keyOf: (r: Kept) => string | undefined): 
 }
 
 const HEX = /^[0-9a-f]{64}$/;
-/** V0.2's poster colours and patterns (src/lib/ev.js TINTS, MOTIFS), its keepsake frames and picture. */
 const TINTS = ["wine", "brick", "amber", "olive", "pine", "teal", "ocean", "plum"];
 const MOTIFS = ["rings", "stripes", "dots", "grid", "waves", "colonnade"];
 const FRAMES = ["stamp", "badge"];
 const MEDAL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 const USES = ["ask", "say", "poll", "group"];
-/** A field of a V0.2 event that needs V0.2's offices at the time to mean anything (an event recorded for a resident); V0.3 has no place for it. */
 const OFFICE_FIELDS = ["host"];
-/** V0.2's ids on another platform (src/lib/ev.js SRC_ID), and its addresses there (https). */
 const SRC_ID = /^[\w.:-]{1,80}$/;
 const HTTPS = /^https:\/\/[^\s]{1,500}$/;
 const https = (v: unknown): string => (typeof v === "string" && HTTPS.test(v) ? v : "");
 const cut120 = (v: unknown): string => (typeof v === "string" ? v.slice(0, 120) : "");
 
-/** Where an event taken in from another platform came from, as V0.2's ev.js cleanSrc reads it; undefined when it does not read. */
 function cleanSrc(v: unknown): ValueMap | undefined {
   const x = v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
   if (!x || typeof x.from !== "string" || typeof x.id !== "string" || !SRC_ID.test(x.id)) return undefined;
@@ -196,7 +176,6 @@ function cleanSrc(v: unknown): ValueMap | undefined {
   return out;
 }
 
-/** The hosts on that platform (V0.2's ev.js cleanSrcHosts): at most 8, each with a name, an account once. */
 function cleanSrcHosts(list: unknown[]): ValueMap[] {
   const out: ValueMap[] = [];
   const seen = new Set<string>();
@@ -226,13 +205,11 @@ const validTz = (tz: unknown): tz is string => {
 const people = (list: unknown, max: number): string[] =>
   [...new Set((Array.isArray(list) ? list : []).filter((x): x is string => typeof x === "string" && HEX.test(x)))].slice(0, max);
 
-/** V0.2's tags (src/lib/ev.js cleanTags): trimmed, at most 20 characters, no case-insensitive repeats, at most 3. */
 function cleanTags(list: unknown[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const x of list) {
     let t = typeof x === "string" ? [...x.trim()].slice(0, 20).join("").trim() : "";
-    // V0.3 counts UTF-16 units: a tag of 20 characters outside the BMP is cut further.
     while (t.length > 20) t = [...t].slice(0, -1).join("");
     const k = t.toLowerCase();
     if (!t || seen.has(k)) continue;
@@ -251,7 +228,6 @@ interface AgendaPart {
   readonly use?: string;
 }
 
-/** V0.2's agenda (src/lib/ev.js cleanAgenda): parts with a time, at most 50, in time order. */
 function cleanAgenda(list: unknown[]): AgendaPart[] {
   return list
     .filter(
@@ -268,7 +244,6 @@ function cleanAgenda(list: unknown[]): AgendaPart[] {
     .sort((a, b) => a.at - b.at);
 }
 
-/** An event as its author last left it, field by field as V0.2's ev.js `apply` reads its record and the author's edits. */
 function eventState(r: Kept, edits: readonly Kept[]) {
   const e = {
     title: "",
@@ -290,8 +265,6 @@ function eventState(r: Kept, edits: readonly Kept[]) {
     tags: [] as string[],
     medal: "",
     frame: "stamp",
-    // Where it was taken in from: only the event's own record says (V0.2 reads src there alone); its cover there
-    // and its hosts there follow the edits.
     src: cleanSrc(bodyOf(r).src),
     image: "",
     srcHosts: [] as ValueMap[],
@@ -315,7 +288,6 @@ function eventState(r: Kept, edits: readonly Kept[]) {
     if (Array.isArray(b.crew)) e.crew = people(b.crew, 8);
     if (Array.isArray(b.mods)) e.mods = people(b.mods, 8);
     if (Array.isArray(b.guests)) {
-      // Each guest since the record that put them on the list.
       const was = new Map(e.guests.map((g) => [g.who, g.at]));
       e.guests = people(b.guests, 200).map((who) => ({ who, at: was.get(who) ?? at }));
     }
@@ -337,7 +309,6 @@ function eventState(r: Kept, edits: readonly Kept[]) {
     }
     for (const k of OFFICE_FIELDS) if (b[k] !== undefined && b[k] !== null && b[k] !== "") e.cut.add(k);
   }
-  // V0.2 keeps a cover address and hosts there only on an event taken in from elsewhere (ev.js `events`).
   if (e.src === undefined) {
     if (e.image !== "") e.cut.add("image");
     if (e.srcHosts.length > 0) e.cut.add("srcHosts");
@@ -375,7 +346,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     if (mine(author)) waiting.push({ author, type, from, needs: [...new Set(needs)].sort() });
   };
 
-  // ------------------------------------------------------------ notices
   const offs = new Set(open(ofType(corpus, "notice/off")).flatMap((r) => (linkOf(r, 0) === ctx.city ? [linkOf(r, 1)] : [])));
   for (const r of open(ofType(corpus, "notice/post"))) {
     const b = bodyOf(r);
@@ -385,11 +355,9 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     if (t !== "") add(r, r.author as string, "notice/post", keyOf(r.id), { text: t, v02: provenance(r, cut) });
   }
 
-  // ------------------------------------------------------------- events
-  const events = new Map<string, Kept>(); // V0.2 event id → the event, for those carried over
+  const events = new Map<string, Kept>();
   const edits = groups(open(ofType(corpus, "ev/edit")), (r) => linkOf(r, 0));
   const states = groups(open(ofType(corpus, "ev/state")), (r) => linkOf(r, 0));
-  // V0.2's polis/trash: links [city, event], body { on }; the latest about an event decides (src/lib/ev.js `events`).
   const trash = groups(
     open(ofType(corpus, "polis/trash")).filter((r) => linkOf(r, 0) === ctx.city),
     (r) => linkOf(r, 1),
@@ -403,9 +371,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     const b = bodyOf(r);
     const scope = typeof b.scope === "string" && ["public", "polis", "link"].includes(b.scope) ? b.scope : "public";
     if (b.polis !== ctx.city) continue;
-    // Deleted by the city's reviewers: V0.2 showed it nowhere, and neither does V0.3 (it stays in the archive).
     if (trashed(r.id)) continue;
-    // Only the author signs again, so only the author's own edits and states count (V0.2's ev.js `apply`, field by field).
     const own = (list: Kept[] | undefined): Kept[] => (list ?? []).filter((x) => x.author === r.author);
     const e = eventState(r, own(edits.get(r.id)));
     let state = "";
@@ -415,7 +381,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       if (to === "removed") state = "removed";
       if (state !== "removed" && typeof to === "string" && ["live", "ended", "cancelled", "upcoming"].includes(to)) {
         state = to;
-        // Who the state followed: the platform it came from, when it followed one (V0.2's ev/state `from`).
         stateFrom = typeof bodyOf(st).from === "string" ? (bodyOf(st).from as string).slice(0, 40) : "";
       }
     }
@@ -426,7 +391,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     const start = e.start;
     let end = e.end;
     if (end === undefined || end <= start) {
-      // V0.2 draws an event with no end as lasting three hours (src/lib/ev.js endOf).
       end = start + 3 * HOUR;
       cut.add("end");
     }
@@ -436,7 +400,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       end,
       place: text(e.place, 120, "place", cut),
       about: text(e.about, 4000, "about", cut),
-      // V0.2 shows an event's times in its zone, UTC when it named none; V0.3 reads them the same way.
       tz: e.tz,
     };
     if (state === "cancelled") body.cancelled = true;
@@ -485,13 +448,11 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       if (e.image !== "") body.image = e.image;
     }
     if (body.state !== undefined && stateFrom !== "") body.stateFrom = stateFrom;
-    // Who V0.2 showed it to: residents only (polis) or those with its link; V0.3's events say it the same way.
     if (scope !== "public") body.scope = scope;
     body.v02 = provenance(r, cut);
     events.set(r.id, r);
     add(r, r.author as string, "ev/event", keyOf(r.id), body);
   }
-  /** The V0.3 ref of a carried event, or the V0.2 identity it waits for. */
   const eventRef = (id: string | undefined): { ref: string } | { needs: string } | undefined => {
     const ev = id === undefined ? undefined : events.get(id);
     if (!ev) return undefined;
@@ -502,7 +463,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   convertSola(corpus, ctx, { open, add, wait, eventRef, provenance });
   carryMore({ corpus, ctx, open, add, wait, eventRef, provenance });
 
-  // Joins: the latest of each person's join and leave of an event.
   const going = groups(open([...ofType(corpus, "ev/join"), ...ofType(corpus, "ev/leave")]), (r) =>
     linkOf(r, 0) ? `${r.author} ${linkOf(r, 0)}` : undefined,
   );
@@ -514,7 +474,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     else add(last, last.author as string, "ev/join", ev.ref, { v02: provenance(last, new Set()) });
   }
 
-  // Check-ins: by the event's author, the latest about each person; an undo takes it back.
   const checks = groups(open(ofType(corpus, "ev/check")), (r) =>
     linkOf(r, 0) && linkOf(r, 1) ? `${linkOf(r, 0)} ${linkOf(r, 1)}` : undefined,
   );
@@ -535,8 +494,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     add(last, event.author as string, "ev/seen", `${keyOf(event.id)}~${whoDid}`, seen);
   }
 
-  // Host lists: each signer's latest list for each event (V0.2's ev/hosts: links [event], body { hosts }). Whether it
-  // counts (the first host while on the list, or someone who may review then) is judged where V0.3 reads it.
   const lists = groups(open(ofType(corpus, "ev/hosts")), (r) => (linkOf(r, 0) ? `${r.author} ${linkOf(r, 0)}` : undefined));
   for (const list of lists.values()) {
     const last = list.at(-1) as Kept;
@@ -558,8 +515,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     add(last, last.author as string, "ev/hosts", ev.ref, { hosts, v02: provenance(last, cut) });
   }
 
-  // Sign-ups let in or not: each signer's latest about each person at each event (V0.2's ev/ok: links [event, who],
-  // body { ok, why }). Only a host's counts; that is judged where V0.3 reads it.
   const decisions = groups(open(ofType(corpus, "ev/ok")), (r) =>
     linkOf(r, 0) && linkOf(r, 1) ? `${r.author} ${linkOf(r, 0)} ${linkOf(r, 1)}` : undefined,
   );
@@ -575,14 +530,12 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       continue;
     }
     const body: ValueMap = { event: ev.ref, who: whoDid, ok: b.ok };
-    // V0.2's whyOf: trimmed, at most 200 characters, else as if none was given; only a refusal carries one.
     const why = typeof b.why === "string" ? b.why.trim() : "";
     if (!b.ok && why !== "" && [...why].length <= 200) body.why = why;
     body.v02 = provenance(last, new Set());
     add(last, last.author as string, "ev/ok", `${ev.ref}~${whoDid}`, body);
   }
 
-  // Reviews: each reviewer's latest about each event.
   const reviews = groups(open(ofType(corpus, "polis/review")), (r) =>
     linkOf(r, 0) === ctx.city && linkOf(r, 1) ? `${r.author} ${linkOf(r, 1)}` : undefined,
   );
@@ -603,7 +556,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     add(last, last.author as string, "ev/review", ev.ref, body);
   }
 
-  // Usual places: each signer's latest list.
   const places = groups(open(ofType(corpus, "polis/places")), (r) => (linkOf(r, 0) === ctx.city ? (r.author ?? undefined) : undefined));
   for (const list of places.values()) {
     const last = list.at(-1) as Kept;
@@ -614,7 +566,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     add(last, last.author as string, "ev/places", "list", { places: unique, v02: provenance(last, cut) });
   }
 
-  // -------------------------------------------------------------- archive
   const cityTags = new Set([`polis:${ctx.city.slice(0, 16)}`, ...[...events.keys()].map((id) => `ev:${id.slice(0, 16)}`)]);
   for (const r of open(ofType(corpus, "ev/event"))) if (bodyOf(r).polis === ctx.city) cityTags.add(`ev:${r.id.slice(0, 16)}`);
   const marks = groups(
@@ -622,7 +573,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     (r) => linkOf(r, 0),
   );
   const itemEdits = groups(open(ofType(corpus, "arc/edit")), (r) => linkOf(r, 0));
-  // Into which channels each item's author put it (V0.2's arc/connect: [channel, item]; off takes it out).
   const connects = new Map<string, string[]>();
   for (const c of open(ofType(corpus, "arc/connect"))) {
     const [chan, item] = [linkOf(c, 0), linkOf(c, 1)];
@@ -631,7 +581,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     connects.set(item, bodyOf(c).off === true ? list : [...list, chan]);
   }
   const items = new Map<string, Kept>();
-  // What V0.2 did not give to everyone is never converted; each of the author's items left out is said.
   for (const r of ofType(corpus, "arc/block")) {
     const why = ctx.withheld.get(r.id);
     if (r.tags.some((t) => cityTags.has(t)) && (why === "private" || why === "dropped" || why === "undecided")) leave(r, why);
@@ -639,9 +588,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   for (const r of open(ofType(corpus, "arc/block"))) {
     const b = bodyOf(r);
     if (!r.tags.some((t) => cityTags.has(t)) || (b.kind !== "link" && b.kind !== "text")) continue;
-    // Hidden stays out, as V0.2 shows it (a page would show it again): V0.2's own verdict when it was exported;
-    // otherwise the author's latest hide or open (V0.2 always counts the author's), and undecided when anyone
-    // else marked it (V0.2 counted that only from people in office then).
     const verdict = ctx.items?.get(r.id);
     const about = marks.get(r.id) ?? [];
     if (verdict) {
@@ -668,7 +614,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       const url = typeof f.url === "string" ? f.url.trim() : "";
       if (!/^https?:\/\//i.test(url) || url.length > 2000) continue;
       body = { kind: "link", title: text(f.title, 120, "title", cut) || text(url, 120, "title", cut), url };
-      // A link's caption (V0.2's body of a link) and the card its page gave: V0.3 has them as about, desc and site.
       const about = text(f.body, 1000, "about", cut);
       if (about !== "") body.about = about;
       const desc = text(f.desc, 400, "desc", cut);
@@ -679,15 +624,12 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       const raw = typeof f.body === "string" ? f.body.trim() : "";
       const given = text(f.title, 120, "title", cut);
       const [first = "", ...rest] = raw.split("\n");
-      // V0.2's 档案馆 takes a note's title from its first line and keeps the whole text in the body; the title is
-      // not said twice here.
       const title = given || text(first, 120, "title", cut);
       const note = text(first.trim() === title ? rest.join("\n").trim() : raw, 20_000, "body", cut);
       if (title === "" || (note === "" && raw === "")) continue;
       body = { kind: "note", title };
       if (note !== "") body.text = note;
     }
-    // Who shared it: a person of the city by their new DID, or a name (V0.2's arc.js cleanSharer); only the author's word counts here.
     const sharer = f.sharer !== null && typeof f.sharer === "object" ? (f.sharer as Record<string, unknown>) : undefined;
     if (sharer && typeof sharer.by === "string" && HEX.test(sharer.by)) {
       if (sharer.by !== r.author) {
@@ -702,14 +644,12 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
         ...(url.length <= 500 && !/\s/.test(url) && /^https?:\/\//i.test(url) ? { url } : {}),
       };
     }
-    // The event it was put into by its author (arc/connect into the event's own channel), when that event came over.
     const into = [...(connects.get(r.id) ?? [])].reverse().find((c) => events.has(c));
     if (into !== undefined) {
       const ev = eventRef(into);
       if (ev && "ref" in ev) body.event = ev.ref;
       else cut.add("event");
     }
-    // The items it was made from (V0.2's links of a link or a note), by their new refs once their authors came over.
     const made = r.rec.e.links.filter((x) => corpus.records.get(x)?.rec.e.type === "arc/block");
     const from = made.flatMap((x) => {
       const src = corpus.records.get(x) as Kept;
@@ -734,7 +674,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     else add(r, r.author as string, "arc/comment", keyOf(r.id), { item: v3ref(did, keyOf(item.id)), text: said, v02: provenance(r, cut) });
   }
 
-  // ---------------------------------------------------------------- cards
   const profiles = groups(open(ofType(corpus, "id/profile")), (r) => r.author ?? undefined);
   const cards = groups(open(ofType(corpus, "site/card")), (r) => r.author ?? undefined);
   for (const [author, list] of profiles) {
@@ -758,7 +697,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
         else links.push({ label, url });
       }
     }
-    // The rest of V0.2's card rides in fields of its own: the avatar, the direction, its blocks as they were.
     const avatar = avatarOf(cb.avatar);
     if (cb.avatar !== undefined && avatar === undefined) cut.add("avatar");
     const blocks = cardBlocksOf(cb.blocks, cut);
@@ -782,7 +720,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     );
   }
 
-  // ---------------------------------------------------------------- sites and names (convert-site.ts)
   carrySites({
     corpus,
     ctx,

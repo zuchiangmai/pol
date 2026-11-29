@@ -1,7 +1,3 @@
-/* 档案馆首页（空间页，space.tsx）的搜索结果：输入以后，页头和下面的列表换成「转写稿」「素材」两组（#490）；搜什么在
-   lib/shelf.ts。还有几样各页共用的小东西：种类的名字和图标（KindIcon），一件素材在一页上叫什么（nameOf）、它的地址
-   （blockHref），一条录音的波形（Wave）。
-   转写稿是录音记录里写着的一个文件（app-kit 的 kinds/tape.ts），读档案馆时一起取来；搜的是已经取到这台设备上的 */
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useState } from "react";
@@ -16,9 +12,7 @@ import { Pic } from "./parts.tsx";
 type UseFile = ArchiveProps["useFile"];
 type Tapes = Archive["tapes"];
 
-/* ---------- 种类：名字和图标 ---------- */
-/** What one item of a kind is called (an untitled item's name, its kind in search results). */
-export const kindName = (k: string, t: T): string =>
+const kindName = (k: string, t: T): string =>
   ({
     audio: t("录音"),
     image: t("图片"),
@@ -58,7 +52,6 @@ export const PlayIcon = (): ReactNode => (
   </svg>
 );
 
-/* 一件素材在一页上叫什么：录音去掉前缀（lib/shelf.ts 的 niceTitle），在这一场里是全程录音；没有名字的按种类写 */
 export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   const n = niceTitle(b.title, b.kind, c?.title || "");
   if (n.whole) return t("全程录音");
@@ -67,11 +60,9 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   if (b.kind === "text") return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("未命名");
   return b.kind === "image" ? t("图片") : kindName(b.kind, t);
 }
-/* 一件素材的地址：在哪一页里点开的就带着哪一页，返回、上一件下一件都按它 */
 export const blockHref = (id: string, chan?: string): string => (chan ? `/archive/c/${chan}/b/${id}` : `/archive/b/${id}`);
 const pagesOf = (n: number | undefined, t: T): string => t("{n} 页", { n: n || 0 });
 
-/* 一条录音的波形：这台设备上有这段录音的记录就照它画，没有是一条平线 */
 export function Wave({ tapes, b, n }: { readonly tapes: Tapes; readonly b: Block; readonly n: number }): ReactNode {
   const tp = b.take ? tapes.get(b.take) : undefined;
   const v = tp ? bars(tp, n).map((x, pos) => ({ pos, x })) : [];
@@ -88,8 +79,7 @@ interface Shared {
   readonly t: T;
 }
 
-/* 描出命中的几处 */
-export function Marked({ text, hits }: { readonly text: string; readonly hits: readonly Hit[] }): ReactNode {
+function Marked({ text, hits }: { readonly text: string; readonly hits: readonly Hit[] }): ReactNode {
   if (!hits.length) return <>{text}</>;
   const out: ReactNode[] = [];
   let at = 0;
@@ -102,7 +92,6 @@ export function Marked({ text, hits }: { readonly text: string; readonly hits: r
   return <>{out}</>;
 }
 
-/* 搜索结果左边一格：有图画图，没有画种类的图标 */
 export function Square({ b, useFile }: { readonly b: Block; readonly useFile: UseFile }): ReactNode {
   return b.pic ? (
     <span className="ar-tl ar-sq">
@@ -114,14 +103,11 @@ export function Square({ b, useFile }: { readonly b: Block; readonly useFile: Us
     </span>
   );
 }
-/* 一个活动、一个专题写在结果里的日期：活动是那一天，专题写「专题」 */
 const whenOf = (c: Chan, t: T): string => (c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("专题", { $ctx: "种类：这一个是专题" }));
-/* 一组最多先摆这么多条，余下的点「显示全部」 */
 const LIMIT = 100;
 
 export function Results({ rows, q, tapes, useFile, t }: Shared & { readonly rows: readonly Row[]; readonly q: string }): ReactNode {
   const pool: Doc[] = useMemo(() => poolOf(rows, (b, c) => nameOf(b, c, t)), [rows, t]);
-  /* 一条录音的句子（这台设备上有的） */
   const segs = useMemo(
     () =>
       (b: Block): ArcTape["segs"] | null =>

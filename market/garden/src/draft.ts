@@ -1,12 +1,3 @@
-// A site as V0.2's editor models it (lib/garden.js), the part the logic needs:
-// a tree of pages, each a list of blocks; a page owns a subpage when a
-// pageLink block in its body points at it, so the body's order is the
-// contents' order. Everything here is pure: cleaning a block or a style before
-// it is signed, the pages reachable from the home page, a new site's template,
-// a published version made back into a draft, and a page's plain text (what
-// a reader that knows no blocks shows). The editing itself (split, paste,
-// move...) is the interface plugin's (client/lib/blocks.ts).
-
 import type { Block, Draft, Page, Profile, Run, SiteStyle, TemplateWords } from "./model.ts";
 import { cleanColors, FONTS, RETIRED, THEME } from "./themes.ts";
 
@@ -28,23 +19,20 @@ export const LIMIT = {
   cell: 1000,
 } as const;
 
-export const TEXT = ["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "toggle", "codeBlock"];
-export const PROOF = ["stamps", "cities", "channels", "programs"];
+const TEXT = ["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "toggle", "codeBlock"];
+const PROOF = ["stamps", "cities", "channels", "programs"];
 const KINDS = [...TEXT, "image", "video", "pageLink", "divider", "bookmark", "table", ...PROOF];
 
 const obj = (x: unknown): Obj => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Obj) : {});
-export const isText = (b: { readonly type?: unknown } | undefined): boolean => typeof b?.type === "string" && TEXT.includes(b.type);
-export const isHex64 = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+const isText = (b: { readonly type?: unknown } | undefined): boolean => typeof b?.type === "string" && TEXT.includes(b.type);
+const isHex64 = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
 /** A file's name in a page: the CID the file service gave (V0.2: its SHA-256, still read). */
 export const isMedia = (s: unknown): s is string => isHex64(s) || (typeof s === "string" && /^b[a-z2-7]{40,100}$/.test(s));
-/** A page's or a block's id: 1 to 16 of a-z and 0-9, and not a name Object.prototype has. */
-export const isName = (s: unknown): s is string => typeof s === "string" && /^[0-9a-z]{1,16}$/.test(s) && !(s in Object.prototype);
+const isName = (s: unknown): s is string => typeof s === "string" && /^[0-9a-z]{1,16}$/.test(s) && !(s in Object.prototype);
 
-export function pageOf(site: { readonly pages: Readonly<Record<string, Page>> }, id: unknown): Page | undefined {
+function pageOf(site: { readonly pages: Readonly<Record<string, Page>> }, id: unknown): Page | undefined {
   return isName(id) && Object.hasOwn(site.pages, id) ? site.pages[id] : undefined;
 }
-
-// ---- text ----
 
 const STYLES = ["bold", "italic", "strike", "code"] as const;
 
@@ -71,8 +59,7 @@ const run = (text: string, from: Obj): MutableRun => {
 };
 const sameStyle = (a: Run, b: Obj): boolean => STYLES.every((k) => !!a[k] === !!b[k]) && (a.href ?? "") === (b.href ?? "");
 
-/** Joins neighbouring runs of the same style and drops empty ones. */
-export function normRuns(runs: readonly unknown[]): Run[] {
+function normRuns(runs: readonly unknown[]): Run[] {
   const out: MutableRun[] = [];
   for (const raw of runs) {
     const r = obj(raw);
@@ -84,11 +71,9 @@ export function normRuns(runs: readonly unknown[]): Run[] {
   return out;
 }
 
-// ---- blocks ----
-
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 const dim = (n: unknown): number => (Number.isInteger(n) && (n as number) > 0 && (n as number) < 100000 ? (n as number) : 0);
-export const indentOf = (b: { readonly indent?: unknown } | undefined): number =>
+const indentOf = (b: { readonly indent?: unknown } | undefined): number =>
   Number.isInteger(b?.indent) && (b?.indent as number) > 0 ? Math.min(b?.indent as number, LIMIT.indent) : 0;
 const isImageSrc = (src: unknown): boolean =>
   typeof src === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(src);
@@ -107,8 +92,7 @@ export const bare = (props: Obj): Obj => {
   return rest;
 };
 
-/** A block as it may be kept: known kinds, fields and lengths only; anything else is null. Every block signed passes here. */
-export function cleanBlock(raw: unknown, newId: () => string): Block | null {
+function cleanBlock(raw: unknown, newId: () => string): Block | null {
   const b = obj(raw);
   if (typeof b.type !== "string" || !KINDS.includes(b.type)) return null;
   const id = isName(b.id) ? b.id : newId();
@@ -152,8 +136,7 @@ export function cleanBlock(raw: unknown, newId: () => string): Block | null {
 
 const ACCENTS: Readonly<Record<string, string>> = { ink: "", clay: "", sea: "", olive: "", plum: "", ochre: "" };
 
-/** A style as it may be kept: a known theme (a retired one reads as polis), cleaned colours, a font, a cover. */
-export function cleanStyle(raw: unknown): SiteStyle {
+function cleanStyle(raw: unknown): SiteStyle {
   const s = obj(raw);
   const out: Record<string, unknown> = {};
   const theme =
@@ -172,13 +155,10 @@ export function cleanStyle(raw: unknown): SiteStyle {
   return out as SiteStyle;
 }
 
-// ---- the page tree ----
-
-export const childIds = (page: Page | undefined): string[] =>
+const childIds = (page: Page | undefined): string[] =>
   (page?.blocks ?? []).filter((b) => b.type === "pageLink").map((b) => String(obj(b.props).pageId));
 
-/** The pages reachable from the home page, in the contents' order; a page linked twice counts at the first. */
-export function order(site: { readonly root: string; readonly pages: Readonly<Record<string, Page>> }): string[] {
+function order(site: { readonly root: string; readonly pages: Readonly<Record<string, Page>> }): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   const visit = (id: string): void => {

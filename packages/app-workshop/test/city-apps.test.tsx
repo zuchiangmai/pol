@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 大使馆's 本城的应用 as the workshop puts it into embassy.apps: each app in the
-// city's workshop on one row with two switches, 默认安装 and 下架, those taken
-// down included. Only a coordinator turns them; a taken-down app cannot be a
-// default install; what an action throws is said on the list. In a closed
-// city they stand locked, as the city left them, and one line says why.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";

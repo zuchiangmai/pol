@@ -5,7 +5,7 @@ import type { Held } from "./keys.ts";
 import type { AccountItem, Person, RecoveryCheck, RecoveryState } from "./model.ts";
 import { nextCheck, recoveryText, removeFromDevice, removeRefusal, typedBack } from "./recovery.ts";
 
-export interface PersonEnv {
+interface PersonEnv {
   readonly load: () => Promise<Held | undefined>;
   readonly get?: (did: string) => Promise<Held | undefined>;
   readonly list?: () => Promise<Held[]>;
@@ -15,11 +15,8 @@ export interface PersonEnv {
   readonly deactivate?: () => Promise<void>;
   readonly forget: (did?: string) => Promise<void>;
   readonly purge?: (did: string) => Promise<void>;
-  /** The person's name in the city; null when they have none or it cannot be read. */
   readonly name: (did: string) => Promise<string | null>;
-  /** Their handle in the city, when it issues handles; null when it does not or it cannot be read. */
   readonly handle?: (did: string) => Promise<string | null>;
-  /** After signing out (`to` undefined), switching accounts (`to` is the target DID), or removing the active account. */
   readonly left: (to?: string) => void;
   readonly now?: () => number;
 }
@@ -55,7 +52,7 @@ export interface PersonModel {
   removeAccount(did?: string, force?: boolean): Promise<string | undefined>;
 }
 
-export const stateOf = (held: Pick<Held, "rotation" | "saved">): RecoveryState =>
+const stateOf = (held: Pick<Held, "rotation" | "saved">): RecoveryState =>
   held.rotation ? (held.saved === undefined ? "unsaved" : "kept") : held.saved !== undefined ? "saved" : "elsewhere";
 
 function sameAccounts(a: readonly AccountItem[], b: readonly AccountItem[]): boolean {

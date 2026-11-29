@@ -1,14 +1,3 @@
-// 在地传输's model: the history of what was sent and received, kept on this
-// device only with ctx.data (never signed, never sent): who, when, which way,
-// a file's name, type and size, a text's words. A file's bytes are not kept:
-// they stay with the page that received them, as in V0.2. The history is a
-// source; it is read once, then changed only here, one change at a time.
-//
-// The nearby transport is the kernel's 同网 (ctx.near, optional): `open` opens
-// it as V0.2's local did, near.open("take", { topic: "local", … }), through
-// the app's grant, and throws when the device has none. The page keeps itself
-// on the channel only while it is open (client/nearby.ts).
-
 import { type AppContext, cell, local, notYet, s } from "@pol/app-kit";
 import { LOCAL_KEEP, LOCAL_TEXT_MAX, type LocalEntry, type LocalModel, type LocalSession } from "./model.ts";
 
@@ -27,13 +16,12 @@ const Entry = s.object({
   text: s.string(LOCAL_TEXT_MAX),
   via: s.string(40),
 });
-export const History = local("local/history", s.object({ list: s.array(Entry, LOCAL_KEEP) }));
+const History = local("local/history", s.object({ list: s.array(Entry, LOCAL_KEEP) }));
 const ALL = "all";
 
 const str = (value: unknown, max: number): string => (typeof value === "string" ? value.slice(0, max) : "");
 
-/** The entry in `value`, when it is one; over-long fields are cut to what is kept. */
-export function entryOf(value: unknown): LocalEntry | undefined {
+function entryOf(value: unknown): LocalEntry | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const v = value as Record<string, unknown>;
   if (v.dir !== "in" && v.dir !== "out") return undefined;
@@ -62,7 +50,6 @@ const hex = (bytes: Uint8Array): string => [...bytes].map((b) => b.toString(16).
 export function historyOf(ctx: Ctx): LocalModel {
   const history = cell<readonly LocalEntry[]>([]);
 
-  // Read once, then changed only here, one change at a time.
   let queue: Promise<unknown> = (async () => {
     const kept = await History.list(ctx.data);
     const found = kept.find((item) => item.key === ALL);
@@ -87,7 +74,6 @@ export function historyOf(ctx: Ctx): LocalModel {
         return entry;
       }),
     open: async (how) => {
-      // Read when the page opens: the device may have 同网 now and not before.
       const near = ctx.near;
       if (!near) {
         throw notYet(

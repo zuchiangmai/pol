@@ -1,6 +1,3 @@
-// Pure projection unit for 活动 (events): folds ev/*, space/*, sola/auto, and
-// city V0.2 readings into an order-invariant record slice ready for fold(city, ...).
-
 import {
   type CityView,
   calendarOf,
@@ -27,7 +24,7 @@ import {
 } from "@pol/app-kit";
 import { type Folded, fold } from "./fold.ts";
 
-export interface EventsSlice {
+interface EventsSlice {
   readonly fold: (city: CityView) => Folded;
   readonly spaces: (city: CityView) => FoldedSpaces;
   readonly allowVisitors: (city: CityView) => boolean;

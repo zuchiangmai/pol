@@ -24,9 +24,9 @@ describe("identity QR text SBH1 (protocol 1)", () => {
       ` ${good}`,
       `${good}\n`,
       `${good}=`,
-      good.slice(0, -1) + "1", // '1' is not in the base32 alphabet
+      good.slice(0, -1) + "1",
       good.slice(0, 6) + good.slice(6, 70).toLowerCase() + good.slice(70),
-      good.slice(0, -1) + "B", // last char has non-zero trailing bits
+      good.slice(0, -1) + "B",
       "",
     ];
     for (const s of bad) expect(decodeIdentity(s), s).toBeNull();

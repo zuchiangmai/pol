@@ -13,7 +13,7 @@ import {
 import type { HeldRecord } from "@pol/contract/records";
 import type { Header } from "@pol/zu";
 
-export interface PushAppState {
+interface PushAppState {
   readonly current: Paths<HeldRecord>;
   readonly history: ReadonlyMap<string, HeldRecord>;
   readonly cards: Paths<string>;
@@ -95,7 +95,7 @@ interface PushWatchItem {
   readonly pending: boolean;
 }
 
-export type PushWatchState = ReadonlyMap<string, PushWatchItem>;
+type PushWatchState = ReadonlyMap<string, PushWatchItem>;
 
 const EMPTY_WATCH_STATE: PushWatchState = new Map();
 

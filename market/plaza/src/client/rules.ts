@@ -1,5 +1,3 @@
-// Pure client-side rule matching and preset discovery for 广场's UI and `/plaza/pick` drawer.
-
 import { DEFAULT_RULES, type PlazaConfig, type PlazaEvent, type PlazaRule, type ShowcaseEvent } from "../model.ts";
 
 export function rulesOf(config: PlazaConfig): readonly PlazaRule[] {

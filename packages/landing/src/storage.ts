@@ -1,6 +1,3 @@
-// Storage helpers, visit tracking, retry-once guard, and city resolution for @pol/landing.
-// Uses pol.* keys with a one-time fallback read of legacy sibian-os:* keys on boot.
-
 export const KEYS = {
   city: "pol.city",
   langs: "pol.langs",
@@ -14,7 +11,6 @@ export const KEYS = {
 
 export const LEGACY_KEYS = {
   langs: "sibian-os:langs",
-  /** V0.2's older one language, "zh" or "en", read as @pol/locale reads it. */
   lang: "sibian-os:lang",
   l10nOs: "sibian-os:l10n-os",
   l10n: "sibian-os:l10n",
@@ -47,7 +43,6 @@ export interface VisitState {
   readonly firstToday: boolean;
 }
 
-/** Medium city density beyond the base 28 residential buildings until pol.city tracks resident count. */
 const CITY_GROW = 20;
 
 export function safeStorage(kind: "localStorage" | "sessionStorage"): StorageLike | undefined {
@@ -69,17 +64,13 @@ function getItem(storage: StorageLike | undefined, key: string): string | null {
 function setItem(storage: StorageLike | undefined, key: string, value: string): void {
   try {
     storage?.setItem(key, value);
-  } catch {
-    // Storage may be unavailable or full; fall back to session-only defaults.
-  }
+  } catch {}
 }
 
 function removeItem(storage: StorageLike | undefined, key: string): void {
   try {
     storage?.removeItem(key);
-  } catch {
-    // Ignore storage removal failures.
-  }
+  } catch {}
 }
 
 /** Reads `key` first, falling back once to `legacyKey` if `key` is absent. */

@@ -1,16 +1,3 @@
-/* pol: ForceDecks self-service (`/health/s/<device>` when the backend says the device is a forcedecks one): the logic,
-   with no interface text, only codes. The shared design (ForceDecks system document v1.0, §4.1, §8.1):
-   1. `GET /h/1/dev/<id>` says what the device is (seca, forcedecks or another lab device); nothing is guessed.
-   2. Profile: birth month and sex, signed health/fd {op:"profile"} → the person's ForceDecks handle (ext), a feed
-      token to read results by and its 4-character label; the name the device's screen shows comes with the feed once made; kept in the scratch under one key, `fd`.
-      The profile changing, or this device taking another account, forgets it (`forget`).
-   3. Start: signed {op:"start", ext} → a lease on the device; the person picks the test on the device's screen
-      (ForceDecks' Auto Detect by default), so no test type is sent.
-   4. Results: `GET /h/1/fd/<feed>?after=<seq>`, sealed to this account's key (HPKE, info zu-health-fd-1, no lab
-      signature: the app trusts its own backend, as for seca), opened, checked and ingested; the cursor moves only
-      past what was taken or is certainly bad.
-   Polling only while the page is visible and something is moving (`follow`), never in the background. */
-
 import { hpkeOpen } from "./lib/health/proto/hpke.ts";
 import { type Failure, type Net, readReply } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
@@ -30,7 +17,6 @@ export const KEEP_MS = 7 * 86_400_000;
 const K = "fd";
 const EXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FEED = /^[A-Za-z0-9_-]{43}$/;
-/* the profile's family name, 4 characters with no 0/O/1/I; the full name the screen shows is "<yyyyMMddHHmmss> <label>" */
 const LABEL = /^[A-HJ-NP-Z2-9]{4}$/;
 const NAME = /^\d{14} [A-HJ-NP-Z2-9]{4}$/;
 const LEASES = ["opening", "open", "closed", "failed"] as const;
@@ -59,13 +45,10 @@ interface Entry {
   feed: string;
   label: string;
   gen: number;
-  /** The last result seq taken */
   cursor: number;
-  /** When a lease was last seen here (ms): results are fetched once more within KEEP_MS of it */
   lastLease: number | null;
 }
 interface Kept {
-  /** The profile's version: one up each time it changes or the account goes */
   gen: number;
   devices: Record<string, Entry>;
 }
@@ -143,7 +126,6 @@ function readKept(v: unknown): Kept {
       const feed = str(e.feed);
       const label = str(e.label);
       const g = num(e.gen);
-      /* the label is only shown: one kept in an older form doesn't lose the handle */
       if (!ext || !EXT.test(ext) || !feed || !FEED.test(feed) || !label || g === null) continue;
       devices[device] = { ext, feed, label, gen: g, cursor: num(e.cursor) ?? 0, lastLease: num(e.lastLease) };
     }
@@ -167,7 +149,6 @@ function readView(b: Record<string, unknown>): FdView | null {
   return { profile: { state: pState, label, name: name && NAME.test(name) ? name : null, code: str(p.code) }, lease };
 }
 
-/** base64url or base64, with or without padding */
 function bytesOf(ct: string): Uint8Array | null {
   const t = ct.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   if (!/^[A-Za-z0-9_-]+$/.test(t)) return null;
@@ -180,7 +161,6 @@ function bytesOf(ct: string): Uint8Array | null {
 }
 
 export function createFdSelf(d: FdSelfDeps): FdSelf {
-  /* one read-modify-write at a time: the page and a catch-up may both write the key */
   let chain: Promise<unknown> = Promise.resolve();
   const update = <T>(fn: (k: Kept) => T): Promise<T> => {
     const run = chain.then(async () => {
@@ -200,11 +180,8 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
     return d.keys.register();
   };
 
-  /* the first time a lease is seen ended here: GRACE_MS runs from then, not from when it started */
   const ended = new Map<string, number>();
 
-  /** Opens, checks and ingests one sealed result: "taken" (new here), "seen" (already in the database: a handle made again
-      reads from the start), "bad" (never readable: skip it), or "later" (try again) */
   const take = async (device: string, ct: string): Promise<"taken" | "seen" | "bad" | "later"> => {
     const sk = await d.keys.secret();
     if (!sk) return "later";
@@ -278,11 +255,9 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       const state = oneOf(["creating", "ready"] as const, r.body.state);
       if (!ext || !EXT.test(ext) || !feed || !FEED.test(feed) || !label || !LABEL.test(label) || !state)
         return { ok: false, code: "server" };
-      /* the profile changed while this was being made (another tab, or sync): the handle is for the old one */
       const kept = await update((k) => {
         if (k.gen !== gen) return false;
         const old = k.devices[device];
-        /* the same ext keeps its cursor and lease; a new feed for it reads the same results */
         k.devices[device] = old && old.ext === ext ? { ...old, feed, label, gen } : { ext, feed, label, gen, cursor: 0, lastLease: null };
         return true;
       });
@@ -322,7 +297,6 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
           return { ok: false, code: "network" };
         }
         if (!r.ok) {
-          /* the feed went (too many newer ones, or too old): ask for a new one with the same profile, once */
           if (r.code === "unknown" && !renewed) {
             renewed = true;
             const p = await d.profile();
@@ -394,7 +368,6 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       };
       const tick = async () => {
         if (stopped || running) return;
-        /* hidden: stop until the page is back (onVisible) */
         if (!o.visible()) return;
         running = true;
         const r = await self.check(device).catch((): FetchResult => ({ ok: false, code: "network" }));

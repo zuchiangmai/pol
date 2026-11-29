@@ -1,16 +1,8 @@
-// What 设置's registration hands its page (index.ts), and the props the page
-// is drawn with: the model's source and actions; what the interface plugin
-// does with the browser and the page's language state (the languages, the
-// browser's word on keeping this origin's data, saving a file, the
-// clipboard); the words of the domains whose sentences the page says beside
-// its own (V0.2's hall); and the place hall.section it draws.
-
 import type { Coverage, DomainCoverage } from "@pol/locale/languages";
 import { domain } from "@pol/locale/words";
 import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
 import { type Hall, type HallModel, type HallSigned, NO_POD, NOT_CLOSED, NOT_RESIDENT_SYNC, OFFLINE, SWITCH_SYNC_FIRST } from "../model.ts";
 
-/** pol's own sentences of 设置, the domain an action's refusal is looked up in first (index.ts withSaid). */
 const tPol = domain("pol-hall");
 
 /**

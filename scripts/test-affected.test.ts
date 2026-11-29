@@ -34,7 +34,6 @@ describe("scripts/test-affected", () => {
       const graph = buildWorkspaceGraph(root);
       expect(graph.size).toBe(4);
 
-      // Leaf change only runs that leaf package's tests.
       const leaf = resolveAffected(root, graph, ["market/beta/src/index.ts"]);
       expect(leaf).toEqual({
         all: false,
@@ -42,7 +41,6 @@ describe("scripts/test-affected", () => {
         packages: ["@pol-market/beta"],
       });
 
-      // Mid-layer change walks transitive reverse dependents (`@pol/kit` -> `@pol-market/alpha`), skipping unrelated `beta`.
       const transitive = resolveAffected(root, graph, ["packages/kit/src/index.ts"]);
       expect(transitive).toEqual({
         all: false,
@@ -50,19 +48,15 @@ describe("scripts/test-affected", () => {
         packages: ["@pol-market/alpha", "@pol/kit"],
       });
 
-      // `--direct` limits execution to the directly edited package.
       const direct = resolveAffected(root, graph, ["packages/kit/src/index.ts"], { directOnly: true });
       expect(direct.targets).toEqual(["packages/kit/test"]);
 
-      // Script file maps to its companion `*.test.ts`.
       const scriptChange = resolveAffected(root, graph, ["scripts/foo.ts", "docs/README.md"]);
       expect(scriptChange.targets).toEqual(["scripts/foo.test.ts"]);
 
-      // Docs-only change runs zero test suites.
       const docsOnly = resolveAffected(root, graph, ["ARCHITECTURE.md"]);
       expect(docsOnly).toEqual({ all: false, targets: [], packages: [] });
 
-      // Root tsconfig triggers full suite.
       const rootConfig = resolveAffected(root, graph, ["tsconfig.json"]);
       expect(rootConfig.all).toBe(true);
     } finally {

@@ -1,7 +1,3 @@
-/* 让库：健康的库同一时间只在一个标签页开着（db.worker.ts 的锁）。被占着的那一页点「在这里使用」，经同一网址各标签页
-   共用的 BroadcastChannel 请占着的那一页让出；它跑完手上的长事务（导入、导出、合并）再收掉 worker、回一声，这一页就开库。
-   让出的那一页记成 away，不自动重开（不然会和这一页抢锁），也有「在这里使用」，能再要回来。
-   手机浏览器会冻住后台的标签页，冻住的收不到：等 SILENT_MS 没有回音就说一声，请人手动关掉它。 */
 import type { DbClient } from "./client.ts";
 
 /** BroadcastChannel 用到的部分；测试给一对假的 */
@@ -14,9 +10,7 @@ export interface Channel {
 /** asking：问了，在等；waiting：对方在跑长事务，跑完会让；silent：没有回音 */
 export type TakeState = "idle" | "asking" | "waiting" | "silent";
 
-/** 等对方回音多久 */
-export const SILENT_MS = 5_000;
-/** 对方说让了以后，开库的几次尝试（毫秒后）：它的 worker 收掉、锁放开要一小会儿 */
+const SILENT_MS = 5_000;
 const AFTER_GONE = [0, 300, 1_000, 2_000, 4_000];
 
 type Msg = { t: "ask" } | { t: "wait" } | { t: "gone" };
@@ -52,7 +46,6 @@ export function createHandoff({
     for (const fn of [...subs]) fn();
   };
   const quiet = () => clearTimeout(timer);
-  /* 这一页的库开好了（自己重试开到的也算），或者让给了别人：不再在问 */
   const unwatch = db.subscribe((s) => {
     if ((s.state === "ready" || s.state === "away") && state !== "idle") {
       quiet();
@@ -75,7 +68,6 @@ export function createHandoff({
     channel.onmessage = ({ data }) => {
       if (!isMsg(data) || stopped) return;
       if (data.t === "ask") {
-        /* 只有开着库的那一页回答 */
         if (db.status().state !== "ready" || yielding) return;
         yielding = true;
         if (db.working()) channel.postMessage({ t: "wait" });
@@ -84,7 +76,6 @@ export function createHandoff({
           channel.postMessage({ t: "gone" });
         });
       } else if (state === "idle") {
-        /* 不是这一页问的 */
       } else if (data.t === "wait") {
         quiet();
         set("waiting");

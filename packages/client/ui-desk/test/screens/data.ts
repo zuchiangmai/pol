@@ -1,7 +1,3 @@
-// One set of made-up data for the desktop's screens (screens.test.tsx): the
-// city, the person, the apps installed here, what each app says on its tile,
-// and two apps published by others that draw into home.apps.
-
 import { v } from "@pol/contract/view";
 
 export const CITY = "did:zu:city-zuzalu";
@@ -39,16 +35,11 @@ const app = (name: string, title: string, icon: string, color: string, more: Par
 export const APPS: readonly DeskApp[] = [
   app("events", "活动", "p-theatre", "rose"),
   app("archive", "档案馆", "p-shelves", "clay"),
-  // For the people who run the city: drawn once the city is read and the person holds the office.
   app("curate", "策展", "p-pinakotheke", "violet", { for: ["coordinator", "curator"] }),
   app("bulletin", "布告栏", "p-heroes", "green"),
-  // A plain icon on one of the seven colours, published by someone else.
   app("todo", "待办", "a-check", "clay", { publisher: "did:zu:someone", byDefault: false }),
-  // One that did not come up: 出错.
   app("clock", "水钟", "p-clepsydra", "teal", { error: "did not load" }),
-  // Installed and turned off: no tile.
   app("plaza", "广场", "p-orchestra", "blue", { enabled: false }),
-  // Its listing says it has no tile: opened from another app's page.
   app("live", "现场", "p-theatre", "ink", { desk: false }),
 ];
 
@@ -58,7 +49,6 @@ export const SIGNALS: ReadonlyMap<string, { readonly waiting: number; readonly l
   ["archive", { waiting: 0, label: "", unread: true }],
   ["curate", { waiting: 2, label: "", unread: false }],
   ["bulletin", { waiting: 120, label: "", unread: false }],
-  // An app that did not come up says nothing on its tile, whatever it said.
   ["clock", { waiting: 5, label: "", unread: true }],
 ]);
 

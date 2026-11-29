@@ -24,7 +24,6 @@ export class LiveNews {
 
   private fields(): Record<string, string> {
     const h = this.header;
-    // The fields sync.md lists, as strings taken from the record; `to` only when the record states a city.
     return h.to !== undefined
       ? { cid: this.cid.toString(), by: h.by, to: h.to, type: h.type }
       : { cid: this.cid.toString(), by: h.by, type: h.type };
@@ -121,7 +120,6 @@ export function parseLiveFilter(params: URLSearchParams): LiveFilter {
     if (!isType(type) && !CLASS_STAR.test(type)) throw new BadRequest("type is neither a type nor a class with a star");
     f.type = type;
   }
-  // "A host that declines to watch a filter answers with status 400": this host declines to watch everything.
   if (f.by === undefined && f.to === undefined && f.type === undefined) throw new BadRequest("give by, to or type");
   return f;
 }
@@ -152,14 +150,13 @@ export const live: Endpoint<Pick<HandlerOptions, "live" | "liveHeartbeatMs" | "l
           }
         };
         const unlisten = bus.listen(filter, (news) => send(`data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`));
-        // "a comment line ... every 15 seconds or so, so that the connection is not closed for being idle"
         const beat = setInterval(() => send(":\n\n"), opts.liveHeartbeatMs ?? 15_000);
         stop = () => {
           clearInterval(beat);
           unlisten();
         };
         req.signal.addEventListener("abort", () => stop());
-        send(":\n\n"); // a first comment, so that the headers and the stream reach the client at once
+        send(":\n\n");
       },
       cancel() {
         stop();

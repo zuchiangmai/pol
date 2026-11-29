@@ -1,29 +1,3 @@
-// The record types of a city's events, shared by every app that reads the
-// calendar (活动, 策展, 广场, 现场, 录制, 回声…). One definition, so
-// apps agree on what an event is without importing one another's code.
-//
-//   ev/event   by its host, to the city; key: the event's own key
-//   ev/join    by who is coming, to the city; key: the event's ref
-//   ev/seen    by a host, to the city; key: <event key>~<who>: this person came
-//              (body.event names the event's ref; body.undo takes a check-in back)
-//   ev/review  by a curator or coordinator, to the city; key: the event's ref
-//   ev/edit    by a co-host, to the city; key: the event's ref: the whole event
-//              as that co-host last left it (the first host rewrites ev/event)
-//   ev/hosts   by the first host or a reviewer, to the city; key: the event's
-//              ref: who hosts it now
-//   ev/ok      by a host, to the city; key: <event ref>~<who>: this person's
-//              sign-up is let in, or not (with a reason the person sees)
-//   ev/trash   by a curator or coordinator, to the city; key: the event's ref:
-//              on takes the event off every app, off puts it back (V0.2's
-//              polis/trash; series is V0.2's, for events taken in from elsewhere)
-//
-// Anyone can sign any of these, so offices are judged where records are
-// read: a review counts only from someone who holds the office now; an edit,
-// a check-in or a decision only from someone on the event's host list when
-// they signed it (hostsOf); a taking-off only from someone who may review now;
-// an intake grant (sola/auto) from someone who could review when they signed
-// it (reviewerAt).
-
 import type { CityView } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
@@ -34,13 +8,11 @@ import { type Infer, type Schema, s } from "../schema.ts";
 import { defineTable } from "../table.ts";
 import { NO_LINKS, parseHeld, readV02, type V02Archive, type V02Links, v02FromHeld } from "./v02.ts";
 
-/** One part of the run sheet: when, what, and who speaks (a name, and the person's DID when it is someone in the city). */
 const AgendaPart = s.object({
   at: s.int(),
   title: s.string(120),
   who: s.string(80),
   by: s.optional(s.string(512)),
-  /** How the part was run before V0.2's #460; kept as written. */
   use: s.optional(s.string(20)),
 });
 export type AgendaPart = Infer<typeof AgendaPart>;
@@ -77,23 +49,18 @@ export const FileRefSchema: Schema<FileRef> = {
 /** The CID of the file a reference names, as text (what os.file and ctx.files take). */
 export const fileCid = (file: FileRef): string => String(file.ref);
 
-/** Where an event taken in from another platform came from (V0.2's src): Social Layer's event, group and host. */
 const EventSource = s.object({
   from: s.string(40),
-  /** Its id there. */
   id: s.string(80),
   url: s.optional(s.string(2000)),
   group: s.optional(s.string(200)),
   host: s.optional(s.string(200)),
-  /** When it was last read there. */
   seen: s.optional(s.int()),
-  /** The group's id there, and the series it belongs to. */
   gid: s.optional(s.string(80)),
   series: s.optional(s.string(80)),
 });
 export type EventSource = Infer<typeof EventSource>;
 
-/** One host of an event on the platform it was taken in from (V0.2's srcHosts); `own` marks the account that made it. */
 const SourceHost = s.object({
   id: s.string(80),
   name: s.string(200),
@@ -103,78 +70,52 @@ const SourceHost = s.object({
 });
 export type SourceHost = Infer<typeof SourceHost>;
 
-/** Someone the hosts put on the list themselves, and when. */
 const Guest = s.object({ who: s.string(512), at: s.int() });
 export type Guest = Infer<typeof Guest>;
 
 const EventBody = s.object({
   title: s.text(80),
-  /** Milliseconds since 1970. */
   start: s.int(),
   end: s.int(),
   place: s.string(120),
-  /** Optional online meeting link (https), independent from the physical place. */
   link: s.optional(s.string(500)),
-  /** Whether the event runs all day (times are hidden in display; start/end still cover the day in tz). */
   allDay: s.optional(s.boolean()),
-  /** Whether the Live room (现场) is enabled for this event; off by default unless a host enables it. */
   live: s.optional(s.boolean()),
-  /** Check-in mode: off (default), self (attendee scans venue QR), or host (host scans dynamic ticket QR). */
   checkin: s.optional(s.oneOf("off", "self", "host")),
-  /** Venue code embedded in the self check-in QR when `checkin` is `"self"`. */
   checkinCode: s.optional(s.string(64)),
-  /** Optional series identifier shared by recurring sessions created together. */
   series: s.optional(s.string(120)),
-  /** Optional city space key (`space/item`), when the event takes place in one of the city's managed spaces. */
   space: s.optional(s.string(200)),
   about: s.string(4000),
-  /** How many may come; none when anyone may. */
   cap: s.optional(s.int()),
   cancelled: s.optional(s.boolean()),
-  // What V0.2's events carried besides; all optional, so an event written without them reads as before.
-  /** The IANA zone the event's times are written in. */
   tz: s.optional(s.string(64)),
-  /** Who sees it: the city's calendar and the board (public), residents only (polis), or only those with the link. */
   scope: s.optional(s.oneOf("public", "polis", "link")),
-  /** Started, ended or cancelled by a host, or taken away (removed: shown nowhere). Cancelled also sets `cancelled`. */
   state: s.optional(s.oneOf("live", "ended", "cancelled", "removed")),
   agenda: s.optional(s.array(AgendaPart, 50)),
-  /** V0.2's cover: an archive item's id. pol writes coverFile instead; an event may carry either. */
   cover: s.optional(s.string(200)),
-  /** The cover picture itself, kept by the city's file service. */
   coverFile: s.optional(FileRefSchema),
-  /** The poster's colour and pattern (V0.2's TINTS and MOTIFS keys). */
   tint: s.optional(s.string(20)),
   motif: s.optional(s.string(20)),
-  /** Who records it, and who moderates it: DIDs, at most eight each. */
   crew: s.optional(s.array(s.string(512), 8)),
   mods: s.optional(s.array(s.string(512), 8)),
   guests: s.optional(s.array(Guest, 200)),
-  /** How many the hosts plan for: a hint, it turns no one away (cap does). */
   plan: s.optional(s.int()),
-  /** Sign-ups wait for a host to let them in; since `approveSince`, so those who came before stay in. */
   approve: s.optional(s.boolean()),
   approveSince: s.optional(s.int()),
   tags: s.optional(s.array(s.string(20), 3)),
-  /** The keepsake: a small picture as a data: URL, and its frame. */
   medal: s.optional(s.string(120_000)),
   frame: s.optional(s.oneOf("stamp", "badge")),
-  // What an event taken in from another platform carries (Social Layer: market/sola).
   src: s.optional(EventSource),
   srcHosts: s.optional(s.array(SourceHost, 8)),
-  /** The cover picture's address there (an https URL). */
   image: s.optional(s.string(2000)),
-  /** Who the state was last set after: FROM when it followed the platform it came from. */
   stateFrom: s.optional(s.string(40)),
 });
 export type EventBody = Infer<typeof EventBody>;
 
 const SeenBody = s.object({
   who: s.string(512),
-  /** The event's ref; a check-in written before co-hosts is known by its key alone. */
   event: s.optional(s.string(600)),
   how: s.optional(s.oneOf("scan", "manual")),
-  /** This host takes back the person's check-in. */
   undo: s.optional(s.boolean()),
 });
 export type SeenBody = Infer<typeof SeenBody>;
@@ -462,15 +403,10 @@ export function calendar(
     readonly trash?: readonly Item<TrashBody>[];
     readonly decisions?: readonly Item<DecisionBody>[];
     readonly selfCheckins?: readonly Item<SelfCheckinBody>[];
-    /** Keeps the events taken off every app, marked `binned` (策展 shows them, to put them back). */
     readonly keepBinned?: boolean;
-    /** Who continues which V0.2 identity: a sign-up by a stand-in is counted as the person's. */
     readonly links?: V02Links;
-    /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore): it needs no review again. */
     readonly listedBefore?: (event: Item<EventBody>) => boolean;
-    /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
     readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
-    /** Whether visitors' events go on the calendar without waiting for a review (default true). */
     readonly allowVisitors?: boolean;
   } = {},
 ): Happening[] {

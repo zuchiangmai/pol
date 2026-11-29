@@ -1,6 +1,3 @@
-// Multi-channel external adapters for `@pol/svc-echo` (open, global/Web3,
-// date-windowed web search, safe HTML OpenGraph, and AI verbatim quote verifier).
-
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";

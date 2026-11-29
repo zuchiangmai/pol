@@ -1,15 +1,4 @@
-/* pol: the LAN sync session (the health repo's docs/lan-sync.md §6, §9, §10), ported rule for rule from the desktop
-   app's health-api/src/sync.rs (health c21aa51): one exchange between this device and one peer over a reliable,
-   ordered channel. Sans-IO: the caller moves frames between `poll` and the peer's `onFrame`. No network, no clock
-   (`now` is an argument). What it reads and writes goes through a host (the database worker, the sealed scratch).
-
-   A session runs once: hello → inventories → wants → packs → done. The caller starts a new one when either side has
-   changed since. Calls are taken one at a time (each waits for the one before), since the host is asynchronous.
-
-   Framing: every frame is [kind, last, payload…], at most MAX_FRAME bytes. kind is `c` (a control message, JSON),
-   `i` (the inventory, text) or `p` (pack bytes). last is 1 on a message's final frame. A message's frames are never
-   interleaved with another's. */
-
+import { sha256 } from "@noble/hashes/sha2.js";
 import type { MergeReport } from "../db/merge.ts";
 import type { Cursor } from "../db/subset.ts";
 import {
@@ -27,22 +16,14 @@ import {
   wire,
 } from "../db/sync.ts";
 import type { Job, PackCheck } from "../db/sync-pack.ts";
-
-export type { Job, PackCheck };
-
-import { sha256 } from "@noble/hashes/sha2.js";
 import { MAX_TIME_MS } from "../db/write.ts";
 
-export const PROTO = 1;
-export const MAX_FRAME = 16 * 1024;
-/** Devices remembered in the sync state; the least recently seen go first */
-export const MAX_PEERS = 64;
-/** The largest pack a side takes when its hello doesn't say (the web's) */
-export const WEB_MAX_PACK = 256 * 1024 * 1024;
-/** A peer's refusal for clock skew is retried after this long (§6.4) */
-export const SKEW_RETRY_MS = 3_600_000;
-/** Every other negative cache entry is retried after a day */
-export const SKIP_RETRY_MS = 86_400_000;
+const PROTO = 1;
+const MAX_FRAME = 16 * 1024;
+const MAX_PEERS = 64;
+const WEB_MAX_PACK = 256 * 1024 * 1024;
+const SKEW_RETRY_MS = 3_600_000;
+const SKIP_RETRY_MS = 86_400_000;
 const MIB = 1024 * 1024;
 
 /** Bounds on what a peer may send, and how large a batch is (§6.5, §12) */
@@ -59,12 +40,12 @@ export interface Limits {
 /** The web's: packs are held in memory, so at most 256 MiB; no files kept */
 export const WEB_LIMITS: Limits = { control: 32 * MIB, inventory: 64 * MIB, pack: WEB_MAX_PACK, batchRows: 50_000, files: false };
 
-export interface Part {
+interface Part {
   uid: string;
   next?: Cursor;
 }
 
-export type Msg =
+type Msg =
   | { t: "hello"; proto: number; device: string; name: string; digest: string; lacks: number; max_pack: number; files: boolean }
   | {
       t: "want";
@@ -87,21 +68,17 @@ export type Status =
   | { state: "starting" }
   | { state: "asking"; question: Question }
   | { state: "syncing"; received: number; wanted: number }
-  /** Both sides hold the same data */
   | { state: "up_to_date" }
-  /** Finished, but some things the merge refused differ (`skipped`: negative cache entries for this peer) */
   | { state: "partly"; skipped: number }
-  /** Ended early; `code` says why (here or at the peer) */
   | { state: "ended"; code: string };
 
-export interface Report {
+interface Report {
   packs: number;
   imports: number;
   erased: number;
   settings: boolean;
   whoop_disconnected: boolean;
   blobs: number;
-  /** Packs too large for the peer, left out */
   oversize: number;
 }
 
@@ -126,7 +103,7 @@ export interface SessionHost {
   takePack(bytes: Uint8Array, password: string, check: PackCheck, now: number): Promise<{ merge: MergeReport; restoredBlobs: number }>;
 }
 
-export class SyncError extends Error {
+class SyncError extends Error {
   code: string;
   constructor(code: string, msg = code) {
     super(msg);
@@ -177,7 +154,6 @@ const rowsOf = (fp: string | null | undefined): number => {
 };
 const digestOf = (inv: Inventory): string => hex(sha256(utf8.encode(inventoryText(inv))));
 
-/** What a negative cache key compares, with the per-inventory parts computed once */
 class Keys {
   readonly erased: number;
   readonly theirDigest: string;
@@ -185,14 +161,11 @@ class Keys {
     this.erased = [...mine.imports.values()].filter((l) => l.status === "erased").length;
     this.theirDigest = digestOf(theirs);
   }
-  /** This side's and the peer's line(s) for a cache key */
   current(mine: Inventory, theirs: Inventory, what: string): [string, string] | null {
     if (what.startsWith("i ")) {
       const uid = what.slice(2);
-      /* what an import owns here also depends on the others: any erase here makes the entry stale */
       return [`${importText(mine, uid)} e${this.erased}`, importText(theirs, uid)];
     }
-    /* a file the peer didn't send: kept out until the peer's data changes */
     if (what.startsWith("b ")) return ["", this.theirDigest];
     const pick = (i: Inventory) =>
       what === "c" ? hashLines(i.corrections) : what === "s" ? hashLines(i.settings) : what === "a" ? hashLines(i.aliases) : null;
@@ -201,8 +174,6 @@ class Keys {
     return l === null || r === null ? null : [l, r];
   }
 }
-
-// ---- reading control messages (untrusted), as the desktop's serde does ------------------------------------------
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const u64 = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -214,12 +185,11 @@ const bool = (v: unknown, d: boolean): boolean => {
   return v;
 };
 function cursor(v: unknown): Cursor {
-  /* Cursor takes unknown fields (no deny_unknown_fields on the desktop) */
   if (!isObj(v) || typeof v.code !== "string" || !Number.isSafeInteger(v.start_ms)) throw new Error();
   return { code: v.code, start_ms: v.start_ms as number };
 }
 
-export function readMsg(bytes: Uint8Array): Msg {
+function readMsg(bytes: Uint8Array): Msg {
   try {
     const v = JSON.parse(utf8d.decode(bytes)) as unknown;
     if (!isObj(v) || typeof v.t !== "string") throw new Error();
@@ -289,7 +259,6 @@ export function readMsg(bytes: Uint8Array): Msg {
   }
 }
 
-/** The sync state's entry for a peer, made when it is new */
 function peerOf(s: SyncState, id: string): SyncState["peers"][string] {
   let e = s.peers[id];
   if (!e) {
@@ -299,8 +268,6 @@ function peerOf(s: SyncState, id: string): SyncState["peers"][string] {
   return e;
 }
 
-// ---- the session ------------------------------------------------------------------------------------------------
-
 export class Session {
   private host: SessionHost;
   private name: string;
@@ -308,7 +275,6 @@ export class Session {
   private limits: Limits;
   private st: Status = { state: "starting" };
   private out: Uint8Array[] = [];
-  /** Control messages sent while a pack streams: they follow it, never split it */
   private held: Uint8Array[] = [];
   private mine: Inventory | null = null;
   private helloSent = false;
@@ -387,7 +353,6 @@ export class Session {
     return this.finished && !this.out.length && !this.held.length;
   }
 
-  /** One call at a time: each waits for the one before (the host is asynchronous) */
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.queue.then(fn);
     this.queue = run.catch(() => {});
@@ -396,7 +361,6 @@ export class Session {
 
   private end(code: string): void {
     if (!this.finished) {
-      /* a pack being streamed is abandoned: the bye goes right after the frames already out */
       if (this.sending) {
         this.sending = null;
         this.out = this.out.filter((f) => f[0] !== P);
@@ -454,7 +418,6 @@ export class Session {
         this.st = { state: "syncing", received: 0, wanted: w.imports.length };
         await this.sendWant(w);
       } else {
-        /* tombstones can't be declined one by one: "Not now" pauses sync here (§10) */
         await this.updateState((s) => {
           s.paused = true;
         });
@@ -476,7 +439,6 @@ export class Session {
       const f = this.out.shift();
       if (f) return f;
       if (this.finished) return null;
-      /* a pack left out (too large) queues nothing: go on until something is queued or nothing is left to do */
       while (!this.out.length && !this.finished) {
         const idle = !this.sending && !this.jobs.length && !this.settingsOut && (this.servedSent || !this.serving);
         if (idle) break;
@@ -525,10 +487,8 @@ export class Session {
     }
   }
 
-  /** Builds one pack for the peer and queues it */
   private async build(now: number, job0: Job): Promise<void> {
     let job = job0;
-    /* a split import erased (or otherwise changed) since it was queued goes as it is now, whole: a tombstone */
     if (job.kind === "part" && (await this.host.importStatus(job.uid)) !== "done")
       job = { kind: "subset", uids: [job.uid], corrections: false, blobs: [] };
     const made = await this.host.makePack(job, this.limits.batchRows, now);
@@ -541,8 +501,6 @@ export class Session {
     } else imports = job.uids.length;
     const bytes = made.bytes.length;
     if (bytes > Math.min(this.peerMaxPack, this.limits.pack)) {
-      /* too large for the peer: halve the batch, or split the files, or drop the file, or leave it out (the peer's
-         negative cache then keeps it from being asked again). Never ends the session */
       if (job.kind === "subset") {
         const { uids, corrections, blobs } = job;
         if (uids.length > 1) {
@@ -560,7 +518,6 @@ export class Session {
           );
         } else if (blobs.length && uids.length) this.jobs.unshift({ kind: "subset", uids, corrections, blobs: [] });
       } else {
-        /* the rest of a split import is dropped with this part */
         this.jobs = this.jobs.filter((j) => j.kind !== "part");
       }
       this.report.oversize++;
@@ -616,7 +573,6 @@ export class Session {
       return this.onInventory(now, inv);
     }
     const m = readMsg(buf);
-    /* only a bye may cut a pack short */
     if (this.incoming && m.t !== "bye") throw bad("sync_frame", "a message inside a pack");
     return this.onMsg(now, m);
   }
@@ -627,8 +583,6 @@ export class Session {
         if (m.proto !== PROTO) throw bad("sync_proto", "the other device speaks another sync version");
         const okId = /^[0-9a-f]{32}$/.test(m.device);
         if (okId && this.peerHello && this.peerId === m.device) {
-          /* the peer started over (its session ended, e.g. a stall on its side): this one ends without a bye, and
-             the caller starts a new one with this hello (lan-sync §6.3) */
           this.st = { state: "ended", code: "restart" };
           this.finished = true;
           this.dropFiles();
@@ -646,7 +600,6 @@ export class Session {
         });
         this.peerId = device;
         this.peerHello = { digest: m.digest, lacks: m.lacks };
-        /* a pack must hold an import's rows: under 1 MiB is no limit to honour */
         this.peerMaxPack = Math.min(Math.max(m.max_pack, MIB), Math.max(this.limits.pack, MIB));
         this.peerFiles = m.files;
         if (this.helloSent) await this.afterHellos(now);
@@ -697,7 +650,6 @@ export class Session {
     }
   }
 
-  /** Missing files count only when both sides keep files (§6.4): a fileless peer can't send or keep one */
   private filesSettled(mine: number, theirs: number): boolean {
     return !(this.limits.files && this.peerFiles) || (mine === 0 && theirs === 0);
   }
@@ -711,7 +663,6 @@ export class Session {
       this.finished = true;
       const peer = this.peerId as string;
       await this.updateState((s) => {
-        /* equal: nothing differs, so nothing cached for this peer still means anything (files aside) */
         s.skip = s.skip.filter((k) => k.peer !== peer || k.what.startsWith("b "));
         const e = peerOf(s, peer);
         e.last_synced = now;
@@ -719,7 +670,6 @@ export class Session {
       });
       return;
     }
-    /* a side that keeps no files lists none it lacks */
     frames(I, utf8.encode(this.limits.files ? wire(mine) : inventoryText(mine)), this.out);
     this.sentInventory = true;
     if (this.peerInv) await this.plan(now);
@@ -731,13 +681,11 @@ export class Session {
     if (this.sentInventory) await this.plan(now);
   }
 
-  /** Works out what to ask the peer for, minus the negative cache, and asks first if it would erase a lot here */
   private async plan(now: number): Promise<void> {
     const peer = this.peerId as string;
     const mine = this.mine as Inventory;
     const theirs = this.peerInv as Inventory;
     const st = await this.host.loadState();
-    /* entries that no longer match either side, or have expired (any peer's), go */
     const keys = new Keys(mine, theirs);
     st.skip = st.skip.filter((k) => {
       if (k.until !== undefined && k.until <= now) return false;
@@ -745,9 +693,7 @@ export class Session {
       const c = keys.current(mine, theirs, k.what);
       return !!c && c[0] === k.local && c[1] === k.remote;
     });
-    /* cursors of imports no longer done here belong to nothing */
     for (const uid of Object.keys(st.resume)) if (mine.imports.get(uid)?.status !== "done") delete st.resume[uid];
-    /* devices not seen for long are forgotten, with their entries */
     while (Object.keys(st.peers).length > MAX_PEERS) {
       let old = "";
       let seen = Number.POSITIVE_INFINITY;
@@ -767,7 +713,6 @@ export class Session {
     w.blobs = w.blobs.filter((b) => !skipped.has(`b ${b}`));
     if (!(this.limits.files && this.peerFiles)) w.blobs = [];
     await this.host.saveState(st);
-    /* a large erase asks first (§10): tombstones of imports that hold rows here */
     let total = 0;
     for (const l of mine.imports.values()) if (l.status === "done") total += rowsOf(l.fp);
     let n = 0;
@@ -811,8 +756,6 @@ export class Session {
     this.myWant = w;
   }
 
-  /** Queues the packs for what the peer wants (§6.3): tombstones with the tables first, then imports in uid order in
-      batches of about batchRows rows, a larger import alone in parts, then the files, then the settings */
   private async serve(m: Extract<Msg, { t: "want" }>): Promise<void> {
     if (this.serving) throw bad("sync_order", "a second want");
     const mine = this.mine as Inventory;
@@ -821,7 +764,6 @@ export class Session {
     const tombs: string[] = [];
     const live: Array<[string, number]> = [];
     for (const uid of wanted) {
-      /* only what is settled here now: a running import is never sent */
       const now = await this.host.importStatus(uid);
       if (now === "erased") tombs.push(uid);
       else if (now === "done") live.push([uid, rowsOf(mine.imports.get(uid)?.fp)]);
@@ -829,7 +771,6 @@ export class Session {
     }
     if (tombs.length || m.corrections || m.settings || m.aliases)
       this.jobs.push({ kind: "subset", uids: tombs, corrections: m.corrections, blobs: [] });
-    /* an import's file travels in the same pack as the import (those present here), when both sides keep files */
     const filesOk = this.limits.files && this.peerFiles;
     const file = (uid: string): string[] => {
       const b = mine.imports.get(uid)?.blob;
@@ -840,7 +781,6 @@ export class Session {
     let rows = 0;
     for (const [uid, n] of live) {
       if (n > this.limits.batchRows) {
-        /* a split import's file goes with the files at the end */
         this.jobs.push({ kind: "part", uid, after: m.after[uid] ?? null });
         continue;
       }
@@ -891,7 +831,6 @@ export class Session {
     this.report.blobs += got.restoredBlobs;
     this.refusedImports += got.merge.refusedImports;
     this.refusedCorrections += got.merge.refusedCorrections;
-    /* merged first, then the cursor (a crash in between resends a part, never skips one) */
     const part = inc.part;
     if (part) {
       await this.updateState((s) => {
@@ -905,8 +844,6 @@ export class Session {
       this.st = { state: "syncing", received: Math.min(this.receivedImports, this.st.wanted), wanted: this.st.wanted };
   }
 
-  /** Everything asked for has arrived: what still differs and the merge left as it was goes into the negative cache
-      (§6.4), then `done`. A real conflict is thus cached one round later, never a converging one */
   private async finishReceiving(now: number): Promise<void> {
     const peer = this.peerId as string;
     const w = this.myWant as Want;
@@ -924,19 +861,16 @@ export class Session {
     for (const uid of w.imports) {
       if (this.splitOpen.has(uid)) continue;
       if (!stillImports.has(uid) || cur.imports.get(uid)?.status !== "done") {
-        /* equal now, or no longer a done import here: no part of it is pending */
         clear.push(uid);
         continue;
       }
       if (this.resumed.has(uid)) {
-        /* a transfer resumed from a cursor that still differs: once more from the start, not cached */
         clear.push(uid);
         continue;
       }
       const what = `i ${uid}`;
       const [local, remote] = kn.current(cur, theirs, what) as [string, string];
       if ((kb.current(before, theirs, what) as [string, string])[0] !== local) continue;
-      /* absent here after the merge: refused (a uid from the future, perhaps), so retried later */
       const refused = !cur.imports.has(uid) && this.refusedImports > 0;
       add.push({ peer, what, local, remote, until: until(refused) });
     }
@@ -974,7 +908,6 @@ export class Session {
   private async maybeFinish(now: number): Promise<void> {
     if (this.doneSent === null || !this.peerDone || !this.servedSent) return;
     const peer = this.peerId as string;
-    /* the peer's done came after it merged what this side sent; this side's digest is from after its own merge */
     const same = this.doneSent === this.peerDone.digest;
     const equal = same && this.filesSettled(this.myLacksAfter, this.peerDone.lacks);
     const skipped = await this.updateState((s) => {

@@ -1,9 +1,3 @@
-// The one set of made-up data 在地传输's screens are drawn with: each
-// screen's HTML is kept in this folder. Two people are nearby (the city knows
-// 鲍勃 by name; Cat only by her card), and three things came in before, one
-// from someone the page has no name for at all. Times are UTC; the tests run
-// with the source words (zh-Hans).
-
 export const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 export const BOB = "did:zu:q4cm5j2xk7hvn3oaz6t2wbob";
 export const CAT = "did:zu:q4cm5j2xk7hvn3oaz6t2wcat";

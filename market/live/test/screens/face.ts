@@ -1,8 +1,3 @@
-// What 现场's page and boxes are handed in their tests, over the made-up data
-// of data.ts: the model's source as it would hold that data (each room made by
-// the model's own roomFrom), the time, the standard kit in 测试城, and the
-// plugin's face with made-up actions that say what they were asked.
-
 import { cell } from "@pol/app-kit";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { liveStore } from "../../src/client/store.ts";
@@ -10,7 +5,6 @@ import { roomFrom } from "../../src/live.ts";
 import type { Live, LiveEvent, Room } from "../../src/model.ts";
 import * as data from "./data.ts";
 
-/** How long after its end a room is still summarised (the model's summary.ts). */
 const AFTER_END = 2 * 3_600_000;
 
 /** What 现场's model holds for `shape`. */

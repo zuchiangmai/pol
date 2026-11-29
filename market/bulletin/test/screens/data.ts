@@ -1,7 +1,3 @@
-// The one set of made-up data 布告栏's screens are drawn with: each
-// screen's HTML is kept in this folder. Times are UTC; the tests that draw these run with
-// TZ=UTC and the source words (zh-Hans).
-
 export const CITY = { id: "did:zu:city", name: "测试城" } as const;
 
 /** The viewer's day. */

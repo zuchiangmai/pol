@@ -1,7 +1,3 @@
-/* WHOOP（需求 5.3）：「更多」里的一行（显示状态；点开一张纸：没连接是分步的连接说明，连上了是同步、断开），和 Whoop 授权完跳回来的 /health/whoop。
-   用户自备 Whoop 开发者应用：自己在 WHOOP 开发者后台（developer-dashboard.whoop.com，新窗口打开）建应用、登记回调地址，把 Client ID / Secret 填在这里。
-   逻辑在 lib/health/whoop/sync.ts；这里只管界面文字。说明照实写：数据和授权经中转服务器，中转不存。 */
-
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -13,10 +9,9 @@ import type { SyncResult, WhoopCode, WhoopStatus } from "./lib/health/whoop/sync
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
-/** 用户在这里建自己的 Whoop 开发者应用（2026-11-17 用户实际用的地址） */
-export const WHOOP_DASHBOARD = "https://developer-dashboard.whoop.com/";
+const WHOOP_DASHBOARD = "https://developer-dashboard.whoop.com/";
 
-export const whoopFail = (code: WhoopCode): string => {
+const whoopFail = (code: WhoopCode): string => {
   switch (code) {
     case "network":
       return t("无法连接，请稍后再试");
@@ -45,7 +40,7 @@ export const abandonedText = (q: URLSearchParams): { bad: boolean; text: string 
       ? { bad: true, text: whoopFail("state") }
       : null;
 
-export const syncedText = (r: SyncResult): { bad: boolean; text: string } | null =>
+const syncedText = (r: SyncResult): { bad: boolean; text: string } | null =>
   !r.ok
     ? { bad: true, text: whoopFail(r.code) }
     : "skipped" in r
@@ -72,7 +67,6 @@ export function WhoopRow({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const live = useRef(true);
-  /* 连着重读几次时只认最后一次的结果：早发的晚回来不能盖掉新的 */
   const seq = useRef(0);
   const reload = useCallback(() => {
     const n = ++seq.current;
@@ -90,8 +84,6 @@ export function WhoopRow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: stamp 一变就重读
   useEffect(() => reload(), [reload, stamp]);
 
-  /* 连接不设 busy：从 Whoop 页按返回时浏览器可能原样恢复这一页（bfcache），按钮不能一直是灰的 */
-  /* 连按两下只算一次：第二次 begin 会换掉 state，第一次跳回来就对不上了。从 Whoop 页按返回、浏览器原样恢复这一页时（pageshow），再放开 */
   const leaving = useRef(false);
   useEffect(
     () =>
@@ -140,7 +132,6 @@ export function WhoopRow({
     deps.shell.toast((await deps.copy(deps.whoopRedirect).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
 
   const on = status?.state === "connected";
-  /* 连着的写上次同步的时间：一眼看得出同步到了哪天 */
   const value = !status
     ? null
     : on
@@ -195,7 +186,6 @@ export function WhoopRow({
           <>
             {status.state === "reauth" ? <p className="h-warn">{t("WHOOP 授权已失效，请重新连接")}</p> : null}
             <p className="h-help">{t("使用你自己的 WHOOP 开发者应用连接，只需设置一次")}</p>
-            {/* 授权跳回来要等库开好才换得成 token：库没开时先别去 */}
             {dbReady ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
             <ol className="h-steps">
               <li>
@@ -228,7 +218,6 @@ export function WhoopRow({
             </ol>
           </>
         ) : null}
-        {/* 出错的话交给纸的 error：念出来，排在按钮正上方 */}
         {msg && !msg.bad ? (
           <p className="h-ok" role="status">
             {msg.text}
@@ -254,7 +243,6 @@ export function WhoopReturn({
 }: {
   deps: Deps;
   ready: boolean;
-  /** here：还在这一页（没按返回走开）。走开了只报结果，不再把人拉回「更多」 */
   done: (msg: { bad: boolean; text: string } | null, here: boolean) => void;
   back: () => void;
 }) {
@@ -281,7 +269,6 @@ export function WhoopReturn({
       }
     })();
   }, [ready, deps, done]);
-  /* 库还没开好就按返回：这次带回来的授权用不上了，说一声没连上，不能悄悄丢掉（查询串这时才取走，免得别处再用） */
   const leave = () => {
     if (!ran.current) {
       ran.current = true;

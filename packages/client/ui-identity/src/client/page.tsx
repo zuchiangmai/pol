@@ -57,13 +57,11 @@ export const needsCity = (label: string, down: boolean, words: Words): string =>
 /** The city's name as the pages say it: 本城 while it has none. */
 export const cityName = (name: string, words: Words): string => name || words["pol-shell"]("本城");
 
-export interface IdentityPageProps {
+interface IdentityPageProps {
   readonly title: string;
-  /** The standard kit's way to draw a component factory (dsh), for the city's bar and line. */
   readonly renderFactorySlot: MainProps<object>["renderFactorySlot"];
   readonly usePanelInfo: SourceHook<PanelInfo>;
   readonly back: () => void;
-  /** Optional in-page step-back override for multi-step screens within the same address. */
   readonly onStepBack?: (() => void) | undefined;
   readonly children?: ReactNode;
 }

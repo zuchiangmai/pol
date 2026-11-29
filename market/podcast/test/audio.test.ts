@@ -1,7 +1,3 @@
-// Sound on the page: WAV reading with recorder markers, track alignment,
-// BS.1770 loudness and true peak, mastering, WAV and ID3 chapter writing, and
-// rendering a draft's clips into the finished episode.
-
 import { expect, test } from "vitest";
 import { alignOffsetMs, encodeWav, id3Tag, integratedLufs, master, parseWavBytes, truePeakDb } from "../src/client/audio.ts";
 import { RATE, renderEpisode } from "../src/client/render.ts";
@@ -16,7 +12,6 @@ function tone(rate: number, ms: number, hz: number, amp: number, from = 0, to = 
   return out;
 }
 
-/** Adds a `cue ` chunk and a `LIST/adtl/labl` label to a WAV file, as a recorder does. */
 function withCue(wav: Uint8Array, sample: number, label: string): Uint8Array {
   const cue = new Uint8Array(8 + 4 + 24);
   const cv = new DataView(cue.buffer);
@@ -61,7 +56,6 @@ test("finds how far one track starts after another", () => {
 });
 
 test("measures loudness as BS.1770 does, and masters to the target under the ceiling", () => {
-  // A full-scale 997 Hz sine on one channel reads -3.01 LUFS.
   expect(integratedLufs(tone(48_000, 5000, 997, 1), 48_000)).toBeCloseTo(-3.01, 1);
   expect(integratedLufs(new Float32Array(48_000), 48_000)).toBe(-70);
   const quiet = tone(RATE, 6000, 220, 0.05);
@@ -85,7 +79,6 @@ test("writes the chapters as an ID3 CTOC and one CHAP each", () => {
   expect(text.startsWith("ID3")).toBe(true);
   expect(text.indexOf("CTOC")).toBeGreaterThan(0);
   expect(text.split("CHAP")).toHaveLength(3);
-  // The first CHAP frame: 10 bytes of frame header, then "chp0\0", then start and end in ms.
   const first = text.indexOf("CHAP");
   const view = new DataView(tag.buffer, first + 10 + 5, 8);
   expect([view.getUint32(0, false), view.getUint32(4, false)]).toEqual([0, 60_000]);
@@ -97,7 +90,6 @@ test("writes the title and the front cover before the chapters, and nothing when
   const text = new TextDecoder("latin1").decode(tag);
   expect(text.indexOf("TIT2")).toBe(10);
   const apic = text.indexOf("APIC");
-  // APIC: header, encoding 0, the MIME type and its end, picture type 3 (front cover), an empty description, the bytes.
   expect(text.slice(apic + 11, apic + 21)).toBe("image/jpeg");
   expect(tag[apic + 22]).toBe(3);
   expect([...tag.subarray(apic + 24)]).toEqual([...cover]);
@@ -148,7 +140,6 @@ test("renders the clips once each, at the target loudness, with chapters in epis
   const draft = draftOf({
     assets: [asset("host", "voice"), asset("guest", "voice"), asset("jingle", "music")],
     sessions: [{ id: "s1", at: 0, durationMs: 10_000 }],
-    // Session 0–3 s, then 6–10 s: 3 s were cut.
     clips: [
       { id: "c1", session: "s1", fromMs: 0, toMs: 3000 },
       { id: "c2", session: "s1", fromMs: 6000, toMs: 10_000 },

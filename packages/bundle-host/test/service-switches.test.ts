@@ -1,10 +1,3 @@
-// The city's services switched by its coordinators (zumind 0182) through the loader: the dev profile with `social`
-// and `link` offered (social off by default, link on) over a temporary records root. A coordinator turns social on
-// over HTTP and `x` answers at once, without a restart; a resident is refused; the city signs the choice; turning
-// it off takes the service away; a restart over the same data keeps the choice; a row the operator did not offer is
-// not switched; a post that came due while social was off is marked failed when it comes back, not sent late. And an
-// offer naming a row the host does not have fails the row as it loads.
-
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -96,7 +89,6 @@ afterEach(async () => {
 const chain = () => host?.ctx.get("cities")?.chain(city).chain ?? [];
 const has = (service: string): boolean => host?.ctx.get("svc")?.services.get(city, service) !== undefined;
 
-/** Joins the city: signs a city/role after the chain's latest and hands it to the host, as a device does. */
 async function join_(who: Person): Promise<void> {
   const body: ValueMap = { who: who.did, kind: "resident", ok: true };
   const latest = chain().at(-1)?.cid;
@@ -113,20 +105,17 @@ async function join_(who: Person): Promise<void> {
   expect(stat[recordCid(header).toString()]).toBe("ok");
 }
 
-/** A call through the host's service table over HTTP, signed by `who` for exactly this URL. */
 async function call(who: Person, service: string, name: string, input: ValueMap): Promise<ValueMap> {
   const url = `${origin}/.well-known/zu-svc/${service}/${name}?to=${encodeURIComponent(city)}`;
   return callService(origin, service, name, input, { to: city, authorization: await authorize(who.did, url, who.signer) });
 }
 
-/** The services zu-svc lists for `who`. */
 async function listed(who: Person): Promise<string[]> {
   const url = `${origin}/.well-known/zu-svc?to=${encodeURIComponent(city)}`;
   const got = await listServices(origin, { to: city, authorization: await authorize(who.did, url, who.signer) });
   return Object.keys(got.svcs).sort();
 }
 
-/** The city's pol/svc records as the host holds them, with their signer. */
 async function choices(): Promise<{ by: string; key: string; body: ValueMap | undefined }[]> {
   const res = await fetch(`${origin}/.well-known/zu-recs?by=${encodeURIComponent(city)}&type=pol/svc&all`);
   const { recs, blocks = {} } = decode(new Uint8Array(await res.arrayBuffer())) as { recs: Header[]; blocks?: Record<string, ValueMap> };
@@ -144,10 +133,8 @@ test("a coordinator switches social on and off over HTTP: no restart, city-signe
   await join_(bob);
   await vi.waitFor(() => expect(state()?.residents.has(bob.did)).toBe(true));
 
-  // Offered and off by default: the platforms are not there.
   expect(has("x")).toBe(false);
   await expect(call(bob, "x", "state", {})).rejects.toMatchObject({ err: "none" });
-  // The switch is for coordinators: listed to them only, and refused to a resident in the call that acts.
   expect(await listed(ada)).toContain("switch");
   expect(await listed(bob)).not.toContain("switch");
   await expect(call(bob, "switch", "list", {})).rejects.toMatchObject({ err: "deny", status: 403 });
@@ -161,20 +148,16 @@ test("a coordinator switches social on and off over HTTP: no restart, city-signe
     ],
   });
 
-  // On, with no restart: the same host answers for x at once.
   const on = await call(ada, "switch", "set", { id: "social", on: true });
   expect(on.rows).toEqual([expect.objectContaining({ id: "social", on: true, by: ada.did }), { id: "link", on: true }]);
   expect(has("x")).toBe(true);
   expect(await call(bob, "x", "state", {})).toMatchObject({ authKind: "password" });
-  // The choice is a record the city signed, readable by anyone, and it carries no secret.
   const signed = await choices();
   expect(signed).toEqual([{ by: city, key: "social", body: { on: true, by: ada.did } }]);
 
-  // A row the operator did not offer is not the city's to switch.
   await expect(call(ada, "switch", "set", { id: "geo", on: true })).rejects.toMatchObject({ err: "fixed", status: 400 });
   expect(has("geo")).toBe(false);
 
-  // Off takes the service away, and keeps what it holds: a post that comes due meanwhile waits on disk.
   await call(ada, "switch", "set", { id: "social", on: false });
   expect(has("x")).toBe(false);
   await expect(call(bob, "x", "state", {})).rejects.toMatchObject({ err: "none" });
@@ -184,7 +167,6 @@ test("a coordinator switches social on and off over HTTP: no restart, city-signe
   queue.upsert({ ...job, id: "missed", runAt: now - 10 * 60_000 });
   queue.upsert({ ...job, id: "later", runAt: now + 3_600_000 });
 
-  // On again: the post that came due while it was off is marked failed with the reason, not sent late; the later one waits.
   await call(ada, "switch", "set", { id: "social", on: true });
   expect(has("x")).toBe(true);
   const { jobs } = (await call(bob, "x", "queue", {})) as { jobs: { id: string; status: string; error?: string }[] };
@@ -193,14 +175,12 @@ test("a coordinator switches social on and off over HTTP: no restart, city-signe
     ["later", "queued", undefined],
   ]);
 
-  // A restart over the same data root: the layer still says off, the city's latest choice says on.
   await host?.dispose();
   await start([ada.did]);
   expect(has("x")).toBe(true);
   expect(await call(ada, "switch", "list", {})).toEqual({
     rows: [expect.objectContaining({ id: "social", on: true, by: ada.did }), { id: "link", on: true }],
   });
-  // Off, and off again after another restart; the link row, never chosen, stays as offered.
   await call(ada, "switch", "set", { id: "social", on: false });
   await host?.dispose();
   await start([ada.did]);
@@ -209,7 +189,6 @@ test("a coordinator switches social on and off over HTTP: no restart, city-signe
   expect(await call(ada, "switch", "list", {})).toEqual({
     rows: [expect.objectContaining({ id: "social", on: false, by: ada.did }), { id: "link", on: true }],
   });
-  // Every choice stays in the city's records, each signed by the city.
   expect((await choices()).every((r) => r.by === city && r.key === "social")).toBe(true);
 });
 
@@ -218,7 +197,6 @@ test("an offer naming a row the host does not have fails the switch row as it lo
   await start([], [{ op: "config", id: "switch", config: { offer: { social: true, telegraph: true } } }]);
   const failures = await audit(host?.loader as App["loader"], []);
   expect(failures).toEqual([expect.objectContaining({ id: "switch", reason: expect.stringContaining("telegraph, which is no row") })]);
-  // Nothing was switched: social stays as the layer has it.
   expect(has("x")).toBe(false);
 });
 
@@ -252,15 +230,12 @@ test("shot offered with no browser on the machine: turning it on answers unready
     message: expect.stringContaining(`the browser ${browser} is missing or not executable`),
   });
   expect(Date.now() - t0).toBeLessThan(5_000);
-  // Not half on: the row is off in the tree, no service, nothing failing, and no choice the machine cannot follow.
   expect(host?.loader.resolve("shot").options.disabled).toBe(true);
   expect(has("shot")).toBe(false);
   expect(await audit(host?.loader as App["loader"], [])).toEqual([]);
   expect(await call(ada, "switch", "list", {})).toEqual({ rows: [{ id: "shot", on: false }] });
   expect(await choices()).toEqual([]);
 
-  // The operator installs a browser at that path (here a stand-in that prints about:blank as the start check asks):
-  // the same call turns it on, and the city signs the choice.
   writeFileSync(browser, '#!/bin/sh\necho "<html><head></head><body></body></html>"\n');
   chmodSync(browser, 0o755);
   const on = await call(ada, "switch", "set", { id: "shot", on: true });
@@ -268,8 +243,6 @@ test("shot offered with no browser on the machine: turning it on answers unready
   expect(has("shot")).toBe(true);
   expect((await choices()).map((c) => c.body)).toEqual([{ on: true, by: ada.did }]);
 
-  // The browser goes again; a restart over the same data follows the signed choice, finds the row will not start,
-  // and leaves it off rather than on and missing.
   rmSync(browser);
   await host?.dispose();
   await start([ada.did], offer);

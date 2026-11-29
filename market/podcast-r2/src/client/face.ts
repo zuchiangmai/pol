@@ -1,6 +1,3 @@
-// Face adapter for `@pol-market/podcast-r2`: builds the `R2Face` passed into
-// the `podcast.host` slot over `model.podcast-r2`.
-
 import { cell } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import { utf8 } from "@pol/zu";

@@ -1,6 +1,3 @@
-// The key a person seals their own private records with (zumind 0163) and the
-// Identity shape given to the device's keys service. Pure WebCrypto over @pol/zu.
-
 import { base32Encode, concat, type Signer, secretKeySigner, utf8 } from "@pol/zu";
 
 export interface SelfKey {
@@ -13,11 +10,9 @@ export interface SelfKey {
 }
 
 const SALT = utf8("pol/self/v1");
-/** A sealed body grows in steps of this many bytes. */
 const STEP = 1024;
 const NONCE = 12;
 const TAG = 16;
-/** The padded bytes start with how many of them are the sealed ones. */
 const COUNT = 4;
 
 const subtle = (): SubtleCrypto => globalThis.crypto.subtle;
@@ -39,7 +34,6 @@ async function derive(secretKey: Uint8Array): Promise<Derived> {
 /** The self key of the person whose Zu signing key has these 32 secret bytes. */
 export function selfKey(secretKey: Uint8Array): SelfKey {
   const secret = secretKey.slice();
-  // Derived when first used: a device that seals nothing derives nothing.
   let derived: Promise<Derived> | undefined;
   const keys = (): Promise<Derived> => {
     derived ??= derive(secret);
@@ -68,7 +62,7 @@ export function selfKey(secretKey: Uint8Array): SelfKey {
           ),
         );
       } catch {
-        return undefined; // another key sealed it, or it is not what was sealed, or it was kept somewhere else
+        return undefined;
       }
       const count = new DataView(padded.buffer).getUint32(0);
       return count <= padded.length - COUNT ? padded.slice(COUNT, COUNT + count) : undefined;

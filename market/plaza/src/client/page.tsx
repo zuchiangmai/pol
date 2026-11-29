@@ -1,14 +1,3 @@
-// 广场's page: the city's configurable showcase.
-//
-// - Visitors see a calm, factual overview of what the city has done: canonical
-//   city name (`ZuChiangMai`), optional metrics, top 3-frame Bento for major
-//   events, 4-column Events grid sorted by active topic/organizer/personal
-//   rules with optional topic filter pills, Resident personal sites, and
-//   deduplicated Upcoming sessions.
-// - Coordinators & curators (`mine === true`) get direct hover quick-controls
-//   (`置顶` / `撤下`), cover selection inside the Lightbox, and the `/plaza/pick`
-//   drawer to configure top order, topic/personal rules, and event visibility.
-
 import type { MainProps, Source } from "@pol/ui";
 import { Avatar } from "@pol/ui-kit/avatar";
 import { Button } from "@pol/ui-kit/button";
@@ -168,7 +157,6 @@ export function PlazaPage({
   const coming = usePlaza((p) => p.coming);
   const events = usePlaza((p) => p.events);
   const residents = usePlaza((p) => p.residents);
-  // A closed city (zumind 0184) can be viewed and not changed: its curators get no 配置广场, no 置顶, 撤下 or cover choice.
   const closed = useCity((c) => c.closed !== undefined);
   const curator = usePlaza((p) => p.mine);
   const mine = curator && !closed;
@@ -759,7 +747,6 @@ function Lightbox({
   readonly ev: ShowcaseEvent;
   readonly index: number;
   readonly mine: boolean;
-  /** A curator's, in a closed city: where the cover choice stood, the reason it is not there. */
   readonly closed: boolean;
   readonly setCover?: PlazaFace["setCover"];
   readonly onStep: (next: number) => void;

@@ -1,14 +1,3 @@
-// pol: 「清空数据」 (owner, 2026-11-26): everything Health keeps on this device is deleted, as on a fresh install: the
-// database files in OPFS (every record), and the page's own store (page-store.ts: the database key, the health
-// account, links, LAN sync's bookkeeping, the profile, WHOOP). Other devices keep what they have; the OCR model the
-// browser downloaded is not the person's data and stays.
-//
-// Other tabs of Health are told first, on the tabs' channel: they close their database and stop LAN sync, so its
-// files can be deleted, and load again once this tab says it is done. A tab that can't hear (a frozen background
-// tab on a phone) keeps its files open: deleting them fails, nothing more is deleted, and the person is asked to
-// close it. The database files go before the store: a store without files makes an empty database on the next load,
-// files without a store could never be opened again.
-
 import type { Channel } from "./db/handoff.ts";
 
 /** What one tab says to the others: a wipe has started (close everything), or is done (load again) */
@@ -23,7 +12,6 @@ export type WipeResult = { ok: true } | { ok: false; code: "busy" | "failed" };
 export const WIPE_WORDS = "DELETE";
 export const wipeConfirmed = (typed: string): boolean => typed.trim().toUpperCase() === WIPE_WORDS;
 
-/** Tries to delete the database files again after these waits (ms): another tab lets go of them a little later */
 const RETRIES = [0, 300, 1_000, 2_000, 4_000];
 
 export interface WipeDeps {
@@ -52,7 +40,6 @@ export async function wipe(d: WipeDeps): Promise<WipeResult> {
     }
   }
   if (!gone) {
-    /* the other tabs may load again: nothing of theirs was deleted */
     d.channel?.postMessage({ t: "wiped" } satisfies WipeMsg);
     return { ok: false, code: "busy" };
   }

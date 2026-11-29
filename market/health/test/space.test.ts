@@ -1,7 +1,3 @@
-// What 健康 hands to V0.2's view: the person, the health space's secret and
-// scratch, requests to the health backend signed as the person, and the check
-// of a staff member's signature in a result. Nothing here writes a record.
-
 import { start } from "@pol/app-kit/testing";
 import { secretKeySigner, signRecord } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -35,7 +31,6 @@ test("the secret is 32 random bytes made once, kept in the health space and in n
   expect(a).toHaveLength(32);
   expect([...a]).toEqual([...b]);
   expect([...(await api.secret())]).toEqual([...a]);
-  // What the view is given is a copy: changing it changes nothing kept.
   a.fill(0);
   expect([...(await api.secret())]).toEqual([...b]);
   expect([...device.kept.keys()]).toEqual(["health/secret\u0000box"]);

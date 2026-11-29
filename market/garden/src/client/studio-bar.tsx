@@ -1,8 +1,3 @@
-/* 我的花园统一顶栏（写作 / 网页共用）：
-   - 左：‹ 花园（返回展厅）+ 可选同步状态
-   - 中：极简分段切换「写作 ｜ 网页」，当前对外公开的一侧带 6px 柔绿点
-   - 右：模式工具按钮 + ⋯ 菜单 + 发布 / 分享主按钮 */
-
 import { PageBar } from "@pol/ui-kit/page-bar";
 import type { MouseEvent, ReactNode } from "react";
 import type { Env } from "./face.ts";

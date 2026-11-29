@@ -1,7 +1,3 @@
-// Shared presentational building blocks for `@pol-market/echo`:
-// shared-scale `T+7d` sparklines, platform/role/precision badges, safe verbatim
-// `<mark>` quote highlighter, and inline resident link submission bar.
-
 import { fmt } from "@pol/ui/helpers";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { EchoMentionRole, EchoMentionView } from "../model.ts";
@@ -17,7 +13,7 @@ export function RolePill({ role, t }: { readonly role: EchoMentionRole; readonly
   return <span className={`ec-role ec-role-${role}`}>{label}</span>;
 }
 
-export function PrecisionMark({ m, t }: { readonly m: EchoMentionView; readonly t: T }): ReactNode {
+function PrecisionMark({ m, t }: { readonly m: EchoMentionView; readonly t: T }): ReactNode {
   if (m.precision === "floor") {
     return (
       <span className="ec-prec floor" title={t("平台返回下界值（如 10万+）")}>

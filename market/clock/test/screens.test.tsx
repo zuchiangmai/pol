@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 水钟's page draws each screen as kept in screens/, under the made-up data
-// in screens/data.ts given as sources: a change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose. The two sheets are
-// the parts library's Sheet (its frame, its title): of them, the words and the
-// buttons are held to what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +29,6 @@ const [first, second, third] = data.OPENINGS.map((raw) => summarize(raw as never
 const [early, late] = data.PROBES as unknown as ClockEntry[];
 const ALL = [first, second, early, third, late] as ClockEntry[];
 
-/** The page over `list`, as its registration would draw it; the actions are made-up, and say what they were asked. */
 async function draw(list: readonly ClockEntry[], { probing = false, framed = false, fails = false } = {}) {
   const box = document.createElement("div");
   document.body.append(box);
@@ -92,7 +85,6 @@ test("水钟's screen probing is as kept", async () => {
   expect(await page("probing", ALL, { probing: true })).toBe(kept("probing"));
 });
 
-/** The text of a sheet: the words and the buttons, in order. */
 const textOf = (html: string): string => {
   const box = document.createElement("div");
   box.innerHTML = html;

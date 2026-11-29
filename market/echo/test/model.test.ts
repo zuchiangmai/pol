@@ -1,11 +1,3 @@
-// Integration tests for `@pol-market/echo`'s compartment object layer:
-// - Offline-first resident link pasting (`device.online(false)`);
-// - Event host (`hostsOf`, non-coordinator) managing seeds, confirming resident links,
-//   keeping private recap drafts, and publishing recaps to `/archive`;
-// - Cross-app POSSE backlinks (`post/note` with `event` & `receipts`, `live/say`, `site/page`);
-// - Coordinator-only multi-channel discovery, provider keys, and quota caps via `svc.echo`;
-// - Reference stability (`kept`) across idle ticks.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { REFUSED } from "../src/echo.ts";
@@ -21,7 +13,6 @@ const NOW = START + 2 * 86_400_000;
 const TALK = `${HOST}~talk`;
 
 function plant(device: ReturnType<typeof start>): void {
-  // Approved resident-hosted event (reflecting the 70% self-hosted community events)
   device.seed(HOST, {
     type: "ev/event",
     key: "talk",
@@ -42,13 +33,11 @@ function plant(device: ReturnType<typeof start>): void {
     body: { ok: true },
   });
 
-  // Pre-start sign-ups & host check-ins
   device.seed(RES, { type: "ev/join", key: TALK, to: CITY, at: START - 86_400_000, body: {} });
   device.seed("did:zu:g2", { type: "ev/join", key: TALK, to: CITY, at: START - 3_600_000, body: {} });
   device.seed(HOST, { type: "ev/seen", key: `talk~${RES}`, to: CITY, body: { who: RES, how: "scan" } });
   device.seed(HOST, { type: "ev/seen", key: "talk~did:zu:walk", to: CITY, body: { who: "did:zu:walk" } });
 
-  // Cross-app in-city ripples: Live Q&A, Garden essay, and Post Studio POSSE receipt
   device.seed(RES, {
     type: "live/say",
     key: "q1",
@@ -78,7 +67,6 @@ function plant(device: ReturnType<typeof start>): void {
 }
 
 test("resident adds link offline (pending triage), and non-coordinator event host manages seeds, confirms link, and archives recap", async () => {
-  // 1. Offline resident device pastes an external link
   const resDevice = start(echo, {
     me: RES,
     roles: [],
@@ -100,19 +88,14 @@ test("resident adds link offline (pending triage), and non-coordinator event hos
   expect(rep0?.turnout).toMatchObject({ registered: 2, came: 2, walk: 1, scan: 1 });
   expect(rep0?.city.live.questions).toBe(1);
   expect(rep0?.city.garden.essays[0]?.handle).toBe("ada");
-  // POSSE receipt from `post/note` is automatically confirmed!
   expect(rep0?.confirmed.map((m) => m.key)).toEqual(["bsky:ada.bsky.social_3kposse"]);
 
-  // Resident pastes a Xiaohongshu link while completely offline
   await resModel.addLink(TALK, "https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d?xhsshare=WeixinSession");
   const afterPaste = resModel.sources.echo.getSnapshot().reports.get(TALK);
-  // Resident link enters `pending` ("u") until host or coordinator confirms
   expect(afterPaste?.pending.map((m) => m.key)).toEqual(["xhs:67248000000000001a2b3c4d"]);
-  // Resident cannot judge or edit seeds
   await expect(resModel.saveSeed(TALK, { cat: "夜谈" })).rejects.toThrow(REFUSED.hostOrCoord);
   await expect(resModel.judge(TALK, ["xhs:67248000000000001a2b3c4d"], "y")).rejects.toThrow(REFUSED.hostOrCoord);
 
-  // 2. Event host (not a coordinator!) manages seeds, confirms the resident's link, and publishes recap
   const hostDevice = start(echo, {
     me: HOST,
     roles: [],
@@ -156,7 +139,6 @@ test("resident adds link offline (pending triage), and non-coordinator event hos
   await hostModel.publishNote(TALK, "夜谈复盘", "公开归档复盘正文");
   expect(hostDevice.records("arc/item").some((r) => r.header.by === HOST && (r.body as { kind?: string }).kind === "note")).toBe(true);
 
-  // Host is still blocked from coordinator-only city discovery & provider key settings
   await expect(hostModel.setProviderKey("bocha", "sk-secret")).rejects.toThrow(REFUSED.coordinator);
 });
 
@@ -224,7 +206,6 @@ test("coordinator runs multi-channel discovery, configures caps & keys via svc.e
     totalCame: 2,
   });
 
-  // Reference stability on no-op settle
   const refreshSpy = vi.spyOn(coordDevice.ctx.city, "refresh");
   coordDevice.online(true);
   await coordDevice.settle();
@@ -262,7 +243,6 @@ test("with a host that never answers, a pasted link is kept at once under the ke
   plant(device);
   const model = device.model<EchoModel>("echo");
 
-  // svc.echo is there and never answers: the paste does not wait for it.
   await model.addLink(TALK, "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ?ref_src=share");
   const pending = model.sources.echo.getSnapshot().reports.get(TALK)?.pending ?? [];
   expect(pending.map((m) => m.key)).toEqual(["bsky:ada.bsky.social_3kXyZ"]);
@@ -286,7 +266,6 @@ test("what the city's service says of a pasted link is filled in after the link 
         await answered;
         return {
           item: {
-            // The host keys this link another way; the mention stays where this device put it.
             key: "bsky:Ada.bsky.social_3kXyZ",
             url: "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ",
             pf: "bsky",

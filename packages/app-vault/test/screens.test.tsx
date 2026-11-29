@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Screen HTML snapshots for @pol/app-vault (`docs/前端质量标准.md` #21): verifies exact
-// rendered markup for the minimalist master-detail list (`all`) and media gallery (`media`).
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

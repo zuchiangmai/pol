@@ -1,22 +1,12 @@
-/* 花园的主题：一片花园长什么样。每个主题不只是换颜色，版式也不一样，样子写在 themes.css；这里是名字、
-   一句话（设计助手按它挑）、默认的三种颜色和字体。主人可以改三种颜色：底色、字色、强调色，
-   字和底色看不清的，洗的时候换成黑或白（contrast）。不开放任意 CSS：颜色只收 #rrggbb。
-   名字、一句话、字体的名字是原文：画的时候经 t 说成看的人的语言（模块载入时还没有语言包）。 */
-
-export interface Theme {
+interface Theme {
   readonly id: string;
-  /** Its name in source words, and the words' context. */
   readonly name: readonly [string, string];
-  /** One sentence on what it suits, in source words. */
   readonly about: string;
   readonly bg: string;
   readonly ink: string;
   readonly accent: string;
   readonly font: string;
 }
-
-/** The note every theme's sentence carries for its translators. */
-export const ABOUT_NOTE = "主题的一句话：主题卡片的提示，也发给设计助手按它挑主题";
 
 export const THEMES: readonly Theme[] = [
   {
@@ -66,12 +56,10 @@ export const THEMES: readonly Theme[] = [
   },
 ];
 export const THEME: Readonly<Record<string, Theme>> = Object.fromEntries(THEMES.map((x) => [x.id, x]));
-/* 下架的主题（#218 只留上面五套）：用过它们的草稿、发布过的版本读出来都换成 polis */
 export const RETIRED: ReadonlySet<unknown> = new Set(["poster", "terminal", "brutalist", "zine", "neon", "slides"]);
 /** The heading fonts, each by its name in source words (their context: 标题字体). */
 export const FONTS: Readonly<Record<string, string>> = { hei: "黑体", song: "宋体", kai: "楷体", mono: "等宽" };
 
-/* ---------- 颜色：只收 #rrggbb；字和底色要看得清（WCAG 的对比度，正文至少 4.5） ---------- */
 const isHex = (c: unknown): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
 const lum = (hex: string): number => {
   const [r = 0, g = 0, b = 0] = [1, 3, 5]
@@ -79,15 +67,13 @@ const lum = (hex: string): number => {
     .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
-export function contrast(a: string, b: string): number {
+function contrast(a: string, b: string): number {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number];
   return (x + 0.05) / (y + 0.05);
 }
-/* 在这个底色上看得最清的：黑或白 */
 const readable = (bg: string): string => (contrast(bg, "#000000") >= contrast(bg, "#ffffff") ? "#111111" : "#ffffff");
 const themeOf = (id: unknown): Theme => (typeof id === "string" ? THEME[id] : undefined) ?? (THEME.paper as Theme);
 
-/* 一片花园实际用的三种颜色：主题默认的，被主人挑的盖过 */
 export function colorsOf(
   style: { readonly theme?: string; readonly colors?: { readonly bg?: string; readonly ink?: string; readonly accent?: string } } = {},
 ): {
@@ -100,7 +86,6 @@ export function colorsOf(
   return { bg: c.bg || th.bg, ink: c.ink || th.ink, accent: c.accent || th.accent };
 }
 
-/* 洗主人挑的颜色：格式不对的去掉；底色换了、字看不清，就把字换成黑或白；强调色和底色几乎一样的去掉 */
 export function cleanColors(colors: unknown, themeId: string): Record<string, string> | null {
   if (!colors || typeof colors !== "object") return null;
   const given = colors as Record<string, unknown>;

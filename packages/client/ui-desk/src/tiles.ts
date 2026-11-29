@@ -4,23 +4,17 @@ import { domain } from "@pol/locale/words";
 
 const tOs = domain("os");
 
-/** What an app said about itself (the React layer's signals). */
-export interface TileSignal {
+interface TileSignal {
   readonly waiting: number;
   readonly label: string;
   readonly unread: boolean;
 }
 
-export interface TileMarks {
-  /** V0.2's tile state: "3" is 出错; undefined for an app that runs. */
+interface TileMarks {
   readonly state: "3" | undefined;
-  /** The small line under the name. */
   readonly note: string;
-  /** The red count; undefined when nothing waits. */
   readonly count: string | undefined;
-  /** The small dot: something new, when no count is shown. */
   readonly dot: boolean;
-  /** What a screen reader says for the tile. */
   readonly label: string;
 }
 

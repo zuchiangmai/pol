@@ -1,19 +1,9 @@
-// What V0.2 kept for the city outside its records, carried into the host's
-// own stores (host.ts, before the passes): the city's provider API keys
-// (V0.2's cities/<id>.json) and its Social Layer login (V0.2's
-// sola/<id>.cred.json). Each is carried only where the host holds none for
-// the city yet, so a coordinator's later change in V0.3 stands and a second
-// run changes nothing. Neither the keys nor the token are logged, put in a
-// record or returned: the report says only, per service, which way it went.
-
 import { existsSync, readFileSync, statSync } from "node:fs";
 import type { CredentialStore, Credentials, KeyStore } from "@pol/host";
 
-/** V0.2's name for each provider, and the name the host's key store keeps its key under (the service that reads it). */
-export const OLD_KEY_NAMES: Readonly<Record<string, string>> = {
+const OLD_KEY_NAMES: Readonly<Record<string, string>> = {
   deepseek: "ai",
   soniox: "stt",
-  // No V0.3 service reads these yet; kept under the provider's own name for one that will.
   openrouter: "openrouter",
   justoneapi: "justoneapi",
 };
@@ -21,7 +11,6 @@ export const OLD_KEY_NAMES: Readonly<Record<string, string>> = {
 /** What became of one carried thing: carried (the host holds V0.2's now), kept (the host held another), none (V0.2 had none). */
 export type Carried = "carried" | "kept" | "none";
 
-/** A key as svc-kit's keyOf takes one: no spaces inside, at most 500 characters. */
 const KEY = /^\S{1,500}$/;
 
 function readJson(path: string, what: string): unknown {
@@ -72,7 +61,6 @@ export function carryKeys(store: KeyStore, old: ReadonlyMap<string, string>): { 
   return { words, written };
 }
 
-/** Milliseconds from V0.2's `at`, which is in seconds or in milliseconds; 0 when it is not a time. */
 function msOf(at: unknown): number {
   if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return 0;
   return Math.round(at < 1e12 ? at * 1000 : at);

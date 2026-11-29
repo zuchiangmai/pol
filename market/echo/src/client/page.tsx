@@ -1,10 +1,3 @@
-// Top-level page router and overview for `@pol-market/echo` (`/echo`):
-// - Coordinators see the full-city Period Pulse (`30天 / 90天 / 全部`), pending triage inbox,
-//   category filters, and sortable `T+7d` sparkline comparison table.
-// - Event hosts & residents see their own hosted/joined events plus public city event echoes.
-// - In a closed city (zumind 0184) the echoes stay and nothing changes them: no 渠道与配额, no
-//   待确认 inbox, and the event report shows no seed, triage, revisit or link entries.
-
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
@@ -78,7 +71,6 @@ export function EchoPage(props: EchoProps): ReactNode {
   );
 }
 
-/** Whether the city has closed: the 待确认 inbox leads to judging, which a closed city takes no more. */
 type Home = EchoProps & { readonly closed: boolean };
 
 function CoordinatorHome({ useEcho, usePref, useStore, actions, setPref, closed, toast, t }: Home): ReactNode {

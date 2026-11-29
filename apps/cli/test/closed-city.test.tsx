@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// A closed city (zumind 0184, phase two) as the device's page shows it, with
-// no network at all: the page profile through the loader, the kernel's own
-// ctx.city, and the city's card on this device. Every page says once, under
-// its bar, that the city closed and can only be viewed; 设置 › 城 has only the
-// rows of a closed city. When the city's next card opens it again, the line
-// goes and the page is as before, with no reload.
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
@@ -40,7 +33,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -51,12 +43,10 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** Every request to the city's host fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
     ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-    // The city's key is known here without asking the directory, which cannot be reached.
     ctx.on("store/is-key", (by, pub) => (by === CITY ? Promise.resolve(pub === city.pub) : undefined));
   },
 };
@@ -79,7 +69,6 @@ function layer(nowhere: string): Layer {
   };
 }
 
-/** The page's module table, as apps/web main.ts has it, with 设置 and the passport (which tells 设置 how long a stay was). */
 const MODULES = {
   ...deviceModules,
   ...pageModules,
@@ -88,7 +77,6 @@ const MODULES = {
   "test-offline": async () => OFFLINE,
 };
 
-/** The city signs its card: closed at `closed`, or open when it is undefined. */
 async function card(ctx: Context, at: number, closed?: number): Promise<void> {
   const body: ValueMap = closed === undefined ? { name: "海边村" } : { name: "海边村", closed };
   const header = await signRecord({ by: CITY, to: CITY, type: "pol/city", key: "card", at, body: bodyCid(body) }, city);
@@ -108,20 +96,17 @@ test("with no network, a closed city's pages say so once under the bar and 设�
   const { ctx } = page;
   ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
   await card(ctx, CLOSED_AT, CLOSED_AT);
-  // The kernel's own city knows it from the card on this device.
   await vi.waitFor(() => expect(ctx.city.now().closed).toBe(CLOSED_AT));
 
   const box = mounted(ctx);
   ctx.layout.go(`/settings/hall/cities/${encodeURIComponent(CITY)}`);
   const note = (): string | null | undefined => box.querySelector(".city-closed-note")?.textContent;
   await vi.waitFor(() => expect(note()).toBe("这座城已于 2026年11月20日关闭，只能查看。"), { timeout: 5000 });
-  // Drawn once, by the shell's bar.
   expect(box.querySelectorAll(".city-closed-note")).toHaveLength(1);
   await vi.waitFor(() => expect(box.textContent).toContain("导出这座城的数据"), { timeout: 5000 });
   expect(box.querySelector('.hl-rows [role="switch"]')).toBeNull();
   expect(box.textContent).not.toContain("离开这座城");
 
-  // The city opens again: its next card has no `closed`. The same page, not loaded again, follows.
   const bar = box.querySelector(".v2bar");
   await card(ctx, CLOSED_AT + 60_000);
   await vi.waitFor(() => expect(ctx.city.now().closed).toBeUndefined());

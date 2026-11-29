@@ -25,16 +25,12 @@ test("a switch carries the outgoing build and builds of the last 7 days, and dro
       const built = new Date(now - age * DAY);
       utimesSync(file, built, built);
     }
-    // The outgoing build comes along at any age.
     carryAssets(site("a"), site("b"), now);
     expect(assets("b")).toEqual(["a.js", "b.js"]);
-    // What the outgoing release only held for an older page is past 7 days.
     carryAssets(site("b"), site("c"), now);
     expect(assets("c")).toEqual(["b.js", "c.js"]);
-    // Within 7 days it comes along, dated by its build.
     carryAssets(site("c"), site("d"), now);
     expect(assets("d")).toEqual(["b.js", "c.js", "d.js"]);
-    // A week on, going back to b: its old leftover goes, c's build is too old to carry.
     carryAssets(site("d"), site("b"), now + 7 * DAY);
     expect(assets("b")).toEqual(["b.js", "d.js"]);
   } finally {

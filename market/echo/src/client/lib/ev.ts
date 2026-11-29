@@ -1,13 +1,8 @@
-// Wall-clock date helpers, platform labels, channel metadata, and provider
-// configuration catalog for `@pol-market/echo`'s interface plugin.
-
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import { fmt } from "@pol/ui/helpers";
 import type { EchoEvent } from "../../model.ts";
 
-const HOUR = 3_600_000;
-
-export interface Wall {
+interface Wall {
   readonly y: number;
   readonly mo: number;
   readonly d: number;
@@ -50,9 +45,6 @@ export const ymdLabel = (ts: number, tz?: string): string => {
   return `${w.y}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
 };
 
-export const endOf = (e: EchoEvent): number => e.end ?? e.start + 3 * HOUR;
-export const over = (e: EchoEvent, now = Date.now()): boolean => now > endOf(e);
-
 export const hueOf = (e: EchoEvent): number => {
   let h = 2166136261;
   for (let i = 0; i < e.id.length; i++) {
@@ -61,12 +53,6 @@ export const hueOf = (e: EchoEvent): number => {
   }
   return h % 360;
 };
-
-export function dayOf(at: number, e: EchoEvent): number {
-  const a = wall(at, e.tz);
-  const b = wall(e.start, e.tz);
-  return Math.round((Date.UTC(a.y, a.mo - 1, a.d) - Date.UTC(b.y, b.mo - 1, b.d)) / 86_400_000);
-}
 
 export function defaultTermsOf(event: EchoEvent, allEvents: readonly EchoEvent[]): string[] {
   const t = event.title.trim();
@@ -115,7 +101,7 @@ export const METRIC_NAMES: Readonly<Record<string, string>> = {
   fork: "派生",
 };
 
-export interface ProviderMeta {
+interface ProviderMeta {
   readonly id: EchoProviderId;
   readonly label: string;
   readonly covers: string;

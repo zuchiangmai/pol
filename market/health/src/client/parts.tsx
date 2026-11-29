@@ -1,5 +1,3 @@
-/* 各页共用的小零件：顶栏、横幅、底部标签、指标搜索。界面文字用 t()，原文是简体，不拼接。 */
-
 import { domain } from "@pol/locale/words";
 import { AlertDialog, type AlertDialogProps } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
@@ -26,8 +24,6 @@ import { codesNamed, metricName } from "./names.ts";
 
 const t = domain("health");
 
-/* 弹出的纸挂在哪：应用根（.frame.health，app.tsx 给）。不挂进会滚动的内容区（.h-shell）——iOS Safari 把滚动区单独成层，
-   挂在里面的纸连同遮罩会被底部导航压住；挂在根上和导航同一层，按 z-index 盖过它，也还在 .health 里、沿用健康的配色 */
 export const SheetHost = createContext<HTMLElement | null>(null);
 /** The hooks the page was given (face.ts Live), for the parts below it: page.tsx provides them */
 export const LiveCtx = createContext<Live | null>(null);
@@ -53,7 +49,6 @@ export function TopBar({
   wide,
 }: {
   title: string;
-  /** pol: the heading shown instead of the title on a wide screen, where the side column names the app (the 看板) */
   wide?: string | undefined;
   sub?: string | undefined;
   back?: "desk" | "page";
@@ -61,12 +56,10 @@ export function TopBar({
   onBack?: () => void;
 }) {
   const live = useContext(LiveCtx);
-  /* the city's app switcher already names the app: the title is only for screen readers, the line under it moves down */
   const switched = back === "desk" && !!live?.switcher;
   return (
     <header className="h-top" data-switch={switched ? "" : undefined}>
       {back === "desk" ? (
-        /* on a wide screen the side column holds the switcher (or the way back to the desk) instead */
         <span className="h-top-sw">
           {live?.switcher ?? (
             <button type="button" className="home" data-home aria-label={t("返回桌面")}>
@@ -81,7 +74,6 @@ export function TopBar({
       ) : null}
       <div className="h-top-t">
         {wide ? (
-          /* pol: one heading, two wordings: the app's name on a phone, the page's on a wide screen (CSS picks) */
           <h1 className={switched ? "visually-hidden" : undefined} data-wide="">
             <span className="h-top-n">{title}</span>
             <span className="h-top-w">{wide}</span>
@@ -129,7 +121,7 @@ export function RowButton({
   );
 }
 
-export type Tone = "ok" | "warn" | "info";
+type Tone = "ok" | "warn" | "info";
 export function Banner({
   tone = "info",
   children,
@@ -185,8 +177,7 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-/** pol: where the side column is: the tab, or one of the pages it links to beside the tabs */
-export type Here = At | "seca" | "fd" | "sync" | "link" | "id" | null;
+type Here = At | "seca" | "fd" | "sync" | "link" | "id" | null;
 
 /** 宽屏（≥720px）：浮动的左侧栏（负责人 2026-11-26 选的桌面方案 1），手机由 CSS 隐藏。顶上是城的应用切换（没有时是回桌面键和
     「健康」），然后三个页、「报告」（有了才列）、「其他设备」，最下面身份码 */
@@ -197,7 +188,6 @@ export function SideNav({
 }: {
   here: Here;
   go: (path: string) => void;
-  /** which reports there are now: their rows show only then */
   reports?: { seca: boolean; fd: boolean };
 }) {
   const live = useContext(LiveCtx);
@@ -236,8 +226,6 @@ export function SideNav({
   );
 }
 
-/** 搜指标：打字就搜（代码或名称），点一项交出。manual 为真时只列能手填的 */
-/** 手动填写时还没搜，先列出这几个常用的，点一下就选上：体重、收缩压、舒张压、心率、血糖、体温 */
 const COMMON = ["loinc:29463-7", "loinc:8480-6", "loinc:8462-4", "loinc:8867-4", "loinc:2339-0", "loinc:8310-5"];
 
 export function MetricPicker({
@@ -254,7 +242,6 @@ export function MetricPicker({
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<MetricHit[] | null>(null);
   const [common, setCommon] = useState<MetricHit[]>([]);
-  /* 库还没开好就搜，请求会被拒（worker 还没有），结果悄悄丢掉；所以等库就绪再搜，就绪了自动重搜 */
   const ready = useLive().useDb((x) => x.state === "ready");
   useEffect(() => {
     if (!manual || !ready) return;
@@ -272,7 +259,6 @@ export function MetricPicker({
   useEffect(() => {
     if (!q.trim() || !ready) return setHits(null);
     let live = true;
-    /* 目录按英文名搜；界面语言的名字（names.ts）另外按代码取，排在前面 */
     const named = codesNamed(q);
     Promise.all([db.rpc.searchMetrics({ q, manual }), named.length ? db.rpc.metricsByCode({ codes: named }) : Promise.resolve([])])
       .then(([found, local]) => {
@@ -289,7 +275,6 @@ export function MetricPicker({
   return (
     <div className="h-pick">
       <div className="h-find">
-        {/* pol: 编号, a measure's number (loinc:…): 代码 reads as program code in Traditional Chinese */}
         <Input label={label} placeholder={t("搜索指标名称或编号")} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
       </div>
       {!q.trim() && common.length ? (
@@ -345,8 +330,6 @@ export function UnitChoice({
   );
 }
 
-/* V0.2's QR (lib/ui.js qr) is SVG text of a fixed form: its size, its ground and its modules are read out of it and
-   drawn as React elements, so no HTML string reaches the page. Anything else draws nothing. */
 const QR_SVG =
   /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 (\d+) \1" shape-rendering="crispEdges"><path fill="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]+)"\/><path stroke="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]*)"\/><\/svg>\s*$/;
 

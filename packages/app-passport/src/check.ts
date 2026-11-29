@@ -5,13 +5,10 @@ import { base64urlDecode, bodyMatches, decode, encode, type Header, hasRole, typ
 export const PASSPORT_TYPE = "pol/passport";
 /** A code shows who someone is for this long (V0.2's FRESH). */
 export const CODE_MS = 90_000;
-/** A code signed this far ahead of the checker's clock does not count (V0.2's SKEW). */
-export const SKEW_MS = 60_000;
+const SKEW_MS = 60_000;
 
-/** What the checker learns of the city a visa names. */
-export interface CheckedCity {
+interface CheckedCity {
   readonly city: string;
-  /** resident, coordinator, not: by the city's chain; unknown: this device reads no chain for the city. */
   readonly standing: "resident" | "coordinator" | "not" | "unknown";
 }
 
@@ -19,7 +16,7 @@ export type Checked =
   | { readonly ok: true; readonly who: string; readonly at: number; readonly city: CheckedCity | undefined }
   | { readonly ok: false; readonly why: "read" | "sig" | "old" | "future" };
 
-export interface CheckWith {
+interface CheckWith {
   readonly verify: (header: Header) => Promise<boolean>;
   readonly readCity: (did: string) => Promise<City>;
   readonly now: number;

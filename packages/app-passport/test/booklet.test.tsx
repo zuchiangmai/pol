@@ -1,16 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 护照's booklet (client/booklet.tsx), given made-up sources and actions: the
-// cover, the holder, a page per city in the order the model gave, and a blank
-// page; the ribbon's mark in the dots stands before the first page that is
-// not in the past. A page of the past keeps its days and has no button; where
-// the person lives the button is 出示, on an invitation it is 入城. A guest
-// gets the two ways in. On a wide screen the booklet lies open: the holder's
-// page inside the cover, two pages a leaf, an arrow at each side, and under
-// it the pages' names in place of the dots; the arrow keys turn it, a wheel
-// moves the names. Asked to turn to a city, it turns there once and says so.
-// (How the leaves turn is book.ts; its one rule that is a decision, when a
-// leaf let go of turns over, is tested here by itself.)
 
 import { cell } from "@pol/app-kit";
 import { hookOf } from "@pol/ui/testing";
@@ -47,7 +35,6 @@ const draw = (shape: Shape = {}, over: Partial<PassportProps> = {}): HTMLElement
   return box;
 };
 
-/** The flat front of each leaf, in the booklet's order (a phone's width: one page a leaf). */
 const fronts = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>(".pf-leaf > .pf-ff > .pf-face")];
 const titles = (box: HTMLElement): string[] =>
   fronts(box).map((f) => f.querySelector("h3")?.textContent ?? (f.classList.contains("pf-cv") ? "封皮" : ""));
@@ -56,7 +43,6 @@ test("the booklet is the cover, the holder, a page per city in the order given, 
   const box = draw();
   expect(titles(box)).toEqual(["封皮", "林夏", "山中城", "宁曼城", "海边村", "清溪镇", ""]);
   expect(fronts(box).at(-1)?.textContent).toContain("新的一页");
-  // Dots: one a page (the cover has none). The ribbon's mark is before the dot of 宁曼城, the fourth leaf turned.
   const dots = [...(box.querySelector(".pf-dots")?.children ?? [])].map((el) => el.className);
   expect(dots).toEqual(["pf-dot", "pf-dot pf-old", "pf-rb", "pf-dot", "pf-dot", "pf-dot pf-alert", "pf-dot"]);
 });
@@ -119,7 +105,6 @@ test("a city that closed while the person lived there is a page of the past mark
   expect(closed?.classList.contains("pf-past")).toBe(true);
   expect(closed?.textContent).toContain("共 80 天");
   expect(closed?.querySelector("button")).toBeNull();
-  // Where the person lives now is still where they are, with 出示.
   expect(home?.querySelector(".pf-here")?.textContent).toBe("当前所在");
   expect(home?.querySelector("button")?.textContent).toContain("出示");
 });
@@ -147,7 +132,6 @@ test("a guest's booklet has the two ways in, opens straight to the inner page on
   expect([...(me?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"))).toEqual(["/new", "/receive"]);
   expect([...(held?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"))).toEqual(["/new", "/receive"]);
   expect(held?.querySelector("button")).toBeNull();
-  // On a narrow screen, the cover is already turned over on mount (no closed cover wait) and the held invite page is active.
   expect(box.querySelector(".pf-cvl")?.classList.contains("pf-turned")).toBe(true);
   expect(box.querySelectorAll(".pf-dot")[1]?.classList.contains("pf-on")).toBe(true);
 
@@ -178,7 +162,6 @@ test("in an embedded WebView a guest sees the system-browser warning, and a manu
 test("a leaf let go of turns over when dragged a third of the way or flicked onward, and falls back otherwise", () => {
   expect(settles(0.5, 0, 1)).toBe(true);
   expect(settles(0.2, 0, 1)).toBe(false);
-  // A quick flick the way the drag began carries it over; a flick back does not.
   expect(settles(0.1, -0.8, 1)).toBe(true);
   expect(settles(0.1, 0.8, 1)).toBe(false);
   expect(settles(0.1, 0.8, -1)).toBe(true);
@@ -198,7 +181,6 @@ test("lying open, the holder's page is inside the cover and each leaf after it c
     ["", ""],
   ]);
   expect(leaves[3]?.querySelector(".pf-ff")?.textContent).toContain("新的一页");
-  // The blank page's back is no page: the last leaf is not turned.
   expect(box.querySelector<HTMLElement>(".pf-book")?.dataset.last).toBe("3");
 });
 
@@ -213,7 +195,6 @@ test("lying open, the names under the booklet are a group for each pair of facin
     [...box.querySelectorAll<HTMLButtonElement>(".pf-nm")].find((b) => b.textContent === text) as HTMLButtonElement;
   expect(name("山中城").className).toContain("pf-old");
   expect(name("清溪镇").className).toContain("pf-alert");
-  // A name turns the booklet to its pages; at the last of them the arrow onward is off.
   const [back, onward] = [...box.querySelectorAll<HTMLButtonElement>(".pf-nav")];
   expect(back?.disabled).toBe(true);
   act(() => name("清溪镇").click());
@@ -232,9 +213,7 @@ test("lying open with one pair of pages to name, the names are not shown; the bl
 test("lying open, a page is as high as the window leaves room for, between 380 and 660, and leaves room for the arrows", () => {
   expect(widePage(1440, 900)).toBe(451);
   expect(widePage(1280, 720)).toBe(338);
-  // A short window: the page is no lower than 380.
   expect(widePage(1440, 500)).toBe(268);
-  // A narrow one: the arrows at the sides keep their room.
   expect(widePage(760, 900)).toBe(264);
 });
 
@@ -259,10 +238,8 @@ test("lying open, an arrow key pressed on the page turns it, from the closed cov
   expect(rows).toEqual([box.querySelector(".pf-idx")]);
   act(() => turn?.("ArrowRight", null));
   expect(box.querySelector(".pf-pair.pf-on")?.textContent).toBe("宁曼城海边村");
-  // Pressed in the booklet, the booklet hears its own keys.
   act(() => turn?.("ArrowRight", box.querySelector(".pf-book")));
   expect(box.querySelector(".pf-pair.pf-on")?.textContent).toBe("宁曼城海边村");
-  // On a phone no key is listened for.
   const listened = vi.fn(() => () => {});
   draw({}, { arrows: listened });
   expect(listened).not.toHaveBeenCalled();
@@ -280,7 +257,6 @@ test("asked to turn to a city, the booklet turns there once its page is there, a
   const base = props({ wide: true }, { turned });
   act(() => root.render(<PassportPage {...base} useWanted={hookOf(wanted)} />));
   expect(turned).not.toHaveBeenCalled();
-  // A city with no page yet: nothing turns, and the ask stands.
   act(() => wanted.set({ city: "did:zu:nowhere", n: 1 }));
   expect(turned).not.toHaveBeenCalled();
   act(() => wanted.set({ city: "did:zu:creek", n: 2 }));

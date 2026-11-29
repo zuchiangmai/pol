@@ -1,13 +1,3 @@
-// What 「服务」's two sides share (packages/ui/README.md): the object layer
-// (index.ts, table.ts) reads the device's service table and variable store
-// and provides this model as the service `model.services`; the interface
-// plugin (client/) draws it as 设置's 服务 section in hall.section. Types
-// only; neither side imports the other's code.
-//
-// Each service an app needs, with who provides it; each source on its own
-// card with the API keys it may use (a key belongs to the source that may use
-// it, not to a list of its own); a key no source may use yet on its own.
-
 import type { Source } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 
@@ -15,7 +5,6 @@ export type { SocialPlatform };
 
 declare module "cordis" {
   interface Context {
-    /** 「服务」's model, provided by the plugin itself (it is a row of pol's own tree, with its real ctx). */
     "model.services": ServicesModel;
   }
 }

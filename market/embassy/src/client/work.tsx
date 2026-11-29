@@ -1,8 +1,3 @@
-// The work one coordinator's signature settles: 概览 (one queue: the proposals waiting for the person's word first, then
-// what waits), 入城 (one way in: joins to review, invitations open, newcomers; reviewed one at a time), 居民 (the list;
-// one resident opened shows their lineage), 授权 (inviters and curators), 城的资料, and 城志.
-// Each section is given the page's desk (face.ts Desk) and nothing else.
-
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo } from "react";
 import type { EmbassyCity, EmbassyKey, EmbassyMotion } from "../model.ts";
@@ -28,10 +23,7 @@ import {
   when,
 } from "./parts.tsx";
 
-/* ---------- 概览: one queue ---------- */
-/* The proposals waiting for the person's word (a coordinator who has not voted): the top of 概览, and the count on 议案 */
 export const myMotions = (c: EmbassyCity, me: string): EmbassyMotion[] => motionsOf(c).filter((m) => !m.votes.has(me));
-/* The coordinators who have not said yet: 「你」 first */
 export function undecided(t: T, names: Names, c: EmbassyCity, m: EmbassyMotion, me: string): string[] {
   const xs = stewardsOf(c).filter((w) => !m.votes.has(w));
   return [
@@ -40,7 +32,6 @@ export function undecided(t: T, names: Names, c: EmbassyCity, m: EmbassyMotion, 
   ];
 }
 
-/** What the host said of each keyed service: configured or not, by kind; a kind not read yet is left out. */
 const keyStatus = (keys: Readonly<Record<string, EmbassyKey>>): Readonly<Record<string, boolean>> =>
   Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, v.state !== "missing"]));
 
@@ -88,7 +79,6 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
   const week = people.filter((p) => now - p.at < 7 * DAY).length;
   const oldest = c.pending.reduce((m, j) => Math.min(m, j.at), Number.POSITIVE_INFINITY);
   const motions = myMotions(c, me);
-  /* A key not set: one line each, 「配置」 leading to the keys' card (only a coordinator sets one). A kind not read yet is left out */
   const keys = keyStatus(held);
   const kinds = Object.entries(KEYS(t));
   const todo: Todo[] = [
@@ -115,7 +105,6 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
         act: t("配置"),
         href: `${base}/foundations/keys`,
       })),
-    /* A key set that the host found cannot be used (no balance, refused): one line each */
     ...kinds
       .filter(([k]) => keys[k] === true && (held[k]?.state === "empty" || held[k]?.state === "invalid"))
       .map(([k, [, use]]) => ({
@@ -131,7 +120,6 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head title={t("概览", { $ctx: "大使馆的一区：要处理的事，一件一行" })} sub={fmt.date(now)}>
-        {/* A closed city (zumind 0184): what waits is said, and nothing leads to doing it */}
         {closed ? null : (
           <>
             <ScanButton t={t} onClick={() => open({ kind: "scan" })} />
@@ -139,7 +127,6 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
           </>
         )}
       </Head>
-      {/* pol: no named visas, so no count of them; a count of none is not said under a number */}
       <div className="em-stats">
         <Stat label={t("居民")} value={fmt.number(c.members.size)} foot={week ? t("本周新增 {n} 位", { n: week }) : ""} />
         <Stat
@@ -183,7 +170,6 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
             </>
           ) : null}
           <span className="em-kick">{t("待处理", { $ctx: "大使馆概览：等协调者处理的事" })}</span>
-          {/* What other apps put here (策展: events to review; Social Layer: a broken link) comes after the page's own lines */}
           <Card className="em-todo">
             {todo.length ? (
               <ul className="em-rows">

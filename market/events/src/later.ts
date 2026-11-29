@@ -1,8 +1,3 @@
-// What 活动 would do with services pol's kernel and the city's host do not
-// have yet (packages/ui/README.md「现在还没有的」). Each api method that needs
-// one says so, plainly, when it is called; the view keeps its entry. The
-// person reads app-kit's NOT_YET; the message says what is missing.
-
 import { notYet as kitNotYet } from "@pol/app-kit";
 
 const MISSING = {
@@ -10,7 +5,7 @@ const MISSING = {
   cities: "cities do not talk to one another yet: an event cannot be pushed to another city",
 } as const;
 
-export type Missing = keyof typeof MISSING;
+type Missing = keyof typeof MISSING;
 
 export function notYet(what: Missing): never {
   throw kitNotYet(MISSING[what]);

@@ -1,13 +1,3 @@
-// How 录制's screens are kept: the HTML a box holds, in one canonical form,
-// so that V0.2's page and the page rewritten after DeepSeek Harness can be
-// held to the same text. The form changes nothing a person sees:
-//
-// - adjacent text is one text (React may give a sentence and the space after it as two);
-// - each element's attributes are in the order of their names (an SVG written as a string and one drawn by React set
-//   theirs in different orders).
-//
-// Then each tag starts a line, as the other apps' kept screens do.
-
 const ELEMENT = 1;
 
 function tidy(node: Node): void {

@@ -1,13 +1,3 @@
-// The one set of made-up data 档案馆's screens are drawn with: each screen's
-// HTML is kept in this folder. Times are UTC; the tests that draw these run
-// with TZ=UTC, the clock stopped at NOW, and the source words (zh-Hans).
-//
-// The archive: the city's event 开幕夜 (an evening's talk) with one of each
-// kind of material, an event with none yet, the person's own topic with a
-// note in it, a picture of the person's in no event or topic, and what the
-// city keeps from V0.2 of an author who has not upgraded. Who may do what to each is said here as well (MAY, MAY_CHAN), as
-// the app works it out from the city's offices.
-
 import type { ArcBlock, ArcChan, ArcComment, ArcConn, ArcEvent, ArcTape } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 18, 12);
@@ -25,7 +15,6 @@ export const RESIDENTS = [ME, ADA] as const;
 export const NAMES: Readonly<Record<string, string>> = { [ME]: "小明", [ADA]: "阿达" };
 export const nameOf = (did: string): string => NAMES[did] ?? `…${did.slice(-6)}`;
 
-// Channels and blocks are named by 64 hex digits, as their ids are.
 export const EVENT = "1".repeat(64);
 export const QUIET = "2".repeat(64);
 export const TOPIC = "3".repeat(64);
@@ -74,7 +63,6 @@ interface Shape {
   readonly kind: ArcBlock["kind"];
   readonly title: string;
   readonly body?: string;
-  /** The channel it is in; "" for none. */
   readonly in: string;
   readonly more?: Partial<ArcBlock>;
 }
@@ -99,7 +87,6 @@ const block = ({ id, by, at, kind, title, body = "", in: chan, more = {} }: Shap
   take: "",
   dur: 0,
   from: [],
-  // What was added to an event came from it: its record names the event.
   ...(chan === EVENT ? { event: EVENT } : {}),
   in: chan ? [conn(chan, id, by, at)] : [],
   state: "open",

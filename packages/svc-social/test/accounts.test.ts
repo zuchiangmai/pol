@@ -1,7 +1,3 @@
-// Accounts with holders in `@pol/svc-social`: a resident keeping several accounts on one platform, the city's
-// accounts and who may use them, the credential file 0.1.2 kept, and what the scheduler records of a job
-// (every post, a thread that stopped midway, another try when the platform could not be reached).
-
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,15 +29,14 @@ function makeRoot(): string {
 }
 
 const CITY = "did:zu:city";
-const ADA = "did:zu:ada"; // a coordinator
-const BOB = "did:zu:bob"; // a resident
+const ADA = "did:zu:ada";
+const BOB = "did:zu:bob";
 const T0 = 1_764_000_000_000;
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-/** A Bluesky that signs in whoever asks as `did:plc:<first label of the handle>` and can be told to fail. */
 function fakeBluesky() {
   const state = { posts: 0, failFrom: Number.POSITIVE_INFINITY, down: false };
   const fetcher: typeof fetch = async (input, init) => {
@@ -117,18 +112,15 @@ test("a resident keeps two accounts on one platform, and a call names the one it
     expect.objectContaining({ id: "did:plc:bobsapp", handle: "bobsapp.bsky.social", owner: "me", broken: false }),
   ]);
 
-  // With two accounts, a call that names neither is refused instead of picking one.
   await expect(s.bsky.call("publish", { posts: [{ text: "hi" }] }, s.as(BOB))).rejects.toMatchObject({ word: "bad" });
   expect(s.net.state.posts).toBe(0);
 
   const out = await s.bsky.call("publish", { posts: [{ text: "hi" }], account: "did:plc:bobsapp" }, s.as(BOB));
   expect(out).toMatchObject({ items: [{ url: "https://bsky.app/profile/bobsapp.bsky.social/post/rk1" }] });
 
-  // Connecting the same account again replaces it; it does not add a third.
   await s.login(BOB, "bob.bsky.social");
   expect(s.creds.list("bsky", BOB)).toHaveLength(2);
 
-  // Disconnecting one account takes its own queue with it and leaves the other's alone.
   await s.bsky.call("schedule", { id: "d1", runAt: T0 + 60_000, posts: [{ text: "a" }], account: "did:plc:bob" }, s.as(BOB));
   await s.bsky.call("schedule", { id: "d1", runAt: T0 + 60_000, posts: [{ text: "a" }], account: "did:plc:bobsapp" }, s.as(BOB));
   await expect(s.bsky.call("logout", {}, s.as(BOB))).rejects.toMatchObject({ word: "bad" });
@@ -143,7 +135,6 @@ test("the city's accounts: coordinators connect them, and the call refuses anyon
   await s.login(ADA, "zuchiangmai.bsky.social", "city");
   await s.login(ADA, "ada.bsky.social");
 
-  // The city holds it, not the coordinator who connected it.
   expect(s.creds.list("bsky", CITY).map((c) => c.account.handle)).toEqual(["zuchiangmai.bsky.social"]);
   expect(s.creds.list("bsky", ADA).map((c) => c.account.handle)).toEqual(["ada.bsky.social"]);
 
@@ -184,7 +175,6 @@ test("the credential file 0.1.2 kept for a resident is moved under the holder an
     JSON.stringify({ token: "jwt-bob", account: { id: "did:plc:bob", handle: "bob.bsky.social", name: "Bob" }, at: 1, broken: false }),
   );
 
-  // A call made the way 0.1.2's page makes it, naming no account.
   const out = await s.bsky.call("publish", { posts: [{ text: "still here" }] }, s.as(BOB));
   expect(out).toMatchObject({ items: [{ url: "https://bsky.app/profile/bob.bsky.social/post/rk1" }] });
   expect(existsSync(old)).toBe(false);
@@ -203,7 +193,6 @@ test("a thread that stops midway answers with what went out, now and from the qu
   expect(now.items).toHaveLength(1);
   expect(now.error).toContain("bsky");
 
-  // The same from the queue: the first post goes out, the second fails.
   s.net.state.posts = 0;
   await s.bsky.call("schedule", { id: "t1", runAt: T0 + 1_000, posts: [{ text: "1" }, { text: "2" }, { text: "3" }] }, s.as(BOB));
   const scheduler = startSocialScheduler({
@@ -272,13 +261,11 @@ test("a job waits and is tried again while the platform cannot be reached, then 
     now: () => s.clock.t,
   });
   try {
-    // The host has no network.
     s.net.state.down = true;
     s.clock.t = T0 + 2_000;
     await scheduler.soon();
     expect(s.queue.list("bsky", BOB)[0]).toMatchObject({ status: "queued", attempts: 1, retryAt: T0 + 32_000 });
 
-    // Not yet due again: nothing is tried.
     s.clock.t = T0 + 10_000;
     await scheduler.soon();
     expect(waits).toEqual([1]);
@@ -335,7 +322,6 @@ test("the host tries again only what another try can change, three times, each w
   expect([1, 2, 3, 4].map((n) => retryDelayMs(unreachable, n))).toEqual([60_000, 300_000, 900_000, undefined]);
   expect(retryDelayMs(theirFault, 1)).toBe(60_000);
 
-  // The same request would get the same answer, or go out hours late.
   expect(retryDelayMs(new ProviderError("bsky", 403, "refused"), 1)).toBeUndefined();
   expect(retryDelayMs(new ProviderError("bsky", 429, "slow down"), 1)).toBeUndefined();
   expect(retryDelayMs(new SvcFailure("full", "the allowance for this period is used up"), 1)).toBeUndefined();
@@ -355,18 +341,14 @@ test("finished jobs are kept for each asker: a busy city does not push out what 
     createdAt: T0,
   });
 
-  // Bob is away: everything he may have waiting goes out, the oldest of all the city's jobs.
   for (let n = 0; n < QUEUED_PER_ASKER; n++) queue.upsert(job(BOB, n, "sent"));
-  // Meanwhile Ada posts far more than the host keeps for one person, all of it newer than Bob's.
   for (let n = 0; n < 600; n++) queue.upsert(job(ADA, 1_000 + n, "sent"));
 
   expect(queue.list("bsky", BOB)).toHaveLength(QUEUED_PER_ASKER);
   const adas = queue.list("bsky", ADA);
   expect(adas).toHaveLength(DONE_PER_ASKER);
-  // Ada's own oldest are the ones let go.
   expect(adas[0]?.id).toBe("j1400");
 
-  // What still waits is never counted against the cap, and never dropped.
   for (let n = 0; n < 5; n++) queue.upsert(job(ADA, 5_000 + n, "queued"));
   expect(queue.countQueued("bsky", ADA)).toBe(5);
   expect(queue.list("bsky", ADA)).toHaveLength(DONE_PER_ASKER + 5);

@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 健康服务台's interface plugin on dsh's registry (client/index.ts): it comes up once the app hands its model,
-// registers the desk's page under its name in `main`, asks the health backend (a stand-in here) whether this
-// person is staff, says so on the page, and stops, its page with it, when the app unloads.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -31,7 +27,6 @@ afterEach(async () => {
 });
 
 test("the plugin comes up with the app's model, draws the desk in main, says who is not staff, and goes with the app", async () => {
-  // The health backend: this account is not staff.
   const asked: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -47,7 +42,6 @@ test("the plugin comes up with the app's model, draws the desk in main, says who
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("health-desk")).toBe(false);
 

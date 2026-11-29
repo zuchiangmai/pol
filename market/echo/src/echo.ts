@@ -1,11 +1,3 @@
-// `@pol-market/echo` domain model & write-only actions:
-// - Everyone reads confirmed in-city & outward ripples;
-// - Any resident pastes external links (`echo/mention`, works offline);
-// - Event hosts (`hostsOf`) manage seeds (`echo/seed`), judge candidates (`echo/judge`),
-//   revisit snapshots, archive links, and write recap notes;
-// - Coordinators additionally run multi-channel discovery (`svc.echo`), view the
-//   full-city period pulse, and configure provider API keys and call budgets.
-
 import {
   type AppContext,
   cell,
@@ -60,13 +52,11 @@ import { echoUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai">;
 
-/** What the city's services say of a link a person added: each part only when they said it. */
 interface LinkFacts {
   readonly at?: number;
   readonly author?: string;
   readonly title?: string;
   readonly quote?: string;
-  /** A snapshot of the link's numbers, when the answer carried any. */
   readonly snap?: SnapBody;
 }
 
@@ -146,7 +136,7 @@ function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): 
   return changed ? out : was;
 }
 
-export function kept(was: Echo, next: Echo): Echo {
+function kept(was: Echo, next: Echo): Echo {
   const out: Echo = {
     ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
     city: keepRef(was.city, next.city),
@@ -333,7 +323,6 @@ export function echoOf(ctx: Ctx): EchoModel {
       const reviewers = reviewersOf(view);
       const isSteward = me !== undefined && view.roles.includes("coordinator");
 
-      // Garden handle lookup per resident (newest claim)
       const gardenHandleByDid = new Map<string, string>();
       for (const gn of [...data.gardenNames].sort((a, b) => a.at - b.at)) {
         if (residents.has(gn.by)) gardenHandleByDid.set(gn.by, gn.key);
@@ -403,7 +392,6 @@ export function echoOf(ctx: Ctx): EchoModel {
 
         const ev = eventOf(h, to, evHosts, coordinators, now, cover?.cid ?? "");
 
-        // Fold seed (newest valid `echo/seed` by a manager, falling back to legacy `echo/plan` and `echo/cat`)
         const validSeeds = data.seeds.filter((s) => s.key === h.ref && managers.has(s.by)).sort((a, b) => a.at - b.at);
         const latestSeed = validSeeds.at(-1)?.body;
         const legacyPlan = data.plans
@@ -607,13 +595,11 @@ export function echoOf(ctx: Ctx): EchoModel {
     jobsCell.set(next);
   };
 
-  /** The person's own mention of a link for an event, as this device holds it. */
   const ownMention = (eventId: string, key: string): Item<MentionBody> | undefined => {
     const me = ctx.city.source.getSnapshot().me;
     return slice.getSnapshot().mentions.find((m) => m.by === me && m.key === key && m.body.of === eventId);
   };
 
-  /** What the city's services say of a link: `svc.echo` when the city runs it, else `svc.link`; undefined when neither answers. */
   const inspectLink = async (url: string): Promise<LinkFacts | undefined> => {
     const svcEcho = ctx["svc.echo"];
     if (svcEcho) {
@@ -646,10 +632,6 @@ export function echoOf(ctx: Ctx): EchoModel {
     };
   };
 
-  /**
-   * Fills in what the city's services say of a link the person added, into their own mention of it as it stands then:
-   * only what the mention lacks, and one more snapshot when the answer carries numbers. Nothing when no service answers.
-   */
   const describeLink = async (eventId: string, polis: string, key: string, url: string): Promise<void> => {
     const facts = await inspectLink(url);
     const held = facts && ownMention(eventId, key);
@@ -720,8 +702,6 @@ export function echoOf(ctx: Ctx): EchoModel {
       const parsed = parseUrlLocally(rawUrl);
       if (!parsed) throw new Error(REFUSED.badUrl);
 
-      // Kept on this device first, from the link alone, and under the key this device works out: what the city's
-      // services say of the link is filled in after (describeLink), when they answer, and never moves it.
       if (!ownMention(r.event.id, parsed.key)) {
         const body: MentionBody = { of: r.event.id, url: parsed.url, pf: parsed.pf, via: "hand", snaps: [{ at: ctx.clock.now() }] };
         await Mentions.put(ctx.store, { key: parsed.key, to: r.event.polis, body });
@@ -877,7 +857,6 @@ export function echoOf(ctx: Ctx): EchoModel {
       requireCoordinator();
       const r = requireReport(eventId);
       if (r.event.scope === "link") throw new Error(REFUSED.privateEvent);
-      // Persist seed first so team & hosts share the exact search terms and category
       await this.saveSeed(eventId, seed);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
@@ -914,9 +893,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       try {
         const res = await svcEcho.call("job", { event: eventId });
         upsertJob(parseJobView(res.job));
-      } catch {
-        // Ignore transient polling failures
-      }
+      } catch {}
     },
 
     async refreshService() {
@@ -925,9 +902,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       try {
         const st = await svcEcho.call("state", {});
         serviceCell.set(parseServiceState(st));
-      } catch {
-        // Non-residents or offline devices silently keep `service: null`
-      }
+      } catch {}
     },
 
     async setProviderKey(providerName, key) {

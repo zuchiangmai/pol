@@ -1,15 +1,3 @@
-// Comparing two parties' sets of records (specs/sync.md). For now the item, the
-// order, the fingerprint and the messages are those of Negentropy protocol
-// version 1 (https://github.com/hoytech/negentropy/blob/master/docs/negentropy-protocol-v1.md),
-// and the logic follows its reference implementations (cpp/negentropy.h,
-// js/Negentropy.js at fe0bb8a), so that the messages are the same byte for byte.
-//
-// What differs from the reference JavaScript: timestamps are bigints throughout.
-// A record's `at` is in milliseconds, which that code's 32-bit integer operations
-// truncate (zumind 0068, 0070), while the protocol takes any unsigned 64-bit
-// timestamp (specs/sync.md "Usage and Implementation Guidelines").
-// The storage is a plain sorted array, as the reference's Vector (zumind 0068).
-
 import { sha256 } from "@noble/hashes/sha2.js";
 import { compareBytes, equalBytes, toHex } from "./bytes.ts";
 import { CID_LENGTH, Cid, DRISL } from "./cid.ts";
@@ -19,16 +7,12 @@ import { type Header, recordCid } from "./record.ts";
 export const NEGENTROPY_V1 = 0x61;
 const ID_SIZE = 32;
 const FINGERPRINT_SIZE = 16;
-/** 2^64 - 1, reserved by Negentropy for "infinity"; no item may use it. */
 const INFINITY = 2n ** 64n - 1n;
 
 const SKIP = 0;
 const FINGERPRINT = 1;
 const ID_LIST = 2;
 
-// Into how many ranges a range is split, and below how many records they are
-// listed, is each party's own choice (specs/sync.md "Comparing"). These are the
-// reference implementations' numbers (zumind 0065, point 5).
 const BUCKETS = 16;
 const LIST_BELOW = BUCKETS * 2;
 
@@ -58,9 +42,6 @@ export function recordCidOfId(id: Uint8Array): Cid {
   return Cid.fromBytes(bytes);
 }
 
-// --------------------------------------------------------------- encoding
-
-/** Negentropy's Varint: base-128 digits, most significant first, the high bit set on all but the last. */
 function varint(value: bigint | number): Uint8Array {
   if (typeof value === "number" && value >= 0 && value < 0x80) return new Uint8Array([value]);
   let n = BigInt(value);
@@ -139,14 +120,11 @@ class Reader {
     for (;;) {
       const b = this.byte();
       n = (n << 7n) | BigInt(b & 0x7f);
-      // A Varint is unsigned 64-bit; the C++ reference would silently drop the high bits.
       if (n > INFINITY) throw new NegentropyError("varint beyond 64 bits");
       if ((b & 0x80) === 0) return n;
     }
   }
 }
-
-// ---------------------------------------------------------------- storage
 
 /** A Bound: a timestamp, and an ID prefix of 0 to 32 bytes whose omitted trailing bytes are 0. */
 export interface NegentropyBound {
@@ -186,7 +164,7 @@ function itemBelow(t: bigint, ids: Uint8Array, at: number, bound: NegentropyBoun
     const b = bound.prefix[k] as number;
     if (a !== b) return a < b;
   }
-  return false; // equal on the prefix; the bound's omitted bytes are 0, so the item is not below it
+  return false;
 }
 
 function fingerprintOf(sum: Uint32Array, count: number): Uint8Array {
@@ -265,7 +243,7 @@ export class NegentropyStorage implements NegentropyView {
    * as 256-bit little-endian integers mod 2^256, then the count as a Varint, hashed with SHA-256, first 16 bytes.
    */
   fingerprint(begin: number, end: number): Uint8Array {
-    const sum = new Uint32Array(8); // eight 32-bit words, least significant first; assignment wraps mod 2^32
+    const sum = new Uint32Array(8);
     for (let i = begin; i < end; i++) {
       let carry = 0;
       for (let w = 0; w < 8; w++) {
@@ -415,8 +393,6 @@ export class NegentropyIndex implements NegentropyView {
   }
 }
 
-// ----------------------------------------------------------- reconciling
-
 export interface Reconciled {
   /** The next message to send, or null when no range is left to compare. */
   output: Uint8Array<ArrayBuffer> | null;
@@ -440,7 +416,6 @@ export class Negentropy {
   private readonly storage: NegentropyView;
   private readonly frameSizeLimit: number;
   private initiator = false;
-  // Timestamps in a message are offsets from the previous one, from 0 at the start of each message.
   private lastIn = 0n;
   private lastOut = 0n;
 
@@ -491,7 +466,6 @@ export class Negentropy {
     if (version < 0x60 || version > 0x6f) throw new NegentropyError("invalid protocol version byte");
     if (version !== NEGENTROPY_V1) {
       if (this.initiator) throw new NegentropyError(`the other party supports only protocol version ${version - 0x60}`);
-      // Negentropy: answer an unknown version with one byte, the highest version supported.
       return { output: full.done(), have, need, needSince };
     }
 
@@ -499,7 +473,7 @@ export class Negentropy {
     let prevBound: NegentropyBound = { timestamp: 0n, prefix: NO_PREFIX };
     let prevIndex = 0;
     let skip = false;
-    let emittedIndex = 0; // the items below the last bound written to `full` end here
+    let emittedIndex = 0;
 
     while (input.remaining > 0) {
       let o = new Writer();
@@ -547,7 +521,7 @@ export class Negentropy {
             needSince.push(prevBound.timestamp);
           }
         } else {
-          input.take(count * ID_SIZE); // only the initiator learns the differences
+          input.take(count * ID_SIZE);
           doSkip();
           const ids = new Writer();
           let listed = 0;
@@ -555,7 +529,7 @@ export class Negentropy {
           for (let i = lower; i < upper; i++) {
             if (this.exceeded(full.length + ids.length)) {
               endBound = { timestamp: this.storage.timestamp(i), prefix: this.storage.id(i) };
-              upper = i; // the rest of the range goes into the fingerprint below
+              upper = i;
               break;
             }
             ids.bytes(this.storage.id(i));
@@ -574,8 +548,6 @@ export class Negentropy {
       }
 
       if (this.exceeded(full.length + o.length)) {
-        // Stop, and send one fingerprint for the rest. The receiver reads that range as starting at the
-        // last bound written, so it is computed from there (the reference's fix fc53c6c).
         this.writeBound(full, INFINITY_BOUND);
         full.varint(FINGERPRINT);
         full.bytes(this.storage.fingerprint(emittedIndex, size));
@@ -612,7 +584,6 @@ export class Negentropy {
     }
   }
 
-  /** The shortest bound that separates item `prev` from item `curr`, the next one. */
   private minimalBound(prev: number, curr: number): NegentropyBound {
     const t = this.storage.timestamp(curr);
     if (t !== this.storage.timestamp(prev)) return { timestamp: t, prefix: NO_PREFIX };
@@ -643,7 +614,6 @@ export class Negentropy {
 
   private readBound(r: Reader): NegentropyBound {
     const encoded = r.varint();
-    // 0 is infinity, anything else 1 + the offset; past 2^64 - 1 it saturates to infinity, as in the C++ reference.
     let t = (encoded === 0n ? INFINITY : encoded - 1n) + this.lastIn;
     if (t > INFINITY) t = INFINITY;
     this.lastIn = t;
@@ -652,8 +622,6 @@ export class Negentropy {
     return { timestamp: t, prefix: r.take(Number(length)) };
   }
 }
-
-// ---------------------------------------------------------- over HTTP
 
 /** The filter that names the set to compare (specs/sync.md "The Set"), with optional Willow-style `[since, until)` time bounds. */
 export interface DiffFilter {
@@ -721,7 +689,6 @@ export async function diffWithHost(
   }
   const view = Symbol.iterator in items ? NegentropyStorage.of(items) : items;
   const ne = new Negentropy(view, opts.frameSizeLimit ?? 512 * 1024);
-  // The same ID can come up again in a later round when a frame was cut short.
   const have = new Map<string, Uint8Array>();
   const need = new Map<string, { id: Uint8Array; since: bigint }>();
   let message: Uint8Array<ArrayBuffer> | null = ne.initiate();

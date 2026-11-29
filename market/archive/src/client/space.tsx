@@ -1,21 +1,3 @@
-/* The space page (the design draft's 「① 空间页」, decided 2026-11-26): the archive's home has two tabs, the city and
-   「我的」, one kind of page with other data; a person's page (/archive/u/<did>) is this page too. 「我的」 is the person's
-   own public page: the topics they made and the materials they shared, which the city's residents see as well.
-   「〈城名〉 | 我的」 (the city first; on the home and the person's own page only) is in the top bar on a wide screen
-   (page.tsx), and under it on a phone, as wide as the page. Then the head: the city's or the person's mark, the name,
-   how many events, topics, materials (on a person's, the way to their garden: 「你的花园」 on one's own, 「花园」 on
-   someone else's), and the search box at its right; on a phone the search box under it, as wide as the page (the
-   owner's polish round, 2026-11-26). Then 「专题 | 素材」 and 「新建专题」; then the view chosen:
-   - 专题: one row an event or a topic (SpaceRow), the most recently updated first; on the left its name, the event's
-     day or the topic's owner, who may add, how many, how long ago it was updated; on the right its latest materials
-     (five cells on a wide screen, four on a phone, 「+N」 for the rest). The whole row leads to its page. After the
-     city's rows, 「另有 N 场活动暂无素材」 as before.
-   - 素材: one wall of every material of the space (wall.tsx's Wall, the latest first), with 查看 as an event's or a
-     topic's page has it: a column on the left on a wide screen, a row of chips on a phone. 「选择」 by 「新建专题」 for
-     someone who has a place to add to, and while selecting 「全选」 and the bar at the bottom (select.tsx: 添加到…).
-   Once something is typed in the search box, what is under the head gives way to the results (home.tsx). Which
-   rows and materials, and in what order, is lib/shelf.ts; this draws. A set's 「活动和专题」 after its wall are rows of
-   this kind too (SetPart). */
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Calendar } from "@pol/ui-kit/calendar";
@@ -40,7 +22,6 @@ import { Face, Looks, Wall } from "./wall.tsx";
 type UseFile = ArchiveProps["useFile"];
 type Space = "me" | "city";
 
-/** How many cells a row shows on a wide screen, and on a phone. */
 const SLOTS_WIDE = 5;
 const SLOTS_NARROW = 4;
 const slotsOf = (wide: boolean): number => (wide ? SLOTS_WIDE : SLOTS_NARROW);
@@ -51,13 +32,9 @@ function noonInZone(key: string, tz: string): Date | undefined {
   return new TZDate(y, m - 1, d, 12, tz);
 }
 
-/** Who may add to a topic, in words (a set is a topic only coordinators add to). */
 const whoAdds = (c: Chan, t: T): string =>
   c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
 
-/** One row: an event or a topic, its latest materials on the right; the whole row leads to its page. `owner` writes the
-    topic's owner above its name and who may add on a line of its own (the city's page); without it who may add leads
-    the line of facts (a person's page, all of whose topics are theirs). */
 function SpaceRow({
   row,
   owner,
@@ -195,9 +172,7 @@ export function SpacePage({
   t,
 }: {
   readonly w: Archive;
-  /** Whose space: a person's DID; null for the city's (everyone's, when the person is in no city). */
   readonly who: string | null;
-  /** 「〈城名〉 | 我的」 drawn at the top of the page (on a phone); null where there is no such choice, or it is in the bar. */
   readonly tabs: SpaceTabs | null;
   readonly canNew: boolean;
   readonly onNew: () => void;
@@ -228,7 +203,6 @@ export function SpacePage({
     () => (who !== null ? 0 : restCount(w, { here: hereId ? { id: hereId, member: hereMember } : null, now: Date.now() })),
     [w, who, hereId, hereMember],
   );
-  /* The 素材 wall: every material of the space, newest first, each one cell */
   const [tagFilter, setTagFilter] = useState("");
   const [dayFilter, setDayFilter] = useState("");
   const [calOpen, setCalOpen] = useState(false);
@@ -297,7 +271,6 @@ export function SpacePage({
   const counts = countsOf(cells);
   const kind = viewOf(look.kind, counts);
   const shown = useMemo(() => shownOf(cells, kind), [cells, kind]);
-  /* 选择: the materials chosen to add elsewhere, in the wall's order; it stops on 专题 and when something is typed */
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
   const select = useSelecting(order, wide, setPicking);
   const sel = select.sel;
@@ -313,7 +286,6 @@ export function SpacePage({
   const shared = { names, tapes: w.tapes, useFile, t };
 
   const topics = rows.filter((r) => r.topic).length;
-  /* Each count is one sentence, what is counted with how many: in English the number comes first */
   const count = (key: string, said: string): ReactNode => <span key={key}>{said}</span>;
   const counted = [count("chans", t("专题 {n} 个", { n: topics })), count("blocks", t("素材 {n} 件", { n: blocks.length }))];
   const search = (
@@ -328,9 +300,6 @@ export function SpacePage({
       />
     </label>
   );
-  /* The head: the city's mark and name, or the person's, and the search box; in no city the city's space has only the
-     search box. A person's garden is at /@<their DID>, which 花园 leads to the garden under their name, or for one's own
-     with none yet to its home of many gardens (market/garden read.tsx) */
   const head =
     who !== null ? (
       <header className="ar-sp-head">
@@ -487,7 +456,6 @@ export function SpacePage({
             <Seg
               label={t("查看")}
               items={[
-                // The city's rows are its events and its collections; a person's are their collections only.
                 ["chans", who === null ? t("专题", { $ctx: "空间页的看法：本城的活动和专题，一行一个" }) : t("专题")],
                 ["blocks", t("素材")],
               ]}

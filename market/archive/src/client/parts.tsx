@@ -1,8 +1,3 @@
-// The small parts 档案馆's pages are made of: its icons, the fields edited in
-// place and the line to say something in, a row of facts, one of a few, the
-// marks on a block (private), a picture by its CID, the city's mark.
-// Each is given props and nothing else.
-
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import {
@@ -20,8 +15,7 @@ import {
 import type { ArcHere } from "../model.ts";
 import type { ArchiveProps, T } from "./face.ts";
 
-/** What wraps an SVG so that it takes no room of its own (as V0.2's Raw did): the SVG still gets .sigil and the like. */
-export function Contents({ children }: { readonly children: ReactNode }): ReactNode {
+function Contents({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }
 
@@ -44,7 +38,7 @@ export const LinkIcon = (): ReactNode => (
     </svg>
   </Contents>
 );
-export const LockIcon = (): ReactNode => (
+const LockIcon = (): ReactNode => (
   <Contents>
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
@@ -90,7 +84,6 @@ export function Pic({
   readonly fallback?: ReactNode;
 } & Omit<ImgHTMLAttributes<HTMLImageElement>, "onError">): ReactNode {
   const url = useFile(b.pic, b.picType || "application/octet-stream");
-  /* The address whose bytes the browser could not draw */
   const [bad, setBad] = useState("");
   if (!b.pic || url === undefined || url === "" || url === bad) return fallback;
   // biome-ignore lint/a11y/useAltText: the caller gives alt with the other attributes
@@ -167,10 +160,8 @@ export function Mine({ t }: { readonly t: T }): ReactNode {
   );
 }
 
-/** A field's words: its text with no-break spaces as spaces, trimmed. */
 const wordsOf = (n: HTMLElement | null): string => (n?.textContent ?? "").replace(/\u00a0/g, " ").trim();
 
-/** What saving a field answers: true when kept, a sentence when not. */
 type Saved = Promise<boolean | string | undefined>;
 
 /**
@@ -219,8 +210,6 @@ export function Editable({
     if (!n.isContentEditable) n.contentEditable = "true";
     n.spellcheck = false;
   }, []);
-  /* Taken off the page while a pause in typing has not saved yet (the block page drawn afresh in the layer at another
-     width, another page opened): what was typed is saved, as leaving the field saves it */
   useLayoutEffect(() => {
     const n = ref.current;
     const state = m.current;
@@ -250,8 +239,6 @@ export function Editable({
       delete n.dataset.flag;
     }, 1400);
   };
-  /* One save for each value: the pause and leaving the field both commit; a commit while a save is on its way only
-     notes that it came, and runs once the save is done if the text is no longer the one just saved or tried. */
   const commit = async (): Promise<void> => {
     clearTimeout(m.current.timer);
     m.current.timer = 0;
@@ -316,8 +303,7 @@ export function Editable({
   return createElement(Tag, { ref, ...attrs, onInput, onKeyDown, onPaste, onBlur });
 }
 
-/** What is typed in a line to say something in and not sent yet, kept by the page while it is open. */
-export interface Unsaid {
+interface Unsaid {
   readonly text: string;
   readonly keep: (text: string) => void;
 }

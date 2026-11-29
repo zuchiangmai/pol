@@ -1,15 +1,9 @@
-// 这个身份已经升级: the old identity already has its new one, signed for by a
-// key this device does not hold, so none is made here (one old identity is one
-// person). The way on is 登录's two ways, in the words 登录 says them.
-
 import type { ReactNode } from "react";
 import { enter } from "./page.tsx";
 import type { UpgradeWords } from "./words.ts";
 
-export interface TakenScreenProps {
-  /** The name V0.2 knew the identity by, or the start of its number. */
+interface TakenScreenProps {
   readonly name: string;
-  /** Moves to another page of the shell, by its address. */
   readonly go: (address: string) => void;
   readonly words: UpgradeWords;
 }

@@ -1,5 +1,3 @@
-/* 测试用：在本进程里扮演 db.worker 的假 Worker。收到 init 回 ready（或指定的失败），之后的请求交给真的 handlers，数据库是 node:sqlite。 */
-
 import type { WorkerLike } from "../src/client/db/client.ts";
 import { createHandlers, openPrepared, type PlainFiles } from "../src/client/db/handlers.ts";
 import { dispatch, type HandlerMap, isWire, type WorkerEvent } from "../src/client/db/rpc.ts";
@@ -16,7 +14,6 @@ export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: Pl
 } {
   const log: unknown[] = [];
   let handlers: HandlerMap | null = null;
-  /* 和真的 db.worker 一样一个一个来：异步的长操作（导入 Apple 健康）开着事务时，别的请求不能插进去 */
   let queue: Promise<unknown> = Promise.resolve();
   const w: Loopback = {
     terminated: false,
@@ -29,7 +26,6 @@ export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: Pl
     postMessage(m) {
       log.push(m);
       const reply = (x: unknown) => queueMicrotask(() => w.onmessage?.({ data: x }));
-      /* as db.worker.ts: after what is queued, closed */
       if (m && typeof m === "object" && "close" in m) {
         queue = queue.then(() => reply({ evt: "closed" })).catch(() => {});
         return;

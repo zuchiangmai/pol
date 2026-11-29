@@ -1,7 +1,3 @@
-// Props contracts handed to `@pol-market/echo`'s React components by `client/index.ts`.
-// Browser-touching capabilities (canvas share card, keyboard shortcuts, print) live in
-// `client/index.ts` `apply` and enter components strictly as typed props.
-
 import type { MainProps, Source } from "@pol/ui";
 import type { Echo, EchoEventReport, EchoModel, EchoPref } from "../model.ts";
 import type { EchoStoreProps } from "./store.ts";

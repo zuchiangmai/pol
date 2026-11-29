@@ -1,5 +1,3 @@
-// Social Layer credentials kept by the host for a city: `<root>/sola/<city>.json`, mode 0600.
-
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

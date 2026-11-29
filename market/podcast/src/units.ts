@@ -1,8 +1,3 @@
-// Pure order-invariant projection units for `@pol-market/podcast`:
-// - `podShowsUnit`: folds `pod/show` records (compatible with V0.2 upgraded shows).
-// - `podEpisodesUnit`: folds `pod/episode` records sorted by episode number / timestamp.
-// - `podTapeUnit`: folds `tape/take` records so field or event recordings can be imported in one tap.
-
 import {
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
@@ -26,7 +21,7 @@ import type { ImportedTapeTake, PodcastShow, PublishedEpisode, StoredAsset } fro
 type ChapterItem = PublishedEpisode["chapters"][number];
 type EpisodeKind = PublishedEpisode["kind"];
 
-export const FileAtSchema = s.object({
+const FileAtSchema = s.object({
   path: s.string(300),
   hash: s.string(64),
   mime: s.string(80),
@@ -35,14 +30,14 @@ export const FileAtSchema = s.object({
   blob: s.optional(blobSchema),
 });
 
-export const ChapterRecordSchema = s.object({
+const ChapterRecordSchema = s.object({
   id: s.optional(s.string(64)),
   t: s.int(),
   title: s.text(160),
   url: s.optional(s.string(1000)),
 });
 
-export const ShowBodySchema = s.object({
+const ShowBodySchema = s.object({
   title: s.text(80),
   about: s.string(2000),
   author: s.optional(s.string(200)),
@@ -56,7 +51,7 @@ export const ShowBodySchema = s.object({
   feedUrl: s.optional(s.string(2000)),
 });
 
-export const EpisodeBodySchema = s.object({
+const EpisodeBodySchema = s.object({
   show: s.string(600),
   title: s.text(120),
   about: s.string(4000),
@@ -73,12 +68,12 @@ export const EpisodeBodySchema = s.object({
   chapters: s.optional(s.array(ChapterRecordSchema, 200)),
 });
 
-export type ShowRecord = Infer<typeof ShowBodySchema>;
-export type EpisodeRecord = Infer<typeof EpisodeBodySchema>;
-export type FileAtRecord = Infer<typeof FileAtSchema>;
+type ShowRecord = Infer<typeof ShowBodySchema>;
+type EpisodeRecord = Infer<typeof EpisodeBodySchema>;
+type FileAtRecord = Infer<typeof FileAtSchema>;
 
 export const Shows = record("pod/show", ShowBodySchema);
-export const Episodes = record("pod/episode", EpisodeBodySchema);
+const Episodes = record("pod/episode", EpisodeBodySchema);
 
 function toStoredAsset(f: FileAtRecord | undefined): StoredAsset | undefined {
   if (!f) return undefined;

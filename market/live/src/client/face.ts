@@ -1,9 +1,3 @@
-// What 现场's registrations hand their components (index.ts): the model's
-// source and the minute as hooks, its actions with their refusals said in the
-// person's words, and the one thing the page does on its side, which needs a
-// timer and the page and so is the plugin's (following a room's summary while
-// it is shown). Types only.
-
 import type { MainProps, Source } from "@pol/ui";
 import type { Live, LiveModel } from "../model.ts";
 import type { LiveStoreProps } from "./store.ts";
@@ -15,7 +9,6 @@ export interface LiveFace {
     readonly now: Source<number>;
   };
 
-  // The model's actions (model.ts), saying what they throw in the person's words.
   readonly say: LiveModel["say"];
   readonly like: LiveModel["like"];
   readonly hide: LiveModel["hide"];

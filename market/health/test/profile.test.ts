@@ -1,4 +1,3 @@
-/* 个人设置（出生年月、性别、种族）：封好存在本机草稿区；改了会让 seca 重新登记。年龄从出生年月算。 */
 import { describe, expect, it } from "vitest";
 import { ageOf, createProfile, isComplete } from "../src/client/profile.ts";
 
@@ -40,7 +39,6 @@ describe("profile", () => {
     await expect(r.p.set({ birth: "1990-13" })).rejects.toThrow();
     expect(ageOf("1990-07", Date.UTC(2026, 5, 30))).toBe(35);
     expect(ageOf("1990-07", Date.UTC(2026, 6, 1))).toBe(36);
-    /* 填了未来的月份：不显示负数 */
     expect(ageOf("2026-12", Date.UTC(2026, 10, 18))).toBe(0);
   });
 

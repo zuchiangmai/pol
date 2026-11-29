@@ -1,10 +1,3 @@
-// The one set of made-up data 策展's screens are drawn with, before the view
-// was rewritten (V0.2's view, packages/ui/src/views/curate) and after
-// (src/client): each screen's HTML is kept in this folder, and the rewritten
-// view must draw the same. The person on this device (ME) is a curator of
-// the city; the clock is fixed at AT. Times are UTC; the tests run with
-// TZ=UTC and the source words (zh-Hans).
-
 import type { CurateCity, CurateEvent, CurateLog, PictureRef } from "../../src/model.ts";
 
 export const AT = Date.UTC(2026, 10, 18, 4, 0);

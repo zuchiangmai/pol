@@ -1,9 +1,3 @@
-// The identity on this device and the directory (registration.ts). One real
-// device and one real host; the directory is a set the test keeps, which the
-// device asks through the service's capability events and the host reads the
-// signer's keys from, as a real host does: a DID it does not have signs
-// nothing the host keeps.
-
 import type { KeyResolver } from "@pol/host";
 import { createGenesis, type PlcOperation, randomRotationSecret, rotationKey } from "@pol/zu";
 import type { Context } from "cordis";
@@ -17,7 +11,6 @@ const OTHER: RecoveryKey = { curve: "p256", secret: randomRotationSecret("p256")
 
 interface Directory {
   readonly known: Set<string>;
-  /** False: the directory does not answer. */
   up: boolean;
   asked: number;
   readonly submitted: PlcOperation[];
@@ -29,10 +22,6 @@ afterEach(async () => {
   r = undefined;
 });
 
-/**
- * A device whose identity was made from RECOVERY and its own Zu key, with the registration row on it; `lends` is
- * the recovery key the page's key store still keeps, when it does.
- */
 async function start(
   options: RigOptions & { readonly known?: boolean; readonly lends?: RecoveryKey; readonly down?: boolean } = {},
 ): Promise<{
@@ -42,7 +31,6 @@ async function start(
   genesis: PlcOperation;
   directory: Directory;
   state: () => RegistrationState;
-  /** Takes the registration row away again. */
   unload: () => Promise<void>;
 }> {
   const made = await createGenesis({ rotation: rotationKey(RECOVERY.curve, RECOVERY.secret), zuKeys: [alice.pub] });
@@ -97,7 +85,6 @@ test("missing, and the device still holds the recovery key: it registers again b
   const s = await start({ lends: RECOVERY });
   r = s.r;
   await vi.waitFor(() => expect(s.state()).toBe("registered"));
-  // Nothing of the first registration was kept: the two keys made the operation again.
   expect(s.directory.submitted).toEqual([s.genesis]);
   expect(s.device.sync.status().held).toBeUndefined();
   await write(s.r, "a");
@@ -113,14 +100,11 @@ test("missing, and no recovery key here: the queue waits and nothing is refused,
   const before = deliveries(s.r);
   await write(s.r, "a");
   await new Promise((resolve) => setTimeout(resolve, 150));
-  // Kept here, waiting; not given to a host that would turn it down.
   expect(deliveries(s.r)).toBe(before);
   expect(s.device.sync.status()).toMatchObject({ pending: 1, refused: [] });
-  // A record that only counts with the host's word is not written, and says why.
   await expect(write(s.r, "must", true)).rejects.toMatchObject({ word: "unregistered", message: "身份未注册。这一步要先重新注册。" });
   expect(s.device.sync.status().pending).toBe(1);
 
-  // A key that is not this identity's; then the directory not answering; then the key, and the queue goes.
   await expect(s.device.registration.register(OTHER)).rejects.toThrow(NO_MATCH);
   s.directory.up = false;
   await expect(s.device.registration.register(RECOVERY)).rejects.toThrow(NO_PLC);
@@ -134,19 +118,16 @@ test("missing, and no recovery key here: the queue waits and nothing is refused,
 });
 
 test("what the host turned down before the device knew waits again, and goes out once registered", async () => {
-  // Neither the host nor the directory can be reached at first: the device has no reason to hold anything.
   const s = await start({ offline: true, down: true });
   r = s.r;
   await s.device.registration.check();
   expect(s.state()).toBe("unknown");
   expect(s.device.sync.status().held).toBeUndefined();
   await write(s.r, "a");
-  // The host is back before the directory is: it cannot find the signer, and turns the record down.
   s.r.online(true);
   await vi.waitFor(() => expect(s.device.sync.status().refused.map((x) => x.word)).toEqual(["bad"]), { timeout: 5_000 });
   expect(s.state()).toBe("unknown");
 
-  // It answers: the identity is missing. The record is not lost to "refused"; it waits with the rest.
   s.directory.up = true;
   await s.device.registration.check();
   expect(s.state()).toBe("unregistered");
@@ -159,9 +140,7 @@ test("a host that says bad to a record of the person's has the directory asked a
   const s = await start({ known: true, sync: { settleMs: 0 } });
   r = s.r;
   await vi.waitFor(() => expect(s.state()).toBe("registered"));
-  // The directory loses the identity while the page is open.
   s.directory.known.clear();
-  // Whether the write still waited for the host's word (and was refused to the writer) or had gone on (and waits again).
   await write(s.r, "a").catch(() => undefined);
   await vi.waitFor(() => expect(s.state()).toBe("unregistered"));
   await vi.waitFor(() => expect(s.device.sync.status()).toMatchObject({ refused: [], held: "unregistered" }));
@@ -194,7 +173,6 @@ test("an identity that is not a did:zu, or none at all, is not the directory's t
   expect(r.device.registration.status().state).toBe("unknown");
   expect(asked).toBe(0);
   expect(r.device.sync.status().held).toBeUndefined();
-  // ALICE's DID was not made from a key anyone holds here: missing, it is the person's to put right.
   r.device.keys.load({ did: ALICE, signer: alice });
   await vi.waitFor(() => expect(r?.device.registration.status().state).toBe("unregistered"));
 });
@@ -207,7 +185,6 @@ test("the row unloaded: the queue it held goes on", async () => {
   await write(s.r, "a");
   await s.unload();
   expect(s.device.sync.status().held).toBeUndefined();
-  // Given to the host as before the row was there (which turns it down: the identity is still missing).
   await vi.waitFor(() => expect(deliveries(s.r)).toBeGreaterThan(0));
 });
 
@@ -229,7 +206,6 @@ test("the status as a source: the same snapshot until it changes, and word of ea
   let told = 0;
   const off = source.subscribe(() => told++);
   await s.device.registration.register(RECOVERY);
-  // registering, then registered
   expect(told).toBe(2);
   expect(source.getSnapshot()).toEqual({ state: "registered" });
   off();

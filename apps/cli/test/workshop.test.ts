@@ -1,10 +1,3 @@
-// The workshop end to end, both trees booted from their shipped profiles: the
-// host (dev, operating an open city) and the device, talking over HTTP. A
-// person joins the city and is admitted; as a resident they list an app; the
-// device installs it, runs it in its own SES compartment, follows its next
-// version and uninstalls it. A listing by someone who is not a resident does
-// not show, and an app that fails says so on its own line.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -52,10 +45,8 @@ function freePort(): Promise<number> {
   });
 }
 
-/** The record types the dialog was asked about, in order. */
 let asked: string[] = [];
 
-/** Says yes to every sensitive signature: the person's dialog, in a test. */
 class Yes extends Service implements Confirmer {
   constructor(ctx: Context) {
     super(ctx, "confirm");
@@ -66,7 +57,6 @@ class Yes extends Service implements Confirmer {
   }
 }
 
-/** A person with a did:zu in the dev directory, unlocked on a device. */
 async function person(directory: string): Promise<{ did: string; signer: ReturnType<typeof secretKeySigner> }> {
   const signer = secretKeySigner(randomSecretKey());
   const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
@@ -74,7 +64,6 @@ async function person(directory: string): Promise<{ did: string; signer: ReturnT
   return { did, signer };
 }
 
-/** Runs `fn` as a kernel-side plugin whose row grants it these record types. */
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
   await device.ctx.intercept("keys", { types }).plugin({
@@ -128,7 +117,6 @@ beforeEach(async () => {
   const me = await person(directory);
   device.ctx.get("keys")?.load(me);
 
-  // Join the city; the open city admits at once.
   await granted([ROLE_TYPE], async (store) => {
     const latest = (await readCity(store, city)).chain.at(-1)?.cid;
     return store.write({
@@ -165,7 +153,6 @@ async function publish(name: string, version: string, code: string): Promise<Hea
 }
 
 test("joining a city and publishing an app ask nothing in a dialog", async () => {
-  // The join in beforeEach was a city/role signature (zumind 0142).
   expect(asked).toEqual([]);
   await publish("hello", "1", hello("hello"));
   expect(asked).toEqual([]);
@@ -179,7 +166,6 @@ test("a resident lists an app; the device installs it, runs it in a compartment,
 
   const apps = device.ctx.get("apps");
   await apps?.install(listing as Listing, city, {});
-  // Inside its compartment the app has no fetch.
   expect(device.ctx.get("views")?.draw("home.apps")).toEqual([{ plugin: "hello", view: v("p", {}, "hello undefined") }]);
 
   await publish("hello", "2", hello("hello again"));
@@ -193,7 +179,6 @@ test("a resident lists an app; the device installs it, runs it in a compartment,
 });
 
 test("an installed app comes back when the device boots again", async () => {
-  // The roster is kept in localStorage; this test gives the device one.
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => kept.get(k) ?? null,

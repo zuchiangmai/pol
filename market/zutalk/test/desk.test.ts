@@ -1,8 +1,3 @@
-// ZuTalk's object-layer model and projection unit tests: verifies `zutalkUnit`
-// order-invariance with `checkUnit`, coordinator office filtering on read and
-// write, reference preservation (`keepFields`), offline `pending` state, dead-host
-// (`hangHost: true`) non-blocking readiness, and cross-coordinator revoke guards.
-
 import { checkUnit } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";

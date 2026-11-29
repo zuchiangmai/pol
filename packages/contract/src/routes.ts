@@ -1,6 +1,3 @@
-// Shared page address, route matching, and history entry helpers (packages/client/ui-layout):
-// pure functions and constants with no DOM or React dependency.
-
 import { appId, RESERVED_NAMES, SHORT_NAME } from "./market.ts";
 
 /** The page that draws an address nothing answers to. */
@@ -10,7 +7,6 @@ export const APP_PAGE = "shell.app";
 /** The page that opens an uninstalled app on demand when a deep link names it. */
 export const OPENING_PAGE = "workshop.opening";
 
-/** Paths that belong to the host and the directory, never to a page. */
 const SERVED = ["/.well-known/", "/directory/"] as const;
 
 /** The path an old #/ address stands for (#/push is /push); undefined when the hash is not one. */
@@ -98,8 +94,6 @@ export function scrollOf(state: unknown): number {
   return typeof y === "number" && Number.isFinite(y) && y > 0 ? y : 0;
 }
 
-// ------------------------------------------------------------------ back / history entries
-
 /** What the shell keeps in a history entry: where it was opened from, and where it was scrolled to when left. */
 export interface Entry {
   readonly from?: string;
@@ -130,8 +124,6 @@ export function back(go: (path: string) => void, h: Pick<History, "state" | "bac
   else go("/");
 }
 
-// ------------------------------------------------------------------ addresses
-
 /** An address as the page has it: location, or a URL. */
 export interface Address {
   readonly pathname: string;
@@ -140,15 +132,10 @@ export interface Address {
 }
 
 export type Lead =
-  /** The address is pol's own: the page at it is drawn as it is. */
   | { readonly kind: "here" }
-  /** The same thing is at another address (`address` keeps the search and the hash): the address is replaced, then drawn. */
   | { readonly kind: "to"; readonly address: string }
-  /** An app not on this device yet: by its short name (one of pol's) or its ID (/app/<ID>/…), keeping the deep link in place. */
   | { readonly kind: "app"; readonly name: string; readonly title: string; readonly id?: string }
-  /** It carried something only V0.2 could read: an old invitation, a proof, the garden square. */
   | { readonly kind: "gone" }
-  /** Nothing answers to it. */
   | { readonly kind: "none" };
 
 /** The apps V0.2 had at a path of their own (/events/…), by that name, with what people call them; pol's are in market/. */
@@ -215,7 +202,6 @@ export interface AppAt {
   readonly byDefault: boolean;
 }
 
-/** The publisher of the apps that come with pol (packages/app-workshop POL). */
 const POL = "pol";
 
 /**
@@ -289,32 +275,25 @@ export function leadOf(
 ): Lead {
   const kept = at.search + at.hash;
   let path = at.pathname;
-  // Pages V0.2 renamed itself: 大使馆 was polis, 工坊 was agora; a garden's /garden/city became the square.
   if (/^\/polis(\/|$)/.test(path)) path = `/embassy${path.slice("/polis".length)}`;
   if (/^\/agora(\/|$)/.test(path)) path = `/kiln${path.slice("/agora".length)}`;
   if (/^\/garden\/city\/?$/.test(path)) return { kind: "gone" };
   const lead = (to: string): Lead => (to === at.pathname ? { kind: "here" } : { kind: "to", address: to + kept });
 
-  // An invitation (/join/<city>#<key>) and a city's address (/visit/<city>) are pages of the passport. pol's cities
-  // are named by a DID; V0.2's were not, and pol cannot read what such a link carries.
   const passport = /^\/(?:passport\/)?(join|visit)\/([^/]+)\/?$/.exec(path);
   if (passport) {
     const [, what = "", city = ""] = passport;
     if (!decoded(city).startsWith("did:")) return { kind: "gone" };
     return lead(`/passport/${what}/${city}`);
   }
-  // A computer's login code (/link#s.…) was taken by the device that holds the identity: in pol that is 连接新设备 at /give.
-  // pol's own /link?room=… is where the host sends a phone's camera that opened a new device's code (host relay.ts).
   if (/^\/link\/?$/.test(path) && !new URLSearchParams(at.search).has("room")) return lead("/give");
 
   if (apps !== undefined) {
-    // An app's ID address on a device that does not have it stays at the deep link so it can open on demand in place.
     const id = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
     if (id !== undefined && !apps.some((a) => a.id === id)) {
       const shipped = [...SHIPPED_APPS].find(([name]) => appId(POL, name) === id);
       return { kind: "app", name: shipped?.[0] ?? "", title: shipped?.[1] ?? "", id };
     }
-    // An installed app's page is at its short name, or at its ID when the name is not its (appBase); at the other of the two, it is the same page.
     const shown = appAt(path, apps, reserved);
     if (shown !== undefined) return lead(appBase(shown.app, apps, reserved) + shown.rest);
   }

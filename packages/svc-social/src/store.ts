@@ -1,10 +1,3 @@
-// Per-account credential files (`0600`), persistent scheduled-post queue, and
-// short-lived OAuth PKCE state for `@pol/svc-social`. Kept under `<root>/social/<city>/`,
-// readable only by the host process and never exposed in Zu records or call responses.
-//
-// An account has a holder: a resident's DID, or the city's DID for the accounts the
-// city holds. A holder may keep several accounts on one platform.
-
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
@@ -248,10 +241,6 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
   const load = (): ScheduledJob[] => file.load();
 
   const save = (next: ScheduledJob[]): void => {
-    // A finished job is kept until the one who queued it has read it back, so the cap is counted for each asker, not
-    // for the city: someone else's posts never push a job out before its owner has seen it. An asker has at most
-    // QUEUED_PER_ASKER jobs waiting and reads the queue back before queuing more, so no more than that many can
-    // finish unread; they are the newest, and the cap is twice that.
     const queued = next.filter((j) => j.status === "queued");
     const kept = new Map<string, number>();
     const done = next

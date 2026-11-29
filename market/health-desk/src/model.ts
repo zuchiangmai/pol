@@ -1,24 +1,7 @@
-// What 健康服务台's two sides share (packages/ui/README.md). The desk itself
-// is the health backend's, as in V0.2 (protocol 4): who is staff, the test
-// room's devices and rooms, the sessions, the results waiting to be claimed.
-// The object layer (index.ts, desk.ts) signs for the staff member with their
-// own desk account (the health backend's protocol 0.2) and keeps,
-// on this device only, what V0.2 kept only on the staff's device: their own
-// names for people and the codes read lately. The interface plugin (client/)
-// talks to the backend with those signatures, opens the camera, seals a
-// result entered by hand to the person's key and prints, all of which touch
-// the page. Types only, and the limits both sides hold to; neither side
-// imports the other's code.
-//
-// The person's code is V0.2's: `SBH1:<UID>:<PK>`, UID the person's health
-// account id (64 hex digits), upper case; PK their X25519 public key, 52
-// characters of RFC 4648 base32 without padding.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 健康服务台's model, provided by the door for the app (packages/device views.ts show). */
     "model.health-desk": HealthDeskModel;
   }
 }

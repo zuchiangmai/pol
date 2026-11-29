@@ -1,7 +1,3 @@
-// Shared types and constants between `@pol-market/post`'s compartment object layer
-// (`src/`) and its dsh-style React interface plugin (`src/client/`). Neither side
-// imports runtime code from the other.
-
 import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 
@@ -19,13 +15,6 @@ export const INS_FRAMES = ["matte", "crop"] as const;
 export type InsFrame = (typeof INS_FRAMES)[number];
 
 export type MediaOrigin = "archive" | "pod" | "local";
-
-export const CHAR_LIMITS: Readonly<Record<PostTarget, number>> = {
-  x: 280,
-  ins: 2200,
-  bsky: 300,
-  farcaster: 320,
-};
 
 export const FARCASTER_CHANNELS = ["zuzalu", "ethereum", "builders", "design"] as const;
 export const DEFAULT_SLOTS = ["12:00", "17:00"] as const;
@@ -220,19 +209,18 @@ export interface PostSnapshot {
   readonly tapeQuotes?: Readonly<Record<string, readonly TapeQuote[]>>;
 }
 
-export interface PublishInput {
+interface PublishInput {
   readonly draftId: string;
-  /** Rendered 1080×1350 (4:5) JPEG carousel slides (typography cards + framed photos) for Instagram. */
   readonly insSlides?: readonly MediaAttachment[];
 }
 
-export interface ScheduleInput {
+interface ScheduleInput {
   readonly draftId: string;
   readonly runAt: number;
   readonly insSlides?: readonly MediaAttachment[];
 }
 
-export interface UploadMediaOptions {
+interface UploadMediaOptions {
   readonly origin?: MediaOrigin;
   readonly fromRef?: string;
 }

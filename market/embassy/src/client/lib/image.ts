@@ -1,10 +1,3 @@
-// The city's logo made on the page before it is kept (zumind 0180). A record is signed and synced, so it may not be
-// large; and the logo is also the site's icon, which a search engine takes square, as PNG or JPEG, larger than 48 on
-// a side (Google Search Central, "Define a favicon to show in search results"; @pol/contract/logo). So the whole
-// picture is scaled into a square, centred, transparent around it and nothing cut off, and kept as PNG: 192 on a side,
-// or 144 when that is too big. Even a picture PNG cannot pack at all is under 120 000 characters at 144, so nothing
-// falls back to JPEG. This runs on the page, in the interface plugin (index.ts).
-
 /** The sides a logo is tried at, each a multiple of 48, largest first. */
 export const LOGO_SIDES = [192, 144] as const;
 
@@ -52,7 +45,6 @@ export async function squareLogo(
       c.height = side;
       const g = c.getContext("2d");
       if (!g) throw new Error(bad);
-      // A picture that says no size of its own (an SVG without one) fills the square.
       const at = fitSquare(img.naturalWidth || side, img.naturalHeight || side, side);
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = "high";

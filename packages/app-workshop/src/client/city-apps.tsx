@@ -1,11 +1,3 @@
-// 大使馆's 本城的应用: each app in the city's workshop on one row, with two
-// switches a coordinator turns: whether the city installs it for everyone
-// (默认安装) and whether it is taken down here (下架). A taken-down app is
-// installed for no one, so its 默认安装 cannot be on. The workshop puts it into
-// the place 大使馆 leaves for it, embassy.apps (index.ts). In a closed city
-// (zumind 0184) no one turns them: they stand as the city left them, locked,
-// with one line that says why.
-//
 // The words of `t`: pol-embassy.
 
 import type { CityNow, Source, SourceHook } from "@pol/ui";
@@ -43,12 +35,10 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
   const desk = useMarket((m) => m.desk);
   const takenDown = useMarket((m) => m.takenDown);
   const city = useMarket((m) => m.city);
-  // Each switch signs a record to the city (app/desk, app/default, app/takedown), which a closed city takes no more.
   const closed = useCity((c) => c.closed !== undefined && c.did === city);
   const may = useMarket((m) => m.coordinator) && !closed;
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  // Every app in the city's workshop, those taken down included, in the workshop's order.
   const apps = [...listings, ...down].map((l) => ({
     id: l.id,
     title: titleOf(say, l),

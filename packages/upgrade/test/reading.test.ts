@@ -1,9 +1,3 @@
-// What the dry run on a real city found dropped, and the city's reading of
-// its archive (of each record's own type, zumind 0165), on a small made-up city with fresh keys: no real
-// people. An event taken in from another platform keeps where it came from
-// and who hosts it there; host lists and sign-up decisions come over; the
-// reading names people by stand-ins, so it is the same whoever has upgraded.
-
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Decisions, Events, HostLists, isReading, readEntry } from "@pol/app-kit";
@@ -50,7 +44,6 @@ beforeAll(async () => {
     lines.push({ tag: `polis:${CITY.slice(0, 16)}`, raw: JSON.stringify(await signV3(who.signer, entry)) });
     return id;
   };
-  // Taken in from another platform, as V0.2's automatic intake signs one.
   const taken = await put("taken", robot, "ev/event", {
     polis: CITY,
     title: "外面的活动",
@@ -67,7 +60,6 @@ beforeAll(async () => {
   });
   await put("taken-edit", robot, "ev/edit", { image: "https://example.org/cover2.png" }, [taken]);
   await put("taken-live", robot, "ev/state", { to: "live", from: "sola" }, [taken]);
-  // The city's own: a cover address and hosts elsewhere mean nothing without a source.
   const own = await put("own", host, "ev/event", {
     polis: CITY,
     title: "城里的活动",
@@ -88,7 +80,6 @@ beforeAll(async () => {
 
 const corpus = () => collect(lines);
 
-/** Everyone has upgraded: did:zu:<a letter>. */
 function everyone(): (id: string) => string | undefined {
   const dids = new Map([host, robot, cohost, guest].map((p, i) => [p.id, `did:zu:${"defg"[i]?.repeat(24)}`]));
   return (id) => dids.get(id);
@@ -202,7 +193,6 @@ describe("the city's reading", () => {
     for (const c of done) {
       expect(isType(c.type)).toBe(true);
       const body = asBody(c, new Set());
-      // The upgrade and the readers (packages/app-kit kinds/v02.ts) agree on what makes a reading.
       expect(isReadingBody(body)).toBe(true);
       expect(isReading({ by: CITY_DID, body }, CITY_DID)).toBe(true);
       const held = {
@@ -211,7 +201,6 @@ describe("the city's reading", () => {
         body,
       };
       expect(readEntry(held, CITY_DID)).toMatchObject({ type: c.type, key: c.key, author: c.author });
-      // Signed by anyone but the city, the same body is no reading.
       expect(readEntry({ ...held, header: { ...held.header, by: "did:zu:someone" } }, CITY_DID)).toBeUndefined();
     }
   });

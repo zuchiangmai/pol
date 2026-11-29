@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 录制's page given made-up sources (the desk, the take under way, the clock)
-// and actions that note what they were asked: the red key starts the event
-// shown, and the next one once it is pressed; what an action throws is said at
-// the foot of the page; while recording, 标重点, 停止, a photo and 重试 reach
-// the recorder; in a closed city none of them is there but 停止.
 
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -40,7 +34,6 @@ const DESK: TapeDesk = {
   takes: [],
 };
 
-/** The page over a take that may be under way; what it asked of the recorder, and what it said. */
 const HOME: CityNow = { did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: [] };
 
 async function page(rec: Rec | null, fail = false, city = cell<CityNow>(HOME)) {
@@ -91,7 +84,6 @@ test("the red key starts the event shown, the next one once it is pressed; what 
   expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("闭幕");
   await press(box, ".tp-rec");
   expect(did).toEqual([`start ${data.OPEN.id}`, `start ${data.CLOSE.id}`]);
-  // Pressed again, the first comes round.
   await press(box, ".tp-ev");
   expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("开幕夜");
 });

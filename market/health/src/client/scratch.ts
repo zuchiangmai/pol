@@ -1,10 +1,6 @@
-// V0.2's os.scratch for health, kept in the health space (the model's
-// `scratch`): each value as JSON text, under V0.2's own key names, so that
-// code written against V0.2's scratch reads and writes as it did.
-
 import type { HealthModel } from "../model.ts";
 
-export interface SpaceScratch {
+interface SpaceScratch {
   get(key: string): Promise<any>;
   set(key: string, value: unknown): Promise<void>;
 }

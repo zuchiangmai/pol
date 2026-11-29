@@ -1,51 +1,26 @@
-// What 活动's two sides share (packages/ui/README.md): the object layer
-// (index.ts, api.ts, fold.ts) hands the page this model, and the interface
-// plugin (client/) draws it. Types only, and the few limits both sides hold an
-// event to; neither side imports the other's code.
-//
-// An event (`Ev`) is the shape V0.2's fold (sibian-os src/lib/ev.js, events())
-// gave: one map from the event's id to what the city's records say about it.
-// In pol the id is the event's ref, `<host DID>~<key>`.
-//
-// 活动 leaves six places on its pages for other apps (EventsPlaces): their
-// names and what each is given are V0.2's, so an app written either way can
-// fill them. An app that fills one imports these types only.
-
 import type { CheckinMode, CityHold, CitySpace, OsRecord, Source, Tile } from "@pol/app-kit";
 
-export type { CheckinMode, CityHold, CitySpace, OsRecord };
+export type { CheckinMode, OsRecord };
 
 declare module "cordis" {
   interface Context {
-    /** 活动's model, provided by the door for the app (packages/device views.ts show). */
     "model.events": EventsModel;
   }
 }
 
-/** What each place 活动 leaves is given by 活动 (the owner's share of its props, in dsh's words). */
-export interface EventsPlaces {
-  /** Under an event's page, once it is over: the live room's recap (现场). */
+interface EventsPlaces {
   readonly "events.live": { readonly sub: string };
-  /** Under the run sheet on the edit page: the live room's questions (现场). */
   readonly "events.says": { readonly sub: string };
-  /** What is left of an event: its materials (档案馆). */
   readonly "events.materials": { readonly sub: string; readonly variant?: "public" | "manage" };
-  /** Event POAP / keepsake card on public, manage, edit, and ticket views (纪念章). */
   readonly "events.poap": { readonly sub: string; readonly variant?: "public" | "manage" };
-  /** At an event's foot, for those who review the city's events (策展). */
   readonly "events.curate": { readonly sub: string };
-  /** At an event's foot: where else it is published (Social Layer). */
   readonly "events.out": { readonly sub: string };
-  /** On the new page: where else it will be published, for the city picked, who sees it and whether it is reviewed (Social Layer). */
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
 }
 
 /** The names of the places 活动 leaves. */
 export type EventsPlace = keyof EventsPlaces;
 
-// dsh's slot table, merged with 活动's places: each is a list on the root's scope, given what EventsPlaces says.
-// The module is named by its path: dsh's packages are @pol/ui's dependency, and a plugin's own package does not
-// resolve them (packages/ui/package.json).
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "events.live": { kind: "list"; scope: "root"; owner: EventsPlaces["events.live"] };
@@ -136,7 +111,7 @@ export interface EvCheck {
   readonly here: OsRecord;
 }
 
-export interface EvHostTurn {
+interface EvHostTurn {
   readonly at: number;
   readonly id: string;
   readonly by: string;
@@ -217,7 +192,6 @@ export interface Ev {
   readonly removedRec: string;
   /** Whether it was ever on the city's calendar (a host may then cancel, not delete). */
   readonly everListed: boolean;
-  // pol's own.
   /** The event record's key at its host's path. */
   readonly key: string;
   /** How many may come; sign-ups past it are not taken. */

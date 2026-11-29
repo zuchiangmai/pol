@@ -1,16 +1,9 @@
-// Paths, types, keys, DIDs and handles: the syntax of specs/path.md,
-// specs/did.md ("DID Identifier Syntax") and specs/map.md ("Handle Identifier Syntax").
-
-// ------------------------------------------------------------------ types
-
 const TYPE = /^[a-z][a-z0-9-]{0,31}\/[a-z0-9-]{1,32}$/;
 
 /** A type: a class and a kind, such as `ev/event`. */
 export function isType(text: string): boolean {
   return TYPE.test(text);
 }
-
-// ------------------------------------------------------------------- keys
 
 const KEY = /^[A-Za-z0-9._:~-]{1,512}$/;
 
@@ -28,8 +21,6 @@ export function randomKey(): string {
   for (const b of bytes) out += KEY_ALPHABET[b & 31];
   return out;
 }
-
-// ------------------------------------------------------------------- DIDs
 
 const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const DID_MAX = 2048;
@@ -52,12 +43,8 @@ export function isAcceptedDid(text: string, options: DidOptions = {}): boolean {
   if (!text.startsWith("did:web:") || !isDid(text)) return false;
   const host = text.slice("did:web:".length);
   if (options.dev && /^localhost(%3A[0-9]{1,5})?$/.test(host)) return true;
-  // hostname only: no path (":"), no port, handle syntax, and lowercase,
-  // since did.md says DIDs with invalid casing are rejected
   return !host.includes(":") && !host.includes("%") && isHandle(host) && host === host.toLowerCase();
 }
-
-// ---------------------------------------------------------------- handles
 
 const HANDLE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 
@@ -69,8 +56,6 @@ export function isHandle(text: string): boolean {
 export function normalizeHandle(text: string): string {
   return text.toLowerCase();
 }
-
-// ------------------------------------------------------------- zu:// URIs
 
 export interface ZuUri {
   /** A DID or a handle; the individual. */
@@ -92,7 +77,6 @@ export function parseZuUri(text: string): ZuUri {
   const segments = text.slice("zu://".length).split("/");
   const authority = segments[0] ?? "";
   if (isDid(authority)) {
-    // fine as it is; DIDs are case-sensitive
   } else if (isHandle(authority)) {
     if (authority !== normalizeHandle(authority)) throw new Error("handle in a zu:// URI is lowercase");
   } else {

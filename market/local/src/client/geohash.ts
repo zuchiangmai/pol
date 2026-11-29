@@ -1,8 +1,3 @@
-// geohash: a latitude and longitude folded into the name of a cell. Each more
-// letter is a smaller cell; seven are about 150 metres across. 同网 is told
-// only the cell (packages/host near.ts reads the same scheme), never where the
-// device is.
-
 const B32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 
 export function geohash(lat: number, lng: number, n = 7): string {

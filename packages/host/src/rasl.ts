@@ -1,12 +1,3 @@
-// GET and HEAD /.well-known/rasl/<cid>: content by its CID, as RASL asks
-// (specs/retrieval.md, "Serving Content"; https://dasl.ing/rasl.html).
-//
-// This host serves the blobs it holds, and the DRISL blocks of the records
-// it holds: a record's header by the record's CID, a body by its own. After a
-// comparison, "that party fetches the headers and bodies it lacks (see
-// Retrieval)" (specs/sync.md "After Comparing"); this is where it fetches
-// them. Records here are public, as the queries that list them are.
-
 import { Readable } from "node:stream";
 import { Cid, DRISL, RAW } from "@pol/zu";
 import { openBlob } from "./blobs.ts";
@@ -49,7 +40,6 @@ export const rasl: Endpoint<Pick<HandlerOptions, "storage">> = {
       await held.file.close();
       return new Response(null, { status: 200, headers });
     }
-    // The open handle keeps the bytes readable even if the blob is discarded meanwhile.
     const body = Readable.toWeb(held.file.createReadStream()) as ReadableStream<Uint8Array>;
     return new Response(body, { status: 200, headers });
   },

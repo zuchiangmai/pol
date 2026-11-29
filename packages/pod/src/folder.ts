@@ -1,14 +1,3 @@
-// Incremental DID-rooted local disk mirroring (`<did_zu_...>/`) inside `@pol/pod`:
-//
-// 1. Directory handles are stored per-DID in `pod-fs:<did>` (never in a shared global DB),
-//    with safe one-time migration from legacy `pol-vault-fs` when `did.json` matches `did`.
-// 2. Subscribes to `onPodAccountPurge(did)` so removing an account from the browser
-//    synchronously disposes watchers and drops the handle BEFORE any IndexedDB store is
-//    deleted — guaranteeing OS disk files (`did_zu_<id>/`) are NEVER deleted or overwritten.
-// 3. Enforces Pull-Before-Push: connecting or reconnecting always scans `.zu/headers/*.cbor`,
-//    `.zu/bodies/*.cbor`, `blobs/*`, and `.zu/local/*.seal`, verifies signatures/CIDs, and
-//    restores them into the browser Pod before writing local changes out.
-
 import { cell, type Source } from "@pol/app-kit/source";
 import { LEGACY_VAULT_FS_DB, onPodAccountPurge, type PodFolderController, type PodFolderSnapshot, podFsDbName } from "@pol/contract/pod";
 
@@ -173,9 +162,7 @@ async function hasLegacyHandleDb(): Promise<boolean> {
       const list = await indexedDB.databases();
       return list.some((d) => d.name === LEGACY_VAULT_FS_DB);
     }
-  } catch {
-    // Ignore unsupported databases() enumeration
-  }
+  } catch {}
   return false;
 }
 
@@ -255,9 +242,7 @@ async function listFilesInDir(dir: FsDirHandle | undefined): Promise<FsFileHandl
         if (isFsFileHandle(entry)) out.push(entry);
       }
     }
-  } catch {
-    // Ignore unsupported iteration on partial mocks
-  }
+  } catch {}
   return out;
 }
 
@@ -283,7 +268,6 @@ async function readDidFromMeta(vaultDir: FsDirHandle, fallbackDid: string): Prom
   }
 }
 
-/** One-time safe migration from legacy unscoped `pol-vault-fs` into `pod-fs:<did>` when owned by `did`. */
 async function loadIsolatedHandle(did: string): Promise<FsDirHandle | undefined> {
   if (did === "") return undefined;
   const dbName = podFsDbName(did);
@@ -293,7 +277,6 @@ async function loadIsolatedHandle(did: string): Promise<FsDirHandle | undefined>
   const legacy = await readHandleFromDb(LEGACY_VAULT_FS_DB);
   if (!legacy) return undefined;
   const didDir = podDidDir(did);
-  // Migrate only when the folder is either a multi-DID parent containing `<did_zu_...>` or explicitly matches `did`.
   let belongs = legacy.name === didDir;
   if (!belongs) {
     const sub = await resolveVaultDir(legacy, didDir, false).catch(() => undefined);
@@ -481,7 +464,6 @@ export function createPodFolderController(target: PodMirrorTarget, didSource?: S
     }
   };
 
-  /** Pull-Before-Push: imports verified blocks from disk BEFORE writing local changes out. */
   const pullExternalAndMirror = async (forceImport = false): Promise<void> => {
     if (!handle || syncing || disposed) return;
     const activeHandle = handle;

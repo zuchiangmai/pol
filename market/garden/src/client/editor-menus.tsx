@@ -1,4 +1,3 @@
-// Popover menus, floating formatting toolbars, and style panel for the garden editor.
 import {
   ArrowDown,
   ArrowUp,
@@ -74,7 +73,6 @@ export function SlashMenu({
   );
 }
 
-/* 块左边的菜单：变成哪一种、缩进、上下挪、复制、删掉；子页面多一个「挪到别的页面下面」，表格多几样加减行列 */
 export function HandMenu({
   b,
   env,
@@ -93,7 +91,6 @@ export function HandMenu({
   const sub = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
   const [turning, setTurning] = useState(false);
-  /* 「转换为」的子菜单开在右边，右边放不下开在左边，下面放不下往上挪 */
   useLayoutEffect(() => {
     void turning;
     const el = sub.current;
@@ -103,7 +100,6 @@ export function HandMenu({
     const over = el.getBoundingClientRect().bottom - innerHeight + 8;
     el.style.top = over > 0 ? `${-over}px` : "";
   }, [turning]);
-  /* 下面放不下就往上开（照 Notion）；上下都放不下就开在下面、把它滚进来 */
   useLayoutEffect(() => {
     void moving;
     const el = ref.current;
@@ -116,7 +112,6 @@ export function HandMenu({
       el.scrollIntoView({ block: "nearest" });
     }
   }, [moving]);
-  /* 点别处就收起；点自己这一块的把手由把手自己开关 */
   useDocument(
     "pointerdown",
     (e) => {
@@ -142,7 +137,6 @@ export function HandMenu({
     close();
     fn();
   };
-  /* 一行：图标、名字、右边灰字的快捷键；指到别的行就收起「转换为」的子菜单 */
   const row = (Icon: LucideIcon | null, name: string, fn: () => void, key?: string, cls = ""): ReactNode => (
     <button type="button" role="menuitem" className={`dr-mrow ${cls}`} onMouseEnter={() => setTurning(false)} onClick={fn}>
       {Icon ? <Icon className="dr-mi" aria-hidden /> : null}
@@ -174,7 +168,6 @@ export function HandMenu({
     <div className="dr-pop dr-hand" ref={ref} role="menu" aria-label={t("块操作")}>
       {D.isText(b) ? (
         <>
-          {/* 指到就展开（照 Notion），手机上没有指，点也行 */}
           <button
             type="button"
             role="menuitem"
@@ -317,8 +310,6 @@ export function HandMenu({
   );
 }
 
-/* 「移动到…」（照 Notion 的 Move to）：上面一个搜索框，下面按目录次序列出页面、按层级缩进；回车挪到第一个。
-   不列这一块现在所在的页；挪的是子页面（或者带着子页面）的，不列那些页面自己和它们下面的（会绕成圈） */
 const MovePicker = forwardRef<
   HTMLDivElement,
   { readonly b: Block; readonly draft: Draft; readonly pageId: string; readonly t: T; readonly pick: (to: string) => void }
@@ -376,7 +367,6 @@ const MovePicker = forwardRef<
   );
 });
 
-/* 选中字以后的工具条：粗体、斜体、删除线、代码、链接 */
 export function Toolbar({
   tool,
   setTool,
@@ -428,7 +418,6 @@ export function Toolbar({
   );
 }
 
-/* 手机上键盘上方的一条：插入、标题切换、缩进、上下挪、收起键盘。贴着可见区域的底边 */
 export function PhoneBar({
   env,
   id,
@@ -479,7 +468,6 @@ export function PhoneBar({
   );
 }
 
-/* 纸张弹出卡：5 枚纸色圆点、标题字体、配色微调、首页封面。克制紧凑，不占整屏 */
 export function StylePanel({ env, close }: { readonly env: Env; readonly close: () => void }): ReactNode {
   const { t, face, draft: d } = env;
   const ref = useRef<HTMLDivElement>(null);

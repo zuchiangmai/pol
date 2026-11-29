@@ -1,47 +1,3 @@
-// sola-intake: the automatic intake of Social Layer events (V0.2's
-// server/solaauto.py, SOCIAL-LAYER.md "自动收入"), run by the city's host
-// under a reviewer's standing grant and signed by the city itself.
-//
-// A coordinator or curator turns a followed group's intake on by signing
-// sola/auto (key: the group's id) with `key` set to the city's DID: the grant
-// hands the intake to this city. A grant and a follow count by the office
-// their signer held when signing them, judged on the city's governance chain
-// at their `at` (zumind 0152): they keep counting after the signer leaves
-// office, until a newer one by someone who could review when they signed it
-// takes their place; one signed by someone who could not review then never
-// counts. Every round (config `pullMs`, V0.2's EVERY), for each group whose
-// newest sola/auto that counts is on and names this city, and whose newest
-// sola/follow that counts is on, the host:
-//
-//   1. reads the group's coming events from Social Layer's public listing
-//      (no key), and when `since` is before today those from the day before
-//      `since` to the day after today; only the grant's tags when it has any;
-//   2. takes in, oldest first and at most `maxNew` a round, each one not
-//      taken before (an ev/event with this source by the city or a reviewer,
-//      deleted ones included; the city's reading of a V0.2 event is not one:
-//      the city takes the event in as its own record and follows it), not skipped (sola/skip, by a reviewer or by
-//      the city: the import signs one for each event V0.2's reviewers deleted or skipped), not one the city sent
-//      out itself (sola/sent, or, sent by V0.2, its link back names a V0.2 record the city keeps), not in a series
-//      deleted from here on (ev/trash with `series`, or a city's sola/skip
-//      with `series`), not cancelled there, on or after `since` in its own
-//      time zone, and, when the grant leaves out weekly events, in no series:
-//      it reads the event whole and signs ev/event as the city, to the city,
-//      at key `sola-<its id>`;
-//   3. follows each event it took in from the group and still lists: what
-//      changed there since it last looked (title, times, place, time zone,
-//      plan, cover, hosts) and differs here is written again, as the city, on
-//      top of the event as its hosts last left it, so a change made here that
-//      Social Layer did not change again stays; cancelled or restored there is
-//      carried too (a restore only undoes a cancellation that followed it);
-//   4. signs how the round went in sola/host (key "host"), as the city.
-//
-// What it last saw of each event is kept in the host's data folder beside the
-// city's Social Layer login (sola/<city>.intake.json), not in records. When a
-// grant goes off or the city stops following the group, nothing more is signed
-// for it, and (kinds/events.ts takenInNow) the events it took in leave the
-// calendar until a grant holds again. Its granter leaving office changes
-// neither.
-
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareCid } from "@pol/contract/projection";
@@ -49,17 +5,14 @@ import type { Stat, Storage } from "@pol/host";
 import { asObject, ProviderError } from "@pol/svc-kit";
 import { decode, resolvePath, type ValueMap } from "@pol/zu";
 
-export const FROM = "Social Layer";
+const FROM = "Social Layer";
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const SID = /^[\w.:-]{1,80}$/;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const HTTPS = /^https:\/\/[^\s]{1,500}$/;
-/** V0.2's IMAGE_PREFIXES: only pictures Social Layer keeps itself, and no odd characters. */
 const IMAGE = /^https:\/\/datastore\.sola\.day\/[^\s\\"'<>]{1,474}$/;
-/** The most whole events read a round only to work out an event's hosts again (V0.2's HOSTS_MAX). */
 const HOSTS_MAX = 60;
-/** How often the status is signed again when nothing about it changed. */
 const STATUS_EVERY = HOUR;
 
 /** Social Layer's public listing, as Social Layer answers it. */
@@ -78,8 +31,6 @@ export interface Rec {
   readonly body: Record<string, unknown>;
 }
 
-/** The records of one type written to `to`, what each path refers to now, newest first. */
-/** Whether a body is the city's reading of a V0.2 record: its v02 names the author's V0.2 identity (kinds/v02.ts). */
 const isReadingBody = (body: Record<string, unknown>): boolean => {
   const v02 = body.v02;
   return v02 !== null && typeof v02 === "object" && !Array.isArray(v02) && typeof (v02 as Record<string, unknown>).by === "string";
@@ -96,8 +47,6 @@ export function currentRecords(storage: Storage, to: string, type: string): Rec[
       const bytes = store.getBody(top.header.body);
       const body = bytes && decode(bytes);
       if (!body || typeof body !== "object" || Array.isArray(body) || body instanceof Uint8Array) continue;
-      // The city's reading of a V0.2 record (its v02 names the author; packages/upgrade, zumind 0165) is its author's,
-      // not the city's: the intake and the sending take no part in it, as V0.2's archive.
       if (top.header.by === to && isReadingBody(body as Record<string, unknown>)) continue;
       out.push({ cid: top.cid.toString(), by: top.header.by, key, at: Number(top.header.at), body: body as Record<string, unknown> });
     }
@@ -105,8 +54,7 @@ export function currentRecords(storage: Storage, to: string, type: string): Rec[
   return out.sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
 }
 
-/** A host of an event on Social Layer, as an event carries it (kinds/events.ts SourceHost). */
-export interface SourceHost {
+interface SourceHost {
   id: string;
   name: string;
   image: string;
@@ -114,8 +62,7 @@ export interface SourceHost {
   own?: boolean;
 }
 
-/** An event on Social Layer as the intake reads it (V0.2's solaauto.py event_of). */
-export interface Remote {
+interface Remote {
   id: string;
   title: string;
   about: string;
@@ -131,16 +78,12 @@ export interface Remote {
   image: string;
   plan: number | null;
   hosts: SourceHost[];
-  /** Read whole: with its co-hosts. */
   full: boolean;
-  /** The account that made it as the listing shows it: when it changes, the hosts are worked out again. */
   owner: string;
-  /** Its link back (external_url): V0.2 wrote its own event page there when it sent one. */
   external?: string;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
-/** Social Layer's ids come as numbers or strings; kept as strings. */
 const ident = (v: unknown): string => (typeof v === "number" && Number.isSafeInteger(v) ? String(v) : typeof v === "string" ? v : "");
 const account = (v: unknown): string => {
   const s = ident(v);
@@ -149,7 +92,6 @@ const account = (v: unknown): string => {
 const imageOf = (v: unknown): string => (typeof v === "string" && v.length <= 500 && IMAGE.test(v) ? v : "");
 const https = (v: unknown): string => (typeof v === "string" && HTTPS.test(v) ? v : "");
 
-/** An ISO time as Social Layer writes it; one without a zone is UTC (V0.2's _ms). */
 function msOf(v: unknown): number | undefined {
   const s = str(v);
   if (s === "") return undefined;
@@ -166,8 +108,7 @@ function zoneOk(tz: string): boolean {
   }
 }
 
-/** The day (YYYY-MM-DD) a moment falls on in a time zone. */
-export function dayIn(ms: number, tz: string): string {
+function dayIn(ms: number, tz: string): string {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone: zoneOk(tz) ? tz : "UTC",
     year: "numeric",
@@ -178,8 +119,7 @@ export function dayIn(ms: number, tz: string): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-/** A host list as an event keeps it (V0.2's cleanSrcHosts): named, each account once, at most eight. */
-export function cleanHosts(list: readonly SourceHost[]): SourceHost[] {
+function cleanHosts(list: readonly SourceHost[]): SourceHost[] {
   const out: SourceHost[] = [];
   const seen = new Set<string>();
   for (const h of list) {
@@ -194,7 +134,6 @@ export function cleanHosts(list: readonly SourceHost[]): SourceHost[] {
   return out;
 }
 
-/** The event's hosts there (V0.2's hosts_of): the named host, else the group as host, else its maker (own); then its co-hosts. */
 function hostsOf(x: Record<string, unknown>, web: string): SourceHost[] {
   const roles = (Array.isArray(x.event_roles) ? x.event_roles : []).map(asObject).filter((r) => r !== undefined);
   const named =
@@ -256,19 +195,15 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
   };
 }
 
-/** A link back to an event page of V0.2 (V0.2's solaauto.py OURS): the V0.2 id it names. */
 const V02_PAGE = /\/events\/([0-9a-f]{64})\/?$/;
 
-/** The fields followed, as an event body writes them. */
 const FIELDS = ["title", "start", "end", "place", "tz", "plan", "image"] as const;
 type Field = (typeof FIELDS)[number];
 type Form = { title: string; start: number; end: number; place: string; tz: string; plan: number | null; image: string };
 
-/** What the intake last saw of an event there: the followed fields, its maker, and whether it was cancelled. */
-export type Seen = Form & { owner?: string; cancelled: boolean };
+type Seen = Form & { owner?: string; cancelled: boolean };
 
 const titleOf = (t: string): string => (t || FROM).trim().slice(0, 80) || FROM;
-/** A remote event in the form an event body has. */
 const formOf = (x: Remote): Form => ({
   title: titleOf(x.title),
   start: x.start,
@@ -278,7 +213,6 @@ const formOf = (x: Remote): Form => ({
   plan: x.plan,
   image: x.image,
 });
-/** An event body's followed fields. */
 const bodyForm = (b: Record<string, unknown>): Form => ({
   title: str(b.title),
   start: Number(b.start),
@@ -293,8 +227,7 @@ const same = (k: Field, a: unknown, b: unknown): boolean => (k === "place" ? pla
 const seenOf = (x: Remote | "gone", was: Seen | undefined): Seen =>
   x === "gone" ? { ...(was as Seen), cancelled: true } : { ...formOf(x), owner: x.owner, cancelled: x.cancelled };
 
-/** The ev/event body for an event taken in (V0.2's snapshot, pol's fields: market/sola layer.ts snapshot). */
-export function snapshot(x: Remote, group: { id: string; name: string }, now: number): ValueMap {
+function snapshot(x: Remote, group: { id: string; name: string }, now: number): ValueMap {
   const f = formOf(x);
   const hosts = cleanHosts(x.hosts);
   return {
@@ -333,8 +266,7 @@ export function snapshot(x: Remote, group: { id: string; name: string }, now: nu
   };
 }
 
-/** The key the city takes an event in at: the same Social Layer event is one record (market/sola layer.ts takenKey). */
-export const takenKey = (sid: string): string => `sola-${sid}`;
+const takenKey = (sid: string): string => `sola-${sid}`;
 
 /** What the intake keeps in the host's data folder. */
 export interface IntakeState {
@@ -393,7 +325,6 @@ export interface IntakeOptions {
   log?: (message: string) => void;
 }
 
-/** One group whose intake holds now. */
 interface Active {
   id: string;
   name: string;
@@ -402,8 +333,7 @@ interface Active {
   tags: string[];
 }
 
-/** What one round did. */
-export interface Round {
+interface Round {
   readonly groups: number;
   readonly took: number;
   readonly fixed: number;
@@ -411,14 +341,12 @@ export interface Round {
   readonly said: string;
 }
 
-/** The newest record of each key among those `counts` lets through. `recs` is newest first. */
 function newestBy(recs: readonly Rec[], counts: (r: Rec) => boolean): Map<string, Rec> {
   const out = new Map<string, Rec>();
   for (const r of recs) if (!out.has(r.key) && counts(r)) out.set(r.key, r);
   return out;
 }
 
-/** Signed by someone in `office`. */
 const inOffice =
   (office: ReadonlySet<string>) =>
   (r: Rec): boolean =>
@@ -429,11 +357,7 @@ const srcOf = (b: Record<string, unknown>) => {
   return s && s.from === FROM && typeof s.id === "string" && SID.test(s.id) ? s : undefined;
 };
 
-/**
- * The groups whose intake holds: the grant on and naming this city, and the group followed, each by the newest record
- * whose signer could review when they signed it, in office now or not.
- */
-export function activeGroups(o: Pick<IntakeOptions, "city" | "reviewerAt" | "records">): Active[] {
+function activeGroups(o: Pick<IntakeOptions, "city" | "reviewerAt" | "records">): Active[] {
   const counts = (r: Rec): boolean => o.reviewerAt(r.by, r.at);
   const follows = newestBy(o.records("sola/follow"), counts);
   const out: Active[] = [];
@@ -452,7 +376,6 @@ export function activeGroups(o: Pick<IntakeOptions, "city" | "reviewerAt" | "rec
   return out;
 }
 
-/** The event as its hosts last left it (kinds/events.ts hostsOf and bodyOf): its own record, or a later edit by one who hosted it then. */
 function currentBody(event: Rec, edits: readonly Rec[], lists: readonly Rec[], office: ReadonlySet<string>): Record<string, unknown> {
   const ref = `${event.by}~${event.key}`;
   const turns: { at: number; hosts: readonly string[] }[] = [{ at: Number.NEGATIVE_INFINITY, hosts: [event.by] }];
@@ -491,19 +414,16 @@ export function intake(o: IntakeOptions) {
     const raw = await o.reader.listRaw({ group: g.id, tags: g.tags });
     const today = new Date(now()).toISOString().slice(0, 10);
     if (g.since < today) {
-      // Social Layer cuts days in the group's zone: a day more on each side (V0.2).
       raw.push(...(await o.reader.listRaw({ group: g.id, tags: g.tags, from: Date.parse(`${g.since}T00:00:00Z`) - DAY, to: now() + DAY })));
     }
     const pool = new Map<string, Remote>();
     for (const v of raw) {
       const x = remoteOf(v, o.web);
-      // An event the listing names no group for is the asked group's.
       if (x && !pool.has(x.id) && (x.group.id === "" || x.group.id === g.id)) pool.set(x.id, x);
     }
     return pool;
   };
 
-  /** Reads one event whole; "gone" when Social Layer has none. */
   const whole = async (id: string): Promise<Remote | "gone"> => {
     try {
       return remoteOf(await o.reader.get(id), o.web) ?? "gone";
@@ -527,7 +447,6 @@ export function intake(o: IntakeOptions) {
       const budget = { hosts: HOSTS_MAX };
       for (const g of groups) {
         const pool = await fetchPool(g);
-        // Read again for each group: what the last group took in counts.
         const events = o.records("ev/event");
         const trash = newestBy(o.records("ev/trash"), inOffice(office));
         const binned = new Set([...trash].filter(([, t]) => t.body.on === true).map(([ref]) => ref));
@@ -540,12 +459,10 @@ export function intake(o: IntakeOptions) {
           const t = trash.get(`${e.by}~${e.key}`);
           if (t?.body.on === true && t.body.series === true && typeof src.series === "string" && src.series) stoppedSeries.add(src.series);
         }
-        // A skip by the city (the import's, for what V0.2's reviewers deleted or skipped) counts as a reviewer's.
         const skipped = newestBy(o.records("sola/skip"), inOffice(new Set([...office, o.city])));
         const skips = new Set(skipped.keys());
         for (const k of skipped.values())
           if (typeof k.body.series === "string" && SID.test(k.body.series)) stoppedSeries.add(k.body.series);
-        /** Sent out by V0.2: its link back names an event page of V0.2 whose record the city keeps. */
         const sentByV02 = (x: Remote): boolean => {
           const id = x.external ? V02_PAGE.exec(x.external)?.[1] : undefined;
           return id !== undefined && (o.kept?.(id) ?? false);
@@ -579,7 +496,6 @@ export function intake(o: IntakeOptions) {
           took++;
         }
 
-        // Follow what the city took in from this group and still lists.
         const edits = o.records("ev/edit");
         const lists = o.records("ev/hosts");
         for (const e of o.records("ev/event")) {
@@ -591,7 +507,6 @@ export function intake(o: IntakeOptions) {
           const cancelledHere = body.cancelled === true || body.state === "cancelled";
           let x: Remote | "gone" | undefined = pool.get(sid);
           if (x === undefined) {
-            // No longer listed: ask for the coming ones (deleted or cancelled there); not the past ones, nor those cancelled here.
             if (Number(body.start) < now() - DAY || cancelledHere) continue;
             x = await whole(sid);
           }
@@ -611,7 +526,6 @@ export function intake(o: IntakeOptions) {
               }
           }
           if (x !== "gone" && saw.owner !== was.owner) {
-            // The maker changed (or was never seen): work the hosts out again, from the whole event.
             let hosts: SourceHost[] | undefined;
             if (!saw.cancelled && !cancel) {
               let full: Remote | "gone" | undefined = x.full ? x : undefined;
@@ -659,7 +573,6 @@ export function intake(o: IntakeOptions) {
       else log(`the intake failed: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    // How the round went, signed when it changed, when something was taken in or followed, or once an hour.
     const at = now();
     const broken = o.broken();
     const last = state.signed;
@@ -676,7 +589,6 @@ export function intake(o: IntakeOptions) {
     return { groups: groups.length, took, fixed, ok, said };
   };
 
-  /** One round; a round asked for while one runs waits for it, then runs. */
   const round = async (): Promise<Round> => {
     while (running) await running.catch(() => undefined);
     running = once();
@@ -702,7 +614,6 @@ export function intake(o: IntakeOptions) {
 
   return {
     round,
-    /** Runs a round now and then every `pullMs`; the answer stops it. */
     start(): () => void {
       stopped = false;
       schedule(0);
@@ -712,7 +623,6 @@ export function intake(o: IntakeOptions) {
         timer = undefined;
       };
     },
-    /** A grant or a follow changed: a round soon. */
     soon(): void {
       schedule(1_000);
     },

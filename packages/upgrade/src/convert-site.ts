@@ -1,42 +1,3 @@
-// A person's own site, card and name, from V0.2's records to the V0.3 records
-// 花园 and garden read (README.md "每一类"); part of `convert`.
-//
-// V0.2's site/tree is one version of a plot of a person's site (sibian-os
-// src/lib/site.js): { plot, kind, files: { path: { hash, mime, size } },
-// site?, off? }, linking the version it replaced. The version shown is the
-// newest of those no other replaced (`current`); one that says off is a site
-// taken down. Only the root plot ("") is carried, as V0.3 has one site a
-// person; its two kinds become:
-//
-//   garden   one site/page per page (key: the page's id; its blocks as V0.2
-//            had them, a plain text for readers that know no blocks), then a
-//            site/index (key "site") naming them in V0.2's order, with the
-//            style and the files the pages show;
-//   static   a site/index of kind static: the uploaded site's files by path.
-//
-// The podcast plot ("podcast", V0.2's lib/podcast.js) becomes a show's
-// records, kept as data (nothing in pol reads them since decision 0167): a pod/show at the key
-// "podcast" (its title, about, host, language, category, cover…) and a
-// pod/episode for each episode (key v02-<guid>), naming the show by its ref
-// and its audio by CID with the file's blob.
-//
-// A file is named by its CID from here on (V0.3's 花园 names a page's pictures
-// so; V0.2's SHA-256 is the CID's digest), and a version lists each with its
-// blob reference, which is what lets the city's host keep the bytes V0.2
-// kept under KEEP/sites/<id16>/<sha-256>. The CID of a block's picture that
-// the version does not list is still written: the reader finds it on the host
-// when the bytes are there, and shows nothing when they are not.
-//
-// V0.2's card (site/card: an avatar, a direction, blocks of text and links)
-// becomes V0.3's site/card with the profile's name and bio; the links of its
-// link blocks are the card's links, and the avatar, the direction and the
-// blocks ride in fields of their own, so a later card signs them again.
-//
-// A name (id/handle) is V0.2's word for /@name: claims replayed in the order
-// they were signed (server/names.py `book`), first come first served, one a
-// person, an empty name giving it back. Names V0.3 does not take (one
-// character, or reserved) are left. The holder signs it again as garden/name.
-
 import type { ValueMap } from "@pol/zu";
 import type { ConvertContext } from "./convert.ts";
 import { bodyOf, byTime, type Corpus, type Kept, ofType } from "./corpus.ts";
@@ -56,31 +17,27 @@ const RESERVED: ReadonlySet<string> = new Set([
   ...["sibian", "sibian-os", "garden", "api", "null", "undefined", "vite", "fs", "id", "react-refresh"],
 ]);
 const HEX = /^[0-9a-f]{64}$/;
-/** A page's id, as 花园 takes one (model.ts isName). */
 const PAGE_ID = /^[0-9a-z]{1,16}$/;
 const PATH = /^\/[A-Za-z0-9._~/-]{0,299}$/;
 
 type Add = (r: Kept, author: string, type: string, key: string, body: ValueMap, from?: readonly string[]) => void;
-/** A record that comes from no V0.2 record of the corpus (an operator's prepared garden): `from` says what it stands for. */
 type Put = (author: string, type: string, key: string, body: ValueMap, from: readonly string[]) => void;
 type Provenance = (r: Kept, cut: ReadonlySet<string>) => ValueMap;
 
-export interface SiteCarrying {
+interface SiteCarrying {
   readonly corpus: Corpus;
   readonly ctx: ConvertContext;
   readonly open: (list: readonly Kept[]) => Kept[];
   readonly add: Add;
   readonly put: Put;
   readonly provenance: Provenance;
-  /** The name on a person's V0.2 profile, "" for none: a home page without a title is called by it. */
   readonly nameOf: (author: string) => string;
 }
 
 const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 const cidOf = (hash: string): string => blobCidOf(hash).toString();
 
-/** The version of a plot shown: of those no other replaced, the newest (src/lib/site.js `current`). */
-export function currentTree(list: readonly Kept[]): Kept | undefined {
+function currentTree(list: readonly Kept[]): Kept | undefined {
   const replaced = new Set(list.flatMap((r) => r.rec.e.links));
   return list
     .filter((r) => !replaced.has(r.id))
@@ -88,7 +45,6 @@ export function currentTree(list: readonly Kept[]): Kept | undefined {
     .at(-1);
 }
 
-/** Every picture a value names (props.media, props.orig, a cover's media) by V0.2's SHA-256, renamed to its CID. */
 function renamed(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(renamed);
   if (!isMap(value)) return value;
@@ -100,7 +56,6 @@ function renamed(value: unknown): unknown {
   return out;
 }
 
-/** A version's files by path, each named by its CID and carrying its blob reference; `cut` hears what did not read. */
 function filesOf(files: unknown, cut: Set<string>): ValueMap {
   const out: ValueMap = {};
   for (const [path, f] of Object.entries(isMap(files) ? files : {})) {
@@ -121,11 +76,9 @@ function filesOf(files: unknown, cut: Set<string>): ValueMap {
   return out;
 }
 
-/** A run of text's characters: V0.2's content is a list of { text } runs. */
 const plain = (content: unknown): string =>
   Array.isArray(content) ? content.map((r) => (isMap(r) && typeof r.text === "string" ? r.text : "")).join("") : "";
 
-/** A page's plain text, one line a block (花园 model.ts blocksText), for readers that know no blocks. */
 function blocksText(blocks: readonly Record<string, unknown>[], titleOf: (id: string) => string): string {
   let num = 0;
   return blocks
@@ -162,10 +115,9 @@ function blocksText(blocks: readonly Record<string, unknown>[], titleOf: (id: st
     .join("\n\n");
 }
 
-/** The names V0.2 gave out, replayed in the order they were signed: who holds which, and the claim that gave it. */
-export function namesOf(claims: readonly Kept[]): Map<string, Kept> {
+function namesOf(claims: readonly Kept[]): Map<string, Kept> {
   const owner = new Map<string, string>();
-  const held = new Map<string, Kept>(); // person → their claim that holds
+  const held = new Map<string, Kept>();
   for (const r of [...claims].sort(byTime)) {
     const who = r.author;
     if (who === null) continue;
@@ -190,14 +142,12 @@ export function carrySites(c: SiteCarrying): void {
   const { corpus, ctx, open, add, provenance } = c;
   const only = (author: string): boolean => !ctx.members || ctx.members.has(author);
 
-  // ---- names
   for (const [author, r] of namesOf(open(ofType(corpus, "id/handle")))) {
     const name = bodyOf(r).name as string;
     if (!only(author) || !NAME.test(name) || RESERVED.has(name)) continue;
     add(r, author, "garden/name", name, { v02: provenance(r, new Set()) });
   }
 
-  // ---- sites: the root plot of each person, as V0.2 shows it now
   const trees = new Map<string, Kept[]>();
   const shows = new Map<string, Kept[]>();
   for (const r of open(ofType(corpus, "site/tree"))) {
@@ -210,8 +160,6 @@ export function carrySites(c: SiteCarrying): void {
     const r = currentTree(list);
     if (r && only(author) && bodyOf(r).off !== true && bodyOf(r).kind === "podcast") carryShow(c, author, r);
   }
-  // An operator's prepared garden V0.2 showed is the person's garden in place of their own root plot (prepared.ts);
-  // while the host cannot say whether there is one, no root plot is carried, so their own never goes over it.
   const prepared = ctx.prepared === "unknown" ? undefined : (ctx.prepared ?? new Map<string, Prepared>());
   for (const g of prepared?.values() ?? []) {
     for (const x of preparedRecords(g, c.nameOf(g.owner))) c.put(g.owner, x.type, x.key, x.body, [g.revision]);
@@ -239,12 +187,7 @@ export function carrySites(c: SiteCarrying): void {
   }
 }
 
-/**
- * An operator's prepared garden as the person's garden (prepared.ts): its pages, then its site/index, each with the v02
- * of the publication it stands for (the revision's id, the file's time, and what did not come: the drawn html among it).
- * None when its tree has no root page.
- */
-export function preparedRecords(g: Prepared, owner: string): { type: string; key: string; body: ValueMap }[] {
+function preparedRecords(g: Prepared, owner: string): { type: string; key: string; body: ValueMap }[] {
   const garden = gardenOf(g.site, (g.site as { files?: unknown }).files, owner);
   if (!garden) return [];
   const v02 = (cut: ReadonlySet<string>): ValueMap => ({ id: g.revision, at: g.at, ...(cut.size > 0 ? { cut: [...cut].sort() } : {}) });
@@ -254,13 +197,7 @@ export function preparedRecords(g: Prepared, owner: string): { type: string; key
   ];
 }
 
-/**
- * A garden's records, from V0.2's page tree (`site`: { root, pages, style }, its pages a list of { id, title, blocks }
- * as site/tree has them, or a map from id to { title, blocks } as an operator's prepared garden has them, prepared.ts):
- * one site/page per page, then the site/index naming them in order, without their v02. `owner` is the name a home
- * page with no title is called by. Undefined when the tree has no root page.
- */
-export function gardenOf(
+function gardenOf(
   site: Record<string, unknown>,
   files: unknown,
   owner: string,
@@ -341,8 +278,7 @@ export function cardBlocksOf(value: unknown, cut: Set<string>): ValueMap[] {
   return out;
 }
 
-/** The file a blob reference names, as V0.2 kept it: its SHA-256, from the CID's digest. */
-export function hashOfBlobRef(ref: unknown): string | undefined {
+function hashOfBlobRef(ref: unknown): string | undefined {
   if (!isMap(ref) || ref.$type !== "blob") return undefined;
   const cid = ref.ref as { bytes?: Uint8Array } | undefined;
   const bytes = cid?.bytes;
@@ -364,11 +300,9 @@ export function blobRefsIn(value: unknown, out: Map<string, { hash: string; size
   return out;
 }
 
-/** V0.2's podcast plot (src/lib/podcast.js), and the key of a person's show. */
 const PODCAST = "podcast";
 const LANG = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
-/** A file of a version by its path, as a show keeps one: the path, V0.2's hash, its CID and blob. */
 function fileAt(files: unknown, path: unknown): ValueMap | undefined {
   if (typeof path !== "string" || !isMap(files)) return undefined;
   const f = files[path];
@@ -385,7 +319,6 @@ function fileAt(files: unknown, path: unknown): ValueMap | undefined {
   };
 }
 
-/** A podcast plot: the show, then each episode, the show named by its ref under whoever signs it. */
 function carryShow(c: SiteCarrying, author: string, r: Kept): void {
   const b = bodyOf(r);
   const show = isMap(b.show) ? b.show : {};

@@ -1,6 +1,3 @@
-/* The editor's and the home's sheets: adding sound (files, recording, 录音's recordings), naming a voice, removing
-   a sound in use, exporting, and the show's details. Opened and closed by the page's state. */
-
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
@@ -504,7 +501,7 @@ function RecordSheet(props: SheetProps & { onDone: () => void }): ReactNode {
   );
 }
 
-export function RenameSheet(props: PodcastProps & { asset: Asset; onDone: (name?: string) => void }): ReactNode {
+function RenameSheet(props: PodcastProps & { asset: Asset; onDone: (name?: string) => void }): ReactNode {
   const { asset, onDone, t } = props;
   const [name, setName] = useState(asset.speaker);
   return (
@@ -542,7 +539,6 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
   const format = draft.export.format;
   const length = episodeLength(draft.clips);
   const channels = draft.export.stereo ? 2 : 1;
-  // What the file will weigh: the bitrate over the length, or 16-bit samples at the rate the episode is mixed at.
   const estimate = format === "wav" ? (length / 1000) * RATE * 2 * channels : ((length / 1000) * bitrateOf(draft.export.stereo)) / 8;
   return (
     <Sheet
@@ -666,8 +662,6 @@ export function ExportSheet(props: PodcastProps & { draft: EpisodeDraft; open: b
 export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: boolean; onOpenChange: (o: boolean) => void }): ReactNode {
   const { snap, open, onOpenChange, t, saveShow, uploadImage, pickArchiveCover, setKit, toast, useCity, useFile, useStore, actions } =
     props;
-  // A closed city (zumind 0184) can be viewed and not changed: the show's details are a record to the city, so they are
-  // shown, not edited. The music for every episode is kept on this device and stays.
   const closed = useCity((c) => c.closed !== undefined);
   const show = snap.show;
   const [form, setForm] = useState({ title: "", about: "", author: "", email: "", category: "Technology", appleVerify: "" });
@@ -852,7 +846,6 @@ export function ShowSheet(props: PodcastProps & { snap: PodcastSnapshot; open: b
   );
 }
 
-/** The show's details as they stand, for a city that has closed. */
 function ShowFacts({ show, t }: { readonly show: PodcastSnapshot["show"]; readonly t: PodcastProps["t"] }): ReactNode {
   const facts: readonly (readonly [string, string])[] = [
     [t("节目名称"), show?.title ?? ""],

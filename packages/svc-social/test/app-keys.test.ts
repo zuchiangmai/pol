@@ -1,7 +1,3 @@
-// The city's application credentials on the social platforms (zumind 0179): coordinators set and clear them
-// through the service, the adapters use what is set at the moment of each call, the host's environment is the
-// fallback, nobody else reads their state, no answer carries a value, and they are kept on disk (mode 0600).
-
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,11 +25,10 @@ afterEach(() => {
 });
 
 const CITY = "did:zu:city";
-const ADA = "did:zu:ada"; // a coordinator
-const BOB = "did:zu:bob"; // a resident
+const ADA = "did:zu:ada";
+const BOB = "did:zu:bob";
 const SECRETS = ["city-client-id", "city-client-secret", "host-client-id", "host-client-secret", "ins-app", "ins-secret"];
 
-/** No network: a test that reaches a platform fails. */
 const noNetwork: typeof fetch = async () => {
   throw new Error("no network in this test");
 };
@@ -102,7 +97,6 @@ test("a coordinator sets X's credentials and the service turns to OAuth with tha
     ],
   });
 
-  // The same provider, no restart: a resident now authorizes through the city's X app.
   expect(await s.x.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
   const auth = await s.x.call("auth", {}, s.as(BOB));
   expect(auth.kind).toBe("oauth");
@@ -134,7 +128,6 @@ test("the host's environment is used when the city has none, and the city's own 
   expect(new URL(String(after.url)).searchParams.get("client_id")).toBe("city-client-id");
   expect(await s.x.call("keys", {}, s.as(ADA))).toMatchObject({ keys: [{ from: "city" }, { from: "host" }] });
 
-  // Cleared, the host's own is used again.
   await s.x.call("key", { name: "clientId", key: "" }, s.as(ADA));
   const back = await s.x.call("auth", {}, s.as(BOB));
   expect(new URL(String(back.url)).searchParams.get("client_id")).toBe("host-client-id");
@@ -147,7 +140,6 @@ test("Instagram takes OAuth only once both of its credentials are set", async ()
   await s.ins.call("key", { name: "appSecret", key: "ins-secret" }, s.as(ADA));
   expect(await s.ins.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
   const auth = await s.ins.call("auth", {}, s.as(BOB));
-  // The app id is public, it is in the authorize URL; the secret is not.
   expect(new URL(String(auth.url)).searchParams.get("client_id")).toBe("ins-app");
   expect(JSON.stringify(auth)).not.toContain("ins-secret");
   noSecret(await s.ins.call("keys", {}, s.as(ADA)));
@@ -158,7 +150,6 @@ test("a resident who is not a coordinator can neither set the credentials nor re
   await expect(s.x.call("key", { name: "clientId", key: "city-client-id" }, s.as(BOB))).rejects.toMatchObject({ word: "deny" });
   await expect(s.x.call("keys", {}, s.as(BOB))).rejects.toMatchObject({ word: "deny" });
   await expect(s.x.call("keys", {}, { to: CITY })).rejects.toMatchObject({ word: "deny" });
-  // Nothing was kept.
   expect(s.keys.key("x", "clientId")).toBeUndefined();
   expect(await s.x.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
 });

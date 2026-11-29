@@ -1,4 +1,3 @@
-// Public types, snapshot selectors, and outcome derivation for the device upgrade model.
 import type { Found, IdentitySide, Outcome as PageOutcome } from "./continuity.ts";
 import type { Line } from "./corpus.ts";
 import type { Carried } from "./device.ts";
@@ -6,11 +5,8 @@ import type { OldIdentity } from "./identity.ts";
 import type { OldEntry } from "./old.ts";
 import type { LinkRefusal, Role } from "./records.ts";
 
-// ------------------------------------------------------- what the city says
-
 /** The city's word on an old identity's link (`GET /.well-known/pol-upgrade/link/<id>`, host.ts). */
 export type LinkAnswer =
-  /** `key`: the Zu key the v02/from that holds was signed with. */
   | { readonly state: "linked"; readonly did: string; readonly key?: string }
   | { readonly state: "refused"; readonly code: LinkRefusal }
   | { readonly state: "none" };
@@ -49,8 +45,6 @@ export interface Standing {
   /** The person's own last word on living here, while they do not: none, a join that waits for the city, or that they left. */
   readonly asked: "no" | "waiting" | "left";
 }
-
-// ------------------------------------------------------------- the snapshot
 
 /**
  * Where the old identity goes: a `new` did:zu made on this device; the `same` one another device made with this key;
@@ -152,7 +146,6 @@ interface StepOf<Id extends string, Detail> {
   readonly id: Id;
   readonly state: StepState;
   readonly detail: Detail;
-  /** When it last changed, in milliseconds. */
   readonly at: number;
 }
 
@@ -178,8 +171,6 @@ export interface Snapshot {
 export function stepOf<Id extends StepId>(snapshot: Snapshot, id: Id): Extract<Step, { readonly id: Id }> | undefined {
   return snapshot.steps.find((s): s is Extract<Step, { readonly id: Id }> => s.id === id);
 }
-
-// ---------------------------------------------------------------- the table
 
 type Kept<S extends Step> = Omit<S, "id">;
 
@@ -208,8 +199,6 @@ export interface Table {
     intake?: Kept<IntakeStep>;
   };
 }
-
-// ------------------------------------------------------------ what it needs
 
 /** The upgrade's own operations in the page's city (device.ts UpgradeService), each safe to run again. */
 export interface UpgradeOps {
@@ -299,8 +288,6 @@ export interface UpgradeModel {
   /** Ends the model with its service: nothing runs afterwards, and the actions do nothing. */
   stop(): void;
 }
-
-// ---------------------------------------------------------------- the model
 
 export const EMPTY: Snapshot = { old: undefined, outcome: undefined, busy: false, steps: [] };
 export const ORDER = ["identity", "name", "standing", "records", "intake"] as const;

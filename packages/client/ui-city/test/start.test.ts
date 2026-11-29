@@ -1,6 +1,3 @@
-// A page starts as the city its host names, else the one this device saw last, else the one the build names; with
-// none it asks again and never starts as a city nobody named (start.ts).
-
 import { expect, test } from "vitest";
 import { bootCity, startCity, untilCity } from "../src/start.ts";
 

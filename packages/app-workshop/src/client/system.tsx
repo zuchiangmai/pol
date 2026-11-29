@@ -1,7 +1,3 @@
-// The parts that came with pol (kernel services and boot-group apps): their
-// list, which 已装 leads to by one line, and the page of each. Shown, not
-// switched or removed; a part's row ID is code.
-//
 // The words of `t`: pol-workshop.
 
 import type { Shipped } from "@pol/apps";

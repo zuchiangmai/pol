@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Each screen of this row, drawn under the made-up data in screens/data.ts
-// given as sources: 日志 with notes, with none, and with a note the city
-// refused; an address nothing answers to; one of V0.2's; and one of V0.2's
-// apps that is not here, while it may still come and once it will not. A
-// change to how a screen looks shows here, and its kept HTML is changed with
-// it, on purpose. (KEEP_SCREENS=1 writes them anew.)
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

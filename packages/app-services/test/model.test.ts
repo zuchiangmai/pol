@@ -1,11 +1,3 @@
-// 「服务」's model in the shipped device profile, booted through the loader
-// with the device's module table: the plugin provides `model.services`, its
-// table a source over the kernel's service table and variable store. Choosing
-// a source and importing a .env go to the kernel; each source is a card with
-// the API keys it may use, and a key no source may use yet is listed on its
-// own. All of it is on this device: with no way to the city's host it reads
-// and writes the same. Unloaded, the model is gone.
-
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -16,7 +8,6 @@ import type { ServicesModel } from "../src/model.ts";
 
 let app: App;
 
-/** The way out to the city's host goes nowhere, as in a browser with no network. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -24,7 +15,6 @@ const OFFLINE = {
   },
 };
 
-// No host in this test: the host row is off, and the way to the city's host fails.
 const offline: Layer = {
   source: "test",
   patches: [
@@ -60,7 +50,6 @@ function source(id: string, kind: Source["kind"]): Source {
   return { id, kind, label: id, bridge: { name: "llm", spec: undefined as never, description: undefined, call: async () => ({}) } };
 }
 
-/** A plugin that offers `llm` from each of these sources, for as long as it stays loaded. */
 const offers = (...from: Source[]) => ({
   name: "offers",
   inject: ["services"],
@@ -85,7 +74,6 @@ test("each service shows who provides it, and a choice goes to the kernel", asyn
     ["city", ["llm"]],
     ["ollama", ["llm"]],
   ]);
-  // Back to the default: the city's.
   await model().choose("llm", undefined);
   expect(table().rows[0]).toMatchObject({ chosen: undefined, active: "city" });
   off();
@@ -120,7 +108,6 @@ test("a key is on the card of the source that may use it; one no source uses yet
   expect(JSON.stringify(table())).not.toContain("sk-new");
   expect(JSON.stringify(table())).not.toContain("ghp_x");
 
-  // Deleting a key removes it from both the device store and the snapshot.
   await model().deleteKey("GITHUB_TOKEN");
   expect(table().loose.map((k) => k.name)).toEqual(["MODEL"]);
   await model().deleteKey("DEEPSEEK_API_KEY");
@@ -131,12 +118,10 @@ test("between two changes the table is the same; a change keeps the parts it did
   const services = app.ctx.get("services");
   await app.ctx.plugin(offers(source("city", "city")));
   await services?.settled();
-  // A model's name is no secret: its value is shown.
   app.ctx.get("env")?.set("OLLAMA_MODEL", "llama3.2", { secret: false });
   const off = model().sources.services.subscribe(() => {});
   const before = table();
   expect(before.loose).toMatchObject([{ name: "OLLAMA_MODEL", value: "llama3.2" }]);
-  // Read again as another component starts listening, with nothing changed: the same table.
   model().sources.services.subscribe(() => {})();
   expect(table()).toBe(before);
   await model().setKey("OLLAMA_MODEL", "qwen3");

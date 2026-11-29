@@ -1,7 +1,3 @@
-// One schema per record type: it gives the body's TypeScript type and checks
-// a body that arrived. It only checks: a signed body is never rebuilt from
-// what a schema returns, so fields this version does not know stay as signed.
-
 export interface Schema<T> {
   /** True when `value` has this shape; unknown fields of an object are let through. */
   readonly is: (value: unknown) => value is T;
@@ -19,10 +15,8 @@ type ObjectOf<P extends Shape> = { readonly [K in Exclude<keyof P, OptionalKeys<
 
 export const s = {
   string: (max = 20_000): Schema<string> => of((x) => typeof x === "string" && x.length <= max),
-  /** A string that is not empty once trimmed. */
   text: (max = 20_000): Schema<string> => of((x) => typeof x === "string" && x.trim() !== "" && x.length <= max),
   number: (): Schema<number> => of((x) => typeof x === "number" && Number.isFinite(x)),
-  /** A whole number, such as a time in milliseconds. */
   int: (): Schema<number> => of((x) => typeof x === "number" && Number.isSafeInteger(x)),
   boolean: (): Schema<boolean> => of((x) => typeof x === "boolean"),
   oneOf: <const L extends readonly string[]>(...values: L): Schema<L[number]> => of((x) => typeof x === "string" && values.includes(x)),

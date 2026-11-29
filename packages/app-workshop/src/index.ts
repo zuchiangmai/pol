@@ -1,12 +1,3 @@
-// 工坊 (zumind 0123–0127, 0133): a city's apps, published by its residents
-// through 出品 (@pol/app-push), installed onto this device. It reads app/*
-// records and publishes nothing itself, but for a coordinator's app/default
-// and app/takedown. It belongs to the boot group, so it runs with its real ctx
-// (0132), and it provides its model itself as the service model.workshop
-// (workshop.ts); its page is the interface plugin @pol/app-workshop/client,
-// which draws that model. It does not configure services (0126); problems
-// show where they happen (0127).
-
 import { field, fields } from "@pol/boot/config";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
@@ -38,6 +29,5 @@ export const Config = fields<Config>({
 });
 
 export function apply(ctx: Context, config: Config): void {
-  // On this row's own fiber: the model goes when the row unloads, and the interface plugin with it.
   ctx.provide("model.workshop", workshopOf(ctx, config));
 }

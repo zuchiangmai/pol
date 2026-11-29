@@ -1,6 +1,3 @@
-// What 活动's model hands the page: the events folded as V0.2's views read
-// them, and V0.2's rules judged in each action.
-
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
@@ -18,7 +15,6 @@ const body = (title: string, extra: object = {}) => ({ title, start: at(20, 19),
 test("the calendar and one event read as V0.2's fold gave them, at once and from memory", async () => {
   const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST, GUEST], now: NOW });
   const api = device.model<EventsModel>("events");
-  // Before anything is read: an empty world, and no waiting.
   expect(snapOf(api).world.size).toBe(0);
   device.seed(HOST, {
     type: "ev/event",
@@ -79,14 +75,12 @@ test("signing up: going at once, or waiting for a host when it asks; a host's no
   let p = one(api, id).people.get(GUEST);
   expect(p).toMatchObject({ status: "going", signup: "going", joinAt: NOW });
   expect(one(api, id).going.has(GUEST)).toBe(true);
-  // Signing up twice changes nothing.
   await api.join(one(api, id));
   expect(device.records("ev/join")).toHaveLength(1);
 
   await api.leave(one(api, id));
   expect(one(api, id).people.has(GUEST)).toBe(false);
 
-  // The host turns approval on: a new sign-up waits; those let in before stay in.
   device.as(HOST, ["coordinator"]);
   await api.edit(one(api, id), { approve: true });
   expect(one(api, id).approve).toBe(true);
@@ -110,7 +104,6 @@ test("signing up: going at once, or waiting for a host when it asks; a host's no
       ?.log.map((x) => x.k),
   ).toEqual(["join", "ok"]);
 
-  // The person sees the host's word once on this device: looking at the event marks it seen.
   device.as(GUEST);
   expect(snapOf(api).joinSeen.ids[id]).toBeUndefined();
   await api.look(id);
@@ -423,7 +416,6 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
   });
   device.seed(GUEST, { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 50_000, body: {} });
   device.seed("did:zu:waits", { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 30_000, body: {} });
-  // A check-in signed by someone who is not a host does not count.
   device.seed("did:zu:stranger", {
     type: "ev/seen",
     key: `k1~${GUEST}`,
@@ -433,7 +425,6 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
   });
   const api = await modelOn(device);
   const id = `${HOST}~k1`;
-  // The guest signed up before approval was turned on: going. The other waits.
   expect(one(api, id).people.get(GUEST)?.status).toBe("going");
   expect(one(api, id).people.get("did:zu:waits")?.status).toBe("pending");
 
@@ -452,7 +443,6 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
   expect(e.people.get("did:zu:walk")?.log.map((x) => x.k)).toEqual(["add", "check"]);
 
   device.tick(1000);
-  // The host's undo is their newest word at that path: it replaces their check-in, so the log tells what the records say now.
   await api.undoCheck(one(api, id), GUEST);
   expect(one(api, id).people.get(GUEST)).toMatchObject({ status: "going", checkAt: null });
   expect(
@@ -466,7 +456,6 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
   await api.checkInMany(one(api, id), [GUEST, "did:zu:walk"]);
   expect([...one(api, id).checked.keys()]).toEqual([GUEST, "did:zu:walk"]);
 
-  // Someone who is not a host checks no one in.
   device.as(GUEST);
   await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("仅发起人可执行此操作");
 });
@@ -488,7 +477,6 @@ test("cancelling, restoring and taking an event away", async () => {
 });
 
 test("cancelling and restoring show at once from the record this device wrote, though the host never answers", async () => {
-  // ctx.city.refresh is the way to the host (it compares the city's records with it); here the host never answers.
   const silent = {
     ...events,
     apply: (ctx: Parameters<typeof events.apply>[0]) =>
@@ -510,7 +498,6 @@ test("an action that loads while a reading is under way is answered by a reading
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
   const api = await modelOn(device);
   const id = `${HOST}~k1`;
-  // A reading starts (a change elsewhere starts one), and the cancel writes and loads while it runs.
   device.seed(HOST, { type: "ev/event", key: "k2", to: CITY, at: NOW - 30_000, body: body("夜跑") });
   await api.state(one(api, id), "cancelled");
   expect(one(api, id).state).toBe("cancelled");
@@ -554,7 +541,6 @@ test("queries events in a start-time range offline via EventsTable on ctx.pod an
   const limited = await api.inRange(at(20, 0), at(22, 0), 1);
   expect(limited.map((e) => e.title)).toEqual(["午后工坊"]);
 
-  // Offline create into the window + edit moving an existing event out of the window
   const createdId = await api.create({
     title: "加场茶叙",
     place: "中庭",
@@ -567,7 +553,6 @@ test("queries events in a start-time range offline via EventsTable on ctx.pod an
     [`${HOST}~mid1`, "午后工坊"],
   ]);
 
-  // Device preferences persist through PrefTable (`ctx.pod`)
   await api.setPref("view", "compact");
   expect(snapOf(api).pref.view).toBe("compact");
 });

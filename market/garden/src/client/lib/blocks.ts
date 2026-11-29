@@ -1,9 +1,3 @@
-/* 花园：自己的花园，一个人的个人网站。模型照 Notion 的页面：
-   一个页面拥有一个子页面，就是它的正文里有一块指向它的 pageLink；正文里的次序就是子页面的次序。
-   目录、面包屑、访客看到的导航都是这些块的不同看法，没有第二份清单要对齐，在正文里挪一块和在目录里挪一页是同一件事。
-   嵌套也不另存一棵树：每一块带一个缩进层数，折叠块、列表下面的东西就是紧跟着、缩进更深的那几块。
-   这里只放纯函数：编辑器、访客页和导出的文件都用它（V0.2 lib/garden.js）。对象层洗块、算快照的那一份在 ../../draft.ts，
-   两面各有一份，不互相引用代码。 */
 import type { Block, Page, Run, SiteStyle } from "../../model.ts";
 import { cleanColors, FONTS, RETIRED, THEME } from "./themes.ts";
 
@@ -24,9 +18,7 @@ export interface Step {
 /** A block's props, as the kind it is has them. */
 export const propsOf = (b: Block | undefined): Obj => (b?.props ?? {}) as Obj;
 
-/* 字的块：checkListItem 带 checked，toggle 下面缩进更深的几块是它折起来的内容，codeBlock 只有字没有样式 */
 export const TEXT = ["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "toggle", "codeBlock"];
-/* 证明块：内容不在块里，发布时从我的记录里取，引用的证明跟着网站走 */
 export const PROOF = ["stamps", "cities", "channels", "programs"];
 const KINDS = [...TEXT, "image", "video", "pageLink", "divider", "bookmark", "table", ...PROOF];
 export const isText = (b: { readonly type?: unknown } | undefined): boolean => typeof b?.type === "string" && TEXT.includes(b.type);
@@ -46,11 +38,8 @@ export const LIMIT = {
   cell: 1000,
 } as const;
 export const isHex64 = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
-/* pol: a file a page shows is named by what pol's file service gives back for it, a CID (base32, "b…"), where V0.2 named
-   it by its SHA-256; both are taken, so what V0.2 exported still reads */
 export const isMedia = (s: unknown): s is string => isHex64(s) || (typeof s === "string" && /^b[a-z2-7]{40,100}$/.test(s));
 
-/* 页面、区块的名字：小写字母和数字。Object.prototype 上的名字（constructor 之类）不收：页面按名字放在普通对象里 */
 export const isName = (s: unknown): s is string => typeof s === "string" && /^[0-9a-z]{1,16}$/.test(s) && !(s in Object.prototype);
 export const pageOf = (site: Tree, id: unknown): Page | null =>
   isName(id) && Object.hasOwn(site.pages, id) ? (site.pages[id] ?? null) : null;
@@ -58,15 +47,12 @@ export const pageOf = (site: Tree, id: unknown): Page | null =>
 const ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789";
 export const newId = (n = 8): string => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => ALPHA[b % 36]).join("");
 
-/* ---------- 行内文字：一串 run，每段一样的样式 ---------- */
-/* run = { text, bold?, italic?, strike?, code?, href? }，样式只写 true 的那几样 */
 const STYLES = ["bold", "italic", "strike", "code"] as const;
 type RunKey = (typeof STYLES)[number] | "href";
 const same = (a: Obj, b: Obj): boolean => STYLES.every((k) => !!a[k] === !!b[k]) && (a.href || "") === (b.href || "");
 export const plain = (runs: readonly Run[] | undefined): string => (runs || []).map((r) => r.text).join("");
 export const lengthOf = (runs: readonly Run[] | undefined): number => plain(runs).length;
 
-/* 链接：站外的 http(s)、mailto；城里的地址（花园、活动、档案馆、工坊……）只收字母数字；别人的短名 /@<短名>[/<页面>] */
 export function cleanHref(u: unknown): string {
   const s = String(u || "").trim();
   if (s.length > LIMIT.url) return "";
@@ -84,7 +70,6 @@ const run = (text: string, from: Obj = {}): Obj => {
   return r;
 };
 
-/* 并起样式相同的相邻段，去掉空段 */
 export function normRuns(runs: readonly unknown[] | undefined): Run[] {
   const out: Obj[] = [];
   for (const raw of runs || []) {
@@ -99,7 +84,6 @@ export function normRuns(runs: readonly unknown[] | undefined): Run[] {
 
 const textRuns = (text: string): Run[] => (text ? [{ text }] : []);
 
-/* 在第 at 个字处切成两半 */
 export function splitRuns(runs: readonly Run[] | undefined, at: number): [Run[], Run[]] {
   const a: Obj[] = [];
   const b: Obj[] = [];
@@ -117,20 +101,16 @@ export function splitRuns(runs: readonly Run[] | undefined, at: number): [Run[],
   return [normRuns(a), normRuns(b)];
 }
 export const concatRuns = (a: readonly Run[] | undefined, b: readonly Run[] | undefined): Run[] => normRuns([...(a || []), ...(b || [])]);
-/* 去掉开头 n 个字（markdown 快捷方式、斜杠菜单用） */
 export const dropHead = (runs: readonly Run[] | undefined, n: number): Run[] => splitRuns(runs, n)[1];
-/* 拿掉 [s, e) 这一段 */
 export const cutRuns = (runs: readonly Run[] | undefined, s: number, e: number): Run[] => {
   const [a, rest] = splitRuns(runs, s);
   return concatRuns(a, splitRuns(rest, e - s)[1]);
 };
-/* 在第 at 个字处插一段字，样式跟着前一个字（换行不带样式） */
 export function insertText(runs: readonly Run[] | undefined, at: number, text: string): Run[] {
   const [a, b] = splitRuns(runs, at);
   const prev = a[a.length - 1];
   return normRuns([...a, text === "\n" || !prev ? { text } : { ...prev, text }, ...b]);
 }
-/* 给 [s, e) 这一段加上、去掉一种样式；value 不写就是切换（整段都有就去掉）。href 给地址是加链接，给空串是去掉 */
 export function styleRange(runs: readonly Run[] | undefined, s: number, e: number, key: RunKey, value?: string | boolean): Run[] {
   const [a, rest] = splitRuns(runs, s);
   const [mid, b] = splitRuns(rest, e - s);
@@ -143,13 +123,11 @@ export function styleRange(runs: readonly Run[] | undefined, s: number, e: numbe
   });
   return normRuns([...a, ...styled, ...b]);
 }
-/* [s, e) 这一段是不是整段都带着这种样式（工具条上的按钮亮不亮） */
 export const hasStyle = (runs: readonly Run[] | undefined, s: number, e: number, key: RunKey): boolean => {
   const mid = splitRuns(splitRuns(runs, s)[1], e - s)[0];
   return mid.length > 0 && mid.every((r) => (r as Obj)[key]);
 };
 
-/* ---------- 区块 ---------- */
 export const block = (type: string, extra: Obj = {}): Block => ({ id: newId(6), type, ...extra }) as Block;
 export const para = (text = ""): Block => block("paragraph", { content: textRuns(text) });
 export const indentOf = (b: { readonly indent?: unknown } | undefined): number =>
@@ -161,7 +139,6 @@ const withIndent = (b: Block, n: number): Block => {
   return x as Block;
 };
 
-/* 一行开头的 markdown 记号换成区块：# 标题、- 列表、1. 编号、[] 待办、> 引用、``` 代码；打字时和粘贴时都认 */
 const SHORTCUTS: readonly [RegExp, (m: RegExpExecArray) => { type: string; props?: Obj }][] = [
   [/^(#{1,3}) /, (m) => ({ type: "heading", props: { level: (m[1] ?? "").length } })],
   [/^\[[ x]?\] /i, (m) => ({ type: "checkListItem", props: { checked: /x/i.test(m[0]) } })],
@@ -186,7 +163,6 @@ export function lineBlock(line: string): Block {
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 const dim = (n: unknown): number => (Number.isInteger(n) && (n as number) > 0 && (n as number) < 100000 ? (n as number) : 0);
-/* 收下一块之前先洗一遍：类型、字段、长度都只留认得的。导入的、贴来的都走这里 */
 export function cleanBlock(raw: unknown): Block | null {
   const b = raw as Obj | null;
   if (!b || typeof b !== "object" || !KINDS.includes(b.type)) return null;
@@ -207,13 +183,11 @@ export function cleanBlock(raw: unknown): Block | null {
   }
   if (b.type === "divider" || PROOF.includes(b.type)) return out({});
   if (b.type === "pageLink") return isName(b.props?.pageId) ? out({ props: { pageId: b.props.pageId } }) : null;
-  /* 视频：认得的网址，或者自己传的文件（media 是它的 CID，和图片一样按它取） */
   if (b.type === "video") {
     if (isMedia(b.props?.media)) return out({ props: { media: b.props.media, w: dim(b.props.w), h: dim(b.props.h) } });
     const url = cleanHref(b.props?.url);
     return /^https?:/i.test(url) ? out({ props: { url } }) : null;
   }
-  /* 链接卡片：网址、标题；替你去那边取来的摘要、网站名、预览图（图和正文里的图一样，草稿里是本机的 src，发布出来是 media） */
   if (b.type === "bookmark") {
     const url = cleanHref(b.props?.url);
     if (!url) return null;
@@ -230,11 +204,9 @@ export function cleanBlock(raw: unknown): Block | null {
     if (!rows.length) return null;
     return out({ props: { rows: rows.map((r) => [...r, ...Array<string>(cols - r.length).fill("")]), head: b.props?.head === true } });
   }
-  /* 图片：草稿里是本机的 src（还没发），发布出来的是 media（按它取）。orig 是原图（照上游 person-os 留原图）：页面上画压过的那张，点开是原图 */
   const img = cleanImage(b.props);
   return img ? out({ props: { ...img, caption: str(b.props?.caption, LIMIT.caption) } }) : null;
 }
-/* 链接卡片去掉图，只留网址和字 */
 export const bare = ({ src: _src, media: _media, w: _w, h: _h, ...rest }: Obj): Obj => rest;
 export const isImageSrc = (src: unknown): boolean =>
   typeof src === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(src);
@@ -245,11 +217,8 @@ function cleanImage(p: Obj | undefined): Obj | null {
   if (isImageSrc(p.src)) return { src: p.src, w: dim(p.w), h: dim(p.h), ...orig };
   return null;
 }
-/* 草稿里还没签的图（本机的 src）：正文里的图片、链接卡片的预览图 */
 const unsigned = (b: Block): boolean => (b.type === "image" || b.type === "bookmark") && !!propsOf(b).src;
 
-/* ---------- 网站的样子：主题（颜色和版式，见 themes.ts）、三种颜色、标题字体、首页封面。
-   几样挑好的，不开放任意 CSS。accent 是上一版的强调色（六种挑一种），还认 ---------- */
 const ACCENTS: Readonly<Record<string, string>> = {
   ink: "",
   clay: "#B5532E",
@@ -261,7 +230,6 @@ const ACCENTS: Readonly<Record<string, string>> = {
 export function cleanStyle(s: unknown): SiteStyle {
   const x = s as Obj | null;
   if (!x || typeof x !== "object") return {};
-  /* 下架的主题（#218）换成 polis；不认识的、没写的是纸 */
   const out: Obj = {};
   const theme = Object.hasOwn(THEME, x.theme) ? (x.theme as string) : RETIRED.has(x.theme) ? "polis" : "paper";
   if (theme !== "paper") out.theme = theme;
@@ -274,12 +242,10 @@ export function cleanStyle(s: unknown): SiteStyle {
   return out as SiteStyle;
 }
 
-/* ---------- 嵌套：每一块下面缩进更深、紧跟着的那几块 ---------- */
 export interface Nested {
   readonly b: Block;
   readonly kids: Nested[];
 }
-/* [{ b, kids: [...] }]，访客页和阅读副本按它画成嵌套的列表、折叠块 */
 export function nest(blocks: readonly Block[]): Nested[] {
   const root: { kids: Nested[] } = { kids: [] };
   const stack: { n: number; node: { kids: Nested[] } }[] = [{ n: -1, node: root }];
@@ -292,7 +258,6 @@ export function nest(blocks: readonly Block[]): Nested[] {
   }
   return root.kids;
 }
-/* 折起来的块下面有哪几块（编辑时收起、展开用） */
 export function childrenOf(blocks: readonly Block[], id: string): string[] {
   const i = blocks.findIndex((b) => b.id === id);
   if (i < 0) return [];
@@ -302,11 +267,9 @@ export function childrenOf(blocks: readonly Block[], id: string): string[] {
   return out;
 }
 
-/* ---------- 页面树 ---------- */
 export function childIds(page: Page | null | undefined): string[] {
   return (page?.blocks || []).filter((b) => b.type === "pageLink").map((b) => String(propsOf(b).pageId));
 }
-/* 从根出发，正文里连得到的页面，按目录的次序（先序）；连到两次的只算第一次 */
 export function order(site: Tree): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -319,7 +282,6 @@ export function order(site: Tree): string[] {
   visit(site.root);
   return out;
 }
-/* 每一页挂在哪一页下面（第一次连到它的那页） */
 export function parents(site: Tree): Map<string, string> {
   const map = new Map<string, string>();
   for (const id of order(site)) for (const c of childIds(site.pages[id])) if (!map.has(c) && c !== site.root) map.set(c, id);
@@ -331,12 +293,10 @@ export function pathTo(site: Tree, id: string): string[] {
   for (let at: string | undefined = id, guard = 0; at && guard < LIMIT.pages; at = up.get(at), guard++) path.unshift(at);
   return path[0] === site.root ? path : [site.root];
 }
-/* 目录里一页下面挂什么（照 Notion 的目录块）：正文里的标题 1、2、3 和子页面，按正文次序。一个标题挂在它前面最近的、级别更高的标题下面
-   （标题 3 挂在标题 2 下面，没有标题 2 就挂在标题 1 下面），子页面挂在它前面最近的那个标题下面。空标题不算 */
 export type Outline = { readonly page: string } | { readonly head: Block; readonly level: number; readonly kids: Outline[] };
 export function outline(site: Tree, id: string, up: Map<string, string> = parents(site)): Outline[] {
   const top: Outline[] = [];
-  const open: { head: Block; level: number; kids: Outline[] }[] = []; // 现在开着的几级标题，从高到低
+  const open: { head: Block; level: number; kids: Outline[] }[] = [];
   const under = (): Outline[] => open[open.length - 1]?.kids ?? top;
   for (const b of pageOf(site, id)?.blocks || []) {
     const level = b.type === "heading" ? propsOf(b).level || 2 : 0;
@@ -366,7 +326,6 @@ export function descendants(site: Tree, id: string): Set<string> {
   return out;
 }
 
-/* ---------- 草稿：只在这台设备上，改一下换一个新对象 ---------- */
 export const withPage = <D extends Tree>(d: D, id: string, fn: (p: Page) => Page): D => {
   const p = pageOf(d, id);
   if (!p) return d;
@@ -379,7 +338,6 @@ export const withBlocks = <D extends Tree>(d: D, id: string, fn: (blocks: readon
     return blocks === p.blocks ? p : { ...p, blocks };
   });
 
-/* 在 pageId 的正文里 after 那一块后面（after 为空就是最后）放一个新的子页面，返回 [草稿, 新页面的 id, 链接块的 id] */
 export function addPage<D extends Tree>(d: D, pageId: string, after: string | null = null, title = ""): [D, string, string] {
   const id = newId();
   const link = block("pageLink", { props: { pageId: id } });
@@ -387,8 +345,6 @@ export function addPage<D extends Tree>(d: D, pageId: string, after: string | nu
   next = withBlocks(next, pageId, (bs) => insertAfter(bs, after, [link]));
   return [next, id, link.id];
 }
-/* 「转换为 → 页面」（照 Notion）：这一块的字成了新页面的标题，它下面缩进的几块搬进新页面当正文，原地留一块子页面链接。
-   返回 [草稿, 新页面的 id]；不是字块、页面满了就原样、id 为空 */
 export function blockToPage<D extends Tree>(d: D, pageId: string, id: string): [D, string | null] {
   const p = pageOf(d, pageId);
   const i = p ? p.blocks.findIndex((b) => b.id === id) : -1;
@@ -398,7 +354,6 @@ export function blockToPage<D extends Tree>(d: D, pageId: string, id: string): [
   const base = indentOf(b) + 1;
   const nid = newId();
   const body = p.blocks.slice(i + 1, i + 1 + n).map((x) => withIndent(x, indentOf(x) - base));
-  /* 标题装不下全文、带换行或行内样式时，原块完整留在新页面正文里。 */
   const title = plain(b.content).replace(/\s+/g, " ").trim().slice(0, LIMIT.title);
   if (plain(b.content) !== title || (b.content ?? []).some((r) => Object.keys(r).some((k) => k !== "text"))) body.unshift(withIndent(b, 0));
   if (body.length > LIMIT.blocks) return [d, null];
@@ -407,8 +362,6 @@ export function blockToPage<D extends Tree>(d: D, pageId: string, id: string): [
   const page = { title, blocks: body.length ? body : [para()] };
   return [{ ...d, pages: { ...d.pages, [pageId]: { ...p, blocks }, [nid]: page } }, nid];
 }
-/* 「移动到…」：一块连同它下面缩进的几块，从 from 页挪到 to 页的末尾。子页面链接就是挪那一页（movePage）；
-   挪的几块里有子页面、而 to 就在那页下面（会绕成圈）就不动 */
 export function moveBlock<D extends Tree>(d: D, from: string, id: string, to: string): D {
   const p = pageOf(d, from);
   const i = p ? p.blocks.findIndex((b) => b.id === id) : -1;
@@ -426,9 +379,7 @@ export function insertAfter(blocks: readonly Block[], after: string | null | und
   const at = i < 0 ? blocks.length : i + 1;
   return [...blocks.slice(0, at), ...add, ...blocks.slice(at)];
 }
-/* 把一页挪到另一页下面：从原来那页的正文里拿走它的链接，接到新的父页正文末尾 */
 export const movePage = <D extends Tree>(d: D, id: string, to: string): D => movePageAt(d, id, to, "in");
-/* 在目录里拖一页：where 是 in（放进 target 下面，接在末尾）、before / after（和 target 并排，放在它的链接前后） */
 export function movePageAt<D extends Tree>(d: D, id: string, target: string, where: "in" | "before" | "after" = "in"): D {
   if (id === d.root || target === id || !pageOf(d, id) || !pageOf(d, target) || descendants(d, id).has(target)) return d;
   const up = parents(d);
@@ -456,8 +407,6 @@ export function movePageAt<D extends Tree>(d: D, id: string, target: string, whe
   return next;
 }
 
-/* ---------- 在一页的正文里改：纯函数，给编辑器用。要挪光标的返回 { blocks, focus }，focus 是改完光标该在哪（{ id, at }） ---------- */
-/* 斜杠菜单、块的菜单里的「正文、大标题……」 */
 export const kindOf = (b: Block): string => (b.type === "heading" ? `h${propsOf(b).level || 2}` : b.type);
 const typeOf = (k: string): { type: string; props?: Obj } =>
   /^h[123]$/.test(k)
@@ -467,7 +416,6 @@ const typeOf = (k: string): { type: string; props?: Obj } =>
       : { type: k };
 const LIST = ["bulletListItem", "numberedListItem", "checkListItem"];
 
-/* 变成另一种字的块，内容不变（或者换成 content）；缩进留着 */
 export function turn(blocks: readonly Block[], id: string, k: string, content?: readonly Run[]): Block[] {
   const ty = typeOf(k);
   return blocks.map((b) => {
@@ -478,7 +426,6 @@ export function turn(blocks: readonly Block[], id: string, k: string, content?: 
   });
 }
 
-/* 缩进、取消缩进：最多比上一块深一层 */
 export function indentBy(blocks: readonly Block[], id: string, delta: number): readonly Block[] {
   const i = blocks.findIndex((b) => b.id === id);
   if (i < 0) return blocks;
@@ -487,9 +434,6 @@ export function indentBy(blocks: readonly Block[], id: string, delta: number): r
   return n === indentOf(blocks[i]) ? blocks : blocks.map((b) => (b.id === id ? withIndent(b, n) : b));
 }
 
-/* 回车：在 [s, e) 处切开（选着的一段先删掉）。
-   空的列表项、待办回车：缩进着就先退一层，不缩进了再变回正文；在开头回车是在上面垫一块空的，光标不动；
-   折叠块回车，新的一块在它里面（缩进深一层） */
 export function split(blocks: readonly Block[], id: string, runs: readonly Run[], s: number, e = s): Step {
   const i = blocks.findIndex((b) => b.id === id);
   const b = blocks[i];
@@ -519,8 +463,6 @@ export function split(blocks: readonly Block[], id: string, runs: readonly Run[]
   return { blocks: [...blocks.slice(0, i), { ...b, content: x }, nb, ...blocks.slice(i + 1)], focus: { id: nb.id, at: 0 } };
 }
 
-/* 在开头按退格：标题、列表、引用先变回正文；缩进着的正文先退一层；正文并到上一块；
-   上一块不是字（图片、子页面）就选中它，这一块是空的顺手删掉 */
 export function back(blocks: readonly Block[], id: string, runs: readonly Run[]): Step {
   const i = blocks.findIndex((b) => b.id === id);
   const b = blocks[i];
@@ -532,7 +474,6 @@ export function back(blocks: readonly Block[], id: string, runs: readonly Run[])
       focus: { id, at: 0 },
     };
   if (indentOf(b)) return { blocks: indentBy(blocks, id, -1), focus: { id, at: 0 } };
-  /* 第一块的上面是页面标题：空的就删掉这一块，有字就只把光标挪到标题末尾 */
   if (!prev) return { blocks: lengthOf(runs) ? blocks : blocks.filter((x) => x.id !== id), focus: { title: true } };
   if (isText(prev)) {
     const at = lengthOf(prev.content);
@@ -544,7 +485,6 @@ export function back(blocks: readonly Block[], id: string, runs: readonly Run[])
   return { blocks: lengthOf(runs) ? blocks : blocks.filter((x) => x.id !== id), focus: { id: prev.id, at: 0 } };
 }
 
-/* 在末尾按删除：下一块是字就并上来 */
 export function forward(blocks: readonly Block[], id: string, runs: readonly Run[]): Step {
   const i = blocks.findIndex((b) => b.id === id);
   const next = blocks[i + 1];
@@ -572,7 +512,6 @@ export function moveTo(blocks: readonly Block[], id: string, target: string, bef
   const k = before ? i : i + 1;
   return [...rest.slice(0, k), b, ...rest.slice(k)];
 }
-/* 挪一段相连的块（选中了几块一起挪） */
 export function moveRange(blocks: readonly Block[], ids: readonly string[], delta: number): readonly Block[] {
   const set = new Set(ids);
   const idx = blocks.map((b, i) => (set.has(b.id) ? i : -1)).filter((i) => i >= 0);
@@ -586,8 +525,6 @@ export function moveRange(blocks: readonly Block[], ids: readonly string[], delt
   return [...rest.slice(0, at), ...group, ...rest.slice(at)];
 }
 
-/* 在 id 这一块的位置放几块别的（图片、视频、分隔线）：replace 就换掉它，不然放在它后面；放完后面不是字就垫一块正文，光标到那里。
-   放进来的跟着那一块的缩进 */
 export function place(blocks: readonly Block[], id: string, given: readonly Block[], replace = false): Step {
   const i = blocks.findIndex((x) => x.id === id);
   const n = i >= 0 ? indentOf(blocks[i]) : 0;
@@ -599,7 +536,6 @@ export function place(blocks: readonly Block[], id: string, given: readonly Bloc
   return { blocks: list, focus: { id: (list[j + 1] as Block).id, at: 0 } };
 }
 
-/* 粘贴几行：第一行接在光标处，其余每行一块（行首的 markdown 记号照认），光标后面原来的字接在最后一块后面 */
 export function paste(
   list0: readonly Block[],
   id: string,
@@ -612,11 +548,8 @@ export function paste(
   const base = cutRuns(runs, s, e);
   const here = list0.find((x) => x.id === id);
   const n = indentOf(here);
-  /* 一项是一行字（照 markdown 记号换成区块），或者已经是一块（从网页贴来的） */
   const runsOf = (l: string | Block): readonly Run[] => (typeof l === "string" ? textRuns(l) : l.content || []);
-  /* 第一块不是字（图片、卡片、分隔线……）：并不进这一行，整块放到下面 */
   if (lines.length && typeof lines[0] !== "string" && !isText(lines[0])) lines = ["", ...lines];
-  /* 贴在空的正文行里：这一行变成贴来的第一块那一种（标题、列表……），不然第一块只剩字 */
   let blocks: readonly Block[] = list0;
   const head0 = lines[0];
   const first =
@@ -647,7 +580,6 @@ export function paste(
   return { blocks: list, focus: { id: (more[more.length - 1] as Block).id, at } };
 }
 
-/* 几块变成一段字（复制、剪切选中的几块）：每块一行，列表、标题带上 markdown 记号，缩进用两个空格 */
 export function blocksText(blocks: readonly Block[], pageTitle: (id: string) => string = (id) => id): string {
   let num = 0;
   const line = (b: Block): string => {
@@ -683,15 +615,12 @@ export function blocksText(blocks: readonly Block[], pageTitle: (id: string) => 
         return isText(b) ? pad + x : "";
     }
   };
-  /* 正文段落前面空一行（粘贴回来时 reflow 才不会把两段接成一段）；标题、列表、引用这些行首有记号，一行就够。空的正文行不写 */
   return blocks
     .filter((b) => b.type !== "paragraph" || lengthOf(b.content))
     .map((b, i) => (i && (b.type === "paragraph" || !isText(b)) && b.type !== "divider" ? "\n" : "") + line(b))
     .join("\n");
 }
 
-/* ---------- 粘贴 ---------- */
-/* 从花园编辑器复制来的几块（site.tsx 的剪贴板 HTML）：外面那层的原样数据，洗一遍、换上新的 id；不是就回空 */
 export function clipBlocks(raw: unknown): Block[] {
   return Array.isArray(raw)
     ? raw
@@ -702,9 +631,6 @@ export function clipBlocks(raw: unknown): Block[] {
     : [];
 }
 const CJK = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/;
-/* 贴进来的纯文字按段落排（照 markdown）：空行分段；段里的单个换行是原文折的行（PDF、邮件），接回去——中文挨着中文直接接、
-   行末是连字符直接接、别的补一个空格；行首有记号的（标题、列表、引用、分隔线）自成一块，标题和分隔线后面不接。
-   只有一行的原样；有 ``` 的（代码）照旧一行一块 */
 export function reflow(text: string): string[] {
   const lines = text.split("\n");
   if (lines.length === 1) return lines;
@@ -729,8 +655,6 @@ export function reflow(text: string): string[] {
   return out.length ? out : [""];
 }
 
-/* 贴进来的网页（text/html，传 body 进来）：段落、标题、列表、引用、代码块各成一块，粗体、斜体、删除线、行内代码、链接带过来，
-   别的标签只要字。p、div 在列表项、引用里面就跟着那一种。Google 文档整段包在 font-weight:normal 的 <b> 里，不算粗体 */
 const HTML_KIND: Readonly<Record<string, string>> = {
   P: "paragraph",
   DIV: "paragraph",
@@ -792,12 +716,9 @@ export function htmlBlocks(root: Node): Block[] {
   return out;
 }
 
-/* 纯文字（照上游 person-os 的「复制本页文字」「导出文字」）：标题一行、空一行、正文；子页面写它的标题，图片只写说明。
-   一页的，和整个花园按目录次序连起来的。untitled 是没写标题时的叫法 */
 export function pageText(d: Tree & { readonly profile?: { readonly name?: string } }, id: string, untitled = ""): string {
   const p = pageOf(d, id);
   if (!p) return "";
-  /* 首页没有标题：草稿用名片上的名字 */
   return `${p.title || (id === d.root ? d.profile?.name : "") || untitled}\n\n${blocksText(p.blocks, (pid) => pageOf(d, pid)?.title || untitled)}`;
 }
 export const siteText = (d: Tree & { readonly profile?: { readonly name?: string } }, untitled = ""): string =>
@@ -805,7 +726,6 @@ export const siteText = (d: Tree & { readonly profile?: { readonly name?: string
     .map((id) => pageText(d, id, untitled))
     .join("\n\n\n");
 
-/* 发布出去的样子：连得到的页面，按目录的次序；每一块再洗一遍。样式只写挑过的那几样 */
 function snapshot(d: Tree & { readonly style?: unknown }): unknown {
   const style = cleanStyle(d.style);
   return {
@@ -819,7 +739,6 @@ function snapshot(d: Tree & { readonly style?: unknown }): unknown {
   };
 }
 
-/* 草稿和发布出来的那一版是不是一样（改了又撤销回去也算一样；图片按 media 比，还没签的图片一定算改过） */
 export function sameAs(
   d: Tree & { readonly style?: SiteStyle },
   site: (Tree & { readonly style?: SiteStyle; readonly off?: false }) | null,
@@ -829,7 +748,6 @@ export function sameAs(
   return JSON.stringify(snapshot(d)) === JSON.stringify(snapshot(site));
 }
 
-/* ---------- 视频：只放认得的几家，别的给一个链接 ---------- */
 export function videoEmbed(url: unknown): { kind: "frame" | "file"; src: string } | null {
   let u: URL;
   try {

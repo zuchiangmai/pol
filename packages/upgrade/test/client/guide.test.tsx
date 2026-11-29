@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The upgrade's guide, drawn with a fake of its model (fake.ts): every screen
-// and every state a step can be in, in the source words (Simplified Chinese);
-// what each button asks of the model or of the shell; and the offline cases
-// (zumind 0143): nothing made while the city cannot say, and a step with no
-// way to the city saying that it goes on later.
 
 import { Sigil } from "@pol/ui-kit/tree";
 import { act } from "react";
@@ -15,7 +9,6 @@ import type { GuideApi } from "../../src/guide.ts";
 import type { Preview } from "../../src/model.ts";
 import { fakeGuide, LOGAN, OLD_ID, OTHER_ID, preview, propsOf, steps, UNDER_WAY } from "./fake.ts";
 
-// The words are picked by the person's languages; these tests read the source words.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,9 +28,7 @@ const settle = async (): Promise<void> => {
 
 interface Drawn {
   readonly box: HTMLElement;
-  /** Where the guide asked the shell to go, in order. */
   readonly went: string[];
-  /** Draws the same guide at another place in itself. */
   at(sub: string): Promise<void>;
 }
 
@@ -65,7 +56,6 @@ const submit = async (form: Element | null): Promise<void> => {
   act(() => void (form as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   await settle();
 };
-/** The sigil drawn from `value` at `size`, as the page holds it. */
 function sigilOf(value: string, size: number): string {
   const box = document.createElement("div");
   const root = createRoot(box);
@@ -74,14 +64,10 @@ function sigilOf(value: string, size: number): string {
   act(() => root.unmount());
   return html;
 }
-/** The stand-in the city writes Logan's old identity as, and the did:zu the fake's steps continue it as. */
 const OLD_MARK = `did:v02:${OLD_ID}`;
 const NEW_MARK = "did:zu:new";
-/** The rows of the list of steps: each step's name and how it stands. */
 const rows = (box: HTMLElement): string[] =>
   [...box.querySelectorAll("li.upg-row")].map((li) => `${text(li.firstElementChild)}|${text(li.querySelector(".upg-stat"))}`);
-
-// ------------------------------------------------------------ the old key
 
 test("输入旧版的恢复密钥: its words, and one field a password manager fills", async () => {
   const { box } = await draw(fakeGuide(), "key");
@@ -118,7 +104,6 @@ test("an empty key and a wrong one are said in the product's words, the wrong on
   expect(box.querySelector(".upg-shake")?.contains(field)).toBe(true);
   expect(went).toEqual([]);
 
-  // Typing again takes the sentence away.
   act(() => void field.dispatchEvent(new Event("input", { bubbles: true })));
   expect(text(box.querySelector("[role=alert]"))).toBe("");
 
@@ -141,18 +126,14 @@ test("the way back from the key page is 登录; from every other page, the deskt
   expect(card.went).toEqual(["/"]);
 });
 
-// ------------------------------------------------------- 升级你的身份
-
 test("one old identity: Zuzalu's emblem, the card with what the city knows, what stays the same, and one button that begins as it", async () => {
   const fake = fakeGuide({ found: [LOGAN] });
   const { box } = await draw(fake);
   expect(text(box.querySelector(".v2bar h1"))).toBe("升级你的身份");
-  // The emblem once, as it is: a plain picture.
   const emblems = box.querySelectorAll("img.upg-emb");
   expect(emblems).toHaveLength(1);
   expect(emblems[0]?.getAttribute("alt")).toBe("Zuzalu");
   expect(emblems[0]?.getAttribute("src")).toContain("zuzalu");
-  // The person's sigil, the name V0.2 knew, and under it 旧版.
   expect(box.querySelector(".upg-who svg.sigil")).not.toBeNull();
   expect(text(box.querySelector(".upg-name"))).toBe("Logan");
   expect(text(box.querySelector(".upg-sub"))).toBe("旧版");
@@ -165,7 +146,6 @@ test("one old identity: Zuzalu's emblem, the card with what the city knows, what
   const buttons = box.querySelectorAll("button.btn");
   expect([...buttons].map(text)).toEqual(["升级到新版"]);
   expect(buttons[0]?.className).toContain("primary");
-  // No bar mark yet: nobody is on this device.
   expect(box.querySelector(".v2bar .upg-mark")).toBeNull();
 
   await click(buttons[0]);
@@ -177,9 +157,7 @@ test("the card shows only what is known: a resident with no short name, someone 
     const { box } = await draw(fakeGuide({ found: [known ? { id: OLD_ID, preview: known } : { id: OLD_ID }] }));
     return { name: text(box.querySelector(".upg-name")), rows: [...box.querySelectorAll(".upg-card .upg-row")].map(text) };
   };
-  // No name known: the start of the identity's number. A resident with no office is 居民.
   expect(await cards(preview({ handle: "", roles: [], records: 3 }))).toEqual({ name: "aaaaaaaa…", rows: ["身份居民", "你的记录3 条"] });
-  // The roles in the words the product has for them, the highest one.
   expect((await cards(preview({ handle: "", roles: ["curator", "inviter"], records: 0 }))).rows).toEqual(["身份策展人", "你的记录0 条"]);
   expect((await cards(preview({ handle: "", roles: ["inviter"], records: 1 }))).rows).toEqual(["身份邀请人", "你的记录1 条"]);
   expect((await cards(preview({ handle: "ada", member: false, roles: [], records: 7 }))).rows).toEqual(["名字@ada", "你的记录7 条"]);
@@ -198,7 +176,6 @@ test("several identities: the sentence that says so, one card each with its own 
   expect(sections.map((s) => text(s.querySelector(".upg-name")))).toEqual(["Logan", "陈小明"]);
   expect(sections.map((s) => text(s.querySelector("button")))).toEqual(["升级到新版", "升级到新版"]);
   expect(box.querySelectorAll("img.upg-emb")).toHaveLength(1);
-  // What stays the same is said once, after the cards.
   expect(box.textContent?.match(/升级后你在新版里还是同一个人。/g)).toHaveLength(1);
 
   await click(sections[1]?.querySelector("button"));
@@ -207,7 +184,6 @@ test("several identities: the sentence that says so, one card each with its own 
 
 test("an identity read from an old recovery key is the one shown, whatever else is here, and the way back is the key page", async () => {
   const typed = { id: OTHER_ID, typed: true } as const;
-  // Another identity's upgrade stopped here before (taken): the key just read speaks for its own.
   const fake = fakeGuide({
     found: [LOGAN, typed],
     old: UNDER_WAY,
@@ -235,13 +211,11 @@ test("with nothing of V0.2 in this browser the page asks for the old recovery ke
 });
 
 test("an upgrade that stopped for want of the old key, which is never kept, asks for it again; once read, the steps are back", async () => {
-  // The page was loaded again: the identity is made, its link is not signed yet, and the typed key is gone.
   const stopped = steps({ identity: { state: "waiting", detail: { why: "old-key" } }, records: { state: "waiting" } });
   const fake = fakeGuide(
     { found: [], old: UNDER_WAY, outcome: "new", steps: stopped },
     {
       readKey: (_typed) => {
-        // The model goes on with the key by itself (guide.ts); the view only sees the snapshot change.
         fake.set({ found: [{ id: OLD_ID, typed: true }], steps: steps({ records: { state: "running" } }) });
         return { id: OLD_ID };
       },
@@ -269,7 +243,6 @@ test("offline: nothing is made while the city cannot say, and the page says so; 
   expect(text(box.querySelector(".upg-status"))).toBe(
     "无法连接到本城，还不能确定这个身份是否已在别的设备上升级过。为了不变成两个人，这台设备先不升级。联网后再点一次：那时会先查本城，已经升级过的沿用同一个新身份，没有才新建。",
   );
-  // Still the card and its button, which works again; nowhere else to go.
   expect((box.querySelector("button.btn.primary") as HTMLButtonElement).disabled).toBe(false);
   expect(box.querySelector("li.upg-row")).toBeNull();
   expect(went).toEqual([]);
@@ -306,18 +279,14 @@ test("a did:zu made while the page is open leads to the recovery key's three scr
   const first = await draw(fake);
   await click(first.box.querySelector("button.btn.primary"));
   expect(first.went).toEqual(["/new/key"]);
-  // The steps go on meanwhile, and the page does not ask again.
   act(() => fake.set({ steps: steps({ identity: { detail: { made: true } } }) }));
   await settle();
   expect(first.went).toEqual(["/new/key"]);
 
-  // Back from the key's screens, or on a later day: the page opens on the steps.
   const later = await draw(fake);
   expect(later.went).toEqual([]);
   expect(text(later.box.querySelector("h2"))).toBe("迁移完成");
 });
-
-// ------------------------------------------------------------------ 名字
 
 test("someone the city asks for a name gets the field 新建身份 takes a handle with; what the city refuses is said under it", async () => {
   const asks = steps({
@@ -340,7 +309,6 @@ test("someone the city asks for a name gets the field 新建身份 takes a handl
   expect(text(box.querySelector(".id-name-field span"))).toBe("@");
   expect(text(box.querySelector(".id-name-field + p"))).toBe("别人可以用句柄找到你。");
   expect(text(box.querySelector("button[type=submit]"))).toBe("继续");
-  // The person is on this device now: their mark is at the end of the bar.
   expect(box.querySelector(".v2bar .upg-mark-bar svg.sigil")).not.toBeNull();
   expect(box.querySelector("li.upg-row")).toBeNull();
 
@@ -352,7 +320,6 @@ test("someone the city asks for a name gets the field 新建身份 takes a handl
 
   field.value = "linlin";
   await submit(box.querySelector("form"));
-  // Asked for: the steps are next.
   expect(text(box.querySelector("h2"))).toBe("正在迁移");
   expect(box.querySelector("input")).toBeNull();
 });
@@ -379,7 +346,6 @@ test("while a submitted name is checked with the city, the name screen stays mou
     { found: [LOGAN], old: UNDER_WAY, outcome: "new", steps: asks },
     {
       setName: async (name, f) => {
-        // Mirrors model.ts: name enters "running" with `why` preserved while awaiting the host.
         f.set({ steps: steps({ name: { state: "running", detail: { name, why: "none" } } }) });
         await new Promise<void>((resolve) => setTimeout(resolve, 20));
         if (name === "taken-name") {
@@ -400,7 +366,6 @@ test("while a submitted name is checked with the city, the name screen stays mou
     field.value = "taken-name";
     await submit(box.querySelector("form"));
     expect(sawMigrate).toBe(false);
-    // Same input stays mounted with the typed handle and the refusal right under it.
     expect(box.querySelector("input")).toBe(field);
     expect(field.value).toBe("taken-name");
     expect(text(box.querySelector(".id-name-field + p"))).toBe("这个句柄已被使用，请换一个。");
@@ -429,7 +394,6 @@ test("name screen shows prior refusal after reload and checks availability as th
   expect(text(box.querySelector(".id-name-field + p"))).toBe("这个句柄已被使用，请换一个。");
   expect(field.getAttribute("aria-invalid")).toBe("true");
 
-  // Typing a free name checks availability after the debounce and shows 可以使用.
   field.value = "fresh-name";
   act(() => void field.dispatchEvent(new Event("input", { bubbles: true })));
   expect(text(box.querySelector(".id-name-field + p"))).toBe("别人可以用句柄找到你。");
@@ -437,8 +401,6 @@ test("name screen shows prior refusal after reload and checks availability as th
   expect(fake.calls).toContain("checkName fresh-name");
   expect(field.getAttribute("aria-invalid")).toBe("false");
 });
-
-// -------------------------------------------------------------- 正在迁移
 
 test("正在迁移: one row a step, each as it stands, the progress, and 进入桌面 always there", async () => {
   const fake = fakeGuide({
@@ -461,19 +423,16 @@ test("正在迁移: one row a step, each as it stands, the progress, and 进入�
     "自动收入|等待中",
   ]);
   expect(text(box.querySelector('li[data-step="identity"] small'))).toBe("签名用的钥匙没有变");
-  // A step done has the tick's colours; the one running turns its wheel.
   expect(box.querySelector('li[data-step="name"] .upg-pill.ok')).not.toBeNull();
   expect(box.querySelector('li[data-step="standing"] .upg-pill.ok')).toBeNull();
   expect(box.querySelector('li[data-step="records"] .upg-spin')).not.toBeNull();
   expect(box.querySelector('li[data-step="intake"] .upg-spin')).toBeNull();
-  // The progress: one part a row; the running step's part is as far as its records.
   const bar = box.querySelector("[role=progressbar]");
   expect(bar?.getAttribute("aria-label")).toBe("迁移进度");
   expect(bar?.querySelectorAll(".upg-seg")).toHaveLength(5);
   expect(bar?.querySelectorAll(".upg-seg.live")).toHaveLength(1);
   expect(bar?.getAttribute("aria-valuenow")).toBe(String(Math.round((100 * (2 + 86 / 128)) / 5)));
   expect(text(box.querySelector(".upg-note"))).toBe("可以离开此页，迁移会在后台继续。");
-  // No emblem while it runs; the button is a plain one, and works.
   expect(box.querySelector("img.upg-emb")).toBeNull();
   const desk = box.querySelector("button.btn") as HTMLButtonElement;
   expect(text(desk)).toBe("进入桌面");
@@ -482,7 +441,6 @@ test("正在迁移: one row a step, each as it stands, the progress, and 进入�
   await click(desk);
   expect(went).toEqual(["/"]);
 
-  // The city confirms; a row changes by itself.
   act(() =>
     fake.set({
       steps: steps({ records: { state: "running", detail: { written: 86, total: 128, waiting: 0 } }, intake: { state: "waiting" } }),
@@ -490,7 +448,6 @@ test("正在迁移: one row a step, each as it stands, the progress, and 进入�
   );
   await settle();
   expect(rows(box)[2]).toBe("身份|✓协调者");
-  // A status that came after the list was drawn shows that it changed.
   expect(box.querySelector('li[data-step="standing"] .upg-pill.ok')?.className).toContain("upg-pop");
   expect(box.querySelector('li[data-step="name"] .upg-pill.ok')?.className).not.toContain("upg-pop");
 });
@@ -517,7 +474,6 @@ test("a resident with no office is 居民; someone the roster does not list has 
     fakeGuide({ found: [LOGAN], old: UNDER_WAY, outcome: "same", steps: steps({ standing: { detail: { resident: false, roles: [] } } }) }),
   );
   expect(rows(visitor.box).map((row) => row.split("|")[0])).toEqual(["身份号签名用的钥匙没有变", "名字", "你的记录"]);
-  // All the same, everything is done.
   expect(text(visitor.box.querySelector("h2"))).toBe("迁移完成");
 });
 
@@ -541,10 +497,8 @@ test("offline: a step with no way to the city says it goes on later, and what wa
   ]);
   expect(text(box.querySelector("h2"))).toBe("正在迁移");
   expect(box.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("25");
-  // The page is not held: the desktop is one press away.
   expect((box.querySelector("button.btn") as HTMLButtonElement).disabled).toBe(false);
 
-  // Back in reach of the city, the steps go on by themselves and the rows follow.
   act(() => fake.set({ steps: steps() }));
   await settle();
   expect(rows(box)).toEqual(["身份号签名用的钥匙没有变|✓已建立", "名字|✓@logan", "身份|✓协调者", "你的记录|✓已重签 128 条"]);
@@ -596,7 +550,6 @@ test("every step done: 迁移完成 on the same page, the emblem, the main butto
   expect(text(desk)).toBe("进入桌面");
   expect(desk.className).toContain("primary");
 
-  // Nothing waits for anyone: nothing more is said.
   const all = await draw(fakeGuide({ found: [LOGAN], old: UNDER_WAY, outcome: "same", steps: steps() }));
   expect(text(all.box.querySelector(".upg-note"))).toBe("");
 });
@@ -614,7 +567,6 @@ test("the records count up to the model's number, and jump to it for someone who
   act(() => fake.set({ steps: at(128) }));
   await vi.waitFor(() => expect(shown(box)).toBe(128), { timeout: 3000 });
   watch.disconnect();
-  // On its way it showed numbers between the two.
   expect([...seen].some((n) => n > 16 && n < 128)).toBe(true);
 
   vi.spyOn(globalThis, "matchMedia").mockImplementation((query) => ({ matches: query.includes("reduce") }) as MediaQueryList);
@@ -624,8 +576,6 @@ test("the records count up to the model's number, and jump to it for someone who
   await settle();
   expect(shown(calm.box)).toBe(128);
 });
-
-// -------------------------------------------------------- 这个身份已经升级
 
 test("这个身份已经升级: the old identity by its name, and 登录's two ways", async () => {
   const fake = fakeGuide({
@@ -642,7 +592,6 @@ test("这个身份已经升级: the old identity by its name, and 登录's two w
     ["我可以用已登录的设备", "用已登录的设备扫描二维码，快速登录"],
     ["我无法用已登录的设备", "使用恢复密钥登录"],
   ]);
-  // No card, no button that would make a second identity.
   expect(box.querySelector(".upg-card")).toBeNull();
   expect(box.querySelector("button.btn")).toBeNull();
   await click(choices[0]);
@@ -651,10 +600,7 @@ test("这个身份已经升级: the old identity by its name, and 登录's two w
   expect(fake.calls.filter((c) => c.startsWith("begin"))).toEqual([]);
 });
 
-// ------------------------------------------------------------- the whole
-
 test("the person's mark travels from the card to the end of the bar when the steps take the card's place", async () => {
-  // Where the two marks are drawn, as a browser would measure them.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const box = this.classList.contains("upg-mark-card")
       ? [32, 200, 56]
@@ -669,14 +615,12 @@ test("the person's mark travels from the card to the end of the bar when the ste
   expect(box.querySelector(".upg-mark-card.upg-fly")).toBeNull();
 
   await click(box.querySelector("button.btn.primary"));
-  // The same did:zu as on another device: no recovery key to save, straight to the steps.
   expect(went).toEqual([]);
   const mark = box.querySelector(".v2bar .upg-mark-bar") as HTMLElement;
   expect(mark.className).toContain("upg-fly");
   expect(mark.style.getPropertyValue("--upg-fx")).toBe("-288px");
   expect(mark.style.getPropertyValue("--upg-fy")).toBe("180px");
   expect(Number(mark.style.getPropertyValue("--upg-fs"))).toBeCloseTo(56 / 24);
-  // It lands as the did:zu's mark, the old identity's fading over it until it is there.
   expect(mark.firstElementChild?.outerHTML).toBe(sigilOf(NEW_MARK, 24));
   const was = mark.querySelector(".upg-was") as HTMLElement;
   expect(was.getAttribute("aria-hidden")).toBe("true");
@@ -685,7 +629,6 @@ test("the person's mark travels from the card to the end of the bar when the ste
   expect(mark.querySelector(".upg-was")).toBeNull();
   expect(mark.innerHTML).toBe(sigilOf(NEW_MARK, 24));
 
-  // Opened on the steps, the mark is simply there.
   const later = await draw(fake);
   expect(later.box.querySelector(".v2bar .upg-mark-bar")?.className).not.toContain("upg-fly");
   expect(later.box.querySelector(".upg-was")).toBeNull();
@@ -695,7 +638,6 @@ test("the mark is the old identity's on the card, and the did:zu's once the old 
   expect(sigilOf(NEW_MARK, 24)).not.toBe(sigilOf(OLD_MARK, 24));
   const bar = (box: HTMLElement): string => box.querySelector(".v2bar .upg-mark-bar")?.innerHTML ?? "";
 
-  // Before any did:zu: the card, with the mark the city's pages draw beside what this person wrote in V0.2.
   const card = await draw(fakeGuide({ found: [LOGAN] }));
   expect(card.box.querySelector(".upg-who .upg-mark-card")?.innerHTML).toBe(sigilOf(OLD_MARK, 56));
 
@@ -707,13 +649,11 @@ test("the mark is the old identity's on the card, and the did:zu's once the old 
   expect(text(box.querySelector("h2"))).toBe("迁移完成");
   expect(bar(box)).toBe(sigilOf(NEW_MARK, 24));
 
-  // The did:zu another device made with this key, continued here.
   const same = steps({ identity: { detail: { did: "did:zu:other" } }, name: { state: "waiting", detail: { why: "none" } } });
   const named = await draw(fakeGuide({ found: [LOGAN], old: UNDER_WAY, outcome: "same", steps: same }));
   expect(named.box.querySelector("form.id-stack")).not.toBeNull();
   expect(bar(named.box)).toBe(sigilOf("did:zu:other", 24));
 
-  // The steps are under way and the identity step has no did:zu yet: still the old identity's.
   const early = steps({ standing: { state: "waiting" }, records: { state: "waiting" } }).map((s) =>
     s.id === "identity" ? { ...s, state: "running" as const, detail: {} } : s,
   );
@@ -748,9 +688,7 @@ test("the guide follows its model in one place, asks nothing of it by opening, a
   act(() => root.render(<UpgradeGuide {...propsOf(fake)} go={go} sub="" />));
   await settle();
   expect(fake.followers()).toBe(1);
-  // Opening the page starts nothing: the steps go on by themselves, whether it is open or not.
   expect(fake.calls).toEqual([]);
-  // Moving within the page is the same guide, still following once.
   act(() => root.render(<UpgradeGuide {...propsOf(fake)} go={go} sub="key" />));
   await settle();
   expect(fake.followers()).toBe(1);

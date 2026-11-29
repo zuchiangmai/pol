@@ -1,15 +1,6 @@
-// The editing model of `@pol-market/podcast`, as pure functions over a draft.
-//
-// The finished episode is the draft's `clips` in order. Episode time is the sum
-// of the clip lengths before a point; session time is a recording's own clock.
-// Every edit maps the person's episode-time gesture onto clips, and everything
-// that must follow the edits (mutes, chapters) is kept in session time.
-// Shared by the object layer (which applies edits) and the page (which draws).
-
 import type { Chapter, Clip, Edit, EpisodeDraft, MuteSpan, Session } from "./model.ts";
 
-/** Below this, a leftover piece of a clip is dropped rather than kept. */
-export const MIN_CLIP_MS = 20;
+const MIN_CLIP_MS = 20;
 
 export function clipLength(clip: Clip): number {
   return clip.toMs - clip.fromMs;
@@ -32,10 +23,9 @@ export function clipStarts(clips: readonly Clip[]): number[] {
   return out;
 }
 
-export interface Place {
+interface Place {
   readonly index: number;
   readonly clip: Clip;
-  /** Session time at the place. */
   readonly sessionMs: number;
 }
 
@@ -60,7 +50,6 @@ export function locate(clips: readonly Clip[], episodeMs: number): Place | undef
  */
 export function episodeTimeOf(clips: readonly Clip[], session: string, sessionMs: number): number | undefined {
   let at = 0;
-  // A moment exactly at a clip's end (the end of the episode, say) still plays there, when nothing else starts with it.
   let atEnd: number | undefined;
   for (const clip of clips) {
     if (clip.session === session && sessionMs >= clip.fromMs && sessionMs < clip.toMs) return at + (sessionMs - clip.fromMs);
@@ -70,13 +59,9 @@ export function episodeTimeOf(clips: readonly Clip[], session: string, sessionMs
   return atEnd;
 }
 
-/** A place where something was cut out between two clips of the same session. */
-export interface CutPoint {
-  /** Episode time of the join. */
+interface CutPoint {
   readonly atMs: number;
-  /** Index of the clip after the join. */
   readonly index: number;
-  /** How much session time is missing at the join. */
   readonly removedMs: number;
 }
 
@@ -101,7 +86,6 @@ export function chapterTimes(draft: Pick<EpisodeDraft, "clips" | "chapters">): {
     .sort((a, b) => (a.atMs ?? Number.POSITIVE_INFINITY) - (b.atMs ?? Number.POSITIVE_INFINITY));
 }
 
-/** Splits the clips so that a join falls exactly at each of the given episode times. */
 function splitAt(clips: readonly Clip[], times: readonly number[], newId: () => string): Clip[] {
   let out = [...clips];
   for (const t of times) {
@@ -133,7 +117,6 @@ export function cut(clips: readonly Clip[], fromMs: number, toMs: number, newId:
   });
 }
 
-/** Ranges of session time that some clip already plays. */
 function usedRanges(clips: readonly Clip[], session: string): [number, number][] {
   return clips.filter((c) => c.session === session).map((c) => [c.fromMs, c.toMs]);
 }
@@ -165,8 +148,7 @@ export function split(clips: readonly Clip[], atMs: number, newId: () => string)
   return splitAt(clips, [atMs], newId);
 }
 
-/** Moves a clip to a new index. */
-export function move(clips: readonly Clip[], clipId: string, to: number): Clip[] {
+function move(clips: readonly Clip[], clipId: string, to: number): Clip[] {
   const from = clips.findIndex((c) => c.id === clipId);
   if (from < 0) return [...clips];
   const out = [...clips];
@@ -198,7 +180,6 @@ export function applyEdit(draft: EpisodeDraft, edit: Edit, newId: () => string, 
     case "cut":
       return touched({ clips: cut(draft.clips, edit.fromMs, edit.toMs, newId) });
     case "shorten": {
-      // From the last to the first in the episode, so each cut leaves the places of the ones before it as they were.
       const placed = edit.spans
         .map((s) => ({ from: episodeTimeOf(draft.clips, s.session, s.fromMs), to: episodeTimeOf(draft.clips, s.session, s.toMs) }))
         .filter((p): p is { from: number; to: number } => p.from !== undefined && p.to !== undefined && p.to > p.from)
@@ -285,7 +266,6 @@ function removeAsset(draft: EpisodeDraft, assetId: string): Partial<EpisodeDraft
   if (asset.kind === "music" || assets.some((a) => a.session === asset.session && a.kind === "voice")) {
     return { assets, mutes, music };
   }
-  // The session's last track went: its clips and chapters go with it.
   return {
     assets,
     mutes,

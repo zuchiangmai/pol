@@ -1,19 +1,10 @@
-// What the recorder's page computes from an event and the desk (V0.2's
-// lib/ev.js, the part its recorder drew with): an event's wall-clock time in
-// its zone, where it stands now, where in its running order it is, and what
-// the person may do with it. Pure functions of the model's desk (model.ts)
-// and the time. pol's events record no 下一环节 presses, so where an event is
-// in its running order goes by the clock alone.
-
 import { fmt } from "@pol/ui/helpers";
 import type { TapeDesk, TapeEvent } from "../../model.ts";
 
-export const HOUR = 3_600_000;
-/** How long after its end an event a host started still counts as under way. */
-export const LIVE_GRACE = 12 * HOUR;
+const HOUR = 3_600_000;
+const LIVE_GRACE = 12 * HOUR;
 
-/** A wall clock: year, month, day, hour, minute. */
-export interface Wall {
+interface Wall {
   readonly y: number;
   readonly mo: number;
   readonly d: number;

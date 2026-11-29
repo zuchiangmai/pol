@@ -1,8 +1,3 @@
-/* 健康应用的内建配置（开发指导 1.2、协议 0）：后端地址、aud、检测室公钥清单。不放界面文字。
-   生产配置写在下面的 PROD 里，随代码走 PR → CI → 发布，部署不需要任何环境变量（后端地址和公钥都是公开信息，不是秘密；
-   公钥清单是信任根，改它本来就该过审核）。换后端域名或换网关钥匙，改 PROD 的一行再发一版。
-   现在填的是测试值（开发指导 D5 还没定），正式上线前换成正式后端和正式网关的 did:key，并按 scripts/origin-rules.mjs 的规则登记 ALLOW。
-   没有检测室公钥清单时（未配置）收件循环不发任何请求，也不会丢弃任何东西。 */
 import { unb64u } from "@pol/health-kit/account";
 import { HEALTH_ATT_KEYS, HEALTH_BACKEND } from "@pol/health-kit/backend";
 import { isEd25519Key } from "../sig.ts";
@@ -54,14 +49,12 @@ export function envConfig(env: Record<string, string | undefined>): HealthConfig
   for (const part of (env.VITE_HEALTH_LAB_KEYS ?? "").split(/[,;]/)) {
     if (!part.trim()) continue;
     const m = /^\s*(did:key:z[1-9A-HJ-NP-Za-km-z]+):((?:lab|room)(?:\+(?:lab|room))*)\s*$/.exec(part);
-    /* 写坏的钥匙（被 shell 小写、截断、前缀不对）整个构建当作没配置：用一把写坏的钥匙，每份检测结果都会被当成「钥匙不在清单里」丢弃，游标推过去就收不回来了 */
     if (!m || !isEd25519Key(m[1] as string)) {
       console.error(`VITE_HEALTH_LAB_KEYS 里有写坏的一项，健康应用按未配置处理：${part.trim().slice(0, 24)}…`);
       return null;
     }
     labKeys.push({ key: m[1] as string, may: [...new Set((m[2] as string).split("+"))] as LabKey["may"] });
   }
-  /* 附签公钥：VITE_HEALTH_ATT_KEY 给了就用它，否则用内建的、属于这个后端的那把 */
   return make(base, labKeys, env.VITE_HEALTH_ATT_KEY ?? HEALTH_ATT_KEYS[base]);
 }
 

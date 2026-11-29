@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The identity pages in the person's language: for a person who reads
-// English, the card that asks for the recovery key, 用恢复密钥登录, the
-// question before an identity is handed over and 「我」's sheet come out in
-// English, each sentence in the domain it is translated in (the row's own
-// pol-identity, V0.2's kernel and the rest through `words`), with not one Han
-// character left.
 
 import { applyLanguages, domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -78,7 +71,6 @@ test("a person who reads English gets the identity pages in English", async () =
   );
   expect(card).toContain("Save Recovery Key");
   expect(card).not.toMatch(/\p{Script=Han}/u);
-  // Saved and kept here, and due: 验证你的恢复密钥, then its sheet.
   const verifying = await draw(
     <VerifyCard
       {...standardKit({ usePanelInfo: hookOf({ ...at, activePanelId: "shell.home" }) })}

@@ -1,14 +1,3 @@
-// The record types of a person's own site, shared by 花园 (which writes them)
-// and garden (which draws them at /@name).
-//
-//   site/card    by its owner, to the city; key "card": a name, a bio, a few links
-//   site/page    by its owner, to the city; key: the page's slug (a-z, 0-9, "-")
-//   garden/name  by a resident, to the city; key: the name they take, body {}.
-//                The host decides who holds a name (packages/garden host.ts).
-//
-// A site is whatever its owner signed: a card or a page is read only under
-// the DID that signed it.
-
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
@@ -43,8 +32,6 @@ export async function readSite(store: AppServices["store"], city: string, did: s
     Pages.list(store, { to: city, by: did }),
     readV02(store, city, ["site/card", "site/page"]),
   ]);
-  // Until they sign their own, what the city keeps from their V0.2 identity: by their stand-in, or the identity
-  // the city says this DID continues (a name held for someone who has not upgraded leads to their stand-in).
   const old = isStandIn(did) ? did : v02.links.old(did) === undefined ? undefined : standIn(v02.links.old(did) as string);
   const own = cards.find((c) => c.by === did);
   const card = own ?? (old === undefined ? undefined : v02.of(Cards).find((c) => c.by === old));

@@ -54,13 +54,9 @@ export function typedBack(typed: string, rotation: Rotation): boolean {
 }
 
 const DAY = 86_400_000;
-/**
- * Signal's VerifyBackupKeyReminderSchedule (Signal-Android, "1 reminder within 14 days of creation, every 6 months
- * after that; allow snooze only once, for a week"), which is V0.2's rhythm too (save-remind.tsx, #492).
- */
-export const FIRST_CHECK = 14 * DAY;
-export const CHECK_EVERY = 183 * DAY;
-export const LATER = 7 * DAY;
+const FIRST_CHECK = 14 * DAY;
+const CHECK_EVERY = 183 * DAY;
+const LATER = 7 * DAY;
 
 /**
  * When the person is next asked to fill the kept key back, to show it is still where they saved it (owner
@@ -133,8 +129,7 @@ export async function recover(did: string, key: Rotation, env: RecoverEnv): Prom
   return { did, secret };
 }
 
-/** What a 恢复单's QR code holds: the identity and its recovery key, so that one picture is enough to come back. */
-export const SHEET_PREFIX = "zu-recovery:";
+const SHEET_PREFIX = "zu-recovery:";
 
 /** The text of a 恢复单's QR code: zu-recovery:<DID>#<recovery key as written>. */
 export function sheetText(did: string, key: string): string {

@@ -1,8 +1,3 @@
-// 门票 at the door: the guest's device signs a ticket for the event, the host's
-// device reads it and checks the guest in with it (ev/seen how: "scan"). A
-// ticket for another event, one older than a minute, and one shown for someone
-// else do not let anyone in.
-
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { TICKET_CODE } from "@pol/app-kit/ticket";
 import { expect, test } from "vitest";
@@ -18,7 +13,6 @@ const NOW = Date.UTC(2026, 10, 18, 12, 0);
 const at = (day: number, hour: number): number => Date.UTC(2026, 10, day, hour, 0);
 const body = (title: string) => ({ title, start: at(20, 19), end: at(20, 21), place: "天台", about: "" });
 
-/** A host's event k1 (and k2) that the guest and another person signed up for, read by the model. */
 async function door(): Promise<{ device: TestDevice; api: EventsModel; one: (key: string) => Ev }> {
   const device = start(events, { me: GUEST, residents: [HOST, GUEST, OTHER], now: NOW });
   device.office("coordinator", [HOST]);
@@ -64,7 +58,6 @@ test("a ticket older than a minute is stale: checkIn says so and signs nothing, 
   device.as(HOST, ["coordinator"]);
   const read = await api.readTicket(one("k1"), code);
   expect(read.why).toBe("");
-  // The host waits before pressing: the ticket is now older than a minute.
   device.tick(61_000);
   expect((await api.readTicket(one("k1"), code)).why).toBe("old");
   const err = await api.checkIn(one("k1"), GUEST, { ticket: read.ticket }).catch((x: unknown) => x);
@@ -83,7 +76,6 @@ test("someone else's ticket does not check this person in", async () => {
   const err = await api.checkIn(one("k1"), OTHER, { ticket: read.ticket }).catch((x: unknown) => x);
   expect((err as Error).message).toBe("门票与出示的人不符");
   expect((err as { stale?: boolean }).stale).toBeUndefined();
-  // A ticket whose fields were changed after it was read is read again from its signed header.
   const posed = { ...(read.ticket as object), who: OTHER };
   await expect(api.checkIn(one("k1"), OTHER, { ticket: posed })).rejects.toThrow("门票与出示的人不符");
   expect(device.records("ev/seen")).toHaveLength(0);

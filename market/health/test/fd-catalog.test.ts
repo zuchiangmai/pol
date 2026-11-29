@@ -1,8 +1,3 @@
-// pol: the app's ForceDecks metrics (src/client/lib/health/metrics/fd.ts) against the backend's shared vectors in
-// fixtures/fd/: every whitelisted code is in the catalog with the same unit string, and what the backend seals for
-// each case goes into the database as it is, not into review (a code or unit the app doesn't know would send the
-// whole result there).
-
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

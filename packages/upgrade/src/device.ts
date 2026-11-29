@@ -1,36 +1,3 @@
-// The upgrade on a person's device (README.md "设备一面"): continuing as the
-// person V0.2 knew on this origin. Their new identity is made here, never by
-// a host; their old key and their new DID name each other; and what they
-// wrote in V0.2 is converted and signed by them, here.
-//
-//   1. findOld / readOld (here) and listOld (old.ts): V0.2's keyring and
-//      records in this browser (IndexedDB "sibian-os-keys" and
-//      "sibian-os-<id16>"), only read. parseOldKey (oldKey.ts) reads the
-//      recovery key of a V0.2 person whose browser has no keyring.
-//   2. continueAs (identity.ts): the did:zu, worked out from its genesis
-//      without a network; the genesis goes to the directory when one can be
-//      reached. Another device that finds a v02/from for this old identity,
-//      signed with this same key, takes that DID instead of making a second;
-//      one the city links to a DID of another key makes none (continuity.ts).
-//   3. the `upgrade` service, a boot-group row granted the types it writes:
-//      `find` and `linkStatus` ask the city where an old identity went;
-//      `preview` asks what the city knows of it; `link` signs v02/from;
-//      `join` signs the person's application to enter the city, which admits
-//      them from V0.2's roster; `takeName` takes their name in the city;
-//      `fromHost` reads what the city's host keeps for the person;
-//      `carryOver` verifies the V0.2 records it is given (from this browser,
-//      and from the host when it can be reached), converts the person's own,
-//      and writes them through ctx.store, which keeps them on the device and
-//      sends them when the host can be reached. A grant or a follow of Social
-//      Layer counts only from a curator or coordinator when signed
-//      (BY_OFFICE): those wait until ctx.city shows the person holding such
-//      an office (the city gives it back once they have joined), and are
-//      signed then.
-//   4. `model` (model.ts): the one table of steps these make, kept on the
-//      device (ctx.data) and run again by itself. With it the row provides its
-//      guide (guide.ts) as the service model.upgrade, which its interface
-//      plugin (src/client) draws in `main` at /upgrade, an address it registers itself.
-
 import { field, fields } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
@@ -108,12 +75,6 @@ export class UpgradeService extends Service {
   });
 
   private readonly config: UpgradeConfig;
-  /**
-   * The store and keys as this row's own. Cordis runs a method on an object
-   * traced to its caller, and a context reached through `this` is the
-   * caller's; the records are signed under this row's grant, so the calls
-   * are made in closures over the context the row was made with.
-   */
   private readonly own: {
     readonly query: RecordClient["query"];
     readonly write: RecordClient["write"];
@@ -136,7 +97,6 @@ export class UpgradeService extends Service {
     readonly data: () => DataService | undefined;
     readonly debug: (err: unknown) => void;
   };
-  /** What waits for an office, in one object of this row's own (a method called through Cordis sees `this` traced). */
   private readonly w: {
     /** The grants and follows (BY_OFFICE) waiting for their person to hold an office, by city, then by path. */
     readonly forOffice: Map<string, { readonly did: string; readonly list: Map<string, Conversion> }>;
@@ -188,8 +148,6 @@ export class UpgradeService extends Service {
       data: () => ctx.get("data") as DataService | undefined,
       debug: (err) => ctx.logger("upgrade").debug(err),
     };
-    // Governance records arriving may give the person an office back (what waited for it is signed) or admit them
-    // into the city (the table of steps looks again once per folded batch).
     ctx.inject(["projections"], (c) => {
       const source = c.projections.register(upgradeRolesUnit());
       let seen = false;
@@ -219,7 +177,6 @@ export class UpgradeService extends Service {
         "upgrade.roles",
       );
     });
-    // Back in reach of the city: what waited for it goes on by itself.
     ctx.on("link/state", (state) => {
       if (state === "up") this.w.model?.wake("link");
     });
@@ -230,10 +187,6 @@ export class UpgradeService extends Service {
       },
       "upgrade model",
     );
-    // The guide is provided by a plugin of this row's own, as the service model.upgrade its interface plugin injects
-    // (src/client): a model is provided on the fiber of the plugin that makes it, so it goes when the row unloads. The
-    // plugin is up before the shell asks for the steps, so the guide is there the moment it is made; a guide made
-    // again takes the place of the one before.
     const w = this.w;
     ctx.plugin({
       name: GUIDE,
@@ -261,7 +214,6 @@ export class UpgradeService extends Service {
     return did;
   }
 
-  /** Writes a path unless its current record has this body already; true when written. */
   private async put(type: string, key: string, to: string, body: ValueMap): Promise<boolean> {
     const held = await this.own.query({ by: this.me(), type, key });
     if (held.some((r) => r.header.to === to && r.header.body?.equals(bodyCid(body)))) return false;
@@ -269,7 +221,6 @@ export class UpgradeService extends Service {
     return true;
   }
 
-  /** What each signer's path of this type and key to the city refers to now. */
   private async atPath(type: string, key: string, to: string): Promise<AtPath[]> {
     const held = await this.own.query({ type, key });
     return held
@@ -277,14 +228,9 @@ export class UpgradeService extends Service {
       .map((r) => ({ by: r.header.by, at: Number(r.header.at), v02: r.body?.v02 !== undefined }));
   }
 
-  /**
-   * How the city stands for the person now: ctx.city, brought in line with the host when it can be reached (with no
-   * network, from what this device holds). Undefined when ctx.city is not this city's, or has not read its chain.
-   */
   private async office(cityDid: string): Promise<Office | undefined> {
     const city = this.own.city();
     if (!city || city.now().did !== cityDid) return undefined;
-    // Asked of the host now (`force`): what is signed next counts by the office the person holds.
     const view = await city.refresh({ force: true }).catch(() => city.now());
     const terms = view.terms;
     if (!view.loaded || terms === undefined) return undefined;
@@ -296,11 +242,6 @@ export class UpgradeService extends Service {
     };
   }
 
-  /**
-   * A grant or a follow (BY_OFFICE): "same" when its path is settled, "wait" while the person is not a curator or
-   * coordinator in the city, else signed now. It is signed at no earlier a time than the office began, as the city's
-   * clock gave it, so a device whose clock is behind the host's does not sign it before the office by its own time.
-   */
   private async byOffice(c: Conversion, office: Office | undefined): Promise<"written" | "same" | "wait"> {
     if (settled(c.type, this.me(), await this.atPath(c.type, c.key, c.to), office?.counts ?? (() => false))) return "same";
     if (office?.since === undefined) return "wait";
@@ -308,7 +249,6 @@ export class UpgradeService extends Service {
     return "written";
   }
 
-  /** Notes which of a run's grants and follows (`gated`) wait for the person's office in the city (`waiting`). */
   private note(city: string, gated: readonly Conversion[], waiting: readonly Conversion[]): void {
     const did = this.me();
     const had = this.w.forOffice.get(city);
@@ -319,7 +259,6 @@ export class UpgradeService extends Service {
     else this.w.forOffice.set(city, { did, list });
   }
 
-  /** Signs, after what is being signed now, what waits in `city` for the person's office, if they hold one by then. */
   private soon(city: string): void {
     const w = this.w;
     if (w.due.has(city)) return;
@@ -424,14 +363,10 @@ export class UpgradeService extends Service {
     const did = this.me();
     const held = await this.own.query({ by: did, type: FROM_TYPE, key: old.id });
     const { statement } = await keysOf(old);
-    // A link this device signed before, with this same key, stands: whether the city takes it is the city's to say (linkStatus).
     const mine = `did:key:${statement.pub}`;
     const same = (_id: string, key: string) =>
       key === mine ? ({ ok: true, check: "did" } as const) : ({ ok: false, code: "key-not-current" } as const);
     if (held.some((r) => r.body && readFrom(r.header, r.body, same).ok)) return false;
-    // A link to a city its host does not run never reaches that city, and cannot be taken back: a page that started
-    // as a city nobody named (2026-11-21, @pol/ui-city start.ts) would have signed one. Its host is asked first;
-    // when it cannot be asked now, the city this page knows is the one.
     const said = await this.hostCity();
     if (said !== undefined && said !== cityDid) {
       throw new Error(`this page is in ${cityDid}, but its host runs ${said}: open the page again before linking`);
@@ -440,7 +375,6 @@ export class UpgradeService extends Service {
     return this.put(FROM_TYPE, old.id, cityDid, fromBody(old.id, text));
   }
 
-  /** The DID the city's host says it runs (pol-city); undefined when it cannot be asked now. */
   private async hostCity(): Promise<string | undefined> {
     try {
       const res = await this.own.get("/.well-known/pol-city");
@@ -452,10 +386,6 @@ export class UpgradeService extends Service {
     }
   }
 
-  /**
-   * The city's word on an old identity's link: "absent" when its host has no upgrade to ask (not a city that came
-   * from V0.2), undefined when the host cannot say now.
-   */
   private async linkWord(oldId: string): Promise<LinkAnswer | "absent" | undefined> {
     try {
       const res = await this.own.get(`/.well-known/pol-upgrade/link/${oldId}`);
@@ -503,13 +433,11 @@ export class UpgradeService extends Service {
       reached = false;
     }
     if (reached) {
-      // A host with the upgrade on answers; while it cannot, nothing is made. One with no upgrade has no word to wait for.
       const word = await this.linkWord(oldId);
       if (word === undefined) reached = false;
       else if (word !== "absent" && word.state === "linked")
         linked = { did: word.did, ...(word.key === undefined ? {} : { key: word.key }) };
     }
-    // The store checks each record against its signer's keys; it is brought in line with the host first.
     if (reached) await this.own.sync({ to: cityDid, type: FROM_TYPE }).catch(() => undefined);
     const verified = await this.own.query({ to: cityDid, type: FROM_TYPE });
     return { verified, reached, claims, ...(linked ? { linked } : {}) };
@@ -577,17 +505,11 @@ export class UpgradeService extends Service {
     return held.every((r) => r.pending) ? "unsent" : "sent";
   }
 
-  /** V0.2's roster as the city signed it, when this device holds it. */
   private async rosterOf(cityDid: string): Promise<readonly { readonly id: string; readonly roles: readonly Role[] }[] | undefined> {
     const roster = (await this.own.query({ by: cityDid, type: ROSTER_TYPE })).find((r) => r.header.to === cityDid && r.body);
     return roster?.body ? readRoster(roster.body)?.members : undefined;
   }
 
-  /**
-   * The city's chain as this device holds it, brought in line with the host first when that is due and it can be
-   * reached (ctx.city waits a moment at most; `force` asks the host now): whether the person lives there and with
-   * which offices (ctx.city's fold), their own last word on living there, and the chain's latest record.
-   */
   private async town(
     cityDid: string,
     force = false,
@@ -603,7 +525,6 @@ export class UpgradeService extends Service {
     const held = await this.own.query({ to: cityDid, type: ROLE_TYPE, all: true });
     const { chain } = orderChain(held.map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) })));
     let asked: Standing["asked"] = "no";
-    // In the chain's order, so the last of their own records on living here is the one that stands (护照's waitsIn).
     for (const r of chain)
       if (r.header.by === me && r.body?.kind === "resident" && r.body.who === me) asked = r.body.ok ? "waiting" : "left";
     return { view: view?.me === me ? view : undefined, held, latest: chain.at(-1)?.cid, asked };
@@ -637,7 +558,6 @@ export class UpgradeService extends Service {
   async join(cityDid: string): Promise<"signed" | "resident" | "waiting" | "left"> {
     const me = this.me();
     for (let attempt = 0; ; attempt++) {
-      // Asked of the host now: whether a join is signed, and after which record, goes by the chain as it stands.
       const town = await this.town(cityDid, true);
       if (town.view?.resident === true) return "resident";
       if (town.asked !== "no") return town.asked;
@@ -651,7 +571,6 @@ export class UpgradeService extends Service {
         });
         return "signed";
       } catch (err) {
-        // The chain moved on in between (specs/city.md "The Chain"): read the latest and sign again, once.
         if ((err as { word?: unknown } | null)?.word !== "stale" || attempt > 0) throw err;
       }
     }
@@ -726,7 +645,6 @@ export class UpgradeService extends Service {
       isCurrentKey: (did, pub) => side.isCurrentKey(did, pub),
       keep: (held) => side.keep(held),
       ...(side.apps ? { apps: side.apps } : {}),
-      // V0.2's keyring and records on this origin; the shell or a test may give others.
       olds: side.olds ?? (() => (browser ? listOld() : Promise.resolve([]))),
       readOld: side.readOld ?? ((oldId) => (browser ? readOld(oldId) : Promise.resolve([]))),
       me: () => this.who(),
@@ -771,7 +689,6 @@ export class UpgradeService extends Service {
       recarryMs: this.config.recarryMs,
       debug: (err) => own.debug(err),
     });
-    // The interface is given the table and whom the person may go on as: the same keyring the table reads.
     w.guide = upgradeGuide(w.model, {
       olds: side.olds ?? (() => (browser ? listOld() : Promise.resolve([]))),
       debug: (err) => own.debug(err),
@@ -811,7 +728,6 @@ export class UpgradeService extends Service {
       readonly progress?: (signed: number, total: number) => void;
     } = {},
   ): Promise<Carried> {
-    // What an office given back a moment ago lets the service sign is signed first, so that nothing is signed twice.
     await this.w.signing;
     const corpus = collect(lines);
     const keyCheck = keyCheckOf(didLogs(corpus));
@@ -827,15 +743,12 @@ export class UpgradeService extends Service {
         else why = link.code;
       }
     }
-    // Only an identity whose own link holds signs V0.2's records again: a key V0.2 no longer counts (a device
-    // left behind when the person rotated their key) does not speak for them.
     if (!held) return { written: 0, same: 0, plan: { done: [], waiting: [] }, forOffice: [], refused: why };
     links.set(oldId, this.me());
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
     const { items, trashed, sola } = await this.verdictsFromHost();
     const prepared = await this.preparedFromHost(oldId);
-    // The coordinators on the city's roster: V0.2 showed the transcripts they filled in of a take.
     const roster = (await this.own.query({ by: cityDid, type: ROSTER_TYPE })).find((r) => r.header.to === cityDid && r.body);
     const members = roster?.body ? readRoster(roster.body)?.members : undefined;
     const ctx: ConvertContext = {
@@ -858,10 +771,6 @@ export class UpgradeService extends Service {
     const seen = this.w.roleChanges;
     const office = gated.length > 0 ? await this.office(cityDid) : undefined;
     const turnedDown: { type: string; key: string; word: string }[] = [];
-    // The person's records of V0.2 are signed here together and given to the city as the protocol has it
-    // (RecordClient.writeAll: queued, delivered in batches, the sets compared), not one by one waiting for the host's
-    // word on each. What waits for an office, a setting someone may have made since, and a name (which the host takes
-    // only from a resident, and says so at once) go one by one, as before.
     const plain: Conversion[] = [];
     const toSign = plan.done.filter((c) => options.names !== false || c.type !== NAME_TYPE).length;
     const told = (): void => options.progress?.(written + same + turnedDown.length, toSign);
@@ -876,8 +785,6 @@ export class UpgradeService extends Service {
         told();
         continue;
       }
-      // A setting (Social Layer's) is the newest word at its path: one this person signed already, or anyone's made
-      // in V0.3 (no v02 in its body), stands; the V0.2 one is not signed over it.
       if (SETTINGS.has(c.type) && settled(c.type, me, await this.atPath(c.type, c.key, c.to), () => true)) {
         same++;
         continue;
@@ -890,13 +797,11 @@ export class UpgradeService extends Service {
         if (await this.put(c.type, c.key, c.to, c.body)) written++;
         else same++;
       } catch (err) {
-        // One record the host will not keep (a name while the person is not admitted yet) does not stop the rest.
         const word = hostWord(err);
         if (word === undefined) throw err;
         turnedDown.push({ type: c.type, key: c.key, word });
       }
     }
-    // What this person signed already, read once a type: a record whose body is the same is not signed again.
     const signedBefore = new Map<string, string>();
     for (const type of new Set(plain.map((c) => c.type))) {
       for (const r of await this.own.query({ by: me, type })) {
@@ -916,7 +821,6 @@ export class UpgradeService extends Service {
       told();
     }
     this.note(cityDid, gated, forOffice);
-    // The city may have given the office back while this ran.
     if (forOffice.length > 0 && this.w.roleChanges !== seen) this.soon(cityDid);
     return { written, same, plan, forOffice, ...(turnedDown.length > 0 ? { turnedDown } : {}) };
   }

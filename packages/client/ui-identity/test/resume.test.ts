@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// Regression test for the reload race in UiIdentityService:
-// upgrade.resume() must run after keys.load() unlocks ctx.keys in [Service.init],
-// otherwise resume() sees ctx.keys.did() === undefined and wipes the saved upgrade/steps table.
 
 import { KeyService } from "@pol/device";
 import { type Table, upgradeModel } from "@pol/upgrade/model";
@@ -76,7 +72,6 @@ test("UiIdentityService resumes upgrade only after keys.load() unlocks ctx.keys,
 
   root = new Context();
   await root.plugin(KeyService, { sensitive: [] });
-  // Minimal stubs for UiIdentityService's injected services.
   for (const name of ["uiCity", "layout", "slots", "upgrade"] as const) root.provide(name);
   root.set("uiCity", { did: CITY, city: { getSnapshot: () => ({ name: "测试城" }), subscribe: () => () => {} } } as never);
   root.set("layout", { go: () => {}, panelInfo: { getSnapshot: () => ({ activePanelId: "shell.home" }) } } as never);
@@ -138,7 +133,6 @@ test("UiIdentityService resumes upgrade only after keys.load() unlocks ctx.keys,
   await root.plugin(UiIdentityService, { directory: "https://directory.test", dev: false, host: "https://city.test" });
   await vi.waitFor(() => expect(resumedWithDid).toHaveLength(1));
 
-  // resume() saw the unlocked DID rather than undefined, so the saved table was preserved instead of wiped.
   expect(resumedWithDid).toEqual([DID]);
   expect(savedTable).toBeDefined();
   expect(savedTable?.did).toBe(DID);

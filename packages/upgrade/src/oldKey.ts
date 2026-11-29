@@ -1,28 +1,8 @@
-// The recovery key a V0.2 person holds, read on this device: the way in for
-// someone whose browser no longer has V0.2's keyring (another device, a
-// cleared browser, another address). V0.2 wrote the key as
-//
-//   sibian-key-1: + base58(seed ‖ first 4 bytes of SHA-256("sibian-key-1:" ‖ seed))
-//
-// where the seed is the 32 bytes of the Ed25519 key the identity began with
-// (S, the inception key K₀). Typed or pasted, so whitespace does not count,
-// and the prefix may be missing: V0.2's recovery sheet prints the key in
-// groups of four and people type only what follows the prefix. V0.2 also took
-// the backup code of person-os, the same seed written another way:
-//
-//   base58(0x96 0x01 ‖ seed ‖ first 4 bytes of SHA-256(0x96 0x01 ‖ seed)), 52 characters, beginning PC
-//
-// Ported from V0.2's src/lib/did.js (`keyIn`, `fromPersonOs`, `restoreKey`).
-// What comes out is the identity a keyring of version 1 holds, so `keysOf`
-// and everything after it treat the two ways in alike. The seed is in memory
-// only: nothing here keeps it or writes it anywhere.
-
 import { base58Decode, concat, secretKeySigner, sha256, utf8 } from "@pol/zu";
 import type { OldIdentity } from "./identity.ts";
 import { identityOf } from "./v02.ts";
 
 export const OLD_KEY_PREFIX = "sibian-key-1:";
-/** V0.2 decodes no base58 text longer than this (src/lib/did.js B58_MAX). */
 const B58_MAX = 128;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const PERSON_OS = /^PC[1-9A-HJ-NP-Za-km-z]{50}$/;

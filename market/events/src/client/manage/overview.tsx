@@ -1,8 +1,3 @@
-/* 管理 · 概览（spec #350 的 B3）：「活动中」已独立成单独标签（live.tsx），概览只保留纯粹的全局信息与会后复盘，
-   不再在活动当天覆盖掉邀请、分享、报名与主办名单，也不堆砌多余的筹备模块。
-   - 会前 / 当天切回概览：邀请 · 分享、报名进度、主办名单、本场素材（预传讲义）、编辑活动；取消了的多一行恢复。
-   - 会后：已报名、签到人数、签到率、临时到场四个数，本场素材（原地补传照片/讲义/链接），导出名单、复制活动，现场回看与录制，编辑活动。
-   - 已驳回：驳回原因与「复制活动」，以及删除或取消。 */
 import { fmt } from "@pol/ui/helpers";
 import { ClipboardList, CopyPlus, Download, Pencil, Share2, UserPlus, Users } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
@@ -20,8 +15,6 @@ export function Overview(props: PageProps): ReactNode {
   return props.m === "after" ? <After {...props} /> : <Before {...props} />;
 }
 
-/* pol: a rejected event: why and a copy to submit (Review); then deleting it, or, with people on its list, cancelling
-   it (restoring it once cancelled). An ended one that cannot be deleted has only the first */
 function Rejected(props: PageProps): ReactNode {
   const { k, e, m } = props;
   const gone = removable(e);
@@ -33,7 +26,6 @@ function Rejected(props: PageProps): ReactNode {
   );
 }
 
-/* 会前与活动期间的概览（取消了的也是这一面，多一行恢复）：发出去、看报名到哪了、谁在办、素材与编辑 */
 function Before(props: PageProps): ReactNode {
   const { k, e, m, run } = props;
   const { t } = k;
@@ -57,7 +49,6 @@ function Before(props: PageProps): ReactNode {
       <Panel title={t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" })}>
         <div className="ev-ov-sum">
           <p>
-            {/* pol: no 「0 人已报名」: with people waiting, the 待审批 button says it; with nobody at all, 暂无报名 */}
             {e.going.size ? (
               <b className="ev-going">{t("{n} 人已报名", { n: e.going.size })}</b>
             ) : n.pending ? null : (
@@ -92,7 +83,6 @@ function Before(props: PageProps): ReactNode {
   );
 }
 
-/* 会后：复盘的四个数、本场素材（原地补传照片/讲义/链接）、导出名单、复制活动 */
 function After(props: PageProps): ReactNode {
   const { k, e } = props;
   const { t } = k;
@@ -132,8 +122,6 @@ function After(props: PageProps): ReactNode {
   );
 }
 
-/* 驳回了的：写原因（有的话），驳回不能再提交，给一个「复制活动」去新建一场（events/new/copy/<一场>）。
-   撤回了的有原因才写。待审核、已驳回、已撤回写在顶上的状态里 */
 function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   const { t } = k;
   const r = reviewOf(e);
@@ -162,7 +150,6 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
   );
 }
 
-/* 各阶段都有的：编辑活动 */
 function Footer({ k, e }: PageProps): ReactNode {
   const { t } = k;
   return (
@@ -177,7 +164,6 @@ function Footer({ k, e }: PageProps): ReactNode {
   );
 }
 
-/* 手机上交给别的应用发；没有这个本事的（多数电脑）打开邀请那张纸，里面能复制链接 */
 function share(k: Kit, e: PageProps["e"]): Promise<void> | void {
   if (!k.a.canShare()) return k.open({ kind: "invite", e });
   return k.a.share(e.title, k.a.publicUrl(`/events/${e.id}`));

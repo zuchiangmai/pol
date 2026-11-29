@@ -1,6 +1,3 @@
-/* 连接记录（health/link/list，「更多 → 其他设备」进来；方案 A，负责人 2026-11-22 定：只列表，不改名，不移除）。
-   只是这台设备自己的记录（link-log.ts）：交出的那条只说明交给了中转，对方确认没有这台不知道；之前的版本没有记。
-   每一句都要和实际做法对得上。 */
 import { domain, fmt } from "@pol/locale/words";
 import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";

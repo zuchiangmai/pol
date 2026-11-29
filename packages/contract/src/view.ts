@@ -1,17 +1,3 @@
-// What an app draws (zumind 0132): plain data, drawn by the kernel. An app
-// never touches the DOM, so it holds no element, no ref and no raw HTML. The
-// renderer takes only the tags and properties listed here, and links only to
-// http(s) addresses; anything else fails as it is drawn. Three tags the
-// kernel draws itself: `icon` (one of the page's icons), `qr` (a QR code of a
-// string) and `sigil` (V0.2's 5×5 mark of an identity), as SVG it builds.
-//
-// This file is the half that touches no DOM: the types, `v`, and `checkView`,
-// which says whether a tree may be drawn and what each element of it comes
-// to. @pol/ui's TreeView draws what `checkView` returns, as React elements
-// (the kernel's own DOM renderer, render.ts, is deleted). The figures (an
-// icon's address, a QR code's path, a sigil's cells), the guard around an
-// app's callbacks and a pager's geometry are here too, for the same reason.
-
 import { sha256, toHex } from "@pol/zu";
 import { encode as qrEncode } from "uqr";
 
@@ -134,8 +120,6 @@ export class RenderError extends Error {
   override name = "RenderError";
 }
 
-// ------------------------------------------------------------------ a checked tree
-
 /** A tree that may be drawn: text, nothing (null, false, undefined), checked elements, and lists of them. */
 export type CheckedView = string | null | CheckedNode | readonly CheckedView[];
 
@@ -157,7 +141,6 @@ export interface CheckedElement {
 /** One property of an element, as it is drawn: an address resolved, text as text, a CSS variable's number as text. */
 export type CheckedProp =
   | { readonly name: "class" | "title" | "placeholder" | "type" | "accept" | "value"; readonly value: string }
-  /** An http(s) address, resolved against the page's; a renderer adds rel="noopener noreferrer". */
   | { readonly name: "href"; readonly value: string }
   | { readonly name: "checked" | "disabled"; readonly value: boolean }
   | { readonly name: "onClick"; readonly value: () => unknown }
@@ -191,7 +174,6 @@ export interface CheckedSigil {
 
 const ALLOWED_TAGS: ReadonlySet<string> = new Set(TAGS);
 const VAR_NAME = /^--[a-z][a-z0-9-]*$/;
-/** Tags the browser already lets the keyboard reach and press. */
 const NATIVE: ReadonlySet<string> = new Set(["button", "a", "input", "textarea", "label", "select"]);
 const ICON_NAME = /^[aip]-[a-z]+$/;
 
@@ -302,7 +284,6 @@ function checkSigil(element: ViewElement): CheckedSigil {
   return { kind: "sigil", class: className === undefined ? "sigil" : `sigil ${className}`, size: px, figure: sigilFigure(value) };
 }
 
-/** Only http(s) addresses, relative ones included; never javascript:, data: or the like. */
 function safeHref(href: string, base: string): string {
   let url: URL;
   try {
@@ -313,8 +294,6 @@ function safeHref(href: string, base: string): string {
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new RenderError(`links go to http(s) only, not ${url.protocol}`);
   return url.href;
 }
-
-// ------------------------------------------------------------------ figures
 
 /**
  * Where an icon (a-, i-) or a picture (p-) from the page's own sprite is: `<use>` can only point inside the page, and
@@ -378,8 +357,6 @@ export function sigilSize(size: number | undefined): number {
   if (!Number.isFinite(px) || px <= 0) throw new RenderError("<sigil> takes a size in pixels");
   return px;
 }
-
-// ------------------------------------------------------------------ what renderers share
 
 /**
  * An app's callback as a renderer calls it: what it throws or rejects with goes to `report`, so one broken button does

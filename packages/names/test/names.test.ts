@@ -1,8 +1,3 @@
-// People's names as the device knows them (names.ts): their own card, else
-// the card the city keeps from their V0.2 identity (app-kit kinds/v02.ts),
-// else their garden name, else none; the city by its own name. A card that
-// arrives is looked up again, and `names/changed` says whose name changed.
-
 import { standIn } from "@pol/app-kit";
 import { ProjectionService } from "@pol/device";
 import { Context } from "cordis";
@@ -30,7 +25,6 @@ afterEach(async () => {
   await root.fiber.dispose();
 });
 
-/** A reading exactly as the contract says (zumind 0165: of the record's own type, its v02 naming the author), signed by the city. */
 const archived = (type: string, key: string, author: string, body: Record<string, unknown>, id: string): Row => ({
   type,
   by: CITY,
@@ -41,7 +35,6 @@ const archived = (type: string, key: string, author: string, body: Record<string
 const card = (name: string) => ({ name, bio: "", links: [] });
 
 function storeOf(ctx: Context, rows: Row[]) {
-  /** The type of each query made. */
   const asked: string[] = [];
   return {
     asked,
@@ -86,12 +79,10 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
     { type: "site/card", by: C, key: "card", at: 30, body: card("小丙") },
   ]);
   const people = [standIn(A), X, C, D, standIn(E)];
-  // Asked first: not known yet, and looked up.
   expect(people.map((did) => names.of(did))).toEqual([undefined, undefined, undefined, undefined, undefined]);
   expect(names.of(CITY)).toBe("测试城");
   await vi.waitFor(() => expect(people.map((did) => names.of(did))).toEqual(["老阿", "老贝", "小丙", "garden-ened", undefined]));
   expect([...changed].sort()).toEqual([standIn(A), X, C, D].sort());
-  // namesUnit reads only cards, links, and garden names.
   expect([...new Set(store.asked)].sort()).toEqual(["garden/name", "site/card", "v02/link"]);
 });
 

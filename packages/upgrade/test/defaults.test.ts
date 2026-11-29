@@ -1,11 +1,3 @@
-// The upgrade's reading of the archive and its default apps, through the
-// shipped profiles: the host (dev) with the upgrade row on, over a small
-// made-up V0.2 city with fresh keys, and a device with the workshop. The city
-// signs its reading (ev/event…, zumind 0165) once and again only what changed; it sets V0.2's
-// default apps that pol ships as app/default, and a device whose person has
-// installed nothing gets them through the workshop's applyDefaults. A path
-// someone else has set a default install at is left to them.
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as httpServer, type Server } from "node:http";
 import { createServer } from "node:net";
@@ -50,10 +42,6 @@ function freePort(): Promise<number> {
   });
 }
 
-/**
- * What the page serves at /market/: an index and each app's bundle, as npm run build:market makes them (here, empty
- * plugins). 现场 comes with pol as a default install (its package says `default`), as V0.2's manifest said.
- */
 const SHIPPED = ["events", "archive", "bulletin", "plaza", "live"];
 const SHIPPED_DEFAULT = new Set(["live"]);
 function serveCatalog(port: number): Promise<Server> {
@@ -144,10 +132,6 @@ async function report(): Promise<Report> {
 
 const cityDid = (): string => (host?.ctx.get("cities") as CitiesService | undefined)?.city() as string;
 
-/**
- * The city's own records of a type, or its readings of every type (zumind 0165: of the record's own type, its v02
- * naming the author), newest first, with their bodies.
- */
 function cityRecords(type: string | "readings"): { type: string; key: string; body: ValueMap }[] {
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
   const all = (type === "readings" ? store?.select({}) : store?.select({ type })) ?? [];
@@ -196,7 +180,6 @@ async function startDevice(): Promise<string> {
   return did;
 }
 
-/** Writes as the device's person, from a kernel-side plugin granted these record types. */
 async function write(types: readonly string[], fn: (store: RecordClient) => Promise<unknown>): Promise<void> {
   let out!: Promise<unknown>;
   await device?.ctx.intercept("keys", { types }).plugin({
@@ -212,22 +195,18 @@ async function write(types: readonly string[], fn: (store: RecordClient) => Prom
 const DEFAULTS = { builtin: ["events", "archive", "hall"], city: ["bulletin", "x0123456789ab"] };
 
 test("the city's reading and V0.2's default apps: signed once, a person with no installs gets the apps, others' choices stand", async () => {
-  // A roster exported before it said which events V0.2 listed.
   const unlisted = old.roster as Record<string, unknown>;
   await startHost({ ...unlisted, defaults: DEFAULTS });
   const first = await report();
   expect(first.as).toMatchObject({ failed: 0, stale: 0, same: 0, listed: 0, listedKnown: false });
   expect(first.as.signed).toBeGreaterThan(0);
-  // The public event and the resident's link-only one (zumind 0166: it comes over with its scope).
   expect(first.as.byType["ev/event"]).toBe(2);
   expect(first.defaults).toEqual(["events", "archive", "bulletin"]);
   expect(first.defaultsNone).toEqual(["hall", "x0123456789ab"]);
   expect(first.cityNotCarried).toEqual([]);
 
-  // The reading: people by stand-ins, the event unlisted while the roster does not say.
   const reading = cityRecords("readings");
   expect(reading).toHaveLength(first.as.signed);
-  // Each of the record's own type, and none of the types readings had before.
   for (const r of reading) expect(r.type.startsWith("v02")).toBe(false);
   expect(cityRecords("v02/as")).toEqual([]);
   expect(cityRecords("v02-ev/event")).toEqual([]);
@@ -238,10 +217,8 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   expect(v02Of(event)).toMatchObject({ by: curator, key: `v02-${old.ids.event}`, from: [old.ids.event], listed: false });
   const join = reading.find((r) => r.type === "ev/join");
   expect(v02Of(join)).toMatchObject({ by: old.people.resident.id, key: `did:v02:${curator}~v02-${old.ids.event}` });
-  // Everyone's card with a name, member or not.
   expect(reading.filter((r) => r.type === "site/card").map((r) => v02Of(r)?.by)).toEqual([curator]);
 
-  // V0.2's defaults that pol ships, as the city's default installs.
   const ids = (names: string[]) => names.map((n) => appId("pol", n)).sort();
   expect(
     cityRecords("app/default")
@@ -249,23 +226,19 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
       .sort(),
   ).toEqual(ids(first.defaults));
 
-  // A person who has installed nothing gets them on their device, and nothing else.
   await startDevice();
   const apps = () => device?.ctx.get("apps");
   await vi.waitFor(() => expect(ids(first.defaults).every((id) => apps()?.installed(id))).toBe(true), { timeout: 10_000 });
   expect(apps()?.installed(appId("pol", "plaza"))).toBeUndefined();
-  // One that comes with pol as a default is installed too, with nothing signed for it.
   await vi.waitFor(() => expect(apps()?.installed(appId("pol", "live"))?.byDefault).toBe(true), { timeout: 10_000 });
   expect(cityRecords("app/default").map((r) => r.key)).not.toContain(appId("pol", "live"));
 
-  // Someone sets plaza's default install themselves (to off); the next run, now also asked for plaza, leaves it to them.
   const plaza = appId("pol", "plaza");
   await write(["app/default"], (s) => s.write({ type: "app/default", key: plaza, to: cityDid(), body: { app: plaza, ok: false } }));
   await host?.dispose();
   host = undefined;
   await startHost({ ...unlisted, listed: [old.ids.event], defaults: { ...DEFAULTS, builtin: [...DEFAULTS.builtin, "plaza"] } });
   const second = await report();
-  // Only the event's entry changed: now listed, at the same key.
   expect(second.as).toMatchObject({ signed: 1, same: first.as.signed - 1, failed: 0, stale: 0, listed: 1, listedKnown: true });
   expect(v02Of(cityRecords("ev/event").find((r) => r.key === event?.key))?.listed).toBe(true);
   expect(second.defaultsSkipped).toEqual(["plaza"]);

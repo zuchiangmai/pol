@@ -1,8 +1,3 @@
-// pol's own sentences in Traditional Chinese: made from the source text by
-// scripts/hant-words.ts, as V0.2 made its own. A sentence added or changed
-// without running the script would be read in Simplified Chinese by a person
-// who chose Traditional, in the middle of a page that is otherwise theirs.
-
 import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 

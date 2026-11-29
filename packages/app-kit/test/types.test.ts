@@ -1,5 +1,3 @@
-// The table of record types (types.ts, zumind 0168): a type is declared once, by one app.
-
 import { expect, test } from "vitest";
 import { declareTypes, POL_TYPES, typeTable } from "../src/index.ts";
 

@@ -1,6 +1,3 @@
-// Pure order-invariant projection unit for `@pol-market/zutalk`: folds
-// `talk/grant` records written to the city into validated grant items.
-
 import {
   EMPTY_PATHS,
   entriesOf,
@@ -23,8 +20,7 @@ export function isGrantDid(value: string): boolean {
   return value.length <= 256 && DID_RE.test(value);
 }
 
-/** Checks whether a parsed `GrantBody` satisfies protocol bounds. */
-export function isValidGrantBody(body: GrantBody): boolean {
+function isValidGrantBody(body: GrantBody): boolean {
   return (
     isGrantDid(body.to) &&
     Number.isSafeInteger(body.cents) &&

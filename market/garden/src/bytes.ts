@@ -1,11 +1,7 @@
-// A data: URL back into bytes and a type. A picture in a draft is kept as one
-// (V0.2 lib/site.js dataUrlBytes); the compartment has no atob, so base64 is
-// read here.
-
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const VALUE = new Map([...ALPHABET].map((c, i) => [c, i]));
 
-export function fromBase64(text: string): Uint8Array | undefined {
+function fromBase64(text: string): Uint8Array | undefined {
   const clean = text.replace(/=+$/, "");
   const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
   let bits = 0;

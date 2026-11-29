@@ -1,5 +1,3 @@
-/* 打开健康的环境：App 内置的网页（微信、QQ……）要请用户换到手机浏览器，本机数据只存在打开它的那个浏览器里。
-   UA 是各 App 真实 UA 的样式（版本号随意），只看判断要用的那几段。 */
 import { describe, expect, it } from "vitest";
 import { envOf, escapeUrls } from "../src/client/env.ts";
 
@@ -19,7 +17,6 @@ describe("envOf", () => {
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     ])
       expect(envOf(ua, ok), ua).toEqual({ kind: "ok" });
-    /* 加到主屏幕的 App 一律放行 */
     expect(envOf(`${IOS} Mobile/15E148 MicroMessenger/8.0.49`, { standalone: true, search: "" })).toEqual({ kind: "ok" });
   });
 
@@ -66,11 +63,9 @@ describe("escapeUrls", () => {
     const u = escapeUrls("https://city.example.org/health/d/seca-1?x=1#top");
     expect(u.page).toBe("https://city.example.org/health/d/seca-1?x=1&via=escape#top");
     expect(u.android).toBe(
-      /* 没装 Chrome 时 App 可能在原地打开后备地址：后备地址不带 via=escape，原地打开仍然被拦 */
       `intent://city.example.org/health/d/seca-1?x=1&via=escape#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent("https://city.example.org/health/d/seca-1?x=1#top")};end`,
     );
     expect(u.ios).toBe("x-safari-https://city.example.org/health/d/seca-1?x=1&via=escape#top");
-    /* 复制给用户贴到浏览器的是不带标记的原址 */
     expect(u.copy).toBe("https://city.example.org/health/d/seca-1?x=1#top");
   });
 });

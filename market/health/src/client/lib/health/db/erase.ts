@@ -1,20 +1,11 @@
-/* 按文件删除（库 5.4）：
-     1. 按 import.meta.span 对每个指标做主键范围扫描，删 import_id 等于该导入的观测；基因型、全文按 import_id 删
-     2. 导入行改为 erased，清空 blob 和 meta，改取 max(id)+1，作同步墓碑保留
-     3. 返回不再被引用的 blob 的 sha256，由调用方删文件（本模块不碰文件）
-     4. 行的归属是「最近一次交付它的文件」：被更新的导入夺走的行不受影响
-     5. pol (R6b): 它持有的文件交给下一个带来过同一个文件的导入，没有了才算孤儿
-   改号时若还有行引用，外键会拒绝，所以先删行再改号。 */
 import { rebuildDaily, type Scope } from "./daily.ts";
 import type { Db } from "./engine.ts";
 import { HealthDbError, parseMeta } from "./write.ts";
 
 const SHA = /^[0-9a-f]{64}$/;
 
-export interface EraseResult {
-  /** 已经没有任何导入或波形指针引用的文件，可以删了 */
+interface EraseResult {
   orphanBlobs: string[];
-  /** 删掉的观测行数 */
   deleted: number;
 }
 
@@ -59,8 +50,6 @@ export function erase(db: Db, importId: number, opts: { now?: number } = {}): Er
     db.exec("UPDATE import SET status = 'erased', blob = NULL, meta = NULL, id = (SELECT max(id) + 1 FROM import) WHERE id = ?", [
       importId,
     ]);
-    /* pol (R6b): the file passes to the next import that brought it (the smallest uid among done and review ones),
-       so a pending review keeps its photo; it goes only when none is left */
     if (imp.blob) {
       const heir = db.all<{ id: number }>(
         `SELECT id FROM import WHERE status IN ('done', 'review') AND blob IS NULL AND (CASE WHEN json_valid(meta) THEN json_extract(meta, '$.file') END) = ?

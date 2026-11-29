@@ -1,9 +1,3 @@
-// Shared contracts and pure storage-isolation helpers for the Personal Pod (`@pol/pod`).
-// Lives in `@pol/contract` (base) so both framework plugins (`@pol/pod`, `@pol/places`,
-// `@pol/apps`, `@pol/device`) and domain plugins (`@pol/ui-identity`, `@pol/app-vault`)
-// share one definition of account/visitor scopes, cross-tab account guards, CRDT city
-// roaming (`me/box` "places" slot), and safe local purge without cross-plugin code imports.
-
 import type { Header, ValueMap } from "@pol/zu";
 import type { CityStanding, KeptCity } from "./places.ts";
 import type { RecordQuery } from "./records.ts";
@@ -56,9 +50,7 @@ export function writePodAnchor(did: string | undefined, anchor: string | undefin
   if (!did || !anchor?.startsWith("did:")) return;
   try {
     storage?.setItem(`${POD_ANCHOR_PREFIX}${did}`, anchor);
-  } catch {
-    // Storage unavailable or full: in-memory keyring and me/box still hold the anchor.
-  }
+  } catch {}
 }
 
 /**
@@ -92,8 +84,6 @@ export function podScope(did: string | undefined, city: string, otherCity: boole
     data: { keep: "auto", name: otherCity && city !== "" ? `pol-data:${did}:${city}` : `pol-data:${did}` },
   };
 }
-
-// ---- Purge hooks (disconnect live disk mirror BEFORE touching browser stores)
 
 const purgeHooks = new Map<string, Set<() => void>>();
 
@@ -144,9 +134,7 @@ export async function purgePodStorage(
     for (const stop of [...hooks]) {
       try {
         stop();
-      } catch {
-        // Best-effort synchronous teardown before DB deletion.
-      }
+      } catch {}
     }
     purgeHooks.delete(did);
   }
@@ -169,9 +157,7 @@ export async function purgePodStorage(
         }
       }
       for (const k of drop) storage.removeItem(k);
-    } catch {
-      // Ignore storage access errors.
-    }
+    } catch {}
   }
 
   const idb = options.idb ?? (typeof indexedDB === "undefined" ? undefined : indexedDB);
@@ -194,14 +180,10 @@ export async function purgePodStorage(
         names.add(n);
       }
     }
-  } catch {
-    // Browsers without indexedDB.databases() still delete the canonical per-DID names.
-  }
+  } catch {}
   names.delete("");
   await Promise.all([...names].map((name) => deleteIdbDatabase(idb, name)));
 }
-
-// ---- Cross-tab active account synchronization
 
 export interface PodAccountEvent {
   readonly activeDid: string | null;
@@ -215,9 +197,7 @@ export function broadcastPodAccountChange(event: PodAccountEvent): void {
     const ch = new BroadcastChannel(POD_ACCOUNT_CHANNEL);
     ch.postMessage(event);
     ch.close();
-  } catch {
-    // Ignore environments where BroadcastChannel is disabled.
-  }
+  } catch {}
 }
 
 /** Subscribes to cross-tab active account changes so background tabs immediately halt writes and reload. */
@@ -247,8 +227,6 @@ export function watchPodAccountChanges(onEvent: (event: PodAccountEvent) => void
     ch?.close();
   };
 }
-
-// ---- Roaming `places` CRDT inside `me/box` ("places" slot)
 
 export interface PodPlaceChoice {
   readonly at: number;
@@ -309,8 +287,6 @@ export function placeChoiceFromKept(city: KeptCity, at: number, on = true): PodP
   };
 }
 
-// ---- Disk folder sync state shared with UI views
-
 export interface PodFolderSnapshot {
   readonly supported: boolean;
   readonly status: "unsupported" | "idle" | "needs-permission" | "syncing" | "active" | "error";
@@ -328,8 +304,6 @@ export interface PodFolderController {
   disconnect(): Promise<void>;
   dispose(): void;
 }
-
-// ---- Middle-layer gatekeepers (`Apps <-> @pol/pod <-> Public Domain`)
 
 const CITY_DATA_PREFIX = "@city:";
 

@@ -1,6 +1,3 @@
-// What CI on main may skip (scripts/ci-verified.ts): only a commit whose files are exactly those of a pull request
-// head that passed Verify. On 2026-11-26 a pull request was merged three commits behind main, each side green, and
-// together they broke a gate added the same day: that commit must still be verified in full.
 import { expect, test } from "vitest";
 import { type Asked, verifiedOnPull } from "./ci-verified.ts";
 

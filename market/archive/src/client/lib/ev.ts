@@ -1,11 +1,6 @@
-// Dates in an event's own zone (V0.2's lib/ev.js): the wall time of a moment
-// in a zone, and its day, weekday, month and clock in the person's language.
-// A zone Intl does not know is the device's.
-
 import { fmt } from "@pol/ui/helpers";
 
-/** A wall time: year, month (1–12), day, hour, minute, weekday (0 is Sunday), and the day as yyyy-mm-dd. */
-export interface Wall {
+interface Wall {
   readonly y: number;
   readonly mo: number;
   readonly d: number;
@@ -52,8 +47,7 @@ export function wall(ts: number, tz: string | undefined): Wall {
   return { y, mo, d, h, mi, wd: new Date(Date.UTC(y, mo - 1, d)).getUTCDay(), key: `${p.year}-${p.month}-${p.day}` };
 }
 
-/** A wall time's day, laid out by Intl's options in the person's language (the zone is changed already: drawn as UTC). */
-export const wallFmt = (w: { readonly y: number; readonly mo: number; readonly d?: number }, opts: Intl.DateTimeFormatOptions): string =>
+const wallFmt = (w: { readonly y: number; readonly mo: number; readonly d?: number }, opts: Intl.DateTimeFormatOptions): string =>
   fmt.dateTime(Date.UTC(w.y, w.mo - 1, w.d ?? 1), { ...opts, timeZone: "UTC" });
 
 /** A weekday by its number, 0 for Sunday (1 January 2023 was a Sunday). */

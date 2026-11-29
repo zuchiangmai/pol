@@ -1,5 +1,3 @@
-// Working out a city's state from its chain (specs/city.md "Rules").
-
 import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, test } from "vitest";
 import type { Cid } from "../src/cid.ts";
@@ -36,7 +34,6 @@ const [ana, ben, cai, dan] = [
 const signer = secretKeySigner(randomSecretKey());
 const T0 = 1794528000000;
 
-/** Builds a chain one record at a time; each lists the last, plus any records it acts on. */
 function chainBuilder() {
   const chain: GovernanceRecord[] = [];
   let n = 0;
@@ -61,7 +58,6 @@ async function invitation(by: string, secret: Uint8Array): Promise<Invitation> {
   return { cid: recordCid(header), header, hash };
 }
 
-/** A city with Ana as a resident and coordinator. */
 async function withCoordinator() {
   const c = chainBuilder();
   const join = await c.add(ana, { who: ana, kind: "resident", ok: true });
@@ -260,20 +256,19 @@ describe("the chain", () => {
 
 describe("offices over time", () => {
   test("an office is held from the record that gives it to the one that takes it away", async () => {
-    const c = await withCoordinator(); // Ana is coordinator from T0 + 2000.
+    const c = await withCoordinator();
     const join = await c.add(ben, { who: ben, kind: "resident", ok: true });
     await c.add(ana, { who: ben, kind: "resident", ok: true }, [join]);
-    await c.add(ana, { who: ben, kind: "curator", ok: true }); // T0 + 5000
-    await c.add(CITY, { who: ana, kind: "coordinator", ok: false }); // T0 + 6000: dismissed
-    await c.add(ben, { who: ben, kind: "curator", ok: false }); // T0 + 7000: gives it up
-    await c.add(CITY, { who: ben, kind: "curator", ok: true }); // T0 + 8000: appointed again
+    await c.add(ana, { who: ben, kind: "curator", ok: true });
+    await c.add(CITY, { who: ana, kind: "coordinator", ok: false });
+    await c.add(ben, { who: ben, kind: "curator", ok: false });
+    await c.add(CITY, { who: ben, kind: "curator", ok: true });
     const terms = officeTerms(CITY, c.chain);
     expect(terms).toEqual([
       { who: ana, role: "coordinator", from: T0 + 2000, until: T0 + 6000 },
       { who: ben, role: "curator", from: T0 + 5000, until: T0 + 7000 },
       { who: ben, role: "curator", from: T0 + 8000 },
     ]);
-    // A record signed at a time is judged by the records signed at or before it.
     expect(heldAt(terms, ana, "coordinator", T0 + 1999)).toBe(false);
     expect(heldAt(terms, ana, "coordinator", T0 + 2000)).toBe(true);
     expect(heldAt(terms, ana, "coordinator", T0 + 5999)).toBe(true);
@@ -281,7 +276,6 @@ describe("offices over time", () => {
     expect(heldAt(terms, ben, "curator", T0 + 7500)).toBe(false);
     expect(heldAt(terms, ben, "curator", T0 + 9000)).toBe(true);
     expect(heldAt(terms, ben, "coordinator", T0 + 9000)).toBe(false);
-    // After the last record, the terms say what the whole chain says.
     const end = state(c.chain);
     for (const who of [ana, ben, cai]) {
       for (const role of ["coordinator", "curator", "inviter"] as const) {

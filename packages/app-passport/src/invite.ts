@@ -10,8 +10,7 @@ export interface Invitation {
   readonly secret: string;
 }
 
-/** Why text is not an invitation: not one at all, one without its code or city, or one of V0.2's links. */
-export type NotInvitation = { readonly why: "kind" | "broken" | "old" };
+type NotInvitation = { readonly why: "kind" | "broken" | "old" };
 
 const DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$/;
 const SECRET = /^[0-9a-f]{64}$/;

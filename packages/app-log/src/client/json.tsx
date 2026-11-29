@@ -1,13 +1,8 @@
-// A record as data, written as JSON with its keys, strings, numbers, true,
-// false and null, DIDs and 64-digit fingerprints each in its class (V0.2's
-// lib/json.js highlight), as React nodes: the text is React's, never HTML.
-
 import type { ReactNode } from "react";
 
 const QUOTE = '"';
 const TOKEN = /("(?:\\u[0-9a-fA-F]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
 
-/** A string's token: a DID in three parts (did, method, key), a 64-digit fingerprint, or the string. */
 function stringToken(raw: string, key: number): ReactNode {
   const inner = raw.slice(1, -1);
   const did = /^did:([a-z0-9]+):(.+)$/.exec(inner);

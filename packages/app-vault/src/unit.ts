@@ -1,7 +1,7 @@
 import { compareCid, type HeldRecord, retractRecordsAtPath, type Unit } from "@pol/app-kit/projection";
 import { Cid, encode, type Header, isValueMap, RAW, type Value, type ValueMap } from "@pol/zu";
 
-export interface VaultBlobRef {
+interface VaultBlobRef {
   readonly cid: string;
   readonly mime: string;
   readonly size: number;
@@ -18,7 +18,7 @@ export interface VaultFoldItem {
   readonly v02Author: string | undefined;
 }
 
-export interface VaultFoldState {
+interface VaultFoldState {
   readonly byId: ReadonlyMap<string, VaultFoldItem>;
 }
 

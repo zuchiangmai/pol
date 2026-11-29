@@ -1,14 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The desktop as the device's page runs it: the page profile through the
-// loader with the page's module table, with no network at all, the person
-// signed in and the renderer mounted as the page mounts it. An app installed
-// gets its tile, and loses it when it is uninstalled; what an app's model
-// says on its tile follows the model, and no other tile on the desktop is
-// touched when it changes.
-//
-// The city is a stand-in that says the person is its coordinator: who holds
-// an office is the kernel's work, tested where it is done (packages/device).
 
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
@@ -44,7 +34,6 @@ afterEach(async () => {
   silent = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -55,7 +44,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -63,7 +51,6 @@ const OFFLINE = {
   },
 };
 
-/** The city, standing in for the kernel's: the person on this device is its coordinator. */
 class StandInCity extends Service {
   readonly [appSurface] = ["now", "refresh", "settled", "source"];
   readonly source: Source<CityView>;
@@ -119,7 +106,6 @@ const MODULES = {
   ...pageModules,
 };
 
-/** The page, with nothing answering on the network and the person signed in, mounted on a box as on <main id="app">. */
 async function start(): Promise<{ readonly app: App; readonly box: HTMLElement }> {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
@@ -131,10 +117,6 @@ async function start(): Promise<{ readonly app: App; readonly box: HTMLElement }
   return { app: page, box };
 }
 
-/**
- * An app pol published that says on its tile how many things wait, and counts one more when asked (its model's
- * `bump`): what an app's model hands the page, in the smallest app that does it.
- */
 const COUNT = `(require) => ({
   inject: ["views"],
   apply(ctx) {
@@ -171,7 +153,6 @@ function counter(): Listing {
   };
 }
 
-/** One app under market/, built as the workshop takes it and listed as pol's. */
 async function listing(name: string): Promise<Listing> {
   const built = await buildApp(join(MARKET, name));
   const manifest = manifestOf(built.code);
@@ -216,9 +197,6 @@ test("with no network: an app installed gets its tile, what its model says follo
   expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "计数", "添加应用"]);
   expect(tileOf(box, "计数")?.getAttribute("aria-label")).toBe("计数：1 项待办");
 
-  // The model says one more: its tile says so, and nothing else on the desktop is touched. The frame says the page's
-  // name a moment after a move lands (ui-layout frame.tsx Arrival): that is waited for first, so what is watched is
-  // only what the model's word changes.
   await vi.waitFor(() => expect(box.querySelector("#route-announcer")?.textContent).not.toBe(""));
   const changed = new Set<Node>();
   const grid = box.querySelector("#desk .grid") as HTMLElement;
@@ -236,7 +214,6 @@ test("with no network: an app installed gets its tile, what its model says follo
   expect([...changed].every((node) => node === count || count.contains(node))).toBe(true);
   expect(box.querySelector("#desk .grid")).toBe(grid);
 
-  // Opened from its tile, the app's page is at its short name.
   (tileOf(box, "布告栏") as HTMLButtonElement).click();
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", path: "/bulletin" });
   ctx.layout.go("/");

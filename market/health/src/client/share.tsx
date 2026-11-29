@@ -1,8 +1,3 @@
-/* 给外部分析（health/share）：把数据导出成一个 CSV，交给别人或 AI 分析（用户 2026-11-18 定的方案）。
-   普通组默认勾选、可取消；敏感组默认不勾，用户主动勾才导出；勾选只在这一次有效，不存。
-   文件是明文：导出前确认框照实说。手机上能分享文件就直接弹分享面板（iPhone 只在点击的当下允许，所以数据进页面时就取好，
-   点「导出」时同步生成文件、马上分享），不能就下载。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -16,7 +11,7 @@ import { Confirm, TopBar } from "./parts.tsx";
 const t = domain("health");
 const DAY = 86_400_000;
 
-export const groupLabel = (g: GroupKey): string => {
+const groupLabel = (g: GroupKey): string => {
   switch (g) {
     case "body":
       return t("身体成分与体征");
@@ -93,7 +88,7 @@ const RANGES: readonly Range[] = [30, 90, 365, 0];
 const rangeLabel = (r: Range) => (r === 0 ? t("全部") : r === 365 ? t("1 年") : t("{n, number} 天", { n: r }));
 
 const pad = (n: number) => String(n).padStart(2, "0");
-export const csvName = (now: number): string => {
+const csvName = (now: number): string => {
   const d = new Date(now);
   return `zu-health-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
 };
@@ -107,7 +102,6 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
   const [birth, setBirth] = useState("");
   const [dateOnly, setDateOnly] = useState(false);
 
-  /* 基本信息先用个人设置里的（用户还是要自己勾「基本信息」才导出） */
   useEffect(() => {
     let live = true;
     void deps.profile.get().then((p) => {
@@ -120,7 +114,6 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     };
   }, [deps]);
 
-  /* 库开好才取（还在开的时候请求会被拒）；只取选中的时间范围（导过几年的 Apple 健康，全部历史有几十万行） */
   useEffect(() => {
     if (!dbReady) return;
     let live = true;
@@ -155,7 +148,6 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
       return n;
     });
 
-  /* 点「导出」的当下同步生成、马上分享：iPhone 过了这一下就不让分享了 */
   const doExport = () => {
     const csv = buildCsv(rows, { dateOnly, labels: labels(), ...(basic ? { basic: { sex, birth } } : {}) });
     const name = csvName(deps.now());
@@ -190,7 +182,6 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
 
       <fieldset className="h-share-range">
         <legend>{t("时间范围")}</legend>
-        {/* 分段控件：四格等宽一排，选中的一格浮起来 */}
         <div className="h-segctl">
           {RANGES.map((r) => (
             <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}>
@@ -236,7 +227,6 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
             <input type="checkbox" checked={dateOnly} onChange={() => setDateOnly(!dateOnly)} />
             <span>{t("只保留日期，不带具体时刻")}</span>
           </label>
-          {/* 导出键灰着要说为什么 */}
           {rows.length > 0 && !basicReady ? <p className="h-m">{t("选好性别和出生年月才能导出")}</p> : null}
           <Confirm
             trigger={

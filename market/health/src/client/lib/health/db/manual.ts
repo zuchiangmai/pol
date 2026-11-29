@@ -1,7 +1,3 @@
-/* 手动填写（需求 5.1、开发指导 M1 第 5 步）：来源 manual（external_id = ''），每次编辑一个批次，parser = 'manual'，无 blob。
-   用户改自己的录入直接覆盖（新批次的 uid 更大，取得归属），不走 correction（库 4.6 末）。
-   多单位的指标必须明确选单位：没选就整批不写，抛 unit_required。原始单位和数值写进 detail.raw。
-   只有日期的写当地零点，并在 detail.precision = "day" 注明（库不变式 3）。 */
 import { allowedUnits } from "../metrics/units.ts";
 import type { Db } from "./engine.ts";
 import { erase } from "./erase.ts";
@@ -16,10 +12,9 @@ export interface ManualEntry {
   at: { ms: number; end_ms?: number; tz_min: number } | { date: string; tz_min: number };
 }
 
-export const MANUAL_SOURCE = { connector: "manual", externalId: "", name: "manual" } as const;
+const MANUAL_SOURCE = { connector: "manual", externalId: "", name: "manual" } as const;
 
-/** 当地日的零点（UTC 毫秒）。日期不合法返回 null。 */
-export function localMidnight(date: string, tz_min: number): number | null {
+function localMidnight(date: string, tz_min: number): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!m) return null;
   const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
@@ -54,9 +49,6 @@ export function enterManual(
       }
       rows.push({ metric: e.metric, start_ms, end_ms, tz_min: e.at.tz_min, value: e.value, unit: e.unit, detail });
     }
-    /* pol (R7, the desktop's decisions 16 and 42): the imports that held these points before. One left with no rows
-       by this entry is erased, so its tombstone travels: kept done and empty, another device's copy of it would heal
-       its row back after this entry is deleted */
     const before = new Set<number>();
     for (const r of rows)
       for (const o of db.all<{ import_id: number }>(
@@ -79,7 +71,6 @@ export interface ManualKey {
   start_ms: number;
 }
 
-/** How many rows an import holds now, found through its span as erase() finds them */
 function rowsOf(db: Db, importId: number): number {
   const span = parseMeta(db.all<{ meta: string | null }>("SELECT meta FROM import WHERE id = ?", [importId])[0]?.meta).span ?? {};
   let rows = 0;
@@ -97,7 +88,6 @@ function rowsOf(db: Db, importId: number): number {
   return rows;
 }
 
-/** The import that delivered the entry at `key`, and how many rows that import holds now. Throws no_row when there is no such entry. */
 function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
   const row = db.all<{ import_id: number }>(
     `SELECT o.import_id FROM observation o

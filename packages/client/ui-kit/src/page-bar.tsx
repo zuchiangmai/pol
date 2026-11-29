@@ -1,19 +1,3 @@
-// The bar at the top of a page of the shell, and the page under it: the way
-// back, the page's picture, its name; at the bar's end a place for the
-// city's mark, and at the top of the page's body a place for the line that
-// says how the way to the city stands. Both places are the city's to fill
-// (packages/client/ui-city): a page passes what the city's row gives it, and
-// the bar does not know what that is. Every shell page that is drawn under
-// such a bar draws it with these, given props and nothing else: the words
-// are the page's, the way back is the layout's (ui-layout backTitle, back).
-// ShellPage takes the bar as a node, so a page may put there the bar the
-// city's row draws itself (ui-city's factory city.bar), which can be this one
-// with the city's mark in its place.
-//
-// The look is V0.2's (.v2page, .v2bar, .dot: page-bar.css beside this file,
-// after the design's button, kiln.css), and a page drawn by React under the
-// bar fills the window, as one drawn by hand did.
-
 import type { ReactNode } from "react";
 import { Icon } from "./figures.tsx";
 import "./kiln.css";

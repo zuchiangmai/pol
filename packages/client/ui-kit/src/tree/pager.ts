@@ -1,14 +1,7 @@
-// A scroll-snap row of pages an app made a pager (view.ts `pager`): the
-// arrow keys turn its pages; when the person has scrolled it, the app is told
-// where it is; after each render it goes to the page the app asks for, or
-// tells the app how many pages fit now. React keeps the element across a
-// redraw, so where it is scrolled and when the person last moved it by hand
-// stay with it; the DOM renderer carries both over to a new element instead.
-
 import { guard, PAGER_HAND_MS, PAGER_SETTLE_MS, type Pager, pagerAt } from "@pol/contract/view";
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
-export interface PagerHandlers {
+interface PagerHandlers {
   readonly onWheel?: () => void;
   readonly onTouchStart?: () => void;
   readonly onPointerDown?: () => void;
@@ -22,12 +15,9 @@ export function usePager(
   report: (err: unknown) => void,
   after: () => void,
 ): { readonly handlers: PagerHandlers } {
-  /** When the person last moved it by hand; a redraw then does not pull it back. */
   const movedAt = useRef(0);
-  /** It has been placed once: from then on it moves to a page smoothly. */
   const placed = useRef(false);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** The pager of the last render, for a scroll that settles after it. */
   const latest = useRef(pager);
 
   useLayoutEffect(() => {
@@ -74,7 +64,6 @@ export function usePager(
   };
 }
 
-/** Where a pager element is: view.ts's pagerAt, measured. */
 function whereIs(node: Element): { page: number; per: number } {
   return pagerAt(
     node.getBoundingClientRect(),

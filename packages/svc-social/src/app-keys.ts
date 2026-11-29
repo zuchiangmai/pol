@@ -1,10 +1,3 @@
-// The city's own application credentials on the social platforms (zumind 0179): X's client id and secret,
-// Instagram's app id and secret, Farcaster's Neynar API key; Bluesky needs none. Coordinators set them in 大使馆;
-// the host keeps them as it keeps the city's other keys (svc-kit cityKeys: `<root>/svc-keys/<city>.json`, mode
-// 0600), one entry per value, named `<platform>.<name>` as svc-echo names its several keys `echo.<provider>`. They
-// never go into records or call answers. A value the city has wins over the host's environment variable; clearing
-// it goes back to that.
-
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import { KeyState, type KeyStore } from "@pol/svc-kit";
 import type { AdapterEnv } from "./adapters.ts";

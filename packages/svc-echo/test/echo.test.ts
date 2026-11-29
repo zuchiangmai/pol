@@ -84,7 +84,6 @@ test("deduplicateCandidates collapses SimHash near-duplicates and evaluateCandid
   ]);
   expect(items).toHaveLength(1);
 
-  // Multi-token split fix: "V神 清迈" matches "在清迈听V神讲课"
   const ev = {
     title: "协议工作坊",
     start: Date.parse("2026-11-10T10:00:00Z"),
@@ -246,7 +245,6 @@ test("start executes discovery within hard maxCalls cap, verifies AI quotes, and
       );
     }
     if (url.includes("/chat/completions")) {
-      // Simulate AI hallucinating a non-existent quote: verifyVerbatimQuote must downgrade "y" -> "u"!
       return new Response(
         JSON.stringify({
           choices: [
@@ -329,7 +327,6 @@ test("start executes discovery within hard maxCalls cap, verifies AI quotes, and
     pf: "bsky",
     ai: "y",
   });
-  // Hallucinated quote from AI was caught and downgraded to "u"!
   expect(signed.get("hn:999")).toMatchObject({
     of: "did:zu:host~ev1",
     pf: "hn",

@@ -1,9 +1,3 @@
-// Draws 档案馆's page as its registration would, over the made-up archive of
-// archive.ts: the standard kit (its factories drawing what the page gives as
-// their fallback, as with no ui-city), the plugin's face with made-up actions
-// that say what they were asked, `t` for 档案馆's words. For the screens and
-// the page's tests; they pin the words to the source (zh-Hans) and TZ to UTC.
-
 import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -18,7 +12,6 @@ import { archiveOf, type Shape } from "./archive.ts";
 import * as data from "./data.ts";
 
 let root: Root | undefined;
-/** The props the page was drawn with last, for drawing it again at another address. */
 let drawn: ArchiveProps | undefined;
 /** Takes away what was drawn last. */
 export async function unmount(): Promise<void> {
@@ -27,7 +20,6 @@ export async function unmount(): Promise<void> {
   drawn = undefined;
 }
 
-/** What the plugin hands the page beside the standard kit, `sub` and `t`: its sources as hooks, and its actions. */
 type Face = Omit<ArchiveProps, keyof ReturnType<typeof standardKit> | "sub" | "t">;
 
 /** What the plugin hands the page, over the made-up archive; the actions are made-up, and say what they were asked. */
@@ -81,7 +73,6 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
   };
 }
 
-/** A component factory as it is drawn with its row away: what the page gives as its fallback. */
 const fallbackOf: ArchiveProps["renderFactorySlot"] = (_name, _props, options) => options?.fallback ?? null;
 
 export const kit = () =>

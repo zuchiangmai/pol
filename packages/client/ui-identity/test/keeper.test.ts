@@ -1,5 +1,3 @@
-// The browser is asked to keep this origin's storage once an identity is here (keeper.ts).
-
 import { expect, test } from "vitest";
 import { storageKeeper } from "../src/keeper.ts";
 
@@ -22,7 +20,6 @@ test("the browser is asked once to keep the storage, when an identity is first h
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(asked).toEqual(["persisted", "persist"]);
   expect(keeper.asked()).toBe(true);
-  // A browser with no such question asks nothing.
   expect(storageKeeper(null).asked()).toBe(true);
 });
 

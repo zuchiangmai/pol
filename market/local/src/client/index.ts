@@ -1,11 +1,3 @@
-// 在地传输's interface plugin, as DeepSeek Harness writes one: it injects the
-// slot registry and the model the door provides for the app, and registers
-// the app's page under its name in `main`. What touches the browser is here,
-// not in a component (dsh's interface adapter; zumind 0160): the page's hold
-// on the device's 同网 while it is open, the device's place, the files picked
-// and the ones received, the clipboard (nearby.ts). The page is given them as
-// the source `nearby` and actions, beside the model's `history`, and draws.
-
 import type { KeyService } from "@pol/device";
 import type { Context } from "cordis";
 import { nearbyOf } from "./nearby.ts";

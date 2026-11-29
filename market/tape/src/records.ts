@@ -1,11 +1,3 @@
-// 录制's record type. A recording is one record, tape/take, and a few files
-// (the audio, the transcript, its translations); the type is shared with
-// 档案馆, which plays a take put into the archive, so it lives in @pol/app-kit
-// (kinds/tape.ts). 录制 also writes
-//   arc/item   a finished take put into the archive as a note; key: tape-<take key>.
-// Standing is judged where records are read: a take counts only from a
-// resident. A take the city keeps from V0.2 stands as V0.2 showed it.
-
 export { type Take, Takes } from "@pol/app-kit";
 
 /** A length of time as mm:ss; the minutes run past 59. */

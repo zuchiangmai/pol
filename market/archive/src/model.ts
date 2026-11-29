@@ -1,21 +1,7 @@
-// What 档案馆's two sides share (packages/ui/README.md): the object layer
-// (index.ts, archive.ts, fold.ts) reads the city's records and hands the
-// page this model, and the interface plugin (client/) draws it. Types only;
-// neither side imports the other's code.
-//
-// The archive is a world of channels (events and topics), blocks (materials),
-// the connections between them and the comments, folded from the city's
-// records (fold.ts). Ids: a channel's or a block's id is the SHA-256 (hex) of
-// its record's ref (`<did>~<key>`); an event's channel is the SHA-256 of the
-// event's ref. Who may do what is judged where the records are read, and
-// handed over with each channel and block (`may`); each action judges it
-// again when it is done.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 档案馆's model, provided by the door for the app (packages/device views.ts show). */
     "model.archive": ArchiveModel;
   }
 }
@@ -152,7 +138,7 @@ export interface ArcComment {
   readonly archived?: boolean;
 }
 
-export interface ArcCity {
+interface ArcCity {
   readonly id: string;
   readonly name: string;
   readonly members: ReadonlySet<string>;
@@ -203,8 +189,7 @@ export interface ArcCard {
   readonly site?: string;
 }
 
-/** A picture to keep with a block: bytes the page has already made small. */
-export interface ArcPicture {
+interface ArcPicture {
   readonly bytes: Uint8Array;
   readonly type: string;
   readonly w: number;

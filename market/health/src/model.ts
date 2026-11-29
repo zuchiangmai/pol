@@ -1,13 +1,7 @@
-// What 健康's two sides share (packages/ui/README.md): the model its object layer (space.ts) hands the page, and
-// which the interface plugin (client/) draws. The health data itself stays on the page's side, in an encrypted
-// database in this browser's private file system with its workers and the lab-report reader: the model keeps only
-// the device-scoped health space's secret and scratch, completely independent of did:zu. Types only.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 健康's model, provided by the door for the app (packages/device views.ts show). */
     "model.health": HealthModel;
   }
 }

@@ -1,16 +1,9 @@
-// What 活动's page is given and hands down (packages/ui/README.md, what a
-// component is given): the registration's face (index.ts) with its three sources, the
-// model's actions and what the page asks of the browser; and the kit the page
-// makes of them once a draw, which every part of the page is handed as `k`.
-// The few readings of the city the page needs (which city an event is in,
-// who may be picked) are here, as functions of the kit.
-
 import { isAccountHost, isStandIn } from "@pol/app-kit";
 import type { MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type { Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
-import { inCity, isHost, listed, namedHost } from "./lib/ev.ts";
+import { inCity, isHost, listed } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
 
 export { isAccountHost };
@@ -202,8 +195,6 @@ export const cityOf = (k: Kit, e: Ev): EvCity | null => (e.polis ? k.city : null
 export const ofCity = (e: Ev, c: EvCity): boolean => inCity(e, c) && (e.scope === "public" || (e.scope === "polis" && c.member));
 /** Shown with no city: on a calendar, and public. */
 export const shownAlone = (e: Ev): boolean => listed(e) && e.scope === "public";
-/** The person has to do with it: they host it, record it, or are on its list. */
-export const involved = (k: Kit, e: Ev): boolean => namedHost(e, k.me) || e.crew.includes(k.me) || e.people.has(k.me);
 /** Whether the person reviews the events of the city `c`. */
 export const curates = (k: Kit, c: EvCity | null): boolean => !!c && c.id === k.city?.id && k.city.reviewer;
 /** The poster's picture: the cover file, else the picture of an event taken in; null for none. */

@@ -1,6 +1,3 @@
-// Encrypted device-local Personal Pod vault schemas (`ctx.data` under `post/slot`),
-// draft hydration/cleaning, and deterministic X-compliant thread splitting for `@pol-market/post`.
-
 import { type Infer, local, newKey, s } from "@pol/app-kit";
 import {
   DEFAULT_MATERIAL_PREFS,
@@ -38,8 +35,6 @@ const SegmentLocal = s.object({
 const PLATFORM = s.oneOf("bsky", "farcaster", "x", "ins");
 const OWNER = s.oneOf("me", "city");
 
-// The accounts a draft goes to. A draft saved before accounts has only `targets` (platform names), which means each
-// platform's first own account; one saved since keeps `targets` as its platforms too, for an older app on the device.
 const TargetLocal = s.object({
   platform: PLATFORM,
   owner: OWNER,
@@ -81,11 +76,11 @@ export const DraftSchema = s.object({
   from: s.optional(s.array(s.string(600), 40)),
 });
 
-export const SlotPrefsSchema = s.object({
+const SlotPrefsSchema = s.object({
   times: s.array(s.string(8), 12),
 });
 
-export const MaterialPrefsSchema = s.object({
+const MaterialPrefsSchema = s.object({
   kind: s.oneOf("mat-prefs"),
   saveUploadsToPod: s.optional(s.boolean()),
   autoCredit: s.boolean(),
@@ -227,7 +222,6 @@ function cleanOutcomes(list: readonly TargetOutcome[] | undefined, targets: read
   return out;
 }
 
-/** What a stored draft goes to: its accounts, or for a draft saved before accounts, each platform's first own one. */
 function storedTargets(raw: Infer<typeof DraftSchema>): DraftTarget[] {
   if (raw.to !== undefined) return cleanTargets(raw.to);
   return cleanTargets(raw.targets.filter(isTarget).map((platform) => ({ platform, owner: "me", account: "" })));

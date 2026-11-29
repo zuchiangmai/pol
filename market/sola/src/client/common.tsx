@@ -1,8 +1,3 @@
-// What Social Layer's parts share: its mark and the arrow out, where an
-// event stands on Social Layer, a button's work with the page kept from a
-// second press, and reading the layer for one city (a part given another
-// city draws nothing, as the app reads one).
-
 import { type ReactNode, useState } from "react";
 import type { SolaBind, SolaEvent, SolaLayer, SolaPicks, SolaRule, SolaStatus } from "../model.ts";
 import type { T } from "./face.ts";

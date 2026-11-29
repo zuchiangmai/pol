@@ -1,5 +1,3 @@
-/* 给外部分析的导出：指标分组（普通默认导出、敏感要用户勾选）和 CSV。
-   身份、设备编号、WHOOP 用户号和记录号、服务人员、手动录入的原始输入、化验单原文，任何情况都不进文件。 */
 import { describe, expect, it } from "vitest";
 import { buildCsv, type ExportRow } from "../src/client/export-csv.ts";
 import { GROUPS, groupOf } from "../src/client/export-groups.ts";
@@ -23,13 +21,10 @@ describe("groupOf", () => {
     expect(groupOf(m("loinc:22322-2", "Hepatitis B virus surface Ab [Presence] in Serum"))).toBe("infectious");
     expect(groupOf(m("loinc:19171-8", "AFP Amn-aCnc", "[IU]/mL"))).toBe("tumor");
     expect(groupOf(m("x:ocr/rdw-sd.fl", "RDW-SD", "fL"))).toBe("custom");
-    /* 名字认得出的传染病、肿瘤标志物、生殖相关：不在清单里也归敏感 */
     expect(groupOf(m("loinc:5196-1", "Hepatitis B virus surface Ag [Presence] in Serum", ""))).toBe("infectious");
     expect(groupOf(m("loinc:2039-6", "Carcinoembryonic Ag [Mass/volume] in Serum or Plasma", "ng/mL"))).toBe("tumor");
     expect(groupOf(m("loinc:2986-8", "Testosterone [Mass/volume] in Serum or Plasma", "ng/dL"))).toBe("repro");
-    /* 不在常规清单里的化验：从严 */
     expect(groupOf(m("loinc:2276-4", "Ferritin [Mass/volume] in Serum or Plasma", "ng/mL"))).toBe("lab_other");
-    /* 分不出类的：也从严 */
     expect(groupOf(m("x:something_odd", "Something Odd", ""))).toBe("other");
     const sensitive = GROUPS.filter((g) => g.sensitive).map((g) => g.key);
     expect(sensitive).toEqual(["infectious", "tumor", "repro", "custom", "lab_other", "other"]);
@@ -37,7 +32,7 @@ describe("groupOf", () => {
 });
 
 const H = 3_600_000;
-const AT = Date.UTC(2026, 10, 18, 0, 30); /* 当地 +07:00 的 07:30 */
+const AT = Date.UTC(2026, 10, 18, 0, 30);
 const row = (over: Partial<ExportRow> = {}): ExportRow => ({
   code: "loinc:29463-7",
   name: "Body Weight",

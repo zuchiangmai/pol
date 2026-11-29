@@ -1,16 +1,7 @@
-// What 日志's two sides share (packages/ui/README.md): the object layer
-// (index.ts, book.ts) reads every record this device holds and provides this
-// model as the service `model.log`; the interface plugin (client/) draws it
-// at /settings/log. Types only; neither side imports the other's code.
-//
-// 日志 reads every record the store holds, checks them again, and writes and
-// reads the file a person keeps them in (README.md "文件").
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 日志's model, provided by the plugin itself (it is a row of pol's own tree, with its real ctx). */
     "model.log": LogModel;
   }
 }

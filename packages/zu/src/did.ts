@@ -7,8 +7,6 @@ import { ZU_FRAGMENT } from "./zukey.ts";
 
 export * from "./did-store.ts";
 
-// ------------------------------------------------------------ documents
-
 /** What Zu takes from a DID document. */
 export interface Identity {
   did: string;
@@ -35,7 +33,6 @@ export function cityHost(identity: Pick<Identity, "services">): string | undefin
   return pol?.type === "city" ? pol.endpoint : undefined;
 }
 
-/** The fragment of a verificationMethod id, relative ("#zu") or qualified ("did:…#zu"), for this DID only. */
 function fragmentOf(id: string, did: string): string | undefined {
   if (id.startsWith("#")) return id.slice(1);
   if (id.startsWith(`${did}#`)) return id.slice(did.length + 1);
@@ -89,8 +86,6 @@ export function readDidDocument(doc: unknown, did: string): Identity {
   return { did, keys, handles, services };
 }
 
-// ------------------------------------------------- did:zu key history
-
 /** One entry of `GET <directory>/<did>/log/audit`. */
 export interface AuditEntry {
   did: string;
@@ -109,9 +104,8 @@ export interface KeyHistory {
   removedAt: Map<string, number>;
 }
 
-/** The Zu signing keys an operation gives the DID: verificationMethods named "zu" or "zu-…", holding an Ed25519 did:key. */
 function opKeys(op: Record<string, unknown>): string[] {
-  if (op.type !== "plc_operation") return []; // tombstones clear everything; legacy "create" has no Zu key
+  if (op.type !== "plc_operation") return [];
   const vms = op.verificationMethods;
   if (typeof vms !== "object" || vms === null) return [];
   const keys: string[] = [];
@@ -123,7 +117,6 @@ function opKeys(op: Record<string, unknown>): string[] {
   return keys;
 }
 
-/** The services an operation gives the DID, by name (specs/did-zu.md: `services`, each with a `type` and an `endpoint`). */
 function opServices(op: Record<string, unknown>): Record<string, DidService> {
   const out: Record<string, DidService> = {};
   if (op.type !== "plc_operation" || typeof op.services !== "object" || op.services === null) return out;
@@ -182,13 +175,7 @@ export function wasKeyAt(history: Pick<KeyHistory, "identity" | "removedAt">, pu
   return removed !== undefined && BigInt(at) <= BigInt(removed);
 }
 
-// ------------------------------------------------------------ resolving
-
-export type ResolveFailure =
-  | "syntax" // not DID syntax
-  | "method" // a method Zu does not accept
-  | "not-found" // the method's source says there is no such DID
-  | "unavailable"; // could not be resolved now: network, server, malformed answer
+export type ResolveFailure = "syntax" | "method" | "not-found" | "unavailable";
 
 export class ResolveError extends Error {
   override name = "ResolveError";
@@ -280,8 +267,6 @@ export class DidResolver {
   };
 
   constructor(options: ResolverOptions = {}) {
-    // Called as a plain function, never as this resolver's method: a browser's own fetch passed in as it is
-    // throws "Illegal invocation" when it is called with any other `this` than the window.
     const given = options.fetch;
     this.fetch = given ? (input, init) => given(input, init) : globalThis.fetch.bind(globalThis);
     this.directory = (options.directory ?? "https://plc.zuzalu.ink").replace(/\/$/, "");
@@ -310,7 +295,6 @@ export class DidResolver {
   async isKeyOf(did: string, pub: string, at: number | bigint): Promise<boolean> {
     const got = await this.resolution(did, "held");
     if (wasKeyAt(got.resolution.history, pub, at)) return true;
-    // A key just added on a new device is not in an answer cached before it.
     if (got.read || this.now() - got.resolution.fetchedAt < this.refresh) return false;
     return wasKeyAt((await this.resolution(did, "fresh")).resolution.history, pub, at);
   }
@@ -475,7 +459,6 @@ export class DidResolver {
     } catch (err) {
       throw new ResolveError("unavailable", (err as Error).message);
     }
-    // did:web keeps no history: only the keys in the current document count.
     return { history: { identity, active: true, removedAt: new Map() }, fetchedAt };
   }
 

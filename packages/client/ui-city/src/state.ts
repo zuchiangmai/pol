@@ -62,8 +62,7 @@ export interface CityState extends CityModel {
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 const kept = <T>(prev: T, next: T): T => (same(prev, next) ? prev : next);
 
-/** How the person stands here, from the city as this device works it out; undefined with no identity here. */
-export function standingOf(view: CityView | undefined, waits: boolean): CityStanding | undefined {
+function standingOf(view: CityView | undefined, waits: boolean): CityStanding | undefined {
   if (view?.me === undefined) return undefined;
   if (view.roles.includes("coordinator")) return "coordinator";
   if (view.roles.includes("curator")) return "curator";

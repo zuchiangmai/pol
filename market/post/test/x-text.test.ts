@@ -1,7 +1,3 @@
-// Unit tests for `@pol-market/post` X 280-weight / 140-Hanzi counting,
-// sentence-boundary thread splitting, `1/N` + Garden-link formatting, and
-// Instagram caption & hashtag limits.
-
 import { expect, test } from "vitest";
 import {
   analyzeInsCaption,
@@ -22,16 +18,13 @@ test("measureXPost follows X weighted character rules (ASCII=1, CJK/Emoji=2, URL
     urls: [],
   });
 
-  // 140 Hanzi = 280 weighted = exact limit; 141 Hanzi = 282 = over
   const exact140 = "中".repeat(140);
   expect(measureXPost(exact140).weighted).toBe(280);
   expect(measureXPost(exact140).over).toBe(false);
   expect(measureXPost(`${exact140}文`).over).toBe(true);
 
-  // Any URL regardless of raw character length counts as 23 weighted units
   const longUrl = "https://zuchiangmai.com/very/long/path/with?query=1234567890&another=abcdefghij";
   const withUrl = measureXPost(`阅读全文 ${longUrl}`);
-  // "阅读全文" = 4 * 2 = 8, " " = 1, URL = 23 => 32
   expect(withUrl.weighted).toBe(32);
   expect(withUrl.urls).toEqual([longUrl]);
 });
@@ -59,7 +52,6 @@ test("formatXPosts adds (1/N) numbering on multi-post threads and appends traili
     }),
   ).toEqual(["第一段观点 (1/2)", "第二段展开 (2/2)\n\nhttps://zuchiangmai.com/@kant"]);
 
-  // Single post omits (1/1) even when numbered is enabled
   expect(
     formatXPosts({
       texts: ["单条推文"],
@@ -96,7 +88,6 @@ test("measureBlueskyPost and measureFarcasterCast enforce protocol-accurate limi
   expect(bsky.firstHost).toBe("zuchiangmai.com");
   expect(measureBlueskyPost("字".repeat(301)).over).toBe(true);
 
-  // 110 Chinese chars = 330 UTF-8 bytes => folded (>320B) but not over 1024B
   const fcFold = measureFarcasterCast("城".repeat(110));
   expect(fcFold.bytes).toBe(330);
   expect(fcFold.folded).toBe(true);

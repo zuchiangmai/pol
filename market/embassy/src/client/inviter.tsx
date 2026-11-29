@@ -1,7 +1,3 @@
-// The embassy of an inviter who lives in the city and is not a coordinator: their own invitations only (opening one,
-// whether theirs still let someone in, withdrawing theirs), the people who came in by them, and 城规. Nothing else
-// (joins, the residents, offices, proposals): an inviter opens invitations and withdraws their own, and that is all.
-
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo, useRef } from "react";
@@ -30,7 +26,6 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
         <span className="em-ico">
           <Ico name="link" size={19} />
         </span>
-        {/* pol: one invitation admits one person: each row is when it was opened and how it stands */}
         <span className="grow">
           <b>{t("{date} 创建", { date: when(inv.at) })}</b>
           <span className="m">
@@ -55,7 +50,6 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
   return (
     <>
       <Head title={t("邀请")} sub={since ? t("邀请人 · {date}起", { date: when(since.at) }) : t("邀请人")}>
-        {/* A closed city (zumind 0184) takes no one in: no new invitation, none withdrawn */}
         {closed ? null : (
           <button type="button" className="em-b primary" onClick={() => void openInvite(desk, opening)}>
             <Ico name="plus" size={18} />
@@ -63,7 +57,6 @@ export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
           </button>
         )}
       </Head>
-      {/* pol: a link still open is one nobody has used, so no count of uses; a count of none is not said under a number */}
       <div className="em-stats">
         <div className="em-card em-stat">
           <span>{t("经你入城")}</span>

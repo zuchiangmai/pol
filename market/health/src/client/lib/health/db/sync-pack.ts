@@ -1,7 +1,3 @@
-/* pol: the database's side of a LAN sync pack (the health repo's docs/lan-sync.md §6.5), as the desktop's
-   health-api/src/sync.rs builds and checks them: a job exported into a plain database, and the check a received
-   pack passes inside the merge's transaction before anything is merged. */
-
 import type { Db } from "./engine.ts";
 import { type Cursor, exportPart, exportSubset } from "./subset.ts";
 import { HealthDbError } from "./write.ts";

@@ -121,7 +121,6 @@ export function fileEchoStateStore(
     },
     putJob(job) {
       const cur = load();
-      // Keep the 60 most recent event jobs so the state file stays bounded.
       const entries = Object.entries({ ...cur.jobs, [job.event]: job })
         .sort((a, b) => b[1].at - a[1].at)
         .slice(0, 60);

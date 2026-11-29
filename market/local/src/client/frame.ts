@@ -1,8 +1,3 @@
-// V0.2's framing of one thing handed over the channel: four bytes with the
-// length of a JSON head, the head (its kind, "file" or "text"; a file's name
-// and media type), then the bytes. Devices that run V0.2's page and pol's read
-// each other's.
-
 /** What a frame says of what it carries; `name` and `type` as the sender wrote them. */
 export interface Head {
   readonly kind: "file" | "text";

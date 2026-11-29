@@ -1,5 +1,3 @@
-// Switch a release, check the public site, and restore the previous release on failure.
-
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -203,9 +201,6 @@ export function said(result: Result): string {
   }
 }
 
-// ---- the machine itself -----------------------------------------------------
-
-/** Runs a command with its output passed through; its exit status, and what it wrote. */
 function run(command: string, args: readonly string[]): Promise<{ status: number; output: string }> {
   return new Promise((resolve) => {
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -242,7 +237,6 @@ const failed = (step: Step, problem: string): Check => ({ ok: false, failed: ste
  * filled by the host behind nginx (release-smoke.ts --head, zumind 0173): for a release that has the row that fills it.
  */
 export async function checkSite(release: ReleaseCommit, asked: Asked, head = false): Promise<Check> {
-  // The host was restarted a moment ago: behind nginx it is a 502 until it listens.
   const svc = `${asked.site}/.well-known/zu-svc`;
   const until = Date.now() + asked.wait;
   for (;;) {
@@ -286,15 +280,11 @@ export async function checkSite(release: ReleaseCommit, asked: Asked, head = fal
 }
 
 interface Paths {
-  /** /srv/pol-releases. */
   readonly releases: string;
-  /** /srv/pol. */
   readonly live: string;
-  /** The install.sh whose `activate` makes each switch. */
   readonly install: string;
 }
 
-/** The preview machine, through install.sh and the site. */
 function onMachine(paths: Paths, asked: Asked): Machine {
   const releases = realpathSync(paths.releases);
   const isRelease = (dir: string): boolean =>
@@ -321,7 +311,6 @@ function onMachine(paths: Paths, asked: Asked): Machine {
     },
     check(release) {
       console.log(`\n== the check of ${asked.site}, which should answer from ${release.name}`);
-      // A release from before the host filled the page's head (packages/city-head) is checked without it.
       return checkSite(release, asked, existsSync(join(releases, release.name, "packages/city-head")));
     },
   };

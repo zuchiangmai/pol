@@ -1,9 +1,3 @@
-/* 自动生成，不要手改：node scripts/gen-health-catalog.mjs
-   来源：mirobody cab650d56db7e335b47d35059c390311d7d06084（mirobody/res/catalog/metrics.tsv），共 902 个指标。
-   许可：mirobody 是 Apache-2.0。目录里的 LOINC 码和名称另受 LOINC 许可约束（见 mirobody 的 LICENSE-3RD-PARTY），
-   LOINC® 由 Regenstrief Institute 持有，使用须遵守 https://loinc.org/license/ 。
-   每行：[code, name, unit, agg]。映射规则见脚本开头的注释。 */
-
 export type Agg = "instant" | "cumulative" | "interval" | "level" | "none";
 export type CatalogRow = readonly [code: string, name: string, unit: string, agg: Agg];
 

@@ -1,10 +1,3 @@
-// 播客 R2 托管 (`@pol-market/podcast-r2`): optional S3 / Cloudflare R2
-// self-hosting and client-side encrypted vault plugin for `@pol-market/podcast`.
-//
-// Object layer run inside an SES compartment: keeps S3 credentials and the
-// 256-bit master encryption key inside encrypted device-local `ctx.data`
-// (`pod-r2/config`), exposing `model.podcast-r2` to its trusted client adapter.
-
 import { type AppContext, cell, type Grants, local, PAGE_SERVICES, refusal, s } from "@pol/app-kit";
 import { toHex } from "@pol/zu";
 import type { PodcastR2Model, R2BucketConfig, R2ConfigInput } from "./model.ts";

@@ -1,26 +1,10 @@
-// What 花园's two sides share (packages/ui/README.md): the object layer
-// (index.ts, site.ts) hands the page this model, and the interface plugin
-// (client/) draws it. Types only; neither side imports the other's code.
-//
-// The model's sources: the person's draft, kept on this device until they
-// publish (a page editor in the manner of Notion: a tree of pages, each a list
-// of blocks); what they and others published, read from the records on this
-// device; and which parts of the guided tour this device has not shown yet.
-// Its actions change the draft, publish it, take it down, show a version
-// again, take a name in the city, keep a file, ask the city's link service
-// for a link's card, and open someone's site by their name for the visitor's
-// page at /@name.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 花园's model, provided by the door for the app (packages/device views.ts show). */
     "model.garden": GardenModel;
   }
 }
-
-// ---- the draft: V0.2's page tree, kept on this device until it is signed ----
 
 /** A run of text with one style (V0.2 lib/garden.js). Styles are written only when true. */
 export interface Run {
@@ -53,8 +37,7 @@ export interface Page {
   readonly blocks: readonly Block[];
 }
 
-/** A picture by where it is: on this device (`src`) or kept by the file service (`media`). */
-export interface Picture {
+interface Picture {
   readonly src?: string;
   readonly media?: string;
   readonly w: number;
@@ -81,8 +64,7 @@ export interface CardLink {
   readonly url: string;
 }
 
-/** The person's card as drafted: avatar and links are drafted here; what else V0.2's card had stays as the card record has it. */
-export interface CardDraft {
+interface CardDraft {
   readonly avatar?: Avatar;
   readonly links?: readonly CardLink[];
   readonly direction?: string;
@@ -124,8 +106,6 @@ export interface Draft {
 
 /** Where the caret was, as the page reports it (setHere) and is given back on undo. */
 export type Where = unknown;
-
-// ---- what is published ----
 
 export interface Proofs {
   readonly stamps: readonly {

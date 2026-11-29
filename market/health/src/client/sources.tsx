@@ -1,9 +1,3 @@
-/* pol: 数据来源 — where the data came from, and taking it back (lib/health/db/batches.ts).
-   /health/sources lists each source with how many times data came from it; /health/sources/<connector> lists
-   those times, newest first. One opens on a sheet with what it holds now, and can be deleted; at the bottom
-   everything from that source can be. Every delete asks twice and cannot be undone. WHOOP is deleted only as a
-   whole, and is disconnected with it: a sync fetches the last days again, so one sync deleted would come back. */
-
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -16,8 +10,7 @@ import { Confirm, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
 
-/** A connector as the person knows it. */
-export function sourceName(connector: string): string {
+function sourceName(connector: string): string {
   switch (connector) {
     case "manual":
       return t("手动");
@@ -38,14 +31,11 @@ export function sourceName(connector: string): string {
   }
 }
 
-/** Sources whose batches name a device, a lab or a room: the name tells one batch from another. */
 const NAMED = new Set(["apple_health", "lab", "room"]);
-/** Sources deleted only as a whole. */
 const WHOLE_ONLY = new Set(["whoop"]);
 
 const when = (ms: number | null): string => (ms === null ? "–" : fmt.dateTime(ms));
 
-/** Asks twice before a delete that cannot be undone: what goes, then once more. */
 function TwiceConfirm({
   open,
   title,
@@ -60,8 +50,6 @@ function TwiceConfirm({
   onConfirm: () => void;
 }) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
-  // Radix closes a dialog after its action runs, and that close reaches onOpenChange too: what a button chose is
-  // kept here, so the close that follows "删除" is not taken for a cancel.
   const chose = useRef(false);
   useEffect(() => {
     chose.current = false;
@@ -112,7 +100,6 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
   const [list, setList] = useState<SourceSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    // Read once the database is open: asked before, the worker answers not_ready and nothing would ask again.
     if (!ready) return;
     let live = true;
     void stamp;

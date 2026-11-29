@@ -32,7 +32,7 @@ export interface FrameFace {
   readonly arrived: (y: number) => void;
 }
 
-export type FrameProps = EntryProps<"root", FrameFace, "main" | "shell.overlay", "pol-shell">;
+type FrameProps = EntryProps<"root", FrameFace, "main" | "shell.overlay", "pol-shell">;
 
 export function Frame({
   usePanelInfo,

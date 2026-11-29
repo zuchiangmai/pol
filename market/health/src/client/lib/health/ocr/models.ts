@@ -1,23 +1,17 @@
-/* OCR 模型的下载与核对（需求 5.2、开发指导 2.7 第 2 条）：
-   模型不进构建、不进 public/。运行时从后端 GET <base>/h/1/models/<sha256> 取，大小和 SHA-256 写死在这里，下载后核对，不对就丢弃、不存、不用。
-   核对过的存进 Cache（health-models-v1；名字不以 sibian- 开头，service worker 的 activate 不会清它）。
-   换模型 = 改这里的指纹再发一版；后端和这里的清单要一致（后端 models.json）。不放界面文字。 */
-
-export interface ModelFile {
+interface ModelFile {
   name: string;
   sha256: string;
   bytes: number;
 }
 
-export const OCR_MODELS: { det: ModelFile; rec: ModelFile; dict: ModelFile } = {
+const OCR_MODELS: { det: ModelFile; rec: ModelFile; dict: ModelFile } = {
   det: { name: "ppocrv5_det.onnx", sha256: "1eb7b4f7ab657ebd1c66d5f79bca7497f29768a2e3c15e52daecbba1a8e4a039", bytes: 4_826_518 },
   rec: { name: "ppocrv5_rec.onnx", sha256: "243a0f06d826761323e9045e9b113ab2c191c3aa50565585e628300b8eda0224", bytes: 16_562_373 },
   dict: { name: "ppocrv5_dict.txt", sha256: "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b", bytes: 74_012 },
 };
-export const OCR_TOTAL_BYTES = OCR_MODELS.det.bytes + OCR_MODELS.rec.bytes + OCR_MODELS.dict.bytes;
+const OCR_TOTAL_BYTES = OCR_MODELS.det.bytes + OCR_MODELS.rec.bytes + OCR_MODELS.dict.bytes;
 
-/** 给化验单项目找指标候选的向量模型（multilingual-e5-small，int8，MIT）和它的分词器；下载共约 135 MB，只下一次 */
-export const EMBED_FILES: { model: ModelFile; tokenizer: ModelFile; tokenizerConfig: ModelFile } = {
+const EMBED_FILES: { model: ModelFile; tokenizer: ModelFile; tokenizerConfig: ModelFile } = {
   model: { name: "e5_model_int8.onnx", sha256: "4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c", bytes: 118_054_593 },
   tokenizer: { name: "e5_tokenizer.json", sha256: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39", bytes: 17_082_730 },
   tokenizerConfig: {
@@ -26,7 +20,7 @@ export const EMBED_FILES: { model: ModelFile; tokenizer: ModelFile; tokenizerCon
     bytes: 443,
   },
 };
-export const EMBED_TOTAL_BYTES = EMBED_FILES.model.bytes + EMBED_FILES.tokenizer.bytes + EMBED_FILES.tokenizerConfig.bytes;
+const EMBED_TOTAL_BYTES = EMBED_FILES.model.bytes + EMBED_FILES.tokenizer.bytes + EMBED_FILES.tokenizerConfig.bytes;
 
 export class ModelError extends Error {
   code: "network" | "integrity" | "store";
@@ -39,7 +33,7 @@ export class ModelError extends Error {
   }
 }
 
-export interface ModelStore {
+interface ModelStore {
   has(sha: string): Promise<boolean>;
   get(sha: string): Promise<Uint8Array | null>;
   put(sha: string, bytes: Uint8Array): Promise<void>;
@@ -72,8 +66,7 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 识别和匹配用的全部文件（OCR 三个 + 向量模型三个） */
-export const ALL_MODEL_FILES: ModelFile[] = [...Object.values(OCR_MODELS), ...Object.values(EMBED_FILES)];
+const ALL_MODEL_FILES: ModelFile[] = [...Object.values(OCR_MODELS), ...Object.values(EMBED_FILES)];
 export const ALL_MODEL_BYTES = OCR_TOTAL_BYTES + EMBED_TOTAL_BYTES;
 
 /** 这些文件都已经存好了吗（决定要不要先问用户「下载 156 MB」） */
@@ -121,16 +114,14 @@ async function download(f: ModelFile, base: string, fetcher: typeof fetch, onByt
   return out;
 }
 
-export interface LoadOptions {
+interface LoadOptions {
   base: string;
   fetch?: typeof fetch;
   store: ModelStore;
-  /** 已下载的字节数 / 总字节数（只算要下载的） */
   onProgress?: (done: number, total: number) => void;
 }
 
-/** 取齐这些文件：存着的先核对再用（存储被动过会重新下载），没有的下载、核对、存好。 */
-export async function loadFiles(files: readonly ModelFile[], o: LoadOptions): Promise<Record<string, Uint8Array>> {
+async function loadFiles(files: readonly ModelFile[], o: LoadOptions): Promise<Record<string, Uint8Array>> {
   const fetcher = o.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const got: Record<string, Uint8Array> = {};
   const need: ModelFile[] = [];
@@ -153,9 +144,7 @@ export async function loadFiles(files: readonly ModelFile[], o: LoadOptions): Pr
     });
     try {
       await o.store.put(f.sha256, bytes);
-    } catch {
-      /* 存不下（配额、无痕模式）：这一次照用，下次再下载 */
-    }
+    } catch {}
     got[f.name] = bytes;
   }
   return got;

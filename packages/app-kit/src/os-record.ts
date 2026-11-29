@@ -1,9 +1,3 @@
-// A record in the shape V0.2's views read (sibian-os src/lib/os.d.ts,
-// OsRecord), made from a record as pol's apps read it: 活动's model hands its
-// page records in this shape (market/events fold.ts, model.ts), as its page
-// was written against them. An app's own code reads items (record.ts).
-
-/** What is read of an item (record.ts `Item`). */
 interface Read<T> {
   readonly cid: string;
   readonly by: string;

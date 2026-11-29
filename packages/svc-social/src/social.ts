@@ -1,16 +1,3 @@
-// social: host service plugin providing `bsky`, `farcaster`, `x`, and `ins`
-// for the city's residents. An account has a holder, a resident or the city, and a
-// holder may keep several on one platform (stored under
-// `<root>/social/<city>/<platform>/<holder>/<account>.json`, mode 0600, never in
-// records or responses). A resident uses their own; the city's are connected and
-// disconnected by coordinators and posted from by whoever `cityWho` names. Quotas (`Allowance`) cap daily usage per
-// resident and per city (strictest on X where API writes are billed per post);
-// a background scheduler executes queued posts on time even when devices are
-// offline; and `/.well-known/pol-social/` serves verified JPEG blobs for
-// Instagram's container pull plus OAuth 2.0 browser callbacks. The platforms'
-// application credentials are the city's, set by coordinators (app-keys.ts),
-// with the host's environment variables as the fallback.
-
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
@@ -133,7 +120,6 @@ function socialFailure(platform: string, err: unknown): SvcFailure {
   return new SvcFailure("busy", `${platform} failed (${err.status})`);
 }
 
-/** True when the platform said the account's sign-in no longer holds. */
 function signInGone(err: unknown): boolean {
   const root = err instanceof PartialPublish ? err.cause : err;
   return root instanceof ProviderError && root.status === 401;
@@ -166,7 +152,6 @@ const accountOut = (c: SocialCred) => ({
   ...(c.account.avatar ? { avatar: c.account.avatar } : {}),
 });
 
-/** The account a call or a job means among a holder's: the one named, or the only one. */
 function accountOf(all: readonly SocialCred[], account: string | undefined): SocialCred | undefined {
   const id = account?.trim();
   if (id) return all.find((c) => c.account.id === id);
@@ -210,7 +195,6 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     return asker;
   };
 
-  // The refusal is here, in the call that acts: the page hiding the city's accounts from a resident is not a guard.
   const holderFor = (by: string, owner: string | undefined, act: "post" | "manage"): string => {
     if (owner === undefined || owner === "" || owner === "me") return by;
     if (owner !== "city") throw new SvcFailure("bad", "owner is me or city");
@@ -232,7 +216,6 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     return c;
   };
 
-  /** Runs `work` with an account's credentials, keeping a renewed token and marking the account when its sign-in is gone. */
   const using = async <T>(holder: string, cred: SocialCred, work: (save: SaveCredFn) => Promise<T>): Promise<T> => {
     try {
       return await work((next) => creds.write(platform, holder, next));
@@ -256,7 +239,6 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     owner: holderOf(j) === city ? "city" : "me",
     ...(j.handle ? { handle: j.handle } : {}),
     ...(j.items ? { items: j.items.map((x) => ({ id: x.id, url: x.url })) } : {}),
-    // What was scheduled goes back with a job that went out, so a device that never held the draft can write its receipt.
     ...(j.status === "sent" || j.status === "partial"
       ? { posts: j.posts.map((p) => ({ text: p.text, ...(p.media ? { media: p.media.map((m) => ({ ...m })) } : {}) })) }
       : {}),
@@ -265,7 +247,6 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
 
   const callWard = ward(is, [who, "coordinator"]);
   const appKeyWard = ward(is, ["coordinator"], "only coordinators see or set the city's application credentials");
-  // The refusal is in the handler too, not only in the ward: the call that acts is where it is decided.
   const requireCoordinator = (asker: string | undefined): string => {
     if (asker === undefined || !is(asker, "coordinator")) {
       throw new SvcFailure("deny", "only coordinators see or set the city's application credentials");
@@ -543,15 +524,11 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
  * `attempts` counts the tries so far, this one included. A thread that stopped midway never comes here.
  */
 export function retryDelayMs(err: unknown, attempts: number): number | undefined {
-  // Worth another try: the platform could not be reached, or it failed on its side. A refusal, a rate limit and a
-  // used-up allowance are not: the same request gets the same answer, and a post sent hours late is worse than one
-  // the person sees as failed and sends again themselves.
   if (!(err instanceof ProviderError)) return undefined;
   if (err.status !== 0 && err.status < 500) return undefined;
   return RETRY_WAITS_MS[attempts - 1];
 }
 
-/** The waits before the second, third and fourth try: a job is given up on 21 minutes after it came due. */
 const RETRY_WAITS_MS: readonly number[] = [60_000, 5 * 60_000, 15 * 60_000];
 
 /** What a job that came due while the service was off says, instead of going out late. */
@@ -581,7 +558,6 @@ export function startSocialScheduler(opts: {
   readonly allowances: Readonly<
     Record<SocialPlatform, { readonly allowance: Allowance; readonly perDay: number; readonly cityPerDay: number }>
   >;
-  /** Whether `by` may still post from `holder`'s accounts when the job comes due; anyone when left out. */
   readonly mayPost?: (by: string, holder: string) => boolean;
   readonly retryDelayMs?: (err: unknown, attempts: number) => number | undefined;
   readonly onPublished?: (platform: SocialPlatform, holder: string, account: string) => void;
@@ -750,7 +726,6 @@ export function apply(ctx: Context, config: Config): void {
   const running = new Running(config.running);
   if (missed > 0) logger.warn("%d scheduled post(s) came due while the service was off: marked failed, not sent", missed);
 
-  // The city's application credentials; the environment variables stay the host's fallback.
   const envNames: Readonly<Record<string, string>> = {
     [appKeyEntry("x", "clientId")]: config.xClientIdEnv,
     [appKeyEntry("x", "clientSecret")]: config.xClientSecretEnv,
@@ -851,7 +826,6 @@ export function apply(ctx: Context, config: Config): void {
         cityWho: config.cityWho,
         onScheduled: () => void scheduler.soon(),
         appKeys,
-        // The key is kept already; a log entry the city could not sign is said in the host's log, not thrown.
         noted: (by, on) =>
           void ctx.cities.put("pol/keys", platform, { by, on }).catch((err: unknown) => {
             logger.warn(
@@ -864,8 +838,6 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  // Serves verified JPEG/PNG blobs with explicit image Content-Type for external crawlers (Instagram)
-  // and sends OAuth 2.0 browser callbacks back to the page that started the sign-in.
   ctx.http.mount({
     path: "pol-social/",
     methods: ["GET", "HEAD"],

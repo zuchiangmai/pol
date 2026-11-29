@@ -1,10 +1,3 @@
-/* The wall of an event's or a topic's page (decided 2026-11-26, after Are.na): one grid of square cells, recordings and
-   minutes two cells wide; which cells and in what order is lib/wall.ts. Under each cell its name (not for a plain text)
-   and who shared it, how long ago. A cell is a link to the block's page, inside the page's own channel when the wall is
-   one's; while 选择 is on, a button that selects it (a circle at its top left), with Shift held a range (select.tsx). Hidden ones are dimmed with a mark,
-   private ones carry a lock, unsent ones say so. The space page's 素材 is a wall of no channel, its rows draw small
-   cells with the same face (space.tsx).
-   And 查看: everything, or one kind, with counts. */
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { ReactNode } from "react";
@@ -19,7 +12,6 @@ import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 
 type UseFile = ArchiveProps["useFile"];
-/** A click on a cell while 选择 is on, `range` when Shift was held; undefined while not selecting. */
 type Pick = ((id: string, range: boolean) => void) | undefined;
 
 const LOCK = (
@@ -28,7 +20,6 @@ const LOCK = (
   </svg>
 );
 
-/* A text's words after its title: a body that begins with the title does not say it twice */
 const restOf = (b: Block): string => {
   const body = (b.body || "").trim();
   const title = (b.title || "").trim();
@@ -58,7 +49,6 @@ export function Face({
             <PlayIcon />
           </span>
           <span className="ar-wc-wave">
-            {/* As many bars as fit: a recording one cell wide (the space page's) has room for fewer */}
             <Wave tapes={tapes} b={b} n={cell.wide ? 72 : 18} />
           </span>
           <span className="ar-wc-bd">{lengthOf(b.dur || 0)}</span>
@@ -75,7 +65,6 @@ export function Face({
       );
     }
     case "image":
-      /* With no picture to draw (none named, or its file not to be had here: Pic), the kind's icon and the name */
       return (
         <span className="ar-wc-box im">
           <Pic
@@ -126,7 +115,6 @@ export function Face({
   }
 }
 
-/* One cell: a link to the block's page; while 选择 is on, a button pressed and let go */
 function Cell({
   cell,
   c,
@@ -194,7 +182,6 @@ export function Wall({
   t,
 }: {
   readonly cells: readonly WallCell[];
-  /** The channel whose wall it is; none for the space page's. */
   readonly c?: Chan;
   readonly tapes: Archive["tapes"];
   readonly pick: Pick;

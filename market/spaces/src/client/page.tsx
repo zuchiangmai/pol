@@ -1,7 +1,3 @@
-// 空间's page: schedule grid (`时间表`), space directory (`空间`), personal
-// bookings & requests (`我的`), and office review list (`待审核`).
-// Pure-props React components registered in `main` under `spaces`.
-
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
@@ -77,15 +73,10 @@ function sourceLabel(from: string, t: T): string {
   return "";
 }
 
-/**
- * The end of the day the city closed, in the viewer's zone; Infinity while it is open. A closed city stays as it was
- * on that day (zumind 0184): a booking that starts from then on was not held.
- */
 function cutOf(closed: number | undefined, zone: number): number {
   return closed === undefined ? Number.POSITIVE_INFINITY : boundsOfYmd(ymdOf(closed, zone), zone)[1];
 }
 
-/** A booking the city's closing stopped: still standing, and due after the closing day. */
 const notHeld = (h: CityHold, cut: number): boolean => h.standing !== "no" && h.start >= cut;
 
 function liveSpaceStatus(
@@ -133,7 +124,6 @@ export function SpacesPage({
 }: SpacesProps): ReactNode {
   const board = useBoard((b) => b);
   const cityReady = useCity((c) => c.loaded);
-  // A closed city (zumind 0184) can be viewed and not changed: no adding or editing spaces, no booking, cancelling or reviewing.
   const closedAt = useCity((c) => c.closed);
   const closed = closedAt !== undefined;
   const title = useApps((apps) => apps.find((a) => a.name === "spaces")?.title ?? t("空间"));
@@ -782,7 +772,6 @@ function BookSheet({
     setBusy(false);
   };
 
-  // Next 14 days options in viewer's zone so the sheet works cleanly without external popovers.
   const baseDay = boundsOfYmd(ymdOf(board.todayFrom || board.now, board.zone), board.zone)[0];
   const dayOptions = Array.from({ length: 14 }, (_, idx) => {
     const ms = baseDay + idx * DAY_MS;

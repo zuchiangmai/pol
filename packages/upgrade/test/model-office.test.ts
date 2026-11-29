@@ -1,11 +1,3 @@
-// The steps of a coordinator who had switched Social Layer's intake on in V0.2
-// (model.ts through `ctx.upgrade.model`): no one goes to 护照. The device
-// signs their application to enter the city, the city admits them from V0.2's
-// roster and gives the coordinator back, and only then are the grant and the
-// follow signed, so that they count (zumind 0152): the intake step waits for
-// the office and is done after it. Someone the roster gives no office back to
-// keeps theirs waiting. Made-up people only (sola-city.ts).
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +25,6 @@ beforeAll(async () => {
   made = await solaCity();
   mkdirSync(join(dir, "KEEP"), { recursive: true });
   writeFileSync(join(dir, "KEEP", "polis.jsonl"), made.lines.map((l) => `${l.raw}\n`).join(""));
-  // At the cut-over a was no longer a coordinator: V0.2's roster gives them no office.
   const members = (made.roster.members as { id: string; roles: string[] }[]).map((m) => (m.id === made.who.a ? { ...m, roles: [] } : m));
   writeFileSync(join(dir, "roster.json"), JSON.stringify({ ...made.roster, members }));
   r = await rig(dir, made.city);
@@ -46,7 +37,6 @@ afterAll(async () => {
 });
 
 test("the join is signed by itself, the city gives the coordinator back, and the grant is signed after it", async () => {
-  // b granted the intake in V0.2. Their browser kept their V0.2 records.
   const b = await r.phone("b", [keyring("b")], made.lines);
   expect(await b.model.preview(made.who.b)).toMatchObject({ member: true, roles: ["coordinator"], office: 1, link: { state: "none" } });
   await b.model.begin(keyring("b"));
@@ -58,26 +48,22 @@ test("the join is signed by itself, the city gives the coordinator back, and the
   const s = b.model.getSnapshot();
   expect(stepOf(s, "standing")?.detail).toMatchObject({ member: true, expected: ["coordinator"], resident: true, roles: ["coordinator"] });
   expect(stepOf(s, "intake")?.detail).toEqual({ signed: 1, total: 1 });
-  // Their other setting was signed at once; the grant only once they held the office, so it counts.
   expect(stepOf(s, "records")?.detail).toMatchObject({ written: 1, total: 1, waiting: 0 });
   const [grant] = await b.store.query({ by: did, to: r.city, type: "sola/auto", key: "g77" });
   expect(grant).toBeDefined();
   await vi.waitFor(() => expect(heldAt(cities().terms(r.city), did, "coordinator", Number(grant?.header.at))).toBe(true), wait);
-  // In the chain: their own join, signed with their key on their device; then the city's admission and the role.
   const chain = cities().chain(r.city).chain;
   const join = chain.findIndex((x) => x.header.by === did && x.body?.kind === "resident" && x.body.ok);
   const role = chain.findIndex((x) => x.header.by === r.city && x.body?.who === did && x.body.kind === "coordinator");
   expect(join).toBeGreaterThanOrEqual(0);
   expect(role).toBeGreaterThan(join);
   expect(chain.filter((x) => x.header.by === did && x.header.type === ROLE_TYPE)).toHaveLength(1);
-  // The host's report agrees: nothing of theirs waits for an office.
   await vi.waitFor(async () => {
     const report = (await (await fetch(`${r.origin}/.well-known/pol-upgrade/report`)).json()) as {
       people: { id: string; office: number }[];
     };
     expect(report.people.find((p) => p.id === made.who.b)?.office).toBe(0);
   }, wait);
-  // Looked at again: nothing new.
   await b.model.resume();
   expect(states(b.model)).toEqual(["identity done", "name waiting", "standing done", "records done", "intake done"]);
   expect(cities().chain(r.city).chain).toHaveLength(chain.length);

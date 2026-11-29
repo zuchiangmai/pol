@@ -1,4 +1,3 @@
-/* 上传网页那一份的提示词：交给 AI 工具的整段话，和能带着它打开的几样工具（V0.2 upload-prompt.ts）。 */
 import type { T } from "../face.ts";
 
 export const PROMPT_TOOLS = ["codex", "claude-desktop", "claude-terminal", "claude-web", "chatgpt", "gemini", "other"] as const;
@@ -7,8 +6,7 @@ export function promptTool(value: unknown): PromptTool {
   return PROMPT_TOOLS.find((tool) => tool === value) || "codex";
 }
 
-// Bound the encoded URI too: non-ASCII prompts grow substantially after encoding.
-export const PROMPT_URL_MAX = 8000;
+const PROMPT_URL_MAX = 8000;
 export function promptLaunch(tool: PromptTool, prompt: string): { url: string; copy: boolean } {
   const base = {
     codex: "codex://threads/new",
@@ -26,7 +24,6 @@ export function promptLaunch(tool: PromptTool, prompt: string): { url: string; c
     : { url, copy: false };
 }
 
-// Display, clipboard and prefill use the same complete text, without personal data.
 export function uploadPrompt(t: T): string {
   return [
     t(

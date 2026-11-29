@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 健康's interface plugin on dsh's registry (client/index.ts): it comes up once the app hands its model, registers
-// the page under the app's name in `main`, makes the page's wiring in apply the first time the page is drawn (here
-// the database cannot open: there is no worker in this test, and the page says so), and stops, its page with it,
-// when the app unloads.
 
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
@@ -33,7 +28,6 @@ afterEach(async () => {
 });
 
 test("the plugin comes up with the app's model, draws 健康 in main once wired, and goes with the app", async () => {
-  // Nothing leaves the test: the health backend answers an empty inbox.
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(JSON.stringify({ items: [], more: false }), { status: 200 })),

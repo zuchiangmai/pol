@@ -1,4 +1,3 @@
-/* 授权使用者：只有管理员有入口。增＝扫对方服务台「无权限」页上的服务台码（90 秒内有效）再填名字，删＝先确认。名单只存在后端。 */
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -9,7 +8,6 @@ import { Group, Header, Note, Row } from "./parts.tsx";
 import { Scan, type ScanAsk } from "./scan.tsx";
 import { failText } from "./text.ts";
 
-/** 后端验服务台码不过时说的话（协议 4 staff）：bad 不是服务台码或是本人的，clock 过期，auth 验不过；别的照常 */
 function passText(t: T, code: string): string {
   switch (code) {
     case "bad":
@@ -28,9 +26,7 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   const [list, setList] = useState<Staff | null>(null);
   const [drop, setDrop] = useState<Person | null>(null);
   const [scan, setScan] = useState<ScanAsk | null>(null);
-  /* 扫到的服务台码，等管理员填名字；90 秒内要交给后端 */
   const [naming, setNaming] = useState<{ code: string; name: string; err: string | null } | null>(null);
-  /* 名单上是服务台账户号：显示管理员加人时填的名字，没有名字就显示账户号的前 8 位 */
   const nameOf = (x: Person): string => x.name || x.id.slice(0, 8);
   const failRef = useRef(k.fail);
   failRef.current = k.fail;

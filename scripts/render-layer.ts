@@ -1,64 +1,8 @@
-// Fills the placeholders of a deployment's layer (deploy/<machine>/layer.json)
-// with the operator's values, and prints the layer pol starts with.
-//
-//   node scripts/render-layer.ts <layer.json> <values.env> [--local] [--create-city] [--site <origin>]
-//        [--port <n>] [--data <dir>] [--origin <url>] [--devdir <port>]
-//
-// A placeholder is a whole JSON string "<NAME>", or <SITE> at the start of a
-// string ("<SITE>/login"): the site's origin, from --site or else the values
-// file's SITE. The values file has lines
-// NAME=value (blank lines and # comments are skipped); it is the operator's,
-// kept outside the repository. A value standing for a list item (an entry of
-// `appoint`) may hold several, separated by commas, or none (empty). Every placeholder must
-// get a value of its shape, or nothing is printed: a layer with "<...>" left
-// in it never reaches a machine. --local allows a directory on 127.0.0.1,
-// for the rehearsal; without it the directory must be https.
-//
-// The import of V0.2's data (the `upgrade` row) is optional: when
-// V02_IMPORT_KEEP, V02_CITY and V02_ROSTER are all empty or absent, the
-// layer's patches for that row are left out and the row stays off, as the
-// host bundle ships it. Filled, all three must be, with their shapes.
-// Three more are optional within it, each on its own: V02_CITY_KEYS (V0.2's
-// cities/<id>.json, the city's provider keys), V02_SOLA_CRED (V0.2's
-// sola/<id>.cred.json, the city's Social Layer login) and V02_PREPARED (the
-// folder of gardens V0.2's operator prepared, SIBIAN_PREPARED_GARDENS, zumind
-// 0169). Empty or absent, the row's `keys`, `sola` or `prepared` is empty and
-// that is not carried; filled, an absolute path. Either without the import is refused.
-//
-// The city's Social Layer row (`sola`, with its automatic intake) is on only
-// when SOLA_INTAKE is "on"; empty, absent or "off" leaves its patches out and
-// the row off. A copy (--data) is rendered with the intake off: a side port
-// or a dry run never takes events in. The `sola` row is not offered to the
-// city's switches for the same reason.
-//
-// A copy (--data) is also rendered with nothing offered to the city's
-// switches (the `switch` row, zumind 0182): it runs the rows as the layer
-// says, whatever the coordinators chose in the copied records.
-//
-// Each name is also issued as a handle, <name>.<the site's host>, only when
-// HANDLES is "on" (the `garden` row's `domain`); empty, absent or "off" gives
-// names only.
-//
-// The site is kept out of search engines whatever the city's card says only
-// when NOINDEX is "on" (the `head` row's `noindex`, zumind 0173): a stand-in
-// such as the test environment's. Empty, absent or "off": the card's 公开本城
-// decides, as in production.
-//
-// The other flags make a variant of the same layer for one run, and change
-// nothing else:
-//   --create-city    the city's keys are made if missing (`cities.create`), once, on the first release
-//   --port <n>       the host listens on this port (the side port of the smoke check)
-//   --data <dir>     every path under /srv/pol-data is under <dir> instead (a copy, or a temp directory)
-//   --origin <url>   one more origin the host answers under (the side port's)
-//   --devdir <port>  adds an in-memory did:zu directory on 127.0.0.1:<port>, kept in <data>/directory.jsonl;
-//                    rehearsal only (it needs --local)
-
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { parseLayer } from "@pol/boot";
 
 const PLACEHOLDER = /^<([A-Z][A-Z0-9_]*)>$/;
-/** The site's origin; it may start a string, with a path after it. */
 const SITE = "<SITE>";
 
 function readValues(file: string): Map<string, string> {
@@ -79,7 +23,6 @@ function readValues(file: string): Map<string, string> {
   return values;
 }
 
-/** Whether a value has the shape its placeholder needs; the reason when not. */
 function shapeProblem(name: string, value: string, local: boolean): string | undefined {
   if (value === "" || value.includes("<")) return "is empty or still a placeholder";
   switch (name) {
@@ -141,10 +84,9 @@ function render(value: unknown, values: Map<string, string>, local: boolean, mis
     return value.flatMap((item) => {
       const name = typeof item === "string" ? PLACEHOLDER.exec(item)?.[1] : undefined;
       const filled = name === undefined ? undefined : values.get(name);
-      // An empty value for a list item is no item: `appoint` may start empty, and be filled once the person has a DID.
       if (filled === "") return [];
       if (filled?.includes(",")) {
-        render(item, values, local, missing); // checks the shape
+        render(item, values, local, missing);
         return filled.split(",").map((part) => part.trim());
       }
       return [render(item, values, local, missing)];
@@ -158,13 +100,10 @@ function render(value: unknown, values: Map<string, string>, local: boolean, mis
 
 const DATA = "/srv/pol-data";
 
-/** The values that turn on the import of V0.2's data; all or none. */
 const IMPORT = ["V02_IMPORT_KEEP", "V02_CITY", "V02_ROSTER"];
 
-/** The import's optional values, each on its own: empty or absent renders as an empty string. */
 const OPTIONAL = ["V02_CITY_KEYS", "V02_SOLA_CRED", "V02_PREPARED"];
 
-/** Leaves out the `upgrade` row's patches when no import value is given; refuses a half-given set. */
 function importPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
   const given = IMPORT.filter((name) => (values.get(name) ?? "") !== "");
   if (given.length === IMPORT.length) return layer;
@@ -174,10 +113,8 @@ function importPatches(layer: { patches: Patch[] }, values: Map<string, string>)
   return { ...layer, patches: layer.patches.filter((p) => p.id !== "upgrade") };
 }
 
-/** The value that turns the city's Social Layer row on, with its automatic intake. */
 const SOLA = "SOLA_INTAKE";
 
-/** Leaves out the `sola` row's patches unless SOLA_INTAKE is "on"; refuses any other value. */
 function solaPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
   const value = values.get(SOLA) ?? "";
   if (value === "on") return layer;
@@ -185,14 +122,8 @@ function solaPatches(layer: { patches: Patch[] }, values: Map<string, string>): 
   return { ...layer, patches: layer.patches.filter((p) => p.id !== "sola") };
 }
 
-/** The value that issues each name as a handle, <name>.<the site's host> (specs/map.md; owner 2026-11-21, 「做法1」). */
 const HANDLES = "HANDLES";
 
-/**
- * With HANDLES "on", the `garden` row issues handles under the site's host (its `domain`); empty, absent or "off"
- * leaves names only. Refuses any other value. The handles answer only once the site's DNS and certificate cover
- * *.<host> and nginx has handles.conf (README.md 「句柄」): deploy.sh installs it with the same value.
- */
 function handlePatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
   const value = values.get(HANDLES) ?? "";
   if (value !== "" && value !== "on" && value !== "off") throw new Error(`${HANDLES} is "on", "off" or empty`);
@@ -210,13 +141,8 @@ function handlePatches(layer: { patches: Patch[] }, values: Map<string, string>)
   };
 }
 
-/** The value that keeps the site out of search engines whatever the city's card says (zumind 0173). */
 const NOINDEX = "NOINDEX";
 
-/**
- * With NOINDEX "on", the `head` row's `noindex` is true; empty, absent or "off" leaves it false, and the card's
- * listing decides. Refuses any other value.
- */
 function noindexPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
   const value = values.get(NOINDEX) ?? "";
   if (value !== "" && value !== "on" && value !== "off") throw new Error(`${NOINDEX} is "on", "off" or empty`);
@@ -230,7 +156,6 @@ function noindexPatches(layer: { patches: Patch[] }, values: Map<string, string>
 
 type Patch = { op: string; id?: string; config?: Record<string, unknown>; row?: Record<string, unknown> };
 
-/** The config of a row the layer changes, or an error: a variant only adjusts rows the layer already sets. */
 function configOf(patches: Patch[], id: string): Record<string, unknown> {
   const patch = patches.find((p) => p.op === "config" && p.id === id);
   if (!patch?.config) throw new Error(`the layer sets no config for ${id}`);
@@ -282,11 +207,8 @@ function main(): void {
   if (data !== undefined) {
     if (!data.startsWith("/") || data.endsWith("/")) throw new Error("--data is an absolute directory, without a trailing slash");
     out = moveData(out, data) as typeof out;
-    // A copy never takes events in: the live host does.
     const sola = out.patches.find((p) => p.op === "config" && p.id === "sola");
     if (sola?.config) sola.config.auto = false;
-    // A copy follows the layer, not the city's switches (zumind 0182): the copied data holds the coordinators' pol/svc
-    // records, and a row they turned on there (social, whose scheduler posts what comes due) would run twice.
     const switches = out.patches.find((p) => p.op === "config" && p.id === "switch");
     if (switches?.config) switches.config.offer = {};
   }

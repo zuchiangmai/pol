@@ -1,9 +1,3 @@
-// What this row's registrations hand their pages (index.ts), and the props
-// the pages are drawn with: the model's source and action, the wait at an
-// old app's address, the layout's way back, the store's state, `t` for the
-// shell's own words (pol-shell) and the words of V0.2's domains the pages
-// say beside them, so their translations apply.
-
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import type { AppWait } from "./missing.ts";
 import type { Notes, NotesModel } from "./notes.ts";
@@ -26,8 +20,7 @@ export interface NotesFace {
   readonly words: Words;
 }
 
-/** What 日志's store hands its page (draft.ts). */
-export interface NotesStoreProps {
+interface NotesStoreProps {
   readonly useStore: SourceHook<{ readonly draft: string }>;
   readonly actions: {
     readonly type: (text: string) => void;

@@ -1,7 +1,3 @@
-// host-http (ARCHITECTURE.md "Kernel and default plugins"): the host's one HTTP server, `ctx.http`.
-// Plugins mount their endpoints under /.well-known/; a mount is an effect of
-// the mounting plugin, so unloading the plugin takes its endpoints away.
-
 import { field, fields } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
 import { answerError, findEndpoint, listen, type Peer, preflight, WELL_KNOWN } from "../http.ts";
@@ -63,7 +59,6 @@ export default class HttpService extends Service {
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {
     const server = await listen((req, peer) => this.answer(req, peer), this.config.port, this.config.hostname);
     yield () => {
-      // zu-live answers never end by themselves.
       server.closeAllConnections();
       server.close();
     };
@@ -74,7 +69,6 @@ export default class HttpService extends Service {
 
   /** Mounts an endpoint for as long as the calling plugin stays loaded. One plugin per path. */
   mount(route: Route): () => void {
-    // `this.ctx` is the caller's context, so the effect belongs to the caller's fiber.
     return this.ctx.effect(() => {
       if (this.routes.has(route.path)) throw new HttpError(`${route.path} is already mounted`);
       this.routes.set(route.path, route);

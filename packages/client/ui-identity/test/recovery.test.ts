@@ -1,8 +1,3 @@
-// The recovery key (identity/recovery.ts): written and read back, typed back
-// before the device lets it go, sign-out refused while it is only here, and
-// coming back with it on a new device against the dev directory: a new Zu key
-// is rotated in and the old device's key no longer signs. Made-up keys only.
-
 import { rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -68,10 +63,8 @@ test("removing an account from this device never asks for a saved recovery key, 
   expect(NOT_SAVED).toBe("本机未保存恢复密钥，请勿从本机退出");
   expect(await removeFromDevice({ rotation }, forget)).toBe(NOT_SAVED);
   expect(forgotten).toBe(0);
-  // Explicit discard of a throwaway unsaved identity is allowed when forced.
   expect(await removeFromDevice({ rotation }, forget, true)).toBeUndefined();
   expect(forgotten).toBe(1);
-  // Once saved (whether a copy is kept here or not) or logged in from elsewhere, removal never asks for the recovery key again.
   expect(removeRefusal({})).toBeUndefined();
   expect(await removeFromDevice({}, forget)).toBeUndefined();
   expect(forgotten).toBe(2);
@@ -79,8 +72,6 @@ test("removing an account from this device never asks for a saved recovery key, 
   expect(await removeFromDevice({ rotation, saved: 1000 }, forget)).toBeUndefined();
   expect(forgotten).toBe(3);
 });
-
-// ---- coming back on a new device, against the dev directory
 
 const apps: App[] = [];
 let directory = "";
@@ -136,7 +127,6 @@ test("with the recovery key a new device rotates in its own key; the lost device
   expect(await resolver.isCurrentKey(did, secretKeySigner(fresh).pub)).toBe(true);
   expect(await resolver.isCurrentKey(did, secretKeySigner(lost).pub)).toBe(false);
 
-  // Again, from another new device: the latest operation is the one updated.
   const third = randomSecretKey();
   await recover(did, rotation, { ...env, newSecret: () => third });
   expect(await resolver.isCurrentKey(did, secretKeySigner(third).pub)).toBe(true);
@@ -167,12 +157,10 @@ test("the handle this city issued is claimed first in the DID document by the de
   const handles = async (): Promise<readonly string[]> =>
     (await new DidResolver({ directory, refreshMs: 0, ttlMs: 0 }).identity(did)).handles;
 
-  // A device with no recovery key cannot sign for it.
   expect(await claim({ did, secret: mine })).toBe("no-key");
   expect(await claim()).toBe("claimed");
   expect(await handles()).toEqual(["lin.city.test", "lin.other.test"]);
   expect(await claim()).toBe("same");
-  // A new name: the old handle of this city goes, the other city's stays after it.
   handle = "lin2.city.test";
   expect(await claim()).toBe("claimed");
   expect(await handles()).toEqual(["lin2.city.test", "lin.other.test"]);

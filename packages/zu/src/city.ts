@@ -1,8 +1,3 @@
-// Cities (specs/city.md): the records that make residents and roles, the
-// chain a city's host keeps them in, and how software works out a city's
-// state from that chain. Everyone who holds the same chain reaches the same
-// state, so the host and the device run this same code.
-
 import { sha256 } from "@noble/hashes/sha2.js";
 import { equalBytes } from "./bytes.ts";
 import type { Cid } from "./cid.ts";
@@ -243,9 +238,7 @@ export class CityFold {
   readonly residents = new Set<string>();
   readonly roles = new Map<string, Set<Role>>();
   private readonly proposals = new Map<string, MutableProposal>();
-  /** Join CID → who. */
   private readonly joins = new Map<string, string>();
-  /** Invitations already used. */
   private readonly used = new Set<string>();
   readonly city: string;
 
@@ -274,7 +267,6 @@ export class CityFold {
     const prev = new Set(header.prev.map(String));
     const at = Number(header.at);
 
-    // Rule 2: the city acts at once.
     if (by === city) {
       if (body.kind === "resident") {
         if (body.ok && this.listsJoinOf(prev, body.who)) this.residents.add(body.who);
@@ -283,7 +275,6 @@ export class CityFold {
       return;
     }
 
-    // Rule 3: residents join with an admission, and leave on their own.
     if (body.kind === "resident") {
       if (by === body.who && body.ok) {
         this.joins.set(record.cid.toString(), by);
@@ -301,21 +292,18 @@ export class CityFold {
       return;
     }
 
-    // Rule 6: anyone gives up a role they hold.
     if (by === body.who) {
       if (!body.ok) this.revoke(by, body.kind);
       return;
     }
     if (!this.holds(by, "coordinator")) return;
 
-    // Rule 4: a coordinator appoints and dismisses curators and inviters at once.
     if (body.kind !== "coordinator") {
       if (body.ok) this.grant(body.who, body.kind);
       else this.revoke(body.who, body.kind);
       return;
     }
 
-    // Rule 5: coordinators vote on another coordinator; n / 2 + 1 of those in office when it opened.
     const key = `${body.who}\u0000${body.ok}`;
     let proposal = this.proposals.get(key);
     if (proposal && at > proposal.at + PROPOSAL_MS) {
@@ -338,7 +326,7 @@ export class CityFold {
   }
 
   private grant(did: string, role: Role): void {
-    if (!this.residents.has(did)) return; // only a resident holds a role
+    if (!this.residents.has(did)) return;
     const held = this.roles.get(did) ?? new Set<Role>();
     held.add(role);
     this.roles.set(did, held);
@@ -574,7 +562,6 @@ export class Governance {
   }
 }
 
-/** The unused invitation a join lists in `prev` and carries the secret of, opened by an inviter or coordinator in office. */
 function invitationFor(
   code: Uint8Array,
   prev: ReadonlySet<string>,

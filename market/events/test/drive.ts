@@ -1,7 +1,3 @@
-// 活动's model on a test device, driven as its interface plugin drives it: the
-// snapshot its source holds, one event of it, and the model once its first
-// reading is done.
-
 import type { TestDevice } from "@pol/app-kit/testing";
 import type { Ev, EventsModel, EventsSnap } from "../src/model.ts";
 

@@ -1,7 +1,3 @@
-/* 时区 → 国家（ISO 3166 两个字母）：从 tzdb 的 zone.tab 抄来（2026e，macOS 的 /usr/share/zoneinfo/zone.tab），一个时区只属于一个国家。
-   一行一个国家，后面是它的时区。UTC、Etc/* 不在里面，就不写国家。浏览器给的旧名先用 zone-picker 的 ianaOf 换成现在的名字再查。
-   tzdb 更新了照这一句重抄：
-   awk -F'\t' '!/^#/{a[$1]=a[$1]" "$3} END{for(c in a) print c a[c]}' /usr/share/zoneinfo/zone.tab | sort */
 const TAB = `
 AD Europe/Andorra
 AE Asia/Dubai
@@ -258,5 +254,4 @@ for (const line of TAB.trim().split("\n")) {
   for (const z of zones) BY[z] = cc;
 }
 
-/* 这个时区的国家代码，不属于哪国的给空的 */
 export const countryOf = (tz: string) => BY[tz] || "";

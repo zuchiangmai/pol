@@ -1,9 +1,3 @@
-// The automatic intake of Social Layer events (sola-intake.ts), against a fake
-// Social Layer and the city's records in memory: what the city takes in and
-// signs, what it follows, what it leaves, and how a round went. Whether an
-// event is on the calendar is asked of the shared fold (kinds/events.ts), as
-// every app reads it. No call leaves this process.
-
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,15 +18,14 @@ import {
 } from "../src/sola-intake.ts";
 
 const CITY = "did:zu:city";
-const ADA = "did:zu:ada"; // a coordinator
-const CY = "did:zu:cy"; // a curator
-const BOB = "did:zu:bob"; // a resident
+const ADA = "did:zu:ada";
+const CY = "did:zu:cy";
+const BOB = "did:zu:bob";
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 19, 4, 0);
 const WEB = "https://sola.day";
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-/** The city's records in memory: one per signer and path, as a host keeps what each path refers to. */
 function memory() {
   let n = 0;
   const recs: (Rec & { type: string })[] = [];
@@ -46,12 +39,10 @@ function memory() {
     of(type: string): Rec[] {
       return recs.filter((r) => r.type === type).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1));
     },
-    /** How many records the city has signed so far, replaced ones included. */
     signed: 0,
   };
 }
 
-/** A Social Layer group's events: listed without their text and hosts, read whole one by one. */
 function fakeSola() {
   const events = new Map<string, Record<string, unknown>>();
   const asked: { group: string; tags?: readonly string[]; from?: number; to?: number }[] = [];
@@ -106,7 +97,6 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function setup(over: Partial<IntakeOptions> = {}) {
   const db = memory();
   const sola = fakeSola();
-  /** Who held which office when, as the city's governance chain gives it (officeTerms). */
   const terms: OfficeTerm[] = [
     { who: ADA, role: "coordinator", from: 0 },
     { who: CY, role: "curator", from: 0 },
@@ -136,7 +126,6 @@ function setup(over: Partial<IntakeOptions> = {}) {
   const tick = (ms = 60_000) => {
     now += ms;
   };
-  /** The city gives someone an office, or takes it away, now. */
   const appoint = (who: string, role: Role) => {
     tick(1_000);
     terms.push({ who, role, from: now });
@@ -157,9 +146,7 @@ function setup(over: Partial<IntakeOptions> = {}) {
     terms: [...terms],
     loaded: true,
   });
-  // The bodies are taken as the fold's: each type's own checks are not what is tested here.
   const item = (r: Rec): Item<never> => ({ cid: r.cid, by: r.by, key: r.key, at: r.at, to: CITY, body: r.body as never, pending: false });
-  /** The city's calendar as every app folds it: ref → standing. */
   const listed = () =>
     new Map(
       calendar(city(), db.of("ev/event").map(item), [], [], db.of("ev/review").map(item), {
@@ -215,18 +202,14 @@ test("a grant that holds: the group's events are signed by the city, listed, and
       gid: "77",
     },
   });
-  // Only Social Layer's own pictures; no plan when there is no cap.
   expect(body(s, "102")).not.toHaveProperty("image");
   expect(body(s, "102")).not.toHaveProperty("plan");
   const cal = s.listed();
   expect(cal.get(`${CITY}~sola-101`)?.standing).toBe("on");
   expect(cal.get(`${CITY}~sola-102`)?.standing).toBe("on");
-  // In time order: the earlier one first.
   expect([...cal.keys()]).toEqual([`${CITY}~sola-102`, `${CITY}~sola-101`]);
 
-  // The status, as market/sola reads it.
   expect(s.db.of("sola/host")[0]?.body).toEqual({ broken: false, auto: { key: CITY, at: s.now(), ok: true } });
-  // What it saw is kept beside the city's login, readable only by the host.
   expect(statSync(join(dir, "sola", `${CITY.replace(/[^A-Za-z0-9._-]/g, "_")}.intake.json`)).mode & 0o777).toBe(0o600);
 
   const signed = s.db.signed;
@@ -241,13 +224,11 @@ test("a change over there is followed; a change made here that Social Layer did 
   s.follow();
   s.grant();
   await s.job.round();
-  // A curator puts themself on the host list and moves the event to another room.
   const ref = `${CITY}~sola-101`;
   s.sign(CY, "ev/hosts", ref, { hosts: [CITY, CY] });
   s.sign(CY, "ev/edit", ref, { ...body(s, "101"), place: "Room 2", title: "Our title" });
   expect(s.listed().get(ref)?.body).toMatchObject({ place: "Room 2", title: "Our title" });
 
-  // Over there: the time and the cap change; the title and the place do not.
   const e = s.sola.events.get("101") as Record<string, unknown>;
   Object.assign(e, { start_time: iso(NOW + 3 * DAY), end_time: iso(NOW + 3 * DAY + 3_600_000), max_participant: 80 });
   s.tick();
@@ -261,13 +242,11 @@ test("a change over there is followed; a change made here that Social Layer did 
     src: { id: "101", gid: "77" },
   });
 
-  // Now the title changes over there: that is carried, the room stays ours.
   e.title = "Renamed there";
   s.tick();
   expect(await s.job.round()).toMatchObject({ fixed: 1 });
   expect(s.listed().get(ref)?.body).toMatchObject({ title: "Renamed there", place: "Room 2" });
 
-  // A co-host is added there: the maker is the same, so the listing shows nothing; the whole event is read when the maker changes.
   e.owner = { id: 6, nickname: "New maker" };
   e.event_roles = [{ role: "co_host", item_type: "User", item_id: 9, display_name: "Helper" }];
   s.tick();
@@ -300,7 +279,6 @@ test("cancelled there is cancelled here, and restored when it is restored; gone 
   expect(body(s, "101")).not.toHaveProperty("state");
   expect(s.listed().get(ref)?.standing).toBe("on");
 
-  // Deleted there: no longer listed, and read as not found.
   s.sola.events.delete("103");
   s.tick();
   expect(await s.job.round()).toMatchObject({ fixed: 1 });
@@ -316,7 +294,6 @@ test("grant off, group unfollowed: nothing new is signed, and what it took in le
   const ref = `${CITY}~sola-101`;
   expect(s.listed().get(ref)?.standing).toBe("on");
 
-  // Off.
   s.grant(false);
   s.sola.add("104", 5);
   (s.sola.events.get("101") as Record<string, unknown>).title = "Changed";
@@ -325,7 +302,6 @@ test("grant off, group unfollowed: nothing new is signed, and what it took in le
   expect(s.db.signed).toBe(signed);
   expect(s.listed().get(ref)?.standing).toBe("pending");
 
-  // On again; then the group unfollowed (the app turns the grant off first: market/sola unfollow).
   s.grant();
   expect(s.listed().get(ref)?.standing).toBe("on");
   s.follow(false);
@@ -335,7 +311,6 @@ test("grant off, group unfollowed: nothing new is signed, and what it took in le
   s.grant(false);
   expect(s.listed().get(ref)?.standing).toBe("pending");
 
-  // Someone not in office cannot grant it.
   s.follow(true);
   s.sign(BOB, "sola/auto", "77", { on: true, key: CITY, since: "2026-11-19" });
   expect(await s.job.round()).toMatchObject({ groups: 0 });
@@ -349,7 +324,6 @@ test("the granter leaves office: the host keeps taking in and following, and wha
   s.grant();
   expect(await s.job.round()).toMatchObject({ groups: 1, took: 1 });
 
-  // The coordinator who followed the group and granted the intake is dismissed.
   s.dismiss(ADA, "coordinator");
   s.sola.add("104", 5);
   (s.sola.events.get("101") as Record<string, unknown>).title = "Changed";
@@ -367,19 +341,16 @@ test("a grant counts by its signer's office when signing it: not once appointed 
   s.follow();
   const ref = `${CITY}~sola-101`;
 
-  // A resident grants, and is made a curator afterwards: the grant was not a reviewer's when signed.
   s.sign(BOB, "sola/auto", "77", { on: true, key: CITY, since: "2026-11-19" });
   s.appoint(BOB, "curator");
   expect(await s.job.round()).toMatchObject({ groups: 0, took: 0 });
 
-  // The coordinator grants and is dismissed: the grant holds.
   s.grant();
   s.dismiss(ADA, "coordinator");
   s.tick();
   expect(await s.job.round()).toMatchObject({ groups: 1, took: 1 });
   expect(s.listed().get(ref)?.standing).toBe("on");
 
-  // A curator in office turns it off: newer than the dismissed coordinator's, it stops the intake.
   s.sign(CY, "sola/auto", "77", { on: false });
   s.sola.add("104", 5);
   const signed = s.db.signed;
@@ -387,7 +358,6 @@ test("a grant counts by its signer's office when signing it: not once appointed 
   expect(s.db.signed).toBe(signed);
   expect(s.listed().get(ref)?.standing).toBe("pending");
 
-  // The resident made curator signs his grant again, in office now: it counts.
   s.sign(BOB, "sola/auto", "77", { on: true, key: CITY, since: "2026-11-19" });
   expect(await s.job.round()).toMatchObject({ groups: 1, took: 1 });
   expect(s.listed().get(ref)?.standing).toBe("on");
@@ -406,12 +376,10 @@ test("what is deleted, skipped, sent from here, cancelled, too early or out of s
   s.sola.add("108", 9, { group: { id: "99", name: "other" } });
   s.follow();
   s.grant(true, { tags: ["ai"] });
-  // At most two a round, the earliest first; the rest the next round.
   expect(await s.job.round()).toMatchObject({ took: 2 });
   expect(s.sola.asked.at(-1)).toMatchObject({ group: "77", tags: ["ai"] });
   expect(body(s, "101")?.src).toMatchObject({ series: "9" });
 
-  // A curator deletes 101 with the series from here on, skips 103, and the city sent 104 out itself.
   s.sign(CY, "ev/trash", `${CITY}~sola-101`, { on: true, series: true });
   s.sign(CY, "sola/skip", "103", {});
   s.sign(CY, "sola/sent", "did:zu:ada~talk", { state: "sent", id: "104" });
@@ -421,12 +389,10 @@ test("what is deleted, skipped, sent from here, cancelled, too early or out of s
   expect([...s.db.of("ev/event").map((r) => r.key)].sort()).toEqual(["sola-101", "sola-102", "sola-106", "sola-107"]);
   expect(s.listed().has(`${CITY}~sola-101`)).toBe(false);
 
-  // Deleted here: not taken again, not followed.
   (s.sola.events.get("101") as Record<string, unknown>).title = "Changed";
   s.tick();
   expect(await s.job.round()).toMatchObject({ took: 0, fixed: 0 });
 
-  // Weekly events left out, and a start day later than some.
   const t = setup();
   t.sola.add("201", 1, { recurring_id: 3 });
   t.sola.add("202", 1);
@@ -451,7 +417,6 @@ test("an event the city holds only as an archived V0.2 entry is taken in as the 
   });
   s.sign(CITY, "v02-ev/event", "a101", archived("101"));
   s.sign(CITY, "v02-ev/event", "a102", archived("102"));
-  // 102 was taken in by the city and then deleted here.
   s.sign(CITY, "ev/event", "sola-102", {
     title: "x",
     start: NOW,
@@ -466,10 +431,8 @@ test("an event the city holds only as an archived V0.2 entry is taken in as the 
   expect(await s.job.round()).toMatchObject({ took: 1 });
   const src = body(s, "101")?.src as { from: string; id: string; gid: string };
   expect(src).toMatchObject({ from: "Social Layer", id: "101", gid: "77" });
-  // The archive's reader hides its entry by this comparison.
   expect(sameSource(src, archived("101").body.src)).toBe(true);
   expect(sameSource(src, archived("102").body.src)).toBe(false);
-  // V0.2 took some events in by hand before it wrote the group's id: the same event all the same.
   expect(sameSource(src, { from: "Social Layer", id: "101" })).toBe(true);
   expect(sameSource(src, { from: "Social Layer", id: "101", gid: "another-group" })).toBe(false);
   expect(sameSource(src, { from: "elsewhere", id: "101" })).toBe(false);
@@ -487,14 +450,12 @@ test("what V0.2's reviewers deleted or skipped (the city's own skips) and what V
   s.sola.add("104", 5, { external_url: `https://city.example/events/${OLD}` });
   s.sola.add("105", 6, { external_url: `https://city.example/events/${"b".repeat(64)}` });
   s.sola.add("106", 7);
-  // The import's skips, signed by the city: one plain, one with the rest of its series; a resident's counts for nothing.
   s.sign(CITY, "sola/skip", "101", { v02: { id: "c".repeat(64), at: 1 } });
   s.sign(CITY, "sola/skip", "102", { v02: { id: "d".repeat(64), at: 1 }, series: "9" });
   s.sign(BOB, "sola/skip", "106", {});
   s.follow();
   s.grant();
   expect(await s.job.round()).toMatchObject({ took: 2 });
-  // 104 links back to a V0.2 event this city keeps; 105 links to a page the city does not know, and is taken in.
   expect(
     s.db
       .of("ev/event")
@@ -536,8 +497,6 @@ test("the job runs a round at once and then on its timer, and stops when asked",
   s.follow();
   s.grant();
   const stop = s.job.start();
-  // Waited for, not timed: on a busy machine the first two rounds of a 20 ms timer can take longer than any fixed wait
-  // (2026-11-26: a load of 188 on ten cores, one round in 70 ms).
   await vi.waitFor(() => expect(s.sola.asked.length).toBeGreaterThanOrEqual(2), { timeout: 10_000, interval: 5 });
   stop();
   const asked = s.sola.asked.length;

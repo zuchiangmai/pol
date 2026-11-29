@@ -1,8 +1,3 @@
-// Which of the city's host services coordinators switch on and off (zumind 0182), as 大使馆 and the host's provider
-// (packages/svc-switch) both see it: the rows the machine's operator hands the city, each with its state, and the
-// call that turns one on or off. A coordinator's choice is a record the city signs (SWITCH_TYPE, key: the row's id,
-// body { on, by }); the host follows the latest one, and the layer's default when there is none.
-
 import { type FieldShape, service } from "@pol/zu";
 
 /** The record of a coordinator's choice: signed by the city, to the city, at the row's id. */

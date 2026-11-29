@@ -1,6 +1,3 @@
-// The cities a page keeps and where each one is (zumind 0157): the shared types
-// and pure directory/path helpers used by the places service and the page layout.
-
 import { cityHost, confirmHandle, DidResolver, isDid, isHandle, normalizeHandle, resolveHandle } from "@pol/zu";
 
 /** How the person stands in a city, as the page last worked it out; the order of the city list follows it. */
@@ -57,14 +54,11 @@ export interface FindOptions {
   readonly timeoutMs?: number;
 }
 
-/** A city's site is https, or http on this computer in development. */
 function hostOf(endpoint: string, dev: boolean): string | undefined {
   try {
     const url = new URL(endpoint);
     if (url.protocol === "https:" || (dev && url.protocol === "http:")) return url.origin;
-  } catch {
-    // not an address
-  }
+  } catch {}
   return undefined;
 }
 
@@ -118,7 +112,6 @@ export function cityInPath(path: string): { readonly ref: string; readonly rest:
   } catch {
     return undefined;
   }
-  // An app's short name has no dot or colon (market.ts SHORT_NAME), nor does any page of the shell.
   if (!(ref.startsWith("did:") ? isDid(ref) : ref.includes(".") && isHandle(ref))) return undefined;
   return { ref: ref.startsWith("did:") ? ref : normalizeHandle(ref), rest: match[2] ?? "/" };
 }

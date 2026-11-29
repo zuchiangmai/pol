@@ -1,10 +1,3 @@
-/* pol: what LAN sync keeps on this device (the health repo's docs/lan-sync.md §8, §9), sealed in the health
-   space's scratch, which stays on this device and never goes into an export:
-     sync-device  this device's id (16 random bytes as 32 hex digits), made once, never synced;
-     sync         the sync state (peers, joined, paused, negative cache, resume points), per person (`own`);
-     whoop-stop   the stamped whoop/stopped setting.
-   The profile keeps its own stamp (profile.ts) and WHOOP its connection time (whoop/sync.ts). */
-
 import {
   applySettings,
   nextStamp,
@@ -45,14 +38,11 @@ export interface SyncStore {
 }
 
 export function createSyncStore(d: {
-  /** This device's part of the scratch (the device id, the WHOOP stop) */
   scratch: Scratch;
-  /** This person's part (the sync state, which follows their database) */
   own: Scratch;
   box: Box;
   profile: Pick<ProfileStore, "synced" | "take">;
   whoop: { connection(): Promise<{ connectedAt?: number } | null>; disconnect(): Promise<void> };
-  /** nextAt from the database (db/sync.ts), as a decimal string */
   nextAt(now: number): Promise<string>;
   now(): number;
   random?: (n: number) => Uint8Array;
@@ -68,7 +58,6 @@ export function createSyncStore(d: {
     }
   };
   const put = async (s: Scratch, k: string, v: unknown) => void (await s.set(k, v === undefined ? undefined : await d.box.seal(v)));
-  /* one write at a time: a read-change-write that overlaps another would lose it */
   let chain: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = chain.then(fn);

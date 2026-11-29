@@ -1,10 +1,3 @@
-// What a device fetches of the city's reading (zumind 0159, 0165), through
-// the shipped profiles: a host with the upgrade row on over a made-up V0.2
-// city that holds a recording, and a device that reads the calendar and then
-// a person's site. The readings are of the record's own type (ev/event,
-// tape/take), so the device holds those of the events' class, then the cards
-// and the pages, and never the recording's.
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -40,7 +33,6 @@ function freePort(): Promise<number> {
 
 beforeAll(async () => {
   old = await oldCity();
-  // A resident records the city's event: a take, a part and its transcript.
   const who = old.people.resident;
   let clock = 1_770_000_000_000;
   const put = async (type: string, body: unknown, links: string[]): Promise<string> => {
@@ -92,7 +84,6 @@ afterAll(async () => {
 const cityDid = (): string => (host?.ctx.get("cities") as CitiesService | undefined)?.city() as string;
 
 test("a device that reads the calendar fetches the readings of the events' class and no others; a person's site, the cards and pages", async () => {
-  // The host has signed the city's reading: of the events, of the recording, of a card and more.
   await vi.waitFor(
     async () => {
       const res = await fetch(`${origin}/.well-known/pol-upgrade/report`);
@@ -130,18 +121,15 @@ test("a device that reads the calendar fetches the readings of the events' class
   });
   const store = device.ctx.get("store") as RecordClient;
   const view = await (device.ctx.get("city") as CityService).refresh();
-  /** The types of the city's readings this device holds; a query that names neither a writer nor a type fetches nothing. */
   const held = async (): Promise<string[]> =>
     [...new Set((await store.query({})).filter((r) => r.header.by === city && isReadingBody(r.body)).map((r) => r.header.type))].sort();
   expect(await held()).toEqual([]);
 
-  // The calendar: every reading of the events' class the host holds, and nothing of the recording, the archive or the cards.
   await readCalendar(store, view);
   const events = [...onHost].filter((type) => type.startsWith("ev/")).sort();
   await vi.waitFor(async () => expect(await held()).toEqual(events), { timeout: 10_000, interval: 50 });
   expect(store.sets().map((set) => set.type)).toContain("ev/*");
 
-  // A person's site: the cards and the pages come too; still no recording, no list of a site's files, no name, no podcast.
   await readSite(store, city, "did:zu:someone");
   const site = [...onHost].filter((type) => type === "site/card" || type === "site/page");
   expect(site).toContain("site/card");

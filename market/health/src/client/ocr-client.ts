@@ -1,4 +1,3 @@
-/* 主线程这一端：起 ocr.worker，把请求变成 Promise。第一次用才起 worker、才加载 onnxruntime；用完 close() 收掉（内存）。 */
 import type { MatchItem, Suggestion } from "./lib/health/ocr/match.ts";
 import type { Img, OcrLine } from "./lib/health/ocr/types.ts";
 import { type ExtraMetric, isOcrEvent, type OcrCall, type OcrEvent, type OcrRequest } from "./ocr-protocol.ts";

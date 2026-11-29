@@ -1,19 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 大使馆 as the device's page runs it (as apps/cli/test/samples.test.tsx runs
-// the two samples): the page profile through the loader with the page's
-// module table and its interface plugin in it; the app built as the workshop
-// takes it, installed as pol's, run in its compartment. Installed with no
-// network at all, its page opens on what this device holds; uninstalled, it
-// is gone, and its interface row with it. The page is drawn at its address
-// under the layout's frame, mounted as the page mounts it.
-//
-// The city is a stand-in for the kernel's that says the person is its
-// coordinator. In the first test this device holds none of the city's records
-// yet. In the second it holds the city's chain and card, signed by people a
-// did:zu directory in memory knows (the only address that answers): 城的资料
-// previews the search result from the card, a name typed in place shows in it
-// before anything reaches the host, and uninstalled, it is gone.
 
 import type { Server as HttpServer } from "node:http";
 import { createServer, type Server, type Socket } from "node:net";
@@ -72,7 +57,6 @@ afterEach(async () => {
   directory = undefined;
 });
 
-/** A host that takes the connection and never answers, as a stuck relay does. */
 function silentHost(): Promise<string> {
   return new Promise((resolve, reject) => {
     silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
@@ -83,7 +67,6 @@ function silentHost(): Promise<string> {
   });
 }
 
-/** The way out to the city's host goes nowhere: every request fails as a browser with no network fails it. */
 const OFFLINE = {
   name: "offline",
   apply(ctx: Context) {
@@ -91,7 +74,6 @@ const OFFLINE = {
   },
 };
 
-/** The city, standing in for the kernel's: the one its row names (CITY when none), and the person on this device is its coordinator. */
 class StandInCity extends Service {
   readonly [appSurface] = ["now", "refresh", "settled", "source"];
   readonly source: Source<CityView>;
@@ -125,7 +107,6 @@ class StandInCity extends Service {
   }
 }
 
-/** The page's rows pointed at `nowhere`; the store checks signatures against `dir` when given, and the city is `city`. */
 function layer(nowhere: string, { dir = nowhere, city = CITY }: { readonly dir?: string; readonly city?: string } = {}): Layer {
   return {
     source: "test",
@@ -138,7 +119,6 @@ function layer(nowhere: string, { dir = nowhere, city = CITY }: { readonly dir?:
       { op: "config", id: "store", config: { directory: dir, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
       { op: "config", id: "city", config: { city, label: "测试城" } },
-      // A set read for the first time answers from what is here at once: nothing will come from the host.
       { op: "config", id: "sync", config: { city, firstReadMs: 0 } },
     ],
   };
@@ -151,16 +131,13 @@ const MODULES = {
   ...pageModules,
 };
 
-/** The page, with nothing answering on the network and the person signed in. */
 async function start(): Promise<App> {
-  // No network at all: what does not go through ctx.link (the garden's names) fails as the browser's fetch would.
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
   page.ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
   return page;
 }
 
-/** One app under market/, built as the workshop takes it and listed as pol's. */
 async function listing(name: string): Promise<Listing> {
   const built = await buildApp(join(MARKET, name));
   const manifest = manifestOf(built.code);
@@ -185,7 +162,6 @@ async function listing(name: string): Promise<Listing> {
   };
 }
 
-/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
 function mounted(ctx: Context): HTMLElement {
   const box = document.createElement("main");
   document.body.append(box);
@@ -204,10 +180,7 @@ test("大使馆 installed with no network: its page opens on what this device ho
   const ui = ctx.get("ui");
   await vi.waitFor(() => expect(ui?.has("embassy")).toBe(true));
   const box = mounted(ctx);
-  // An installed app's page is at its short name.
   ctx.layout.go("/embassy");
-  // The city's service says the person is its coordinator, and this device holds no record of it yet: the page shows
-  // the workbench skeleton rather than tell them they run no city.
   await vi.waitFor(() => expect(box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");
 
@@ -217,7 +190,6 @@ test("大使馆 installed with no network: its page opens on what this device ho
   expect(loader.store[`app-${embassy.id}-ui`]).toBeUndefined();
 }, 30_000);
 
-/** Someone the directory in memory knows: their DID and the key they sign with. */
 async function person(dir: string): Promise<{ readonly did: string; readonly signer: Signer }> {
   const signer = secretKeySigner(randomSecretKey());
   const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
@@ -226,7 +198,6 @@ async function person(dir: string): Promise<{ readonly did: string; readonly sig
 }
 
 test("城的资料 through the loader: the search result comes from the city's card, a name typed in place shows in it at once, and uninstalled, it is gone", async () => {
-  // The one address that answers is a did:zu directory in memory, so the page's store can check who signed what.
   directory = await listen(new MemoryDirectory().handler, 0);
   const address = directory.address();
   if (typeof address !== "object" || address === null) throw new Error("no port");
@@ -243,8 +214,6 @@ test("城的资料 through the loader: the search result comes from the city's c
   const { ctx, loader } = page;
   ctx.get("keys")?.load({ did: me.did, signer: me.signer });
 
-  // What this device holds of the city, as a sync would have brought it: the person joined, the city let them in and
-  // made them coordinator, and the city's card names it and says what it is.
   const store = ctx.get("store");
   let head: Cid | undefined;
   let n = 0;
@@ -279,7 +248,6 @@ test("城的资料 through the loader: the search result comes from the city's c
   ctx.layout.go(`/embassy/${city.did}/profile`);
   await vi.waitFor(() => expect(box.querySelector(".em-serp")).not.toBeNull(), { timeout: 10_000 });
   const said = (selector: string): string[] => [...box.querySelectorAll(selector)].map((x) => x.textContent ?? "");
-  // The address is the page's own: the interface plugin's apply gives it, from where the page is.
   expect(said(".em-serp-site b, .em-serp-site i, .em-serp-title, .em-serp-desc")).toEqual([
     "祖城",
     location.origin,
@@ -287,7 +255,6 @@ test("城的资料 through the loader: the search result comes from the city's c
     "做东西的人的城",
   ]);
 
-  // A new name typed in place: the coordinator's word for the card is kept here, unsent, and the preview shows it.
   const name = box.querySelector(".em-cname") as HTMLElement;
   name.textContent = "新祖城";
   name.dispatchEvent(new Event("input", { bubbles: true }));

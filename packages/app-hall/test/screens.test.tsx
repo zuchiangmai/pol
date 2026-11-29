@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 设置's page draws each screen as kept in screens/, under the made-up device
-// in screens/data.ts given as sources, in the form screens/html.ts says: the
-// side with the name card and the sections, each section, a city, a language
-// opened, and the one sheet (从城的服务器找回) as its words and buttons. A
-// change to how a screen looks shows here, and its kept HTML is changed with
-// it, on purpose.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -54,7 +47,6 @@ interface Shape {
   readonly apps?: readonly HallApp[];
 }
 
-/** The languages as the made-up page has them: nothing picked, the page in the source language. */
 const LANGUAGES: Languages = {
   cur: data.CHOICES.cur,
   list: data.CHOICES.list,
@@ -67,7 +59,6 @@ const LANGUAGES: Languages = {
 
 const ROWS: readonly LangRow[] = data.COVERAGE.map((c) => ({ ...c, pct: pct(c), domains: c.domains.map((d) => ({ ...d, pct: pct(d) })) }));
 
-/** 设置 over the made-up device, at `sub`. */
 async function open({
   sub = "",
   me = true,
@@ -175,7 +166,6 @@ const SCREENS: Readonly<Record<string, () => Promise<Element>>> = {
   "city-visited": () => open({ sub: "cities/did%3Azu%3Adali" }),
   "city-waiting": () => open({ sub: "cities/did%3Azu%3Alanna" }),
   "city-own": () => open({ sub: "cities/did%3Azu%3Azutest" }),
-  // A closed city (zumind 0184): four rows, no dot and no leaving; removing it from this device is pressed twice.
   "city-closed": () => open({ sub: "cities/did%3Azu%3Aseasideseasideseasidesea", cities: [...data.CITIES, data.CLOSED] }),
   "city-closed-sure": async () => {
     const box = await open({ sub: "cities/did%3Azu%3Aseasideseasideseasidesea", cities: [...data.CITIES, data.CLOSED] });

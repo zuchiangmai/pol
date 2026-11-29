@@ -1,9 +1,3 @@
-// What the city's officers did in other apps that the city's log (城志) shows:
-// reviews of events signed in 策展 (ev/review, shared kinds/events.ts), and the
-// default installs and takedowns signed in 本城的应用 (app/default,
-// app/takedown; packages/device market.ts). These are public records of the
-// city; who counted when they signed is judged in city.ts against the chain.
-
 import { base32Encode, sha256, utf8 } from "@pol/zu";
 
 /** One review of an event, as signed: approved (`ok`) or rejected. */

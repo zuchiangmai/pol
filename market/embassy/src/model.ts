@@ -1,25 +1,7 @@
-// What 大使馆's two sides share (packages/ui/README.md): the object layer
-// (index.ts, embassy.ts) reads the city from its chain and hands the page
-// this model; the interface plugin (client/) draws it. Types only; neither
-// side imports the other's code.
-//
-// The city is read in the shape V0.2's embassy laid one out (residents, joins
-// waiting, invitations, who holds which office and since when, the open
-// proposals about coordinators, the city's log), built from pol's governance
-// chain (specs/city.md). Its name, description, logo, admission and whether it
-// is on the public list are its card (pol/city), which a coordinator changes
-// with a pol/card the city's host signs into it.
-//
-// 大使馆 leaves two places for other apps (registered with its page, as
-// `children`): embassy.today, a line in the coordinator's overview of what
-// waits, and embassy.apps, where the workshop lists the city's apps. Their
-// owner props are below; an app that fills one imports these types only.
-
 import type { Source } from "@pol/app-kit/source";
 
 declare module "cordis" {
   interface Context {
-    /** 大使馆's model, provided by the door for the app (packages/device views.ts show). */
     "model.embassy": EmbassyModel;
   }
 }
@@ -227,8 +209,7 @@ export interface Embassy {
   readonly switches?: readonly EmbassySwitch[];
 }
 
-/** An invitation just opened: its record and the code the person invited takes to 护照, `<CID>.<secret in hex>`. */
-export interface Opened {
+interface Opened {
   readonly key: string;
   readonly code: string;
 }
@@ -236,7 +217,6 @@ export interface Opened {
 export interface EmbassyModel {
   readonly sources: { readonly embassy: Source<Embassy> };
 
-  // ----- invitations and admission
   /** Opens an invitation for one person: signs the hash of a fresh secret, and keeps the secret on this device to show again. */
   invite(): Promise<Opened>;
   /** The code of an invitation the person opened on this device; undefined when its secret is not kept here. */
@@ -246,7 +226,6 @@ export interface EmbassyModel {
   /** A coordinator admits a waiting join. */
   admit(join: EmbassyRecord): Promise<void>;
 
-  // ----- offices
   /** A coordinator appoints a resident curator or inviter, or dismisses one (rule 4). */
   appoint(who: string, kind: "curator" | "inviter", on: boolean): Promise<void>;
   /** A coordinator's vote about another person's coordinator office (rule 5): opens a proposal, or joins the open one. */
@@ -254,7 +233,6 @@ export interface EmbassyModel {
   /** The person gives up an office they hold (rule 6). */
   resign(kind: "coordinator" | "curator" | "inviter"): Promise<void>;
 
-  // ----- the city's card and its host's services
   /** Changes the city's name or description: a coordinator's pol/card, which the city's host signs into its card. */
   edit(field: "name" | "tagline" | "about", value: string): Promise<void>;
   /** Says how joins are admitted, on the city's card: "open", every join at once; "manual", coordinators admit. */
@@ -274,7 +252,6 @@ export interface EmbassyModel {
   /** A coordinator turns one of the rows the operator offers on or off; the city signs the choice and its host follows it. */
   setService(id: string, on: boolean): Promise<void>;
 
-  // ----- what pol does not have: each throws an error that says it is not supported yet
   /** Declines a join, with a reason. */
   decline(join: EmbassyRecord, why: string): Promise<never>;
   /** Issues a named visa for a person not here yet, until `until`. */
@@ -294,8 +271,7 @@ export interface EmbassyTodayOwner {
   readonly sub: string;
 }
 
-/** What 大使馆's page gives an entry in embassy.apps: the section it is drawn in. */
-export interface EmbassyAppsOwner {
+interface EmbassyAppsOwner {
   readonly sub: "apps";
 }
 

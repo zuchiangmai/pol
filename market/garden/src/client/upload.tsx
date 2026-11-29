@@ -1,8 +1,3 @@
-/* 独立网页工作台（/garden/upload）：
-   - 与写作台共享统一顶栏（StudioBar：‹ 花园 ｜ 写作 · 网页 ｜ 更多 · 发布/分享）。
-   - 支持拖入或选择单个 .html、整个文件夹、或 .zip 压缩包，实时沙箱预览（含桌面/手机视角切换）并发布至 ctx.files + host pol-garden/site/<name>/。
-   - 下方显性承接「用 AI 协作做一个专属网页」卡片（沿用并升格花园内置个人网站设计师提示词与 7 工具一键唤起）。 */
-
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
@@ -41,8 +36,7 @@ function formatBytes(n: number): string {
   return `${(n / 1048576).toFixed(2)} MB`;
 }
 
-/* 沙箱预览：支持刚选中的本地 SiteFile[]，或已保存历史版本的 FileRef 映射 */
-export function StaticPreview({
+function StaticPreview({
   env,
   source,
   title,
@@ -237,7 +231,6 @@ export function Upload({
   ];
 
   const liveSrc = g.handle ? `/.well-known/pol-garden/site/${encodeURIComponent(g.handle)}/` : "";
-  // A closed city (zumind 0184) takes no new webpage: no place to drop one, no 重新上传, no 发布 (a sentence says why).
   const showDrop = !env.closed && !selection && (!saved || reuploading);
 
   return (

@@ -1,9 +1,3 @@
-// Protocol adapters for X (API v2 OAuth 2.0 PKCE + v2 chunked media upload +
-// refresh_token renewal), Instagram (Graph API v21.0 with async container
-// FINISHED polling + 60-day token refresh), Bluesky (ATProto XRPC + session
-// refresh), and Farcaster (Neynar / Hub). Each adapter speaks through
-// `timedFetch` so tests supply a fake `fetch` without touching the network.
-
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import { asArray, asObject, ProviderError, providerJson, SvcFailure, timedFetch } from "@pol/svc-kit";
@@ -79,9 +73,6 @@ export interface AdapterEnv {
   readonly pending: PendingAuthTable;
   readonly now: () => number;
   readonly pollDelayMs?: number;
-  // The application's credentials on each platform (zumind 0179). Read where a call uses them, never kept by an
-  // adapter: the host's env answers them with getters over the city's keys (app-keys.ts), so a change takes effect at
-  // once.
   readonly xClientId?: string | undefined;
   readonly xClientSecret?: string | undefined;
   readonly insAppId?: string | undefined;
@@ -114,7 +105,6 @@ export interface SocialAdapter {
   ): Promise<PublishedOut>;
 }
 
-/** Sends each post in order, each adding what it sent to `out`; a failure after some went out is a PartialPublish. */
 async function inOrder(
   posts: readonly SocialPostIn[],
   out: readonly PublishedOut[],
@@ -178,8 +168,6 @@ function callbackUri(origin: string, platform: SocialPlatform, override?: string
   if (override && /^https?:\/\//.test(override)) return override;
   return `${cleanUrl(origin)}/.well-known/pol-social/callback/${platform}`;
 }
-
-// ------------------------------------------------------------------ Bluesky (ATProto)
 
 export function bskyAdapter(env: AdapterEnv): SocialAdapter {
   const P = "Bluesky";
@@ -257,9 +245,7 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
         const prof = asObject(await xrpc(pds, "GET", "app.bsky.actor.getProfile", { actor: did }, token));
         if (str(prof?.displayName)) name = str(prof?.displayName);
         if (str(prof?.avatar)) avatar = str(prof?.avatar);
-      } catch {
-        // Profile enrichment is optional when session succeeded.
-      }
+      } catch {}
       const account: SocialAccount = { id: did, handle, name, ...(avatar ? { avatar } : {}) };
       return {
         token,
@@ -414,8 +400,6 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
   };
 }
 
-// ------------------------------------------------------------------ Farcaster
-
 export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
   const P = "Farcaster";
   const neynarBase = cleanUrl(env.farcasterHub);
@@ -481,9 +465,7 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
           if (str(u?.username)) resolvedHandle = str(u?.username);
           if (str(u?.display_name)) name = str(u?.display_name);
           if (str(u?.pfp_url)) avatar = str(u?.pfp_url);
-        } catch {
-          // Keep user-supplied handle/FID when lookup endpoint is unavailable.
-        }
+        } catch {}
       }
       return {
         token,
@@ -569,8 +551,6 @@ export function farcasterAdapter(env: AdapterEnv): SocialAdapter {
     },
   };
 }
-
-// ------------------------------------------------------------------ X (Twitter API v2)
 
 export function xAdapter(env: AdapterEnv): SocialAdapter {
   const P = "X";
@@ -859,8 +839,6 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
   };
 }
 
-// ------------------------------------------------------------------ Instagram (Graph API v21.0)
-
 export function insAdapter(env: AdapterEnv): SocialAdapter {
   const P = "Instagram";
   const graph = "https://graph.instagram.com/v21.0";
@@ -914,7 +892,6 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
     }
   };
 
-  /** Polls an Instagram media container until `status_code` reaches `FINISHED`. */
   const waitContainerReady = async (containerId: string, token: string): Promise<void> => {
     for (let attempt = 0; attempt < 12; attempt++) {
       const info = asObject(
@@ -1079,9 +1056,7 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       try {
         const info = asObject(await callGraph("GET", `/${encodeURIComponent(pubId)}`, { fields: "permalink", access_token: active.token }));
         if (str(info?.permalink)) permalink = str(info?.permalink);
-      } catch {
-        // Permalink lookup is optional.
-      }
+      } catch {}
       return [{ id: pubId, url: permalink }];
     },
     async remove() {

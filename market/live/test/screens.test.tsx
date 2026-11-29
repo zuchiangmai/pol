@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 现场's page, its two boxes on an event's page (events.says, events.live) and
-// its line in 策展 (curate.review) draw each screen as kept in screens/, under
-// the made-up data in screens/data.ts given as sources, in the form html.ts
-// says: a change to how a screen looks shows here, and its kept HTML is
-// changed with it, on purpose. The 收入档案馆 sheet is the parts library's
-// Sheet (its frame, its title, its close button): of it, the words and the
-// controls are held to what is kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,7 +30,6 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
 };
 
-/** `C` at `sub` over `shape`, and what is done to it then; its HTML, and the sheet over it when one is open. */
 async function draw(C: FunctionComponent<Record<string, unknown>>, sub: string, shape: data.Shape = {}, then?: (box: HTMLElement) => void) {
   const box = document.createElement("div");
   document.body.append(box);

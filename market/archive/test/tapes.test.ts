@@ -1,7 +1,3 @@
-// The recordings drawn at one reading are kept for the next (fold.ts TapeMemo): a take whose record and files are
-// the same is handed out as the object drawn before, so the archive's `kept` does not compare its sentences again;
-// one whose transcript has come since is drawn anew.
-
 import type { Take, TranscriptFile } from "@pol/app-kit";
 import { expect, test } from "vitest";
 import { type TapeMemo, tapesOf } from "../src/fold.ts";
@@ -33,6 +29,5 @@ test("a take that has not changed is the recording drawn before; a transcript th
 
   const edited = tapesOf({ ...read, takes: [take("c2")] }, here, memo).get("did:zu:ada~t1");
   expect(edited).not.toBe(withText);
-  // Without a memo every reading draws its own.
   expect(tapesOf(read, here).get("did:zu:ada~t1")).not.toBe(tapesOf(read, here).get("did:zu:ada~t1"));
 });

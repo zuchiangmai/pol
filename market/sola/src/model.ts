@@ -1,24 +1,7 @@
-// What Social Layer's two sides share (packages/ui/README.md): the object
-// layer (index.ts, layer.ts, board.ts) reads the city's calendar and the
-// app's records on this device and hands the page this model; the interface
-// plugin (client/) draws its parts in the places 活动, 策展 and 大使馆 leave
-// for it, and its own page. Types only, and the few words and lists both
-// sides hold; neither side imports the other's code.
-//
-// Two kinds of doing are here: writing the app's own records, and talking to
-// Social Layer with the city's login through the city's sola service
-// (packages/host/SERVICES.md). The service is optional: where the city does
-// not run it, `served` is false and those actions reject with
-// SERVICE_MISSING. The host signs nothing for it: what was sent, and where it
-// stands, is a sola/sent signed by the curator or coordinator whose device
-// sent it (layer.ts). Reading Social Layer's public interface (its groups and
-// events) is the interface plugin's, as V0.2 read it from the page.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** Social Layer's model, provided by the door for the app (packages/device views.ts show). */
     "model.sola": SolaModel;
   }
 }
@@ -52,8 +35,7 @@ export const KINDS = [
   "wellness",
 ] as const;
 
-/** Which of the city's approved events go out: all, those picked one by one, none. */
-export type SolaPolicy = "auto" | "pick" | "off";
+type SolaPolicy = "auto" | "pick" | "off";
 
 /** The city: its DID, and its name where it is known. */
 export interface SolaCity {
@@ -160,7 +142,7 @@ export interface SolaEvent {
   readonly pending: boolean;
 }
 
-export type SolaSendState = "sent" | "queued" | "pending" | "unlisted" | "cancelled" | "failed";
+type SolaSendState = "sent" | "queued" | "pending" | "unlisted" | "cancelled" | "failed";
 
 /** Where one event stands on Social Layer, as the last send said (sola/sent). */
 export interface SolaSent {
@@ -176,9 +158,7 @@ export interface SolaSent {
   readonly id?: string;
 }
 
-/** How the city's automatic intake last ran. */
-export interface SolaAutoStatus {
-  /** Who takes the events in: the city's DID, as the grant's `key` names it. */
+interface SolaAutoStatus {
   readonly key: string;
   readonly at?: number;
   readonly ok?: boolean;
@@ -271,8 +251,7 @@ export interface SolaDrift {
   readonly restore?: boolean;
 }
 
-export interface SolaAutoSettings {
-  /** YYYY-MM-DD. */
+interface SolaAutoSettings {
   readonly since: string;
   readonly tags: readonly string[];
   readonly weekly: boolean;
@@ -352,13 +331,11 @@ export interface SolaModel {
     readonly board: Source<SolaBoard>;
   };
 
-  // The app's own page.
   /** Sets the group and whether sending is on; rejects with NOT_IN_OFFICE for someone out of office. */
   save(group: string, on: boolean): Promise<void>;
   /** Says whether the event `id` is sent; rejects with NOT_IN_OFFICE for someone out of office. */
   choose(id: string, send: boolean): Promise<void>;
 
-  // The app's records.
   setRule(c: SolaCity, patch: Partial<Pick<SolaRule, "policy" | "kind" | "venues" | "names">>): Promise<void>;
   /** Says whether this event is sent: as its host, or for the city as a reviewer; `extra` sets the venue and kind. */
   pick(e: SolaEvent, on: boolean, extra?: { readonly venue?: string; readonly kind?: string }): Promise<boolean>;
@@ -383,7 +360,6 @@ export interface SolaModel {
   linkAccount(c: SolaCity, a: SolaAccountRow, who: string): Promise<void>;
   unlinkAccount(c: SolaCity, a: SolaAccountRow): Promise<void>;
 
-  // The city's Social Layer service (svc.sola): reject with SERVICE_MISSING where the city does not run it.
   /** sola/code (a coordinator): Social Layer mails a code to `email`. */
   requestCode(c: SolaCity, email: string): Promise<void>;
   /** sola/login (a coordinator): the host trades the code for a login it keeps; answers the account. */

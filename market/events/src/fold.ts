@@ -1,14 +1,3 @@
-// The events fold: from the city's ev/* records to what V0.2's views read
-// (sibian-os src/lib/ev.js, events()), in its output shape. Pure: the same
-// records and offices give the same map. Offices are judged here, where the
-// records are read: an edit, a decision or a check-in counts only from
-// someone on the event's host list when they signed it; a review only from a
-// curator or coordinator now.
-//
-// What V0.2 kept as a log, pol keeps as the newest record at each path: a
-// sign-up taken back is a removed ev/join, so a person's history here is what
-// their records say now (V0.2's leave, drop and rejoin are not told apart).
-
 import {
   binnedOf,
   bodyOf,
@@ -114,7 +103,6 @@ const cleanAgenda = (list: readonly EvAgendaPart[] | undefined): EvAgendaPart[] 
     }))
     .sort((a, b) => a.at - b.at);
 
-/** Where an event taken in came from, in V0.2's shape; null for the city's own. */
 const sourceOf = (body: EventBody): EvSource | null =>
   body.src
     ? {
@@ -159,12 +147,8 @@ export function fold(city: CityView, r: Records): Folded {
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
-    // What the city keeps from V0.2 (kinds/v02.ts) stands as V0.2 left it: shown when V0.2 listed it, nobody's to
-    // edit or review, though curators/coordinators may still take it off with ev/trash and put it back.
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    // (One V0.2 took in from elsewhere that the city has since taken in itself is not among the events given: the
-    // archive's reader gives the city's own record in its place, kinds/v02.ts.)
     const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
     turnsOf.set(id, turns);
     records.set(id, event);
@@ -175,10 +159,8 @@ export function fold(city: CityView, r: Records): Folded {
       gone.add(id);
       continue;
     }
-    // The id the event had in V0.2, which the upgrade wrote into the record (packages/upgrade: v02.id).
     const from = (event.body as { v02?: { id?: unknown } }).v02?.id;
     const was = typeof from === "string" && /^[0-9a-f]{64}$/.test(from) ? from : undefined;
-    // What led here before this record took its place: the event as the city kept it, its V0.2 id.
     const also = (r.was?.(id) ?? []).filter((x) => x !== was);
     const edited = edits.find((x) => x.at === bodyAt && x.by !== event.by);
     const hostList = turns.at(-1)?.hosts ?? [event.by];
@@ -187,7 +169,6 @@ export function fold(city: CityView, r: Records): Folded {
     const scope = body.scope ?? "public";
     const state: EvState = body.state === "cancelled" || body.cancelled === true ? "cancelled" : (body.state ?? "");
 
-    // Review: an event only for those with the link needs none; one signed by a reviewer is on at once.
     let review: EvReview = "";
     let why = "";
     let reviewRec = "";
@@ -214,7 +195,6 @@ export function fold(city: CityView, r: Records): Folded {
       everListed = needsNone || said.some((x) => x.body.ok);
     }
 
-    // The list: each person's sign-up, a host putting them on it, a host's word on them, in time order.
     const approveAt = (t: number): boolean => body.approve === true && t >= (body.approveSince ?? 0);
     const acts: Act[] = [];
     for (const j of joinsBy.get(id) ?? NONE) {
@@ -264,7 +244,6 @@ export function fold(city: CityView, r: Records): Folded {
       if (x.kind === "join") {
         if (p.state === "going" || p.state === "pending") continue;
         const next = p.lastOk === true ? "going" : p.lastOk === false || approveAt(x.at) ? "pending" : "going";
-        // A full event takes no more sign-ups of its own accord.
         if (next === "going" && body.cap !== undefined && going >= body.cap) continue;
         p.told.push({ k: p.joinAt === null ? "join" : "rejoin", at: x.at, by: x.by });
         p.state = next;
@@ -412,7 +391,6 @@ export function fold(city: CityView, r: Records): Folded {
       state,
       stateAt: state === "" ? 0 : bodyAt,
       stateFrom: body.stateFrom ?? "",
-      // A new version of the event each time a host changes it: minutes since 1970 grow with every change (.ics SEQUENCE).
       sequence: Math.floor(bodyAt / 60_000),
       updated: bodyAt,
       agenda: cleanAgenda(body.agenda),

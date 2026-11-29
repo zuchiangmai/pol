@@ -1,21 +1,10 @@
-// First-city anchor (`homeCity`) and kept-cities (`places`) roaming sync via the
-// person's self-sealed `me/box` ("places" slot).
-//
-// Pure local-first: no default cloud `#pod` hosting service is required. When a
-// person creates an identity in their first city C1, `anchor = C1` and their list
-// of joined/kept cities are sealed into `me/box` ("places") and relayed through C1.
-// Signing in on any second device pulls `{ by: did }` from `anchor`, restoring all
-// joined cities and the anchor immediately.
-
 import type { CityStanding, KeptCity } from "@pol/contract/places";
 import {
-  laterPlaceChoice,
   mergePodPlaceChoices,
   POD_ANCHOR_PREFIX,
   type PodPlaceChoice,
   type PodPlacesState,
   type PodWebStorage,
-  readPodAnchor,
   writePodAnchor,
 } from "@pol/contract/pod";
 import { isDid, isValueMap, type Value, type ValueMap } from "@pol/zu";
@@ -93,7 +82,6 @@ export function parsePlacesVersion(version: ValueMap): PodPlacesState {
 export function foldPlacesVersions(versions: readonly ValueMap[]): PodPlacesState {
   let cities: Record<string, PodPlaceChoice> = {};
   let anchor: string | undefined;
-  // Walk oldest-to-newest so newer explicit anchor updates win while missing anchors preserve the established one.
   for (let i = versions.length - 1; i >= 0; i--) {
     const v = versions[i];
     if (!v) continue;
@@ -164,5 +152,3 @@ export function keptCityFromChoice(did: string, choice: PodPlaceChoice): KeptCit
     ...(choice.about === undefined ? {} : { about: choice.about }),
   };
 }
-
-export { laterPlaceChoice, mergePodPlaceChoices, readPodAnchor, writePodAnchor };

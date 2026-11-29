@@ -1,9 +1,3 @@
-// What an app draws is data, and is checked before anything draws it
-// (view.ts `checkView`): only listed tags and properties, links to http(s)
-// only, CSS variables as numbers. What the check gives is what @pol/ui's
-// TreeView draws; its tests (packages/ui test/tree) hold what each element
-// comes to on the page, and what a click, a key or typing does there.
-
 import { checkView, RenderError, type View, v } from "@pol/contract/view";
 import { expect, test } from "vitest";
 

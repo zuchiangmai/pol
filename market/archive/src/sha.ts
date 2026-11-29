@@ -1,7 +1,3 @@
-// SHA-256 of a text, as 64 hex characters (FIPS 180-4). The compartment has
-// no crypto: the archive's ids (a channel's, a block's) are this hash of a
-// record's ref, the 64-hex ids V0.2's view and its addresses are written for.
-
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
   0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
@@ -13,7 +9,6 @@ const K = new Uint32Array([
 
 const rotr = (x: number, n: number): number => (x >>> n) | (x << (32 - n));
 
-/** The text's UTF-8 bytes. */
 function utf8(text: string): number[] {
   const out: number[] = [];
   for (const ch of text) {
@@ -31,7 +26,6 @@ export function sha256(text: string): string {
   const bits = bytes.length * 8;
   bytes.push(0x80);
   while (bytes.length % 64 !== 56) bytes.push(0);
-  // The length in bits, big-endian, in 64 bits (texts here are far below 2^32 bits).
   bytes.push(0, 0, 0, 0, (bits >>> 24) & 255, (bits >>> 16) & 255, (bits >>> 8) & 255, bits & 255);
   const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
   const w = new Uint32Array(64);

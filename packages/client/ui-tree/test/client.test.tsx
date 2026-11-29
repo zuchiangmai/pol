@@ -1,12 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The ui-tree row (client/index.ts) on dsh's registry: an installed app with
-// no page of its own in `main` is drawn from the data tree it put into the
-// door's app.page, under the shell's bar with the app's name, at the app's
-// address; it is given where in itself it is and moves within itself. An app
-// that did not come up, one whose interface waits for a newer package, an app
-// with no page and an address no app is at say so. The row's page and its
-// address go with it.
 
 import type { AppStatus, AppsService } from "@pol/apps";
 import { v } from "@pol/contract/view";
@@ -32,7 +24,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** An installed app, published by someone else unless the test says otherwise. */
 function app(over: Partial<AppStatus> = {}): AppStatus {
   return {
     id: "aaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -55,7 +46,6 @@ function app(over: Partial<AppStatus> = {}): AppStatus {
   };
 }
 
-/** The roster as the layout and this page read it: the apps installed, which a test may change. */
 function roster(apps: AppStatus[]) {
   return {
     name: "test.apps",
@@ -73,7 +63,6 @@ async function up(apps: AppStatus[]) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
-  // The standard kit the shell's bar and the city's line read (useLink, useMe…).
   await root.plugin(UiService);
   const row = root.plugin(client);
   await row;
@@ -84,7 +73,6 @@ test("an app's data tree is its page, under the bar with its name, given where i
   const notes = app();
   const { frame, layout } = await up([notes]);
   const moves: string[] = [];
-  // The app, as its row is named: what it puts into app.page is drawn on its page.
   await root.plugin({
     name: "notes",
     inject: ["views"],
@@ -110,11 +98,9 @@ test("an app's data tree is its page, under the bar with its name, given where i
   ]);
   const { box } = frame;
   await vi.waitFor(() => expect(box.querySelector(".kit .notes-tree")?.textContent).toContain("在 a"));
-  // The shell's bar above: its way back, and the app's mark named after the app.
   expect(box.querySelector(".v2bar")).not.toBeNull();
   expect(box.querySelector('.v2bar [title="笔记"]')).not.toBeNull();
   (box.querySelector(".kit .next") as HTMLElement).click();
-  // Within itself, from its base (an app published by someone else is at its ID: ctx.layout appBase).
   expect(location.pathname).toBe(`${layout.appBase(notes)}/b%20c`);
   await vi.waitFor(() => expect(box.querySelector(".kit .notes-tree")?.textContent).toContain("在 b c"));
   expect(moves).toContain("b c");
@@ -128,29 +114,24 @@ test("an app that did not come up, one whose interface waits for its newer packa
     await vi.waitFor(() => expect(box.querySelector(".kit")).not.toBeNull());
     return box.querySelector(".kit")?.textContent ?? "";
   };
-  // No page of its own and nothing in app.page.
   layout.go("/notes");
   await vi.waitFor(async () => expect(await said()).toBe("这个应用没有页面。"));
 
-  // Its interface came with pol and waits for the model of a newer package: silent skeleton meanwhile.
   apps[0] = app({ client: true });
   root.emit("apps/changed");
   await vi.waitFor(() => expect(box.querySelector(".ui-skel")).not.toBeNull());
 
-  // The newer version asks for more: it waits for the person, with the way to its card in the workshop.
   apps[0] = app({ client: true, waiting: { version: "0.2.0", listing: "", grants: {}, services: [] } });
   root.emit("apps/changed");
   await vi.waitFor(async () => expect(await said()).toContain("0.2.0 多要了授权，等你同意"));
   (box.querySelector(".kit button.btn.primary") as HTMLElement).click();
   expect(location.pathname).toBe("/workshop/app/aaaaaaaaaaaaaaaaaaaaaaaaaa");
 
-  // It did not come up.
   apps[0] = app({ error: "坏了" });
   root.emit("apps/changed");
   layout.go("/notes");
   await vi.waitFor(async () => expect(await said()).toBe("无法打开：坏了"));
 
-  // An address of the row's that is no app's (an app's ID that is not here leads to its card in the workshop instead).
   layout.go("/app/x");
   expect(layout.panelInfo.getSnapshot().activePanelId).toBe(APP_PAGE);
   await vi.waitFor(async () => expect(await said()).toBe("没有装这个应用。"));

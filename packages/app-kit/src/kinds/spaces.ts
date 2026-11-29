@@ -1,14 +1,3 @@
-// Shared record schemas and order-invariant fold for a city's spaces (`@pol/app-kit/kinds`):
-//
-//   space/item    by a coordinator or curator, to the city; key: the space's key
-//   space/hold    by who asks for a slot, to the city; key: the hold's own key
-//   space/review  by a coordinator or curator, to the city; key: the hold's id
-//
-// Any app that coordinates physical rooms or public areas (空间, 活动, 录制, future
-// podcast/studio apps) reads these definitions without importing another app's code.
-// Authority is checked where records are read: `space/item` and `space/review` count
-// only from someone holding `coordinator` or `curator` in the city now.
-
 import type { CityView } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
 import { type Item, record } from "../record.ts";
@@ -153,7 +142,6 @@ export function foldSpaces(
 ): FoldedSpaces {
   const officers = new Set([...city.holders.coordinator, ...city.holders.curator]);
 
-  // 1. Fold space/item per key across current coordinators and curators; newest (at, cid) wins.
   const latestItem = new Map<string, Item<SpaceItemBody>>();
   const firstAt = new Map<string, number>();
   for (const item of input.items) {
@@ -187,7 +175,6 @@ export function foldSpaces(
     });
   }
 
-  // Lift usual places (`ev/places`, including V0.2 city readings) not yet overridden or hidden by `space/item`.
   let keptOfficerPlaces: Item<SpacePlacesBody> | undefined;
   let keptArchivedPlaces: Item<SpacePlacesBody> | undefined;
   for (const p of input.places ?? []) {
@@ -242,7 +229,6 @@ export function foldSpaces(
     if (k !== "" && !spaceByName.has(k)) spaceByName.set(k, sp);
   }
 
-  // 2. Fold space/review per hold id across current coordinators and curators.
   const latestReview = new Map<string, Item<SpaceReviewBody>>();
   for (const rev of input.reviews) {
     if (!officers.has(rev.by)) continue;
@@ -250,7 +236,6 @@ export function foldSpaces(
     if (!had || newer(rev, had)) latestReview.set(rev.key, rev);
   }
 
-  // 3. Collect candidate holds from space/hold and space-linked events.
   interface Candidate {
     readonly id: string;
     readonly key: string;
@@ -263,7 +248,7 @@ export function foldSpaces(
     readonly by: string;
     readonly at: number;
     readonly baseStanding: HoldStanding;
-    readonly priority: number; // 0: explicit review ok, 1: officer/curated ok, 2: resident direct
+    readonly priority: number;
     readonly why: string;
     readonly reviewBy: string;
     readonly reviewAt: number;
@@ -378,8 +363,6 @@ export function foldSpaces(
     });
   }
 
-  // 4. Deterministic conflict resolution among "ok" holds per space:
-  // higher authority priority first, then earliest (at, cid, id) wins.
   const okCandidates = candidates
     .filter((c) => c.baseStanding === "ok")
     .sort((a, b) => {

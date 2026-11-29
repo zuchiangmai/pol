@@ -1,6 +1,3 @@
-/* 本地文字向量（multilingual-e5-small，int8）：把化验单上印的名称（中文或英文）和指标目录的名字都变成 384 维向量，按相似度找候选。
-   只用来给用户排候选，不自动入库；模型出错或没下载，整个匹配这一步跳过，识别和手动选择照常。
-   e5 要求查询和被查文本分别加 "query: " / "passage: " 前缀。onnxruntime 由调用方给（worker 里才加载），分词器是 @huggingface/tokenizers。 */
 import { Tokenizer } from "@huggingface/tokenizers";
 import type { OrtLike } from "./engine.ts";
 
@@ -14,7 +11,7 @@ export interface Embedder {
   close(): Promise<void>;
 }
 
-export interface EmbedModel {
+interface EmbedModel {
   model: Uint8Array;
   tokenizer: Record<string, unknown>;
   tokenizerConfig: Record<string, unknown>;
@@ -50,7 +47,6 @@ export async function createEmbedder(ort: OrtLike, m: EmbedModel): Promise<Embed
         if (!h) throw new Error("embed output");
         const data = h.data as Float32Array;
         for (let r = 0; r < n; r++) {
-          /* 平均池化（只算有字的位置），再归一化 */
           const v = new Float32Array(EMBED_DIM);
           const count = (ids[r] as number[]).length;
           for (let c = 0; c < count; c++)

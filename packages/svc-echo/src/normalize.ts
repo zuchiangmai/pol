@@ -1,7 +1,3 @@
-// URL canonicalization, platform ID extraction, embedded timestamp decoding,
-// domain spam blocklist, 64-bit SimHash near-duplicate clustering, and verbatim
-// evidence verification for `@pol/svc-echo`. Pure functions with zero network I/O.
-
 import { createHash } from "node:crypto";
 import { checkUrl } from "@pol/svc-kit";
 
@@ -120,7 +116,6 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
   const cleanHost = u.hostname.toLowerCase().replace(/^www\./, "");
   const path = u.pathname;
 
-  // X / Twitter
   if (cleanHost === "x.com") {
     const m = /^\/(?:i\/web|[^/]+)\/status\/(\d{5,25})/i.exec(path);
     if (m?.[1]) {
@@ -137,7 +132,6 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
     return { url: u.href, pf: "x", key: urlDigestKey("x", u.href) };
   }
 
-  // Bluesky
   if (cleanHost === "bsky.app") {
     const m = /^\/profile\/([^/]+)\/post\/([A-Za-z0-9]+)/.exec(path);
     if (m?.[1] && m[2]) {
@@ -147,14 +141,12 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
     return { url: u.href, pf: "bsky", key: urlDigestKey("bsky", u.href) };
   }
 
-  // Farcaster (Warpcast / Farcaster clients)
   if (cleanHost === "warpcast.com" || cleanHost === "farcaster.xyz") {
     const m = /^\/([^/]+)\/(0x[0-9a-fA-F]{6,64})/.exec(path);
     if (m?.[2]) return { url: u.href, pf: "farcaster", key: `farcaster:${m[2].toLowerCase()}`, id: m[2].toLowerCase() };
     return { url: u.href, pf: "farcaster", key: urlDigestKey("farcaster", u.href) };
   }
 
-  // YouTube
   if (cleanHost === "youtube.com" || cleanHost === "m.youtube.com" || cleanHost === "youtu.be") {
     const id =
       cleanHost === "youtu.be"
@@ -166,7 +158,6 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
     return { url: u.href, pf: "youtube", key: urlDigestKey("youtube", u.href) };
   }
 
-  // GitHub
   if (cleanHost === "github.com") {
     const m = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\/(issues|pull|discussions)\/(\d+))?/.exec(path);
     if (m?.[1] && m[2]) {
@@ -177,7 +168,6 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
     return { url: u.href, pf: "github", key: urlDigestKey("github", u.href) };
   }
 
-  // Hacker News
   if (cleanHost === "news.ycombinator.com") {
     const id = u.searchParams.get("id");
     if (id && /^\d+$/.test(id)) {
@@ -186,14 +176,12 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
     return { url: u.href, pf: "hn", key: urlDigestKey("hn", u.href) };
   }
 
-  // Reddit
   if (cleanHost === "reddit.com" || cleanHost === "old.reddit.com") {
     const m = /\/comments\/([a-z0-9]{4,12})/i.exec(path);
     if (m?.[1]) return { url: u.href, pf: "reddit", key: `reddit:${m[1].toLowerCase()}`, id: m[1].toLowerCase() };
     return { url: u.href, pf: "reddit", key: urlDigestKey("reddit", u.href) };
   }
 
-  // Xiaohongshu
   if (cleanHost === "xiaohongshu.com" || cleanHost === "xhslink.com") {
     const m = /\/(?:explore|discovery\/item)\/([0-9a-fA-F]{16,32})/.exec(path);
     if (m?.[1]) {
@@ -210,47 +198,40 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
     return { url: u.href, pf: "xhs", key: urlDigestKey("xhs", u.href) };
   }
 
-  // WeChat Official Account
   if (cleanHost === "mp.weixin.qq.com") {
     return { url: u.href, pf: "wx", key: urlDigestKey("wx", u.href), id: u.href };
   }
 
-  // Weibo
   if (cleanHost === "weibo.com" || cleanHost === "m.weibo.cn") {
     const m = /^\/(?:\d+|detail|status)\/([A-Za-z0-9]{6,24})/.exec(path);
     if (m?.[1]) return { url: u.href, pf: "weibo", key: `weibo:${m[1]}`, id: m[1] };
     return { url: u.href, pf: "weibo", key: urlDigestKey("weibo", u.href) };
   }
 
-  // Bilibili
   if (cleanHost === "bilibili.com" || cleanHost === "m.bilibili.com" || cleanHost === "b23.tv") {
     const m = /\/video\/(BV[A-Za-z0-9]{8,16}|av\d+)/i.exec(path);
     if (m?.[1]) return { url: `https://www.bilibili.com/video/${m[1]}`, pf: "bili", key: `bili:${m[1]}`, id: m[1] };
     return { url: u.href, pf: "bili", key: urlDigestKey("bili", u.href) };
   }
 
-  // Douyin
   if (cleanHost === "douyin.com" || cleanHost === "v.douyin.com") {
     const m = /\/video\/(\d{10,25})/.exec(path);
     if (m?.[1]) return { url: `https://www.douyin.com/video/${m[1]}`, pf: "douyin", key: `douyin:${m[1]}`, id: m[1] };
     return { url: u.href, pf: "douyin", key: urlDigestKey("douyin", u.href) };
   }
 
-  // Zhihu
   if (cleanHost === "zhihu.com" || cleanHost === "zhuanlan.zhihu.com") {
     const p = /^\/p\/(\d+)/.exec(path)?.[1] ?? /\/answer\/(\d+)/.exec(path)?.[1];
     if (p) return { url: u.href, pf: "zhihu", key: `zhihu:${p}`, id: p };
     return { url: u.href, pf: "zhihu", key: urlDigestKey("zhihu", u.href) };
   }
 
-  // Instagram
   if (cleanHost === "instagram.com") {
     const m = /^\/(?:p|reel)\/([A-Za-z0-9_-]{5,24})/.exec(path);
     if (m?.[1]) return { url: u.href, pf: "ins", key: `ins:${m[1]}`, id: m[1] };
     return { url: u.href, pf: "ins", key: urlDigestKey("ins", u.href) };
   }
 
-  // Mastodon-like `/@user/123456`
   const masto = /^\/@[^/]+\/(\d{10,25})$/.exec(path);
   if (masto?.[1]) {
     return { url: u.href, pf: "mastodon", key: `mastodon:${cleanHost}_${masto[1]}`, id: masto[1] };
@@ -282,8 +263,6 @@ export function parseMetricCount(raw: unknown): { readonly count: number; readon
   if (/^\d+$/.test(core)) return { count: Number.parseInt(core, 10), floor };
   return undefined;
 }
-
-// ------------------------------------------------------------------ 64-bit SimHash deduplication
 
 function shinglesOf(text: string): string[] {
   const cleaned = text.toLowerCase().replace(/\s+/g, " ").trim();
@@ -344,8 +323,6 @@ export function deduplicateCandidates(items: readonly NormalizedCandidate[]): No
   }
   return out;
 }
-
-// ------------------------------------------------------------------ Evidence & Quote verification
 
 export interface EventContextForJudge {
   readonly title: string;
@@ -411,7 +388,6 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
 
   const isOwnAccount = authorLower !== "" && ev.accounts.some((acc) => acc.toLowerCase().replace(/^@/, "") === authorLower);
 
-  // 1. Exact seed URL match in URL or post body
   for (const link of ev.links) {
     const clean = link.trim().toLowerCase();
     if (clean && (item.url.toLowerCase().includes(clean) || lower.includes(clean))) {
@@ -425,13 +401,11 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
     }
   }
 
-  // 2. Host/speaker official account posting within [-3d, +14d]
   if (isOwnAccount && item.at !== undefined && item.at >= ev.start - 3 * DAY && item.at <= (ev.end ?? ev.start) + 14 * DAY) {
     const quote = full.slice(0, 160);
     return { ...item, role: "own", ai: "y", ...(quote ? { quote } : {}) };
   }
 
-  // 3. Term / title match + secondary anchor (place, speaker, month/date, or multi-token query)
   const anchors = [ev.title, ...ev.terms].map((t) => t.trim()).filter((t) => t.length >= 2);
   const matchedAnchor = anchors.find((a) => matchesAllTokens(lower, a));
   if (!matchedAnchor) {
@@ -459,7 +433,6 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
     };
   }
 
-  // Web pages with only a short generic title hit and outside the tight event window are noise; social posts go to "u".
   if (item.pf === "web" && [...matchedAnchor].length < 5 && !tightWindowHit) {
     return { ...item, ai: "n" };
   }

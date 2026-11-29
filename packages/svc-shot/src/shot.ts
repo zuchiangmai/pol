@@ -1,22 +1,3 @@
-// shot: a picture of the page at a link, for the link's card when the page
-// offers no picture of its own (V0.2's link screenshots, shot.py). The host
-// opens the page in a headless browser (shot-chrome.ts) whose only way to the
-// network is a gate that passes on requests to the public internet alone
-// (shot-gate.ts), and keeps the picture as a blob named by its CID (svc.md:
-// "A call carries no file"). A page takes seconds to load, longer than a
-// device waits for one request, so `start` begins the work and `get` asks how
-// far it has come, as stt does.
-//
-// The picture is a blob no record refers to yet: the host serves it by its
-// CID (rasl) at once, and a record that refers to it keeps it as any blob is
-// kept (blob.md); one that no record refers to `keepMs` after it was taken is
-// discarded. A marker per picture in <data>/shot/ says when it was taken, so
-// this holds across restarts. The same URL with the same size is answered
-// from the last picture for `cacheMs`, which takes no allowance.
-//
-//   shot/start  { url, width?, height?, full? } → { job }
-//   shot/get    { job } → { done, err?, failed?, ref?, mime?, size?, width?, height?, url?, at? }
-
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
@@ -198,7 +179,6 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
     return id;
   };
 
-  /** One shot, start to picture, with the gate open around it; the failure in a word and a sentence. */
   const shoot = async (url: string, width: number, height: number, full: boolean): Promise<Shot> => {
     const gate = await openGate({ maxBytes: config.netBytes, ...opts.net });
     const signal = AbortSignal.timeout(config.timeoutMs);
@@ -270,7 +250,6 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
           return { job: newJob({ asker, done: true, shot: hit, at: now() }) };
         }
 
-        // Asked here for a clear answer; the gate asks again for every request the page makes.
         try {
           await checkedAddress(target.hostname, Number(target.port || (target.protocol === "https:" ? 443 : 80)), opts.net?.resolve);
         } catch (err) {
@@ -337,7 +316,6 @@ export function checkBrowser(path: string): string {
   return path;
 }
 
-/** How long the browser has to print about:blank when the row starts. */
 const TRY_MS = 20_000;
 
 /**

@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// The interface plugin: registers in `main` once the app offers its model,
-// draws the home and an episode's editor, says refusals in the person's
-// language, and goes away cleanly when the app is unloaded.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";

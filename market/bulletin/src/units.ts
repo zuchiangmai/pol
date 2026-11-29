@@ -1,6 +1,3 @@
-// Pure projection unit for 布告栏 (bulletin): folds notice/post, ev/*, city/role,
-// sola/auto, and city V0.2 readings into an order-invariant slice of records.
-
 import {
   type CityView,
   calendarOf,
@@ -20,7 +17,7 @@ import {
 } from "@pol/app-kit";
 import type { NoticeBody } from "./board.ts";
 
-export interface BulletinSlice {
+interface BulletinSlice {
   readonly notices: readonly Item<NoticeBody>[];
   readonly events: (city: CityView) => readonly Happening[];
   readonly admittedAt: ReadonlyMap<string, number>;

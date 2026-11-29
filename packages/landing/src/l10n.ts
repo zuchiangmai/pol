@@ -1,6 +1,3 @@
-// Standalone pre-boot localization for @pol/landing.
-// Zero runtime dependency on @pol/locale so the landing chunk stays small and runs before main.ts.
-
 import { KEYS, LEGACY_KEYS, migrateOnce, readWithLegacy, type StorageLike } from "./storage.ts";
 
 /** Event dispatched when cached locale dictionaries update. */
@@ -74,10 +71,8 @@ function parseJson(text: string | null): unknown {
   }
 }
 
-/** The language when the browser names none, as @pol/locale's DEFAULT_LANG. */
 const DEFAULT_LANG = "en";
 
-/** The browser's languages (`navLanguages` in its place), for a person who never picked one or chose to follow them; else English. */
 function browserLanguages(navLanguages?: readonly string[]): string[] {
   if (navLanguages && navLanguages.length > 0) return [...navLanguages];
   const nav = globalThis.navigator;
@@ -99,7 +94,6 @@ export function readPreferredLanguages(storage: StorageLike | undefined, navLang
   return browserLanguages(navLanguages);
 }
 
-/** The dictionary for the person's languages; past the languages it has, English, as @pol/locale's chain ends. */
 function pickBootDict(bootDicts: BootDicts, languages: readonly string[]): Record<string, DictEntry> {
   for (const tag of languages) {
     const low = tag.toLowerCase();
@@ -134,7 +128,6 @@ export interface LandingLocaleOptions {
 
 const APP_TITLE_CTX = "这个应用的名字：网页标题、加到手机主屏时的名字；别的语言用 Polis";
 
-/** Each sentence the landing says, its context, and its words in @pol/locale's English pack (test/landing.test.ts). */
 const ENGLISH: readonly (readonly [src: string, ctx: string, text: string])[] = [
   ["城", APP_TITLE_CTX, "Polis"],
   ["正在打开", "", "Opening"],
@@ -166,8 +159,6 @@ export function siteNameOf(doc: Document): string | undefined {
 /** Creates a self-contained landing translator with no module-level mutable state. */
 export function createLandingLocale(options: LandingLocaleOptions = {}): LandingLocale {
   let dict: Record<string, DictEntry> = {};
-  // The document this landing names, and the tab's title it put there (none when the head named the city): once the
-  // layout has named the tab, it stays.
   let named: { readonly doc: Document; readonly title: string | undefined } | undefined;
 
   const reload = (): void => {
@@ -185,7 +176,6 @@ export function createLandingLocale(options: LandingLocaleOptions = {}): Landing
     return !hit || hit[1].startsWith("zh") ? spaced(out) : out;
   };
 
-  /** Names the app on the home screen, and in the tab when `tab` and the page's head names no city. */
   const name = (doc: Document, tab: boolean): void => {
     if (doc.querySelector('link[rel="manifest"]')?.getAttribute("href") === "/health.webmanifest") return;
     const title = t("城", { $ctx: APP_TITLE_CTX });

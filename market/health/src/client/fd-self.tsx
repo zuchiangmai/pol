@@ -1,7 +1,3 @@
-/* pol: ForceDecks 自助检测页（`/health/s/<设备>`，后端说这台是 forcedecks 时；逻辑在 fd-self-flow.ts）。
-   第一次要出生年月和性别（个人档案里有就不再问），在设备上建档 →「开始检测」→ 设备屏幕上自己操作，这一页写着怎么做、
-   屏幕上应该显示的名字 → 保存后结果自动出现在这里；建档、检测进行中每 3 秒问一次设备，离线就说一句请找工作人员；这次开始的检测结束、收到过结果，就打开测试记录（/health/fd）。设备有人在用、暂时不能用，都在这里说。 */
-
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -25,7 +21,6 @@ type State =
   | { s: "closed" }
   | { s: "error"; code: string };
 
-/** The page's state for what the backend says now; `got` counts results taken while on this page */
 function stateOf(v: FdView): State {
   if (v.profile.state === "creating") return { s: "creating" };
   if (v.profile.state === "failed") return { s: "profile_failed" };
@@ -66,15 +61,12 @@ export function FdSelf({
   device: string;
   name: string;
   back: () => void;
-  /** A result went into the database: the app reads it again */
   changed: () => void;
 }) {
   const [st, setSt] = useState<State>({ s: "loading" });
   const [got, setGot] = useState(0);
-  /* results of a test started before this visit (taken on opening, or before Start here) are not "this test's" */
   const [earlier, setEarlier] = useState(0);
   const mine = useRef(false);
-  /* one more each time something starts that needs watching (a profile being made, a lease) */
   const [watch, setWatch] = useState(0);
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
@@ -87,7 +79,6 @@ export function FdSelf({
       if (!alive.current) return;
       if (!r.ok) {
         if (r.code === "noprofile") return setSt({ s: "form" });
-        /* a network error while watching is retried by the flow; the page says so only when it can't ask at all */
         if (r.code === "network") return;
         return setSt({ s: "error", code: r.code });
       }
@@ -121,7 +112,6 @@ export function FdSelf({
     let live = true;
     void (async () => {
       if (await deps.fd.saved(device)) {
-        /* known here: ask once how it stands (a lease may still be open from before) */
         const r = await deps.fd.check(device);
         if (!live) return;
         if (r.ok && deps.fd.following(device, r.view)) setWatch((n) => n + 1);
@@ -145,13 +135,11 @@ export function FdSelf({
     };
   }, [deps, device, register, onResult]);
 
-  /* asks every few seconds while the page is visible and something moves; stops by itself */
   useEffect(() => {
     if (watch === 0) return;
     return deps.fd.follow(device, { visible: deps.visible, onVisible: deps.onVisible, onResult });
   }, [watch, deps, device, onResult]);
 
-  /* while the device is working for this person, ask how it stands: offline means someone should come and help */
   const [offline, setOffline] = useState(false);
   const busyHere = st.s === "creating" || st.s === "opening" || st.s === "open";
   useEffect(() => {
@@ -163,7 +151,6 @@ export function FdSelf({
     });
   }, [busyHere, deps, device]);
 
-  /* the test this visit started has ended and its results came in: open the test record, as seca opens its report */
   useEffect(() => {
     if (st.s === "closed" && got > 0 && mine.current) deps.shell.go("health/fd");
   }, [st.s, got, deps]);
@@ -189,14 +176,12 @@ export function FdSelf({
   const save = useCallback(async () => {
     if (!gender) return;
     const birth = `${year}-${month.padStart(2, "0")}`;
-    /* only what this form asked: a profile changed meanwhile in another tab isn't overwritten */
     await deps.profile.set({ ...(known.birth ? {} : { birth }), ...(known.gender ? {} : { gender }) }).catch(() => {});
     const cur = await deps.profile.get();
     await register({ birth: cur.birth ?? birth, gender: cur.gender ?? gender });
   }, [deps, year, month, gender, known, register]);
 
   const begin = useCallback(async () => {
-    /* ask first: someone may be on it, and then nothing is sent */
     const k = await deps.fd.kind(device);
     if (!alive.current) return;
     if (!k.ok) return setSt({ s: "ready", err: k.code === "network" ? "network" : "server" });

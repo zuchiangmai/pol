@@ -1,5 +1,3 @@
-/* 图片先在本机缩小，压成 JPEG：记录要签名、要同步，不能太大。花园的图片放得大一些（长边 2000、八百来 KB）（V0.2 lib/image.js）。
-   画好的一张按质量一档档压到限额以内；要 JPEG 以外的先照它压，太大才铺白底压成 JPEG。 */
 import type { Shrunk } from "../face.ts";
 
 interface Canvas {
@@ -8,7 +6,7 @@ interface Canvas {
   flatten(): void;
 }
 
-export function pack(canvas: Canvas, type: string, bytes: number): string {
+function pack(canvas: Canvas, type: string, bytes: number): string {
   const fit = (ty: string, first: string = canvas.encode(ty, 0.82)): string => {
     let src = first;
     for (let q = 0.82; src.length > bytes && q > 0.4; ) {
@@ -51,7 +49,6 @@ export async function shrink(
     const src = pack(
       {
         encode: (ty, q) => c.toDataURL(ty, q),
-        /* JPEG 本来就没有透明；别的看一遍每个点 */
         seeThrough: () => {
           if (file.type === "image/jpeg") return false;
           const d = g.getImageData(0, 0, c.width, c.height).data;

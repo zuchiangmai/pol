@@ -1,6 +1,3 @@
-// Episodes encoded with Mediabunny: an MP3 opens with one ID3 tag (title, chapters) and then its frames; an M4A
-// carries its title. Mediabunny's MP3 and AAC encoders run here as they do on a page without them in WebCodecs.
-
 import { expect, test } from "vitest";
 import { encodeEpisode } from "../src/client/media.ts";
 
@@ -25,7 +22,6 @@ test("an MP3 opens with one ID3 tag holding the title and chapters, then MPEG fr
   const tag = latin1(b.subarray(0, 10 + size));
   expect(tag).toContain("TIT2");
   expect(tag.split("CHAP")).toHaveLength(3);
-  // Right after the tag: an MPEG audio frame's sync bits, not a second tag.
   expect(b[10 + size]).toBe(0xff);
   expect((b[11 + size] ?? 0) & 0xe0).toBe(0xe0);
   expect(latin1(b).indexOf("ID3", 3)).toBe(-1);

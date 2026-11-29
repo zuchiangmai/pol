@@ -1,11 +1,6 @@
-/** How long such work runs in one stretch before the page gets to draw and to take input. */
-export const STRETCH_MS = 12;
+const STRETCH_MS = 12;
 
-/**
- * Gives the page a turn. A message, not a timer: a browser slows the timers of a page nobody looks at to one a
- * second, and the work of a page in the background goes on as fast as any.
- */
-export const breathe = (): Promise<void> =>
+const breathe = (): Promise<void> =>
   new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = () => {

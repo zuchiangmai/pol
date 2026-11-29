@@ -1,7 +1,3 @@
-/* db.worker 里跑的处理函数：全是对 Db 的纯函数，worker 只负责接线（所以能在 Node 里用 node:sqlite 直接测）。
-   界面读只经 v_observation（开发指导 M1 第 3 步）；写只在这里发生。返回的都是能经 postMessage 复制的普通数据。
-   不放界面文字：只返回代码和数据。 */
-
 import type { ExportRow } from "../export-csv.ts";
 import { batchesOf, eraseBatch, eraseConnector, previewBatch, sourceSummaries } from "../lib/health/db/batches.ts";
 import type { Db } from "../lib/health/db/engine.ts";
@@ -135,7 +131,6 @@ export function quickCheck(db: Db): string[] {
     const lines = rows.map((r) => String(Object.values(r)[0]));
     return lines.length === 1 && lines[0] === "ok" ? [] : lines;
   } catch (e) {
-    // A file too broken to be read through comes back as an error rather than as rows.
     return [e instanceof Error ? e.message : String(e)];
   }
 }
@@ -153,7 +148,6 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
 
 const num = (v: unknown): number => Number(v);
 
-/** 刪失值的比较符（<0.5 的 <）：写在 detail.comparator */
 function comparatorOf(detail: unknown): "<" | ">" | "<=" | ">=" | undefined {
   if (typeof detail !== "string") return undefined;
   try {
@@ -164,7 +158,6 @@ function comparatorOf(detail: unknown): "<" | ">" | "<=" | ">=" | undefined {
   }
 }
 
-/** pol: the value and unit an entry made by hand was typed with (manual.ts writes them to detail.raw) */
 function rawOf(detail: unknown): LatestRow["raw"] {
   if (typeof detail !== "string") return undefined;
   try {
@@ -176,14 +169,12 @@ function rawOf(detail: unknown): LatestRow["raw"] {
   }
 }
 
-/** LIKE 的通配符转义 */
 const like = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export function createHandlers(db: Db, env: HandlerEnv = {}) {
   const now = () => env.now?.() ?? Date.now();
 
   return {
-    /** 每个指标最近的一条（已套用更正）。同一时刻有几个来源时取优先级高的（priority 小者） */
     latest(): LatestRow[] {
       const out: LatestRow[] = [];
       const top = db.prepare("SELECT max(start_ms) AS ms FROM v_observation WHERE metric_id = ?");
@@ -220,7 +211,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
             externalId: r.external_id,
             sourceName: r.source_name,
             ...(by ? { by } : {}),
-            /* 更正过的值：原来的比较符不再算数 */
             ...(cmp && !r.corrected ? { cmp } : {}),
             ...(raw ? { raw } : {}),
           });
@@ -232,7 +222,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return out;
     },
 
-    /** 身体成分测量（seca mBCA Pro），最新的在前 */
     bodyScans(): BodyScan[] {
       const rows = db.all<{
         source_id: number;
@@ -268,7 +257,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return out;
     },
 
-    /** pol: ForceDecks jumps, newest first */
     fdTrials(): FdTrial[] {
       const rows = db.all<{
         source_id: number;
@@ -302,7 +290,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return out;
     },
 
-    /** 搜指标：代码或名称里有这几个字（不分大小写），或别名命中。manual 为真时只给能手填的（瞬时值和累计值） */
     searchMetrics(a: { q: string; manual?: boolean | undefined; limit?: number }): MetricHit[] {
       const q = a.q.trim();
       if (!q) return [];
@@ -317,7 +304,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return rows.map((r) => ({ ...r, units: allowedUnits(r) }));
     },
 
-    /** 按代码取指标（待审里认得的那几行用）：没有的不在结果里 */
     metricsByCode(a: { codes: string[] }): MetricHit[] {
       const out: MetricHit[] = [];
       for (const code of [...new Set(a.codes)].slice(0, 500)) {
@@ -330,32 +316,25 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return out;
     },
 
-    /** 手动填写：一批一个导入（write.ts 的 enterManual）。多单位没选单位抛 unit_required */
     enterManual(a: { entries: ManualEntry[] }) {
       const r = enterManual(db, a.entries, { now: now() });
       return { written: r.written, rejected: r.rejected };
     },
 
-    /** pol: an entry made by hand, changed (manual.ts editManual). A value the database refuses throws rejected and changes nothing */
     editManual(a: { key: ManualKey; entry: ManualEntry }) {
       const r = editManual(db, a.key, a.entry, { now: now() });
       return { written: r.written };
     },
 
-    /** pol: an entry made by hand, deleted (manual.ts removeManual) */
     removeManual(a: { key: ManualKey }) {
       removeManual(db, a.key, { now: now() });
       return {};
     },
 
-    /** 收到的结果入库（inbox.ts 的 ingest 经它进来）。plain 不落盘：原始文件（import.blob）还没有，见 store/blobs 的待定 */
     ingest(a: { doc: Record<string, unknown> }): IngestOutcome {
       return ingestResult(db, a.doc, { now: now() });
     },
 
-    /** 给外部分析的导出（export-csv.ts）：from 起已确认的观测（套用更正），只带要写进文件的字段。
-        detail 不原样转出（里面有 WHOOP 记录号、睡眠屋实体名、手动录入的原始输入、化验单原文），只挑比较符、印的参考范围和高低；
-        来源只给类型（connector），不给 external_id（设备编号、WHOOP 用户号）、不给录入人 */
     exportRows(a: { from: number }): ExportRow[] {
       const rows = db.all<Record<string, any>>(
         `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected, s.connector, o.detail
@@ -396,16 +375,12 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       });
     },
 
-    /** Apple 健康的导出（iPhone「健康」→ 导出所有健康数据得到的 zip）：读中央目录、只解压主 XML、边读边写，不把整个文件放进内存。
-        每台设备一个来源、一个导入批次；累计量按 15 分钟合计（lib/health/import/apple.ts）。原始文件不存（和 Whoop 一样，要重新解读时再导一次）。
-        同一份或更新的导出再导一次：键相同的覆盖，不多出行。中途出错、页面关了：整个事务退回，库里不留半截，旧数据不动 */
     async importApple(a: { file: Blob }): Promise<AppleImportResult> {
       const read = async (pos: number, len: number) => new Uint8Array(await a.file.slice(pos, pos + len).arrayBuffer());
       let entries: Awaited<ReturnType<typeof listEntries>>;
       try {
         entries = await listEntries(read, a.file.size);
       } catch (e) {
-        /* 只有 zip 本身不对才是「不是 Apple 健康的导出」；读不了文件（iCloud 里还没下载下来）是导入失败 */
         if (e instanceof ZipError) throw new HealthDbError("not_apple");
         throw new HealthDbError("import_failed", e instanceof Error ? e.message : String(e));
       }
@@ -435,24 +410,19 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       };
       const parser = createAppleParser({ onRows: put });
       const dec = new TextDecoder();
-      /* 整个导入一个事务：分批写的时候会盖掉旧导入的同一行（行归到这次导入），中途出错或页面关了要整个退回，
-         不能按导入批次删（那会把被盖掉的旧数据一起删掉，审核 2026-11-18）。没提交的事务下次开库自动回滚 */
       try {
         await db.txAsync(async () => {
           for await (const chunk of entryChunks(read, main, 64 * 1024, (done) => env.progress?.({ op: "apple", done, total: main.csize })))
             parser.push(dec.decode(chunk, { stream: true }));
           parser.push(dec.decode());
           parser.end();
-          /* 一条记录都没有：在事务里报错，什么都不留 */
           if (!parser.stats().records) throw new HealthDbError("not_apple");
           for (const id of imports.values()) finish(db, id, { now: now() });
         });
-        /* 写的条数里有覆盖的（再导一次、同一份文件里的重复记录）：真正新增的是库里多出来的行 */
         result.added = rows() - before;
       } catch (e) {
         if (e instanceof HealthDbError) throw e;
         if (e instanceof AppleFormatError) throw new HealthDbError("not_apple");
-        /* 读到一半读不下去（broken，像 iCloud 文件没下载完）是导入失败；只有一开始就不是 zip 才说「不是 Apple 健康的导出」 */
         throw new HealthDbError(
           e instanceof ZipError && e.code === "not_zip" ? "not_apple" : "import_failed",
           e instanceof Error ? e.message : String(e),
@@ -467,7 +437,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return result;
     },
 
-    /** Whoop 同步的一批（lib/health/whoop/decode.ts 出的行）：一个导入批次，来源是这个 Whoop 用户。重拉同一段只覆盖 */
     importWhoop(a: { userId: string; rows: ObsRow[] }) {
       if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
       const { importId } = begin(db, { connector: "whoop", externalId: a.userId, name: "WHOOP" }, "whoop-v2");
@@ -492,44 +461,33 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         }));
     },
 
-    /** 用户从化验单自建的指标（匹配时和目录一起排） */
     userMetrics() {
       return userMetrics(db);
     },
 
-    /** pol: the next HLC for a setting changed on this device (LAN sync §8), as a decimal string */
     nextAt(a: { now: number }): { at: string } {
       return { at: nextAt(db, a.now).toString() };
     },
 
-    /** 这个文件（SHA-256）已经导入过吗：识别前先问，省掉白跑一遍 */
     blobSeen(a: { sha: string }): boolean {
       return db.all("SELECT 1 FROM import WHERE blob = ?", [a.sha]).length > 0;
     },
 
-    /** 化验单拍照识别出的各项进待审（status = review，一行都不可见）。同一个文件已导入过抛 blob_dup */
     ingestOcr(a: OcrInput) {
       return ingestOcr(db, a);
     },
 
-    /** 用户指定好指标和单位之后确认：写入观测，改号，变成 done。OCR 的带全文，并把用户对上的印刷名记进别名表 */
     confirmReview(a: {
       importId: number;
       rows: ObsRow[];
       text?: string;
       aliases?: { name: string; unit: string; panel?: string; code: string }[];
-      /** 目录里没有、用户选了「新建」的指标：先建，再写入 */
       newMetrics?: NewMetric[];
-      /** 有任何一行被拒收就整个回滚，留在待确认（不能一边显示保存成功一边丢行） */
       strict?: boolean;
-      /** 化验单拍照用：同一来源同一时刻已有别的导入写的同一指标（同一天的另一张单子），就整个不写，抛 conflict（detail 是这些指标代码）。
-         结果文件不用它：设备更正后重出的结果本来就该按 uid 大者胜接管旧行 */
       noOverwrite?: boolean;
     }) {
-      /* 建指标、写入、记别名在同一个事务里：中途失败不留孤儿指标，也不会数据已写入却报失败（审核 A9） */
       return db.tx(() => {
         if (a.newMetrics?.length) createMetrics(db, a.newMetrics);
-        /* 新建的指标代码早就有了（上一张单子建的）：沿用库里那个指标的单位写法，免得 mmol/l 对不上 mmol/L 被拒收（审核 A1） */
         const rows = a.rows.map((r) => {
           if (!r.unit || !r.metric.startsWith("x:ocr/")) return r;
           const have = db.all<{ unit: string }>("SELECT unit FROM metric WHERE code = ?", [r.metric])[0]?.unit;
@@ -559,7 +517,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       });
     },
 
-    /** 丢弃待审：擦除，留下墓碑，同一个 id 以后不再收 */
     discardReview(a: { importId: number }) {
       const imp = db.all<{ status: string }>("SELECT status FROM import WHERE id = ?", [a.importId])[0];
       if (!imp) throw new HealthDbError("no_import", String(a.importId));
@@ -568,27 +525,22 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return {};
     },
 
-    /** 数据来源：每种来源有几次、最近一次是什么时候（lib/health/db/batches.ts） */
     sources() {
       return sourceSummaries(db);
     },
 
-    /** 一种来源的每一次，新的在前 */
     batches(a: { connector: string }) {
       return batchesOf(db, a.connector);
     },
 
-    /** 一次里现在有什么：条数和最新的几条 */
     batch(a: { importId: number; limit?: number }) {
       return previewBatch(db, a.importId, a.limit);
     },
 
-    /** 删除一次：行、全文、日聚合都删，导入留作墓碑 */
     eraseBatch(a: { importId: number }) {
       return eraseBatch(db, a.importId, { now: now() });
     },
 
-    /** 删除一种来源的全部 */
     eraseSource(a: { connector: string }) {
       return eraseConnector(db, a.connector, { now: now() });
     },
@@ -601,13 +553,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       };
     },
 
-    /** 整个库导出成一份明文库文件的字节（加密在主线程做，见 export/pack.ts） */
     async exportPlain(): Promise<{ bytes: Uint8Array }> {
       const files = env.files;
       if (!files) throw new HealthDbError("no_files");
       await files.prepare?.();
       const path = files.path("export-plain.db");
-      /* 明文整库副本：中途无论怎么出错都要删掉，不能留在 OPFS 里（审核 C7）。开库时 worker 也会清一遍上次留下的 */
       try {
         await files.remove(path);
         exportPlain(db, path);
@@ -617,13 +567,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       }
     },
 
-    /** pol: LAN sync (lan-sync §6): this database's inventory with the synced settings' lines. The web keeps no
-        files yet, so it lacks none (it lists no `b` lines) */
     syncInventory(a: { settings: string[] }): Inventory {
       return inventory(db, () => true, a.settings);
     },
 
-    /** pol: imports done or pending here, for the question before a first sync */
     syncJoinable(): number {
       return num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status IN ('done', 'review')")[0] as { n: number }).n);
     },
@@ -632,7 +579,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return db.all<{ status: string }>("SELECT status FROM import WHERE uid = ?", [a.uid])[0]?.status ?? null;
     },
 
-    /** pol: a LAN sync job exported as a plain database's bytes (the page wraps it in a pack) */
     async syncExport(a: { job: Job; batchRows: number }): Promise<{ bytes: Uint8Array; next: Cursor | null }> {
       const files = env.files;
       if (!files) throw new HealthDbError("no_files");
@@ -647,7 +593,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       }
     },
 
-    /** pol: merges a LAN sync pack's database, its check inside the merge's transaction */
     async syncMerge(a: { bytes: Uint8Array; check: PackCheck }): Promise<MergeReport> {
       const files = env.files;
       if (!files) throw new HealthDbError("no_files");
@@ -662,7 +607,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       }
     },
 
-    /** 把一份明文库合并进来（库 5.3，不覆盖） */
     async mergeBackup(a: { bytes: Uint8Array }): Promise<MergeReport> {
       const files = env.files;
       if (!files) throw new HealthDbError("no_files");

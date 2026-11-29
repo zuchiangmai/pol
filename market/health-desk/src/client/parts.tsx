@@ -1,9 +1,7 @@
-/* 服务台各页共用的几个小零件。都只拿 props；字由传进来的 t 说。 */
 import { Button } from "@pol/ui-kit/button";
 import type { ReactNode } from "react";
 import type { Screen, T } from "./face.ts";
 
-/** 回桌面的键（根接住 data-home）。pol: drawn as the desk always drew it, the chevron inside the button. */
 function Home({ t }: { readonly t: T }): ReactNode {
   return (
     <span style={{ display: "contents" }}>
@@ -43,7 +41,6 @@ export function Header({
   return (
     <header className="dk-bar">
       {top ? (switcher ?? <Home t={t} />) : null}
-      {/* the city's app switcher already names the app: the title is only for screen readers then */}
       <h1 className={top && switcher ? "visually-hidden" : undefined}>{title}</h1>
       <div className="dk-bar-acts">
         {children}

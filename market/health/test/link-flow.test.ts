@@ -1,5 +1,3 @@
-// 连接设备 (link-flow.ts, protocol 3.5): two devices of one person and the backend's relay, which keeps one copy
-// per channel, first one wins, taken once. Local only.
 import { describe, expect, it } from "vitest";
 import { createAccount } from "../src/client/lib/account.ts";
 import { type LinkDeps, linkFlow } from "../src/client/link-flow.ts";
@@ -32,7 +30,6 @@ function device(kept = new Map<string, unknown>()) {
   return Object.assign(account, { log: createLinkLog({ scratch, box }) });
 }
 type Device = ReturnType<typeof device>;
-/** A device's link flow, recording into its own log unless the test gives another */
 const flow = (dev: Device, net: LinkDeps["net"], o: Partial<LinkDeps> = {}) => linkFlow({ account: dev, net, log: dev.log, ...o });
 const records = async (dev: Device, account: string | undefined) => {
   const l = await dev.log.list(account ?? "");
@@ -59,13 +56,11 @@ describe("linking a device", () => {
     if (!got.ok) throw new Error(got.code);
     expect(got.got.account).toBe(mine?.id);
     expect(got.got.check).toBe(sent.check);
-    // Nothing kept, nothing recorded, before the person confirms.
     expect(await newOne.get(false)).toBeNull();
     expect(await records(newOne, mine?.id)).toEqual([]);
     await take.adopt(got.got);
     expect((await newOne.get(false))?.id).toBe(mine?.id);
     expect(r.kept.size).toBe(0);
-    // Each side records the link under the account, with the check code both showed.
     expect(await records(oldOne, mine?.id)).toEqual([["gave", sent.check]]);
     expect(await records(newOne, mine?.id)).toEqual([["got", sent.check]]);
   });
@@ -82,7 +77,6 @@ describe("linking a device", () => {
     const theirs = await flow(attacker, r.net).give(stolen);
     const ours = await flow(oldOne, r.net).give(stolen);
     expect(ours).toEqual({ ok: false, code: "busy", status: 409 });
-    // A refused handover is not recorded.
     expect(await records(oldOne, (await oldOne.get(false))?.id)).toEqual([]);
     const got = await take.wait(j, () => false);
     if (!got.ok || !theirs.ok) throw new Error("no");

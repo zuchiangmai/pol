@@ -1,21 +1,3 @@
-// 档案馆's interface plugin, as DeepSeek Harness writes one: it injects the
-// slot registry and the model the door provides for the app, registers the
-// archive's page under its name in `main`, and its block on an event's page in
-// the place 活动 leaves for it (events.materials). What touches the browser is
-// here, in `apply`, not in a component (dsh's interface adapter; zumind 0160):
-// reading the files a person picks and checking them, making pictures small,
-// opening a document to draw its pages and read its first page, a file's
-// address on this device, saving a poster as PNG, the page's keys, what is
-// dropped and pasted on the page, going back in history and moving in place
-// of the address shown (the layout's go with replace), and what is typed in
-// the search box and in a comment line while the page is open. The
-// components are given them as actions and draw.
-//
-// - Each link's card is asked once while the plugin is up; one that comes back
-//   after its link was added fills the card in (fillCard).
-// - AI 整理 asks the city's design assistant one batch at a time: the host
-//   tidies one request of a person's at a time.
-
 import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { FileService } from "@pol/device";
@@ -42,21 +24,11 @@ const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.prese
 const docType = (file: File): string =>
   file.type === PDF || /\.pdf$/i.test(file.name) ? PDF : file.type === PPTX || /\.pptx$/i.test(file.name) ? PPTX : "";
 
-/** A sheet or a dialog open over the page (the parts library's sheets, a block's layer, the kernel's confirm). */
 const OPEN = '[role="dialog"], [role="alertdialog"], dialog[open]';
-/** Where a paste is typing. */
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-/** A drag the page may take: files, a link, words. */
 const carries = (dt: DataTransfer | null): boolean =>
   !!dt && Array.from(dt.types).some((x) => x === "Files" || x === "text/uri-list" || x === "text/plain");
 
-/**
- * ArchiveFace's drops: files, links and words dragged over the page from elsewhere and dropped on it, and what is
- * pasted on it outside a field, told to `heard` while it wants them and no sheet or dialog is open. A drag that begins
- * on the page itself (a cell, a link, a picture) is not taken. Whether such a drag is still over the page is counted by
- * its enters and leaves (a leave between two of the page's elements comes after the next one's enter); a drop, or the
- * end of a drag from the page, ends it.
- */
 function drops(heard: DropHeard): () => void {
   let inner = false;
   let depth = 0;
@@ -135,14 +107,12 @@ export function apply(ctx: Context): void {
   const model = ctx["model.archive"];
   const archive = model.sources.archive;
 
-  // What people are called: a new snapshot whenever the device learns a name.
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
   const namesNow = (): Names => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
   const names = cell<Names>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
   const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
 
-  /* ---------- files: read, checked and drawn on the page; their bytes go to the app ---------- */
   const readDeckFile = async (file: File): Promise<{ bytes: Uint8Array; type: string }> => {
     const type = docType(file);
     if (!type) throw new Error("仅支持 PDF 和 PPTX");
@@ -181,7 +151,6 @@ export function apply(ctx: Context): void {
       sharer,
     );
   };
-  /* 上传：图片照旧；收文件的活动和专题里 PDF、PPTX 签成文件素材；老的 .ppt 和别的格式说一句原因 */
   const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     if (!/^image\//.test(file.type)) {
       if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);
@@ -196,7 +165,6 @@ export function apply(ctx: Context): void {
     );
   };
 
-  /* 卡片一个网址取一次；取不到的不记，下回再试。取到的另记一份，「添加」时不用等 */
   const cards = new Map<string, Promise<Card | null>>();
   const cardsGot = new Map<string, Card>();
   const card = (url: string): Promise<Card | null> => {
@@ -239,7 +207,6 @@ export function apply(ctx: Context): void {
         priv,
         sharer,
       );
-      /* 成批添加时卡片多半还在取：取回来以后补上（fillCard），不等作者去打开那一件 */
       const asked = cards.get(url);
       if (!cardsGot.has(url) && asked)
         asked.then(
@@ -260,7 +227,6 @@ export function apply(ctx: Context): void {
     );
   };
 
-  /* AI 整理：交给城的设计助手，一次一批，排着队 */
   let turn: Promise<unknown> = Promise.resolve();
   const tidy: ArchiveFace["tidy"] = (polis, items, texts, ok) => {
     const l = lang();
@@ -312,7 +278,6 @@ export function apply(ctx: Context): void {
       ? { loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve() }
       : {}),
     card,
-    /* 文件第一页的字（整理照它起名）：读不出来就是空的 */
     async firstPage(file) {
       try {
         const { bytes, type } = await readDeckFile(file);
@@ -353,7 +318,6 @@ export function apply(ctx: Context): void {
     },
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
-    /* 从搜索结果里点的一句（地址上的 ?t=秒） */
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
   };
   const store = archiveStore();

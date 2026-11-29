@@ -1,10 +1,3 @@
-// 现场's model, driven as its interface plugin drives it: one source read from
-// the records on this device, the same reference while nothing changed;
-// thoughts, likes and hides written as pol's live records; the room's summary
-// asked of the city's AI by the device of someone who moderates the room.
-// Records are seeded right after the app starts: its first reading waits for
-// the city first, so they are there when it reads them.
-
 import { ref } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
@@ -21,7 +14,6 @@ const EVENT = ref(HOST, "talk");
 
 type Device = ReturnType<typeof start>;
 
-/** A device with the event on the city's calendar; the host is a coordinator, so the event needs no review. */
 function room(me = HOST, roles: ("coordinator" | "curator")[] = ["coordinator"], options: Parameters<typeof start>[1] = {}) {
   const device = start(live, { me, roles, residents: [HOST, GUEST], now: NOW, ...options });
   device.seed(HOST, {
@@ -40,7 +32,6 @@ const roomOf = (model: LiveModel, id = EVENT): Room => {
   if (!r) throw new Error("the room was not read");
   return r;
 };
-/** Records seeded after the first reading: the store says something changed, as it does when records arrive. */
 const arrive = async (device: Device): Promise<void> => {
   device.online(true);
   await device.settle();
@@ -48,7 +39,6 @@ const arrive = async (device: Device): Promise<void> => {
 
 test("the room is read from the records here: the event, residents' thoughts, likes, and hides by those who moderate", async () => {
   const { device, model } = room();
-  // Before anything is read: nothing, and the page may still say it is looking.
   expect(now(model)).toMatchObject({ read: false, settled: false });
   expect(now(model).events.size).toBe(0);
 
@@ -70,10 +60,8 @@ test("the room is read from the records here: the event, residents' thoughts, li
   expect(e).toMatchObject({ title: "圆桌", polis: CITY, review: "ok", hosts: [HOST] });
   expect([...(e?.going ?? [])]).toEqual([HOST]);
   const r = roomOf(model);
-  // Only residents' thoughts; a hide counts only from someone who moderates the event.
   expect(r.open.map((x) => [x.text, x.ups])).toEqual([["先讲问题", 1]]);
   expect(r.hidden.map((x) => x.text)).toEqual(["再讲方案"]);
-  // The guest wrote one open thought and the host liked it: two people, both undecided while there is no summary.
   expect(r.placed).toMatchObject({ total: 2, people: 2, undecided: 2, mine: "u" });
   expect(r).toMatchObject({ view: null, views: [], agree: null, heard: "off", pending: 0 });
 });
@@ -86,12 +74,10 @@ test("reading again reads this device alone, and a room that did not change is t
   const first = now(model);
   const r = roomOf(model);
 
-  // The records changed (what waited was delivered): read again, from here, and nothing in the room changed.
   await arrive(device);
   expect(now(model)).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
 
-  // A thought in another event's room leaves this one as it was.
   device.seed(HOST, {
     type: "ev/event",
     key: "later",
@@ -117,7 +103,6 @@ test("a resident writes under their name and likes; someone who does not live he
   ]);
   expect(roomOf(model).open.map((x) => x.by)).toEqual([GUEST]);
 
-  // An event without live enabled refuses thoughts, likes and host seeds.
   device.seed(HOST, {
     type: "ev/event",
     key: "closed",
@@ -143,7 +128,6 @@ test("a resident writes under their name and likes; someone who does not live he
   await model.like(EVENT, theirs.id, false);
   expect(device.records("live/lean")).toHaveLength(0);
 
-  // Not a resident: told so, and nothing is written.
   device.as("did:zu:visitor", [], false);
   await expect(model.say(EVENT, "我也说一句")).rejects.toThrow(REFUSED.resident);
   expect(device.records("live/say")).toHaveLength(2);
@@ -163,7 +147,6 @@ test("a host hides, restores and seeds; no one else can; another host's hide sta
   expect(device.records("live/hide")).toHaveLength(0);
   expect(roomOf(model).open.map((x) => x.id)).toEqual([id]);
 
-  // A curator hid it too: the host takes back only their own hide, and is told why it stays hidden.
   device.seed("did:zu:curator", { type: "live/hide", key: id, to: CITY, body: {} });
   await model.hide(EVENT, id);
   await arrive(device);
@@ -185,7 +168,6 @@ test("a host puts thoughts into the archive under the event; without the city's 
   const picked = roomOf(model).open.map((x) => x.id);
   expect(await model.collect(EVENT, [...picked, "did:zu:nobody~x"], false)).toBe(1);
   expect(device.records("arc/item").map((r) => r.body)).toEqual([{ kind: "note", title: "先讲问题", text: "先讲问题", event: EVENT }]);
-  // No summary to put in with them: only the thoughts go.
   expect(await model.collect(EVENT, picked, true)).toBe(1);
 
   expect(now(model).ai).toBe(false);
@@ -237,16 +219,13 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
   device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, at: NOW - 2000, body: { event: EVENT, text: "再讲方案" } });
   device.seed(HOST, { type: "live/say", key: "s3", to: CITY, at: NOW - 1000, body: { event: EVENT, text: "问题和方案\n都要" } });
   await device.settle();
-  // The shared kinds' fields: the zone, who sees it, the moderators the hosts named (and the reviewers in office).
   const e = now(model).events.get(EVENT);
   expect(e).toMatchObject({ tz: "Asia/Bangkok", scope: "polis", hosts: [HOST] });
   expect(e?.mods).toEqual(expect.arrayContaining(["did:zu:mod", HOST]));
 
   expect(now(model).ai).toBe(true);
   expect(roomOf(model)).toMatchObject({ heard: "idle", pending: 3 });
-  // The page's poll: there is new work, so the city's AI is asked.
   await model.poll(EVENT);
-  // V0.2's own prompt, with the thoughts numbered by time, their likes, and their line breaks pressed out.
   expect(asked).toHaveLength(1);
   const [system, user] = (asked[0]?.messages ?? []) as { role: string; content: string }[];
   expect(system?.role).toBe("system");
@@ -264,7 +243,6 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
       { id: 1, name: "先方案", say: "直接给方案", slot: 1, of: [tails[1]] },
     ],
   });
-  // The views in their order on the seats, each with the thoughts it rests on; the agreed one.
   expect(roomOf(model).views.map((v) => [v.name, v.says.map((x) => x.text)])).toEqual([
     ["先问题", ["先讲问题", "问题和方案\n都要"]],
     ["先方案", ["再讲方案"]],
@@ -272,12 +250,10 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
   expect(roomOf(model).agree?.text).toBe("问题和方案\n都要");
   expect(device.records("live/view")).toHaveLength(1);
   expect(roomOf(model).pending).toBe(0);
-  // Nothing new: not asked again.
   device.tick(30_000);
   await model.ask(EVENT, true);
   expect(asked).toHaveLength(1);
 
-  // A guest's device draws the host's summary, and never asks the model itself.
   device.as(GUEST, []);
   device.seed(GUEST, { type: "live/say", key: "s4", to: CITY, body: { event: EVENT, text: "第四条" } });
   device.seed(GUEST, { type: "live/say", key: "s5", to: CITY, body: { event: EVENT, text: "第五条" } });
@@ -288,12 +264,10 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
   device.tick(60_000);
   await model.ask(EVENT, true);
   expect(asked).toHaveLength(1);
-  // A summary signed by someone who does not moderate the room is not drawn.
   device.seed(GUEST, { type: "live/view", key: EVENT, to: CITY, body: { event: EVENT, t: NOW + 999_999, n: 6, views: [] } });
   await arrive(device);
   expect(roomOf(model).view?.n).toBe(3);
 
-  // The host puts the room's views in with the thoughts.
   device.as(HOST, ["coordinator"]);
   expect(await model.collect(EVENT, [], true)).toBe(1);
   const map = device.records("arc/item").find((r) => String(r.body?.title).startsWith("全场"));
@@ -315,7 +289,6 @@ test("in a closed city the host's device asks the city's AI for no summary: the 
   device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, at: NOW - 2000, body: { event: EVENT, text: "再讲方案" } });
   device.seed(HOST, { type: "live/say", key: "s3", to: CITY, at: NOW - 1000, body: { event: EVENT, text: "都要" } });
   await device.settle();
-  // Open, this is work the city's AI would be asked for (as the test above).
   expect(roomOf(model)).toMatchObject({ heard: "idle", pending: 3 });
   const open = device.ctx.city.source.getSnapshot();
   vi.spyOn(device.ctx.city.source, "getSnapshot").mockReturnValue({ ...open, closed: NOW - HOUR });
@@ -338,7 +311,6 @@ test("the city's AI saying no leaves the room as it was; offline, nothing is kep
   await model.ask(EVENT, true);
   expect(device.calls).toHaveLength(1);
   expect(roomOf(model)).toMatchObject({ view: null, heard: "idle" });
-  // It waits a minute after a failure.
   device.tick(30_000);
   await model.ask(EVENT, true);
   expect(device.calls).toHaveLength(1);

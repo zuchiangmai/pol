@@ -1,7 +1,3 @@
-// 水钟's interface plugin: injects `slots` and `model.clock`, wires browser
-// measurement, probing, download, and clipboard adapters in `apply`, and
-// registers `ClockPage` into `main`.
-
 import { cell } from "@pol/app-kit";
 import type { CityService } from "@pol/device";
 import type { Context } from "cordis";

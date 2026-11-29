@@ -1,17 +1,11 @@
-// The seats of the whole room, as V0.2 laid them out (src/lib/live-views.ts
-// hemicycle): a half circle, one dot a person, each view's block from left to
-// right in the order the model gives. Pure geometry; parts.tsx draws it.
-
 const W = 328;
 const H = 182;
 const R = 148;
 
-export interface Hemicycle {
+interface Hemicycle {
   readonly w: number;
   readonly h: number;
-  /** The dots' radius. */
   readonly r: number;
-  /** Each seat's centre, from left to right, the inner row first at the same angle. */
   readonly seats: readonly { readonly x: number; readonly y: number }[];
 }
 
@@ -21,10 +15,8 @@ export function hemicycle(n: number): Hemicycle {
   const cx = W / 2;
   const cy = H - 15;
   if (!N) return { w: W, h: H, r: 0, seats: [] };
-  // Fewer than 8 sit in one row, further in: two rows of one or two would stack, and the outer row is too far apart.
   const few = N < 8;
   const rows = few ? 1 : Math.max(2, Math.round(Math.sqrt(N / 4)));
-  // Rows 27 apart; with many rows closer, the innermost never under 36.
   const gap = few ? 27 : Math.min(27, (R - 36) / (rows - 1));
   const radii = few ? [R - 2 * gap] : Array.from({ length: rows }, (_, i) => R - (rows - 1 - i) * gap);
   const sum = radii.reduce((a, b) => a + b, 0);
@@ -49,7 +41,6 @@ export function hemicycle(n: number): Hemicycle {
     }
   });
   seats.sort((p, q) => q.a - p.a || p.r - q.r);
-  // The dots: four tenths of the closer of the rows' gap and the tightest row's spacing.
   const tight = Math.min(gap, ...per.map((k, i) => (k ? (Math.PI * (radii[i] ?? 0)) / k : gap)));
   return { w: W, h: H, r: tight * 0.39, seats: seats.map((s) => ({ x: s.x, y: s.y })) };
 }

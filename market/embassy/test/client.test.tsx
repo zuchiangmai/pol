@@ -1,11 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 大使馆's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the app hands its model, registers the page under its name in `main`
-// with the two places it leaves, draws what another app puts into
-// embassy.today in the overview's 待处理, says what an action throws in the
-// person's words (here English), and goes, its page and its places with it,
-// when the app unloads.
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
@@ -35,7 +28,6 @@ afterEach(async () => {
   localStorage.removeItem("sibian:site");
 });
 
-/** A model as 大使馆 hands it over, kept in memory, saying what it was asked. */
 function modelOf() {
   const asked: string[] = [];
   const done = async (): Promise<void> => {};
@@ -69,7 +61,6 @@ function modelOf() {
   return { model, asked };
 }
 
-/** What another app puts into 大使馆's overview, as 策展 does: one line, given the city it is drawn for. */
 function Waiting({ sub }: EmbassyTodayOwner): ReactNode {
   return createElement("p", { className: "slot-row" }, `waiting in ${sub}`);
 }
@@ -82,7 +73,6 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("embassy")).toBe(false);
 
@@ -93,7 +83,6 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   const { box } = frame;
   frame.open("embassy", `${data.CITY}/grants`);
   await vi.waitFor(() => expect(box.querySelector(".em-grant")).not.toBeNull(), { timeout: 5000 });
-  // Dismissing an inviter is refused by the model, in source words: said in English at the foot of the page.
   (box.querySelector(".em-grant .em-rows li button") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).not.toBe(""));
   expect(box.querySelector("#toast")?.textContent).not.toMatch(/[一-鿿]/);
@@ -116,7 +105,6 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
 
 test("城的资料 previews the search result at the public address the plugin knows, follows the model's source, and goes with the app", async () => {
   await applyLanguages(["en"]);
-  // What this device was told of the page's public address (lib/site.ts): the plugin's apply reads it, not the page.
   localStorage.setItem("sibian:site", JSON.stringify({ at: location.origin, canonical: "https://city.example", aliases: [] }));
   root = new Context();
   await root.plugin(ViewService);
@@ -145,10 +133,8 @@ test("城的资料 previews the search result at the public address the plugin k
     "Listed on the server’s front page. Search engines can index it.",
     "Once closed, the city can be viewed but not changed. Its data stays on everyone’s devices.",
   ]);
-  // Closing the city (zumind 0184) is said in the person's words too, and pressed twice.
   expect(said(".em-closing button")).toEqual(["Close This City…"]);
 
-  // The card is signed anew: the model's source says so, and the preview follows.
   embassy.set(data.embassy(data.ADA, { ...data.city(), name: "Zu", about: "" }));
   await vi.waitFor(() => expect(said(".em-serp-title")).toEqual(["Zu"]));
   expect(said(".em-serp-desc.none")).toEqual(["No city description yet, so the search result shows no description."]);
@@ -181,7 +167,6 @@ test("the overview draws what another app puts into embassy.today, given the cit
   const { box } = frame;
   frame.open("embassy");
   await vi.waitFor(() => expect(box.querySelector(".em-todo .slot-row")?.textContent).toBe(`waiting in ${data.CITY}`), { timeout: 5000 });
-  // 本城的应用 is the workshop's list, in the other place: drawn in its section.
   places.inject("embassy.apps", () =>
     places.register({ name: "embassy.apps", id: "list" }, ({ sub }: { sub: string }) => createElement("p", { className: "apps-row" }, sub)),
   );

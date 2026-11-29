@@ -1,6 +1,3 @@
-// ProjectionService.register, CityService.source, ClockService.day, error isolation,
-// and running a projection unit inside a real SES compartment.
-
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
@@ -273,7 +270,6 @@ test("wantAll and foldAll drop redundant subset/prefix reads and batch local bod
   expect(wanted).toEqual([{ to: CITY, type: "notice/*" }]);
   expect(localQueryAllSpy).toHaveBeenCalledTimes(1);
 
-  // Windowed reads are only deduplicated when another read covers their [since, until) interval.
   expect(
     dedupLocalReads([
       { to: CITY, type: "ev/*", since: 100, until: 200 },
@@ -295,7 +291,6 @@ test("keyedUnit retracts single edited, settled, and removed paths in O(1) witho
   const ctx = await setup();
   const writer = ctx.intercept("keys", { types: ["notice/post"] });
 
-  // Seed 40 untouched records in the slice before registering the unit.
   for (let i = 0; i < 40; i++) {
     await writer.store.write({
       type: "notice/post",
@@ -338,12 +333,10 @@ test("keyedUnit retracts single edited, settled, and removed paths in O(1) witho
   const source = ctx.projections.register(tracked);
   const initial = await source.settled();
   expect(initial).toHaveLength(40);
-  // 1 call during register() to build the initial snapshot + 1 call during initial foldAll().
   expect(initCalls).toBe(2);
   expect(applyCalls).toBe(40);
   expect(retractCalls).toBe(0);
 
-  // 1) Write a new pending record on key "live-item": pure path gain -> 1 apply, 0 init, 0 retract.
   const h1 = await writer.store.write({
     type: "notice/post",
     key: "live-item",
@@ -356,8 +349,6 @@ test("keyedUnit retracts single edited, settled, and removed paths in O(1) witho
   expect(applyCalls).toBe(41);
   expect(retractCalls).toBe(0);
 
-  // 2) Host delivery settles `pending -> ok` on the same CID: standing changes ("pb" -> "sb"),
-  //    handled via 1 retract + 1 apply instead of refolding all 41 records!
   const cid1 = (await ctx.store.localQuery({ by: h1.by, type: h1.type, key: h1.key }))[0]?.cid.toString() as string;
   await ctx.store.settle(cid1, "ok");
   await vi.waitFor(() => expect(source.getSnapshot()[0]).toBe("v1:s"));
@@ -365,7 +356,6 @@ test("keyedUnit retracts single edited, settled, and removed paths in O(1) witho
   expect(retractCalls).toBe(1);
   expect(applyCalls).toBe(42);
 
-  // 3) Edit key "live-item" -> replaces CID at that path: 1 retract + 1 apply, 0 full refold!
   await writer.store.write({
     type: "notice/post",
     key: "live-item",
@@ -378,7 +368,6 @@ test("keyedUnit retracts single edited, settled, and removed paths in O(1) witho
   expect(retractCalls).toBe(2);
   expect(applyCalls).toBe(43);
 
-  // 4) Remove key "live-item" (tombstone) -> path leaves current slice: 1 retract + 0 apply, 0 full refold!
   await writer.store.remove({
     type: "notice/post",
     key: "live-item",

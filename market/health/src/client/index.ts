@@ -1,9 +1,3 @@
-// 健康's interface plugin, as DeepSeek Harness writes one: it injects the slot registry, the shell's layout and the
-// model the door provides for the app, and registers the page under the app's name in `main`. What touches the
-// browser is made here, in `apply` (wire.ts, loaded the first time the page is drawn so that a page that never opens
-// 健康 loads none of it): the encrypted database and its worker, the health backend, the inbox, the camera's scan
-// sheet, asking another tab to let the database go. The page is given them as sources and actions, and draws.
-
 import { cell, type Source } from "@pol/app-kit";
 import type { Context } from "cordis";
 import { createElement, lazy, type ReactNode, Suspense } from "react";
@@ -22,12 +16,10 @@ export const inject = ["slots", "layout"];
 const loadHealthPage = (): Promise<{ default: typeof import("./page.tsx").HealthPage }> =>
   import("./page.tsx").then((m) => ({ default: m.HealthPage }));
 const HealthPage = lazy(loadHealthPage);
-/** The page, loaded when it is first drawn. */
 function Page(p: HealthProps): ReactNode {
   return createElement(Suspense, { fallback: null }, createElement(HealthPage, p));
 }
 
-/** A source whose first listener starts `start`. */
 function starting<T>(c: Source<T>, start: () => void): Source<T> {
   return {
     getSnapshot: c.getSnapshot,
@@ -65,7 +57,6 @@ export function apply(ctx: Context): void {
   }
   const shell = {
     toast: (text: string, bad?: boolean) => layout.toast(text, bad),
-    // An address nothing answers to is an app that is not installed, and leads to the workshop (ctx.layout addressOf).
     go: (path: string) => layout.go(layout.addressOf(path)),
   };
 

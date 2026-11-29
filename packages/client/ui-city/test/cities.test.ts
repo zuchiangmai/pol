@@ -1,17 +1,9 @@
-// The cities the city's sheet finds and keeps (cities.ts): an address a
-// person types read as a site, the sites an older page kept (carried into
-// ctx.places once), the site a person came from, what a site's host says of
-// its city, and the cities the city index finds by name. What the sheet does
-// with them is the model's (state.test.ts) and the sheet's (sheet.test.tsx).
-
 import { expect, test } from "vitest";
 import { cameFrom, cityAtSite, knownCities, originOf, searchCities } from "../src/cities.ts";
 
 const HERE = "https://polis.exe.xyz";
 const INDEX = "https://plc.zuzalu.ink/cities";
-/** A host that answers every request with this body. */
 const answer = (body: unknown, ok = true) => (async () => ({ ok, json: async () => body })) as unknown as typeof fetch;
-/** No way to any host: the device is offline. */
 const down = (async () => {
   throw new TypeError("Failed to fetch");
 }) as unknown as typeof fetch;

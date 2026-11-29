@@ -1,7 +1,3 @@
-// What the city keeps from V0.2 (kinds/v02.ts) in 档案馆: archived material
-// and comments show with the real, nobody hides or edits them, and a comment
-// on archived material stays with it when its author signs it again.
-
 import { transcriptBytes } from "@pol/app-kit";
 import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
@@ -16,7 +12,6 @@ const A = "a".repeat(64);
 const B = "b".repeat(64);
 const OLD = `did:v02:${A}~n1`;
 
-/** Reads the records again, as a change to them would have it: the test device says they changed when it goes online. */
 async function read(device: TestDevice): Promise<Archive> {
   device.online(true);
   await device.settle();
@@ -42,7 +37,6 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   expect(block).toMatchObject({ archived: true, by: `did:v02:${A}`, title: "旧笔记" });
   if (!block) return;
   expect(w.comments.get(block.id)?.map((c) => [c.body.text, c.archived])).toEqual([["旧评论", true]]);
-  // Nobody hides, deletes, edits it or changes its sharer; a resident may still talk about it.
   device.as(COORD, ["coordinator"]);
   const coord = (await read(device)).blocks.get(block.id);
   expect(coord?.may).toMatchObject({ hide: false, drop: false, share: false, talk: true });
@@ -53,7 +47,6 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   await api.comment(block.id, "新评论");
   expect(device.records("arc/comment").find((r) => r.header.by === ME)?.body).toEqual({ item: OLD, text: "新评论" });
 
-  // Its author upgrades and signs it again: the archived one gives way, both comments stay with the new record.
   device.seed(CITY, { type: "v02/link", key: A, to: CITY, body: { id: A, did: AUTHOR } });
   device.seed(AUTHOR, {
     type: "arc/item",
@@ -65,7 +58,6 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   expect([...now.blocks.values()].map((b) => [b.ref, b.archived])).toEqual([[`${AUTHOR}~n1`, undefined]]);
   const id = [...now.blocks.values()][0]?.id ?? "";
   expect(now.comments.get(id)?.map((c) => c.body.text)).toEqual(["旧评论", "新评论"]);
-  // Of what the city keeps from V0.2, 档案馆 asks for the archive, the recordings and the events, a class each: no card, no notice.
   expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "tape/*"]);
 });
 
@@ -94,7 +86,6 @@ test("a block's event follows a V0.2 event to where it is now: the event its hos
   expect(was?.ref).toBe(ev);
   expect(block?.event).toBe(was?.id);
 
-  // The event's host upgrades and signs it again: the block's event is the event as it is now.
   device.seed(CITY, { type: "v02/link", key: B, to: CITY, body: { id: B, did: HOST } });
   device.seed(HOST, { type: "ev/event", key: "v02-e1", to: CITY, body: { ...body, v02: { id: "e1", at: 1000 } } });
   w = await read(device);
@@ -122,7 +113,6 @@ test("an archived recording plays from its take's record and the transcript file
       from: ["e1"],
     }),
   );
-  // One recording is one record and a few files (app-kit kinds/tape.ts): its transcript is a file the take names.
   const transcript = "bafkreitranscript";
   device.files.set(transcript, {
     bytes: transcriptBytes({ segs: [{ t: 1000, d: 900, sp: "1", text: "开场" }], tr: [{ t: 1000, text: "Opening" }] }),
@@ -164,13 +154,11 @@ test("an archived recording plays from its take's record and the transcript file
     ["file", true, cid],
     ["image", true, cid],
   ]);
-  // In the event it was put into; nobody hides or deletes it.
   const chan = [...w.chans.values()].find((c) => c.kind === "event");
   expect(chan?.list.map((x) => x.block).sort()).toEqual([audio?.id, files.find((b) => b.kind === "file")?.id].sort());
   device.as(COORD, ["coordinator"]);
   if (audio) expect((await read(device)).blocks.get(audio.id)?.may.hide).toBe(false);
 
-  // The recorder signs the take and its note again: they are theirs, and it still plays, transcript and all.
   device.as(ME);
   device.seed(CITY, { type: "v02/link", key: A, to: CITY, body: { id: A, did: AUTHOR } });
   const mine = `${AUTHOR}~v02-t1`;

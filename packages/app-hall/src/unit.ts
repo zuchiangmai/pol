@@ -3,7 +3,7 @@ import type { HeldRecord } from "@pol/contract/records";
 import { findBlobRefs } from "@pol/zu";
 import type { HallSigned } from "./model.ts";
 
-export interface HallRecordEntry {
+interface HallRecordEntry {
   readonly id: string;
   readonly by: string;
   readonly to: string | undefined;
@@ -23,8 +23,7 @@ export interface HallFoldView {
   signed(did: string, limit: number): HallSigned[];
 }
 
-/** The records held, by path `(by, type, key)`, each path's records by id. */
-export type HallFoldState = ReadonlyMap<string, ReadonlyMap<string, HallRecordEntry>>;
+type HallFoldState = ReadonlyMap<string, ReadonlyMap<string, HallRecordEntry>>;
 
 const EMPTY_STATE: HallFoldState = new Map();
 const EMPTY_PATH: ReadonlyMap<string, HallRecordEntry> = new Map();

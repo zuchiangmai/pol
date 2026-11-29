@@ -1,8 +1,3 @@
-// 升级你的身份: the old identity (or identities) the person may go on as, each
-// on a card with what the city knows of it (the model's preview), and one
-// button a card. Reached with V0.2's keyring in this browser, or with the
-// identity an old recovery key gave.
-
 import { type ReactNode, useState } from "react";
 import type { Found } from "../guide.ts";
 import { labelOf } from "../old.ts";
@@ -32,13 +27,10 @@ export function Crest({ className = "upg-crest" }: { readonly className?: string
   );
 }
 
-export interface IdentityScreenProps {
+interface IdentityScreenProps {
   readonly people: readonly Found[];
-  /** The one whose upgrade was begun and cannot be settled now: nothing was made. */
   readonly waits?: { readonly id: string; readonly unchecked: boolean };
-  /** Begins as one of them (the model's `begin`). */
   readonly begin: (id: string) => Promise<void>;
-  /** The new did:zu is being registered in the PLC directory (the identity step's `registering`). */
   readonly registering?: boolean;
   readonly flight: FlightRef;
   readonly words: UpgradeWords;
@@ -100,7 +92,6 @@ export function IdentityScreen({ people, waits, begin, registering = false, flig
         <section key={person.id} {...enter(i + 2)} data-old={person.id} aria-label={labelOf(person)}>
           <div className="upg-card upg-rows">
             <div className="upg-who">
-              {/* The mark that travels is the one of the identity being begun; with one card, that one. */}
               <PersonMark value={markOf(person.id)} size={56} slot="card" {...(single || starting === person.id ? { flight } : {})} />
               <div>
                 <div className="upg-name">{labelOf(person)}</div>

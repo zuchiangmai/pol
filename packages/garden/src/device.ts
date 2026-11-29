@@ -1,12 +1,3 @@
-// garden on the device: `ctx.garden`.
-//
-// The service asks the city's host (packages/garden host.ts) who holds a name
-// and what a person keeps there; an app may ask too (appSurface), so 花园 can
-// show the person their own name and space without a network of its own.
-// A person's page at /@name is this package's interface plugin's (client/):
-// 花园's reader fills the place it leaves there (garden.reader), and with no
-// reader it says there is no garden to find.
-
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
@@ -30,7 +21,6 @@ export interface GardenConfig {
   readonly label: string;
 }
 
-/** How long a person's space is taken as the host last said it; a failure, how long before the host is asked again. */
 const SPACE_MS = 30_000;
 const FAILED_MS = 10_000;
 
@@ -41,16 +31,11 @@ export default class GardenClient extends Service implements AppFacing {
 
   readonly [appSurface] = ["find", "of", "mine"];
   private readonly config: GardenConfig;
-  /**
-   * Each person's space as the host last said it, for SPACE_MS (a failure for FAILED_MS): the shell and 设置 ask on
-   * every redraw, and a new device redraws on every record it takes in. A name taken or changed forgets it at once.
-   */
   private readonly spaces = new Map<string, { readonly until: number; readonly space: Promise<Space> }>();
 
   constructor(ctx: Context, config: GardenConfig) {
     super(ctx, "garden");
     this.config = config;
-    // A name taken or let go changes what the host says of that person's space.
     ctx.inject(["projections"], (c) => {
       const source = c.projections.register(gardenSpacesUnit());
       let seen = false;
@@ -88,7 +73,6 @@ export default class GardenClient extends Service implements AppFacing {
     return (await res.text()).trim();
   }
 
-  /** Through the device's link when it has one, so that a host that cannot be reached is said in the person's words. */
   private ask(path: string): Promise<Response> {
     return (this.ctx.get("link")?.fetch ?? fetch)(new URL(path, this.config.origin));
   }

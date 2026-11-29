@@ -1,7 +1,6 @@
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import { Cid, type Header, HOLD_BACK_MS, toHex } from "@pol/zu";
 
-/** Bump when the layout changes: an older catalog is rebuilt from person stores. */
 const LAYOUT = "3";
 
 const SCHEMA = `
@@ -91,7 +90,7 @@ export interface CatalogFilter {
   until?: number | bigint;
 }
 
-export interface CatalogRow {
+interface CatalogRow {
   cid: Uint8Array;
   by: string;
   at: bigint;
@@ -103,14 +102,13 @@ interface Mark {
   readonly n: number;
 }
 
-export interface CurrentWinner {
+interface CurrentWinner {
   readonly cid: Cid;
   readonly header: Header;
   readonly bytes: Uint8Array;
 }
 
-/** The class of a type, with its slash: "ev/" for "ev/event". */
-export function classOf(type: string): string {
+function classOf(type: string): string {
   return type.slice(0, type.indexOf("/") + 1);
 }
 
@@ -125,7 +123,6 @@ export class Catalog {
   readonly clean: boolean;
   /** Whether the catalog was empty when opened (a new file, an older layout, or a fill that did not finish): it is filled from every store. */
   readonly fresh: boolean;
-  /** How often records of one city and type were added or got their body, since the catalog was opened. */
   private readonly versions = new Map<string, number>();
   private readonly moved = new Set<string>();
   private readonly stmts = new Map<string, StatementSync>();

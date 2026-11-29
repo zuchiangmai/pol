@@ -1,6 +1,3 @@
-/* 编辑器在整页上听的几样（React 只管它画的那一格）：⌘Z 撤销、选中整块后的按键、选字（浮出工具条）、拖着选字越过一块、
-   点别处收起菜单、引导跟着目标走。dsh 的组件不自己挂监听；这几样是编辑器离不开的页面事件，收在这里，组件经钩子用，
-   挂上和撤下跟着组件。 */
 import { type DependencyList, useEffect, useRef } from "react";
 
 /** Calls `handler` for each `type` event on the document while the component is on the page. */
@@ -34,23 +31,6 @@ export function useElement<K extends keyof HTMLElementEventMap>(
     node.addEventListener(type, on);
     return () => node.removeEventListener(type, on);
   }, [el, type]);
-}
-
-/** Calls `measure` at every frame while `on`: what a target's place is when other content moves it. */
-export function useFrames(on: boolean, measure: () => void, deps: DependencyList): void {
-  const latest = useRef(measure);
-  latest.current = measure;
-  useEffect(() => {
-    if (!on) return undefined;
-    let frame = 0;
-    const track = (): void => {
-      latest.current();
-      frame = requestAnimationFrame(track);
-    };
-    latest.current();
-    frame = requestAnimationFrame(track);
-    return () => cancelAnimationFrame(frame);
-  }, [on, ...deps]);
 }
 
 /** Calls `measure` whenever the element's size changes. */

@@ -1,9 +1,3 @@
-// release-smoke.ts `head` from a copy of the script with no node_modules anywhere above it, as the preview's deploy
-// job runs it (a checkout with no dependencies installed, scripts/preview-rollback.ts). On 2026-11-27 the check loaded
-// @pol/contract by its package name and every preview deploy failed and rolled back on "Cannot find package". The
-// host's side is played by a small server whose pages are filled by @pol/city-head itself, so the script and the host
-// must still agree on the title and the icon.
-
 import { execFile } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -13,7 +7,6 @@ import { afterEach, expect, test } from "vitest";
 import { type Card, fillPage, headOf, type Logo, robotsTxt, sitemapXml } from "../packages/city-head/src/head.ts";
 
 const ROOT = join(import.meta.dirname, "..");
-/** What the script reads besides Node: copied to the same places in a directory with nothing installed. */
 const FILES = ["scripts/release-smoke.ts", "scripts/version.ts", "packages/contract/src/logo.ts"];
 
 const PAGE = `<!doctype html>
@@ -27,7 +20,6 @@ const PAGE = `<!doctype html>
 </html>
 `;
 
-/** A PNG's signature and IHDR saying 8 by 8: all the icon rule reads of a picture. */
 const SQUARE_PNG = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 8, 0, 0, 0, 8, 8, 6, 0, 0, 0,
 ]);
@@ -43,7 +35,6 @@ afterEach(async () => {
   dir = "";
 });
 
-/** Stands in for nginx and the host's head row: the city's card, its pages filled from it, robots.txt, the logo. */
 async function host(card: Card & { readonly tagline?: string }, logo: boolean): Promise<string> {
   const at: Logo | undefined = logo ? { path: `/.well-known/pol-head/logo?v=${VERSION}`, icon: "image/png" } : undefined;
   server = createServer((req, res) => {
@@ -68,7 +59,6 @@ async function host(card: Card & { readonly tagline?: string }, logo: boolean): 
   return `http://127.0.0.1:${address.port}`;
 }
 
-/** Runs `release-smoke.ts head <origin>` from a copy with nothing installed; its exit code and what it printed. */
 async function smoke(origin: string): Promise<{ readonly code: number; readonly out: string }> {
   dir = mkdtempSync(join(tmpdir(), "pol-smoke-"));
   for (const file of FILES) {
@@ -99,7 +89,6 @@ test("with nothing installed, head passes on a city whose logo is the site's ico
 
 test("head still fails a page whose title is not the host's", async () => {
   const origin = await host({ name: "测试城", tagline: "A lasting Zuzalu hub" }, false);
-  // The card says one tagline; the pages were filled from another.
   server?.removeAllListeners("request");
   server?.on("request", (req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;

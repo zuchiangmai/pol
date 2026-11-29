@@ -1,7 +1,3 @@
-/* 地点和记录两区。
-   地点：常用地点写着用过几次；主办们写过、还不是常用地点的列出来，一键加进来。每个地点都能去地图上找（sheets.tsx 的地图那张纸）。
-   记录：凭策展的权限签过的，按类别筛；只有一类时不摆筛选，条数写在标题旁（每个数只说一次） */
-
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo } from "react";
 import { type CurateLog, PLACE_MAX } from "../model.ts";
@@ -10,7 +6,6 @@ import type { Kit } from "./kit.ts";
 import { clock, mapLinks, placeCounts, placeKey, wall } from "./lib/ev.ts";
 import { Find, Head } from "./parts.tsx";
 
-/* ---------- 地点 ---------- */
 export function Places({ k }: { readonly k: Kit }): ReactNode {
   const { t, c, evs } = k;
   const text = k.useStore((s) => s.placeDraft);
@@ -67,7 +62,6 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
         ) : (
           <p className="cu-empty">{t("暂无常用地点")}</p>
         )}
-        {/* A closed city (zumind 0184): its places are listed, and none is added or removed */}
         {k.closed ? null : (
           <form
             className="cu-bar cu-add"
@@ -117,7 +111,6 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
   );
 }
 
-/* ---------- 记录 ---------- */
 const DAY = 86_400_000;
 type Kind = CurateLog["kind"];
 export function Log({ k, log }: { readonly k: Kit; readonly log: readonly CurateLog[] }): ReactNode {
@@ -152,7 +145,6 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
   const kinds = (Object.entries(KINDS) as [Kind, string][])
     .map(([key, label]) => [key, label, found.filter((x) => x.kind === key).length] as const)
     .filter(([, , n]) => n);
-  /* pol: each number once. With one kind there is nothing to pick between: no chips, the count by the title, no kind on each row */
   const many = kinds.length > 1;
   const shown = found.filter((x) => !many || f === "all" || x.kind === f);
   const chips = [["all", t("全部"), found.length] as const, ...kinds];

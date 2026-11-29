@@ -17,7 +17,7 @@ interface SwitchItem {
 const SETTINGS_MARK = { icon: "i-gear", color: "blue" } as const;
 const PASSPORT_MARK = { icon: "p-passport", color: "blue" } as const;
 
-export function CitySwitcher({
+function CitySwitcher({
   title,
   picture,
   named = true,

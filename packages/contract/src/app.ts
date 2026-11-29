@@ -1,7 +1,3 @@
-// The services an app's compartment can be given, as the app sees them: only the members each service lists in its
-// appSurface. Types only: the services are the device kernel's (packages/device), whose classes implement these
-// faces, so that a face and its service cannot part; the city's services are typed by their descriptions (svc/).
-
 import type { Args, CallName, Header, RecordInput, Ret, ServiceClient, ValueMap } from "@pol/zu";
 import type { CityView, RefreshOptions } from "./city.ts";
 import type { FileState, KeptFile } from "./files.ts";

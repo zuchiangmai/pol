@@ -1,10 +1,3 @@
-// 广场's configurable showcase model:
-// - Coordinators and curators configure top order & topic/organizer/personal
-//   priority rules (`_config`), pin top Bento events, choose covers, and
-//   show/hide events or whole recurring series.
-// - Folds Archive photos, PDF/slide decks, recordings (`tape/take`), notes, and
-//   links, deduplicating recurring series and excluding future unstarted flyers.
-
 import {
   type AppContext,
   type Material as ArchiveItem,
@@ -46,16 +39,11 @@ import { type DeckMaterial, type PlazaCard, type PlazaIndex, type PlazaSitePage,
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
-/** Maximum candidate events held for presentation and coordinator search/curation. */
-export const EVENTS_MAX = 240;
-/** Maximum visual frames held per event. */
-export const PHOTOS_MAX = 16;
-/** Maximum non-photo archive materials held per event for detail view and audio-backed events. */
-export const MATERIALS_MAX = 8;
-/** Maximum featured resident personal websites held in the snapshot. */
-export const RESIDENTS_MAX = 12;
-/** Maximum length of a resident's one-line role summary. */
-export const ROLE_MAX = 44;
+const EVENTS_MAX = 240;
+const PHOTOS_MAX = 16;
+const MATERIALS_MAX = 8;
+const RESIDENTS_MAX = 12;
+const ROLE_MAX = 44;
 
 const num = (v: number | undefined): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
@@ -66,8 +54,7 @@ export function displayCityName(signedName: string | undefined, fallbackLabel: s
   return chosen;
 }
 
-/** Stable recurring-series key from `src.series` when present, else normalized event title (stripping `@ <venue>` suffix). */
-export function seriesKeyOf(e: { readonly title: string; readonly series?: string | undefined }): string {
+function seriesKeyOf(e: { readonly title: string; readonly series?: string | undefined }): string {
   const s = e.series?.trim();
   if (s) return `src:${s}`;
   const norm = e.title
@@ -88,8 +75,7 @@ export function conciseRole(direction: string | undefined, bio: string): string 
   return chars.length > ROLE_MAX ? `${chars.slice(0, ROLE_MAX).join("")}…` : chars.join("");
 }
 
-/** Total duration of a `tape/take` recording in milliseconds. */
-export function takeDurationMs(t: Take): number {
+function takeDurationMs(t: Take): number {
   const seen = new Set<number>();
   let end = 0;
   for (const p of t.body.parts ?? []) {
@@ -100,8 +86,7 @@ export function takeDurationMs(t: Take): number {
   return end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start);
 }
 
-/** Formats milliseconds as `m:ss` or `h:mm:ss`. */
-export function fmtDuration(ms: number): string {
+function fmtDuration(ms: number): string {
   const totalSec = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
@@ -120,8 +105,7 @@ const cleanTakeNoteTitle = (raw: string): string =>
     .replace(/^(?:recording|录音)\s*[·•:-]\s*/i, "")
     .trim();
 
-/** Extracts non-photo archive materials (recordings, slide decks/PDFs, notes, links) attached to an event. */
-export function materialsOfEvent(
+function materialsOfEvent(
   eventRef: string,
   items: readonly Item<ArchiveItem>[],
   files: readonly Item<FileMaterial>[],
@@ -236,23 +220,16 @@ export function materialsOfEvent(
   return { materials: out.slice(0, MATERIALS_MAX), uniqueCount };
 }
 
-/** Maximum pinned slots in the top Hero Bento. */
-export const HERO_PINS_MAX = 3;
+const HERO_PINS_MAX = 3;
 
 const isPosterTitle = (title: string): boolean => /^(?:poster|海报|flyer|banner)\b/i.test(title.trim());
 
 const stageFrameTier = (w: number, h: number): number => {
   if (w <= 0 || h <= 0 || w < h * 1.12) return 0;
-  // Standard 4:3 / 3:2 / 16:10 full-stage frames (1.12..1.52) keep full speaker headroom in wide Hero cards.
   return w <= h * 1.52 ? 2 : 1;
 };
 
-/**
- * Extracts visual frames for an event and counts genuine Archive scene photos.
- * Full-stage landscape photos lead ahead of tight panoramic crops and portrait backdrops,
- * while portrait A4 document/transcript pages are excluded from visual covers.
- */
-export function photosOfEvent(
+function photosOfEvent(
   event: Happening,
   files: readonly Item<FileMaterial>[],
   decks: readonly Item<DeckMaterial>[] = [],
@@ -292,7 +269,6 @@ export function photosOfEvent(
   }
   const realPhotos = out.length;
 
-  // Include landscape presentation slide covers (`w >= h`), skipping portrait A4 transcript pages (`w < h`).
   const deckCovers = decks
     .filter((d) => {
       const c = d.body.cover;
@@ -320,7 +296,6 @@ export function photosOfEvent(
     });
   }
 
-  // Include landscape document slide covers (`w > h`), skipping portrait A4 text transcripts (`453x640`).
   const docCovers = files
     .filter((f) => {
       const c = f.body.cover;
@@ -391,8 +366,7 @@ export function photosOfEvent(
   return { photos: out.slice(0, PHOTOS_MAX), realPhotos };
 }
 
-/** Newest `plaza/show` per key signed by someone currently in office (`curator` or `coordinator`). */
-export function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlySet<string>): Map<string, Item<ShowChoice>> {
+function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlySet<string>): Map<string, Item<ShowChoice>> {
   const newest = new Map<string, Item<ShowChoice>>();
   for (const s of shows) {
     if (!offices.has(s.by)) continue;
@@ -404,8 +378,7 @@ export function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlyS
   return newest;
 }
 
-/** Resolves `PlazaConfig` from the newest in-office `_config` record, falling back to `DEFAULT_CONFIG`. */
-export function configOf(choices: ReadonlyMap<string, Item<ShowChoice>>): PlazaConfig {
+function configOf(choices: ReadonlyMap<string, Item<ShowChoice>>): PlazaConfig {
   const raw = choices.get(CONFIG_KEY)?.body;
   if (!raw) return DEFAULT_CONFIG;
   return {
@@ -419,18 +392,16 @@ export function configOf(choices: ReadonlyMap<string, Item<ShowChoice>>): PlazaC
   };
 }
 
-export interface EventVerdict {
+interface EventVerdict {
   readonly explicit: ExplicitChoice;
   readonly pinned: boolean;
   readonly pinOrder: number;
 }
 
-/** Resolves explicit per-event and per-series curator verdict. */
-export function verdictOf(eventId: string, sKey: string, choices: ReadonlyMap<string, Item<ShowChoice>>): EventVerdict {
+function verdictOf(eventId: string, sKey: string, choices: ReadonlyMap<string, Item<ShowChoice>>): EventVerdict {
   const direct = choices.get(eventId);
   if (direct) {
     const { on, pin, order } = direct.body;
-    // Legacy `{}` record: explicit curator feature.
     if (on === undefined && pin === undefined && order === undefined) {
       return { explicit: "shown", pinned: true, pinOrder: 900 };
     }
@@ -479,11 +450,9 @@ const eventOf = (
 
 const isPublicEvent = (e: Happening): boolean => e.standing === "on" && e.body.scope !== "link";
 
-/** Whether an event has begun or ended at `now` (future unstarted flyers are excluded from auto showcase). */
-export const hasStarted = (e: { readonly start: number; readonly state: Pressed }, now: number): boolean =>
+const hasStarted = (e: { readonly start: number; readonly state: Pressed }, now: number): boolean =>
   e.state === "live" || e.state === "ended" || e.start <= now;
 
-/** Primary cover signature (`cid` or `url`) used to collapse identical recurring flyers. */
 const coverSigOf = (e: ShowcaseEvent): string => {
   const first = e.photos[0];
   if (!first) return "";
@@ -493,21 +462,15 @@ const coverSigOf = (e: ShowcaseEvent): string => {
 const hasRichMedia = (e: ShowcaseEvent): boolean =>
   e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
 
-/** True when an event carries genuine Archive records (scene photos, slide decks, documents, recordings, notes, or links). */
-export const inMaterialLibrary = (e: ShowcaseEvent): boolean =>
+const inMaterialLibrary = (e: ShowcaseEvent): boolean =>
   e.realPhotos > 0 || e.count > 0 || (e.materials?.length ?? 0) > 0 || e.photos.some((p) => p.cid !== "" && !p.id.endsWith("#cover"));
 
-/**
- * Evaluates which candidate events are presented on the wall under `config` at `now`.
- * Pure and shared by both `feed.ts` and the UI (`page.tsx`) as `now` advances.
- */
-export function selectPresented(candidates: readonly ShowcaseEvent[], config: PlazaConfig, now: number): ReadonlySet<string> {
+function selectPresented(candidates: readonly ShowcaseEvent[], config: PlazaConfig, now: number): ReadonlySet<string> {
   const shownIds = new Set<string>();
   const usedSeries = new Set<string>();
   const usedCovers = new Set<string>();
   const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
 
-  // 1. Explicitly shown / pinned events always appear first.
   const explicitEvents = candidates
     .filter((e) => e.explicit === "shown" || e.pinned)
     .sort((a, b) => {
@@ -525,13 +488,11 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
 
   if (config.mode === "manual") return shownIds;
 
-  /** Whether an event carries genuine Archive visuals (`arc/file` photos/docs or `arc/deck` covers), not just a generic poster. */
   const hasArchiveVisual = (e: ShowcaseEvent): boolean =>
     e.realPhotos > 0 || e.photos.some((p) => p.cid !== "" && !p.id.endsWith("#cover"));
 
   const anyLibraryRich = shownIds.size > 0 || candidates.some((e) => hasStarted(e, now) && inMaterialLibrary(e) && hasRichMedia(e));
 
-  // 2. Active operator priority rules: admit matching past/live events from the Material Library (or flyers when `media === "covers"`).
   const rulePool = candidates
     .filter((e) => e.explicit === "auto" && hasStarted(e, now))
     .map((e) => ({ e, rank: ruleMatchOf(e, rules).rank }))
@@ -556,7 +517,6 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
     if (sig) usedCovers.add(sig);
   }
 
-  // 3. Smart auto-fill for remaining past/live events.
   const autoPool = candidates
     .filter((e) => e.explicit === "auto" && !shownIds.has(e.id) && hasStarted(e, now))
     .sort((a, b) => {
@@ -586,8 +546,7 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
   return shownIds;
 }
 
-/** Builds candidate showcase events with `shown` and `ruleId` computed at `now`. */
-export function eventsOf(
+function eventsOf(
   calendar: readonly Happening[],
   archive: readonly Item<ArchiveItem>[],
   files: readonly Item<FileMaterial>[] = [],
@@ -629,7 +588,6 @@ export function eventsOf(
     });
   }
 
-  // Prioritize pinned, explicitly shown, started, Material Library, rule-matched, and real-photo events before flyer-only clones.
   const sorted = raw
     .sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -657,8 +615,7 @@ export function eventsOf(
   return sorted.map((e) => (presented.has(e.id) ? { ...e, shown: true } : e));
 }
 
-/** Approved public events not ended at `now`, soonest first, excluding hidden events/series and stale multi-week spans. */
-export function comingOf(
+function comingOf(
   calendar: readonly Happening[],
   now: number,
   choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
@@ -682,8 +639,7 @@ export function comingOf(
 
 const STARTER_LINE = /^(hello,?\s+and\s+welcome\b|about\s*$)/i;
 
-/** Extracts a concise subtitle from a personal website's home `site/page` markdown text. */
-export function pageRoleOf(text: string | undefined): string {
+function pageRoleOf(text: string | undefined): string {
   if (!text) return "";
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.replace(/[\uFFFC\uFFFD]/g, "").trim();
@@ -698,11 +654,7 @@ export function pageRoleOf(text: string | undefined): string {
 
 const prettyHandle = (h: string): string => (/^[0-9a-f]{16}$/.test(h) ? "" : h.charAt(0).toUpperCase() + h.slice(1));
 
-/**
- * Resident scholars, builders, and creators who published personal websites (`site/index`)
- * in the city (falling back to non-test `site/card` only when the city has zero `site/index` yet).
- */
-export function residentsOf(
+function residentsOf(
   cards: readonly Item<PlazaCard>[],
   names: ReadonlyMap<string, string>,
   links: V02Links,
@@ -791,8 +743,7 @@ const EMPTY: Plaza = { loaded: false, city: null, config: DEFAULT_CONFIG, coming
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** Preserves reference identity for every unchanged part and item of `Plaza`. */
-export function kept(was: Plaza, next: Plaza): Plaza {
+function kept(was: Plaza, next: Plaza): Plaza {
   const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
   const oldEvents = new Map(was.events.map((e) => [e.id, e]));
   const events = next.events.map((e) => {

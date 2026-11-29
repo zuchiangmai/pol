@@ -1,7 +1,3 @@
-// link: reading a card from a page, which addresses may be fetched, and the
-// provider's limits and cache with a fake fetcher. The only fetches made are
-// to addresses that are refused before any connection.
-
 import { SvcFailure } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import {
@@ -69,7 +65,7 @@ test("a picture is its own card; a page in GB18030 is read in its charset", () =
     image: "https://e.com/p.png",
   });
   expect(cardOfFetched({ url: "https://e.com/f.pdf", type: "application/pdf", bytes: new Uint8Array() }).kind).toBe("other");
-  const gb = new Uint8Array([0xc4, 0xe3, 0xba, 0xc3]); // 你好 in GB18030
+  const gb = new Uint8Array([0xc4, 0xe3, 0xba, 0xc3]);
   expect(decodePage(gb, "text/html; charset=gb18030")).toBe("你好");
 });
 

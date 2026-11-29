@@ -1,20 +1,7 @@
-// What 设置's two sides share (packages/ui/README.md): the object layer
-// (index.ts) counts what this device keeps and how it stands with the cities
-// the page keeps, and provides this model as the service `model.hall`; the
-// interface plugin (client/) draws it as 设置, V0.2's 市政厅, with the place
-// hall.section where others bring their sections: 身份 (the shell's, which
-// holds the keys) and 服务 (packages/app-services). Types only; neither side
-// imports the other's code.
-//
-// The interface language is the page's own business (V0.2's i18n.js keeps the
-// person's choice on this device), so it is not here: the interface plugin
-// reads and picks it in its apply.
-
 import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 设置's model, provided by the plugin itself (it is a row of pol's own tree, with its real ctx). */
     "model.hall": HallModel;
   }
 }
@@ -38,9 +25,7 @@ export interface HallFiles {
   readonly pending: number;
 }
 
-/** What reading again from the city's host did. */
-export interface HallRecovered {
-  /** Records held before, and after. */
+interface HallRecovered {
   readonly before: number;
   readonly after: number;
 }
@@ -94,8 +79,7 @@ export interface HallCity {
   readonly days?: number;
 }
 
-/** A newer version of an installed app waiting for the person to agree to extra permissions or services. */
-export interface HallAppWaiting {
+interface HallAppWaiting {
   readonly version: string;
   readonly grants: Readonly<Record<string, unknown>>;
   readonly services: readonly string[];
@@ -217,15 +201,10 @@ export interface HallSectionOwner {
   readonly home: string;
 }
 
-/** The places 设置 leaves for others, and what each is given. */
-export interface HallPlaces {
-  /** A section of 设置: its row in the side list, and the section itself (身份 from the shell, 服务 from app-services). */
+interface HallPlaces {
   readonly "hall.section": HallSectionOwner;
 }
 
-// dsh's slot table, merged with 设置's place: a list on the root's scope, given what HallPlaces says. The module is
-// named by its path: dsh's packages are @pol/ui's dependency, and a plugin's own package does not resolve them
-// (packages/ui/package.json).
 declare module "../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "hall.section": { kind: "list"; scope: "root"; owner: HallPlaces["hall.section"] };

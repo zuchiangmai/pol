@@ -1,8 +1,3 @@
-// 正在迁移, and 迁移完成 on the same page once every step is done: one row a
-// step of the model's table, each with how it stands. The steps go on in the
-// background whether this page is open or not, so 进入桌面 is always there; it
-// only becomes the page's main button once there is nothing left to wait for.
-
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
 import type { Step } from "../model.ts";
@@ -13,10 +8,6 @@ import type { UpgradeWords } from "./words.ts";
 
 const ROLE = { $ctx: "一行的名字：这个人在城里的身份（居民、协调者、策展人）" };
 
-/**
- * Why the city did not take this device's key as the old identity's (the object layer's LinkRefusal): what the
- * person is to do, with the code for whoever helps them.
- */
 function refusedLine(code: string, tId: UpgradeWords["id"]): string {
   if (code === "key-not-current")
     return tId(
@@ -36,7 +27,6 @@ function refusedLine(code: string, tId: UpgradeWords["id"]): string {
   });
 }
 
-/** How a row says its step stands. */
 type Shown =
   | { readonly kind: "done"; readonly text: string }
   | { readonly kind: "wait" | "run"; readonly text: string }
@@ -44,7 +34,6 @@ type Shown =
   | { readonly kind: "off" }
   | { readonly kind: "failed"; readonly text: string };
 
-/** A sentence the model gives, in the person's words where the pack has it; as it is otherwise (another party's words). */
 function modelSaid(sentence: string, tModel: UpgradeWords["model"]): string {
   try {
     return tModel(sentence);
@@ -53,7 +42,6 @@ function modelSaid(sentence: string, tModel: UpgradeWords["model"]): string {
   }
 }
 
-/** Why a step failed, in a sentence: the model's own, else the one for the city's refusal. */
 function failure(step: Step, words: UpgradeWords): string {
   const error = step.id === "intake" ? undefined : step.detail.error;
   if (error !== undefined) return modelSaid(error, words.model);
@@ -61,7 +49,6 @@ function failure(step: Step, words: UpgradeWords): string {
   return refused === undefined ? words.os("出错") : refusedLine(refused, words.id);
 }
 
-/** `count`: how many records the row shows as signed, on its way to the model's number. */
 function shownOf(step: Step, count: number, words: UpgradeWords): Shown {
   const { upgrade: t, os: tOs } = words;
   if (step.state === "failed") return { kind: "failed", text: failure(step, words) };
@@ -80,7 +67,6 @@ function shownOf(step: Step, count: number, words: UpgradeWords): Shown {
   if (step.id === "standing")
     return done ? { kind: "done", text: roleWord(step.detail.roles, words) } : { kind: waits, text: t("等待本城确认") };
   if (step.id === "records") {
-    // Signed here; the city takes them in batches: what it has kept so far, until it has them all.
     const sending = step.detail.sending ?? 0;
     if (done && sending > 0) {
       const all = Math.max(step.detail.last, sending);
@@ -96,7 +82,6 @@ function shownOf(step: Step, count: number, words: UpgradeWords): Shown {
 }
 
 function Status({ shown, live, t }: { readonly shown: Shown; readonly live: boolean; readonly t: UpgradeWords["upgrade"] }): ReactNode {
-  // Decided once, when it is drawn: a status that came after the list did shows that it changed.
   const [pop] = useState(live);
   const also = pop ? " upg-pop" : "";
   if (shown.kind === "done") {
@@ -125,7 +110,6 @@ function Status({ shown, live, t }: { readonly shown: Shown; readonly live: bool
   );
 }
 
-/** A step's name on its row. */
 function label(step: Step, words: UpgradeWords): ReactNode {
   const { upgrade: t, os: tOs, kernel: tKernel, sola: tSola } = words;
   if (step.id === "identity") {
@@ -139,23 +123,19 @@ function label(step: Step, words: UpgradeWords): ReactNode {
   if (step.id === "name") return <span>{tKernel("名字")}</span>;
   if (step.id === "standing") return <span>{t("身份", ROLE)}</span>;
   if (step.id === "records") return <span>{t("你的记录")}</span>;
-  // Social Layer's own word for what its grants do (V0.2's sola).
   return <span>{tSola("自动收入")}</span>;
 }
 
-/** How far a step is, from 0 to 1, for its part of the progress. */
 function fraction(step: Step): number {
   if (step.state === "done") return 1;
   if (step.id !== "records" || step.state !== "running" || step.detail.total <= 0) return 0;
   return Math.max(0, Math.min(1, step.detail.written / step.detail.total));
 }
 
-/** Someone the roster does not list, or who left, has no standing to be given back: the row is not drawn, as on the card. */
 const drawn = (step: Step): boolean => !(step.id === "standing" && step.state === "done" && !step.detail.resident);
 
-export interface MigrateScreenProps {
+interface MigrateScreenProps {
   readonly steps: readonly Step[];
-  /** To the desktop. */
   readonly leave: () => void;
   readonly words: UpgradeWords;
 }

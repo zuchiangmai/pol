@@ -1,7 +1,3 @@
-// pol: LAN sync's settings kept outside the database and its per-device state (the health repo's docs/lan-sync.md
-// §8, §9): the stamped profile and WHOOP stop, the device id, the sync state; as the desktop's sync.rs and its
-// sync_engine.rs tests have them. Every value is invented.
-
 import { describe, expect, it } from "vitest";
 import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
 import {
@@ -90,7 +86,6 @@ describe("synced settings", () => {
   it("a damaged sync state resets instead of blocking sync, and a WHOOP stop from the future is refused", () => {
     expect(applySettings(none, { whoop_stopped: { at: T0 + 86_400_001, set_at: at(T0), set_by: A } }, T0).applied.refused).toBe(true);
     expect(readSyncState("garbage")).toEqual(defaultSyncState());
-    /* one field of the wrong shape resets it whole: not joined, so the device asks again (the safe side) */
     expect(readSyncState({ joined: true, skip: [{ peer: 1 }] })).toEqual(defaultSyncState());
     expect(readSyncState({ joined: true })).toEqual({ ...defaultSyncState(), joined: true });
   });
@@ -166,7 +161,6 @@ describe("what this device keeps for sync", () => {
     expect(await r.profile.get()).toEqual({ birth: "1985-04", gender: "Male" });
     expect(r.changed()).toBe(1);
     expect(r.conn()).toBeNull();
-    /* the same again changes nothing */
     expect((await r.sync.apply({ profile: { set_at: at(T0), set_by: B, birth: "1985-04", gender: "Male" } })).profile).toBe(false);
   });
 

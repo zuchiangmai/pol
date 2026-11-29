@@ -1,11 +1,3 @@
-// 出品's two forms: a new app's, and a change to a published one's (its
-// details, a new version, or both). Each field is controlled: what is typed
-// goes into the page's store (draft.ts) at once, so the count, whether a
-// name is free, the publish button and the workshop card follow the text,
-// and words typed halfway are there when the person comes back. The app file
-// is picked with the browser's own file input and read by the interface
-// plugin (readFile), which says what its manifest asks for.
-
 import { APP_ART, APP_ICONS, appId, CATEGORIES, COLORS, type Manifest, RESERVED_NAMES, SHORT_NAME } from "@pol/contract/market";
 import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
@@ -24,10 +16,6 @@ const said = (err: unknown): string => (err instanceof Error ? err.message : Str
 /** The version an app file's name carries (minutes-1.2.0.js). */
 export const versionIn = (file: string): string | undefined => /-(\d+\.\d+\.\d+[0-9a-z.-]*)\.[cm]?js$/.exec(file)?.[1];
 
-/**
- * A text input in a box under its caption: the two in one label, so the caption names the input. `end` and `before`
- * stand beside the text inside the box; what goes `under` stands outside the label.
- */
 function TextField({
   label,
   value,
@@ -64,10 +52,6 @@ function TextField({
   );
 }
 
-/**
- * The app file box: pick one, or the one picked, with what went wrong reading it. `current` is what it says
- * before a file is picked, for a published app whose current code is kept unless another file is picked.
- */
 function CodeBox({
   code,
   current,
@@ -82,7 +66,6 @@ function CodeBox({
 }): ReactNode {
   const picked = (e: ChangeEvent<HTMLInputElement>): void => {
     const file = e.currentTarget.files?.[0];
-    // The same file picked again is a change too.
     e.currentTarget.value = "";
     if (file) void readFile(file).then(onPick);
   };
@@ -116,7 +99,6 @@ function CodeBox({
   );
 }
 
-/** The summary, with its count: over the limit the count turns red, and the text is kept as typed. */
 function SummaryField({
   draft,
   write,
@@ -133,7 +115,6 @@ function SummaryField({
   );
 }
 
-/** The workshop's categories are kept as written (market.ts CATEGORIES) and said in the person's words. */
 const CATEGORY = { $ctx: "应用的分类" } as const;
 function categoryWord(c: string, t: Say): string {
   switch (c) {
@@ -152,7 +133,6 @@ function categoryWord(c: string, t: Say): string {
   }
 }
 
-/** 分类: what the workshop's card shows of the app. */
 function Category({
   draft,
   write,
@@ -178,7 +158,6 @@ function Category({
   );
 }
 
-/** 图标: what the person's desktop shows of the app; a picture comes with its own ground, so the color is not used with one. */
 function Looks({
   draft,
   write,
@@ -230,7 +209,6 @@ function Looks({
   );
 }
 
-/** The app's card as the workshop will show it: who published it, by the name on their card, and nothing else. */
 function Preview({
   draft,
   myName,
@@ -261,10 +239,6 @@ export function Crumb({ text, onClick }: { readonly text: string; readonly onCli
   );
 }
 
-/**
- * A form's page: the fields beside the card it will make, then what went wrong and the buttons, so the card comes
- * before the publish button in reading order, and in one column too.
- */
 function FormPage({
   back,
   form,
@@ -291,7 +265,6 @@ function FormPage({
   );
 }
 
-/** Runs the form's button: what it throws is said under the form, and the form stays. */
 function usePress(fail: (error: string) => void): [busy: boolean, press: (work: () => Promise<void>) => void] {
   const [busy, setBusy] = useState(false);
   const press = (work: () => Promise<void>): void => {
@@ -338,7 +311,6 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
   const mineAlready = formed && !reserved && me !== undefined ? push.apps.find((a) => a.id === appId(me, d.name)) : undefined;
   const over = length(d.summary) > SUMMARY_MAX;
   const toList = (): void => actions.open({ kind: "list" });
-  // Whether the name can be the app's address, and why not.
   const nameEnd = !d.name ? null : !formed ? (
     <span className="end bad">{words.identity("不可用")}</span>
   ) : reserved ? (
@@ -371,7 +343,6 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
         <>
           <div className="two">
             <TextField label={words.kiln("名称")} value={d.title} onChange={(title) => write({ title })} />
-            {/* The short name is the app's address: the box shows the address it makes. */}
             <TextField
               label={words.garden("网址")}
               under={nameUnder}
@@ -446,7 +417,6 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
   const version = d.version.trim();
   const code = d.code?.text ?? l.code;
   const manifest: Manifest | undefined = d.code ? d.code.manifest : { services: l.services, grants: l.grants, types: [] };
-  // The same code at the current number changes the details only; anything else is a new version.
   const details = code === l.code && version === l.version;
   const repeated = !details && a.versions.some((x) => x.version === version);
   const changed = (["title", "summary", "category", "color", "icon"] as const satisfies readonly (keyof Details)[]).some(

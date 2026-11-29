@@ -1,7 +1,3 @@
-// The booklet's props as its registration would give them (client/index.ts),
-// over the made-up data in screens/data.ts: the booklet as a source, the
-// model's actions made up, and a browser that lays nothing out.
-
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import type { PassportProps } from "../src/client/booklet.tsx";
@@ -45,7 +41,6 @@ export function props(
     ask: async () => {},
     take: async () => took ?? { kind: "no", why: "此码无效" },
     turned: async () => {},
-    // happy-dom lays nothing out: the booklet's box is said to be as wide as a wide screen's, or as nothing.
     measure: (_box, fit) => {
       fit(wide ? 1440 : 0, window.innerHeight);
       return () => {};

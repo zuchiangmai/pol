@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-//
-// 广场's Live Showcase (`PlazaPage`) unit tests: masthead metrics, Hero Bento,
-// Scene Grid, Resident Scholars, in-place Lightbox viewer, inline card quick-controls,
-// coordinator `/plaza/pick` configuration studio (`show`, `pin`, `movePin`,
-// `configure`, search & filter), minute advancement, and typography wrap rules.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -250,7 +245,6 @@ test("coordinators configure rules, pin/hide inline or in /plaza/pick, search ev
   expect($(".pz-curate-count").textContent).toBe("已呈现 4 场");
   expect($(".pz-curate button").textContent).toBe("配置广场");
 
-  // Inline card quick-controls (`换封面` / `已置顶` / `撤下`) appear on multi-photo cards, and `换封面` switches covers right on `/plaza`!
   expect(texts(".pz-hero-lead .pz-card-ops button")).toEqual(["换封面", "已置顶", "撤下"]);
   const inlineCoverBtn = $(".pz-hero-lead .pz-card-ops button");
   act(() => inlineCoverBtn.click());
@@ -266,13 +260,11 @@ test("coordinators configure rules, pin/hide inline or in /plaza/pick, search ev
   const picking = draw(plaza, { sub: "pick" });
   expect(texts(".pz-cands b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market", "Zuzalu Library 共读"]);
 
-  // Switch to `首屏 3 格` tab to inspect WYSIWYG top 3 slots, then back to `活动库`:
   const pickTabs = [...box.querySelectorAll(".pz-pick-tabs button")] as HTMLButtonElement[];
   act(() => pickTabs[1]?.click());
   expect(texts(".pz-slot-info b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market"]);
   act(() => pickTabs[0]?.click());
 
-  // Toggle automation mode to manual, and toggle Stats visibility off:
   const modeButtons = [...box.querySelectorAll(".pz-cfg-row:first-child .pz-seg button")] as HTMLElement[];
   await act(async () => modeButtons[1]?.click());
   expect(picking.configs).toEqual([{ mode: "manual" }]);
@@ -281,7 +273,6 @@ test("coordinators configure rules, pin/hide inline or in /plaza/pick, search ev
   await act(async () => statsTog.click());
   expect(box.querySelector(".pz-metrics")).toBeNull();
 
-  // Pin & hide last candidate event:
   const lastButtons = [...box.querySelectorAll(".pz-cands li:last-child button")] as HTMLElement[];
   const [pinBtn, showBtn] = lastButtons;
   await act(async () => pinBtn?.click());
@@ -308,7 +299,6 @@ test("in a closed city the showcase stays and its curators change nothing: no �
   expect(box.querySelector(".pz-lb-cover")).toBeNull();
   expect($(".pz-lb-say").textContent).toBe(domain("plaza")("这座城已关闭，不能再更改封面。"));
 
-  // Opened again: the same page, not drawn anew, shows them again.
   act(() => city.set(open));
   expect($(".pz-lb-cover").textContent).toBe("当前封面");
   expect(box.querySelector(".pz-lb-say")).toBeNull();
@@ -321,7 +311,6 @@ test("as the minute passes, an unstarted auto event waits until start, then show
   const now = cell(NEXT_WEEK.start - 60_000);
   const liveHero = showcase(NEXT_WEEK.id, "AI 治理研讨", NEXT_WEEK.start, ["bafkreilive"], { tz: "" });
   draw(plazaOf({ events: [liveHero] }), { now });
-  // Before start, an unpinned auto event is not shown on the Live Scenes wall yet:
   expect(box.querySelector(".pz-bento")).toBeNull();
   expect($(".pz-soon-card b").textContent).toBe("AI 治理研讨");
 
@@ -332,7 +321,6 @@ test("as the minute passes, an unstarted auto event waits until start, then show
   act(() => now.set(NEXT_WEEK.end + 60_000));
   expect(box.querySelector(".pz-soon")).toBeNull();
   expect(box.querySelector(".pz-live-pill")).toBeNull();
-  // Once ended, it remains in the Live Scenes / Hero Bento showcase as a completed event!
   expect(texts(".pz-hero-title")).toEqual(["AI 治理研讨"]);
 });
 
@@ -373,26 +361,21 @@ test("topic priority rules reorder scenes, expose filter pills, render audio-bac
   const plaza = cell(plazaOf({ mine: true, events: [SANDBOX, openingTalk, MARKET, READING, qtm] }));
   draw(plaza);
 
-  // Audio-only ETHChiangmai 2026 Opening enters top Bento with its recordings rendered on the fallback stage:
   expect(texts(".pz-hero-title")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai 2026 Opening", "Nomad Market"]);
   expect(texts(".pz-stage-name")).toContain("Vitalik Buterin");
 
-  // Below the Bento, `Questions That Matter` (matching active rule `qtm`) sorts ahead of newer unmatched `Zuzalu Library 共读`!
   expect(texts(".pz-scene-caption h3")).toEqual(["Crypto: A Spectrum of Views", "Zuzalu Library 共读"]);
   expect(texts(".pz-topic-pills button")).toEqual(["全部", "Questions That Matter"]);
 
-  // Clicking the topic pill filters the grid to `Questions That Matter`:
   const qtmPill = [...box.querySelectorAll(".pz-topic-pills button")].find((b) => b.textContent === "Questions That Matter") as HTMLElement;
   act(() => qtmPill.click());
   expect(texts(".pz-scene-caption h3")).toEqual(["Crypto: A Spectrum of Views"]);
 
-  // Clicking the audio-backed Hero card opens Lightbox with linked recordings:
   const heroCards = [...box.querySelectorAll(".pz-hero-card")] as HTMLElement[];
   act(() => heroCards[1]?.click());
   expect(texts(".pz-lb-mat-title")).toEqual(["Vitalik Buterin", "Khun Bam (depa)"]);
   act(() => root?.unmount());
 
-  // In `/plaza/pick` `主题排序` tab, coordinator adds a custom topic rule and toggles an unambiguous `role="switch"` (`已开启` / `已关闭`):
   const picking = draw(plaza, { sub: "pick" });
   const pickTabs = [...box.querySelectorAll(".pz-pick-tabs button")] as HTMLButtonElement[];
   act(() => pickTabs[2]?.click());
@@ -433,10 +416,8 @@ test("Material-Library-First /plaza/pick searches co-occurring speakers (Vitalik
   const plaza = cell(plazaOf({ mine: true, events: [SANDBOX, eth26, flyerNoise] }));
   const picking = draw(plaza, { sub: "pick" });
 
-  // Default `素材库` tab shows Material Library events (`SANDBOX`, `eth26`) and keeps flyer-only `ACX Meetup` out of the list:
   expect(texts(".pz-cands b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai 2026 Opening"]);
 
-  // Typing "Vitalik" matches `ETHChiangmai 2026 Opening` via co-occurring recording/note and surfaces its untitled stage photos!
   const searchInput = box.querySelector('input[type="search"]') as HTMLInputElement;
   const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   act(() => {
@@ -450,7 +431,6 @@ test("Material-Library-First /plaza/pick searches co-occurring speakers (Vitalik
   const photoCards = [...box.querySelectorAll(".pz-mat-card")] as HTMLButtonElement[];
   expect(photoCards).toHaveLength(2);
 
-  // Clicking the second photo (`bafkreivitalikstage`) sets it as lead cover AND re-enables `ETHChiangmai 2026 Opening` in 1 click!
   await act(async () => photoCards[1]?.click());
   expect(picking.covers).toEqual([["did:zu:host~eth26", "bafkreivitalikstage"]]);
   expect(picking.shows).toEqual([["did:zu:host~eth26", true, undefined]]);
