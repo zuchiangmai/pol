@@ -109,8 +109,15 @@ test("the install keeps the start and the record store, not the heavy parts of a
   expect([...store].some((path) => path?.endsWith(".wasm"))).toBe(true);
   for (const path of store) expect(eager).toContain(path);
   const start = startFiles();
+  const cityBoot = new Set(eager.filter((path) => /^\/assets\/city-[^/]+\.js$/.test(path)));
+  expect(cityBoot.size).toBeGreaterThan(0);
   const code = eager.filter((path) => /\.(?:m?js|wasm|bin)$/.test(path) && path !== "/market/index.json");
-  expect(code.filter((path) => !start.has(path) && !store.has(path))).toEqual([]);
+  expect(code.filter((path) => !start.has(path) && !cityBoot.has(path) && !store.has(path))).toEqual([]);
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  const preloadedCity = [...html.matchAll(/(?:src|href)="(\/assets\/city-[^"]+)"/g)].map((m) => m[1]);
+  expect(preloadedCity).toEqual([]);
+  const staticCityInBoot = [...start].filter((path) => /^\/assets\/city-(?:kernel|shell)-/.test(path));
+  expect(staticCityInBoot).toEqual([]);
   const bytes = eager.reduce((sum, path) => sum + statSync(join(out, `.${path}`)).size, 0);
   expect(bytes).toBeLessThan(4_000_000);
 });
