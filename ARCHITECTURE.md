@@ -14,8 +14,8 @@ React components (props only)                  HTTP router (ctx.http)
         │ Source<T> via ctx.views (model.<app>)        ├── /.well-known/zu-blob   (ctx.blobs)
 Projection units + derive() (ctx.projections)          └── /.well-known/zu-svc    (ctx.svc)
         ▲                                                      │
-        │ store/batch (one listener)                    Per-DID SQLite + city catalog.sqlite
-Local store (ctx.store, IndexedDB) ◀── ctx.link ──▶ Host sync & verify (Ed25519 + DRISL)
+        │ store/batch (one listener)                    Unified host.sqlite + blobs/
+Local store (ctx.store, OPFS SQLite) ◀─ ctx.link ─▶ Host sync & verify (Ed25519 + DRISL)
 ```
 
 - **Local-first.** The device holds the person's keys and primary record store. The host syncs, relays, and indexes public records. Device boot never waits on the network (`apps/cli/test/offline.test.ts`).
@@ -84,7 +84,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | Row / package | Key | Role |
 |---|---|---|
 | `@pol/host/http` | `ctx.http` | HTTP router for `/.well-known/*`, peer info, request abort signals |
-| `@pol/host/records` | `ctx.records` | Per-DID SQLite (`store.sqlite`), `catalog.sqlite` (`current` + `heads`), `zu-recs`, timed hold-back release; durability: `host/src/storage.ts` |
+| `@pol/host/records` | `ctx.records` | Unified `host.sqlite` (`heads`, `current` range indexes, `bodies`), `zu-recs`, timed hold-back release (`host/src/storage.ts`) |
 | `@pol/host/sync` | `ctx.sync` | Range set diff (`zu-diff`, Negentropy v1) and live push (`zu-live`) |
 | `@pol/host/blobs` | `ctx.blobs` | Content-addressed blob store (`zu-blob`, `rasl`) |
 | `@pol/host/did` | `ctx.did` | `did:zu` and `did:web` lookup, cached on disk |

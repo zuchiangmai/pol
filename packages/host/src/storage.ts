@@ -1,29 +1,30 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Cid, decodeHeader, type Header, type Held, HOLD_BACK_MS, isDid, isHeldBack, type Lookup, toHex } from "@pol/zu";
-import { discardBodiesAndBlobs } from "./blobs.ts";
+import { discardBlobs, discardBodiesAndBlobs } from "./blobs.ts";
 import { Catalog, type CatalogFilter } from "./catalog.ts";
 import type { LiveBus } from "./live.ts";
-import { PersonStore, personDir, type StoreRoom } from "./person.ts";
+import { PersonStore, type StoreRoom } from "./person.ts";
 
-/**
- * How many person databases a storage keeps open when told nothing (records Config `maxOpenStores`): 12,000 of
- * pol.service's 65,536 file descriptors, the rest for connections. A question across more people than this opens and
- * closes stores as it goes.
- */
+/** Legacy default cap kept in config surface for backwards compatibility (`host.sqlite` opens only 1 DB). */
 export const DEFAULT_MAX_OPEN_STORES = 4000;
-/** How many people the host takes on at once when told nothing (records Config `newPeopleBurst`). */
+/** How many new people the host admits at once when told nothing (`newPeopleBurst`). */
 export const DEFAULT_NEW_PEOPLE_BURST = 600;
-/** How many people an hour the host takes on after that when told nothing (records Config `newPeoplePerHour`). */
+/** How many new people per hour the host admits after burst (`newPeoplePerHour`). */
 export const DEFAULT_NEW_PEOPLE_PER_HOUR = 1200;
 
-const STEP = 200;
+/** Filename of the unified single-SQLite WAL database under `<root>/`. */
+export const HOST_DB_FILE = "host.sqlite";
+
 const MAX_ALARM_DELAY_MS = 2_147_483_647;
 
+/** Listener invoked when a future-dated held-back record matures at `at - HOLD_BACK_MS`. */
 export type ReleaseListener = (header: Header, cid: Cid) => void;
 
+/** Options configuring `Storage`. */
 export interface StorageOptions {
-  /** The most person databases open at once; past it the least recently used one closes. */
+  /** Retained for configuration compatibility; `host.sqlite` uses a single SQLite database connection. */
   readonly maxOpenStores?: number;
   /** How many people the host holds nothing of yet it takes on at once. */
   readonly newPeopleBurst?: number;
@@ -33,7 +34,7 @@ export interface StorageOptions {
   readonly now?: () => number;
   /** Told of each held-back record once the clock reaches `at - HOLD_BACK_MS`. */
   readonly onReleased?: ReleaseListener;
-  /** Told how bringing the catalog up to the stores goes. */
+  /** Told of legacy `actors/` migration progress on startup. */
   readonly log?: (line: string) => void;
 }
 
@@ -44,7 +45,6 @@ interface Path {
 }
 
 interface Write {
-  readonly stores: PersonStore[];
   readonly paths: Map<string, Path>;
   readonly added: Cid[];
   readonly after: (() => void)[];
@@ -77,26 +77,30 @@ class Allowance {
   }
 }
 
+function legacyActorStores(root: string): { did: string; file: string }[] {
+  const actors = join(root, "actors");
+  if (!statSync(actors, { throwIfNoEntry: false })?.isDirectory()) return [];
+  const out: { did: string; file: string }[] = [];
+  for (const prefix of readdirSync(actors, { withFileTypes: true })) {
+    if (!prefix.isDirectory()) continue;
+    const prefixDir = join(actors, prefix.name);
+    for (const entry of readdirSync(prefixDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !isDid(entry.name)) continue;
+      const file = join(prefixDir, entry.name, "store.sqlite");
+      if (statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        out.push({ did: entry.name, file });
+      }
+    }
+  }
+  return out.sort((a, b) => (a.did < b.did ? -1 : a.did > b.did ? 1 : 0));
+}
+
 /**
- * All the person stores of a host under one root folder, and the city-wide catalog beside them (catalog.ts), which
- * answers questions across people and says which stores to open; nothing on a request path walks every store.
+ * Unified host record storage backed by a single WAL SQLite database (`<root>/host.sqlite`).
  *
- * Writing: a write (one delivery, say) is one transaction on each database it changes, the person stores committed
- * first and the catalog last, so a host stopped in between holds records the catalog lacks, never the reverse.
- *
- * Start-up: each store's extent (largest rowid, number of headers) is compared with the catalog's mark for it and
- * only what lies past the mark is taken in; a store that disagrees otherwise (the machine lost the last writes of one
- * file) is taken in again whole. After a clean close only stores that came or went are looked at. The catalog is
- * filled from every store only when it is new, of an older layout, or a fill did not finish.
- *
- * Durability: every file is WAL with `synchronous = NORMAL`. A killed process loses nothing; losing power can drop
- * the commits since the last checkpoint, never leave a broken file. A record answered `ok` and lost that way is kept
- * by its writer's device, and the next `zu-diff` that finds the host lacking it queues it again; only a record the
- * city signed on the host that no device fetched yet is gone. The daily snapshot (scripts/data-backup.ts) bounds that.
- *
- * Open files: at most `maxOpenStores` person databases are open; the least recently used one closes when another
- * opens, unless a transaction or an iteration holds it. Someone the host holds nothing of gets a store only within
- * the new people's allowance (`newPeopleBurst`, `newPeoplePerHour`); past it the record is `busy`.
+ * Every delivery, hold-back release, removal, or legacy `actors/` migration runs inside one `BEGIN IMMEDIATE ... COMMIT`
+ * transaction on `host.sqlite`, keeping `heads`, content-addressed `bodies`, `body_owners`, `blob_refs`, `prev_refs`,
+ * `held_back_paths`, and `0146` `current` range indexes atomically in sync with a single open database file.
  */
 export class Storage {
   readonly root: string;
@@ -104,8 +108,6 @@ export class Storage {
   /** The host's clock in milliseconds. */
   readonly now: () => number;
   private readonly handles = new Map<string, PersonStore>();
-  private readonly recent = new Set<PersonStore>();
-  private readonly maxOpenStores: number;
   private readonly newPeople: Allowance;
   private writing: Write | undefined;
   private closed = false;
@@ -117,32 +119,28 @@ export class Storage {
   private armedReleaseAt: number | undefined;
 
   constructor(root: string, options: StorageOptions = {}) {
+    mkdirSync(root, { recursive: true });
     this.root = root;
     this.now = options.now ?? Date.now;
     if (options.onReleased) this.releaseListeners.add(options.onReleased);
-    this.maxOpenStores = options.maxOpenStores ?? DEFAULT_MAX_OPEN_STORES;
     this.newPeople = new Allowance(
       options.newPeopleBurst ?? DEFAULT_NEW_PEOPLE_BURST,
       options.newPeoplePerHour ?? DEFAULT_NEW_PEOPLE_PER_HOUR,
       this.now,
     );
-    this.catalog = new Catalog(join(root, "catalog.sqlite"));
-    const catalog = this.catalog;
+    const catalog = new Catalog(join(root, HOST_DB_FILE), this.now());
+    this.catalog = catalog;
     this.room = {
       catalog,
-      use: (store) => this.use(store),
+      get isClosed() {
+        return !catalog.isOpen;
+      },
+      now: this.now,
+      lookup: (id) => this.lookup(id),
       write: (work) => this.write(work),
-      enlist: (store) => {
-        const w = this.writing;
-        if (!w || w.stores.includes(store)) return;
-        store.begin();
-        w.stores.push(store);
-      },
-      added: (_store, cid, bytes, header, seq) => {
-        if (catalog.add(cid, bytes, header, seq)) this.note(cid, header);
-      },
+      note: (cid, header) => this.note(cid, header),
     };
-    this.bringUp(options.log ?? (() => undefined));
+    this.migrateLegacyActors(options.log ?? (() => undefined));
     this.syncHeldBackAlarm();
   }
 
@@ -175,67 +173,41 @@ export class Storage {
     if (kept) entry.kepts.add(kept);
   }
 
-  private use(store: PersonStore): void {
-    if (this.closed) throw new Error("the record storage is closed");
-    this.recent.delete(store);
-    this.recent.add(store);
-    if (this.recent.size <= this.maxOpenStores) return;
-    for (const other of this.recent) {
-      if (this.recent.size <= this.maxOpenStores) break;
-      if (other !== store && other.shut()) this.recent.delete(other);
-    }
-  }
-
-  /** How many person databases are open now. */
+  /** How many SQLite databases this `Storage` currently holds open (`1` while open, `0` once closed). */
   openCount(): number {
-    let n = 0;
-    for (const store of this.recent) if (store.isOpen) n++;
-    return n;
+    return !this.closed && this.catalog.isOpen ? 1 : 0;
   }
 
   /**
-   * Runs `work` as one write: each person store it changes commits once, then the catalog, with `current` worked
-   * out again for every path the write touched. A write inside a write is part of the outer one. Nothing is kept
-   * when `work` throws.
+   * Runs `work` inside one `BEGIN IMMEDIATE ... COMMIT` transaction on `host.sqlite`, recomputing `current` and
+   * `held_back_paths` for every touched or downstream dependent path before committing.
    */
   write<T>(work: () => T, nowMs = this.now()): T {
+    if (this.closed) throw new Error("the record storage is closed");
     if (this.writing) return work();
-    const w: Write = { stores: [], paths: new Map(), added: [], after: [] };
+    const w: Write = { paths: new Map(), added: [], after: [] };
     this.writing = w;
     this.catalog.begin();
     let out: T;
     try {
       out = work();
-      for (const dep of this.catalog.dependents(w.added)) w.paths.set(pathKey(dep), dep);
-      this.syncPaths(w.paths.values(), nowMs);
+      if (w.added.length > 0) {
+        for (const dep of this.catalog.dependents(w.added)) w.paths.set(pathKey(dep), dep);
+      }
+      if (w.paths.size > 0) this.syncPaths(w.paths.values(), nowMs);
+      this.catalog.commit();
     } catch (err) {
       this.writing = undefined;
-      for (const store of w.stores) store.rollback();
       this.catalog.rollback();
       throw err;
     }
     this.writing = undefined;
-    let done = 0;
-    try {
-      for (const store of w.stores) {
-        store.commit();
-        done++;
-      }
-      this.catalog.commit();
-    } catch (err) {
-      for (const store of w.stores.slice(done)) store.rollback();
-      this.catalog.rollback();
-      this.write(() => {
-        for (const store of w.stores.slice(0, done)) this.takeIn(store, false, false);
-      });
-      throw err;
-    }
     this.syncHeldBackAlarm();
     for (const after of w.after) after();
     return out;
   }
 
-  /** Runs `fn` once the write under way has committed; now, when none is. Not run when the write is undone. */
+  /** Runs `fn` once the write under way has committed, or immediately when none is active. */
   afterWrite(fn: () => void): void {
     if (this.writing) this.writing.after.push(fn);
     else fn();
@@ -250,8 +222,71 @@ export class Storage {
   }
 
   private syncPaths(paths: Iterable<Path>, nowMs = this.now()): void {
-    const sorted = [...paths].sort((a, b) => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0));
-    for (const { by, type, key } of sorted) this.existing(by)?.syncCurrentPath(type, key, this.lookup, nowMs);
+    for (const { by, type, key } of paths) {
+      this.catalog.syncCurrentPath(by, type, key, this.lookup, nowMs);
+    }
+  }
+
+  private migrateLegacyActors(log: (line: string) => void): void {
+    if (this.catalog.meta("actors_migrated") === "yes") return;
+    if (!existsSync(join(this.root, "actors"))) return;
+    const legacyStores = legacyActorStores(this.root);
+    if (legacyStores.length === 0) {
+      this.catalog.setMeta("actors_migrated", "yes");
+      return;
+    }
+    const started = Date.now();
+    const nowInt = Math.trunc(this.now());
+    let importedRecords = 0;
+    let importedBodies = 0;
+
+    this.write(() => {
+      const activeRemovals: { store: PersonStore; header: Header; cid: Cid }[] = [];
+      for (const { did, file } of legacyStores) {
+        const legacy = new DatabaseSync(file, { readOnly: true });
+        try {
+          const hasRecords = legacy.prepare("select 1 from sqlite_master where type = 'table' and name = 'records'").get() !== undefined;
+          if (!hasRecords) continue;
+          const store = this.person(did);
+          for (const row of legacy.prepare("select cid, header, body_gone from records order by rowid").all()) {
+            const cid = Cid.fromBytes(row.cid as Uint8Array);
+            const bytes = row.header as Uint8Array;
+            const h = decodeHeader(bytes);
+            if (typeof h === "string") continue;
+            const isGone = Number(row.body_gone) === 1;
+            if (this.catalog.add(cid, bytes, h, isGone)) {
+              this.note(cid, h);
+              importedRecords++;
+            }
+            if (h.body === null && !isHeldBack(h.at, nowInt)) {
+              activeRemovals.push({ store, header: h, cid });
+            }
+          }
+          const hasBodies = legacy.prepare("select 1 from sqlite_master where type = 'table' and name = 'bodies'").get() !== undefined;
+          if (hasBodies) {
+            for (const row of legacy.prepare("select cid, bytes from bodies").all()) {
+              const bCid = Cid.fromBytes(row.cid as Uint8Array);
+              const bytes = row.bytes as Uint8Array;
+              if (this.catalog.wantsBody(did, bCid) && this.catalog.putBody(did, bCid, bytes)) {
+                importedBodies++;
+              }
+            }
+          }
+        } finally {
+          legacy.close();
+        }
+      }
+      for (const { store, header, cid } of activeRemovals) {
+        this.applyActiveRemoval(store, header, cid, nowInt);
+      }
+      this.catalog.setMeta("actors_migrated", "yes");
+    }, nowInt);
+
+    log(
+      `storage: migrated ${importedRecords} records and ${importedBodies} bodies from ${legacyStores.length} legacy stores in ${
+        Date.now() - started
+      } ms`,
+    );
   }
 
   /** Releases held-back records whose `at - HOLD_BACK_MS <= nowMs`, updating `current` and firing release listeners. */
@@ -386,98 +421,9 @@ export class Storage {
     if (found.length > 0) discardBodiesAndBlobs(this, store, found);
   }
 
-  private bringUp(log: (line: string) => void): void {
-    const started = Date.now();
-    const catalog = this.catalog;
-    const dids = this.dids();
-    let lastSaid = started;
-    const progress = (done: number, of: number, what: string): void => {
-      if (Date.now() - lastSaid < 5000) return;
-      lastSaid = Date.now();
-      log(`catalog: ${what} ${done} of ${of} people (${Math.round((lastSaid - started) / 1000)} s)`);
-    };
-    if (catalog.fresh) {
-      for (let i = 0; i < dids.length; i += STEP) {
-        this.write(() => {
-          for (const did of dids.slice(i, i + STEP)) {
-            const store = this.person(did);
-            for (const row of store.keptAfter(0)) catalog.add(row.cid, row.bytes, row.header, row.seq);
-            catalog.holdBlobs(did, store.referredBlobs());
-          }
-        });
-        progress(Math.min(i + STEP, dids.length), dids.length, "filled from");
-      }
-      for (let i = 0; i < dids.length; i += STEP) {
-        const nowMs = this.now();
-        this.write(() => {
-          for (const did of dids.slice(i, i + STEP)) {
-            const store = this.person(did);
-            for (const { type, key } of store.paths()) store.syncCurrentPath(type, key, this.lookup, nowMs);
-          }
-        }, nowMs);
-        progress(Math.min(i + STEP, dids.length), dids.length, "worked out the current records of");
-      }
-      catalog.filled();
-      log(`catalog: filled from ${dids.length} people in ${Date.now() - started} ms`);
-      return;
-    }
-    const onDisk = new Set(dids);
-    const gone = catalog.marked().filter((did) => !onDisk.has(did));
-    const look = catalog.clean ? dids.filter((did) => catalog.mark(did) === undefined) : dids;
-    let again = 0;
-    let taken = 0;
-    for (let i = 0; i < look.length; i += STEP) {
-      this.write(() => {
-        for (const did of look.slice(i, i + STEP)) {
-          const step = this.takeIn(this.person(did), !catalog.clean, true);
-          taken += step.taken;
-          if (step.again) again++;
-        }
-      });
-      progress(Math.min(i + STEP, look.length), look.length, "compared");
-    }
-    if (gone.length > 0)
-      this.write(() => {
-        for (const did of gone) for (const dep of catalog.forget(did)) this.writing?.paths.set(pathKey(dep), dep);
-      });
-    if (!catalog.clean || look.length > 0 || gone.length > 0)
-      log(
-        `catalog: ${catalog.clean ? "closed cleanly" : "not closed cleanly"}; compared ${look.length} of ${dids.length} people, ` +
-          `took in ${taken} records, took ${again} people in again, dropped ${gone.length} gone, in ${Date.now() - started} ms`,
-      );
-  }
-
-  private takeIn(store: PersonStore, blobs: boolean, whole: boolean): { taken: number; again: boolean } {
-    const catalog = this.catalog;
-    const did = store.did;
-    const have = store.extent();
-    let mark = catalog.mark(did) ?? { top: 0, n: 0 };
-    let taken = 0;
-    if (have.top > mark.top && have.n > mark.n) {
-      for (const row of store.keptAfter(mark.top)) {
-        if (!catalog.add(row.cid, row.bytes, row.header, row.seq)) continue;
-        this.note(row.cid, row.header);
-        taken++;
-      }
-      mark = catalog.mark(did) ?? { top: 0, n: 0 };
-    }
-    if ((have.top === mark.top && have.n === mark.n) || !whole) {
-      if (blobs || taken > 0) catalog.holdBlobs(did, store.referredBlobs());
-      return { taken, again: false };
-    }
-    for (const dep of catalog.forget(did)) this.writing?.paths.set(pathKey(dep), dep);
-    taken = 0;
-    for (const row of store.keptAfter(0)) {
-      if (!catalog.add(row.cid, row.bytes, row.header, row.seq)) continue;
-      this.note(row.cid, row.header);
-      taken++;
-    }
-    catalog.holdBlobs(did, store.referredBlobs());
-    return { taken, again: true };
-  }
-
-  /** The store of a person, created on first write. */
+  /** Returns the lightweight `PersonStore` view for `did` over `host.sqlite`. */
   person(did: string): PersonStore {
+    if (this.closed) throw new Error("the record storage is closed");
     let store = this.handles.get(did);
     if (!store) {
       store = new PersonStore(this.root, did, this.room);
@@ -486,36 +432,45 @@ export class Storage {
     return store;
   }
 
-  /** The store of a person, if the host holds anything of theirs. */
+  /** Returns the `PersonStore` view for `did` if the host holds anything of theirs, else `undefined`. */
   existing(did: string): PersonStore | undefined {
+    if (this.closed) throw new Error("the record storage is closed");
     const store = this.handles.get(did);
     if (store) return store;
-    return existsSync(personDir(this.root, did)) ? this.person(did) : undefined;
+    return this.catalog.hasPerson(did) ? this.person(did) : undefined;
   }
 
   /**
-   * Whether a record of this person may be kept now: the host holds their store already, or it may make one. A
-   * person the host holds nothing of takes one of the new people's allowance (`newPeopleBurst`, `newPeoplePerHour`).
+   * Whether a record of `did` may be kept now: either the host already holds records of theirs, or `newPeople`
+   * allowance grants a slot.
    */
   admits(did: string): boolean {
     return this.existing(did) !== undefined || this.newPeople.take();
   }
 
-  /** Every person the host holds records of. */
-  dids(): string[] {
-    const actors = join(this.root, "actors");
-    if (!existsSync(actors)) return [];
-    const out: string[] = [];
-    for (const prefix of readdirSync(actors, { withFileTypes: true })) {
-      if (!prefix.isDirectory()) continue;
-      for (const did of readdirSync(join(actors, prefix.name), { withFileTypes: true })) {
-        if (did.isDirectory() && isDid(did.name)) out.push(did.name);
-      }
-    }
-    return out.sort();
+  /** Exact total bytes of stored headers and owned bodies for `did` in `host.sqlite`. */
+  recordBytes(did: string): number {
+    return this.catalog.recordBytes(did);
   }
 
-  /** Every person store. Walks the whole disk: not for request paths. */
+  /** Atomically removes all records, owned unshared bodies, and unreferenced blobs of `did`, updating dependent paths. */
+  forget(did: string): void {
+    this.write(() => {
+      const blobs = this.catalog.referredBlobs(did);
+      for (const dep of this.catalog.forget(did)) {
+        this.writing?.paths.set(pathKey(dep), dep);
+      }
+      this.handles.delete(did);
+      if (blobs.length > 0) discardBlobs(this, blobs);
+    });
+  }
+
+  /** Every person DID for whom `host.sqlite` holds at least one record. */
+  dids(): string[] {
+    return this.catalog.dids();
+  }
+
+  /** `PersonStore` views for every person in `dids()`. */
   stores(): PersonStore[] {
     return this.dids().map((did) => this.person(did));
   }
@@ -529,22 +484,22 @@ export class Storage {
     return out;
   }
 
-  /** The stores of the people who have records that match: the only stores a question across people needs. */
+  /** `PersonStore` views for people who have written records matching `filter`. */
   holders(filter: CatalogFilter): PersonStore[] {
     return this.storesOf(this.catalog.holders(filter));
   }
 
-  /** The stores of the people with a record whose body is this one. */
+  /** `PersonStore` views for people with a record whose body is `body`. */
   bodyHolders(body: Cid): PersonStore[] {
     return this.storesOf(this.catalog.bodyHolders(body));
   }
 
-  /** The stores that kept a body referring to this blob (each store says whether it still does). */
+  /** `PersonStore` views for people currently owning a body referring to `blob`. */
   blobHolders(blob: Cid): PersonStore[] {
     return this.storesOf(this.catalog.blobHolders(blob));
   }
 
-  /** A held record of anyone, by the string form of its CID. */
+  /** Decoded header of any held record by CID string, or `undefined`. */
   readonly lookup: Lookup = (id: string) => {
     let cid: Cid;
     try {
@@ -558,41 +513,37 @@ export class Storage {
     return typeof h === "string" ? undefined : h;
   };
 
-  /** A held record of anyone that is not held back at `nowMs`, by the string form of its CID. */
+  /** Decoded header of any held record not held back at `nowMs`, by CID string. */
   activeLookup(id: string, nowMs = this.now()): Header | undefined {
     const h = this.lookup(id);
     return h && !isHeldBack(h.at, Math.trunc(nowMs)) ? h : undefined;
   }
 
-  /** The `at` of a held record, for the rule that a record comes after those it follows. */
+  /** Timestamp `at` of a held record, used to check causal `prev` ordering. */
   readonly atOf = (cid: Cid): number | bigint | undefined => this.lookup(cid.toString())?.at;
 
+  /** Finds the `PersonStore` and decoded `Header` of `cid`, or `undefined`. */
   find(cid: Cid): { store: PersonStore; header: Header } | undefined {
     const row = this.catalog.get(cid);
     if (!row) return undefined;
-    const store = this.existing(row.by);
-    const header = store?.get(cid);
-    return store && header ? { store, header } : undefined;
+    const h = decodeHeader(row.header);
+    if (typeof h === "string") return undefined;
+    return { store: this.person(row.by), header: h };
   }
 
-  /** The bytes of a held DRISL block by its CID: a record's header as it was signed, or a body some record still keeps. */
+  /** Raw DRISL block bytes by CID: a signed header in `heads` or a held body in `bodies`. */
   block(cid: Cid): Uint8Array | undefined {
     const row = this.catalog.get(cid);
     if (row) return row.header;
-    for (const store of this.bodyHolders(cid)) {
-      const bytes = store.getBody(cid);
-      if (bytes) return bytes;
-    }
-    return undefined;
+    return this.catalog.anyBody(cid);
   }
 
-  /** Closes every store and the catalog, marking it closed. A store used after this throws rather than opening again. */
+  /** Closes `host.sqlite` cleanly and clears pending timers. Any subsequent use throws. */
   close(): void {
     this.closed = true;
     this.clearHeldBackAlarm();
     this.deferredReleases.clear();
-    for (const store of this.handles.values()) store.close();
-    this.recent.clear();
+    this.handles.clear();
     this.catalog.close();
   }
 }

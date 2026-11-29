@@ -218,12 +218,9 @@ test("without room on the disk for what changed, no snapshot is started; room fo
 });
 
 test("the catalog is taken before the person stores, so the stores copied after it hold all it names", () => {
-  expect(catalogFirst(["actors/69/did:zu:a/store.sqlite", "garden.sqlite", "catalog.sqlite", "actors/01/did:zu:b/store.sqlite"])).toEqual([
-    "catalog.sqlite",
-    "actors/01/did:zu:b/store.sqlite",
-    "actors/69/did:zu:a/store.sqlite",
-    "garden.sqlite",
-  ]);
+  expect(
+    catalogFirst(["actors/69/did:zu:a/store.sqlite", "garden.sqlite", "host.sqlite", "catalog.sqlite", "actors/01/did:zu:b/store.sqlite"]),
+  ).toEqual(["catalog.sqlite", "host.sqlite", "actors/01/did:zu:b/store.sqlite", "actors/69/did:zu:a/store.sqlite", "garden.sqlite"]);
 });
 
 test("a working copy for a side host: databases taken whole, blobs linked to the same files, other files copied", async () => {

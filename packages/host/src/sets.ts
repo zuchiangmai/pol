@@ -66,13 +66,11 @@ export class DiffSets {
   }
 
   private read(f: { by: string | undefined; to: string | undefined; type: string | undefined }): { timestamp: bigint; id: Uint8Array }[] {
-    const filter: Filter = {
+    return this.storage.catalog.items({
       ...(f.by === undefined ? {} : { by: f.by }),
       ...(f.to === undefined ? {} : { to: f.to }),
       ...(f.type === undefined ? {} : { type: f.type }),
-    };
-    if (filter.by === undefined) return this.storage.catalog.items(filter);
-    return this.storage.existing(filter.by)?.items(filter) ?? [];
+    });
   }
 
   private catchUp(): void {

@@ -1,6 +1,7 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   bodyCid,
   type Cid,
@@ -17,7 +18,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHandler, diffSet, query, Storage, staticKeys } from "../src/index.ts";
+import { createHandler, diffSet, HOST_DB_FILE, query, Storage, staticKeys } from "../src/index.ts";
 
 const key = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
@@ -68,6 +69,12 @@ function pages(s: Storage, q: Parameters<typeof query>[1]): Header[] {
     from = typeof a.next === "string" ? a.next : undefined;
   } while (from);
   return out;
+}
+
+function markDerivedUnfilled(dir: string): void {
+  const db = new DatabaseSync(join(dir, HOST_DB_FILE));
+  db.exec("update meta set v = 'no' where k = 'filled'");
+  db.close();
 }
 
 const recent = (hs: Header[]) =>
@@ -249,9 +256,7 @@ describe("queries across people", () => {
     expect(ids(query(storage, { to: CITY, type: "ev/event" }).recs)).toEqual(recent([present, activeTarget]));
 
     storage.close();
-    rmSync(join(root, "catalog.sqlite"), { force: true });
-    rmSync(join(root, "catalog.sqlite-wal"), { force: true });
-    rmSync(join(root, "catalog.sqlite-shm"), { force: true });
+    markDerivedUnfilled(root);
     storage = new Storage(root, { now: () => now });
     expect(storage.catalog.earliestHeldBackReleaseAt()).toBe(releaseAt);
     expect(ids(query(storage, { to: CITY, type: "ev/event" }).recs)).toEqual(recent([present, activeTarget]));
@@ -289,9 +294,7 @@ describe("whole again", () => {
     crashed.close();
 
     storage.close();
-    rmSync(join(root, "catalog.sqlite"), { force: true });
-    rmSync(join(root, "catalog.sqlite-wal"), { force: true });
-    rmSync(join(root, "catalog.sqlite-shm"), { force: true });
+    markDerivedUnfilled(root);
     storage = new Storage(root);
     expect(storage.catalog.clean).toBe(false);
     expect(count()).toBe(before + 1);
@@ -314,42 +317,39 @@ describe("whole again", () => {
 
   test("dids() and catalog rebuild ignore stray non-directory files under actors/", async () => {
     await keep(storage, person(1), "ev/join", "x", T);
+    mkdirSync(join(root, "actors"), { recursive: true });
     writeFileSync(join(root, "actors", "stray.sqlite"), "");
     expect(storage.dids()).toEqual([person(1)]);
     storage.close();
-    rmSync(join(root, "catalog.sqlite"), { force: true });
-    rmSync(join(root, "catalog.sqlite-wal"), { force: true });
-    rmSync(join(root, "catalog.sqlite-shm"), { force: true });
+    markDerivedUnfilled(root);
     storage = new Storage(root);
     expect(storage.dids()).toEqual([person(1)]);
   });
 
-  test("Storage bounds open PersonStore connections via LRU parking and transparently reopens evicted stores", async () => {
+  test("Storage keeps a single open SQLite connection across many PersonStore views and closes cleanly", async () => {
     storage.close();
     storage = new Storage(root, { maxOpenStores: 3 });
     for (let p = 0; p < 12; p++) {
       await keep(storage, person(p), "ev/event", `e${p}`, T + p);
-      expect(storage.openCount()).toBeLessThanOrEqual(3);
+      expect(storage.openCount()).toBe(1);
     }
     const heldRefs = storage.stores();
     expect(heldRefs).toHaveLength(12);
-    expect(storage.openCount()).toBeLessThanOrEqual(3);
+    expect(storage.openCount()).toBe(1);
     for (const s of heldRefs) {
       expect(s.items({})).toHaveLength(1);
       const recs = s.select({});
       expect(recs).toHaveLength(1);
       const body = s.getBody(recs[0]?.header.body as Cid);
       expect(body).toBeDefined();
-      expect(storage.openCount()).toBeLessThanOrEqual(3);
+      expect(storage.openCount()).toBe(1);
     }
 
     storage.close();
     expect(storage.openCount()).toBe(0);
-    rmSync(join(root, "catalog.sqlite"), { force: true });
-    rmSync(join(root, "catalog.sqlite-wal"), { force: true });
-    rmSync(join(root, "catalog.sqlite-shm"), { force: true });
+    markDerivedUnfilled(root);
     storage = new Storage(root, { maxOpenStores: 3 });
-    expect(storage.openCount()).toBeLessThanOrEqual(3);
+    expect(storage.openCount()).toBe(1);
     expect(query(storage, { to: CITY, type: "ev/event" }).recs).toHaveLength(12);
   });
 });
