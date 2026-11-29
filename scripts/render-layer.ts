@@ -4,6 +4,7 @@ import { parseLayer } from "@pol/boot";
 
 const PLACEHOLDER = /^<([A-Z][A-Z0-9_]*)>$/;
 const SITE = "<SITE>";
+const SITE_HOST = "<SITE_HOST>";
 
 function readValues(file: string): Map<string, string> {
   const values = new Map<string, string>();
@@ -58,6 +59,16 @@ function shapeProblem(name: string, value: string, local: boolean): string | und
 
 function render(value: unknown, values: Map<string, string>, local: boolean, missing: Set<string>): unknown {
   if (typeof value === "string") {
+    if (value === SITE_HOST) {
+      const site = values.get("SITE");
+      if (site === undefined) {
+        missing.add("SITE");
+        return value;
+      }
+      const problem = shapeProblem("SITE", site, local);
+      if (problem !== undefined) throw new Error(`SITE ${problem}`);
+      return new URL(site).hostname.toLowerCase();
+    }
     if (value.startsWith(SITE)) {
       const site = values.get("SITE");
       if (site === undefined) {

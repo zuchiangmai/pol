@@ -40,6 +40,7 @@
         "keyFile": "/srv/pol-data/city.json",
         "create": false,
         "endpoint": "<SITE>",
+        "handle": "<SITE_HOST>",
         "admit": "manual",
         "name": "<CITY_NAME>",
         "appoint": ["<FIRST_COORDINATOR_DID>"]
