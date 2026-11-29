@@ -13,6 +13,7 @@ import { mdLabel, wall } from "./lib/ev.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { bars, clock, locate, speaker } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
+import { LiveReportView } from "./live-report.tsx";
 import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
@@ -98,7 +99,7 @@ interface BlockProps {
   readonly closed: boolean;
   readonly face: Pick<
     ArchiveFace,
-    "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "keys" | "missing" | "openDeck" | "at" | "replace"
+    "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "loadReports" | "keys" | "missing" | "openDeck" | "at" | "replace"
   > &
     Pick<ArchiveProps, "useStore" | "actions">;
   readonly toast: ArchiveProps["toast"];
@@ -107,6 +108,19 @@ interface BlockProps {
 }
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
+
+function minuteSourcesOf(w: Archive, chanId: string, current: Block): string[] {
+  const out = [current.id];
+  const chan = w.chans.get(chanId);
+  if (chan?.kind !== "event") return out;
+  for (const conn of chan.list) {
+    if (!conn.block || conn.block === current.id) continue;
+    const sibling = w.blocks.get(conn.block);
+    if (!sibling?.may.see || sibling.private || sibling.state !== "open") continue;
+    if (sibling.kind === "audio" || sibling.kind === "report") out.push(sibling.id);
+  }
+  return out;
+}
 
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
@@ -134,10 +148,12 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   );
   const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see && !closed ? b.id : "";
   const takeId = b && b.kind === "audio" && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
+  const reportId = b && b.kind === "report" && b.report && b.state !== "drop" && b.may.see ? b.report : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
     if (takeId) void face.loadTapes?.([takeId]);
-  }, [fillId, takeId, face]);
+    if (reportId) void face.loadReports?.([reportId]);
+  }, [fillId, takeId, reportId, face]);
   if (!b) return <p className="ar-none">{t("素材不存在")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("此素材已删除")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("素材不存在")}</p>;
@@ -204,6 +220,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       </div>
     ) : b.kind === "audio" ? (
       <Player b={b} w={w} face={face} useFile={useFile} t={t} />
+    ) : b.kind === "report" ? (
+      <LiveReportView b={b} w={w} inChan={inChan ?? ""} names={names} t={t} />
     ) : b.kind === "file" ? (
       <FileRead b={b} face={face} useFile={useFile} t={t} />
     ) : mine ? (
@@ -304,9 +322,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
               {t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
             </button>
-            {b.kind === "audio" && minutesIn && minutesOk(minutesIn) ? (
+            {(b.kind === "audio" || b.kind === "report") && minutesIn && minutesOk(minutesIn) ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
-              <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: [b.id] })}>
+              <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: minuteSourcesOf(w, minutesIn, b) })}>
                 {t("生成纪要")}
               </button>
             ) : null}

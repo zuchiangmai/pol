@@ -6,6 +6,7 @@ import {
   type Happening,
   type HeldRecord,
   type Item,
+  type LiveReport,
   latest,
   type Paths,
   parseHeld,
@@ -13,7 +14,7 @@ import {
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
-import { Hides, Leans, type Say, Says, type ViewBody, Views } from "./records.ts";
+import { Hides, Leans, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
 
 interface LiveSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
@@ -21,6 +22,7 @@ interface LiveSlice {
   readonly leans: readonly Item<object>[];
   readonly hides: readonly Item<object>[];
   readonly views: readonly Item<ViewBody>[];
+  readonly reports: readonly LiveReport[];
 }
 
 function isRelevant(type: string): boolean {
@@ -54,6 +56,7 @@ export function liveUnit(city: string): Unit<Paths<HeldRecord>, LiveSlice> {
         leans: parseHeld(all, Leans, city),
         hides: parseHeld(all, Hides, city),
         views: parseHeld(all, Views, city),
+        reports: parseHeld(all, Reports, city),
       };
     },
   };

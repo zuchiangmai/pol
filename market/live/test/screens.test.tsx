@@ -59,7 +59,7 @@ const page = (sub: string, shape?: data.Shape, then?: (box: HTMLElement) => void
 const says = (sub: string, shape?: data.Shape) => async () => (await draw(C(LiveSays), sub, shape)).page;
 const recap = (sub: string, shape?: data.Shape) => async () => (await draw(C(LiveRecap), sub, shape)).page;
 const review = (sub: string, shape?: data.Shape) => async () => (await draw(C(LiveReview), sub, shape)).page;
-const collect = (shape?: data.Shape) => async () =>
+const seal = (shape?: data.Shape) => async () =>
   (await draw(C(LiveRecap), data.PAST.id, { me: data.HOST, ...shape }, click("[data-collect]"))).sheet;
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
@@ -93,8 +93,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   review: review(data.TALK.id),
   "review-bare": review(data.TALK.id, { bare: true }),
   "review-quiet": review(data.TALK.id, { quiet: true }),
-  "collect-sheet": collect(),
-  "collect-sheet-bare": collect({ bare: true }),
+  "seal-sheet": seal(),
+  "seal-sheet-bare": seal({ ai: false, bare: true }),
 };
 
 for (const [name, drawn] of Object.entries(SCREENS)) {

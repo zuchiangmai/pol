@@ -148,3 +148,23 @@ test("a kind with nothing left on the wall is not offered, and a view of it fall
   expect(viewOf("all", counts)).toBe("all");
   expect(countsOf([])).toEqual([]);
 });
+
+test("a sealed live report stands under minutes, wide and right after the whole event's recording", () => {
+  const rep = block("rep1", "report", { report: "did:zu:a~rep1", title: "现场讨论" });
+  const whole = block("whole", "audio", { title: "录音 · Opening" });
+  const note = block("note", "text", { body: "quick note" });
+  const c = chan("Opening", [note, rep, whole]);
+  const cells = wallOf(shelf(c, [note, rep, whole]), c);
+  expect(kindOf(rep)).toBe("minutes");
+  expect(roleOf(rep, c)).toBe("minutes");
+  expect(cells.map((x) => [x.b.id, x.wide])).toEqual([
+    ["whole", true],
+    ["rep1", true],
+    ["note", false],
+  ]);
+  expect(countsOf(cells)).toEqual([
+    { kind: "minutes", n: 1 },
+    { kind: "audio", n: 1 },
+    { kind: "text", n: 1 },
+  ]);
+});

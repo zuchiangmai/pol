@@ -1,21 +1,23 @@
 import {
   type AppContext,
   cell,
-  clock,
   derive,
   type Happening,
   type Item,
+  LIVE_PACK_TYPE,
+  type LiveReport,
+  livePackBytes,
   localReady,
-  Materials,
   newKey,
   type PAGE_SERVICES,
   ref,
   reviewersOf,
 } from "@pol/app-kit";
-import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomView, Thought, ViewDoc } from "./model.ts";
+import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomReport, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
 import { type Asked, agreed, byNew, type Heard, missingOf, nextAsk, pendingOf, place, seatOrder, thoughtsOf } from "./place.ts";
-import { Hides, Leans, type Say, Says, type ViewBody, Views } from "./records.ts";
+import { Hides, Leans, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
+import { aboutPrompt, buildLivePack, cleanAbout, reportBodyFromPack } from "./report.ts";
 import {
   AFTER_END,
   answerOf,
@@ -32,7 +34,7 @@ import {
 } from "./summary.ts";
 import { liveUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.ai">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.ai">;
 
 /** What the room rejects with: its source words, which the page says in the person's language (withSaid). */
 export const REFUSED = {
@@ -40,6 +42,9 @@ export const REFUSED = {
   host: "仅发起人可执行此操作",
   mine: "此条由另一位发起人隐藏，仅隐藏者可恢复",
   off: "本场活动未开启现场",
+  closed: "这座城已关闭，不能再收入档案馆。",
+  empty: "暂无可封存的想法",
+  noAi: "尚未启用观点归纳",
 } as const;
 
 function hostState(e: Happening): LiveEvent["state"] {
@@ -117,6 +122,7 @@ export function roomFrom(
   me: string,
   heard: Room["heard"],
   pending: number,
+  report: RoomReport | null = null,
 ): Room {
   const open = thoughts.filter((x) => x.state === "open").sort(byNew);
   const placed = place(open, view, { here: e.here.size, me });
@@ -131,6 +137,7 @@ export function roomFrom(
     agree: agreed(open, view),
     heard,
     pending,
+    report,
   };
 }
 
@@ -170,6 +177,7 @@ interface Read {
   readonly thoughts: ReadonlyMap<string, readonly Thought[]>;
   readonly hides: readonly Item<object>[];
   readonly views: readonly Item<ViewBody>[];
+  readonly reports: readonly LiveReport[];
 }
 
 interface Asking {
@@ -184,6 +192,8 @@ const NO_CITY: LiveCity = { id: "", name: "", resident: false, manage: false };
 const EMPTY: Live = { read: false, settled: false, me: "", city: NO_CITY, ai: false, events: new Map(), rooms: new Map() };
 const NO_THOUGHTS: readonly Thought[] = [];
 const NEVER: Asked = { post: -Infinity, ask: -Infinity, count: null, miss: "" };
+
+const reportKeyOf = (eventRef: string): string => eventRef.replace(/[^A-Za-z0-9._:~-]/g, "_").slice(0, 480);
 
 export function liveOf(ctx: Ctx): LiveModel {
   const cityDid = ctx.city.now().did;
@@ -209,6 +219,19 @@ export function liveOf(ctx: Ctx): LiveModel {
     const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by));
     const best = mine.sort((a, b) => b.body.t - a.body.t || b.at - a.at)[0];
     return best ? { t: best.body.t, n: best.body.n, views: best.body.views, agree: best.body.agree ?? "" } : null;
+  };
+  const reportOf = (e: LiveEvent): RoomReport | null => {
+    const mine = (read?.reports ?? []).filter((r) => r.body.event === e.id && moderates(e, r.by));
+    const best = mine.sort((a, b) => b.body.archivedAt - a.body.archivedAt || b.at - a.at)[0];
+    return best
+      ? {
+          by: best.by,
+          key: best.key,
+          title: best.body.title,
+          about: best.body.about ?? "",
+          archivedAt: best.body.archivedAt,
+        }
+      : null;
   };
   const thoughtsOfEvent = (e: LiveEvent): readonly Thought[] => read?.thoughts.get(e.id) ?? NO_THOUGHTS;
   const openOf = (e: LiveEvent): Thought[] => thoughtsOfEvent(e).filter((x) => x.state === "open");
@@ -255,11 +278,12 @@ export function liveOf(ctx: Ctx): LiveModel {
       thoughts,
       hides: data.hides,
       views: data.views,
+      reports: data.reports,
     };
     const rooms = new Map<string, Room>();
     for (const e of read.events.values()) {
       const heard = heardOf(e);
-      rooms.set(e.id, roomFrom(e, thoughtsOfEvent(e), viewOf(e), read.me, heard.state as Room["heard"], pendingOf(heard)));
+      rooms.set(e.id, roomFrom(e, thoughtsOfEvent(e), viewOf(e), read.me, heard.state as Room["heard"], pendingOf(heard), reportOf(e)));
     }
     last = kept(last, {
       read: true,
@@ -283,26 +307,15 @@ export function liveOf(ctx: Ctx): LiveModel {
   const host = (e: LiveEvent): void => {
     if (!moderates(e, me())) throw new Error(REFUSED.host);
   };
+  const notClosed = (): void => {
+    if (ctx.city.source.getSnapshot().closed !== undefined) throw new Error(REFUSED.closed);
+  };
   const write = async (text: string, e: LiveEvent): Promise<void> => {
     const tx = text.trim().slice(0, SAY_MAX);
     if (tx === "") return;
     if (!ctx.city.source.getSnapshot().resident) throw new Error(REFUSED.resident);
     await Says.put(ctx.store, { key: newKey(ctx.clock.now(), tx), to: city(), body: { event: e.id, text: tx } });
     await localReady(slice);
-  };
-  const mapText = (e: LiveEvent, view: ViewDoc): string => {
-    const r = roomFrom(e, thoughtsOfEvent(e), view, me(), "off", 0);
-    const lines = [`${r.placed.total} 人 · ${r.open.length} 条想法`, ""];
-    const quote = (x: Thought): string => `- ${x.text}（${x.ups} 个赞）`;
-    for (const v of r.views) {
-      lines.push(`${v.name} · ${v.n} 人`);
-      if (v.say) lines.push(v.say);
-      for (const x of v.says.slice(0, 3)) lines.push(quote(x));
-      lines.push("");
-    }
-    if (r.placed.undecided) lines.push(`未定 · ${r.placed.undecided} 人`, "");
-    if (r.agree) lines.push("共识", quote(r.agree));
-    return lines.join("\n").trim();
   };
 
   const ask = async (id: string, poke: boolean): Promise<void> => {
@@ -390,31 +403,40 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (!e.live) throw new Error(REFUSED.off);
       await write(text, e);
     },
-    async collect(id, picked, map) {
+    async seal(id, input) {
+      notClosed();
       const e = await eventAt(id);
-      if (!e) return 0;
+      if (!e) return;
       host(e);
-      const to = city();
-      const open = new Map(openOf(e).map((x) => [x.id, x]));
-      let n = 0;
-      for (const thought of picked.map((x) => open.get(x)).filter((x) => x !== undefined)) {
-        await Materials.put(ctx.store, {
-          key: newKey(ctx.clock.now(), thought.id),
-          to,
-          body: { kind: "note", title: thought.text.slice(0, 60), text: thought.text, event: e.id },
-        });
-        n += 1;
-      }
-      const view = viewOf(e);
-      if (map && view) {
-        await Materials.put(ctx.store, {
-          key: newKey(ctx.clock.now(), `${e.id}-map`),
-          to,
-          body: { kind: "note", title: `全场 · ${clock(view.t, ctx.clock.zone())}`, text: mapText(e, view), event: e.id },
-        });
-        n += 1;
-      }
-      return n;
+      const open = openOf(e);
+      if (open.length === 0) throw new Error(REFUSED.empty);
+      const pack = buildLivePack(e, open, viewOf(e), ctx.clock.now());
+      const stored = await ctx.files.put(livePackBytes(pack), LIVE_PACK_TYPE);
+      const prev = reportOf(e);
+      const title = input?.title ?? prev?.title ?? "现场讨论";
+      const about = input?.about ?? prev?.about ?? "";
+      await Reports.put(ctx.store, {
+        key: reportKeyOf(e.id),
+        to: city(),
+        body: reportBodyFromPack(pack, title, about, stored),
+      });
+      await localReady(slice);
+    },
+    async draftAbout(id) {
+      notClosed();
+      const e = await eventAt(id);
+      if (!e) return "";
+      host(e);
+      const service = ai();
+      if (!service) throw new Error(REFUSED.noAi);
+      const pack = buildLivePack(e, openOf(e), viewOf(e), ctx.clock.now());
+      const got = await service.call("chat", {
+        messages: aboutPrompt(e.title, pack),
+        json: false,
+        max: 160,
+        think: false,
+      });
+      return cleanAbout(got.text);
     },
     ask,
     async poll(id) {

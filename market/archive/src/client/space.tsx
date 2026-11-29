@@ -41,6 +41,7 @@ function SpaceRow({
   slots,
   names,
   tapes,
+  reports,
   useFile,
   t,
 }: {
@@ -49,6 +50,7 @@ function SpaceRow({
   readonly slots: number;
   readonly names: Names;
   readonly tapes: Archive["tapes"];
+  readonly reports?: Archive["reports"];
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
@@ -84,7 +86,7 @@ function SpaceRow({
             const cell: WallCell = { b, role: roleOf(b, c), kind: kindOf(b), wide: false };
             return (
               <span key={b.id} className={`ar-row-cell k-${cell.kind}`}>
-                <Face cell={cell} c={c} tapes={tapes} useFile={useFile} t={t} />
+                <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} t={t} />
               </span>
             );
           })}
@@ -122,7 +124,17 @@ export function SetPart({
       </h3>
       <div className="ar-rows">
         {subs.map((x) => (
-          <SpaceRow key={x.id} row={rowOf(w, x)} owner slots={slotsOf(wide)} names={names} tapes={w.tapes} useFile={useFile} t={t} />
+          <SpaceRow
+            key={x.id}
+            row={rowOf(w, x)}
+            owner
+            slots={slotsOf(wide)}
+            names={names}
+            tapes={w.tapes}
+            reports={w.reports}
+            useFile={useFile}
+            t={t}
+          />
         ))}
       </div>
     </section>
@@ -162,6 +174,7 @@ export function SpacePage({
   canNew,
   onNew,
   loadTapes,
+  loadReports,
   useStore,
   actions,
   ask,
@@ -177,6 +190,7 @@ export function SpacePage({
   readonly canNew: boolean;
   readonly onNew: () => void;
   readonly loadTapes?: ArchiveFace["loadTapes"];
+  readonly loadReports?: ArchiveFace["loadReports"];
   readonly useStore: ArchiveProps["useStore"];
   readonly actions: ArchiveProps["actions"];
   readonly ask: Ask;
@@ -280,10 +294,11 @@ export function SpacePage({
     if (v.trim() !== "") {
       select.stop();
       void loadTapes?.();
+      void loadReports?.();
     }
   };
   const slots = slotsOf(wide);
-  const shared = { names, tapes: w.tapes, useFile, t };
+  const shared = { names, tapes: w.tapes, reports: w.reports, useFile, t };
 
   const topics = rows.filter((r) => r.topic).length;
   const count = (key: string, said: string): ReactNode => <span key={key}>{said}</span>;
@@ -424,7 +439,16 @@ export function SpacePage({
             <h3 className="ar-wh-l">{t("查看")}</h3>
             <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
           </div>
-          <Wall cells={shown} tapes={w.tapes} pick={sel ? select.pick : undefined} sel={sel} names={names} useFile={useFile} t={t} />
+          <Wall
+            cells={shown}
+            tapes={w.tapes}
+            reports={w.reports}
+            pick={sel ? select.pick : undefined}
+            sel={sel}
+            names={names}
+            useFile={useFile}
+            t={t}
+          />
         </div>
       ) : (
         <p className="ar-none">{t("当前筛选下暂无素材")}</p>

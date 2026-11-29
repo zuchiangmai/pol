@@ -38,6 +38,15 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
       rec(4, "arc/comment", "m1", { item: `${ALICE}~i1`, text: "Nice" }),
       rec(5, "ev/event", "e1", { title: "Opening", start: 2000, end: 3000, place: "Hall", about: "" }),
       rec(6, "tape/take", "t1", { event: `${ALICE}~e1`, title: "Opening", start: 2000 }),
+      rec(9, "live/report", `${ALICE}~e1`, {
+        event: `${ALICE}~e1`,
+        title: "现场讨论",
+        archivedAt: 3500,
+        people: 12,
+        says: 8,
+        pack: { file: "bafkreipack", size: 128 },
+      }),
+      rec(10, "live/hide", `${ALICE}~q1`, {}),
     ],
     [rec(7, "other/type", "x", { ok: true }), rec(8, "arc/channel", "c2", { title: "Other city" }, "did:zu:other")],
   );
@@ -46,4 +55,6 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
   expect(res.connects).toHaveLength(1);
   expect(res.comments).toHaveLength(1);
   expect(res.takes).toHaveLength(1);
+  expect(res.reports).toHaveLength(1);
+  expect(res.liveHides).toHaveLength(1);
 });

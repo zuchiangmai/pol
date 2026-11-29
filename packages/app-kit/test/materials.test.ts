@@ -190,3 +190,88 @@ test("archiveMaterialsUnit is order-invariant, inherits event tags and dates, an
     marked: true,
   });
 });
+
+test("archiveMaterialsUnit folds standalone host-signed live/report items onto their event and ignores spoofed non-host reports", async () => {
+  const device = start(dummyApp, {
+    me: ADA,
+    residents: [HOST, ADA, BOB, COORD],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  const evStart = Date.UTC(2026, 10, 22, 11, 0, 0);
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-live",
+    to: CITY,
+    at: NOW - 90_000,
+    body: {
+      title: "周三社区夜话",
+      start: evStart,
+      end: evStart + 5_400_000,
+      tz: "Asia/Bangkok",
+      place: "客厅",
+      about: "",
+      tags: ["自治"],
+    },
+  });
+  device.seed(COORD, {
+    type: "ev/review",
+    key: `${HOST}~ev-live`,
+    to: CITY,
+    at: NOW - 85_000,
+    body: { ok: true },
+  });
+
+  device.seed(HOST, {
+    type: "live/report",
+    key: `${HOST}~ev-live`,
+    to: CITY,
+    at: NOW - 20_000,
+    body: {
+      event: `${HOST}~ev-live`,
+      title: "现场讨论",
+      about: "28 人围绕空间续租达成周三共学共识。",
+      archivedAt: NOW - 20_000,
+      people: 28,
+      says: 42,
+      agree: "先把周三固定共学跑起来。",
+      views: [{ id: 1, slot: 0, name: "只留一楼", n: 15, say: "降低固定成本" }],
+      pack: { file: "bafkreilivepack", size: 256 },
+    },
+  });
+
+  device.seed(BOB, {
+    type: "live/report",
+    key: `${HOST}~ev-live`,
+    to: CITY,
+    at: NOW - 10_000,
+    body: {
+      event: `${HOST}~ev-live`,
+      title: "伪造报告",
+      archivedAt: NOW - 10_000,
+      people: 1,
+      says: 1,
+      pack: { file: "bafkreifake", size: 64 },
+    },
+  });
+
+  await device.settle();
+  const all = await device.ctx.store.query({ to: CITY });
+  const unit = archiveMaterialsUnit(CITY);
+  checkUnit(unit, all, []);
+
+  let state = unit.init();
+  for (const rec of all) state = unit.apply(state, rec);
+  const resolved = unit.view(state).resolve(device.ctx.city.now());
+
+  expect(resolved.archiveMaterials.map((m) => m.title)).toEqual(["现场讨论"]);
+  expect(resolved.archiveMaterials[0]).toMatchObject({
+    kind: "text",
+    eventRef: `${HOST}~ev-live`,
+    tags: ["自治"],
+    fileCid: "bafkreilivepack",
+  });
+  expect(resolved.archiveMaterials[0]?.fullText).toContain("先把周三固定共学跑起来。");
+  expect(resolved.archiveMaterials[0]?.fullText).toContain("只留一楼（15 人）");
+});

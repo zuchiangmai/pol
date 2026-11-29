@@ -173,6 +173,50 @@
   {
    "s": "当前筛选下暂无素材",
    "en": "No items match this filter"
+  },
+  {
+   "s": "现场",
+   "en": "Live"
+  },
+  {
+   "s": "共识",
+   "en": "Consensus"
+  },
+  {
+   "s": "{n} 人",
+   "en": "{n} people"
+  },
+  {
+   "s": "{n} 个赞",
+   "en": "{n} likes"
+  },
+  {
+   "s": "收起",
+   "en": "Show Less"
+  },
+  {
+   "s": "{people} 人 · {says} 条",
+   "en": "{people} people · {says}"
+  },
+  {
+   "s": "{people} 人 · {says} 条想法",
+   "en": "{people} people · {says} thoughts"
+  },
+  {
+   "s": "{people} 人参与 · {says} 条想法",
+   "en": "{people} participated · {says} thoughts"
+  },
+  {
+   "s": "原话内容正在同步到这台设备…",
+   "en": "Syncing quotes to this device…"
+  },
+  {
+   "s": "其余 {n} 条想法",
+   "en": "{n} more thoughts"
+  },
+  {
+   "s": "其他想法 · {n}",
+   "en": "Other Thoughts · {n}"
   }
  ],
  "bulletin": [
@@ -3603,6 +3647,54 @@
   {
    "s": "此条由另一位发起人隐藏，仅隐藏者可恢复",
    "en": "Another host hid this. Only they can restore it."
+  },
+  {
+   "s": "现场讨论",
+   "en": "Live Discussion"
+  },
+  {
+   "s": "更新报告",
+   "en": "Update Report"
+  },
+  {
+   "s": "已收入档案馆",
+   "en": "Saved to Archive"
+  },
+  {
+   "s": "将本场 {people} 人、{says} 条公开想法整理为一份现场档案，归入本场活动。",
+   "en": "Save {says} public thoughts from {people} people as a Live report under this event."
+  },
+  {
+   "s": "标题",
+   "en": "Title"
+  },
+  {
+   "s": "说明（选填）",
+   "en": "Summary (Optional)"
+  },
+  {
+   "s": "自动拟一句",
+   "en": "Draft Summary"
+  },
+  {
+   "s": "正在生成…",
+   "en": "Generating…"
+  },
+  {
+   "s": "请填写标题",
+   "en": "Enter a title."
+  },
+  {
+   "s": "正在保存…",
+   "en": "Saving…"
+  },
+  {
+   "s": "暂无可封存的想法",
+   "en": "No public thoughts to save."
+  },
+  {
+   "s": "尚未启用观点归纳",
+   "en": "View summarization isn’t turned on."
   }
  ],
  "sola": [

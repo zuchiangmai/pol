@@ -47,6 +47,8 @@ export interface ArchiveFace {
   fillCard(id: string): Promise<void>;
   /** Loads remote transcript and translation files on demand when opening a recording or searching transcripts. */
   loadTapes?: (takeIds?: readonly string[]) => Promise<void>;
+  /** Loads remote `LivePackFile` blobs on demand when opening a Live report or generating minutes. */
+  loadReports?: (reportIds?: readonly string[]) => Promise<void>;
 
   /** Adds one item of the add sheet's tray: a file read and checked, a picture made small, a link with its card. Its id. */
   add(chanId: string, item: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string>;

@@ -6,4 +6,5 @@ export const types = declareTypes([
   { type: "live/hide", word: "现场", reach: "public", growth: "state", sign: "host", key: "the thought's ref" },
   { type: "live/answer", word: "现场", reach: "public", growth: "state", sign: "host", key: "the thought's ref" },
   { type: "live/view", word: "现场", reach: "public", growth: "state", sign: "host", key: "the event's ref" },
+  { type: "live/report", word: "现场", reach: "public", growth: "state", sign: "host", key: "the event's ref" },
 ]);

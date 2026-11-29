@@ -9,6 +9,9 @@ import {
   type HeldRecord,
   Hidden,
   type Item,
+  LiveHides,
+  type LiveReport,
+  LiveReports,
   latest,
   Marks,
   type Material,
@@ -43,12 +46,22 @@ export interface ArchiveSlice {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ readonly item: string; readonly text: string }>[];
   readonly takes: readonly Take[];
+  readonly reports: readonly LiveReport[];
+  readonly liveHides: readonly Item<object>[];
   readonly v02: V02Archive;
   readonly calendar: (city: CityView) => readonly Happening[];
 }
 
 function isRelevant(type: string): boolean {
-  return type.startsWith("arc/") || type.startsWith("ev/") || type.startsWith("tape/") || type === "sola/auto" || type === "v02/link";
+  return (
+    type.startsWith("arc/") ||
+    type.startsWith("ev/") ||
+    type.startsWith("tape/") ||
+    type === "live/report" ||
+    type === "live/hide" ||
+    type === "sola/auto" ||
+    type === "v02/link"
+  );
 }
 
 /** Pure order-invariant fold unit for archive's city records. */
@@ -59,6 +72,8 @@ export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice>
       { to: city, type: "arc/*" },
       { to: city, type: "ev/*" },
       { to: city, type: "tape/*" },
+      { to: city, type: "live/report" },
+      { to: city, type: "live/hide" },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "arc/*" },
@@ -90,6 +105,8 @@ export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice>
         hides: parseHeld(all, Hidden, city),
         comments: v02.with(Comments, parseHeld(all, Comments, city)),
         takes: v02.with(Takes, parseHeld(all, Takes, city)),
+        reports: parseHeld(all, LiveReports, city),
+        liveHides: parseHeld(all, LiveHides, city),
         v02,
         calendar: (view) => calendarFromHeld(all, view, v02),
       };

@@ -1,8 +1,12 @@
 import {
   compareCid,
   type FileMaterial,
+  formatLiveReportSummary,
   type Happening,
   type Item,
+  type LivePackFile,
+  type LiveReport,
+  liveReportArchiveKey,
   type Material,
   type Take,
   type TranscriptFile,
@@ -16,6 +20,7 @@ import type {
   ArcEvent,
   ArcFile,
   ArcKind,
+  ArcLiveReport,
   ArcMarkTo,
   ArcSharer,
   ArcState,
@@ -36,6 +41,7 @@ export interface CityNow {
   readonly label: string;
   readonly residents: readonly string[];
   readonly coordinators: readonly string[];
+  readonly reviewers?: readonly string[];
 }
 
 export interface Records {
@@ -65,6 +71,11 @@ export interface Records {
     readonly transcripts: ReadonlyMap<string, TranscriptFile>;
     readonly translations: ReadonlyMap<string, TranslationFile>;
   };
+  readonly reports?: {
+    readonly reports: readonly LiveReport[];
+    readonly packs: ReadonlyMap<string, LivePackFile>;
+    readonly liveHides: readonly Item<object>[];
+  };
 }
 
 interface Fold {
@@ -91,6 +102,8 @@ export interface World extends ArcWorld {
   readonly byRef: ReadonlyMap<string, string>;
   /** The recordings, by their take's ref. */
   readonly tapes: ReadonlyMap<string, ArcTape>;
+  /** Sealed Live discussion reports, by their report record's ref. */
+  readonly reports: ReadonlyMap<string, ArcLiveReport>;
 }
 
 const SAFE = /^https?:\/\//i;
@@ -193,6 +206,80 @@ export function tapesOf(r: Records["tapes"], here: (ref: string) => string, memo
   return out;
 }
 
+interface ValidReport {
+  readonly item: LiveReport;
+  readonly ref: string;
+  readonly eventRef: string;
+  readonly report: ArcLiveReport;
+  readonly searchText: string;
+}
+
+function reportsOf(
+  src: Records["reports"],
+  calendar: readonly Happening[],
+  city: CityNow,
+  here: (ref: string) => string,
+): { readonly byRef: ReadonlyMap<string, ArcLiveReport>; readonly valid: readonly ValidReport[] } {
+  const byRef = new Map<string, ArcLiveReport>();
+  const valid: ValidReport[] = [];
+  if (!src || src.reports.length === 0) return { byRef, valid };
+
+  const calByRef = new Map(calendar.map((e) => [e.ref, e]));
+  const reviewers = new Set([...city.coordinators, ...(city.reviewers ?? [])]);
+  const modsOf = (ev: Happening): Set<string> => {
+    const out = new Set<string>(ev.hosts ?? [ev.host]);
+    out.add(ev.host);
+    for (const m of ev.body.mods ?? []) out.add(m);
+    for (const r of reviewers) out.add(r);
+    return out;
+  };
+
+  const sorted = [...src.reports].sort((a, b) => b.body.archivedAt - a.body.archivedAt || b.at - a.at || compareCid(b.cid, a.cid));
+  const seenEvent = new Set<string>();
+
+  for (const rep of sorted) {
+    const eventRef = here(rep.body.event);
+    if (!eventRef || seenEvent.has(eventRef)) continue;
+    const ev = calByRef.get(eventRef);
+    if (!ev) continue;
+    const mods = modsOf(ev);
+    if (!mods.has(rep.by)) continue;
+    seenEvent.add(eventRef);
+
+    const hiddenIds = new Set(src.liveHides.filter((h) => mods.has(h.by)).map((h) => h.key));
+    const pack = src.packs.get(rep.body.pack.file);
+    const agreeHidden = pack?.agreeId !== undefined && hiddenIds.has(pack.agreeId);
+    const agree = agreeHidden ? "" : (rep.body.agree ?? "");
+    const id = refOf(rep);
+    const arcRep: ArcLiveReport = {
+      id,
+      by: rep.by,
+      event: eventRef,
+      title: rep.body.title,
+      about: rep.body.about ?? "",
+      archivedAt: rep.body.archivedAt,
+      people: rep.body.people,
+      says: rep.body.says,
+      undecided: rep.body.undecided ?? 0,
+      agree,
+      views: rep.body.views ?? [],
+      packCid: rep.body.pack.file,
+      ...(pack ? { pack } : {}),
+      hiddenIds,
+    };
+    const quoteWords = pack
+      ? pack.quotes
+          .filter((q) => !hiddenIds.has(q.id))
+          .map((q) => q.text)
+          .join("\n")
+      : "";
+    const searchText = [formatLiveReportSummary({ ...rep.body, agree }), quoteWords].filter(Boolean).join("\n");
+    byRef.set(id, arcRep);
+    valid.push({ item: rep, ref: id, eventRef, report: arcRep, searchText });
+  }
+  return { byRef, valid };
+}
+
 export function fold(city: CityNow, r: Records, how: Fold): World {
   const residents = new Set(city.residents);
   const coordinators = new Set(city.coordinators);
@@ -200,7 +287,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const blocks = new Map<string, Block>();
   const events = new Map<string, ArcEvent>();
   const byRef = new Map<string, string>();
-  const tapes = tapesOf(r.tapes, how.here ?? ((ref) => ref), how.tapes);
+  const hereFn = how.here ?? ((ref: string) => ref);
+  const tapes = tapesOf(r.tapes, hereFn, how.tapes);
+  const { byRef: reports, valid: validReports } = reportsOf(r.reports, r.calendar, city, hereFn);
 
   for (const c of r.channels) {
     const ref = refOf(c);
@@ -306,6 +395,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const here = how.here ?? ((ref: string) => ref);
   const fromOf: [Block, readonly string[]][] = [];
   const boundTakes = new Set<string>();
+  const boundReports = new Set<string>();
+  const validBySynth = new Map(validReports.map((v) => [`${v.item.by}~${liveReportArchiveKey(v.item.key)}`, v]));
   for (const item of r.items) {
     const b = common(item, item.body.kind === "link" ? "link" : "text");
     if (item.body.kind === "link") {
@@ -323,11 +414,19 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     } else {
       b.body = item.body.text ?? "";
       const take = item.key.startsWith("tape-") ? tapes.get(here(`${item.by}~${item.key.slice(5)}`)) : undefined;
+      const rep = item.key.startsWith("live-") ? validBySynth.get(`${item.by}~${item.key}`) : undefined;
       if (take) {
         b.kind = "audio";
         b.take = take.id;
         b.dur = take.dur;
         boundTakes.add(take.id);
+      } else if (rep) {
+        b.kind = "report";
+        b.report = rep.ref;
+        b.body = rep.report.about;
+        b.desc = rep.searchText;
+        b.pending ||= how.waiting(rep.report.packCid);
+        boundReports.add(rep.ref);
       }
     }
     blocks.set(b.id, b);
@@ -370,6 +469,43 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       ...(take.archived === true ? { archived: true } : {}),
     });
     standaloneTakes.push({ take, ref: synthRef });
+  }
+  const standaloneReports: { readonly entry: ValidReport; readonly ref: string }[] = [];
+  for (const entry of validReports) {
+    if (boundReports.has(entry.ref) || entry.eventRef === "") continue;
+    const synthRef = `${entry.item.by}~${liveReportArchiveKey(entry.item.key)}`;
+    if (byRef.has(synthRef)) continue;
+    const id = idOf(synthRef);
+    byRef.set(synthRef, id);
+    blocks.set(id, {
+      id,
+      ref: synthRef,
+      by: entry.item.by,
+      at: entry.item.at,
+      kind: "report",
+      title: entry.report.title.trim() || "现场讨论",
+      body: entry.report.about,
+      url: "",
+      pic: "",
+      picType: "",
+      desc: entry.searchText,
+      site: "",
+      w: 0,
+      h: 0,
+      ups: 0,
+      done: false,
+      take: "",
+      report: entry.ref,
+      dur: 0,
+      from: [],
+      in: [],
+      state: "open",
+      private: false,
+      sharer: { by: entry.item.by },
+      pending: entry.item.pending || how.waiting(entry.report.packCid),
+      ...(entry.item.archived === true ? { archived: true } : {}),
+    });
+    standaloneReports.push({ entry, ref: synthRef });
   }
   for (const item of r.files) {
     const b = common(item, item.body.kind);
@@ -468,6 +604,18 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         ...(take.archived === true ? { kept: true } : {}),
       });
   }
+  for (const { entry, ref: synthRef } of standaloneReports) {
+    placings.push({
+      chan: entry.eventRef,
+      to: synthRef,
+      by: entry.item.by,
+      at: entry.item.at,
+      cid: entry.item.cid,
+      off: false,
+      named: true,
+      ...(entry.item.archived === true ? { kept: true } : {}),
+    });
+  }
   for (const p of placings.sort(byTime)) {
     const chanId = byRef.get(p.chan);
     const toId = byRef.get(p.to);
@@ -500,7 +648,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
   for (const c of chans.values()) c.list.sort((a, b) => b.at - a.at);
 
-  const w = { chans, blocks, conns, comments: new Map<string, ArcComment[]>(), cities: new Map(), events, city, byRef, tapes };
+  const w = { chans, blocks, conns, comments: new Map<string, ArcComment[]>(), cities: new Map(), events, city, byRef, tapes, reports };
   w.cities.set(city.did, { id: city.did, name: city.label, members: residents, coordinators });
 
   for (const s of [...r.sharers].sort(byTime)) {

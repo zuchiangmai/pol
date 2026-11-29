@@ -203,6 +203,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       canNew={!closed && (who !== null ? who === w.me : !c || !!c.member)}
       onNew={onNew}
       loadTapes={props.loadTapes}
+      loadReports={props.loadReports}
       useStore={useStore}
       actions={actions}
       ask={ask}
@@ -622,7 +623,17 @@ function Channel({
           ) : null}
         </div>
       </header>
-      <Wall cells={shown} c={c} tapes={w.tapes} pick={sel ? select.pick : undefined} sel={sel} names={names} useFile={useFile} t={t} />
+      <Wall
+        cells={shown}
+        c={c}
+        tapes={w.tapes}
+        reports={w.reports}
+        pick={sel ? select.pick : undefined}
+        sel={sel}
+        names={names}
+        useFile={useFile}
+        t={t}
+      />
       <SetPart w={w} c={c} wide={wide} names={names} useFile={useFile} t={t} />
       {has ? null : <p className="ar-none">{e ? t("本场活动暂无内容") : t("此专题暂无内容")}</p>}
       {sel ? (

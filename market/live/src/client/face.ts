@@ -14,7 +14,8 @@ export interface LiveFace {
   readonly hide: LiveModel["hide"];
   readonly restore: LiveModel["restore"];
   readonly seed: LiveModel["seed"];
-  readonly collect: LiveModel["collect"];
+  readonly seal: LiveModel["seal"];
+  readonly draftAbout: LiveModel["draftAbout"];
 
   /**
    * The room of event `id` is shown: keep its summary fresh while the page can be seen (V0.2's watch), until what it

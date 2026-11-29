@@ -1,14 +1,13 @@
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronRight } from "lucide-react";
-import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
-import { type LiveEvent, type Room, SAY_MAX, type Thought } from "../model.ts";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type LiveEvent, type Room, SAY_MAX } from "../model.ts";
 import type { LiveProps } from "./face.ts";
 import { after, moderates, over } from "./lib/ev.ts";
 import { Mini, SeatsSvg } from "./parts.tsx";
 import "./live.css";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
-const byUps = (a: Thought, b: Thought): number => b.ups - a.ups || a.at - b.at;
 
 export function LiveSays({ sub, useLive, useNow, useCity, seed, hide, toast, t }: LiveProps): ReactNode {
   const id = sub ?? "";
@@ -82,9 +81,9 @@ export function LiveRecap(props: LiveProps): ReactNode {
   const me = useLive((l) => l.me);
   const shown = useNow((n) => (e ? after(e, n) : false));
   const closed = useCity((c) => c.closed !== undefined);
-  const [collecting, setCollecting] = useState(false);
+  const [sealing, setSealing] = useState(false);
   if (!e?.live || !room || !shown || !room.open.length) return <div />;
-  const { placed, agree } = room;
+  const { placed, agree, report } = room;
   return (
     <div>
       <section className="lv-recap lv-fill">
@@ -121,57 +120,69 @@ export function LiveRecap(props: LiveProps): ReactNode {
           <p className="lv-sheet-meta">{t("这座城已关闭，不能再收入档案馆。")}</p>
         ) : moderates(e, me) ? (
           <div className="lv-recap-row">
-            <button type="button" className="btn" data-collect="" onClick={() => setCollecting(true)}>
-              {t("收入档案馆")}
+            <button type="button" className="btn" data-collect="" onClick={() => setSealing(true)}>
+              {report ? t("更新报告") : t("收入档案馆")}
             </button>
+            {report ? <span className="lv-sheet-meta">{t("已收入档案馆")}</span> : null}
           </div>
         ) : null}
       </section>
-      {collecting && !closed ? <Collect {...props} e={e} room={room} close={() => setCollecting(false)} /> : null}
+      {sealing && !closed ? <SealSheet {...props} e={e} room={room} close={() => setSealing(false)} /> : null}
     </div>
   );
 }
 
-function Collect({
+function SealSheet({
   e,
   room,
+  useLive,
   close,
-  collect,
+  seal,
+  draftAbout,
   toast,
   t,
 }: LiveProps & { readonly e: LiveEvent; readonly room: Room; readonly close: () => void }): ReactNode {
-  const list = [...room.open].sort(byUps);
-  const { view } = room;
-  const [picked, setPicked] = useState<ReadonlySet<string>>(
-    () => new Set([...(view ? ["map"] : []), ...list.filter((a) => a.ups > 0).map((a) => a.id)]),
-  );
+  const ai = useLive((l) => l.ai);
+  const [title, setTitle] = useState(room.report?.title || t("现场讨论"));
+  const [about, setAbout] = useState(room.report?.about || "");
+  const [busy, setBusy] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const [err, setErr] = useState("");
-  const tick =
-    (key: string) =>
-    (ev: ChangeEvent<HTMLInputElement>): void => {
-      const on = ev.target.checked;
-      setPicked((was) => {
-        const next = new Set(was);
-        if (on) next.add(key);
-        else next.delete(key);
-        return next;
-      });
-    };
-  const take = async (): Promise<void> => {
-    const ids = list.filter((a) => picked.has(a.id)).map((a) => a.id);
-    const map = view !== null && picked.has("map");
-    if (!ids.length && !map) {
-      setErr(t("至少选择一项"));
-      return;
-    }
+
+  const fillAbout = async (): Promise<void> => {
+    if (drafting || busy) return;
+    setDrafting(true);
+    setErr("");
     try {
-      const n = await collect(e.id, ids, map);
-      close();
-      toast(t("已收入档案馆 {n} 件", { n }));
+      const next = await draftAbout(e.id);
+      if (next) setAbout(next);
     } catch (x) {
       setErr(said(x));
+    } finally {
+      setDrafting(false);
     }
   };
+
+  const submit = async (): Promise<void> => {
+    if (busy) return;
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      setErr(t("请填写标题"));
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      await seal(e.id, { title: cleanTitle, about: about.trim() });
+      close();
+      toast(t("已收入档案馆"));
+    } catch (x) {
+      setErr(said(x));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Sheet
       open
@@ -182,43 +193,51 @@ function Collect({
       closeLabel={t("关闭")}
       {...(err ? { error: err } : {})}
     >
-      {view ? (
-        <ul className="lv-pick">
-          <li>
-            <label>
-              <input type="checkbox" value="map" checked={picked.has("map")} onChange={tick("map")} />
-              <span>{t("全场")}</span>
-              <span className="lv-sheet-meta">{t("{n} 人 · {k} 种观点", { n: room.placed.total, k: view.views.length })}</span>
-            </label>
-          </li>
-        </ul>
-      ) : null}
-      {list.length ? (
-        <ul className="lv-pick">
-          {list.map((a) => (
-            <li key={a.id}>
-              <label>
-                <input type="checkbox" value={a.id} checked={picked.has(a.id)} onChange={tick(a.id)} />
-                <span>{a.text}</span>
-                <span className="lv-sheet-meta">{t("{n} 个赞", { n: a.ups })}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="lv-sheet-meta">{t("暂无想法")}</p>
-      )}
+      <p className="lv-sheet-lead">
+        {t("将本场 {people} 人、{says} 条公开想法整理为一份现场档案，归入本场活动。", {
+          people: room.placed.total,
+          says: room.open.length,
+        })}
+      </p>
+      <div className="lv-seal-fields">
+        <label className="lv-seal-field">
+          <span>{t("标题")}</span>
+          <input
+            type="text"
+            className="field"
+            maxLength={120}
+            value={title}
+            onChange={(ev) => setTitle(ev.target.value)}
+            autoComplete="off"
+          />
+        </label>
+        <div className="lv-seal-field">
+          <div className="lv-seal-label-row">
+            <label htmlFor="lv-seal-about">{t("说明（选填）")}</label>
+            {ai ? (
+              <button type="button" className="lv-seal-ai" disabled={drafting || busy} onClick={() => void fillAbout()}>
+                {drafting ? t("正在生成…") : t("自动拟一句")}
+              </button>
+            ) : null}
+          </div>
+          <textarea
+            id="lv-seal-about"
+            className="field"
+            rows={3}
+            maxLength={400}
+            value={about}
+            onChange={(ev) => setAbout(ev.target.value)}
+          />
+        </div>
+      </div>
       <div className="lv-sheet-acts">
-        {list.length ? (
-          <button type="button" className="lv-sheet-btn primary" onClick={() => void take()}>
-            {t("收入")}
-          </button>
-        ) : null}
+        <button type="button" className="lv-sheet-btn primary" disabled={busy} onClick={() => void submit()}>
+          {busy ? t("正在保存…") : t("收入档案馆")}
+        </button>
         <button type="button" className="lv-sheet-btn" onClick={close}>
           {t("取消")}
         </button>
       </div>
-      <p className="lv-sheet-meta">{t("发送至本场活动", { $key: true })}</p>
     </Sheet>
   );
 }

@@ -1,11 +1,12 @@
 import type { CityView } from "@pol/contract/city";
 import type { Paths } from "@pol/contract/projection";
-import { EMPTY_PATHS, entriesOf, latest, retractPath, type Unit } from "@pol/contract/projection";
+import { compareCid, EMPTY_PATHS, entriesOf, latest, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import { archiveFilesFromHeld, archiveFromHeld, FileMaterials, Hidden, Marks, Materials } from "./archive.ts";
 import { calendarFromHeld, ref } from "./events.ts";
+import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { type Take, Takes, type TranscriptFile } from "./tape.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
@@ -116,6 +117,7 @@ function isRelevantType(type: string): boolean {
     type.startsWith("ev/") ||
     type.startsWith("arc/") ||
     type === "tape/take" ||
+    type === "live/report" ||
     type === "sola/auto" ||
     type === "v02/link" ||
     type.startsWith("v02-ev/") ||
@@ -263,6 +265,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
       { to: city, type: "ev/*" },
       { to: city, type: "arc/*" },
       { to: city, type: "tape/take" },
+      { to: city, type: "live/report" },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
@@ -293,6 +296,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
       const arcChannels = parseHeld(all, ArcChannels, city);
       const arcConnects = parseHeld(all, ArcConnects, city);
       const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
+      const rawReports = parseHeld(all, LiveReports, city);
 
       const editByRef = new Map<string, Item<ArcEditVal>>();
       for (const ed of [...arcEdits].sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
@@ -424,6 +428,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
           const itemAuthorByRef = new Map<string, string>();
           for (const it of rawItems) itemAuthorByRef.set(ref(it.by, it.key), it.by);
           for (const f of rawFiles) itemAuthorByRef.set(ref(f.by, f.key), f.by);
+          for (const rep of rawReports) itemAuthorByRef.set(ref(rep.by, liveReportArchiveKey(rep.key)), rep.by);
           for (const m of arcMarks) {
             if (m.body.to === "open") continue;
             const byAuthor = itemAuthorByRef.get(m.key) === m.by;
@@ -502,9 +507,56 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
             });
           }
 
+          const calByRef = new Map(cal.map((ev) => [ev.ref, ev]));
+          const latestReportByEvent = new Map<string, LiveReport>();
+          const sortedReports = [...rawReports].sort(
+            (a, b) => b.body.archivedAt - a.body.archivedAt || b.at - a.at || compareCid(b.cid, a.cid),
+          );
+          for (const rep of sortedReports) {
+            const evRef = v02.here(rep.body.event);
+            if (!evRef || latestReportByEvent.has(evRef)) continue;
+            const ev = calByRef.get(evRef);
+            if (!ev) continue;
+            const canMod = ev.host === rep.by || (ev.hosts?.includes(rep.by) ?? false) || coordinators.has(rep.by);
+            if (!canMod) continue;
+            latestReportByEvent.set(evRef, rep);
+          }
+
+          const publicReportKeys = new Set<string>();
+          for (const [evRef, rep] of latestReportByEvent) {
+            const companionKey = liveReportArchiveKey(rep.key);
+            const companionRef = ref(rep.by, companionKey);
+            const companionItem = rawItems.find((it) => it.by === rep.by && it.key === companionKey);
+            if (companionItem?.body.private === true || hiddenRefs.has(companionRef)) continue;
+            publicReportKeys.add(companionKey);
+            const ed = editByRef.get(companionRef);
+            const title = (ed && ed.by === rep.by && ed.body.title !== undefined ? ed.body.title : rep.body.title).trim();
+            const about = ed && ed.by === rep.by && ed.body.body !== undefined ? ed.body.body : rep.body.about;
+            const fullText = formatLiveReportSummary({ ...rep.body, ...(about !== undefined ? { about } : {}) });
+            const ctxInfo = resolveContext(companionRef, evRef, companionItem?.body.tags);
+            const auth = resolveAuthor(rep.by, companionRef, companionItem?.body.sharer);
+
+            archiveMaterials.push({
+              id: `arc:${companionRef}`,
+              ref: companionRef,
+              source: "archive",
+              kind: "text",
+              title: title || "现场讨论",
+              excerpt: (about?.trim() || rep.body.agree?.trim() || fullText).slice(0, 220),
+              fullText,
+              fileCid: rep.body.pack.file,
+              fileMime: LIVE_PACK_TYPE,
+              size: rep.body.pack.size,
+              ...auth,
+              ...ctxInfo,
+              at: rep.at,
+            });
+          }
+
           const visibleItems = archiveFromHeld(all, cityView, v02);
           for (const item of visibleItems) {
             if (item.key.startsWith("tape-") && publicTakeKeys.has(item.key)) continue;
+            if (item.key.startsWith("live-") && publicReportKeys.has(item.key)) continue;
             const itemRef = ref(item.by, item.key);
             const ed = editByRef.get(itemRef);
             const title = (ed && ed.by === item.by && ed.body.title !== undefined ? ed.body.title : item.body.title).trim();

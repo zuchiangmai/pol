@@ -158,17 +158,29 @@ test("a host hides, restores and seeds; no one else can; another host's hide sta
 
   device.as(GUEST, []);
   await expect(model.hide(EVENT, id)).rejects.toThrow(REFUSED.host);
-  await expect(model.collect(EVENT, [id], false)).rejects.toThrow(REFUSED.host);
+  await expect(model.seal(EVENT)).rejects.toThrow(REFUSED.host);
 });
 
-test("a host puts thoughts into the archive under the event; without the city's AI the room's views are off", async () => {
-  const { device, model } = room();
+test("a host seals a single deterministic live/report with a CID pack (offline-ready, updatable in place, no companion arc/item)", async () => {
+  const { device, model } = room(HOST, [], { offline: true });
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "先讲问题" } });
   await device.settle();
-  const picked = roomOf(model).open.map((x) => x.id);
-  expect(await model.collect(EVENT, [...picked, "did:zu:nobody~x"], false)).toBe(1);
-  expect(device.records("arc/item").map((r) => r.body)).toEqual([{ kind: "note", title: "先讲问题", text: "先讲问题", event: EVENT }]);
-  expect(await model.collect(EVENT, picked, true)).toBe(1);
+  expect(roomOf(model).report).toBeNull();
+
+  await model.seal(EVENT, { title: "现场讨论", about: "第一版说明" });
+  expect(device.records("arc/item")).toEqual([]);
+  expect(device.records("live/report")).toHaveLength(1);
+  expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "第一版说明" });
+
+  const firstBody = device.records("live/report")[0]?.body as { pack: { file: string; blob?: { $type: string } } };
+  expect(firstBody.pack.blob?.$type).toBe("blob");
+  const bytes = await device.ctx.files.read(firstBody.pack.file);
+  expect(bytes).toBeDefined();
+
+  device.tick(5000);
+  await model.seal(EVENT, { title: "现场讨论（修订）", about: "更新后的说明" });
+  expect(device.records("live/report")).toHaveLength(1);
+  expect(roomOf(model).report).toMatchObject({ title: "现场讨论（修订）", about: "更新后的说明" });
 
   expect(now(model).ai).toBe(false);
   expect(roomOf(model)).toMatchObject({ view: null, heard: "off", pending: 0 });
@@ -269,10 +281,9 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
   expect(roomOf(model).view?.n).toBe(3);
 
   device.as(HOST, ["coordinator"]);
-  expect(await model.collect(EVENT, [], true)).toBe(1);
-  const map = device.records("arc/item").find((r) => String(r.body?.title).startsWith("全场"));
-  expect(String(map?.body?.text)).toContain("先问题 · ");
-  expect(String(map?.body?.text)).toContain("共识");
+  await model.seal(EVENT);
+  const [rep] = device.records("live/report");
+  expect(rep?.body).toMatchObject({ event: EVENT, title: "现场讨论", says: 6 });
 });
 
 test("in a closed city the host's device asks the city's AI for no summary: the city takes no new record (zumind 0184)", async () => {
@@ -294,8 +305,10 @@ test("in a closed city the host's device asks the city's AI for no summary: the 
   vi.spyOn(device.ctx.city.source, "getSnapshot").mockReturnValue({ ...open, closed: NOW - HOUR });
   await model.poll(EVENT);
   await model.ask(EVENT, true);
+  await expect(model.seal(EVENT)).rejects.toThrow(REFUSED.closed);
   expect(asked).toEqual([]);
   expect(device.records("live/view")).toEqual([]);
+  expect(device.records("live/report")).toEqual([]);
 });
 
 test("the city's AI saying no leaves the room as it was; offline, nothing is kept from it", async () => {

@@ -72,6 +72,16 @@ function Thumb({
         {unsent}
       </a>
     );
+  if (b.kind === "report")
+    return (
+      <a className="arm-t txt" href={href}>
+        <span>
+          <b>{b.title || t("现场")}</b>
+          {b.body ? `\n${b.body}` : ""}
+        </span>
+        {unsent}
+      </a>
+    );
   if (b.kind === "file") {
     const n = [docLabel(b), t("{n} 页", { n: b.pages })].join(" · ");
     return b.pic ? (

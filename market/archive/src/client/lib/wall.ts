@@ -22,7 +22,7 @@ export interface WallCount {
 }
 
 /** A block's kind as 查看 counts it: a text made from other blocks is minutes. */
-export const kindOf = (b: Block): WallKind => (b.kind === "text" && b.from.length > 0 ? "minutes" : b.kind);
+export const kindOf = (b: Block): WallKind => (b.kind === "report" || (b.kind === "text" && b.from.length > 0) ? "minutes" : b.kind);
 
 /** A block's role on the wall of channel `c`: the recording of the whole event or topic (its name ends in the page's own name), another recording, minutes, or anything else. */
 export function roleOf(b: Block, c: Chan): WallRole {

@@ -49,7 +49,8 @@ function modelOf(shape: data.Shape = {}) {
     hide: note("hide"),
     restore: note("restore"),
     seed: note("seed"),
-    collect: async () => 0,
+    seal: note("seal"),
+    draftAbout: async () => "",
     ask: note("ask"),
     poll: note("poll"),
   };

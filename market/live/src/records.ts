@@ -1,10 +1,11 @@
-import { type Infer, record, s } from "@pol/app-kit";
+import { type Infer, LiveHides, LiveReports, record, s } from "@pol/app-kit";
 
 const SayBody = s.object({ event: s.string(600), text: s.text(280) });
 export type Say = Infer<typeof SayBody>;
 export const Says = record("live/say", SayBody);
 export const Leans = record("live/lean", s.object({}));
-export const Hides = record("live/hide", s.object({}));
+export const Hides = LiveHides;
+export const Reports = LiveReports;
 
 const ViewPart = s.object({ id: s.int(), name: s.text(16), say: s.string(80), slot: s.int(), of: s.array(s.string(8), 200) });
 const ViewBody = s.object({
