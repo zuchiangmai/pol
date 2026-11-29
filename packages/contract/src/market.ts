@@ -1,22 +1,24 @@
-import { evaluateBundle } from "@pol/boot/sandbox";
+import { evaluateBundle, type InspectedBundle, inspectBundleInWorker } from "@pol/boot/sandbox";
+import * as zu from "@pol/zu";
 import { base32Encode, Cid, type CityState, hasRole, RAW, sha256, utf8, type ValueMap } from "@pol/zu";
 import type { HeldRecord } from "./records.ts";
 import * as sourceContract from "./source.ts";
 import { v } from "./view.ts";
 
-const SHARED_SOURCE: typeof sourceContract = {
-  batch: sourceContract.batch,
-  cell: sourceContract.cell,
-  derive: sourceContract.derive,
-  isModel: sourceContract.isModel,
-  isSource: sourceContract.isSource,
-};
+const SHARED_SOURCE: typeof sourceContract = Object.freeze({
+  batch: Object.freeze(sourceContract.batch),
+  cell: Object.freeze(sourceContract.cell),
+  derive: Object.freeze(sourceContract.derive),
+  isModel: Object.freeze(sourceContract.isModel),
+  isSource: Object.freeze(sourceContract.isSource),
+});
 
-/** Pure contract modules injected by the host into every workshop SES compartment (`evaluateBundle` `shared`). */
-export const MARKET_SHARED: Readonly<Record<string, unknown>> = {
+/** Base platform modules shared with workshop plugins (`@pol/zu`, `@pol/contract/source`, `@pol/view`). */
+export const MARKET_SHARED: Readonly<Record<string, unknown>> = Object.freeze({
+  "@pol/zu": Object.freeze({ ...zu }),
   "@pol/contract/source": SHARED_SOURCE,
-  "@pol/view": { v },
-};
+  "@pol/view": Object.freeze({ v: Object.freeze(v) }),
+});
 
 export const LISTING_TYPE = "app/listing";
 export const WITHDRAWAL_TYPE = "app/withdrawal";
@@ -351,24 +353,12 @@ export class ManifestError extends Error {
   override name = "ManifestError";
 }
 
-/** Evaluates a bundle in its own compartment and reads its manifest; throws ManifestError when it is not a plugin. */
-export function manifestOf(code: string): Manifest {
-  let exports: unknown;
-  try {
-    exports = evaluateBundle("manifest", code, { shared: MARKET_SHARED, print: () => {} });
-  } catch (err) {
-    throw new ManifestError(err instanceof Error ? err.message : String(err));
-  }
-  const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown; types?: unknown } | null;
-  const isPlugin = typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function");
-  if (!isPlugin || plugin === null) throw new ManifestError("the bundle does not export a plugin");
-  const old = outdated(plugin.inject);
+function validateManifestParts(raw: InspectedBundle): Manifest {
+  const old = outdated(raw.inject);
   if (old !== undefined) throw new ManifestError(`the bundle ${old}`);
-  const grants = plugin.grants ?? {};
-  if (grants === null || typeof grants !== "object" || Array.isArray(grants)) throw new ManifestError("grants is not an object");
-  const declared: unknown = plugin.types ?? [];
-  if (!Array.isArray(declared)) throw new ManifestError("types is not a list");
-  const cloned: unknown = JSON.parse(JSON.stringify(declared));
+  if (!raw.grantsValid) throw new ManifestError("grants is not an object");
+  if (!raw.typesValid) throw new ManifestError("types is not a list");
+  const cloned: unknown = JSON.parse(JSON.stringify(raw.types));
   if (!Array.isArray(cloned)) throw new ManifestError("types is not a list");
   const types = cloned.map((d) => {
     const x = (d ?? {}) as Record<string, unknown>;
@@ -377,7 +367,45 @@ export function manifestOf(code: string): Manifest {
     }
     return { ...x, type: x.type, word: x.word, reach: x.reach, growth: x.growth };
   });
-  return { services: servicesOf(plugin.inject), grants: JSON.parse(JSON.stringify(grants)) as Record<string, unknown>, types };
+  return { services: servicesOf(raw.inject), grants: JSON.parse(JSON.stringify(raw.grants)) as Record<string, unknown>, types };
+}
+
+/** Evaluates a trusted bundle via its factory and reads its manifest; throws ManifestError when it is not a plugin. */
+export function manifestOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): Manifest {
+  let exports: unknown;
+  try {
+    exports = evaluateBundle("manifest", code, { shared, print: () => {} });
+  } catch (err) {
+    throw new ManifestError(err instanceof Error ? err.message : String(err));
+  }
+  const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown; types?: unknown } | null;
+  const isPlugin = typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function");
+  if (!isPlugin || plugin === null) throw new ManifestError("the bundle does not export a plugin");
+  const grants = plugin.grants ?? {};
+  const grantsValid = grants !== null && typeof grants === "object" && !Array.isArray(grants);
+  const declared: unknown = plugin.types ?? [];
+  const typesValid = Array.isArray(declared);
+  return validateManifestParts({
+    inject: plugin.inject,
+    grants: grantsValid ? (grants as Record<string, unknown>) : {},
+    grantsValid,
+    types: typesValid ? (declared as unknown[]) : [],
+    typesValid,
+  });
+}
+
+/** Evaluates an untrusted bundle inside an isolated Worker with preemptive timeout and reads its manifest. */
+export async function manifestOfInWorker(
+  code: string,
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+): Promise<Manifest> {
+  let inspected: InspectedBundle;
+  try {
+    inspected = await inspectBundleInWorker(code, options);
+  } catch (err) {
+    throw new ManifestError(err instanceof Error ? err.message : String(err));
+  }
+  return validateManifestParts(inspected);
 }
 
 const RENAMED: Readonly<Record<string, string>> = { slots: "views" };
@@ -437,15 +465,83 @@ export function recordAccess(grants: Readonly<Record<string, unknown>>): RecordA
   }));
 }
 
-/** The city services a bundle names in `inject.optional`; empty when it names none or cannot be read. */
-export function optionalOf(code: string): readonly string[] {
+function extractOptionalServices(inject: unknown): readonly string[] {
+  if (inject === null || typeof inject !== "object" || Array.isArray(inject)) return [];
+  const optional: unknown = (inject as { optional?: unknown }).optional;
+  if (!Array.isArray(optional)) return [];
+  return optional.filter((x): x is string => typeof x === "string" && x.startsWith("svc.")).map((x) => x.slice(4));
+}
+
+/**
+ * Statically scans bundle text for literal `optional: ["svc.<name>", ...]` without executing JavaScript.
+ * Returns `undefined` only when `optional:` is present with a non-literal dynamic expression.
+ */
+export function scanOptionalServices(code: string): readonly string[] | undefined {
+  if (!code.includes("optional")) return [];
+  const skipWs = (pos: number): number => {
+    let i = pos;
+    while (i < code.length && /\s/.test(code[i] ?? "")) i += 1;
+    return i;
+  };
+  const readQuoted = (pos: number): { readonly value: string; readonly next: number } | undefined => {
+    const q = code[pos];
+    if (q !== '"' && q !== "'" && q !== "`") return undefined;
+    let out = "";
+    let i = pos + 1;
+    while (i < code.length) {
+      const ch = code[i] ?? "";
+      if (ch === "\\") {
+        const esc = code[i + 1] ?? "";
+        out += esc;
+        i += 2;
+        continue;
+      }
+      if (q === "`" && ch === "$" && code[i + 1] === "{") return undefined;
+      if (ch === q) return { value: out, next: i + 1 };
+      out += ch;
+      i += 1;
+    }
+    return undefined;
+  };
+  const pattern = /(?:["']optional["']|\boptional\b)\s*:/g;
+  const found = new Set<string>();
+  let matchedAny = false;
+  for (const match of code.matchAll(pattern)) {
+    matchedAny = true;
+    let i = skipWs((match.index ?? 0) + match[0].length);
+    if (code[i] !== "[") return undefined;
+    i = skipWs(i + 1);
+    while (i < code.length && code[i] !== "]") {
+      const str = readQuoted(i);
+      if (!str) return undefined;
+      if (str.value.startsWith("svc.")) found.add(str.value.slice(4));
+      i = skipWs(str.next);
+      if (code[i] === ",") i = skipWs(i + 1);
+      else if (code[i] !== "]") return undefined;
+    }
+    if (code[i] !== "]") return undefined;
+  }
+  return matchedAny ? [...found] : [];
+}
+
+/** The city services a trusted bundle names in `inject.optional`; empty when it names none or cannot be read. */
+export function optionalOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): readonly string[] {
   try {
-    const exports = evaluateBundle("manifest", code, { shared: MARKET_SHARED, print: () => {} }) as { inject?: unknown } | null;
-    const inject = exports?.inject;
-    if (inject === null || typeof inject !== "object" || Array.isArray(inject)) return [];
-    const optional: unknown = (inject as { optional?: unknown }).optional;
-    if (!Array.isArray(optional)) return [];
-    return optional.filter((x): x is string => typeof x === "string" && x.startsWith("svc.")).map((x) => x.slice(4));
+    const exports = evaluateBundle("manifest", code, { shared, print: () => {} }) as { inject?: unknown } | null;
+    return extractOptionalServices(exports?.inject);
+  } catch {
+    return [];
+  }
+}
+
+/** Reads `inject.optional` city services of an untrusted bundle inside an isolated Worker without main-thread execution. */
+export async function optionalOfInWorker(
+  code: string,
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+): Promise<readonly string[]> {
+  try {
+    const inspected = await inspectBundleInWorker(code, options);
+    return extractOptionalServices(inspected.inject);
   } catch {
     return [];
   }

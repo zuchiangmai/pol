@@ -1,4 +1,4 @@
-import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import { type AppContext, derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
 
 export { types } from "./types.ts";
@@ -12,5 +12,7 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>): void {
-  ctx.views.show("events", eventsOf(ctx));
+  const model = eventsOf(ctx);
+  ctx.views.show("events", model);
+  ctx.provide?.("domain.events", { events: derive([model.sources.events], (snap) => snap) });
 }

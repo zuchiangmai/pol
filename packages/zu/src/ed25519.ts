@@ -93,3 +93,56 @@ export function secretKeySigner(secretKey: Uint8Array): Signer {
     sign: async (message) => signBytes(secretKey, message),
   };
 }
+
+const ED25519_PKCS8_PREFIX = Uint8Array.of(0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20);
+
+/** Wraps an Ed25519 WebCrypto private `CryptoKey` and its 32-byte public key as a `Signer`. */
+export function webCryptoSigner(privateKey: CryptoKey, publicKey: Uint8Array, subtle: SubtleCrypto = globalThis.crypto.subtle): Signer {
+  if (privateKey.type !== "private" || privateKey.algorithm.name !== "Ed25519") {
+    throw new Error("webCryptoSigner requires an Ed25519 private CryptoKey");
+  }
+  const pub = toMultikey(publicKey);
+  return {
+    pub,
+    sign: async (message) => {
+      const copy = new Uint8Array(message.byteLength);
+      copy.set(message);
+      const sig = await subtle.sign({ name: "Ed25519" }, privateKey, copy);
+      return new Uint8Array(sig);
+    },
+  };
+}
+
+/** Generates a fresh non-extractable (`extractable: false`) Ed25519 WebCrypto keypair and `Signer`. */
+export async function generateWebCryptoSigner(
+  subtle: SubtleCrypto = globalThis.crypto.subtle,
+): Promise<{ readonly signer: Signer; readonly privateKey: CryptoKey; readonly publicKey: CryptoKey }> {
+  const pair = (await subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
+  const pubBytes = new Uint8Array(await subtle.exportKey("raw", pair.publicKey));
+  return {
+    signer: webCryptoSigner(pair.privateKey, pubBytes, subtle),
+    privateKey: pair.privateKey,
+    publicKey: pair.publicKey,
+  };
+}
+
+/** Imports a 32-byte Ed25519 seed into a non-extractable (`extractable: false`) WebCrypto `CryptoKey` and zeroes temporary PKCS#8 bytes. */
+export async function importWebCryptoSigner(
+  secretKey: Uint8Array,
+  subtle: SubtleCrypto = globalThis.crypto.subtle,
+): Promise<{ readonly signer: Signer; readonly privateKey: CryptoKey }> {
+  if (secretKey.length !== 32) throw new Error("an Ed25519 secret key seed is 32 bytes");
+  const pubBytes = publicKeyOf(secretKey);
+  const pkcs8 = new Uint8Array(ED25519_PKCS8_PREFIX.length + secretKey.length);
+  pkcs8.set(ED25519_PKCS8_PREFIX, 0);
+  pkcs8.set(secretKey, ED25519_PKCS8_PREFIX.length);
+  try {
+    const privateKey = await subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]);
+    return {
+      signer: webCryptoSigner(privateKey, pubBytes, subtle),
+      privateKey,
+    };
+  } finally {
+    pkcs8.fill(0);
+  }
+}

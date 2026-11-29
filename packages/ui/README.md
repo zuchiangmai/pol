@@ -29,7 +29,7 @@ market/<应用>/
 
 | 哪一面 | 跑在哪 | 能做什么 | 样板 |
 |---|---|---|---|
-| 对象层 `src/` | 应用自己的 SES 隔间（0132），拿门面 | 读写记录、存本机数据、调城的服务；没有 DOM、网络、时钟 | `market/bulletin/src/index.ts`、`board.ts` |
+| 对象层 `src/` | 纯 dsh 共享平台模块并经门面拿 `ctx`（0193） | 读写记录、存本机数据、调城的服务；没有 DOM、网络、时钟 | `market/bulletin/src/index.ts`、`board.ts` |
 | 共用的类型 `src/model.ts` | 只是类型（和一两个两面都要的常数） | 两面只靠它；不互相引用代码 | `market/bulletin/src/model.ts` |
 | 界面插件 `src/client/` | 页面里，受信的代码，随 pol 发布 | 登记组件、接浏览器的能力 | `market/bulletin/src/client/index.ts`、`market/clock/src/client/index.ts` |
 

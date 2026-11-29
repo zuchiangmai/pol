@@ -2,14 +2,11 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
 /**
- * What the page asks of the PDF worker. pdf.js cannot load on the device page: the page freezes the language's
- * shared objects first (`lockdown()` in packages/boot sandbox/page.ts), and pdf.js changes some as it loads (the
- * legacy build's core-js assigns to WeakMap and Function.prototype.toString; the modern build adds
- * Iterator.prototype.join). A dedicated worker is a realm of its own that is not locked down, the standing pdf.js's
- * own parsing worker already has. Only bytes, numbers, strings, blobs and bitmaps cross, by structured clone, so no
- * object of the worker's realm reaches the page. Pages are drawn on OffscreenCanvas, which pdf.js takes at run time
- * though its types name only HTMLCanvasElement; glyphs are drawn as paths (`disableFontFace`), since FontFace needs
- * a document, and fonts are never compiled with eval (`isEvalSupported: false`).
+ * What the page asks of the PDF worker. Running pdf.js inside a dedicated worker keeps PDF parsing and rasterization
+ * off the main UI thread in its own realm. Only bytes, numbers, strings, blobs and bitmaps cross, by structured clone,
+ * so no object of the worker's realm reaches the page. Pages are drawn on OffscreenCanvas, which pdf.js takes at run
+ * time though its types name only HTMLCanvasElement; glyphs are drawn as paths (`disableFontFace`), since FontFace
+ * needs a document, and fonts are never compiled with eval (`isEvalSupported: false`).
  */
 export type PdfAsk =
   | { readonly id: number; readonly op: "open"; readonly bytes: Uint8Array }

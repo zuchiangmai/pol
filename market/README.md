@@ -1,6 +1,6 @@
 # market：工坊里的应用
 
-这里每个文件夹是一个工坊应用的源码。应用不随 pol 启动：打包成一段脚本，页面在 `/market/` 提供，工坊直接列出来，本人装了才运行，运行在自己的隔间里（zumind 0132）。完整架构规范、标准模具与门禁见 [docs/插件开发指南.md](../docs/插件开发指南.md)。
+这里每个文件夹是一个工坊应用的源码。应用不随 pol 启动：打包成一段脚本，页面在 `/market/` 提供，工坊直接列出来，本人装了才运行，经门面拿授权能力（zumind 0193）。完整架构规范、标准模具与门禁见 [docs/插件开发指南.md](../docs/插件开发指南.md)。
 
 ## 一个应用的样子
 
@@ -20,7 +20,7 @@ market/<短名>/
 数据驱动统一走 `ctx.projections.register(unit)` 纯折叠单元与 `derive`；界面按发布者分两种交付方式：
 
 - **随 pol 来的应用**（发布者是 `pol`）：两面。对象层在 `src/`，登记纯投影单元并用 `ctx.views.show("<短名>", 模型)` 交出模型；界面插件在 `src/client/`，用 `ctx.slots.inject("main", () => ctx.slots.register(…))` 登记纯 props React 组件。样板见 `market/bulletin` 与 `market/clock`，细则见 [packages/ui/README.md](../packages/ui/README.md) 与 [docs/前端质量标准.md](../docs/前端质量标准.md)。
-- **别人发布的应用**：只有对象层，代码进隔间，不能交 React 组件（门在 `show` 里拒绝别的发布者交模型）。用 `@pol/app-kit/tree` 的投影驱动 `definePage(ctx, { state, units, render })` 登记纯投影单元并同步画出数据树，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)`）。
+- **别人发布的应用**：只有对象层，代码进不透明 Worker 沙箱，不能交 React 组件（门在 `show` 里拒绝别的发布者交模型）。用 `@pol/app-kit/tree` 的投影驱动 `definePage(ctx, { state, units, render })` 登记纯投影单元并同步画出数据树，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)`）。
 
 - `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/contract/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
 - `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/contract/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
@@ -90,7 +90,7 @@ export const types = declareTypes([
 
 ```sh
 npx vitest run market/<短名>/             # 只跑这个应用的测试
-node scripts/check-market.ts <短名>        # 打包，在真的 SES 隔间里求值，画出第一页
+node scripts/check-market.ts <短名>        # 打包，沙箱求值并验死主机离线首屏
 npx biome check --write market/<短名>
 npx tsc -p tsconfig.json                   # 全仓库；只管自己文件夹里的错
 npm run build:market                       # 全部打包到 market/dist/

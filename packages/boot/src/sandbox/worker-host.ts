@@ -1,0 +1,788 @@
+import { Cid, type Header, type RecordInput, type ValueMap } from "@pol/zu";
+import type { Component, Context } from "cordis";
+import { grantedSlots } from "../grant.ts";
+import { SandboxError } from "./facade.ts";
+import { buildOpaqueSandboxHtml, GUEST_RUNTIME } from "./worker-guest.ts";
+
+export { buildOpaqueSandboxHtml };
+
+/** Options for spawning an isolated third-party Worker / opaque-origin sandbox. */
+export interface WorkerSandboxOptions {
+  readonly publisher?: string;
+  readonly timeoutMs?: number;
+  readonly spawnTimeoutMs?: number;
+  readonly print?: (line: string) => void;
+  readonly inject?: readonly string[];
+  readonly validateInject?: (inject: unknown) => void;
+  readonly onTypes?: (types: unknown) => void;
+}
+
+/** Raw manifest metadata extracted from an untrusted bundle inside an isolated Worker without running `apply(ctx)`. */
+export interface InspectedBundle {
+  readonly inject: unknown;
+  readonly grants: Record<string, unknown>;
+  readonly grantsValid: boolean;
+  readonly types: unknown[];
+  readonly typesValid: boolean;
+}
+
+/** Two-stage prepared third-party Worker plugin with explicit Cordis `inject` and early teardown hook. */
+export interface PreparedWorkerPlugin {
+  readonly plugin: Component.Object;
+  readonly inject: unknown;
+  readonly types: unknown[];
+  dispose(): Promise<void>;
+}
+
+interface HostSource {
+  getSnapshot(): unknown;
+  subscribe(listener: () => void): () => void;
+}
+
+interface HostData {
+  read(type: string): Promise<{ key: string; value: ValueMap }[]>;
+  write(type: string, key: string, value: ValueMap): Promise<void>;
+  remove(type: string, key: string): Promise<void>;
+}
+
+interface HostKeys {
+  sign(input: RecordInput, body?: ValueMap): Promise<Header>;
+}
+
+interface HostStore {
+  query(q: Record<string, unknown>): Promise<unknown[]>;
+  localQuery?(q: Record<string, unknown>): Promise<unknown[]>;
+  write(input: Record<string, unknown>): Promise<Header>;
+  remove(input: Record<string, unknown>): Promise<Header>;
+  verify(header: Header): Promise<boolean>;
+}
+
+interface HostCity {
+  now(): unknown;
+  refresh(options?: unknown): Promise<unknown>;
+  settled(): Promise<unknown>;
+  readonly source?: HostSource;
+}
+
+interface HostClock {
+  now(): number;
+  zone(at?: number): number;
+  readonly day?: HostSource;
+}
+
+interface HostFiles {
+  put(bytes: Uint8Array, type: string): Promise<unknown>;
+  read(cid: string): Promise<Uint8Array | undefined>;
+  state(cid: string): Promise<unknown>;
+  watch(fn: (cid: string) => void): () => void;
+}
+
+interface HostGarden {
+  find(name: string): Promise<string | undefined>;
+  of(did: string): Promise<unknown>;
+  mine(): Promise<unknown>;
+}
+
+interface HostServiceBridge {
+  call(call: string, input: ValueMap): Promise<ValueMap>;
+}
+
+interface HostViews {
+  register(slot: string, component: (props: Record<string, unknown>) => unknown): () => void;
+  fill(slot: string, content: unknown): () => void;
+  refresh(): void;
+}
+
+interface ReactiveCell extends HostSource {
+  set(next: unknown): void;
+}
+
+interface Transport {
+  readonly port: MessagePort;
+  terminate(): Promise<void>;
+}
+
+interface NodeWorkerModule {
+  readonly Worker: new (
+    filename: URL,
+    options: { readonly workerData: unknown; readonly transferList: readonly MessagePort[] },
+  ) => { terminate(): Promise<number> };
+}
+
+const CB_KEYS = new Set(["onClick", "onInput", "onToggle", "onFile"]);
+
+function makeCell(initial: unknown): ReactiveCell {
+  let value = initial;
+  const subs = new Set<() => void>();
+  return {
+    getSnapshot: () => value,
+    subscribe: (fn) => {
+      subs.add(fn);
+      return () => void subs.delete(fn);
+    },
+    set(next) {
+      if (Object.is(value, next)) return;
+      value = next;
+      for (const fn of [...subs]) fn();
+    },
+  };
+}
+
+function isHostSource(v: unknown): v is HostSource {
+  return (
+    v !== null &&
+    typeof v === "object" &&
+    typeof (v as Partial<HostSource>).getSnapshot === "function" &&
+    typeof (v as Partial<HostSource>).subscribe === "function"
+  );
+}
+
+function encodeWire(v: unknown): unknown {
+  if (v === null || v === undefined || typeof v !== "object") return v;
+  if (Cid.isCid(v)) return { $cid: v.bytes };
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof Map) return new Map([...v.entries()].map(([k, val]) => [encodeWire(k), encodeWire(val)]));
+  if (v instanceof Set) return new Set([...v.values()].map((val) => encodeWire(val)));
+  if (Array.isArray(v)) return v.map((item) => encodeWire(item));
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) out[k] = encodeWire(val);
+  return out;
+}
+
+function decodeWire(v: unknown): unknown {
+  if (v === null || v === undefined || typeof v !== "object") return v;
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof Map) return new Map([...v.entries()].map(([k, val]) => [decodeWire(k), decodeWire(val)]));
+  if (v instanceof Set) return new Set([...v.values()].map((val) => decodeWire(val)));
+  if (Array.isArray(v)) return v.map((item) => decodeWire(item));
+  const rec = v as Record<string, unknown>;
+  if (rec.$cid instanceof Uint8Array && Object.keys(rec).length === 1) return Cid.fromBytes(rec.$cid);
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(rec)) out[k] = decodeWire(val);
+  return out;
+}
+
+function reviveView(
+  node: unknown,
+  slot: string,
+  invoke: (slot: string, cb: number, args: readonly unknown[]) => Promise<unknown>,
+): unknown {
+  if (node === null || node === undefined || typeof node !== "object") return node;
+  if (Array.isArray(node)) return node.map((c) => reviveView(c, slot, invoke));
+  const el = node as { tag?: unknown; props?: Record<string, unknown>; children?: unknown[] };
+  if (typeof el.tag !== "string") return node;
+  const props: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(el.props ?? {})) {
+    if (CB_KEYS.has(k) && val !== null && typeof val === "object" && typeof (val as { $cb?: unknown }).$cb === "number") {
+      const cbId = (val as { $cb: number }).$cb;
+      props[k] = (...args: unknown[]) => invoke(slot, cbId, args);
+    } else props[k] = val;
+  }
+  return { tag: el.tag, props, children: Array.isArray(el.children) ? el.children.map((c) => reviveView(c, slot, invoke)) : [] };
+}
+
+function toBase64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] ?? 0);
+  return btoa(bin);
+}
+
+async function spawnTransport(): Promise<Transport> {
+  const { port1, port2 } = new MessageChannel();
+  if (typeof process === "object" && process !== null && typeof process.versions?.node === "string") {
+    const spec = `node:${"worker_threads"}`;
+    const { Worker: NodeWorker } = (await import(/* @vite-ignore */ spec)) as NodeWorkerModule;
+    const esm = [
+      `import { webcrypto } from "node:crypto";`,
+      `import { createContext, runInContext } from "node:vm";`,
+      `import { workerData } from "node:worker_threads";`,
+      `const port = workerData.port;`,
+      `const realm = createContext({ TextEncoder, TextDecoder, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask, crypto: webcrypto });`,
+      `let recv = null; port.onmessage = (ev) => { if (recv) recv(ev.data); };`,
+      `runInContext(${JSON.stringify(GUEST_RUNTIME)}, realm)((msg) => port.postMessage(msg), (fn) => { recv = fn; });`,
+    ].join("\n");
+    const worker = new NodeWorker(new URL(`data:text/javascript;base64,${toBase64Utf8(esm)}`), {
+      workerData: { port: port2 },
+      transferList: [port2],
+    });
+    return {
+      port: port1,
+      async terminate() {
+        port1.close();
+        await worker.terminate();
+      },
+    };
+  }
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("sandbox", "allow-scripts");
+  iframe.style.display = "none";
+  iframe.srcdoc = buildOpaqueSandboxHtml();
+  await new Promise<void>((resolve) => {
+    iframe.addEventListener("load", () => resolve(), { once: true });
+    (document.head ?? document.documentElement).append(iframe);
+  });
+  iframe.contentWindow?.postMessage({ kind: "port", port: port2 }, "*", [port2]);
+  return {
+    port: port1,
+    async terminate() {
+      port1.close();
+      iframe.contentWindow?.postMessage({ kind: "kill" }, "*");
+      iframe.remove();
+    },
+  };
+}
+
+function splitInject(
+  inject: unknown,
+  extra: readonly string[],
+): { readonly required: string[]; readonly optional: string[]; readonly all: string[] } {
+  if (Array.isArray(inject)) {
+    const req = inject.filter((x): x is string => typeof x === "string");
+    return { required: req, optional: [], all: [...new Set([...req, ...extra])] };
+  }
+  if (inject !== null && typeof inject === "object") {
+    if ("required" in inject || "optional" in inject) {
+      const req = Array.isArray((inject as { required?: unknown }).required)
+        ? (inject as { required: unknown[] }).required.filter((x): x is string => typeof x === "string")
+        : [];
+      const opt = Array.isArray((inject as { optional?: unknown }).optional)
+        ? (inject as { optional: unknown[] }).optional.filter((x): x is string => typeof x === "string")
+        : [];
+      return { required: req, optional: opt, all: [...new Set([...req, ...opt, ...extra])] };
+    }
+    const keys = Object.keys(inject);
+    return { required: keys, optional: [], all: [...new Set([...keys, ...extra])] };
+  }
+  return { required: [], optional: [], all: [...extra] };
+}
+
+function reconstructError(name: unknown, message: unknown): Error {
+  const text = typeof message === "string" ? message : String(message);
+  if (name === "SandboxError") return new SandboxError(text);
+  const err = new Error(text);
+  if (typeof name === "string" && name !== "") err.name = name;
+  return err;
+}
+
+function serializeDomain(
+  val: unknown,
+): { kind: "single"; value: unknown } | { kind: "record"; values: Record<string, unknown> } | undefined {
+  if (isHostSource(val)) {
+    return { kind: "single", value: encodeWire(val.getSnapshot()) };
+  }
+  if (val !== null && typeof val === "object" && !Array.isArray(val)) {
+    const values: Record<string, unknown> = {};
+    let count = 0;
+    for (const [k, member] of Object.entries(val)) {
+      if (isHostSource(member)) {
+        values[k] = encodeWire(member.getSnapshot());
+        count += 1;
+      }
+    }
+    if (count > 0) return { kind: "record", values };
+  }
+  return undefined;
+}
+
+/** Evaluates a bundle inside a short-lived isolated Worker to extract its manifest without main-thread execution. */
+export async function inspectBundleInWorker(
+  source: string,
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+): Promise<InspectedBundle> {
+  const transport = await spawnTransport();
+  const timeoutMs = options.timeoutMs ?? 2_000;
+  const spawnMs = options.spawnTimeoutMs ?? Math.max(timeoutMs, 2_000);
+  try {
+    return await new Promise<InspectedBundle>((resolve, reject) => {
+      let watchdog = setTimeout(() => {
+        reject(new SandboxError(`manifest failed to spawn within ${spawnMs}ms`));
+      }, spawnMs);
+      transport.port.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
+        const msg = ev.data;
+        if (msg.kind === "booted") {
+          clearTimeout(watchdog);
+          watchdog = setTimeout(() => {
+            reject(new SandboxError(`manifest timed out after ${timeoutMs}ms`));
+          }, timeoutMs);
+          transport.port.postMessage({ kind: "eval", name: "manifest", source });
+        } else if (msg.kind === "hello") {
+          clearTimeout(watchdog);
+          resolve({
+            inject: msg.inject,
+            grants: (msg.grants && typeof msg.grants === "object" && !Array.isArray(msg.grants) ? msg.grants : {}) as Record<
+              string,
+              unknown
+            >,
+            grantsValid: msg.grantsValid !== false,
+            types: Array.isArray(msg.types) ? msg.types : [],
+            typesValid: msg.typesValid !== false,
+          });
+        } else if (msg.kind === "error") {
+          clearTimeout(watchdog);
+          reject(reconstructError(msg.name, msg.message));
+        }
+      };
+    });
+  } finally {
+    await transport.terminate();
+  }
+}
+
+/** Host-side MessagePort bridge and preemptive lifecycle supervisor for an untrusted third-party Worker plugin. */
+export class WorkerSandbox {
+  readonly name: string;
+  private ctx: Context | undefined;
+  private readonly transport: Transport;
+  private readonly timeoutMs: number;
+  private readonly publisher: string;
+  private readonly print: (line: string) => void;
+  private readonly slots = new Map<string, ReactiveCell>();
+  private readonly slotNav = new Map<string, { path: string; go?: (path: string) => void }>();
+  private readonly cleanups: (() => void)[] = [];
+  private readonly pendingCbs = new Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >();
+  private readonly pendingAcks = new Map<number, ReturnType<typeof setTimeout>>();
+  private helloInfo: InspectedBundle | undefined;
+  private seq = 1;
+  private dead = false;
+  private killing: Promise<void> | undefined;
+
+  private constructor(name: string, transport: Transport, options: WorkerSandboxOptions) {
+    this.name = name;
+    this.transport = transport;
+    this.timeoutMs = options.timeoutMs ?? 2_000;
+    this.publisher = options.publisher ?? "third-party";
+    this.print = options.print ?? (() => undefined);
+  }
+
+  get terminated(): boolean {
+    return this.dead;
+  }
+
+  /** Stage 1: spawns the Worker and evaluates the bundle factory to read `inject` and `types` before Cordis injection. */
+  static async evaluate(name: string, source: string, options: WorkerSandboxOptions = {}): Promise<WorkerSandbox> {
+    const transport = await spawnTransport();
+    const box = new WorkerSandbox(name, transport, options);
+    const spawnMs = options.spawnTimeoutMs ?? Math.max(box.timeoutMs, 2_000);
+    await new Promise<void>((resolve, reject) => {
+      let watchdog = setTimeout(() => {
+        const err = new SandboxError(`${name} failed to spawn within ${spawnMs}ms`);
+        void box.terminate(err).then(() => reject(err));
+      }, spawnMs);
+      const settle = (fn: () => void): void => {
+        clearTimeout(watchdog);
+        fn();
+      };
+      transport.port.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
+        const msg = ev.data;
+        if (msg.kind === "booted") {
+          clearTimeout(watchdog);
+          watchdog = setTimeout(() => {
+            const err = new SandboxError(`${name} timed out after ${box.timeoutMs}ms`);
+            void box.terminate(err).then(() => reject(err));
+          }, box.timeoutMs);
+          transport.port.postMessage({ kind: "eval", name, source });
+        } else if (msg.kind === "log" && typeof msg.line === "string") {
+          box.print(msg.line);
+        } else if (msg.kind === "hello") {
+          try {
+            options.validateInject?.(msg.inject);
+            options.onTypes?.(msg.types);
+            box.helloInfo = {
+              inject: msg.inject,
+              grants: (msg.grants && typeof msg.grants === "object" && !Array.isArray(msg.grants) ? msg.grants : {}) as Record<
+                string,
+                unknown
+              >,
+              grantsValid: msg.grantsValid !== false,
+              types: Array.isArray(msg.types) ? msg.types : [],
+              typesValid: msg.typesValid !== false,
+            };
+            settle(resolve);
+          } catch (err) {
+            const failure = err instanceof Error ? err : new Error(String(err));
+            settle(() => void box.terminate(failure).then(() => reject(failure)));
+          }
+        } else if (msg.kind === "error") {
+          const failure = reconstructError(msg.name, msg.message);
+          settle(() => void box.terminate(failure).then(() => reject(failure)));
+        }
+      };
+    });
+    return box;
+  }
+
+  get inspected(): InspectedBundle | undefined {
+    return this.helloInfo;
+  }
+
+  /** Stage 2: binds a live Cordis `Context`, streams declared services/sources, and runs the plugin's `apply(ctx)`. */
+  async activate(ctx: Context, extraInject: readonly string[] = []): Promise<void> {
+    if (this.dead) throw new SandboxError(`${this.name} is terminated`);
+    this.ctx = ctx;
+    const { required, optional, all } = splitInject(this.helloInfo?.inject, extraInject);
+    const domains: Record<string, unknown> = {};
+    for (const svc of all.filter((s) => s.startsWith("domain."))) {
+      const raw: unknown = ctx.get(svc, false);
+      const encoded = serializeDomain(raw);
+      if (!encoded) continue;
+      domains[svc] = encoded;
+      if (isHostSource(raw)) {
+        this.cleanups.push(raw.subscribe(() => this.pushSource(svc, raw.getSnapshot())));
+      } else if (raw !== null && typeof raw === "object") {
+        const recordObj = raw as Record<string, unknown>;
+        for (const member of Object.values(recordObj)) {
+          if (isHostSource(member)) {
+            this.cleanups.push(
+              member.subscribe(() => {
+                const snap: Record<string, unknown> = {};
+                for (const [fk, fm] of Object.entries(recordObj)) {
+                  if (isHostSource(fm)) snap[fk] = fm.getSnapshot();
+                }
+                this.pushSource(svc, snap);
+              }),
+            );
+          }
+        }
+      }
+    }
+
+    const city = ctx.get("city", false) as HostCity | undefined;
+    const citySnap = city ? city.now() : undefined;
+    if (city?.source) {
+      this.cleanups.push(
+        city.source.subscribe(() => {
+          if (!this.dead) this.transport.port.postMessage({ kind: "city", value: encodeWire(city.source?.getSnapshot()) });
+        }),
+      );
+    }
+
+    const clock = ctx.get("clock", false) as HostClock | undefined;
+    const clockOffsetMs = clock ? clock.now() - Date.now() : 0;
+    const zoneOffsetMin = clock ? clock.zone() : -new Date().getTimezoneOffset();
+    const daySnap = clock?.day ? clock.day.getSnapshot() : undefined;
+    if (clock?.day) {
+      this.cleanups.push(
+        clock.day.subscribe(() => {
+          if (!this.dead) this.transport.port.postMessage({ kind: "day", value: encodeWire(clock.day?.getSnapshot()) });
+        }),
+      );
+    }
+
+    const files = ctx.get("files", false) as HostFiles | undefined;
+    if (files?.watch) {
+      this.cleanups.push(
+        files.watch((cid) => {
+          if (!this.dead) this.transport.port.postMessage({ kind: "files/changed", cid });
+        }),
+      );
+    }
+
+    const onEvent = Reflect.get(ctx, "on", ctx) as (name: string, fn: (...args: unknown[]) => void) => () => boolean;
+    const offBatch = Reflect.apply(onEvent, ctx, [
+      "store/batch",
+      (headers: unknown) => {
+        if (!this.dead && Array.isArray(headers)) {
+          this.transport.port.postMessage({ kind: "batch", headers: encodeWire(headers) });
+        }
+      },
+    ]);
+    this.cleanups.push(() => offBatch());
+
+    const offSvc = Reflect.apply(onEvent, ctx, [
+      "services/changed",
+      (service: unknown) => {
+        if (!this.dead) this.transport.port.postMessage({ kind: "services/changed", service: String(service) });
+      },
+    ]);
+    this.cleanups.push(() => offSvc());
+
+    const availableServices = all.filter((s) => Boolean(ctx.get(s, false)));
+
+    await new Promise<void>((resolve, reject) => {
+      const watchdog = setTimeout(() => {
+        const err = new SandboxError(`${this.name} timed out after ${this.timeoutMs}ms`);
+        void this.terminate(err).then(() => reject(err));
+      }, this.timeoutMs);
+      const settle = (fn: () => void): void => {
+        clearTimeout(watchdog);
+        fn();
+      };
+      this.transport.port.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
+        const msg = ev.data;
+        if (msg.kind === "log" && typeof msg.line === "string") {
+          this.print(msg.line);
+        } else if (msg.kind === "ready") {
+          settle(resolve);
+        } else if (msg.kind === "error") {
+          const failure = reconstructError(msg.name, msg.message);
+          settle(() => void this.terminate(failure).then(() => reject(failure)));
+        } else if (msg.kind === "rpc") {
+          void this.handleRpc(Number(msg.id), String(msg.op), (decodeWire(msg.payload) ?? {}) as Record<string, unknown>);
+        } else if (msg.kind === "slot.update") {
+          const slot = String(msg.slot);
+          this.slots.get(slot)?.set(reviveView(msg.view, slot, (s, cb, args) => this.invokeCallback(s, cb, args)));
+        } else if (msg.kind === "nav") {
+          const nav = this.slotNav.get(String(msg.slot));
+          nav?.go?.(String(msg.to ?? ""));
+        } else if (msg.kind === "ack") {
+          const timer = this.pendingAcks.get(Number(msg.seq));
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            this.pendingAcks.delete(Number(msg.seq));
+          }
+        } else if (msg.kind === "cb.reply") {
+          const entry = this.pendingCbs.get(Number(msg.id));
+          if (!entry) return;
+          clearTimeout(entry.timer);
+          this.pendingCbs.delete(Number(msg.id));
+          if (msg.ok) entry.resolve(decodeWire(msg.value));
+          else entry.reject(reconstructError(msg.name, msg.message));
+        }
+      };
+      this.transport.port.postMessage({
+        kind: "init",
+        domains,
+        city: citySnap !== undefined ? encodeWire(citySnap) : undefined,
+        clockOffsetMs,
+        zoneOffsetMin,
+        day: daySnap !== undefined ? encodeWire(daySnap) : undefined,
+        declaredServices: required,
+        optionalServices: optional,
+        availableServices,
+      });
+    });
+  }
+
+  /** Spawns the Worker sandbox, bridges host services/sources/slots over MessagePort, and awaits `apply(ctx)`. */
+  static async start(ctx: Context, name: string, source: string, options: WorkerSandboxOptions = {}): Promise<WorkerSandbox> {
+    const print = options.print ?? ((line: string) => ctx.logger("apps").info(line));
+    const box = await WorkerSandbox.evaluate(name, source, { ...options, print });
+    await box.activate(ctx, options.inject ?? []);
+    return box;
+  }
+
+  private pushSource(name: string, snapshot: unknown): void {
+    if (this.dead) return;
+    const seq = this.seq++;
+    this.pendingAcks.set(
+      seq,
+      setTimeout(() => {
+        this.pendingAcks.delete(seq);
+        void this.terminate(new SandboxError(`${this.name} timed out after ${this.timeoutMs}ms`));
+      }, this.timeoutMs),
+    );
+    this.transport.port.postMessage({ kind: "source", seq, name, value: encodeWire(snapshot) });
+  }
+
+  /** Invokes a view event callback inside the Worker with preemptive watchdog enforcement. */
+  invokeCallback(slot: string, cb: number, args: readonly unknown[]): Promise<unknown> {
+    if (this.dead) return Promise.reject(new SandboxError(`${this.name} is terminated`));
+    const id = this.seq++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingCbs.delete(id);
+        const err = new SandboxError(`${this.name} callback timed out after ${this.timeoutMs}ms`);
+        void this.terminate(err).then(() => reject(err));
+      }, this.timeoutMs);
+      this.pendingCbs.set(id, { resolve, reject, timer });
+      this.transport.port.postMessage({ kind: "cb", id, slot, cb, args: encodeWire(args) });
+    });
+  }
+
+  private svc<T>(name: string): T {
+    const found = this.ctx?.get(name, false) as T | undefined;
+    if (!found) throw new SandboxError(`service ${name} is not available`);
+    return found;
+  }
+
+  private async handleRpc(id: number, op: string, payload: Record<string, unknown>): Promise<void> {
+    if (this.dead) return;
+    try {
+      const value = await this.dispatch(op, payload);
+      if (!this.dead) this.transport.port.postMessage({ kind: "reply", id, ok: true, value: encodeWire(value) });
+    } catch (err) {
+      if (!this.dead) {
+        const e = err instanceof Error ? err : new Error(String(err));
+        this.transport.port.postMessage({ kind: "reply", id, ok: false, name: e.name, message: e.message });
+      }
+    }
+  }
+
+  private async dispatch(op: string, payload: Record<string, unknown>): Promise<unknown> {
+    const ctx = this.ctx;
+    if (!ctx) throw new SandboxError(`${this.name} is not active`);
+    switch (op) {
+      case "data.read":
+        return this.svc<HostData>("data").read(String(payload.type));
+      case "data.write":
+        await this.svc<HostData>("data").write(String(payload.type), String(payload.key), payload.value as ValueMap);
+        return null;
+      case "data.remove":
+        await this.svc<HostData>("data").remove(String(payload.type), String(payload.key));
+        return null;
+      case "keys.sign":
+        return this.svc<HostKeys>("keys").sign(payload.input as RecordInput, payload.body as ValueMap | undefined);
+      case "store.query":
+        return this.svc<HostStore>("store").query((payload.q ?? {}) as Record<string, unknown>);
+      case "store.localQuery": {
+        const store = this.svc<HostStore>("store");
+        return store.localQuery
+          ? store.localQuery((payload.q ?? {}) as Record<string, unknown>)
+          : store.query((payload.q ?? {}) as Record<string, unknown>);
+      }
+      case "store.localQueryMany": {
+        const store = this.svc<HostStore>("store");
+        const reads = Array.isArray(payload.reads) ? (payload.reads as Record<string, unknown>[]) : [];
+        const batches = await Promise.all(reads.map((q) => (store.localQuery ? store.localQuery(q) : store.query(q))));
+        return batches.flat();
+      }
+      case "store.write":
+        return this.svc<HostStore>("store").write(payload.input as Record<string, unknown>);
+      case "store.remove":
+        return this.svc<HostStore>("store").remove(payload.input as Record<string, unknown>);
+      case "store.verify":
+        return this.svc<HostStore>("store").verify(payload.header as Header);
+      case "city.refresh":
+        return this.svc<HostCity>("city").refresh(payload.options);
+      case "city.settled":
+        return this.svc<HostCity>("city").settled();
+      case "files.put":
+        return this.svc<HostFiles>("files").put(payload.bytes as Uint8Array, String(payload.type));
+      case "files.read":
+        return this.svc<HostFiles>("files").read(String(payload.cid));
+      case "files.state":
+        return this.svc<HostFiles>("files").state(String(payload.cid));
+      case "garden.find":
+        return this.svc<HostGarden>("garden").find(String(payload.name));
+      case "garden.of":
+        return this.svc<HostGarden>("garden").of(String(payload.did));
+      case "garden.mine":
+        return this.svc<HostGarden>("garden").mine();
+      case "svc.call":
+        return this.svc<HostServiceBridge>(String(payload.service)).call(String(payload.call), (payload.input ?? {}) as ValueMap);
+      case "slot.register": {
+        const slot = String(payload.slot);
+        const views = this.svc<HostViews>("views");
+        const view = reviveView(payload.view, slot, (s, cb, args) => this.invokeCallback(s, cb, args));
+        const existing = this.slots.get(slot);
+        if (existing) {
+          existing.set(view);
+          return null;
+        }
+        const state = makeCell(view);
+        const navState: { path: string; go?: (path: string) => void } = { path: "" };
+        this.slotNav.set(slot, navState);
+        const stopReg = views.register(slot, (props) => {
+          if (typeof props.go === "function") navState.go = props.go as (path: string) => void;
+          const nextPath = typeof props.path === "string" ? props.path : "";
+          if (nextPath !== navState.path) {
+            navState.path = nextPath;
+            if (!this.dead) this.transport.port.postMessage({ kind: "route", path: nextPath });
+          }
+          return state.getSnapshot();
+        });
+        const stopWatch = state.subscribe(() => views.refresh());
+        this.slots.set(slot, state);
+        this.cleanups.push(() => {
+          stopWatch();
+          stopReg();
+          this.slots.delete(slot);
+          this.slotNav.delete(slot);
+        });
+        return null;
+      }
+      case "slot.fill": {
+        const slot = String(payload.slot);
+        if (slot !== "app.page" && !grantedSlots(ctx).includes(slot)) {
+          throw new SandboxError(`${this.name} is not granted slot ${slot}`);
+        }
+        const views = this.svc<HostViews>("views");
+        const view = reviveView(payload.view, slot, (s, cb, args) => this.invokeCallback(s, cb, args));
+        const existing = this.slots.get(slot);
+        if (existing) {
+          existing.set(view);
+          return null;
+        }
+        const state = makeCell(view);
+        const stop = views.fill(slot, state);
+        this.slots.set(slot, state);
+        this.cleanups.push(() => {
+          this.slots.delete(slot);
+          stop();
+        });
+        return null;
+      }
+      case "views.refresh":
+        (ctx.get("views", false) as HostViews | undefined)?.refresh();
+        return null;
+      case "views.show":
+        throw new SandboxError(`${this.name} is published by ${this.publisher}: only pol's own apps hand a model to the page`);
+      default:
+        throw new SandboxError(`unsupported worker operation ${op}`);
+    }
+  }
+
+  /** Preemptively terminates the Worker thread, closes its MessagePort, and unmounts all slot/source bindings. */
+  terminate(reason?: Error): Promise<void> {
+    if (this.killing) return this.killing;
+    this.dead = true;
+    for (const timer of this.pendingAcks.values()) clearTimeout(timer);
+    this.pendingAcks.clear();
+    const err = reason ?? new SandboxError(`${this.name} terminated`);
+    for (const pending of this.pendingCbs.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(err);
+    }
+    this.pendingCbs.clear();
+    for (const cleanup of this.cleanups.splice(0)) cleanup();
+    this.killing = this.transport.terminate();
+    return this.killing;
+  }
+}
+
+/** Prepares a two-stage third-party Worker plugin so Cordis receives its declared `inject` before `apply(ctx)` runs. */
+export async function prepareWorkerPlugin(name: string, source: string, options: WorkerSandboxOptions = {}): Promise<PreparedWorkerPlugin> {
+  const box = await WorkerSandbox.evaluate(name, source, options);
+  const inspected = box.inspected;
+  const { required } = splitInject(inspected?.inject, options.inject ?? []);
+  const plugin: Component.Object = {
+    name,
+    ...(required.length > 0 ? { inject: required } : {}),
+    async apply(ctx: Context) {
+      await box.activate(ctx, options.inject ?? []);
+      ctx.effect(
+        () => () => {
+          void box.terminate();
+        },
+        `worker.${name}`,
+      );
+    },
+  };
+  return {
+    plugin,
+    inject: inspected?.inject,
+    types: inspected?.types ?? [],
+    dispose: () => box.terminate(),
+  };
+}
+
+/** Wraps a third-party bundle string as a Cordis plugin running inside an isolated WorkerSandbox. */
+export function createWorkerPlugin(name: string, source: string, options: WorkerSandboxOptions = {}): Component.Object {
+  return {
+    name,
+    ...(options.inject ? { inject: [...options.inject] } : {}),
+    async apply(ctx: Context) {
+      const box = await WorkerSandbox.start(ctx, name, source, options);
+      ctx.effect(
+        () => () => {
+          void box.terminate();
+        },
+        `worker.${name}`,
+      );
+    },
+  };
+}

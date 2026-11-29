@@ -16,3 +16,10 @@ export function grantedList(grant: unknown, key: string): readonly string[] {
   const list: unknown = (grant as Record<string, unknown>)[key];
   return Array.isArray(list) && list.every((item) => typeof item === "string") ? list : [];
 }
+
+/** Named UI slots granted to `caller` under `intercept.slots` (list or `{ fill }`). */
+export function grantedSlots(caller: Context): readonly string[] {
+  const raw = grantOf(caller, "slots");
+  if (Array.isArray(raw) && raw.every((item) => typeof item === "string")) return raw;
+  return grantedList(raw, "fill");
+}

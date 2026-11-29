@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openDeck } from "../src/client/lib/deck.ts";
 import type { PdfAnswer, PdfAsk, PdfHello } from "../src/client/lib/pdf.worker.ts";
@@ -8,13 +6,9 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => {
   throw new Error("pdf.js was imported on the page");
 });
 
-const child = resolve(import.meta.dirname, "fixtures/pdf-lockdown-child.ts");
-
-test("on the locked-down page neither pdf.js build loads: each changes a frozen shared object as it loads", () => {
-  const out = execFileSync(process.execPath, [child], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  const results = JSON.parse(out.trim().split("\n").at(-1) ?? "{}") as Record<string, string>;
-  expect(results.legacy).toMatch(/^TypeError: Cannot assign to read only property 'get' of object '\[object WeakMap\]'/);
-  expect(results.modern).toMatch(/^TypeError: Cannot add property join, object is not extensible/);
+test("main page intrinsics stay unfrozen without SES lockdown so libraries like pdf.js do not collide with frozen WeakMap", () => {
+  expect(Object.isFrozen(Object.prototype)).toBe(false);
+  expect(Object.isFrozen(WeakMap.prototype)).toBe(false);
 });
 
 class StandInPdfWorker {

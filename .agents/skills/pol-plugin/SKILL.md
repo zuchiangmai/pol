@@ -9,7 +9,7 @@ Follow [docs/插件开发指南.md](../../../docs/插件开发指南.md), [docs/
 
 ## 1. Architecture checklist before writing code
 
-1. **Zero host code by default**: Business apps run on the device (`market/<name>/src/` inside an SES compartment + `src/client/` on the page tree). Add a host `svc-*` plugin only to hold third-party API secrets, proxy cross-origin fetches, or coordinate city-wide handles—and always inject `svc.*` under `inject.optional`.
+1. **Zero host code by default**: Business apps run on the device (`market/<name>/src/` behind the app facade + `src/client/` on the page tree). Add a host `svc-*` plugin only to hold third-party API secrets, proxy cross-origin fetches, or coordinate city-wide handles—and always inject `svc.*` under `inject.optional`.
 2. **One projection data path**:
    - Shipped `pol` apps: declare pure order-invariant `Unit<S, V>` in `src/units.ts`, register with `ctx.projections.register(unit)`, derive snapshots synchronously with `derive(...)` + `keepFields` / `sameData`, expose `{ sources, ...actions }` via `ctx.views.show("<name>", model)`, and register `src/client/index.ts` with dsh `ctx.slots.inject("main", () => ctx.slots.register(...))` + `withSaid` (reference: `market/bulletin`, `market/clock`).
    - Third-party single-bundle apps (`publisher !== "pol"`): use projection-driven `definePage(ctx, { state, units, render })` from `@pol/app-kit/tree`.

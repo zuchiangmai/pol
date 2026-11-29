@@ -15,7 +15,7 @@ Hosted platforms make shared spaces easy to run, but bind identity and history t
 - **People outlast communities.** Signing keys and personal data live on the person's own device. Moving between communities needs no permission from a host; offline use, host downtime, provider changes, or maintainer exit do not block local reads and writes.
 - **Data outlasts applications (`view = f(records)`).** Durable state is a grow-only set of signed records; applications hold no proprietary store of their own, and each application is a pure projection over that set. Paths (`zu://<did>/<class>/<kind>/<key>`) name neither a domain nor an application, so deleting, forking, or replacing an application leaves the data intact.
 - **Trusted third parties are security holes.** Every record is signed by its author with Ed25519 and addressed by content hash (CID). Whoever holds a record can verify it locally without trusting the transport or the host. A community host syncs, relays, and stores public records, and is never the root of trust.
-- **Everything is a plugin; authority is explicit.** Neither the host nor the client has a privileged kernel; both are [Cordis](https://github.com/cordiverse/cordis) plugin trees. Workshop applications run inside `lockdown()` SES compartments with ambient authority (`fetch`, DOM, wall clock, signing keys) removed, receiving only narrow capability-style facades for the record types they are granted.
+- **Everything is a plugin; authority is explicit.** Neither the host nor the client has a privileged kernel; both are [Cordis](https://github.com/cordiverse/cordis) plugin trees. Workshop applications run without ambient authority (`fetch`, DOM, wall clock, signing keys)—`pol`-shipped apps share frozen platform modules while third-party apps run in opaque Web Worker sandboxes—receiving only narrow capability facades for the record types they are granted.
 
 ## How `pol` is put together
 
@@ -53,7 +53,7 @@ In a distributed system, offline availability and strict global agreement cannot
 ```text
 apps/          cli (pol command and profile runner), web (browser shell and Service Worker)
 packages/      core and client packages (@pol/*): zu, boot, host, device, contract, ui, client/*, app-kit
-market/        workshop plugins (@pol-market/*), bundled and evaluated inside SES compartments
+market/        workshop plugins (@pol-market/*), bundled for dsh platform sharing or Worker sandboxes
 vendor/        pinned upstream sources (cordis, cordis-loader)
 vectors/       protocol and sync test vectors
 deploy/        node deployment configs

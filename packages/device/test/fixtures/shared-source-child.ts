@@ -1,6 +1,5 @@
-import "ses";
+import { MARKET_SHARED } from "@pol/app-kit/platform";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
-import { MARKET_SHARED } from "@pol/contract/market";
 import { derive, type Source } from "@pol/contract/source";
 import { ViewService } from "@pol/views";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
@@ -10,8 +9,6 @@ import { ClockService } from "../../src/clock.ts";
 import { KeyService } from "../../src/keys.ts";
 import { ProjectionService } from "../../src/projections.ts";
 import { RecordClient } from "../../src/records.ts";
-
-lockdown();
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -57,16 +54,16 @@ const isolationBundle = `
     let current = 1;
     const listeners = new Set();
     let leakedSymbols = -1;
-    const custom = harden({
+    const custom = Object.freeze({
       getSnapshot: () => current,
       subscribe(fn) {
         leakedSymbols = Object.getOwnPropertySymbols(fn).length;
-        harden(fn);
+        Object.freeze(fn);
         listeners.add(fn);
         return () => listeners.delete(fn);
       },
     });
-    const doubled = harden(src.derive([custom], (n) => n * 2));
+    const doubled = Object.freeze(src.derive([custom], (n) => n * 2));
     const stop = doubled.subscribe(() => {});
     current = 5;
     for (const fn of listeners) fn();

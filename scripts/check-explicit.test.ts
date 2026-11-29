@@ -8,6 +8,7 @@ import {
   type ExplicitExempt,
   exportedUnitNames,
   exportedValueNames,
+  findMarketAmbientAccess,
   hasDomainWatch,
   hasProjectionSettledCall,
   isUnitCheckedInTests,
@@ -89,6 +90,41 @@ describe("explicitness matchers", () => {
     expect(isUnitCheckedInTests("checkUnit(demoUnit(), []);", "demoUnit")).toBe(true);
     expect(isUnitCheckedInTests("const u = demoUnit('c'); checkUnit(u, []);", "demoUnit")).toBe(true);
     expect(isUnitCheckedInTests("const x = demoUnit(); checkUnit(otherUnit(), []);", "demoUnit")).toBe(false);
+  });
+
+  test("detects ambient fetch, indexedDB, document, and navigator.storage while ignoring types, properties, and local bindings", () => {
+    const violations = findMarketAmbientAccess(`
+      export async function bad() {
+        await fetch("https://evil.example");
+        indexedDB.open("pol");
+        const title = document.title;
+        await navigator.storage.getDirectory();
+        const f = globalThis["fetch"];
+        const { indexedDB: idb } = window;
+        const { storage } = globalThis.navigator;
+        return [title, f, idb, storage];
+      }
+    `);
+    expect(violations.map((v) => v.target)).toEqual([
+      "fetch",
+      "indexedDB",
+      "document",
+      "navigator.storage",
+      "fetch",
+      "indexedDB",
+      "navigator.storage",
+    ]);
+
+    const clean = findMarketAmbientAccess(`
+      export type FetchFn = typeof fetch;
+      export function ok(fetch: () => void, api: { fetch(): void; document: string }) {
+        const meta = { document: "allowed", indexedDB: false };
+        fetch();
+        api.fetch();
+        return [meta, api.document, "fetch indexedDB document navigator.storage"];
+      }
+    `);
+    expect(clean).toEqual([]);
   });
 });
 
@@ -208,5 +244,32 @@ describe("check ratchet and plugin gates", () => {
     const problems = check(root, []);
     expect(problems.some((p) => p.startsWith("ARCHITECTURE.md: doc-budget"))).toBe(true);
     expect(problems.some((p) => p.startsWith("docs/插件开发指南.md: doc-budget"))).toBe(true);
+  });
+
+  test("enforces no-market-ambient on market/*/src/ object layers with Fix remediation while allowing src/client/", () => {
+    const root = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
+        "market/demo/src/index.ts": `
+          export const name = "demo";
+          export function apply() {
+            void fetch("https://example.com");
+            void navigator.storage.getDirectory();
+          }
+        `,
+        "market/demo/src/client/page.tsx": `
+          export function Page() {
+            return String(document.title);
+          }
+        `,
+      },
+      [],
+    );
+    const problems = check(root, []);
+    const ambient = problems.filter((p) => p.startsWith("[no-market-ambient]"));
+    expect(ambient).toHaveLength(2);
+    expect(ambient[0]).toContain("market/demo/src/index.ts:");
+    expect(ambient[0]).toContain("Fix: inject capabilities via ctx");
+    expect(problems.some((p) => p.includes("src/client/page.tsx"))).toBe(false);
   });
 });
