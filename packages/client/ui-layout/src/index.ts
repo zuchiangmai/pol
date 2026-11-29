@@ -79,6 +79,8 @@ export interface LayoutConfig {
   readonly prefix: string;
   /** Whether this layout runs in a standalone single-app profile where unregistered shell addresses reload into `/` (`profiles.health`). */
   readonly standalone?: boolean;
+  /** Fallback site display name for standalone profiles without `ui-city` when the page head has no `og:site_name`. */
+  readonly siteName?: string;
 }
 
 export class LayoutError extends Error {
@@ -132,7 +134,11 @@ const firstOf = (address: string): string => address.split("/")[1] ?? "";
 
 export class LayoutService extends Service {
   static readonly inject = ["slots"];
-  static readonly Config = fields<LayoutConfig>({ prefix: field.string(""), standalone: field.boolean(false) });
+  static readonly Config = fields<LayoutConfig>({
+    prefix: field.string(""),
+    standalone: field.boolean(false),
+    siteName: field.string(""),
+  });
   static readonly about = { title: "布局", summary: "页面的地址、换页和后退", version: VERSION };
 
   /** dsh's panelInfo: where the page is. The root's hook usePanelInfo reads it. */

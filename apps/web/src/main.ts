@@ -1,5 +1,6 @@
 import { type App, boot } from "@pol/boot";
 import { cachedCityLabel, isHealthStandalonePath } from "@pol/bundle-page";
+import { healthModules } from "@pol/bundle-page/health-modules";
 import { profiles } from "@pol/cli";
 import { setBootProgress } from "@pol/landing";
 import { domain } from "@pol/locale/words";
@@ -74,7 +75,7 @@ const markBootStart = (): void => {
 };
 
 const bootHealthPage = async (): Promise<App> => {
-  const { healthModules } = await import("@pol/bundle-page/health-modules");
+  for (const load of Object.values(healthModules)) void load().catch(() => undefined);
   markBootStart();
   return boot(
     profiles.health,
@@ -84,11 +85,11 @@ const bootHealthPage = async (): Promise<App> => {
         patches: [
           {
             op: "config",
-            id: "ui-city",
+            id: "ui-layout",
             config: {
-              host: HOST,
-              label: cachedCityLabel(storage),
-              index: CITY_INDEX,
+              prefix: "",
+              standalone: true,
+              siteName: cachedCityLabel(storage),
             },
           },
         ],
