@@ -50,6 +50,7 @@ const SAMPLE: PostSnapshot = {
       queued: 0,
       accounts: [{ platform: "ins", id: "ins-kant.studio", handle: "kant.studio", name: "Kant", owner: "me", broken: false }],
     },
+    { platform: "fb", available: true, known: true, connected: false, broken: false, authKind: "oauth", queued: 0, accounts: [] },
     { platform: "bsky", available: true, known: true, connected: false, broken: false, authKind: "password", queued: 0, accounts: [] },
     { platform: "farcaster", available: true, known: true, connected: false, broken: false, authKind: "signer", queued: 0, accounts: [] },
   ],
@@ -292,7 +293,7 @@ test("post unified Replies screen matches kept HTML", async () => {
   act(() => root.unmount());
 });
 
-test("post surfaces X, Instagram, Bluesky, and Farcaster directly without Garden and opens 4-platform connection Sheet", async () => {
+test("post surfaces X, Instagram, Facebook, Bluesky, and Farcaster directly without Garden and opens 5-platform connection Sheet", async () => {
   const { box, root } = await draw([
     (b) => {
       const acctBtn = b.querySelector(".ps-acct-connect") as HTMLButtonElement;
@@ -302,14 +303,20 @@ test("post surfaces X, Instagram, Bluesky, and Farcaster directly without Garden
   const destPillsText = [...box.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent).join(" ");
   expect(destPillsText).toContain("X");
   expect(destPillsText).toContain("Instagram");
+  expect(destPillsText).toContain("Facebook");
   expect(destPillsText).toContain("Bluesky");
   expect(destPillsText).toContain("Farcaster");
   expect(destPillsText).not.toContain("园地");
 
   expect(document.body.textContent).toContain("绑定社交平台账号");
   const connTabs = [...document.body.querySelectorAll(".ps-conn-tab")].map((el) => el.textContent?.trim());
-  expect(connTabs).toEqual(["X", "Instagram", "Bluesky", "Farcaster"]);
+  expect(connTabs).toEqual(["X", "Instagram", "Facebook", "Bluesky", "Farcaster"]);
+  expect(document.body.textContent).toContain("连接你管理的 Facebook 公共主页后");
 
+  const bskyTab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) =>
+    el.textContent?.includes("Bluesky"),
+  ) as HTMLButtonElement;
+  await act(async () => bskyTab.click());
   expect(document.body.textContent).toContain("打开 Bluesky 设置生成应用专用密码");
 
   const fcTab = [...document.body.querySelectorAll(".ps-conn-tab")].find((el) =>
@@ -379,6 +386,18 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
         handle: "kant.studio",
         queued: 1,
         accounts: [{ platform: "ins", id: "ins-kant.studio", handle: "kant.studio", name: "Kant", owner: "me", broken: false }],
+      },
+      {
+        platform: "fb",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        handle: "zuchiangmai",
+        name: "Zu Chiang Mai",
+        queued: 1,
+        accounts: [{ platform: "fb", id: "fb-zuchiangmai", handle: "zuchiangmai", name: "Zu Chiang Mai", owner: "me", broken: false }],
       },
       {
         platform: "bsky",
@@ -451,7 +470,13 @@ test("post renders dedicated Bluesky and Farcaster previews and displays arbitra
 
   const { box, root } = await draw([], snapWithAll);
   const compTabs = [...box.querySelectorAll(".ps-comp-tab")].map((el) => el.textContent);
-  expect(compTabs).toEqual(["素材库", "X", "Ins 4:5", "Bluesky", "Farcaster"]);
+  expect(compTabs).toEqual(["素材库", "X", "Ins 4:5", "Facebook", "Bluesky", "Farcaster"]);
+
+  const fbTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Facebook") as HTMLButtonElement;
+  await act(async () => fbTab.click());
+  expect(box.textContent).toContain("各段合并为一篇公共主页帖子");
+  expect(box.textContent).toContain("Zu Chiang Mai");
+  expect(box.textContent).toContain("zuchiangmai.com");
 
   const bskyTab = [...box.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Bluesky") as HTMLButtonElement;
   await act(async () => bskyTab.click());
@@ -673,7 +698,7 @@ test("X and Instagram need the city's application: not set up or not offered, th
   const notSetUp: PostSnapshot = {
     ...SAMPLE,
     platforms: SAMPLE.platforms.map((p) =>
-      p.platform === "x"
+      p.platform === "x" || p.platform === "fb"
         ? { ...p, authKind: "password", accounts: [], connected: false }
         : p.platform === "ins"
           ? { ...p, known: false }
@@ -689,6 +714,10 @@ test("X and Instagram need the city's application: not set up or not offered, th
     expect([...document.body.querySelectorAll("button")].some((el) => el.textContent === "保存连接")).toBe(false);
     expect(document.body.querySelector(".ps-conn-owner")).toBeNull();
   };
+  noOffer();
+
+  await act(async () => pickTab("Facebook")());
+  expect(dialog().textContent).toContain("本城还没有开通 Facebook：需要协调者先在大使馆配好这个平台的应用密钥。");
   noOffer();
 
   await act(async () => pickTab("Instagram")());

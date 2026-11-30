@@ -316,11 +316,13 @@ test("服务与密钥 shows OpenRouter, key origin and balance, host services, a
 
 test("服务与密钥 shows a row per social platform whose application credentials the host keeps, and its sheet hands them all over at once", async () => {
   const { box, asked } = await draw({ sub: `${CITY}/foundations` });
-  expect(texts(box, "[data-app] b")).toEqual(["X", "Instagram", "Farcaster"]);
+  expect(texts(box, "[data-app] b")).toEqual(["X", "Instagram", "Facebook", "Farcaster"]);
   expect(box.querySelector('[data-app="x"] .em-tag')?.textContent).toBe("已配置");
   expect(box.querySelector('[data-app="x"] [data-facts]')?.textContent).toBe("本城密钥");
   expect(box.querySelector('[data-app="ins"] .em-tag')?.textContent).toBe("未配置");
   expect(box.querySelector('[data-app="ins"] [data-facts]')).toBeNull();
+  expect(box.querySelector('[data-app="fb"] .em-tag')?.textContent).toBe("未配置");
+  expect(box.querySelector('[data-app="fb"] [data-facts]')).toBeNull();
   expect(box.querySelector('[data-app="farcaster"] [data-facts]')?.textContent).toBe("主机密钥");
   expect(box.querySelector("[data-app] [data-probe]")).toBeNull();
 
@@ -342,6 +344,13 @@ test("服务与密钥 shows a row per social platform whose application credenti
   await fill("appSecret", "s3cret");
   await click(open.querySelector("[data-yes]"));
   expect(asked).toEqual(['setAppKeys ins {"appId":"1234","appSecret":"s3cret"}']);
+
+  await click(box.querySelector('[data-app="fb"] .em-b'));
+  open = await sheet();
+  await fill("appId", "9876");
+  await fill("appSecret", "fb-s3cret");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked.at(-1)).toBe('setAppKeys fb {"appId":"9876","appSecret":"fb-s3cret"}');
 
   await click(box.querySelector('[data-app="x"] .em-b'));
   open = await sheet();

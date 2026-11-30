@@ -328,9 +328,15 @@ export function logText(t: T, names: Names, e: LogEntry): string {
       return e.open ? t("公开本城") : t("取消公开本城");
     case "polis/keys": {
       const what =
-        { deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter", x: "X", ins: "Instagram", farcaster: "Farcaster" }[
-          e.what ?? ""
-        ] ||
+        {
+          deepseek: "DeepSeek",
+          soniox: "Soniox",
+          openrouter: "OpenRouter",
+          x: "X",
+          ins: "Instagram",
+          fb: "Facebook",
+          farcaster: "Farcaster",
+        }[e.what ?? ""] ||
         (e.what ?? "");
       return e.on === false
         ? t("{what} 改用主机的密钥", { what, $ctx: "城志：协调者清掉了本城自己的密钥，改用主机运营者配置的那把" })
@@ -424,6 +430,14 @@ export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string
   ins: [
     "Instagram",
     t("居民绑定 Instagram 账号、发布图文", { $ctx: "城的钥匙：Instagram 应用的编号和密钥替这座城做的事" }),
+    [
+      ["appId", t("应用编号", { $ctx: "Instagram 应用的编号（App ID），在 Meta 开发者后台里" })],
+      ["appSecret", t("应用密钥", { $ctx: "Instagram 应用的密钥（App Secret），在 Meta 开发者后台里" })],
+    ],
+  ],
+  fb: [
+    "Facebook",
+    t("居民绑定 Facebook 公共主页、发布图文", { $ctx: "城的钥匙：Facebook 应用的编号和密钥替这座城做的事" }),
     [
       ["appId", t("应用编号", { $ctx: "Instagram 应用的编号（App ID），在 Meta 开发者后台里" })],
       ["appSecret", t("应用密钥", { $ctx: "Instagram 应用的密钥（App Secret），在 Meta 开发者后台里" })],

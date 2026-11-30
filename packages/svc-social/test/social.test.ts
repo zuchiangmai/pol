@@ -9,6 +9,7 @@ import {
   descriptions,
   failMissed,
   farcasterAdapter,
+  fbAdapter,
   fileAccountCreds,
   fileQueueStore,
   fileSocialMedia,
@@ -267,12 +268,13 @@ test("X OAuth PKCE exchange, daily resident quota cap, Instagram 4:5 carousel, a
     city: CITY,
     queue,
     creds,
-    adapters: { bsky: bskyAdapter(env), farcaster: fcAdapter, x: xAdapter(env), ins: insAdapter(env) },
+    adapters: { bsky: bskyAdapter(env), farcaster: fcAdapter, x: xAdapter(env), ins: insAdapter(env), fb: fbAdapter(env) },
     allowances: {
       bsky: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
       farcaster: { allowance: fcAllow, perDay: 20, cityPerDay: 200 },
       x: { allowance: xAllow, perDay: 20, cityPerDay: 200 },
       ins: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
+      fb: { allowance: new Allowance(86_400_000), perDay: 20, cityPerDay: 200 },
     },
     tickMs: 60_000,
     now: () => clock,
@@ -590,4 +592,207 @@ test("staged upload serves unreferred media to X publish and scheduler, sweeps u
   expect(media.read(pngCid)).toBeDefined();
   media.sweep(new Set(), clock + 7_200_000);
   expect(media.read(pngCid)).toBeUndefined();
+});
+
+test("Facebook OAuth stores every authorized Page, stages multi-photo feed posts, deletes posts, and filters own Page comments", async () => {
+  const root = makeRoot();
+  const clock = 1_764_600_000_000;
+  const uploadedPhotos: { pageId: string; published: string; fileName: string; token: string }[] = [];
+  const feedBodies: Record<string, string>[] = [];
+  const deletedIds: string[] = [];
+  const repliedComments: { commentId: string; message: string; token: string }[] = [];
+  let pagesReturned: unknown[] = [
+    {
+      id: "page-1",
+      name: "Zu Chiang Mai",
+      username: "zuchiangmai",
+      access_token: "page-tok-1",
+      picture: { data: { url: "https://fb.example/p1.jpg" } },
+    },
+    {
+      id: "page-2",
+      name: "ZuTalk Official",
+      access_token: "page-tok-2",
+    },
+  ];
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    if (url.pathname === "/v21.0/oauth/access_token") {
+      if (url.searchParams.get("grant_type") === "fb_exchange_token") {
+        return jsonResponse({ access_token: "fb-long-user-tok", expires_in: 5_184_000 });
+      }
+      return jsonResponse({ access_token: "fb-short-user-tok" });
+    }
+    if (url.pathname === "/v21.0/me/accounts") {
+      expect(url.searchParams.get("access_token")).toBe("fb-long-user-tok");
+      return jsonResponse({ data: pagesReturned });
+    }
+    if (url.pathname === "/v21.0/page-2/photos" && method === "POST") {
+      const form = init?.body as FormData;
+      const file = form.get("source") as File;
+      uploadedPhotos.push({
+        pageId: "page-2",
+        published: String(form.get("published")),
+        fileName: file.name,
+        token: String(form.get("access_token")),
+      });
+      return jsonResponse({ id: `fb-photo-${uploadedPhotos.length}` });
+    }
+    if (url.pathname === "/v21.0/page-2/feed" && method === "POST") {
+      const params = new URLSearchParams(String(init?.body ?? ""));
+      feedBodies.push(Object.fromEntries(params.entries()));
+      return jsonResponse({ id: "page-2_post-88" });
+    }
+    if (url.pathname === "/v21.0/page-2_post-88" && method === "GET") {
+      return jsonResponse({ permalink_url: "https://www.facebook.com/zutalk/posts/88" });
+    }
+    if (url.pathname === "/v21.0/page-2_post-88" && method === "DELETE") {
+      deletedIds.push("page-2_post-88");
+      return jsonResponse({ success: true });
+    }
+    if (url.pathname === "/v21.0/page-2/posts" && method === "GET") {
+      return jsonResponse({
+        data: [
+          {
+            id: "page-2_post-88",
+            permalink_url: "https://www.facebook.com/zutalk/posts/88",
+            comments: {
+              data: [
+                {
+                  id: "c-own",
+                  message: "Pinned note from Page",
+                  created_time: "2026-11-25T10:00:00+0000",
+                  from: { id: "page-2", name: "ZuTalk Official" },
+                },
+                {
+                  id: "c-visitor",
+                  message: "Does ZuTalk work offline?",
+                  created_time: "2026-11-25T10:05:00+0000",
+                  permalink_url: "https://www.facebook.com/zutalk/posts/88?comment_id=c-visitor",
+                  from: { id: "u-9", name: "Mina Chen" },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    if (url.pathname === "/v21.0/c-visitor/comments" && method === "POST") {
+      const params = new URLSearchParams(String(init?.body ?? ""));
+      repliedComments.push({
+        commentId: "c-visitor",
+        message: params.get("message") ?? "",
+        token: params.get("access_token") ?? "",
+      });
+      return jsonResponse({ id: "c-reply-1" });
+    }
+    if (url.pathname === "/v21.0/c-reply-1" && method === "GET") {
+      return jsonResponse({ permalink_url: "https://www.facebook.com/zutalk/posts/88?comment_id=c-reply-1" });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const media = fileSocialMedia(root, CITY);
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x02]);
+  const cid1 = media.put(jpegBytes, "image/jpeg", clock);
+  const cid2 = media.put(pngBytes, "image/png", clock);
+
+  const pending = new PendingAuthTable(() => clock);
+  const env: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: (cid) => media.read(cid),
+    pending,
+    now: () => clock,
+    fbAppId: "fb-app-1",
+    fbAppSecret: "fb-sec-1",
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const creds = fileAccountCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const fbProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.fb,
+    adapter: fbAdapter(env),
+    creds,
+    queue,
+    media,
+    allowance: new Allowance(86_400_000, () => clock),
+    perDay: 20,
+    cityPerDay: 200,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  const auth = await fbProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
+  expect(auth.kind).toBe("oauth");
+  await fbProv.call("login", { kind: "oauth", code: "fb-code-1", state: String(auth.state) }, { asker: ADA, to: CITY });
+
+  const state = await fbProv.call("state", {}, { asker: ADA, to: CITY });
+  expect(state.accounts).toEqual([
+    { id: "page-1", handle: "zuchiangmai", name: "Zu Chiang Mai", avatar: "https://fb.example/p1.jpg", owner: "me", broken: false },
+    { id: "page-2", handle: "ZuTalk Official", name: "ZuTalk Official", owner: "me", broken: false },
+  ]);
+
+  const pub = await fbProv.call(
+    "publish",
+    {
+      account: "page-2",
+      posts: [
+        { text: "Opening note", media: [{ cid: cid1, mime: "image/jpeg" }] },
+        { text: "Second paragraph", media: [{ cid: cid2, mime: "image/png" }] },
+      ],
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(pub.items).toEqual([{ id: "page-2_post-88", url: "https://www.facebook.com/zutalk/posts/88" }]);
+  expect(uploadedPhotos).toEqual([
+    { pageId: "page-2", published: "false", fileName: "slide-0.jpg", token: "page-tok-2" },
+    { pageId: "page-2", published: "false", fileName: "slide-1.png", token: "page-tok-2" },
+  ]);
+  expect(feedBodies).toEqual([
+    {
+      access_token: "page-tok-2",
+      message: "Opening note\n\nSecond paragraph",
+      "attached_media[0]": JSON.stringify({ media_fbid: "fb-photo-1" }),
+      "attached_media[1]": JSON.stringify({ media_fbid: "fb-photo-2" }),
+    },
+  ]);
+
+  const repliesOut = await fbProv.call("replies", { account: "page-2", limit: 10 }, { asker: ADA, to: CITY });
+  expect(repliesOut.items).toEqual([
+    {
+      id: "c-visitor",
+      postId: "page-2_post-88",
+      authorName: "Mina Chen",
+      authorHandle: "",
+      text: "Does ZuTalk work offline?",
+      at: Date.parse("2026-11-25T10:05:00+0000"),
+      url: "https://www.facebook.com/zutalk/posts/88?comment_id=c-visitor",
+    },
+  ]);
+
+  const sentReply = await fbProv.call(
+    "reply",
+    { account: "page-2", replyToId: "c-visitor", text: "Yes, local-first on device." },
+    { asker: ADA, to: CITY },
+  );
+  expect(sentReply).toEqual({ id: "c-reply-1", url: "https://www.facebook.com/zutalk/posts/88?comment_id=c-reply-1" });
+  expect(repliedComments).toEqual([{ commentId: "c-visitor", message: "Yes, local-first on device.", token: "page-tok-2" }]);
+
+  await fbProv.call("remove", { account: "page-2", id: "page-2_post-88" }, { asker: ADA, to: CITY });
+  expect(deletedIds).toEqual(["page-2_post-88"]);
+
+  pagesReturned = [];
+  const auth2 = await fbProv.call("auth", { returnTo: "/post" }, { asker: ADA, to: CITY });
+  await expect(
+    fbProv.call("login", { kind: "oauth", code: "fb-code-empty", state: String(auth2.state) }, { asker: ADA, to: CITY }),
+  ).rejects.toMatchObject({ word: "refused" });
 });

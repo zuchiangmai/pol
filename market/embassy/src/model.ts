@@ -156,7 +156,7 @@ export interface EmbassyKey {
 
 /** One of the application credentials a social platform takes (svc-social `keys`); never the value. */
 export interface EmbassyAppKey {
-  /** clientId and clientSecret on x, appId and appSecret on ins, apiKey on farcaster. */
+  /** clientId and clientSecret on x, appId and appSecret on ins and fb, apiKey on farcaster. */
   readonly name: string;
   readonly set: boolean;
   /** city: set by a coordinator in 大使馆; host: the host's own; empty with none. */

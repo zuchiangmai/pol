@@ -26,7 +26,13 @@ test("postNotesUnit folds records deterministically in any arrival order and ign
     key: "n1",
     to: CITY,
     at: NOW - 10_000,
-    body: { segments: ["v2 updated"], receipts: [{ platform: "bsky", id: "at://1", url: "https://bsky.app/1" }] },
+    body: {
+      segments: ["v2 updated"],
+      receipts: [
+        { platform: "bsky", id: "at://1", url: "https://bsky.app/1" },
+        { platform: "fb", id: "page_1", url: "https://www.facebook.com/page/posts/1" },
+      ],
+    },
   });
   device.seed(ADA, {
     type: "post/note",
@@ -70,6 +76,23 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
         }
         return {};
       },
+      fb: async (call: string): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            viaCityApp: true,
+            queued: 0,
+            account: { id: "page-fb", handle: "zuchiangmai", name: "Zuzalu Chiangmai" },
+            accounts: [{ id: "page-fb", handle: "zuchiangmai", name: "Zuzalu Chiangmai", owner: "me", broken: false }],
+          };
+        }
+        if (call === "publish") {
+          return { items: [{ id: "fb-1", url: "https://www.facebook.com/zuchiangmai/posts/1" }] };
+        }
+        return {};
+      },
     },
   });
   const model = device.model<PostModel>("post");
@@ -77,6 +100,7 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
   await model.refreshConnections();
 
   device.online(false);
+  expect(model.sources.studio.getSnapshot().platforms.find((p) => p.platform === "fb")?.accounts[0]?.handle).toBe("zuchiangmai");
 
   const id = await model.createDraft("离线写下的第一段思考");
   await model.togglePinDraft(id);
@@ -90,7 +114,7 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
 
   const offlineRes = await model.publishDraft({ draftId: id });
   expect(offlineRes.sentCount).toBe(0);
-  expect(offlineRes.errors.length).toBe(1);
+  expect(offlineRes.errors.length).toBe(2);
   expect(model.sources.studio.getSnapshot().drafts.some((d) => d.id === id)).toBe(true);
 
   await Notes.put(device.ctx.store, {
@@ -113,7 +137,7 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
   expect(snap.posted[0]?.pending).toBe(false);
 
   const onlineRes = await model.publishDraft({ draftId: id });
-  expect(onlineRes.sentCount).toBe(1);
+  expect(onlineRes.sentCount).toBe(2);
   expect(onlineRes.errors).toEqual([]);
   await device.settle();
   expect(model.sources.studio.getSnapshot().posted).toHaveLength(2);
@@ -123,7 +147,7 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
   expect(model.sources.studio.getSnapshot().posted).toHaveLength(1);
 });
 
-test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, polishes with AI, and replies", async () => {
+test("cross-posts to Bluesky, Farcaster, X, Instagram, and Facebook, schedules slots, polishes with AI, and replies", async () => {
   const publishedCalls: [string, unknown][] = [];
   const scheduledCalls: [string, unknown][] = [];
   const replySent: [string, unknown][] = [];
@@ -178,6 +202,7 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
       farcaster: makeFakeSocial("farcaster"),
       x: makeFakeSocial("x"),
       ins: makeFakeSocial("ins"),
+      fb: makeFakeSocial("fb"),
       ai: async () => ({ text: "润色后的精炼段落。", model: "deepseek-flash", tokens: 42, cut: false }),
     },
   });
@@ -203,6 +228,7 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
     targets: [
       { platform: "x", owner: "me", account: "id-x" },
       { platform: "ins", owner: "me", account: "id-ins" },
+      { platform: "fb", owner: "me", account: "id-fb" },
       { platform: "bsky", owner: "me", account: "id-bsky" },
       { platform: "farcaster", owner: "me", account: "id-farcaster" },
     ],
@@ -210,15 +236,15 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
     xNumbered: true,
   });
   const pub = await model.publishDraft({ draftId, insSlides: [slide] });
-  expect(pub.sentCount).toBe(4);
+  expect(pub.sentCount).toBe(5);
   expect(pub.errors).toEqual([]);
-  expect(publishedCalls.map(([p]) => p)).toEqual(["x", "ins", "bsky", "farcaster"]);
+  expect(publishedCalls.map(([p]) => p)).toEqual(["x", "ins", "fb", "bsky", "farcaster"]);
   const xPayload = publishedCalls.find(([p]) => p === "x")?.[1] as { posts: { text: string }[] };
   expect(xPayload.posts.map((p) => p.text)).toEqual(["第一段跨平台同发 (1/2)", "第二段展开说明 (2/2)"]);
   await device.settle();
 
   const note = model.sources.studio.getSnapshot().posted[0];
-  expect(note?.receipts).toHaveLength(4);
+  expect(note?.receipts).toHaveLength(5);
 
   const schedId = await model.createDraft("明天中午排期帖");
   await model.setSlotTimes(["09:30", "18:00"]);
@@ -230,7 +256,7 @@ test("cross-posts to Bluesky, Farcaster, X, and Instagram, schedules slots, poli
 
   await model.refreshReplies();
   const replies = model.sources.studio.getSnapshot().replies;
-  expect(replies).toHaveLength(4);
+  expect(replies).toHaveLength(5);
   const firstReply = replies[0];
   if (!firstReply) throw new Error("missing reply");
   await model.sendReply(firstReply, "收到，多谢反馈！");

@@ -27,7 +27,16 @@ import {
 } from "@pol/svc-kit";
 import { Cid, RAW, toHex } from "@pol/zu";
 import type { Context } from "cordis";
-import { bskyAdapter, farcasterAdapter, insAdapter, PartialPublish, type SaveCredFn, type SocialAdapter, xAdapter } from "./adapters.ts";
+import {
+  bskyAdapter,
+  farcasterAdapter,
+  fbAdapter,
+  insAdapter,
+  PartialPublish,
+  type SaveCredFn,
+  type SocialAdapter,
+  xAdapter,
+} from "./adapters.ts";
 import { APP_KEY_NAMES, appKeyEntry, isAppKeyName, liveAdapterEnv, SocialAppKeys } from "./app-keys.ts";
 import { oauthReturn } from "./oauth-return.ts";
 import { createReplySyncer, type ReplySyncer, startReplyPoller } from "./replies.ts";
@@ -80,6 +89,8 @@ export interface Config {
   readonly xClientSecretEnv: string;
   readonly insAppIdEnv: string;
   readonly insAppSecretEnv: string;
+  readonly fbAppIdEnv: string;
+  readonly fbAppSecretEnv: string;
   readonly neynarKeyEnv: string;
 }
 
@@ -100,6 +111,8 @@ export const Config = fields<Config>({
   xClientSecretEnv: field.string("X_CLIENT_SECRET"),
   insAppIdEnv: field.string("INS_APP_ID"),
   insAppSecretEnv: field.string("INS_APP_SECRET"),
+  fbAppIdEnv: field.string("FB_APP_ID"),
+  fbAppSecretEnv: field.string("FB_APP_SECRET"),
   neynarKeyEnv: field.string("NEYNAR_API_KEY"),
 });
 
@@ -290,10 +303,16 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       async login(input, ctx) {
         const by = requireAsker(ctx.asker);
         const holder = holderFor(by, input.owner, "manage");
-        const saved = await running.run(by, () => adapter.completeLogin(holder, input));
-        creds.write(platform, holder, saved);
-        opts.replySync?.touchRead(platform, holder, saved.account.id);
-        return { account: accountOut(saved) };
+        const list = await running.run(by, async () =>
+          adapter.completeLoginAll ? adapter.completeLoginAll(holder, input) : [await adapter.completeLogin(holder, input)],
+        );
+        const first = list[0];
+        if (!first) throw new SvcFailure("refused", `${platform} returned no account`);
+        for (const saved of list) {
+          creds.write(platform, holder, saved);
+          opts.replySync?.touchRead(platform, holder, saved.account.id);
+        }
+        return { account: accountOut(first) };
       },
       async logout(input, ctx) {
         const by = requireAsker(ctx.asker);
@@ -731,6 +750,8 @@ export function apply(ctx: Context, config: Config): void {
     [appKeyEntry("x", "clientSecret")]: config.xClientSecretEnv,
     [appKeyEntry("ins", "appId")]: config.insAppIdEnv,
     [appKeyEntry("ins", "appSecret")]: config.insAppSecretEnv,
+    [appKeyEntry("fb", "appId")]: config.fbAppIdEnv,
+    [appKeyEntry("fb", "appSecret")]: config.fbAppSecretEnv,
     [appKeyEntry("farcaster", "apiKey")]: config.neynarKeyEnv,
   };
   const keyStore = cityKeys(root, city);
@@ -765,6 +786,7 @@ export function apply(ctx: Context, config: Config): void {
     farcaster: farcasterAdapter(env),
     x: xAdapter(env),
     ins: insAdapter(env),
+    fb: fbAdapter(env),
   };
 
   const usage = usageBook(root, city, name);
@@ -775,6 +797,7 @@ export function apply(ctx: Context, config: Config): void {
     farcaster: { allowance: day("farcaster"), perDay: config.perDay, cityPerDay: config.cityPerDay },
     x: { allowance: day("x"), perDay: config.xPerDay, cityPerDay: config.xCityPerDay },
     ins: { allowance: day("ins"), perDay: config.perDay, cityPerDay: config.cityPerDay },
+    fb: { allowance: day("fb"), perDay: config.perDay, cityPerDay: config.cityPerDay },
   };
 
   const inbox = fileReplyInbox(root, city, (m) => logger.warn(m));
@@ -879,9 +902,14 @@ export function apply(ctx: Context, config: Config): void {
             origin: publicOrigin,
             pending,
             async complete(p, by, code, state) {
-              const saved = await adapters[p].completeLogin(by, { kind: "oauth", code, state });
-              creds.write(p, by, saved);
-              replySync.touchRead(p, by, saved.account.id);
+              const adapter = adapters[p];
+              const list = adapter.completeLoginAll
+                ? await adapter.completeLoginAll(by, { kind: "oauth", code, state })
+                : [await adapter.completeLogin(by, { kind: "oauth", code, state })];
+              for (const saved of list) {
+                creds.write(p, by, saved);
+                replySync.touchRead(p, by, saved.account.id);
+              }
             },
             log: (p, reason, detail) => logger.warn("%s sign-in %s: %s", p, reason, detail),
           },

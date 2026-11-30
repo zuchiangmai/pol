@@ -77,6 +77,8 @@ export interface AdapterEnv {
   readonly xClientSecret?: string | undefined;
   readonly insAppId?: string | undefined;
   readonly insAppSecret?: string | undefined;
+  readonly fbAppId?: string | undefined;
+  readonly fbAppSecret?: string | undefined;
   readonly neynarApiKey?: string | undefined;
   readonly bskyDefaultPds: string;
   readonly farcasterHub: string;
@@ -87,6 +89,7 @@ export interface SocialAdapter {
   readonly authKind: "oauth" | "password" | "signer";
   startAuth(by: string, redirectUri?: string, returnTo?: string): Promise<AuthStartOut>;
   completeLogin(by: string, input: LoginInput): Promise<SocialCred>;
+  completeLoginAll?(by: string, input: LoginInput): Promise<readonly SocialCred[]>;
   publish(
     cred: SocialCred,
     input: { readonly posts: readonly SocialPostIn[]; readonly channel?: string; readonly caption?: string; readonly replyToId?: string },
@@ -1108,6 +1111,249 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       );
       const id = str(j?.id) || replyToId;
       return { id, url: `https://www.instagram.com/${active.account.handle}/` };
+    },
+  };
+}
+
+export function fbAdapter(env: AdapterEnv): SocialAdapter {
+  const P = "Facebook";
+  const graph = "https://graph.facebook.com/v21.0";
+
+  const callGraph = async (method: "GET" | "POST" | "DELETE", path: string, params: Record<string, string> | FormData) => {
+    if (params instanceof FormData) {
+      const res = await timedFetch(
+        P,
+        env.fetcher,
+        `${graph}${path}`,
+        { method, headers: { accept: "application/json" }, body: params },
+        env.timeoutMs,
+      );
+      return socialJson(P, res, env.now());
+    }
+    const q = new URLSearchParams(params);
+    const url = method === "POST" ? `${graph}${path}` : `${graph}${path}?${q}`;
+    const res = await timedFetch(
+      P,
+      env.fetcher,
+      url,
+      {
+        method,
+        headers: { accept: "application/json", ...(method === "POST" ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
+        ...(method === "POST" ? { body: q.toString() } : {}),
+      },
+      env.timeoutMs,
+    );
+    return socialJson(P, res, env.now());
+  };
+
+  const pageCredOf = (
+    raw: Record<string, unknown> | undefined,
+    fallbackToken?: string,
+    fallbackHandle?: string,
+  ): SocialCred | undefined => {
+    const id = str(raw?.id);
+    const token = str(raw?.access_token) || fallbackToken || "";
+    if (!id || !token) return undefined;
+    const name = str(raw?.name);
+    const handle = str(raw?.username) || fallbackHandle || name || id;
+    const avatar = str(asObject(asObject(raw?.picture)?.data)?.url);
+    return {
+      token,
+      account: {
+        id,
+        handle,
+        name: name || handle,
+        ...(avatar ? { avatar } : {}),
+      },
+      at: env.now(),
+      broken: false,
+    };
+  };
+
+  const completePagesLogin = async (by: string, input: LoginInput): Promise<readonly SocialCred[]> => {
+    if (input.kind === "oauth") {
+      if (!env.fbAppId || !env.fbAppSecret || !input.code || !input.state) {
+        throw new SvcFailure("bad", "missing Facebook OAuth code or state");
+      }
+      const held = env.pending.take(input.state, "fb", by);
+      if (!held) throw new SvcFailure("bad", "OAuth state expired; try signing in again");
+      const shortJson = asObject(
+        await callGraph("GET", "/oauth/access_token", {
+          client_id: env.fbAppId,
+          client_secret: env.fbAppSecret,
+          redirect_uri: held.redirectUri,
+          code: input.code,
+        }),
+      );
+      const shortToken = str(shortJson?.access_token);
+      if (!shortToken) throw new ProviderError(P, 502, "missing Facebook user access token");
+      const longJson = asObject(
+        await callGraph("GET", "/oauth/access_token", {
+          grant_type: "fb_exchange_token",
+          client_id: env.fbAppId,
+          client_secret: env.fbAppSecret,
+          fb_exchange_token: shortToken,
+        }),
+      );
+      const userToken = str(longJson?.access_token) || shortToken;
+      const pagesRes = asObject(
+        await callGraph("GET", "/me/accounts", {
+          fields: "id,name,username,access_token,picture{url}",
+          limit: "100",
+          access_token: userToken,
+        }),
+      );
+      const pages: SocialCred[] = [];
+      for (const raw of asArray(pagesRes?.data) ?? []) {
+        const cred = pageCredOf(asObject(raw));
+        if (cred) pages.push(cred);
+      }
+      if (pages.length === 0) {
+        throw new SvcFailure("refused", "no Facebook Page was authorized; create or select a Facebook Page first");
+      }
+      return pages;
+    }
+    const token = (input.secret ?? "").trim();
+    if (!token) throw new SvcFailure("bad", "provide a Facebook Page access token");
+    const me = asObject(await callGraph("GET", "/me", { fields: "id,name,username,picture{url}", access_token: token }));
+    const cred = pageCredOf(me, token, (input.handle ?? "").trim().replace(/^@/, ""));
+    if (!cred) throw new ProviderError(P, 502, "missing Facebook Page profile");
+    return [cred];
+  };
+
+  return {
+    platform: "fb",
+    get authKind() {
+      return env.fbAppId && env.fbAppSecret ? "oauth" : "password";
+    },
+    async startAuth(by, redirectUri, returnTo) {
+      if (!env.fbAppId || !env.fbAppSecret) {
+        return { kind: "password", url: "https://developers.facebook.com/apps/" };
+      }
+      const state = b64url(randomBytes(18));
+      const cb = callbackUri(env.publicOrigin, "fb", redirectUri);
+      env.pending.put(state, { platform: "fb", by, verifier: "", redirectUri: cb, ...(returnTo ? { returnTo } : {}) });
+      const params = new URLSearchParams({
+        client_id: env.fbAppId,
+        redirect_uri: cb,
+        response_type: "code",
+        scope: "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement",
+        state,
+      });
+      return { kind: "oauth", state, url: `https://www.facebook.com/v21.0/dialog/oauth?${params}` };
+    },
+    async completeLogin(by, input) {
+      const pages = await completePagesLogin(by, input);
+      const first = pages[0];
+      if (!first) throw new SvcFailure("refused", "no Facebook Page was authorized");
+      return first;
+    },
+    completeLoginAll: completePagesLogin,
+    async publish(cred, { posts, caption }) {
+      if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
+      const message = (
+        caption?.trim() ||
+        posts
+          .map((p) => p.text.trim())
+          .filter(Boolean)
+          .join("\n\n")
+      ).slice(0, 60_000);
+      const media = posts.flatMap((p) => p.media ?? []).slice(0, 10);
+      if (!message && media.length === 0) throw new SvcFailure("bad", "nothing to publish");
+      const pageId = encodeURIComponent(cred.account.id);
+      const photoIds: string[] = [];
+      for (let i = 0; i < media.length; i++) {
+        const m = media[i];
+        if (!m) continue;
+        const bytes = env.readBlob(m.cid);
+        if (!bytes) throw new SvcFailure("bad", `missing media blob ${m.cid}`);
+        if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) throw new SvcFailure("big", "Facebook image exceeds 5 MB limit");
+        const mime = m.mime || "image/jpeg";
+        const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : "jpg";
+        const form = new FormData();
+        form.append("published", "false");
+        form.append("temporary", "true");
+        form.append("access_token", cred.token);
+        form.append("source", new Blob([Buffer.from(bytes)], { type: mime }), `slide-${i}.${ext}`);
+        const uploaded = asObject(await callGraph("POST", `/${pageId}/photos`, form));
+        const photoId = str(uploaded?.id);
+        if (!photoId) throw new ProviderError(P, 502, "missing Facebook photo upload id");
+        photoIds.push(photoId);
+      }
+      const feedParams: Record<string, string> = { access_token: cred.token };
+      if (message) feedParams.message = message;
+      for (let i = 0; i < photoIds.length; i++) {
+        feedParams[`attached_media[${i}]`] = JSON.stringify({ media_fbid: photoIds[i] });
+      }
+      const created = asObject(await callGraph("POST", `/${pageId}/feed`, feedParams));
+      const pubId = str(created?.id);
+      if (!pubId) throw new ProviderError(P, 502, "missing Facebook post id");
+      let permalink = `https://www.facebook.com/${pubId}`;
+      try {
+        const info = asObject(
+          await callGraph("GET", `/${encodeURIComponent(pubId)}`, { fields: "permalink_url", access_token: cred.token }),
+        );
+        if (str(info?.permalink_url)) permalink = str(info?.permalink_url);
+      } catch {}
+      return [{ id: pubId, url: permalink }];
+    },
+    async remove(cred, id) {
+      await callGraph("DELETE", `/${encodeURIComponent(id)}`, { access_token: cred.token });
+    },
+    async replies(cred, { postId, limit = 20 }) {
+      const fields = "id,permalink_url,comments.limit(25){id,message,created_time,permalink_url,from{id,name}}";
+      const res = asObject(
+        postId
+          ? await callGraph("GET", `/${encodeURIComponent(postId)}`, { fields, access_token: cred.token })
+          : await callGraph("GET", `/${encodeURIComponent(cred.account.id)}/posts`, {
+              fields,
+              limit: String(Math.min(10, Math.max(1, limit))),
+              access_token: cred.token,
+            }),
+      );
+      const rawPosts = postId ? (res ? [res] : []) : (asArray(res?.data) ?? []);
+      const out: ReplyItemOut[] = [];
+      for (const rawPost of rawPosts) {
+        const post = asObject(rawPost);
+        const pid = str(post?.id);
+        const postPermalink = str(post?.permalink_url);
+        const comments = asArray(asObject(post?.comments)?.data) ?? [];
+        for (const rawComment of comments) {
+          const c = asObject(rawComment);
+          const cid = str(c?.id);
+          if (!cid) continue;
+          const from = asObject(c?.from);
+          if (str(from?.id) === cred.account.id) continue;
+          const parsedAt = Date.parse(str(c?.created_time));
+          const url = str(c?.permalink_url) || postPermalink;
+          out.push({
+            id: cid,
+            postId: pid,
+            authorName: str(from?.name) || "Facebook User",
+            authorHandle: "",
+            text: str(c?.message),
+            at: Number.isFinite(parsedAt) ? parsedAt : env.now(),
+            ...(url ? { url } : {}),
+          });
+        }
+      }
+      out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+      return out.slice(0, limit);
+    },
+    async reply(cred, { replyToId, text }) {
+      const created = asObject(
+        await callGraph("POST", `/${encodeURIComponent(replyToId)}/comments`, {
+          message: text,
+          access_token: cred.token,
+        }),
+      );
+      const id = str(created?.id) || replyToId;
+      let url = `https://www.facebook.com/${cred.account.id}`;
+      try {
+        const info = asObject(await callGraph("GET", `/${encodeURIComponent(id)}`, { fields: "permalink_url", access_token: cred.token }));
+        if (str(info?.permalink_url)) url = str(info?.permalink_url);
+      } catch {}
+      return { id, url };
     },
   };
 }

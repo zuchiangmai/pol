@@ -41,7 +41,7 @@ import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
-type PostOptional = "svc.x" | "svc.ins" | "svc.bsky" | "svc.farcaster" | "svc.ai";
+type PostOptional = "svc.x" | "svc.ins" | "svc.fb" | "svc.bsky" | "svc.farcaster" | "svc.ai";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -52,6 +52,8 @@ function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | u
       return ctx["svc.x"];
     case "ins":
       return ctx["svc.ins"];
+    case "fb":
+      return ctx["svc.fb"];
     case "bsky":
       return ctx["svc.bsky"];
     case "farcaster":
@@ -72,7 +74,13 @@ function defaultTargets(platforms: readonly PlatformStatus[]): DraftTarget[] {
   return out;
 }
 
-const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = { x: "X", ins: "Instagram", bsky: "Bluesky", farcaster: "Farcaster" };
+const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
+  x: "X",
+  ins: "Instagram",
+  fb: "Facebook",
+  bsky: "Bluesky",
+  farcaster: "Farcaster",
+};
 
 function accountLabel(platform: SocialPlatform, account: SocialAccount | undefined): string {
   return account?.handle ? `${PLATFORM_LABEL[platform]} @${account.handle}` : PLATFORM_LABEL[platform];

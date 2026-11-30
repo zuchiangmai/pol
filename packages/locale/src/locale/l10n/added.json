@@ -1143,6 +1143,11 @@
    "en": "Residents connect Instagram accounts and publish photo posts"
   },
   {
+   "s": "居民绑定 Facebook 公共主页、发布图文",
+   "ctx": "城的钥匙：Facebook 应用的编号和密钥替这座城做的事",
+   "en": "Residents connect Facebook Pages and publish posts"
+  },
+  {
    "s": "居民绑定 Farcaster 账号、发帖",
    "ctx": "城的钥匙：Neynar 的 API 密钥替这座城做的事",
    "en": "Residents connect Farcaster accounts and post"
@@ -5574,6 +5579,10 @@
    "en": "Connect an Instagram professional account to post carousels and manage comments"
   },
   {
+   "s": "连接 Facebook 公共主页发图文、排期与管理评论",
+   "en": "Connect a Facebook Page to post updates, schedule and manage comments"
+  },
+  {
    "s": "社交平台账号",
    "en": "Social accounts"
   },
@@ -6519,6 +6528,18 @@
   {
    "s": "连接 Instagram 创作者或专业号后，点击「发布」或「排期」即可直接同步 4:5 轮播图与正文。",
    "en": "Once an Instagram Creator or Business account is connected, choose Publish or Schedule to post 4:5 carousels with their captions."
+  },
+  {
+   "s": "连接你管理的 Facebook 公共主页后，点击「发布」或「排期」即可直接同步图文帖子与管理评论。",
+   "en": "Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here."
+  },
+  {
+   "s": "各段合并为一篇公共主页帖子 · 最多 10 张配图",
+   "en": "Combines posts into one Page update · up to 10 images"
+  },
+  {
+   "s": "还有 {n} 张配图将一同发布",
+   "en": "{n} more images included."
   },
   {
    "s": "单段上限 300 字 · 外链自动解析为链接卡片",

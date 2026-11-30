@@ -198,13 +198,17 @@ export const SWITCHES: NonNullable<Embassy["switches"]> = [
   { id: "social", on: false, by: ADA, at: NOW - DAY },
 ];
 
-/** What the city's host said of the social platforms' application credentials: X's set by the city, Instagram's not set, Farcaster's the host's own. */
+/** What the city's host said of the social platforms' application credentials: X's set by the city, Instagram's and Facebook's not set, Farcaster's the host's own. */
 export const APPS: NonNullable<Embassy["apps"]> = {
   x: [
     { name: "clientId", set: true, from: "city" },
     { name: "clientSecret", set: true, from: "city" },
   ],
   ins: [
+    { name: "appId", set: false, from: "" },
+    { name: "appSecret", set: false, from: "" },
+  ],
+  fb: [
     { name: "appId", set: false, from: "" },
     { name: "appSecret", set: false, from: "" },
   ],

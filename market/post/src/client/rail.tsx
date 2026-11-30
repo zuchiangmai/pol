@@ -8,6 +8,7 @@ import {
   type PublishedNote,
   type ReplyEntry,
   type SocialPlatform,
+  TARGETS,
   type TargetOutcome,
 } from "../model.ts";
 
@@ -19,6 +20,7 @@ export type RailTab = "drafts" | "queue" | "posted";
 export const TARGET_BADGE: Readonly<Record<PostTarget, string>> = {
   x: "X",
   ins: "Ins",
+  fb: "FB",
   bsky: "Bsky",
   farcaster: "FC",
 };
@@ -26,6 +28,7 @@ export const TARGET_BADGE: Readonly<Record<PostTarget, string>> = {
 const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
   x: "X",
   ins: "Instagram",
+  fb: "Facebook",
   bsky: "Bluesky",
   farcaster: "Farcaster",
 };
@@ -333,7 +336,7 @@ export function PostRail(p: PostRailProps): ReactNode {
               <button type="button" className={`ps-chan-pill${replyFilter === "all" ? " on" : ""}`} onClick={() => p.onReplyFilter("all")}>
                 {p.t("全部")}
               </button>
-              {(["x", "ins", "bsky", "farcaster"] as const).map((pl) => (
+              {TARGETS.map((pl) => (
                 <button
                   key={pl}
                   type="button"

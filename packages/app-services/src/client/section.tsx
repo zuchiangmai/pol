@@ -58,8 +58,9 @@ const ORDER: Readonly<Record<string, number>> = {
   sola: 8,
   x: 9,
   ins: 10,
-  bsky: 11,
-  farcaster: 12,
+  fb: 11,
+  bsky: 12,
+  farcaster: 13,
 };
 
 const named = (name: string, t: T): string =>
@@ -75,6 +76,7 @@ const named = (name: string, t: T): string =>
     farcaster: "Farcaster",
     x: "X",
     ins: "Instagram",
+    fb: "Facebook",
   })[name] ?? name;
 
 const describe = (name: string, t: T): string =>
@@ -91,6 +93,7 @@ const describe = (name: string, t: T): string =>
     farcaster: t("连接 Farcaster 账号发 Cast、选频道与回复"),
     x: t("连接 X 账号发连帖、排期与回复"),
     ins: t("连接 Instagram 专业号发轮播图与管理评论"),
+    fb: t("连接 Facebook 公共主页发图文、排期与管理评论"),
   })[name] ?? "";
 
 const kindLabel = (kind: SourceKind, t: T): string => (kind === "city" ? t("城提供") : kind === "local" ? t("本机") : t("应用"));
@@ -648,7 +651,7 @@ function KeySheet({
 }
 
 function platformTitle(platform: SocialPlatform): string {
-  return { bsky: "Bluesky", farcaster: "Farcaster", x: "X", ins: "Instagram" }[platform];
+  return { bsky: "Bluesky", farcaster: "Farcaster", x: "X", ins: "Instagram", fb: "Facebook" }[platform];
 }
 
 function SocialRow({ item, href, t }: { readonly item: SocialAccountState; readonly href: string; readonly t: T }) {

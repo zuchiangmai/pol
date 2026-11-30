@@ -3,7 +3,7 @@
   "version": "0.1.14",
   "private": true,
   "type": "module",
-  "description": "发布: multi-platform thread composer, queue scheduler, and unified reply inbox for X, Instagram, Bluesky, and Farcaster.",
+  "description": "发布: multi-platform thread composer, queue scheduler, and unified reply inbox for X, Instagram, Facebook, Bluesky, and Farcaster.",
   "pol": {
     "name": "post",
     "title": "发布",

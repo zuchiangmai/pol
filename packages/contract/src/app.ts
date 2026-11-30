@@ -12,7 +12,7 @@ import type { description as echo } from "./svc/echo.ts";
 import type { description as geo } from "./svc/geo.ts";
 import type { description as link } from "./svc/link.ts";
 import type { description as shot } from "./svc/shot.ts";
-import type { bsky, farcaster, ins, x } from "./svc/social.ts";
+import type { bsky, farcaster, fb, ins, x } from "./svc/social.ts";
 import type { description as sola } from "./svc/sola.ts";
 import type { description as stt } from "./svc/stt.ts";
 import type { description as switches } from "./svc/switch.ts";
@@ -139,6 +139,7 @@ export interface AppServices {
   readonly "svc.farcaster": ServiceClient<CityServices["svc.farcaster"]>;
   readonly "svc.x": ServiceClient<CityServices["svc.x"]>;
   readonly "svc.ins": ServiceClient<CityServices["svc.ins"]>;
+  readonly "svc.fb": ServiceClient<CityServices["svc.fb"]>;
   readonly "svc.switch": ServiceClient<CityServices["svc.switch"]>;
   /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
@@ -165,10 +166,11 @@ export interface CityServices {
   readonly "svc.farcaster": typeof farcaster;
   readonly "svc.x": typeof x;
   readonly "svc.ins": typeof ins;
+  readonly "svc.fb": typeof fb;
   readonly "svc.switch": typeof switches;
 }
 
-/** One of the four social publishing services (bsky, farcaster, x, ins), sharing one call shape. */
+/** One of the five social publishing services (bsky, farcaster, x, ins, fb), sharing one call shape. */
 export interface SocialService {
   call<C extends CallName<CityServices["svc.bsky"]>>(call: C, input: CallInput<"svc.bsky", C>): Promise<CallOutput<"svc.bsky", C>>;
 }

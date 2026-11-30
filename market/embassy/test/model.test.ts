@@ -399,8 +399,12 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
 
 test("a coordinator reads which of the social platforms' application credentials are set, sets and clears them; never a value", async () => {
   const asked: [string, string, unknown][] = [];
-  const held: Record<string, Record<string, string>> = { x: {}, ins: {} };
-  const names: Record<string, readonly string[]> = { x: ["clientId", "clientSecret"], ins: ["appId", "appSecret"] };
+  const held: Record<string, Record<string, string>> = { x: {}, ins: {}, fb: {} };
+  const names: Record<string, readonly string[]> = {
+    x: ["clientId", "clientSecret"],
+    ins: ["appId", "appSecret"],
+    fb: ["appId", "appSecret"],
+  };
   const social =
     (platform: string): FakeService =>
     async (call, input) => {
@@ -417,7 +421,7 @@ test("a coordinator reads which of the social platforms' application credentials
         ),
       };
     };
-  const device = start(embassy, { me: ADA, services: { x: social("x"), ins: social("ins") } });
+  const device = start(embassy, { me: ADA, services: { x: social("x"), ins: social("ins"), fb: social("fb") } });
   const chain = chained(device);
   chain.resident(ADA, "coordinator");
   chain.resident(BOB);
@@ -432,7 +436,19 @@ test("a coordinator reads which of the social platforms' application credentials
       { name: "appId", set: false, from: "" },
       { name: "appSecret", set: false, from: "" },
     ],
+    fb: [
+      { name: "appId", set: false, from: "" },
+      { name: "appSecret", set: false, from: "" },
+    ],
   });
+
+  await api.setAppKeys("fb", { appId: "fb-id", appSecret: "fb-secret" });
+  expect(asked).toContainEqual(["fb", "key", { name: "appId", key: "fb-id" }]);
+  expect(asked).toContainEqual(["fb", "key", { name: "appSecret", key: "fb-secret" }]);
+  expect(api.now().apps?.fb).toEqual([
+    { name: "appId", set: true, from: "city" },
+    { name: "appSecret", set: true, from: "city" },
+  ]);
 
   await api.setAppKeys("x", { clientId: "cid", clientSecret: "csecret" });
   expect(asked).toContainEqual(["x", "key", { name: "clientId", key: "cid" }]);

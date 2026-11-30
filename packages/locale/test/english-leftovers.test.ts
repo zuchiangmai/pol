@@ -36,3 +36,22 @@ test("Live sealing sheet and Archive report view resolve English translations", 
     "3 more thoughts",
   ]);
 });
+
+test("Facebook Page publishing, Embassy keys, and Services labels resolve English translations", () => {
+  const tp = domain("post");
+  const te = domain("embassy");
+  const ts = domain("pol-services");
+  expect([
+    tp("各段合并为一篇公共主页帖子 · 最多 10 张配图"),
+    tp("还有 {n} 张配图将一同发布", { n: 3 }),
+    tp("连接你管理的 Facebook 公共主页后，点击「发布」或「排期」即可直接同步图文帖子与管理评论。"),
+    te("居民绑定 Facebook 公共主页、发布图文", { $ctx: "城的钥匙：Facebook 应用的编号和密钥替这座城做的事" }),
+    ts("连接 Facebook 公共主页发图文、排期与管理评论"),
+  ]).toEqual([
+    "Combines posts into one Page update · up to 10 images",
+    "3 more images included.",
+    "Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here.",
+    "Residents connect Facebook Pages and publish posts",
+    "Connect a Facebook Page to post updates, schedule and manage comments",
+  ]);
+});

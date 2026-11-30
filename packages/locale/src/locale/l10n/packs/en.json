@@ -2176,7 +2176,8 @@
   "130t0on3yhn": "This city is closed and can only be viewed.",
   "0pnd9d0du14": "This city has closed. Nothing here can be changed.",
   "16i1d2tdxkw": "This server has no browser for web screenshots. The server’s operator needs to install one before this can be turned on.",
-  "16fxsw56u85": "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on."
+  "16fxsw56u85": "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on.",
+  "0xds4lzttll": "Residents connect Facebook Pages and publish posts"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes and the room’s views",
@@ -7307,7 +7308,8 @@
   "07khlndn5s4": "Paste password or token",
   "0fkzni7xeo8": "PDS URL (optional)",
   "0p4hfmd3gmu": "FID (optional)",
-  "0q3uq0j1i8a": "Showing public services only. Become a resident of {city} to use AI, speech to text and more."
+  "0q3uq0j1i8a": "Showing public services only. Become a resident of {city} to use AI, speech to text and more.",
+  "2263cmznzux": "Connect a Facebook Page to post updates, schedule and manage comments"
  },
  "pol-shell": {
   "01e65zx680q": "Switch App",
@@ -8140,7 +8142,10 @@
   "04vtybp24t3": "Dots mark days with event items",
   "07v68n793zp": "All tags",
   "216p40jzn7a": "No items marked Private in Archive yet",
-  "0hn5efjgmpl": "{weight}/280 characters"
+  "0hn5efjgmpl": "{weight}/280 characters",
+  "2dcpblhk33e": "Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here.",
+  "0l2jmyoqq4u": "Combines posts into one Page update · up to 10 images",
+  "072841g3yyk": "{n} more images included."
  },
  "spaces": {
   "13ifropim7h": "Spaces",

@@ -6,6 +6,7 @@ import type { AdapterEnv } from "./adapters.ts";
 export const APP_KEY_NAMES = {
   x: ["clientId", "clientSecret"],
   ins: ["appId", "appSecret"],
+  fb: ["appId", "appSecret"],
   farcaster: ["apiKey"],
   bsky: [],
 } as const satisfies Readonly<Record<SocialPlatform, readonly string[]>>;
@@ -76,7 +77,7 @@ export class SocialAppKeys {
 
 /** The adapters' environment with each credential read from `keys` at the moment a call uses it. */
 export function liveAdapterEnv(
-  base: Omit<AdapterEnv, "xClientId" | "xClientSecret" | "insAppId" | "insAppSecret" | "neynarApiKey">,
+  base: Omit<AdapterEnv, "xClientId" | "xClientSecret" | "insAppId" | "insAppSecret" | "fbAppId" | "fbAppSecret" | "neynarApiKey">,
   keys: SocialAppKeys,
 ): AdapterEnv {
   return {
@@ -92,6 +93,12 @@ export function liveAdapterEnv(
     },
     get insAppSecret() {
       return keys.key("ins", "appSecret");
+    },
+    get fbAppId() {
+      return keys.key("fb", "appId");
+    },
+    get fbAppSecret() {
+      return keys.key("fb", "appSecret");
     },
     get neynarApiKey() {
       return keys.key("farcaster", "apiKey");
