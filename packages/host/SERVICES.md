@@ -1,6 +1,6 @@
 # 从应用里调城的服务
 
-城的主机上有内置服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`、`echo`，社交发布服务（`@pol/svc-social`：`bsky`、`farcaster`、`x`、`ins`），以及开关服务 `switch`（`@pol/svc-switch`），以 `packages/contract/src/svc/` 为准。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
+城的主机上有内置服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`sola`、`echo`，社交发布服务（`@pol/svc-social`：`bsky`、`farcaster`、`x`、`ins`、`fb`），以及开关服务 `switch`（`@pol/svc-switch`），以 `packages/contract/src/svc/` 为准。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`packages/contract/src/svc/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
 
 ## 写法
 
@@ -24,7 +24,7 @@ async function tidy(ctx, note) {
 | `shot` | `const { job } = await ctx["svc.shot"].call("start", { url })`，之后 `await ctx["svc.shot"].call("get", { job })` 直到 `done`；图的 CID 是 `ref` |
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
-| `bsky` / `farcaster` / `x` / `ins` | `await ctx["svc.x"].call("publish", { posts })`（见 `packages/contract/src/svc/social.ts`）；平台的应用密钥（X 的 Client ID 与 Client Secret、Instagram 的应用 ID 与密钥、Farcaster 的 Neynar 密钥）由协调者在大使馆配：`keys` 看哪几项已配、`key { name, key }` 配一项（空的回到主机环境变量里的那一把），只回状态，不回密钥，存在主机的城钥匙里（zumind 0179） |
+| `bsky` / `farcaster` / `x` / `ins` / `fb` | `await ctx["svc.x"].call("publish", { posts })`（见 `packages/contract/src/svc/social.ts`）；平台的应用密钥（X 的 Client ID 与 Client Secret、Instagram 和 Facebook 的应用 ID 与密钥、Farcaster 的 Neynar 密钥）由协调者在大使馆配：`keys` 看哪几项已配、`key { name, key }` 配一项（空的回到主机环境变量里的那一把），只回状态，不回密钥，存在主机的城钥匙里（zumind 0179） |
 | `echo` | `await ctx["svc.echo"].call("inspect", { url })`；协调者发起多渠道检索 `start`、查 `job`、配钥匙 `key` 与额度 `caps` |
 | `switch` | `await ctx["svc.switch"].call("set", { id: "social", on: true })`；只给协调者：`list` 看运营者交给城开关的行和各自开没开，`set` 开关一行（见下「城开关主机服务」） |
 

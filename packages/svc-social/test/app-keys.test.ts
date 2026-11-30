@@ -7,6 +7,7 @@ import { changeProblem, type Description } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import {
   descriptions,
+  fbAdapter,
   fileAccountCreds,
   fileQueueStore,
   insAdapter,
@@ -27,7 +28,16 @@ afterEach(() => {
 const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
 const BOB = "did:zu:bob";
-const SECRETS = ["city-client-id", "city-client-secret", "host-client-id", "host-client-secret", "ins-app", "ins-secret"];
+const SECRETS = [
+  "city-client-id",
+  "city-client-secret",
+  "host-client-id",
+  "host-client-secret",
+  "ins-app",
+  "ins-secret",
+  "fb-app",
+  "fb-secret",
+];
 
 const noNetwork: typeof fetch = async () => {
   throw new Error("no network in this test");
@@ -68,7 +78,7 @@ function setup(o: { root?: string; env?: Readonly<Record<string, string>> } = {}
       appKeys: keys,
     });
   const as = (asker: string) => ({ asker, to: CITY });
-  return { root, keys, x: make("x", xAdapter(env)), ins: make("ins", insAdapter(env)), as };
+  return { root, keys, x: make("x", xAdapter(env)), ins: make("ins", insAdapter(env)), fb: make("fb", fbAdapter(env)), as };
 }
 
 const noSecret = (answer: unknown): void => {
@@ -143,6 +153,21 @@ test("Instagram takes OAuth only once both of its credentials are set", async ()
   expect(new URL(String(auth.url)).searchParams.get("client_id")).toBe("ins-app");
   expect(JSON.stringify(auth)).not.toContain("ins-secret");
   noSecret(await s.ins.call("keys", {}, s.as(ADA)));
+});
+
+test("Facebook takes OAuth only once both appId and appSecret are set and requests Page scopes without leaking secret", async () => {
+  const s = setup();
+  await s.fb.call("key", { name: "appId", key: "fb-app" }, s.as(ADA));
+  expect(await s.fb.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "password" });
+  await s.fb.call("key", { name: "appSecret", key: "fb-secret" }, s.as(ADA));
+  expect(await s.fb.call("state", {}, s.as(BOB))).toMatchObject({ authKind: "oauth" });
+  const auth = await s.fb.call("auth", {}, s.as(BOB));
+  const url = new URL(String(auth.url));
+  expect(url.origin + url.pathname).toBe("https://www.facebook.com/v21.0/dialog/oauth");
+  expect(url.searchParams.get("client_id")).toBe("fb-app");
+  expect(url.searchParams.get("scope")).toContain("pages_manage_posts");
+  expect(JSON.stringify(auth)).not.toContain("fb-secret");
+  noSecret(await s.fb.call("keys", {}, s.as(ADA)));
 });
 
 test("a resident who is not a coordinator can neither set the credentials nor read their state", async () => {

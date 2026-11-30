@@ -8,8 +8,8 @@ import { embassyUnit } from "./units.ts";
 
 const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
 export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.sola"] as const;
-const APPS = { x: "svc.x", ins: "svc.ins", farcaster: "svc.farcaster" } as const;
-export const APP_SERVICES = ["svc.x", "svc.ins", "svc.farcaster"] as const;
+const APPS = { x: "svc.x", ins: "svc.ins", fb: "svc.fb", farcaster: "svc.farcaster" } as const;
+export const APP_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.farcaster"] as const;
 /** The switches of the host's rows the operator hands the city (zumind 0182). */
 export const SWITCH_SERVICE = "svc.switch";
 const NO_BROWSER = "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启";

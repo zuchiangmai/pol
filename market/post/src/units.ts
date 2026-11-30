@@ -26,7 +26,7 @@ const MediaItemBody = s.object({
 });
 
 const ReceiptBody = s.object({
-  platform: s.oneOf("bsky", "farcaster", "x", "ins"),
+  platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb"),
   id: s.string(300),
   url: s.string(2000),
   handle: s.optional(s.string(200)),

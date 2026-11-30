@@ -9,6 +9,7 @@ import {
   createReplySyncer,
   descriptions,
   farcasterAdapter,
+  fbAdapter,
   fileAccountCreds,
   fileQueueStore,
   fileReplyInbox,
@@ -106,6 +107,7 @@ test("host inbox caches replies, deduplicates concurrent fetches, tracks X since
     farcaster: farcasterAdapter(env),
     x: xAdapter(env),
     ins: insAdapter(env),
+    fb: fbAdapter(env),
   };
   const replySync = createReplySyncer({ inbox, creds, adapters, now: () => clock });
 
@@ -247,6 +249,7 @@ test("429 rate-limit backoff and unreachable host preserve cached replies and su
     farcaster: farcasterAdapter(env),
     x: xAdapter(env),
     ins: insAdapter(env),
+    fb: fbAdapter(env),
   };
   const replySync = createReplySyncer({ inbox, creds, adapters, now: () => clock });
   const bsky = socialPlatformProvider({
@@ -384,6 +387,7 @@ test("inactive accounts stop background polling after the active window and resu
       farcaster: farcasterAdapter(env),
       x: xAdapter(env),
       ins: insAdapter(env),
+      fb: fbAdapter(env),
     },
     now: () => clock,
     activeWindowMs: 3_600_000,

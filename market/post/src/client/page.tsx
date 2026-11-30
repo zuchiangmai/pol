@@ -40,6 +40,7 @@ import {
   type SocialAccount,
   type SocialPlatform,
   sameTarget,
+  TARGETS,
   type TapeQuote,
   type TargetOutcome,
   type ThreadSegment,
@@ -49,6 +50,7 @@ import {
   analyzeInsCaption,
   buildXSegmentTexts,
   measureBlueskyPost,
+  measureFacebookPost,
   measureFarcasterCast,
   measureXPost,
   splitIntoXThread,
@@ -247,7 +249,7 @@ export type PostPageProps = MainProps<PostFace, "post"> & PostStoreProps;
 
 const POST_PICTURE = { app: { icon: "a-quote", color: "blue" } } as const;
 
-const ALL_PLATFORMS: readonly SocialPlatform[] = ["x", "ins", "bsky", "farcaster"];
+const ALL_PLATFORMS: readonly SocialPlatform[] = TARGETS;
 const COMPANION_TABS: readonly CompanionTab[] = ["materials", ...ALL_PLATFORMS];
 const QUICK_HASHTAGS = ["#Zuzalu", "#Creator", "#Web3", "#ChiangMai", "#BuildInPublic"] as const;
 
@@ -255,6 +257,7 @@ function targetLabel(target: PostTarget): string {
   return {
     x: "X",
     ins: "Instagram",
+    fb: "Facebook",
     bsky: "Bluesky",
     farcaster: "Farcaster",
   }[target];
@@ -421,6 +424,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const xHandle = snap.platforms.find((p) => p.platform === "x" && p.connected)?.handle;
   const insHandle = snap.platforms.find((p) => p.platform === "ins" && p.connected)?.handle;
+  const fbAccount = snap.platforms.find((p) => p.platform === "fb" && p.connected);
   const bskyHandle = snap.platforms.find((p) => p.platform === "bsky" && p.connected)?.handle;
   const fcHandle = snap.platforms.find((p) => p.platform === "farcaster" && p.connected)?.handle;
   const anyHandle = snap.platforms.find((p) => p.connected && p.handle)?.handle;
@@ -428,6 +432,8 @@ export function PostPage(props: PostPageProps): ReactNode {
   const authorLabel = anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("访客草稿");
   const cardHandle = insHandle ?? xHandle ?? fallbackName;
   const xPreviewHandle = xHandle ?? fallbackName;
+  const fbPreviewName = fbAccount?.name ?? fbAccount?.handle ?? authorLabel.replace(/^@/, "");
+  const fbPreviewHandle = fbAccount?.handle ?? fallbackName;
   const bskyPreviewHandle = bskyHandle ?? `${fallbackName}.bsky.social`;
   const fcPreviewHandle = fcHandle ?? fallbackName;
   const avatarGlyph = (authorLabel.replace(/^@/, "").trim()[0] ?? "@").toUpperCase();
@@ -436,6 +442,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (tab === "materials") return t("素材库");
     if (tab === "x") return "X";
     if (tab === "ins") return "Ins 4:5";
+    if (tab === "fb") return "Facebook";
     if (tab === "bsky") return "Bluesky";
     return "Farcaster";
   };
@@ -1255,7 +1262,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                       {ALL_PLATFORMS.flatMap((pl) => {
                         const st = snap.platforms.find((x) => x.platform === pl);
                         const accounts = st?.accounts ?? [];
-                        const isPrimary = pl === "x" || pl === "ins";
+                        const isPrimary = pl === "x" || pl === "ins" || pl === "fb";
                         if (accounts.length === 0) {
                           return [
                             <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
@@ -1623,6 +1630,15 @@ export function PostPage(props: PostPageProps): ReactNode {
                     formattedPosts={formattedXPosts}
                     handle={xPreviewHandle}
                     authorLabel={authorLabel}
+                    avatarGlyph={avatarGlyph}
+                    useFile={useFile}
+                    t={t}
+                  />
+                ) : companionTab === "fb" ? (
+                  <FacebookPagePreview
+                    draft={activeDraft}
+                    pageName={fbPreviewName}
+                    handle={fbPreviewHandle}
                     avatarGlyph={avatarGlyph}
                     useFile={useFile}
                     t={t}
@@ -2217,6 +2233,70 @@ function XGridPhoto({ media, useFile }: { readonly media: MediaAttachment; reado
   return <div className="ps-x-grid-cell">{src ? <img src={src} alt={media.alt ?? ""} /> : null}</div>;
 }
 
+function FacebookPagePreview({
+  draft,
+  pageName,
+  handle,
+  avatarGlyph,
+  useFile,
+  t,
+}: {
+  readonly draft: PostDraft;
+  readonly pageName: string;
+  readonly handle: string;
+  readonly avatarGlyph: string;
+  readonly useFile: PostPageProps["useFile"];
+  readonly t: PostTranslate;
+}): ReactNode {
+  const info = measureFacebookPost(draft.segments.map((s) => s.text));
+  const media = draft.segments.flatMap((s) => s.media).slice(0, 10);
+  return (
+    <div className="ps-x-preview ps-fb-preview">
+      <div className="ps-proto-head">
+        <span className="ps-proto-badge fb">Facebook</span>
+        <span>{t("各段合并为一篇公共主页帖子 · 最多 10 张配图")}</span>
+      </div>
+      <div className="ps-x-card last">
+        <div className="ps-t-gutter">
+          <span className="ps-t-ava fb-ava" aria-hidden="true">
+            {avatarGlyph}
+          </span>
+          <span className="ps-t-spine" aria-hidden="true" />
+        </div>
+        <div className="ps-x-card-main">
+          <div className="ps-x-card-head">
+            <b>{pageName.replace(/^@/, "")}</b>
+            <span>@{handle.replace(/^@/, "")}</span>
+            <span className={`ps-proto-meter${info.over ? " over" : info.folded ? " near" : ""}`}>
+              {info.over ? `${info.length}/60000` : info.folded ? `${t("折叠")} · ${info.length}` : `${info.length}/480`}
+            </span>
+          </div>
+          <p className="ps-x-card-body">{info.effective || t("在此输入正文…")}</p>
+          {info.firstUrl && media.length === 0 ? (
+            <div className="ps-bsky-linkcard fb">
+              <b>{info.firstHost ?? "link"}</b>
+              <span>{info.firstUrl}</span>
+            </div>
+          ) : null}
+          {media.length > 0 ? (
+            <div className={`ps-x-grid count-${Math.min(4, media.length)}`}>
+              {media.slice(0, 4).map((m) => (
+                <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+              ))}
+            </div>
+          ) : null}
+          {media.length > 4 ? <p className="ps-proto-note">{t("还有 {n} 张配图将一同发布", { n: media.length - 4 })}</p> : null}
+          <div className="ps-x-card-actions" aria-hidden="true">
+            <span>👍</span>
+            <span>💬</span>
+            <span>↗</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function BlueskyTimelinePreview({
   draft,
   handle,
@@ -2543,7 +2623,6 @@ function ConnectPlatformSheet({
   readonly t: PostTranslate;
   readonly tSocial: PostTranslate;
 }): ReactNode {
-  const current = platforms.find((p) => p.platform === target);
   const [handle, setHandle] = useState("");
   const [secret, setSecret] = useState("");
   const [extra, setExtra] = useState("");
@@ -2553,38 +2632,49 @@ function ConnectPlatformSheet({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const formId = useId();
-
-  if (!target || !current) return null;
+  if (!target) return null;
+  const current: PlatformStatus = platforms.find((p) => p.platform === target) ?? {
+    platform: target,
+    available: false,
+    known: false,
+    connected: false,
+    broken: false,
+    authKind: target === "bsky" ? "password" : target === "farcaster" ? "signer" : "oauth",
+    queued: 0,
+    accounts: [],
+  };
 
   const title = targetLabel(target);
   const asOwner: AccountOwner = coordinator ? owner : "me";
 
-  const viaCityApp = target === "x" || target === "ins";
+  const viaCityApp = target === "x" || target === "ins" || target === "fb";
   const cityAppOff = viaCityApp && current.known && current.authKind !== "oauth";
   const guide =
     target === "x"
       ? { summary: t("连接 X 账号后，点击右上角「发布」或「排期」即可直接同步图文连帖与管理回复。") }
       : target === "ins"
         ? { summary: t("连接 Instagram 创作者或专业号后，点击「发布」或「排期」即可直接同步 4:5 轮播图与正文。") }
-        : target === "bsky"
-          ? {
-              summary: t("无需开发者权限：用 Bluesky「应用专用密码」即可连接发帖、排期与回复。"),
-              linkLabel: t("① 打开 Bluesky 设置生成应用专用密码 ↗"),
-              linkUrl: "https://bsky.app/settings/app-passwords",
-              handleLabel: t("Bluesky 用户名"),
-              handlePlaceholder: "alice.bsky.social",
-              secretLabel: tSocial("应用专用密码"),
-              secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
-            }
-          : {
-              summary: t("填入 Farcaster 用户名与已授权的 Signer UUID（非助记词）。"),
-              linkLabel: t("打开 Neynar 控制台获取 Signer ↗"),
-              linkUrl: "https://dev.neynar.com/",
-              handleLabel: t("Farcaster 用户名"),
-              handlePlaceholder: "alice",
-              secretLabel: tSocial("Signer 密钥或 UUID"),
-              secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-            };
+        : target === "fb"
+          ? { summary: t("连接你管理的 Facebook 公共主页后，点击「发布」或「排期」即可直接同步图文帖子与管理评论。") }
+          : target === "bsky"
+            ? {
+                summary: t("无需开发者权限：用 Bluesky「应用专用密码」即可连接发帖、排期与回复。"),
+                linkLabel: t("① 打开 Bluesky 设置生成应用专用密码 ↗"),
+                linkUrl: "https://bsky.app/settings/app-passwords",
+                handleLabel: t("Bluesky 用户名"),
+                handlePlaceholder: "alice.bsky.social",
+                secretLabel: tSocial("应用专用密码"),
+                secretPlaceholder: "xxxx-xxxx-xxxx-xxxx",
+              }
+            : {
+                summary: t("填入 Farcaster 用户名与已授权的 Signer UUID（非助记词）。"),
+                linkLabel: t("打开 Neynar 控制台获取 Signer ↗"),
+                linkUrl: "https://dev.neynar.com/",
+                handleLabel: t("Farcaster 用户名"),
+                handlePlaceholder: "alice",
+                secretLabel: tSocial("Signer 密钥或 UUID"),
+                secretPlaceholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+              };
 
   const startOAuth = async (): Promise<void> => {
     if (busy) return;
