@@ -422,3 +422,21 @@ describe("the guest list answers person by person", () => {
     expect(row(data.NAMES[ANN])?.querySelector(".unsent")).toBeNull();
   });
 });
+
+describe("the guest detail's place for other apps", () => {
+  test("opens with the event, the person and the guest list as the way back, and takes no room when nothing fills it", async () => {
+    const owners: unknown[] = [];
+    const page = await open(`${READING}/manage/guests`, [day({ ...listOf(crowd()) })], {
+      renderSlot: anchored((name, owner) => {
+        if (name !== "events.guest") return null;
+        owners.push(owner);
+        return null;
+      }),
+    });
+    expect(page.box.querySelector('[data-slot="events.guest"]')).toBeNull();
+    await press([...page.box.querySelectorAll(".ev-who-b")].find((b) => b.textContent?.includes(data.NAMES[ANN] ?? "?")));
+    const detail = page.box.querySelector(".ev-guest");
+    expect(detail?.querySelector('[data-slot="events.guest"]')?.childElementCount).toBe(0);
+    expect(owners.at(-1)).toEqual({ key: { city: CITY, event: READING }, sub: READING, who: ANN, from: `${MANAGE}/guests` });
+  });
+});

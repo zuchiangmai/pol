@@ -25,6 +25,7 @@ const PLACES = {
   "events.curate": { kind: "list", scope: "root" },
   "events.out": { kind: "list", scope: "root" },
   "events.new": { kind: "list", scope: "root" },
+  "events.guest": { kind: "list", scope: "root" },
 } as const;
 
 function minute(ctx: Context): Source<number> {

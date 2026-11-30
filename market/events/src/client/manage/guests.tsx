@@ -8,15 +8,15 @@ import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { offsetText } from "@pol/ui-kit/zone-picker";
 import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
-import { type BatchGuestsOutcome, type Ev, eventKeyOf, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type BatchGuestsOutcome, type Ev, type EventGuestOwner, eventKeyOf, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
 import type { Kit, T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
 import { exportGuests, KIND } from "./csv.ts";
-import { Panel, snapOfKit, undone } from "./ui.tsx";
+import { manageHome, Panel, snapOfKit, undone } from "./ui.tsx";
 
 type Filter = { readonly k: string; readonly name: string; readonly has: (p: Person) => boolean; readonly sub?: boolean };
 const FILTERS = (t: T): Filter[] => [
@@ -384,6 +384,10 @@ function Guest({
   const name = k.nameOf(p.who);
   const state = STATE(t);
   const how = [from ? SOURCE(t)[from] : "", p.kind ? kind[p.kind] : ""].filter(Boolean);
+  const owner = useMemo(
+    (): EventGuestOwner => ({ key: eventKeyOf(e), sub: e.id, who: p.who, from: `${manageHome(e)}/guests` }),
+    [e, p.who],
+  );
   return (
     <aside className="ev-guest" aria-label={name}>
       <div className="row ev-who">
@@ -411,6 +415,7 @@ function Guest({
           </li>
         ))}
       </ul>
+      {k.renderSlot("events.guest", owner)}
       <Select value="" onValueChange={act}>
         <SelectTrigger className="ev-guest-st" aria-label={t("状态")}>
           <SelectValue placeholder={state[p.status]} />
