@@ -322,6 +322,36 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
       expect(rowsOnColdDevice).toHaveLength(13);
       expect(rowsOnColdDevice[0]?.key).toBe("legacy-row");
       expect(rowsOnColdDevice.at(-1)?.body.title).toBe("Draft 0 v5");
+
+      const legacyTombstone = await signRecord(
+        {
+          by: ALICE,
+          type: "me/box",
+          key: legacySlotKey,
+          at: 1_700_000_000_500,
+          prev: [recordCid(legacyHeader)],
+          body: null,
+        },
+        aliceId.signer,
+      );
+      const dev3 = await bootTableDevice();
+      try {
+        const keeperHeader = await signRecord(
+          { by: ALICE, type: "me/box", key: "other-slot-sharing-body", at: 1_700_000_000_100, body: bodyCid(legacyBody) },
+          aliceId.signer,
+        );
+        await dev3.ctx.store.accept(keeperHeader, legacyBody);
+        await dev3.ctx.store.accept(legacyHeader, legacyBody);
+        await dev3.ctx.store.accept(legacyTombstone);
+        for (const rec of await dev1.ctx.store.localQuery({ by: ALICE, type: "me/box", all: true })) {
+          await dev3.ctx.store.accept(rec.header, rec.body);
+        }
+        const rowsAfterTombstone = await DraftRow.query(dev3.appCtx.pod, { where: { index: "rank", gte: 0 }, order: "asc" });
+        expect(rowsAfterTombstone.map((r) => r.key)).not.toContain("legacy-row");
+        expect(rowsAfterTombstone).toHaveLength(12);
+      } finally {
+        await dev3.booted.dispose();
+      }
     } finally {
       await dev1.booted.dispose();
       await dev2.booted.dispose();

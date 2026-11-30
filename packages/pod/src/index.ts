@@ -636,18 +636,18 @@ export class PodService extends Service implements AppFacing, AppPod {
     const activePubs = await this.activeAccountPubs(who);
     const selfPub = keys.pub();
     const byCid = new Map<string, Header>();
-    const valid = [];
+    const pathRecords = [];
     const heldByCid = new Map<string, (typeof allHeld)[number]>();
     for (const r of allHeld) {
       const id = r.cid.toString();
       byCid.set(id, r.header);
-      if (r.header.to === undefined && r.body?.age instanceof Uint8Array) {
-        valid.push(r);
-        heldByCid.set(id, r);
+      if (r.header.to === undefined) {
+        pathRecords.push(r);
+        if (r.body?.age instanceof Uint8Array) heldByCid.set(id, r);
       }
     }
-    if (valid.length === 0) return;
-    const frontier = [...resolvePath(valid, (id) => byCid.get(id)).current].sort((a, b) => {
+    if (pathRecords.length === 0) return;
+    const frontier = [...resolvePath(pathRecords, (id) => byCid.get(id)).current].sort((a, b) => {
       const kvA = kvOfBody(heldByCid.get(a.cid.toString())?.body) ?? 1;
       const kvB = kvOfBody(heldByCid.get(b.cid.toString())?.body) ?? 1;
       return kvB !== kvA ? kvB - kvA : Number(BigInt(b.header.at) - BigInt(a.header.at));
@@ -1221,7 +1221,8 @@ export class PodService extends Service implements AppFacing, AppPod {
       byPath.set(k, list);
     }
     const activeRecords: OutgoingRecord[] = [];
-    const lookup = (id: string) => store?.lookup(id);
+    const headerByCid = new Map<string, Header>(records.map((r) => [recordCid(r.header).toString(), r.header]));
+    const lookup = (id: string) => headerByCid.get(id) ?? store?.lookup(id);
     for (const list of byPath.values()) {
       const resolved = resolvePath(
         list.map((r) => ({ cid: recordCid(r.header), header: r.header })),

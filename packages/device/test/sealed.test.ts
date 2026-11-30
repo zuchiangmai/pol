@@ -1,10 +1,11 @@
 import { boot, type Profile } from "@pol/boot";
 import { deviceModules, identityOf, SEALED_TYPE } from "@pol/device";
-import { bodyCid, encode, fromHex, recordCid, signRecord, utf8 } from "@pol/zu";
+import { bodyCid, decodeVaultKeyring, deriveInitialVault, encode, fromHex, recordCid, signRecord, utf8 } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const ALICE_SEED = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+const ROTATION_SEED = fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const NOWHERE = "http://127.0.0.1:9";
 const aliceId = identityOf(ALICE, ALICE_SEED);
@@ -133,5 +134,37 @@ describe("sealedSlot causal frontier and scoped watching", () => {
 
     offApps();
     offPlaces();
+  });
+
+  it("does not resurrect tombstoned legacy or current me/box slots in read()", async () => {
+    const { root, ctx } = await bootLocalDevice();
+    const appsSlot = ctx.store.sealed("apps");
+
+    await appsSlot.write({ v: 1, legacyOnly: true });
+    const legacyKey = await root.keys.slotOf("apps");
+    const [legacyHeld] = await root.store.localQuery({ by: ALICE, type: SEALED_TYPE, key: legacyKey });
+    if (!legacyHeld?.body) throw new Error("expected legacy body");
+    const pinHeader = await signRecord(
+      { by: ALICE, type: SEALED_TYPE, key: "other-slot", at: Number(legacyHeld.header.at) + 1, body: bodyCid(legacyHeld.body) },
+      aliceId.signer,
+    );
+    await root.store.accept(pinHeader, legacyHeld.body);
+    expect(await appsSlot.read()).toEqual([{ v: 1, legacyOnly: true }]);
+
+    const vaultBytes = await deriveInitialVault(ALICE, ROTATION_SEED);
+    const ring = decodeVaultKeyring(vaultBytes);
+    if (!ring) throw new Error("expected vault keyring");
+    root.keys.adoptKeyring(ring);
+
+    const nextKey = await root.keys.slotOf("apps");
+    expect(nextKey).not.toBe(legacyKey);
+    expect(await root.keys.legacySlotOf("apps")).toBe(legacyKey);
+
+    await appsSlot.write({ v: 1, migrated: true });
+    expect(await root.store.localQuery({ by: ALICE, type: SEALED_TYPE, key: legacyKey })).toEqual([]);
+    expect(await appsSlot.read()).toEqual([{ v: 1, migrated: true }]);
+
+    await ctx.store.remove({ type: SEALED_TYPE, key: nextKey });
+    expect(await appsSlot.read()).toEqual([]);
   });
 });

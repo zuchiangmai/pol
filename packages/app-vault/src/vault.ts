@@ -504,30 +504,44 @@ export function vaultModel(ctx: Context): VaultModel {
 
     const slotKeyToName = new Map<string, string>();
     for (const slotName of store.sealedSlots()) {
-      const derivedKey = await keys.slotOf(slotName);
+      const [derivedKey, legacyKey] = await Promise.all([keys.slotOf(slotName), keys.legacySlotOf(slotName)]);
+      if (legacyKey !== undefined && !slotKeyToName.has(legacyKey)) slotKeyToName.set(legacyKey, slotName);
       slotKeyToName.set(derivedKey, slotName);
     }
 
-    const newestBySlot = new Map<string, VaultFoldItem>();
+    const bySlot = new Map<string, VaultFoldItem[]>();
+    const headerByCid = new Map<string, Header>();
     const consider = (item: VaultFoldItem): void => {
+      headerByCid.set(item.id, item.header);
       if (item.header.type !== SEALED_TYPE || item.header.by !== who) return;
-      const prev = newestBySlot.get(item.header.key);
-      if (!prev || BigInt(item.header.at) > BigInt(prev.header.at)) {
-        newestBySlot.set(item.header.key, item);
-      }
+      const list = bySlot.get(item.header.key);
+      if (list) list.push(item);
+      else bySlot.set(item.header.key, [item]);
     };
     for (const item of folded.items) consider(item);
+    const refusedIds = new Set(refused.map((r) => r.item.id));
     for (const r of refused) consider(r.item);
 
     const byCid = new Map<string, DecryptedBoxEntry>();
-    for (const [slotKey, newest] of newestBySlot) {
+    for (const [slotKey, slotItems] of bySlot) {
+      const nonRefused = slotItems.filter((i) => !refusedIds.has(i.id) && i.header.to === undefined);
+      const resolved = resolvePath(
+        nonRefused.map((i) => ({ cid: Cid.parse(i.id), header: i.header })),
+        (id) => headerByCid.get(id) ?? store.lookup(id),
+      );
+      const currentIds = new Set(resolved.current.map((c) => c.cid.toString()));
+      const liveWinners = nonRefused.filter((i) => currentIds.has(i.id) && i.header.body !== null);
+      const candidates = liveWinners.length > 0 ? liveWinners : slotItems.filter((i) => refusedIds.has(i.id) && i.header.body !== null);
+      const newest = [...candidates].sort((a, b) => Number(BigInt(b.header.at) - BigInt(a.header.at)))[0];
+      if (!newest) continue;
+
       const cacheKey = `${who}\u0000${newest.id}`;
       let entry = decryptedCache.get(cacheKey);
       if (!entry) {
         const box = newest.body?.box;
         if (box instanceof Uint8Array) {
           const bound = utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`);
-          const plain = await keys.openOwn(box, bound, kvOfBody(newest.body));
+          const plain = (await keys.openOwn(box, bound, kvOfBody(newest.body))) ?? (await keys.openLegacyOwn(box, bound));
           if (plain) {
             try {
               const parsed = decode(plain);
@@ -817,8 +831,16 @@ export function vaultModel(ctx: Context): VaultModel {
         }
       }
 
-      const sealedSlots: VaultSealedSlot[] = [];
-      const selfEntries: VaultEntryItem[] = [];
+      const localHeaders = new Map<string, Header>(allItems.map((w) => [w.item.id, w.item.header]));
+      const lookup = (id: string) => localHeaders.get(id) ?? store.lookup(id);
+
+      const sealedSlotByName = new Map<
+        string,
+        {
+          slot: VaultSealedSlot;
+          entry: VaultEntryItem;
+        }
+      >();
       const tableSlotGroups = new Map<
         string,
         {
@@ -833,6 +855,17 @@ export function vaultModel(ctx: Context): VaultModel {
       >();
 
       for (const [slotKey, entries] of meBoxByKey) {
+        const nonRefused = entries.filter((e) => e.refused === undefined && e.item.header.to === undefined);
+        const resolved = resolvePath(
+          nonRefused.map((e) => ({ cid: Cid.parse(e.item.id), header: e.item.header })),
+          lookup,
+        );
+        const currentIds = new Set(resolved.current.map((c) => c.cid.toString()));
+        const liveWinners = nonRefused.filter((e) => currentIds.has(e.item.id) && e.item.header.body !== null);
+        const activeCandidates =
+          liveWinners.length > 0 ? liveWinners : entries.filter((e) => e.refused !== undefined && e.item.header.body !== null);
+        if (activeCandidates.length === 0) continue;
+
         let slotName =
           slotKey === KEYCHAIN_KEY ? KEYCHAIN_KEY : (decryptedBoxes.slotKeyToName.get(slotKey) ?? `slot:${slotKey.slice(0, 8)}`);
         let cipherBytes = 0;
@@ -843,7 +876,7 @@ export function vaultModel(ctx: Context): VaultModel {
           if (e.refused !== undefined) refusedWord = e.refused;
           if (e.item.pending) anyPending = true;
         }
-        const newest = [...entries].sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))[0];
+        const newest = [...activeCandidates].sort((a, b) => Number(BigInt(b.item.header.at) - BigInt(a.item.header.at)))[0];
         const newestAt = newest ? Number(newest.item.header.at) : 0;
         const boxInfo = newest && who !== "" && seals ? decryptedBoxes.byCid.get(newest.item.id) : undefined;
         const decoded = boxInfo?.decoded;
@@ -919,28 +952,42 @@ export function vaultModel(ctx: Context): VaultModel {
         const label = slotName.startsWith("pod.table:")
           ? `同步表 · ${slotName.slice("pod.table:".length)}`
           : (SLOT_LABELS[slotName] ?? slotName);
-        sealedSlots.push({
-          name: slotName,
-          label,
-          key: slotKey,
-          versions: entries.length,
-          cipherBytes,
-          paddedKiB: Math.max(1, Math.round(cipherBytes / 1024)),
-          preview,
-          refused: refusedWord,
-        });
-        selfEntries.push({
-          id: `box:${slotKey}`,
-          groupId: "self:box",
-          cityDid: "",
-          title: label,
-          sub: preview,
-          at: newestAt,
-          bytes: cipherBytes,
-          pending: anyPending,
-          badge: "encrypted",
+        const prevSlot = sealedSlotByName.get(slotName);
+        const mergedVersions = (prevSlot?.slot.versions ?? 0) + entries.length;
+        const mergedBytes = (prevSlot?.slot.cipherBytes ?? 0) + cipherBytes;
+        const keepNew = !prevSlot || newestAt >= prevSlot.entry.at;
+        const chosenKey = keepNew ? slotKey : prevSlot.slot.key;
+        const chosenPreview = keepNew ? preview : prevSlot.slot.preview;
+        const chosenAt = keepNew ? newestAt : prevSlot.entry.at;
+        const chosenRefused = refusedWord ?? prevSlot?.slot.refused;
+        const chosenPending = anyPending || prevSlot?.entry.pending === true;
+        sealedSlotByName.set(slotName, {
+          slot: {
+            name: slotName,
+            label,
+            key: chosenKey,
+            versions: mergedVersions,
+            cipherBytes: mergedBytes,
+            paddedKiB: Math.max(1, Math.round(mergedBytes / 1024)),
+            preview: chosenPreview,
+            refused: chosenRefused,
+          },
+          entry: {
+            id: `box:${chosenKey}`,
+            groupId: "self:box",
+            cityDid: "",
+            title: label,
+            sub: chosenPreview,
+            at: chosenAt,
+            bytes: mergedBytes,
+            pending: chosenPending,
+            badge: "encrypted",
+          },
         });
       }
+
+      const sealedSlots: VaultSealedSlot[] = [...sealedSlotByName.values()].map((x) => x.slot);
+      const selfEntries: VaultEntryItem[] = [...sealedSlotByName.values()].map((x) => x.entry);
 
       for (const [tableType, group] of tableSlotGroups) {
         const slotName = `pod.table:${tableType}`;
@@ -984,7 +1031,6 @@ export function vaultModel(ctx: Context): VaultModel {
         if (f.delivery === "pending") pendingUpload += 1;
       }
 
-      const lookup = (id: string) => store.lookup(id);
       let totalActivePaths = 0;
       let totalHistoryVersions = 0;
       const recordDomains: VaultDomain[] = [];
@@ -1416,7 +1462,8 @@ export function vaultModel(ctx: Context): VaultModel {
       const who = me();
       const keys = ctx.get("keys");
       if (header.type === SEALED_TYPE && header.by === who && keys?.seals() && body?.box instanceof Uint8Array) {
-        const plain = await keys.openOwn(body.box, utf8(`${who}\n${SEALED_TYPE}\n${header.key}`), kvOfBody(body));
+        const bound = utf8(`${who}\n${SEALED_TYPE}\n${header.key}`);
+        const plain = (await keys.openOwn(body.box, bound, kvOfBody(body))) ?? (await keys.openLegacyOwn(body.box, bound));
         if (plain) {
           try {
             unsealed = toJson(decode(plain));
@@ -1464,15 +1511,26 @@ export function vaultModel(ctx: Context): VaultModel {
         const who = me();
         const keys = ctx.get("keys");
         const folded = await foldNow();
-        const matches = folded.items
-          .filter((i) => i.header.type === SEALED_TYPE && i.header.key === slotKey && (who === "" || i.header.by === who))
+        const matches = folded.items.filter(
+          (i) =>
+            i.header.type === SEALED_TYPE && i.header.key === slotKey && i.header.to === undefined && (who === "" || i.header.by === who),
+        );
+        const byCid = new Map<string, Header>(matches.map((m) => [m.id, m.header]));
+        const resolved = resolvePath(
+          matches.map((m) => ({ cid: Cid.parse(m.id), header: m.header })),
+          (cid) => byCid.get(cid) ?? store.lookup(cid),
+        );
+        const currentIds = new Set(resolved.current.map((c) => c.cid.toString()));
+        const liveMatches = matches
+          .filter((m) => currentIds.has(m.id) && m.header.body !== null)
           .sort((a, b) => Number(BigInt(b.header.at) - BigInt(a.header.at)));
-        const newest = matches[0];
+        const newest = liveMatches[0];
         if (!newest) return undefined;
         let slotName = slotKey === KEYCHAIN_KEY ? KEYCHAIN_KEY : `slot:${slotKey.slice(0, 8)}`;
         if (slotKey !== KEYCHAIN_KEY && who !== "" && keys?.seals()) {
           for (const candidate of store.sealedSlots()) {
-            if ((await keys.slotOf(candidate)) === slotKey) {
+            const [derived, legacy] = await Promise.all([keys.slotOf(candidate), keys.legacySlotOf(candidate)]);
+            if (derived === slotKey || legacy === slotKey) {
               slotName = candidate;
               break;
             }
@@ -1480,7 +1538,9 @@ export function vaultModel(ctx: Context): VaultModel {
         }
         let decodedMap: ValueMap | undefined;
         if (who !== "" && keys?.seals() && newest.body?.box instanceof Uint8Array) {
-          const plain = await keys.openOwn(newest.body.box, utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`), kvOfBody(newest.body));
+          const bound = utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`);
+          const plain =
+            (await keys.openOwn(newest.body.box, bound, kvOfBody(newest.body))) ?? (await keys.openLegacyOwn(newest.body.box, bound));
           if (plain) {
             try {
               const d = decode(plain);
@@ -1496,7 +1556,15 @@ export function vaultModel(ctx: Context): VaultModel {
         const title = slotName.startsWith("pod.table:")
           ? `同步表 · ${slotName.slice("pod.table:".length)}`
           : (SLOT_LABELS[slotName] ?? slotName);
-        const rows = decodedMap ? valueMapRows(decodedMap) : [{ label: "状态", value: "加密存储" }];
+        const rows =
+          slotKey === KEYCHAIN_KEY && newest.body
+            ? [
+                { label: "密钥代数", value: String(kvOfBody(newest.body) ?? 1) },
+                { label: "授权设备数", value: String(Array.isArray(newest.body.pubs) ? newest.body.pubs.length : 0) },
+              ]
+            : decodedMap
+              ? valueMapRows(decodedMap)
+              : [{ label: "状态", value: "加密存储" }];
         const totalBytes = matches.reduce((sum, m) => sum + m.bytes, 0);
         return {
           id,
@@ -1510,7 +1578,12 @@ export function vaultModel(ctx: Context): VaultModel {
               cid: newest.id,
               uri: `zu://${newest.header.by}/${SEALED_TYPE}/${slotKey}`,
               slot: slotName,
-              decrypted: decodedMap ? toJson(decodedMap) : null,
+              ...(slotKey === KEYCHAIN_KEY && newest.body
+                ? {
+                    kv: kvOfBody(newest.body) ?? 1,
+                    pubs: Array.isArray(newest.body.pubs) ? newest.body.pubs : [],
+                  }
+                : { decrypted: decodedMap ? toJson(decodedMap) : null }),
             },
             null,
             2,

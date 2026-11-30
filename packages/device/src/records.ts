@@ -413,14 +413,14 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     currentByCityType: new Map<string, Entry[]>(),
     currentByCityClass: new Map<string, Entry[]>(),
     heldBack: new Set<Entry>(),
-    waiting: new Set<Entry>(),
+    waiting: new Map<string, Entry>(),
     covered: [] as Slice[],
     coveredPaths: new Set<string>(),
     reading: new Map<string, Promise<void>>(),
     bodies: new Map<string, ValueMap>(),
     sets: new Map<string, StoredSet>(),
     watchers: new Set<Watcher>(),
-    sealedNames: new Set<string>(["apps", "own", "people"]),
+    sealedNames: new Set<string>(["apps", "own", "people", "places"]),
     dataSpaces: new Map<string, DataSpaceHandle>(),
     rejected: 0,
     serial: 0,
@@ -870,13 +870,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   /** The records written here that the host has not kept yet, in the order they were written. */
   pending(): Entry[] {
-    return [...this.m.waiting].filter((e) => e.delivery === "pending").sort((a, b) => (a.queued ?? 0) - (b.queued ?? 0));
+    return [...this.m.waiting.values()].filter((e) => e.delivery === "pending").sort((a, b) => (a.queued ?? 0) - (b.queued ?? 0));
   }
 
   /** The records written here that the host would not keep, with its word for each. */
   refused(): { entry: Entry; word: string }[] {
     const out: { entry: Entry; word: string }[] = [];
-    for (const e of this.m.waiting) if (e.delivery?.startsWith("refused:")) out.push({ entry: e, word: e.delivery.slice(8) });
+    for (const e of this.m.waiting.values()) if (e.delivery?.startsWith("refused:")) out.push({ entry: e, word: e.delivery.slice(8) });
     return out;
   }
 
@@ -940,6 +940,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const headers: Header[] = [];
       for (const stored of removed) {
         this.m.ids.delete(stored.cid);
+        this.m.waiting.delete(stored.cid);
         this.m.held.delete(stored.cid);
         headers.push(Entry.kept(stored).header);
       }
@@ -1116,8 +1117,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private cachePagedEntry(entry: Entry): void {
     this.m.held.delete(entry.id);
     this.m.held.set(entry.id, entry);
-    if (entry.delivery !== undefined) this.m.waiting.add(entry);
-    else this.m.waiting.delete(entry);
+    if (entry.delivery !== undefined) this.m.waiting.set(entry.id, entry);
+    else this.m.waiting.delete(entry.id);
     const excess = this.m.held.size - this.m.waiting.size - MAX_PAGED_ENTRIES;
     if (excess <= 0) return;
     let left = excess;
@@ -1243,7 +1244,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (list) list.push(e);
       else byPath.set(p, [e]);
     };
-    for (const w of this.m.waiting) addEntry(w);
+    for (const w of this.m.waiting.values()) addEntry(w);
     const uniqueSlices = new Map<string, Slice>();
     for (const s of slices) uniqueSlices.set(`${s.by ?? ""}\u0000${s.type ?? ""}\u0000${s.key ?? ""}`, s);
     if (uniqueSlices.size > 0) {
@@ -1438,7 +1439,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const byId = new Map(rows.map((r) => [r.cid, r]));
       const moved: Header[] = [];
       for (const id of ids) {
-        const was = this.m.held.get(id);
+        const was = this.m.held.get(id) ?? this.m.waiting.get(id);
         const kept = byId.get(id);
         if (kept) {
           this.rememberId(id);
@@ -1447,9 +1448,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
           moved.push(now.header);
         } else {
           this.m.ids.delete(id);
+          this.m.waiting.delete(id);
+          this.m.held.delete(id);
           if (was) {
-            this.m.waiting.delete(was);
-            this.m.held.delete(id);
             moved.push(was.header);
           } else {
             const gone = removed?.get(id);
@@ -1521,7 +1522,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         const entry = Entry.kept(row);
         if (entry.header.pub === pub) last = entry.at;
       }
-      for (const e of this.m.waiting) {
+      for (const e of this.m.waiting.values()) {
         if (e.by !== by || BigInt(e.at) < BigInt(now) || (last !== undefined && BigInt(e.at) <= BigInt(last))) continue;
         if (e.header.pub === pub) last = e.at;
       }
@@ -1823,7 +1824,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     } catch (err) {
       for (const e of fresh) {
         this.m.ids.delete(e.id);
-        this.m.waiting.delete(e);
+        this.m.waiting.delete(e.id);
         this.m.held.delete(e.id);
       }
       for (const [body, value] of before) {
@@ -2215,7 +2216,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const ofType = this.m.types.get(e.type);
     if (ofType) ofType.add(e);
     else this.m.types.set(e.type, new Set([e]));
-    if (e.delivery !== undefined) this.m.waiting.add(e);
+    if (e.delivery !== undefined) this.m.waiting.set(e.id, e);
   }
 
   private unindex(e: Entry): void {
@@ -2227,7 +2228,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const ofType = this.m.types.get(e.type);
     ofType?.delete(e);
     if (ofType?.size === 0) this.m.types.delete(e.type);
-    this.m.waiting.delete(e);
+    this.m.waiting.delete(e.id);
   }
 
   private forget(e: Entry): void {
@@ -2242,11 +2243,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const stand = (e: Entry, delivery: string | undefined, queued: number | undefined): void => {
       e.delivery = delivery;
       e.queued = queued;
-      if (delivery === undefined) this.m.waiting.delete(e);
-      else this.m.waiting.add(e);
+      if (delivery === undefined) this.m.waiting.delete(e.id);
+      else this.m.waiting.set(e.id, e);
     };
     for (const [id, delivery] of changes) {
-      const e = this.m.held.get(id);
+      const e = this.m.held.get(id) ?? this.m.waiting.get(id);
       if (!e || e.delivery === delivery) continue;
       if (!was.has(e)) was.set(e, [e.delivery, e.queued]);
       stand(e, delivery, delivery === "pending" ? this.stamp() : undefined);
