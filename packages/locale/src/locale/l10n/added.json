@@ -9423,6 +9423,214 @@
   {
    "s": "当前筛选下暂无匹配的现场录音",
    "en": "No event recordings match this filter"
+  },
+  {
+   "s": "文稿",
+   "en": "Transcript"
+  },
+  {
+   "s": "剪辑辅助视图",
+   "en": "Editor views"
+  },
+  {
+   "s": "正在提取音轨… {p}%",
+   "en": "Extracting audio… {p}%"
+  },
+  {
+   "s": "正在准备转写… {p}%",
+   "en": "Preparing audio… {p}%"
+  },
+  {
+   "s": "本城没有语音转写服务",
+   "en": "This city doesn’t have speech transcription."
+  },
+  {
+   "s": "这一期还没有可用于转写的人声音轨",
+   "en": "Add or unmute a voice track to transcribe."
+  },
+  {
+   "s": "这个视频里没有音轨",
+   "en": "This video has no audio track."
+  },
+  {
+   "s": "这个视频里的音频格式暂时解不出来",
+   "en": "Couldn’t decode the audio format in this video."
+  },
+  {
+   "s": "提取音轨失败",
+   "en": "Couldn’t extract the audio track."
+  },
+  {
+   "s": "压缩转写音频失败",
+   "en": "Couldn’t compress audio for transcription."
+  },
+  {
+   "s": "转写失败，请点击重试",
+   "en": "Transcription failed. Choose Retry to try again."
+  },
+  {
+   "s": "转写音频分片已丢失，请重新转写",
+   "en": "Audio chunk is missing on this device. Start transcription again."
+  },
+  {
+   "s": "缺少音频分片",
+   "en": "Missing audio chunk."
+  },
+  {
+   "s": "转写等待超时，请点击重试",
+   "en": "Transcription timed out. Choose Retry to continue."
+  },
+  {
+   "s": "转写任务已过期，请点击重试",
+   "en": "The transcription job expired on the host. Choose Retry to start again."
+  },
+  {
+   "s": "视频 · 自动提取音轨",
+   "en": "Video · Extract audio"
+  },
+  {
+   "s": "视频文件会自动提取主音轨并保存为轻量音频，原视频不会留在设备上。",
+   "en": "Audio will be extracted automatically as a lightweight track. The original video isn’t kept on this device."
+  },
+  {
+   "s": "说话人 {n}",
+   "en": "Speaker {n}"
+  },
+  {
+   "s": "已导出文稿",
+   "en": "Transcript exported"
+  },
+  {
+   "s": "{n} 段",
+   "en": "{n} segments"
+  },
+  {
+   "s": "导出 TXT",
+   "en": "Export TXT"
+  },
+  {
+   "s": "导出 SRT",
+   "en": "Export SRT"
+  },
+  {
+   "s": "导出 VTT",
+   "en": "Export VTT"
+  },
+  {
+   "s": "正在转写…（第 {a}/{b} 段）",
+   "en": "Transcribing… ({a}/{b})"
+  },
+  {
+   "s": "取消转写",
+   "en": "Cancel"
+  },
+  {
+   "s": "重试转写",
+   "en": "Retry"
+  },
+  {
+   "s": "正在准备音频…",
+   "en": "Preparing audio…"
+  },
+  {
+   "s": "重新转写",
+   "en": "Transcribe Again"
+  },
+  {
+   "s": "生成文稿",
+   "en": "Transcribe"
+  },
+  {
+   "s": "搜索文稿",
+   "en": "Search transcript"
+  },
+  {
+   "s": "搜索文稿…",
+   "en": "Search transcript…"
+  },
+  {
+   "s": "第 {a}/{b} 处",
+   "en": "{a} of {b}"
+  },
+  {
+   "s": "无匹配",
+   "en": "No matches"
+  },
+  {
+   "s": "上一处",
+   "en": "Previous match"
+  },
+  {
+   "s": "下一处",
+   "en": "Next match"
+  },
+  {
+   "s": "说话人名称",
+   "en": "Speaker name"
+  },
+  {
+   "s": "点击修改说话人名字",
+   "en": "Rename speaker"
+  },
+  {
+   "s": "批量编辑文稿",
+   "en": "Edit selected segments"
+  },
+  {
+   "s": "已选 {n} 段",
+   "en": "{n} selected"
+  },
+  {
+   "s": "忽略",
+   "en": "Ignore"
+  },
+  {
+   "s": "取消选择",
+   "en": "Clear selection"
+  },
+  {
+   "s": "音频已送往转写，可继续剪辑或离开页面，转好会自动出现在这里。",
+   "en": "Transcribing in the background. Feel free to keep editing or leave this page—the transcript will appear automatically."
+  },
+  {
+   "s": "本城还没有开通语音转写服务；从「现场录音」导入带有字幕的录音时会自动载入。",
+   "en": "Speech transcription isn’t enabled in this city yet. Takes imported from Recordings with captions load automatically."
+  },
+  {
+   "s": "点击「生成文稿」识别说话人与时间点。识别后可以点文字跳播，或按文字直接剪掉多余内容。",
+   "en": "Choose Transcribe to detect speakers and timestamps. Tap text to jump and play, or edit audio directly by editing words."
+  },
+  {
+   "s": "已剪掉：{text}",
+   "en": "Cut: {text}"
+  },
+  {
+   "s": "选择这段文字",
+   "en": "Select segment"
+  },
+  {
+   "s": "已忽略",
+   "en": "Ignored"
+  },
+  {
+   "s": "更正文字",
+   "en": "Correct text"
+  },
+  {
+   "s": "只改错字，不动声音",
+   "en": "Fix text only without changing audio"
+  },
+  {
+   "s": "更正",
+   "en": "Correct"
+  },
+  {
+   "s": "保留删除线并跳过这段声音",
+   "en": "Cross out and skip audio while keeping text visible"
+  },
+  {
+   "s": "同时删掉文字和这段声音",
+   "en": "Cut text and audio together"
   }
  ],
  "podcast-r2": [

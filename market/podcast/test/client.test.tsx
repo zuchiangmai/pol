@@ -72,6 +72,12 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
   const restore = box.querySelector(".pc-mark-cut .pc-link") as HTMLButtonElement | null;
   restore?.click();
   await vi.waitFor(() => expect(edits).toEqual([{ op: "restore", atMs: 70_000 }]));
+  const transcriptTab = [...box.querySelectorAll('.pc-center-tabs button[role="tab"]')].find((b) =>
+    b.textContent?.includes("Transcript"),
+  ) as HTMLButtonElement | undefined;
+  expect(transcriptTab).not.toBeUndefined();
+  transcriptTab?.click();
+  await vi.waitFor(() => expect(box.querySelector(".pc-transcript")?.textContent).toContain("Transcribe"));
   (box.querySelectorAll(".pc-side-tabs button")[1] as HTMLElement | undefined)?.click();
   await vi.waitFor(() => expect(box.querySelectorAll(".pc-side-tabs button")[1]?.getAttribute("aria-selected")).toBe("true"));
 

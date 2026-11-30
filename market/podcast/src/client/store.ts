@@ -1,12 +1,14 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 
-type PodcastPane = "edit" | "assets" | "suggest" | "info";
+type PodcastPane = "edit" | "transcript" | "assets" | "suggest" | "info";
+type PodcastCenterTab = "marks" | "transcript";
 type PodcastSide = "suggest" | "info";
 
 interface PodcastUiState {
   showOpen: boolean;
   pane: PodcastPane;
+  centerTab: PodcastCenterTab;
   side: PodcastSide;
   kitSlot: "intro" | "outro";
 }
@@ -17,6 +19,7 @@ export const podcastStore = () =>
     init: (): PodcastUiState => ({
       showOpen: false,
       pane: "edit",
+      centerTab: "marks",
       side: "suggest",
       kitSlot: "intro",
     }),
@@ -27,6 +30,13 @@ export const podcastStore = () =>
       setPane(state, pane: PodcastPane) {
         state.pane = pane;
         if (pane === "suggest" || pane === "info") state.side = pane;
+        if (pane === "transcript") state.centerTab = "transcript";
+        else if (pane === "edit") state.centerTab = "marks";
+      },
+      setCenterTab(state, tab: PodcastCenterTab) {
+        state.centerTab = tab;
+        if (tab === "transcript") state.pane = "transcript";
+        else if (state.pane === "transcript") state.pane = "edit";
       },
       setSide(state, side: PodcastSide) {
         state.side = side;
@@ -43,6 +53,7 @@ export interface PodcastStoreProps {
   readonly actions: {
     readonly setShowOpen: (open: boolean) => void;
     readonly setPane: (pane: PodcastPane) => void;
+    readonly setCenterTab: (tab: PodcastCenterTab) => void;
     readonly setSide: (side: PodcastSide) => void;
     readonly setKitSlot: (slot: "intro" | "outro") => void;
   };

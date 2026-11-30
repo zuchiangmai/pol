@@ -35,6 +35,9 @@ export function apply(ctx: Context): void {
       storeAsset: model.storeAsset,
       ...(model.pickArchiveCover ? { pickArchiveCover: model.pickArchiveCover } : {}),
       ...(model.loadTapeQuotes ? { loadTapeQuotes: model.loadTapeQuotes } : {}),
+      ...(model.startTranscript ? { startTranscript: model.startTranscript } : {}),
+      ...(model.resumeTranscript ? { resumeTranscript: model.resumeTranscript } : {}),
+      ...(model.cancelTranscript ? { cancelTranscript: model.cancelTranscript } : {}),
     },
     "podcast",
   );
@@ -64,6 +67,10 @@ export function apply(ctx: Context): void {
       saveExport: face.saveExport,
       uploadImage: face.uploadImage,
       setKit: face.setKit,
+      transcribeEpisode: face.transcribeEpisode,
+      resumeTranscript: face.resumeTranscript,
+      cancelTranscript: face.cancelTranscript,
+      exportTranscript: face.exportTranscript,
     },
     "podcast",
   );
