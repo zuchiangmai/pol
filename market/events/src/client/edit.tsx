@@ -3,10 +3,11 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { Ev, EvFields } from "../model.ts";
 import { HostsPicker } from "./create-parts.tsx";
 import type { PageProps } from "./event.tsx";
-import { checkDraft, type Draft, draftOf, Fields, hintsOf, Layout, Pills, whenWhy } from "./form.tsx";
+import { checkDraft, type Draft, draftOf, draftRange, Fields, hintsOf, Layout, Pills, whenWhy } from "./form.tsx";
 import { NEXT, Raw } from "./icons.tsx";
 import { cityOf, coverOf, hostCandidates } from "./kit.ts";
 import { cleanTags } from "./lib/ev.ts";
+import { findSpaceConflict, matchCitySpace } from "./lib/space.ts";
 import { Options, type Opts } from "./options.tsx";
 import { Agenda, Poster } from "./parts.tsx";
 
@@ -22,6 +23,15 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
   const going = useRef(false);
   const city = cityOf(k, e);
   const hints = useMemo(() => hintsOf([...k.world.values()], k.me, city, k.a.places), [k.world, k.me, city, k.a.places]);
+  const pickedSpace = useMemo(() => matchCitySpace(hints.spaces, d.place, d.space), [hints.spaces, d.place, d.space]);
+  const spaceSlots = useMemo(() => {
+    const { start, end } = draftRange(d);
+    return Number.isFinite(start) ? [{ start, end }] : [];
+  }, [d]);
+  const spaceIssue = useMemo(
+    () => findSpaceConflict(t, hints.spaceHolds ?? [], pickedSpace, spaceSlots, d.tz, e.id),
+    [t, hints.spaceHolds, pickedSpace, spaceSlots, d.tz, e.id],
+  );
   const people = useMemo(() => hostCandidates(k, [...e.going.keys()]).sort((x, y) => k.nameOf(x).localeCompare(k.nameOf(y))), [k, e]);
 
   const save = async (): Promise<void> => {
@@ -31,12 +41,17 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
       setErr({ msg: w, check: true });
       return;
     }
+    if (spaceIssue) {
+      setErr({ msg: spaceIssue.message, check: true });
+      return;
+    }
     const about = d.about.trim();
     const tags = cleanTags(d.tags);
     const patch: { -readonly [K in keyof EvFields]: EvFields[K] } = {};
     if (w.title !== at.title) patch.title = w.title;
     if (w.place !== at.place) patch.place = w.place;
-    if ((d.space ?? "") !== (at.space ?? "")) patch.space = d.space ?? "";
+    const nextSpace = hints.spaces?.length ? (pickedSpace?.id ?? "") : (d.space ?? "");
+    if (nextSpace !== (at.space ?? "")) patch.space = nextSpace;
     if (about !== at.about) patch.about = about;
     if (w.start !== at.start) patch.start = w.start;
     if (w.end !== at.end) patch.end = w.end;
@@ -121,7 +136,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
         {e.src ? null : <HostsPicker k={k} hosts={hosts} candidates={people} onChange={setHosts} />}
         <h4 className="ev-form-sec">{t("活动选项")}</h4>
         <Options t={t} value={opts} onChange={setOpts} />
-        <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d, was)} onClick={save}>
+        <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d, was) || !!spaceIssue} onClick={save}>
           {t("保存", { $ctx: "按钮：保存改过的活动信息" })}
         </Button>
         {said ? <p className="say bad">{said}</p> : null}

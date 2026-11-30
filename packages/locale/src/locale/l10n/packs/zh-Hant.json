@@ -2530,7 +2530,15 @@
   "08zyr4nyvla": "現場自助掃碼簽到已開啟",
   "2c75ob93g69": "自助",
   "1i2locsiaeb": "掃碼簽到",
-  "0qw3lwbu3sf": "設置"
+  "0qw3lwbu3sf": "設置",
+  "1xkn1e48029": "與《{title}》（{time}）時間衝突",
+  "16mqnq7fjak": "{date} 與《{title}》（{time}）時間衝突",
+  "0wgwacg0p4w": "當日 {n} 條佔用",
+  "19psjpgv4vw": "當日空閒",
+  "25wyvgy76dg": "當日暫無其他佔用",
+  "25wa7g384jd": "時間衝突",
+  "1ly8qly0qkl": "已佔用",
+  "1ex91p3hz04": "待審核"
  },
  "files": {
   "2fms54jhcmz": "文件上傳失敗（{status}）",

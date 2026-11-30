@@ -6,7 +6,7 @@ import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { bodyFor } from "../src/api.ts";
-import { ics } from "../src/client/lib/ev.ts";
+import { ics, inputValue, localTz, zoned } from "../src/client/lib/ev.ts";
 import type { Ev, EvCity, EvFields, OsRecord, Person } from "../src/model.ts";
 import { type Drawn, draw, type Setting } from "./face.tsx";
 
@@ -992,4 +992,149 @@ test("the home right-side peek drawer renders events.materials so hosts and resi
   await page.at(`peek/${TEA}`);
   await settle();
   expect(page.box.querySelector(".ev-drawer [data-peek-materials]")).toBeNull();
+});
+
+test("new and edit pages show day schedule for selected fixed space, flag overlaps with conflict details, and disable submit", async () => {
+  const tz = localTz();
+  const baseDay = Date.UTC(2026, 10, 22, 12, 0);
+  const tomorrow = inputValue(baseDay + 24 * HOUR, tz).split("T")[0] ?? "";
+  const existStart = zoned(`${tomorrow}T19:00`, tz);
+  const existEnd = zoned(`${tomorrow}T21:00`, tz);
+  const editStart = zoned(`${tomorrow}T14:00`, tz);
+  const editEnd = zoned(`${tomorrow}T16:00`, tz);
+  const existing = ev(TEA, OTHER, "现有工作坊", {
+    place: "主厅",
+    space: "sp-hall",
+    start: existStart,
+    end: existEnd,
+    tz,
+  });
+  const editable = ev(READING, ME, "可编辑分享", {
+    place: "主厅",
+    space: "sp-hall",
+    start: editStart,
+    end: editEnd,
+    tz,
+  });
+  const freeEditId = `${ME}~a2`;
+  const editableOverlapOtherPlace = ev(freeEditId, ME, "改场地活动", {
+    place: "临时客厅",
+    start: existStart + 30 * 60_000,
+    end: existEnd - 30 * 60_000,
+    tz,
+  });
+  const spaceCity: EvCity = {
+    ...city,
+    spaces: [
+      {
+        id: "sp-hall",
+        name: "主厅",
+        place: "一楼",
+        kind: "public",
+        cap: 60,
+        hours: "09:00–22:00",
+        rule: "direct",
+        about: "",
+        order: 0,
+        by: ME,
+        at: baseDay - HOUR,
+        pending: false,
+      },
+    ],
+    spaceHolds: [
+      {
+        id: `ev:${TEA}`,
+        key: "t1",
+        space: "sp-hall",
+        start: existStart,
+        end: existEnd,
+        tz,
+        title: "现有工作坊",
+        by: OTHER,
+        at: baseDay - HOUR,
+        standing: "ok",
+        why: "",
+        reviewBy: "",
+        reviewAt: 0,
+        from: "events",
+        ref: TEA,
+        eventHold: true,
+        pending: false,
+      },
+      {
+        id: `ev:${READING}`,
+        key: "a1",
+        space: "sp-hall",
+        start: editStart,
+        end: editEnd,
+        tz,
+        title: "可编辑分享",
+        by: ME,
+        at: baseDay - HOUR,
+        standing: "ok",
+        why: "",
+        reviewBy: "",
+        reviewAt: 0,
+        from: "events",
+        ref: READING,
+        eventHold: true,
+        pending: false,
+      },
+    ],
+  };
+
+  vi.useFakeTimers({ toFake: ["Date"], now: baseDay });
+  try {
+    const createPage = await open("new", [existing, editable], { city: spaceCity, now: baseDay });
+    await shown(createPage.box, ".ev-title-in");
+    type(createPage.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "新沙龙");
+
+    const placeInput = createPage.box.querySelector('input[aria-label="地点"]') as HTMLInputElement;
+    type(placeInput, "  主厅  ");
+    await settle();
+
+    const panelText = createPage.box.querySelector(".ev-space-panel")?.textContent ?? "";
+    expect(panelText).toContain(`主厅 · ${tomorrow}`);
+    expect(panelText).toContain("现有工作坊");
+    expect(panelText).toContain("19:00–21:00");
+    expect(panelText).toContain("14:00–16:00");
+    expect(createPage.box.querySelector(".ev-space-bar")).not.toBeNull();
+    expect(createPage.box.textContent).toContain("与《现有工作坊》（19:00–21:00）时间冲突");
+    const submitBtn = createPage.box.querySelector(".ev-go") as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+
+    type(placeInput, "街角咖啡馆");
+    await settle();
+    expect(createPage.box.querySelector(".ev-space-panel")).toBeNull();
+    expect(createPage.box.textContent).not.toContain("时间冲突");
+    expect(submitBtn.disabled).toBe(false);
+
+    const editPage = await open(`${READING}/edit`, [existing, editable], { city: spaceCity, now: baseDay });
+    await shown(editPage.box, ".ev-title-in");
+    const editPanel = editPage.box.querySelector(".ev-space-panel")?.textContent ?? "";
+    expect(editPanel).toContain("现有工作坊");
+    expect(editPanel).not.toContain("可编辑分享");
+    expect(editPage.box.textContent).not.toContain("时间冲突");
+    const saveBtn = editPage.box.querySelector(".ev-go") as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+
+    const overlapEdit = await open(`${freeEditId}/edit`, [existing, editableOverlapOtherPlace], {
+      city: spaceCity,
+      now: baseDay,
+    });
+    await shown(overlapEdit.box, ".ev-title-in");
+    const overlapSaveBtn = overlapEdit.box.querySelector(".ev-go") as HTMLButtonElement;
+    expect(overlapSaveBtn.disabled).toBe(false);
+    (overlapEdit.box.querySelector('button[aria-label="地点"]') as HTMLButtonElement).click();
+    await settle();
+    const comboSearch = document.body.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement;
+    type(comboSearch, "主厅");
+    await settle();
+    (document.body.querySelector('[role="option"]') as HTMLElement | null)?.click();
+    await settle();
+    expect(overlapEdit.box.textContent).toContain("与《现有工作坊》（19:00–21:00）时间冲突");
+    expect(overlapSaveBtn.disabled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

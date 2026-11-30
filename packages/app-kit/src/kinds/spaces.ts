@@ -90,7 +90,19 @@ export interface FoldedSpaces {
   readonly holds: readonly CityHold[];
 }
 
-const DEFAULT_EVENT_DURATION_MS = 2 * 3_600_000;
+/** Default duration (60 minutes) when an event or booking omits an explicit end timestamp. */
+export const DEFAULT_SPACE_HOLD_MS = 3_600_000;
+
+function isExcludedEvent(ev: Happening): boolean {
+  return (
+    ev.standing === "declined" ||
+    ev.standing === "cancelled" ||
+    ev.binned !== undefined ||
+    ev.body.cancelled === true ||
+    ev.body.state === "cancelled" ||
+    ev.body.state === "removed"
+  );
+}
 
 function newer<T>(a: Item<T>, b: Item<T>): boolean {
   return a.at > b.at || (a.at === b.at && compareCid(a.cid, b.cid) > 0);
@@ -260,8 +272,13 @@ export function foldSpaces(
 
   const candidates: Candidate[] = [];
   const linkedEventRefs = new Set<string>();
+  const excludedEventRefs = new Set<string>();
+  for (const ev of input.events ?? []) {
+    if (isExcludedEvent(ev)) excludedEventRefs.add(ev.ref);
+  }
 
   for (const h of input.holds) {
+    if (h.body.ref && excludedEventRefs.has(h.body.ref)) continue;
     const sp = spaceById.get(h.body.space);
     const title = h.body.title.trim();
     if (!sp || title === "" || !(h.body.end > h.body.start)) continue;
@@ -308,22 +325,13 @@ export function foldSpaces(
   }
 
   for (const ev of input.events ?? []) {
-    if (
-      ev.standing === "declined" ||
-      ev.standing === "cancelled" ||
-      ev.binned !== undefined ||
-      ev.body.cancelled === true ||
-      ev.body.state === "cancelled" ||
-      ev.body.state === "removed"
-    ) {
-      continue;
-    }
+    if (isExcludedEvent(ev)) continue;
     if (linkedEventRefs.has(ev.ref)) continue;
     const sp =
       (ev.body.space ? spaceById.get(ev.body.space) : undefined) ?? (ev.body.place ? spaceByName.get(normPlace(ev.body.place)) : undefined);
     if (!sp) continue;
     const start = ev.body.start;
-    const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_EVENT_DURATION_MS;
+    const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_SPACE_HOLD_MS;
     const title = ev.body.title.trim();
     if (title === "") continue;
     const id = `ev:${ev.ref}`;
@@ -415,21 +423,37 @@ export function foldSpaces(
   return { spaces, holds };
 }
 
-/** First accepted hold on `spaceId` overlapping `[start, end)`, ignoring `ignoreHoldId` (or event `ref`). */
+/** Match an enabled `CitySpace` by explicit id or normalized exact name. */
+export function matchCitySpace(spaces: readonly CitySpace[] | undefined, place: string, spaceId?: string): CitySpace | undefined {
+  if (!spaces || spaces.length === 0) return undefined;
+  if (spaceId) {
+    const byId = spaces.find((s) => s.id === spaceId);
+    if (byId) return byId;
+  }
+  const key = normPlace(place);
+  if (key === "") return undefined;
+  return spaces.find((s) => normPlace(s.name) === key);
+}
+
+/** First accepted hold on `spaceId` overlapping `[start, end)`, falling back to `DEFAULT_SPACE_HOLD_MS` when `end` is omitted and ignoring `holdId` or event `ref`. */
 export function spaceConflict(
   holds: readonly CityHold[],
   spaceId: string,
   start: number,
-  end: number,
+  end: number | null | undefined,
   ignore?: { readonly holdId?: string; readonly eventRef?: string },
 ): CityHold | undefined {
+  const effectiveEnd = end ?? start + DEFAULT_SPACE_HOLD_MS;
+  if (!Number.isFinite(start) || !Number.isFinite(effectiveEnd) || !(effectiveEnd > start)) return undefined;
+  const ignoreRef = ignore?.eventRef;
   return holds.find(
     (h) =>
       h.space === spaceId &&
       h.standing === "ok" &&
+      h.end > h.start &&
       h.id !== ignore?.holdId &&
-      (ignore?.eventRef === undefined || h.ref !== ignore.eventRef) &&
+      (ignoreRef === undefined || (h.ref !== ignoreRef && h.id !== `ev:${ignoreRef}`)) &&
       start < h.end &&
-      end > h.start,
+      effectiveEnd > h.start,
   );
 }

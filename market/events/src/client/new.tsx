@@ -33,6 +33,7 @@ import {
   weekOn,
   zoned,
 } from "./lib/ev.ts";
+import { buildDraftSpaceSlots, effectiveSpaceEnd, findSpaceConflict, matchCitySpace } from "./lib/space.ts";
 import { Options, type Opts } from "./options.tsx";
 
 const SCOPE_KEYS: readonly Scope[] = ["public", "polis", "link"];
@@ -147,6 +148,14 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     return list.length > 0 ? list : [sDay];
   }, [repeat, sDay]);
 
+  const range = draftRange(d);
+  const pickedSpace = useMemo(() => matchCitySpace(hints.spaces, d.place, d.space), [hints.spaces, d.place, d.space]);
+  const spaceSlots = useMemo(() => buildDraftSpaceSlots(d, activeDates), [d, activeDates]);
+  const spaceIssue = useMemo(
+    () => findSpaceConflict(t, hints.spaceHolds ?? [], pickedSpace, spaceSlots, d.tz),
+    [t, hints.spaceHolds, pickedSpace, spaceSlots, d.tz],
+  );
+
   const problem = (): { readonly msg: string; readonly field?: "title" | "place" } => {
     if (!d.title.trim()) return { msg: t("请先填写活动名称"), field: "title" };
     const w = checkDraft(t, d);
@@ -177,11 +186,18 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       }
       return;
     }
+    if (spaceIssue) {
+      setErr({ msg: spaceIssue.message, check: true, field: "place" });
+      placeRef.current?.scrollIntoView({ block: "center" });
+      placeRef.current?.focus();
+      return;
+    }
 
     const hostList = [...new Set(hosts.filter((x) => x.trim() !== ""))];
     const hasCustomHosts = like ? true : hostList.length > 1 || (hostList[0] !== undefined && hostList[0] !== me);
     const agendaParts = buildAgendaParts(agenda, sDay, w.start, d.tz);
     const linkVal = (d.link ?? "").trim();
+    const resolvedSpace = pickedSpace?.id ?? d.space;
 
     const baseBody: EvFields = {
       ...w,
@@ -189,7 +205,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       scope: scopeOf(scope),
       ...(linkVal ? { link: linkVal } : like?.link ? { link: "" } : {}),
       ...(d.allDay ? { allDay: true } : like?.allDay ? { allDay: false } : {}),
-      ...(d.space ? { space: d.space } : {}),
+      ...(resolvedSpace ? { space: resolvedSpace } : {}),
       ...(d.tags.length ? { tags: cleanTags(d.tags) } : like?.tags.length ? { tags: [] } : {}),
       ...(agendaParts.length > 0 || like?.agenda.length ? { agenda: agendaParts } : {}),
       ...(opts.approve ? { approve: true } : {}),
@@ -260,7 +276,6 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     setD((x) => ({ ...x, tags: [...x.tags, tag] }));
   };
 
-  const range = draftRange(d);
   const scopes = SCOPES(t);
   const consequence: ReactNode =
     restricted === "loading" && c ? (
@@ -341,10 +356,19 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           link={d.link ?? ""}
           {...(d.space === undefined ? {} : { space: d.space })}
           startMs={range.start}
-          endMs={range.end ?? range.start + 2 * HOUR}
+          endMs={effectiveSpaceEnd(range.start, range.end)}
+          tz={d.tz}
+          {...(spaceIssue === undefined ? {} : { conflict: spaceIssue })}
           hints={hints}
           {...(placeErr ? { error: placeErr } : {})}
-          onPlaceChange={(place, space) => setD((prev) => ({ ...prev, place, ...(space === undefined ? {} : { space }) }))}
+          onPlaceChange={(place, space) =>
+            setD((prev) => {
+              const next: { -readonly [K in keyof Draft]: Draft[K] } = { ...prev, place };
+              if (space) next.space = space;
+              else delete next.space;
+              return next;
+            })
+          }
           onLinkChange={(link) => setD((prev) => ({ ...prev, link }))}
         />
 
@@ -431,7 +455,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           <div className="ev-new-slot">{k.renderSlot("events.new", owner)}</div>
         </section>
 
-        <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d)} onClick={() => void submit()}>
+        <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d) || !!spaceIssue} onClick={() => void submit()}>
           {submitLabel}
         </Button>
         {said && !titleErr && !placeErr ? (

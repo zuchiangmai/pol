@@ -2805,7 +2805,15 @@
   "08zyr4nyvla": "Venue QR self check-in is on",
   "2c75ob93g69": "Self",
   "1i2locsiaeb": "Scan to Check In",
-  "0qw3lwbu3sf": "Settings"
+  "0qw3lwbu3sf": "Settings",
+  "1xkn1e48029": "Conflicts with “{title}” ({time}).",
+  "16mqnq7fjak": "{date}: conflicts with “{title}” ({time}).",
+  "0wgwacg0p4w": "{n, plural, one {# booking today} other {# bookings today}}",
+  "19psjpgv4vw": "Open all day",
+  "25wyvgy76dg": "No other bookings today.",
+  "25wa7g384jd": "Conflict",
+  "1ly8qly0qkl": "Booked",
+  "1ex91p3hz04": "Pending review"
  },
  "files": {
   "15ujpl1z57y": "Files",
