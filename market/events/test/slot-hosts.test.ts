@@ -6,8 +6,7 @@ const CSS = readFileSync(join(import.meta.dirname, "../src/client/events.css"), 
 
 const EMPTY_ANCHOR = [":not(:has(> :not([data-slot]), > [data-slot] > *))", ":not(:has(> :not(:empty)))"];
 
-/** The boxes that hold nothing but another app's place, each with the rule that takes it away when the place is empty. */
-const HIDES: Readonly<Record<string, string>> = {
+const HIDES_EMPTY_PLACE_HOSTS: Readonly<Record<string, string>> = {
   "ev-banner": ".ev-banner",
   "ev-strip": ".ev-strip",
   "ev-duties": ".ev-duties",
@@ -16,7 +15,7 @@ const HIDES: Readonly<Record<string, string>> = {
   "ev-recap": ".ev-after > ",
 };
 
-const HOSTS = [...Object.keys(HIDES), "ev-more-slot"];
+const HOSTS = [...Object.keys(HIDES_EMPTY_PLACE_HOSTS), "ev-more-slot"];
 
 const rules = (): { selector: string; body: string }[] =>
   [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) =>
@@ -24,7 +23,7 @@ const rules = (): { selector: string; body: string }[] =>
   );
 
 test("a box around another app's place is taken away when the place holds only dsh's empty anchor", () => {
-  const missing = Object.entries(HIDES).filter(
+  const missing = Object.entries(HIDES_EMPTY_PLACE_HOSTS).filter(
     ([, head]) =>
       !rules().some(
         ({ selector, body }) =>
