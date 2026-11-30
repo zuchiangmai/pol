@@ -545,7 +545,7 @@ const RULES: readonly Rule[] = [
     id: "self-subscribe",
     item: "7",
     says: "a component subscribes itself in useEffect (subscribe, watch, onBatch); take a hook from its props",
-    fix: "expose a Source<T> on ctx.views.show and pass the renderer's use<Name>(pick) hook via component props",
+    fix: "expose a Source<T> on ctx.provide('model.<name>', model) and pass the renderer's use<Name>(pick) hook via component props",
     applies: component,
     breaks: (source) => {
       const ast = astOf(source);
@@ -595,7 +595,7 @@ const RULES: readonly Rule[] = [
     id: "sync-store",
     item: "7",
     says: "useSyncExternalStore outside @pol/ui: hooks are made from sources by the renderer",
-    fix: "register a Source<T> on ctx.views.show and bind hooks through @pol/ui's ctx.slots.register",
+    fix: "register a Source<T> on ctx.provide('model.<name>', model) and bind hooks through @pol/ui's ctx.slots.register",
     applies: (path) => !renderer(path),
     breaks: (source) => {
       const ast = astOf(source);
@@ -617,7 +617,7 @@ const RULES: readonly Rule[] = [
     id: "old-tick",
     item: "7",
     says: "useTick or useFacts: V0.2's way to redraw on any change",
-    fix: "subscribe to narrow derived sources via model selector hooks from ctx.views.show",
+    fix: "subscribe to narrow derived sources via model selector hooks from ctx.provide('model.<name>', model)",
     applies: inUi,
     breaks: (source) => {
       const ast = astOf(source);
@@ -868,9 +868,9 @@ const RULES: readonly Rule[] = [
   {
     id: "ctx-ui",
     item: "16",
-    says: "ctx.ui (UiService): the React layer's one class for many things, split up in P1",
+    says: "ctx.ui (UiService): retired; root standard hooks live on @pol/ui/renderer and pages live in ctx.slots",
     fix: "inject narrow services (ctx.slots, ctx.views, or ctx.layout) instead of ctx.ui",
-    applies: (path) => !path.startsWith("packages/ui/src/"),
+    applies: () => true,
     breaks: (source) => {
       const ast = astOf(source);
       if (!ast) return false;

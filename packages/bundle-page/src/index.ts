@@ -8,7 +8,6 @@ export const bundle = {
     { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
     { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },
-    { op: "insert", row: { id: "ui", name: "@pol/ui" } },
     { op: "insert", row: { id: "app-hall-ui", name: "@pol/app-hall/client" } },
     { op: "insert", row: { id: "app-services-ui", name: "@pol/app-services/client" } },
     { op: "insert", row: { id: "app-push-ui", name: "@pol/app-push/client" } },
@@ -57,12 +56,10 @@ export function cachedCityLabel(storage: Pick<Storage, "getItem"> | undefined): 
 export const healthBundle = {
   source: "pol-health-page",
   patches: [
-    { op: "insert", row: { id: "views", name: "@pol/views" } },
     { op: "insert", row: { id: "ui-renderer", name: "@pol/ui/renderer" } },
     { op: "insert", row: { id: "locale", name: "@pol/locale" } },
     { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client", config: { standalone: true } } },
-    { op: "insert", row: { id: "ui", name: "@pol/ui" } },
     { op: "insert", row: { id: "health-ui", name: "@pol-market/health/client" } },
   ],
 } as const satisfies Layer;

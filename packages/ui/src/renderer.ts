@@ -1,5 +1,8 @@
+import "./ui.css";
 import type { Context } from "cordis";
 import { loadRenderer, peekRenderer } from "./dsh.ts";
+import { avatarsOf, filesOf, namesOf, standardSources } from "./standard.ts";
+import { tilesOf } from "./tile.ts";
 import { VERSION } from "./version.ts";
 
 export const name = "ui-renderer";
@@ -10,6 +13,20 @@ function mountRenderer(ctx: Context, renderer: Awaited<ReturnType<typeof loadRen
   renderer.apply(ctx);
   const slots = ctx.get("slots", false);
   if (!slots) throw new Error("dsh's renderer did not provide slots");
+
+  ctx.effect(() => {
+    if (typeof document === "undefined") return () => {};
+    const portals = document.createElement("div");
+    portals.className = "ui-portals";
+    document.body.append(portals);
+    return () => portals.remove();
+  }, "ui.portals");
+
+  slots.provideRoot({
+    hooks: standardSources(ctx),
+    keyedHooks: { name: namesOf(ctx), avatar: avatarsOf(ctx), file: filesOf(ctx), tile: tilesOf(ctx) },
+  });
+
   const log = ctx.logger("ui");
 
   ctx.effect(

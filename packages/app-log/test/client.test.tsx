@@ -3,7 +3,6 @@
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
@@ -65,7 +64,6 @@ async function up() {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   expect(ours()).toBe(false);
   const { model, asked } = modelOf();

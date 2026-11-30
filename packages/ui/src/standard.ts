@@ -41,6 +41,7 @@ export function sourceOf<T>(
   read: () => T,
   events: readonly (keyof Events)[],
   same: (a: T, b: T) => boolean = sameJson,
+  services: readonly string[] = [],
 ): Source<T> {
   const value = cell(read());
   const again = (): void => {
@@ -48,6 +49,12 @@ export function sourceOf<T>(
     if (!same(next, value.getSnapshot())) value.set(next);
   };
   for (const event of events) ctx.on(event, again);
+  if (services.length > 0) {
+    const watched = new Set(services);
+    ctx.on("internal/service", (name) => {
+      if (watched.has(name)) again();
+    });
+  }
   return {
     getSnapshot: value.getSnapshot,
     subscribe(listener) {
@@ -65,7 +72,7 @@ export function standardSources(ctx: Context): {
   readonly link: Source<LinkNow>;
 } {
   const keys = (): KeyFace | undefined => ctx.get("keys", false) as KeyFace | undefined;
-  const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded"]);
+  const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded"], sameJson, ["keys"]);
   const apps = sourceOf(
     ctx,
     (): readonly AppEntry[] =>
@@ -77,8 +84,12 @@ export function standardSources(ctx: Context): {
         enabled: a.enabled !== false,
       })),
     ["apps/changed", "locale/change"],
+    sameJson,
+    ["apps"],
   );
-  const link = sourceOf(ctx, (): LinkNow => (ctx.get("link", false) as LinkFace | undefined)?.state ?? "down", ["link/state"]);
+  const link = sourceOf(ctx, (): LinkNow => (ctx.get("link", false) as LinkFace | undefined)?.state ?? "down", ["link/state"], sameJson, [
+    "link",
+  ]);
   return { me, apps, link };
 }
 
@@ -112,6 +123,12 @@ export function namesOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) =
   ctx.on("names/changed", (did) => {
     const held = live.get(did);
     if (held && held.listeners > 0) held.value.set(display(did));
+  });
+  ctx.on("internal/service", (name) => {
+    if (name !== "names") return;
+    for (const [did, held] of live) {
+      if (held.listeners > 0) held.value.set(display(did));
+    }
   });
   return (did) => {
     const existing = live.get(did);
@@ -180,6 +197,12 @@ export function avatarsOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string)
   ctx.on("names/changed", (did) => {
     const held = live.get(did);
     if (held && held.listeners > 0) setIfChanged(held, current(did));
+  });
+  ctx.on("internal/service", (name) => {
+    if (name !== "names") return;
+    for (const [did, held] of live) {
+      if (held.listeners > 0) setIfChanged(held, current(did));
+    }
   });
   return (did) => {
     const existing = live.get(did);
@@ -267,6 +290,9 @@ export function filesOf(
   );
   ctx.on("files/changed", (cid) => {
     for (const [key, held] of live) if (key.startsWith(`${cid}\u0000`)) held.retry();
+  });
+  ctx.on("internal/service", (name) => {
+    if (name === "files") for (const held of live.values()) held.retry();
   });
   ctx.on("link/state", (state, _was, origin) => {
     if (state !== "up") return;

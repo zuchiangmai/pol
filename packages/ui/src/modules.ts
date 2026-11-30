@@ -6,5 +6,4 @@ export const uiModules = {
     await mod.prepare();
     return mod;
   },
-  "@pol/ui": async () => (await import("./service.ts")).UiService,
 } as const satisfies ModuleTable;

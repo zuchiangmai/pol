@@ -4,7 +4,7 @@ import { cell } from "@pol/app-kit";
 import type { SyncStatus } from "@pol/device";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
-import { type EntryProps, UiService } from "@pol/ui";
+import type { EntryProps } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import * as layout from "@pol/ui-layout/client";
 import { ViewService } from "@pol/views";
@@ -69,7 +69,6 @@ async function start(page: (props: EntryProps<"main", object>) => ReactNode = Pa
     index: "",
   });
   await city;
-  await root.plugin(UiService);
   root.slots.inject("main", () => root.slots.register({ name: "main", key: "test.page" }, page));
   root.layout.page({ key: "test.page", exact: ["/test"], title: () => undefined });
   const box = document.createElement("div");
@@ -246,8 +245,6 @@ test("city-sheet waits for UiService before mounting in shell.overlay so out-of-
     root.layout.go("/test");
     await vi.waitFor(() => expect(box.querySelector(".test-page .city-btn")).not.toBeNull(), { timeout: 5000 });
     expect(errors.filter((line) => line.includes("useLink") || line.includes("SlotErrorBoundary"))).toEqual([]);
-
-    await root.plugin(UiService);
     (box.querySelector(".city-btn") as HTMLElement).click();
     await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet .ui-sheet-title")?.textContent).toBe("城"));
     expect(errors.filter((line) => line.includes("useLink") || line.includes("SlotErrorBoundary"))).toEqual([]);

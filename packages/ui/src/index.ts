@@ -18,7 +18,6 @@ export type {
   TileNow,
   UiRenderer,
 } from "./dsh.ts";
-export { UiService } from "./service.ts";
 
 // biome-ignore lint/suspicious/noEmptyInterface: the page's plugins add to it
 export interface ShellKit {}
@@ -26,3 +25,4 @@ export interface ShellKit {}
 // biome-ignore lint/suspicious/noEmptyInterface: the page's plugins add to it
 export interface ShellFactories {}
 export { sourceOf } from "./standard.ts";
+export { tilesOf } from "./tile.ts";

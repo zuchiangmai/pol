@@ -2,7 +2,6 @@
 
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import {
@@ -51,7 +50,6 @@ async function page(over: { upgrade?: boolean } = {}) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root, { city: CITY, label: "测试城" });
-  await root.plugin(UiService);
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
   root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
   if (over.upgrade) {

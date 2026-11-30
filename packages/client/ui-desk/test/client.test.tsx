@@ -6,7 +6,6 @@ import { guarded } from "@pol/boot/sandbox";
 import { v } from "@pol/contract/view";
 import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { ViewService } from "@pol/views";
@@ -37,7 +36,6 @@ beforeEach(async () => {
   root.provide("keys");
   root.set("keys", { did: () => ME });
   frame = await framed(root, { city: "did:zu:city", label: "测试城" });
-  await root.plugin(UiService);
   row = root.plugin(desk);
   await row;
 });
@@ -69,9 +67,7 @@ test("the row registers the desktop at / and its page under shell.home in main; 
 
 test("what a model says on its tile reaches its app's tile through useTile, and goes with the app", async () => {
   const said: Cell<Tile> = cell<Tile>({ waiting: 2, label: "2 人待审批" });
-  const running = root.plugin(
-    guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("events", { sources: {}, tile: said }) }, "events"),
-  );
+  const running = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.events", { sources: {}, tile: said }) }, "events"));
   await running;
   root.layout.go("/");
   await vi.waitFor(() => expect(tile("活动")?.querySelector(".tile-count")?.textContent).toBe("2"), { timeout: 5000 });

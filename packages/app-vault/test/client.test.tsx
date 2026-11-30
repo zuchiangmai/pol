@@ -5,7 +5,6 @@ import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import { createPodFolderController } from "@pol/pod";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { encode, utf8 } from "@pol/zu";
@@ -321,7 +320,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     await root.plugin(ViewService, { open: [] });
     await root.plugin(renderer);
     await root.plugin(locale);
-    await root.plugin(UiService);
     const frame = await framed(root, { city: SNAPSHOT.cityDid, label: SNAPSHOT.cityName });
     const slots = root.slots;
     slots.inject("main", () =>

@@ -74,9 +74,8 @@ test("1. main realm has zero SES lockdown: intrinsics stay unfrozen, foreign-pro
       const { cell } = require("@pol/app-kit");
       return {
         name: "bulletin",
-        inject: ["views"],
         apply(ctx) {
-          ctx.views.show("bulletin", { sources: { count: cell(7) } });
+          ctx.provide("model.bulletin", { sources: { count: cell(7) } });
         },
       };
     }`,

@@ -6,6 +6,7 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { RESERVED_NAMES } from "@pol/device";
+import { hasMainEntry } from "@pol/ui/testing";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -122,16 +123,15 @@ const text = (el: Element | null | undefined): string => el?.textContent ?? "";
 
 test("the upgrade row provides its guide, its interface plugin draws it offline, nothing is made; unloading the row takes the page away", async () => {
   const { ctx, loader } = await start();
-  const ui = ctx.get("ui");
   const box = mounted(ctx);
-  expect(ui?.has(GUIDE)).toBe(false);
+  expect(hasMainEntry(ctx, GUIDE)).toBe(false);
   ctx.layout.go("/upgrade");
   await vi.waitFor(() => expect(box.querySelector(".pol-page")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".upg-name")).toBeNull();
 
   const side = steps(ctx, [ADA]);
   expect(ctx.get("model.upgrade")).toBeDefined();
-  await vi.waitFor(() => expect(ui?.has(GUIDE)).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, GUIDE)).toBe(true));
 
   await vi.waitFor(() => expect(text(box.querySelector(".upg-name"))).toBe("Ada"), { timeout: 5000 });
   expect(text(box.querySelector(".v2bar h1"))).toBe("升级你的身份");
@@ -157,7 +157,7 @@ test("the upgrade row provides its guide, its interface plugin draws it offline,
   await vi.waitFor(() => expect(box.querySelector(".upg-name")).not.toBeNull(), { timeout: 5000 });
   await loader.update("upgrade", { disabled: true });
   await vi.waitFor(() => expect(box.querySelector(".upg-name")).toBeNull());
-  expect(ui?.has(GUIDE)).toBe(false);
+  expect(hasMainEntry(ctx, GUIDE)).toBe(false);
   expect(ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === GUIDE)).toBe(false);
   expect(ctx.get("model.upgrade")).toBeUndefined();
 });

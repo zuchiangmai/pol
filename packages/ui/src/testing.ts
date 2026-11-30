@@ -1,6 +1,12 @@
 import type { Source } from "@pol/app-kit/source";
+import type { Context } from "cordis";
 import { useSyncExternalStore } from "react";
 import type { SourceHook, StandardKit } from "./dsh.ts";
+
+/** Whether `main` currently holds a registered entry under `key`. */
+export function hasMainEntry(ctx: Context, key: string): boolean {
+  return ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === key);
+}
 
 const still = (): (() => void) => () => {};
 

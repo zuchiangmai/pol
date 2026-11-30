@@ -5,7 +5,7 @@ import type { NextStep } from "./link.ts";
 import type { NearOpen, NearRole, NearSession } from "./near.ts";
 import type { ProjectionSource, Unit } from "./projection.ts";
 import type { HeldRecord, RecordQuery, WriteInput } from "./records.ts";
-import type { Source } from "./source.ts";
+import type { Model, Source } from "./source.ts";
 import type { description as ai } from "./svc/ai.ts";
 import type { description as art } from "./svc/art.ts";
 import type { description as echo } from "./svc/echo.ts";
@@ -22,12 +22,11 @@ import type { SlotComponent, View } from "./view.ts";
 
 export type { AppPod } from "./table.ts";
 
-/** The door to the page (packages/device views.ts): a data tree into a place, a model to the page. */
+/** The door to declarative data-tree slots (packages/views): third-party Worker trees into granted places. */
 export interface AppViews {
   register(slot: string, component: SlotComponent): () => void;
   fill?(slot: string, content: View | Source<View>): () => void;
   refresh(): void;
-  show(name: string, model: object): () => void;
 }
 
 /** The records on this device (packages/device records.ts): read, written, checked. */
@@ -234,8 +233,11 @@ export type AppContext<K extends keyof AppServices = keyof AppServices, O extend
      * prefix) that came, went or changed its source, as when the city turns one on or off. Optional on older devices.
      */
     on?(name: "services/changed", listener: (name: string) => void): () => void;
-    /** Provides read-only reactive sources under `domain.<name>` for sibling plugins while this app stays loaded. */
-    provide?(name: `domain.${string}`, sources: Source<unknown> | Readonly<Record<string, Source<unknown>>>): () => void;
+    /** Provides this app's reactive `model.<name>` or read-only `domain.<name>` sources while loaded. */
+    provide: {
+      (name: `model.${string}`, model: Model): () => void;
+      (name: `domain.${string}`, sources: Source<unknown> | Readonly<Record<string, Source<unknown>>>): () => void;
+    };
   };
 
 /** What the person grants at install, in the shape of the app's row (`keys.types`, `data.read`, `data.write`, `files.write`, `near.topics`). */
@@ -253,5 +255,5 @@ export interface Grants {
 /** An app's `inject`: the services it needs, or those it needs and those it can do without. */
 export type Inject = readonly string[] | { readonly required?: readonly string[]; readonly optional?: readonly string[] };
 
-/** The services every app with a page injects. */
-export const PAGE_SERVICES = ["views", "store", "city", "clock", "projections"] as const;
+/** The services every first-party app object layer injects. */
+export const PAGE_SERVICES = ["store", "city", "clock", "projections"] as const;

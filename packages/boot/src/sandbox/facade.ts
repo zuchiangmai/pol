@@ -50,8 +50,14 @@ function safeEventVerb(
  * What an app plugin's `apply` receives instead of its ctx; `optional` are the services it may do without, `events`
  * the events it may listen to (apps get `APP_EVENTS`; another set is for tests of the listener wrapping).
  */
-export function facade(ctx: Context, optional: readonly string[] = [], events: ReadonlySet<string> = APP_EVENTS): Context {
+export function facade(
+  ctx: Context,
+  optional: readonly string[] = [],
+  events: ReadonlySet<string> = APP_EVENTS,
+  modelName?: string,
+): Context {
   const declared = new Set([...Object.keys(ctx.fiber.inject), ...optional]);
+  const providedModels = new Set<string>();
   const view = new Proxy(Object.create(null) as object, {
     get(_target, prop) {
       if (typeof prop !== "string") return undefined;
@@ -76,8 +82,36 @@ export function facade(ctx: Context, optional: readonly string[] = [], events: R
       if (prop === "on" || prop === "once") return safeEventVerb(ctx, prop, events);
       if (prop === "provide") {
         return (name: unknown, surface: unknown) => {
+          if (typeof name === "string" && name.startsWith("model.")) {
+            if (!modelName) {
+              throw new SandboxError("only pol's own apps hand a model to the page");
+            }
+            const expected = `model.${modelName}`;
+            if (name !== expected) {
+              throw new SandboxError(`${modelName} may only provide ${expected} (got ${name})`);
+            }
+            if (!isModelSurface(surface)) {
+              throw new SandboxError(`${name} must be a Model with sources`);
+            }
+            if (providedModels.has(name)) {
+              throw new SandboxError(`${modelName} provides ${name} already`);
+            }
+            providedModels.add(name);
+            const dispose = ctx.provide(name, surface);
+            const clear = ctx.effect(
+              () => () => {
+                providedModels.delete(name);
+              },
+              `facade.${name}`,
+            );
+            return () => {
+              providedModels.delete(name);
+              clear();
+              dispose();
+            };
+          }
           if (typeof name !== "string" || !DOMAIN_NAME.test(name)) {
-            throw new SandboxError(`apps may only provide domain.<name> services (got ${String(name)})`);
+            throw new SandboxError(`apps may only provide model.<ownName> or domain.<name> services (got ${String(name)})`);
           }
           const dispose = ctx.provide(name, domainSurface(name, surface));
           return () => {
@@ -157,10 +191,23 @@ function isAppFacing(value: object): value is AppFacing {
   return Array.isArray((value as Partial<AppFacing>)[appSurface]);
 }
 
-function isReadOnlySource(value: unknown): boolean {
-  if (value === null || typeof value !== "object" || "set" in value) return false;
+function isSourceLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
   const candidate = value as { getSnapshot?: unknown; subscribe?: unknown };
   return typeof candidate.getSnapshot === "function" && typeof candidate.subscribe === "function";
+}
+
+function isModelSurface(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  checked(value, "model");
+  const { sources, tile } = value as { sources?: unknown; tile?: unknown };
+  if (sources === null || typeof sources !== "object" || Array.isArray(sources)) return false;
+  return Object.values(sources).every(isSourceLike) && (tile === undefined || isSourceLike(tile));
+}
+
+function isReadOnlySource(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || "set" in value) return false;
+  return isSourceLike(value);
 }
 
 function domainSurface(name: string, surface: unknown): object {
@@ -204,17 +251,18 @@ type AppPlugin = Component.Object;
 type Declared = Pick<Component.Base, "inject" | "Config">;
 
 /** Wraps an app plugin so its `apply` sees the facade. Services are kernel code: an app may not be one. */
-export function guarded(component: unknown, name: string): AppPlugin {
+export function guarded(component: unknown, name: string, options: { readonly allowModel?: boolean } = {}): AppPlugin {
+  const modelName = options.allowModel === false ? undefined : name;
   if (typeof component === "function") {
     if (component.prototype instanceof Service) throw new SandboxError(`${name} is a service; app plugins are functions or objects`);
     const fn = component as Component.Function;
     const { optional, ...rest } = declared(fn, name);
-    return { ...rest, name, apply: (ctx: Context, config: unknown) => fn(facade(ctx, optional), config) };
+    return { ...rest, name, apply: (ctx: Context, config: unknown) => fn(facade(ctx, optional, APP_EVENTS, modelName), config) };
   }
   if (component !== null && typeof component === "object" && typeof (component as AppPlugin).apply === "function") {
     const object = component as AppPlugin;
     const { optional, ...rest } = declared(object, name);
-    return { ...rest, name, apply: (ctx: Context, config: unknown) => object.apply(facade(ctx, optional), config) };
+    return { ...rest, name, apply: (ctx: Context, config: unknown) => object.apply(facade(ctx, optional, APP_EVENTS, modelName), config) };
   }
   throw new SandboxError(`${name} does not export a plugin`);
 }

@@ -5,7 +5,6 @@ import { v } from "@pol/contract/view";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { APP_PAGE, MISSING_PAGE } from "@pol/ui-layout";
 import { ViewService } from "@pol/views";
@@ -63,7 +62,6 @@ async function up(apps: AppStatus[]) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
-  await root.plugin(UiService);
   const row = root.plugin(client);
   await row;
   return { frame, row, layout: root.layout };
