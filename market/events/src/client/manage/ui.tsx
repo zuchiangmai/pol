@@ -3,7 +3,6 @@ import { type AnchorHTMLAttributes, type ReactNode, useId, useMemo } from "react
 import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
 import {
-  type ActionOutcome,
   type BatchGuestsOutcome,
   type Ev,
   type EventSlotOwner,
@@ -121,12 +120,6 @@ export const snapOfKit = (k: Kit): EventsSnap => ({
   reviewSeen: k.reviewSeen,
   joinSeen: k.joinSeen,
 });
-
-/** Tells the person why an action was refused; true when it was done. */
-export const said = (k: Kit, out: ActionOutcome): boolean => {
-  if (!out.ok) k.toast(k.t(out.error.messageKey), true);
-  return out.ok;
-};
 
 /** Tells the person who a batch left undone and why; returns those people so they can be tried again. */
 export function undone(k: Kit, out: BatchGuestsOutcome): string[] {

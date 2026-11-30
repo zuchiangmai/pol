@@ -19,7 +19,7 @@ const idCell = (id: string): string => (/^\d+(e\d+)?$/i.test(id) ? `'${id}` : id
 
 const when = (e: Ev, ts: number | ""): string => (ts === "" ? "" : `${inputValue(ts, e.tz).replace("T", " ")} ${gmt(ts, e.tz)}`);
 
-export function guestsCsv(t: T, e: Ev, name: (who: string) => string): string {
+function guestsCsv(t: T, e: Ev, name: (who: string) => string): string {
   const head = [t("名字"), t("身份号"), t("状态"), t("报名时间"), t("通过时间"), t("签到时间"), t("签到方式")];
   const status = STATUS(t);
   const kind = KIND(t);

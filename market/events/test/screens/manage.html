@@ -412,6 +412,16 @@
 </div>
 <div class="ev-manage-title">
 <h1 class="ev-title">读书会：城市与记忆</h1>
+<div class="ev-mbar">
+<button type="button" data-variant="secondary" class="ui-button ev-promote-open">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-megaphone" aria-hidden="true">
+<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z">
+</path>
+<path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14">
+</path>
+<path d="M8 6v8">
+</path>
+</svg>宣发与分享</button>
 <a data-variant="secondary" class="ui-button ev-lbtn" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
 <path d="M15 3h6v6">
@@ -423,6 +433,7 @@
 </svg>公开页</a>
 </div>
 </div>
+</div>
 <div class="ev-tabs" role="tablist">
 <a role="tab" aria-selected="true" class="on" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage">概览</a>
 <a role="tab" aria-selected="false" class="" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/live">活动中</a>
@@ -431,57 +442,9 @@
 <a role="tab" aria-selected="false" class="" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/settings">设置</a>
 </div>
 <div class="ev-tab" role="tabpanel">
-<section class="ev-overview">
-<section class="ev-panel">
-<button type="button" class="ev-mrow go" aria-labelledby="«id1»t" aria-describedby="«id1»s">
-<span class="ev-row-i">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-plus" aria-hidden="true">
-<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
-</path>
-<circle cx="9" cy="7" r="4">
-</circle>
-<line x1="19" x2="19" y1="8" y2="14">
-</line>
-<line x1="22" x2="16" y1="11" y2="11">
-</line>
-</svg>
-</span>
-<span class="ev-row-b">
-<b id="«id1»t">邀请</b>
-<span id="«id1»s">二维码和链接</span>
-</span>
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right ev-row-go" aria-hidden="true">
-<path d="m9 18 6-6-6-6">
-</path>
-</svg>
-</button>
-<button type="button" class="ev-mrow go" aria-labelledby="«id2»t" aria-describedby="«id2»s">
-<span class="ev-row-i">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-share-2" aria-hidden="true">
-<circle cx="18" cy="5" r="3">
-</circle>
-<circle cx="6" cy="12" r="3">
-</circle>
-<circle cx="18" cy="19" r="3">
-</circle>
-<line x1="8.59" x2="15.42" y1="13.51" y2="17.49">
-</line>
-<line x1="15.41" x2="8.59" y1="6.51" y2="10.49">
-</line>
-</svg>
-</span>
-<span class="ev-row-b">
-<b id="«id2»t">分享</b>
-<span id="«id2»s">发给别的应用</span>
-</span>
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right ev-row-go" aria-hidden="true">
-<path d="m9 18 6-6-6-6">
-</path>
-</svg>
-</button>
-</section>
-<section class="ev-panel" aria-labelledby="«id3»">
-<h3 class="ev-panel-h" id="«id3»">报名</h3>
+<section class="ev-overview" data-phase="before">
+<section class="ev-panel" aria-labelledby="«id1»">
+<h3 class="ev-panel-h" id="«id1»">报名</h3>
 <div class="ev-ov-sum">
 <p>
 <b class="ev-going">1 人已报名</b>
@@ -491,50 +454,49 @@
 </a>
 </div>
 </section>
+<div class="ev-strip">
+</div>
 <section class="ev-panel">
-<section class="ev-hosts">
-<div class="ev-hosts-head">
-<h3 class="ev-panel-h">发起人</h3>
-<button type="button" data-variant="ghost" class="ui-button">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-plus" aria-hidden="true">
+<a class="ev-mrow go" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/settings" aria-labelledby="«id2»t" aria-describedby="«id2»s">
+<span class="ev-row-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true">
 <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+<path d="M16 3.128a4 4 0 0 1 0 7.744">
+</path>
+<path d="M22 21v-2a4 4 0 0 0-3-3.87">
 </path>
 <circle cx="9" cy="7" r="4">
 </circle>
-<line x1="19" x2="19" y1="8" y2="14">
-</line>
-<line x1="22" x2="16" y1="11" y2="11">
-</line>
-</svg>添加发起人</button>
-</div>
-<ul class="plain ev-hosts-list">
-<li>
-<a class="ev-host-who ev-who-link" href="/@did:zu:ewvi7nxzyoun6zhxrhs64oiz">
-<span style="display: contents;">
-<svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
-<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
-</rect>
-<g fill="hsl(38 50% 30%)" shape-rendering="crispEdges">
-<rect x="1" y="0" width="1" height="1">
-</rect>
-<rect x="3" y="0" width="1" height="1">
-</rect>
-<rect x="2" y="1" width="1" height="1">
-</rect>
-<rect x="1" y="3" width="1" height="1">
-</rect>
-<rect x="3" y="3" width="1" height="1">
-</rect>
-<rect x="2" y="3" width="1" height="1">
-</rect>
-</g>
 </svg>
 </span>
-<span class="ev-host-n">林一</span>
+<span class="ev-row-b">
+<b id="«id2»t">发起人与协作者</b>
+<span id="«id2»s">林一（发起人） · 本（记录员）</span>
+</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right ev-row-go" aria-hidden="true">
+<path d="m9 18 6-6-6-6">
+</path>
+</svg>
 </a>
-</li>
-</ul>
-</section>
+<a class="ev-mrow go" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/edit?from=%2Fevents%2Fdid%3Azu%3Aewvi7nxzyoun6zhxrhs64oiz%7Eread%2Fmanage" aria-labelledby="«id3»t" aria-describedby="«id3»s">
+<span class="ev-row-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true">
+<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z">
+</path>
+<path d="m15 5 4 4">
+</path>
+</svg>
+</span>
+<span class="ev-row-b">
+<b id="«id3»t">编辑活动内容</b>
+<span id="«id3»s">封面、时间地点、介绍与议程</span>
+</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right ev-row-go" aria-hidden="true">
+<path d="m9 18 6-6-6-6">
+</path>
+</svg>
+</a>
 </section>
 <section class="ev-panel">
 <div class="ev-mrow">
@@ -554,26 +516,6 @@
 <button type="button" data-variant="danger" class="ui-button" aria-haspopup="dialog" aria-expanded="false" data-state="closed">关闭活动</button>
 </span>
 </div>
-</section>
-<section class="ev-panel">
-<a class="ev-mrow go" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/edit?from=manage" aria-labelledby="«id5»t" aria-describedby="«id5»s">
-<span class="ev-row-i">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true">
-<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z">
-</path>
-<path d="m15 5 4 4">
-</path>
-</svg>
-</span>
-<span class="ev-row-b">
-<b id="«id5»t">编辑活动</b>
-<span id="«id5»s">名称、时间、地点、介绍、标签</span>
-</span>
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right ev-row-go" aria-hidden="true">
-<path d="m9 18 6-6-6-6">
-</path>
-</svg>
-</a>
 </section>
 </section>
 </div>

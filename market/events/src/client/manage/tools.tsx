@@ -40,18 +40,9 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
     if (was.current && !open) trigger.current?.focus();
     was.current = open;
   }, [open]);
-  useEffect(() => {
-    if (open !== "menu") return;
-    const away = (x: PointerEvent): void => {
-      const at = x.target instanceof Node ? x.target : null;
-      if (!menu.current?.contains(at) && !trigger.current?.contains(at)) setOpen("");
-    };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
-  }, [open]);
   const move = (x: KeyboardEvent<HTMLDivElement>): void => {
     const all = items();
-    const at = all.findIndex((el) => el === document.activeElement);
+    const at = x.target instanceof HTMLElement ? all.indexOf(x.target) : -1;
     const to =
       x.key === "ArrowDown"
         ? (at + 1) % all.length
@@ -94,6 +85,9 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
           aria-label={t("更多工具")}
           tabIndex={-1}
           onKeyDown={move}
+          onBlur={(x) => {
+            if (!(x.relatedTarget instanceof Node && x.currentTarget.contains(x.relatedTarget))) setOpen("");
+          }}
         >
           {tools.map(([icon, label, href]) => (
             <a key={href} role="menuitem" tabIndex={-1} className="ev-more-item" href={href} onClick={() => setOpen("")}>

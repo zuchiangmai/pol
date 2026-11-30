@@ -195,7 +195,7 @@ function useBusy(run: Run): readonly [boolean, (fn: () => Promise<unknown>) => (
   return [busy, go] as const;
 }
 
-export function CopyEvent({ k, e }: PageProps): ReactNode {
+function CopyEvent({ k, e }: PageProps): ReactNode {
   const { t } = k;
   return (
     <Row

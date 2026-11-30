@@ -413,6 +413,16 @@
 </div>
 <div class="ev-manage-title">
 <h1 class="ev-title">开放日</h1>
+<div class="ev-mbar">
+<button type="button" data-variant="secondary" class="ui-button ev-promote-open">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-megaphone" aria-hidden="true">
+<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z">
+</path>
+<path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14">
+</path>
+<path d="M8 6v8">
+</path>
+</svg>宣发与分享</button>
 <a data-variant="secondary" class="ui-button ev-lbtn" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~open">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
 <path d="M15 3h6v6">
@@ -422,6 +432,7 @@
 <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6">
 </path>
 </svg>公开页</a>
+</div>
 </div>
 </div>
 <div class="ev-tabs" role="tablist">
@@ -434,17 +445,18 @@
 <a role="tab" aria-selected="false" class="" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~open/manage/settings">设置</a>
 </div>
 <div class="ev-tab" role="tabpanel">
-<section class="ev-overview ev-live-tab">
+<section class="ev-overview ev-live-tab" data-phase="day">
 <section class="ev-panel">
 <div class="ev-ov-sum">
 <p>
-<b class="ev-ov-big">1 / 0 已签到</b>
+<b class="ev-ov-big">0 / 1 已签到</b>
 <span class="meta">扫码 1 · 手动 0</span>
+<span class="meta">临时到场 1 人</span>
 </p>
 <div class="ev-mbar">
 <a data-variant="secondary" class="ui-button ev-lbtn" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~open/manage/guests/pending">待审批 <span class="ev-count-n due">1</span>
 </a>
-<a data-variant="primary" class="ui-button ev-lbtn" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~open/checkin?from=manage">
+<a data-variant="primary" class="ui-button ev-lbtn" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~open/checkin?from=%2Fevents%2Fdid%3Azu%3Aewvi7nxzyoun6zhxrhs64oiz%7Eopen%2Fmanage">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-line" aria-hidden="true">
 <path d="M3 7V5a2 2 0 0 1 2-2h2">
 </path>
@@ -460,33 +472,17 @@
 </div>
 </div>
 </section>
-<section class="ev-panel" aria-labelledby="«id1»">
-<h3 class="ev-panel-h" id="«id1»">现场</h3>
-<div class="ev-mrow">
-<span class="ev-row-i">
-<span style="display: contents;">
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-<path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h11A1.5 1.5 0 0 1 19 5.5V20M3 20h18">
+<div class="ev-strip">
+<div class="ev-more">
+<button type="button" class="ev-pill ev-more-open" aria-haspopup="dialog" aria-expanded="false">更多工具<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
 </path>
-<circle cx="15" cy="12.5" r="1" fill="currentColor">
-</circle>
 </svg>
-</span>
-</span>
-<span class="ev-row-b">
-<b id="«id2»t">开启现场</b>
-<span id="«id2»s">开启后，所有人当天可进入现场互动</span>
-</span>
-<span class="ev-row-a">
-<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" aria-label="开启现场">
-<span data-state="unchecked" class="ui-switch-thumb">
-</span>
 </button>
-</span>
 </div>
-</section>
-<section class="ev-panel" aria-labelledby="«id3»">
-<h3 class="ev-panel-h" id="«id3»">刚签到</h3>
+</div>
+<section class="ev-panel" aria-labelledby="«id1»">
+<h3 class="ev-panel-h" id="«id1»">刚签到</h3>
 <ul class="plain ev-recent" aria-label="刚签到">
 <li>
 <span style="display: contents;">
