@@ -1,7 +1,11 @@
 import { asHeader, Cid, decode, type Header, type Held, isHeldBack, type NegentropyItem, resolvePath } from "@pol/zu";
 import {
+  DELTA_INLINE_BODY_CAP_BYTES,
+  DELTA_INLINE_RECORD_CAP,
+  type DeltaSinceResult,
   type HeldBackRelease,
   inSlice,
+  type MutationReceipt,
   type PagedQuery,
   type PurgeForeignResult,
   type SetFilter,
@@ -9,7 +13,9 @@ import {
   type StoredBatch,
   type StoredRecord,
   type StoredSet,
+  type UnitSnapshotRow,
 } from "./record-db.ts";
+import { SqliteViews, type SqliteViewsOptions } from "./sqlite-views.ts";
 
 export type SqlValue = number | bigint | string | Uint8Array | null;
 
@@ -29,6 +35,7 @@ export interface SqlDriver {
 const MAX_CLOCK_SKEW_MS = 300_000n;
 const BATCH_CHUNK = 64;
 const BATCH_PLACEHOLDERS = Array.from({ length: BATCH_CHUNK }, () => "?").join(", ");
+const CHANGE_LOG_MAX_ROWS = 2_000;
 
 const SCHEMA = `
   create table if not exists meta (
@@ -114,6 +121,19 @@ const SCHEMA = `
     cursor    text,
     used_at   integer
   ) strict;
+
+  create table if not exists change_log (
+    seq    integer primary key,
+    kind   text not null,
+    cid    text not null,
+    by_did text,
+    to_did text,
+    type   text,
+    key    text,
+    at     integer,
+    body   text,
+    header blob
+  ) strict;
 `;
 
 function classOf(type: string): string {
@@ -170,17 +190,26 @@ function rowToStored(row: Record<string, unknown>): StoredRecord {
   };
 }
 
+interface SqliteCoreOptions {
+  readonly views?: SqliteViewsOptions | undefined;
+}
+
 export class SqliteCore {
   private readonly driver: SqlDriver;
+  private readonly views: SqliteViews;
   private readonly stmts = new Map<string, SqlStatement>();
+  private readonly dbEpoch: string;
+  private localSeq: number;
+  private lastReceipt: MutationReceipt | undefined;
   private nextHeldBackReleaseAt: bigint | undefined;
   /** Counter incremented per record row returned by `open()`, `slices()`, `since()`, `records()`, `queryCurrentPage()`, `queryAllPage()`. */
   rowsRead = 0;
 
-  constructor(driver: SqlDriver) {
+  constructor(driver: SqlDriver, options: SqliteCoreOptions = {}) {
     this.driver = driver;
     this.migrateIfNeeded();
     this.driver.exec(SCHEMA);
+    this.views = new SqliteViews(driver, options.views);
     const setCols = new Set(
       this.driver
         .prepare("pragma table_info(sets)")
@@ -190,7 +219,179 @@ export class SqliteCore {
     if (!setCols.has("since_at")) this.driver.exec("alter table sets add column since_at integer;");
     if (!setCols.has("until_at")) this.driver.exec("alter table sets add column until_at integer;");
     if (!setCols.has("used_at")) this.driver.exec("alter table sets add column used_at integer;");
+    const existingEpoch = this.getMeta("db_epoch");
+    if (existingEpoch && existingEpoch.length > 0) {
+      this.dbEpoch = existingEpoch;
+    } else {
+      this.dbEpoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      this.setMeta("db_epoch", this.dbEpoch);
+    }
+    const rawSeq = this.getMeta("local_seq");
+    const parsedSeq = rawSeq !== undefined ? Number(rawSeq) : 0;
+    this.localSeq = Number.isInteger(parsedSeq) && parsedSeq >= 0 ? parsedSeq : 0;
     this.refreshNextHeldBack();
+  }
+
+  /** Persistent unique epoch identifier for this SQLite database file. */
+  epoch(): string {
+    return this.dbEpoch;
+  }
+
+  /** Current monotonic local write sequence number. */
+  seq(): number {
+    return this.localSeq;
+  }
+
+  /** Consumes and returns the receipt of the most recent mutating call, if any. */
+  takeLastReceipt(): MutationReceipt | undefined {
+    const receipt = this.lastReceipt;
+    this.lastReceipt = undefined;
+    return receipt;
+  }
+
+  private appendPutLogs(cids: readonly string[]): { readonly seqFrom: number; readonly seqTo: number } {
+    if (cids.length === 0) return { seqFrom: this.localSeq, seqTo: this.localSeq };
+    const seqFrom = this.localSeq + 1;
+    const seqTo = this.localSeq + cids.length;
+    this.localSeq = seqTo;
+    const insertLog = this.stmt("insert into change_log (seq, kind, cid) values (?, 'put', ?)");
+    if (cids.length >= CHANGE_LOG_MAX_ROWS) {
+      this.stmt("delete from change_log").run();
+      const offset = cids.length - CHANGE_LOG_MAX_ROWS;
+      for (let i = offset; i < cids.length; i++) {
+        insertLog.run(BigInt(seqFrom + i), cids[i] as string);
+      }
+    } else {
+      for (let i = 0; i < cids.length; i++) {
+        insertLog.run(BigInt(seqFrom + i), cids[i] as string);
+      }
+      if (this.localSeq > CHANGE_LOG_MAX_ROWS) {
+        this.stmt("delete from change_log where seq <= ?").run(BigInt(this.localSeq - CHANGE_LOG_MAX_ROWS));
+      }
+    }
+    this.setMeta("local_seq", String(this.localSeq));
+    return { seqFrom, seqTo };
+  }
+
+  private appendDelLogs(removed: readonly StoredRecord[]): { readonly seqFrom: number; readonly seqTo: number } {
+    if (removed.length === 0) return { seqFrom: this.localSeq, seqTo: this.localSeq };
+    const seqFrom = this.localSeq + 1;
+    const seqTo = this.localSeq + removed.length;
+    this.localSeq = seqTo;
+    const insertDel = this.stmt(
+      "insert into change_log (seq, kind, cid, by_did, to_did, type, key, at, body, header) values (?, 'del', ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    if (removed.length >= CHANGE_LOG_MAX_ROWS) {
+      this.stmt("delete from change_log").run();
+      const offset = removed.length - CHANGE_LOG_MAX_ROWS;
+      for (let i = offset; i < removed.length; i++) {
+        const rec = removed[i] as StoredRecord;
+        insertDel.run(BigInt(seqFrom + i), rec.cid, rec.by, rec.to, rec.type, rec.key, BigInt(rec.at), rec.body, rec.header);
+      }
+    } else {
+      for (let i = 0; i < removed.length; i++) {
+        const rec = removed[i] as StoredRecord;
+        insertDel.run(BigInt(seqFrom + i), rec.cid, rec.by, rec.to, rec.type, rec.key, BigInt(rec.at), rec.body, rec.header);
+      }
+      if (this.localSeq > CHANGE_LOG_MAX_ROWS) {
+        this.stmt("delete from change_log where seq <= ?").run(BigInt(this.localSeq - CHANGE_LOG_MAX_ROWS));
+      }
+    }
+    this.setMeta("local_seq", String(this.localSeq));
+    return { seqFrom, seqTo };
+  }
+
+  /** Returns all bounded change-log mutations strictly after `fromSeq`, or `gap: true` if history wrapped. */
+  deltaSince(fromSeq: number): DeltaSinceResult {
+    const nextHeldBackAt = this.earliestHeldBackReleaseAt();
+    if (fromSeq === this.localSeq) {
+      return {
+        dbEpoch: this.dbEpoch,
+        currentSeq: this.localSeq,
+        gap: false,
+        cids: [],
+        records: [],
+        bodies: [],
+        removed: [],
+        nextHeldBackAt,
+      };
+    }
+    if (fromSeq < 0 || fromSeq > this.localSeq) {
+      return {
+        dbEpoch: this.dbEpoch,
+        currentSeq: this.localSeq,
+        gap: true,
+        cids: [],
+        records: [],
+        bodies: [],
+        removed: [],
+        nextHeldBackAt,
+      };
+    }
+    const bounds = this.stmt("select min(seq) as min_seq from change_log").get();
+    const minSeq =
+      bounds && (typeof bounds.min_seq === "bigint" || typeof bounds.min_seq === "number") ? Number(asIntBig(bounds.min_seq)) : undefined;
+    if (minSeq === undefined || fromSeq + 1 < minSeq) {
+      return {
+        dbEpoch: this.dbEpoch,
+        currentSeq: this.localSeq,
+        gap: true,
+        cids: [],
+        records: [],
+        bodies: [],
+        removed: [],
+        nextHeldBackAt,
+      };
+    }
+    const rows = this.stmt("select * from change_log where seq > ? order by seq asc").all(BigInt(fromSeq));
+    const latest = new Map<string, { readonly kind: string; readonly row: Record<string, unknown> }>();
+    for (const row of rows) {
+      latest.set(asText(row.cid), { kind: asText(row.kind), row });
+    }
+    const cids = [...latest.keys()];
+    const liveCids: string[] = [];
+    const removed: [string, StoredRecord][] = [];
+    for (const [cid, entry] of latest) {
+      if (entry.kind === "del") {
+        if (entry.row.header !== null && entry.row.header !== undefined) {
+          removed.push([cid, rowToStored(entry.row)]);
+        }
+      } else {
+        liveCids.push(cid);
+      }
+    }
+    let truncated = false;
+    let records: StoredRecord[] = [];
+    const bodies: [string, Uint8Array][] = [];
+    if (liveCids.length > DELTA_INLINE_RECORD_CAP) {
+      truncated = true;
+    } else if (liveCids.length > 0) {
+      records = this.records(liveCids);
+      const bodyCids = [...new Set(records.map((r) => r.body).filter((b) => b !== ""))];
+      if (bodyCids.length > 0) {
+        const fetched = this.getBodies(bodyCids);
+        let bytesSum = 0;
+        for (const [bCid, bytes] of fetched) {
+          if (bytesSum + bytes.byteLength > DELTA_INLINE_BODY_CAP_BYTES) {
+            truncated = true;
+            break;
+          }
+          bytesSum += bytes.byteLength;
+          bodies.push([bCid, bytes]);
+        }
+      }
+    }
+    return {
+      dbEpoch: this.dbEpoch,
+      currentSeq: this.localSeq,
+      gap: false,
+      cids,
+      records,
+      bodies,
+      removed,
+      nextHeldBackAt,
+      ...(truncated ? { truncated: true as const } : {}),
+    };
   }
 
   private migrateIfNeeded(): void {
@@ -261,6 +462,7 @@ export class SqliteCore {
 
   /** Releases held-back paths whose `release_at <= nowMs`, refreshing `current` and returning newly matured records. */
   releaseHeldBack(nowMs: number): HeldBackRelease {
+    this.lastReceipt = undefined;
     const nowBig = BigInt(Math.trunc(nowMs));
     if (this.nextHeldBackReleaseAt === undefined || nowBig < this.nextHeldBackReleaseAt) {
       return { released: [], nextReleaseAt: this.earliestHeldBackReleaseAt() };
@@ -271,6 +473,7 @@ export class SqliteCore {
       return { released: [], nextReleaseAt: this.earliestHeldBackReleaseAt() };
     }
     const releasedByCid = new Map<string, StoredRecord>();
+    const pathWinners: [string, string | null][] = [];
     const selectMatured = this.stmt(
       `select * from records
        where by_did = ? and type = ? and key = ?
@@ -278,6 +481,8 @@ export class SqliteCore {
          and at >= ? and at <= ?`,
     );
     const maxActiveAt = nowBig + MAX_CLOCK_SKEW_MS;
+    const prevSeq = this.localSeq;
+    let seqSpan: { readonly seqFrom: number; readonly seqTo: number } | undefined;
     this.driver.exec("begin");
     try {
       for (const row of matured) {
@@ -289,15 +494,32 @@ export class SqliteCore {
           const stored = rowToStored(rec);
           releasedByCid.set(stored.cid, stored);
         }
-        this.refreshCurrentPath(by, type, key, nowMs);
+        const winner = this.refreshCurrentPath(by, type, key, nowMs);
+        if (matured.length <= DELTA_INLINE_RECORD_CAP) {
+          pathWinners.push([`${by}\u0000${type}\u0000${key}`, winner]);
+        }
+      }
+      if (releasedByCid.size > 0) {
+        seqSpan = this.appendPutLogs([...releasedByCid.keys()]);
       }
       this.driver.exec("commit");
     } catch (err) {
+      this.localSeq = prevSeq;
       this.driver.exec("rollback");
       throw err;
     }
     this.refreshNextHeldBack();
-    return { released: [...releasedByCid.values()], nextReleaseAt: this.earliestHeldBackReleaseAt() };
+    const nextReleaseAt = this.earliestHeldBackReleaseAt();
+    if (seqSpan) {
+      this.lastReceipt = {
+        dbEpoch: this.dbEpoch,
+        seqFrom: seqSpan.seqFrom,
+        seqTo: seqSpan.seqTo,
+        nextHeldBackAt: nextReleaseAt,
+        ...(matured.length <= DELTA_INLINE_RECORD_CAP ? { pathWinners } : { truncated: true as const }),
+      };
+    }
+    return { released: [...releasedByCid.values()], nextReleaseAt };
   }
 
   private decodeStoredHeader(bytes: Uint8Array): Header | undefined {
@@ -318,7 +540,7 @@ export class SqliteCore {
     return this.decodeStoredHeader(asBytes(row.header));
   }
 
-  private refreshCurrentPath(by: string, type: string, key: string, nowMs: number): void {
+  private refreshCurrentPath(by: string, type: string, key: string, nowMs: number): string | null {
     const rows = this.stmt("select * from records where by_did = ? and type = ? and key = ?").all(by, type, key);
     const held: Held[] = [];
     const byCid = new Map<string, Record<string, unknown>>();
@@ -356,12 +578,12 @@ export class SqliteCore {
     const { refersTo } = resolvePath(held, (id) => this.lookupActiveHeader(id, nowMs));
     if (!refersTo || refersTo.header.body === null) {
       this.stmt("delete from current where by_did = ? and type = ? and key = ?").run(by, type, key);
-      return;
+      return null;
     }
     const winRow = byCid.get(refersTo.cid.toString());
     if (!winRow) {
       this.stmt("delete from current where by_did = ? and type = ? and key = ?").run(by, type, key);
-      return;
+      return null;
     }
     const cidText = asText(winRow.cid);
     this.stmt(
@@ -389,6 +611,7 @@ export class SqliteCore {
       asOptionalText(winRow.delivery) ?? null,
       asBytes(winRow.header),
     );
+    return cidText;
   }
 
   private writeRecordRow(r: StoredRecord): void {
@@ -428,25 +651,27 @@ export class SqliteCore {
       .map((r) => ({ by: asText(r.by_did), type: asText(r.type), key: asText(r.key) }));
   }
 
-  open(): { ids: string[]; sets: StoredSet[]; waiting: StoredRecord[] } {
-    const sets: StoredSet[] = this.stmt("select * from sets")
-      .all()
-      .map((r) => ({
-        id: asText(r.id),
-        ...(typeof r.by_did === "string" ? { by: r.by_did } : {}),
-        ...(typeof r.to_did === "string" ? { to: r.to_did } : {}),
-        ...(typeof r.type === "string" ? { type: r.type } : {}),
-        ...(typeof r.since_at === "bigint" || typeof r.since_at === "number" ? { since: Number(r.since_at) } : {}),
-        ...(typeof r.until_at === "bigint" || typeof r.until_at === "number" ? { until: Number(r.until_at) } : {}),
-        syncedAt: Number(asIntBig(r.synced_at)),
-        ...(typeof r.cursor === "string" ? { from: r.cursor } : {}),
-        ...(typeof r.used_at === "bigint" || typeof r.used_at === "number" ? { usedAt: Number(r.used_at) } : {}),
-      }));
+  open(): {
+    ids: string[];
+    sets: StoredSet[];
+    waiting: StoredRecord[];
+    dbEpoch: string;
+    seq: number;
+    nextHeldBackAt: number | undefined;
+  } {
+    const sets = this.listSets();
     const waiting = this.stmt("select * from records where delivery is not null")
       .all()
       .map((r) => rowToStored(r));
     this.rowsRead += waiting.length;
-    return { ids: [], sets, waiting };
+    return {
+      ids: [],
+      sets,
+      waiting,
+      dbEpoch: this.dbEpoch,
+      seq: this.localSeq,
+      nextHeldBackAt: this.earliestHeldBackReleaseAt(),
+    };
   }
 
   hasSync(cid: string): boolean {
@@ -578,6 +803,7 @@ export class SqliteCore {
   }
 
   purgeForeign(cityDid: string, keepAuthorDid: string, nowMs = Date.now()): PurgeForeignResult {
+    this.lastReceipt = undefined;
     if (cityDid === "") return { removed: [], droppedBodies: [], deletedSetIds: [] };
     const where = keepAuthorDid === "" ? "to_did = ? and delivery is null" : "to_did = ? and delivery is null and by_did != ?";
     const args: SqlValue[] = keepAuthorDid === "" ? [cityDid] : [cityDid, keepAuthorDid];
@@ -603,6 +829,8 @@ export class SqliteCore {
     const checkBodyRef = this.stmt("select 1 from records where body = ? limit 1");
     const delBody = this.stmt("delete from bodies where cid = ?");
     const delSet = this.stmt("delete from sets where id = ?");
+    const prevSeq = this.localSeq;
+    let seqSpan: { readonly seqFrom: number; readonly seqTo: number } | undefined;
 
     this.driver.exec("begin");
     try {
@@ -615,14 +843,25 @@ export class SqliteCore {
             droppedBodies.push(bodyCid);
           }
         }
+        seqSpan = this.appendDelLogs(removed);
       }
       for (const id of deletedSetIds) delSet.run(id);
       this.driver.exec("commit");
     } catch (err) {
+      this.localSeq = prevSeq;
       this.driver.exec("rollback");
       throw err;
     }
     this.refreshNextHeldBack();
+    if (seqSpan) {
+      this.lastReceipt = {
+        dbEpoch: this.dbEpoch,
+        seqFrom: seqSpan.seqFrom,
+        seqTo: seqSpan.seqTo,
+        nextHeldBackAt: this.earliestHeldBackReleaseAt(),
+        truncated: true,
+      };
+    }
     return { removed, droppedBodies, deletedSetIds };
   }
 
@@ -656,6 +895,7 @@ export class SqliteCore {
   }
 
   forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string, nowMs = Date.now()): PurgeForeignResult {
+    this.lastReceipt = undefined;
     if (idle.length === 0 || keepAuthorDid === "") return { removed: [], droppedBodies: [], deletedSetIds: [] };
     const args: SqlValue[] = [keepAuthorDid];
     const inIdle = idle.map((set) => this.setWhere(set, args)).join(" or ");
@@ -675,6 +915,8 @@ export class SqliteCore {
     const checkBodyRef = this.stmt("select 1 from records where body = ? limit 1");
     const delBody = this.stmt("delete from bodies where cid = ?");
     const delRecord = this.stmt("delete from records where cid = ?");
+    const prevSeq = this.localSeq;
+    let seqSpan: { readonly seqFrom: number; readonly seqTo: number } | undefined;
     this.driver.exec("begin");
     try {
       for (const rec of removed) delRecord.run(rec.cid);
@@ -685,12 +927,23 @@ export class SqliteCore {
           droppedBodies.push(bodyCid);
         }
       }
+      seqSpan = this.appendDelLogs(removed);
       this.driver.exec("commit");
     } catch (err) {
+      this.localSeq = prevSeq;
       this.driver.exec("rollback");
       throw err;
     }
     this.refreshNextHeldBack();
+    if (seqSpan) {
+      this.lastReceipt = {
+        dbEpoch: this.dbEpoch,
+        seqFrom: seqSpan.seqFrom,
+        seqTo: seqSpan.seqTo,
+        nextHeldBackAt: this.earliestHeldBackReleaseAt(),
+        truncated: true,
+      };
+    }
     return { removed, droppedBodies, deletedSetIds: [] };
   }
 
@@ -785,6 +1038,10 @@ export class SqliteCore {
   }
 
   putRecord(record: StoredRecord, nowMs = Date.now()): void {
+    this.lastReceipt = undefined;
+    const prevSeq = this.localSeq;
+    const pathWinners: [string, string | null][] = [];
+    let seqSpan: { readonly seqFrom: number; readonly seqTo: number };
     this.driver.exec("begin");
     try {
       this.writeRecordRow(record);
@@ -797,19 +1054,37 @@ export class SqliteCore {
       for (const dep of this.dependentPaths(record.cid)) {
         paths.set(`${dep.by}\u0000${dep.type}\u0000${dep.key}`, dep);
       }
-      for (const p of paths.values()) this.refreshCurrentPath(p.by, p.type, p.key, nowMs);
+      for (const [pKey, p] of paths) {
+        const winner = this.refreshCurrentPath(p.by, p.type, p.key, nowMs);
+        if (paths.size <= DELTA_INLINE_RECORD_CAP) pathWinners.push([pKey, winner]);
+      }
+      seqSpan = this.appendPutLogs([record.cid]);
       this.driver.exec("commit");
     } catch (err) {
+      this.localSeq = prevSeq;
       this.driver.exec("rollback");
       throw err;
     }
     this.refreshNextHeldBack();
+    this.lastReceipt = {
+      dbEpoch: this.dbEpoch,
+      seqFrom: seqSpan.seqFrom,
+      seqTo: seqSpan.seqTo,
+      nextHeldBackAt: this.earliestHeldBackReleaseAt(),
+      ...(pathWinners.length > 0 ? { pathWinners } : {}),
+    };
   }
 
   putAll(batch: StoredBatch, nowMs = Date.now()): void {
+    this.lastReceipt = undefined;
     const paths = new Map<string, { by: string; type: string; key: string }>();
     const putBody = this.stmt("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do update set bytes = excluded.bytes");
     const delBody = this.stmt("delete from bodies where cid = ?");
+    const prevSeq = this.localSeq;
+    const pathWinners: [string, string | null][] = [];
+    let extraRecords: StoredRecord[] | undefined;
+    let seqSpan: { readonly seqFrom: number; readonly seqTo: number } | undefined;
+    let truncated = false;
     this.driver.exec("begin");
     try {
       for (const [cid, bytes] of batch.bodies) putBody.run(cid, bytes);
@@ -821,36 +1096,101 @@ export class SqliteCore {
           paths.set(`${dep.by}\u0000${dep.type}\u0000${dep.key}`, dep);
         }
       }
-      for (const p of paths.values()) this.refreshCurrentPath(p.by, p.type, p.key, nowMs);
+      const captureWinners = paths.size <= DELTA_INLINE_RECORD_CAP;
+      for (const [pKey, p] of paths) {
+        const winner = this.refreshCurrentPath(p.by, p.type, p.key, nowMs);
+        if (captureWinners) pathWinners.push([pKey, winner]);
+      }
+      const touchedCids = new Set(batch.records.map((r) => r.cid));
+      if (batch.bodies.length > 0) {
+        const coveredBodies = new Set(batch.records.map((r) => r.body).filter((b) => b !== ""));
+        const extraBodyCids = batch.bodies.map(([cid]) => cid).filter((cid) => !coveredBodies.has(cid));
+        if (extraBodyCids.length > 0) {
+          const named = this.naming(extraBodyCids);
+          const extraCids: string[] = [];
+          for (const list of named.values()) {
+            for (const cid of list) {
+              if (!touchedCids.has(cid)) {
+                touchedCids.add(cid);
+                extraCids.push(cid);
+              }
+            }
+          }
+          if (extraCids.length > 0 && extraCids.length + batch.records.length <= DELTA_INLINE_RECORD_CAP) {
+            extraRecords = this.records(extraCids);
+          } else if (extraCids.length > 0) {
+            truncated = true;
+          }
+        }
+      }
+      if (touchedCids.size > 0) {
+        seqSpan = this.appendPutLogs([...touchedCids]);
+        if (touchedCids.size > DELTA_INLINE_RECORD_CAP) truncated = true;
+      }
       this.driver.exec("commit");
     } catch (err) {
+      this.localSeq = prevSeq;
       this.driver.exec("rollback");
       throw err;
     }
     this.refreshNextHeldBack();
+    if (seqSpan) {
+      this.lastReceipt = {
+        dbEpoch: this.dbEpoch,
+        seqFrom: seqSpan.seqFrom,
+        seqTo: seqSpan.seqTo,
+        nextHeldBackAt: this.earliestHeldBackReleaseAt(),
+        ...(!truncated && pathWinners.length > 0 ? { pathWinners } : {}),
+        ...(extraRecords && extraRecords.length > 0 ? { extraRecords } : {}),
+        ...(truncated ? { truncated: true as const } : {}),
+      };
+    }
   }
 
   deleteRecord(cid: string, nowMs = Date.now()): void {
-    const prev = this.stmt("select by_did, type, key from records where cid = ?").get(cid);
+    this.lastReceipt = undefined;
+    const prev = this.stmt("select * from records where cid = ?").get(cid);
+    const prevStored = prev ? rowToStored(prev) : undefined;
     const deps = this.dependentPaths(cid);
+    const prevSeq = this.localSeq;
+    const pathWinners: [string, string | null][] = [];
+    let seqSpan: { readonly seqFrom: number; readonly seqTo: number } | undefined;
     this.driver.exec("begin");
     try {
       this.stmt("delete from records where cid = ?").run(cid);
       const paths = new Map<string, { by: string; type: string; key: string }>();
-      if (prev) {
-        const by = asText(prev.by_did);
-        const type = asText(prev.type);
-        const key = asText(prev.key);
-        paths.set(`${by}\u0000${type}\u0000${key}`, { by, type, key });
+      if (prevStored) {
+        paths.set(`${prevStored.by}\u0000${prevStored.type}\u0000${prevStored.key}`, {
+          by: prevStored.by,
+          type: prevStored.type,
+          key: prevStored.key,
+        });
       }
       for (const dep of deps) paths.set(`${dep.by}\u0000${dep.type}\u0000${dep.key}`, dep);
-      for (const p of paths.values()) this.refreshCurrentPath(p.by, p.type, p.key, nowMs);
+      for (const [pKey, p] of paths) {
+        const winner = this.refreshCurrentPath(p.by, p.type, p.key, nowMs);
+        if (paths.size <= DELTA_INLINE_RECORD_CAP) pathWinners.push([pKey, winner]);
+      }
+      if (prevStored) {
+        seqSpan = this.appendDelLogs([prevStored]);
+      }
       this.driver.exec("commit");
     } catch (err) {
+      this.localSeq = prevSeq;
       this.driver.exec("rollback");
       throw err;
     }
     this.refreshNextHeldBack();
+    if (seqSpan && prevStored) {
+      this.lastReceipt = {
+        dbEpoch: this.dbEpoch,
+        seqFrom: seqSpan.seqFrom,
+        seqTo: seqSpan.seqTo,
+        nextHeldBackAt: this.earliestHeldBackReleaseAt(),
+        ...(pathWinners.length > 0 ? { pathWinners } : {}),
+        removed: [[cid, prevStored]],
+      };
+    }
   }
 
   record(cid: string): StoredRecord | undefined {
@@ -946,7 +1286,44 @@ export class SqliteCore {
     this.stmt("delete from sets where id = ?").run(id);
   }
 
+  listSets(): StoredSet[] {
+    return this.stmt("select * from sets")
+      .all()
+      .map((r) => ({
+        id: asText(r.id),
+        ...(typeof r.by_did === "string" ? { by: r.by_did } : {}),
+        ...(typeof r.to_did === "string" ? { to: r.to_did } : {}),
+        ...(typeof r.type === "string" ? { type: r.type } : {}),
+        ...(typeof r.since_at === "bigint" || typeof r.since_at === "number" ? { since: Number(r.since_at) } : {}),
+        ...(typeof r.until_at === "bigint" || typeof r.until_at === "number" ? { until: Number(r.until_at) } : {}),
+        syncedAt: Number(asIntBig(r.synced_at)),
+        ...(typeof r.cursor === "string" ? { from: r.cursor } : {}),
+        ...(typeof r.used_at === "bigint" || typeof r.used_at === "number" ? { usedAt: Number(r.used_at) } : {}),
+      }));
+  }
+
+  getUnitSnapshot(unitId: string): UnitSnapshotRow | undefined {
+    return this.views.getUnitSnapshot(unitId);
+  }
+
+  putUnitSnapshot(row: UnitSnapshotRow): boolean {
+    return this.views.putUnitSnapshot(row);
+  }
+
+  deleteUnitSnapshot(unitId: string): void {
+    this.views.deleteUnitSnapshot(unitId);
+  }
+
+  recoverViews(): void {
+    this.views.recover();
+  }
+
+  viewsRecoveryCount(): number {
+    return this.views.recoveryCount;
+  }
+
   close(): void {
+    this.views.close();
     if (this.driver.isOpen) this.driver.close();
   }
 }

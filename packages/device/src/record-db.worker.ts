@@ -19,7 +19,7 @@ async function installPool(sqlite3: WasmSqlite3Module, dbName: string): Promise<
       return await install.call(sqlite3, {
         name: VFS_NAME,
         directory: `/${OPFS_RECORDS_ROOT}/${opfsRecordSubdir(dbName)}`,
-        initialCapacity: 8,
+        initialCapacity: 10,
         clearOnInit: false,
       });
     } catch (err) {
@@ -42,7 +42,14 @@ serveRecords(workerSelf, {
     const pool = await installPool(sqlite3, init.dbName);
     let core: SqliteCore;
     try {
-      core = new SqliteCore(openWasmSqlDriver(sqlite3, { filename: "file:/records.db", vfs: VFS_NAME, pragmas: PRAGMAS }));
+      core = new SqliteCore(openWasmSqlDriver(sqlite3, { filename: "file:/records.db", vfs: VFS_NAME, pragmas: PRAGMAS }), {
+        views: {
+          filename: `file:/views.db?vfs=${VFS_NAME}`,
+          unlink: () => {
+            pool.unlink("/views.db");
+          },
+        },
+      });
     } catch (err) {
       pool.pauseVfs();
       throw err;
@@ -64,4 +71,5 @@ serveRecords(workerSelf, {
     locks: typeof navigator === "undefined" ? undefined : navigator.locks,
   }),
   now: () => Date.now(),
+  createChannel: (name) => (typeof BroadcastChannel === "function" ? new BroadcastChannel(name) : undefined),
 });

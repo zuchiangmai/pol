@@ -1,7 +1,10 @@
+import { rmSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { NegentropyItem } from "@pol/zu";
 import type {
+  DeltaSinceResult,
   HeldBackRelease,
+  MutationReceipt,
   PagedQuery,
   PagedRecordDb,
   PurgeForeignResult,
@@ -10,6 +13,7 @@ import type {
   StoredBatch,
   StoredRecord,
   StoredSet,
+  UnitSnapshotRow,
 } from "./record-db.ts";
 import { type SqlDriver, SqliteCore, type SqlStatement, type SqlValue } from "./sqlite-core.ts";
 
@@ -63,7 +67,20 @@ export class SqliteRecordDb implements PagedRecordDb {
   private readonly core: SqliteCore;
 
   constructor(path = ":memory:") {
-    this.core = new SqliteCore(new NodeSqlDriver(path));
+    const viewsPath = path === ":memory:" ? ":memory:" : `${path}.views.db`;
+    this.core = new SqliteCore(new NodeSqlDriver(path), {
+      views: {
+        filename: viewsPath,
+        unlink:
+          viewsPath === ":memory:"
+            ? undefined
+            : () => {
+                rmSync(viewsPath, { force: true });
+                rmSync(`${viewsPath}-wal`, { force: true });
+                rmSync(`${viewsPath}-shm`, { force: true });
+              },
+      },
+    });
   }
 
   /** Number of record rows read from SQLite, exposed for zero-scan / page-bound tests. */
@@ -127,8 +144,23 @@ export class SqliteRecordDb implements PagedRecordDb {
     return this.core.purgeForeign(cityDid, keepAuthorDid, nowMs);
   }
 
-  async open(): Promise<{ ids: string[]; sets: StoredSet[]; waiting: StoredRecord[] }> {
+  async open(): Promise<{
+    ids: string[];
+    sets: StoredSet[];
+    waiting: StoredRecord[];
+    dbEpoch: string;
+    seq: number;
+    nextHeldBackAt: number | undefined;
+  }> {
     return this.core.open();
+  }
+
+  async deltaSince(fromSeq: number): Promise<DeltaSinceResult> {
+    return this.core.deltaSince(fromSeq);
+  }
+
+  lastReceipt(): MutationReceipt | undefined {
+    return this.core.takeLastReceipt();
   }
 
   async slices(parts: readonly Slice[]): Promise<StoredRecord[]> {
@@ -189,6 +221,26 @@ export class SqliteRecordDb implements PagedRecordDb {
 
   async deleteSet(id: string): Promise<void> {
     this.core.deleteSet(id);
+  }
+
+  async listSets(): Promise<StoredSet[]> {
+    return this.core.listSets();
+  }
+
+  async getUnitSnapshot(unitId: string): Promise<UnitSnapshotRow | undefined> {
+    return this.core.getUnitSnapshot(unitId);
+  }
+
+  async putUnitSnapshot(row: UnitSnapshotRow): Promise<boolean> {
+    return this.core.putUnitSnapshot(row);
+  }
+
+  async deleteUnitSnapshot(unitId: string): Promise<void> {
+    this.core.deleteUnitSnapshot(unitId);
+  }
+
+  async recoverViews(): Promise<void> {
+    this.core.recoverViews();
   }
 
   watch(): () => void {

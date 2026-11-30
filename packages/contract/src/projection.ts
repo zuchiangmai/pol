@@ -1,4 +1,4 @@
-import { Cid, type Header } from "@pol/zu";
+import { asHeader, Cid, decode, encode, type Header, isValueMap, type Value, type ValueMap } from "@pol/zu";
 import type { HeldRecord, RecordQuery } from "./records.ts";
 import type { Source } from "./source.ts";
 
@@ -230,6 +230,216 @@ export interface KeyedUnitOptions<T, V> {
   decode(record: HeldRecord): T | undefined;
   /** Maps the path table `Paths<T>` to the exposed view `V`. */
   view(state: Paths<T>): V;
+}
+
+const SNAPSHOT_VERSION = 1;
+const SNAP_TAG_MAP = "$snap:map";
+const SNAP_TAG_SET = "$snap:set";
+
+function packSnapshotValue(value: unknown): Value | undefined {
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string" ||
+    value instanceof Uint8Array ||
+    value instanceof Cid
+  ) {
+    return value;
+  }
+  if (typeof value !== "object") return undefined;
+  if (Array.isArray(value)) {
+    const out: Value[] = [];
+    for (const item of value) {
+      const packed = item === undefined ? null : packSnapshotValue(item);
+      if (packed === undefined) return undefined;
+      out.push(packed);
+    }
+    return out;
+  }
+  if (value instanceof Map) {
+    const entries: Value[] = [];
+    for (const [k, v] of value) {
+      const pk = packSnapshotValue(k);
+      const pv = v === undefined ? null : packSnapshotValue(v);
+      if (pk === undefined || pv === undefined) return undefined;
+      entries.push([pk, pv]);
+    }
+    return { [SNAP_TAG_MAP]: entries };
+  }
+  if (value instanceof Set) {
+    const items: Value[] = [];
+    for (const item of value) {
+      const pi = item === undefined ? null : packSnapshotValue(item);
+      if (pi === undefined) return undefined;
+      items.push(pi);
+    }
+    return { [SNAP_TAG_SET]: items };
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return undefined;
+  const out: Record<string, Value> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v === undefined) continue;
+    const packed = packSnapshotValue(v);
+    if (packed === undefined) return undefined;
+    out[k] = packed;
+  }
+  return out;
+}
+
+function unpackSnapshotValue(value: Value): unknown {
+  if (value === null || typeof value !== "object" || value instanceof Uint8Array || value instanceof Cid) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(unpackSnapshotValue);
+  }
+  if (Object.hasOwn(value, SNAP_TAG_MAP) && Array.isArray(value[SNAP_TAG_MAP]) && Object.keys(value).length === 1) {
+    const map = new Map<unknown, unknown>();
+    for (const pair of value[SNAP_TAG_MAP]) {
+      if (Array.isArray(pair) && pair.length === 2) {
+        map.set(unpackSnapshotValue(pair[0] as Value), unpackSnapshotValue(pair[1] as Value));
+      }
+    }
+    return map;
+  }
+  if (Object.hasOwn(value, SNAP_TAG_SET) && Array.isArray(value[SNAP_TAG_SET]) && Object.keys(value).length === 1) {
+    const set = new Set<unknown>();
+    for (const item of value[SNAP_TAG_SET]) set.add(unpackSnapshotValue(item));
+    return set;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) out[k] = unpackSnapshotValue(v);
+  return out;
+}
+
+function isHeldRecordValue(value: unknown): value is HeldRecord {
+  if (value === null || typeof value !== "object") return false;
+  const rec = value as Partial<HeldRecord>;
+  return rec.cid instanceof Cid && isValueMap(rec.header) && typeof rec.header.by === "string" && typeof rec.header.type === "string";
+}
+
+const MIN_ENCODED_PATH_ROW_BYTES = 128;
+
+function estimateValueBytes(value: Value, budget: number): number {
+  if (budget <= 0) return budget;
+  if (value === null || typeof value === "boolean") return 1;
+  if (typeof value === "number" || typeof value === "bigint") return 9;
+  if (typeof value === "string") return value.length + 4;
+  if (value instanceof Uint8Array) return value.byteLength + 4;
+  if (value instanceof Cid) return value.bytes.byteLength + 4;
+  if (Array.isArray(value)) {
+    let sum = 4;
+    for (const item of value) {
+      sum += estimateValueBytes(item, budget - sum);
+      if (sum > budget) return sum;
+    }
+    return sum;
+  }
+  let sum = 4;
+  for (const [k, v] of Object.entries(value)) {
+    sum += k.length + 4 + estimateValueBytes(v, budget - sum);
+    if (sum > budget) return sum;
+  }
+  return sum;
+}
+
+/** Transparently encodes a `Paths<T>` projection state into a DRISL snapshot, returning `"oversize"` if it exceeds `maxBytes` or `undefined` if non-serializable. */
+export function encodePathsSnapshot<T>(state: Paths<T>, maxBytes?: number): Uint8Array | "oversize" | undefined {
+  if (maxBytes !== undefined && state.size * MIN_ENCODED_PATH_ROW_BYTES > maxBytes) {
+    return "oversize";
+  }
+  const rows: Value[] = [];
+  let estBytes = 16;
+  for (const [pathKey, entry] of state) {
+    let kind: number;
+    let packed: Value | undefined;
+    if (entry.value === undefined) {
+      kind = 0;
+      packed = null;
+    } else if (isHeldRecordValue(entry.value)) {
+      kind = 2;
+      packed = [entry.value.cid, entry.value.header, entry.value.body ?? null, entry.value.pending === true];
+    } else {
+      kind = 1;
+      packed = packSnapshotValue(entry.value);
+      if (packed === undefined) return undefined;
+    }
+    if (maxBytes !== undefined) {
+      estBytes += MIN_ENCODED_PATH_ROW_BYTES + pathKey.length + estimateValueBytes(packed, maxBytes - estBytes + 1);
+      if (estBytes > maxBytes) return "oversize";
+    }
+    rows.push([pathKey, entry.cid, entry.rawCid, entry.by, entry.type, entry.key, entry.at, entry.pending, kind, packed]);
+  }
+  const encoded = encode([SNAPSHOT_VERSION, rows]);
+  if (maxBytes !== undefined && encoded.byteLength > maxBytes) return "oversize";
+  return encoded;
+}
+
+/** Decodes a DRISL snapshot produced by `encodePathsSnapshot`, returning `undefined` on version/format mismatch. */
+export function decodePathsSnapshot<T>(bytes: Uint8Array): Paths<T> | undefined {
+  let raw: Value;
+  try {
+    raw = decode(bytes);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(raw) || raw.length !== 2 || raw[0] !== SNAPSHOT_VERSION || !Array.isArray(raw[1])) {
+    return undefined;
+  }
+  const map = new Map<string, PathEntry<T>>();
+  for (const row of raw[1]) {
+    if (!Array.isArray(row) || row.length !== 10) return undefined;
+    const [pathKey, cid, rawCid, by, type, key, at, pending, kind, packed] = row;
+    if (
+      typeof pathKey !== "string" ||
+      typeof cid !== "string" ||
+      !(rawCid instanceof Cid) ||
+      typeof by !== "string" ||
+      typeof type !== "string" ||
+      typeof key !== "string" ||
+      typeof at !== "number" ||
+      typeof pending !== "boolean" ||
+      typeof kind !== "number"
+    ) {
+      return undefined;
+    }
+    let value: T | undefined;
+    if (kind === 0) {
+      value = undefined;
+    } else if (kind === 1) {
+      value = unpackSnapshotValue(packed as Value) as T;
+    } else if (kind === 2) {
+      if (!Array.isArray(packed) || packed.length !== 4 || !(packed[0] instanceof Cid)) return undefined;
+      const header = asHeader(packed[1] as Value);
+      if (typeof header === "string") return undefined;
+      const body = packed[2] === null ? undefined : isValueMap(packed[2] as Value) ? (packed[2] as ValueMap) : undefined;
+      if (packed[2] !== null && body === undefined) return undefined;
+      const recPending = packed[3] === true;
+      const held: HeldRecord = {
+        cid: packed[0],
+        header,
+        body,
+        ...(recPending ? { pending: true as const } : {}),
+      };
+      value = held as T;
+    } else {
+      return undefined;
+    }
+    map.set(pathKey, {
+      cid,
+      rawCid,
+      by,
+      type,
+      key,
+      at,
+      pending,
+      value,
+    });
+  }
+  return map;
 }
 
 /**

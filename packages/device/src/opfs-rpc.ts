@@ -1,5 +1,13 @@
-import type { PagedQuery, SetFilter, Slice, StoredBatch, StoredRecord, StoredSet } from "./record-db.ts";
+import type { MutationReceipt, PagedQuery, SetFilter, Slice, StoredBatch, StoredRecord, StoredSet, UnitSnapshotRow } from "./record-db.ts";
 import type { SqliteCore } from "./sqlite-core.ts";
+
+/** BroadcastChannel subset used for cross-tab RPC bus, record delta fanout, and worker direct binding. */
+export interface OpfsChannelLike {
+  postMessage(message: unknown): void;
+  addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+  removeEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+  close(): void;
+}
 
 export type OpfsDbOp =
   | "open"
@@ -11,6 +19,7 @@ export type OpfsDbOp =
   | "releaseHeldBack"
   | "purgeForeign"
   | "forgetSets"
+  | "deltaSince"
   | "slices"
   | "since"
   | "records"
@@ -25,7 +34,12 @@ export type OpfsDbOp =
   | "bodiesHeld"
   | "deleteBody"
   | "putSet"
-  | "deleteSet";
+  | "deleteSet"
+  | "listSets"
+  | "getUnitSnapshot"
+  | "putUnitSnapshot"
+  | "deleteUnitSnapshot"
+  | "recoverViews";
 
 /** What the worker is asked to open: the database, and how long it keeps IndexedDB after the move (idb-migrate.ts). */
 export interface OpfsInit {
@@ -40,9 +54,9 @@ export type OpfsWorkerRequest =
 
 export type OpfsWorkerResponse =
   | { readonly kind: "progress"; readonly copied: number }
-  | { readonly kind: "ready"; readonly copied: number; readonly swept: number }
+  | { readonly kind: "ready"; readonly copied: number; readonly swept: number; readonly workerBus?: boolean }
   | { readonly kind: "init-error"; readonly reason: "unsupported" | "failed"; readonly message: string }
-  | { readonly kind: "reply"; readonly id: number; readonly ok: true; readonly value: unknown }
+  | { readonly kind: "reply"; readonly id: number; readonly ok: true; readonly value: unknown; readonly receipt?: MutationReceipt }
   | { readonly kind: "reply"; readonly id: number; readonly ok: false; readonly message: string }
   | { readonly kind: "closed" };
 
@@ -60,6 +74,7 @@ export type OpfsBusMessage =
       readonly reqId: number;
       readonly ok: true;
       readonly value: unknown;
+      readonly receipt?: MutationReceipt;
     }
   | {
       readonly kind: "follower-res";
@@ -106,6 +121,8 @@ export function executeCoreRpc(core: SqliteCore, op: OpfsDbOp, args: readonly un
         args[2] as string,
         typeof args[3] === "number" ? args[3] : undefined,
       );
+    case "deltaSince":
+      return core.deltaSince(args[0] as number);
     case "slices":
       return core.slices(args[0] as readonly Slice[]);
     case "since":
@@ -143,15 +160,28 @@ export function executeCoreRpc(core: SqliteCore, op: OpfsDbOp, args: readonly un
     case "deleteSet":
       core.deleteSet(args[0] as string);
       return undefined;
+    case "listSets":
+      return core.listSets();
+    case "getUnitSnapshot":
+      return core.getUnitSnapshot(args[0] as string);
+    case "putUnitSnapshot":
+      return core.putUnitSnapshot(args[0] as UnitSnapshotRow);
+    case "deleteUnitSnapshot":
+      core.deleteUnitSnapshot(args[0] as string);
+      return undefined;
+    case "recoverViews":
+      core.recoverViews();
+      return undefined;
   }
 }
 
 /**
  * Collects newly allocated `ArrayBuffer`s on Worker replies (`Uint8Array` values,
- * `StoredRecord[]` headers, `Map<string, Uint8Array>` bodies, `NegentropyItem[]` digests)
- * so Worker -> Main replies transfer zero-copy without touching caller inputs.
+ * `StoredRecord[]` headers, `Map<string, Uint8Array>` bodies, `NegentropyItem[]` digests,
+ * `DeltaSinceResult`, and `MutationReceipt`) so Worker -> Main replies transfer zero-copy
+ * without touching caller inputs.
  */
-export function collectReplyTransfers(value: unknown): ArrayBuffer[] {
+export function collectReplyTransfers(value: unknown, receipt?: MutationReceipt): ArrayBuffer[] {
   const seen = new Set<ArrayBuffer>();
   const addBytes = (candidate: unknown): void => {
     if (
@@ -163,10 +193,9 @@ export function collectReplyTransfers(value: unknown): ArrayBuffer[] {
       seen.add(candidate.buffer);
     }
   };
-
-  addBytes(value);
-  if (Array.isArray(value)) {
-    for (const item of value) {
+  const addRecords = (items: unknown): void => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
       addBytes(item);
       if (item !== null && typeof item === "object") {
         const rec = item as Record<string, unknown>;
@@ -174,14 +203,36 @@ export function collectReplyTransfers(value: unknown): ArrayBuffer[] {
         addBytes(rec.id);
       }
     }
-  } else if (value instanceof Map) {
-    for (const v of value.values()) addBytes(v);
-  } else if (value !== null && typeof value === "object" && "released" in value && Array.isArray(value.released)) {
-    for (const item of value.released) {
-      if (item !== null && typeof item === "object") {
-        addBytes((item as Record<string, unknown>).header);
+  };
+  const addPairs = (pairs: unknown): void => {
+    if (!Array.isArray(pairs)) return;
+    for (const pair of pairs) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      addBytes(pair[1]);
+      if (pair[1] !== null && typeof pair[1] === "object") {
+        addBytes((pair[1] as Record<string, unknown>).header);
       }
     }
+  };
+
+  addBytes(value);
+  if (Array.isArray(value)) {
+    addRecords(value);
+  } else if (value instanceof Map) {
+    for (const v of value.values()) addBytes(v);
+  } else if (value !== null && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    addRecords(obj.released);
+    addRecords(obj.removed);
+    addRecords(obj.records);
+    addRecords(obj.waiting);
+    addPairs(obj.bodies);
+    addPairs(obj.removed);
+    addBytes(obj.payload);
+  }
+  if (receipt) {
+    addRecords(receipt.extraRecords);
+    addPairs(receipt.removed);
   }
   return [...seen];
 }

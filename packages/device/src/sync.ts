@@ -23,6 +23,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { LinkError, wordOfStatus } from "./link.ts";
+import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
 import {
   covers,
@@ -44,6 +45,21 @@ import {
 import { VERSION } from "./version.ts";
 
 export { covers, mayHoldRecord, type RefusedRecord, type SyncConfig, type SyncSet, type SyncStatus, setOf, setsOverlap };
+
+/** Kernel-only read-only diagnostic snapshot of a per-city SyncService instance. */
+export interface SyncInspectSnapshot {
+  readonly city: string;
+  readonly origin: string;
+  readonly leader: boolean;
+  readonly openStreams: number;
+  readonly runCount: number;
+  readonly pendingWaiting: number;
+}
+
+type SyncBusMessage =
+  | { readonly kind: "want"; readonly query: RecordQuery }
+  | { readonly kind: "now"; readonly query?: RecordQuery }
+  | { readonly kind: "kick" };
 
 declare module "cordis" {
   interface Context {
@@ -107,6 +123,14 @@ export class SyncService extends Service {
     sorted: new Map<string, NegentropyView>(),
     sortedItems: 0,
     touched: new Map<string, number>(),
+    syncLeader: true,
+    syncSuspended: false,
+    syncLockKey: undefined as string | undefined,
+    syncBus: undefined as OpfsChannelLike | undefined,
+    syncStandby: undefined as AbortController | undefined,
+    releaseSyncLock: undefined as (() => void) | undefined,
+    syncElectDone: undefined as Promise<void> | undefined,
+    syncCoordStop: undefined as (() => void) | undefined,
   };
 
   constructor(ctx: Context, config: SyncConfig) {
@@ -157,44 +181,38 @@ export class SyncService extends Service {
       };
       target.addEventListener?.("visibilitychange", seen);
       let bootKick: ReturnType<typeof setTimeout> | undefined;
-      void ctx.store.ready().then(() => {
-        if (this.s.stopped) return;
-        for (const set of ctx.store.sets()) {
-          const { id, syncedAt, from, by, to, type, since, until } = set;
-          if (by === undefined && type === undefined) continue;
-          if (!this.carries(to, false)) continue;
-          this.s.runs.set(id, {
-            id,
-            set: {
-              ...(by === undefined ? {} : { by }),
-              ...(to === undefined ? {} : { to }),
-              ...(type === undefined ? {} : { type }),
-              ...(since === undefined ? {} : { since }),
-              ...(until === undefined ? {} : { until }),
-            },
-            syncedAt: from === undefined ? syncedAt : undefined,
-            running: undefined,
-            again: false,
-            begunAt: undefined,
-            agreedFrom: undefined,
-            declined: false,
-            cut: false,
-            from,
-            paged: [],
-          });
-        }
-        const delay = config.bootKickMs ?? 0;
-        if (delay > 0) {
-          bootKick = setTimeout(() => {
-            bootKick = undefined;
-            this.kick();
-          }, delay);
-        } else {
-          this.kick();
-        }
+      let finishElect: (() => void) | undefined;
+      this.s.syncElectDone = new Promise<void>((resolve) => {
+        finishElect = resolve;
       });
+      void ctx.store
+        .ready()
+        .then(async () => {
+          if (this.s.stopped) {
+            finishElect?.();
+            return;
+          }
+          this.loadSetsFromStore();
+          await this.startSyncCoordination(ctx.store.coordEnv());
+          finishElect?.();
+          if (this.s.stopped) return;
+          const delay = config.bootKickMs ?? 0;
+          if (delay > 0) {
+            bootKick = setTimeout(() => {
+              bootKick = undefined;
+              this.kick();
+            }, delay);
+          } else {
+            this.kick();
+          }
+        })
+        .catch(() => {
+          finishElect?.();
+        });
       return () => {
         this.s.stopped = true;
+        finishElect?.();
+        this.stopSyncCoordination();
         clearInterval(timer);
         clearTimeout(resumed);
         clearTimeout(bootKick);
@@ -224,6 +242,234 @@ export class SyncService extends Service {
     return to === undefined ? !write : to === this.config.city;
   }
 
+  /** Kernel only: read-only diagnostic snapshot of this per-city sync instance. */
+  inspect(): SyncInspectSnapshot {
+    let openStreams = 0;
+    for (const stream of this.s.streams.values()) {
+      if (stream.open) openStreams += 1;
+    }
+    return {
+      city: this.city(),
+      origin: this.home.link.origin,
+      leader: this.s.syncLeader,
+      openStreams,
+      runCount: this.s.runs.size,
+      pendingWaiting: this.s.waiting.size,
+    };
+  }
+
+  private leads(): boolean {
+    return this.s.syncLeader && !this.s.syncSuspended;
+  }
+
+  private syncCityScope(): string {
+    return this.city() || this.home.link.origin || "default";
+  }
+
+  private loadSetsFromStore(): void {
+    for (const set of this.home.store.sets()) {
+      const { id, syncedAt, from, by, to, type, since, until } = set;
+      if (by === undefined && type === undefined) continue;
+      if (!this.carries(to, false)) continue;
+      const existing = this.s.runs.get(id);
+      if (existing) {
+        if (existing.syncedAt === undefined && from === undefined && syncedAt > 0) {
+          existing.syncedAt = syncedAt;
+          existing.from = undefined;
+        }
+        continue;
+      }
+      this.s.runs.set(id, {
+        id,
+        set: {
+          ...(by === undefined ? {} : { by }),
+          ...(to === undefined ? {} : { to }),
+          ...(type === undefined ? {} : { type }),
+          ...(since === undefined ? {} : { since }),
+          ...(until === undefined ? {} : { until }),
+        },
+        syncedAt: from === undefined ? syncedAt : undefined,
+        running: undefined,
+        again: false,
+        begunAt: undefined,
+        agreedFrom: undefined,
+        declined: false,
+        cut: false,
+        from,
+        paged: [],
+      });
+    }
+  }
+
+  private async startSyncCoordination(env: MultiTabCoordEnv | undefined): Promise<void> {
+    if (!env?.locks || this.s.stopped) {
+      this.s.syncLeader = true;
+      return;
+    }
+    const scope = `${env.dbName}:${this.syncCityScope()}`;
+    const lockKey = `pol-sync-leader:${scope}`;
+    this.s.syncLockKey = lockKey;
+    const bus = env.createChannel(`pol-sync-bus:${scope}`);
+    this.s.syncBus = bus;
+    const onBus = (event: MessageEvent): void => {
+      if (this.s.stopped || !this.leads()) return;
+      const msg = event.data as Partial<SyncBusMessage> | null;
+      if (!msg || typeof msg.kind !== "string") return;
+      if (msg.kind === "want" && msg.query && typeof msg.query === "object") {
+        void this.want(msg.query);
+      } else if (msg.kind === "now") {
+        void this.now(msg.query);
+      } else if (msg.kind === "kick") {
+        this.kick();
+      }
+    };
+    bus?.addEventListener("message", onBus);
+
+    const onPageHide = (event: { readonly persisted?: boolean }): void => {
+      if (event.persisted === true) this.suspendSyncLeadership();
+      else this.stopSyncCoordination();
+    };
+    const onPageShow = (event: { readonly persisted?: boolean }): void => {
+      if (event.persisted === true && this.s.syncSuspended && !this.s.stopped) {
+        this.s.syncSuspended = false;
+        void this.electSyncLock(env, lockKey);
+      }
+    };
+    const onFreeze = (): void => {
+      this.suspendSyncLeadership();
+    };
+    const onResume = (): void => {
+      if (this.s.syncSuspended && !this.s.stopped) {
+        this.s.syncSuspended = false;
+        void this.electSyncLock(env, lockKey);
+      }
+    };
+    env.page?.addEventListener("pagehide", onPageHide);
+    env.page?.addEventListener("pageshow", onPageShow);
+    env.page?.addEventListener("freeze", onFreeze);
+    env.page?.addEventListener("resume", onResume);
+    this.s.syncCoordStop = () => {
+      bus?.removeEventListener("message", onBus);
+      bus?.close();
+      env.page?.removeEventListener("pagehide", onPageHide);
+      env.page?.removeEventListener("pageshow", onPageShow);
+      env.page?.removeEventListener("freeze", onFreeze);
+      env.page?.removeEventListener("resume", onResume);
+    };
+
+    await this.electSyncLock(env, lockKey);
+  }
+
+  private async electSyncLock(env: MultiTabCoordEnv, lockKey: string): Promise<void> {
+    if (!env.locks || this.s.stopped || this.s.syncSuspended) return;
+    this.s.syncStandby?.abort();
+    this.s.syncStandby = undefined;
+    const acquired = await new Promise<boolean>((resolve) => {
+      void env.locks
+        ?.request(lockKey, { ifAvailable: true }, (lock) => {
+          if (!lock || this.s.stopped || this.s.syncSuspended) {
+            resolve(false);
+            return undefined;
+          }
+          return new Promise<void>((release) => {
+            this.s.releaseSyncLock = release;
+            this.s.syncLeader = true;
+            resolve(true);
+          });
+        })
+        .catch(() => resolve(false));
+    });
+    if (this.s.stopped || this.s.syncSuspended) return;
+    if (acquired) {
+      this.adoptLeader();
+      return;
+    }
+    this.s.syncLeader = false;
+    this.yieldLeadership();
+    this.queueSyncStandby(env, lockKey);
+  }
+
+  private queueSyncStandby(env: MultiTabCoordEnv, lockKey: string): void {
+    if (!env.locks || this.s.stopped || this.s.syncSuspended) return;
+    const standby = new AbortController();
+    this.s.syncStandby = standby;
+    void env.locks
+      .request(lockKey, { signal: standby.signal }, (lock) => {
+        if (!lock || this.s.stopped || this.s.syncSuspended || standby.signal.aborted) return undefined;
+        return new Promise<void>((release) => {
+          this.s.releaseSyncLock = release;
+          this.s.syncStandby = undefined;
+          this.s.syncLeader = true;
+          this.adoptLeader();
+        });
+      })
+      .catch(() => undefined);
+  }
+
+  private suspendSyncLeadership(): void {
+    if (this.s.syncSuspended) return;
+    this.s.syncSuspended = true;
+    this.s.syncLeader = false;
+    this.s.syncStandby?.abort();
+    this.s.syncStandby = undefined;
+    this.yieldLeadership();
+    const release = this.s.releaseSyncLock;
+    this.s.releaseSyncLock = undefined;
+    release?.();
+  }
+
+  private stopSyncCoordination(): void {
+    this.s.syncSuspended = true;
+    this.s.syncLeader = false;
+    this.s.syncStandby?.abort();
+    this.s.syncStandby = undefined;
+    const release = this.s.releaseSyncLock;
+    this.s.releaseSyncLock = undefined;
+    release?.();
+    const stop = this.s.syncCoordStop;
+    this.s.syncCoordStop = undefined;
+    this.s.syncBus = undefined;
+    stop?.();
+  }
+
+  private postSyncBus(msg: SyncBusMessage): void {
+    if (this.s.stopped) return;
+    try {
+      this.s.syncBus?.postMessage(msg);
+    } catch {}
+  }
+
+  private yieldLeadership(): void {
+    for (const wait of this.s.due) clearTimeout(wait);
+    this.s.due.clear();
+    for (const [id, stream] of this.s.streams) {
+      stream.quiet = false;
+      stream.ctrl.abort();
+      this.s.streams.delete(id);
+    }
+    this.home.emit("sync/status");
+  }
+
+  private adoptLeader(): void {
+    this.loadSetsFromStore();
+    this.home.emit("sync/status");
+    const scheduleKick = (): void => {
+      const timer = setTimeout(() => {
+        this.s.due.delete(timer);
+        if (this.s.stopped || !this.leads()) return;
+        this.loadSetsFromStore();
+        this.kick();
+      }, 50);
+      this.s.due.add(timer);
+    };
+    const refresh = this.home.store.refreshSets;
+    if (typeof refresh === "function") {
+      void refresh.call(this.home.store).then(scheduleKick).catch(scheduleKick);
+      return;
+    }
+    scheduleKick();
+  }
+
   /**
    * Makes sure the set a query reads from is known here. A set that was read
    * before is answered at once. A new one is read from the host now, until its
@@ -236,6 +482,13 @@ export class SyncService extends Service {
   async want(q: RecordQuery): Promise<void> {
     const set = setOf(q);
     if (!set || this.s.stopped) return;
+    if (this.s.syncElectDone) await this.s.syncElectDone;
+    if (this.s.stopped) return;
+    if (!this.leads()) {
+      if (!this.s.runs.has(idOf(set))) this.add(set);
+      this.postSyncBus({ kind: "want", query: q });
+      return;
+    }
     const known = [...this.s.runs.values()].find((run) => run.syncedAt !== undefined && covers(run.set, set));
     if (known) {
       if (this.stale(known)) void this.run(known);
@@ -279,6 +532,12 @@ export class SyncService extends Service {
   async send(id: string, must: boolean): Promise<string> {
     if (this.s.stopped) return must ? "offline" : "pending";
     this.home.emit("sync/status");
+    if (this.s.syncElectDone) await this.s.syncElectDone;
+    if (this.s.stopped) return must ? "offline" : "pending";
+    if (!this.leads() && !must) {
+      this.postSyncBus({ kind: "kick" });
+      return "pending";
+    }
     if (this.home.link.state === "down") return must ? "offline" : "pending";
     const held = this.held();
     if (held !== undefined) return must ? held : "pending";
@@ -324,6 +583,12 @@ export class SyncService extends Service {
 
   /** Compares now: the sets that overlap `q`, or every set. Resolves when they have been compared, or could not be. */
   async now(q?: RecordQuery): Promise<void> {
+    if (this.s.syncElectDone) await this.s.syncElectDone;
+    if (this.s.stopped) return;
+    if (!this.leads()) {
+      this.postSyncBus({ kind: "now", ...(q === undefined ? {} : { query: q }) });
+      return;
+    }
     const set = q && setOf(q);
     const runs = [...this.s.runs.values()].filter((run) => !set || setsOverlap(run.set, set));
     this.drain();
@@ -334,6 +599,10 @@ export class SyncService extends Service {
   async retry(cid: string): Promise<void> {
     await this.home.store.queue(cid);
     this.home.emit("sync/status");
+    if (!this.leads()) {
+      this.postSyncBus({ kind: "kick" });
+      return;
+    }
     this.drain();
   }
 
@@ -364,6 +633,10 @@ export class SyncService extends Service {
 
   private kick(): void {
     if (this.s.stopped || this.home.link.state !== "up") return;
+    if (!this.leads()) {
+      if (this.s.streams.size > 0) this.yieldLeadership();
+      return;
+    }
     this.drain();
     for (const stream of this.s.streams.values()) {
       if (stream.open && Date.now() - stream.heardAt >= this.config.liveQuietMs) {
@@ -757,7 +1030,7 @@ export class SyncService extends Service {
   }
 
   private watch(): void {
-    if (!this.config.live || Date.now() < this.s.liveAfter) return;
+    if (!this.config.live || !this.leads() || Date.now() < this.s.liveAfter) return;
     for (const run of this.s.runs.values()) {
       const filter = this.streamOf(run.set);
       const id = idOf(filter);

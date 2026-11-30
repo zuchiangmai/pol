@@ -102,10 +102,10 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 |---|---|---|
 | `@pol/device/keys` | `ctx.keys` | Ed25519 identity, signing, `me/box` self-sealing (only signer on device) |
 | `@pol/device/link` | `ctx.link` | Single HTTP gate to the city host: timeouts, retry, `up`/`retrying`/`down` |
-| `@pol/device/store` | `ctx.store` | Local store (`current` range index + shadow headers), sig checks (shared DID resolver), `store/batch`, timed release of future-dated held-back records, `sealed(slot)` |
-| `@pol/device/sync` | `ctx.sync` | Initial paging, `zu-diff` sync, `zu-live` fetch, write queue delivery |
+| `@pol/device/store` | `ctx.store` | OPFS SQLite Worker RPC, `current` range index, `local_seq` delta fanout, `freeze` handover, disposable `views.db`, sigs, `store/batch`, `sealed` |
+| `@pol/device/sync` | `ctx.sync` | Per-`(account, city)` Web Locks leader, follower forwarding, paging, `zu-diff`, `zu-live`, write queue |
 | `@pol/device/files` | `ctx.files` | Local-first blob cache, upload queue, CID lookup |
-| `@pol/device/projections` | `ctx.projections` | Unit fold registry driven by `store/batch`; initial local fold runs before `store.want` |
+| `@pol/device/projections` | `ctx.projections` | `store/batch` unit fold registry; `<= 2 MiB` snapshots in `views.db`, `deltaSince` catch-up, idle TTL eviction |
 | `@pol/device/city` | `ctx.city` | City governance fold and `closed` card (`now`, `refresh`, `settled`, `source`); folds locally on boot before host sync |
 | `@pol/device/clock`, `random` | `ctx.clock`, `ctx.random` | Time (`now`, `zone`, `day`, `pause`), single-alarm kernel `EventQueue` (`scheduleAt`, `advanceBy`), and random bytes for compartments |
 | `@pol/device/data` | `ctx.data` | Encrypted device-only key/value store (isolated per group, e.g. `health`) |
@@ -113,7 +113,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/apps` (`apps`, `roster`) | `ctx.apps` | Installed app roster, permission cover check, cross-device `me/box` sync |
 | `@pol/views` | `ctx.views` | Model door (`model.<app>`) and data-tree slot door |
 | `@pol/places` | `ctx.places` | Multi-city DID list, background isolated city sync groups, route prefixes |
-| `@pol/pod` | `ctx.pod` | Personal Pod table driver (`defineTable`), first-city anchor, `.car`/disk portability |
+| `@pol/pod` | `ctx.pod` | Personal Pod `SortedBTree` table driver (`defineTable`), first-city anchor, `.car`/disk portability |
 | `@pol/names` | `ctx.names` | Display names and avatars from cards, V0.2 archive, and garden names |
 | `@pol/near/device` | `ctx.near` | Nearby device list and encrypted iroh transfer |
 

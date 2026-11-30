@@ -218,15 +218,163 @@ function upperBound<E>(arr: readonly E[], cmp: (item: E) => number): number {
   return lo;
 }
 
-function insertSorted<E>(arr: E[], item: E, compare: (a: E, b: E) => number): void {
-  const idx = lowerBound(arr, (x) => compare(x, item));
-  arr.splice(idx, 0, item);
+const BTREE_LEAF_MAX = 256;
+const BTREE_LEAF_SPLIT = 128;
+const BTREE_LEAF_MIN = 64;
+
+interface BTreePos {
+  readonly leaf: number;
+  readonly slot: number;
 }
 
-function removeSorted<E>(arr: E[], item: E, compare: (a: E, b: E) => number): void {
-  const idx = lowerBound(arr, (x) => compare(x, item));
-  if (idx < arr.length && compare(arr[idx] as E, item) === 0) {
-    arr.splice(idx, 1);
+function comparePos(a: BTreePos, b: BTreePos): number {
+  return a.leaf !== b.leaf ? a.leaf - b.leaf : a.slot - b.slot;
+}
+
+class SortedBTree<E> {
+  private readonly compare: (a: E, b: E) => number;
+  private leaves: E[][] = [];
+  private count = 0;
+
+  constructor(compare: (a: E, b: E) => number) {
+    this.compare = compare;
+  }
+
+  get length(): number {
+    return this.count;
+  }
+
+  clear(): void {
+    this.leaves = [];
+    this.count = 0;
+  }
+
+  loadSorted(sorted: readonly E[]): void {
+    this.leaves = [];
+    this.count = sorted.length;
+    for (let i = 0; i < sorted.length; i += BTREE_LEAF_MAX) {
+      this.leaves.push(sorted.slice(i, i + BTREE_LEAF_MAX));
+    }
+  }
+
+  startPos(): BTreePos {
+    return { leaf: 0, slot: 0 };
+  }
+
+  endPos(): BTreePos {
+    return { leaf: this.leaves.length, slot: 0 };
+  }
+
+  lowerBoundPos(cmp: (item: E) => number): BTreePos {
+    const leaves = this.leaves;
+    if (leaves.length === 0) return { leaf: 0, slot: 0 };
+    let lo = 0;
+    let hi = leaves.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const leaf = leaves[mid] as E[];
+      if (cmp(leaf[leaf.length - 1] as E) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === leaves.length) return { leaf: leaves.length, slot: 0 };
+    return { leaf: lo, slot: lowerBound(leaves[lo] as E[], cmp) };
+  }
+
+  upperBoundPos(cmp: (item: E) => number): BTreePos {
+    const leaves = this.leaves;
+    if (leaves.length === 0) return { leaf: 0, slot: 0 };
+    let lo = 0;
+    let hi = leaves.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const leaf = leaves[mid] as E[];
+      if (cmp(leaf[leaf.length - 1] as E) <= 0) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === leaves.length) return { leaf: leaves.length, slot: 0 };
+    return { leaf: lo, slot: upperBound(leaves[lo] as E[], cmp) };
+  }
+
+  insert(item: E): void {
+    if (this.leaves.length === 0) {
+      this.leaves.push([item]);
+      this.count = 1;
+      return;
+    }
+    let lo = 0;
+    let hi = this.leaves.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const leaf = this.leaves[mid] as E[];
+      if (this.compare(leaf[leaf.length - 1] as E, item) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    const leaf = this.leaves[lo] as E[];
+    const slot = lowerBound(leaf, (x) => this.compare(x, item));
+    leaf.splice(slot, 0, item);
+    this.count += 1;
+    if (leaf.length > BTREE_LEAF_MAX) {
+      const right = leaf.splice(BTREE_LEAF_SPLIT);
+      this.leaves.splice(lo + 1, 0, right);
+    }
+  }
+
+  remove(item: E): void {
+    const pos = this.lowerBoundPos((x) => this.compare(x, item));
+    if (pos.leaf >= this.leaves.length) return;
+    const leaf = this.leaves[pos.leaf] as E[];
+    if (pos.slot >= leaf.length || this.compare(leaf[pos.slot] as E, item) !== 0) return;
+    leaf.splice(pos.slot, 1);
+    this.count -= 1;
+    if (leaf.length === 0) {
+      this.leaves.splice(pos.leaf, 1);
+      return;
+    }
+    if (leaf.length < BTREE_LEAF_MIN) {
+      if (pos.leaf + 1 < this.leaves.length) {
+        const next = this.leaves[pos.leaf + 1] as E[];
+        if (leaf.length + next.length <= BTREE_LEAF_MAX) {
+          leaf.push(...next);
+          this.leaves.splice(pos.leaf + 1, 1);
+        }
+      } else if (pos.leaf > 0) {
+        const prev = this.leaves[pos.leaf - 1] as E[];
+        if (prev.length + leaf.length <= BTREE_LEAF_MAX) {
+          prev.push(...leaf);
+          this.leaves.splice(pos.leaf, 1);
+        }
+      }
+    }
+  }
+
+  forEachAsc(from: BTreePos, to: BTreePos, visit: (item: E) => boolean): void {
+    if (comparePos(from, to) >= 0) return;
+    let leafIdx = from.leaf;
+    let slot = from.slot;
+    while (leafIdx < this.leaves.length && leafIdx <= to.leaf) {
+      const leaf = this.leaves[leafIdx] as E[];
+      const end = leafIdx === to.leaf ? to.slot : leaf.length;
+      for (let j = slot; j < end; j++) {
+        if (!visit(leaf[j] as E)) return;
+      }
+      leafIdx += 1;
+      slot = 0;
+    }
+  }
+
+  forEachDesc(from: BTreePos, to: BTreePos, visit: (item: E) => boolean): void {
+    if (comparePos(from, to) >= 0) return;
+    let leafIdx = to.slot > 0 ? to.leaf : to.leaf - 1;
+    let slot = to.slot > 0 ? to.slot - 1 : (this.leaves[leafIdx] as E[]).length - 1;
+    while (leafIdx >= from.leaf) {
+      const leaf = this.leaves[leafIdx] as E[];
+      const minSlot = leafIdx === from.leaf ? from.slot : 0;
+      for (let j = slot; j >= minSlot; j--) {
+        if (!visit(leaf[j] as E)) return;
+      }
+      leafIdx -= 1;
+      if (leafIdx >= from.leaf) slot = (this.leaves[leafIdx] as E[]).length - 1;
+    }
   }
 }
 
@@ -250,9 +398,9 @@ function sameRow(a: PodRow, b: PodRow): boolean {
  */
 export class PodRangeTable {
   private readonly rows = new Map<string, PodRow>();
-  private readonly primary: PrimaryEntry[] = [];
+  private readonly primary = new SortedBTree<PrimaryEntry>(comparePrimaryAsc);
   private readonly defs = new Map<string, PodIndexDef>();
-  private readonly secondary = new Map<string, SecondaryEntry[]>();
+  private readonly secondary = new Map<string, SortedBTree<SecondaryEntry>>();
 
   constructor(indexes: Readonly<Record<string, PodIndexDef>> = {}) {
     this.ensureIndexes(indexes);
@@ -278,7 +426,9 @@ export class PodRangeTable {
         if (val !== undefined) list.push({ val, at: row.at, cid: row.cid ?? "", id });
       }
       list.sort(compareSecondaryAsc);
-      this.secondary.set(name, list);
+      const tree = new SortedBTree<SecondaryEntry>(compareSecondaryAsc);
+      tree.loadSorted(list);
+      this.secondary.set(name, tree);
     }
   }
 
@@ -313,12 +463,11 @@ export class PodRangeTable {
     if (prev && sameRow(prev, row)) return false;
     if (prev) this.unindex(id, prev);
     this.rows.set(id, row);
-    insertSorted(this.primary, { at: row.at, cid: row.cid ?? "", id }, comparePrimaryAsc);
+    this.primary.insert({ at: row.at, cid: row.cid ?? "", id });
     for (const [name, def] of this.defs) {
       const val = extractIndexKey(row.body, def);
       if (val !== undefined) {
-        const list = this.secondary.get(name);
-        if (list) insertSorted(list, { val, at: row.at, cid: row.cid ?? "", id }, compareSecondaryAsc);
+        this.secondary.get(name)?.insert({ val, at: row.at, cid: row.cid ?? "", id });
       }
     }
     return true;
@@ -337,18 +486,17 @@ export class PodRangeTable {
   clear(): boolean {
     if (this.rows.size === 0) return false;
     this.rows.clear();
-    this.primary.length = 0;
-    for (const list of this.secondary.values()) list.length = 0;
+    this.primary.clear();
+    for (const tree of this.secondary.values()) tree.clear();
     return true;
   }
 
   private unindex(id: string, row: PodRow): void {
-    removeSorted(this.primary, { at: row.at, cid: row.cid ?? "", id }, comparePrimaryAsc);
+    this.primary.remove({ at: row.at, cid: row.cid ?? "", id });
     for (const [name, def] of this.defs) {
       const val = extractIndexKey(row.body, def);
       if (val !== undefined) {
-        const list = this.secondary.get(name);
-        if (list) removeSorted(list, { val, at: row.at, cid: row.cid ?? "", id }, compareSecondaryAsc);
+        this.secondary.get(name)?.remove({ val, at: row.at, cid: row.cid ?? "", id });
       }
     }
   }
@@ -381,41 +529,43 @@ export class PodRangeTable {
     const order = q.order ?? "desc";
     const since = q.since;
     const until = q.until;
-    const startIdx = since !== undefined ? lowerBound(this.primary, (e) => (e.at < since ? -1 : 0)) : 0;
-    const endIdx = until !== undefined ? lowerBound(this.primary, (e) => (e.at < until ? -1 : 1)) : this.primary.length;
-    if (startIdx >= endIdx) return [];
+    const startPos = since !== undefined ? this.primary.lowerBoundPos((e) => (e.at < since ? -1 : 0)) : this.primary.startPos();
+    const endPos = until !== undefined ? this.primary.lowerBoundPos((e) => (e.at < until ? -1 : 1)) : this.primary.endPos();
+    if (comparePos(startPos, endPos) >= 0) return [];
 
     const cursor = parseCursor(q.after);
     const out: PodRow[] = [];
+    const visit = (entry: PrimaryEntry): boolean => {
+      const row = this.rows.get(entry.id);
+      if (row && this.matchesRowFilter(row, q)) {
+        out.push(row);
+        return out.length < limit;
+      }
+      return true;
+    };
     if (order === "asc") {
-      let i = startIdx;
+      let from = startPos;
       if (cursor) {
-        const afterPos = upperBound(this.primary, (e) => comparePrimaryAsc(e, cursor));
-        if (afterPos > i) i = afterPos;
+        const afterPos = this.primary.upperBoundPos((e) => comparePrimaryAsc(e, cursor));
+        if (comparePos(afterPos, from) > 0) from = afterPos;
       }
-      for (; i < endIdx && out.length < limit; i++) {
-        const row = this.rows.get((this.primary[i] as PrimaryEntry).id);
-        if (row && this.matchesRowFilter(row, q)) out.push(row);
-      }
+      this.primary.forEachAsc(from, endPos, visit);
     } else {
-      let i = endIdx - 1;
+      let to = endPos;
       if (cursor) {
-        const beforePos = lowerBound(this.primary, (e) => comparePrimaryAsc(e, cursor)) - 1;
-        if (beforePos < i) i = beforePos;
+        const beforePos = this.primary.lowerBoundPos((e) => comparePrimaryAsc(e, cursor));
+        if (comparePos(beforePos, to) < 0) to = beforePos;
       }
-      for (; i >= startIdx && out.length < limit; i--) {
-        const row = this.rows.get((this.primary[i] as PrimaryEntry).id);
-        if (row && this.matchesRowFilter(row, q)) out.push(row);
-      }
+      this.primary.forEachDesc(startPos, to, visit);
     }
     return out;
   }
 
   private scanSecondary(range: PodIndexRange, q: PodTableQuery): PodRow[] {
     const def = this.defs.get(range.index);
-    const list = this.secondary.get(range.index);
+    const tree = this.secondary.get(range.index);
     const limit = q.limit !== undefined ? Math.max(0, q.limit) : Number.POSITIVE_INFINITY;
-    if (!def || !list || list.length === 0 || limit === 0) return [];
+    if (!def || !tree || tree.length === 0 || limit === 0) return [];
 
     let loVal: number | string | undefined = range.eq !== undefined ? range.eq : (range.gte ?? range.gt);
     let loInclusive = range.eq !== undefined || range.gte !== undefined || range.gt === undefined;
@@ -435,19 +585,19 @@ export class PodRangeTable {
       }
     }
 
-    const startIdx =
+    const startPos =
       loVal === undefined
-        ? 0
+        ? tree.startPos()
         : loInclusive
-          ? lowerBound(list, (e) => compareScalar(e.val, loVal))
-          : upperBound(list, (e) => compareScalar(e.val, loVal));
-    const endIdx =
+          ? tree.lowerBoundPos((e) => compareScalar(e.val, loVal))
+          : tree.upperBoundPos((e) => compareScalar(e.val, loVal));
+    const endPos =
       hiVal === undefined
-        ? list.length
+        ? tree.endPos()
         : hiInclusive
-          ? upperBound(list, (e) => compareScalar(e.val, hiVal))
-          : lowerBound(list, (e) => compareScalar(e.val, hiVal));
-    if (startIdx >= endIdx) return [];
+          ? tree.upperBoundPos((e) => compareScalar(e.val, hiVal))
+          : tree.lowerBoundPos((e) => compareScalar(e.val, hiVal));
+    if (comparePos(startPos, endPos) >= 0) return [];
 
     const order = q.order ?? "asc";
     const cursor = parseCursor(q.after);
@@ -455,30 +605,29 @@ export class PodRangeTable {
       cursor && cursor.v !== undefined ? { val: cursor.v, at: cursor.at, cid: cursor.cid, id: cursor.id } : undefined;
 
     const out: PodRow[] = [];
+    const visit = (entry: SecondaryEntry): boolean => {
+      if (range.prefix !== undefined && typeof entry.val === "string" && !entry.val.startsWith(range.prefix)) return true;
+      const row = this.rows.get(entry.id);
+      if (row && this.matchesRowFilter(row, q)) {
+        out.push(row);
+        return out.length < limit;
+      }
+      return true;
+    };
     if (order === "asc") {
-      let i = startIdx;
+      let from = startPos;
       if (cursorEntry) {
-        const afterPos = upperBound(list, (e) => compareSecondaryAsc(e, cursorEntry));
-        if (afterPos > i) i = afterPos;
+        const afterPos = tree.upperBoundPos((e) => compareSecondaryAsc(e, cursorEntry));
+        if (comparePos(afterPos, from) > 0) from = afterPos;
       }
-      for (; i < endIdx && out.length < limit; i++) {
-        const entry = list[i] as SecondaryEntry;
-        if (range.prefix !== undefined && typeof entry.val === "string" && !entry.val.startsWith(range.prefix)) continue;
-        const row = this.rows.get(entry.id);
-        if (row && this.matchesRowFilter(row, q)) out.push(row);
-      }
+      tree.forEachAsc(from, endPos, visit);
     } else {
-      let i = endIdx - 1;
+      let to = endPos;
       if (cursorEntry) {
-        const beforePos = lowerBound(list, (e) => compareSecondaryAsc(e, cursorEntry)) - 1;
-        if (beforePos < i) i = beforePos;
+        const beforePos = tree.lowerBoundPos((e) => compareSecondaryAsc(e, cursorEntry));
+        if (comparePos(beforePos, to) < 0) to = beforePos;
       }
-      for (; i >= startIdx && out.length < limit; i--) {
-        const entry = list[i] as SecondaryEntry;
-        if (range.prefix !== undefined && typeof entry.val === "string" && !entry.val.startsWith(range.prefix)) continue;
-        const row = this.rows.get(entry.id);
-        if (row && this.matchesRowFilter(row, q)) out.push(row);
-      }
+      tree.forEachDesc(startPos, to, visit);
     }
     return out;
   }

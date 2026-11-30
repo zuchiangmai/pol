@@ -4,7 +4,7 @@ import type { AppStore } from "@pol/contract/app";
 import { CARD_ASK_TYPE, CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import { checkPodWriteTarget, isCompartmentApp, type PodKernelBridge, type ScopedQueryRule, scopePodQuery } from "@pol/contract/pod";
 import { type HeldRecord, parseRecordCursor, type RecordQuery, type WriteInput } from "@pol/contract/records";
-import { batch } from "@pol/contract/source";
+import { batch, type Cell, cell, type Source } from "@pol/contract/source";
 import {
   asHeader,
   bodyCid,
@@ -33,14 +33,19 @@ import { DID_DB, type DidCacheConfig, deviceResolver, didCacheField, openDidStor
 import { removeOpfsRecordDir } from "./idb-migrate.ts";
 import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
+import { type MultiTabCoordEnv, mayKeepOpfs } from "./opfs-db.ts";
 import {
   type Backend,
   type ChooseOptions,
   type Chosen,
   chooseRecordDb,
   columnsOf,
+  DELTA_INLINE_RECORD_CAP,
+  type DeltaEnvelope,
+  type DeltaSinceResult,
   idbLockName,
   isPagedRecordDb,
+  type MutationReceipt,
   type PagedCursor,
   type PagedRecordDb,
   type RecordDb,
@@ -48,6 +53,7 @@ import {
   type StoredBatch,
   type StoredRecord,
   type StoredSet,
+  type UnitSnapshotRow,
 } from "./record-db.ts";
 import { type Slot, sealedSlot } from "./sealed.ts";
 import { covers, setOf } from "./sync-set.ts";
@@ -56,6 +62,20 @@ import { afterSignature, type PreVerdict, VerifyPool, type VerifyWorkerLike } fr
 import { VERSION } from "./version.ts";
 
 export { type HeldRecord, parseRecordCursor, type RecordQuery, recordCursor, type WriteInput } from "@pol/contract/records";
+
+/** Kernel-only read-only diagnostic snapshot of `RecordClient` (contains zero secrets or record bodies). */
+export interface RecordClientInspect {
+  readonly dbName: string;
+  readonly backend: Backend | "opening";
+  readonly paged: boolean;
+  readonly leader: boolean;
+  readonly dbEpoch: string | undefined;
+  readonly seq: number;
+  readonly waitingCount: number;
+  readonly setsCount: number;
+  readonly bodiesHeld: number;
+  readonly pathWinnersHeld: number;
+}
 
 declare module "cordis" {
   interface Context {
@@ -402,6 +422,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private chosenDb: RecordDb | undefined;
   private readonly pool: VerifyPool;
   private readonly opened: Promise<void>;
+  private readonly leadsCell: Cell<boolean>;
+  /** Reactive source reporting whether this tab currently leads multi-tab coordination (always `true` when single-tab). */
+  readonly leadsSource: Source<boolean>;
+  private rereadQueue: Promise<void> = Promise.resolve();
   private readonly m = {
     ids: new Set<string>(),
     held: new Map<string, Entry>(),
@@ -418,6 +442,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     coveredPaths: new Set<string>(),
     reading: new Map<string, Promise<void>>(),
     bodies: new Map<string, ValueMap>(),
+    pathWinners: new Map<string, Entry | null>(),
+    dbEpoch: undefined as string | undefined,
+    lastSeq: undefined as number | undefined,
     sets: new Map<string, StoredSet>(),
     watchers: new Set<Watcher>(),
     sealedNames: new Set<string>(["apps", "own", "people", "places"]),
@@ -451,6 +478,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.dbName = config.name;
     this.pool = new VerifyPool({ size: this.config.verifyWorkers, dev: config.dev, createWorker: ctx.bail("store/verifier") });
     const given = ctx.bail("store/db", config.name);
+    const initialLeads = given
+      ? isPagedRecordDb(given) && given.leadsSource
+        ? given.leadsSource.getSnapshot()
+        : true
+      : !(config.keep === "opfs" || (config.keep === "auto" && mayKeepOpfs()));
+    this.leadsCell = cell(initialLeads);
+    this.leadsSource = this.leadsCell;
     const choose: ChooseOptions = { startMs: this.config.opfsStartMs, keepIndexedDbDays: this.config.keepIndexedDbDays };
     this.chosen = given ? Promise.resolve({ db: given, backend: "given" }) : chooseRecordDb(config.keep, config.name, choose);
     this.opened = this.open();
@@ -466,20 +500,34 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     });
     ctx.effect(() => {
       let unwatch: (() => void) | undefined;
+      let stopLeads: (() => void) | undefined;
       let stopped = false;
       void this.opened.then(
         () => {
-          if (!stopped) unwatch = this.db.watch((cids, removed) => void this.reread(cids, removed));
+          if (stopped) return;
+          unwatch = this.db.watch((cids, removed, delta) => {
+            this.rereadQueue = this.rereadQueue
+              .then(() => this.reread(cids, removed, delta))
+              .catch((err: unknown) => this.home.logger("store").warn(err));
+          });
+          const paged = this.pagedDb;
+          if (paged?.leadsSource) {
+            const src = paged.leadsSource;
+            this.leadsCell.set(src.getSnapshot());
+            stopLeads = src.subscribe(() => this.leadsCell.set(src.getSnapshot()));
+          }
         },
         () => undefined,
       );
       return () => {
         stopped = true;
         this.m.disposed = true;
+        this.m.pathWinners.clear();
         this.m.cancelHeldBackAlarm?.();
         this.m.cancelHeldBackAlarm = undefined;
         this.m.armedReleaseAt = undefined;
         unwatch?.();
+        stopLeads?.();
         this.pool.close();
         didStore?.close();
         void this.chosen.then(
@@ -488,6 +536,81 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         );
       };
     }, "store");
+  }
+
+  /** Kernel only: cross-tab coordination primitives exposed by OPFS-backed record storage. */
+  coordEnv(): MultiTabCoordEnv | undefined {
+    return this.pagedDb?.coordEnv;
+  }
+
+  /** Kernel only: whether this tab currently owns the OPFS Leader Worker (or runs standalone). */
+  isLeader(): boolean {
+    return this.leadsCell.getSnapshot();
+  }
+
+  /** Kernel only: current SQLite database epoch and monotonic local write sequence number. */
+  currentWatermark(): { readonly epoch: string | undefined; readonly seq: number } {
+    return { epoch: this.m.dbEpoch, seq: this.m.lastSeq ?? 0 };
+  }
+
+  /** Kernel only: returns sequential write deltas recorded after `fromSeq`, if backed by SQLite. */
+  async deltaSince(fromSeq: number): Promise<DeltaSinceResult | undefined> {
+    await this.ready();
+    return this.pagedDb?.deltaSince?.(fromSeq);
+  }
+
+  /** Kernel only: reads a disposable projection unit snapshot from `views.db`. */
+  async getUnitSnapshot(unitId: string): Promise<UnitSnapshotRow | undefined> {
+    await this.ready();
+    return this.pagedDb?.getUnitSnapshot?.(unitId);
+  }
+
+  /** Kernel only: persists a disposable projection unit snapshot into `views.db` (returns false if oversize). */
+  async putUnitSnapshot(row: UnitSnapshotRow): Promise<boolean> {
+    await this.ready();
+    return (await this.pagedDb?.putUnitSnapshot?.(row)) ?? false;
+  }
+
+  /** Kernel only: deletes a disposable projection unit snapshot from `views.db`. */
+  async deleteUnitSnapshot(unitId: string): Promise<void> {
+    await this.ready();
+    await this.pagedDb?.deleteUnitSnapshot?.(unitId);
+  }
+
+  /** Kernel only: detaches, unlinks, and recreates disposable `views.db` without touching `records.db`. */
+  async recoverViews(): Promise<void> {
+    await this.ready();
+    await this.pagedDb?.recoverViews?.();
+  }
+
+  /** Kernel only: refreshes cached synced set watermarks from SQLite (used on cross-tab sync leader promotion). */
+  async refreshSets(): Promise<void> {
+    await this.ready();
+    const listSets = this.pagedDb?.listSets;
+    if (typeof listSets !== "function") return;
+    const latest = await listSets.call(this.pagedDb);
+    this.m.sets.clear();
+    for (const set of latest) this.m.sets.set(set.id, set);
+  }
+
+  /** Kernel only: read-only diagnostic snapshot of record storage state (zero secrets or record bodies). */
+  inspect(): RecordClientInspect {
+    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    if (typeof caller === "string" && caller.startsWith("@app/")) {
+      throw new RecordError("deny", `${caller} may not inspect record storage`);
+    }
+    return {
+      dbName: this.dbName,
+      backend: this.m.backend ?? "opening",
+      paged: this.pagedDb !== undefined,
+      leader: this.leadsCell.getSnapshot(),
+      dbEpoch: this.m.dbEpoch,
+      seq: this.m.lastSeq ?? 0,
+      waitingCount: this.m.waiting.size,
+      setsCount: this.m.sets.size,
+      bodiesHeld: this.m.bodies.size,
+      pathWinnersHeld: this.m.pathWinners.size,
+    };
   }
 
   /**
@@ -914,7 +1037,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.forget(e);
     if (!this.pagedDb) this.syncPaths([e]);
     await this.db.deleteRecord(id, this.now());
-    if (this.pagedDb) await this.refreshPagedHeldBack(this.pagedDb);
+    if (this.pagedDb) await this.finishPagedMutation(this.pagedDb);
     await this.dropBodyIfUnused(e.bodyId);
     this.changed([e.header]);
   }
@@ -934,7 +1057,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const paged = this.pagedDb;
     if (paged) {
       const { removed, droppedBodies, deletedSetIds } = await paged.purgeForeign(cityDid, keepAuthorDid, this.now());
-      await this.refreshPagedHeldBack(paged);
+      this.m.pathWinners.clear();
+      await this.finishPagedMutation(paged);
       for (const id of deletedSetIds) this.m.sets.delete(id);
       if (removed.length === 0) return 0;
       const headers: Header[] = [];
@@ -1027,7 +1151,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const idle = this.m.idle.splice(0);
     if (!paged) return 0;
     const { removed, droppedBodies } = await paged.forgetSets(idle, [...this.m.sets.values()], me, this.now());
-    await this.refreshPagedHeldBack(paged);
+    this.m.pathWinners.clear();
+    await this.finishPagedMutation(paged);
     if (removed.length === 0) return 0;
     const headers: Header[] = [];
     for (const stored of removed) {
@@ -1172,12 +1297,76 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return out;
   }
 
+  private cachePathWinner(path: string, entry: Entry | null): void {
+    this.m.pathWinners.delete(path);
+    this.m.pathWinners.set(path, entry);
+    while (this.m.pathWinners.size > MAX_PAGED_ENTRIES) {
+      const oldest = this.m.pathWinners.keys().next().value;
+      if (oldest === undefined) break;
+      this.m.pathWinners.delete(oldest);
+    }
+  }
+
+  private applyPagedReceipt(receipt: MutationReceipt, entriesByCid?: ReadonlyMap<string, Entry>): void {
+    if (this.m.dbEpoch !== undefined && receipt.dbEpoch !== this.m.dbEpoch) {
+      this.m.pathWinners.clear();
+    }
+    this.m.dbEpoch = receipt.dbEpoch;
+    if (this.m.lastSeq === undefined || receipt.seqTo > this.m.lastSeq) {
+      this.m.lastSeq = receipt.seqTo;
+    }
+    this.m.pagedReleaseAt = receipt.nextHeldBackAt;
+    this.syncHeldBackAlarm();
+    if (receipt.truncated) {
+      this.m.pathWinners.clear();
+      return;
+    }
+    if (receipt.pathWinners) {
+      for (const [path, winnerCid] of receipt.pathWinners) {
+        if (winnerCid === null) {
+          this.cachePathWinner(path, null);
+        } else {
+          const entry = entriesByCid?.get(winnerCid) ?? this.m.held.get(winnerCid);
+          if (entry) this.cachePathWinner(path, entry);
+          else this.m.pathWinners.delete(path);
+        }
+      }
+    }
+  }
+
+  private async finishPagedMutation(paged: PagedRecordDb, entriesByCid?: ReadonlyMap<string, Entry>): Promise<void> {
+    const receipt = paged.lastReceipt?.();
+    if (receipt) {
+      this.applyPagedReceipt(receipt, entriesByCid);
+      return;
+    }
+    this.m.pathWinners.clear();
+    await this.refreshPagedHeldBack(paged);
+  }
+
   private async queryPagedEntries(paged: PagedRecordDb, q: RecordQuery, allow?: (e: Entry) => boolean): Promise<Entry[]> {
     const limit = q.limit !== undefined ? Math.max(0, q.limit) : undefined;
     if (limit === 0) return [];
     const parsed = q.from !== undefined ? parseRecordCursor(q.from) : undefined;
     if (q.from !== undefined && parsed === undefined) return [];
     const nowMs = this.now();
+    if (
+      !q.all &&
+      q.from === undefined &&
+      q.by !== undefined &&
+      q.type !== undefined &&
+      !q.type.endsWith("/*") &&
+      q.key !== undefined &&
+      (this.m.pagedReleaseAt === undefined || nowMs < this.m.pagedReleaseAt)
+    ) {
+      const path = pathOf({ by: q.by, type: q.type, key: q.key });
+      if (this.m.pathWinners.has(path)) {
+        const cached = this.m.pathWinners.get(path);
+        if (!cached) return [];
+        if (matches(q, cached) && (!allow || allow(cached))) return [cached];
+        return [];
+      }
+    }
     const base = {
       ...(q.by === undefined ? {} : { by: q.by }),
       ...(q.to === undefined ? {} : { to: q.to }),
@@ -1291,16 +1480,29 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.chosenDb = chosen.db;
     this.m.backend = chosen.backend;
     this.m.fellBack = chosen.fellBack;
+    if (isPagedRecordDb(chosen.db) && chosen.db.leadsSource) {
+      this.leadsCell.set(chosen.db.leadsSource.getSnapshot());
+    } else {
+      this.leadsCell.set(true);
+    }
     if (chosen.fellBack !== undefined) {
       this.home.logger("store").warn("records are kept in %s: SQLite on OPFS could not be used: %s", chosen.backend, chosen.fellBack);
     }
-    const { ids, sets, waiting } = await this.db.open();
+    const opened = await this.db.open();
+    const { ids, sets, waiting } = opened;
+    this.m.dbEpoch = opened.dbEpoch;
+    this.m.lastSeq = opened.seq;
     if (this.pagedDb) {
       for (const stored of waiting) {
         this.rememberId(stored.cid);
         this.cachePagedEntry(Entry.kept(stored));
       }
-      await this.refreshPagedHeldBack(this.pagedDb);
+      if ("nextHeldBackAt" in opened) {
+        this.m.pagedReleaseAt = opened.nextHeldBackAt;
+        this.syncHeldBackAlarm();
+      } else {
+        await this.refreshPagedHeldBack(this.pagedDb);
+      }
     } else {
       for (const id of ids) this.m.ids.add(id);
       const touched: Entry[] = [];
@@ -1432,9 +1634,130 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     return out;
   }
 
-  private async reread(ids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>): Promise<void> {
+  private async ingestPagedDeltaPayload(
+    cids: readonly string[],
+    inlineRecords: readonly StoredRecord[] | undefined,
+    inlineBodies: readonly (readonly [cid: string, bytes: Uint8Array])[] | undefined,
+    removed: ReadonlyMap<string, StoredRecord> | undefined,
+    pathWinners: readonly (readonly [path: string, winnerCid: string | null])[] | undefined,
+    truncated: boolean,
+  ): Promise<Header[]> {
+    if (inlineBodies) {
+      for (const [bodyId, bytes] of inlineBodies) {
+        try {
+          this.cacheBody(bodyId, decode(bytes) as ValueMap);
+        } catch {}
+      }
+    }
+    const byId = new Map<string, StoredRecord>();
+    if (inlineRecords) {
+      for (const rec of inlineRecords) byId.set(rec.cid, rec);
+    }
+    const missing = cids.filter((id) => !byId.has(id) && !removed?.has(id));
+    if (missing.length > 0) {
+      for (const row of await this.db.records(missing)) {
+        byId.set(row.cid, row);
+      }
+    }
+    const moved: Header[] = [];
+    for (const id of cids) {
+      const was = this.m.held.get(id) ?? this.m.waiting.get(id);
+      const kept = byId.get(id);
+      if (kept) {
+        this.rememberId(id);
+        const now = Entry.kept(kept);
+        this.cachePagedEntry(now);
+        moved.push(now.header);
+      } else {
+        this.m.ids.delete(id);
+        this.m.waiting.delete(id);
+        if (was) {
+          this.m.held.delete(id);
+          moved.push(was.header);
+        } else {
+          const gone = removed?.get(id);
+          if (gone) moved.push(Entry.kept(gone).header);
+        }
+      }
+    }
+    if (truncated || !pathWinners) {
+      this.m.pathWinners.clear();
+    } else {
+      for (const [path, winnerCid] of pathWinners) {
+        if (winnerCid === null) {
+          this.cachePathWinner(path, null);
+        } else {
+          const entry = this.m.held.get(winnerCid);
+          if (entry) this.cachePathWinner(path, entry);
+          else this.m.pathWinners.delete(path);
+        }
+      }
+    }
+    return moved;
+  }
+
+  private async reread(ids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>, delta?: DeltaEnvelope): Promise<void> {
     await this.opened;
-    if (this.pagedDb) {
+    if (this.m.disposed) return;
+    const paged = this.pagedDb;
+    if (paged) {
+      if (delta) {
+        if (this.m.dbEpoch === delta.dbEpoch && this.m.lastSeq !== undefined && delta.seqTo <= this.m.lastSeq) {
+          return;
+        }
+        const epochChanged = this.m.dbEpoch !== undefined && delta.dbEpoch !== this.m.dbEpoch;
+        const hasGap = !epochChanged && this.m.lastSeq !== undefined && delta.seqFrom > this.m.lastSeq + 1;
+        if (hasGap && typeof paged.deltaSince === "function") {
+          const healed = await paged.deltaSince(this.m.lastSeq as number);
+          if (this.m.disposed) return;
+          this.m.dbEpoch = healed.dbEpoch;
+          this.m.lastSeq = healed.currentSeq;
+          this.m.pagedReleaseAt = healed.nextHeldBackAt;
+          this.syncHeldBackAlarm();
+          this.m.pathWinners.clear();
+          if (!healed.gap) {
+            const healedRemoved = healed.removed.length > 0 ? new Map(healed.removed) : undefined;
+            const moved = await this.ingestPagedDeltaPayload(
+              healed.cids,
+              healed.records,
+              healed.bodies,
+              healedRemoved,
+              undefined,
+              healed.truncated === true,
+            );
+            this.changed(moved);
+            return;
+          }
+          const deltaRemoved = delta.removed && delta.removed.length > 0 ? new Map(delta.removed) : removed;
+          const moved = await this.ingestPagedDeltaPayload(delta.cids, delta.records, delta.bodies, deltaRemoved, undefined, true);
+          this.changed(moved);
+          for (const watcher of [...this.m.watchers]) {
+            try {
+              watcher.changed();
+            } catch (err) {
+              this.home.logger("store").warn(err);
+            }
+          }
+          return;
+        }
+        if (epochChanged) this.m.pathWinners.clear();
+        this.m.dbEpoch = delta.dbEpoch;
+        this.m.lastSeq = delta.seqTo;
+        this.m.pagedReleaseAt = delta.nextHeldBackAt;
+        this.syncHeldBackAlarm();
+        const deltaRemoved = delta.removed && delta.removed.length > 0 ? new Map(delta.removed) : removed;
+        const moved = await this.ingestPagedDeltaPayload(
+          delta.cids,
+          delta.records,
+          delta.bodies,
+          deltaRemoved,
+          delta.pathWinners,
+          delta.truncated === true,
+        );
+        this.changed(moved);
+        return;
+      }
+      this.m.pathWinners.clear();
       const rows = await this.db.records(ids);
       const byId = new Map(rows.map((r) => [r.cid, r]));
       const moved: Header[] = [];
@@ -1458,7 +1781,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
           }
         }
       }
-      await this.refreshPagedHeldBack(this.pagedDb);
+      await this.refreshPagedHeldBack(paged);
       this.changed(moved);
       return;
     }
@@ -1813,9 +2136,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     for (const body of [...dropped, ...values.keys()]) before.set(body, this.m.bodies.get(body));
     for (const body of dropped) this.m.bodies.delete(body);
     for (const [body, value] of values) this.cacheBody(body, value);
+    const cacheInline = fresh.length <= DELTA_INLINE_RECORD_CAP;
+    const freshByCid = cacheInline ? new Map<string, Entry>() : undefined;
     for (const e of fresh) {
       this.rememberId(e.id);
-      if (e.delivery !== undefined) this.cachePagedEntry(e);
+      if (e.delivery !== undefined || cacheInline) this.cachePagedEntry(e);
+      freshByCid?.set(e.id, e);
     }
     const now = this.now();
     const batch: StoredBatch = { records: fresh.map((e) => e.stored()), bodies: [...puts], dropped: [...dropped] };
@@ -1833,7 +2159,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
       throw err;
     }
-    await this.refreshPagedHeldBack(paged);
+    await this.finishPagedMutation(paged, freshByCid);
     this.changed(told.filter((h) => !isHeldBack(h.at, now)));
     return isNew;
   }
@@ -2196,11 +2522,24 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (paged) {
       const { released, nextReleaseAt } = await paged.releaseHeldBack(this.now());
       if (this.m.disposed) return;
-      this.m.pagedReleaseAt = nextReleaseAt;
-      this.syncHeldBackAlarm();
-      if (released.length > 0) {
-        this.changed(released.map((r) => Entry.kept(r).header));
+      const entriesByCid = new Map<string, Entry>();
+      const headers: Header[] = [];
+      for (const r of released) {
+        const entry = Entry.kept(r);
+        this.rememberId(entry.id);
+        this.cachePagedEntry(entry);
+        entriesByCid.set(entry.id, entry);
+        headers.push(entry.header);
       }
+      const receipt = paged.lastReceipt?.();
+      if (receipt) {
+        this.applyPagedReceipt(receipt, entriesByCid);
+      } else {
+        this.m.pathWinners.clear();
+        this.m.pagedReleaseAt = nextReleaseAt;
+        this.syncHeldBackAlarm();
+      }
+      if (headers.length > 0) this.changed(headers);
       return;
     }
     const headers = this.releaseHeldBack();
@@ -2262,8 +2601,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       throw err;
     }
     if (this.pagedDb) {
-      for (const e of was.keys()) this.cachePagedEntry(e);
-      await this.refreshPagedHeldBack(this.pagedDb);
+      const markedByCid = new Map<string, Entry>();
+      for (const e of was.keys()) {
+        this.cachePagedEntry(e);
+        markedByCid.set(e.id, e);
+      }
+      await this.finishPagedMutation(this.pagedDb, markedByCid);
     }
     this.changed([...was.keys()].map((e) => e.header));
   }
