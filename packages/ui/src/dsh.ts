@@ -167,28 +167,82 @@ const given: Readonly<Record<string, unknown>> = {
 };
 
 type Table = { __ModuleLoader__?: { load(registration: Registration): void } };
-const tables = [...new Set([globalThis as Table, (globalThis as { window?: Table }).window ?? (globalThis as Table)])];
-const before = tables.map((table) => table.__ModuleLoader__);
-let taken: Registration | undefined;
-const stand = {
-  load(registration: Registration): void {
-    taken = registration;
-  },
+type BuiltinProcess = {
+  getBuiltinModule?: (id: string) => { createRequire?: (url: string) => (specifier: string) => unknown } | undefined;
 };
-for (const table of tables) table.__ModuleLoader__ = stand;
-try {
-  await import("@deepseek-ai/dsh-client-ui-renderer/client");
-} finally {
+let resolvedRenderer: typeof Client | undefined;
+let pendingRenderer: Promise<typeof Client> | undefined;
+
+function buildRenderer(taken: Registration | undefined): typeof Client {
+  if (!taken) throw new Error("dsh's renderer did not register itself");
+  const built = taken.factory((specifier) => {
+    if (Object.hasOwn(given, specifier)) return given[specifier];
+    throw new Error(`dsh's renderer asked for ${specifier}, which pol does not give it`);
+  }) as typeof Client;
+  resolvedRenderer = built;
+  return built;
+}
+
+function captureTables(): { readonly tables: Table[]; readonly before: (Table["__ModuleLoader__"] | undefined)[] } {
+  const tables = [...new Set([globalThis as Table, (globalThis as { window?: Table }).window ?? (globalThis as Table)])];
+  const before = tables.map((table) => table.__ModuleLoader__);
+  return { tables, before };
+}
+
+function restoreTables(tables: readonly Table[], before: readonly (Table["__ModuleLoader__"] | undefined)[]): void {
   tables.forEach((table, i) => {
     const was = before[i];
     if (was === undefined) delete table.__ModuleLoader__;
     else table.__ModuleLoader__ = was;
   });
 }
-if (!taken) throw new Error("dsh's renderer did not register itself");
 
-/** dsh's renderer plugin: `apply(ctx)` provides `slots` (the registry) and `uiRenderer` on the context it is given. */
-export const renderer = taken.factory((specifier) => {
-  if (Object.hasOwn(given, specifier)) return given[specifier];
-  throw new Error(`dsh's renderer asked for ${specifier}, which pol does not give it`);
-}) as typeof Client;
+/** Returns dsh's renderer plugin synchronously when preloaded or running in Node, or `undefined` beforehand in browsers. */
+export function peekRenderer(): typeof Client | undefined {
+  if (resolvedRenderer) return resolvedRenderer;
+  const proc = (globalThis as { process?: BuiltinProcess }).process;
+  const makeRequire = typeof proc?.getBuiltinModule === "function" ? proc.getBuiltinModule("node:module")?.createRequire : undefined;
+  if (typeof makeRequire !== "function") return undefined;
+  const req = makeRequire(import.meta.url);
+  const { tables, before } = captureTables();
+  let taken: Registration | undefined;
+  const stand = {
+    load(registration: Registration): void {
+      taken = registration;
+    },
+  };
+  for (const table of tables) table.__ModuleLoader__ = stand;
+  try {
+    req("@deepseek-ai/dsh-client-ui-renderer/client");
+  } finally {
+    restoreTables(tables, before);
+  }
+  return buildRenderer(taken);
+}
+
+/** Loads dsh's renderer plugin once: `apply(ctx)` provides `slots` (the registry) and `uiRenderer` on the context it is given. */
+export function loadRenderer(): Promise<typeof Client> {
+  if (resolvedRenderer) return Promise.resolve(resolvedRenderer);
+  if (!pendingRenderer) {
+    pendingRenderer = (async () => {
+      const { tables, before } = captureTables();
+      let taken: Registration | undefined;
+      const stand = {
+        load(registration: Registration): void {
+          taken = registration;
+        },
+      };
+      for (const table of tables) table.__ModuleLoader__ = stand;
+      try {
+        await import("@deepseek-ai/dsh-client-ui-renderer/client");
+      } finally {
+        restoreTables(tables, before);
+      }
+      return buildRenderer(taken);
+    })().catch((err: unknown) => {
+      pendingRenderer = undefined;
+      throw err;
+    });
+  }
+  return pendingRenderer;
+}

@@ -1,3 +1,4 @@
+import { OpfsUnsupported } from "./opfs-serve.ts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./sqlite-core.ts";
 
 interface WasmPreparedStmt {
@@ -28,7 +29,62 @@ export interface WasmSqlite3Module {
     directory: string;
     initialCapacity: number;
     clearOnInit: boolean;
+    forceReinitIfPreviouslyFailed?: boolean;
   }): Promise<WasmOpfsPool>;
+}
+
+interface OpfsSahPoolInstallOptions {
+  readonly name: string;
+  readonly directory: string;
+  readonly initialCapacity: number;
+  readonly tries?: number | undefined;
+  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
+}
+
+const PERMANENT_OPFS_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "OpfsUnsupported",
+  "SecurityError",
+  "NotAllowedError",
+  "NotSupportedError",
+  "QuotaExceededError",
+  "TypeError",
+  "SyntaxError",
+]);
+
+const PERMANENT_OPFS_ERROR_TEXT = /Missing required OPFS APIs|too old for opfs-sahpool|not allowed|permission|security|insecure/i;
+
+function isPermanentOpfsError(err: unknown): boolean {
+  if (err instanceof OpfsUnsupported) return true;
+  if (err !== null && typeof err === "object" && "name" in err && typeof err.name === "string") {
+    if (PERMANENT_OPFS_ERROR_NAMES.has(err.name)) return true;
+  }
+  const text = err instanceof Error ? err.message : String(err);
+  return PERMANENT_OPFS_ERROR_TEXT.test(text);
+}
+
+/** Installs an OPFS SAHPool VFS, aborting immediately on permanent errors and retrying transient lock contention. */
+export async function installOpfsSahPool(sqlite3: WasmSqlite3Module, options: OpfsSahPoolInstallOptions): Promise<WasmOpfsPool> {
+  const install = sqlite3.installOpfsSAHPoolVfs;
+  if (typeof install !== "function") throw new OpfsUnsupported("this SQLite build has no OPFS SAHPool VFS");
+  const tries = Math.max(1, options.tries ?? 4);
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let last: unknown;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    try {
+      return await install.call(sqlite3, {
+        name: options.name,
+        directory: options.directory,
+        initialCapacity: options.initialCapacity,
+        clearOnInit: false,
+        forceReinitIfPreviouslyFailed: true,
+      });
+    } catch (err) {
+      if (isPermanentOpfsError(err)) throw err;
+      last = err;
+      if (attempt + 1 < tries) await sleep(100 * (attempt + 1));
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last));
 }
 
 interface WasmSqlDriverOptions {

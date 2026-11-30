@@ -100,9 +100,10 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   private readonly openVault: (lock: symbol) => KeyVault;
   private keyringKv: KeyringKv | undefined;
 
-  constructor(ctx: Context, config: KeyServiceConfig) {
+  constructor(ctx: Context, config: KeyServiceConfig, givenKeyring?: KeyringKv) {
     super(ctx, "keys");
     this.config = config;
+    this.keyringKv = givenKeyring;
     const vault: KeyVault = { identity: undefined, forms: new Map(), log: [] };
     this.openVault = (lock) => {
       if (lock !== VAULT_LOCK) throw new KeyError("key vault is sealed");
@@ -122,8 +123,9 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   keyring(): KeyringKv | undefined {
     const given = this.ctx.bail("keys/keyring");
     if (given) return given;
+    if (this.keyringKv) return this.keyringKv;
     if (!mayKeepOpfs()) return undefined;
-    this.keyringKv ??= openKeyringKv("auto", KEYRING_DB);
+    this.keyringKv = openKeyringKv("auto", KEYRING_DB);
     return this.keyringKv;
   }
 
@@ -310,4 +312,14 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   signed(): readonly SignedEntry[] {
     return [...this.state().log];
   }
+}
+
+/** Creates a `KeyService` class bound to an already-opened `KeyringKv` that closes with the `keys` service fiber. */
+export function keyServiceWithKeyring(keyring: KeyringKv, onAdopted?: () => void): typeof KeyService {
+  return class extends KeyService {
+    constructor(ctx: Context, config: KeyServiceConfig) {
+      onAdopted?.();
+      super(ctx, config, keyring);
+    }
+  };
 }

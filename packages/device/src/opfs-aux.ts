@@ -164,12 +164,14 @@ export interface OpfsAuxEnv {
   readonly createChannel?: ((name: string) => OpfsChannelLike | undefined) | undefined;
   readonly page?: OpfsPageLike | undefined;
   readonly startMs?: number | undefined;
+  readonly helloMs?: number | undefined;
   readonly rpcMs?: number | undefined;
 }
 
 const windowPage = browserOpfsPage;
 
 const DEFAULT_START_MS = 20_000;
+const DEFAULT_HELLO_MS = 1_500;
 const DEFAULT_RPC_MS = 30_000;
 let nextAuxClientSerial = 1;
 
@@ -196,11 +198,13 @@ export class OpfsAuxClient {
   private readonly offPurgeHook: (() => void) | undefined;
   private readonly page: OpfsPageLike | undefined;
   private readonly startMs: number;
+  private readonly helloMs: number;
   private readonly rpcMs: number;
 
   private phase: Phase = "electing";
   private started: Promise<void>;
   private leaderWorker: AuxWorkerLike | undefined;
+  private abortStarting: ((reason: Error) => void) | undefined;
   private releaseLeaderLock: (() => void) | undefined;
   private standby: AbortController | undefined;
   private readonly workerPending = new Map<number, PendingAuxRpc>();
@@ -212,6 +216,8 @@ export class OpfsAuxClient {
   private readonly onBusMsg: (event: MessageEvent) => void;
   private readonly onPageHide: (event: { readonly persisted?: boolean }) => void;
   private readonly onPageShow: (event: { readonly persisted?: boolean }) => void;
+  private readonly onFreeze: () => void;
+  private readonly onResume: () => void;
 
   constructor(init: AuxInit, env: OpfsAuxEnv = {}) {
     this.init = init;
@@ -231,6 +237,7 @@ export class OpfsAuxClient {
     this.offPurgeHook = ownerDid ? onPodAccountPurge(ownerDid, () => this.close()) : undefined;
     this.page = env.page ?? windowPage();
     this.startMs = env.startMs ?? DEFAULT_START_MS;
+    this.helloMs = env.helloMs ?? DEFAULT_HELLO_MS;
     this.rpcMs = env.rpcMs ?? DEFAULT_RPC_MS;
 
     this.onBusMsg = (event: MessageEvent) => this.handleBusMessage(event.data);
@@ -242,8 +249,16 @@ export class OpfsAuxClient {
     this.onPageShow = (event) => {
       if (event.persisted === true && this.phase === "suspended") this.started = this.elect();
     };
+    this.onFreeze = () => {
+      this.suspend();
+    };
+    this.onResume = () => {
+      if (this.phase === "suspended") this.started = this.elect();
+    };
     this.page?.addEventListener("pagehide", this.onPageHide);
     this.page?.addEventListener("pageshow", this.onPageShow);
+    this.page?.addEventListener("freeze", this.onFreeze);
+    this.page?.addEventListener("resume", this.onResume);
 
     this.started = this.elect();
     this.started.catch(() => undefined);
@@ -283,7 +298,7 @@ export class OpfsAuxClient {
             this.startLeaderWorker().then(
               () => resolve(true),
               (err: unknown) => {
-                this.releaseLeaderLock = undefined;
+                if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
                 release();
                 reject(err instanceof Error ? err : new Error(String(err)));
               },
@@ -308,16 +323,16 @@ export class OpfsAuxClient {
         if (err) reject(err);
         else resolve();
       };
-      const arm = (): void => {
+      const arm = (ms: number): void => {
         if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => finish(new Error(`no OPFS leader answered for ${this.init.dbName}`)), this.startMs);
+        timer = setTimeout(() => finish(new Error(`no OPFS leader answered for ${this.init.dbName}`)), ms);
       };
       this.heard = (kind, message) => {
         if (kind === "leader") finish();
-        else if (kind === "starting") arm();
+        else if (kind === "starting") arm(this.startMs);
         else finish(new Error(`the OPFS leader could not open: ${message ?? ""}`));
       };
-      arm();
+      arm(Math.min(this.startMs, this.helloMs));
       const hello: AuxBusMessage = { kind: "hello", clientId: this.clientId };
       this.busChannel?.postMessage(hello);
     });
@@ -337,9 +352,11 @@ export class OpfsAuxClient {
               this.heard?.("leader");
             },
             () => {
-              this.releaseLeaderLock = undefined;
+              if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
               release();
-              setTimeout(() => this.queueStandbyPromotion(), 1_000);
+              if (!this.isClosed() && this.phase === "follower") {
+                setTimeout(() => this.queueStandbyPromotion(), 1_000);
+              }
             },
           );
         });
@@ -364,12 +381,16 @@ export class OpfsAuxClient {
       const fail = (err: Error): void => {
         if (settled) return;
         settled = true;
+        if (this.abortStarting === fail) this.abortStarting = undefined;
         if (timer !== undefined) clearTimeout(timer);
         worker.terminate();
-        const message: AuxBusMessage = { kind: "failed", message: err.message };
-        this.busChannel?.postMessage(message);
+        if (!this.isClosed()) {
+          const message: AuxBusMessage = { kind: "failed", message: err.message };
+          this.busChannel?.postMessage(message);
+        }
         reject(err);
       };
+      this.abortStarting = fail;
       const arm = (): void => {
         if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(() => fail(new Error("OPFS SQLite took too long to open")), this.startMs);
@@ -381,16 +402,19 @@ export class OpfsAuxClient {
         if (msg.kind === "progress") {
           if (!settled) {
             arm();
-            const starting: AuxBusMessage = { kind: "starting" };
-            this.busChannel?.postMessage(starting);
+            if (!this.isClosed()) {
+              const starting: AuxBusMessage = { kind: "starting" };
+              this.busChannel?.postMessage(starting);
+            }
           }
           return;
         }
         if (msg.kind === "ready") {
           if (settled) return;
           settled = true;
+          if (this.abortStarting === fail) this.abortStarting = undefined;
           if (timer !== undefined) clearTimeout(timer);
-          if (this.isClosed()) {
+          if (this.isClosed() || this.phase === "suspended") {
             worker.terminate();
             reject(new Error(`OPFS store ${this.init.dbName} is closed`));
             return;
@@ -566,12 +590,20 @@ export class OpfsAuxClient {
 
   private whenShown(): Promise<void> {
     return new Promise<void>((resolve) => {
-      const shown = (event: { readonly persisted?: boolean }): void => {
-        if (event.persisted !== true) return;
+      const done = (): void => {
         this.page?.removeEventListener("pageshow", shown);
+        this.page?.removeEventListener("resume", resumed);
         void this.started.then(resolve, resolve);
       };
+      const shown = (event: { readonly persisted?: boolean }): void => {
+        if (event.persisted !== true) return;
+        done();
+      };
+      const resumed = (): void => {
+        done();
+      };
       this.page?.addEventListener("pageshow", shown);
+      this.page?.addEventListener("resume", resumed);
     });
   }
 
@@ -588,6 +620,9 @@ export class OpfsAuxClient {
   }
 
   private stopWorker(): Promise<void> {
+    const abort = this.abortStarting;
+    this.abortStarting = undefined;
+    if (abort) abort(new Error(`OPFS store ${this.init.dbName} closed`));
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;
     const releaseLock = this.releaseLeaderLock;
@@ -634,6 +669,8 @@ export class OpfsAuxClient {
     this.offPurgeHook?.();
     this.page?.removeEventListener("pagehide", this.onPageHide);
     this.page?.removeEventListener("pageshow", this.onPageShow);
+    this.page?.removeEventListener("freeze", this.onFreeze);
+    this.page?.removeEventListener("resume", this.onResume);
     this.busChannel?.removeEventListener("message", this.onBusMsg);
     this.busChannel?.close();
     this.accountChannel?.removeEventListener("message", this.onAccount);

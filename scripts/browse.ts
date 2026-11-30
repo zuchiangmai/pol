@@ -385,7 +385,7 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
     frame.open(appId);
     await settleRender(10);
     let snap = snapshotDom(frame.box, document.title || appId);
-    for (let wait = 0; wait < 120; wait++) {
+    for (let wait = 0; wait < 600; wait++) {
       if (snap.elements.length > 0) break;
       await settleRender(2);
       snap = snapshotDom(frame.box, document.title || appId);
