@@ -1,9 +1,98 @@
-import { expect, test } from "vitest";
-import { documentTitle, homeTitle } from "../src/routes.ts";
+import { describe, expect, expectTypeOf, test } from "vitest";
+import { documentTitle, homeTitle, type InternalRoute, isSafeInternalRoute, readSafeFrom, withFrom } from "../src/routes.ts";
 
 test("the home page's title is the name, then the tagline; with none, the name alone", () => {
   expect(homeTitle("ZuChiangMai", "A lasting Zuzalu hub in Chiang Mai")).toBe("ZuChiangMai · A lasting Zuzalu hub in Chiang Mai");
   expect(homeTitle("ZuChiangMai", "  x  ")).toBe("ZuChiangMai · x");
   for (const none of [undefined, "", "   "]) expect(homeTitle("ZuChiangMai", none)).toBe("ZuChiangMai");
   expect(homeTitle("A", "B").split(" · ")).toEqual(documentTitle("B", "A").split(" · ").reverse());
+});
+
+describe("safe internal return routes", () => {
+  const UNSAFE: readonly (string | null | undefined)[] = [
+    null,
+    undefined,
+    "",
+    "events",
+    "./events",
+    "//evil.com",
+    "//evil.com/events",
+    "/\\evil.com",
+    "/\\/evil.com",
+    "https://evil.com",
+    "http://evil.com/events",
+    "javascript:alert(1)",
+    "/javascript:alert(1)",
+    "/x/JavaScript:alert(1)",
+    "/data:text/html,hi",
+    "/vbscript:msgbox",
+    "/go/https://evil.com",
+    "/%2F%2Fevil.com",
+    "/%5Cevil.com",
+    "/%E0%A4%A",
+    "/events\r\nSet-Cookie: x=1",
+    "/events\n",
+    "/events\0",
+    "/events\u0007",
+    "/events\u007f",
+    "/events\u2028x",
+    " /events",
+    `/${"a".repeat(2048)}`,
+  ];
+
+  test("rejects anything that could leave the site or smuggle a header", () => {
+    for (const value of UNSAFE) expect(isSafeInternalRoute(value), JSON.stringify(value)).toBe(false);
+  });
+
+  test("accepts the site's own paths, with queries, hashes, DIDs and refs", () => {
+    const SAFE = [
+      "/",
+      "/events",
+      "/events/did:zu:abcdefghijklmnopqrstuvwx~k1/manage",
+      "/events/did:web:localhost%3A8080~k1",
+      "/events?tab=mine#upcoming",
+      "/post/from-event/a,b?x=1",
+      "/workshop/poap?from=%2Fevents%2Fnew",
+      `/${"a".repeat(2047)}`,
+    ];
+    for (const value of SAFE) expect(isSafeInternalRoute(value), value).toBe(true);
+  });
+
+  test("the guard narrows to InternalRoute", () => {
+    const value: string = "/events";
+    if (isSafeInternalRoute(value)) expectTypeOf(value).toEqualTypeOf<InternalRoute>();
+    expectTypeOf<InternalRoute>().toEqualTypeOf<`/${string}`>();
+    // @ts-expect-error an InternalRoute starts with a slash
+    const bad: InternalRoute = "events";
+    expect(bad).toBe("events");
+  });
+
+  test("withFrom adds or replaces from, keeps the rest of the query and the hash", () => {
+    expect(withFrom("/workshop/poap", "/events/new")).toBe("/workshop/poap?from=%2Fevents%2Fnew");
+    expect(withFrom("/live/e1?tab=says", "/events/e1")).toBe("/live/e1?tab=says&from=%2Fevents%2Fe1");
+    expect(withFrom("/live/e1?from=%2Fold&x=1#top", "/events/e1")).toBe("/live/e1?from=%2Fevents%2Fe1&x=1#top");
+    const nested = withFrom("/post/new", "/events/e1?from=/events#x");
+    expect(readSafeFrom(nested.slice(nested.indexOf("?")), "/")).toBe("/events/e1?from=/events#x");
+  });
+
+  test("withFrom leaves an unsafe return point off and refuses an unsafe target", () => {
+    const evil = "//evil.com" as InternalRoute;
+    expect(withFrom("/workshop/poap", evil)).toBe("/workshop/poap");
+    expect(withFrom("/workshop/poap?from=%2Fevents", evil)).toBe("/workshop/poap");
+    expect(() => withFrom("//evil.com" as InternalRoute, "/events")).toThrow(RangeError);
+  });
+
+  test("readSafeFrom reads from out of a query, else falls back", () => {
+    expect(readSafeFrom("?from=%2Fevents%2Fe1%2Fmanage", "/events")).toBe("/events/e1/manage");
+    expect(readSafeFrom("from=/events/e1", "/events")).toBe("/events/e1");
+    expect(readSafeFrom("", "/events")).toBe("/events");
+    expect(readSafeFrom("?from=", "/events")).toBe("/events");
+    expect(readSafeFrom("?x=1", "/events")).toBe("/events");
+    expect(readSafeFrom("?from=%2F%2Fevil.com", "/events")).toBe("/events");
+    expect(readSafeFrom("?from=https%3A%2F%2Fevil.com", "/events")).toBe("/events");
+    expect(readSafeFrom("?from=javascript%3Aalert(1)", "/events")).toBe("/events");
+    expect(readSafeFrom("?from=%2Fevents%0D%0ALocation%3A%20x", "/events")).toBe("/events");
+    expect(readSafeFrom("?from=/a&from=//evil.com", "/events")).toBe("/a");
+    expect(readSafeFrom("?from=//evil.com&from=/a", "/events")).toBe("/events");
+  });
 });
