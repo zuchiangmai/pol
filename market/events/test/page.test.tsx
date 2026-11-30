@@ -809,7 +809,8 @@ test("the public page lifts materials above the description during the event, an
 
   const liveEv = ev(TEA, OTHER, "现场讨论会", { start: now - 20 * 60_000, end: now + HOUR, about: "长介绍正文", crew: [ME], live: true });
   const during = await open(TEA, [liveEv], { now, renderSlot });
-  expect(during.box.querySelector('a[href^="/live/"]')?.textContent).toContain("进入现场");
+  expect(during.box.querySelector('a[href^="/live/"]')).toBeNull();
+  expect(during.box.querySelector('[data-place="events.strip"]')).not.toBeNull();
   expect(during.box.querySelector('a[href^="/tape/"]')).toBeNull();
   expect(during.box.textContent).not.toContain("录制");
   expect(during.box.querySelector('[data-place="events.echo"]')).toBeNull();

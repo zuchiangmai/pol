@@ -3,10 +3,10 @@ import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, type RefObject, useMemo, useRef } from "react";
+import { type ReactNode, useMemo } from "react";
 import { type Ev, type PublicEventView, publicEventOf, slotOwnerOf } from "../model.ts";
 import type { PageProps } from "./event.tsx";
-import { CAL, DOOR, Raw } from "./icons.tsx";
+import { CAL, Raw } from "./icons.tsx";
 import { cityOf, coverOf, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
 import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
@@ -21,7 +21,6 @@ export function PublicPage(props: PageProps): ReactNode {
   const role = view?.role ?? "visitor";
   const at = view?.phase ?? "before";
   const slotOwner = useMemo(() => slotOwnerOf(e, "public", role, at, `/events/${e.id}`), [e, role, at]);
-  const wall = useRef<HTMLDivElement>(null);
   if (!view) return null;
   const p = phase(e, now);
   const city = cityOf(k, e);
@@ -50,7 +49,7 @@ export function PublicPage(props: PageProps): ReactNode {
       <div className="ev-after">
         {shown.map((name) =>
           name === "events.materials" ? (
-            <div key={name} id="ev-materials" className="ev-materials" ref={wall}>
+            <div key={name} id="ev-materials" className="ev-materials">
               {k.renderSlot(name, owner)}
             </div>
           ) : name === "events.recap" ? (
@@ -79,7 +78,7 @@ export function PublicPage(props: PageProps): ReactNode {
     <div className="ev-pub">
       <RoleBanner
         view={view}
-        own={view.access.canEdit || view.role === "crew" ? <BannerMe k={k} e={e} m={m} view={view} wall={wall} /> : undefined}
+        own={view.access.canEdit || view.role === "crew" ? <BannerMe k={k} e={e} m={m} view={view} /> : undefined}
         slot={() => k.renderSlot("events.banner", slotOwner)}
       />
       <div className="ev-cover">
@@ -105,9 +104,7 @@ export function PublicPage(props: PageProps): ReactNode {
         strip={strip}
         badge={() => k.renderSlot("events.poap", owner)}
       />
-      {hosting && (view.phase === "day" || view.phase === "after") && k.closed === undefined ? (
-        <Strip t={t} view={view} slot={strip} />
-      ) : null}
+      {hosting && (view.phase === "day" || view.phase === "after") && k.closed === undefined ? <Strip slot={strip} /> : null}
       {top}
       {e.about ? (
         <>
@@ -223,19 +220,8 @@ function Card({ at, head, children }: { readonly at: string; readonly head: Reac
   );
 }
 
-function Strip({ t, view, slot }: { readonly t: T; readonly view: PublicEventView; readonly slot: () => ReactNode }): ReactNode {
-  const live = view.phase === "day" && view.capabilities.includes("live") && view.mySignup !== "rejected";
-  return (
-    <div className="ev-strip">
-      {live ? (
-        <a className="ev-pill" href={`/live/${view.event.key.event}`}>
-          <Raw>{DOOR}</Raw>
-          <span>{t("进入现场")}</span>
-        </a>
-      ) : null}
-      {slot()}
-    </div>
-  );
+function Strip({ slot }: { readonly slot: () => ReactNode }): ReactNode {
+  return <div className="ev-strip">{slot()}</div>;
 }
 
 export function ActionCard({ t, view, signedIn, closed, acts, strip, badge }: ActionCardProps): ReactNode {
@@ -267,7 +253,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, badge }: Ac
           {sync}
         </div>
         {badgeOn ? badge() : null}
-        <Strip t={t} view={view} slot={strip} />
+        <Strip slot={strip} />
       </Card>
     );
   }
@@ -370,7 +356,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, badge }: Ac
   return (
     <Card at={at} head={countOf(t, view)}>
       {body}
-      {at === "day" ? <Strip t={t} view={view} slot={strip} /> : null}
+      {at === "day" ? <Strip slot={strip} /> : null}
     </Card>
   );
 }
@@ -391,19 +377,7 @@ export function RoleBanner({ view, own, slot }: RoleBannerProps): ReactNode {
   );
 }
 
-function BannerMe({
-  k,
-  e,
-  m,
-  view,
-  wall,
-}: {
-  readonly k: Kit;
-  readonly e: Ev;
-  readonly m: string;
-  readonly view: PublicEventView;
-  readonly wall: RefObject<HTMLDivElement | null>;
-}): ReactNode {
+function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly m: string; readonly view: PublicEventView }): ReactNode {
   const { t } = k;
   const shut = k.closed !== undefined;
   if (view.role === "crew")
@@ -411,11 +385,6 @@ function BannerMe({
       <>
         <span className="ev-banner-who">{t("你是本场记录员")}</span>
         <span className="grow" />
-        {view.capabilities.includes("archive") && view.phase !== "cancelled" && !shut ? (
-          <button type="button" className="btn sm" onClick={() => wall.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-            {t("传资料")}
-          </button>
-        ) : null}
       </>
     );
   return (

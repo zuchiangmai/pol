@@ -8,7 +8,7 @@ import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import type { ActionCard, RoleBanner } from "../src/client/public.tsx";
 import type { Ev, EvCity, EventSlotOwner, OsRecord, Person, PublicEventView } from "../src/model.ts";
-import { type Drawn, draw, type Setting } from "./face.tsx";
+import { anchored, type Drawn, draw, type Setting } from "./face.tsx";
 
 const HOST = "did:zu:host";
 const COHOST = "did:zu:cohost";
@@ -232,8 +232,8 @@ describe("the action card evolves with the phase", () => {
     expect(buttons(card as Element)).toContain("扫码签到");
     expect(buttons(card as Element)).not.toContain("添加到日历");
     const strip = card?.querySelector(".ev-strip");
-    expect(strip?.querySelector(`a[href="/live/${ID}"]`)?.textContent).toContain("进入现场");
-    expect(placed(strip as Element, "events.strip")).toBe(true);
+    expect(strip?.querySelector(`a[href^="/live/"]`)).toBeNull();
+    expect([...(strip?.children ?? [])].map((x) => x.getAttribute("data-place"))).toEqual(["events.strip"]);
     const owner = slots.find(([name]) => name === "events.strip")?.[1];
     expect(owner).toEqual({
       key: { city: CITY, event: ID },
@@ -333,20 +333,30 @@ describe("the role banner", () => {
     expect(buttons(banner as Element)).toContain("现场签到码");
   });
 
-  test("crew get the quick way to add materials when materials are on, and the banner place", async () => {
-    const off = await open(ev("day"), CREW);
-    const bare = pub(off.box).querySelector(".ev-banner");
-    expect(bare?.textContent).toContain("你是本场记录员");
-    expect(buttons(bare as Element)).toEqual([]);
-    const upload = await open(ev("day", { capabilities: on("archive") }), CREW);
-    const banner = pub(upload.box).querySelector(".ev-banner");
-    const wall = pub(upload.box).querySelector<HTMLElement>("#ev-materials");
-    expect(placed(wall as Element, "events.materials")).toBe(true);
-    const scrolled = vi.fn();
-    if (wall) wall.scrollIntoView = scrolled;
-    [...(banner?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "传资料")?.click();
-    expect(scrolled).toHaveBeenCalledTimes(1);
-    expect(upload.slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ role: "crew" });
+  test("crew are named in the banner, and its place is theirs to fill: 活动 draws no upload of its own", async () => {
+    for (const capabilities of [undefined, on("archive")]) {
+      const page = await open(ev("day", capabilities ? { capabilities } : {}), CREW);
+      const banner = pub(page.box).querySelector(".ev-banner");
+      expect(banner?.textContent).toContain("你是本场记录员");
+      expect(buttons(banner as Element)).toEqual([]);
+      expect(placed(banner as Element, "events.banner")).toBe(true);
+      expect(page.slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ role: "crew" });
+    }
+  });
+
+  test("with live, archive and ZuTalk on but none installed, no entry and no empty card is left on any phase", async () => {
+    const capabilities = on("live", "archive", "zutalk");
+    for (const at of ["before", "day", "after"] as const)
+      for (const who of [HOST, CREW, GUEST, STRANGER]) {
+        const base = ev(at, { capabilities, crew: [CREW] });
+        const e = at === "after" ? withMe(base, GUEST, person(GUEST, "checked")) : base;
+        const page = await open(e, who, { renderSlot: anchored(() => null) });
+        const box = pub(page.box);
+        expect(box.textContent).not.toMatch(/进入现场|传资料|实时字幕|开启现场/);
+        expect(box.querySelector('a[href^="/live/"], a[href^="/archive/"], a[href^="/zutalk"]')).toBeNull();
+        const bare = (x: Element): boolean => [...x.children].every((c) => c.matches("[data-slot]") && c.childElementCount === 0);
+        for (const x of box.querySelectorAll(".ev-strip, .ev-after > *")) expect(bare(x)).toBe(true);
+      }
   });
 
   test("curators and space officers get only the place their apps fill", async () => {
