@@ -13,7 +13,17 @@ import {
   twitterTweetToCandidate,
   webRowsToCandidates,
 } from "./adapters-cn.ts";
-import { type NormalizedCandidate, type ParsedTarget, parseExternalUrl, parseMetricCount, verifyVerbatimQuote } from "./normalize.ts";
+import {
+  buildDeterministicEventDraft,
+  type CandidateStance,
+  type DraftProcessStep,
+  type DraftViewpoint,
+  type NormalizedCandidate,
+  type ParsedTarget,
+  parseExternalUrl,
+  parseMetricCount,
+  verifyVerbatimQuote,
+} from "./normalize.ts";
 
 export interface ChannelMeta {
   readonly id: EchoChannelId;
@@ -892,5 +902,127 @@ export async function refineUncertainWithAi(
     });
   } catch {
     return [...uncertain];
+  }
+}
+
+const DRAFT_SYSTEM = `你是社区事件回声分析器。根据已核验相关的帖子列表，归纳：
+1. steps（这个事的过程，2-6个按时间推进的阶段）：[{"id":"s1","date":"MM.DD","title":"不超过24字阶段名","desc":"不超过60字事实经过"}]
+2. viewpoints（不同的观点，2-4个立场分明的观点派别）：[{"id":"vp1","stance":"support"|"extend"|"critique"|"question","title":"不超过32字核心观点","desc":"不超过80字论据说明"}]
+3. map（每条帖子的阶段与观点归属）：[{"key":"原样key","step":"s1","topic":"vp1","stance":"support"|"extend"|"critique"|"question"}]
+只输出合法 JSON 对象。`;
+
+const isStance = (x: string): x is CandidateStance => x === "support" || x === "extend" || x === "critique" || x === "question";
+
+/** Synthesizes initial event process steps and distinct viewpoints via AI when configured, falling back deterministically. */
+export async function synthesizeEventDraft(
+  confirmed: readonly NormalizedCandidate[],
+  eventSummary: string,
+  fallbackStartMs: number,
+  env: EchoAdapterEnv,
+): Promise<{
+  readonly steps: readonly DraftProcessStep[];
+  readonly viewpoints: readonly DraftViewpoint[];
+  readonly items: readonly NormalizedCandidate[];
+}> {
+  const base = buildDeterministicEventDraft(confirmed, fallbackStartMs);
+  const aiKey = env.keyOf("ai");
+  if (!aiKey || confirmed.length < 2) return base;
+
+  const payload = confirmed.slice(0, 30).map((c) => ({
+    key: c.key,
+    pf: c.pf,
+    at: c.at ? new Date(c.at).toISOString().slice(5, 10).replace("-", ".") : "",
+    author: c.author ?? "",
+    title: c.title ?? "",
+    quote: (c.quote ?? c.text ?? "").slice(0, 180),
+  }));
+
+  try {
+    const res = await timedFetch(
+      "AI",
+      env.fetcher,
+      `${env.aiBase.replace(/\/+$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${aiKey}` },
+        body: JSON.stringify({
+          model: env.aiModel,
+          temperature: 0,
+          max_tokens: 1600,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: DRAFT_SYSTEM },
+            { role: "user", content: `事件信息：\n${eventSummary}\n\n已收录帖子：\n${JSON.stringify(payload)}` },
+          ],
+        }),
+      },
+      env.timeoutMs,
+    );
+    const data = asObject(await providerJson("AI", res));
+    const choice = asObject(asArray(data?.choices)?.[0]);
+    const parsed = JSON.parse(str(asObject(choice?.message)?.content)) as {
+      steps?: unknown;
+      viewpoints?: unknown;
+      map?: unknown;
+    };
+
+    const steps: DraftProcessStep[] = [];
+    for (const raw of asArray(parsed.steps) ?? []) {
+      const r = asObject(raw);
+      const id = str(r?.id).slice(0, 32);
+      const date = str(r?.date).slice(0, 24);
+      const title = str(r?.title).slice(0, 80);
+      const desc = str(r?.desc).slice(0, 240);
+      if (id && title) steps.push({ id, date: date || "阶段", title, ...(desc ? { desc } : {}) });
+    }
+
+    const viewpoints: DraftViewpoint[] = [];
+    for (const raw of asArray(parsed.viewpoints) ?? []) {
+      const r = asObject(raw);
+      const id = str(r?.id).slice(0, 32);
+      const st = str(r?.stance);
+      const title = str(r?.title).slice(0, 100);
+      const desc = str(r?.desc).slice(0, 280);
+      if (id && title) {
+        viewpoints.push({
+          id,
+          stance: isStance(st) ? st : "support",
+          title,
+          ...(desc ? { desc } : {}),
+        });
+      }
+    }
+
+    if (steps.length === 0 || viewpoints.length === 0) return base;
+
+    const validSteps = new Set(steps.map((s) => s.id));
+    const validVps = new Set(viewpoints.map((v) => v.id));
+    const mapped = new Map<string, { step?: string; topic?: string; stance?: CandidateStance }>();
+    for (const raw of asArray(parsed.map) ?? []) {
+      const r = asObject(raw);
+      const k = str(r?.key);
+      if (!k) continue;
+      const step = str(r?.step);
+      const topic = str(r?.topic);
+      const st = str(r?.stance);
+      mapped.set(k, {
+        ...(validSteps.has(step) ? { step } : {}),
+        ...(validVps.has(topic) ? { topic } : {}),
+        ...(isStance(st) ? { stance: st } : {}),
+      });
+    }
+
+    const items = base.items.map((it) => {
+      const m = mapped.get(it.key);
+      return {
+        ...it,
+        step: m?.step ?? steps[0]?.id ?? "s1",
+        topic: m?.topic ?? viewpoints[0]?.id ?? "vp1",
+        stance: m?.stance ?? it.stance ?? "support",
+      };
+    });
+    return { steps, viewpoints, items };
+  } catch {
+    return base;
   }
 }

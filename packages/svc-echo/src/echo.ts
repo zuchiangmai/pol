@@ -30,8 +30,9 @@ import {
   inspectExternalUrl,
   refineUncertainWithAi,
   searchChannel,
+  synthesizeEventDraft,
 } from "./adapters.ts";
-import { deduplicateCandidates, evaluateCandidateEvidence, type NormalizedCandidate } from "./normalize.ts";
+import { assignCreatorReplies, deduplicateCandidates, evaluateCandidateEvidence, type NormalizedCandidate } from "./normalize.ts";
 import { type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
 
 export const name = "echo";
@@ -138,6 +139,10 @@ function candidateToValue(c: NormalizedCandidate) {
     ...(c.quote ? { quote: c.quote } : {}),
     ...(c.q ? { q: c.q } : {}),
     ...(c.ai ? { ai: c.ai } : {}),
+    ...(c.stance ? { stance: c.stance } : {}),
+    ...(c.step ? { step: c.step } : {}),
+    ...(c.topic ? { topic: c.topic } : {}),
+    ...(c.replyTo ? { replyTo: c.replyTo } : {}),
     ...(c.metrics && c.metrics.length > 0 ? { metrics: c.metrics.map((m) => ({ kind: m.kind, count: Math.round(m.count) })) } : {}),
     ...(c.views !== undefined ? { views: Math.round(c.views) } : {}),
     ...(c.floor ? { floor: true } : {}),
@@ -244,6 +249,7 @@ export interface EchoProviderOptions {
   readonly stateStore: EchoStateStore;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly signCityMention?: (key: string, body: ValueMap) => Promise<void>;
+  readonly signCityDraft?: (watchKey: string, body: ValueMap) => Promise<void>;
   readonly readCityMention?: (key: string) => Record<string, unknown> | undefined;
   readonly fetcher?: typeof fetch;
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
@@ -321,6 +327,10 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
       via: "search",
       ...(item.q ? { q: item.q.slice(0, 80) } : {}),
       ...(item.ai ? { ai: item.ai } : {}),
+      ...(item.stance ? { stance: item.stance } : {}),
+      ...(item.step ? { step: item.step.slice(0, 32) } : {}),
+      ...(item.topic ? { topic: item.topic.slice(0, 32) } : {}),
+      ...(item.replyTo ? { replyTo: item.replyTo.slice(0, 200) } : {}),
       snaps,
     };
     await opts.signCityMention(item.key, body);
@@ -410,17 +420,26 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         const chosen = [...new Set(input.channels.map(String))].filter(isChannel);
         if (chosen.length === 0) throw new SvcFailure("bad", "select at least one channel");
 
+        const watchKind: "event" | "creator" = input.kind === "creator" ? "creator" : "event";
         const startMs = Number(input.start);
         const endMs = input.end !== undefined ? Number(input.end) : startMs;
-        const fromMs = startMs - 7 * DAY;
-        const toMs = Math.max(endMs, startMs) + 30 * DAY;
+        const fromMs = watchKind === "creator" ? now() - 90 * DAY : startMs - 7 * DAY;
+        const toMs = watchKind === "creator" ? now() + DAY : Math.max(endMs, startMs) + 30 * DAY;
 
         const terms = input.terms
           .map((t) => String(t).trim())
           .filter(Boolean)
-          .slice(0, 8);
+          .slice(0, 12);
+        const exclude = (input.exclude ?? [])
+          .map((t) => String(t).trim())
+          .filter(Boolean)
+          .slice(0, 16);
         const accounts = input.accounts
           .map((a) => String(a).trim().replace(/^@/, ""))
+          .filter(Boolean)
+          .slice(0, 16);
+        const domains = (input.domains ?? [])
+          .map((d) => String(d).trim())
           .filter(Boolean)
           .slice(0, 8);
         const links = input.links
@@ -467,8 +486,27 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
             stateStore.putJob(jobRecord);
           };
 
-          const searchTerms = queries.length > 0 ? queries : terms.length > 0 ? terms : [title];
-          const evCtx = { title, start: startMs, end: endMs, place, speakers, terms, accounts, links };
+          const searchTerms =
+            queries.length > 0
+              ? queries
+              : watchKind === "creator"
+                ? [...terms, ...domains, ...accounts.map((a) => `@${a}`)].filter(Boolean)
+                : terms.length > 0
+                  ? terms
+                  : [title];
+          const evCtx = {
+            kind: watchKind,
+            title,
+            start: startMs,
+            end: endMs,
+            place,
+            speakers,
+            terms,
+            exclude,
+            accounts,
+            domains,
+            links,
+          };
 
           try {
             for (let idx = 0; idx < chosen.length; idx++) {
@@ -543,9 +581,34 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
             const summaryText = `标题：${title}\n地点：${place}\n讲者：${speakers.join("、")}\n关键词：${terms.join("、")}\n简介：${about}`;
             const refinedUnsure = token.cancelled ? rawUnsure : await refineUncertainWithAi(rawUnsure, summaryText, adapterEnv);
 
-            const finalYes = [...yes, ...refinedUnsure.filter((c) => c.ai === "y")];
+            const rawFinalYes = [...yes, ...refinedUnsure.filter((c) => c.ai === "y")];
             const finalUnsure = refinedUnsure.filter((c) => c.ai === "u");
             const finalExcludedCount = no.length + refinedUnsure.filter((c) => c.ai === "n").length;
+
+            let finalYes: readonly NormalizedCandidate[] = rawFinalYes;
+            if (watchKind === "event" && rawFinalYes.length > 0) {
+              const drafted = await synthesizeEventDraft(rawFinalYes, summaryText, startMs > 0 ? startMs : now(), adapterEnv);
+              finalYes = drafted.items;
+              if (opts.signCityDraft && (drafted.steps.length > 0 || drafted.viewpoints.length > 0)) {
+                await opts.signCityDraft(eventRef, {
+                  steps: drafted.steps.map((s) => ({
+                    id: s.id,
+                    date: s.date,
+                    title: s.title,
+                    ...(s.desc ? { desc: s.desc } : {}),
+                  })),
+                  viewpoints: drafted.viewpoints.map((v) => ({
+                    id: v.id,
+                    stance: v.stance,
+                    title: v.title,
+                    ...(v.desc ? { desc: v.desc } : {}),
+                  })),
+                });
+              }
+            } else if (watchKind === "creator" && rawFinalYes.length > 0) {
+              finalYes = assignCreatorReplies(rawFinalYes);
+            }
+
             const survivors = [...finalYes, ...finalUnsure];
 
             const capturedAt = now();
@@ -631,6 +694,9 @@ export function apply(ctx: Context, config: Config): void {
     is: (asker, who) => isWho(ctx, city, asker, who),
     signCityMention: async (key, body) => {
       await ctx.cities.put("echo/mention", key, body);
+    },
+    signCityDraft: async (watchKey, body) => {
+      await ctx.cities.put("echo/draft", watchKey, body);
     },
     readCityMention: (key) => readExistingCityMention(ctx.records.storage, city, key),
   });
