@@ -1,6 +1,9 @@
+import { domain } from "@pol/locale/words";
 import { type Context, Service } from "cordis";
 import type { Confirmer, ConfirmRequest } from "./keys.ts";
 import { VERSION } from "./version.ts";
+
+const tShell = domain("pol-shell");
 
 declare module "cordis" {
   interface Context {
@@ -24,10 +27,10 @@ export class ConfirmService extends Service implements Confirmer {
       const { prompt } = request;
       const yes = doc.createElement("button");
       yes.className = "btn accent";
-      yes.textContent = prompt?.yes ?? "签";
+      yes.textContent = prompt?.yes ?? tShell("签");
       const no = doc.createElement("button");
       no.className = "btn ghost";
-      no.textContent = prompt ? "取消" : "不签";
+      no.textContent = prompt ? tShell("取消") : tShell("不签");
       const finish = (answer: boolean): void => {
         dialog.close();
         dialog.remove();
@@ -55,7 +58,10 @@ export class ConfirmService extends Service implements Confirmer {
         dialog.append(head, list, who, foot);
       } else {
         const text = doc.createElement("p");
-        text.textContent = `「${request.plugin}」要以你的身份签一条 ${request.record.type} 记录。`;
+        text.textContent = tShell("「{plugin}」要以你的身份签一条 {type} 记录。", {
+          plugin: request.plugin,
+          type: request.record.type,
+        });
         dialog.append(text, foot);
       }
       doc.body.append(dialog);

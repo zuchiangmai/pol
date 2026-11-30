@@ -2,7 +2,7 @@ import { sigilFigure } from "@pol/contract/view";
 import { fmt } from "@pol/ui/helpers";
 import type { EchoCity, EchoEventReport } from "../../model.ts";
 import type { ShareCardRatio } from "../face.ts";
-import { mdLabel, PLATFORM_NAMES, wall } from "./ev.ts";
+import { mdLabel, platformName, wall } from "./ev.ts";
 
 type T = (key: string, params?: Record<string, unknown>) => string;
 
@@ -199,7 +199,7 @@ export function renderShareCard({ report, ratio, city, hue, domain, t }: ShareCa
     g.stroke();
     g.fillStyle = PALETTE.accent;
     g.font = `700 22px ${SANS}`;
-    const pfName = PLATFORM_NAMES[q.pf] ?? q.pf;
+    const pfName = platformName(q.pf, t);
     g.fillText([pfName, q.author ? `@${q.author}` : ""].filter(Boolean).join(" · "), 104, qY + 48);
     g.fillStyle = PALETTE.ink;
     g.font = `500 26px ${SANS}`;

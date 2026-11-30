@@ -1,6 +1,10 @@
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
+import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import type { EchoEvent } from "../../model.ts";
+
+const tEcho = domain("echo");
+type EchoSay = (key: string, params?: Record<string, unknown>) => string;
 
 interface Wall {
   readonly y: number;
@@ -65,7 +69,7 @@ export function defaultTermsOf(event: EchoEvent, allEvents: readonly EchoEvent[]
   return [...new Set([t, ...parts.filter((x) => !others.some((o) => o.includes(x)))])].slice(0, 6);
 }
 
-export const PLATFORM_NAMES: Readonly<Record<string, string>> = {
+const PLATFORM_NAMES: Readonly<Record<string, string>> = {
   bsky: "Bluesky",
   hn: "Hacker News",
   github: "GitHub",
@@ -91,7 +95,7 @@ export const PLATFORM_NAMES: Readonly<Record<string, string>> = {
   web: "网页文章",
 };
 
-export const METRIC_NAMES: Readonly<Record<string, string>> = {
+const METRIC_NAMES: Readonly<Record<string, string>> = {
   like: "赞",
   repost: "转",
   reply: "评",
@@ -154,3 +158,45 @@ export const ALL_CHANNEL_IDS: readonly EchoChannelId[] = [
   "tavily",
   "exa",
 ];
+
+/** Localized display label for an Echo social or search platform id. */
+export function platformName(pf: string, t: EchoSay = tEcho): string {
+  const raw = PLATFORM_NAMES[pf];
+  return raw ? t(raw) : pf;
+}
+
+/** Localized display label for an Echo engagement metric key. */
+export function metricName(key: string, t: EchoSay = tEcho): string {
+  const raw = METRIC_NAMES[key];
+  return raw ? t(raw) : key;
+}
+
+/** Localized watch card subtitle for object-layer summary patterns. */
+export function watchSubLabel(sub: string, t: EchoSay = tEcho): string {
+  if (sub === "事件追踪") return t("事件追踪");
+  if (sub === "本城活动") return t("本城活动");
+  const m = /^(\d+) 原发 · (\d+) 回声$/.exec(sub);
+  if (m) return t("{own} 原发 · {ext} 回声", { own: Number(m[1]), ext: Number(m[2]) });
+  return sub;
+}
+
+/** Localized watch report headline for object-layer summary patterns. */
+export function watchHeadlineLabel(headline: string, t: EchoSay = tEcho): string {
+  if (headline === "已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。") {
+    return t("已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。");
+  }
+  const m = /^已收录 (\d+) 篇帖子，覆盖 (\d+) 个平台、(\d+) 派不同观点。$/.exec(headline);
+  if (m) {
+    return t("已收录 {posts} 篇帖子，覆盖 {platforms} 个平台、{views} 派不同观点。", {
+      posts: Number(m[1]),
+      platforms: Number(m[2]),
+      views: Number(m[3]),
+    });
+  }
+  return headline;
+}
+
+/** Localized creator role label when falling back to the default role. */
+export function creatorRoleText(roleLabel: string, t: EchoSay = tEcho): string {
+  return roleLabel === "创作者" ? t("创作者") : roleLabel;
+}

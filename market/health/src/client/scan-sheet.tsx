@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
+const tOs = domain("os");
 
 export interface ScanAsk {
   title: string;
@@ -30,7 +31,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
   const takeRef = useRef(take);
   takeRef.current = take;
   useEffect(() => (box ? (lens(box, (c: string) => void takeRef.current(c)) as () => void) : undefined), [box]);
-  const ok = () => (code.trim() ? void take(code) : setErr(t("请先粘贴")));
+  const ok = () => (code.trim() ? void take(code) : setErr(tOs("请先粘贴")));
   return (
     <Sheet open onOpenChange={(o) => !o && close()} title={ask.title} closeLabel={t("关闭")} container={host} error={err}>
       {ask.hint ? <p className="h-m">{ask.hint}</p> : null}
@@ -39,8 +40,8 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
         <input
           className="h-scan-in"
           id="scanCode"
-          placeholder={t("粘贴码")}
-          aria-label={t("粘贴码")}
+          placeholder={tOs("粘贴码")}
+          aria-label={tOs("粘贴码")}
           autoComplete="off"
           value={code}
           onChange={(e) => {

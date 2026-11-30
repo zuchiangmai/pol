@@ -1,12 +1,15 @@
+import { domain } from "@pol/locale/words";
 import type { ReactNode } from "react";
+
+const tShell = domain("pol-shell");
 
 export function Unsent({ pending }: { readonly pending: boolean }): ReactNode {
   if (!pending) return null;
   return (
     <span className="unsent">
       <i className="city-way" aria-hidden="true" />
-      <span className="off">未发送</span>
-      <span className="on">正在发送</span>
+      <span className="off">{tShell("未发送")}</span>
+      <span className="on">{tShell("正在发送")}</span>
     </span>
   );
 }

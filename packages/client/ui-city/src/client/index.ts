@@ -1,6 +1,6 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import type { PolLoader } from "@pol/boot";
-import { domain } from "@pol/locale/words";
+import { appTitle, domain } from "@pol/locale/words";
 import { defineStore } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
@@ -51,16 +51,17 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
     const next: SwitchApp[] = [];
     for (const app of list) {
       if (app.enabled === false || app.desk === false || app.error !== undefined) continue;
+      const publisher = app.publisher ?? "pol";
       next.push({
         id: app.id,
         name: app.name,
-        title: app.title,
+        title: publisher === "pol" ? appTitle(app.name, app.title) : app.title,
         icon: app.icon,
         color: app.color,
         path: layout.appBase({
           id: app.id,
           name: app.name,
-          publisher: app.publisher ?? "pol",
+          publisher,
           byDefault: app.byDefault ?? false,
         }),
         for: app.for ?? [],
@@ -69,6 +70,7 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
     if (!sameApps(apps.getSnapshot(), next)) apps.set(next);
   };
   ctx.on("apps/changed", read);
+  ctx.on("locale/change", read);
   ctx.on("internal/service", (name) => {
     if (name === "apps") read();
   });

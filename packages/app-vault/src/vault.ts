@@ -3,7 +3,7 @@ import { compareCid, type ProjectionSource, type ProjectionState } from "@pol/ap
 import type { KnownType } from "@pol/apps";
 import type { DataItem, RecordClient } from "@pol/device";
 import { kindOf as classWord } from "@pol/locale/perm";
-import { appTitle } from "@pol/locale/words";
+import { appTitle, domain, lang } from "@pol/locale/words";
 import type { PodService } from "@pol/pod";
 import { Cid, decode, encode, type Header, isValueMap, KEYCHAIN_KEY, resolvePath, toJson, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
@@ -31,14 +31,23 @@ import { collectBlobs, type VaultFoldItem, type VaultFoldView, vaultRecordsUnit 
 
 const READ_MS = 200;
 const SEALED_TYPE = "me/box";
+const tVault = domain("pol-vault");
+const tOs = domain("os");
 
-const SLOT_LABELS: Readonly<Record<string, string>> = {
-  apps: "已装应用",
-  places: "漫游城邦",
-  own: "迁入记录",
-  people: "联系人与备注",
-  [KEYCHAIN_KEY]: "设备钥匙盒",
-};
+function slotLabelsNow(): Readonly<Record<string, string>> {
+  return {
+    apps: tVault("已装应用"),
+    places: tVault("漫游城邦"),
+    own: tVault("迁入记录"),
+    people: tVault("联系人与备注"),
+    [KEYCHAIN_KEY]: tVault("设备钥匙盒"),
+  };
+}
+
+function wordLabel(raw: string): string {
+  const own = tVault(raw);
+  return own !== raw ? own : tOs(raw);
+}
 
 function kvOfBody(body: ValueMap | undefined): number | undefined {
   const raw = body?.kv;
@@ -88,7 +97,7 @@ function cleanText(raw: string, max = 64): string {
 }
 
 function summarizeBody(type: string, key: string, body: ValueMap | undefined, removal: boolean): string {
-  if (removal) return "（已撤回）";
+  if (removal) return tVault("（已撤回）");
   if (!body) return key;
   for (const field of ["title", "name", "subject", "headline", "text", "content", "summary", "about", "note"]) {
     const v = body[field];
@@ -121,7 +130,13 @@ function summarizeBodySub(
   if (blobs.length > 0) {
     const allImages = blobs.every((b) => b.mime.startsWith("image/"));
     const allAudio = blobs.every((b) => b.mime.startsWith("audio/"));
-    parts.push(allImages ? `${blobs.length} 张图片` : allAudio ? `${blobs.length} 段音频` : `${blobs.length} 个附件`);
+    parts.push(
+      allImages
+        ? tVault("{n} 张图片", { n: blobs.length })
+        : allAudio
+          ? tVault("{n} 段音频", { n: blobs.length })
+          : tVault("{n} 个附件", { n: blobs.length }),
+    );
   }
   if (parts.length > 0) return parts.join(" · ");
   return key !== title ? `${word} · ${key.slice(0, 28)}` : word;
@@ -167,7 +182,7 @@ function summarizeLocalItem(item: DataItem, word: string): { title: string; sub:
 }
 
 function summarizeSlotValue(name: string, value: ValueMap | undefined): string {
-  if (!value) return "（空）";
+  if (!value) return tVault("（空）");
   if (name === "apps" && isValueMap(value.apps)) {
     const cities = Object.keys(value.apps);
     const names: string[] = [];
@@ -183,22 +198,25 @@ function summarizeSlotValue(name: string, value: ValueMap | undefined): string {
         }
       }
     }
-    if (names.length > 0) return `${cities.length} 座城 · ${total} 项应用选择（${names.join("、")}）`;
-    return `${cities.length} 座城 · ${total} 项应用选择`;
+    if (names.length > 0) {
+      const joined = lang().startsWith("zh") ? names.join("、") : names.join(", ");
+      return tVault("{cities} 座城 · {total} 项应用选择（{names}）", { cities: cities.length, total, names: joined });
+    }
+    return tVault("{cities} 座城 · {total} 项应用选择", { cities: cities.length, total });
   }
   if (name === "places" && isValueMap(value.cities)) {
     const count = Object.values(value.cities).filter((c) => isValueMap(c) && c.on !== false).length;
-    return `${count} 座已存城邦`;
+    return tVault("{n} 座已存城邦", { n: count });
   }
   if (name.startsWith("pod.table:") && isValueMap(value.rows)) {
     const entries = Object.values(value.rows).filter(isValueMap);
     const alive = entries.filter((r) => typeof r.cl === "number" && r.cl > 0 && r.cl % 2 === 1).length;
-    return `${alive} 行有效数据`;
+    return tVault("{n} 行有效数据", { n: alive });
   }
   if (Array.isArray(value.records)) {
-    return `${value.records.length} 条记录`;
+    return tVault("{n} 条记录", { n: value.records.length });
   }
-  return `${Object.keys(value).length} 项`;
+  return tVault("{n} 项", { n: Object.keys(value).length });
 }
 
 function iconForGroup(key: string): VaultGroupIcon {
@@ -212,8 +230,8 @@ function iconForGroup(key: string): VaultGroupIcon {
 }
 
 function spaceLabel(space: string): string {
-  if (space === "health") return "健康";
-  if (space === "personal") return "本地数据";
+  if (space === "health") return tVault("健康");
+  if (space === "personal") return tVault("本地数据");
   return space;
 }
 
@@ -329,7 +347,8 @@ function describeTypeFromEnv(env: VaultEnv) {
           }
         : undefined);
     const prefix = type.split("/")[0] ?? type;
-    const word = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : (owner?.title ?? type));
+    const rawWord = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : (owner?.title ?? type));
+    const word = decl?.word ? wordLabel(rawWord) : rawWord;
     const isSystem = SYSTEM_PREFIXES.has(prefix);
     const orphaned = !isSystem && owner === undefined;
     return {
@@ -432,6 +451,7 @@ export function vaultModel(ctx: Context): VaultModel {
   const filesInventoryCell = cell<readonly HeldFileSummary[]>(EMPTY_FILES);
   const hostSpaceCell = cell<VaultHostSpace | undefined>(undefined);
   const envCell = cell<VaultEnv>(readEnv());
+  const localeRevCell = cell<number>(0);
 
   const syncEnv = (): void => {
     envCell.set(keepFields(envCell.getSnapshot(), readEnv()));
@@ -658,8 +678,9 @@ export function vaultModel(ctx: Context): VaultModel {
       filesInventoryCell,
       hostSpaceCell,
       envCell,
+      localeRevCell,
     ],
-    (folded, status, sideReady, deviceSpaces, refusedItems, decryptedBoxes, filesInv, hostSpace, env): VaultSnapshot => {
+    (folded, status, sideReady, deviceSpaces, refusedItems, decryptedBoxes, filesInv, hostSpace, env, _localeRev): VaultSnapshot => {
       if (!status.ready || !sideReady) return last;
       const who = env.me;
       const seals = env.seals;
@@ -882,10 +903,13 @@ export function vaultModel(ctx: Context): VaultModel {
         const decoded = boxInfo?.decoded;
         let preview =
           slotKey === KEYCHAIN_KEY
-            ? `第 ${kvOfBody(newest?.item.body) ?? 1} 代密钥 · 授权 ${Array.isArray(newest?.item.body?.pubs) ? newest.item.body.pubs.length : 0} 把设备钥匙`
+            ? tVault("第 {kv} 代密钥 · 授权 {n} 把设备钥匙", {
+                kv: kvOfBody(newest?.item.body) ?? 1,
+                n: Array.isArray(newest?.item.body?.pubs) ? newest.item.body.pubs.length : 0,
+              })
             : boxInfo?.invalidPlain
-              ? "已解密数据"
-              : "解锁身份后可查看";
+              ? tVault("已解密数据")
+              : tVault("解锁身份后可查看");
 
         if (decoded && decoded.v === 2 && decoded.kind === "pod.row" && typeof decoded.type === "string" && isValueMap(decoded.row)) {
           const tableType = decoded.type;
@@ -949,9 +973,10 @@ export function vaultModel(ctx: Context): VaultModel {
           if (sep > 0) slotName = `pod.table:${rest.slice(0, sep)}`;
         }
         if (decoded) preview = summarizeSlotValue(slotName, decoded);
+        const slotLabels = slotLabelsNow();
         const label = slotName.startsWith("pod.table:")
-          ? `同步表 · ${slotName.slice("pod.table:".length)}`
-          : (SLOT_LABELS[slotName] ?? slotName);
+          ? tVault("同步表 · {type}", { type: slotName.slice("pod.table:".length) })
+          : (slotLabels[slotName] ?? slotName);
         const prevSlot = sealedSlotByName.get(slotName);
         const mergedVersions = (prevSlot?.slot.versions ?? 0) + entries.length;
         const mergedBytes = (prevSlot?.slot.cipherBytes ?? 0) + cipherBytes;
@@ -991,12 +1016,12 @@ export function vaultModel(ctx: Context): VaultModel {
 
       for (const [tableType, group] of tableSlotGroups) {
         const slotName = `pod.table:${tableType}`;
-        const label = `同步表 · ${tableType}`;
+        const label = tVault("同步表 · {type}", { type: tableType });
         let alive = 0;
         for (const cl of group.rowCl.values()) {
           if (cl > 0 && cl % 2 === 1) alive += 1;
         }
-        const preview = `${alive} 行有效数据`;
+        const preview = tVault("{n} 行有效数据", { n: alive });
         sealedSlots.push({
           name: slotName,
           label,
@@ -1189,7 +1214,7 @@ export function vaultModel(ctx: Context): VaultModel {
           ? [
               {
                 id: "self:box",
-                name: "应用与设置",
+                name: tVault("应用与设置"),
                 icon: "key",
                 count: selfEntries.length,
                 bytes: selfCipherBytes,
@@ -1237,7 +1262,7 @@ export function vaultModel(ctx: Context): VaultModel {
       if (personalBucket || who !== "") {
         rawCities.push({
           did: "",
-          name: "个人随身（不绑定城邦）",
+          name: tVault("个人随身（不绑定城邦）"),
           personal: true,
           shown: false,
           localOnly: false,
@@ -1373,6 +1398,10 @@ export function vaultModel(ctx: Context): VaultModel {
   ctx.on("files/changed", notifyIfWatching);
   ctx.on("places/changed", notifyIfWatching);
   ctx.on("city/changed", notifyIfWatching);
+  ctx.on("locale/change", () => {
+    localeRevCell.set(localeRevCell.getSnapshot() + 1);
+    notifyIfWatching();
+  });
 
   return {
     sources: { vault: vaultSource },
@@ -1399,7 +1428,7 @@ export function vaultModel(ctx: Context): VaultModel {
     },
 
     async exportReadable(scope = "mine") {
-      return pod.exportReadable(scope, SLOT_LABELS);
+      return pod.exportReadable(scope, slotLabelsNow());
     },
 
     async buildMirrorFiles(options = {}) {
@@ -1553,18 +1582,19 @@ export function vaultModel(ctx: Context): VaultModel {
         if (decodedMap?.v === 2 && decodedMap.kind === "pod.row" && typeof decodedMap.type === "string") {
           slotName = `pod.table:${decodedMap.type}`;
         }
+        const slotLabels = slotLabelsNow();
         const title = slotName.startsWith("pod.table:")
-          ? `同步表 · ${slotName.slice("pod.table:".length)}`
-          : (SLOT_LABELS[slotName] ?? slotName);
+          ? tVault("同步表 · {type}", { type: slotName.slice("pod.table:".length) })
+          : (slotLabels[slotName] ?? slotName);
         const rows =
           slotKey === KEYCHAIN_KEY && newest.body
             ? [
-                { label: "密钥代数", value: String(kvOfBody(newest.body) ?? 1) },
-                { label: "授权设备数", value: String(Array.isArray(newest.body.pubs) ? newest.body.pubs.length : 0) },
+                { label: tVault("密钥代数"), value: String(kvOfBody(newest.body) ?? 1) },
+                { label: tVault("授权设备数"), value: String(Array.isArray(newest.body.pubs) ? newest.body.pubs.length : 0) },
               ]
             : decodedMap
               ? valueMapRows(decodedMap)
-              : [{ label: "状态", value: "加密存储" }];
+              : [{ label: tVault("状态"), value: tVault("加密存储") }];
         const totalBytes = matches.reduce((sum, m) => sum + m.bytes, 0);
         return {
           id,

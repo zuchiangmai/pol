@@ -12,7 +12,7 @@ import {
 } from "./event-panels.tsx";
 import { CreatorDualTrackChart, TurnoutAndCitySection, UnifiedTimelineChart } from "./event-timeline.tsx";
 import type { EchoProps } from "./face.ts";
-import { mdLabel, PLATFORM_NAMES, wall } from "./lib/ev.ts";
+import { creatorRoleText, mdLabel, platformName, wall, watchHeadlineLabel } from "./lib/ev.ts";
 import { CreatorSigil } from "./parts.tsx";
 import { CheckSheet, WatchSeedSheet } from "./sheets.tsx";
 import { ShareSheet } from "./sheets-admin.tsx";
@@ -179,7 +179,7 @@ export function WatchReportView(
             <div className="ec-report-title-block">
               <div className="ec-report-kicker">
                 <span className="ec-kind-tag creator">{t("创作者")}</span>
-                {watch.roleLabel ? <span>{watch.roleLabel}</span> : null}
+                {watch.roleLabel ? <span>{creatorRoleText(watch.roleLabel, t)}</span> : null}
                 {watch.did ? <span className="ec-cat-pill">{t("已绑定城邦身份")}</span> : null}
               </div>
               <h1 className="ec-report-title">{watch.title || t("未命名")}</h1>
@@ -188,7 +188,7 @@ export function WatchReportView(
                 <div className="ec-handle-row">
                   {watch.handles.map((h) => (
                     <span key={`${h.pf}:${h.handle}`} className="ec-cat-pill">
-                      {PLATFORM_NAMES[h.pf] ?? h.pf} @{h.handle}
+                      {platformName(h.pf, t)} @{h.handle}
                     </span>
                   ))}
                 </div>
@@ -213,7 +213,7 @@ export function WatchReportView(
               ) : null}
             </div>
             <h1 className="ec-report-title">{watch.title || t("未命名")}</h1>
-            <p className="ec-headline">{watch.headline}</p>
+            <p className="ec-headline">{watchHeadlineLabel(watch.headline, t)}</p>
             {watch.about && watch.about !== watch.headline ? <p className="ec-muted-line">{watch.about}</p> : null}
           </div>
         )}
@@ -317,7 +317,7 @@ export function WatchReportView(
               </div>
               {pfFilter !== "all" ? (
                 <button type="button" className="ec-chip on" onClick={() => actions.setPfFilter("all")}>
-                  {PLATFORM_NAMES[pfFilter] ?? pfFilter} ×
+                  {platformName(pfFilter, t)} ×
                 </button>
               ) : null}
             </div>
@@ -376,7 +376,7 @@ export function WatchReportView(
               </div>
               {pfFilter !== "all" ? (
                 <button type="button" className="ec-chip on" onClick={() => actions.setPfFilter("all")}>
-                  {PLATFORM_NAMES[pfFilter] ?? pfFilter} ×
+                  {platformName(pfFilter, t)} ×
                 </button>
               ) : null}
             </div>

@@ -346,6 +346,6 @@ export function apply(ctx: Context): void {
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
   };
   ctx.slots.inject("garden.reader", () =>
-    ctx.slots.register({ name: "garden.reader", id: "garden", order: 0, locale: "os", inject: () => read }, ReadPage),
+    ctx.slots.register({ name: "garden.reader", id: "garden", order: 0, locale: "garden", inject: () => read }, ReadPage),
   );
 }
