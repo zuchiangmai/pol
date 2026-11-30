@@ -4,7 +4,7 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoSortKey } from "../model.ts";
 import { WatchReportView, watchRouteOf } from "./event.tsx";
 import type { EchoProps } from "./face.ts";
-import { mdLabel, wall } from "./lib/ev.ts";
+import { mdLabel, wall, watchSubLabel } from "./lib/ev.ts";
 import { CreatorSigil, MiniTrendSvg } from "./parts.tsx";
 import { NewWatchSheet } from "./sheets.tsx";
 import { SettingsSheet } from "./sheets-admin.tsx";
@@ -179,7 +179,7 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
                     </div>
                     <div className="ec-watch-foot">
                       <span className="ec-muted">
-                        {w.sub ? `${w.sub} · ` : ""}
+                        {w.sub ? `${watchSubLabel(w.sub, t)} · ` : ""}
                         {t("{n} 篇", { n: w.count })}
                       </span>
                       <MiniTrendSvg values={w.spark} kind={w.kind} />

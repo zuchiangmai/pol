@@ -210,7 +210,7 @@ function R2ConfigCard({
 
       <div className="pod-r2-actions">
         <span style={{ fontSize: "11.5px", color: "var(--ui-muted)" }}>
-          {status.busy ? status.step : cfg.encryptVault ? t("AES-256 母带加密已开") : t("仅推送公开 RSS")}
+          {status.busy ? t(status.step) : cfg.encryptVault ? t("AES-256 母带加密已开") : t("仅推送公开 RSS")}
         </span>
         {owner && pushToR2 ? (
           <button type="button" className="pod-r2-btn primary" disabled={status.busy || !owner.activeDraft} onClick={handlePush}>

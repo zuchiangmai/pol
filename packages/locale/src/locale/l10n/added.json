@@ -1305,6 +1305,31 @@
   {
    "s": "这座城已关闭，不能再更改。",
    "en": "This city has closed. Nothing here can be changed."
+  },
+  {
+   "s": "任命、卸任协调者，需提议时协调者人数的一半加一同意（向下取整）；现有 {n} 位协调者，需 {k} 票",
+   "en": "Appointing or removing a coordinator requires half of the current coordinators plus one (rounded down). With {n, plural, one {# coordinator} other {# coordinators}}, {k, plural, one {# vote is} other {# votes are}} required."
+  },
+  {
+   "s": "准入；签发邀请；任命、卸任邀请人和策展人",
+   "en": "Admit residents; issue invitations; appoint and remove inviters and curators."
+  },
+  {
+   "s": "一份邀请准入一个人，没有期限；只有开邀请的人能撤回",
+   "en": "Each invitation admits one person and never expires. Only the person who issued it can revoke it."
+  },
+  {
+   "s": "城",
+   "ctx": "城规的一条：城的运营者",
+   "en": "City"
+  },
+  {
+   "s": "持有城的密钥的运营者可随时准入、任命、卸任任何人；这些记录以城的身份签名，人人看得到",
+   "en": "Operators holding the city’s key can admit, appoint, or remove anyone at any time. These records are signed as the city and visible to everyone."
+  },
+  {
+   "s": "离开本城",
+   "en": "Leave This City"
   }
  ],
  "health": [
@@ -2645,6 +2670,22 @@
    "s": "签名记录",
    "ctx": "页面标题：这台设备上全部已签名的记录",
    "en": "Signed Records"
+  },
+  {
+   "s": "没收下",
+   "en": "Rejected"
+  },
+  {
+   "s": "{n, plural, other {条未送出}}",
+   "en": "{n, plural, one {unsent} other {unsent}}"
+  },
+  {
+   "s": "{n, plural, other {条没收下}}",
+   "en": "{n, plural, one {rejected} other {rejected}}"
+  },
+  {
+   "s": "{n} 条现在读不到钥匙，没有验完",
+   "en": "{n, plural, one {# record couldn’t be verified because its key is unavailable.} other {# records couldn’t be verified because their keys are unavailable.}}"
   }
  ],
  "os": [
@@ -2727,6 +2768,46 @@
   {
    "s": "发起人 {name}",
    "en": "Hosted by {name}"
+  },
+  {
+   "s": "纪念章",
+   "en": "POAP"
+  },
+  {
+   "s": "空间",
+   "en": "Space"
+  },
+  {
+   "s": "字幕额度",
+   "en": "Caption Quota"
+  },
+  {
+   "s": "广场",
+   "en": "Plaza"
+  },
+  {
+   "s": "策展",
+   "en": "Curate"
+  },
+  {
+   "s": "大使馆",
+   "en": "Embassy"
+  },
+  {
+   "s": "护照",
+   "en": "Passport"
+  },
+  {
+   "s": "领取纪念章",
+   "en": "POAP Claim"
+  },
+  {
+   "s": "空投纪念章",
+   "en": "POAP Airdrop"
+  },
+  {
+   "s": "健康服务台",
+   "en": "Health Desk"
   }
  ],
  "echo": [
@@ -4478,6 +4559,118 @@
   {
    "s": "阶段补充说明（选填）",
    "en": "Stage notes (optional)"
+  },
+  {
+   "s": "事件追踪",
+   "en": "Event Watch"
+  },
+  {
+   "s": "本城活动",
+   "en": "City Event"
+  },
+  {
+   "s": "{own} 原发 · {ext} 回声",
+   "en": "{own} original · {ext} echoes"
+  },
+  {
+   "s": "已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。",
+   "en": "Event watch created. Paste links below or run a multi-channel scan."
+  },
+  {
+   "s": "已收录 {posts} 篇帖子，覆盖 {platforms} 个平台、{views} 派不同观点。",
+   "en": "Collected {posts, plural, one {# post} other {# posts}} across {platforms, plural, one {# platform} other {# platforms}} and {views, plural, one {# viewpoint} other {# viewpoints}}."
+  },
+  {
+   "s": "x:zuchiangmai\nxhs:4Seas清迈\nwx:ZuzaluChiangMai",
+   "en": "x:zuchiangmai\nxhs:4SeasChiangMai\nwx:ZuzaluChiangMai"
+  },
+  {
+   "s": "x:zuchiangmai\nxhs:4Seas清迈\nxyz:ZuTalk播客",
+   "en": "x:zuchiangmai\nxhs:4SeasChiangMai\nxyz:ZuTalkPodcast"
+  },
+  {
+   "s": "微信公众号",
+   "en": "WeChat Official Accounts"
+  },
+  {
+   "s": "小宇宙",
+   "en": "Xiaoyuzhou"
+  },
+  {
+   "s": "搜狗微信/知乎",
+   "en": "Sogou WeChat / Zhihu"
+  },
+  {
+   "s": "博查网页",
+   "en": "Bocha Web"
+  },
+  {
+   "s": "Brave 网页",
+   "en": "Brave Web"
+  },
+  {
+   "s": "Tavily 网页",
+   "en": "Tavily Web"
+  },
+  {
+   "s": "Exa 网页",
+   "en": "Exa Web"
+  },
+  {
+   "s": "网页文章",
+   "en": "Web Article"
+  },
+  {
+   "s": "赞",
+   "en": "Likes"
+  },
+  {
+   "s": "转",
+   "en": "Reposts"
+  },
+  {
+   "s": "评",
+   "en": "Replies"
+  },
+  {
+   "s": "引",
+   "en": "Quotes"
+  },
+  {
+   "s": "藏",
+   "en": "Bookmarks"
+  },
+  {
+   "s": "币",
+   "en": "Coins"
+  },
+  {
+   "s": "弹幕",
+   "en": "Danmaku"
+  },
+  {
+   "s": "星",
+   "en": "Stars"
+  },
+  {
+   "s": "派生",
+   "en": "Forks"
+  },
+  {
+   "s": "智谱开放平台",
+   "en": "Zhipu Open Platform"
+  },
+  {
+   "s": "博查 Bocha",
+   "en": "Bocha"
+  },
+  {
+   "s": "AI 核验钥匙",
+   "en": "AI Verification Key"
+  },
+  {
+   "s": "无",
+   "en": "None"
   }
  ],
  "health-desk": [
@@ -5191,6 +5384,70 @@
   {
    "s": "发起人 {name}",
    "en": "Hosted by {name}"
+  },
+  {
+   "s": "标题",
+   "en": "Heading"
+  },
+  {
+   "s": "添加",
+   "en": "Add"
+  },
+  {
+   "s": "现在的草稿会被替换，导入后不会自动发布",
+   "en": "Your current draft will be replaced. Importing doesn’t publish automatically."
+  },
+  {
+   "s": "已导入到草稿",
+   "en": "Imported to draft."
+  },
+  {
+   "s": "导入草稿",
+   "en": "Import Draft"
+  },
+  {
+   "s": "发布中…",
+   "en": "Publishing…"
+  },
+  {
+   "s": "包含的 {n} 个子页面会一起删除（可撤销）",
+   "en": "Its {n, plural, one {# subpage} other {# subpages}} will also be deleted (undoable)."
+  },
+  {
+   "s": "页面内的内容会一起删除（可撤销）",
+   "en": "The page’s contents will also be deleted (undoable)."
+  },
+  {
+   "s": "恢复后会替换现在的草稿，需要再次发布才会生效",
+   "en": "Restoring replaces your current draft. Publish again to make it live."
+  },
+  {
+   "s": "已恢复到草稿，点「发布」生效",
+   "en": "Restored to draft. Choose Publish to make it live."
+  },
+  {
+   "s": "找不到这一版的内容",
+   "en": "Couldn’t find the content for this version."
+  },
+  {
+   "s": "文件较大（{mb} MB），但已导出",
+   "en": "Exported, though the file is large ({mb} MB)."
+  },
+  {
+   "s": "导出",
+   "en": "Export"
+  },
+  {
+   "s": "导出中…",
+   "en": "Exporting…"
+  },
+  {
+   "s": "移除链接",
+   "en": "Remove Link"
+  },
+  {
+   "s": "撤下后将从展厅隐去，他人无法访问；历史版本仍会保留。",
+   "en": "Unpublishing hides this from the gallery so others can’t view it. Previous versions are kept."
   }
  ],
  "clock": [
@@ -7780,6 +8037,22 @@
   {
    "s": "只显示最近的记录",
    "en": "Showing recent records only"
+  },
+  {
+   "s": "签",
+   "en": "Sign"
+  },
+  {
+   "s": "取消",
+   "en": "Cancel"
+  },
+  {
+   "s": "不签",
+   "en": "Don’t Sign"
+  },
+  {
+   "s": "「{plugin}」要以你的身份签一条 {type} 记录。",
+   "en": "“{plugin}” wants to sign a {type} record as you."
   }
  ],
  "pol-passport": [
@@ -7816,6 +8089,10 @@
   {
    "s": "这个网络上打开在地传输的人太多了，请稍后再试",
    "en": "Too many people on this network have Nearby open. Try again later."
+  },
+  {
+   "s": "文件只在收到它的那一页里，已经不在了",
+   "en": "This file only lived in the tab that received it and is no longer available."
   }
  ],
  "podcast": [
@@ -9046,6 +9323,30 @@
   {
    "s": "轮换",
    "en": "Replace Key"
+  },
+  {
+   "s": "合成母带…",
+   "en": "Mixing master…"
+  },
+  {
+   "s": "上传单集音频…",
+   "en": "Uploading episode audio…"
+  },
+  {
+   "s": "上传章节与字幕…",
+   "en": "Uploading chapters and captions…"
+  },
+  {
+   "s": "加密分轨母带…",
+   "en": "Encrypting multitrack master…"
+  },
+  {
+   "s": "更新 feed.xml…",
+   "en": "Updating feed.xml…"
+  },
+  {
+   "s": "R2 上传失败 ({status})",
+   "en": "R2 upload failed ({status})."
   }
  ],
  "zutalk": [
@@ -9224,6 +9525,111 @@
   {
    "s": "这座城已关闭，不能再更改本城的应用。",
    "en": "This city has closed. Its apps can’t be changed anymore."
+  },
+  {
+   "s": "应用跟着人走",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "App Roster"
+  },
+  {
+   "s": "布局",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Layout"
+  },
+  {
+   "s": "外观",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Appearance"
+  },
+  {
+   "s": "身份注册",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Identity Registration"
+  },
+  {
+   "s": "语言",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Language"
+  },
+  {
+   "s": "名字",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Names"
+  },
+  {
+   "s": "城的列表",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Places"
+  },
+  {
+   "s": "个人 Pod",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Personal Pod"
+  },
+  {
+   "s": "渲染器",
+   "ctx": "名字：随 pol 发布的一个系统组件",
+   "en": "Renderer"
+  },
+  {
+   "s": "个人数据导入、导出与本机磁盘镜像",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Import, export, and mirror your personal data to local disk."
+  },
+  {
+   "s": "本人装了、卸了、停了哪些应用，带到本人的每台设备",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Syncs which apps you installed, removed, or disabled across your devices."
+  },
+  {
+   "s": "这一页的城：dsh 的会话作用域、城的面板和状态词",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "The current city’s session scope, city panel, and status labels."
+  },
+  {
+   "s": "本机的身份：新建、多账户切换、退出、连接、找回",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Identities on this device: create, switch accounts, sign out, connect, and recover."
+  },
+  {
+   "s": "页面的地址、换页和后退",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Page addresses, navigation, and back history."
+  },
+  {
+   "s": "明暗，以及页面上的图标和图",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Light and dark appearance, plus icons and graphics on screen."
+  },
+  {
+   "s": "问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Checks with the PLC directory that this device’s identity is registered, and re-registers before sending to any city."
+  },
+  {
+   "s": "界面的文字，按人选的语言",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Interface text in your chosen language."
+  },
+  {
+   "s": "本机知道的每个人叫什么",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Display names this device knows for people."
+  },
+  {
+   "s": "这台设备记着哪几座城、各在哪里，后台同步住的城",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Cities saved on this device, their addresses, and background sync for cities you belong to."
+  },
+  {
+   "s": "一账户一 Pod：应用与公共域的受控中间层、统一表驱动、首城同步锚点与本机归档内核",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "One Pod per account: mediated access between apps and shared data, unified tables, home-city sync, and local archiving."
+  },
+  {
+   "s": "插槽注册表与 React 渲染器，照 DeepSeek Harness",
+   "ctx": "简介：随 pol 发布的一个系统组件做什么",
+   "en": "Slot registry and React renderer."
   }
  ],
  "pol-embassy": [
@@ -9730,6 +10136,114 @@
   {
    "s": "绘制超时，请稍后再试",
    "en": "Artwork generation timed out. Please try again."
+  },
+  {
+   "s": "纪念章",
+   "ctx": "manifest.name",
+   "en": "POAP"
+  },
+  {
+   "s": "活动与城邦 POAP 徽章发行、领取与调试",
+   "ctx": "manifest.about",
+   "en": "Issue, claim, and debug event and city POAPs."
+  }
+ ],
+ "pol-vault": [
+  {
+   "s": "已装应用",
+   "en": "Installed Apps"
+  },
+  {
+   "s": "漫游城邦",
+   "en": "Saved Cities"
+  },
+  {
+   "s": "迁入记录",
+   "en": "Imported Records"
+  },
+  {
+   "s": "联系人与备注",
+   "en": "Contacts & Notes"
+  },
+  {
+   "s": "设备钥匙盒",
+   "en": "Device Keychain"
+  },
+  {
+   "s": "（已撤回）",
+   "en": "(Removed)"
+  },
+  {
+   "s": "{n} 张图片",
+   "en": "{n, plural, one {# image} other {# images}}"
+  },
+  {
+   "s": "{n} 段音频",
+   "en": "{n, plural, one {# audio clip} other {# audio clips}}"
+  },
+  {
+   "s": "{n} 个附件",
+   "en": "{n, plural, one {# attachment} other {# attachments}}"
+  },
+  {
+   "s": "（空）",
+   "en": "(Empty)"
+  },
+  {
+   "s": "{cities} 座城 · {total} 项应用选择（{names}）",
+   "en": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}} ({names})"
+  },
+  {
+   "s": "{cities} 座城 · {total} 项应用选择",
+   "en": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}}"
+  },
+  {
+   "s": "{n} 座已存城邦",
+   "en": "{n, plural, one {# saved city} other {# saved cities}}"
+  },
+  {
+   "s": "{n} 行有效数据",
+   "en": "{n, plural, one {# active row} other {# active rows}}"
+  },
+  {
+   "s": "{n} 条记录",
+   "en": "{n, plural, one {# record} other {# records}}"
+  },
+  {
+   "s": "第 {kv} 代密钥 · 授权 {n} 把设备钥匙",
+   "en": "Key generation {kv} · {n, plural, one {# authorized device key} other {# authorized device keys}}"
+  },
+  {
+   "s": "已解密数据",
+   "en": "Decrypted Data"
+  },
+  {
+   "s": "解锁身份后可查看",
+   "en": "Unlock your identity to view."
+  },
+  {
+   "s": "同步表 · {type}",
+   "en": "Sync Table · {type}"
+  },
+  {
+   "s": "个人随身（不绑定城邦）",
+   "en": "Personal (Not Tied to a City)"
+  },
+  {
+   "s": "密钥代数",
+   "en": "Key Generation"
+  },
+  {
+   "s": "授权设备数",
+   "en": "Authorized Devices"
+  },
+  {
+   "s": "状态",
+   "en": "Status"
+  },
+  {
+   "s": "加密存储",
+   "en": "Encrypted"
   }
  ]
 }

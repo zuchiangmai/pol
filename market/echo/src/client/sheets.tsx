@@ -12,7 +12,7 @@ import {
   type EchoWatchView,
 } from "../model.ts";
 import type { EchoProps } from "./face.ts";
-import { ALL_CHANNEL_IDS, CHANNEL_GROUP_LABELS, defaultTermsOf, PLATFORM_NAMES, ymdLabel } from "./lib/ev.ts";
+import { ALL_CHANNEL_IDS, CHANNEL_GROUP_LABELS, defaultTermsOf, platformName, ymdLabel } from "./lib/ev.ts";
 import { dayBadgeText, MetricChips, PlatformPill, QuoteHighlight, RolePill } from "./parts.tsx";
 
 function splitLinesOrCommas(raw: string): string[] {
@@ -319,7 +319,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
                 rows={3}
                 value={accountsText}
                 onChange={(ev) => setAccountsText(ev.target.value)}
-                placeholder={"x:zuchiangmai\nxhs:4Seas清迈\nwx:ZuzaluChiangMai"}
+                placeholder={t("x:zuchiangmai\nxhs:4Seas清迈\nwx:ZuzaluChiangMai")}
               />
             </label>
             <label className="ec-field">
@@ -393,7 +393,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
                     <div className="ec-ch-pills">
                       {items.map((ch) => {
                         const checked = selectedChannels.includes(ch.id);
-                        const label = PLATFORM_NAMES[ch.id] ?? ch.id;
+                        const label = platformName(ch.id, t);
                         return (
                           <button
                             key={ch.id}
@@ -867,7 +867,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
                   rows={3}
                   value={handlesText}
                   onChange={(ev) => setHandlesText(ev.target.value)}
-                  placeholder={"x:zuchiangmai\nxhs:4Seas清迈\nxyz:ZuTalk播客"}
+                  placeholder={t("x:zuchiangmai\nxhs:4Seas清迈\nxyz:ZuTalk播客")}
                 />
               </label>
               <label className="ec-field">

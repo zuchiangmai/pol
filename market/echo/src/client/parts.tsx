@@ -2,10 +2,10 @@ import { fmt } from "@pol/ui/helpers";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { EchoAddLinkOptions, EchoMentionRole, EchoMentionView, EchoStance } from "../model.ts";
 import type { T } from "./face.ts";
-import { METRIC_NAMES, PLATFORM_NAMES } from "./lib/ev.ts";
+import { metricName, platformName } from "./lib/ev.ts";
 
 export function PlatformPill({ pf }: { readonly pf: string }): ReactNode {
-  return <span className={`ec-pf ec-pf-${pf}`}>{PLATFORM_NAMES[pf] ?? pf}</span>;
+  return <span className={`ec-pf ec-pf-${pf}`}>{platformName(pf)}</span>;
 }
 
 export function RolePill({
@@ -48,7 +48,7 @@ function PrecisionMark({ m, t }: { readonly m: EchoMentionView; readonly t: T })
 export function MetricChips({ m, t }: { readonly m: EchoMentionView; readonly t: T }): ReactNode {
   const parts: string[] = [];
   for (const [k, v] of m.n) {
-    if (v > 0) parts.push(`${METRIC_NAMES[k] ?? k} ${fmt.number(v)}`);
+    if (v > 0) parts.push(`${metricName(k, t)} ${fmt.number(v)}`);
   }
   if ((m.views ?? 0) > 0) {
     parts.push(`${t("阅读")} ${m.floor ? "≥" : ""}${fmt.number(m.views ?? 0)}`);

@@ -1,3 +1,4 @@
+import { refusal } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import type { R2BucketConfig } from "../model.ts";
 
@@ -225,7 +226,7 @@ export async function putR2Object(options: {
     body: copy.buffer,
   });
   if (!res.ok) {
-    throw new Error(`R2 上传失败 (${res.status})`);
+    throw refusal("R2 上传失败 ({status})", { status: res.status });
   }
 }
 

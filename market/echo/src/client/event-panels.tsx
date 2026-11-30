@@ -20,7 +20,7 @@ import type {
   EchoWatchView,
 } from "../model.ts";
 import type { T } from "./face.ts";
-import { PLATFORM_NAMES, ymdLabel } from "./lib/ev.ts";
+import { platformName, ymdLabel } from "./lib/ev.ts";
 import { dayBadgeText, InlineLinkAdder, MetricChips, PlatformPill, pctText, QuoteHighlight, RolePill, StancePill } from "./parts.tsx";
 import type { EchoLedgerRoleFilter, EchoLedgerSort } from "./store.ts";
 
@@ -163,7 +163,7 @@ export function PlatformHeatList({
           >
             <div className="ec-pf-heat-top">
               <span>
-                <strong>{PLATFORM_NAMES[r.pf] ?? r.pf}</strong> ·{" "}
+                <strong>{platformName(r.pf, t)}</strong> ·{" "}
                 {creatorMode ? t("外部回声 {n} 篇", { n: r.count }) : t("{n} 篇", { n: r.count })}
               </span>
               <span className="ec-muted">
@@ -461,7 +461,7 @@ export function EventViewpointsSection({
           {watch.viewpoints.map((vp) => {
             const vpPosts = watch.confirmed.filter((m) => m.topic === vp.id);
             const share = watch.confirmed.length > 0 ? Math.round((vpPosts.length / watch.confirmed.length) * 100) : 0;
-            const pfs = [...new Set(vpPosts.map((m) => PLATFORM_NAMES[m.pf] ?? m.pf))].slice(0, 3).join(" · ");
+            const pfs = [...new Set(vpPosts.map((m) => platformName(m.pf, t)))].slice(0, 3).join(" · ");
             const active = selectedVp === vp.id;
             return (
               <button
@@ -741,7 +741,7 @@ export function WatchPostLedgerSection({
             className={`ec-chip${pfFilter === pf ? " on" : ""}`}
             onClick={() => onSelectPf(pfFilter === pf ? "all" : pf)}
           >
-            {PLATFORM_NAMES[pf] ?? pf}
+            {platformName(pf, t)}
           </button>
         ))}
         {selectedDay !== null ? (

@@ -1442,7 +1442,35 @@
   "1crw4d2k79i": "Ongoing",
   "0z80kdeu35x": "Stage 1",
   "1bmg8kqebcx": "Stage title",
-  "1yo72plmwq2": "Stage notes (optional)"
+  "1yo72plmwq2": "Stage notes (optional)",
+  "1sazvj6ghz2": "Event Watch",
+  "1mj915qmsma": "City Event",
+  "2erzlxdzoqk": "{own} original · {ext} echoes",
+  "09prxqov7s6": "Event watch created. Paste links below or run a multi-channel scan.",
+  "0f6iqtmiu6i": "Collected {posts, plural, one {# post} other {# posts}} across {platforms, plural, one {# platform} other {# platforms}} and {views, plural, one {# viewpoint} other {# viewpoints}}.",
+  "1d9xeu1k52y": "x:zuchiangmai\nxhs:4SeasChiangMai\nwx:ZuzaluChiangMai",
+  "14pw7csvooo": "x:zuchiangmai\nxhs:4SeasChiangMai\nxyz:ZuTalkPodcast",
+  "02dihejdtmy": "WeChat Official Accounts",
+  "0awsijad2vd": "Xiaoyuzhou",
+  "0vtfuel7ysg": "Sogou WeChat / Zhihu",
+  "1am3i9lno3i": "Bocha Web",
+  "05lo0zc5dm0": "Brave Web",
+  "0r2fq99ck4s": "Tavily Web",
+  "21fiykgwk6i": "Exa Web",
+  "1dobr6o7a2v": "Web Article",
+  "0vywcfgefi0": "Likes",
+  "12cdau0vgkb": "Reposts",
+  "1ozyjrf7bu9": "Replies",
+  "1cwn11cpbkk": "Quotes",
+  "20fqcou792q": "Bookmarks",
+  "15z5x5nw00t": "Coins",
+  "17lqqh443o9": "Danmaku",
+  "1evj5aqijuk": "Stars",
+  "1f67rwfl832": "Forks",
+  "15dnsc86ymg": "Zhipu Open Platform",
+  "2bmnb59awdh": "Bocha",
+  "0zju073508f": "AI Verification Key",
+  "0d1t3q8hjeg": "None"
  },
  "embassy": {
   "0sgnsdoknay": "Opinion summaries, machine-translated fill-ins and Echo’s judgments",
@@ -2184,7 +2212,13 @@
   "0pnd9d0du14": "This city has closed. Nothing here can be changed.",
   "16i1d2tdxkw": "This server has no browser for web screenshots. The server’s operator needs to install one before this can be turned on.",
   "16fxsw56u85": "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on.",
-  "0xds4lzttll": "Residents connect Facebook Pages and publish posts"
+  "0xds4lzttll": "Residents connect Facebook Pages and publish posts",
+  "29knryj939q": "Appointing or removing a coordinator requires half of the current coordinators plus one (rounded down). With {n, plural, one {# coordinator} other {# coordinators}}, {k, plural, one {# vote is} other {# votes are}} required.",
+  "0h72kkvznvv": "Admit residents; issue invitations; appoint and remove inviters and curators.",
+  "1sjvq3g4g06": "Each invitation admits one person and never expires. Only the person who issued it can revoke it.",
+  "0jmytffoqop": "City",
+  "0v5zwyy15y1": "Operators holding the city’s key can admit, appoint, or remove anyone at any time. These records are signed as the city and visible to everyone.",
+  "0mivv1bhvte": "Leave This City"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes and the room’s views",
@@ -3262,7 +3296,23 @@
   "0e7amdcydj2": "Card",
   "0atoyjl7ray": "Name",
   "1ciqs27j9eg": "Bio",
-  "1t43wchrxb6": "Hosted by {name}"
+  "1t43wchrxb6": "Hosted by {name}",
+  "0bqt8am12xj": "Heading",
+  "25fn43ib7nb": "Add",
+  "22pqxbu538l": "Your current draft will be replaced. Importing doesn’t publish automatically.",
+  "0xkwjvurwor": "Imported to draft.",
+  "1chvx5qtr33": "Import Draft",
+  "1rmdri3fucz": "Publishing…",
+  "0zkp30zg1rc": "Its {n, plural, one {# subpage} other {# subpages}} will also be deleted (undoable).",
+  "015kopip3xg": "The page’s contents will also be deleted (undoable).",
+  "1s27pczwa4i": "Restoring replaces your current draft. Publish again to make it live.",
+  "19se52mexcl": "Restored to draft. Choose Publish to make it live.",
+  "25d09rdvyy8": "Couldn’t find the content for this version.",
+  "0mz8eckr7lg": "Exported, though the file is large ({mb} MB).",
+  "0f1wk07ld6g": "Export",
+  "0syg4xn1vrf": "Exporting…",
+  "0cni85xgchj": "Remove Link",
+  "04xebddbuuz": "Unpublishing hides this from the gallery so others can’t view it. Previous versions are kept."
  },
  "hall": {
   "15c06sn9dgf": "City Hall",
@@ -5247,7 +5297,8 @@
   "0zd0vfa0xo4": "I have an account",
   "087encrxrqv": "Sign Up",
   "146un1lurzi": "Sign In",
-  "0pu0ytcq39p": "Too many people on this network have Nearby open. Try again later."
+  "0pu0ytcq39p": "Too many people on this network have Nearby open. Try again later.",
+  "0b0uvfzb1oy": "This file only lived in the tab that received it and is no longer available."
  },
  "log": {
   "15faolw6ak5": "Log",
@@ -5304,7 +5355,11 @@
   "1bz48wy1ls3": "{n, plural, other {signed by me}}",
   "1o6a5ib8quy": "{n, plural, one {waiting for an account record} other {waiting for account records}}",
   "0gkglamv4x9": "Old version",
-  "25nlzdazpu3": "Signed Records"
+  "25nlzdazpu3": "Signed Records",
+  "1hn6rz7xgbn": "Rejected",
+  "06mbi156fby": "{n, plural, one {unsent} other {unsent}}",
+  "1f2y2q5wlt4": "{n, plural, one {rejected} other {rejected}}",
+  "22h6ycr5mbb": "{n, plural, one {# record couldn’t be verified because its key is unavailable.} other {# records couldn’t be verified because their keys are unavailable.}}"
  },
  "near": {
   "01vhkxkuipz": "Same Network",
@@ -5918,7 +5973,17 @@
   "2f6mbr8fhjn": "Echo",
   "1kjn60d39j1": "Home",
   "1gqzd13evc5": "Host events, sign up and check in as you",
-  "1t43wchrxb6": "Hosted by {name}"
+  "1t43wchrxb6": "Hosted by {name}",
+  "1nl7s5dnhhx": "POAP",
+  "083fyyia97q": "Space",
+  "1b5vagfx0uu": "Caption Quota",
+  "0l6oqf1o4fh": "Plaza",
+  "1yqj4vgfrki": "Curate",
+  "1t2mvut6i5e": "Embassy",
+  "1n678dwzaq5": "Passport",
+  "264b0u9va1t": "POAP Claim",
+  "1rjuh8snvry": "POAP Airdrop",
+  "1mcwbwn38tr": "Health Desk"
  },
  "passport": {
   "06uwyt1q1p2": "Copy Link",
@@ -7372,7 +7437,11 @@
   "02yf3wfc7p1": "Closed on {date}",
   "1qp9xhf5bih": "Closed",
   "1ge10iilrgd": "This city closed on {date}. You can only view it.",
-  "16209iuyvy9": "Showing recent records only"
+  "16209iuyvy9": "Showing recent records only",
+  "0yfm5nxiyj7": "Sign",
+  "053cv2wa6a3": "Cancel",
+  "0hzcioo1uv0": "Don’t Sign",
+  "1c5yw7dphv9": "“{plugin}” wants to sign a {type} record as you."
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",
@@ -7496,7 +7565,28 @@
   "2fdtojslr70": "audio",
   "08wp6stpq4v": "video",
   "0ft7o30xkc4": "data files",
-  "1w063o1lu51": "Write {word} records"
+  "1w063o1lu51": "Write {word} records",
+  "1twsuvlqwry": "App Roster",
+  "02b3v0si067": "Layout",
+  "049istz2bth": "Appearance",
+  "1w7hroi2t6n": "Identity Registration",
+  "1yogu62s1uq": "Language",
+  "29u8xmp8x6f": "Names",
+  "1q8znte7bg4": "Places",
+  "1v6lrmzyjg6": "Personal Pod",
+  "2e0ia7qbwyb": "Renderer",
+  "27dn3316v59": "Import, export, and mirror your personal data to local disk.",
+  "06wqdgoiljt": "Syncs which apps you installed, removed, or disabled across your devices.",
+  "0v2yies38ib": "The current city’s session scope, city panel, and status labels.",
+  "127p2egxg38": "Identities on this device: create, switch accounts, sign out, connect, and recover.",
+  "1fy0t2mnhi9": "Page addresses, navigation, and back history.",
+  "1mnrnp66zkv": "Light and dark appearance, plus icons and graphics on screen.",
+  "0amwtog27t3": "Checks with the PLC directory that this device’s identity is registered, and re-registers before sending to any city.",
+  "0b64nlokl62": "Interface text in your chosen language.",
+  "20664x7n6co": "Display names this device knows for people.",
+  "1lbauneephw": "Cities saved on this device, their addresses, and background sync for cities you belong to.",
+  "0jdp1n9313l": "One Pod per account: mediated access between apps and shared data, unified tables, home-city sync, and local archiving.",
+  "03itq1cd4qy": "Slot registry and React renderer."
  },
  "polis": {},
  "relay": {
@@ -8286,7 +8376,13 @@
   "1jnjw6pbksh": "Master encryption key copied",
   "0va8oj4awkb": "Copy Key",
   "1qpc7goth23": "Master encryption key replaced",
-  "04uzw8cfqlx": "Replace Key"
+  "04uzw8cfqlx": "Replace Key",
+  "203v8az7kxt": "Mixing master…",
+  "28tjpygwtpk": "Uploading episode audio…",
+  "1b7abi431un": "Uploading chapters and captions…",
+  "04sh2nkeqrj": "Encrypting multitrack master…",
+  "0k4l6v68a15": "Updating feed.xml…",
+  "1qx2mprocyd": "R2 upload failed ({status})."
  },
  "pol-vault": {
   "00vzq7l8wd4": "Records",
@@ -8355,7 +8451,31 @@
   "2eeicfmxjla": "Close",
   "2enkvqez7j2": "No data yet",
   "2ffjnch2u5w": "Choose Disk Location",
-  "2frpkbm1cht": "Disk read/write permission was not granted."
+  "2frpkbm1cht": "Disk read/write permission was not granted.",
+  "0j6k5v16g8i": "Installed Apps",
+  "00u6gd6pv58": "Saved Cities",
+  "1ufuuofred2": "Imported Records",
+  "2cnzl4fpavb": "Contacts & Notes",
+  "22r5fx92feh": "Device Keychain",
+  "0fiq20qx2n0": "(Removed)",
+  "0tzj9jm92vy": "{n, plural, one {# image} other {# images}}",
+  "01t0m9ehlqk": "{n, plural, one {# audio clip} other {# audio clips}}",
+  "06u996826y6": "{n, plural, one {# attachment} other {# attachments}}",
+  "065n9crz20w": "(Empty)",
+  "21req4nl2tf": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}} ({names})",
+  "1db9nkrfnml": "{cities, plural, one {# city} other {# cities}} · {total, plural, one {# app choice} other {# app choices}}",
+  "1acbei8xyua": "{n, plural, one {# saved city} other {# saved cities}}",
+  "09k1rs8uu1j": "{n, plural, one {# active row} other {# active rows}}",
+  "0rjq0010aqy": "{n, plural, one {# record} other {# records}}",
+  "07bnzpo7jze": "Key generation {kv} · {n, plural, one {# authorized device key} other {# authorized device keys}}",
+  "06a4mv1n2pa": "Decrypted Data",
+  "031wfqsnxy9": "Unlock your identity to view.",
+  "029d9fetoko": "Sync Table · {type}",
+  "17dy37lgy6p": "Personal (Not Tied to a City)",
+  "00872in37um": "Key Generation",
+  "0xbzqm8wpsy": "Authorized Devices",
+  "0kqipxo8a4w": "Status",
+  "1wb6dmxtlj0": "Encrypted"
  },
  "zutalk": {
   "22204j5vag3": "ZuTalk",
@@ -8518,6 +8638,8 @@
   "0ao1gh6mlf3": "Image is too large (max 1.5 MB).",
   "0nzwz4krdf2": "Artwork drawing is not enabled in this city.",
   "0ct0mdkqvim": "Enter an artwork prompt first.",
-  "08vr0gaolp5": "Artwork generation timed out. Please try again."
+  "08vr0gaolp5": "Artwork generation timed out. Please try again.",
+  "08qepvclak8": "POAP",
+  "0n71vkr4thd": "Issue, claim, and debug event and city POAPs."
  }
 }

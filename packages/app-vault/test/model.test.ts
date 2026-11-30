@@ -1,5 +1,7 @@
 import { boot, type Profile } from "@pol/boot";
 import { type DataService, deviceModules, identityOf } from "@pol/device";
+import * as localePlugin from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
 import { didDirName, PodService } from "@pol/pod";
 import {
   blobRef,
@@ -382,5 +384,59 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(placesDetail?.json).toContain("A城");
     expect(await dev.model.inspectEntry(`box:${legacyAppsKey}`)).toBeUndefined();
     unsub();
+  });
+
+  it("localizes groups, slot labels, previews, record words, and personal city row in English and updates on locale/change", async () => {
+    try {
+      const dev = await makeDevice(CITY_A, "Chiang Mai");
+      dev.ctx.provide("slots", { installLocale: () => {} });
+      await dev.ctx.plugin(localePlugin);
+      const unsub = dev.model.sources.vault.subscribe(() => {});
+
+      await dev.personalData.write("local/history", "h1", { file: "slide.pdf", size: 1024 });
+      await dev.personalCtx.store.sealed("apps").write({ v: 1, apps: { [CITY_A]: { "app-1": { at: T0, on: true } } } });
+      await dev.personalCtx.store.sealed("places").write({ v: 1, cities: { [CITY_A]: { at: T0, on: true, name: "Chiang Mai" } } });
+      const placesKey = await dev.ctx.keys.slotOf("places");
+      const audioBytes = utf8("voice");
+      const audioRef = blobRef(audioBytes, "audio/ogg");
+      const rec = await makeSigned(
+        aliceId.signer,
+        { by: ALICE, to: CITY_A, type: "poap/drop", key: "drop1", at: T0 + 10 },
+        { title: "Founder Badge", audio: audioRef },
+      );
+      const tomb = await makeSigned(aliceId.signer, { by: ALICE, to: CITY_A, type: "poap/drop", key: "drop2", at: T0 + 20 }, null);
+      await dev.ctx.store.accept(rec.header, rec.body);
+      await dev.ctx.store.accept(tomb.header, tomb.body);
+
+      await vi.waitFor(() => expect(dev.model.sources.vault.getSnapshot().settled).toBe(true));
+
+      await applyLanguages(["en"]);
+      const HAN = /[㐀-鿿豈-﫿]/;
+      await vi.waitFor(() => {
+        const snap = dev.model.sources.vault.getSnapshot();
+        const personalCity = snap.cities.find((c) => c.personal);
+        expect(personalCity?.name).toBeDefined();
+        expect(personalCity?.name).not.toMatch(HAN);
+        for (const g of snap.groups) expect(g.name).not.toMatch(HAN);
+        for (const s of snap.rings.self.slots) {
+          expect(s.label).not.toMatch(HAN);
+          expect(s.preview).not.toMatch(HAN);
+        }
+        for (const d of snap.domains) {
+          expect(d.word).not.toMatch(HAN);
+          for (const sample of d.samples) expect(sample.title).not.toMatch(HAN);
+        }
+        for (const e of snap.entries) {
+          expect(e.title).not.toMatch(HAN);
+          expect(e.sub).not.toMatch(HAN);
+        }
+      });
+
+      const detail = await dev.model.inspectEntry(`box:${placesKey}`);
+      expect(detail?.title).not.toMatch(HAN);
+      unsub();
+    } finally {
+      await applyLanguages(["zh-Hans"]);
+    }
   });
 });

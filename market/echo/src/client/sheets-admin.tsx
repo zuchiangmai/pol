@@ -191,7 +191,7 @@ export function SettingsSheet(props: EchoProps): ReactNode {
                   <div key={meta.id} className="ec-provider-row">
                     <div className="ec-provider-info">
                       <div className="ec-provider-head">
-                        <strong>{meta.label}</strong>
+                        <strong>{t(meta.label)}</strong>
                         <span className={`ec-status-pill ${badgeClass}`}>{badgeText}</span>
                       </div>
                       <span className="ec-muted">{t(meta.covers)}</span>

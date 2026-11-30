@@ -96,6 +96,28 @@ function partTitle(say: Say, id: string): string | undefined {
       return say("garden")("花园");
     case "upgrade":
       return tW("升级", PLUGIN);
+    case "app-vault":
+      return say("pol-vault")("数据舱");
+    case "roster":
+      return tW("应用跟着人走", PLUGIN);
+    case "uiIdentity":
+      return say("hall")("身份");
+    case "layout":
+      return tW("布局", PLUGIN);
+    case "ui-theme":
+      return tW("外观", PLUGIN);
+    case "registration":
+      return tW("身份注册", PLUGIN);
+    case "locale":
+      return tW("语言", PLUGIN);
+    case "names":
+      return tW("名字", PLUGIN);
+    case "places":
+      return tW("城的列表", PLUGIN);
+    case "pod":
+      return tW("个人 Pod", PLUGIN);
+    case "ui-renderer":
+      return tW("渲染器", PLUGIN);
     default:
       return undefined;
   }
@@ -164,6 +186,30 @@ export function partSummary(say: Say, p: Shipped): string {
       return tW("把本人在旧版里的身份和记录带到新版", ABOUT);
     case "ui":
       return tW("显示随系统附带的页面", ABOUT);
+    case "app-vault":
+      return tW("个人数据导入、导出与本机磁盘镜像", ABOUT);
+    case "roster":
+      return tW("本人装了、卸了、停了哪些应用，带到本人的每台设备", ABOUT);
+    case "uiCity":
+      return tW("这一页的城：dsh 的会话作用域、城的面板和状态词", ABOUT);
+    case "uiIdentity":
+      return tW("本机的身份：新建、多账户切换、退出、连接、找回", ABOUT);
+    case "layout":
+      return tW("页面的地址、换页和后退", ABOUT);
+    case "ui-theme":
+      return tW("明暗，以及页面上的图标和图", ABOUT);
+    case "registration":
+      return tW("问 PLC 这台设备的身份还在不在；不在时重新注册，注册好之前不往城里发", ABOUT);
+    case "locale":
+      return tW("界面的文字，按人选的语言", ABOUT);
+    case "names":
+      return tW("本机知道的每个人叫什么", ABOUT);
+    case "places":
+      return tW("这台设备记着哪几座城、各在哪里，后台同步住的城", ABOUT);
+    case "pod":
+      return tW("一账户一 Pod：应用与公共域的受控中间层、统一表驱动、首城同步锚点与本机归档内核", ABOUT);
+    case "ui-renderer":
+      return tW("插槽注册表与 React 渲染器，照 DeepSeek Harness", ABOUT);
     default:
       return p.summary;
   }

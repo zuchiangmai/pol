@@ -84,6 +84,18 @@ const NAMES = (): Record<string, string> => ({
   clock: t("水钟"),
   echo: t("回声"),
   desk: t("桌面"),
+  poap: t("纪念章"),
+  post: t("发布"),
+  space: t("空间"),
+  spaces: t("空间"),
+  talk: t("字幕额度"),
+  zutalk: t("字幕额度"),
+  plaza: t("广场"),
+  curate: t("策展"),
+  embassy: t("大使馆"),
+  passport: t("护照"),
+  "pod-r2": t("播客"),
+  local: t("在地传输"),
 });
 
 const ALIAS: Record<string, string> = { city: "polis" };

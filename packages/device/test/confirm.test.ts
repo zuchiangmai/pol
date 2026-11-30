@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { applyLanguages } from "@pol/locale/words";
 import { bodyCid, fromHex, type RecordInput, secretKeySigner } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test } from "vitest";
@@ -60,4 +61,22 @@ test("a form's words are drawn as text, with who asks and the record type kept b
   (no as HTMLButtonElement).click();
   expect(await asking).toBe(false);
   await root.fiber.dispose();
+});
+
+test("the confirmation dialog renders English sentence and buttons when English is selected", async () => {
+  await applyLanguages(["en"]);
+  try {
+    const root = new Context();
+    await root.plugin(ConfirmService);
+    const asking = root.get("confirm")?.confirm({ plugin: "passes", record: pass });
+    const dialog = document.querySelector("dialog.pol-confirm") as HTMLDialogElement;
+    expect(dialog.textContent).not.toMatch(/[㐀-鿿豈-﫿]/);
+    const [no, yes] = dialog.querySelectorAll("button");
+    expect([no?.textContent, yes?.textContent]).toEqual(["Don’t Sign", "Sign"]);
+    (no as HTMLButtonElement).click();
+    expect(await asking).toBe(false);
+    await root.fiber.dispose();
+  } finally {
+    await applyLanguages(["zh-Hans"]);
+  }
 });

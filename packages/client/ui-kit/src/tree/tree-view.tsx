@@ -1,9 +1,13 @@
 import { type CheckedElement, type CheckedProp, type CheckedView, checkView, guard, type View } from "@pol/contract/view";
+import { domain } from "@pol/locale/words";
 import { createElement, Fragment, type KeyboardEvent, type ReactNode, type SyntheticEvent, useRef } from "react";
 import { drawIcon, drawQr, drawSigil } from "../figures.tsx";
 import { useField } from "./field.ts";
 import { usePager } from "./pager.ts";
 import "./kit.css";
+
+const tOs = domain("os");
+const tShell = domain("pol-shell");
 
 export interface TreeViewProps {
   /** What the app drew. */
@@ -72,7 +76,7 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
 
   const attributes: Record<string, unknown> = { ref, ...pager.handlers };
   if (props.class !== undefined) attributes.className = props.class;
-  if (props.title !== undefined) attributes.title = props.title;
+  if (props.title !== undefined) attributes.title = props.class === "k-back" && props.title === "返回" ? tOs("返回") : props.title;
   if (props.placeholder !== undefined) attributes.placeholder = props.placeholder;
   if (props.href !== undefined) {
     attributes.href = props.href;
@@ -123,6 +127,11 @@ function TreeElement({ element, report, after }: { readonly element: CheckedElem
     return createElement(tag, attributes);
   }
   if (VOID.has(tag)) return createElement(tag, attributes);
+  if (tag === "span" && (props.class === "off" || props.class === "on") && element.children.length === 1) {
+    const child = element.children[0];
+    if (child === "未发送") return createElement(tag, attributes, tShell("未发送"));
+    if (child === "正在发送") return createElement(tag, attributes, tShell("正在发送"));
+  }
   return createElement(tag, attributes, ...drawAll(element.children, { report, after }));
 }
 

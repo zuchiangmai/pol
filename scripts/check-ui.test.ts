@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { check, type Exempt } from "./check-ui.ts";
+import { localeHashId } from "./i18n-audit.ts";
 
 let root: string;
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -221,6 +222,101 @@ test("workshop-store requires market clients registered in main to pass a define
         {
           "packages/app-hall/src/client/index.ts": coreReg,
           "packages/app-hall/src/client/page.tsx": fullShell,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([]);
+});
+
+test("bare-han and untranslated-en enforce wrapped JSX strings and English pack coverage across manifests and t() calls", () => {
+  const bareJsx = `export function Page({ renderFactorySlot }) { return <><span>未发送</span>{renderFactorySlot("city.bar", { title: "B" })}{renderFactorySlot("city.line", {})}</>; }`;
+  const bareAttr = `export function Page({ renderFactorySlot }) { return <><input placeholder="搜索内容" />{renderFactorySlot("city.bar", { title: "B" })}{renderFactorySlot("city.line", {})}</>; }`;
+  const storeDef = `import { defineStore } from "@pol/ui"; export const s = defineStore(() => ({ x: 0 }), () => ({}));`;
+  const regMain = `export function apply(ctx) { ctx.slots.register({ name: "main", key: "board", locale: "board", store: s }, Page); }`;
+
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": regMain,
+          "market/board/src/client/store.ts": storeDef,
+          [PAGE]: bareJsx,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([expect.stringMatching(/^market\/board\/src\/client\/page\.tsx: bare-han \(standard 10\)/)]);
+  rmSync(root, { recursive: true, force: true });
+
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": regMain,
+          "market/board/src/client/store.ts": storeDef,
+          [PAGE]: bareAttr,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([expect.stringMatching(/^market\/board\/src\/client\/page\.tsx: bare-han \(standard 10\)/)]);
+  rmSync(root, { recursive: true, force: true });
+
+  const wrappedPage = `export function Page({ renderFactorySlot, t }) { return <><span>{t("已发布")}</span><span>{t("缺译句子")}</span>{renderFactorySlot("city.bar", { title: "B" })}{renderFactorySlot("city.line", {})}</>; }`;
+  const enPack = {
+    board: {
+      [localeHashId("已发布")]: "Published",
+      [localeHashId("看板", "manifest.name")]: "Board",
+    },
+    os: {},
+  };
+  const missingProblems = check(
+    repo(
+      {
+        "packages/locale/src/locale/l10n/packs/en.json": JSON.stringify(enPack),
+        "market/board/package.json": JSON.stringify({
+          name: "@pol-market/board",
+          pol: { name: "board", title: "看板", summary: "团队看板简介" },
+        }),
+        "market/board/src/client/index.ts": regMain,
+        "market/board/src/client/store.ts": storeDef,
+        [PAGE]: wrappedPage,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(missingProblems).toEqual([
+    expect.stringMatching(/^market\/board\/package\.json: untranslated-en \(standard 10\).*团队看板简介/),
+    expect.stringMatching(/^market\/board\/src\/client\/page\.tsx:1: untranslated-en \(standard 10\).*缺译句子/),
+  ]);
+  rmSync(root, { recursive: true, force: true });
+
+  const fullPack = {
+    board: {
+      [localeHashId("已发布")]: "Published",
+      [localeHashId("缺译句子")]: "Translated sentence",
+      [localeHashId("看板", "manifest.name")]: "Board",
+      [localeHashId("团队看板简介", "manifest.about")]: "Team board summary",
+    },
+    os: {},
+  };
+  expect(
+    check(
+      repo(
+        {
+          "packages/locale/src/locale/l10n/packs/en.json": JSON.stringify(fullPack),
+          "market/board/package.json": JSON.stringify({
+            name: "@pol-market/board",
+            pol: { name: "board", title: "看板", summary: "团队看板简介" },
+          }),
+          "market/board/src/client/index.ts": regMain,
+          "market/board/src/client/store.ts": storeDef,
+          [PAGE]: wrappedPage,
         },
         [],
       ),

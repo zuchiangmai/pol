@@ -3,6 +3,7 @@
 import { cell } from "@pol/app-kit";
 import type { SyncStatus } from "@pol/device";
 import * as locale from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
 import { type EntryProps, UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import * as layout from "@pol/ui-layout/client";
@@ -251,5 +252,44 @@ test("city-sheet waits for UiService before mounting in shell.overlay so out-of-
     expect(errors.filter((line) => line.includes("useLink") || line.includes("SlotErrorBoundary"))).toEqual([]);
   } finally {
     spy.mockRestore();
+  }
+});
+
+test("app switcher translates pol-published app titles into English and updates reactively on locale/change", async () => {
+  try {
+    const { box } = await start();
+    root.provide("apps");
+    root.set("apps", {
+      list: () => [
+        { id: "pol:events", name: "events", publisher: "pol", title: "活动", icon: "a-sheet", color: "blue", enabled: true },
+        { id: "pol:archive", name: "archive", publisher: "pol", title: "档案馆", icon: "a-sheet", color: "blue", enabled: true },
+        { id: "res:custom", name: "custom", publisher: "did:zu:alice", title: "清迈厨房", icon: "a-sheet", color: "blue", enabled: true },
+      ],
+    });
+    root.emit("apps/changed");
+
+    const pill = box.querySelector(".city-switch") as HTMLButtonElement;
+    pill.click();
+    await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());
+    expect([...document.querySelectorAll(".city-switch-app")].map((el) => el.textContent)).toEqual([
+      "活动",
+      "档案馆",
+      "清迈厨房",
+      "护照",
+      "设置",
+    ]);
+
+    await applyLanguages(["en"]);
+    await vi.waitFor(() =>
+      expect([...document.querySelectorAll(".city-switch-app")].map((el) => el.textContent)).toEqual([
+        "Events",
+        "Archive",
+        "清迈厨房",
+        "Passport",
+        "Settings",
+      ]),
+    );
+  } finally {
+    await applyLanguages(["zh-Hans"]);
   }
 });

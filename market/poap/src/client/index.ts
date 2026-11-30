@@ -50,6 +50,7 @@ function deviceHelpers(): PoapDevice {
 /** Registers the standalone `/poap` page and the `events.poap` slot block. */
 export function apply(ctx: Context): void {
   const model: PoapModel = ctx["model.poap"];
+  const rawDevice = deviceHelpers();
   const actions = withSaid(
     {
       createDrop: model.createDrop,
@@ -60,14 +61,14 @@ export function apply(ctx: Context): void {
       revoke: model.revoke,
       uploadImage: model.uploadImage,
       drawArt: model.drawArt,
+      readImage: rawDevice.readImage,
     },
     "poap",
   );
-  const device = deviceHelpers();
   const face = (): PoapFace => ({
     hooks: model.sources,
+    ...rawDevice,
     ...actions,
-    ...device,
   });
   const store = poapStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "poap", locale: "poap", store, inject: face }, PoapPage));

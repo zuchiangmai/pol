@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type AstNode, collectImportedBindings, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
+import { auditEnglishPack, hasBareHanInComponent } from "./i18n-audit.ts";
 
 const EXEMPT_FILE = "scripts/check-ui-exempt.json";
 
@@ -733,6 +734,17 @@ const RULES: readonly Rule[] = [
       return true;
     },
   },
+  {
+    id: "bare-han",
+    item: "10",
+    says: "a component renders bare Chinese JSX text or attribute instead of going through locale t(...)",
+    fix: "wrap user-facing text in t(...) from the slot's locale and add its English entry to packages/locale/src/locale/l10n/added.json",
+    applies: (path) => inUi(path) && path.endsWith(".tsx"),
+    breaks: (source) => {
+      const ast = astOf(source);
+      return ast ? hasBareHanInComponent(ast) : false;
+    },
+  },
 ];
 
 const SKIP = new Set(["node_modules", "dist", "test", "l10n", "vendor"]);
@@ -813,6 +825,7 @@ export function check(root: string, before: readonly Exempt[] | undefined): stri
       problems.push(`${EXEMPT_FILE}: ${exempt.length} entries, origin/main's has ${before.length}; the list only shrinks`);
     }
   }
+  problems.push(...auditEnglishPack(root));
   return problems;
 }
 

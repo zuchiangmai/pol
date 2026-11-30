@@ -16,11 +16,13 @@ export const SOURCES = [
   "packages/client/ui-city/src",
   "packages/client/ui-identity/src",
   "packages/client/ui-desk/src",
+  "packages/client/ui-kit/src",
   "packages/client/ui-notes/src",
   "packages/client/ui-tree/src",
+  "packages/device/src",
   "packages/garden/src/client",
-  "packages/app-log/src/client",
-  "packages/app-vault/src/client",
+  "packages/app-log/src",
+  "packages/app-vault/src",
 ];
 
 export interface Said {
