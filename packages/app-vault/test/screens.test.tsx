@@ -80,10 +80,11 @@ const SNAP: VaultSnapshot = {
     },
   ],
   groups: [
+    { id: "sys:identity", name: "身份与名片", icon: "user", count: 1, bytes: 256, badge: "" },
+    { id: "self:box", name: "账号与偏好", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
     { id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 1024, badge: "" },
-    { id: "type:tape", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
     { id: "space:personal", name: "本地数据", icon: "layers", count: 1, bytes: 128, badge: "device" },
-    { id: "self:box", name: "应用与设置", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
+    { id: "type:tape", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
   ],
   entries: [
     {

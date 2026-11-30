@@ -92,7 +92,7 @@ export interface VaultDomain {
   readonly samples: readonly VaultSample[];
 }
 
-export type VaultGroupIcon = "doc" | "cal" | "mic" | "heart" | "key" | "archive" | "layers";
+export type VaultGroupIcon = "user" | "doc" | "cal" | "mic" | "heart" | "key" | "archive" | "layers";
 
 /** Human-level category shown in the Vault sidebar (grouped by owning app, local space, or `me/box`). */
 export interface VaultGroup {
@@ -141,6 +141,8 @@ export interface VaultMediaItem {
   readonly recordType: string;
   readonly word: string;
   readonly at: number;
+  readonly entryId?: string;
+  readonly encrypted?: boolean;
 }
 
 export interface VaultMediaSummary {

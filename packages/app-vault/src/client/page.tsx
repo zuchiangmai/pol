@@ -17,6 +17,7 @@ import {
   LayoutGrid,
   MapPin,
   Mic,
+  UserRound,
 } from "lucide-react";
 import { type ChangeEvent, type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -102,6 +103,8 @@ function mediaExt(mime: string): string {
 
 function GroupGlyph({ icon }: { readonly icon: VaultGroupIcon }): ReactNode {
   switch (icon) {
+    case "user":
+      return <UserRound size={16} aria-hidden="true" />;
     case "doc":
       return <FileText size={16} aria-hidden="true" />;
     case "cal":
@@ -120,9 +123,11 @@ function GroupGlyph({ icon }: { readonly icon: VaultGroupIcon }): ReactNode {
 }
 
 function translateGroupName(g: VaultGroup, t: T): string {
-  if (g.id === "space:health") return t("健康");
+  if (g.id === "sys:identity") return t("身份与名片");
+  if (g.id === "sys:city") return t("城邦治理");
+  if (g.id === "sys:notes") return t("笔记");
   if (g.id === "space:personal") return t("本地数据");
-  if (g.id === "self:box") return t("应用与设置");
+  if (g.id === "self:box") return t("账号与偏好");
   return g.name;
 }
 
@@ -223,7 +228,7 @@ export function VaultPage(props: VaultProps): ReactNode {
 
   const activeNavTitle = useMemo(() => {
     if (activeNav === "all") return t("全部");
-    if (activeNav === "media") return t("照片与音频");
+    if (activeNav === "media") return t("文件与媒体");
     const g = snap.groups.find((x) => x.id === activeNav);
     if (g) return translateGroupName(g, t);
     const c = cityNavRows.find((x) => x.id === activeNav);
@@ -365,7 +370,7 @@ export function VaultPage(props: VaultProps): ReactNode {
               <div className="vault-meter-legend vault-num">
                 <span>
                   <b className="vault-leg-dot seg-1" />
-                  {t("照片与音频")} {fmt.bytes(mediaBytes)}
+                  {t("文件与媒体")} {fmt.bytes(mediaBytes)}
                 </span>
                 <span>
                   <b className="vault-leg-dot seg-2" />
@@ -403,7 +408,7 @@ export function VaultPage(props: VaultProps): ReactNode {
                   <SideRow
                     active={activeNav === "media"}
                     icon={<ImageIcon size={16} aria-hidden="true" />}
-                    label={t("照片与音频")}
+                    label={t("文件与媒体")}
                     count={snap.media.items.length}
                     tag=""
                     onClick={() => actions.pickNav("media")}
@@ -482,7 +487,7 @@ export function VaultPage(props: VaultProps): ReactNode {
                   busy={busyPin}
                   useFile={useFile}
                   onPinMissing={onPinMissing}
-                  onOpenRecord={(recordId) => void openEntry(`rec:${recordId}`)}
+                  onOpenEntry={(entryId) => void openEntry(entryId)}
                   t={t}
                 />
               ) : filteredEntries.length > 0 ? (
@@ -599,7 +604,7 @@ function MediaGrid({
   busy,
   useFile,
   onPinMissing,
-  onOpenRecord,
+  onOpenEntry,
   t,
 }: {
   readonly items: readonly VaultMediaItem[];
@@ -608,11 +613,11 @@ function MediaGrid({
   readonly busy: boolean;
   readonly useFile: VaultProps["useFile"];
   readonly onPinMissing: () => Promise<void>;
-  readonly onOpenRecord: (recordId: string) => void;
+  readonly onOpenEntry: (entryId: string) => void;
   readonly t: T;
 }): ReactNode {
   if (items.length === 0) {
-    return <div className="vault-pane-empty">{t("暂无照片与音频")}</div>;
+    return <div className="vault-pane-empty">{t("暂无文件与媒体")}</div>;
   }
 
   return (
@@ -628,7 +633,13 @@ function MediaGrid({
 
       <div className="vault-media-grid">
         {items.map((item) => (
-          <MediaCard key={item.cid} item={item} useFile={useFile} onOpen={() => onOpenRecord(item.recordId)} t={t} />
+          <MediaCard
+            key={item.cid}
+            item={item}
+            useFile={useFile}
+            onOpen={() => onOpenEntry(item.entryId ?? `rec:${item.recordId}`)}
+            t={t}
+          />
         ))}
       </div>
     </div>
@@ -649,14 +660,16 @@ function MediaCard({
   const isImage = item.mime.startsWith("image/");
   const isAudio = item.mime.startsWith("audio/");
   const resolvedUrl = useFile(item.cid, item.mime);
-  const url = item.local && isImage ? resolvedUrl : undefined;
-  const label = `${item.word} · ${item.cid.slice(-6)}.${mediaExt(item.mime)}`;
+  const url = item.local && isImage && !item.encrypted ? resolvedUrl : undefined;
+  const label = item.encrypted ? item.word : `${item.word} · ${item.cid.slice(-6)}.${mediaExt(item.mime)}`;
 
   return (
     <button type="button" className="vault-media-card" onClick={onOpen}>
       <div className="vault-media-thumb">
         {url ? (
           <img src={url} alt={label} loading="lazy" />
+        ) : item.encrypted ? (
+          <KeyRound size={20} aria-hidden="true" />
         ) : isAudio ? (
           <FileAudio size={20} aria-hidden="true" />
         ) : isImage ? (
@@ -669,6 +682,7 @@ function MediaCard({
         <div className="vault-media-name">{label}</div>
         <div className="vault-media-foot vault-num">
           <span>{fmt.bytes(item.size)}</span>
+          {item.encrypted ? <span className="vault-tag">{t("加密")}</span> : null}
           {!item.local ? <span className="vault-tag">{t("云端")}</span> : null}
           <Unsent pending={item.state === "pending"} />
         </div>

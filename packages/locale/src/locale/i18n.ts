@@ -647,6 +647,14 @@ export function packsFor(chainList: readonly string[]): string[] {
 }
 
 let DICT: ResolvedDict = new Map();
+const WORDS_LISTENERS = new Set<() => void>();
+
+export function onWordsChange(listener: () => void): () => void {
+  WORDS_LISTENERS.add(listener);
+  return () => {
+    WORDS_LISTENERS.delete(listener);
+  };
+}
 
 export function use(dict: ResolvedDict, { save = true, rev = "" }: { save?: boolean; rev?: string } = {}): void {
   DICT = dict;
@@ -658,9 +666,13 @@ export function use(dict: ResolvedDict, { save = true, rev = "" }: { save?: bool
     store.set(`${CACHE}-os`, JSON.stringify(plain.os || {}));
   }
   page();
-  try {
-    globalThis.dispatchEvent?.(new Event(WORDS_EVENT));
-  } catch {}
+  if (typeof globalThis.dispatchEvent === "function") {
+    try {
+      globalThis.dispatchEvent(new Event(WORDS_EVENT));
+    } catch {}
+  } else {
+    for (const listener of [...WORDS_LISTENERS]) listener();
+  }
 }
 
 function fromCache(): void {
@@ -682,7 +694,7 @@ fromCache();
 
 export async function applyPrefs(list: readonly string[]): Promise<void> {
   setPrefs(list);
-  CHAIN = chainOf(prefs());
+  CHAIN = chainOf(chosen() ? prefs() : list.length ? list : browserLangs());
   try {
     const { bootL10n } = await import("./l10n/load.ts");
     await bootL10n();

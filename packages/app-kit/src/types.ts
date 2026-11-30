@@ -56,6 +56,9 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "pol/card", word: "城", reach: "public", growth: "state", sign: "office", key: "card" },
   { type: "pol/svc", word: "城", reach: "public", growth: "state", sign: "city", key: "the host row's id, such as social" },
   { type: "pol/passport", word: "护照", reach: "public", growth: "state" },
+  { type: "pol/note", word: "笔记", reach: "public", growth: "state" },
+  { type: "garden/name", word: "句柄", reach: "public", growth: "state", key: "the name" },
+  { type: "site/card", word: "个人名片", reach: "public", growth: "state", key: "card" },
   { type: "app/listing", word: "发布", reach: "public", growth: "state", key: "the app's short name" },
   { type: "app/withdrawal", word: "发布", reach: "public", growth: "state", key: "the app's short name" },
   { type: "app/takedown", word: "发布", reach: "public", growth: "state", sign: "office", key: "the app's id" },
@@ -69,4 +72,5 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "v02/roster", word: "升级", reach: "public", growth: "state", sign: "city" },
   { type: "v02/link", word: "升级", reach: "public", growth: "state", sign: "city", key: "the V0.2 identity's id" },
   { type: "v02/from", word: "升级", reach: "public", growth: "state", key: "the V0.2 identity's id" },
+  { type: "upgrade/steps", word: "升级进度", reach: "device", growth: "state", key: "the city's DID" },
 ]);
