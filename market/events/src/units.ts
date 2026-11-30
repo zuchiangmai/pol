@@ -6,7 +6,9 @@ import {
   entriesOf,
   eventRecordsOf,
   type FoldedSpaces,
+  type FormsUnitView,
   foldSpaces,
+  formsUnit,
   type HeldRecord,
   heldByType,
   latest,
@@ -93,4 +95,9 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       };
     },
   };
+}
+
+/** Pure order-invariant fold unit over city `form/*` records consumed by `events`. */
+export function eventFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {
+  return formsUnit(city, "events.forms");
 }

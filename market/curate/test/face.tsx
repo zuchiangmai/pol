@@ -8,13 +8,14 @@ import { EventLinks, TodayRow } from "../src/client/fills.tsx";
 import type { CurateActions, CurateDevice, CurateProps, FillProps, LinksProps, NameOf } from "../src/client/kit.ts";
 import { CuratePage } from "../src/client/page.tsx";
 import { curateStore } from "../src/client/store.ts";
-import type { CurateCity, CurateEvent, CurateLog, CurateOffice, CurateSnap } from "../src/model.ts";
+import type { CurateCity, CurateEvent, CurateFormsSnap, CurateLog, CurateOffice, CurateSnap } from "../src/model.ts";
 
 /** What a test sets about the person, the city and the device. */
 export interface Setting {
   /** The person on this device; "" for nobody. */
   readonly me: string;
   readonly events: readonly CurateEvent[];
+  readonly forms?: CurateFormsSnap;
   readonly city?: CurateCity | null;
   readonly office?: CurateOffice;
   readonly log?: readonly CurateLog[];
@@ -76,6 +77,7 @@ const written = (x: unknown): unknown =>
 
 function parts(s: Setting) {
   const snap = cell<CurateSnap>(snapOf(s));
+  const formsSnap = cell<CurateFormsSnap>(s.forms ?? { loaded: true, online: true, defs: new Map(), feedback: [], applications: [] });
   const asked: [string, ...unknown[]][] = [];
   const went: string[] = [];
   const said: string[] = [];
@@ -97,6 +99,8 @@ function parts(s: Setting) {
     addPlace: wrote("addPlace", never),
     removePlace: wrote("removePlace", never),
     setAllowVisitors: wrote("setAllowVisitors", never),
+    reviewApplication: wrote("reviewApplication", never),
+    setFormOpen: wrote("setFormOpen", never),
   };
   for (const [name, fn] of Object.entries(s.actions ?? {})) {
     (actions as unknown as Record<string, unknown>)[name] = wrote(name, fn as (...args: unknown[]) => Promise<unknown>);
@@ -113,7 +117,7 @@ function parts(s: Setting) {
     go: (to) => void went.push(to),
     toast: (text, bad) => void said.push(`${bad ? "!" : ""}${text}`),
   });
-  return { snap, asked, went, said, nameOf, actions, device, kit };
+  return { snap, formsSnap, asked, went, said, nameOf, actions, device, kit };
 }
 
 async function mount(node: (sub: string) => ReactNode, sub: string, p: ReturnType<typeof parts>): Promise<Drawn> {
@@ -145,6 +149,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       {...p.device}
       sub={at}
       useCurate={hookOf(p.snap)}
+      useForms={hookOf(p.formsSnap)}
       useNames={hookOf(p.nameOf)}
       useClock={hookOf(s.now ?? Date.now())}
       useStore={hookOf(store)}

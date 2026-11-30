@@ -1,7 +1,7 @@
 import { checkUnit } from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { curateUnit } from "../src/units.ts";
+import { curateFormsUnit, curateUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const ALICE = "did:zu:alice";
@@ -45,4 +45,45 @@ test("curateUnit is order-invariant and preserves review and trash history", () 
   expect(res.reviewLog).toHaveLength(2);
   expect(res.trashLog).toHaveLength(1);
   expect(res.places).toHaveLength(1);
+});
+
+test("curateFormsUnit is order-invariant and ignores unrelated records", () => {
+  const unit = curateFormsUnit(CITY);
+  const res = checkUnit(
+    unit,
+    [
+      rec(1, "form/entry", "app-1", {
+        form: `host-apply:${CITY}`,
+        target: CITY,
+        answers: {
+          name: "Ada",
+          contact: { channel: "WhatsApp", value: "+6681" },
+          background: "Workshops",
+          topic: "Open governance",
+        },
+        at: 1001,
+      }),
+      rec(2, "form/review", `${ALICE}~app-1`, {
+        entry: `${ALICE}~app-1`,
+        status: "ok",
+        note: "Confirmed",
+      }),
+    ],
+    [
+      rec(3, "other/type", "x", { ok: true }),
+      rec(4, "form/entry", "other", { form: "x", target: "y", answers: {}, at: 1004 }, "did:zu:other"),
+    ],
+  );
+  const folded = res.fold({
+    did: CITY,
+    label: "City",
+    me: ALICE,
+    resident: true,
+    roles: ["curator"],
+    residents: [ALICE],
+    holders: { coordinator: [], curator: [ALICE], inviter: [] },
+    loaded: true,
+  });
+  expect(folded.entries).toHaveLength(1);
+  expect(folded.entries[0]?.status).toBe("ok");
 });

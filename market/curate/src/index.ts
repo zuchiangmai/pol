@@ -6,7 +6,7 @@ export { types };
 
 export const name = "curate";
 export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["ev/review", "ev/places", "ev/trash", "ev/hosts"] } };
+export const grants: Grants = { keys: { types: ["ev/review", "ev/places", "ev/trash", "ev/hosts", "form/def", "form/review"] } };
 
 export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
   ctx.views.show("curate", deskOf(ctx));

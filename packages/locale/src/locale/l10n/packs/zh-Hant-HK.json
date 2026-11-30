@@ -17,7 +17,8 @@
   "17oiqfenor3": "啓動請求"
  },
  "curate": {
-  "2e5hevpxmzg": "自動收入 · {name} 開啓"
+  "2e5hevpxmzg": "自動收入 · {name} 開啓",
+  "0jpqgtukdvo": "記錄 WhatsApp / Telegram 溝通情況或核驗説明"
  },
  "echo": {
   "2bxc271dn35": "閲讀 {n, number}",
@@ -105,7 +106,8 @@
   "1ey4ajcmou9": "開啓簽到",
   "0ma7yuoxkus": "默認關閉；需要統計到場或現場核驗時按需開啓",
   "1z2lxj5hj7v": "本場未開啓自助簽到",
-  "08zyr4nyvla": "現場自助掃碼簽到已開啓"
+  "08zyr4nyvla": "現場自助掃碼簽到已開啓",
+  "28h6cfpexo4": "想在城裏發起什麼活動、目標羣體與大致形式"
  },
  "garden": {
   "28i3acyw9gg": "在這裏寫內容：名字、頭像也是塊，可以修改或刪除；用加號添加文字、圖片或其他塊。",

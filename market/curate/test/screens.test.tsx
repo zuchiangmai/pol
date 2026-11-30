@@ -112,6 +112,8 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "calendar-sola": async () => (await screen(at("calendar", id(data.SOLA)))).page,
   "calendar-archived": async () => (await screen(at("calendar", id(data.ARCHIVED)))).page,
   places: async () => (await screen(at("places"))).page,
+  applications: async () => (await screen(at("applications"))).page,
+  feedback: async () => (await screen(at("feedback"))).page,
   more: async () => (await screen(at("more"))).page,
   log: async () => (await screen(at("log"))).page,
   trash: async () => (await screen(at("trash"))).page,

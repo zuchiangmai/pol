@@ -3,10 +3,19 @@ import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
+import type { CurateFormsSnap } from "../model.ts";
 import { EventLinks, TodayRow } from "./fills.tsx";
 import type { CurateActions, CurateDevice, CurateFace, FillFace, NameOf } from "./kit.ts";
 import { CuratePage } from "./page.tsx";
 import { curateStore } from "./store.ts";
+
+const EMPTY_FORMS: Source<CurateFormsSnap> = cell<CurateFormsSnap>({
+  loaded: true,
+  online: true,
+  defs: new Map(),
+  feedback: [],
+  applications: [],
+});
 
 export const inject = ["slots", "model.curate"];
 
@@ -78,9 +87,16 @@ export function apply(ctx: Context): void {
     addPlace: said.addPlace,
     removePlace: said.removePlace,
     setAllowVisitors: said.setAllowVisitors,
+    reviewApplication: (entryId, status, note) =>
+      said.reviewApplication ? said.reviewApplication(entryId, status, note) : Promise.reject(new Error("暂不支持审理申请")),
+    setFormOpen: (def, open) => (said.setFormOpen ? said.setFormOpen(def, open) : Promise.reject(new Error("暂不支持调整表单状态"))),
   };
   const clock = minute(ctx);
-  const face: CurateFace = { hooks: { curate: model.sources.curate, names: namesOf(ctx), clock }, ...actions, ...device };
+  const face: CurateFace = {
+    hooks: { curate: model.sources.curate, forms: model.sources.forms ?? EMPTY_FORMS, names: namesOf(ctx), clock },
+    ...actions,
+    ...device,
+  };
   const store = curateStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "curate", locale: "curate", children: PLACES, store, inject: () => face }, CuratePage),
