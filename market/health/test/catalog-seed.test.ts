@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BIKE_METRICS } from "../src/client/lib/health/metrics/bike.ts";
 import { BODY_METRICS } from "../src/client/lib/health/metrics/body.ts";
 import { CATALOG, seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { FD_METRICS } from "../src/client/lib/health/metrics/fd.ts";
 import { LAB_METRICS } from "../src/client/lib/health/metrics/lab.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
-const EXPECTED_COUNT = new Set([...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS].map(([code]) => code)).size;
+const EXPECTED_COUNT = new Set([...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS, ...BIKE_METRICS].map(([code]) => code)).size;
 
 let openDb: NodeDb | undefined;
 afterEach(() => {

@@ -1891,6 +1891,54 @@
    "en": "Body weight on VALD ForceDecks"
   },
   {
+   "s": "功率自行车",
+   "en": "Power Bike"
+  },
+  {
+   "s": "骑行",
+   "en": "Ride"
+  },
+  {
+   "s": "骑行距离",
+   "en": "Ride distance"
+  },
+  {
+   "s": "骑行做功",
+   "en": "Ride work"
+  },
+  {
+   "s": "骑行平均功率",
+   "en": "Ride average power"
+  },
+  {
+   "s": "骑行最大功率",
+   "en": "Ride max power"
+  },
+  {
+   "s": "骑行平均踏频",
+   "en": "Ride average cadence"
+  },
+  {
+   "s": "骑行平均心率",
+   "en": "Ride average heart rate"
+  },
+  {
+   "s": "骑行最高心率",
+   "en": "Ride max heart rate"
+  },
+  {
+   "s": "骑行逐秒功率",
+   "en": "Ride power, per second"
+  },
+  {
+   "s": "骑行逐秒踏频",
+   "en": "Ride cadence, per second"
+  },
+  {
+   "s": "骑行逐秒心率",
+   "en": "Ride heart rate, per second"
+  },
+  {
    "s": "力量与跳跃",
    "en": "Strength and Jumps"
   },

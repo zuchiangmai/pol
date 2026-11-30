@@ -4280,7 +4280,19 @@
   "1ct6393o778": "Nothing else is sent.",
   "1ld25emrm5c": "The computer and phone apps (macOS, Windows, Linux, Android, iOS) keep your data encrypted in a single file on the device, with nothing uploaded to the cloud. Its key is kept in the system’s keychain (or, on a computer, a passphrase you set) and stays on the device.",
   "2c34d7148dk": "After you disconnect, no more data is read or written. Data already read in or written out stays. To revoke access, go to the system’s Settings.",
-  "14ewedl0yfa": "This data is never used for advertising or sold, and is shared only as described on this page."
+  "14ewedl0yfa": "This data is never used for advertising or sold, and is shared only as described on this page.",
+  "280gn0jkaqw": "Power Bike",
+  "0nith8ajrz8": "Ride",
+  "0uvc7klry1b": "Ride distance",
+  "1crlh7lkni7": "Ride work",
+  "169x6t0ns3f": "Ride average power",
+  "02nkqwlrw5p": "Ride max power",
+  "0a1kzjpj59m": "Ride average cadence",
+  "1gxlerf8kfw": "Ride average heart rate",
+  "117634gchi6": "Ride max heart rate",
+  "0hdxrhd942f": "Ride power, per second",
+  "2bku1qvr0oq": "Ride cadence, per second",
+  "0dne7iw2ntt": "Ride heart rate, per second"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",

@@ -1,4 +1,5 @@
 import type { Db } from "../db/engine.ts";
+import { BIKE_METRICS } from "./bike.ts";
 import { BODY_METRICS } from "./body.ts";
 import { CATALOG, type CatalogRow } from "./catalog.data.ts";
 import { FD_METRICS } from "./fd.ts";
@@ -10,7 +11,7 @@ export { CATALOG } from "./catalog.data.ts";
 const ALL_METRICS: readonly CatalogRow[] = (() => {
   const seen = new Set<string>();
   const unique: CatalogRow[] = [];
-  for (const row of [...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS]) {
+  for (const row of [...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS, ...BIKE_METRICS]) {
     if (seen.has(row[0])) continue;
     seen.add(row[0]);
     unique.push(row);

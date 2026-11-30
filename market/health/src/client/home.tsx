@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import {
   AppWindow,
   ArrowUpFromLine,
+  Bike,
   ChevronDown,
   FlaskConical,
   Footprints,
@@ -40,6 +41,8 @@ const label = (c: Category): string => {
       return t("活动");
     case "force":
       return t("力量与跳跃");
+    case "bike":
+      return t("功率自行车");
     case "lab":
       return t("化验");
     default:
@@ -53,6 +56,7 @@ const ICON: Record<Category, ReactNode> = {
   sleep: <Moon />,
   activity: <Footprints />,
   force: <ArrowUpFromLine />,
+  bike: <Bike />,
   lab: <FlaskConical />,
   other: <Shapes />,
 };

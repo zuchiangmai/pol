@@ -1,8 +1,8 @@
 import type { LatestRow } from "./db/handlers.ts";
 import { LAB_CODES } from "./lib/health/metrics/lab.ts";
 
-export type Category = "body" | "cardio" | "sleep" | "activity" | "force" | "lab" | "other";
-const CATEGORY_ORDER: readonly Category[] = ["body", "cardio", "sleep", "activity", "force", "lab", "other"];
+export type Category = "body" | "cardio" | "sleep" | "activity" | "force" | "bike" | "lab" | "other";
+const CATEGORY_ORDER: readonly Category[] = ["body", "cardio", "sleep", "activity", "force", "bike", "lab", "other"];
 
 const RULES: [Category, RegExp][] = [
   ["sleep", /sleep|apnea|\brem\b|bedtime/],
@@ -61,6 +61,7 @@ const rank = (code: string): number => {
 export function categoryOf(m: { code: string; name: string; unit: string }): Category {
   if (Object.hasOwn(BY_CODE, m.code)) return BY_CODE[m.code] as Category;
   if (m.code.startsWith("x:fd/")) return "force";
+  if (m.code.startsWith("x:bike/")) return "bike";
   if (LAB_CODES.has(m.code) || looksLab(m)) return "lab";
   const name = m.name.toLowerCase();
   for (const [c, re] of RULES) if (re.test(name)) return c;
