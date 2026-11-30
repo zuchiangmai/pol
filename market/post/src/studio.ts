@@ -4,7 +4,6 @@ import {
   cell,
   derive,
   eventCapabilitiesOf,
-  eventHeldUnit,
   localReady,
   newKey,
   type PAGE_SERVICES,
@@ -55,7 +54,16 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
-import { Grants, Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit, resolveSocialGrants, socialGrantsUnit } from "./units.ts";
+import {
+  Grants,
+  Notes,
+  noteKeyOf,
+  postEventsUnit,
+  postNoteKeysUnit,
+  postNotesUnit,
+  resolveSocialGrants,
+  socialGrantsUnit,
+} from "./units.ts";
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
@@ -285,7 +293,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const noteKeysSlice = ctx.projections.register(postNoteKeysUnit(initialCity));
   const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity));
   const grantsSlice = ctx.projections.register(socialGrantsUnit(initialCity));
-  const eventsSlice = ctx.projections.register(eventHeldUnit(initialCity, "post.events"));
+  const eventsSlice = ctx.projections.register(postEventsUnit(initialCity));
   void ctx.city.refresh().catch(() => {});
 
   const authKindOf = (platform: SocialPlatform): string =>

@@ -52,9 +52,7 @@ interface PodcastFace {
   readonly deleteDraft: (draftId: string) => Promise<void>;
   readonly addFiles: (draftId: string, files: readonly File[], as: AddAs) => Promise<void>;
   readonly importTapeTake: (draftId: string, takeKey: string) => Promise<void>;
-  /** Makes the event's episode on this device once from every recording of it the person may read. */
   readonly createEventDraft: (event: string) => Promise<string>;
-  /** Where the page goes back to: the safe `?from=`, else `fallback`. */
   readonly backTo: (fallback: InternalRoute) => InternalRoute;
   readonly addKitMusic: (draftId: string, slot: "intro" | "outro") => Promise<void>;
   readonly refreshInputs: () => Promise<void>;

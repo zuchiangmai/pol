@@ -3,8 +3,7 @@ import type { InternalRoute } from "@pol/contract/routes";
 /** Which draft an event asks 发布 for: a warm-up before it, or a recap thread after it. */
 export type EventDraftMode = "promote" | "recap";
 
-/** What a `/post/<sub>` address asks for: a draft for an event, or a draft from archive refs. */
-export type PostRoute =
+type PostRoute =
   | { readonly kind: "event"; readonly event: string; readonly mode: EventDraftMode; readonly refs: readonly string[] }
   | { readonly kind: "refs"; readonly event?: string; readonly refs: readonly string[] };
 

@@ -13,7 +13,7 @@ export interface PostEventFace {
   readonly hooks: { readonly events: Source<PostEvents> };
 }
 
-export type PostEventProps = MainProps<PostEventFace, "post"> & EventSlotOwner;
+type PostEventProps = MainProps<PostEventFace, "post"> & EventSlotOwner;
 
 const HOSTS: ReadonlySet<EventRole> = new Set(["host", "steward"]);
 

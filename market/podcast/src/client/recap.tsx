@@ -12,7 +12,7 @@ export interface PodcastEventFace {
   readonly hooks: { readonly events: Source<PodcastEvents> };
 }
 
-export type PodcastRecapProps = MainProps<PodcastEventFace, "podcast"> & EventSlotOwner;
+type PodcastRecapProps = MainProps<PodcastEventFace, "podcast"> & EventSlotOwner;
 
 const HOSTS: ReadonlySet<EventRole> = new Set(["host", "steward"]);
 

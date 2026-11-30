@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import type { EchoFace } from "./face.ts";
 import "./recap.css";
 
-export type EchoRecapProps = MainProps<EchoFace, "echo"> & EventSlotOwner;
+type EchoRecapProps = MainProps<EchoFace, "echo"> & EventSlotOwner;
 
 const HOSTS: ReadonlySet<EventRole> = new Set(["host", "steward"]);
 

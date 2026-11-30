@@ -4,7 +4,6 @@ import {
   cell,
   derive,
   eventCapabilitiesOf,
-  eventHeldUnit,
   extractTapeQuotes,
   keepSame,
   local,
@@ -42,7 +41,7 @@ import type {
   StoredAsset,
 } from "./model.ts";
 import { pauseRuleOk } from "./pauses.ts";
-import { podEpisodesUnit, podMaterialsUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
+import { podEpisodesUnit, podEventsUnit, podMaterialsUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
 
 type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
 type PodcastOptional = "svc.stt";
@@ -139,10 +138,6 @@ function eventDraftId(event: string): string {
   return `ev-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
 }
 
-/**
- * The recordings of each event `me` may read, by event ref: their own, and the ones the city archive shows
- * (a resident's or an archived one, not kept private, not hidden).
- */
 function readableTakes(tapes: readonly ImportedTapeTake[], shown: ReadonlyMap<string, Take>, me: string): Map<string, ImportedTapeTake[]> {
   const out = new Map<string, ImportedTapeTake[]>();
   for (const take of tapes) {
@@ -212,7 +207,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const episodesSlice = ctx.projections.register(podEpisodesUnit(initialCity));
   const tapesSlice = ctx.projections.register(podTapeUnit(initialCity));
   const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity));
-  const eventsSlice = ctx.projections.register(eventHeldUnit(initialCity, "podcast.events"));
+  const eventsSlice = ctx.projections.register(podEventsUnit(initialCity));
 
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>({});

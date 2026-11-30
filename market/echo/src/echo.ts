@@ -4,7 +4,6 @@ import {
   checkedIn,
   derive,
   eventCapabilitiesOf,
-  eventHeldUnit,
   type Happening,
   Hidden,
   hostsOf,
@@ -79,7 +78,7 @@ import {
   type WatchBody,
   Watches,
 } from "./records.ts";
-import { echoUnit } from "./units.ts";
+import { echoEventsUnit, echoUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai">;
 
@@ -958,7 +957,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
   );
 
-  const held = ctx.projections.register(eventHeldUnit(cityDid, "echo.events"));
+  const held = ctx.projections.register(echoEventsUnit(cityDid));
   let lastRecap: EchoRecap = { loaded: false, rows: new Map() };
   const recap = derive([echo, held, held.status, ctx.city.source], (snap, records, status, view): EchoRecap => {
     if (snap.loaded !== true || !status.ready) return lastRecap;

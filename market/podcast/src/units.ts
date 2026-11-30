@@ -4,6 +4,7 @@ import {
   blobSchema,
   EMPTY_PATHS,
   entriesOf,
+  eventHeldUnit,
   type HeldRecord,
   type Infer,
   type Item,
@@ -231,4 +232,9 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
 /** Pure order-invariant fold over visible City Archive and own private Archive materials for `@pol-market/podcast`. */
 export function podMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
   return archiveMaterialsUnit(city, "podcast.materials");
+}
+
+/** The city's event records 播客 reads each event's capabilities from (eventCapabilitiesOf), under its own key. */
+export function podEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return eventHeldUnit(city, "podcast.events");
 }
