@@ -1987,14 +1987,6 @@
    "en": "Start test"
   },
   {
-   "s": "{n, number} 个测试进行中",
-   "en": "{n, plural, one {# test} other {# tests}} under way"
-  },
-  {
-   "s": "没有进行中的测试",
-   "en": "No test under way"
-  },
-  {
    "s": "时长",
    "en": "Duration"
   },

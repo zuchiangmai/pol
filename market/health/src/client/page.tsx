@@ -2,7 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";
-import { BikeRoom } from "./bike-room.tsx";
+import { BikeRoom, BikeRoomGate } from "./bike-room.tsx";
 import { envOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
@@ -59,7 +59,20 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
   );
   let body: ReactNode;
   const room = roomDeviceOf(p.sub ?? "");
-  if (wiring.k === "ready" && room) body = <BikeRoom device={room} live={wiring.deps.bikeLive} />;
+  const retry = () => {
+    if (tried) location.reload();
+    else {
+      setTried(true);
+      p.rewire();
+    }
+  };
+  if (room)
+    body =
+      wiring.k === "ready" ? (
+        <BikeRoom device={room} live={wiring.deps.bikeLive} />
+      ) : (
+        <BikeRoomGate failed={wiring.k === "failed"} retry={retry} />
+      );
   else if (wiring.k === "ready")
     body = (
       <LiveCtx.Provider value={live}>
@@ -72,17 +85,7 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
         {wiring.k === "failed" ? (
           <div className="h-gate">
             <p className="h-note">{t("打开失败，请检查网络后重试")}</p>
-            <Button
-              onClick={() => {
-                if (tried) location.reload();
-                else {
-                  setTried(true);
-                  p.rewire();
-                }
-              }}
-            >
-              {t("重试")}
-            </Button>
+            <Button onClick={retry}>{t("重试")}</Button>
           </div>
         ) : (
           <p className="h-note">{t("正在打开…")}</p>

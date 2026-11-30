@@ -8,7 +8,7 @@ import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
-export const hintText = (h: string): string => {
+const hintText = (h: string): string => {
   switch (h) {
     case "no_hr":
       return t("请戴好心率带（电极沾湿、方向正确）");
@@ -62,32 +62,53 @@ export const clockOf = (ms: number): string => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${mm}:${ss}`;
 };
 
-const shown = (v: number | null, digits = 0): string => (v === null ? "–" : fmt.number(v, { maximumFractionDigits: digits }));
+/** The labels and number format LiveFigures uses, so the room's screen can show them in English */
+export type FigureWords = {
+  power: string;
+  cadence: string;
+  hr: string;
+  speed: string;
+  rpm: string;
+  bpm: string;
+  num: (v: number, digits: number) => string;
+};
 
-export function LiveFigures({ sample }: { sample: BikeSample | null }) {
+const ownWords = (): FigureWords => ({
+  power: t("功率"),
+  cadence: t("踏频"),
+  hr: t("心率"),
+  speed: t("速度"),
+  rpm: t("转/分"),
+  bpm: t("次/分"),
+  num: (v, digits) => fmt.number(v, { maximumFractionDigits: digits }),
+});
+
+export function LiveFigures({ sample, words: given }: { sample: BikeSample | null; words?: FigureWords }) {
+  const words = given ?? ownWords();
   const s = sample;
+  const shown = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? "–" : words.num(v, digits));
   return (
     <dl className="h-bike-live">
       <div>
-        <dt>{t("功率")}</dt>
+        <dt>{words.power}</dt>
         <dd>
-          <b>{shown(s?.power ?? null)}</b> W
+          <b>{shown(s?.power)}</b> W
         </dd>
       </div>
       <div>
-        <dt>{t("踏频")}</dt>
+        <dt>{words.cadence}</dt>
         <dd>
-          <b>{shown(s?.cadence ?? null)}</b> {t("转/分")}
+          <b>{shown(s?.cadence)}</b> {words.rpm}
         </dd>
       </div>
       <div>
-        <dt>{t("心率")}</dt>
+        <dt>{words.hr}</dt>
         <dd>
-          <b>{shown(s?.hr ?? null)}</b> {t("次/分")}
+          <b>{shown(s?.hr)}</b> {words.bpm}
         </dd>
       </div>
       <div>
-        <dt>{t("速度")}</dt>
+        <dt>{words.speed}</dt>
         <dd>
           <b>{shown(s?.speed === null || s?.speed === undefined ? null : s.speed * 3.6, 1)}</b> km/h
         </dd>
