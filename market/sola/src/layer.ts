@@ -1,10 +1,13 @@
 import {
   type AppContext,
   type CallInput,
+  type CityHold,
   cell,
   derive,
   type EventBody,
   Events,
+  eventSpaceStatus,
+  type FoldedSpaces,
   type Happening,
   type Item,
   localReady,
@@ -31,7 +34,9 @@ import {
   type SolaScope,
   type SolaSent,
   type SolaSource,
+  type SolaSpace,
   type SolaStatus,
+  SPACE_FIRST,
 } from "./model.ts";
 import { Accounts, Autos, Binds, Follows, Picks, Rules, Sent, Skips } from "./records.ts";
 import { solaLayerUnit } from "./units.ts";
@@ -92,7 +97,7 @@ function sourceOf(v: unknown): SolaSource | null {
   };
 }
 
-function eventOf(h: Happening, city: string, pending: boolean): SolaEvent {
+function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace | null): SolaEvent {
   const extra = h.body;
   return {
     id: h.ref,
@@ -114,8 +119,22 @@ function eventOf(h: Happening, city: string, pending: boolean): SolaEvent {
     plan: extra.plan !== undefined && extra.plan >= 1 ? extra.plan : null,
     image: https(extra.image),
     pending,
+    space,
   };
 }
+
+function spacesByEvent(folded: FoldedSpaces): (ref: string) => SolaSpace | null {
+  const by = new Map<string, CityHold[]>();
+  for (const h of folded.holds) if (h.ref !== "") by.set(h.ref, [...(by.get(h.ref) ?? []), h]);
+  return (ref) => {
+    const holds = by.get(ref);
+    const st = holds ? eventSpaceStatus({ spaces: folded.spaces, holds }, ref) : undefined;
+    if (!st || st.rule === "direct") return null;
+    return { name: st.spaceName, standing: st.standing, why: st.why ?? "" };
+  };
+}
+
+const spaceHolds = (e: SolaEvent): boolean => e.space !== null && e.space.standing !== "ok";
 
 function snapshot(x: SolaRemote, now: number): EventBody & Record<string, unknown> {
   const start = x.start;
@@ -148,7 +167,7 @@ const takenKey = (sid: string): string => `sola-${sid}`;
 function want(e: SolaEvent, rule: SolaRule, picks: SolaPicks): "publish" | "unlist" | "cancel" | "hold" {
   if (e.src) return "hold";
   if (e.state === "cancelled" || e.trash) return "cancel";
-  if (!e.polis || e.scope !== "public" || e.review !== "ok") return "unlist";
+  if (!e.polis || e.scope !== "public" || e.review !== "ok" || spaceHolds(e)) return "unlist";
   if (rule.policy === "off") return "hold";
   return picks.host !== false && (picks.city ?? rule.policy === "auto") ? "publish" : "unlist";
 }
@@ -226,7 +245,7 @@ interface Login {
 }
 
 const NO_RULE: SolaRule = { rec: "", policy: "auto", kind: "other", venues: {}, names: {} };
-const NO_PICKS: SolaPicks = { host: null, city: null, venue: null, kind: null };
+const NO_PICKS: SolaPicks = { host: null, city: null, venue: null, kind: null, pending: false };
 const groupOf = (id: string, b: { name?: string; nickname?: string }) => ({
   id,
   name: b.name ?? "",
@@ -315,7 +334,10 @@ export function layerOf(ctx: Ctx): LayerPart {
   const picksOf = (r: Read, e: SolaEvent): SolaPicks => {
     const out: { -readonly [K in keyof SolaPicks]: SolaPicks[K] } = { ...NO_PICKS };
     for (const p of r.picks.get(e.id) ?? []) {
-      if (p.by === e.host) out.host = p.body.send;
+      if (p.by === e.host) {
+        out.host = p.body.send;
+        out.pending = p.pending;
+      }
       if (e.polis === r.city.did && r.reviewers.has(p.by)) {
         out.city = p.body.send;
         if (typeof p.body.venue === "string") out.venue = p.body.venue;
@@ -417,12 +439,13 @@ export function layerOf(ctx: Ctx): LayerPart {
     const sola = ctx["svc.sola"];
     const { held, binds, rules, picks, follows, skips, grants, accounts, sent, hosts, reviewsSigned, trash } = slice;
     const calendar = slice.calendar(city);
+    const spaceOf = spacesByEvent(slice.spaces(city));
     const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
     const world = new Map<string, SolaEvent>();
     const binned: SolaEvent[] = [];
     const bodies = new Map<string, EventBody & Record<string, unknown>>();
     for (const h of calendar) {
-      const e = eventOf(h, to, pending.has(h.ref));
+      const e = eventOf(h, to, pending.has(h.ref), spaceOf(h.ref));
       if (e.trash) {
         binned.push(e);
         continue;
@@ -832,7 +855,8 @@ export function layerOf(ctx: Ctx): LayerPart {
       mustServe();
       if (!reviews(e.polis)) throw new Error(REVIEWERS_ONLY);
       const x = read?.world.get(e.id) ?? e;
-      await send(x, "hand", novenue);
+      const done = await send(x, "hand", novenue);
+      if (!done && !x.src && x.state !== "cancelled" && !x.trash && spaceHolds(x)) throw new Error(SPACE_FIRST);
       await load();
     },
     async pull(c, group, between) {

@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { type CityView, checkUnit, eventSpaceStatus } from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { solaBoardUnit, solaLayerUnit } from "../src/units.ts";
@@ -57,4 +57,30 @@ test("solaLayerUnit is order-invariant and folds all sola/* records", () => {
   expect(res.binds).toHaveLength(1);
   expect(res.rules).toHaveLength(1);
   expect(res.picks).toHaveLength(1);
+});
+
+test("solaLayerUnit reads the city's spaces: an event's space standing is the newest office review, in any order", () => {
+  const view: CityView = {
+    did: CITY,
+    label: "City",
+    me: ALICE,
+    resident: true,
+    roles: ["coordinator"],
+    residents: [ALICE],
+    holders: { coordinator: [ALICE], curator: [], inviter: [] },
+    loaded: true,
+  };
+  const unit = solaLayerUnit(CITY);
+  const spaceOf = {
+    ...unit,
+    view: (state: ReturnType<typeof unit.init>) => eventSpaceStatus(unit.view(state).spaces(view), `${ALICE}~e1`) ?? null,
+  };
+  const slot = { space: "room", start: 2000, end: 3000 };
+  const got = checkUnit(spaceOf, [
+    rec(1, "space/item", "room", { name: "Hall", rule: "review" }),
+    rec(2, "ev/event", "e1", { title: "Demo", start: 2000, end: 3000, place: "Hall", about: "" }),
+    rec(3, "space/review", `ev:${ALICE}~e1`, { ok: true, ...slot }),
+    rec(4, "space/review", `ev:${ALICE}~e1`, { ok: false, why: "closed", ...slot }),
+  ]);
+  expect(got).toMatchObject({ spaceId: "room", rule: "review", standing: "no", why: "closed" });
 });

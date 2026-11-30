@@ -15,6 +15,9 @@ export const FROM = "Social Layer";
 /** What an action that needs the city's Social Layer service rejects with where the city does not run it (V0.2's words). */
 export const SERVICE_MISSING = "此服务器未启用 Social Layer 发件箱";
 
+/** What a send by hand rejects with while the event's managed space is not approved (D6). */
+export const SPACE_FIRST = "空间审批通过后才能发送到 Social Layer";
+
 /** Social Layer's event kinds (sola-sdk types.ts). */
 export const KINDS = [
   "talk",
@@ -84,6 +87,8 @@ export interface SolaPicks {
   readonly city: boolean | null;
   readonly venue: string | null;
   readonly kind: string | null;
+  /** Whether the host's newest word is still on this device, not yet kept by the city's host. */
+  readonly pending: boolean;
 }
 
 /** Where an event taken in from Social Layer came from. */
@@ -111,6 +116,14 @@ export interface SolaHost {
 
 /** Who sees an event (V0.2's scope): only `public` ones go to Social Layer. */
 export type SolaScope = "public" | "polis" | "link";
+
+/** Where an event's managed space stands (spaces' approval, not the event's own review); a space that needs none is not one. */
+export interface SolaSpace {
+  readonly name: string;
+  readonly standing: "ok" | "wait" | "no";
+  /** The space officer's reason, when they declined. */
+  readonly why: string;
+}
 
 /** An event on the city's calendar, in the shape V0.2's parts read (lib/ev.js). */
 export interface SolaEvent {
@@ -140,6 +153,8 @@ export interface SolaEvent {
   readonly image: string;
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
+  /** The managed space it holds, whose approval it needs before it goes out (D6); null for none or a space anyone may book. */
+  readonly space: SolaSpace | null;
 }
 
 type SolaSendState = "sent" | "queued" | "pending" | "unlisted" | "cancelled" | "failed";
