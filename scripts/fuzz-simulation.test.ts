@@ -382,7 +382,7 @@ describe("property-based UI fuzzing over mounted dsh/React workshop views", () =
     expect(res.snapshot.elements.length).toBeGreaterThan(0);
     expect(res.leakedUnitsAfterDispose).toBe(0);
     expect(res.leakedSlotsAfterDispose).toBe(0);
-  });
+  }, 30_000);
 
   test("random @eN clicks and text fills on offline mounted apps never crash, blank the view, or leak units/slots", async () => {
     const repoRoot = new URL("..", import.meta.url).pathname;

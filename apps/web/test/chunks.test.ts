@@ -61,18 +61,9 @@ function before(fileName: string): Set<string> {
   return seen;
 }
 
-test("a chunk that waits at its top level is imported by no chunk but the page's entry", () => {
+test("no chunk in the build waits at its top level", () => {
   const waiting = chunks.filter((chunk) => awaitsAtTop(chunk.fileName, chunk.code)).map((chunk) => chunk.fileName);
-  const main = chunks.find((chunk) => chunk.moduleIds.some((id) => id.endsWith("/apps/web/src/main.ts")));
-  expect(waiting).toContain(main?.fileName);
-  const importsBack = chunks
-    .filter((chunk) => !chunk.isEntry)
-    .flatMap((chunk) => {
-      const run = before(chunk.fileName);
-      return waiting.filter((name) => run.has(name)).map((name) => `${chunk.fileName} -> ${name}`);
-    });
-  expect(importsBack).toEqual([]);
-  expect(main?.isEntry).toBe(true);
+  expect(waiting).toEqual([]);
 }, 30_000);
 
 function swRules(): { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp } {

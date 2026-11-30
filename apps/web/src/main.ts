@@ -103,7 +103,7 @@ const bootCityPage = async (): Promise<App> => {
   const [
     { deviceModules },
     { pageModules },
-    { openKeyringKv },
+    { keyServiceWithKeyring, openKeyringKv },
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, readPodAnchor },
@@ -150,107 +150,121 @@ const bootCityPage = async (): Promise<App> => {
   const { running } = await bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
   const ownCity = running.did;
   const bootKeyring = openKeyringKv("auto");
-  const account = await activeAccount({ storage, kv: bootKeyring }).finally(() => bootKeyring.closeAsync());
-  const shown = await shownCity(location.pathname, ownCity, {
-    directory: DIRECTORY,
-    dev: DEV,
-    storage,
-    placesKey: account ? `pol.places:${account}` : "",
-    onMoved: () => {
-      try {
-        sessionStorage.setItem("pol:quiet-boot", "1");
-      } catch {}
-      location.reload();
-    },
-  });
-
-  const city = shown?.did ?? ownCity;
-  const cityHost = shown?.host ?? HOST;
-  const ownLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
-  const cityLabel = shown ? shown.name || "本城" : ownLabel;
-  const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
-  const scope = accountScope(account, city, shown !== undefined);
-  const rawSavedAnchor = account
-    ? (() => {
+  let keyringAdopted = false;
+  try {
+    const account = await activeAccount({ storage, kv: bootKeyring });
+    const shown = await shownCity(location.pathname, ownCity, {
+      directory: DIRECTORY,
+      dev: DEV,
+      storage,
+      placesKey: account ? `pol.places:${account}` : "",
+      onMoved: () => {
         try {
-          return storage?.getItem(`pol.pod.anchor:${account}`)?.trim();
-        } catch {
-          return undefined;
-        }
-      })()
-    : undefined;
-  const podAnchor = account ? (rawSavedAnchor === "none" ? "none" : (readPodAnchor(account, storage) ?? ownCity)) : "";
-  markBootStart();
+          sessionStorage.setItem("pol:quiet-boot", "1");
+        } catch {}
+        location.reload();
+      },
+    });
 
-  return boot(
-    profiles.page,
-    [
-      {
-        source: "page",
-        patches: [
-          { op: "config", id: "host", config: { origin: cityHost, city } },
-          { op: "config", id: "link", config: { origin: cityHost } },
-          { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV, ...scope.store } },
-          { op: "config", id: "files", config: scope.files },
-          { op: "config", id: "data", config: { space: "personal", ...scope.data } },
-          { op: "config", id: "data-health", config: { space: "health", keep: "auto", name: DEVICE_DATA, attachToPod: false } },
-          { op: "config", id: "city", config: { city, label: cityLabel } },
-          { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
-          { op: "config", id: "apps", config: { key: scope.appsKey } },
-          { op: "config", id: "roster", config: { part: city } },
-          {
-            op: "config",
-            id: "places",
-            config: { home: ownCity, current: city, anchor: podAnchor, key: scope.placesKey, directory: DIRECTORY, dev: DEV },
-          },
-          { op: "config", id: "pod", config: { anchor: podAnchor } },
-          { op: "config", id: "sync", config: { city, bootKickMs: 350 } },
-          { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
-          { op: "config", id: "app-push", config: { city, label: cityLabel } },
-          { op: "config", id: "app-passport", config: { city, label: cityLabel } },
-          { op: "config", id: "ui-layout", config: { prefix: shown?.prefix ?? "" } },
-          {
-            op: "config",
-            id: "ui-city",
-            config: {
-              city,
-              own: ownCity,
-              host: cityHost,
-              label: cityLabel,
-              about: cityAbout.trim(),
-              other: shown !== undefined,
-              index: CITY_INDEX,
+    const city = shown?.did ?? ownCity;
+    const cityHost = shown?.host ?? HOST;
+    const ownLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
+    const cityLabel = shown ? shown.name || "本城" : ownLabel;
+    const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
+    const scope = accountScope(account, city, shown !== undefined);
+    const rawSavedAnchor = account
+      ? (() => {
+          try {
+            return storage?.getItem(`pol.pod.anchor:${account}`)?.trim();
+          } catch {
+            return undefined;
+          }
+        })()
+      : undefined;
+    const podAnchor = account ? (rawSavedAnchor === "none" ? "none" : (readPodAnchor(account, storage) ?? ownCity)) : "";
+    markBootStart();
+
+    return await boot(
+      profiles.page,
+      [
+        {
+          source: "page",
+          patches: [
+            { op: "config", id: "host", config: { origin: cityHost, city } },
+            { op: "config", id: "link", config: { origin: cityHost } },
+            { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV, ...scope.store } },
+            { op: "config", id: "files", config: scope.files },
+            { op: "config", id: "data", config: { space: "personal", ...scope.data } },
+            { op: "config", id: "data-health", config: { space: "health", keep: "auto", name: DEVICE_DATA, attachToPod: false } },
+            { op: "config", id: "city", config: { city, label: cityLabel } },
+            { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
+            { op: "config", id: "apps", config: { key: scope.appsKey } },
+            { op: "config", id: "roster", config: { part: city } },
+            {
+              op: "config",
+              id: "places",
+              config: { home: ownCity, current: city, anchor: podAnchor, key: scope.placesKey, directory: DIRECTORY, dev: DEV },
             },
-          },
-          { op: "config", id: "ui-identity", config: { directory: DIRECTORY, dev: DEV, host: HOST } },
-        ],
+            { op: "config", id: "pod", config: { anchor: podAnchor } },
+            { op: "config", id: "sync", config: { city, bootKickMs: 350 } },
+            { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
+            { op: "config", id: "app-push", config: { city, label: cityLabel } },
+            { op: "config", id: "app-passport", config: { city, label: cityLabel } },
+            { op: "config", id: "ui-layout", config: { prefix: shown?.prefix ?? "" } },
+            {
+              op: "config",
+              id: "ui-city",
+              config: {
+                city,
+                own: ownCity,
+                host: cityHost,
+                label: cityLabel,
+                about: cityAbout.trim(),
+                other: shown !== undefined,
+                index: CITY_INDEX,
+              },
+            },
+            { op: "config", id: "ui-identity", config: { directory: DIRECTORY, dev: DEV, host: HOST } },
+          ],
+        },
+      ],
+      {
+        modules: {
+          ...deviceModules,
+          "@pol/device/keys": () =>
+            Promise.resolve(
+              keyServiceWithKeyring(bootKeyring, () => {
+                keyringAdopted = true;
+              }),
+            ),
+          ...pageModules,
+          "@pol/app-services": () => import("@pol/app-services"),
+          "@pol/app-log": () => import("@pol/app-log"),
+          "@pol/app-vault": () => import("@pol/app-vault"),
+          "@pol/app-hall": () => import("@pol/app-hall"),
+          "@pol/app-workshop": () => import("@pol/app-workshop"),
+          "@pol/app-push": () => import("@pol/app-push"),
+          "@pol/app-passport": () => import("@pol/app-passport"),
+          "@pol/garden/device": () => import("@pol/garden/device"),
+          "@pol/upgrade/device": () => import("@pol/upgrade/device"),
+        },
       },
-    ],
-    {
-      modules: {
-        ...deviceModules,
-        ...pageModules,
-        "@pol/app-services": () => import("@pol/app-services"),
-        "@pol/app-log": () => import("@pol/app-log"),
-        "@pol/app-vault": () => import("@pol/app-vault"),
-        "@pol/app-hall": () => import("@pol/app-hall"),
-        "@pol/app-workshop": () => import("@pol/app-workshop"),
-        "@pol/app-push": () => import("@pol/app-push"),
-        "@pol/app-passport": () => import("@pol/app-passport"),
-        "@pol/garden/device": () => import("@pol/garden/device"),
-        "@pol/upgrade/device": () => import("@pol/upgrade/device"),
-      },
-    },
-  );
+    );
+  } catch (err) {
+    if (!keyringAdopted) await bootKeyring.closeAsync();
+    throw err;
+  }
 };
 
-const device = await (standaloneHealth ? bootHealthPage() : bootCityPage()).catch(failed);
+void (async () => {
+  const device = await (standaloneHealth ? bootHealthPage() : bootCityPage());
 
-setBootProgress(0.9);
-if (DEV) Object.assign(globalThis, { polDevice: device });
+  setBootProgress(0.9);
+  if (DEV) Object.assign(globalThis, { polDevice: device });
 
-const app = document.getElementById("app") as HTMLElement;
-device.ctx.inject(["uiRenderer"], (ctx: Context) => {
-  ctx.effect(() => ctx.uiRenderer.mount(app), "page.mount");
-});
-setTimeout(() => registerSw(!standaloneHealth), 1500);
+  const app = document.getElementById("app") as HTMLElement;
+  device.ctx.inject(["uiRenderer"], (ctx: Context) => {
+    ctx.effect(() => ctx.uiRenderer.mount(app), "page.mount");
+  });
+  setTimeout(() => registerSw(!standaloneHealth), 1500);
+})().catch(failed);

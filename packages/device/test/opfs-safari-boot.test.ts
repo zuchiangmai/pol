@@ -1,0 +1,245 @@
+import { Context } from "cordis";
+import { expect, test, vi } from "vitest";
+import { keyServiceWithKeyring } from "../src/keys.ts";
+import { OpfsAuxClient, openKeyringKv } from "../src/opfs-aux.ts";
+import { OpfsRecordDb } from "../src/opfs-db.ts";
+import { OpfsUnsupported } from "../src/opfs-serve.ts";
+import { chooseRecordDb } from "../src/record-db.ts";
+import { KEYRING_DB } from "../src/sqlite-aux.ts";
+import { installOpfsSahPool, type WasmOpfsPool, type WasmSqlite3Module } from "../src/wasm-sqlite.ts";
+import { opfsWorld, Page } from "./opfs-world.ts";
+
+test("keyServiceWithKeyring reuses a pre-opened KeyringKv without spawning a second OPFS worker and closes it on dispose", async () => {
+  const world = await opfsWorld();
+  try {
+    let spawned = 0;
+    const baseAuxEnv = world.auxEnv(new Page());
+    const makeBaseWorker = baseAuxEnv.createWorker;
+    if (!makeBaseWorker) throw new Error("missing worker factory");
+    const countingEnv = {
+      ...baseAuxEnv,
+      createWorker: () => {
+        spawned += 1;
+        return makeBaseWorker();
+      },
+    };
+    const bootKeyring = openKeyringKv("auto", KEYRING_DB, { opfs: countingEnv });
+    await bootKeyring.put("current", new Uint8Array([1, 2, 3]));
+    expect(spawned).toBe(1);
+
+    let adopted = false;
+    const BoundKeys = keyServiceWithKeyring(bootKeyring, () => {
+      adopted = true;
+    });
+    const ctx = new Context();
+    await ctx.plugin(BoundKeys, { sensitive: [] });
+    expect(adopted).toBe(true);
+
+    const wired = ctx.bail("identity/keyring");
+    expect(wired).toBe(bootKeyring);
+    expect(await wired?.get("current")).toEqual(new Uint8Array([1, 2, 3]));
+    expect(spawned).toBe(1);
+
+    await ctx.fiber.dispose();
+    await expect(bootKeyring.get("current")).rejects.toThrow(/closed/);
+  } finally {
+    world.dispose();
+  }
+});
+
+test("closing or freezing while startLeaderWorker is still initializing terminates the in-flight worker before releasing the lock", async () => {
+  const world = await opfsWorld();
+  try {
+    let auxTerminated = 0;
+    const pageA = new Page();
+    const auxClient = new OpfsAuxClient(
+      { kind: "keys", dbName: "pol-keys-inflight" },
+      {
+        locks: world.locks,
+        page: pageA,
+        startMs: 5_000,
+        createWorker: () => ({
+          onmessage: null,
+          onerror: null,
+          postMessage() {},
+          terminate() {
+            auxTerminated += 1;
+          },
+        }),
+      },
+    );
+    await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-keys-inflight")).toBe(true));
+    await auxClient.closeAsync();
+    expect(auxTerminated).toBe(1);
+    expect(world.locks.held("pol-opfs-lock:pol-keys-inflight")).toBe(false);
+
+    let recTerminated = 0;
+    const pageB = new Page();
+    const recDb = new OpfsRecordDb("pol-records:inflight", {
+      locks: world.locks,
+      page: pageB,
+      startMs: 5_000,
+      createWorker: () => ({
+        onmessage: null,
+        onerror: null,
+        postMessage() {},
+        terminate() {
+          recTerminated += 1;
+        },
+      }),
+    });
+    await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-records:inflight")).toBe(true));
+    await recDb.closeAsync();
+    expect(recTerminated).toBe(1);
+    expect(world.locks.held("pol-opfs-lock:pol-records:inflight")).toBe(false);
+  } finally {
+    world.dispose();
+  }
+});
+
+test("follower fails over quickly when a frozen tab holds the Web Lock without answering hello, while still waiting startMs for an active starting leader", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    let releaseFrozenAux!: () => void;
+    void world.locks.request(
+      "pol-opfs-lock:pol-keys-frozen",
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozenAux = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-keys-frozen")).toBe(true));
+
+    const t0 = Date.now();
+    const kv = openKeyringKv("auto", "pol-keys-frozen", {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    await kv.put("probe", new Uint8Array([9]));
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(await kv.get("probe")).toEqual(new Uint8Array([9]));
+    await kv.closeAsync();
+    releaseFrozenAux();
+
+    let releaseFrozenRec!: () => void;
+    void world.locks.request(
+      "pol-opfs-lock:pol-records:frozen",
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozenRec = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-records:frozen")).toBe(true));
+
+    const t1 = Date.now();
+    const chosen = await chooseRecordDb("auto", "pol-records:frozen", {
+      startMs: 10_000,
+      keepIndexedDbDays: 30,
+      opfs: { ...world.env(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    expect(Date.now() - t1).toBeLessThan(2_000);
+    expect(chosen.backend).toBe("indexeddb");
+    chosen.db.close();
+    releaseFrozenRec();
+
+    let releaseLiveLeader!: () => void;
+    const livePage = new Page();
+    const liveBus = world.auxEnv(livePage).createChannel?.("pol-opfs-bus:pol-keys-starting");
+    liveBus?.addEventListener("message", (ev: MessageEvent) => {
+      const data = ev.data as { kind?: string } | null;
+      if (data?.kind === "hello") {
+        liveBus.postMessage({ kind: "starting" });
+        setTimeout(() => liveBus.postMessage({ kind: "leader", leaderId: "live-tab" }), 120);
+      }
+    });
+    void world.locks.request(
+      "pol-opfs-lock:pol-keys-starting",
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseLiveLeader = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-keys-starting")).toBe(true));
+
+    const follower = new OpfsAuxClient(
+      { kind: "keys", dbName: "pol-keys-starting" },
+      { ...world.auxEnv(new Page()), startMs: 2_000, helloMs: 50 },
+    );
+    await expect(follower.ready()).resolves.toBeUndefined();
+    await follower.closeAsync();
+    liveBus?.close();
+    releaseLiveLeader();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("installOpfsSahPool fails immediately on permanent Safari OPFS errors and retries transient lock errors with forceReinitIfPreviouslyFailed", async () => {
+  const DummyDb: WasmSqlite3Module["oo1"]["DB"] = class {
+    exec(): void {}
+    prepare(): ReturnType<InstanceType<WasmSqlite3Module["oo1"]["DB"]>["prepare"]> {
+      throw new Error("unused");
+    }
+    close(): void {}
+  };
+  const dummyPool: WasmOpfsPool = { pauseVfs: () => undefined, unlink: () => true };
+  for (const permanent of [
+    Object.assign(new Error("The operation is insecure."), { name: "SecurityError" }),
+    Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }),
+    new OpfsUnsupported("no SAH"),
+    new Error("The local OPFS API is too old for opfs-sahpool"),
+    new Error("Missing required OPFS APIs."),
+  ]) {
+    let calls = 0;
+    let sleeps = 0;
+    const sqlite3: WasmSqlite3Module = {
+      oo1: { DB: DummyDb },
+      async installOpfsSAHPoolVfs() {
+        calls += 1;
+        throw permanent;
+      },
+    };
+    await expect(
+      installOpfsSahPool(sqlite3, {
+        name: "pol-sqlite",
+        directory: "/pol-sqlite/test",
+        initialCapacity: 6,
+        sleep: async () => {
+          sleeps += 1;
+        },
+      }),
+    ).rejects.toThrow();
+    expect(calls).toBe(1);
+    expect(sleeps).toBe(0);
+  }
+
+  const seenForceReinit: (boolean | undefined)[] = [];
+  let transientCalls = 0;
+  let transientSleeps = 0;
+  const transientSqlite: WasmSqlite3Module = {
+    oo1: { DB: DummyDb },
+    async installOpfsSAHPoolVfs(opts) {
+      transientCalls += 1;
+      seenForceReinit.push(opts.forceReinitIfPreviouslyFailed);
+      if (transientCalls < 3) {
+        throw Object.assign(new Error("handle locked"), { name: "NoModificationAllowedError" });
+      }
+      return dummyPool;
+    },
+  };
+  const pool = await installOpfsSahPool(transientSqlite, {
+    name: "pol-sqlite",
+    directory: "/pol-sqlite/test",
+    initialCapacity: 6,
+    sleep: async () => {
+      transientSleeps += 1;
+    },
+  });
+  expect(pool).toBe(dummyPool);
+  expect(transientCalls).toBe(3);
+  expect(transientSleeps).toBe(2);
+  expect(seenForceReinit).toEqual([true, true, true]);
+});

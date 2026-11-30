@@ -62,6 +62,8 @@ export interface OpfsEnv {
   readonly page?: OpfsPageLike | undefined;
   /** How long opening may go without a word of progress before it counts as failed. */
   readonly startMs?: number | undefined;
+  /** How long a follower waits for an initial `hello` reply before treating the lock holder as unresponsive. */
+  readonly helloMs?: number | undefined;
   /** How long a follower's request waits for a leader to answer it. */
   readonly rpcMs?: number | undefined;
   /** Days the worker keeps IndexedDB after the move (idb-migrate.ts). */
@@ -111,6 +113,7 @@ export function browserOpfsPage(): OpfsPageLike | undefined {
 }
 
 const DEFAULT_START_MS = 20_000;
+const DEFAULT_HELLO_MS = 1_500;
 const DEFAULT_RPC_MS = 30_000;
 let nextClientSerial = 1;
 
@@ -142,6 +145,7 @@ export class OpfsRecordDb implements PagedRecordDb {
   private readonly onAccount: (event: MessageEvent) => void;
   private readonly page: OpfsPageLike | undefined;
   private readonly startMs: number;
+  private readonly helloMs: number;
   private readonly rpcMs: number;
   private readonly keepIndexedDbDays: number;
   private readonly leadsCell: Cell<boolean> = cell(false);
@@ -153,6 +157,7 @@ export class OpfsRecordDb implements PagedRecordDb {
   private phase: Phase = "electing";
   private started: Promise<void>;
   private leaderWorker: OpfsWorkerLike | undefined;
+  private abortStarting: ((reason: Error) => void) | undefined;
   private workerHandlesBus = false;
   private releaseLeaderLock: (() => void) | undefined;
   private standby: AbortController | undefined;
@@ -189,6 +194,7 @@ export class OpfsRecordDb implements PagedRecordDb {
     this.page = env.page ?? browserOpfsPage();
     this.coordEnv = { dbName: name, locks: this.locks, createChannel: makeChannel, page: this.page };
     this.startMs = env.startMs ?? DEFAULT_START_MS;
+    this.helloMs = env.helloMs ?? DEFAULT_HELLO_MS;
     this.rpcMs = env.rpcMs ?? DEFAULT_RPC_MS;
     this.keepIndexedDbDays = env.keepIndexedDbDays ?? 30;
 
@@ -245,7 +251,7 @@ export class OpfsRecordDb implements PagedRecordDb {
             this.startLeaderWorker().then(
               () => resolve(true),
               (err: unknown) => {
-                this.releaseLeaderLock = undefined;
+                if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
                 release();
                 reject(err instanceof Error ? err : new Error(String(err)));
               },
@@ -270,16 +276,16 @@ export class OpfsRecordDb implements PagedRecordDb {
         if (err) reject(err);
         else resolve();
       };
-      const arm = (): void => {
+      const arm = (ms: number): void => {
         if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => finish(new Error("no OPFS leader answered")), this.startMs);
+        timer = setTimeout(() => finish(new Error("no OPFS leader answered")), ms);
       };
       this.heard = (kind, message) => {
         if (kind === "leader") finish();
-        else if (kind === "starting") arm();
+        else if (kind === "starting") arm(this.startMs);
         else finish(new Error(`the OPFS leader could not open: ${message ?? ""}`));
       };
-      arm();
+      arm(Math.min(this.startMs, this.helloMs));
       const hello: OpfsBusMessage = { kind: "hello", clientId: this.clientId };
       this.busChannel?.postMessage(hello);
     });
@@ -299,9 +305,11 @@ export class OpfsRecordDb implements PagedRecordDb {
               this.heard?.("leader");
             },
             () => {
-              this.releaseLeaderLock = undefined;
+              if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
               release();
-              setTimeout(() => this.queueStandbyPromotion(), 1_000);
+              if (!this.isClosed() && this.phase === "follower") {
+                setTimeout(() => this.queueStandbyPromotion(), 1_000);
+              }
             },
           );
         });
@@ -326,12 +334,16 @@ export class OpfsRecordDb implements PagedRecordDb {
       const fail = (err: Error): void => {
         if (settled) return;
         settled = true;
+        if (this.abortStarting === fail) this.abortStarting = undefined;
         if (timer !== undefined) clearTimeout(timer);
         worker.terminate();
-        const message: OpfsBusMessage = { kind: "failed", message: err.message };
-        this.busChannel?.postMessage(message);
+        if (!this.isClosed()) {
+          const message: OpfsBusMessage = { kind: "failed", message: err.message };
+          this.busChannel?.postMessage(message);
+        }
         reject(err);
       };
+      this.abortStarting = fail;
       const arm = (): void => {
         if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(() => fail(new Error("OPFS SQLite took too long to open")), this.startMs);
@@ -343,16 +355,19 @@ export class OpfsRecordDb implements PagedRecordDb {
         if (msg.kind === "progress") {
           if (!settled) {
             arm();
-            const starting: OpfsBusMessage = { kind: "starting" };
-            this.busChannel?.postMessage(starting);
+            if (!this.isClosed()) {
+              const starting: OpfsBusMessage = { kind: "starting" };
+              this.busChannel?.postMessage(starting);
+            }
           }
           return;
         }
         if (msg.kind === "ready") {
           if (settled) return;
           settled = true;
+          if (this.abortStarting === fail) this.abortStarting = undefined;
           if (timer !== undefined) clearTimeout(timer);
-          if (this.isClosed()) {
+          if (this.isClosed() || this.phase === "suspended") {
             worker.terminate();
             reject(new Error("OPFS RecordDb is closed"));
             return;
@@ -875,6 +890,9 @@ export class OpfsRecordDb implements PagedRecordDb {
   }
 
   private stopWorker(): Promise<void> {
+    const abort = this.abortStarting;
+    this.abortStarting = undefined;
+    if (abort) abort(new Error("OPFS RecordDb closed"));
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;
     this.workerHandlesBus = false;
