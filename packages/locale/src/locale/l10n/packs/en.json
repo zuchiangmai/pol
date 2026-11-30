@@ -4332,7 +4332,17 @@
   "2ctk80dsh81": "No rides yet",
   "257nhp3iy7z": "Rides on the testing room’s power bike show up here.",
   "0chuviyr39r": "Rides",
-  "0q89khmaq4s": "{n, plural, one {# ride} other {# rides}}"
+  "0q89khmaq4s": "{n, plural, one {# ride} other {# rides}}",
+  "0wp9dt4sw56": "Download for iPhone",
+  "04kn4m1u6s2": "Install TestFlight first, then tap here",
+  "0luqmq6elkd": "Download for Android",
+  "199zeezzszz": "Finding the installer…",
+  "0gh3tb75ulz": "Download the installer (APK)",
+  "1dyo9cpjdhb": "Scan with the app to start a test",
+  "19n3a0nzy4z": "Once the app is installed, tap",
+  "1vxlbolzwru": " at the top right of its home screen and scan the QR code on the device.",
+  "0k7r0xyoq2x": "Scan",
+  "1wbri9lukle": "Continue on the web"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",

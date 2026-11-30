@@ -551,6 +551,34 @@
   .h-bike-room-s { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--h-inset); font-size: 20px; }
   .h-bike-room-s[data-ready="true"] { color: var(--h-accent); }
   .h-bike-room-n { margin: 0; color: var(--h-muted); font-size: 18px; }
+  .h-get { flex: 1; min-block-size: 100dvh; background: linear-gradient(180deg, #a9c9d6 0%, #cfdcd5 42%, #e8dcc0 100%); color: #1d2124; overflow: hidden; }
+  .h-get-in { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 28px; max-inline-size: 960px; margin-inline: auto; padding: calc(32px + env(safe-area-inset-top, 0px)) 16px 0; }
+  .h-get-text { display: flex; flex-direction: column; gap: 14px; inline-size: 100%; max-inline-size: 420px; }
+  .h-get-brand { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #0b6b63; }
+  .h-get h1 { margin: 0; font-size: clamp(28px, 7vw, 40px); line-height: 1.15; font-weight: 600; }
+  .h-get-sub { margin: 0; font-size: 16px; line-height: 1.55; color: #50575c; }
+  .h-get-inline { display: inline-block; inline-size: 1.15em; block-size: 1.15em; vertical-align: -0.2em; margin-inline: 3px; color: #0b6b63; }
+  .h-get-btns { display: flex; flex-direction: column; gap: 10px; margin-block-start: 6px; }
+  .h-get-btn { display: flex; align-items: center; gap: 14px; min-block-size: 64px; padding: 12px 20px; border-radius: 18px; text-decoration: none; color: #1d2124; background: rgb(253 252 250 / .82); box-shadow: 0 1px 2px rgb(40 35 20 / .06), 0 6px 20px rgb(40 35 20 / .08); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: transform .15s ease, box-shadow .15s ease; }
+  .h-get-btn[data-mine="true"] { background: #0b6b63; color: #ffffff; }
+  .h-get-btn:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgb(40 35 20 / .08), 0 10px 28px rgb(40 35 20 / .12); }
+  .h-get-btn:focus-visible { outline: 3px solid #0b6b63; outline-offset: 3px; }
+  .h-get-btn[aria-busy="true"] { opacity: .75; cursor: progress; }
+  .h-get-btn svg { flex: none; inline-size: 24px; block-size: 24px; }
+  .h-get-btn span { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
+  .h-get-btn b { font-size: 18px; font-weight: 600; }
+  .h-get-btn small { font-size: 13px; opacity: .75; }
+  .h-get-web { align-self: center; padding: 8px; font-size: 14px; color: #50575c; }
+  .h-get-shot { position: relative; margin: 0; inline-size: min(76vw, 320px); aspect-ratio: 1206 / 2622; flex: none; border-radius: 40px; overflow: hidden; box-shadow: 0 0 0 8px rgb(253 252 250 / .55), 0 30px 60px rgb(40 35 20 / .22); -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 92%); mask-image: linear-gradient(180deg, #000 55%, transparent 92%); margin-block-end: -38%; }
+  .h-get-shot img { display: block; inline-size: 100%; block-size: 100%; }
+  .h-get-ring { position: absolute; inset-inline-start: 74.5%; inset-block-start: 6.8%; inline-size: 22%; aspect-ratio: 2 / 1.1; border-radius: 999px; border: 3px solid #0b6b63; animation: h-get-pulse 2s ease-out infinite; }
+  @keyframes h-get-pulse { 0% { box-shadow: 0 0 0 0 rgb(11 107 99 / .45); } 70% { box-shadow: 0 0 0 14px rgb(11 107 99 / 0); } 100% { box-shadow: 0 0 0 0 rgb(11 107 99 / 0); } }
+  @media (prefers-reduced-motion: reduce) { .h-get-ring { animation: none; } .h-get-btn { transition: none; } }
+  @media (min-width: 760px) {
+    .h-get-in { flex-direction: row; justify-content: center; gap: 64px; padding-block-start: 64px; min-block-size: 100dvh; align-items: flex-start; }
+    .h-get-text { padding-block-start: 48px; }
+    .h-get-shot { margin-block-end: 0; -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent 100%); mask-image: linear-gradient(180deg, #000 70%, transparent 100%); }
+  }
   @container app (min-width: 700px) { .h-bike-live { grid-template-columns: repeat(4, 1fr); } }
   /* beside the wider side panel: two columns from 880px, as the 看板's cards */
   @container app (min-width: 880px) { .h-secs { grid-template-columns: repeat(2, 1fr); gap: 16px; } }

@@ -2377,6 +2377,46 @@
   {
    "s": "除此之外，不会发送任何数据。",
    "en": "Nothing else is sent."
+  },
+  {
+   "s": "iPhone 下载",
+   "en": "Download for iPhone"
+  },
+  {
+   "s": "先装 TestFlight，再点这里安装",
+   "en": "Install TestFlight first, then tap here"
+  },
+  {
+   "s": "Android 下载",
+   "en": "Download for Android"
+  },
+  {
+   "s": "正在找安装包…",
+   "en": "Finding the installer…"
+  },
+  {
+   "s": "下载安装包（APK）",
+   "en": "Download the installer (APK)"
+  },
+  {
+   "s": "用 App 扫码检测",
+   "en": "Scan with the app to start a test"
+  },
+  {
+   "s": "装好 App 后，点首页右上角的",
+   "en": "Once the app is installed, tap"
+  },
+  {
+   "s": "，扫设备上的二维码。",
+   "en": " at the top right of its home screen and scan the QR code on the device."
+  },
+  {
+   "s": "扫码",
+   "en": "Scan"
+  },
+  {
+   "s": "继续用网页版",
+   "en": "Continue on the web"
   }
  ],
  "hall": [
