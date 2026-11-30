@@ -5,7 +5,7 @@ import { types } from "./types.ts";
 export { types };
 
 export const name = "poap";
-export const inject = { required: [...PAGE_SERVICES, "files"], optional: ["svc.art"] } as const;
+export const inject = { required: [...PAGE_SERVICES, "files"], optional: ["svc.art", "domain.events"] } as const;
 export const grants: Grants = {
   keys: { types: ["poap/drop", "poap/claim", "poap/grant"] },
   files: { write: ["image/*"] },
@@ -13,5 +13,5 @@ export const grants: Grants = {
 
 /** Installs the POAP domain model into the app compartment. */
 export function apply(ctx: PoapCtx): void {
-  ctx.views.show("poap", poapOf(ctx));
+  ctx.provide("model.poap", poapOf(ctx));
 }

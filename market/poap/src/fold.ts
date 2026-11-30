@@ -1,4 +1,4 @@
-import { type CityView, type FileRef, fileCid, ref } from "@pol/app-kit";
+import { type CityView, type FileRef, fileCid, type Happening, ref } from "@pol/app-kit";
 import type { PoapDrop, PoapEventOption, PoapFrame, PoapHolder, PoapImage, PoapMark, PoapMode, PoapOrigin, PoapSnap } from "./model.ts";
 import type { PoapSlice } from "./units.ts";
 
@@ -31,14 +31,21 @@ const imageOf = (file: FileRef | undefined): PoapImage | null =>
  * revoke of a person outweighs any claim of theirs. A drop's code and its holders are kept only for those who manage it;
  * anyone else reads how many hold it and whether they do.
  */
-export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
+export function foldPoap(
+  data: PoapSlice,
+  view: CityView,
+  shared?: {
+    readonly happenings: readonly Happening[];
+    readonly unchecked?: ReadonlyMap<string, ReadonlySet<string>>;
+  },
+): PoapFold {
   const me = view.me ?? "";
   const coordinators = new Set(view.holders.coordinator);
   const residents = new Set(view.residents);
   const isCoord = me !== "" && coordinators.has(me);
   const isResident = me !== "" && (residents.has(me) || isCoord);
-  const happenings = data.events(view);
-  const unchecked = data.unchecked(view);
+  const happenings = shared ? shared.happenings : data.events(view);
+  const unchecked = shared ? (shared.unchecked ?? new Map()) : data.unchecked(view);
   const eventById = new Map(happenings.map((h) => [h.ref, h]));
   const eventSeen = new Map<string, ReadonlySet<string>>();
   const eventHosts = new Map<string, ReadonlySet<string>>();

@@ -36,7 +36,7 @@ test("the app hands the page its model under its name, opens 同网 only for its
   const model = device.model<LocalModel>("local");
   expect(Object.keys(model.sources)).toEqual(["history"]);
   expect(local.grants).toEqual({ data: { read: ["local/history"], write: ["local/history"] }, near: { topics: ["local"] } });
-  expect(local.inject).toEqual({ required: ["views", "clock", "data", "random"], optional: ["near"] });
+  expect(local.inject).toEqual({ required: ["clock", "data", "random"], optional: ["near"] });
 });
 
 test("what was sent and received is kept on this device, newest first, and read again next time", async () => {

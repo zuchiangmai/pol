@@ -5,8 +5,8 @@ import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -75,12 +75,11 @@ async function up(m: LocalModel, keys: { did(): string | undefined }) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("local")).toBe(false);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("local", m) }, "local"));
+  expect(hasMainEntry(root, "local")).toBe(false);
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.local", m) }, "local"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("local")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "local")).toBe(true));
   const { box } = frame;
   frame.open("local");
   await vi.waitFor(() => expect(box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });
@@ -97,7 +96,7 @@ test("the plugin comes up with the app's model, draws the page in main, puts it 
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".ld")).toBeNull());
-  expect(root?.ui.has("local")).toBe(false);
+  expect(root !== undefined && hasMainEntry(root, "local")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "local")).toBe(false);
   expect(fake.closed()).toBe(1);
 });

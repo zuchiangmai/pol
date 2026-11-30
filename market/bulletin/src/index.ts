@@ -6,9 +6,9 @@ import { types } from "./types.ts";
 export { types };
 
 export const name = "bulletin";
-export const inject = PAGE_SERVICES;
+export const inject = { required: PAGE_SERVICES, optional: ["domain.events"] } as const;
 export const grants: Grants = { keys: { types: ["notice/post"] } };
 
-export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
-  ctx.views.show("bulletin", boardOf(ctx, Notices));
+export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number], "domain.events">): void {
+  ctx.provide("model.bulletin", boardOf(ctx, Notices));
 }

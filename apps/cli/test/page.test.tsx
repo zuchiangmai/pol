@@ -77,7 +77,7 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
   expect(slots?.spec("main")).toMatchObject({ kind: "keyed", scope: "root" });
   expect(slots?.spec("shell.overlay")).toMatchObject({ kind: "list", scope: "root" });
   expect(typeof ctx.get("uiRenderer")?.mount).toBe("function");
-  expect(typeof ctx.get("views")?.show).toBe("function");
+  expect(typeof ctx.get("views")?.register).toBe("function");
 });
 
 test("an app cannot fill a slot no one opened; one the page opened takes it", async () => {

@@ -1,5 +1,5 @@
 import { type AppContext, derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
-import { DRAFT, eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
+import { DRAFT, eventsBundleOf, MARKS, OPTIONAL, PREF } from "./api.ts";
 
 export type {
   ActionError,
@@ -63,7 +63,7 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>): void {
-  const model = eventsOf(ctx);
-  ctx.views.show("events", model);
-  ctx.provide?.("domain.events", { events: derive([model.sources.events], (snap) => snap) });
+  const { model, calendar } = eventsBundleOf(ctx);
+  ctx.provide("model.events", model);
+  ctx.provide("domain.events", { events: derive([model.sources.events], (snap) => snap), calendar });
 }

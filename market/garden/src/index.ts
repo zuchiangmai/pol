@@ -16,5 +16,5 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: Ctx): void {
-  ctx.views.show("garden", gardenOf(ctx, filesOf(ctx.files)));
+  ctx.provide("model.garden", gardenOf(ctx, filesOf(ctx.files)));
 }

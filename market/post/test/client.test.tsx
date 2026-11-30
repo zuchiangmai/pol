@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -77,9 +77,8 @@ test("post interface plugin registers into main when model arrives and unregiste
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("post")).toBe(false);
+  expect(hasMainEntry(root, "post")).toBe(false);
 
   const replyCalls: ({ readonly force?: boolean } | undefined)[] = [];
   const model: PostModel = {
@@ -119,9 +118,9 @@ test("post interface plugin registers into main when model arrives and unregiste
     splitTextToSegments: async (_, text) => [text],
   };
 
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("post", model) }, "post"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("post")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
   expect(replyCalls).toEqual([{ force: false }]);
 
   frame.open("post");
@@ -159,7 +158,7 @@ test("post interface plugin registers into main when model arrives and unregiste
   );
 
   await app.dispose();
-  await vi.waitFor(() => expect(root.ui.has("post")).toBe(false));
+  await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(false));
 
   const modelWithAudio: PostModel = {
     ...model,
@@ -185,9 +184,9 @@ test("post interface plugin registers into main when model arrives and unregiste
       }),
     },
   };
-  const appAudio = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("post", modelWithAudio) }, "post"));
+  const appAudio = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.post", modelWithAudio) }, "post"));
   await appAudio;
-  await vi.waitFor(() => expect(root.ui.has("post")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-comp-tab")).not.toBeNull());
   const itemsTab = [...frame.box.querySelectorAll(".ps-comp-tab")].find((b) => b.textContent === "Items") as HTMLButtonElement;
@@ -199,4 +198,5 @@ test("post interface plugin registers into main when model arrives and unregiste
   expect(cardText).not.toContain("可展开读取逐句转写");
   expect(cardText).toContain("02:05");
   await appAudio.dispose();
+  await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(false));
 });

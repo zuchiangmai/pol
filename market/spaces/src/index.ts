@@ -12,5 +12,5 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: SpacesCtx): void {
-  ctx.views.show("spaces", spacesOf(ctx));
+  ctx.provide("model.spaces", spacesOf(ctx));
 }

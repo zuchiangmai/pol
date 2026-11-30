@@ -360,25 +360,22 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
 
     const handed = device.allShown().find((s) => s.view === appId);
     if (!handed || !isModel(handed.api)) {
-      throw new Error(`App "${appId}" did not expose a projection model via ctx.views.show`);
+      throw new Error(`App "${appId}" did not expose a projection model via ctx.provide("model.${appId}", model)`);
     }
 
-    const [pageTestingMod, uiMod, rendererMod, clientMod] = await Promise.all([
+    const [pageTestingMod, rendererMod, clientMod] = await Promise.all([
       loadModule("@pol/page-testing"),
-      loadModule("@pol/ui"),
       loadModule<PluginTarget>("@pol/ui/renderer"),
       loadModule<PluginTarget>(clientEntry, true),
     ]);
     const framed = pageTestingMod.framed as typeof import("@pol/page-testing").framed;
-    const UiService = uiMod.UiService as PluginTarget;
 
     const ctx = new CordisContext();
     await ctx.plugin(ViewService);
     await ctx.plugin(rendererMod);
     await ctx.plugin(localeMod);
     const frame = await framed(ctx);
-    await ctx.plugin(UiService);
-    const modelFiber = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show(appId, handed.api) }, appId));
+    const modelFiber = ctx.plugin(guarded({ apply: (c: Context) => void c.provide(`model.${appId}`, handed.api) }, appId));
     await modelFiber;
     await settleRender(2);
     const clientFiber = await ctx.plugin(clientMod);

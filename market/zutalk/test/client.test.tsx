@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import type { EventSlotOwner } from "@pol-market/events";
 import { Context } from "cordis";
@@ -70,9 +70,8 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("zutalk")).toBe(false);
+  expect(hasMainEntry(root, "zutalk")).toBe(false);
 
   const model: ZutalkModel = {
     sources: { desk: cell(DESK) },
@@ -81,9 +80,9 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
       throw new Error("仅协调者可分配字幕额度");
     },
   };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("zutalk", model) }, "zutalk"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.zutalk", model) }, "zutalk"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("zutalk")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "zutalk")).toBe(true));
 
   root.slots.register(
     { name: "main", key: "events", children: { "events.toolbox": { kind: "list", scope: "root" } }, inject: () => ({}) },
@@ -115,7 +114,7 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".zt")).toBeNull());
-  expect(root.ui.has("zutalk")).toBe(false);
+  expect(hasMainEntry(root, "zutalk")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "zutalk")).toBe(false);
   expect(root.slots.entriesOfSlot("events.toolbox")).toEqual([]);
 });

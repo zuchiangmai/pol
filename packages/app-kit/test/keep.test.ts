@@ -111,7 +111,7 @@ describe("localReady and dead-host hangHost simulation", () => {
         const slice = ctx.projections.register(demoNotesUnit(ctx.city.now().did));
         sliceRef = slice;
         const board = derive([slice, slice.status], (notes, st) => ({ ready: st.ready, syncing: Boolean(st.syncing), notes }));
-        ctx.views.show("demo", { sources: { board } });
+        ctx.provide("model.demo", { sources: { board } });
       },
     };
 
@@ -144,7 +144,7 @@ describe("localReady and dead-host hangHost simulation", () => {
         void ctx.garden.mine().then(() => readFlag.set(true));
         const slice = ctx.projections.register(demoNotesUnit(ctx.city.now().did));
         const view = derive([slice, readFlag], (notes, isRead) => ({ read: isRead, notes }));
-        ctx.views.show("broken", { sources: { view } });
+        ctx.provide("model.broken", { sources: { view } });
       },
     };
 
@@ -184,11 +184,12 @@ describe("localReady and dead-host hangHost simulation", () => {
 
 describe("projection-driven definePage", () => {
   test("renders from pure registered units without store.watch and writes offline", async () => {
+    const treeServices = [...PAGE_SERVICES, "views"] as const;
     const app = {
       name: "memo",
-      inject: PAGE_SERVICES,
+      inject: treeServices,
       grants: { keys: { types: ["demo/note"] } },
-      apply(ctx: AppContext<PageService>) {
+      apply(ctx: AppContext<(typeof treeServices)[number]>) {
         definePage<{ draft: string }, { notes: readonly DemoNote[] }>(ctx, {
           state: { draft: "" },
           units: (reg, city) => ({

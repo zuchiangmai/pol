@@ -143,7 +143,7 @@ test("a unit defined inside a real SES compartment runs through ctx.projections.
           },
           view: (state) => state,
         });
-        ctx.views.show("demo", {
+        ctx.provide("model.demo", {
           sources: { list, city: ctx.city.source, day: ctx.clock.day },
         });
       },

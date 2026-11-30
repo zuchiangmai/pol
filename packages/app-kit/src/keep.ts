@@ -1,3 +1,4 @@
+import { derive, type Source } from "@pol/contract/source";
 import { Cid } from "@pol/zu";
 
 const DAY_MS = 86_400_000;
@@ -81,4 +82,25 @@ export function keepFields<T extends object>(was: T, next: T): T {
     }
   }
   return changed ? merged : was;
+}
+
+type DerivedSnapshots<T extends readonly Source<unknown>[]> = {
+  readonly [K in keyof T]: T[K] extends Source<infer V> ? V : never;
+};
+
+/**
+ * Derives an object `Source<R>` while reconciling each new snapshot against the previous one
+ * (`keepFields` by default) so unchanged top-level field references stay referentially identical.
+ */
+export function deriveKept<const T extends readonly Source<unknown>[], R extends object>(
+  initial: R,
+  sources: T,
+  compute: (prev: R, ...values: DerivedSnapshots<T>) => R,
+  reconcile: (was: R, next: R) => R = keepFields,
+): Source<R> {
+  let prev = initial;
+  return derive(sources, (...values) => {
+    prev = reconcile(prev, compute(prev, ...values));
+    return prev;
+  });
 }

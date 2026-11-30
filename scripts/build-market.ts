@@ -430,6 +430,7 @@ if (import.meta.main) {
       }),
     )}\n`,
   );
-  await cp(out, served, { recursive: true });
+  await mkdir(served, { recursive: true });
+  await cp(join(out, "index.json"), join(served, "index.json"));
   for (const { app } of built) console.log(`${app.name} ${app.version}  ${(app.code.length / 1024).toFixed(1)} KB`);
 }

@@ -8,6 +8,7 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
+import { hasMainEntry } from "@pol/ui/testing";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -152,8 +153,7 @@ test("广场 installed with no network: its page opens on local state; uninstall
   await loader.await();
   expect(apps?.installed(plaza.id)?.error).toBeUndefined();
   expect(loader.store[`app-${plaza.id}-ui`]).toBeDefined();
-  const ui = ctx.get("ui");
-  await vi.waitFor(() => expect(ui?.has("plaza")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "plaza")).toBe(true));
   const box = mounted(ctx);
   ctx.layout.go("/plaza");
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
@@ -168,6 +168,6 @@ test("广场 installed with no network: its page opens on local state; uninstall
 
   await apps?.uninstall(plaza.id);
   await vi.waitFor(() => expect(box.querySelector(".pz")).toBeNull());
-  expect(ui?.has("plaza")).toBe(false);
+  expect(hasMainEntry(ctx, "plaza")).toBe(false);
   expect(loader.store[`app-${plaza.id}-ui`]).toBeUndefined();
 }, 30_000);

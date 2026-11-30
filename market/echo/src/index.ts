@@ -20,5 +20,5 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>): void {
-  ctx.views.show("echo", echoOf(ctx));
+  ctx.provide("model.echo", echoOf(ctx));
 }

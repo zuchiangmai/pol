@@ -17,5 +17,5 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: PostCtx): void {
-  ctx.views.show("post", postStudio(ctx));
+  ctx.provide("model.post", postStudio(ctx));
 }

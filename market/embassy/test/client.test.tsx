@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
@@ -78,14 +78,13 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("embassy")).toBe(false);
+  expect(hasMainEntry(root, "embassy")).toBe(false);
 
   const { model } = modelOf();
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("embassy", model) }, "embassy"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("embassy")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "embassy")).toBe(true));
   const { box } = frame;
   frame.open("embassy", "grants");
   await vi.waitFor(() => expect(box.querySelector(".em-grant")).not.toBeNull(), { timeout: 5000 });
@@ -105,7 +104,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".em")).toBeNull());
-  expect(root.ui.has("embassy")).toBe(false);
+  expect(hasMainEntry(root, "embassy")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "embassy")).toBe(false);
 });
 
@@ -117,13 +116,12 @@ test("城的资料 previews the search result at the public address the plugin k
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   const embassy = cell(data.embassy(data.ADA));
   const model: EmbassyModel = { ...modelOf().model, sources: { embassy } };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("embassy", model) }, "embassy"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("embassy")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "embassy")).toBe(true));
   const { box } = frame;
   frame.open("embassy", "profile");
   await vi.waitFor(() => expect(box.querySelector(".em-serp")).not.toBeNull(), { timeout: 5000 });
@@ -150,7 +148,7 @@ test("城的资料 previews the search result at the public address the plugin k
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".em-serp-card")).toBeNull());
-  expect(root.ui.has("embassy")).toBe(false);
+  expect(hasMainEntry(root, "embassy")).toBe(false);
 });
 
 test("the overview draws what another app puts into embassy.today, given the city, 本城的应用 what it puts into embassy.apps, and the places go with the app", async () => {
@@ -159,12 +157,11 @@ test("the overview draws what another app puts into embassy.today, given the cit
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   const { model } = modelOf();
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("embassy", model) }, "embassy"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("embassy")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "embassy")).toBe(true));
   const places = root.slots as unknown as {
     inject(name: string, register: () => () => void): () => void;
     register(options: object, component: unknown): () => void;

@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -32,9 +32,8 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("podcast")).toBe(false);
+  expect(hasMainEntry(root, "podcast")).toBe(false);
 
   const edits: unknown[] = [];
   const model: PodcastModel = {
@@ -64,8 +63,8 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
     storeAsset: async () => ({ cid: "bafkrei", hash: "00", mime: "image/png", size: 10, path: "a.png" }),
     readAsset: async () => undefined,
   };
-  const app = await root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("podcast", model) }, "podcast"));
-  await vi.waitFor(() => expect(root.ui.has("podcast")).toBe(true));
+  const app = await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
+  await vi.waitFor(() => expect(hasMainEntry(root, "podcast")).toBe(true));
 
   const { box } = frame;
   frame.open("podcast", "");
@@ -100,5 +99,5 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".pc-home")).toBeNull());
-  expect(root.ui.has("podcast")).toBe(false);
+  expect(hasMainEntry(root, "podcast")).toBe(false);
 });

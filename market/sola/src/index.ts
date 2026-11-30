@@ -24,5 +24,5 @@ export function apply(ctx: Ctx): void {
       await Promise.all([refresh(), load()]);
     },
   };
-  ctx.views.show("sola", model);
+  ctx.provide("model.sola", model);
 }

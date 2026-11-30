@@ -6,8 +6,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
@@ -66,12 +66,11 @@ async function up(m: LiveModel, language = "en") {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("live")).toBe(false);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("live", m) }, "live"));
+  expect(hasMainEntry(root, "live")).toBe(false);
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.live", m) }, "live"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("live")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "live")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "live");
   return { app, frame, face: entry?.inject?.() as unknown as LiveFace };
 }
@@ -90,7 +89,7 @@ test("the plugin comes up with the app's model, draws 现场 in main, says a ref
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".lv-frame")).toBeNull());
-  expect(root?.ui.has("live")).toBe(false);
+  expect(root !== undefined && hasMainEntry(root, "live")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "live")).toBe(false);
 });
 

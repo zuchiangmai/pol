@@ -4,8 +4,8 @@ import { cell } from "@pol/app-kit";
 import { appId } from "@pol/contract/market";
 import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { LayoutService } from "@pol/ui-layout";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
@@ -75,7 +75,6 @@ async function start() {
   await root.plugin(renderer);
   await root.plugin(locale);
   frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   return root;
 }
@@ -106,12 +105,12 @@ const ours = (ctx: Context) => ctx.layout.pages().filter((p) => p.key === "works
 
 test("the plugin comes up with the model, takes /workshop, draws the page in main and 本城的应用 in embassy.apps, and goes with the workshop", async () => {
   const ctx = await start();
-  expect(ctx.ui.has("workshop")).toBe(false);
+  expect(hasMainEntry(ctx, "workshop")).toBe(false);
   expect(ours(ctx)).toEqual([]);
   const { row, opened } = stand();
   const fiber = ctx.plugin(row);
   await fiber;
-  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   expect(ours(ctx).map((p) => [p.key, p.exact, p.prefixes])).toEqual([["workshop", ["/workshop"], ["/workshop/"]]]);
   expect(ours(ctx)[0]?.title("/workshop")).toBe("工坊");
   expect(apps(ctx)).toEqual([]);
@@ -129,7 +128,7 @@ test("the plugin comes up with the model, takes /workshop, draws the page in mai
   expect(opened).toHaveLength(2);
 
   await fiber.dispose();
-  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(false));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(false));
   expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "workshop")).toBe(false);
   expect(apps(ctx)).toEqual([]);
   expect(ours(ctx)).toEqual([]);
@@ -143,7 +142,7 @@ test("the way back steps back in history to the caller the page was opened from,
     const ctx = await start();
     const { row } = stand();
     await ctx.plugin(row);
-    await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+    await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
     const back = vi.spyOn(history, "back");
     ctx.layout.go("/workshop/installed");
     ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
@@ -181,7 +180,7 @@ test("opened for one of V0.2's apps that is not here, the workshop goes back the
   const ctx = await start();
   const { row, device } = stand();
   await ctx.plugin(row);
-  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   ctx.layout.go("/clock");
   ctx.layout.go(`/workshop/app/${appId("pol", "clock")}`);
@@ -200,7 +199,7 @@ test("sent from another page with ?from= for an app not here, the workshop retur
   const ctx = await start();
   const { row, device } = stand();
   await ctx.plugin(row);
-  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   const poap = { ...(data.APPS[0] as Device["apps"][number]), name: "poap" };
   ctx.layout.go("/events/new");
@@ -226,7 +225,7 @@ test("the list, or another app's page, opened from an app's address waits for no
   const ctx = await start();
   const { row, device } = stand();
   await ctx.plugin(row);
-  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   const clock = { ...(data.APPS[0] as Device["apps"][number]), name: "clock" };
   ctx.layout.go("/clock");

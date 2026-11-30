@@ -5,8 +5,8 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -78,9 +78,8 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("poap")).toBe(false);
+  expect(hasMainEntry(root, "poap")).toBe(false);
 
   const model: PoapModel = {
     sources: { poap: cell(SNAP) },
@@ -94,9 +93,9 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
     drawArt: async () => [],
   };
 
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("poap", model) }, "poap"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("poap")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "poap")).toBe(true));
 
   frame.open("poap");
   await vi.waitFor(() => expect(frame.box.querySelector(".poap-main")?.textContent).toContain("夜谈纪念章"));
@@ -111,5 +110,6 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
   await applyLanguages(["zh-Hans"]);
 
   await app.dispose();
-  await vi.waitFor(() => expect(root?.ui.has("poap")).toBe(false));
+  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.poap")).toEqual([]));
+  expect(hasMainEntry(root, "poap")).toBe(false);
 });

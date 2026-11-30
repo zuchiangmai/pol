@@ -22,5 +22,5 @@ export function apply(
     (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE
   >,
 ): void {
-  ctx.views.show("embassy", embassyOf(ctx));
+  ctx.provide("model.embassy", embassyOf(ctx));
 }

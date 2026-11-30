@@ -5,8 +5,9 @@ import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { UiService } from "@pol/ui";
+import { tilesOf } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
@@ -65,12 +66,11 @@ async function up(m: CurateModel) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
-  expect(root.ui.has("curate")).toBe(false);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("curate", m) }, "curate"));
+  expect(hasMainEntry(root, "curate")).toBe(false);
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.curate", m) }, "curate"));
   await app;
-  await vi.waitFor(() => expect(root?.ui.has("curate")).toBe(true));
+  await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "curate")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "curate");
   return { app, frame, face: entry?.inject?.() as unknown as CurateFace };
 }
@@ -89,14 +89,15 @@ test("the plugin comes up with the app's model, draws 策展 in main, says a ref
   frame.open("curate", `${data.CITY}/inbox`);
   await vi.waitFor(() => expect((box.querySelector(".cu-find input") as HTMLInputElement | null)?.value).toBe("夜跑"));
   await expect(face.pass([data.READING])).rejects.toThrow(/^Only coordinators and curators can/);
-  root?.ui.tile("curate").subscribe(() => {});
-  expect(root?.ui.tile("curate").getSnapshot()?.waiting).toBe(3);
+  const tiles = root ? tilesOf(root) : undefined;
+  tiles?.("curate").subscribe(() => {});
+  expect(tiles?.("curate").getSnapshot()?.waiting).toBe(3);
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".cu")).toBeNull());
-  expect(root?.ui.has("curate")).toBe(false);
+  expect(root !== undefined && hasMainEntry(root, "curate")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "curate")).toBe(false);
-  expect(root?.ui.tile("curate").getSnapshot()).toBeUndefined();
+  expect(tiles?.("curate").getSnapshot()).toBeUndefined();
 });
 
 interface AnyPlace {

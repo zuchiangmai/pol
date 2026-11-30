@@ -6,7 +6,7 @@ import type { ProjectionSource, ProjectionState } from "@pol/contract/projection
 import type { HeldRecord } from "@pol/contract/records";
 import { cityState, hasRole, INVITE_TYPE, isValueMap, ROLE_TYPE } from "@pol/zu";
 import type { Context } from "cordis";
-import { optionalOf, optionalOfInWorker, readShipped, type Shipped, scanOptionalServices } from "./catalog.ts";
+import { optionalOfInWorker, readShipped, type Shipped, scanOptionalServices } from "./catalog.ts";
 import { type Cities, type Device, type LinkOpen, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
 import { workshopListingsUnit, workshopWatchUnit } from "./unit.ts";
 
@@ -221,7 +221,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     const cached = optionals.get(l.cid);
     if (cached !== undefined) return cached;
     if (l.publisher === POL) {
-      const opt = optionalOf(l.code);
+      const opt = scanOptionalServices(l.code) ?? [];
       optionals.set(l.cid, opt);
       return opt;
     }

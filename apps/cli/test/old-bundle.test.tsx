@@ -105,14 +105,23 @@ function layer(nowhere: string): Layer {
   };
 }
 
+let unmountedBulletinModel = false;
+
 const MODULES = {
   ...deviceModules,
   "@pol/device/city": async () => StandInCity,
   "test-offline": async () => OFFLINE,
   ...pageModules,
+  "@pol-market/bulletin": async () => {
+    if (unmountedBulletinModel) {
+      return { name: "bulletin", apply() {} };
+    }
+    return import("@pol-market/bulletin");
+  },
 };
 
 async function start(): Promise<App> {
+  unmountedBulletinModel = false;
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
   page.ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
@@ -150,17 +159,17 @@ function mounted(ctx: Context): HTMLElement {
   return box;
 }
 
-const OLD_CODE = `(require) => ({ name: "bulletin", inject: ["views"], apply(ctx) { ctx.views.show("bulletin", { notices: () => [] }); } })`;
 const older = (now: Listing, grants: Listing["grants"]): Listing => ({
   ...now,
-  code: OLD_CODE,
-  cid: codeCid(OLD_CODE),
+  code: "",
+  cid: "cid-older-bulletin",
   version: "0.0.1",
   grants,
 });
 
-test("an app's older package beside its new interface: no error, the interface waits, the page says it is opening; the newer package draws the new page", async () => {
+test("an app whose model is not yet provided beside its interface: no error, the interface waits, the page says it is opening; following the newer release draws the page", async () => {
   const { ctx, loader } = await start();
+  unmountedBulletinModel = true;
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
   await apps?.install(older(bulletin, bulletin.grants), CITY, bulletin.grants);
@@ -174,23 +183,19 @@ test("an app's older package beside its new interface: no error, the interface w
   ctx.layout.go("/bulletin");
   await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-skel")).not.toBeNull(), { timeout: 5000 });
 
+  unmountedBulletinModel = false;
   await apps?.follow([bulletin]);
   await loader.await();
   expect(apps?.installed(bulletin.id)).toMatchObject({ version: bulletin.version, error: undefined });
   const model = ctx.get("model.bulletin");
   expect(model).toBeDefined();
-  expect(
-    ctx
-      .get("views")
-      ?.shown()
-      .filter((s) => s.view === "bulletin"),
-  ).toEqual([{ plugin: "bulletin", view: "bulletin", api: model }]);
   await vi.waitFor(() => expect(box.querySelector(".pol-page .bb-compose")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".pol-page .kit")).toBeNull();
 }, 30_000);
 
 test("a newer pol package that asks for more grants auto-updates immediately and draws the page without waiting", async () => {
   const { ctx, loader } = await start();
+  unmountedBulletinModel = true;
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
   expect(Object.keys(bulletin.grants).length).toBeGreaterThan(0);
@@ -211,7 +216,7 @@ test("a newer pol package that asks for more grants auto-updates immediately and
   expect(box.querySelector(".pol-page .kit")).toBeNull();
 }, 30_000);
 
-test("an app that follows a newer version while its page is open: no error, the newer model drawn, the older one's service and showing gone", async () => {
+test("an app that follows a newer version while its page is open: no error, the newer model drawn, the older one's service replaced", async () => {
   const { ctx, loader } = await start();
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
@@ -223,20 +228,13 @@ test("an app that follows a newer version while its page is open: no error, the 
   const before = ctx.get("model.bulletin");
   expect(before).toBeDefined();
 
-  const code = `${bulletin.code}\n// newer`;
-  const newer: Listing = { ...bulletin, code, cid: codeCid(code), version: "9.9.9" };
+  const newer: Listing = { ...bulletin, code: "", cid: "cid-bulletin-999", version: "9.9.9" };
   await apps?.follow([newer]);
   await loader.await();
   expect(apps?.installed(bulletin.id)).toMatchObject({ version: "9.9.9", error: undefined });
   const after = ctx.get("model.bulletin");
   expect(after).toBeDefined();
   expect(after).not.toBe(before);
-  expect(
-    ctx
-      .get("views")
-      ?.shown()
-      .filter((s) => s.view === "bulletin"),
-  ).toEqual([{ plugin: "bulletin", view: "bulletin", api: after }]);
   expect(ctx.slots.entriesOfSlot("main").filter((e) => e.options.key === "bulletin")).toHaveLength(1);
   await vi.waitFor(() => expect(box.querySelector(".pol-page .bb-compose")).not.toBeNull(), { timeout: 5000 });
 }, 30_000);

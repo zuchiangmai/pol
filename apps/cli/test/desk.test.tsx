@@ -99,11 +99,33 @@ function layer(nowhere: string): Layer {
   };
 }
 
+let countSaid = { waiting: 1, label: "1 项待办" };
+const countListeners = new Set<() => void>();
+
 const MODULES = {
   ...deviceModules,
   "@pol/device/city": async () => StandInCity,
   "test-offline": async () => OFFLINE,
   ...pageModules,
+  "@pol-market/count": async () => ({
+    name: "count",
+    apply(ctx: Context) {
+      countSaid = { waiting: 1, label: "1 项待办" };
+      countListeners.clear();
+      const tile = {
+        getSnapshot: () => countSaid,
+        subscribe: (listener: () => void) => {
+          countListeners.add(listener);
+          return () => void countListeners.delete(listener);
+        },
+      };
+      const bump = async (): Promise<void> => {
+        countSaid = { waiting: countSaid.waiting + 1, label: `${countSaid.waiting + 1} 项待办` };
+        for (const listener of [...countListeners]) listener();
+      };
+      ctx.provide("model.count", { sources: {}, tile, bump });
+    },
+  }),
 };
 
 async function start(): Promise<{ readonly app: App; readonly box: HTMLElement }> {
@@ -117,31 +139,17 @@ async function start(): Promise<{ readonly app: App; readonly box: HTMLElement }
   return { app: page, box };
 }
 
-const COUNT = `(require) => ({
-  inject: ["views"],
-  apply(ctx) {
-    let said = { waiting: 1, label: "1 项待办" };
-    const listeners = new Set();
-    const tile = { getSnapshot: () => said, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
-    const bump = async () => {
-      said = { waiting: said.waiting + 1, label: (said.waiting + 1) + " 项待办" };
-      for (const listener of [...listeners]) listener();
-    };
-    ctx.views.show("count", { sources: {}, tile, bump });
-  },
-})`;
-
 function counter(): Listing {
   return {
     id: appId("pol", "count"),
-    cid: codeCid(COUNT),
+    cid: "cid-pol-count",
     publisher: "pol",
     name: "count",
     title: "计数",
     summary: "数一数",
     version: "1",
     notes: "",
-    code: COUNT,
+    code: "",
     grants: {},
     services: [],
     category: "工具",

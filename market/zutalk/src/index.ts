@@ -10,5 +10,5 @@ export const inject = PAGE_SERVICES;
 export const grants: AppGrants = { keys: { types: ["talk/grant"] } };
 
 export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
-  ctx.views.show("zutalk", deskOf(ctx, Grants));
+  ctx.provide("model.zutalk", deskOf(ctx, Grants));
 }

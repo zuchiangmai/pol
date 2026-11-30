@@ -1,8 +1,8 @@
-import { manifestOf, optionalOf, optionalOfInWorker } from "@pol/app-kit/platform";
+import { manifestOfInWorker, optionalOfInWorker } from "@pol/app-kit/platform";
 import { appId, audienceOf, codeCid, type Listing, SHORT_NAME, scanOptionalServices } from "@pol/contract/market";
 import { POL } from "./model.ts";
 
-export { optionalOf, optionalOfInWorker, scanOptionalServices };
+export { optionalOfInWorker, scanOptionalServices };
 
 export interface Shipped {
   readonly listings: readonly Listing[];
@@ -109,7 +109,7 @@ export async function readShipped(address: string): Promise<Shipped> {
     const got = await fetch(codeUrl);
     if (!got.ok) return undefined;
     const code = await got.text();
-    const manifest = manifestOf(code);
+    const manifest = await manifestOfInWorker(code);
     if (entry.default === true) defaults.add(id);
     return {
       id,

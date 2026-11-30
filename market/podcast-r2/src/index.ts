@@ -106,5 +106,5 @@ export function apply(ctx: R2Ctx): void {
     },
   };
 
-  ctx.views.show("podcast-r2", model);
+  ctx.provide("model.podcast-r2", model);
 }

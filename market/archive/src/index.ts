@@ -12,5 +12,7 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: Ctx): void {
-  ctx.views.show("archive", archiveOf(ctx));
+  const model = archiveOf(ctx);
+  ctx.provide("model.archive", model);
+  ctx.provide("domain.archive", { archive: model.sources.archive });
 }

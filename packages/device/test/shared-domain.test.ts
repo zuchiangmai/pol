@@ -53,7 +53,7 @@ test("cross-app domain.events shares one read-only ProjectionSource across sibli
       const { derive } = require("@pol/app-kit");
       return {
         name: "events",
-        inject: ["projections", "views"],
+        inject: ["projections"],
         apply(ctx) {
           const calendar = ctx.projections.register({
             key: "events.shared-calendar",
@@ -69,7 +69,7 @@ test("cross-app domain.events shares one read-only ProjectionSource across sibli
           });
           const upcoming = derive([calendar], (items) => items.map((x) => x.title));
           ctx.provide("domain.events", { calendar, upcoming });
-          ctx.views.show("events", { sources: { calendar, upcoming } });
+          ctx.provide("model.events", { sources: { calendar, upcoming } });
         },
       };
     }
@@ -80,7 +80,7 @@ test("cross-app domain.events shares one read-only ProjectionSource across sibli
       const { derive } = require("@pol/app-kit");
       return {
         name: "plaza-digest",
-        inject: { required: ["views"], optional: ["domain.events"] },
+        inject: { optional: ["domain.events"] },
         apply(ctx) {
           const domainEvents = ctx["domain.events"];
           if (!domainEvents) throw new Error("missing domain.events");
@@ -88,7 +88,7 @@ test("cross-app domain.events shares one read-only ProjectionSource across sibli
             count: titles.length,
             headline: titles.join(" / "),
           }));
-          ctx.views.show("plaza-digest", { sources: { summary } });
+          ctx.provide("model.plaza-digest", { sources: { summary } });
         },
       };
     }
@@ -142,9 +142,8 @@ test("cross-app domain.events shares one read-only ProjectionSource across sibli
     loadInCompartment(
       "rogue",
       `(require) => ({
-        inject: ["views"],
         apply(ctx) {
-          ctx.views.show("rogue", { sources: {} });
+          ctx.provide("model.rogue", { sources: {} });
         },
       })`,
       { shared: MARKET_SHARED },

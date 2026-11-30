@@ -2,6 +2,7 @@ import type { CityView } from "@pol/contract/city";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { type InternalRoute, readSafeFrom, recordSlug, resolveRecordSlug } from "@pol/contract/routes";
+import { isSource, type Source } from "@pol/contract/source";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, type RecordType, record } from "../record.ts";
@@ -803,6 +804,42 @@ export function calendarOf(
     ...(options?.verifiedHosts ? { verifiedHosts: options.verifiedHosts } : {}),
     ...(options?.verifiedHostSince ? { verifiedHostSince: options.verifiedHostSince } : {}),
   });
+}
+
+/** Per-event DIDs whose host check-in carry an undo record (`ev/seen { undo: true }`). */
+export function uncheckedOf(city: CityView, r: EventRecords): ReadonlyMap<string, ReadonlySet<string>> {
+  const reviewers = reviewersOf(city);
+  const hostsBy = byKey(r.hosts);
+  const seenBy = seenByEvent(r.seen.filter((x) => x.body.undo === true));
+  const out = new Map<string, Set<string>>();
+  for (const event of r.events) {
+    const id = ref(event.by, event.key);
+    const undos = seenBy.get(id);
+    if (!undos) continue;
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
+    for (const x of undos) {
+      const own = x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id;
+      if (!own || !hostAt(turns, x.by, x.at)) continue;
+      const set = out.get(id) ?? new Set<string>();
+      set.add(x.body.who);
+      out.set(id, set);
+    }
+  }
+  return out;
+}
+
+/** Shared read-only calendar snapshot published on `domain.events` (`calendar`). */
+export interface DomainCalendarSnap {
+  readonly ready: boolean;
+  readonly happenings: readonly Happening[];
+  readonly unchecked?: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** Extracts the shared `calendar` `Source` from an optional `domain.events` service when present. */
+export function domainCalendarOf(domainEvents: unknown): Source<DomainCalendarSnap> | undefined {
+  if (domainEvents === null || typeof domainEvents !== "object") return undefined;
+  const candidate = (domainEvents as { readonly calendar?: unknown }).calendar;
+  return isSource(candidate) ? (candidate as Source<DomainCalendarSnap>) : undefined;
 }
 
 /** Fold the city's calendar synchronously from a held record slice (pure, no store queries). */

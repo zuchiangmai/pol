@@ -11,6 +11,7 @@ import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { MemoryDirectory } from "@pol/devdir";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
+import { hasMainEntry } from "@pol/ui/testing";
 import {
   bodyCid,
   type Cid,
@@ -177,8 +178,7 @@ test("大使馆 installed with no network: its page opens on what this device ho
   await loader.await();
   expect(apps?.installed(embassy.id)?.error).toBeUndefined();
   expect(loader.store[`app-${embassy.id}-ui`]).toBeDefined();
-  const ui = ctx.get("ui");
-  await vi.waitFor(() => expect(ui?.has("embassy")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "embassy")).toBe(true));
   const box = mounted(ctx);
   ctx.layout.go("/embassy");
   await vi.waitFor(() => expect(box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull(), { timeout: 5000 });
@@ -186,7 +186,7 @@ test("大使馆 installed with no network: its page opens on what this device ho
 
   await apps?.uninstall(embassy.id);
   await vi.waitFor(() => expect(box.querySelector(".em-frame")).toBeNull());
-  expect(ui?.has("embassy")).toBe(false);
+  expect(hasMainEntry(ctx, "embassy")).toBe(false);
   expect(loader.store[`app-${embassy.id}-ui`]).toBeUndefined();
 }, 30_000);
 

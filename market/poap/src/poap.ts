@@ -1,9 +1,11 @@
 import {
   type AppContext,
-  derive,
+  cell,
+  type DomainCalendarSnap,
+  deriveKept,
+  domainCalendarOf,
   type FileRef,
   fileCid,
-  keepFields,
   localReady,
   newKey,
   type PAGE_SERVICES,
@@ -26,7 +28,7 @@ import { Claims, type DropBody, Drops, Grants } from "./records.ts";
 import { poapUnit } from "./units.ts";
 
 /** Context required by the POAP domain plugin. */
-export type PoapCtx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.art">;
+export type PoapCtx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.art" | "domain.events">;
 
 const EMPTY_POAP: PoapSnap = {
   loaded: false,
@@ -38,8 +40,6 @@ const EMPTY_POAP: PoapSnap = {
   marks: new Map(),
 };
 
-const kept = keepFields<PoapSnap>;
-
 const clip = (s: string, max: number): string => [...s.trim()].slice(0, max).join("").trim();
 
 const ART_POLL_MAX = 60;
@@ -48,16 +48,21 @@ const ART_POLL_MS = 1_500;
 /** Builds the POAP domain model over local projections, files, and optional `svc.art`. */
 export function poapOf(ctx: PoapCtx): PoapModel {
   const cityDid = ctx.city.now().did;
-  const slice = ctx.projections.register(poapUnit(cityDid));
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
+  const slice = ctx.projections.register(poapUnit(cityDid, sharedCalendar === undefined));
   void ctx.city.refresh().catch(() => undefined);
 
   const knownFiles = new Map<string, FileRef>();
   let dropRecords: ReadonlyMap<string, DropPath> = new Map();
-  let last: PoapSnap = EMPTY_POAP;
 
-  const poap = derive([slice, slice.status, ctx.city.source], (data, status, view): PoapSnap => {
-    if (!status.ready) return last;
-    const folded = foldPoap(data, view);
+  const poap = deriveKept(EMPTY_POAP, [slice, slice.status, ctx.city.source, calendarSource], (prev, data, status, view, cal): PoapSnap => {
+    if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return prev;
+    const folded = foldPoap(
+      data,
+      view,
+      sharedCalendar ? { happenings: cal.happenings, ...(cal.unchecked ? { unchecked: cal.unchecked } : {}) } : undefined,
+    );
     for (const file of folded.files) knownFiles.set(fileCid(file), file);
     dropRecords = folded.paths;
     const next: PoapSnap = {
@@ -69,8 +74,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       events: folded.events,
       marks: folded.marks,
     };
-    last = kept(last, next);
-    return last;
+    return next;
   });
 
   const requireSignedIn = (): { readonly me: string; readonly city: string } => {

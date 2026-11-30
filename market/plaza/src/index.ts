@@ -10,5 +10,5 @@ export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["plaza/show"] } };
 
 export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
-  ctx.views.show("plaza", plazaOf(ctx, Shows));
+  ctx.provide("model.plaza", plazaOf(ctx, Shows));
 }

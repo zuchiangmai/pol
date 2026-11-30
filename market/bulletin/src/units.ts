@@ -23,10 +23,12 @@ interface BulletinSlice {
   readonly admittedAt: ReadonlyMap<string, number>;
 }
 
-const RELEVANT = new Set(["notice/post", "city/role", "sola/auto", "v02/link"]);
+const OWN_RELEVANT = new Set(["notice/post", "city/role", "v02/link"]);
 
-function isRelevant(type: string): boolean {
-  return RELEVANT.has(type) || type.startsWith("ev/");
+function isRelevant(type: string, includeEvents: boolean): boolean {
+  if (OWN_RELEVANT.has(type)) return true;
+  if (!includeEvents) return false;
+  return type === "sola/auto" || type.startsWith("ev/");
 }
 
 function parseList<T>(held: readonly HeldRecord[], kind: RecordType<T>, city: string): Item<T>[] {
@@ -40,22 +42,26 @@ function parseList<T>(held: readonly HeldRecord[], kind: RecordType<T>, city: st
 }
 
 /** Pure order-invariant fold unit for bulletin's city records. */
-export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>): Unit<Paths<HeldRecord>, BulletinSlice> {
+export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>, includeEvents = true): Unit<Paths<HeldRecord>, BulletinSlice> {
   return {
     key: "bulletin.records",
     reads: [
       { to: city, type: "notice/post" },
-      { to: city, type: "ev/*" },
       { to: city, type: "city/role" },
-      { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "notice/post" },
-      { to: city, by: city, type: "ev/*" },
+      ...(includeEvents
+        ? [
+            { to: city, type: "ev/*" },
+            { to: city, type: "sola/auto" },
+            { to: city, by: city, type: "ev/*" },
+          ]
+        : []),
     ],
     version: 1,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
-      if (record.header.to !== city || !isRelevant(record.header.type)) return state;
+      if (record.header.to !== city || !isRelevant(record.header.type, includeEvents)) return state;
       return latest(state, record, (r) => r, draft);
     },
     retract: retractPath,
@@ -79,7 +85,7 @@ export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>): Uni
       const realNotices = parseList(all, Notices, city);
       const notices = v02.with(Notices, realNotices);
 
-      const eventRecords = eventRecordsOf(all, city, v02);
+      const eventRecords = includeEvents ? eventRecordsOf(all, city, v02) : undefined;
 
       const admittedAt = new Map<string, number>();
       for (const held of all) {
@@ -95,7 +101,7 @@ export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>): Uni
       return {
         notices,
         admittedAt,
-        events: (view: CityView) => calendarOf(view, eventRecords),
+        events: (view: CityView) => (eventRecords ? calendarOf(view, eventRecords) : []),
       };
     },
   };
