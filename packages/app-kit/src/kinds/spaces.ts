@@ -35,6 +35,9 @@ export type SpaceHoldBody = Infer<typeof SpaceHoldBody>;
 const SpaceReviewBody = s.object({
   ok: s.boolean(),
   why: s.optional(s.string(400)),
+  space: s.optional(s.string(200)),
+  start: s.optional(s.int()),
+  end: s.optional(s.int()),
 });
 export type SpaceReviewBody = Infer<typeof SpaceReviewBody>;
 
@@ -106,6 +109,15 @@ function isExcludedEvent(ev: Happening): boolean {
 
 function newer<T>(a: Item<T>, b: Item<T>): boolean {
   return a.at > b.at || (a.at === b.at && compareCid(a.cid, b.cid) > 0);
+}
+
+function judged(rev: Item<SpaceReviewBody> | undefined, space: string, start: number, end: number): Item<SpaceReviewBody> | undefined {
+  if (!rev) return undefined;
+  const { body } = rev;
+  if (body.space !== undefined && body.space !== space) return undefined;
+  if (body.start !== undefined && body.start !== start) return undefined;
+  if (body.end !== undefined && body.end !== end) return undefined;
+  return rev;
 }
 
 function normPlace(text: string): string {
@@ -284,7 +296,7 @@ export function foldSpaces(
     if (!sp || title === "" || !(h.body.end > h.body.start)) continue;
     const id = `${h.by}~${h.key}`;
     if (h.body.ref) linkedEventRefs.add(h.body.ref);
-    const rev = latestReview.get(id);
+    const rev = judged(latestReview.get(id), sp.id, h.body.start, h.body.end);
     const byOfficer = officers.has(h.by);
     let baseStanding: HoldStanding;
     let priority = 2;
@@ -335,15 +347,18 @@ export function foldSpaces(
     const title = ev.body.title.trim();
     if (title === "") continue;
     const id = `ev:${ev.ref}`;
-    const rev = latestReview.get(id);
+    const rev = judged(latestReview.get(id), sp.id, start, end);
     let baseStanding: HoldStanding;
     let priority = 1;
     if (rev) {
       baseStanding = rev.body.ok ? "ok" : "no";
       priority = 0;
-    } else if (ev.standing === "on") {
+    } else if (officers.has(ev.host)) {
       baseStanding = "ok";
       priority = 1;
+    } else if (sp.rule === "direct") {
+      baseStanding = "ok";
+      priority = 2;
     } else {
       baseStanding = "wait";
       priority = 3;
