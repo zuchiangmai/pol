@@ -5,17 +5,18 @@ import { Menu } from "@pol/ui-kit/menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { offsetText } from "@pol/ui-kit/zone-picker";
 import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
-import { type Ev, type Person, WHY_MAX } from "../../model.ts";
+import { type BatchGuestsOutcome, type Ev, eventKeyOf, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
 import type { Kit, T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
-import { guestsCsv, KIND } from "./csv.ts";
-import { Panel } from "./ui.tsx";
+import { exportGuests, KIND } from "./csv.ts";
+import { Panel, snapOfKit, undone } from "./ui.tsx";
 
 type Filter = { readonly k: string; readonly name: string; readonly has: (p: Person) => boolean; readonly sub?: boolean };
 const FILTERS = (t: T): Filter[] => [
@@ -121,30 +122,35 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
     toCheck = of("going"),
     toUncheck = of("checked");
   const held = on === "checked" ? 0 : toUncheck.length;
-  const bulk = (fn: (e: Ev, whos: readonly string[]) => Promise<unknown>, whos: readonly string[]): (() => void) =>
-    run(async () => {
-      await fn(e, whos);
-      setSel(new Set());
-    });
+  const key = eventKeyOf(e);
+  const settle = (out: BatchGuestsOutcome): void => setSel(new Set(undone(k, out)));
+  const bulk = (fn: (input: GuestsInput) => Promise<BatchGuestsOutcome>, whos: readonly string[]): (() => void) =>
+    run(async () => settle(await fn({ key, whos })));
   const reject = (why: string): void =>
     run(async () => {
       const checked = no.filter((who) => e.people.get(who)?.status === "checked");
-      if (checked.length) await k.a.uncheckMany(e, checked);
-      await k.a.decide(e, no, false, why);
-      setSel(new Set());
+      const off = checked.length ? await k.a.uncheckMany({ key, whos: checked }) : { items: [] };
+      const stuck = new Set(off.items.filter((x) => x.status === "failed").map((x) => x.who));
+      const out = await k.a.decide({ key, whos: no.filter((who) => !stuck.has(who)), decision: "decline", reason: why });
+      settle({ items: [...off.items.filter((x) => x.status === "failed"), ...out.items] });
       setNo([]);
     })();
-  const act = (p: Person, key: string): void =>
-    key === "no"
+  const act = (p: Person, what: string): void =>
+    what === "no"
       ? setNo([p.who])
-      : run(() => (key === "ok" ? k.a.decide(e, [p.who], true) : key === "check" ? k.a.checkIn(e, p.who, {}) : k.a.uncheck(e, p.who)))();
+      : run(async () => {
+          if (what === "ok") undone(k, await k.a.decide({ key, whos: [p.who], decision: "approve" }));
+          else if (what === "check") await k.a.checkIn(e, p.who, {});
+          else await k.a.uncheck(e, p.who);
+        })();
   const one = e.people.get(open);
   const csv = (): void => {
-    const title = (e.title || t("未命名"))
-      .replace(/[\\/:*?"<>|]+/g, " ")
-      .trim()
-      .slice(0, 60);
-    const dump = k.a.save(`${t("{title} 名单", { title })}.csv`, guestsCsv(t, e, k.nameOf), "text/csv");
+    const out = exportGuests(t, snapOfKit(k), key, k.nameOf);
+    if (!out.ok) {
+      k.toast(t(out.error.messageKey), true);
+      return;
+    }
+    const dump = k.a.save(out.data.name, out.data.text, "text/csv");
     if (dump) k.open({ kind: "dump", dump });
   };
   return (
@@ -235,6 +241,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                       <Mark who={p.who} size={28} />
                       <span className="ev-name">{k.nameOf(p.who)}</span>
                       {same.has(p.who) ? <span className="mono ev-id">{p.who.slice(0, SHORT_ID)}</span> : null}
+                      <Unsent pending={!!p.pending} />
                     </button>
                     <Menu
                       trigger={
@@ -284,7 +291,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
           }
         >
           {toOk.length ? (
-            <Button variant="primary" onClick={bulk((x, whos) => k.a.decide(x, whos, true), toOk)}>
+            <Button variant="primary" onClick={bulk((input) => k.a.decide({ ...input, decision: "approve" }), toOk)}>
               {t("通过（{n}）", { n: toOk.length, $ctx: "批量按钮：通过勾了的人里待审批、未通过的几个" })}
             </Button>
           ) : null}

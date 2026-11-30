@@ -1,4 +1,4 @@
-import type { Ev } from "../../model.ts";
+import { type ActionOutcome, type Ev, type EventKey, type EventsSnap, manageOf } from "../../model.ts";
 import type { T } from "../kit.ts";
 import { csvRows, gmt, inputValue } from "../lib/ev.ts";
 import { STATUS } from "../parts.tsx";
@@ -33,4 +33,21 @@ export function guestsCsv(t: T, e: Ev, name: (who: string) => string): string {
     cell(kind[how] || ""),
   ]);
   return `\uFEFF${[head.map(cell), ...rows].map((row) => `${row.join(",")}\r\n`).join("")}`;
+}
+
+/** The guest list of the event at `key` as a CSV file, for its hosts alone. */
+export function exportGuests(
+  t: T,
+  snap: EventsSnap,
+  key: EventKey,
+  name: (who: string) => string,
+): ActionOutcome<Readonly<{ name: string; text: string }>> {
+  const got = manageOf(snap, key);
+  if (!got.ok) return got;
+  const e = got.data;
+  const title = (e.title || t("未命名"))
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return { ok: true, data: { name: `${t("{title} 名单", { title })}.csv`, text: guestsCsv(t, e, name) } };
 }

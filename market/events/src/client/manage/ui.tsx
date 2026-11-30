@@ -2,8 +2,8 @@ import { ChevronRight } from "lucide-react";
 import { type AnchorHTMLAttributes, type ReactNode, useId } from "react";
 import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
-import type { Ev } from "../../model.ts";
-import type { T } from "../kit.ts";
+import type { ActionOutcome, BatchGuestsOutcome, Ev, EventsSnap } from "../../model.ts";
+import type { Kit, T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 
 export function Panel({
@@ -98,4 +98,38 @@ export function StatusBadge({ t, e, m }: { readonly t: T; readonly e: Ev; readon
       {name}
     </span>
   );
+}
+
+/** What the page knows, as the model's selectors read it. */
+export const snapOfKit = (k: Kit): EventsSnap => ({
+  loaded: true,
+  me: k.me,
+  world: k.world,
+  gone: k.gone,
+  city: k.city,
+  pref: k.pref,
+  reviewSeen: k.reviewSeen,
+  joinSeen: k.joinSeen,
+});
+
+/** Tells the person why an action was refused; true when it was done. */
+export const said = (k: Kit, out: ActionOutcome): boolean => {
+  if (!out.ok) k.toast(k.t(out.error.messageKey), true);
+  return out.ok;
+};
+
+/** Tells the person who a batch left undone and why; returns those people so they can be tried again. */
+export function undone(k: Kit, out: BatchGuestsOutcome): string[] {
+  const { t } = k;
+  const left: string[] = [];
+  let why = "";
+  for (const x of out.items) {
+    if (x.status !== "failed") continue;
+    left.push(x.who);
+    why ||= t(x.error.messageKey);
+  }
+  if (left.length === 1 && out.items.length === 1) k.toast(why, true);
+  else if (left.length)
+    k.toast(t("{n} 人未完成：{why}", { n: left.length, why, $ctx: "批量操作后：有几个人没做成，后面是第一个原因" }), true);
+  return left;
 }

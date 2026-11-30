@@ -47,6 +47,8 @@ import { notYet } from "./later.ts";
 import {
   type ActionError,
   type ActionOutcome,
+  type BatchGuestsOutcome,
+  type BatchPersonResult,
   type CapabilityId,
   type CheckHow,
   type CheckinMode,
@@ -58,6 +60,7 @@ import {
   type EventsSnap,
   type EvFields,
   GUESTS_MAX,
+  hasControls,
   MODS_MAX,
   PLAN_MAX,
   type SaveRulesInput,
@@ -65,6 +68,7 @@ import {
   type SpaceSlotConflict,
   TITLE_MAX,
   WHY_MAX,
+  withoutControls,
 } from "./model.ts";
 import { eventsProofUnit, eventsUnit } from "./units.ts";
 
@@ -406,6 +410,15 @@ const refused = (code: ActionError["code"], messageKey: string, field?: string):
 const FORBIDDEN = refused("forbidden", "仅发起人可执行此操作");
 const NOT_FOUND = refused("not_found", "未找到活动");
 
+const WHO_MAX = 512;
+const whoOk = (who: unknown): who is string =>
+  typeof who === "string" && who !== "" && who.length <= WHO_MAX && who.trim() === who && !hasControls(who);
+const failed = (who: string, error: ActionError): BatchPersonResult => ({ who, status: "failed", error });
+const done = (who: string): BatchPersonResult => ({ who, status: "ok" });
+const notOnList = (who: string): BatchPersonResult => failed(who, { code: "not_found", retryable: false, messageKey: "这个人不在名单上" });
+const conflict = (who: string, messageKey: string): BatchPersonResult => failed(who, { code: "conflict", retryable: false, messageKey });
+const distinct = (whos: readonly unknown[]): string[] => [...new Set(whos.map((who) => (typeof who === "string" ? who : String(who))))];
+
 const eventKeyOk = (key: unknown): key is { readonly city: string; readonly event: string } =>
   typeof key === "object" &&
   key !== null &&
@@ -599,6 +612,33 @@ export function eventsOf(ctx: Ctx): EventsModel {
     const x = eventKeyOk(key) ? read?.world.get(key.event) : undefined;
     if (!eventKeyOk(key) || !x || x.polis !== key.city) return NOT_FOUND;
     return mayHost(x) ? x : FORBIDDEN;
+  };
+  const everyone = (whos: unknown, error: ActionError): BatchGuestsOutcome => ({
+    items: Array.isArray(whos) ? distinct(whos).map((who) => failed(who, error)) : [],
+  });
+  const batch = async (
+    key: unknown,
+    whos: unknown,
+    one: (x: Ev, who: string) => Promise<BatchPersonResult>,
+  ): Promise<BatchGuestsOutcome> => {
+    if (!Array.isArray(whos)) return { items: [] };
+    if (!eventKeyOk(key)) return everyone(whos, { code: "invalid", field: "key", retryable: false, messageKey: "未找到活动" });
+    const x = await hostOf(key);
+    if ("ok" in x) return x.ok ? { items: [] } : everyone(whos, x.error);
+    const items: BatchPersonResult[] = [];
+    for (const who of distinct(whos)) {
+      if (!whoOk(who)) {
+        items.push(failed(who, { code: "invalid", field: "whos", retryable: false, messageKey: "这个身份号无效" }));
+        continue;
+      }
+      try {
+        items.push(await one(x, who));
+      } catch (err) {
+        items.push(failed(who, { code: "unavailable", retryable: true, messageKey: said(err) }));
+      }
+    }
+    if (items.some((item) => item.status === "ok")) await load();
+    return { items };
   };
   const writeRules = async (x: Ev, fields: EvFields): Promise<void> => {
     if (Object.keys(fields).length === 0) return;
@@ -856,17 +896,26 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await Joins.remove(ctx.store, { key: e.id, to: e.polis });
       await load();
     },
-    async decide(e, whos, ok, why = "") {
-      const x = mustHost(e);
-      const said = ok ? "" : clip(why.trim(), WHY_MAX);
-      for (const who of whos) {
+    async decide(input) {
+      const given: { key?: unknown; whos?: unknown; decision?: unknown; reason?: unknown } =
+        typeof input === "object" && input !== null ? input : {};
+      const decision = given.decision;
+      if (decision !== "approve" && decision !== "decline")
+        return everyone(given.whos, { code: "invalid", field: "decision", retryable: false, messageKey: "请选择通过或不通过" });
+      const why = decision === "decline" && typeof given.reason === "string" ? clip(withoutControls(given.reason).trim(), WHY_MAX) : "";
+      return batch(given.key, given.whos, async (x, who) => {
+        const p = x.people.get(who);
+        if (!p) return notOnList(who);
+        if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(who);
+        if (decision === "decline" && p.status === "checked") return conflict(who, "已签到的人需先撤销签到");
+        const ok = decision === "approve";
         await Decisions.put(ctx.store, {
           key: `${x.id}~${who}`,
           to: x.polis,
-          body: { event: x.id, who, ok, ...(said === "" ? {} : { why: said }) },
+          body: { event: x.id, who, ok, ...(why === "" ? {} : { why }) },
         });
-      }
-      await load();
+        return done(who);
+      });
     },
     async checkIn(e, who, how: CheckHow = {}) {
       let x = mustHost(e);
@@ -904,11 +953,15 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await load();
       return true;
     },
-    async checkInMany(e, whos) {
-      const x = mustHost(e);
-      for (const who of whos) await check(x, who, false);
-      await load();
-      return true;
+    async checkInMany(input) {
+      return batch(input?.key, input?.whos, async (x, who) => {
+        const p = x.people.get(who);
+        if (!p) return notOnList(who);
+        if (p.status === "checked") return done(who);
+        if (p.status !== "going") return conflict(who, "需要主办审批通过后才能签到");
+        await check(x, who, false);
+        return done(who);
+      });
     },
     async undoCheck(e, who) {
       await check(mustHost(e), who, true);
@@ -919,10 +972,14 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await check(mustHost(e), who, true);
       await load();
     },
-    async uncheckMany(e, whos) {
-      const x = mustHost(e);
-      for (const who of whos) await check(x, who, true);
-      await load();
+    async uncheckMany(input) {
+      return batch(input?.key, input?.whos, async (x, who) => {
+        const p = x.people.get(who);
+        if (!p) return notOnList(who);
+        if (p.status !== "checked") return conflict(who, "这个人还没有签到");
+        await check(x, who, true);
+        return done(who);
+      });
     },
     async review(e, ok, why = "") {
       if (!reviewer()) throw new Error("仅本城策展人和协调者可审核活动");

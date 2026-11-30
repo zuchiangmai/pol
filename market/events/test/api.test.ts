@@ -1,7 +1,7 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
-import type { EventsModel } from "../src/model.ts";
+import { type EventsModel, eventKeyOf } from "../src/model.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";
@@ -88,15 +88,17 @@ test("signing up: going at once, or waiting for a host when it asks; a host's no
   device.as(GUEST);
   await api.join(one(api, id));
   expect(one(api, id).people.get(GUEST)?.status).toBe("pending");
-  await expect(api.decide(one(api, id), [GUEST], true)).rejects.toThrow("仅发起人可执行此操作");
+  expect(await api.decide({ key: eventKeyOf(one(api, id)), whos: [GUEST], decision: "approve" })).toEqual({
+    items: [{ who: GUEST, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } }],
+  });
 
   device.as(HOST, ["coordinator"]);
   device.tick(1000);
-  await api.decide(one(api, id), [GUEST], false, "  名额给了早报名的人  ");
+  await api.decide({ key: eventKeyOf(one(api, id)), whos: [GUEST], decision: "decline", reason: "  名额给了早报名的人  " });
   p = one(api, id).people.get(GUEST);
   expect(p).toMatchObject({ status: "rejected", why: "名额给了早报名的人", noBy: HOST });
   device.tick(1000);
-  await api.decide(one(api, id), [GUEST], true);
+  await api.decide({ key: eventKeyOf(one(api, id)), whos: [GUEST], decision: "approve" });
   expect(one(api, id).people.get(GUEST)).toMatchObject({ status: "going", okBy: HOST, why: "" });
   expect(
     one(api, id)
@@ -450,10 +452,10 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
       .people.get(GUEST)
       ?.log.map((x) => x.k),
   ).toEqual(["join"]);
-  await api.uncheckMany(one(api, id), ["did:zu:waits", "did:zu:walk"]);
+  await api.uncheckMany({ key: eventKeyOf(one(api, id)), whos: ["did:zu:waits", "did:zu:walk"] });
   expect(one(api, id).checked.size).toBe(0);
   device.tick(1000);
-  await api.checkInMany(one(api, id), [GUEST, "did:zu:walk"]);
+  await api.checkInMany({ key: eventKeyOf(one(api, id)), whos: [GUEST, "did:zu:walk"] });
   expect([...one(api, id).checked.keys()]).toEqual([GUEST, "did:zu:walk"]);
 
   device.as(GUEST);

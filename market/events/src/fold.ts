@@ -95,6 +95,7 @@ interface Life {
   why: string;
   readonly log: { at: number; state: string; reg: string; ok: string }[];
   readonly told: PersonLog[];
+  unsent: boolean;
 }
 
 const RANK: Record<Act["kind"], number> = { add: 0, join: 0, ok: 1, no: 1 };
@@ -245,6 +246,7 @@ export function fold(city: CityView, r: Records): Folded {
           why: "",
           log: [],
           told: [],
+          unsent: false,
         };
         lives.set(x.who, p);
       }
@@ -271,6 +273,7 @@ export function fold(city: CityView, r: Records): Folded {
         if (p.state) p.state = "rejected";
         p.told.push({ k: "no", at: x.at, by: x.by, why: x.why ?? "" });
       }
+      if (x.kind !== "add" && x.rec.pending) p.unsent = true;
       if (was !== "going" && p.state === "going") going++;
       if (was === "going" && p.state !== "going") going--;
       if (p.state !== was || x.kind === "ok") p.log.push({ at: x.at, state: p.state, reg: p.rec?.id ?? "", ok: p.okRec });
@@ -329,10 +332,14 @@ export function fold(city: CityView, r: Records): Folded {
         });
       }
     }
+    const unsentChecks = new Set<string>();
     checkActs.sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
     for (const x of checkActs) {
       if (x.undo) {
-        if (checks.has(x.who)) tell(x.who, { k: "uncheck", at: x.at, by: x.by });
+        if (checks.has(x.who)) {
+          tell(x.who, { k: "uncheck", at: x.at, by: x.by });
+          if (x.rec.pending) unsentChecks.add(x.who);
+        }
         checks.delete(x.who);
         continue;
       }
@@ -347,6 +354,7 @@ export function fold(city: CityView, r: Records): Folded {
       const st = stepAt(lives.get(x.who), x.at);
       checks.set(x.who, { at: x.at, by: x.by, kind: x.how, rec: x.rec, here: x.rec, reg: st?.reg ?? "", ok: st?.ok ?? "" });
       tell(x.who, { k: "check", at: x.at, by: x.by, how: x.how });
+      if (x.rec.pending) unsentChecks.add(x.who);
     }
 
     const goingMap = new Map<string, OsRecord>();
@@ -380,6 +388,7 @@ export function fold(city: CityView, r: Records): Folded {
         start: stateAt(p, body.start) === "going",
         recs: x ? [x.reg, x.ok].filter((s) => s !== "") : [p?.rec?.id ?? "", p?.okRec ?? ""].filter((s) => s !== ""),
         log,
+        ...(p?.unsent || unsentChecks.has(who) ? { pending: true } : {}),
       });
     }
 

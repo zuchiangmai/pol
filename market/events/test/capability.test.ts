@@ -244,8 +244,8 @@ describe("selectors for the pages", () => {
     device.as(GUEST);
     await api.join(one(api, ID));
     device.as(HOST);
-    await api.decide(one(api, ID), [OTHER], false, "名额已满-私密理由");
-    await api.decide(one(api, ID), [GUEST], false, "请补充资料");
+    await api.decide({ key: KEY, whos: [OTHER], decision: "decline", reason: "名额已满-私密理由" });
+    await api.decide({ key: KEY, whos: [GUEST], decision: "decline", reason: "请补充资料" });
     await api.review(one(api, ID), true).catch(() => undefined);
     device.as(GUEST);
     await device.settle();
