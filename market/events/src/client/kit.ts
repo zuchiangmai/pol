@@ -197,8 +197,6 @@ export const cityOf = (k: Kit, e: Ev): EvCity | null => (e.polis ? k.city : null
 export const ofCity = (e: Ev, c: EvCity): boolean => inCity(e, c) && (e.scope === "public" || (e.scope === "polis" && c.member));
 /** Shown with no city: on a calendar, and public. */
 export const shownAlone = (e: Ev): boolean => listed(e) && e.scope === "public";
-/** Whether the person reviews the events of the city `c`. */
-export const curates = (k: Kit, c: EvCity | null): boolean => !!c && c.id === k.city?.id && k.city.reviewer;
 /** The poster's picture: the cover file, else the picture of an event taken in; null for none. */
 export const coverOf = (e: Ev): PictureRef | null =>
   e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;

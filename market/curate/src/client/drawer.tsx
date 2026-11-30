@@ -1,3 +1,4 @@
+import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import type { CSSProperties, ReactNode } from "react";
@@ -9,6 +10,12 @@ import { clock, dayLabel, gmt, hueOf, placeKey, SCOPES, wall } from "./lib/ev.ts
 import { DateTile, hostName, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
 const when = (at: number): string => (at ? fmt.date(at) : "");
+
+const eventPage = (id: string, from: string): string => {
+  const page = `/events/${id}`;
+  if (!isSafeInternalRoute(page)) return "/events";
+  return isSafeInternalRoute(from) ? withFrom(page, from) : page;
+};
 
 /** Where 策展 left the event the drawer shows: `section` of the page, in `list`; `slots` when other apps add to it there. */
 export function Drawer({
@@ -69,7 +76,7 @@ export function Drawer({
               <Ico name="link" size={16} />
               {t("复制链接")}
             </button>
-            <a className="cu-b sm ghost" href={`/events/${e.id}?from=${encodeURIComponent(`${close}/${e.id}`.slice(1))}`}>
+            <a className="cu-b sm ghost" href={eventPage(e.id, href(e))}>
               {t("活动页面")}
               <Ico name="open" size={16} />
             </a>

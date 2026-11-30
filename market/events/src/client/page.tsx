@@ -1,3 +1,4 @@
+import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Ev } from "../model.ts";
@@ -5,7 +6,7 @@ import { PEEK } from "./drawer.tsx";
 import { EventPage } from "./event.tsx";
 import { Home } from "./home.tsx";
 import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
-import { cityOf, curates, type EventsProps, type Kit, useEventsUi } from "./kit.ts";
+import { type EventsProps, type Kit, useEventsUi } from "./kit.ts";
 import { partOf } from "./lib/ev.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -16,12 +17,12 @@ const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 const ID = /^[^/~\s]+~[^/\s]+$/;
 const OLD_ID = /^[0-9a-f]{64}$/;
 
-function backOf(k: Kit, e: Ev | undefined, page: string, from: string): string {
+function backOf(k: Kit, e: Ev | undefined, page: string, from: string): InternalRoute {
   if (from === "manage" && e && ["checkin", "edit"].includes(page)) {
     const role = partOf(e, k.me);
-    if (role === "host" || role === "steward") return `events/${e.id}/manage`;
+    if (role === "host" || role === "steward") return `/events/${e.id}/manage`;
   }
-  return /^curate\/[\w/-]+$/.test(from) && e && curates(k, cityOf(k, e)) ? from : "events";
+  return isSafeInternalRoute(from) ? from : "/events";
 }
 
 export function EventsPage(props: EventsProps): ReactNode {
@@ -78,7 +79,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);
   }, [looking, peek, props.look]);
-  useEffect(() => (looking ? props.onEscape(() => go(`/${back}`)) : undefined), [looking, back, go, props.onEscape]);
+  useEffect(() => (looking ? props.onEscape(() => go(back)) : undefined), [looking, back, go, props.onEscape]);
   const frame = useRef<HTMLDivElement>(null);
   const kept = useRef(0);
   const at = (sub || "").split("/").slice(0, 3).join("/");
@@ -101,8 +102,14 @@ export function EventsPage(props: EventsProps): ReactNode {
   };
   const newLabel = t("新建活动");
   const open = looking ? world.get(looking) : undefined;
-  const backLabel = one ? (back.endsWith("/manage") ? t("返回管理") : back === "events" ? t("返回活动") : t("返回策展")) : t("返回桌面");
-  const onBack = one ? () => go(`/${back}`) : () => go("/");
+  const backLabel = one
+    ? back.endsWith("/manage")
+      ? t("返回管理")
+      : back === "/curate" || back.startsWith("/curate/")
+        ? t("返回策展")
+        : t("返回活动")
+    : t("返回桌面");
+  const onBack = one ? () => go(back) : () => go("/");
   const barActions = (
     <>
       {open ? (
@@ -140,7 +147,7 @@ export function EventsPage(props: EventsProps): ReactNode {
       {
         title: appName,
         picture: PICTURE,
-        ...(one ? { goBack: () => go(`/${back}`) } : {}),
+        ...(one ? { goBack: () => go(back) } : {}),
         actions: barActions,
       },
       { fallback: plain },

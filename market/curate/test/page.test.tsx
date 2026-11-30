@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
+import { readSafeFrom } from "@pol/contract/routes";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -390,9 +391,9 @@ test("the drawer copies the event's public address, and its cover is the file th
   await press($(box, ".cu-dbar"), "复制链接");
   expect(copied).toEqual([`https://city.example/events/${data.MARKET.id}`]);
   expect(said).toEqual(["已复制"]);
-  expect($(box, ".cu-dbar a.cu-b").getAttribute("href")).toBe(
-    `/events/${data.MARKET.id}?from=${encodeURIComponent(`curate/${at("calendar", data.MARKET.id)}`)}`,
-  );
+  const href = $(box, ".cu-dbar a.cu-b").getAttribute("href") ?? "";
+  expect(href.slice(0, href.indexOf("?"))).toBe(`/events/${data.MARKET.id}`);
+  expect(readSafeFrom(href.slice(href.indexOf("?")), "/events")).toBe(`/curate/${at("calendar", data.MARKET.id)}`);
 });
 
 test("the search finds by title, place and host's name, across the inbox's pages", async () => {
