@@ -999,5 +999,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-more-slot:not(:empty) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
 .ev-promote .ev-qr-box { margin-inline: auto; }
 .ev-promote-slot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
 .ev-manage-title .ev-mbar { flex-wrap: wrap; justify-content: flex-end; }
 .ev-space-rule { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
