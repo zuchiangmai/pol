@@ -10,10 +10,11 @@ import { freshDb, type NodeDb } from "./sqlite.ts";
 
 const NOW = 1_795_176_000_000;
 const HERE = join(import.meta.dirname, "fixtures", "merge");
-const DESKTOP = join(import.meta.dirname, "..", "..", "..", "..", "health", "crates", "health-core", "tests", "fixtures", "merge");
+const DESKTOP = join(import.meta.dirname, "..", "..", "..", "..", "zuHealth", "crates", "health-core", "tests", "fixtures", "merge");
 
 type Typed = { t: "integer" | "real" | "text" | "null"; v?: number | string };
 interface Rows {
+  absent_metrics?: string[];
   metrics?: { code: string; name: string; unit: string; agg: string }[];
   sources?: { connector: string; external_id: string; name: string; priority: number; set_at?: string; set_by?: string }[];
   imports?: {
@@ -70,6 +71,7 @@ const typed = (v: Typed): [string, unknown[]] =>
 
 function build(db: NodeDb, rows: Rows): void {
   seedMetrics(db);
+  for (const code of rows.absent_metrics ?? []) db.exec("DELETE FROM metric WHERE code = ?", [code]);
   for (const m of rows.metrics ?? [])
     db.exec("INSERT INTO metric (code, name, unit, agg) VALUES (?, ?, ?, ?)", [m.code, m.name, m.unit, m.agg]);
   for (const s of rows.sources ?? []) {

@@ -8,6 +8,7 @@ import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
+const GAP_MS = 2_000;
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
 const num = (v: number | null | undefined, digits = 0): string =>
   v === null || v === undefined ? "–" : fmt.number(v, { maximumFractionDigits: digits });
@@ -28,20 +29,24 @@ function figures(r: BikeRide): [string, string, string][] {
   ];
 }
 
-function curveOf(points: readonly [number, number][], start: number, end: number): string {
-  if (points.length < 2 || end <= start) return "";
+function curvesOf(points: readonly [number, number][], start: number, end: number): string[] {
+  if (points.length < 2 || end <= start) return [];
   const vs = points.map(([, v]) => v);
   const lo = Math.min(...vs);
-  const hi = Math.max(...vs);
-  const span = hi - lo || 1;
-  return points
-    .map(([at, v]) => `${(((at - start) / (end - start)) * 100).toFixed(2)},${(100 - ((v - lo) / span) * 100).toFixed(2)}`)
-    .join(" ");
+  const span = Math.max(...vs) - lo || 1;
+  const out: string[][] = [];
+  let prev = Number.NEGATIVE_INFINITY;
+  for (const [at, v] of points) {
+    if (at - prev > GAP_MS || !out.length) out.push([]);
+    prev = at;
+    (out.at(-1) as string[]).push(`${(((at - start) / (end - start)) * 100).toFixed(2)},${(100 - ((v - lo) / span) * 100).toFixed(2)}`);
+  }
+  return out.filter((l) => l.length > 1).map((l) => l.join(" "));
 }
 
 function Curve({ label, unit, points, ride }: { label: string; unit: string; points: [number, number][]; ride: BikeRide }) {
-  const line = curveOf(points, ride.start_ms, ride.end_ms);
-  if (!line) return null;
+  const lines = curvesOf(points, ride.start_ms, ride.end_ms);
+  if (!lines.length) return null;
   const vs = points.map(([, v]) => v);
   return (
     <figure className="h-bike-curve" aria-label={t("{name}曲线", { name: label })}>
@@ -53,7 +58,9 @@ function Curve({ label, unit, points, ride }: { label: string; unit: string; poi
       </figcaption>
       <div className="h-bike-plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+          {lines.map((line) => (
+            <polyline key={line} points={line} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+          ))}
         </svg>
       </div>
     </figure>

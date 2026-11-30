@@ -52,6 +52,9 @@ const FIRST: readonly string[] = [
   "x:fd/cmj/peak_power_bm",
   "x:fd/cmj/jump_height_flight_time",
   "x:fd/cmj/peak_power",
+  "x:bike/power_avg",
+  "x:bike/hr_avg",
+  "x:bike/cadence_avg",
 ];
 const rank = (code: string): number => {
   const i = FIRST.indexOf(code);

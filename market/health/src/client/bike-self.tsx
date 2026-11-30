@@ -242,6 +242,7 @@ export function BikeSelf({
           {page.phase === "saved" ? (
             <div className="h-notice" role="status">
               <p className="h-notice-t">{t("这次骑行 {time} 已存入本机", { time: clockOf(page.elapsed) })}</p>
+              {page.reason && page.reason !== "user" ? <p className="h-note">{reasonText(page.reason)}</p> : null}
               <Button variant="secondary" onClick={() => deps.shell.go("health/bike")}>
                 {t("查看骑行记录")}
               </Button>

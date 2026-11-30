@@ -528,7 +528,7 @@
   .h-fd .h-sec-hi .h-note { margin: 0; }
   /* pol: power bike (bike-self.tsx, bike-room.tsx, bike-report.tsx) */
   .h-bike-live { margin: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .h-bike-live > div { display: grid; gap: 2px; padding: 14px 16px; border-radius: 16px; background: var(--h-card); box-shadow: var(--h-card-shadow); }
+  .h-bike-live > div { min-inline-size: 0; display: grid; gap: 2px; padding: 14px 16px; border-radius: 16px; background: var(--h-card); box-shadow: var(--h-card-shadow); }
   .h-bike-live dt { color: var(--h-muted); font-size: 13px; }
   .h-bike-live dd { margin: 0; color: var(--h-muted); font-size: 13px; white-space: nowrap; }
   .h-bike-live dd b { color: var(--h-ink); font-size: 32px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -543,10 +543,11 @@
   .h-bike-curve figcaption { display: flex; justify-content: space-between; color: var(--h-muted); font-size: 12px; }
   .h-bike-plot { position: relative; block-size: 96px; color: var(--h-accent); }
   .h-bike-plot svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
-  .h-bike-room { max-inline-size: 960px; margin-inline: auto; padding: 24px 16px; gap: 20px; }
+  .h-bike-room { box-sizing: border-box; inline-size: 100%; max-inline-size: 1100px; margin-inline: auto; padding: 24px 16px; gap: 20px; }
+  .h-bike-room .h-bike-live { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
   .h-bike-room-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .h-bike-room-h h1 { margin: 0; font-size: 28px; }
-  .h-bike-room .h-bike-live dd b { font-size: 64px; }
+  .h-bike-room .h-bike-live dd b { font-size: clamp(36px, 7vw, 72px); }
   .h-bike-room-s { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--h-inset); font-size: 20px; }
   .h-bike-room-s[data-ready="true"] { color: var(--h-accent); }
   .h-bike-room-n { margin: 0; color: var(--h-muted); font-size: 18px; }
