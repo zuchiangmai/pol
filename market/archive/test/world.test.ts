@@ -500,3 +500,63 @@ test("approved going visitors and self-checked-in visitors may add materials and
   await device.settle();
   expect(world().chans.get(idOf(`${HOST}~e-approve`))?.may.add).toBe(false);
 });
+
+test("an event's channel knows its crew and whether 档案馆 is switched on for it: a host's switch, its history, an explicit off", async () => {
+  const { device, world, read } = open(ADA);
+  device.seed(HOST, { type: "ev/edit", key: `${HOST}~e1`, to: CITY, at: now - 98_000_000, body: { ...event, crew: [BOB] } });
+  let w = await read();
+  expect(w.chans.get(EVENT)?.ev).toMatchObject({ crew: [BOB] });
+  expect(w.chans.get(EVENT)?.ev?.enabled).toBeUndefined();
+
+  const cap = (at: number, enabled: boolean, by = HOST) =>
+    device.seed(by, {
+      type: "ev/capability",
+      key: `${HOST}~e1~archive`,
+      to: CITY,
+      at,
+      body: { event: `${HOST}~e1`, capability: "archive", enabled },
+    });
+  cap(now - 50_000, true, ADA);
+  w = await read();
+  expect(w.chans.get(EVENT)?.ev?.enabled).toBeUndefined();
+  cap(now - 40_000, true);
+  w = await read();
+  expect(w.chans.get(EVENT)?.ev?.enabled).toBe(true);
+  cap(now - 30_000, false);
+  w = await read();
+  expect(w.chans.get(EVENT)?.ev?.enabled).toBeUndefined();
+
+  device.seed(HOST, { type: "ev/event", key: "e2", to: CITY, at: now - 100_000_000, body: event });
+  device.seed(BOB, { type: "arc/item", key: "p1", to: CITY, body: { kind: "note", title: "旧照片", text: "旧照片", event: `${HOST}~e2` } });
+  w = await read();
+  expect(w.chans.get(idOf(`${HOST}~e2`))?.ev?.enabled).toBe(true);
+  expect(world().chans.get(EVENT)?.ev?.enabled).toBeUndefined();
+});
+
+test("a crew member's upload made offline is kept on the device as unsent, and is kept once when the city is back", async () => {
+  const { device, model, world, read } = open(BOB, [], { offline: true });
+  device.seed(HOST, { type: "ev/edit", key: `${HOST}~e1`, to: CITY, at: now - 98_000_000, body: { ...event, crew: [BOB] } });
+  await device.settle();
+  const id = await model.addItem(EVENT, { kind: "text", body: "现场速记" });
+  expect(world().blocks.get(id)).toMatchObject({ pending: true, body: "现场速记" });
+  const w = await read();
+  expect(w.blocks.get(id)?.pending).toBe(false);
+  expect(device.records("arc/item")).toHaveLength(1);
+  await read();
+  expect(device.records("arc/item")).toHaveLength(1);
+});
+
+test("crew its hosts named may add to the event's channel even as a visitor who did not join; another visitor may not", async () => {
+  const CREW = "did:zu:crew-visitor";
+  const { device, model, world } = open(CREW, [], { offline: true, resident: false });
+  await device.settle();
+  expect(world().chans.get(EVENT)?.may.add).toBe(false);
+  device.seed(HOST, { type: "ev/edit", key: `${HOST}~e1`, to: CITY, at: now - 98_000_000, body: { ...event, crew: [CREW] } });
+  await device.settle();
+  expect(world().chans.get(EVENT)?.may).toEqual({ add: true, file: true });
+  const id = await model.addItem(EVENT, { kind: "text", body: "记录员的现场照片说明" });
+  expect(world().blocks.get(id)).toMatchObject({ pending: true });
+  device.as("did:zu:other-visitor");
+  await device.settle();
+  expect(world().chans.get(EVENT)?.may.add).toBe(false);
+});

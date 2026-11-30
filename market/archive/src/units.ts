@@ -1,7 +1,9 @@
 import {
   type CityView,
   calendarFromHeld,
+  capabilitiesFromHeld,
   EMPTY_PATHS,
+  type EventCapabilityMap,
   entriesOf,
   type FileMaterial,
   FileMaterials,
@@ -50,6 +52,8 @@ export interface ArchiveSlice {
   readonly liveHides: readonly Item<object>[];
   readonly v02: V02Archive;
   readonly calendar: (city: CityView) => readonly Happening[];
+  /** Each event's capabilities, folded as 活动 folds them (capabilitiesFromHeld), by its ref. */
+  readonly capabilities: (city: CityView) => ReadonlyMap<string, EventCapabilityMap>;
 }
 
 function isRelevant(type: string): boolean {
@@ -109,6 +113,7 @@ export function archiveUnit(city: string): Unit<Paths<HeldRecord>, ArchiveSlice>
         liveHides: parseHeld(all, LiveHides, city),
         v02,
         calendar: (view) => calendarFromHeld(all, view, v02),
+        capabilities: (view) => capabilitiesFromHeld(all, view, v02),
       };
     },
   };

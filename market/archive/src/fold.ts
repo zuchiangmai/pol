@@ -1,5 +1,6 @@
 import {
   compareCid,
+  type EventCapabilityMap,
   type FileMaterial,
   formatLiveReportSummary,
   type Happening,
@@ -61,6 +62,8 @@ export interface Records {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
+  /** Each event's capabilities by its ref (capabilitiesFromHeld); an event missing here has 档案馆 off. */
+  readonly capabilities?: ReadonlyMap<string, EventCapabilityMap>;
   /**
    * Takes (kinds/tape.ts): a standalone take with an event ref projects directly onto its event as an audio block;
    * legacy takes paired with an explicit `arc/item` at `tape-<take key>` stay supported with no duplicate block.
@@ -339,6 +342,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       polis: city.did,
       going: new Set(e.approved ?? e.joined),
       here: new Set(e.seen),
+      ...(e.body.crew?.length ? { crew: [...e.body.crew] } : {}),
+      ...(r.capabilities?.get(e.ref)?.archive.enabled ? { enabled: true as const } : {}),
     };
     events.set(id, ev);
     chans.set(id, {
@@ -715,11 +720,17 @@ function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordin
   if (c.kind === "event") {
     const e = c.ev;
     if (!e) return false;
-    if (e.host === who || e.hosts?.includes(who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
+    if (mayUpload(c, who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
     return residents.has(who);
   }
   return c.by === who || (c.status === "open" && (c.city === "" || residents.has(who)));
 }
+
+/** Whether someone records an event: its hosts and the crew they named, who upload in place from its pages. */
+export const mayUpload = (c: Pick<ArcChan, "ev">, who: string): boolean => {
+  const e = c.ev;
+  return !!e && who !== "" && (e.host === who || !!e.hosts?.includes(who) || !!e.crew?.includes(who));
+};
 
 const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: ReadonlySet<string> } => {
   const c = w.cities.get(w.city.did);

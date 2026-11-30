@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
+import type { InternalRoute } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
+import type { EventPhase, EventRole, EventSurface } from "@pol-market/events";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ArchiveProps } from "../src/client/face.ts";
@@ -16,7 +18,8 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { choose, click, labelOf, materials, moveTo, openMenu, page, settle, type, unmount } = await import("./screens/draw.tsx");
+const { choose, click, labelOf, moveTo, openMenu, owner, page, place, settle, type, unmount } = await import("./screens/draw.tsx");
+const { ArchiveBanner, ArchiveRecap, ArchiveStrip } = await import("../src/client/materials.tsx");
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -326,28 +329,161 @@ test("a block opened from an event goes back to the event when the page was not 
   expect(went).toEqual([]);
 });
 
-test("on an event's materials block (public and manage): 添加素材 stays visible with items, opens a locked sheet in place, and closes on add", async () => {
-  const asked: unknown[][] = [];
-  const ref = data.EVENTS[0]?.ref ?? "";
-  const box = await materials(ref, {}, undefined, asked);
-  expect(box.querySelector(".arm-add")?.textContent).toContain("添加素材");
-  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
+const ROLES: readonly EventRole[] = ["host", "steward", "crew", "attendee", "visitor", "curator", "space-admin"];
+const PHASES: readonly EventPhase[] = ["before", "day", "after", "cancelled"];
+const SURFACES: readonly EventSurface[] = ["public", "prepare", "live", "recap", "settings", "create", "drawer"];
+const each = (phases: readonly EventPhase[], surfaces: readonly EventSurface[], roles: readonly EventRole[]) =>
+  phases.flatMap((p) => surfaces.flatMap((s) => roles.map((r) => `${p}/${s}/${r}`)));
+const drawnIn = async (part: Parameters<typeof place>[0], who: ReturnType<typeof owner>, shape = {}): Promise<string> => {
+  const box = await place(part, who, shape);
+  const html = box.innerHTML;
+  await unmount();
+  return html;
+};
 
-  await act(async () => click(box, ".arm-add"));
+test("each place draws only where its owner says: 传资料 on the day for hosts and crew, the crew's banner, the wall after", async () => {
+  const where: Record<string, string[]> = { upload: [], see: [], banner: [], recap: [] };
+  for (const phase of PHASES)
+    for (const surface of SURFACES)
+      for (const role of ROLES) {
+        const at = `${phase}/${surface}/${role}`;
+        const who = owner({ phase, surface, role });
+        const strip = await drawnIn(ArchiveStrip, who, { crew: [data.ME] });
+        if (strip.includes("data-upload")) where.upload?.push(at);
+        else if (strip !== "") where.see?.push(at);
+        if ((await drawnIn(ArchiveBanner, who, { crew: [data.ME] })) !== "") where.banner?.push(at);
+        if ((await drawnIn(ArchiveRecap, who)) !== "") where.recap?.push(at);
+      }
+  const RECORDERS: readonly EventRole[] = ["host", "steward", "crew"];
+  const OTHERS = ROLES.filter((r) => !RECORDERS.includes(r));
+  expect(where.upload).toEqual(
+    [...each(["before"], ["prepare"], RECORDERS), ...each(["day"], ["public", "live"], RECORDERS)].sort((a, b) => order(a) - order(b)),
+  );
+  expect(where.see).toEqual(each(["day"], ["public", "live"], OTHERS).sort((a, b) => order(a) - order(b)));
+  expect(where.banner).toEqual(each(["day", "after"], ["public"], ["crew"]));
+  expect(where.recap).toEqual(each(["after"], ["public", "recap"], ROLES));
+}, 60_000);
+const order = (at: string): number => {
+  const [p = "", s = "", r = ""] = at.split("/");
+  return PHASES.indexOf(p as EventPhase) * 1000 + SURFACES.indexOf(s as EventSurface) * 10 + ROLES.indexOf(r as EventRole);
+};
+
+test("crew may upload in place and an attendee may not: the role is a hint, checked against who the event names", async () => {
+  const asked: unknown[][] = [];
+  const box = await place(ArchiveStrip, owner({ role: "crew" }), { crew: [data.ME] }, asked);
+  expect(box.querySelector("[data-upload]")?.textContent).toBe("传资料6 件");
+  await act(async () => click(box, "[data-upload]"));
   await settle();
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
-  expect(sheet).not.toBeNull();
   expect(sheet.querySelector(".aa-locked .aa-dest-name")?.textContent).toBe("城邦夜谈：身份怎么带走");
   await act(async () => type(sheet.querySelector(".aa-in") as HTMLTextAreaElement, "现场补充的白板要点"));
   await act(async () => (sheet.querySelector(".aa-go") as HTMLButtonElement).click());
   await settle();
   expect(added(asked).at(-1)?.slice(0, 4)).toMatchObject(["add", data.EVENT, { kind: "text", body: "现场补充的白板要点" }, false]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
-
   await unmount();
-  const manageBox = await materials(ref, { variant: "manage" });
-  expect(manageBox.querySelector(".arm-panel .arm-mbtn")?.textContent).toContain("添加素材");
-  expect(manageBox.querySelector(".arm-panel .arm-all")?.textContent).toBe("全部 6");
+
+  const banner = await place(ArchiveBanner, owner({ role: "crew" }), { crew: [data.ME] });
+  await act(async () => click(banner, "[data-upload]"));
+  await settle();
+  expect(document.querySelector(".ui-sheet .aa-locked")).not.toBeNull();
+  await unmount();
+
+  expect(await drawnIn(ArchiveBanner, owner({ role: "crew" }))).toBe("");
+  const said = await place(ArchiveStrip, owner({ role: "crew" }));
+  expect(said.querySelector("[data-upload]")).toBeNull();
+  expect(said.querySelector("a.arc-pill")?.textContent).toBe("资料6 件");
+  await unmount();
+  const attendee = await place(ArchiveStrip, owner({ role: "attendee" }), { crew: [data.ME] });
+  expect(attendee.querySelector("[data-upload]")).toBeNull();
+  await unmount();
+  const host = await place(ArchiveStrip, owner({ role: "host" }), { me: data.ADA });
+  expect(host.querySelector("[data-upload]")).not.toBeNull();
+});
+
+test("with 档案馆 off no way to upload is drawn, and the wall after still shows what was shared, as each may see it", async () => {
+  const off = { off: true, me: data.ADA, crew: [data.ADA] } as const;
+  expect(await drawnIn(ArchiveStrip, owner({ phase: "before", surface: "prepare" }), off)).toBe("");
+  expect(await drawnIn(ArchiveBanner, owner({ role: "crew" }), off)).toBe("");
+  const day = await place(ArchiveStrip, owner(), off);
+  expect(day.querySelector("[data-upload]")).toBeNull();
+  expect(day.querySelector("a.arc-pill")).not.toBeNull();
+  await unmount();
+  const box = await place(ArchiveRecap, owner({ phase: "after" }), off);
+  expect(box.querySelector("[data-upload]")).toBeNull();
+  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
+  expect(box.querySelectorAll(".arm-t").length).toBeGreaterThan(0);
+});
+
+test("nothing shared is no card: no wall after, no capsule for those who may not upload; private and hidden materials are not counted", async () => {
+  expect(await drawnIn(ArchiveRecap, owner({ phase: "after" }), { empty: true, me: data.ADA })).toBe("");
+  expect(await drawnIn(ArchiveStrip, owner({ role: "attendee" }), { empty: true })).toBe("");
+  const host = await place(ArchiveStrip, owner(), { empty: true, me: data.ADA });
+  expect(host.querySelector("[data-upload]")?.textContent).toBe("传资料");
+  await unmount();
+  const a = archiveOf({});
+  const ids = [...(a.chans.get(data.EVENT)?.list ?? [])].map((x) => x.block ?? "");
+  const [first = "", second = ""] = ids;
+  const hidden = withBlock(withBlock(a, first, { private: true }), second, { state: "hide" });
+  const box = await place(ArchiveRecap, owner({ phase: "after" }), {}, [], { useArchive: hookOf(cell(hidden)) });
+  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 4");
+});
+
+test("a cancelled event and a closed city take no uploads; the wall stays readable in a closed city", async () => {
+  const a = archiveOf({ me: data.ADA });
+  const ev = a.chans.get(data.EVENT) as Chan;
+  const cancelled: Archive = {
+    ...a,
+    chans: new Map(a.chans).set(data.EVENT, { ...ev, ev: { ...(ev.ev as NonNullable<Chan["ev"]>), state: "cancelled" } }),
+  };
+  const gone = await place(ArchiveStrip, owner(), {}, [], { useArchive: hookOf(cell(cancelled)) });
+  expect(gone.querySelector("[data-upload]")).toBeNull();
+  await unmount();
+  const useCity = hookOf(
+    cell<CityNow>({ did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [], closed: data.NOW - 86_400_000 }),
+  );
+  const shut = await place(ArchiveStrip, owner(), { me: data.ADA }, [], { useCity });
+  expect(shut.querySelector("[data-upload]")).toBeNull();
+  await unmount();
+  const wall = await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA }, [], { useCity });
+  expect(wall.querySelector("[data-upload]")).toBeNull();
+  expect(wall.querySelector(".arm-all")?.textContent).toBe("全部 6");
+});
+
+const hrefOf = (a: Element | null): { readonly path: string; readonly from: string | null } => {
+  const url = new URL(a?.getAttribute("href") ?? "", "https://city.test");
+  return { path: decodeURIComponent(url.pathname), from: url.searchParams.get("from") };
+};
+
+test("links out carry the event's page they came from, and an unsafe one is dropped", async () => {
+  const day = await place(ArchiveStrip, owner({ role: "attendee", from: "/events/e1" }));
+  expect(hrefOf(day.querySelector("a"))).toEqual({ path: `/archive/c/${data.EVENT}`, from: "/events/e1" });
+  await unmount();
+  for (const from of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com"]) {
+    const bad = await place(ArchiveRecap, owner({ phase: "after", from: from as InternalRoute }));
+    expect(hrefOf(bad.querySelector(".arm-all"))).toEqual({ path: `/archive/c/${data.EVENT}`, from: null });
+    expect(hrefOf(bad.querySelector(".arm-t")).from).toBeNull();
+    await unmount();
+  }
+});
+
+test("a page opened from an event goes back to it by its from; an unsafe from goes back where it would have", async () => {
+  const asked: unknown[][] = [];
+  const back: unknown[] = [];
+  const box = await page(`c/${data.EVENT}/b/${data.LINK}`, {}, undefined, asked, {
+    backTo: () => "/events/e1",
+    came: () => undefined,
+  });
+  await act(async () => click(box, ".ar-bar .home"));
+  expect(asked.filter((a) => a[0] === "replace")).toEqual([["replace", "/events/e1"]]);
+  await unmount();
+  const went = await page(`c/${data.EVENT}/b/${data.LINK}`, {}, undefined, asked, {
+    backTo: () => "/events/e1",
+    came: () => "/events/e1",
+    back: () => void back.push("back"),
+  });
+  await act(async () => click(went, ".ar-bar .home"));
+  expect(back).toEqual(["back"]);
 });
 
 function withBlock(a: Archive, id: string, more: Partial<Block>): Archive {
@@ -946,11 +1082,9 @@ test("in a closed city the archive shows what it holds and nothing that adds or 
   expect(box.querySelector(".ar-new-t")).toBeNull();
   await unmount();
 
-  const ref = data.EVENTS[0]?.ref ?? "";
-  box = await materials(ref, {}, undefined, [], { useCity });
+  box = await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA }, [], { useCity });
   expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
-  expect(box.querySelector(".arm-add")).toBeNull();
-  expect(box.querySelector(".arm-hint")?.textContent).toBe(shut);
+  expect(box.querySelector("[data-upload]")).toBeNull();
 });
 
 test("space 素材 wall filters blocks by event tags and resets cleanly", async () => {

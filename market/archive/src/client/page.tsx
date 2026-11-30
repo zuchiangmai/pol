@@ -1,3 +1,4 @@
+import type { InternalRoute } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -92,12 +93,12 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       else props.replace(wallAt);
       return;
     }
-    if (props.came()) {
-      props.back();
-      return;
-    }
     const first = kind === "b" ? w.blocks.get(id)?.in[0]?.chan : "";
-    props.replace(inChan ? `/archive/c/${inChan}` : first ? `/archive/c/${first}` : "/archive");
+    const fallback: InternalRoute = inChan ? `/archive/c/${inChan}` : first ? `/archive/c/${first}` : "/archive";
+    const to = props.backTo(fallback);
+    const came = props.came();
+    if (came && (came === to || to === fallback)) props.back();
+    else props.replace(to);
   };
   const backRef = useRef(back);
   backRef.current = back;

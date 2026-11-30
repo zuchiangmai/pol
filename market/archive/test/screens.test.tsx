@@ -11,7 +11,8 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { choose, click, materials, openMenu, page, type, unmount } = await import("./screens/draw.tsx");
+const { choose, click, openMenu, owner, page, place, type, unmount } = await import("./screens/draw.tsx");
+const { ArchiveRecap, ArchiveStrip } = await import("../src/client/materials.tsx");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 const kept = (name: string): string => readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8");
@@ -79,8 +80,9 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   },
   person: async () => pageHtml(await page(`u/${data.ME}`)),
   "person-blocks": async () => pageHtml(await page(`u/${data.ADA}`, {}, blocksView)),
-  materials: async () => pageHtml(await materials(data.EVENTS[0]?.ref ?? "")),
-  "materials-none": async () => pageHtml(await materials(data.EVENTS[1]?.ref ?? "")),
+  recap: async () => pageHtml(await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA })),
+  "strip-upload": async () => pageHtml(await place(ArchiveStrip, owner(), { me: data.ADA })),
+  "strip-see": async () => pageHtml(await place(ArchiveStrip, owner({ role: "attendee" }))),
 };
 
 for (const [name, draw] of Object.entries(PAGES)) {

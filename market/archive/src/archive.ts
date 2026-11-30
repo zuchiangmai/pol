@@ -31,6 +31,7 @@ import {
   linkTitle,
   markable,
   mayTalk,
+  mayUpload,
   type Records,
   type TapeMemo,
   visible,
@@ -175,7 +176,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
   const fileOk = (c: ArcChan): boolean => {
     if ((c.city === "" && !(c.kind === "event" && resident)) || !canAdd(w, c, me)) return false;
     if (c.kind !== "event") return resident;
-    return resident || c.ev?.host === me || !!c.ev?.hosts?.includes(me) || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
+    return resident || mayUpload(c, me) || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
   };
   const chans = new Map<string, Chan>();
   for (const c of w.chans.values()) chans.set(c.id, { ...c, may: { add: canAdd(w, c, me), file: fileOk(c) } });
@@ -351,6 +352,7 @@ export function archiveOf(
       hides: data.hides,
       comments: data.comments,
       calendar: data.calendar(view),
+      capabilities: data.capabilities(view),
       tapes,
       reports,
     };
@@ -419,7 +421,7 @@ export function archiveOf(
     const who = me();
     if (!c || (c.city === "" && !(c.kind === "event" && resident(who))) || !canAdd(w, c, who)) return false;
     if (c.kind !== "event") return resident(who);
-    return resident(who) || c.ev?.host === who || !!c.ev?.hosts?.includes(who) || !!c.ev?.going.has(who) || !!c.ev?.here.has(who);
+    return resident(who) || mayUpload(c, who) || !!c.ev?.going.has(who) || !!c.ev?.here.has(who);
   };
 
   const place = async (c: ArcChan, targetRef: string, off = false): Promise<void> => {

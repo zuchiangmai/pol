@@ -1,5 +1,6 @@
 import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
+import { readSafeFrom } from "@pol/contract/routes";
 import type { FileService } from "@pol/device";
 import { lang } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
@@ -14,7 +15,7 @@ import { ATTACH_MAX, type Card, type IntakeItem, videoType } from "./lib/intake.
 import { linkParts } from "./lib/link.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
-import { Materials, type MaterialsFace } from "./materials.tsx";
+import { ArchiveBanner, ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
 import { archiveStore } from "./store.ts";
 
@@ -342,6 +343,7 @@ export function apply(ctx: Context): void {
       const from = (history.state as { from?: unknown } | null)?.from;
       return typeof from === "string" && from.startsWith("/") ? from : undefined;
     },
+    backTo: (fallback) => readSafeFrom(location.search, fallback),
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
@@ -361,7 +363,11 @@ export function apply(ctx: Context): void {
     tidy,
     firstPage: face.firstPage,
   };
-  ctx.slots.inject("events.materials", () =>
-    ctx.slots.register({ name: "events.materials", id: "archive", order: 10, locale: "archive", inject: () => block }, Materials),
-  );
+  const places = [
+    ["events.strip", ArchiveStrip],
+    ["events.banner", ArchiveBanner],
+    ["events.recap", ArchiveRecap],
+  ] as const;
+  for (const [name, part] of places)
+    ctx.slots.inject(name, () => ctx.slots.register({ name, id: "archive", order: 20, locale: "archive", inject: () => block }, part));
 }

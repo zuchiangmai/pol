@@ -22,7 +22,8 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { click, materials, page, unmount } = await import("./screens/draw.tsx");
+const { click, owner, page, place, unmount } = await import("./screens/draw.tsx");
+const { ArchiveRecap } = await import("../src/client/materials.tsx");
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -299,7 +300,7 @@ test("event materials thumb, channel wall, and video block page render poster wi
   };
   const over = { useArchive: hookOf(cell(custom)), useFile: trackFile };
 
-  const matBox = await materials(data.EVENTS[0]?.ref ?? "", {}, undefined, [], over);
+  const matBox = await place(ArchiveRecap, owner({ phase: "after" }), {}, [], over);
   expect(matBox.querySelector(".arm-t.vid")).not.toBeNull();
   expect(matBox.querySelector(".arm-t.vid")?.textContent).toContain("0:42");
   expect(requestedCids).toContain("bafy-vid-cover");

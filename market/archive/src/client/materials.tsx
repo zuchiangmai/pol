@@ -1,7 +1,9 @@
+import { withFrom } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
-import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
+import type { EventRole, EventSlotOwner } from "@pol-market/events";
 import { type ReactNode, useMemo, useState } from "react";
+import { mayUpload } from "../fold.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor } from "./ai.ts";
@@ -31,9 +33,10 @@ export interface MaterialsFace {
   readonly firstPage: ArchiveFace["firstPage"];
 }
 
-export type MaterialsProps = MainProps<MaterialsFace, "archive"> & {
-  readonly variant?: "public" | "manage";
-};
+/** What each of the event's places hands archive's parts: the face, and the event, phase, surface and role it is drawn for. */
+export type MaterialsProps = MainProps<MaterialsFace, "archive"> & EventSlotOwner;
+
+const RECORDERS: ReadonlySet<EventRole> = new Set(["host", "steward", "crew"]);
 
 const chanOf = (w: Archive, sub: string): Chan | undefined =>
   w.chans.get(sub) ?? [...w.chans.values()].find((c) => c.kind === "event" && c.ref === sub);
@@ -41,15 +44,17 @@ const chanOf = (w: Archive, sub: string): Chan | undefined =>
 function Thumb({
   c,
   b,
+  from,
   useFile,
   t,
 }: {
   readonly c: Chan;
   readonly b: Block;
+  readonly from: MaterialsProps["from"];
   readonly useFile: MaterialsProps["useFile"];
   readonly t: T;
 }): ReactNode {
-  const href = `/archive/c/${c.id}/b/${b.id}`;
+  const href = withFrom(`/archive/c/${c.id}/b/${b.id}`, from);
   const unsent = b.pending ? (
     <span className="arm-unsent">
       <Unsent pending />
@@ -130,10 +135,10 @@ function Thumb({
   );
 }
 
-function LinkLine({ c, b }: { readonly c: Chan; readonly b: Block }): ReactNode {
+function LinkLine({ c, b, from }: { readonly c: Chan; readonly b: Block; readonly from: MaterialsProps["from"] }): ReactNode {
   const lp = linkParts(b);
   return (
-    <a className="arm-lk" href={`/archive/c/${c.id}/b/${b.id}`}>
+    <a className="arm-lk" href={withFrom(`/archive/c/${c.id}/b/${b.id}`, from)}>
       <div className="arm-lk-t">
         <b>{lp.main}</b>
         <Unsent pending={!!b.pending} />
@@ -143,33 +148,45 @@ function LinkLine({ c, b }: { readonly c: Chan; readonly b: Block }): ReactNode 
   );
 }
 
-export function Materials(props: MaterialsProps): ReactNode {
-  const {
-    useArchive,
-    usePref,
-    useNames,
-    useCity,
-    useFile,
-    setPref,
-    add,
-    card,
-    preview,
-    unpreview,
-    tidy,
-    firstPage,
-    go,
-    toast,
-    sub,
-    variant,
-    t,
-  } = props;
+interface Here {
+  readonly w: Archive;
+  readonly c: Chan | undefined;
+  readonly items: readonly Block[];
+  readonly uploads: boolean;
+}
+
+function useHere({ useArchive, useCity, sub, role }: MaterialsProps): Here {
   const read = useArchive((a) => a);
   const closed = useCity((c) => c.closed !== undefined);
-  const w = useMemo(() => (closed ? viewOnly(read) : read), [read, closed]);
-  const pref = usePref((p) => p);
-  const names = useNames((n) => n);
-  const [adding, setAdding] = useState(0);
+  return useMemo(() => {
+    const w = closed ? viewOnly(read) : read;
+    const c = chanOf(w, sub);
+    const items =
+      c?.kind === "event"
+        ? c.list
+            .map((x) => (x.block !== undefined ? w.blocks.get(x.block) : undefined))
+            .filter((b): b is Block => !!b && b.state === "open" && !b.private && b.may.see)
+        : [];
+    const ev = c?.ev;
+    const uploads = !!c && !!ev?.enabled && ev.state !== "cancelled" && RECORDERS.has(role) && c.may.add && mayUpload(c, w.me);
+    return { w, c, items, uploads };
+  }, [read, closed, sub, role]);
+}
 
+function Adding({
+  p,
+  w,
+  c,
+  close,
+}: {
+  readonly p: MaterialsProps;
+  readonly w: Archive;
+  readonly c: Chan;
+  readonly close: () => void;
+}): ReactNode {
+  const { usePref, useNames, setPref, add, card, preview, unpreview, tidy, firstPage, go, toast, t } = p;
+  const pref = usePref((x) => x);
+  const names = useNames((n) => n);
   const addApi: AddApi = useMemo(
     () => ({
       dests: (keep) => w.dests.filter((d) => d.open || d.id === keep),
@@ -186,7 +203,7 @@ export function Materials(props: MaterialsProps): ReactNode {
       me: w.me,
       people: (chanId) => {
         const x = w.chans.get(chanId);
-        return named([...new Set([w.me, ...(x && x.city !== "" ? w.residents : [])].filter((p) => p !== ""))], w.me, names);
+        return named([...new Set([w.me, ...(x && x.city !== "" ? w.residents : [])].filter((who) => who !== ""))], w.me, names);
       },
       sharerName: (s) => sharerName(s, names),
       preview,
@@ -194,17 +211,6 @@ export function Materials(props: MaterialsProps): ReactNode {
     }),
     [w, names, card, add, preview, unpreview],
   );
-
-  const c = sub ? chanOf(w, sub) : undefined;
-  const items =
-    c?.kind === "event"
-      ? c.list
-          .map((x) => (x.block !== undefined ? w.blocks.get(x.block) : undefined))
-          .filter((b): b is Block => !!b && b.state === "open" && !b.private)
-      : [];
-  if (!c || (!items.length && !c.may.add)) return null;
-  const shut = closed && sub && chanOf(read, sub)?.may.add ? <p className="arm-hint">{t("这座城已关闭，不能再添加或更改内容。")}</p> : null;
-
   const tidyApi: TidyApi = {
     on: pref.tidy !== false,
     setOn: (on) => void setPref("tidy", on).catch(() => undefined),
@@ -215,110 +221,120 @@ export function Materials(props: MaterialsProps): ReactNode {
     run: (dest, list, texts, ok) => tidy(cityFor(w, dest), list, texts, ok),
     firstPage,
   };
+  return (
+    <AddSheet
+      locked
+      api={addApi}
+      dest={c.id}
+      onClose={close}
+      onAdded={(n) => {
+        close();
+        toast(t("已添加 {n} 件", { n }));
+      }}
+      onSee={(to) => {
+        close();
+        go(`/archive/c/${to}`);
+      }}
+      footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
+      t={t}
+    />
+  );
+}
 
+function useAdding(p: MaterialsProps, here: Here): { readonly open: () => void; readonly sheet: ReactNode } {
+  const [adding, setAdding] = useState(0);
+  const { c } = here;
+  const sheet = adding && c && here.uploads ? <Adding key={adding} p={p} w={here.w} c={c} close={() => setAdding(0)} /> : null;
+  return { open: () => setAdding((n) => n + 1), sheet };
+}
+
+/** The day's capsule on the event's pages: 传资料 in place for its hosts and crew; for others, the way to what was shared. */
+export function ArchiveStrip(p: MaterialsProps): ReactNode {
+  const here = useHere(p);
+  const adding = useAdding(p, here);
+  const { phase, surface, from, t } = p;
+  const { c, items, uploads } = here;
+  const day = phase === "day" && (surface === "public" || surface === "live");
+  const early = phase === "before" && surface === "prepare";
+  if (!c || !(day || early)) return null;
+  if (uploads)
+    return (
+      <>
+        <button type="button" className="ev-pill arc-pill" data-upload="" onClick={adding.open}>
+          <PlusIcon />
+          <span>{t("传资料")}</span>
+          {items.length ? <span className="m">{t("{n} 件", { n: items.length })}</span> : null}
+        </button>
+        {adding.sheet}
+      </>
+    );
+  if (!day || !items.length) return null;
+  return (
+    <a className="ev-pill arc-pill" href={withFrom(`/archive/c/${c.id}`, from)}>
+      <span>{t("资料")}</span>
+      <span className="m">{t("{n} 件", { n: items.length })}</span>
+    </a>
+  );
+}
+
+/** For crew on the event's public page: 传资料 at the top, opening the add sheet in place. */
+export function ArchiveBanner(p: MaterialsProps): ReactNode {
+  const here = useHere(p);
+  const adding = useAdding(p, here);
+  const { phase, surface, role, t } = p;
+  if (role !== "crew" || surface !== "public" || (phase !== "day" && phase !== "after") || !here.uploads) return null;
+  return (
+    <>
+      <button type="button" className="btn sm arc-up" data-upload="" onClick={adding.open}>
+        <PlusIcon />
+        <span>{t("传资料")}</span>
+      </button>
+      {adding.sheet}
+    </>
+  );
+}
+
+/** After the event: the wall of what was shared there, as each may see it; its hosts and crew add to it in place. */
+export function ArchiveRecap(p: MaterialsProps): ReactNode {
+  const here = useHere(p);
+  const adding = useAdding(p, here);
+  const { phase, surface, from, useFile, t } = p;
+  const { c, items, uploads } = here;
+  if (phase !== "after" || (surface !== "public" && surface !== "recap") || !c || !items.length) return null;
   const shown = items.slice(0, 6);
   const thumbs = shown.filter((b) => b.kind !== "link");
   const links = shown.filter((b) => b.kind === "link");
-  const openAdd = (): void => setAdding((n) => n + 1);
-  const sheet =
-    adding && !closed ? (
-      <AddSheet
-        key={adding}
-        locked
-        api={addApi}
-        dest={c.id}
-        onClose={() => setAdding(0)}
-        onAdded={(n) => {
-          setAdding(0);
-          toast(t("已添加 {n} 件", { n }));
-        }}
-        onSee={(to) => {
-          setAdding(0);
-          go(`/archive/c/${to}`);
-        }}
-        footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
-        t={t}
-      />
-    ) : null;
-
-  const grid = (
-    <>
+  return (
+    <section className="arm" aria-label={t("资料墙")}>
+      <div className="arm-h">
+        <h4 className="ev-sec">{t("资料墙")}</h4>
+        <div className="arm-acts">
+          {uploads ? (
+            <button type="button" className="arm-add" data-upload="" onClick={adding.open}>
+              <PlusIcon />
+              <span>{t("传资料")}</span>
+            </button>
+          ) : null}
+          <a className="arm-all" href={withFrom(`/archive/c/${c.id}`, from)}>
+            {t("全部 {n}", { n: items.length })}
+          </a>
+        </div>
+      </div>
       {thumbs.length ? (
         <div className="arm-g">
           {thumbs.map((b) => (
-            <Thumb key={b.id} c={c} b={b} useFile={useFile} t={t} />
+            <Thumb key={b.id} c={c} b={b} from={from} useFile={useFile} t={t} />
           ))}
         </div>
       ) : null}
       {links.length ? (
         <div className="arm-lks">
           {links.map((b) => (
-            <LinkLine key={b.id} c={c} b={b} />
+            <LinkLine key={b.id} c={c} b={b} from={from} />
           ))}
         </div>
       ) : null}
-    </>
-  );
-
-  if (variant === "manage") {
-    return (
-      <section className="arm arm-panel">
-        <div className="arm-mh">
-          <div className="arm-mh-t">
-            <h3>{t("素材")}</h3>
-          </div>
-          <div className="arm-acts">
-            {items.length ? (
-              <a className="arm-all" href={`/archive/c/${c.id}`}>
-                {t("全部 {n}", { n: items.length })}
-              </a>
-            ) : null}
-            {c.may.add ? (
-              <Button variant={items.length ? "secondary" : "primary"} className="arm-mbtn" onClick={openAdd}>
-                <PlusIcon />
-                <span>{t("添加素材")}</span>
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        {items.length ? (
-          <div className="arm-mbody">{grid}</div>
-        ) : (
-          <p className="arm-hint">{t("上传现场照片、讲义或粘贴链接，公开页同步可见")}</p>
-        )}
-        {shut}
-        {sheet}
-      </section>
-    );
-  }
-
-  return (
-    <div className="arm">
-      <div className="arm-h">
-        <h4>{t("素材")}</h4>
-        <div className="arm-acts">
-          {c.may.add ? (
-            <button type="button" className="arm-add" onClick={openAdd}>
-              <PlusIcon />
-              <span>{t("添加素材")}</span>
-            </button>
-          ) : null}
-          {items.length ? (
-            <a className="arm-all" href={`/archive/c/${c.id}`}>
-              {t("全部 {n}", { n: items.length })}
-            </a>
-          ) : null}
-        </div>
-      </div>
-      {items.length ? (
-        grid
-      ) : (
-        <button type="button" className="arm-empty" onClick={openAdd}>
-          {t("上传现场照片、讲义或粘贴链接")}
-        </button>
-      )}
-      {shut}
-      {sheet}
-    </div>
+      {adding.sheet}
+    </section>
   );
 }

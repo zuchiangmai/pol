@@ -1,10 +1,12 @@
 import { cell } from "@pol/app-kit";
+import type { InternalRoute } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { act, createElement } from "react";
+import type { EventSlotOwner } from "@pol-market/events";
+import { act, createElement, type FunctionComponent, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ArchiveProps } from "../../src/client/face.ts";
-import { Materials, type MaterialsProps } from "../../src/client/materials.tsx";
+import type { MaterialsProps } from "../../src/client/materials.tsx";
 import { ArchivePage } from "../../src/client/page.tsx";
 import { archiveStore } from "../../src/client/store.ts";
 import type { ArchivePref } from "../../src/model.ts";
@@ -67,6 +69,7 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
     keys: () => () => {},
     drops: () => () => {},
     came: () => undefined,
+    backTo: (fallback: InternalRoute) => fallback,
     back: () => {},
     replace: said("replace"),
     at: () => 0,
@@ -118,30 +121,32 @@ export async function moveTo(sub: string): Promise<void> {
   await settle();
 }
 
-export async function materials(
-  sub: string,
-  shape: Shape & { readonly pref?: ArchivePref; readonly variant?: "public" | "manage" } = {},
-  then?: (box: HTMLElement) => void | Promise<void>,
+/** An event's owner of one of 活动's places, as 活动 hands it: the first made-up event, the day, its public page, its host. */
+export const owner = (more: Partial<EventSlotOwner> = {}): EventSlotOwner => ({
+  key: { city: data.CITY.id, event: data.EVENTS[0]?.ref ?? "" },
+  sub: data.EVENTS[0]?.ref ?? "",
+  phase: "day",
+  surface: "public",
+  role: "host",
+  from: "/events/e1",
+  ...more,
+});
+
+/** Draws one of archive's parts in one of 活动's places for `who`, with the face over the made-up archive. */
+export async function place(
+  part: (p: MaterialsProps) => ReactNode,
+  who: EventSlotOwner,
+  shape: Shape & { readonly pref?: ArchivePref } = {},
   asked?: unknown[][],
   over: Partial<MaterialsProps> = {},
 ): Promise<HTMLElement> {
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  const props: MaterialsProps = {
-    ...kit(),
-    ...faceOf(shape, asked),
-    sub,
-    ...(shape.variant ? { variant: shape.variant } : {}),
-    t: domain("archive"),
-    ...over,
-  };
-  await act(async () => root?.render(createElement(Materials, props)));
+  const props: Record<string, unknown> = { ...kit(), ...faceOf(shape, asked), t: domain("archive"), ...who, ...over };
+  const drawn = part as FunctionComponent<Record<string, unknown>>;
+  await act(async () => root?.render(createElement(drawn, props)));
   await settle();
-  if (then) {
-    await act(async () => then(box));
-    await settle();
-  }
   return box;
 }
 

@@ -107,6 +107,10 @@ export interface ArcEvent {
   readonly going: ReadonlySet<string>;
   /** Who the host saw there. */
   readonly here: ReadonlySet<string>;
+  /** Who its hosts named to record it (its crew); they may upload in place from the event's pages. */
+  readonly crew?: readonly string[];
+  /** 档案馆 is switched on for the event (its capability, as 活动 folds it): the event's pages offer uploads. */
+  readonly enabled?: true;
 }
 
 export interface ArcChan {

@@ -6,10 +6,14 @@ export interface Shape {
   readonly me?: string;
   /** No material at all. */
   readonly empty?: boolean;
+  /** 档案馆 is switched off for the events (it is on by default). */
+  readonly off?: boolean;
+  /** Who the events' hosts named as crew. */
+  readonly crew?: readonly string[];
 }
 
 /** The archive the model would hand over for the made-up world; who may do what is as data.ts says. */
-export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
+export function archiveOf({ me = data.ME, empty = false, off = false, crew = [] }: Shape): Archive {
   const blocks = (empty ? [] : data.BLOCKS).map(
     (b): Block => ({
       ...b,
@@ -18,7 +22,11 @@ export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
     }),
   );
   const chans = data.CHANS.map(
-    (c): Chan => ({ ...(empty ? { ...c, list: [] } : c), may: data.MAY_CHAN[c.id] ?? { add: false, file: false } }),
+    (c): Chan => ({
+      ...(empty ? { ...c, list: [] } : c),
+      ...(c.ev ? { ev: { ...c.ev, ...(off ? {} : { enabled: true as const }), ...(crew.length ? { crew } : {}) } } : {}),
+      may: data.MAY_CHAN[c.id] ?? { add: false, file: false },
+    }),
   );
   const dests = chans
     .filter((c) => c.may.add)

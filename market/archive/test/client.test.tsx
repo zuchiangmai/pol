@@ -299,20 +299,45 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
+const PLACES = ["events.strip", "events.banner", "events.recap"] as const;
 const TestArchiveEvent = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
-  createElement("div", { className: "ev" }, renderSlot("events.materials", { sub: data.EVENTS[0]?.ref }));
+  createElement(
+    "div",
+    { className: "ev" },
+    PLACES.map((name) =>
+      createElement(
+        "div",
+        { key: name },
+        renderSlot(name, { sub: data.EVENTS[0]?.ref, phase: "after", surface: "public", role: "crew", from: "/events/e1" }),
+      ),
+    ),
+  );
 
-test("the archive's block goes into the place an event's page leaves, and goes with the app", async () => {
+test("archive's parts go into the strip, banner and recap 活动 leaves, not the old materials place, and go with the app", async () => {
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
-  slots.register(
-    { name: "main", key: "events", children: { "events.materials": { kind: "list", scope: "root" } }, inject: () => ({}) },
-    TestArchiveEvent,
-  );
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.materials").map((e) => e.options.id)).toEqual(["archive"]));
+  const children = Object.fromEntries(PLACES.map((name) => [name, { kind: "list", scope: "root" }]));
+  slots.register({ name: "main", key: "events", children, inject: () => ({}) }, TestArchiveEvent);
+  for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name).map((e) => e.options.id)).toEqual(["archive"]));
+  expect(slots.entriesOfSlot("events.materials")).toEqual([]);
   await app.dispose();
-  await vi.waitFor(() => expect(slots.entriesOfSlot("events.materials")).toEqual([]));
+  for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name)).toEqual([]));
+});
+
+test("the face's way back reads from from the address and drops one that leads off the city's pages", async () => {
+  const { model } = modelOf();
+  const { face } = await up(model);
+  for (const [search, to] of [
+    ["?from=%2Fevents%2Fe1", "/events/e1"],
+    ["?from=%2F%2Fevil.com", "/archive"],
+    ["?from=https%3A%2F%2Fevil.com", "/archive"],
+    ["?from=javascript%3Aalert(1)", "/archive"],
+    ["", "/archive"],
+  ] as const) {
+    history.replaceState(null, "", `/archive${search}`);
+    expect(face.backTo("/archive")).toBe(to);
+  }
 });
 
 test("an item of the add sheet reaches the model as the app takes it; a link's card is asked once and fills in what was added", async () => {

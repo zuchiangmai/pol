@@ -1,3 +1,4 @@
+import type { InternalRoute } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import type { Archive, ArchiveModel, ArchivePref, ArcSharer, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
@@ -84,6 +85,8 @@ export interface ArchiveFace {
   drops(heard: DropHeard): () => void;
   /** The address this page was opened from, when it was opened from another of the shell's pages. */
   came(): string | undefined;
+  /** Where the address says to go back to (its `?from=`, readSafeFrom): one of the city's own pages, else `fallback`. */
+  backTo(fallback: InternalRoute): InternalRoute;
   /** One step back in history, to the page this one was opened from. */
   back(): void;
   /**
