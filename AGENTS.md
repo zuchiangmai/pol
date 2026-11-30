@@ -62,7 +62,7 @@ npm run build -w @cordisjs/loader       # 改了 vendor/cordis-loader 后重编
 ### 提交 PR / 合并前全量门禁
 
 ```sh
-npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:ui、check:deps、check:explicit、check:commits、check:market、npm test
+npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:ui、check:deps、check:explicit、check:comments、check:garden、check:features、check:commits、check:market、npm test
 ```
 
 ## 规矩与工程约定
