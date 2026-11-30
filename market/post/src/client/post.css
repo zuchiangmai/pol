@@ -763,6 +763,7 @@ a.ps-plat-dot:hover {
   .ps-workbench.pane-materials .ps-editor-col,
   .ps-workbench.pane-x .ps-editor-col,
   .ps-workbench.pane-ins .ps-editor-col,
+  .ps-workbench.pane-fb .ps-editor-col,
   .ps-workbench.pane-bsky .ps-editor-col,
   .ps-workbench.pane-farcaster .ps-editor-col {
     display: none;
@@ -771,6 +772,7 @@ a.ps-plat-dot:hover {
   .ps-workbench.pane-materials .ps-companion,
   .ps-workbench.pane-x .ps-companion,
   .ps-workbench.pane-ins .ps-companion,
+  .ps-workbench.pane-fb .ps-companion,
   .ps-workbench.pane-bsky .ps-companion,
   .ps-workbench.pane-farcaster .ps-companion {
     width: 100%;
@@ -782,6 +784,7 @@ a.ps-plat-dot:hover {
   .ps-workbench.pane-materials .ps-comp-head,
   .ps-workbench.pane-x .ps-comp-head,
   .ps-workbench.pane-ins .ps-comp-head,
+  .ps-workbench.pane-fb .ps-comp-head,
   .ps-workbench.pane-bsky .ps-comp-head,
   .ps-workbench.pane-farcaster .ps-comp-head {
     display: none;
@@ -794,6 +797,7 @@ a.ps-plat-dot:hover {
   }
 
   .ps-workbench.pane-x .ps-x-preview,
+  .ps-workbench.pane-fb .ps-x-preview,
   .ps-workbench.pane-bsky .ps-x-preview,
   .ps-workbench.pane-farcaster .ps-x-preview {
     width: 100%;
@@ -1211,8 +1215,8 @@ textarea.ps-t-editor {
 
 .ps-media-thumb {
   position: relative;
-  width: 96px;
-  height: 96px;
+  width: 108px;
+  height: 108px;
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--ps-line);
@@ -1229,13 +1233,55 @@ textarea.ps-t-editor {
   position: absolute;
   top: 4px;
   inset-inline-end: 4px;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
   background: rgba(16, 24, 40, 0.72);
   color: #ffffff;
   font-size: 11px;
   cursor: pointer;
+}
+
+.ps-media-crop,
+.ps-preview-crop-btn {
+  position: absolute;
+  bottom: 4px;
+  inset-inline-end: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(16, 24, 40, 0.78);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.ps-media-crop:hover,
+.ps-preview-crop-btn:hover {
+  background: var(--ps-blue);
+}
+
+.ps-preview-crop-btn {
+  bottom: 6px;
+  inset-inline-end: 6px;
+}
+
+.ps-media-variants {
+  position: absolute;
+  bottom: 4px;
+  inset-inline-start: 4px;
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(21, 112, 239, 0.88);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .ps-t-tools {
@@ -1521,6 +1567,7 @@ textarea.ps-t-editor {
 }
 
 .ps-ig-photo {
+  position: relative;
   flex: 1;
   margin: 10px 0;
   border-radius: 10px;
@@ -1672,6 +1719,8 @@ textarea.ps-caption-editor {
 }
 
 .ps-x-grid-cell {
+  position: relative;
+  overflow: hidden;
   aspect-ratio: 16 / 10;
   background: var(--ps-soft);
 }

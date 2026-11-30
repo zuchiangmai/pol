@@ -178,6 +178,7 @@ async function draw(
         togglePinDraft={async () => {}}
         setSlotTimes={async () => {}}
         attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
+        saveCroppedMedia={async () => ({ cid: "bafy-crop", mime: "image/jpeg", origin: "local" })}
         makeWaveCard={async (w) => ({
           cid: "bafy-wave-card",
           mime: "image/jpeg",

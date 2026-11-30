@@ -7,7 +7,9 @@ import {
   type InsFrame,
   type InsTheme,
   type MaterialPrefs,
+  type MediaAttachment,
   type MediaOrigin,
+  type MediaVariant,
   type PostDraft,
   type PostTarget,
   type ReplyEntry,
@@ -18,12 +20,20 @@ import {
 } from "./model.ts";
 import { splitIntoXThread } from "./x-text.ts";
 
+const MediaVariantLocal = s.object({
+  cid: s.string(200),
+  mime: s.string(80),
+});
+
 const MediaLocal = s.object({
   cid: s.string(200),
   mime: s.string(80),
   alt: s.optional(s.string(1000)),
   origin: s.optional(s.oneOf("archive", "pod", "local")),
   fromRef: s.optional(s.string(600)),
+  originalCid: s.optional(s.string(200)),
+  originalMime: s.optional(s.string(80)),
+  variants: s.optional(s.record(MediaVariantLocal)),
 });
 
 const SegmentLocal = s.object({
@@ -184,6 +194,38 @@ function isMediaOrigin(x: string | undefined): x is MediaOrigin {
   return x === "archive" || x === "pod" || x === "local";
 }
 
+function cleanVariants(
+  raw: Readonly<Partial<Record<string, { readonly cid: string; readonly mime: string }>>> | undefined,
+): Partial<Record<PostTarget, MediaVariant>> | undefined {
+  if (!raw) return undefined;
+  const out: Partial<Record<PostTarget, MediaVariant>> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (!isTarget(k) || !v) continue;
+    const cid = v.cid.trim().slice(0, 200);
+    const mime = v.mime.trim().slice(0, 80);
+    if (!cid || !mime) continue;
+    out[k] = { cid, mime };
+    count += 1;
+  }
+  return count > 0 ? out : undefined;
+}
+
+function cleanMediaItem(m: MediaAttachment): MediaAttachment {
+  const variants = cleanVariants(m.variants);
+  const originalCid = m.originalCid?.trim().slice(0, 200);
+  const originalMime = m.originalMime?.trim().slice(0, 80);
+  return {
+    cid: m.cid,
+    mime: m.mime,
+    ...(m.alt !== undefined ? { alt: m.alt.slice(0, 1000) } : {}),
+    ...(isMediaOrigin(m.origin) ? { origin: m.origin } : {}),
+    ...(m.fromRef?.trim() ? { fromRef: m.fromRef.trim().slice(0, 600) } : {}),
+    ...(originalCid ? { originalCid, ...(originalMime ? { originalMime } : {}) } : {}),
+    ...(variants ? { variants } : {}),
+  };
+}
+
 const MAX_TARGETS = 20;
 
 function cleanTargets(list: readonly DraftTarget[]): DraftTarget[] {
@@ -243,13 +285,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
   const segments: ThreadSegment[] = raw.segments.map((seg) => ({
     id: seg.id,
     text: seg.text,
-    media: seg.media.map((m) => ({
-      cid: m.cid,
-      mime: m.mime,
-      ...(m.alt !== undefined ? { alt: m.alt } : {}),
-      ...(isMediaOrigin(m.origin) ? { origin: m.origin } : {}),
-      ...(m.fromRef !== undefined ? { fromRef: m.fromRef } : {}),
-    })),
+    media: seg.media.map(cleanMediaItem),
   }));
   const targets = storedTargets(raw);
   const outcomes = cleanOutcomes(raw.outcomes, targets);
@@ -282,13 +318,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
       ? draft.segments.slice(0, 25).map((seg, i) => ({
           id: seg.id || newKey(now + i, `seg${i}`),
           text: seg.text.slice(0, 5000),
-          media: seg.media.slice(0, 10).map((m) => ({
-            cid: m.cid,
-            mime: m.mime,
-            ...(m.alt !== undefined ? { alt: m.alt.slice(0, 1000) } : {}),
-            ...(isMediaOrigin(m.origin) ? { origin: m.origin } : {}),
-            ...(m.fromRef?.trim() ? { fromRef: m.fromRef.trim().slice(0, 600) } : {}),
-          })),
+          media: seg.media.slice(0, 10).map(cleanMediaItem),
         }))
       : [{ id: newKey(now, "seg0"), text: "", media: [] }];
   const targets = cleanTargets(draft.targets);

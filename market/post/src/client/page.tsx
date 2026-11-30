@@ -31,6 +31,8 @@ import {
   type MaterialItem,
   type MaterialPrefs,
   type MediaAttachment,
+  type MediaOrigin,
+  mediaForPlatform,
   type PlatformStatus,
   type PostDraft,
   type PostSnapshot,
@@ -40,6 +42,7 @@ import {
   type SocialAccount,
   type SocialPlatform,
   sameTarget,
+  sourceMediaOf,
   TARGETS,
   type TapeQuote,
   type TargetOutcome,
@@ -56,6 +59,7 @@ import {
   splitIntoXThread,
 } from "../x-text.ts";
 import "./post.css";
+import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
 import { buildUpcomingSlots, outcomeText, PostRail, type PostTranslate, type RailTab, TARGET_BADGE, type WorkMode } from "./rail.tsx";
 import type { SignInReturn } from "./sign-in.ts";
 import { MaterialTray, type TraySource } from "./tray.tsx";
@@ -79,6 +83,12 @@ export interface PostFace {
   readonly togglePinDraft: (draftId: string) => Promise<void>;
   readonly setSlotTimes: (times: readonly string[]) => Promise<void>;
   readonly attachFile: (file: File) => Promise<MediaAttachment>;
+  readonly saveCroppedMedia: (
+    bytes: Uint8Array,
+    mime: string,
+    alt?: string,
+    opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string },
+  ) => Promise<MediaAttachment>;
   readonly makeWaveCard: (opts: {
     readonly quote: string;
     readonly speaker: string;
@@ -120,6 +130,19 @@ export interface PostFace {
 
 type CompanionTab = "materials" | SocialPlatform;
 type CompactPane = "edit" | CompanionTab;
+type CropTarget =
+  | {
+      readonly kind: "segment";
+      readonly segIdx: number;
+      readonly mediaIdx: number;
+      readonly media: MediaAttachment;
+      readonly platform?: SocialPlatform;
+    }
+  | {
+      readonly kind: "material";
+      readonly item: MaterialItem;
+      readonly segIdx: number;
+    };
 
 interface PostUiState {
   collapsed: boolean;
@@ -296,6 +319,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     togglePinDraft,
     setSlotTimes,
     attachFile,
+    saveCroppedMedia,
     makeWaveCard,
     publishNow,
     scheduleAt,
@@ -352,6 +376,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [tagTarget, setTagTarget] = useState<PostDraft | undefined>(undefined);
   const [tagText, setTagText] = useState("");
   const [connectTarget, setConnectTarget] = useState<SocialPlatform | undefined>(undefined);
+  const [cropTarget, setCropTarget] = useState<CropTarget | undefined>(undefined);
 
   const [replyDraft, setReplyDraft] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -815,6 +840,174 @@ export function PostPage(props: PostPageProps): ReactNode {
     e.target.value = "";
     if (files.length === 0) return;
     await uploadToSegment(uploadSegIdx, files);
+  };
+
+  const activeCropMedia =
+    cropTarget?.kind === "segment" ? (activeDraft?.segments[cropTarget.segIdx]?.media[cropTarget.mediaIdx] ?? cropTarget.media) : undefined;
+
+  const cropRequest: CropRequest | undefined =
+    cropTarget?.kind === "segment" && activeCropMedia
+      ? (() => {
+          const srcMedia = sourceMediaOf(activeCropMedia);
+          return {
+            id: `seg:${cropTarget.segIdx}:${cropTarget.mediaIdx}:${activeCropMedia.cid}:${cropTarget.platform ?? "all"}`,
+            sourceCid: srcMedia.cid,
+            sourceMime: srcMedia.mime,
+            currentCid: activeCropMedia.cid,
+            currentMime: activeCropMedia.mime,
+            ...(activeCropMedia.alt ? { alt: activeCropMedia.alt } : {}),
+            ...(activeCropMedia.origin ? { origin: activeCropMedia.origin } : {}),
+            ...(activeCropMedia.fromRef ? { fromRef: activeCropMedia.fromRef } : {}),
+            ...(cropTarget.platform ? { initialPlatform: cropTarget.platform } : {}),
+            fallbackPlatform: companionTab === "materials" ? "x" : companionTab,
+            hasGlobalCrop: Boolean(activeCropMedia.originalCid),
+            hasPlatformCrop: (pl) => Boolean(activeCropMedia.variants?.[pl]),
+          };
+        })()
+      : cropTarget?.kind === "material" && cropTarget.item.cid
+        ? {
+            id: `mat:${cropTarget.item.id}:${cropTarget.segIdx}`,
+            sourceCid: cropTarget.item.cid,
+            sourceMime: cropTarget.item.mime ?? "image/jpeg",
+            currentCid: cropTarget.item.cid,
+            currentMime: cropTarget.item.mime ?? "image/jpeg",
+            alt: cropTarget.item.title,
+            origin: cropTarget.item.source === "private" ? "pod" : "archive",
+            fromRef: cropTarget.item.ref,
+            fallbackPlatform: companionTab === "materials" ? "x" : companionTab,
+            hasGlobalCrop: false,
+            hasPlatformCrop: () => false,
+          }
+        : undefined;
+
+  const handleApplyCrop = async (result: CropResult): Promise<void> => {
+    if (!cropTarget || !cropRequest) return;
+    const uploaded = await saveCroppedMedia(result.bytes, result.mime, cropRequest.alt, {
+      ...(cropRequest.origin ? { origin: cropRequest.origin } : {}),
+      ...(cropRequest.fromRef ? { fromRef: cropRequest.fromRef } : {}),
+    });
+
+    if (cropTarget.kind === "segment") {
+      saveLatestDraft((cur) => ({
+        segments: cur.segments.map((s, sIdx) => {
+          if (sIdx !== cropTarget.segIdx) return s;
+          return {
+            ...s,
+            media: s.media.map((m, mIdx) => {
+              if (mIdx !== cropTarget.mediaIdx) return m;
+              if (result.scope === "all") {
+                const orig = sourceMediaOf(m);
+                const { variants: _droppedVariants, ...rest } = m;
+                return {
+                  ...rest,
+                  cid: uploaded.cid,
+                  mime: uploaded.mime,
+                  originalCid: orig.cid,
+                  originalMime: orig.mime,
+                };
+              }
+              return {
+                ...m,
+                variants: {
+                  ...m.variants,
+                  [result.platform]: { cid: uploaded.cid, mime: uploaded.mime },
+                },
+              };
+            }),
+          };
+        }),
+      }));
+    } else if (cropTarget.kind === "material") {
+      const item = cropTarget.item;
+      const baseCid = item.cid;
+      if (!baseCid) return;
+      const origin: MediaOrigin = item.source === "private" ? "pod" : "archive";
+      const baseMime = item.mime ?? "image/jpeg";
+      const nextAttachment: MediaAttachment =
+        result.scope === "all"
+          ? {
+              cid: uploaded.cid,
+              mime: uploaded.mime,
+              alt: item.title,
+              origin,
+              fromRef: item.ref,
+              originalCid: baseCid,
+              originalMime: baseMime,
+            }
+          : {
+              cid: baseCid,
+              mime: baseMime,
+              alt: item.title,
+              origin,
+              fromRef: item.ref,
+              variants: {
+                [result.platform]: { cid: uploaded.cid, mime: uploaded.mime },
+              },
+            };
+      saveLatestDraft((cur) => {
+        const safeIdx = Math.min(cropTarget.segIdx, cur.segments.length - 1);
+        return {
+          ...mergeProvenance(cur, [item.ref], item.eventRef),
+          segments: cur.segments.map((s, sIdx) => {
+            if (sIdx !== safeIdx) return s;
+            const existingIdx = s.media.findIndex((m) => m.cid === baseCid || m.originalCid === baseCid);
+            if (existingIdx >= 0) {
+              return {
+                ...s,
+                media: s.media.map((m, mIdx) => {
+                  if (mIdx !== existingIdx) return m;
+                  if (result.scope === "all") {
+                    const { variants: _droppedVariants, ...rest } = m;
+                    return {
+                      ...rest,
+                      cid: uploaded.cid,
+                      mime: uploaded.mime,
+                      originalCid: baseCid,
+                      originalMime: baseMime,
+                    };
+                  }
+                  return {
+                    ...m,
+                    variants: {
+                      ...m.variants,
+                      [result.platform]: { cid: uploaded.cid, mime: uploaded.mime },
+                    },
+                  };
+                }),
+              };
+            }
+            return { ...s, media: [...s.media, nextAttachment].slice(0, 4) };
+          }),
+        };
+      });
+    }
+
+    toast(result.scope === "all" ? t("已裁切并应用到全部平台") : t("已裁切并替换 {name} 预览", { name: targetLabel(result.platform) }));
+  };
+
+  const handleRestoreCrop = async (scope: CropApplyScope, platform: SocialPlatform): Promise<void> => {
+    if (cropTarget?.kind !== "segment") return;
+    saveLatestDraft((cur) => ({
+      segments: cur.segments.map((s, sIdx) => {
+        if (sIdx !== cropTarget.segIdx) return s;
+        return {
+          ...s,
+          media: s.media.map((m, mIdx) => {
+            if (mIdx !== cropTarget.mediaIdx) return m;
+            if (scope === "all") {
+              const orig = sourceMediaOf(m);
+              const { originalCid: _c, originalMime: _m, ...rest } = m;
+              return { ...rest, cid: orig.cid, mime: orig.mime };
+            }
+            if (!m.variants || !(platform in m.variants)) return m;
+            const { [platform]: _removed, ...remainingVariants } = m.variants;
+            const { variants: _v, ...rest } = m;
+            return Object.keys(remainingVariants).length > 0 ? { ...rest, variants: remainingVariants } : rest;
+          }),
+        };
+      }),
+    }));
+    toast(scope === "all" ? t("已还原原图") : t("已还原 {name} 原图", { name: targetLabel(platform) }));
   };
 
   const handleDestinationClick = (account: SocialAccount): void => {
@@ -1458,21 +1651,24 @@ export function PostPage(props: PostPageProps): ReactNode {
 
                           {seg.media.length > 0 ? (
                             <div className="ps-media-strip">
-                              {seg.media.map((m) => (
+                              {seg.media.map((m, mediaIdx) => (
                                 <MediaThumb
                                   key={m.cid}
                                   media={m}
                                   useFile={useFile}
                                   onResolvedUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
                                   removeLabel={t("移除配图")}
+                                  cropLabel={t("裁切")}
+                                  variantLabel={t("已分平台")}
                                   {...(m.origin === "archive"
                                     ? { originLabel: t("档案馆") }
                                     : m.origin === "pod"
                                       ? { originLabel: t("不公开") }
                                       : {})}
+                                  onCrop={() => setCropTarget({ kind: "segment", segIdx: idx, mediaIdx, media: m })}
                                   onRemove={() =>
                                     updateSegment(idx, {
-                                      media: seg.media.filter((x) => x.cid !== m.cid),
+                                      media: seg.media.filter((_, xIdx) => xIdx !== mediaIdx),
                                     })
                                   }
                                 />
@@ -1617,6 +1813,13 @@ export function PostPage(props: PostPageProps): ReactNode {
                     onBatchMerge={handleBatchMerge}
                     onBatchSplit={handleBatchSplit}
                     onUpdatePrefs={updateMaterialPrefs}
+                    onCropItem={(item) =>
+                      setCropTarget({
+                        kind: "material",
+                        item,
+                        segIdx: Math.min(focusedIdx, activeDraft.segments.length - 1),
+                      })
+                    }
                     onPickLocalFile={() => {
                       setUploadSegIdx(Math.min(focusedIdx, activeDraft.segments.length - 1));
                       fileInputRef.current?.click();
@@ -1632,6 +1835,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     authorLabel={authorLabel}
                     avatarGlyph={avatarGlyph}
                     useFile={useFile}
+                    onCropMedia={(segIdx, mediaIdx, media) => setCropTarget({ kind: "segment", segIdx, mediaIdx, media, platform: "x" })}
                     t={t}
                   />
                 ) : companionTab === "fb" ? (
@@ -1641,6 +1845,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     handle={fbPreviewHandle}
                     avatarGlyph={avatarGlyph}
                     useFile={useFile}
+                    onCropMedia={(segIdx, mediaIdx, media) => setCropTarget({ kind: "segment", segIdx, mediaIdx, media, platform: "fb" })}
                     t={t}
                   />
                 ) : companionTab === "bsky" ? (
@@ -1650,6 +1855,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     authorLabel={authorLabel}
                     avatarGlyph={avatarGlyph}
                     useFile={useFile}
+                    onCropMedia={(segIdx, mediaIdx, media) => setCropTarget({ kind: "segment", segIdx, mediaIdx, media, platform: "bsky" })}
                     t={t}
                   />
                 ) : companionTab === "farcaster" ? (
@@ -1660,6 +1866,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                     avatarGlyph={avatarGlyph}
                     useFile={useFile}
                     onUpdateChannel={(channel) => updateDraft({ channel })}
+                    onCropMedia={(segIdx, mediaIdx, media) =>
+                      setCropTarget({ kind: "segment", segIdx, mediaIdx, media, platform: "farcaster" })
+                    }
                     t={t}
                   />
                 ) : (
@@ -1672,6 +1881,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     useFile={useFile}
                     onRememberMediaUrl={(cid, url) => mediaUrlsRef.current.set(cid, url)}
                     onUpdateDraft={updateDraft}
+                    onCropMedia={(segIdx, mediaIdx, media) => setCropTarget({ kind: "segment", segIdx, mediaIdx, media, platform: "ins" })}
                     onAddTextSlide={() => addSegmentAfter(activeDraft.segments.length - 1)}
                     onOpenMaterials={() => openMaterials("archive", focusedIdx)}
                     onPickPhoto={() => {
@@ -1970,6 +2180,15 @@ export function PostPage(props: PostPageProps): ReactNode {
         t={t}
         tSocial={tSocial}
       />
+
+      <CropSheet
+        request={cropRequest}
+        useFile={useFile}
+        onClose={() => setCropTarget(undefined)}
+        onApply={handleApplyCrop}
+        onRestore={handleRestoreCrop}
+        t={t}
+      />
     </div>
   );
 }
@@ -1983,6 +2202,7 @@ function InstagramStudioPane({
   useFile,
   onRememberMediaUrl,
   onUpdateDraft,
+  onCropMedia,
   onAddTextSlide,
   onOpenMaterials,
   onPickPhoto,
@@ -1996,6 +2216,7 @@ function InstagramStudioPane({
   readonly useFile: PostPageProps["useFile"];
   readonly onRememberMediaUrl: (cid: string, url: string) => void;
   readonly onUpdateDraft: (patch: Partial<PostDraft>) => void;
+  readonly onCropMedia: (segIdx: number, mediaIdx: number, media: MediaAttachment) => void;
   readonly onAddTextSlide: () => void;
   readonly onOpenMaterials: () => void;
   readonly onPickPhoto: () => void;
@@ -2006,15 +2227,17 @@ function InstagramStudioPane({
     draft.segments.map((s) => s.text),
   );
   const previewSlides: Array<
-    | { readonly key: string; readonly kind: "photo"; readonly media: MediaAttachment }
+    | { readonly key: string; readonly kind: "photo"; readonly segIdx: number; readonly mediaIdx: number; readonly media: MediaAttachment }
     | { readonly key: string; readonly kind: "text"; readonly text: string; readonly isCover: boolean }
   > = [];
-  for (const seg of draft.segments) {
-    if (previewSlides.length >= 10) break;
+  for (let segIdx = 0; segIdx < draft.segments.length; segIdx++) {
+    const seg = draft.segments[segIdx];
+    if (!seg || previewSlides.length >= 10) break;
     if (seg.media.length > 0) {
-      for (const m of seg.media) {
-        if (previewSlides.length >= 10) break;
-        previewSlides.push({ key: `${seg.id}:${m.cid}`, kind: "photo", media: m });
+      for (let mediaIdx = 0; mediaIdx < seg.media.length; mediaIdx++) {
+        const m = seg.media[mediaIdx];
+        if (!m || previewSlides.length >= 10) break;
+        previewSlides.push({ key: `${seg.id}:${m.cid}`, kind: "photo", segIdx, mediaIdx, media: m });
       }
     } else {
       previewSlides.push({
@@ -2082,7 +2305,14 @@ function InstagramStudioPane({
             </div>
 
             {slide.kind === "photo" ? (
-              <SlidePhotoPreview media={slide.media} frame={draft.insFrame} useFile={useFile} onResolvedUrl={onRememberMediaUrl} />
+              <SlidePhotoPreview
+                media={slide.media}
+                frame={draft.insFrame}
+                useFile={useFile}
+                onResolvedUrl={onRememberMediaUrl}
+                cropLabel={t("裁切")}
+                onCrop={() => onCropMedia(slide.segIdx, slide.mediaIdx, slide.media)}
+              />
             ) : (
               <div className="ps-ig-body">
                 {slide.isCover ? <span className="ps-ig-rule" aria-hidden="true" /> : null}
@@ -2155,18 +2385,30 @@ function SlidePhotoPreview({
   frame,
   useFile,
   onResolvedUrl,
+  cropLabel,
+  onCrop,
 }: {
   readonly media: MediaAttachment;
   readonly frame: PostDraft["insFrame"];
   readonly useFile: PostPageProps["useFile"];
   readonly onResolvedUrl: (cid: string, url: string) => void;
+  readonly cropLabel: string;
+  readonly onCrop: () => void;
 }) {
-  const src = useFile(media.cid, media.mime);
+  const resolved = mediaForPlatform(media, "ins");
+  const src = useFile(resolved.cid, resolved.mime);
   useLayoutEffect(() => {
-    if (src) onResolvedUrl(media.cid, src);
-  }, [media.cid, src, onResolvedUrl]);
+    if (src) onResolvedUrl(resolved.cid, src);
+  }, [resolved.cid, src, onResolvedUrl]);
 
-  return <div className={`ps-ig-photo ${frame}`}>{src ? <img src={src} alt={media.alt ?? ""} /> : null}</div>;
+  return (
+    <div className={`ps-ig-photo ${frame}`}>
+      {src ? <img src={src} alt={media.alt ?? ""} /> : null}
+      <button type="button" className="ps-preview-crop-btn" onClick={onCrop}>
+        {cropLabel}
+      </button>
+    </div>
+  );
 }
 
 function XTimelinePreview({
@@ -2176,6 +2418,7 @@ function XTimelinePreview({
   authorLabel,
   avatarGlyph,
   useFile,
+  onCropMedia,
   t,
 }: {
   readonly draft: PostDraft;
@@ -2184,6 +2427,7 @@ function XTimelinePreview({
   readonly authorLabel: string;
   readonly avatarGlyph: string;
   readonly useFile: PostPageProps["useFile"];
+  readonly onCropMedia: (segIdx: number, mediaIdx: number, media: MediaAttachment) => void;
   readonly t: PostTranslate;
 }): ReactNode {
   return (
@@ -2209,8 +2453,15 @@ function XTimelinePreview({
               <p className="ps-x-card-body">{display || t("在此输入正文…")}</p>
               {seg.media.length > 0 ? (
                 <div className={`ps-x-grid count-${Math.min(4, seg.media.length)}`}>
-                  {seg.media.slice(0, 4).map((m) => (
-                    <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+                  {seg.media.slice(0, 4).map((m, mediaIdx) => (
+                    <XGridPhoto
+                      key={m.cid}
+                      media={m}
+                      platform="x"
+                      useFile={useFile}
+                      cropLabel={t("裁切")}
+                      onCrop={() => onCropMedia(idx, mediaIdx, m)}
+                    />
                   ))}
                 </div>
               ) : null}
@@ -2228,9 +2479,29 @@ function XTimelinePreview({
   );
 }
 
-function XGridPhoto({ media, useFile }: { readonly media: MediaAttachment; readonly useFile: PostPageProps["useFile"] }) {
-  const src = useFile(media.cid, media.mime);
-  return <div className="ps-x-grid-cell">{src ? <img src={src} alt={media.alt ?? ""} /> : null}</div>;
+function XGridPhoto({
+  media,
+  platform,
+  useFile,
+  cropLabel,
+  onCrop,
+}: {
+  readonly media: MediaAttachment;
+  readonly platform: SocialPlatform;
+  readonly useFile: PostPageProps["useFile"];
+  readonly cropLabel: string;
+  readonly onCrop: () => void;
+}) {
+  const resolved = mediaForPlatform(media, platform);
+  const src = useFile(resolved.cid, resolved.mime);
+  return (
+    <div className="ps-x-grid-cell">
+      {src ? <img src={src} alt={media.alt ?? ""} /> : null}
+      <button type="button" className="ps-preview-crop-btn" onClick={onCrop}>
+        {cropLabel}
+      </button>
+    </div>
+  );
 }
 
 function FacebookPagePreview({
@@ -2239,6 +2510,7 @@ function FacebookPagePreview({
   handle,
   avatarGlyph,
   useFile,
+  onCropMedia,
   t,
 }: {
   readonly draft: PostDraft;
@@ -2246,10 +2518,13 @@ function FacebookPagePreview({
   readonly handle: string;
   readonly avatarGlyph: string;
   readonly useFile: PostPageProps["useFile"];
+  readonly onCropMedia: (segIdx: number, mediaIdx: number, media: MediaAttachment) => void;
   readonly t: PostTranslate;
 }): ReactNode {
   const info = measureFacebookPost(draft.segments.map((s) => s.text));
-  const media = draft.segments.flatMap((s) => s.media).slice(0, 10);
+  const mediaEntries = draft.segments
+    .flatMap((seg, segIdx) => seg.media.map((media, mediaIdx) => ({ segIdx, mediaIdx, media })))
+    .slice(0, 10);
   return (
     <div className="ps-x-preview ps-fb-preview">
       <div className="ps-proto-head">
@@ -2272,20 +2547,29 @@ function FacebookPagePreview({
             </span>
           </div>
           <p className="ps-x-card-body">{info.effective || t("在此输入正文…")}</p>
-          {info.firstUrl && media.length === 0 ? (
+          {info.firstUrl && mediaEntries.length === 0 ? (
             <div className="ps-bsky-linkcard fb">
               <b>{info.firstHost ?? "link"}</b>
               <span>{info.firstUrl}</span>
             </div>
           ) : null}
-          {media.length > 0 ? (
-            <div className={`ps-x-grid count-${Math.min(4, media.length)}`}>
-              {media.slice(0, 4).map((m) => (
-                <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+          {mediaEntries.length > 0 ? (
+            <div className={`ps-x-grid count-${Math.min(4, mediaEntries.length)}`}>
+              {mediaEntries.slice(0, 4).map((entry) => (
+                <XGridPhoto
+                  key={`${entry.segIdx}:${entry.media.cid}`}
+                  media={entry.media}
+                  platform="fb"
+                  useFile={useFile}
+                  cropLabel={t("裁切")}
+                  onCrop={() => onCropMedia(entry.segIdx, entry.mediaIdx, entry.media)}
+                />
               ))}
             </div>
           ) : null}
-          {media.length > 4 ? <p className="ps-proto-note">{t("还有 {n} 张配图将一同发布", { n: media.length - 4 })}</p> : null}
+          {mediaEntries.length > 4 ? (
+            <p className="ps-proto-note">{t("还有 {n} 张配图将一同发布", { n: mediaEntries.length - 4 })}</p>
+          ) : null}
           <div className="ps-x-card-actions" aria-hidden="true">
             <span>👍</span>
             <span>💬</span>
@@ -2303,6 +2587,7 @@ function BlueskyTimelinePreview({
   authorLabel,
   avatarGlyph,
   useFile,
+  onCropMedia,
   t,
 }: {
   readonly draft: PostDraft;
@@ -2310,6 +2595,7 @@ function BlueskyTimelinePreview({
   readonly authorLabel: string;
   readonly avatarGlyph: string;
   readonly useFile: PostPageProps["useFile"];
+  readonly onCropMedia: (segIdx: number, mediaIdx: number, media: MediaAttachment) => void;
   readonly t: PostTranslate;
 }): ReactNode {
   return (
@@ -2344,8 +2630,15 @@ function BlueskyTimelinePreview({
               ) : null}
               {seg.media.length > 0 ? (
                 <div className={`ps-x-grid count-${Math.min(4, seg.media.length)}`}>
-                  {seg.media.slice(0, 4).map((m) => (
-                    <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+                  {seg.media.slice(0, 4).map((m, mediaIdx) => (
+                    <XGridPhoto
+                      key={m.cid}
+                      media={m}
+                      platform="bsky"
+                      useFile={useFile}
+                      cropLabel={t("裁切")}
+                      onCrop={() => onCropMedia(idx, mediaIdx, m)}
+                    />
                   ))}
                 </div>
               ) : null}
@@ -2370,6 +2663,7 @@ function FarcasterCastPreview({
   avatarGlyph,
   useFile,
   onUpdateChannel,
+  onCropMedia,
   t,
 }: {
   readonly draft: PostDraft;
@@ -2378,6 +2672,7 @@ function FarcasterCastPreview({
   readonly avatarGlyph: string;
   readonly useFile: PostPageProps["useFile"];
   readonly onUpdateChannel: (channel: string) => void;
+  readonly onCropMedia: (segIdx: number, mediaIdx: number, media: MediaAttachment) => void;
   readonly t: PostTranslate;
 }): ReactNode {
   return (
@@ -2433,8 +2728,15 @@ function FarcasterCastPreview({
               <p className="ps-x-card-body">{seg.text || t("在此输入正文…")}</p>
               {seg.media.length > 0 ? (
                 <div className={`ps-x-grid count-${Math.min(2, seg.media.length)}`}>
-                  {seg.media.slice(0, 2).map((m) => (
-                    <XGridPhoto key={m.cid} media={m} useFile={useFile} />
+                  {seg.media.slice(0, 2).map((m, mediaIdx) => (
+                    <XGridPhoto
+                      key={m.cid}
+                      media={m}
+                      platform="farcaster"
+                      useFile={useFile}
+                      cropLabel={t("裁切")}
+                      onCrop={() => onCropMedia(idx, mediaIdx, m)}
+                    />
                   ))}
                 </div>
               ) : null}
@@ -2924,17 +3226,24 @@ function MediaThumb({
   useFile,
   onResolvedUrl,
   removeLabel,
+  cropLabel,
+  variantLabel,
   originLabel,
+  onCrop,
   onRemove,
 }: {
   readonly media: MediaAttachment;
   readonly useFile: PostPageProps["useFile"];
   readonly onResolvedUrl: (cid: string, url: string) => void;
   readonly removeLabel: string;
+  readonly cropLabel: string;
+  readonly variantLabel: string;
   readonly originLabel?: string;
+  readonly onCrop: () => void;
   readonly onRemove: () => void;
 }) {
   const src = useFile(media.cid, media.mime);
+  const hasVariants = media.variants !== undefined && Object.keys(media.variants).length > 0;
   useLayoutEffect(() => {
     if (src) onResolvedUrl(media.cid, src);
   }, [media.cid, src, onResolvedUrl]);
@@ -2943,6 +3252,10 @@ function MediaThumb({
     <div className="ps-media-thumb">
       {src ? <img src={src} alt={media.alt ?? ""} /> : null}
       {originLabel ? <span className="ps-media-origin">{originLabel}</span> : null}
+      {hasVariants ? <span className="ps-media-variants">{variantLabel}</span> : null}
+      <button type="button" className="ps-media-crop" onClick={onCrop}>
+        {cropLabel}
+      </button>
       <button type="button" className="ps-media-rm" aria-label={removeLabel} onClick={onRemove}>
         ×
       </button>

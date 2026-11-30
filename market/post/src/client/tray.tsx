@@ -30,6 +30,7 @@ interface MaterialTrayProps {
   readonly onBatchMerge: (items: readonly MaterialItem[]) => void;
   readonly onBatchSplit: (items: readonly MaterialItem[]) => void;
   readonly onUpdatePrefs: (patch: Partial<MaterialPrefs>) => Promise<void>;
+  readonly onCropItem?: (item: MaterialItem) => void;
   readonly onPickLocalFile: () => void;
   readonly go: (path: string) => void;
   readonly t: PostTranslate;
@@ -58,6 +59,7 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
     onBatchMerge,
     onBatchSplit,
     onUpdatePrefs,
+    onCropItem,
     onPickLocalFile,
     go,
     t,
@@ -192,6 +194,11 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
                 <button type="button" className="ps-mat-btn" onClick={() => onInsertItem(item, "append")}>
                   ＋ {t("新段配图")}
                 </button>
+                {onCropItem && item.cid ? (
+                  <button type="button" className="ps-mat-btn" onClick={() => onCropItem(item)}>
+                    {t("裁切")}
+                  </button>
+                ) : null}
               </>
             ) : (
               <button type="button" className="ps-mat-btn primary" onClick={() => onInsertItem(item, "attach")}>

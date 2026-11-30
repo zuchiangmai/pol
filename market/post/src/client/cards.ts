@@ -1,4 +1,4 @@
-import type { InsFrame, InsTheme, ThreadSegment } from "../model.ts";
+import { type InsFrame, type InsTheme, mediaForPlatform, type ThreadSegment } from "../model.ts";
 
 const MINIMAL_JPEG = new Uint8Array([
   0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08, 0x07, 0x07, 0x07, 0x09, 0x09, 0x08, 0x0a, 0x0c, 0x14,
@@ -368,7 +368,8 @@ export async function renderCarouselPack(opts: {
       let addedPhotos = 0;
       for (const m of seg.media) {
         if (specs.length >= 10) break;
-        const url = opts.resolveMediaUrl(m.cid, m.mime);
+        const resolved = mediaForPlatform(m, "ins");
+        const url = opts.resolveMediaUrl(resolved.cid, resolved.mime);
         if (url) {
           specs.push({ kind: "photo", url });
           addedPhotos++;

@@ -4,7 +4,8 @@ import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { InsTheme, MediaAttachment, PostDraft, PostModel, ReplyEntry } from "../model.ts";
+import type { InsTheme, MediaAttachment, MediaOrigin, PostDraft, PostModel, ReplyEntry } from "../model.ts";
+import { mediaForPlatform } from "../model.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
 import { type PostFace, type PostNames, PostPage, postUiStore } from "./page.tsx";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
@@ -77,7 +78,14 @@ export function apply(ctx: Context): void {
   ): Promise<MediaAttachment[] | undefined> => {
     if (!draft.targets.some((tg) => tg.platform === "ins")) return undefined;
     const allAttached = draft.segments.flatMap((s) => s.media);
-    if (allAttached.length > 0 && (!resolveUrl || allAttached.some((m) => !resolveUrl(m.cid, m.mime)))) {
+    if (
+      allAttached.length > 0 &&
+      (!resolveUrl ||
+        allAttached.some((m) => {
+          const resolved = mediaForPlatform(m, "ins");
+          return !resolveUrl(resolved.cid, resolved.mime);
+        }))
+    ) {
       return undefined;
     }
     const jpegList = await buildInsSlides(draft, footer, resolveUrl);
@@ -115,6 +123,12 @@ export function apply(ctx: Context): void {
         origin: "local",
       });
     },
+    saveCroppedMedia: (
+      bytes: Uint8Array,
+      mime: string,
+      alt?: string,
+      opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string },
+    ) => raw.uploadMedia(bytes, mime, alt, opts),
     makeWaveCard: async (opts: {
       readonly quote: string;
       readonly speaker: string;
