@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { BikeSample, BikeState, LiveHandlers } from "../src/client/bike-flow.ts";
 import { BikeRoom, RoomGuard } from "../src/client/bike-room.tsx";
 import { DOWN_MS, dueForRestart, keepLive, QUIET_MS, reloadWhenReachable, type Wake } from "../src/client/room-live.ts";
-import { speedIn, speedLabel, speedUnitOf } from "../src/client/speed.ts";
+import { otherSpeed, speedIn, speedLabel, speedUnitOf } from "../src/client/speed.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -133,7 +133,7 @@ test("the screen reloads only when the server answers, so it never reloads into 
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-test("speed is shown in the unit asked for, else in the one the device's region uses", () => {
+test("speed is shown in the unit chosen before, else in the one the device's region uses", () => {
   expect(speedUnitOf(["zh-CN"])).toBe("kmh");
   expect(speedUnitOf(["en-US"])).toBe("mph");
   expect(speedUnitOf(["en-GB"])).toBe("mph");
@@ -146,6 +146,8 @@ test("speed is shown in the unit asked for, else in the one the device's region 
   expect(speedIn(10, "mph")).toBeCloseTo(22.369, 2);
   expect(speedLabel("mph")).toBe("mph");
   expect(speedLabel("kmh")).toBe("km/h");
+  expect(otherSpeed("kmh")).toBe("mph");
+  expect(otherSpeed("mph")).toBe("kmh");
 });
 
 async function draw(node: React.ReactNode) {
@@ -163,7 +165,8 @@ test("the room's screen shows live readings in English, clears them once they go
     return () => {};
   };
   const screen = vi.fn(() => () => {});
-  const { box, unmount } = await draw(<BikeRoom device="kickr-01" live={live} speed="mph" screen={screen} />);
+  const onSpeed = vi.fn();
+  const { box, unmount } = await draw(<BikeRoom device="kickr-01" live={live} speed="mph" onSpeed={onSpeed} screen={screen} />);
   expect(box.textContent).toContain("Connecting to the bike…");
   expect(box.textContent).toContain("Reconnecting…");
   await act(async () => {
@@ -177,6 +180,14 @@ test("the room's screen shows live readings in English, clears them once they go
   expect(box.textContent).toContain("1 test in progress");
   expect(box.textContent).toContain("Live");
   expect(box.querySelector("[lang='en']")).not.toBeNull();
+  const press = box.querySelector<HTMLButtonElement>(".h-room-press");
+  expect(press?.getAttribute("aria-label")).toBe("Show speed in km/h");
+  await act(async () => press?.click());
+  expect(figs()[3]).toBe("Speed36.0km/h");
+  expect(onSpeed).toHaveBeenLastCalledWith("kmh");
+  await act(async () => press?.click());
+  expect(figs()[3]).toBe("Speed22.4mph");
+  expect(onSpeed).toHaveBeenLastCalledWith("mph");
   await act(async () => {
     vi.advanceTimersByTime(6_000);
   });

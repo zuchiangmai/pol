@@ -15,7 +15,7 @@ import { net } from "./lib/net.ts";
 import { LiveCtx } from "./parts.tsx";
 import { keepLive, keepScreen, restartSoon } from "./room-live.ts";
 import { DEVICE, roomDeviceOf } from "./self-flow.ts";
-import { speedUnitOf } from "./speed.ts";
+import { savedSpeed, saveSpeed, speedUnitOf } from "./speed.ts";
 
 const t = domain("health");
 
@@ -42,7 +42,8 @@ export function HealthPage(p: HealthProps): ReactNode {
             device={room}
             live={roomLive}
             screen={keepScreen}
-            speed={speedUnitOf(navigator.languages, new URLSearchParams(location.search).get("speed"))}
+            speed={speedUnitOf(navigator.languages, savedSpeed())}
+            onSpeed={saveSpeed}
           />
         </RoomGuard>
       </div>

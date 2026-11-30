@@ -1,6 +1,7 @@
+import { ArrowLeftRight } from "lucide-react";
 import { Component, type ReactNode, useEffect, useRef, useState } from "react";
 import { type BikeSample, type BikeState, type LiveHandlers, readinessOf } from "./bike-flow.ts";
-import { type SpeedUnit, speedIn, speedLabel } from "./speed.ts";
+import { otherSpeed, type SpeedUnit, speedIn, speedLabel } from "./speed.ts";
 
 const STALE_MS = 5_000;
 
@@ -41,14 +42,30 @@ function Backdrop() {
   );
 }
 
-function Figure({ label, value, unit }: { label: string; value: string; unit: string }) {
+function Figure({
+  label,
+  value,
+  unit,
+  onPress,
+  pressLabel,
+}: {
+  label: string;
+  value: string;
+  unit: string;
+  onPress?: () => void;
+  pressLabel?: string;
+}) {
   return (
     <div className="h-room-fig">
       <dt>{label}</dt>
       <dd>
         <b>{value}</b>
-        <span>{unit}</span>
+        <span>
+          {unit}
+          {onPress ? <ArrowLeftRight aria-hidden="true" className="h-room-swap" /> : null}
+        </span>
       </dd>
+      {onPress ? <button type="button" className="h-room-press" aria-label={pressLabel} onClick={onPress} /> : null}
     </div>
   );
 }
@@ -57,14 +74,22 @@ function Figure({ label, value, unit }: { label: string; value: string; unit: st
 export function BikeRoom({
   device,
   live,
-  speed,
+  speed: initialSpeed,
+  onSpeed,
   screen,
 }: {
   device: string;
   live: (device: string, on: LiveHandlers) => () => void;
   speed: SpeedUnit;
+  onSpeed: (unit: SpeedUnit) => void;
   screen: (open: () => number) => () => void;
 }) {
+  const [speed, setSpeed] = useState(initialSpeed);
+  const switchSpeed = (): void => {
+    const next = otherSpeed(speed);
+    setSpeed(next);
+    onSpeed(next);
+  };
   const [state, setState] = useState<BikeState | null>(null);
   const [sample, setSample] = useState<{ s: BikeSample; got: number } | null>(null);
   const [connected, setConnected] = useState(false);
@@ -114,6 +139,8 @@ export function BikeRoom({
             label="Speed"
             value={number(shown?.speed === null || shown?.speed === undefined ? null : speedIn(shown.speed, speed), 1)}
             unit={speedLabel(speed)}
+            onPress={switchSpeed}
+            pressLabel={`Show speed in ${speedLabel(otherSpeed(speed))}`}
           />
         </dl>
         <footer className="h-room-foot">
