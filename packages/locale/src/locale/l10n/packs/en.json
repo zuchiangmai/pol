@@ -353,7 +353,14 @@
   "17ed6i8hg1v": "{people} participated · {says} thoughts",
   "0g1t61c6usj": "Syncing quotes to this device…",
   "06rgh2t51ys": "{n} more thoughts",
-  "1zh9y34jtig": "Other Thoughts · {n}"
+  "1zh9y34jtig": "Other Thoughts · {n}",
+  "1ehibwjsqvv": "Video",
+  "1z69jbsgwuh": "Videos",
+  "1jiweb2iuec": "Videos",
+  "0x2it9r14kg": "{n, plural, one {# video} other {# videos}}",
+  "0h9yfvpbecb": "Only images, videos, PDF and PPTX are supported.",
+  "0exov4o9vu1": "This video hasn’t synced yet.",
+  "1jelr15vu5k": "Can’t play this video. Download the file to watch it."
  },
  "beam": {
   "0g6lw8imbol": "Beam",

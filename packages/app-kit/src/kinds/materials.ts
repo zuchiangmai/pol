@@ -444,6 +444,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
             const about = (ed && ed.by === f.by && ed.body.body !== undefined ? ed.body.body : (f.body.about ?? "")).trim();
             const ctxInfo = resolveContext(itemRef, f.body.event);
             const isImg = f.body.kind === "image";
+            const isVid = f.body.kind === "video";
             const cid = isImg ? f.body.file.cid : f.body.cover?.cid;
             const mime = isImg ? f.body.file.type : f.body.cover?.type;
             const auth = resolveAuthor(f.by, itemRef, f.body.sharer);
@@ -453,7 +454,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
               ref: itemRef,
               source: "archive",
               kind: isImg ? "image" : "file",
-              title: title || (isImg ? "活动配图" : (f.body.file.name ?? "文档")),
+              title: title || (isImg ? "活动配图" : isVid ? (f.body.file.name ?? "视频") : (f.body.file.name ?? "文档")),
               excerpt: about || title,
               ...(cid ? { cid } : {}),
               ...(mime ? { mime } : {}),
@@ -618,6 +619,7 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
               const about = (ed && ed.by === f.by && ed.body.body !== undefined ? ed.body.body : (f.body.about ?? "")).trim();
               const ctxInfo = resolveContext(itemRef, f.body.event);
               const isImg = f.body.kind === "image";
+              const isVid = f.body.kind === "video";
               const cid = isImg ? f.body.file.cid : f.body.cover?.cid;
               const mime = isImg ? f.body.file.type : f.body.cover?.type;
               ownPrivateMaterials.push({
@@ -625,7 +627,8 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
                 ref: itemRef,
                 source: "private",
                 kind: isImg ? "image" : "file",
-                title: title || (isImg ? "不公开图片素材" : (f.body.file.name ?? "不公开文档")),
+                title:
+                  title || (isImg ? "不公开图片素材" : isVid ? (f.body.file.name ?? "不公开视频") : (f.body.file.name ?? "不公开文档")),
                 excerpt: about || "仅自己可见的档案素材",
                 ...(cid ? { cid } : {}),
                 ...(mime ? { mime } : {}),

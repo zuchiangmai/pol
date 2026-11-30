@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
-import { FileText, ImageIcon, Link as LinkIcon, Paperclip, Type, X } from "lucide-react";
+import { FileText, Film, ImageIcon, Link as LinkIcon, Paperclip, Type, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -71,7 +71,8 @@ type Fail = { item: IntakeItem; err: string };
 type Run = { done: number; total: number; added: number; failed: Fail[]; busy: boolean };
 
 const CARDS_AT_ONCE = 3;
-const ACCEPT = "image/*,.pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const ACCEPT =
+  "image/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
   v === "dest"
@@ -81,7 +82,7 @@ const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
     : v === "ppt"
       ? t("请先另存为 PPTX 或 PDF")
       : v === "format"
-        ? t("仅支持图片、PDF 和 PPTX")
+        ? t("仅支持图片、视频、PDF 和 PPTX")
         : v === "size"
           ? t("文件过大，上限为 50 MB")
           : "";
@@ -89,6 +90,7 @@ const groupName = (k: GroupKey, t: T): string =>
   ({
     ask: t("需要处理", { $ctx: "添加素材：托盘里一组的标题" }),
     image: t("图片", { $ctx: "添加素材：托盘里一组的标题" }),
+    video: t("视频", { $ctx: "添加素材：托盘里一组的标题" }),
     file: t("文件", { $ctx: "添加素材：托盘里一组的标题" }),
     link: t("链接", { $ctx: "添加素材：托盘里一组的标题" }),
     text: t("文字", { $ctx: "添加素材：托盘里一组的标题" }),
@@ -281,6 +283,7 @@ export function AddSheet({
   const busy = items.some((i) => i.busy);
   const kinds = [
     c.image ? t("{n} 张图片", { n: c.image }) : "",
+    c.video ? t("{n} 段视频", { n: c.video }) : "",
     c.file ? t("{n} 份文件", { n: c.file }) : "",
     c.link ? t("{n} 个链接", { n: c.link }) : "",
     c.text ? t("{n} 条文字", { n: c.text }) : "",
@@ -300,13 +303,25 @@ export function AddSheet({
   const count = typed ? addable(typed).length : c.add;
   const done = !!run && !run.busy;
 
+  const thumbOf = (it: IntakeItem, Fallback: typeof FileText): ReactNode =>
+    it.src ? (
+      it.kind === "video" ? (
+        <video src={it.src} muted playsInline preload="metadata" tabIndex={-1} />
+      ) : (
+        <img src={it.src} alt="" />
+      )
+    ) : (
+      <Fallback aria-hidden />
+    );
+
   const row = (it: IntakeItem, still = false): ReactNode => {
-    const Icon = it.kind === "link" ? LinkIcon : it.kind === "file" ? FileText : it.kind === "text" ? Type : ImageIcon;
+    const Icon =
+      it.kind === "link" ? LinkIcon : it.kind === "video" ? Film : it.kind === "file" ? FileText : it.kind === "text" ? Type : ImageIcon;
     const why = whyNot(verdict(it, ctx.files), target, t);
     const base =
       it.kind === "link"
         ? it.site || siteOf(it.url || "")
-        : it.kind === "file"
+        : it.kind === "file" || it.kind === "video"
           ? fileLine(it.file)
           : it.kind === "text"
             ? t("{n} 字", { n: (it.body || "").length })
@@ -315,7 +330,7 @@ export function AddSheet({
     const ask = !!it.ask && !it.edited && !it.dup;
     return (
       <div key={it.id} className={`aa-row${it.skip ? " skip" : ""}`} data-kind={it.kind}>
-        <span className="aa-th">{it.src ? <img src={it.src} alt="" /> : <Icon aria-hidden />}</span>
+        <span className="aa-th">{thumbOf(it, Icon)}</span>
         <div className="aa-main">
           {still ? (
             <div className="aa-ti still">{it.title}</div>
@@ -477,7 +492,7 @@ export function AddSheet({
                 </h3>
                 {run.failed.map((f) => (
                   <div key={f.item.id} className="aa-row" data-kind={f.item.kind}>
-                    <span className="aa-th">{f.item.src ? <img src={f.item.src} alt="" /> : <FileText aria-hidden />}</span>
+                    <span className="aa-th">{thumbOf(f.item, f.item.kind === "video" ? Film : FileText)}</span>
                     <div className="aa-main">
                       <div className="aa-ti still">{f.item.title || f.item.url}</div>
                       <div className="aa-sub note">{f.err}</div>

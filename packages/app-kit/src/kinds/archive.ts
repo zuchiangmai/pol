@@ -51,12 +51,13 @@ const FileRef = s.object({
 const PicRef = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
 
 const FileBody = s.object({
-  kind: s.oneOf("image", "file"),
+  kind: s.oneOf("image", "file", "video"),
   title: s.text(120),
   about: s.optional(s.string(1000)),
   file: FileRef,
   w: s.optional(s.int()),
   h: s.optional(s.int()),
+  dur: s.optional(s.int()),
   pages: s.optional(s.int()),
   cover: s.optional(PicRef),
   event: s.optional(s.string(600)),

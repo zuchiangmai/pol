@@ -516,6 +516,21 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.picType = item.body.file.type;
       b.w = item.body.w ?? 0;
       b.h = item.body.h ?? 0;
+    } else if (item.body.kind === "video") {
+      const file: ArcFile = {
+        file: item.body.file.cid,
+        size: item.body.file.size,
+        type: item.body.file.type,
+        name: item.body.file.name ?? "",
+      };
+      b.files = [file];
+      b.dur = Math.max(0, item.body.dur ?? 0);
+      b.w = item.body.w ?? item.body.cover?.w ?? 0;
+      b.h = item.body.h ?? item.body.cover?.h ?? 0;
+      if (item.body.cover) {
+        b.pic = item.body.cover.cid;
+        b.picType = item.body.cover.type;
+      }
     } else {
       const file: ArcFile = {
         file: item.body.file.cid,

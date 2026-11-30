@@ -8,7 +8,7 @@ export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional:
 export const grants: Grants = {
   keys: { types: ["arc/item", "arc/file", "arc/hide", "arc/mark", "arc/comment", "arc/channel", "arc/connect", "arc/edit", "arc/sharer"] },
   data: { read: ["arc/pref"], write: ["arc/pref"] },
-  files: { write: ["image/*", "application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"] },
+  files: { write: ["image/*", "video/*", "application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"] },
 };
 
 export function apply(ctx: Ctx): void {

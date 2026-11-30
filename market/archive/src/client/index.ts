@@ -10,9 +10,10 @@ import type { ArcNewItem, ArcSharer } from "../model.ts";
 import type { ArchiveFace, DropHeard, Names } from "./face.ts";
 import { openDeck } from "./lib/deck.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
-import { ATTACH_MAX, type Card, type IntakeItem } from "./lib/intake.ts";
+import { ATTACH_MAX, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
+import { readVideo } from "./lib/video.ts";
 import { Materials, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
 import { archiveStore } from "./store.ts";
@@ -151,10 +152,32 @@ export function apply(ctx: Context): void {
       sharer,
     );
   };
+  const addVideo = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
+    const v = await readVideo(file);
+    return model.addItem(
+      chanId,
+      {
+        kind: "video",
+        title: (title.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 60),
+        bytes: v.bytes,
+        type: v.type,
+        name: file.name.slice(0, 120),
+        ...(v.w !== undefined ? { w: v.w } : {}),
+        ...(v.h !== undefined ? { h: v.h } : {}),
+        ...(v.dur !== undefined ? { dur: v.dur } : {}),
+        ...(v.cover ? { picture: v.cover } : {}),
+      },
+      priv,
+      sharer,
+    );
+  };
   const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     if (!/^image\//.test(file.type)) {
+      if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, sharer);
       if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);
-      throw new Error(!canFile(chanId) ? "仅支持图片" : /\.ppt$/i.test(file.name) ? "请先另存为 PPTX 或 PDF" : "仅支持图片、PDF 和 PPTX");
+      throw new Error(
+        !canFile(chanId) ? "仅支持图片" : /\.ppt$/i.test(file.name) ? "请先另存为 PPTX 或 PDF" : "仅支持图片、视频、PDF 和 PPTX",
+      );
     }
     const pic = await picture(file);
     return model.addItem(
@@ -185,7 +208,7 @@ export function apply(ctx: Context): void {
     return asked;
   };
   const add = async (chanId: string, it: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string> => {
-    if (it.kind === "image" || it.kind === "file") {
+    if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
       if (!it.file) throw new Error("无法读取此文件");
       return upload(chanId, it.file, priv, it.title || "", sharer);
     }

@@ -217,6 +217,36 @@
   {
    "s": "其他想法 · {n}",
    "en": "Other Thoughts · {n}"
+  },
+  {
+   "s": "视频",
+   "en": "Video"
+  },
+  {
+   "s": "视频",
+   "ctx": "添加素材：托盘里一组的标题",
+   "en": "Videos"
+  },
+  {
+   "s": "视频",
+   "ctx": "查看：按种类筛选，这一种的全部素材",
+   "en": "Videos"
+  },
+  {
+   "s": "{n} 段视频",
+   "en": "{n, plural, one {# video} other {# videos}}"
+  },
+  {
+   "s": "仅支持图片、视频、PDF 和 PPTX",
+   "en": "Only images, videos, PDF and PPTX are supported."
+  },
+  {
+   "s": "视频尚未同步",
+   "en": "This video hasn’t synced yet."
+  },
+  {
+   "s": "无法预览此视频，可下载原文件查看",
+   "en": "Can’t play this video. Download the file to watch it."
   }
  ],
  "bulletin": [

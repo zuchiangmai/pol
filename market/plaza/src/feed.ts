@@ -216,7 +216,8 @@ function materialsOfEvent(
   }
 
   const imgCount = files.filter((f) => f.body.event === eventRef && f.body.kind === "image").length;
-  const uniqueCount = imgCount + evDocs.length + evDecks.length + evTakes.length + extraItemCount;
+  const videoCount = files.filter((f) => f.body.event === eventRef && f.body.kind === "video").length;
+  const uniqueCount = imgCount + videoCount + evDocs.length + evDecks.length + evTakes.length + extraItemCount;
   return { materials: out.slice(0, MATERIALS_MAX), uniqueCount };
 }
 
@@ -299,7 +300,7 @@ function photosOfEvent(
   const docCovers = files
     .filter((f) => {
       const c = f.body.cover;
-      if (f.body.event !== event.ref || f.body.kind !== "file" || !c || c.cid === "") return false;
+      if (f.body.event !== event.ref || (f.body.kind !== "file" && f.body.kind !== "video") || !c || c.cid === "") return false;
       const w = num(c.w);
       const h = num(c.h);
       return w > 0 && h > 0 && w > h;

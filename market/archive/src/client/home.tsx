@@ -16,6 +16,7 @@ const kindName = (k: string, t: T): string =>
   ({
     audio: t("录音"),
     report: t("现场"),
+    video: t("视频"),
     image: t("图片"),
     file: t("文件"),
     link: t("链接"),
@@ -25,6 +26,7 @@ const kindName = (k: string, t: T): string =>
 export const kindsName = (k: string, t: T): string =>
   ({
     audio: t("录音", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    video: t("视频", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
     image: t("图片", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
     file: t("文件", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
     link: t("链接", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
@@ -34,6 +36,7 @@ export const kindsName = (k: string, t: T): string =>
 const PATHS: Readonly<Record<string, string>> = {
   audio: "M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4",
   report: "M4 6h16M4 12h12M4 18h8",
+  video: "M3 5h13a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm14 5l5-3v10l-5-3",
   image: "M3 3h18v18H3zM21 15l-4.5-4.5L6 21",
   file: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
   link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1",
@@ -124,11 +127,15 @@ export function Results({ rows, q, tapes, useFile, t }: Shared & { readonly rows
   const meta = (b: Block): string =>
     b.kind === "audio"
       ? lengthOf(b.dur || 0)
-      : b.kind === "file"
-        ? pagesOf(b.pages, t)
-        : b.kind === "link"
-          ? b.site || linkParts(b).host
-          : "";
+      : b.kind === "video"
+        ? b.dur
+          ? lengthOf(b.dur)
+          : ""
+        : b.kind === "file"
+          ? pagesOf(b.pages, t)
+          : b.kind === "link"
+            ? b.site || linkParts(b).host
+            : "";
   return (
     <div className="ar-results">
       {lines.length ? (
