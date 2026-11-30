@@ -10,20 +10,16 @@ import {
   ref,
   refusal,
 } from "@pol/app-kit";
+import { type DropPath, foldPoap, normCode } from "./fold.ts";
 import {
   POAP_ABOUT_MAX,
   POAP_PROMPT_MAX,
   POAP_SECRET_MAX,
   POAP_TITLE_MAX,
-  type PoapDrop,
   type PoapDropDraft,
-  type PoapEventOption,
-  type PoapFrame,
-  type PoapHolder,
   type PoapImage,
   type PoapMode,
   type PoapModel,
-  type PoapOrigin,
   type PoapSnap,
 } from "./model.ts";
 import { Claims, type DropBody, Drops, Grants } from "./records.ts";
@@ -45,11 +41,6 @@ const kept = keepFields<PoapSnap>;
 
 const clip = (s: string, max: number): string => [...s.trim()].slice(0, max).join("").trim();
 
-const normCode = (s: string): string => s.trim().toLowerCase();
-
-const imageOf = (file: FileRef | undefined): PoapImage | null =>
-  file ? { cid: fileCid(file), type: file.mime, size: Number(file.size) } : null;
-
 const ART_POLL_MAX = 60;
 const ART_POLL_MS = 1_500;
 
@@ -60,163 +51,21 @@ export function poapOf(ctx: PoapCtx): PoapModel {
   void ctx.city.refresh().catch(() => undefined);
 
   const knownFiles = new Map<string, FileRef>();
-  let dropRecords = new Map<string, { readonly by: string; readonly key: string; readonly event: string }>();
+  let dropRecords: ReadonlyMap<string, DropPath> = new Map();
   let last: PoapSnap = EMPTY_POAP;
 
   const poap = derive([slice, slice.status, ctx.city.source], (data, status, view): PoapSnap => {
     if (!status.ready) return last;
-    const me = view.me ?? "";
-    const coordinators = new Set(view.holders.coordinator);
-    const residents = new Set(view.residents);
-    const isCoord = me !== "" && coordinators.has(me);
-    const isResident = me !== "" && (residents.has(me) || isCoord);
-    const happenings = data.events(view);
-    const eventById = new Map(happenings.map((h) => [h.ref, h]));
-    const eventSeen = new Map<string, ReadonlySet<string>>();
-    const eventHosts = new Map<string, ReadonlySet<string>>();
-
-    for (const h of happenings) {
-      eventSeen.set(h.ref, new Set(h.seen));
-      eventHosts.set(h.ref, new Set(h.hosts));
-    }
-
-    const canManageEvent = (eventRef: string, who: string): boolean => {
-      if (who === "") return false;
-      if (coordinators.has(who)) return true;
-      return eventHosts.get(eventRef)?.has(who) ?? false;
-    };
-
-    const canAuthorDrop = (by: string, eventRef: string): boolean => {
-      if (eventRef !== "") {
-        const h = eventById.get(eventRef);
-        if (!h) return coordinators.has(by);
-        return coordinators.has(by) || (eventHosts.get(eventRef)?.has(by) ?? false);
-      }
-      return coordinators.has(by) || residents.has(by);
-    };
-
-    const claimsByDrop = new Map<string, typeof data.claims>();
-    for (const c of data.claims) {
-      const list = claimsByDrop.get(c.key) ?? [];
-      claimsByDrop.set(c.key, [...list, c]);
-    }
-
-    const grantsByDrop = new Map<string, typeof data.grants>();
-    for (const g of data.grants) {
-      const list = grantsByDrop.get(g.body.drop) ?? [];
-      grantsByDrop.set(g.body.drop, [...list, g]);
-    }
-
-    const nextKeys = new Map<string, { readonly by: string; readonly key: string; readonly event: string }>();
-    const drops: PoapDrop[] = [];
-
-    for (const item of data.drops) {
-      const eventRef = item.body.event ?? "";
-      if (!canAuthorDrop(item.by, eventRef)) continue;
-      if (item.body.image) knownFiles.set(fileCid(item.body.image), item.body.image);
-
-      const id = ref(item.by, item.key);
-      nextKeys.set(id, { by: item.by, key: item.key, event: eventRef });
-
-      const mode: PoapMode = item.body.mode ?? (eventRef ? "checkin" : "secret");
-      const frame: PoapFrame = item.body.frame ?? "stamp";
-      const secret = item.body.secret ?? "";
-      const active = item.body.active !== false;
-      const ev = eventRef ? eventById.get(eventRef) : undefined;
-      const seenSet = eventRef ? eventSeen.get(eventRef) : undefined;
-      const canGrant = (who: string): boolean => (eventRef ? canManageEvent(eventRef, who) : who === item.by || coordinators.has(who));
-
-      const holdersMap = new Map<string, PoapHolder>();
-
-      const dropClaims = claimsByDrop.get(id) ?? [];
-      for (const c of dropClaims) {
-        let via: PoapOrigin | null = null;
-        if (mode === "checkin") {
-          if (seenSet?.has(c.by)) via = "checkin";
-        } else if (mode === "secret") {
-          if (secret !== "" && normCode(c.body.code ?? "") === normCode(secret)) via = "secret";
-        }
-        if (!via) continue;
-        const prev = holdersMap.get(c.by);
-        if (!prev || c.at >= prev.at) {
-          holdersMap.set(c.by, { who: c.by, at: c.at, via, by: c.by, pending: c.pending });
-        }
-      }
-
-      const dropGrants = [...(grantsByDrop.get(id) ?? [])]
-        .filter((g) => canGrant(g.by))
-        .sort((a, b) => a.at - b.at || (a.by < b.by ? -1 : 1));
-      const latestGrant = new Map<string, (typeof dropGrants)[number]>();
-      for (const g of dropGrants) latestGrant.set(g.body.who, g);
-
-      for (const [who, g] of latestGrant) {
-        if (g.body.ok) {
-          holdersMap.set(who, { who, at: g.at, via: "grant", by: g.by, pending: g.pending });
-        } else {
-          const prev = holdersMap.get(who);
-          if (prev && g.at >= prev.at) holdersMap.delete(who);
-        }
-      }
-
-      const holders = [...holdersMap.values()].sort((a, b) => b.at - a.at || (a.who < b.who ? -1 : 1));
-      const mine = me ? holdersMap.get(me) : undefined;
-      const canManage = me !== "" && canGrant(me);
-      const eligible =
-        me !== "" && active && !mine && (mode === "checkin" ? Boolean(seenSet?.has(me)) : mode === "secret" ? secret !== "" : false);
-
-      drops.push({
-        id,
-        key: item.key,
-        by: item.by,
-        at: item.at,
-        title: item.body.title,
-        about: item.body.about ?? "",
-        event: eventRef,
-        eventTitle: ev?.body.title ?? "",
-        eventStart: ev?.body.start ?? 0,
-        eventTz: ev?.body.tz ?? "",
-        frame,
-        image: imageOf(item.body.image),
-        mode,
-        secret: canManage ? secret : "",
-        active,
-        pending: item.pending,
-        canManage,
-        owned: Boolean(mine),
-        ownedAt: mine?.at ?? null,
-        ownedVia: mine?.via ?? null,
-        eligible,
-        holders,
-      });
-    }
-
-    drops.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
-    dropRecords = nextKeys;
-
-    const events: PoapEventOption[] = happenings
-      .filter((h) => h.standing === "on" || canManageEvent(h.ref, me))
-      .sort((a, b) => b.body.start - a.body.start)
-      .map((h) => ({
-        id: h.ref,
-        title: h.body.title,
-        start: h.body.start,
-        tz: h.body.tz ?? "",
-        canManage: canManageEvent(h.ref, me),
-        checkedIn: me !== "" && (eventSeen.get(h.ref)?.has(me) ?? false),
-      }));
-
+    const folded = foldPoap(data, view);
+    for (const file of folded.files) knownFiles.set(fileCid(file), file);
+    dropRecords = folded.paths;
     const next: PoapSnap = {
       loaded: true,
-      me,
-      city: {
-        id: view.did,
-        name: view.label,
-        residents: [...view.residents],
-        canIssueCity: isResident,
-      },
+      me: folded.me,
+      city: folded.city,
       artAvailable: Boolean(ctx["svc.art"]),
-      drops,
-      events,
+      drops: folded.drops,
+      events: folded.events,
     };
     last = kept(last, next);
     return last;
@@ -326,8 +175,10 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const { me, city } = requireSignedIn();
       const drop = snapNow.drops.find((d) => d.id === dropId);
       if (!drop) throw refusal("找不到这枚纪念章");
+      if (!drop.capabilityOn) throw refusal("本场未开启纪念章");
       if (!drop.active) throw refusal("这枚纪念章已暂停领取");
       if (drop.owned) return false;
+      if (drop.revoked) throw refusal("这枚纪念章已被发起人撤销");
       if (drop.mode === "manual") throw refusal("这枚纪念章由发行人手动空投");
       if (drop.mode === "checkin") {
         const ev = snapNow.events.find((e) => e.id === drop.event);
@@ -352,6 +203,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const drop = snapNow.drops.find((d) => d.id === dropId);
       if (!drop) throw refusal("找不到这枚纪念章");
       if (!drop.canManage) throw refusal("仅发行人或协调者可空投纪念章");
+      if (!drop.capabilityOn) throw refusal("本场未开启纪念章");
       const target = who.trim();
       if (!target.startsWith("did:")) throw refusal("请输入有效的身份 DID");
       const trimmedNote = clip(note, 200);

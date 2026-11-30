@@ -1,27 +1,39 @@
 import {
+  byKey,
   type CityView,
   calendarOf,
+  capabilitiesFromHeld,
   EMPTY_PATHS,
+  type EventCapabilityMap,
+  type EventRecords,
   entriesOf,
   eventRecordsOf,
   type Happening,
   type HeldRecord,
+  hostAt,
+  hostsOf,
   type Item,
   isReading,
   latest,
   type Paths,
   type RecordType,
+  ref,
   retractPath,
+  reviewersOf,
+  seenByEvent,
   type Unit,
   v02ArchiveOf,
 } from "@pol/app-kit";
 import { type ClaimBody, Claims, type DropBody, Drops, type GrantBody, Grants } from "./records.ts";
 
-interface PoapSlice {
+/** What the POAP unit holds: the parsed drops, claims and grants, and folds of the city's events over a city view. */
+export interface PoapSlice {
   readonly drops: readonly Item<DropBody>[];
   readonly claims: readonly Item<ClaimBody>[];
   readonly grants: readonly Item<GrantBody>[];
   readonly events: (city: CityView) => readonly Happening[];
+  readonly capabilities: (city: CityView) => ReadonlyMap<string, EventCapabilityMap>;
+  readonly unchecked: (city: CityView) => ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 const RELEVANT = new Set(["poap/drop", "poap/claim", "poap/grant", "sola/auto", "v02/link"]);
@@ -36,6 +48,29 @@ function parseList<T>(held: readonly HeldRecord[], kind: RecordType<T>, city: st
     if (isReading({ by: h.header.by, body: h.body }, city)) continue;
     const item = kind.parse(h);
     if (item) out.push(item);
+  }
+  return out;
+}
+
+const NONE: readonly never[] = [];
+
+function uncheckedOf(city: CityView, r: EventRecords): Map<string, Set<string>> {
+  const reviewers = reviewersOf(city);
+  const hostsBy = byKey(r.hosts);
+  const seenBy = seenByEvent(r.seen.filter((x) => x.body.undo === true));
+  const out = new Map<string, Set<string>>();
+  for (const event of r.events) {
+    const id = ref(event.by, event.key);
+    const undos = seenBy.get(id);
+    if (!undos) continue;
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
+    for (const x of undos) {
+      const own = x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id;
+      if (!own || !hostAt(turns, x.by, x.at)) continue;
+      const set = out.get(id) ?? new Set<string>();
+      set.add(x.body.who);
+      out.set(id, set);
+    }
   }
   return out;
 }
@@ -82,6 +117,8 @@ export function poapUnit(city: string): Unit<Paths<HeldRecord>, PoapSlice> {
         claims: parseList(all, Claims, city),
         grants: parseList(all, Grants, city),
         events: (view: CityView) => calendarOf(view, eventRecords),
+        capabilities: (view: CityView) => capabilitiesFromHeld(all, view, v02),
+        unchecked: (view: CityView) => uncheckedOf(view, eventRecords),
       };
     },
   };

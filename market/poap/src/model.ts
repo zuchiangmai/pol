@@ -48,6 +48,8 @@ export interface PoapEventOption {
   readonly tz: string;
   readonly canManage: boolean;
   readonly checkedIn: boolean;
+  /** Whether the event's hosts have POAP on for it (its `ev/capability`, or its history when it has none). */
+  readonly poapOn: boolean;
 }
 
 /** Folded, authority-checked view of a POAP drop. */
@@ -73,6 +75,10 @@ export interface PoapDrop {
   readonly ownedAt: number | null;
   readonly ownedVia: PoapOrigin | null;
   readonly eligible: boolean;
+  /** Whether new claims and grants may happen: always for a city drop, the event's POAP capability for an event drop. */
+  readonly capabilityOn: boolean;
+  /** Whether a manager explicitly revoked the signed-in person's keepsake; a later claim of theirs then counts for nothing. */
+  readonly revoked: boolean;
   readonly holders: readonly PoapHolder[];
 }
 
