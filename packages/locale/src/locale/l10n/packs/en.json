@@ -6371,7 +6371,23 @@
   "03en6hsymtk": "Themes that are on appear first in Events and add filters.",
   "06grhcskpkb": "This city has closed. You can no longer change the cover.",
   "0sto2clzfhm": "Show {n} More",
-  "0ei7ed7tj0p": "Theme or host name"
+  "0ei7ed7tj0p": "Theme or host name",
+  "1hcqz5hnhtp": "A curator pinned it to the top of the plaza.",
+  "0arpafs5z75": "Unpin",
+  "1bm1w8kld00": "On the plaza",
+  "1ppgyw1b9al": "A curator picked it.",
+  "0dp0grgzjbz": "Picked automatically: matches “{rule}”",
+  "0mj6qy4pd3w": "Picked automatically: it has photos or materials.",
+  "1mqbwqbcl1q": "Hide from plaza",
+  "10tjffgg2io": "A curator hid this series.",
+  "1t7dra9b28h": "A curator hid this event from the plaza.",
+  "28n01e6tn83": "Show again",
+  "2f41s708b39": "Not shown",
+  "2bpmgbvmgh0": "The plaza is curated by hand. It shows once a curator picks it.",
+  "1kcr4vo5ffw": "Not picked this time.",
+  "2gmhl5tyagu": "Show on plaza",
+  "1fmfq8z16sb": "Listed in the plaza’s upcoming events.",
+  "1860cqbnidf": "Public, approved events are listed in the plaza’s upcoming events."
  },
  "podcast": {
   "27cd41253p9": "Couldn’t upload {n, plural, one {# file} other {# files}}.",
@@ -7929,7 +7945,17 @@
   "130phd2pu9r": "Host Accounts",
   "276p66nqijb": "No host accounts yet",
   "1gb9cl9hrpi": "The title, time, location, description, agenda, cover and host’s name are sent to Social Layer.",
-  "0hclqlyqmsh": "Public events this city has approved, and those it approves later, will be posted to this group, credited to each event’s host."
+  "0hclqlyqmsh": "Public events this city has approved, and those it approves later, will be posted to this group, credited to each event’s host.",
+  "1ao8ecpuf7o": "The event was not approved.",
+  "01ag1r7m1lb": "Waiting for the event’s review.",
+  "2amh66as7vw": "{space} declined the booking: {why}",
+  "0drkf9nexk8": "{space} declined the booking.",
+  "22nzaodvlk1": "Waiting for {space} to approve the booking.",
+  "1aex005aw70": "Waiting for space approval",
+  "214dq165btj": "Not synced yet",
+  "0hkh508qpnr": "Posted as {account}",
+  "25v4g9c9ni8": "A curator or coordinator will send it again.",
+  "08jh6ph2q4t": "This event can’t go to Social Layer until its space booking is approved."
  },
  "solaout": {
   "26x6fp2ty96": "The server couldn’t do it ({status})",

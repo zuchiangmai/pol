@@ -5303,6 +5303,46 @@
   {
    "s": "本城已通过和以后通过的公开活动都将发送至该组，署名为各场发起人",
    "en": "Public events this city has approved, and those it approves later, will be posted to this group, credited to each event’s host."
+  },
+  {
+   "s": "活动审核未通过",
+   "en": "The event was not approved."
+  },
+  {
+   "s": "等待活动审核",
+   "en": "Waiting for the event’s review."
+  },
+  {
+   "s": "「{space}」的空间审批未通过：{why}",
+   "en": "{space} declined the booking: {why}"
+  },
+  {
+   "s": "「{space}」的空间审批未通过",
+   "en": "{space} declined the booking."
+  },
+  {
+   "s": "等待「{space}」的空间审批",
+   "en": "Waiting for {space} to approve the booking."
+  },
+  {
+   "s": "待空间审批通过",
+   "en": "Waiting for space approval"
+  },
+  {
+   "s": "待同步",
+   "en": "Not synced yet"
+  },
+  {
+   "s": "以 {account} 的名义发送",
+   "en": "Posted as {account}"
+  },
+  {
+   "s": "策展人或协调者会重新发送",
+   "en": "A curator or coordinator will send it again."
+  },
+  {
+   "s": "空间审批通过后才能发送到 Social Layer",
+   "en": "This event can’t go to Social Layer until its space booking is approved."
   }
  ],
  "garden": [
@@ -8712,6 +8752,70 @@
   {
    "s": "输入主题词或发起人…",
    "en": "Theme or host name"
+  },
+  {
+   "s": "策展人置顶在广场头条",
+   "en": "A curator pinned it to the top of the plaza."
+  },
+  {
+   "s": "取消置顶",
+   "en": "Unpin"
+  },
+  {
+   "s": "广场展示中",
+   "en": "On the plaza"
+  },
+  {
+   "s": "策展人选中",
+   "en": "A curator picked it."
+  },
+  {
+   "s": "自动挑选：符合「{rule}」",
+   "en": "Picked automatically: matches “{rule}”"
+  },
+  {
+   "s": "自动挑选：本场有现场照片或资料",
+   "en": "Picked automatically: it has photos or materials."
+  },
+  {
+   "s": "从广场隐藏",
+   "en": "Hide from plaza"
+  },
+  {
+   "s": "策展人隐藏了这个系列",
+   "en": "A curator hid this series."
+  },
+  {
+   "s": "策展人从广场隐藏了这一场",
+   "en": "A curator hid this event from the plaza."
+  },
+  {
+   "s": "恢复展示",
+   "en": "Show again"
+  },
+  {
+   "s": "未展示",
+   "en": "Not shown"
+  },
+  {
+   "s": "广场为手动挑选，等策展人选中",
+   "en": "The plaza is curated by hand. It shows once a curator picks it."
+  },
+  {
+   "s": "这次自动挑选没有选中",
+   "en": "Not picked this time."
+  },
+  {
+   "s": "在广场展示",
+   "en": "Show on plaza"
+  },
+  {
+   "s": "出现在广场的近期日程",
+   "en": "Listed in the plaza’s upcoming events."
+  },
+  {
+   "s": "公开且通过审核的活动会出现在广场的近期日程",
+   "en": "Public, approved events are listed in the plaza’s upcoming events."
   }
  ],
  "pol-shell": [
