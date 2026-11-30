@@ -94,7 +94,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
 | `@pol/city-head` | — | SSR head tags from city card (`pol-head/`, zumind 0173) |
-| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`): off until a layer turns one on, or `switch` lets coordinators (`pol/svc`) |
+| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`, `zutalk`): off until a layer turns one on, or `switch` lets coordinators (`pol/svc`) |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)
 
@@ -129,7 +129,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 ## Device and host sync
 
 - **Reads.** `ctx.store.query` answers locally. First reads of `(by, to, type)` or `[since, until)` fetch page 1 (up to `firstReadMs`) and page the rest behind; offline reads return local data cleanly.
-- **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per IndexedDB tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
+- **Writes.** `ctx.store.write` signs locally, saves with `pending: true`, emits `store/batch`, and queues delivery (`deliverLimit` 100 / `deliverBytes` 512 KiB per `POST zu-recs`, settled per store tx). `city/role` and `confirmed: true` writes await host acceptance and fail offline.
 - **Sync.** `ctx.sync` diffs ranges via `zu-diff` (deferred by `bootKickMs` on boot), pulls missing CIDs via `rasl` or pages `zu-recs`, verifies signatures locally, and commits per batch. `zu-live` carries records (asked) or wakes CID fetches.
 - **Errors.** Host/link errors carry a `word` (`busy`, `offline`, `timeout`, `stale`, `full`, `big`, `auth`, `deny`, `bad`, `none`, `broken`, `closed`) and `step` (`wait`, `again`, `you`, `no`, `bug`).
 - **Private sync.** `me/box` slots seal under `VaultKeyring` (`kv` + naming secret) wrapped via `age` (`keychain`) to `#zu-*` and recovery keys; hosts gate `me/*` reads to the owner.
