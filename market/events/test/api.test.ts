@@ -630,7 +630,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
 
   const api = await modelOn(device);
 
-  let caught: (Error & { conflict?: { title: string; start: number; end: number; space: string } }) | undefined;
+  let caught: (Error & { conflict?: { start: number; end: number; space: string } }) | undefined;
   try {
     await api.create({
       title: "自由输入绕过测试",
@@ -640,11 +640,12 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
       tz: "UTC",
     });
   } catch (err) {
-    caught = err as Error & { conflict?: { title: string; start: number; end: number; space: string } };
+    caught = err as Error & { conflict?: { start: number; end: number; space: string } };
   }
-  expect(caught?.message).toBe("与《设计评审》（14:00–16:00）时间冲突");
+  expect(caught?.message).toBe("该时段已被占用（14:00–16:00）");
+  expect(caught?.message).not.toContain("设计评审");
+  expect(caught?.conflict).not.toHaveProperty("title");
   expect(caught?.conflict).toMatchObject({
-    title: "设计评审",
     start: at(20, 14),
     end: at(20, 16),
     space: "sp-meet",
@@ -657,7 +658,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
       start: at(20, 13) + 30 * 60_000,
       tz: "UTC",
     }),
-  ).rejects.toThrow("与《设计评审》（14:00–16:00）时间冲突");
+  ).rejects.toThrow("该时段已被占用（14:00–16:00）");
 
   const morningId = await api.create({
     title: "头尾相接无结束时间",
@@ -680,7 +681,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
   expect(one(api, afternoonId).title).toBe("接档沙龙修订版");
 
   await expect(api.edit(one(api, afternoonId), { start: at(20, 15), end: at(20, 17) })).rejects.toThrow(
-    "与《设计评审》（14:00–16:00）时间冲突",
+    "该时段已被占用（14:00–16:00）",
   );
 
   await api.edit(one(api, afternoonId), { place: "外部咖啡馆", start: at(20, 15), end: at(20, 17) });
@@ -688,7 +689,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
   expect(one(api, afternoonId).space).toBeUndefined();
 
   await expect(api.edit(one(api, afternoonId), { place: "讨论室", start: at(20, 15), end: at(20, 17) })).rejects.toThrow(
-    "与《设计评审》（14:00–16:00）时间冲突",
+    "该时段已被占用（14:00–16:00）",
   );
 
   const offSpaceId = await api.create({

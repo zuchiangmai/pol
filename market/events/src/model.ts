@@ -517,12 +517,11 @@ export interface EvCity {
   readonly spaceHolds?: readonly CityHold[];
 }
 
-/** Structured details attached to space conflict errors when creating, editing, or restoring an event. */
+/** Structured details attached to space conflict errors when creating, editing, or restoring an event; never the other booking's title. */
 export interface SpaceSlotConflict {
   readonly space: string;
   readonly spaceName?: string;
   readonly holdId: string;
-  readonly title: string;
   readonly start: number;
   readonly end: number;
   readonly tz: string;

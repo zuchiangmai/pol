@@ -686,13 +686,12 @@ export function eventsOf(ctx: Ctx): EventsModel {
       space: hit.space,
       ...(spaceName === undefined ? {} : { spaceName }),
       holdId: hit.id,
-      title: hit.title,
       start: hit.start,
       end: hit.end,
       tz: rawZone,
       ...(hit.ref === "" ? {} : { ref: hit.ref }),
     };
-    throw Object.assign(refusal("与《{title}》（{time}）时间冲突", { title: hit.title, time }), { conflict });
+    throw Object.assign(refusal("该时段已被占用（{time}）", { time }), { conflict });
   };
   const spaceState = async (): Promise<{ readonly spaces: readonly CitySpace[]; readonly holds: readonly CityHold[] }> => {
     await unitReady(slice);
