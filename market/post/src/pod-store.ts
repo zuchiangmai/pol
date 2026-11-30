@@ -43,17 +43,19 @@ const SegmentLocal = s.object({
 });
 
 const PLATFORM = s.oneOf("bsky", "farcaster", "x", "ins", "fb");
-const OWNER = s.oneOf("me", "city");
+const OWNER = s.oneOf("me", "city", "delegated");
 
 const TargetLocal = s.object({
   platform: PLATFORM,
   owner: OWNER,
+  holder: s.optional(s.string(256)),
   account: s.string(200),
 });
 
 const OutcomeLocal = s.object({
   platform: PLATFORM,
   owner: OWNER,
+  holder: s.optional(s.string(256)),
   account: s.string(200),
   state: s.oneOf("undelivered", "missed", "failed", "partial"),
   error: s.optional(s.string(500)),
@@ -100,6 +102,7 @@ const ReplyCacheItemSchema = s.object({
   uid: s.string(400),
   platform: PLATFORM,
   owner: s.optional(OWNER),
+  holder: s.optional(s.string(256)),
   account: s.optional(s.string(200)),
   id: s.string(300),
   postId: s.string(300),
@@ -133,6 +136,7 @@ export function hydrateReplyCache(raw?: Infer<typeof ReplyCacheSchema>): {
     uid: r.uid,
     platform: r.platform,
     ...(r.owner ? { owner: r.owner } : {}),
+    ...(r.holder ? { holder: r.holder } : {}),
     ...(r.account ? { account: r.account } : {}),
     id: r.id,
     postId: r.postId,
@@ -156,6 +160,7 @@ export function storedReplyCache(items: readonly ReplyEntry[], syncedAt?: number
       uid: r.uid.slice(0, 400),
       platform: r.platform,
       ...(r.owner ? { owner: r.owner } : {}),
+      ...(r.holder ? { holder: r.holder.slice(0, 256) } : {}),
       ...(r.account ? { account: r.account.slice(0, 200) } : {}),
       id: r.id.slice(0, 300),
       postId: r.postId.slice(0, 300),
@@ -232,8 +237,14 @@ function cleanTargets(list: readonly DraftTarget[]): DraftTarget[] {
   const seen = new Set<string>();
   const out: DraftTarget[] = [];
   for (const t of list) {
-    if (!isTarget(t.platform) || (t.owner !== "me" && t.owner !== "city")) continue;
-    const clean: DraftTarget = { platform: t.platform, owner: t.owner, account: t.account.trim().slice(0, 200) };
+    if (!isTarget(t.platform) || (t.owner !== "me" && t.owner !== "city" && t.owner !== "delegated")) continue;
+    const holder = t.owner === "delegated" ? t.holder?.trim().slice(0, 256) : undefined;
+    const clean: DraftTarget = {
+      platform: t.platform,
+      owner: t.owner,
+      ...(holder ? { holder } : {}),
+      account: t.account.trim().slice(0, 200),
+    };
     const k = targetKey(clean);
     if (seen.has(k)) continue;
     seen.add(k);
@@ -247,19 +258,22 @@ function cleanOutcomes(list: readonly TargetOutcome[] | undefined, targets: read
   const seen = new Set<string>();
   const out: TargetOutcome[] = [];
   for (const o of list ?? []) {
-    const k = targetKey(o);
-    if (!kept.has(k) || seen.has(k)) continue;
-    seen.add(k);
-    out.push({
+    const holder = o.owner === "delegated" ? o.holder?.trim().slice(0, 256) : undefined;
+    const norm: TargetOutcome = {
       platform: o.platform,
       owner: o.owner,
+      ...(holder ? { holder } : {}),
       account: o.account,
       state: o.state,
       ...(o.error ? { error: o.error.slice(0, 500) } : {}),
       ...(o.sent !== undefined ? { sent: Math.max(0, Math.round(o.sent)) } : {}),
       ...(o.total !== undefined ? { total: Math.max(0, Math.round(o.total)) } : {}),
       ...(o.lastId ? { lastId: o.lastId.slice(0, 300) } : {}),
-    });
+    };
+    const k = targetKey(norm);
+    if (!kept.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    out.push(norm);
   }
   return out;
 }
@@ -275,7 +289,12 @@ export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
   return {
     ...rest,
     targets: [...new Set(targets.map((t) => t.platform))],
-    to: targets.map((t) => ({ platform: t.platform, owner: t.owner, account: t.account })),
+    to: targets.map((t) => ({
+      platform: t.platform,
+      owner: t.owner,
+      ...(t.owner === "delegated" && t.holder ? { holder: t.holder } : {}),
+      account: t.account,
+    })),
     ...(outcomes && outcomes.length > 0 ? { outcomes: [...outcomes] } : {}),
   };
 }

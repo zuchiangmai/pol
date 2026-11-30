@@ -10,7 +10,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { SignInReturn } from "../src/client/sign-in.ts";
-import type { PostDraft, PostSnapshot } from "../src/model.ts";
+import type { PostDraft, PostSnapshot, SetAccountGrantInput } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -139,7 +139,9 @@ async function draw(
   const importedFromRefs: { refs: readonly string[]; eventRef?: string }[] = [];
   const connected: { platform: string; handle?: string; secret?: string; owner?: string }[] = [];
   const authStarted: { platform: string; owner?: string }[] = [];
-  const disconnected: { platform: string; owner?: string; id?: string }[] = [];
+  const disconnected: { platform: string; owner?: string; id?: string; holder?: string }[] = [];
+  const grantSaved: SetAccountGrantInput[] = [];
+  const grantRevoked: { platform: string; owner: string; id: string; holder?: string }[] = [];
   const t = domain("post");
   const tSocial = domain("pol-services");
   const signIn = cell<SignInReturn | null>(opts?.signIn ?? null);
@@ -208,7 +210,21 @@ async function draw(
           });
         }}
         disconnectPlatform={async (platform, account) => {
-          disconnected.push({ platform, ...(account ? { owner: account.owner, id: account.id } : {}) });
+          disconnected.push({
+            platform,
+            ...(account ? { owner: account.owner, id: account.id, ...(account.holder ? { holder: account.holder } : {}) } : {}),
+          });
+        }}
+        setAccountGrant={async (input) => {
+          grantSaved.push(input);
+        }}
+        revokeAccountGrant={async (account) => {
+          grantRevoked.push({
+            platform: account.platform,
+            owner: account.owner,
+            id: account.id,
+            ...(account.holder ? { holder: account.holder } : {}),
+          });
         }}
         openExternal={() => {}}
         tSocial={(s, v) => tSocial(s, v)}
@@ -238,6 +254,8 @@ async function draw(
     connected,
     authStarted,
     disconnected,
+    grantSaved,
+    grantRevoked,
     savedDrafts,
     importedFromRefs,
     refreshed,
@@ -633,11 +651,15 @@ const pickTab = (label: string) => (): void => {
   tab.click();
 };
 
-test("the target row shows one chip per account, marks the city's, and a stopped schedule says where and why", async () => {
+test("the target row separates own and delegated accounts, marks city and delegated, and shows stopped schedule", async () => {
   const { box, root, savedDrafts, published } = await draw([], ACCOUNTS);
   checkOrWriteScreen("accounts", lines(box.innerHTML));
-  const chips = [...box.querySelectorAll(".ps-dest-pill")].map((el) => el.textContent);
-  expect(chips.slice(0, 3)).toEqual(["✓X · @kant_zu", "✓X · @zuchiangmai城", "○Instagram · @kant.studio"]);
+  const groups = [...box.querySelectorAll(".ps-dest-group")];
+  expect(groups.map((g) => g.querySelector(".ps-dest-label")?.textContent)).toEqual(["我的账号", "授权代管账号"]);
+  const ownChips = [...(groups[0]?.querySelectorAll(".ps-dest-pill") ?? [])].map((el) => el.textContent);
+  const delegatedChips = [...(groups[1]?.querySelectorAll(".ps-dest-pill") ?? [])].map((el) => el.textContent);
+  expect(ownChips.slice(0, 2)).toEqual(["✓X · @kant_zu", "○Instagram · @kant.studio"]);
+  expect(delegatedChips).toEqual(["✓X · @zuchiangmai城"]);
   expect(box.textContent).toContain("已发出 1/2 条后中断");
   expect(box.querySelector(".ps-stopped-why")?.textContent).toBe("平台的回答：「x rate limit reached (429)」");
   expect(box.textContent).toContain("已过时间");
@@ -657,16 +679,81 @@ test("the target row shows one chip per account, marks the city's, and a stopped
   act(() => root.unmount());
 });
 
-test("a coordinator's sheet lists the platform's accounts with 断开连接 and may connect one as the city's", async () => {
-  const { root, authStarted, disconnected } = await draw([openSheet, pickTab("X")], ACCOUNTS, { roles: ["coordinator"] });
+test("a coordinator's sheet lists own and delegated accounts, shows X switch-account tip, and manages grants", async () => {
+  const withResidents: PostSnapshot = {
+    ...ACCOUNTS,
+    residents: ["did:zu:kant", "did:zu:sael"],
+    holders: { coordinator: ["did:zu:kant"], curator: ["did:zu:sael"] },
+    grants: [
+      {
+        key: "x~did_czu_ckant~x-kant_zu",
+        cid: "bafy-g1",
+        by: "did:zu:kant",
+        at: NOW,
+        pending: false,
+        platform: "x",
+        holder: "did:zu:kant",
+        account: "x-kant_zu",
+        shared: true,
+        members: ["did:zu:sael"],
+        roles: [],
+      },
+    ],
+    platforms: ACCOUNTS.platforms.map((p) =>
+      p.platform === "x" ? { ...p, accounts: p.accounts.map((a) => (a.id === "x-kant_zu" ? { ...a, shared: true } : a)) } : p,
+    ),
+  };
+  const { root, authStarted, disconnected, grantSaved, grantRevoked } = await draw([openSheet, pickTab("X")], withResidents, {
+    roles: ["coordinator"],
+  });
   checkOrWriteScreen("connect", lines(dialog().outerHTML));
+  expect(dialog().textContent).toContain("如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权");
   const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
-  expect(rows).toEqual(["@kant_zu断开连接", "@zuchiangmai城断开连接"]);
+  expect(rows).toEqual(["@kant_zu已共享共享授权断开连接", "@zuchiangmai城共享授权断开连接"]);
   expect(document.body.querySelector('input[type="password"]')).toBeNull();
   expect(document.body.textContent).not.toContain("开发者后台");
 
   expect(document.body.querySelectorAll(".ps-conn-row .ui-button")).toHaveLength(0);
   expect(document.body.querySelectorAll(".ps-conn-row .ps-conn-out")).toHaveLength(2);
+  expect(document.body.querySelectorAll(".ps-conn-row .ps-conn-share")).toHaveLength(2);
+
+  const shareBtn = document.body.querySelector(".ps-conn-row .ps-conn-share") as HTMLButtonElement;
+  await act(async () => shareBtn.click());
+  const panel = document.body.querySelector(".ps-share-panel") as HTMLElement;
+  expect(panel.textContent).toContain("标记为城邦 / 团队共享账号");
+  expect(panel.textContent).toContain("sael");
+  const curatorBox = [...panel.querySelectorAll("label")]
+    .find((l) => l.textContent?.includes("策展人"))
+    ?.querySelector("input") as HTMLInputElement;
+  await act(async () => curatorBox.click());
+  const didInput = panel.querySelector('input[placeholder="did:zu:..."]') as HTMLInputElement;
+  const didSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    didSetter?.call(didInput, "did:zu:alice99");
+    didInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const addBtn = panel.querySelector(".ps-share-did-add") as HTMLButtonElement;
+  await act(async () => addBtn.click());
+  const saveGrantBtn = panel.querySelector(".ps-conn-share-save") as HTMLButtonElement;
+  await act(async () => saveGrantBtn.click());
+  expect(grantSaved).toEqual([
+    expect.objectContaining({
+      platform: "x",
+      owner: "me",
+      account: "x-kant_zu",
+      shared: true,
+      members: ["did:zu:sael", "did:zu:alice99"],
+      roles: ["curator"],
+    }),
+  ]);
+
+  await act(async () => (document.body.querySelector(".ps-conn-row .ps-conn-share") as HTMLButtonElement).click());
+  const revokeBtn = [...document.body.querySelectorAll(".ps-share-actions button")].find((b) =>
+    b.textContent?.includes("撤销全部授权"),
+  ) as HTMLButtonElement;
+  await act(async () => revokeBtn.click());
+  expect(grantRevoked).toEqual([expect.objectContaining({ platform: "x", owner: "me", id: "x-kant_zu" })]);
+
   const choice = (): (string | null)[] =>
     [...document.body.querySelectorAll(".ps-conn-owner [role='tab']")].map((el) => el.getAttribute("aria-selected"));
   expect(choice()).toEqual(["true", "false"]);
@@ -679,7 +766,7 @@ test("a coordinator's sheet lists the platform's accounts with 断开连接 and 
   await act(async () => authBtn.click());
   expect(authStarted).toEqual([{ platform: "x", owner: "city" }]);
 
-  const out = [...document.body.querySelectorAll(".ps-conn-row")][1]?.querySelector("button") as HTMLButtonElement;
+  const out = [...document.body.querySelectorAll(".ps-conn-row")][1]?.querySelector(".ps-conn-out") as HTMLButtonElement;
   await act(async () => out.click());
   expect(disconnected).toEqual([]);
   await act(async () => out.click());
@@ -687,11 +774,37 @@ test("a coordinator's sheet lists the platform's accounts with 断开连接 and 
   act(() => root.unmount());
 });
 
-test("a resident is not offered the city's accounts to connect or disconnect", async () => {
-  const { root } = await draw([openSheet, pickTab("X")], ACCOUNTS);
+test("a resident cannot manage city or delegated accounts and sees clear separation and holder read-only badge", async () => {
+  const delegatedSnap: PostSnapshot = {
+    ...ACCOUNTS,
+    platforms: ACCOUNTS.platforms.map((p) =>
+      p.platform === "x"
+        ? {
+            ...p,
+            accounts: [
+              ...p.accounts,
+              {
+                platform: "x",
+                id: "x-long",
+                handle: "longevity_org",
+                name: "Longevity",
+                owner: "delegated",
+                holder: "did:zu:ada1",
+                broken: false,
+              },
+            ],
+          }
+        : p,
+    ),
+  };
+  const { box, root } = await draw([openSheet, pickTab("X")], delegatedSnap);
+  expect(box.textContent).toContain("X · @longevity_org");
+  expect(box.textContent).toContain("代管");
   expect(document.body.querySelector(".ps-conn-owner")).toBeNull();
+  const subheads = [...document.body.querySelectorAll(".ps-conn-subhead")].map((el) => el.textContent);
+  expect(subheads).toEqual(["我的账号", "授权代管账号"]);
   const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
-  expect(rows).toEqual(["@kant_zu断开连接", "@zuchiangmai城"]);
+  expect(rows).toEqual(["@kant_zu共享授权断开连接", "@zuchiangmai城代管只读", "@longevity_org代管持有人：ada1代管只读"]);
   act(() => root.unmount());
 });
 
@@ -751,7 +864,7 @@ test("opening the sheet reads the platforms again, and a reading that did not ge
   const { root, refreshed } = await draw([openSheet, pickTab("X")], late);
   expect(refreshed.length).toBeGreaterThan(0);
   const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
-  expect(rows).toEqual(["@kant_zu断开连接", "@zuchiangmai城"]);
+  expect(rows).toEqual(["@kant_zu共享授权断开连接", "@zuchiangmai城代管只读"]);
   expect(dialog().querySelector(".ps-conn-off")?.textContent).toBe(
     "本城的主机这次没有及时回答 X 的连接状态，稍后打开这里会再读一次。下面是上次读到的账号。",
   );

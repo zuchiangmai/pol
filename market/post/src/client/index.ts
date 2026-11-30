@@ -4,7 +4,7 @@ import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { InsTheme, MediaAttachment, MediaOrigin, PostDraft, PostModel, ReplyEntry } from "../model.ts";
+import type { InsTheme, MediaAttachment, MediaOrigin, PostDraft, PostModel, ReplyEntry, SocialPlatform } from "../model.ts";
 import { mediaForPlatform } from "../model.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
 import { type PostFace, type PostNames, PostPage, postUiStore } from "./page.tsx";
@@ -34,6 +34,8 @@ export function apply(ctx: Context): void {
       startPlatformAuth: model.startPlatformAuth,
       connectPlatform: model.connectPlatform,
       disconnectPlatform: model.disconnectPlatform,
+      setAccountGrant: model.setAccountGrant,
+      revokeAccountGrant: model.revokeAccountGrant,
       refreshReplies: model.refreshReplies,
       sendReply: model.sendReply,
       polishSegment: model.polishSegment,
@@ -56,10 +58,17 @@ export function apply(ctx: Context): void {
     resolveUrl?: (cid: string, mime: string) => string | undefined,
   ): Promise<Uint8Array[]> => {
     const snap = model.sources.studio.getSnapshot();
-    const insAccount =
-      snap.platforms.find((p) => p.platform === "ins" && p.connected)?.handle ??
-      snap.platforms.find((p) => p.platform === "x" && p.connected)?.handle ??
-      (snap.me ? namesNow().of(snap.me) : "creator");
+    const handleFor = (pl: SocialPlatform): string | undefined => {
+      const st = snap.platforms.find((p) => p.platform === pl);
+      const chosen = draft.targets.find((tg) => tg.platform === pl);
+      const matched = chosen
+        ? st?.accounts.find(
+            (a) => !a.broken && a.owner === chosen.owner && a.id === chosen.account && (!chosen.holder || a.holder === chosen.holder),
+          )
+        : undefined;
+      return matched?.handle ?? st?.accounts.find((a) => !a.broken)?.handle ?? (st?.connected ? st.handle : undefined);
+    };
+    const insAccount = handleFor("ins") ?? handleFor("x") ?? (snap.me ? namesNow().of(snap.me) : "creator");
     return renderCarouselPack({
       segments: draft.segments,
       ...(resolveUrl ? { resolveMediaUrl: resolveUrl } : {}),
@@ -171,6 +180,8 @@ export function apply(ctx: Context): void {
     startPlatformAuth: (platform, owner) => raw.startPlatformAuth(platform, owner, window.location.pathname || "/post"),
     connectPlatform: raw.connectPlatform,
     disconnectPlatform: raw.disconnectPlatform,
+    setAccountGrant: raw.setAccountGrant,
+    revokeAccountGrant: raw.revokeAccountGrant,
     openExternal: (url: string) => window.location.assign(url),
     tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => tSocial(key, values),
     refreshReplies: (opts?: { readonly force?: boolean }) => raw.refreshReplies(opts),

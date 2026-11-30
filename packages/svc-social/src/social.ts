@@ -1,7 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
-import { descriptions, SOCIAL_PLATFORMS, type SocialDescription, type SocialPlatform } from "@pol/contract/svc/social";
+import {
+  descriptions,
+  grantKey,
+  isSocialGrantee,
+  parseSocialGrant,
+  SOCIAL_GRANT_TYPE,
+  SOCIAL_PLATFORMS,
+  type SocialDescription,
+  type SocialGrant,
+  type SocialPlatform,
+} from "@pol/contract/svc/social";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/http";
 import type {} from "@pol/host/records";
@@ -25,7 +35,7 @@ import {
   ward,
   whoField,
 } from "@pol/svc-kit";
-import { Cid, RAW, toHex } from "@pol/zu";
+import { Cid, decode, decodeHeader, hasRole, RAW, toHex } from "@pol/zu";
 import type { Context } from "cordis";
 import {
   bskyAdapter,
@@ -45,6 +55,7 @@ import {
   fileAccountCreds,
   fileQueueStore,
   fileReplyInbox,
+  fileSocialAuditLog,
   fileSocialMedia,
   holderOf,
   PendingAuthTable,
@@ -52,6 +63,8 @@ import {
   QUEUED_PER_ASKER,
   type QueueStore,
   type ScheduledJob,
+  type SocialAuditAction,
+  type SocialAuditEntry,
   type SocialCred,
   type SocialMediaStore,
   type SocialPostIn,
@@ -62,7 +75,16 @@ export * from "./app-keys.ts";
 export * from "./oauth-return.ts";
 export * from "./replies.ts";
 export * from "./store.ts";
-export { descriptions, SOCIAL_PLATFORMS, type SocialPlatform };
+export {
+  descriptions,
+  grantKey,
+  isSocialGrantee,
+  parseSocialGrant,
+  SOCIAL_GRANT_TYPE,
+  SOCIAL_PLATFORMS,
+  type SocialGrant,
+  type SocialPlatform,
+};
 
 export const name = "social";
 export const inject = ["svc", "cities", "records", "http"];
@@ -188,6 +210,10 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly cityWho?: Who;
   readonly onScheduled?: () => void;
   readonly now?: () => number;
+  /** Optional reader returning active validated team/city sharing grants across accounts. */
+  readonly readGrants?: () => readonly SocialGrant[];
+  /** Optional audit hook called whenever a caller acts on an account held by someone else. */
+  readonly onAudit?: (entry: SocialAuditEntry) => void;
   /** Optional host-side reply syncer backed by disk cache and background polling. */
   readonly replySync?: ReplySyncer;
   /** The city's application credentials (app-keys.ts); without them `key` says the host keeps none. */
@@ -196,7 +222,7 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly noted?: (by: string, on: boolean) => void;
 }
 
-/** Builds a Zu service provider for one of the four social platforms. */
+/** Builds a Zu service provider for one of the five social platforms. */
 export function socialPlatformProvider<S extends SocialDescription>(opts: SocialProviderOptions<S>): Provider {
   const { city, adapter, creds, queue, allowance, perDay, cityPerDay, running, is, who } = opts;
   const cityWho = opts.cityWho ?? "coordinator";
@@ -208,13 +234,29 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     return asker;
   };
 
-  const holderFor = (by: string, owner: string | undefined, act: "post" | "manage"): string => {
+  const activeGrantsFor = (by: string): SocialGrant[] => {
+    const seen = new Set<string>();
+    const out: SocialGrant[] = [];
+    for (const grant of opts.readGrants?.() ?? []) {
+      if (grant.platform !== platform) continue;
+      if (!isSocialGrantee(grant, by, (role) => is(by, role))) continue;
+      const k = `${grant.holder}\u0000${grant.account}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(grant);
+    }
+    return out;
+  };
+
+  const manageHolderFor = (by: string, owner: string | undefined): string => {
     if (owner === undefined || owner === "" || owner === "me") return by;
-    if (owner !== "city") throw new SvcFailure("bad", "owner is me or city");
-    if (act === "manage" && !is(by, "coordinator")) {
+    if (owner === "delegated") {
+      throw new SvcFailure("deny", "only the account holder may connect or disconnect this account");
+    }
+    if (owner !== "city") throw new SvcFailure("bad", "owner is me, city, or delegated");
+    if (!is(by, "coordinator")) {
       throw new SvcFailure("deny", "only coordinators connect or disconnect the city's accounts");
     }
-    if (act === "post" && !is(by, cityWho)) throw new SvcFailure("deny", "you may not post from the city's accounts");
     return city;
   };
 
@@ -229,6 +271,78 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     return c;
   };
 
+  const resolvePostTarget = (
+    by: string,
+    owner: string | undefined,
+    holderArg: string | undefined,
+    accountArg: string | undefined,
+  ): { holder: string; cred: SocialCred } => {
+    const holderInput = holderArg?.trim() || undefined;
+    const accountInput = accountArg?.trim() || undefined;
+    if (owner === undefined || owner === "" || owner === "me") {
+      if (holderInput && holderInput !== by) {
+        throw new SvcFailure("deny", "you may not post from another resident's account");
+      }
+      return { holder: by, cred: requireCred(by, accountInput) };
+    }
+    if (owner === "city") {
+      if (holderInput && holderInput !== city) {
+        throw new SvcFailure("deny", "mismatched city account holder");
+      }
+      if (is(by, cityWho)) return { holder: city, cred: requireCred(city, accountInput) };
+      const cityGrants = activeGrantsFor(by).filter((g) => g.holder === city);
+      if (accountInput) {
+        if (!cityGrants.some((g) => g.account === accountInput)) {
+          throw new SvcFailure("deny", "you may not post from the city's accounts");
+        }
+        return { holder: city, cred: requireCred(city, accountInput) };
+      }
+      if (cityGrants.length === 0) throw new SvcFailure("deny", "you may not post from the city's accounts");
+      const usable = cityGrants.map((g) => creds.read(platform, city, g.account)).filter((c): c is SocialCred => c !== undefined);
+      if (usable.length > 1) throw new SvcFailure("bad", `name the ${platform} account to use`);
+      const target = usable[0];
+      if (!target) throw new SvcFailure("refused", `not connected to ${platform}; connect in Settings → Services`);
+      if (target.broken) throw new SvcFailure("refused", `${platform} authorization expired; reconnect in Settings → Services`);
+      return { holder: city, cred: target };
+    }
+    if (owner === "delegated") {
+      const grants = activeGrantsFor(by).filter(
+        (g) => (!holderInput || g.holder === holderInput) && (!accountInput || g.account === accountInput),
+      );
+      if (grants.length === 0) throw new SvcFailure("deny", "you may not post from this delegated account");
+      const resolved = grants
+        .map((g) => ({ holder: g.holder, cred: creds.read(platform, g.holder, g.account) }))
+        .filter((item): item is { holder: string; cred: SocialCred } => item.cred !== undefined);
+      if (resolved.length > 1) throw new SvcFailure("bad", `name the ${platform} account to use`);
+      const target = resolved[0];
+      if (!target) throw new SvcFailure("refused", `not connected to ${platform}; connect in Settings → Services`);
+      if (target.cred.broken) throw new SvcFailure("refused", `${platform} authorization expired; reconnect in Settings → Services`);
+      return target;
+    }
+    throw new SvcFailure("bad", "owner is me, city, or delegated");
+  };
+
+  const recordAudit = (
+    action: SocialAuditAction,
+    by: string,
+    holder: string,
+    cred: SocialCred,
+    extra?: { readonly jobId?: string; readonly status?: string; readonly postIds?: readonly string[] },
+  ): void => {
+    if (holder === by) return;
+    opts.onAudit?.({
+      at: now(),
+      city,
+      platform,
+      action,
+      by,
+      holder,
+      account: cred.account.id,
+      handle: cred.account.handle,
+      ...extra,
+    });
+  };
+
   const using = async <T>(holder: string, cred: SocialCred, work: (save: SaveCredFn) => Promise<T>): Promise<T> => {
     try {
       return await work((next) => creds.write(platform, holder, next));
@@ -241,22 +355,27 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
     }
   };
 
-  const jobOut = (j: ScheduledJob) => ({
-    id: j.id,
-    runAt: j.runAt,
-    preview: j.preview,
-    status: j.status,
-    ...(j.url ? { url: j.url } : {}),
-    ...(j.error ? { error: j.error } : {}),
-    ...(j.account ? { account: j.account } : {}),
-    owner: holderOf(j) === city ? "city" : "me",
-    ...(j.handle ? { handle: j.handle } : {}),
-    ...(j.items ? { items: j.items.map((x) => ({ id: x.id, url: x.url })) } : {}),
-    ...(j.status === "sent" || j.status === "partial"
-      ? { posts: j.posts.map((p) => ({ text: p.text, ...(p.media ? { media: p.media.map((m) => ({ ...m })) } : {}) })) }
-      : {}),
-    ...(j.attempts ? { attempts: j.attempts } : {}),
-  });
+  const jobOut = (j: ScheduledJob) => {
+    const jobHolder = holderOf(j);
+    const owner = jobHolder === city ? "city" : jobHolder === j.by ? "me" : "delegated";
+    return {
+      id: j.id,
+      runAt: j.runAt,
+      preview: j.preview,
+      status: j.status,
+      ...(j.url ? { url: j.url } : {}),
+      ...(j.error ? { error: j.error } : {}),
+      ...(j.account ? { account: j.account } : {}),
+      owner,
+      ...(owner === "delegated" ? { holder: jobHolder } : {}),
+      ...(j.handle ? { handle: j.handle } : {}),
+      ...(j.items ? { items: j.items.map((x) => ({ id: x.id, url: x.url })) } : {}),
+      ...(j.status === "sent" || j.status === "partial"
+        ? { posts: j.posts.map((p) => ({ text: p.text, ...(p.media ? { media: p.media.map((m) => ({ ...m })) } : {}) })) }
+        : {}),
+      ...(j.attempts ? { attempts: j.attempts } : {}),
+    };
+  };
 
   const callWard = ward(is, [who, "coordinator"]);
   const appKeyWard = ward(is, ["coordinator"], "only coordinators see or set the city's application credentials");
@@ -275,6 +394,25 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const by = requireAsker(ctx.asker);
         const mine = creds.list(platform, by);
         const cityOnes = is(by, cityWho) ? creds.list(platform, city) : [];
+        const cityIds = new Set(cityOnes.map((c) => c.account.id));
+        const delegatedCity: SocialCred[] = [];
+        const delegated: { holder: string; cred: SocialCred }[] = [];
+        const seenDelegated = new Set<string>();
+        for (const grant of activeGrantsFor(by)) {
+          if (grant.holder === by) continue;
+          const cred = creds.read(platform, grant.holder, grant.account);
+          if (!cred) continue;
+          if (grant.holder === city) {
+            if (cityIds.has(cred.account.id)) continue;
+            cityIds.add(cred.account.id);
+            delegatedCity.push(cred);
+            continue;
+          }
+          const k = `${grant.holder}\u0000${cred.account.id}`;
+          if (seenDelegated.has(k)) continue;
+          seenDelegated.add(k);
+          delegated.push({ holder: grant.holder, cred });
+        }
         const queued = queue.countQueued(platform, by);
         const first = mine[0];
         return {
@@ -286,12 +424,19 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           accounts: [
             ...mine.map((c) => ({ ...accountOut(c), owner: "me", broken: c.broken })),
             ...cityOnes.map((c) => ({ ...accountOut(c), owner: "city", broken: c.broken })),
+            ...delegatedCity.map((c) => ({ ...accountOut(c), owner: "city", broken: c.broken })),
+            ...delegated.map(({ holder, cred }) => ({
+              ...accountOut(cred),
+              owner: "delegated",
+              holder,
+              broken: cred.broken,
+            })),
           ],
         };
       },
       async auth(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "manage");
+        const holder = manageHolderFor(by, input.owner);
         const res = await adapter.startAuth(holder, input.redirectUri, input.returnTo);
         return {
           kind: res.kind,
@@ -302,7 +447,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async login(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "manage");
+        const holder = manageHolderFor(by, input.owner);
         const list = await running.run(by, async () =>
           adapter.completeLoginAll ? adapter.completeLoginAll(holder, input) : [await adapter.completeLogin(holder, input)],
         );
@@ -316,7 +461,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async logout(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "manage");
+        const holder = manageHolderFor(by, input.owner);
         const all = creds.list(platform, holder);
         const id = input.account?.trim();
         if (!id && all.length > 1) throw new SvcFailure("bad", `name the ${platform} account to disconnect`);
@@ -334,8 +479,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async publish(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "post");
-        const cred = requireCred(holder, input.account);
+        const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
         const posts = normalizePosts(input.posts);
         const replyToId = input.replyToId?.trim() || undefined;
         const takers = [
@@ -359,6 +503,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             ),
           );
           opts.replySync?.markHot(platform, holder, cred.account.id);
+          recordAudit("publish", by, holder, cred, { postIds: items.map((x) => x.id) });
           return { items: items.map((x) => ({ id: x.id, url: x.url })) };
         } catch (err) {
           if (!(err instanceof PartialPublish)) {
@@ -367,21 +512,24 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           }
           allowance.giveBack(posts.length - err.items.length, ...takers);
           opts.replySync?.markHot(platform, holder, cred.account.id);
+          if (err.items.length > 0) {
+            recordAudit("publish", by, holder, cred, { status: "partial", postIds: err.items.map((x) => x.id) });
+          }
           return { items: err.items.map((x) => ({ id: x.id, url: x.url })), error: socialFailure(platform, err).message };
         }
       },
       async remove(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "post");
-        const cred = requireCred(holder, input.account);
+        const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
         if (!input.id.trim()) throw new SvcFailure("bad", "missing post id");
-        await running.run(by, () => using(holder, cred, (save) => adapter.remove(cred, input.id.trim(), save)));
+        const postId = input.id.trim();
+        await running.run(by, () => using(holder, cred, (save) => adapter.remove(cred, postId, save)));
+        recordAudit("remove", by, holder, cred, { postIds: [postId] });
         return {};
       },
       async schedule(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "post");
-        const cred = requireCred(holder, input.account);
+        const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
         const id = input.id.trim();
         if (!id || id.length > 80) throw new SvcFailure("bad", "invalid schedule id");
         const runAt = Number(input.runAt);
@@ -406,12 +554,13 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           status: "queued",
           createdAt: now(),
         });
+        recordAudit("schedule", by, holder, cred, { jobId: id });
         opts.onScheduled?.();
         return { id, runAt };
       },
       async unschedule(input, ctx) {
         const by = requireAsker(ctx.asker);
-        queue.cancel(platform, by, input.id.trim(), input.account?.trim() || undefined);
+        queue.cancel(platform, by, input.id.trim(), input.account?.trim() || undefined, input.holder?.trim() || undefined);
         return {};
       },
       async queue(_input, ctx) {
@@ -420,8 +569,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async replies(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "post");
-        const cred = requireCred(holder, input.account);
+        const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
         const limit = input.limit === undefined ? 25 : Number(input.limit);
         const since = input.since === undefined ? undefined : Number(input.since);
         if (opts.replySync) {
@@ -431,6 +579,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             ...(since !== undefined ? { since } : {}),
             ...(input.force ? { force: true } : {}),
           });
+          recordAudit("replies", by, holder, cred);
           return {
             items: out.items.map((r) => ({
               id: r.id,
@@ -450,6 +599,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const items = await using(holder, cred, (save) =>
           adapter.replies(cred, { ...(input.postId ? { postId: input.postId } : {}), limit }, save),
         );
+        recordAudit("replies", by, holder, cred);
         const filtered = since === undefined ? items : items.filter((r) => r.at >= since);
         return {
           items: filtered.map((r) => ({
@@ -466,8 +616,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       },
       async reply(input, ctx) {
         const by = requireAsker(ctx.asker);
-        const holder = holderFor(by, input.owner, "post");
-        const cred = requireCred(holder, input.account);
+        const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
         const text = input.text.trim();
         if (!text || text.length > 2000) throw new SvcFailure("bad", "reply text must be 1 to 2000 characters");
         const takers = [
@@ -483,6 +632,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           );
           opts.replySync?.markReplied(platform, holder, cred.account.id, input.replyToId, text);
           opts.replySync?.markHot(platform, holder, cred.account.id);
+          recordAudit("reply", by, holder, cred, { postIds: [sent.id] });
           return { id: sent.id, url: sent.url };
         } catch (err) {
           allowance.giveBack(1, ...takers);
@@ -577,9 +727,10 @@ export function startSocialScheduler(opts: {
   readonly allowances: Readonly<
     Record<SocialPlatform, { readonly allowance: Allowance; readonly perDay: number; readonly cityPerDay: number }>
   >;
-  readonly mayPost?: (by: string, holder: string) => boolean;
+  readonly mayPost?: (by: string, holder: string, platform: SocialPlatform, account: string) => boolean;
   readonly retryDelayMs?: (err: unknown, attempts: number) => number | undefined;
   readonly onPublished?: (platform: SocialPlatform, holder: string, account: string) => void;
+  readonly onAudit?: (entry: SocialAuditEntry) => void;
   readonly tickMs: number;
   readonly now?: () => number;
   readonly log?: (msg: string) => void;
@@ -599,7 +750,7 @@ export function startSocialScheduler(opts: {
       opts.queue.upsert({ ...rest, status: "failed", error: "account disconnected" });
       return;
     }
-    if (opts.mayPost && !opts.mayPost(job.by, holder)) {
+    if (opts.mayPost && !opts.mayPost(job.by, holder, job.platform, cred.account.id)) {
       opts.queue.upsert({ ...rest, status: "failed", error: "no longer allowed to post from this account" });
       return;
     }
@@ -631,6 +782,21 @@ export function startSocialScheduler(opts: {
         ...(firstUrl ? { url: firstUrl } : {}),
       });
       opts.onPublished?.(job.platform, holder, cred.account.id);
+      if (holder !== job.by) {
+        opts.onAudit?.({
+          at: now(),
+          city: opts.city,
+          platform: job.platform,
+          action: "scheduled_publish",
+          by: job.by,
+          holder,
+          account: cred.account.id,
+          handle: cred.account.handle,
+          jobId: job.id,
+          status: "sent",
+          postIds: sent.map((x) => x.id),
+        });
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message.slice(0, 180) : "publish failed";
       if (signInGone(err)) opts.creds.write(job.platform, holder, { ...cred, broken: true });
@@ -646,6 +812,21 @@ export function startSocialScheduler(opts: {
           error: msg,
         });
         opts.onPublished?.(job.platform, holder, cred.account.id);
+        if (holder !== job.by && err.items.length > 0) {
+          opts.onAudit?.({
+            at: now(),
+            city: opts.city,
+            platform: job.platform,
+            action: "scheduled_publish",
+            by: job.by,
+            holder,
+            account: cred.account.id,
+            handle: cred.account.handle,
+            jobId: job.id,
+            status: "partial",
+            postIds: err.items.map((x) => x.id),
+          });
+        }
         opts.log?.(`scheduled ${job.platform} job ${job.id} stopped after ${err.items.length} of ${job.posts.length}: ${msg}`);
         return;
       }
@@ -814,6 +995,56 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.effect(() => () => replyPoller.stop(), "social.replies");
 
+  const auditLog = fileSocialAuditLog(root, city, (m) => logger.warn(m));
+  const emitAudit = (entry: SocialAuditEntry): void => {
+    auditLog.append(entry);
+    logger.info(
+      "delegated %s %s account %s (@%s) holder=%s by=%s",
+      entry.platform,
+      entry.action,
+      entry.account,
+      entry.handle ?? "",
+      entry.holder,
+      entry.by,
+    );
+  };
+  const readGrants = (): SocialGrant[] => {
+    const storage = ctx.records.storage;
+    storage.releaseHeldBack();
+    const state = ctx.cities.state(city);
+    const winners = new Map<string, { at: number; cid: Uint8Array; grant: SocialGrant }>();
+    let cursor: { at: bigint; cid: Uint8Array } | undefined;
+    for (;;) {
+      const rows = storage.catalog.recentCurrent({ to: city, type: SOCIAL_GRANT_TYPE }, 500, cursor);
+      for (const row of rows) {
+        if (!row.body) continue;
+        const decoded = decode(row.body);
+        if (!decoded || typeof decoded !== "object" || Array.isArray(decoded) || decoded instanceof Uint8Array) continue;
+        const parsed = parseSocialGrant(decoded as Record<string, unknown>);
+        if (!parsed) continue;
+        const header = decodeHeader(row.header);
+        if (typeof header === "string" || header.key !== grantKey(parsed.platform, parsed.holder, parsed.account)) continue;
+        const signer = row.by;
+        const allowedSigner =
+          parsed.holder === city ? hasRole(state, signer, "coordinator") : signer === parsed.holder && state.residents.has(signer);
+        if (!allowedSigner) continue;
+        const id = `${parsed.platform}\u0000${parsed.holder}\u0000${parsed.account}`;
+        const rowAt = Number(row.at);
+        const prev = winners.get(id);
+        if (!prev || rowAt > prev.at || (rowAt === prev.at && Buffer.compare(row.cid, prev.cid) > 0)) {
+          winners.set(id, { at: rowAt, cid: row.cid, grant: parsed });
+        }
+      }
+      if (rows.length < 500) break;
+      const last = rows.at(-1);
+      if (!last) break;
+      cursor = { at: last.at, cid: last.cid };
+    }
+    return [...winners.values()]
+      .map((entry) => entry.grant)
+      .filter((grant) => grant.shared && (grant.members.length > 0 || grant.roles.length > 0));
+  };
+
   const scheduler = startSocialScheduler({
     city,
     queue,
@@ -821,8 +1052,20 @@ export function apply(ctx: Context, config: Config): void {
     media,
     adapters,
     allowances,
-    mayPost: (by, holder) => holder === by || isWho(ctx, city, by, config.cityWho),
+    mayPost: (by, holder, platform, account) => {
+      if (holder === by) return true;
+      if (config.who !== "anyone" && !isWho(ctx, city, by, config.who) && !isWho(ctx, city, by, "coordinator")) return false;
+      if (holder === city && isWho(ctx, city, by, config.cityWho)) return true;
+      return readGrants().some(
+        (grant) =>
+          grant.platform === platform &&
+          grant.holder === holder &&
+          grant.account === account &&
+          isSocialGrantee(grant, by, (role) => isWho(ctx, city, by, role)),
+      );
+    },
     onPublished: (platform, holder, account) => replySync.markHot(platform, holder, account),
+    onAudit: emitAudit,
     tickMs: config.tickMs,
     log: (m) => logger.warn(m),
   });
@@ -847,6 +1090,8 @@ export function apply(ctx: Context, config: Config): void {
         is: (asker, w) => isWho(ctx, city, asker, w),
         who: config.who,
         cityWho: config.cityWho,
+        readGrants,
+        onAudit: emitAudit,
         onScheduled: () => void scheduler.soon(),
         appKeys,
         noted: (by, on) =>

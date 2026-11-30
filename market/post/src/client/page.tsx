@@ -1,3 +1,4 @@
+import { shortName } from "@pol/contract/names";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -39,7 +40,10 @@ import {
   type PostTarget,
   type PublishedNote,
   type ReplyEntry,
+  type SetAccountGrantInput,
   type SocialAccount,
+  type SocialGrantEntry,
+  type SocialGrantRole,
   type SocialPlatform,
   sameTarget,
   sourceMediaOf,
@@ -115,7 +119,19 @@ export interface PostFace {
   readonly refreshConnections: () => Promise<void>;
   readonly startPlatformAuth: (platform: SocialPlatform, owner?: AccountOwner) => Promise<{ readonly kind: string; readonly url?: string }>;
   readonly connectPlatform: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
-  readonly disconnectPlatform: (platform: SocialPlatform, account?: { readonly owner: AccountOwner; readonly id: string }) => Promise<void>;
+  readonly disconnectPlatform: (
+    platform: SocialPlatform,
+    account?: { readonly owner: AccountOwner; readonly id: string; readonly holder?: string },
+  ) => Promise<void>;
+  readonly setAccountGrant: (input: SetAccountGrantInput) => Promise<void>;
+  readonly revokeAccountGrant: (account: {
+    readonly platform: SocialPlatform;
+    readonly owner: AccountOwner;
+    readonly id: string;
+    readonly holder?: string;
+    readonly handle?: string;
+    readonly name?: string;
+  }) => Promise<void>;
   readonly openExternal: (url: string) => void;
   readonly tSocial: PostTranslate;
   readonly refreshReplies: (opts?: { readonly force?: boolean }) => Promise<void>;
@@ -330,6 +346,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     startPlatformAuth,
     connectPlatform,
     disconnectPlatform,
+    setAccountGrant,
+    revokeAccountGrant,
     openExternal,
     tSocial,
     refreshReplies,
@@ -346,6 +364,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const names = useNames((n) => n);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("发布"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
+  const cityDid = useCity((c) => c.did ?? "");
   const isCoordinator = useCity((c) => c.roles.includes("coordinator"));
   const isResident = useCity((c) => c.resident);
   const closed = useCity((c) => c.closed !== undefined);
@@ -443,16 +462,39 @@ export function PostPage(props: PostPageProps): ReactNode {
     : [];
   const activePlatforms = new Set(activeTargets.map((tg) => tg.platform));
   const isChosen = (account: SocialAccount): boolean =>
-    activeTargets.some((tg) => sameTarget(snap.platforms, tg, { platform: account.platform, owner: account.owner, account: account.id }));
+    activeTargets.some((tg) =>
+      sameTarget(snap.platforms, tg, {
+        platform: account.platform,
+        owner: account.owner,
+        ...(account.holder ? { holder: account.holder } : {}),
+        account: account.id,
+      }),
+    );
   const draftHasContent = activeDraft?.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0) ?? false;
   const draftHasAnyPhoto = activeDraft?.segments.some((s) => s.media.length > 0) ?? false;
 
-  const xHandle = snap.platforms.find((p) => p.platform === "x" && p.connected)?.handle;
-  const insHandle = snap.platforms.find((p) => p.platform === "ins" && p.connected)?.handle;
-  const fbAccount = snap.platforms.find((p) => p.platform === "fb" && p.connected);
-  const bskyHandle = snap.platforms.find((p) => p.platform === "bsky" && p.connected)?.handle;
-  const fcHandle = snap.platforms.find((p) => p.platform === "farcaster" && p.connected)?.handle;
-  const anyHandle = snap.platforms.find((p) => p.connected && p.handle)?.handle;
+  const accountForPreview = (pl: SocialPlatform): SocialAccount | undefined => {
+    const st = snap.platforms.find((p) => p.platform === pl);
+    const chosen = activeTargets.find((tg) => tg.platform === pl);
+    const matched = chosen ? accountOf(snap.platforms, chosen) : undefined;
+    if (matched && !matched.broken) return matched;
+    return st?.accounts.find((a) => !a.broken);
+  };
+  const handleForPreview = (pl: SocialPlatform): string | undefined => {
+    const acc = accountForPreview(pl);
+    if (acc?.handle) return acc.handle;
+    const st = snap.platforms.find((p) => p.platform === pl);
+    return st?.connected ? st.handle : undefined;
+  };
+  const xHandle = handleForPreview("x");
+  const insHandle = handleForPreview("ins");
+  const fbAccount = accountForPreview("fb") ?? snap.platforms.find((p) => p.platform === "fb" && p.connected);
+  const bskyHandle = handleForPreview("bsky");
+  const fcHandle = handleForPreview("farcaster");
+  const anyHandle =
+    activeTargets.map((tg) => accountOf(snap.platforms, tg)?.handle).find(Boolean) ??
+    usableAccounts.find((a) => a.handle)?.handle ??
+    snap.platforms.find((p) => p.connected && p.handle)?.handle;
   const fallbackName = cityMe ? names.of(cityMe) : "creator";
   const authorLabel = anyHandle ? `@${anyHandle}` : cityMe ? names.of(cityMe) : t("访客草稿");
   const cardHandle = insHandle ?? xHandle ?? fallbackName;
@@ -1016,7 +1058,12 @@ export function PostPage(props: PostPageProps): ReactNode {
       openConnect(account.platform);
       return;
     }
-    const target: DraftTarget = { platform: account.platform, owner: account.owner, account: account.id };
+    const target: DraftTarget = {
+      platform: account.platform,
+      owner: account.owner,
+      ...(account.owner === "delegated" && account.holder ? { holder: account.holder } : {}),
+      account: account.id,
+    };
     const nextTargets = isChosen(account)
       ? activeTargets.filter((x) => !sameTarget(snap.platforms, x, target))
       : [...activeTargets, target];
@@ -1364,12 +1411,16 @@ export function PostPage(props: PostPageProps): ReactNode {
                 <div className="ps-banner">
                   <span>
                     <b>{t("已发布记录")}</b> · {formatDateTime(viewingNote.at)}
+                    {viewingNote.receipts.some((r) => r.owner === "delegated") && viewingNote.by
+                      ? ` · ${t("操作人：{name}", { name: names.of(viewingNote.by) })}`
+                      : ""}
                   </span>
                   <span className="ps-banner-actions">
                     <Unsent pending={viewingNote.pending} />
                     {viewingNote.receipts.map((r) => (
                       <a key={`${r.platform}-${r.id}`} className="ps-plat-dot" href={r.url} target="_blank" rel="noreferrer">
-                        {TARGET_BADGE[r.platform]} ↗
+                        {TARGET_BADGE[r.platform]}
+                        {r.owner === "delegated" && r.handle ? ` @${r.handle}` : ""} ↗
                       </a>
                     ))}
                   </span>
@@ -1449,60 +1500,91 @@ export function PostPage(props: PostPageProps): ReactNode {
                     />
                   ) : null}
 
-                  <section className="ps-dest-bar" aria-label={t("同步目标")}>
-                    <span className="ps-dest-label">{t("自动同步")}</span>
-                    <div className="ps-dest-pills">
-                      {ALL_PLATFORMS.flatMap((pl) => {
-                        const st = snap.platforms.find((x) => x.platform === pl);
-                        const accounts = st?.accounts ?? [];
-                        const isPrimary = pl === "x" || pl === "ins" || pl === "fb";
-                        if (accounts.length === 0) {
-                          return [
-                            <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
-                              <span>＋</span>
-                              <span>{targetLabel(pl)}</span>
-                              {isPrimary ? <small>{t("绑定")}</small> : null}
-                            </button>,
-                          ];
-                        }
-                        return accounts.map((a) => {
-                          const key = targetKey({ platform: pl, owner: a.owner, account: a.id });
-                          const name = `${targetLabel(pl)} · @${a.handle || a.name}`;
-                          const cityMark = a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null;
-                          if (a.broken) {
-                            return (
-                              <button key={key} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
-                                <span>!</span>
-                                <span>{name}</span>
-                                {cityMark}
-                                <small>{tSocial("需重连")}</small>
-                              </button>
-                            );
-                          }
-                          const checked = isChosen(a);
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              aria-pressed={checked}
-                              className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}`}
-                              onClick={() => handleDestinationClick(a)}
-                            >
-                              <span>{checked ? "✓" : "○"}</span>
-                              <span>{name}</span>
-                              {cityMark}
-                            </button>
-                          );
-                        });
-                      })}
-
-                      {activePlatforms.has("farcaster") ? (
-                        <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
-                          /{activeDraft.channel}
+                  {(() => {
+                    const delegatedAccounts = ALL_PLATFORMS.flatMap((pl) =>
+                      (snap.platforms.find((x) => x.platform === pl)?.accounts ?? []).filter((a) => a.owner !== "me"),
+                    );
+                    const accountPill = (pl: SocialPlatform, a: SocialAccount) => {
+                      const isPrimary = pl === "x" || pl === "ins" || pl === "fb";
+                      const key = targetKey({
+                        platform: pl,
+                        owner: a.owner,
+                        ...(a.holder ? { holder: a.holder } : {}),
+                        account: a.id,
+                      });
+                      const name = `${targetLabel(pl)} · @${a.handle || a.name}`;
+                      const ownerMark =
+                        a.owner === "city" ? (
+                          <small className="ps-city-mark">{t("城")}</small>
+                        ) : a.owner === "delegated" ? (
+                          <small className="ps-delegated-mark">{t("代管")}</small>
+                        ) : a.shared ? (
+                          <small className="ps-shared-mark">{t("已共享")}</small>
+                        ) : null;
+                      if (a.broken) {
+                        return (
+                          <button key={key} type="button" className="ps-dest-pill broken" onClick={() => openConnect(pl)}>
+                            <span>!</span>
+                            <span>{name}</span>
+                            {ownerMark}
+                            <small>{tSocial("需重连")}</small>
+                          </button>
+                        );
+                      }
+                      const checked = isChosen(a);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={checked}
+                          className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}`}
+                          onClick={() => handleDestinationClick(a)}
+                        >
+                          <span>{checked ? "✓" : "○"}</span>
+                          <span>{name}</span>
+                          {ownerMark}
                         </button>
-                      ) : null}
-                    </div>
-                  </section>
+                      );
+                    };
+                    return (
+                      <section className="ps-dest-bar" aria-label={t("同步目标")}>
+                        <div className="ps-dest-group">
+                          <span className="ps-dest-label">{delegatedAccounts.length > 0 ? t("我的账号") : t("自动同步")}</span>
+                          <div className="ps-dest-pills">
+                            {ALL_PLATFORMS.flatMap((pl) => {
+                              const st = snap.platforms.find((x) => x.platform === pl);
+                              const accounts = st?.accounts ?? [];
+                              const own = accounts.filter((a) => a.owner === "me");
+                              const isPrimary = pl === "x" || pl === "ins" || pl === "fb";
+                              if (own.length === 0) {
+                                return [
+                                  <button key={pl} type="button" className="ps-dest-pill unlinked" onClick={() => openConnect(pl)}>
+                                    <span>＋</span>
+                                    <span>{targetLabel(pl)}</span>
+                                    {isPrimary ? <small>{t("绑定")}</small> : null}
+                                  </button>,
+                                ];
+                              }
+                              return own.map((a) => accountPill(pl, a));
+                            })}
+
+                            {activePlatforms.has("farcaster") ? (
+                              <button type="button" className="ps-chan-pill on" onClick={() => setFcPickerOpen((v) => !v)}>
+                                /{activeDraft.channel}
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {delegatedAccounts.length > 0 ? (
+                          <div className="ps-dest-group">
+                            <span className="ps-dest-label">{t("授权代管账号")}</span>
+                            <div className="ps-dest-pills">{delegatedAccounts.map((a) => accountPill(a.platform, a))}</div>
+                          </div>
+                        ) : null}
+                      </section>
+                    );
+                  })()}
 
                   {fcPickerOpen ? (
                     <div className="ps-banner">
@@ -1978,6 +2060,29 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <b>{activeReply.authorName}</b>
                         <span>{activeReply.authorHandle}</span>
                         <span>· {targetLabel(activeReply.platform)}</span>
+                        {(() => {
+                          const recv = activeReply.account
+                            ? snap.platforms
+                                .find((st) => st.platform === activeReply.platform)
+                                ?.accounts.find(
+                                  (a) =>
+                                    a.id === activeReply.account &&
+                                    (!activeReply.owner || a.owner === activeReply.owner) &&
+                                    (!activeReply.holder || a.holder === activeReply.holder),
+                                )
+                            : undefined;
+                          if (!recv || recv.owner === "me") return null;
+                          return (
+                            <>
+                              <span>→ @{recv.handle}</span>
+                              {recv.owner === "delegated" ? (
+                                <small className="ps-delegated-mark">{t("代管")}</small>
+                              ) : (
+                                <small className="ps-city-mark">{t("城")}</small>
+                              )}
+                            </>
+                          );
+                        })()}
                         {activeReply.url ? (
                           <a className="ps-tool-link accent" href={activeReply.url} target="_blank" rel="noreferrer">
                             {t("原帖")} ↗
@@ -2170,11 +2275,19 @@ export function PostPage(props: PostPageProps): ReactNode {
         platforms={snap.platforms}
         coordinator={isCoordinator}
         resident={isResident}
+        residents={snap.residents ?? []}
+        holders={snap.holders}
+        grants={snap.grants ?? []}
+        cityMe={cityMe ?? ""}
+        cityDid={cityDid}
+        names={names}
         onSelectPlatform={setConnectTarget}
         onClose={() => setConnectTarget(undefined)}
         startPlatformAuth={startPlatformAuth}
         connectPlatform={connectPlatform}
         disconnectPlatform={disconnectPlatform}
+        setAccountGrant={setAccountGrant}
+        revokeAccountGrant={revokeAccountGrant}
         openExternal={openExternal}
         toast={toast}
         t={t}
@@ -2901,11 +3014,19 @@ function ConnectPlatformSheet({
   platforms,
   coordinator,
   resident,
+  residents,
+  holders,
+  grants,
+  cityMe,
+  cityDid,
+  names,
   onSelectPlatform,
   onClose,
   startPlatformAuth,
   connectPlatform,
   disconnectPlatform,
+  setAccountGrant,
+  revokeAccountGrant,
   openExternal,
   toast,
   t,
@@ -2915,11 +3036,19 @@ function ConnectPlatformSheet({
   readonly platforms: readonly PlatformStatus[];
   readonly coordinator: boolean;
   readonly resident: boolean;
+  readonly residents: readonly string[];
+  readonly holders: PostSnapshot["holders"];
+  readonly grants: readonly SocialGrantEntry[];
+  readonly cityMe: string;
+  readonly cityDid: string;
+  readonly names: PostNames;
   readonly onSelectPlatform: (p: SocialPlatform) => void;
   readonly onClose: () => void;
   readonly startPlatformAuth: PostFace["startPlatformAuth"];
   readonly connectPlatform: PostFace["connectPlatform"];
   readonly disconnectPlatform: PostFace["disconnectPlatform"];
+  readonly setAccountGrant: PostFace["setAccountGrant"];
+  readonly revokeAccountGrant: PostFace["revokeAccountGrant"];
   readonly openExternal: PostFace["openExternal"];
   readonly toast: PostPageProps["toast"];
   readonly t: PostTranslate;
@@ -2931,6 +3060,11 @@ function ConnectPlatformSheet({
   const [relayKey, setRelayKey] = useState("");
   const [owner, setOwner] = useState<AccountOwner>("me");
   const [confirmOut, setConfirmOut] = useState("");
+  const [shareKey, setShareKey] = useState("");
+  const [shareEnabled, setShareEnabled] = useState(true);
+  const [shareRoles, setShareRoles] = useState<readonly SocialGrantRole[]>([]);
+  const [shareMembers, setShareMembers] = useState<readonly string[]>([]);
+  const [didInput, setDidInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const formId = useId();
@@ -3022,7 +3156,12 @@ function ConnectPlatformSheet({
 
   const disconnect = async (account: SocialAccount): Promise<void> => {
     if (busy) return;
-    const key = targetKey({ platform: account.platform, owner: account.owner, account: account.id });
+    const key = targetKey({
+      platform: account.platform,
+      owner: account.owner,
+      ...(account.holder ? { holder: account.holder } : {}),
+      account: account.id,
+    });
     if (confirmOut !== key) {
       setConfirmOut(key);
       return;
@@ -3030,8 +3169,13 @@ function ConnectPlatformSheet({
     setBusy(true);
     setErr("");
     try {
-      await disconnectPlatform(target, { owner: account.owner, id: account.id });
+      await disconnectPlatform(target, {
+        owner: account.owner,
+        id: account.id,
+        ...(account.holder ? { holder: account.holder } : {}),
+      });
       setConfirmOut("");
+      if (shareKey === key) setShareKey("");
       toast(tSocial("已断开 {name}", { name: `${title} @${account.handle || account.name}` }));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
@@ -3040,7 +3184,230 @@ function ConnectPlatformSheet({
     }
   };
 
+  const grantFor = (account: SocialAccount): SocialGrantEntry | undefined => {
+    const holder = account.owner === "city" ? cityDid : account.owner === "me" ? cityMe : account.holder;
+    if (!holder) return undefined;
+    return grants.find((g) => g.platform === account.platform && g.holder === holder && g.account === account.id);
+  };
+
+  const openShare = (account: SocialAccount): void => {
+    const key = targetKey({
+      platform: account.platform,
+      owner: account.owner,
+      ...(account.holder ? { holder: account.holder } : {}),
+      account: account.id,
+    });
+    if (shareKey === key) {
+      setShareKey("");
+      setErr("");
+      return;
+    }
+    const existing = grantFor(account);
+    setShareKey(key);
+    setShareEnabled(existing ? existing.shared : true);
+    setShareRoles(existing ? [...existing.roles] : []);
+    setShareMembers(existing ? [...existing.members] : []);
+    setDidInput("");
+    setErr("");
+  };
+
+  const toggleRole = (role: SocialGrantRole): void => {
+    setShareRoles((prev) => (prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]));
+  };
+
+  const toggleMember = (did: string): void => {
+    setShareMembers((prev) => (prev.includes(did) ? prev.filter((m) => m !== did) : [...prev, did]));
+  };
+
+  const addManualDid = (): void => {
+    const raw = didInput.trim();
+    if (!raw) return;
+    if (!/^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/.test(raw) || raw.length > 256) {
+      setErr(t("请输入有效的 DID，例如 did:zu:..."));
+      return;
+    }
+    if (!shareMembers.includes(raw)) setShareMembers((prev) => [...prev, raw]);
+    setDidInput("");
+    setErr("");
+  };
+
+  const saveShare = async (account: SocialAccount): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await setAccountGrant({
+        platform: account.platform,
+        owner: account.owner,
+        account: account.id,
+        ...(account.handle ? { handle: account.handle } : {}),
+        ...(account.name ? { name: account.name } : {}),
+        shared: shareEnabled,
+        members: shareMembers,
+        roles: shareRoles,
+      });
+      setShareKey("");
+      toast(shareEnabled ? t("已更新团队代发授权") : t("已停用团队代发授权"));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeShare = async (account: SocialAccount): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await revokeAccountGrant({
+        platform: account.platform,
+        owner: account.owner,
+        id: account.id,
+        ...(account.holder ? { holder: account.holder } : {}),
+        ...(account.handle ? { handle: account.handle } : {}),
+        ...(account.name ? { name: account.name } : {}),
+      });
+      setShareKey("");
+      toast(t("已撤销全部代发授权"));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const accounts = current.accounts;
+  const ownAccounts = accounts.filter((a) => a.owner === "me");
+  const delegatedAccounts = accounts.filter((a) => a.owner !== "me");
+  const coordinatorSet = new Set(holders?.coordinator ?? []);
+  const curatorSet = new Set(holders?.curator ?? []);
+
+  const renderAccountItem = (a: SocialAccount): ReactNode => {
+    const key = targetKey({
+      platform: a.platform,
+      owner: a.owner,
+      ...(a.holder ? { holder: a.holder } : {}),
+      account: a.id,
+    });
+    const mayManage = a.owner === "me" || (coordinator && a.owner === "city");
+    const existingGrant = grantFor(a);
+    const holderDid = a.owner === "city" ? cityDid : cityMe;
+    const memberCandidates = residents.filter((did) => did !== holderDid);
+    const extraMembers = shareMembers.filter((did) => !memberCandidates.includes(did));
+    return (
+      <li key={key} className="ps-conn-item">
+        <div className="ps-conn-row">
+          <span className="ps-conn-who">
+            <b>@{a.handle || a.name}</b>
+            {a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null}
+            {a.owner === "delegated" ? <small className="ps-delegated-mark">{t("代管")}</small> : null}
+            {a.owner === "delegated" && a.holder ? (
+              <small className="ps-conn-holder">{t("持有人：{name}", { name: names.of(a.holder) })}</small>
+            ) : null}
+            {a.shared ? <small className="ps-shared-mark">{t("已共享")}</small> : null}
+            {a.broken ? <small className="ps-conn-broken">{tSocial("需重连")}</small> : null}
+          </span>
+          {mayManage ? (
+            <span className="ps-conn-actions">
+              {cityMe && cityDid ? (
+                <button
+                  type="button"
+                  className="ps-conn-share"
+                  aria-expanded={shareKey === key}
+                  disabled={busy}
+                  onClick={() => openShare(a)}
+                >
+                  {t("共享授权")}
+                </button>
+              ) : null}
+              <button type="button" className="ps-conn-out" disabled={busy} onClick={() => void disconnect(a)}>
+                {confirmOut === key ? tSocial("再点一次确认断开") : tSocial("断开连接")}
+              </button>
+            </span>
+          ) : (
+            <small className="ps-conn-readonly">{t("代管只读")}</small>
+          )}
+        </div>
+
+        {mayManage && shareKey === key ? (
+          <div className="ps-share-panel">
+            <label className="ps-share-toggle">
+              <input type="checkbox" checked={shareEnabled} onChange={(e) => setShareEnabled(e.target.checked)} />
+              <span>{t("标记为城邦 / 团队共享账号")}</span>
+            </label>
+
+            {shareEnabled ? (
+              <>
+                <div className="ps-share-label">{t("按角色授权")}</div>
+                <div className="ps-share-roles">
+                  <label className="ps-share-member">
+                    <input type="checkbox" checked={shareRoles.includes("coordinator")} onChange={() => toggleRole("coordinator")} />
+                    <span>{t("协调者")}</span>
+                  </label>
+                  <label className="ps-share-member">
+                    <input type="checkbox" checked={shareRoles.includes("curator")} onChange={() => toggleRole("curator")} />
+                    <span>{t("策展人")}</span>
+                  </label>
+                </div>
+
+                {memberCandidates.length > 0 || extraMembers.length > 0 ? (
+                  <>
+                    <div className="ps-share-label">{t("指定成员代发")}</div>
+                    <div className="ps-share-members">
+                      {memberCandidates.map((did) => (
+                        <label key={did} className="ps-share-member">
+                          <input type="checkbox" checked={shareMembers.includes(did)} onChange={() => toggleMember(did)} />
+                          <span className="ps-share-member-name">{names.of(did)}</span>
+                          {coordinatorSet.has(did) ? <small className="ps-city-mark">{t("协调者")}</small> : null}
+                          {curatorSet.has(did) ? <small className="ps-delegated-mark">{t("策展人")}</small> : null}
+                          <small className="ps-share-member-did">{shortName(did)}</small>
+                        </label>
+                      ))}
+                      {extraMembers.map((did) => (
+                        <label key={did} className="ps-share-member">
+                          <input type="checkbox" checked={shareMembers.includes(did)} onChange={() => toggleMember(did)} />
+                          <span className="ps-share-member-name">{names.of(did)}</span>
+                          <small className="ps-share-member-did">{shortName(did)}</small>
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+
+                <div className="ps-share-did-row">
+                  <Input
+                    label={t("手动输入成员 DID")}
+                    placeholder="did:zu:..."
+                    autoComplete="off"
+                    value={didInput}
+                    onChange={(e) => setDidInput(e.target.value)}
+                  />
+                  <button type="button" className="ps-share-did-add" disabled={busy || !didInput.trim()} onClick={addManualDid}>
+                    {t("添加")}
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            <div className="ps-share-actions">
+              {existingGrant ? (
+                <button type="button" className="ps-conn-out" disabled={busy} onClick={() => void revokeShare(a)}>
+                  {t("撤销全部授权")}
+                </button>
+              ) : null}
+              <button type="button" className="ps-conn-share-cancel" disabled={busy} onClick={() => setShareKey("")}>
+                {t("取消")}
+              </button>
+              <button type="button" className="ps-conn-share-save" disabled={busy} onClick={() => void saveShare(a)}>
+                {t("保存授权")}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </li>
+    );
+  };
 
   return (
     <Sheet
@@ -3094,26 +3461,18 @@ function ConnectPlatformSheet({
           {accounts.length > 0 ? (
             <section className="ps-conn-accounts" aria-label={t("已连接的账号")}>
               <h3 className="ps-conn-head">{t("已连接的账号")}</h3>
-              <ul className="ps-conn-list">
-                {accounts.map((a) => {
-                  const key = targetKey({ platform: a.platform, owner: a.owner, account: a.id });
-                  const mayManage = a.owner === "me" || coordinator;
-                  return (
-                    <li key={key} className="ps-conn-row">
-                      <span className="ps-conn-who">
-                        <b>@{a.handle || a.name}</b>
-                        {a.owner === "city" ? <small className="ps-city-mark">{t("城")}</small> : null}
-                        {a.broken ? <small className="ps-conn-broken">{tSocial("需重连")}</small> : null}
-                      </span>
-                      {mayManage ? (
-                        <button type="button" className="ps-conn-out" disabled={busy} onClick={() => void disconnect(a)}>
-                          {confirmOut === key ? tSocial("再点一次确认断开") : tSocial("断开连接")}
-                        </button>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
+              {ownAccounts.length > 0 ? (
+                <>
+                  <h4 className="ps-conn-subhead">{t("我的账号")}</h4>
+                  <ul className="ps-conn-list">{ownAccounts.map(renderAccountItem)}</ul>
+                </>
+              ) : null}
+              {delegatedAccounts.length > 0 ? (
+                <>
+                  <h4 className="ps-conn-subhead">{t("授权代管账号")}</h4>
+                  <ul className="ps-conn-list">{delegatedAccounts.map(renderAccountItem)}</ul>
+                </>
+              ) : null}
             </section>
           ) : null}
 
@@ -3150,6 +3509,11 @@ function ConnectPlatformSheet({
             ) : (
               <div className="ps-conn-guide">
                 <p>{guide.summary}</p>
+                {target === "x" ? (
+                  <p className="ps-conn-tip" role="note">
+                    {t("如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。")}
+                  </p>
+                ) : null}
                 <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
                   {t("前往 {name} 官方页面授权 ↗", { name: title })}
                 </Button>

@@ -7484,6 +7484,118 @@
   {
    "s": "已分平台",
    "en": "Custom"
+  },
+  {
+   "s": "尚未加入城邦",
+   "en": "Not joined to a city yet."
+  },
+  {
+   "s": "请先登录城邦身份",
+   "en": "Sign in to your city identity first."
+  },
+  {
+   "s": "协调者",
+   "en": "Coordinator"
+  },
+  {
+   "s": "策展人",
+   "en": "Curator"
+  },
+  {
+   "s": "添加",
+   "en": "Add"
+  },
+  {
+   "s": "仅账号持有人可绑定或解绑该账号",
+   "en": "Only the account holder can connect or disconnect this account."
+  },
+  {
+   "s": "仅账号持有人可修改共享授权",
+   "en": "Only the account holder can change team sharing."
+  },
+  {
+   "s": "仅城邦协调者可修改城邦账号授权",
+   "en": "Only a city coordinator can change city account sharing."
+  },
+  {
+   "s": "未指定要授权的账号",
+   "en": "Select an account to share."
+  },
+  {
+   "s": "请输入有效的 DID，例如 did:zu:...",
+   "en": "Enter a valid DID, such as did:zu:..."
+  },
+  {
+   "s": "请至少选择一位授权成员或团队角色",
+   "en": "Select at least one member or team role."
+  },
+  {
+   "s": "代管",
+   "en": "Delegated"
+  },
+  {
+   "s": "已共享",
+   "en": "Shared"
+  },
+  {
+   "s": "授权代管账号",
+   "en": "Delegated Accounts"
+  },
+  {
+   "s": "操作人：{name}",
+   "en": "By {name}"
+  },
+  {
+   "s": "持有人：{name}",
+   "en": "Holder: {name}"
+  },
+  {
+   "s": "共享授权",
+   "en": "Sharing"
+  },
+  {
+   "s": "代管只读",
+   "en": "Delegated (read-only)"
+  },
+  {
+   "s": "标记为城邦 / 团队共享账号",
+   "en": "Share with city team"
+  },
+  {
+   "s": "按角色授权",
+   "en": "Share by role"
+  },
+  {
+   "s": "指定成员代发",
+   "en": "Specific members"
+  },
+  {
+   "s": "手动输入成员 DID",
+   "en": "Add member by DID"
+  },
+  {
+   "s": "撤销全部授权",
+   "en": "Revoke All"
+  },
+  {
+   "s": "保存授权",
+   "en": "Save Sharing"
+  },
+  {
+   "s": "已更新团队代发授权",
+   "en": "Team sharing updated."
+  },
+  {
+   "s": "已停用团队代发授权",
+   "en": "Team sharing disabled."
+  },
+  {
+   "s": "已撤销全部代发授权",
+   "en": "All delegated access revoked."
+  },
+  {
+   "s": "如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。",
+   "en": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing."
   }
  ],
  "spaces": [

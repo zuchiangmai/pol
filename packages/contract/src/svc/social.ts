@@ -3,6 +3,113 @@ import { type CallShape, type FieldShape, service } from "@pol/zu";
 export const SOCIAL_PLATFORMS = ["x", "ins", "fb", "bsky", "farcaster"] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
+/** Zu record type for sharing a bound social account with specific city members or office roles. */
+export const SOCIAL_GRANT_TYPE = "social/grant";
+
+/** City office roles eligible to receive delegated social account access. */
+export const SOCIAL_GRANT_ROLES = ["coordinator", "curator"] as const;
+
+/** City office role authorized in a `social/grant` record. */
+export type SocialGrantRole = (typeof SOCIAL_GRANT_ROLES)[number];
+
+/** Validated body of a `social/grant` record. */
+export interface SocialGrant {
+  readonly platform: SocialPlatform;
+  readonly holder: string;
+  readonly account: string;
+  readonly handle?: string;
+  readonly name?: string;
+  readonly shared: boolean;
+  readonly members: readonly string[];
+  readonly roles: readonly SocialGrantRole[];
+}
+
+const DID_REF = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
+
+function encodeKeySegment(raw: string): string {
+  let out = "";
+  for (const ch of raw) {
+    if (/[A-Za-z0-9.-]/.test(ch)) out += ch;
+    else if (ch === "_") out += "__";
+    else if (ch === ":") out += "_c";
+    else if (ch === "~") out += "_t";
+    else out += `_u${(ch.codePointAt(0) ?? 0).toString(16)}_`;
+  }
+  return out;
+}
+
+function fnv1aHex(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/** Deterministic Zu record key for a `(platform, holder, account)` grant path. */
+export function grantKey(platform: SocialPlatform, holder: string, account: string): string {
+  const full = `${platform}~${encodeKeySegment(holder)}~${encodeKeySegment(account)}`;
+  if (full.length <= 512) return full;
+  const suffix = fnv1aHex(`${platform}\u0000${holder}\u0000${account}`);
+  return `${full.slice(0, 503)}~${suffix}`;
+}
+
+/** Parses and validates a `social/grant` record body; returns `undefined` for malformed bodies. */
+export function parseSocialGrant(body: Readonly<Record<string, unknown>> | undefined): SocialGrant | undefined {
+  if (!body) return undefined;
+  const platformRaw = body.platform;
+  if (typeof platformRaw !== "string" || !(SOCIAL_PLATFORMS as readonly string[]).includes(platformRaw)) return undefined;
+  const holder = typeof body.holder === "string" ? body.holder.trim() : "";
+  const account = typeof body.account === "string" ? body.account.trim() : "";
+  if (!holder || holder.length > 256 || !account || account.length > 256) return undefined;
+  if (typeof body.shared !== "boolean") return undefined;
+
+  const members: string[] = [];
+  if (body.members !== undefined) {
+    if (!Array.isArray(body.members)) return undefined;
+    const seen = new Set<string>();
+    for (const raw of body.members) {
+      if (typeof raw !== "string") return undefined;
+      const did = raw.trim();
+      if (!DID_REF.test(did) || did.length > 256 || seen.has(did)) continue;
+      seen.add(did);
+      members.push(did);
+      if (members.length >= 100) break;
+    }
+  }
+
+  const roles: SocialGrantRole[] = [];
+  if (body.roles !== undefined) {
+    if (!Array.isArray(body.roles)) return undefined;
+    const seen = new Set<string>();
+    for (const raw of body.roles) {
+      if (typeof raw !== "string" || !(SOCIAL_GRANT_ROLES as readonly string[]).includes(raw) || seen.has(raw)) continue;
+      seen.add(raw);
+      roles.push(raw as SocialGrantRole);
+    }
+  }
+
+  const handle = typeof body.handle === "string" ? body.handle.trim().slice(0, 200) : "";
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 500) : "";
+  return {
+    platform: platformRaw as SocialPlatform,
+    holder,
+    account,
+    ...(handle ? { handle } : {}),
+    ...(name ? { name } : {}),
+    shared: body.shared,
+    members,
+    roles,
+  };
+}
+
+/** Returns true when `grant` is active and authorizes `did` directly or via an active role. */
+export function isSocialGrantee(grant: SocialGrant, did: string, hasRole: (role: SocialGrantRole) => boolean): boolean {
+  if (!grant.shared) return false;
+  return grant.members.includes(did) || grant.roles.some((role) => hasRole(role));
+}
+
 const ACCOUNT = {
   type: "map",
   req: ["id", "handle", "name"],
@@ -14,7 +121,8 @@ const ACCOUNT = {
   },
 } as const satisfies FieldShape;
 
-const OWNER = { type: "string", doc: "Whose account: me (the caller, the default) or city." } as const satisfies FieldShape;
+const OWNER = { type: "string", doc: "Whose account: me (the caller, the default), city, or delegated." } as const satisfies FieldShape;
+const HOLDER = { type: "string", doc: "DID of the credential holder when using a delegated account." } as const satisfies FieldShape;
 const ACCOUNT_ID = {
   type: "string",
   doc: "The platform's id of the account to use; may be left out while the holder has only one.",
@@ -29,6 +137,7 @@ const ACCOUNT_STATE = {
     name: { type: "string" },
     avatar: { type: "string" },
     owner: OWNER,
+    holder: HOLDER,
     broken: { type: "boolean" },
   },
 } as const satisfies FieldShape;
@@ -73,6 +182,7 @@ const JOB_OUT = {
     error: { type: "string" },
     account: ACCOUNT_ID,
     owner: OWNER,
+    holder: HOLDER,
     handle: { type: "string" },
     items: { type: "list", items: PUBLISHED_ITEM, doc: "Every post that went out, in order." },
     posts: { type: "list", items: POST_IN, doc: "What was scheduled, so any device of the caller can write the receipt." },
@@ -129,7 +239,11 @@ const SOCIAL_CALLS = {
         authKind: { type: "string", doc: "oauth, password, or signer." },
         queued: { type: "integer" },
         account: ACCOUNT,
-        accounts: { type: "list", items: ACCOUNT_STATE, doc: "The caller's own accounts, then the city's the caller may use." },
+        accounts: {
+          type: "list",
+          items: ACCOUNT_STATE,
+          doc: "The caller's own accounts, then the city's and delegated accounts the caller may use.",
+        },
       },
     },
   },
@@ -207,6 +321,7 @@ const SOCIAL_CALLS = {
         caption: { type: "string", doc: "Merged caption for Instagram carousel posts." },
         replyToId: { type: "string", doc: "Remote id of the parent post when continuing a stopped thread." },
         owner: OWNER,
+        holder: HOLDER,
         account: ACCOUNT_ID,
       },
     },
@@ -222,7 +337,7 @@ const SOCIAL_CALLS = {
   },
   remove: {
     doc: "Deletes a published post on the external platform by its remote id.",
-    args: { type: "map", req: ["id"], fields: { id: { type: "string" }, owner: OWNER, account: ACCOUNT_ID } },
+    args: { type: "map", req: ["id"], fields: { id: { type: "string" }, owner: OWNER, holder: HOLDER, account: ACCOUNT_ID } },
     errs: REFUSED,
   },
   schedule: {
@@ -237,6 +352,7 @@ const SOCIAL_CALLS = {
         channel: { type: "string" },
         caption: { type: "string" },
         owner: OWNER,
+        holder: HOLDER,
         account: ACCOUNT_ID,
       },
     },
@@ -249,7 +365,7 @@ const SOCIAL_CALLS = {
   },
   unschedule: {
     doc: "Cancels a queued scheduled post on the host before it is sent: for one account, or for every account it was queued for.",
-    args: { type: "map", req: ["id"], fields: { id: { type: "string" }, account: ACCOUNT_ID } },
+    args: { type: "map", req: ["id"], fields: { id: { type: "string" }, holder: HOLDER, account: ACCOUNT_ID } },
   },
   queue: {
     doc: "Lists the caller's scheduled jobs on this platform.",
@@ -265,6 +381,7 @@ const SOCIAL_CALLS = {
         since: { type: "integer", doc: "Return only replies at or after this millisecond timestamp." },
         force: { type: "boolean", doc: "Ask the host to refresh from the platform now instead of reading only the cache." },
         owner: OWNER,
+        holder: HOLDER,
         account: ACCOUNT_ID,
       },
     },
@@ -289,6 +406,7 @@ const SOCIAL_CALLS = {
         postId: { type: "string" },
         text: { type: "string" },
         owner: OWNER,
+        holder: HOLDER,
         account: ACCOUNT_ID,
       },
     },

@@ -75,7 +75,7 @@ export function withRecordedAccounts(platforms: readonly PlatformStatus[], rows:
     const first = own.find((a) => !a.broken);
     return {
       ...p,
-      accounts: [...own, ...p.accounts.filter((a) => a.owner === "city")],
+      accounts: [...own, ...p.accounts.filter((a) => a.owner !== "me")],
       connected: first !== undefined,
       ...(first ? { handle: first.handle, name: first.name } : {}),
     };

@@ -1,4 +1,15 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { StateFile, SvcFailure, writeAtomic } from "@pol/svc-kit";
@@ -198,8 +209,8 @@ export interface QueueStore {
   countQueued(platform: SocialPlatform, by: string): number;
   /** Keeps `job` in place of the one with its platform, asker, id and account. */
   upsert(job: ScheduledJob): void;
-  /** Takes a waiting job off the queue: the one for `account`, or with no account named, every one of that id. */
-  cancel(platform: SocialPlatform, by: string, id: string, account?: string): void;
+  /** Takes a waiting job off the queue: the one for `account` (and optional `holder`), or with no account named, every one of that id. */
+  cancel(platform: SocialPlatform, by: string, id: string, account?: string, holder?: string): void;
   /** Takes off every waiting job an account was to send, whoever queued it. */
   cancelAccount(platform: SocialPlatform, holder: string, account: string): void;
   due(now: number): ScheduledJob[];
@@ -255,7 +266,7 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
   };
 
   const same = (a: ScheduledJob, b: ScheduledJob): boolean =>
-    a.platform === b.platform && a.by === b.by && a.id === b.id && (a.account ?? "") === (b.account ?? "");
+    a.platform === b.platform && a.by === b.by && a.id === b.id && (a.account ?? "") === (b.account ?? "") && holderOf(a) === holderOf(b);
 
   return {
     list(platform, by) {
@@ -269,7 +280,7 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
     upsert(job) {
       save([...load().filter((j) => !same(j, job)), job]);
     },
-    cancel(platform, by, id, account) {
+    cancel(platform, by, id, account, holder) {
       save(
         load().filter(
           (j) =>
@@ -278,7 +289,8 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
               j.by === by &&
               j.id === id &&
               j.status === "queued" &&
-              (account === undefined || (j.account ?? "") === account)
+              (account === undefined || (j.account ?? "") === account) &&
+              (holder === undefined || holderOf(j) === holder)
             ),
         ),
       );
@@ -672,6 +684,67 @@ export function fileReplyInbox(root: string, city: string, warn?: (message: stri
       files.delete(keyOf(platform, holder, account));
       rmSync(p, { force: true });
       rmSync(`${p}.bak`, { force: true });
+    },
+  };
+}
+
+/** Audited social operation performed on behalf of another credential holder. */
+export type SocialAuditAction = "publish" | "schedule" | "scheduled_publish" | "remove" | "replies" | "reply";
+
+/** Persistent audit record written whenever an operator acts with a delegated or city social account. */
+export interface SocialAuditEntry {
+  readonly at: number;
+  readonly city: string;
+  readonly platform: SocialPlatform;
+  readonly action: SocialAuditAction;
+  readonly by: string;
+  readonly holder: string;
+  readonly account: string;
+  readonly handle?: string;
+  readonly jobId?: string;
+  readonly status?: string;
+  readonly postIds?: readonly string[];
+}
+
+/** Append-only audit trail for delegated social actions on a city host. */
+export interface SocialAuditLog {
+  append(entry: SocialAuditEntry): void;
+  read(): SocialAuditEntry[];
+}
+
+/** Stores delegated social action audit records as mode-0600 JSON lines under `<root>/social/<city>/audit.jsonl`. */
+export function fileSocialAuditLog(root: string, city: string, warn?: (msg: string) => void): SocialAuditLog {
+  const dir = join(root, "social", safeName(city));
+  const file = join(dir, "audit.jsonl");
+
+  return {
+    append(entry) {
+      try {
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        appendFileSync(file, `${JSON.stringify(entry)}\n`, { encoding: "utf8", mode: 0o600 });
+        chmodSync(file, 0o600);
+      } catch (err) {
+        warn?.(err instanceof Error ? err.message : String(err));
+      }
+    },
+    read() {
+      if (!existsSync(file)) return [];
+      try {
+        const out: SocialAuditEntry[] = [];
+        for (const line of readFileSync(file, "utf8").split("\n")) {
+          if (!line.trim()) continue;
+          try {
+            const parsed = JSON.parse(line) as SocialAuditEntry;
+            if (parsed && typeof parsed === "object" && typeof parsed.by === "string" && typeof parsed.holder === "string") {
+              out.push(parsed);
+            }
+          } catch {}
+        }
+        return out;
+      } catch (err) {
+        warn?.(err instanceof Error ? err.message : String(err));
+        return [];
+      }
     },
   };
 }
