@@ -1891,6 +1891,166 @@
    "en": "Body weight on VALD ForceDecks"
   },
   {
+   "s": "请戴好心率带（电极沾湿、方向正确）",
+   "en": "Put on the heart rate strap (wet the electrodes, the right way up)."
+  },
+  {
+   "s": "请踩几下唤醒车",
+   "en": "Pedal a few times to wake the bike."
+  },
+  {
+   "s": "设备暂时离线，请找工作人员",
+   "en": "The bike is offline for now. Please ask the staff."
+  },
+  {
+   "s": "车或心率带还没准备好，请稍后再试",
+   "en": "The bike or the heart rate strap isn’t ready yet. Try again in a moment."
+  },
+  {
+   "s": "正在连接设备…",
+   "en": "Connecting to the bike…"
+  },
+  {
+   "s": "60 秒没有踩踏，测试已自动结束",
+   "en": "No pedalling for 60 seconds, so the test ended."
+  },
+  {
+   "s": "设备断开了连接，测试已自动结束",
+   "en": "The bike lost its connection, so the test ended."
+  },
+  {
+   "s": "已满 2 小时，测试已自动结束",
+   "en": "The test reached 2 hours and ended."
+  },
+  {
+   "s": "60 秒没有心率，测试已自动结束",
+   "en": "No heart rate for 60 seconds, so the test ended."
+  },
+  {
+   "s": "测试已结束",
+   "en": "The test has ended."
+  },
+  {
+   "s": "功率",
+   "en": "Power"
+  },
+  {
+   "s": "踏频",
+   "en": "Cadence"
+  },
+  {
+   "s": "转/分",
+   "en": "rpm"
+  },
+  {
+   "s": "速度",
+   "en": "Speed"
+  },
+  {
+   "s": "没有收到心率，请检查心率带（电极沾湿、方向正确）",
+   "en": "No heart rate. Check the strap: wet the electrodes and wear it the right way up."
+  },
+  {
+   "s": "骑完点「结束测试」",
+   "en": "Tap End test when you’re done."
+  },
+  {
+   "s": "正在结束…",
+   "en": "Ending…"
+  },
+  {
+   "s": "结束测试",
+   "en": "End test"
+  },
+  {
+   "s": "正在整理数据…",
+   "en": "Putting your data together…"
+  },
+  {
+   "s": "这次骑行 {time} 已存入本机",
+   "en": "This {time} ride is saved on this device."
+  },
+  {
+   "s": "查看骑行记录",
+   "en": "See your rides"
+  },
+  {
+   "s": "这次没有记录到骑行数据",
+   "en": "No ride data was recorded this time."
+  },
+  {
+   "s": "车和心率带都准备好了，可以开始",
+   "en": "The bike and the strap are ready. You can start."
+  },
+  {
+   "s": "开始测试",
+   "en": "Start test"
+  },
+  {
+   "s": "{n, number} 个测试进行中",
+   "en": "{n, plural, one {# test} other {# tests}} under way"
+  },
+  {
+   "s": "没有进行中的测试",
+   "en": "No test under way"
+  },
+  {
+   "s": "时长",
+   "en": "Duration"
+  },
+  {
+   "s": "平均功率",
+   "en": "Average power"
+  },
+  {
+   "s": "最大功率",
+   "en": "Max power"
+  },
+  {
+   "s": "标准化功率（NP）",
+   "en": "Normalized power (NP)"
+  },
+  {
+   "s": "平均踏频",
+   "en": "Average cadence"
+  },
+  {
+   "s": "平均心率",
+   "en": "Average heart rate"
+  },
+  {
+   "s": "最高心率",
+   "en": "Max heart rate"
+  },
+  {
+   "s": "距离",
+   "en": "Distance"
+  },
+  {
+   "s": "做功",
+   "en": "Work"
+  },
+  {
+   "s": "{name}曲线",
+   "en": "{name} curve"
+  },
+  {
+   "s": "暂无骑行记录",
+   "en": "No rides yet"
+  },
+  {
+   "s": "在检测室骑过功率自行车以后，记录会显示在这里",
+   "en": "Rides on the testing room’s power bike show up here."
+  },
+  {
+   "s": "骑行记录",
+   "en": "Rides"
+  },
+  {
+   "s": "{n, number} 次骑行",
+   "en": "{n, plural, one {# ride} other {# rides}}"
+  },
+  {
    "s": "功率自行车",
    "en": "Power Bike"
   },

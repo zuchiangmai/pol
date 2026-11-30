@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { normalizedPower } from "../src/client/bike-model.ts";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { groupOf } from "../src/client/export-groups.ts";
 import { BIKE_METRICS } from "../src/client/lib/health/metrics/bike.ts";
@@ -73,4 +74,33 @@ describe("power bike metrics", () => {
       for (const m of c.missing) expect(one(m.code, m.t)).toEqual([]);
     });
   }
+
+  it("reads the saved ride back for its card: summaries at its start, NP from its seconds, and the curves within it", () => {
+    const db = freshDb(join(root, "read.db"));
+    seedMetrics(db);
+    const h = createHandlers(db);
+    const doc = fixture.docs.ride as { at: number; obs: { code: string; v: number | null; t: number; end?: number }[] };
+    h.ingest({ doc: { ...doc, uid: "c".repeat(64) } });
+    const session = doc.obs.find((o) => o.code === "x:bike/session") as { t: number; end: number };
+    const of = (code: string) => doc.obs.filter((o) => o.code === code);
+    const [ride, ...more] = h.bikeRides();
+    expect(more).toEqual([]);
+    expect(ride).toMatchObject({ device: "kickr-01", start_ms: session.t, end_ms: session.end, tz_min: 480 });
+    for (const code of [
+      "x:bike/power_avg",
+      "x:bike/power_max",
+      "x:bike/cadence_avg",
+      "x:bike/hr_avg",
+      "x:bike/hr_max",
+      "x:bike/work",
+      "x:bike/distance",
+    ])
+      expect([code, ride?.values[code]]).toEqual([code, of(code)[0]?.v]);
+    expect(Object.keys(ride?.values ?? {}).some((c) => c.endsWith("_1s"))).toBe(false);
+    expect(ride?.np).toBeCloseTo(normalizedPower(of("x:bike/power_1s").map((o) => o.v as number)) as number, 9);
+    const series = h.bikeSeries({ source_id: ride?.source_id as number, start_ms: session.t });
+    expect(series?.power).toEqual(of("x:bike/power_1s").map((o) => [o.t, o.v]));
+    expect(series?.hr).toHaveLength(of("x:bike/hr_1s").length);
+    expect(h.bikeSeries({ source_id: ride?.source_id as number, start_ms: session.t + 1 })).toBeNull();
+  });
 });

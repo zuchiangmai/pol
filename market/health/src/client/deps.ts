@@ -3,6 +3,7 @@ import { qr } from "@pol/qr";
 import type { HealthModel } from "../model.ts";
 import { accountKeyStore } from "./account-keys.ts";
 import type { AppleState } from "./apple-state.ts";
+import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./bike-flow.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
 import { createFdSelf, type FdSelf } from "./fd-self-flow.ts";
@@ -56,6 +57,10 @@ export interface Deps {
   seca: SecaSelf;
   /** pol: ForceDecks self-service (/health/s/<device> when the backend says it's a forcedecks one) */
   fd: FdSelf;
+  /** pol: a power bike test (/health/s/<device> when the backend says it's a bike) */
+  bike: BikeSelf;
+  /** pol: listens to a bike's public stream; returns the stop */
+  bikeLive(device: string, on: LiveHandlers): () => void;
   /** 有后端地址：能登记公钥、拿自助短码 */
   canRegister: boolean;
   /** 有检测室公钥清单：收件循环才会发请求（协议 0）。没有就不起轮询、不显示收件进度 */
@@ -177,6 +182,7 @@ export function createDeps(
     changed: async () => {
       await seca.forget();
       await fd.forget();
+      await bike.forget();
     },
     stamp: () => sync.stamp(),
   });
@@ -232,6 +238,14 @@ export function createDeps(
     me: async () => (await account.get(false))?.id ?? "",
     now: () => Date.now(),
   });
+  const bike = createBikeSelf({
+    scratch: own,
+    keys,
+    net: backend,
+    ingest,
+    me: async () => (await account.get(false))?.id ?? "",
+    now: () => Date.now(),
+  });
   return {
     shell: os,
     db,
@@ -253,6 +267,8 @@ export function createDeps(
     inbox,
     seca,
     fd,
+    bike,
+    bikeLive: (device, on) => openLive(backend, device, on),
     canRegister: backend.base !== "",
     receiving: backend.base !== "" && (v02Config()?.labKeys?.length ?? 0) > 0,
     now: () => Date.now(),

@@ -5,6 +5,7 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Input } from "@pol/ui-kit/input";
 import {
   ArrowUpFromLine,
+  Bike,
   ChevronLeft,
   ChevronRight,
   CirclePlus,
@@ -177,18 +178,18 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-type Here = At | "seca" | "fd" | "sync" | "link" | "id" | null;
+type Here = At | "seca" | "fd" | "bike" | "sync" | "link" | "id" | null;
 
 /** 宽屏（≥720px）：浮动的左侧栏（负责人 2026-11-26 选的桌面方案 1），手机由 CSS 隐藏。顶上是城的应用切换（没有时是回桌面键和
     「健康」），然后三个页、「报告」（有了才列）、「其他设备」，最下面身份码 */
 export function SideNav({
   here,
   go,
-  reports = { seca: false, fd: false },
+  reports = { seca: false, fd: false, bike: false },
 }: {
   here: Here;
   go: (path: string) => void;
-  reports?: { seca: boolean; fd: boolean };
+  reports?: { seca: boolean; fd: boolean; bike: boolean };
 }) {
   const live = useContext(LiveCtx);
   const item = (id: Here, path: string, icon: ReactNode, label: string) => (
@@ -210,11 +211,12 @@ export function SideNav({
         )}
       </div>
       {NAV.map((n) => item(n.id, n.path, n.icon, navLabel(n.id)))}
-      {reports.seca || reports.fd ? (
+      {reports.seca || reports.fd || reports.bike ? (
         <>
           <p className="h-side-g">{t("报告")}</p>
           {reports.seca ? item("seca", "health/seca", <PersonStanding />, t("身体成分报告")) : null}
           {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, t("VALD ForceDecks 测试记录")) : null}
+          {reports.bike ? item("bike", "health/bike", <Bike />, t("骑行记录")) : null}
         </>
       ) : null}
       <p className="h-side-g">{t("其他设备")}</p>

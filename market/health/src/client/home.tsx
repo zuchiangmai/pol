@@ -17,6 +17,8 @@ import {
   SmartphoneNfc,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { type BikeRide, cardRow } from "./bike-model.ts";
+import { BikeReportRow } from "./bike-report.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { type FdSession, withBestJump } from "./fd-model.ts";
@@ -178,6 +180,7 @@ interface HomeProps {
   rows: LatestRow[] | null;
   scans?: BodyScan[] | null;
   fd?: FdSession[] | null;
+  rides?: BikeRide[] | null;
   counts: Counts | null;
   fresh: number;
   dropped: number;
@@ -225,7 +228,8 @@ export function Home(p: HomeProps) {
   const { view } = p;
   const scans = p.scans ?? [];
   const latestFd = p.fd?.[0];
-  const grouped = p.rows ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd)) : [];
+  const latestRide = p.rides?.[0];
+  const grouped = p.rows ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd).filter((r) => cardRow(r.code))) : [];
   const groups =
     view === "ready" && p.rows && scans[0] && !grouped.some((g) => g.category === "body")
       ? [{ category: "body" as Category, rows: [] as LatestRow[] }, ...grouped]
@@ -314,6 +318,7 @@ export function Home(p: HomeProps) {
               rows={g.rows}
               report={g.category === "body" ? scans[0] : undefined}
               fd={g.category === "force" ? latestFd : undefined}
+              ride={g.category === "bike" ? latestRide : undefined}
               go={p.go}
               nameOf={p.nameOf}
               open={p.open}
@@ -332,6 +337,7 @@ function CategoryCard({
   rows,
   report,
   fd,
+  ride,
   go,
   nameOf,
   open,
@@ -340,6 +346,7 @@ function CategoryCard({
   rows: LatestRow[];
   report: BodyScan | undefined;
   fd?: FdSession | undefined;
+  ride?: BikeRide | undefined;
   go: (path: string) => void;
   nameOf: (id: string) => string;
   open?: ((r: LatestRow) => void) | undefined;
@@ -391,6 +398,7 @@ function CategoryCard({
       ) : null}
       {report ? <SecaReportRow scan={report} go={go} /> : null}
       {fd ? <FdReportRow session={fd} go={go} /> : null}
+      {ride ? <BikeReportRow ride={ride} go={go} /> : null}
       {listed.length ? (
         <ul className="h-rest">
           {listed.map((r) => (

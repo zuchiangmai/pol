@@ -30,7 +30,7 @@ export interface FdProfile {
 
 /** What the backend says a self-service device is */
 export type DeviceKind =
-  | { ok: true; kind: "seca" | "lab"; name: string }
+  | { ok: true; kind: "seca" | "lab" | "bike"; name: string }
   | { ok: true; kind: "forcedecks"; name: string; state: "available" | "in_use" | "unavailable" | null; since: number | null }
   | { ok: false; code: "gone" | "network" | "server" | "slow" };
 
@@ -149,7 +149,7 @@ function readView(b: Record<string, unknown>): FdView | null {
   return { profile: { state: pState, label, name: name && NAME.test(name) ? name : null, code: str(p.code) }, lease };
 }
 
-function bytesOf(ct: string): Uint8Array | null {
+export function bytesOf(ct: string): Uint8Array | null {
   const t = ct.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   if (!/^[A-Za-z0-9_-]+$/.test(t)) return null;
   try {
@@ -219,7 +219,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       if (!r.ok) return { ok: false, code: r.code === "gone" || r.code === "bad" ? "gone" : r.code === "slow" ? "slow" : "server" };
       const name = str(r.body.name) ?? device;
       const kind = r.body.kind;
-      if (kind === "seca" || kind === "lab") return { ok: true, kind, name };
+      if (kind === "seca" || kind === "lab" || kind === "bike") return { ok: true, kind, name };
       if (kind === "forcedecks")
         return {
           ok: true,

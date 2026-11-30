@@ -2,12 +2,14 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";
+import { BikeRoom } from "./bike-room.tsx";
 import { envOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import "./health.css";
 import { writeClip } from "./lib/clip.ts";
 import { LiveCtx } from "./parts.tsx";
+import { roomDeviceOf } from "./self-flow.ts";
 
 const t = domain("health");
 
@@ -56,7 +58,9 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, switcher],
   );
   let body: ReactNode;
-  if (wiring.k === "ready")
+  const room = roomDeviceOf(p.sub ?? "");
+  if (wiring.k === "ready" && room) body = <BikeRoom device={room} live={wiring.deps.bikeLive} />;
+  else if (wiring.k === "ready")
     body = (
       <LiveCtx.Provider value={live}>
         <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} />

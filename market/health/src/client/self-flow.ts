@@ -14,6 +14,12 @@ export function secaDeviceOf(sub: string): string | null {
   return m && DEVICE.test(m[1] as string) ? (m[1] as string) : null;
 }
 
+/** `room/<设备>` (the testing room's screen for a bike) → the device id */
+export function roomDeviceOf(sub: string): string | null {
+  const m = /^room\/([^/]+)\/?$/.exec(sub);
+  return m && DEVICE.test(m[1] as string) ? (m[1] as string) : null;
+}
+
 /** 扫到的文字 → 设备 id：必须是本站的 `<prefix><设备>`（prefix 是 publicUrl("/health/d/")）。查询串和锚点不算 */
 export function deviceFromScan(text: string, prefix: string): string | null {
   const t = text.trim();

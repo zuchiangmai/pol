@@ -1,3 +1,4 @@
+import { type BikeRide, type BikeSeries, normalizedPower } from "../bike-model.ts";
 import type { ExportRow } from "../export-csv.ts";
 import { batchesOf, eraseBatch, eraseConnector, previewBatch, sourceSummaries } from "../lib/health/db/batches.ts";
 import type { Db } from "../lib/health/db/engine.ts";
@@ -173,6 +174,15 @@ const like = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 
 export function createHandlers(db: Db, env: HandlerEnv = {}) {
   const now = () => env.now?.() ?? Date.now();
+  const seriesOf = (r: { source_id: number; start_ms: number; end_ms: number }, code: string): [number, number][] =>
+    db
+      .all<{ t: number; v: unknown }>(
+        `SELECT o.start_ms AS t, o.value AS v FROM v_observation o JOIN metric m ON m.id = o.metric_id
+          WHERE m.code = ? AND o.source_id = ? AND o.start_ms >= ? AND o.start_ms < ? ORDER BY o.start_ms`,
+        [code, r.source_id, r.start_ms, r.end_ms],
+      )
+      .filter((x) => x.v !== null)
+      .map((x) => [num(x.t), num(x.v)]);
 
   return {
     latest(): LatestRow[] {
@@ -288,6 +298,44 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         tr.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
       }
       return out;
+    },
+
+    bikeRides(): BikeRide[] {
+      const rides = db.all<{ source_id: number; device: string; start_ms: number; end_ms: number; tz_min: number }>(
+        `SELECT o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min
+           FROM v_observation o
+           JOIN metric m ON m.id = o.metric_id
+           JOIN source s ON s.id = o.source_id
+          WHERE s.connector = 'lab' AND m.code = 'x:bike/session' AND o.end_ms IS NOT NULL
+          ORDER BY o.start_ms DESC, o.source_id`,
+      );
+      return rides.map((r) => {
+        const ride = { source_id: num(r.source_id), start_ms: num(r.start_ms), end_ms: num(r.end_ms) };
+        const values: Record<string, number | null> = {};
+        for (const v of db.all<{ code: string; value: unknown }>(
+          `SELECT m.code, o.value FROM v_observation o JOIN metric m ON m.id = o.metric_id
+            WHERE o.source_id = ? AND o.start_ms = ? AND m.code LIKE 'x:bike/%' AND m.code NOT LIKE '%\\_1s' ESCAPE '\\'`,
+          [ride.source_id, ride.start_ms],
+        ))
+          values[v.code] = v.value === null ? null : num(v.value);
+        const power = seriesOf(ride, "x:bike/power_1s").map(([, v]) => v);
+        return { ...ride, device: r.device, tz_min: num(r.tz_min), values, np: normalizedPower(power) };
+      });
+    },
+
+    bikeSeries(a: { source_id: number; start_ms: number }): BikeSeries | null {
+      const end = db.all<{ end_ms: number }>(
+        `SELECT o.end_ms FROM v_observation o JOIN metric m ON m.id = o.metric_id
+          WHERE m.code = 'x:bike/session' AND o.source_id = ? AND o.start_ms = ? AND o.end_ms IS NOT NULL`,
+        [a.source_id, a.start_ms],
+      )[0];
+      if (!end) return null;
+      const ride = { source_id: a.source_id, start_ms: a.start_ms, end_ms: num(end.end_ms) };
+      return {
+        power: seriesOf(ride, "x:bike/power_1s"),
+        cadence: seriesOf(ride, "x:bike/cadence_1s"),
+        hr: seriesOf(ride, "x:bike/hr_1s"),
+      };
     },
 
     searchMetrics(a: { q: string; manual?: boolean | undefined; limit?: number }): MetricHit[] {
