@@ -656,7 +656,7 @@ ul.ev-picks li { padding: 0; }
 @media (pointer: coarse) { .ev-map { height: 40px; } }
 
 /* 新建页里别的应用放的一格（events.new）：空着就不占地方 */
-.ev-new-slot:empty { display: none; }
+.ev-new-slot:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
 .ev-new-slot { margin-top: 4px; }
 
 /* 管理 · 名单（manage/guests.tsx）：筛选一排，窄屏折行；全部后面一道竖线；已通过底下的未签到、已签到小一号；名字是按钮，点开右边的侧栏（这个人的时间线和状态下拉） */
@@ -955,7 +955,7 @@ span.ev-sheet-meta { margin: 0; }
 .ev-more-item, .ev-more-slot [role="menuitem"] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: var(--ui-radius); color: var(--ui-ink); text-decoration: none; }
 .ev-more-item svg { width: 16px; height: 16px; color: var(--ui-muted); }
 .ev-more-item:focus-visible, .ev-more-slot [role="menuitem"]:focus-visible, .ev-more-item:hover { background: var(--ui-hover); outline: none; }
-.ev-more-slot:not(:empty) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
+.ev-more-slot:has(> :not([data-slot]), > [data-slot] > *) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
 .ev-promote .ev-qr-box { margin-inline: auto; }
 .ev-promote-slot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
