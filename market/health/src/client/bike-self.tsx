@@ -5,6 +5,7 @@ import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_W
 import { bikePage } from "./bike-model.ts";
 import type { Deps } from "./deps.ts";
 import { TopBar } from "./parts.tsx";
+import { type SpeedUnit, speedIn, speedLabel, speedUnitOf } from "./speed.ts";
 
 const t = domain("health");
 
@@ -62,55 +63,37 @@ export const clockOf = (ms: number): string => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${mm}:${ss}`;
 };
 
-/** The labels and number format LiveFigures uses, so the room's screen can show them in English */
-export type FigureWords = {
-  power: string;
-  cadence: string;
-  hr: string;
-  speed: string;
-  rpm: string;
-  bpm: string;
-  num: (v: number, digits: number) => string;
-};
+const unit = (): SpeedUnit => speedUnitOf(typeof navigator === "undefined" ? [] : navigator.languages);
 
-const ownWords = (): FigureWords => ({
-  power: t("功率"),
-  cadence: t("踏频"),
-  hr: t("心率"),
-  speed: t("速度"),
-  rpm: t("转/分"),
-  bpm: t("次/分"),
-  num: (v, digits) => fmt.number(v, { maximumFractionDigits: digits }),
-});
-
-export function LiveFigures({ sample, words: given }: { sample: BikeSample | null; words?: FigureWords }) {
-  const words = given ?? ownWords();
+function LiveFigures({ sample }: { sample: BikeSample | null }) {
   const s = sample;
-  const shown = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? "–" : words.num(v, digits));
+  const u = unit();
+  const shown = (v: number | null | undefined, digits = 0): string =>
+    v === null || v === undefined ? "–" : fmt.number(v, { maximumFractionDigits: digits });
   return (
     <dl className="h-bike-live">
       <div>
-        <dt>{words.power}</dt>
+        <dt>{t("功率")}</dt>
         <dd>
           <b>{shown(s?.power)}</b> W
         </dd>
       </div>
       <div>
-        <dt>{words.cadence}</dt>
+        <dt>{t("踏频")}</dt>
         <dd>
-          <b>{shown(s?.cadence)}</b> {words.rpm}
+          <b>{shown(s?.cadence)}</b> {t("转/分")}
         </dd>
       </div>
       <div>
-        <dt>{words.hr}</dt>
+        <dt>{t("心率")}</dt>
         <dd>
-          <b>{shown(s?.hr)}</b> {words.bpm}
+          <b>{shown(s?.hr)}</b> {t("次/分")}
         </dd>
       </div>
       <div>
-        <dt>{words.speed}</dt>
+        <dt>{t("速度")}</dt>
         <dd>
-          <b>{shown(s?.speed === null || s?.speed === undefined ? null : s.speed * 3.6, 1)}</b> km/h
+          <b>{shown(s?.speed === null || s?.speed === undefined ? null : speedIn(s.speed, u), 1)}</b> {speedLabel(u)}
         </dd>
       </div>
     </dl>

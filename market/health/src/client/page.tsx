@@ -2,7 +2,8 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";
-import { BikeRoom, BikeRoomGate } from "./bike-room.tsx";
+import { type LiveHandlers, openLive } from "./bike-flow.ts";
+import { BikeRoom, RoomGuard } from "./bike-room.tsx";
 import { envOf, osOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
@@ -10,10 +11,15 @@ import { appPageOf, latestApk, sentToApp, webPageOf } from "./get-app.ts";
 import { GetApp } from "./get-app-page.tsx";
 import "./health.css";
 import { writeClip } from "./lib/clip.ts";
+import { net } from "./lib/net.ts";
 import { LiveCtx } from "./parts.tsx";
+import { keepLive, keepScreen, restartSoon } from "./room-live.ts";
 import { DEVICE, roomDeviceOf } from "./self-flow.ts";
+import { speedUnitOf } from "./speed.ts";
 
 const t = domain("health");
+
+const roomLive = (device: string, on: LiveHandlers): (() => void) => keepLive((h) => openLive(net, device, h), on);
 
 const standalone = (): boolean =>
   (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
@@ -27,6 +33,20 @@ export function HealthPage(p: HealthProps): ReactNode {
     if (toApp) location.replace(appPageOf(location.pathname, toApp));
   }, [toApp]);
   if (toApp) return null;
+  const room = roomDeviceOf(sub);
+  if (room)
+    return (
+      <div className="ui-root v02">
+        <RoomGuard restart={restartSoon}>
+          <BikeRoom
+            device={room}
+            live={roomLive}
+            screen={keepScreen}
+            speed={speedUnitOf(navigator.languages, new URLSearchParams(location.search).get("speed"))}
+          />
+        </RoomGuard>
+      </div>
+    );
   if (sub === "app") {
     const from = new URLSearchParams(location.search).get("from");
     return (
@@ -79,7 +99,6 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, switcher],
   );
   let body: ReactNode;
-  const room = roomDeviceOf(p.sub ?? "");
   const retry = () => {
     if (tried) location.reload();
     else {
@@ -87,14 +106,7 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
       p.rewire();
     }
   };
-  if (room)
-    body =
-      wiring.k === "ready" ? (
-        <BikeRoom device={room} live={wiring.deps.bikeLive} />
-      ) : (
-        <BikeRoomGate failed={wiring.k === "failed"} retry={retry} />
-      );
-  else if (wiring.k === "ready")
+  if (wiring.k === "ready")
     body = (
       <LiveCtx.Provider value={live}>
         <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} />

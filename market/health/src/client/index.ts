@@ -105,7 +105,7 @@ export function apply(ctx: Context): void {
     const toApp = sentToApp(sub, location.search);
     void loadHealthPage().catch(() => undefined);
     if (toApp) location.replace(appPageOf(location.pathname, toApp));
-    else if (canPrewarmHealth() && !/^app\/?$/.test(sub)) wire();
+    else if (canPrewarmHealth() && !/^(?:app|room\/[^/]+)\/?$/.test(sub)) wire();
   }
 
   const face: HealthFace = {
