@@ -165,7 +165,7 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-speaker": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-ag li:last-child .ev-ag-m button") })).sheet,
   "sheet-going": async () => (await screen(`${data.READING}/manage/guests`, { act: press("直接加人", () => document) })).sheet,
   "sheet-jit": async () => (await screen("new", { act: click('.ev-cap[data-cap="poap"] .ev-cap-get') })).sheet,
-  "sheet-hosts": async () => (await screen(`${data.READING}/manage`, { act: press("添加发起人", () => document) })).sheet,
+  "sheet-hosts": async () => (await screen(`${data.READING}/manage/settings`, { act: press("添加发起人", () => document) })).sheet,
 };
 
 const SHEETS: Readonly<Record<string, () => Promise<string>>> = {

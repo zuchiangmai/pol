@@ -2,7 +2,7 @@ import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { type AppEntry, shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/client/kit.ts";
 import { EventsPage } from "../src/client/page.tsx";
@@ -57,6 +57,18 @@ export interface Drawn {
 
 const NO_SEEN = { since: 0, ids: {} } as const;
 const never = (): Promise<never> => new Promise<never>(() => {});
+
+/**
+ * Slots as dsh draws them: each one an anchor `div[data-slot]` with `display: contents`, there even when nothing fills it,
+ * so a page cannot tell an empty slot by a null.
+ */
+export const anchored =
+  (fill: (name: string, owner: unknown) => ReactNode): EventsProps["renderSlot"] =>
+  (name: string, owner: unknown) => (
+    <div data-slot={name} style={{ display: "contents" }}>
+      {fill(name, owner)}
+    </div>
+  );
 
 /** The snapshot the model would hand for these events. */
 export function snapOf(s: Setting): EventsSnap {

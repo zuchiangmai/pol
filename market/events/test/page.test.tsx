@@ -640,13 +640,16 @@ test("closing and restoring: the row says once what it does, the dialog only ask
   expect(button(tab(), "关闭活动")?.disabled).toBe(false);
 }, 30_000);
 
-test("the overview says no 「0 人已报名」 and the hosts card keeps 添加发起人 in its header without redundant curator-removal copy", async () => {
+test("the overview says no 「0 人已报名」 and the hosts card, in settings, keeps 添加发起人 in its header without redundant curator-removal copy", async () => {
   const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
-  const { box } = await open(`${READING}/manage`, [waiting]);
+  const { box, at: go } = await open(`${READING}/manage`, [waiting]);
   await shown(box, ".ev-overview");
   const sum = box.querySelector(".ev-ov-sum") as HTMLElement;
   expect(sum.textContent).not.toContain("人已报名");
   expect(sum.textContent).toContain("待审批 1");
+  expect(box.querySelector(".ev-overview .ev-hosts")).toBeNull();
+  await go(`${READING}/manage/settings`);
+  await settle();
   expect(box.querySelector(".ev-hosts-head")?.textContent).toContain("添加发起人");
   expect(box.querySelector(".ev-hosts")?.textContent).not.toContain("本城策展人或协调者可在策展中移除你");
 
@@ -733,19 +736,22 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
     ["名单", "false"],
     ["设置", "false"],
   ]);
-  expect(before.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
+  expect(before.box.querySelector(".ev-overview")?.textContent).toContain("编辑活动内容");
   expect(before.box.querySelector(".ev-overview")?.textContent).not.toContain("进入现场");
 
   await before.at(`${READING}/manage/live`);
   await settle();
   expect(before.box.querySelector(".ev-live-tab")?.textContent).not.toContain("已签到");
-  expect(before.box.querySelector(".ev-live-tab")?.textContent).toContain("开启现场");
+  expect(before.box.querySelector('.ev-live-tab [aria-label="开启现场"]')).toBeNull();
   expect(before.box.querySelector('.ev-live-tab a[href^="/live/"]')).toBeNull();
-  (before.box.querySelector('.ev-live-tab [aria-label="开启现场"]') as HTMLButtonElement).click();
-  await settle();
-  expect(before.asked).toContainEqual(["edit", READING, { live: true }]);
 
-  const liveEv = ev(READING, ME, "读书会", { start: now - 30 * 60_000, end: now + 90 * 60_000, live: true, checkin: "host" });
+  const liveEv = ev(READING, ME, "读书会", {
+    start: now - 30 * 60_000,
+    end: now + 90 * 60_000,
+    live: true,
+    checkin: "host",
+    capabilities: { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record" }, zutalk: { enabled: true, source: "record" } },
+  });
   const day = await open(`${READING}/manage`, [liveEv], {
     now,
     renderSlot: (name, owner) => {
@@ -768,13 +774,15 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   ]);
   expect(day.box.querySelector(".ev-live-dot")).not.toBeNull();
   expect(day.box.querySelector('[data-slot="manage"]')?.textContent).toBe("本场素材");
-  expect(day.box.querySelector('.ev-live-tab a[href$="/checkin?from=manage"]')).not.toBeNull();
-  expect(day.box.querySelector(`.ev-live-tab a[href="/zutalk"][data-record="${READING}"]`)?.textContent).toContain("ZuTalk");
+  const scan = day.box.querySelector(`.ev-live-tab a[href^="/events/${READING}/checkin?"]`)?.getAttribute("href") ?? "";
+  expect(new URL(scan, "http://x").searchParams.get("from")).toBe(`/events/${READING}/manage`);
+  await act(async () => button(day.box, "更多工具")?.click());
+  await settle();
+  expect(document.querySelector(`a[href="/zutalk"][data-record="${READING}"]`)?.textContent).toContain("ZuTalk");
 
   await day.at(`${READING}/manage/overview`);
   await settle();
-  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("邀请");
-  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("发起人");
+  expect(day.box.querySelector(".ev-overview")?.textContent).toContain("发起人与协作者");
 
   const checkin = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
   const backBtn = checkin.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;

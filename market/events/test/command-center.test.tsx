@@ -1,0 +1,424 @@
+// @vitest-environment happy-dom
+
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CAPABILITIES_OFF } from "@pol/app-kit";
+import { domain } from "@pol/locale/words";
+import { act, type ReactNode } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { exportGuests } from "../src/client/manage/csv.ts";
+import type { BatchGuestsOutcome, CapabilityId, Ev, EvCity, EventSlotOwner, OsRecord, Person } from "../src/model.ts";
+import { anchored, type Drawn, draw, type Setting, snapOf } from "./face.tsx";
+import * as data from "./screens/data.ts";
+
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+const HOUR = 3_600_000;
+const MIN = 60_000;
+const { ME, ANN, BEN, GUEST, WALK, CITY, READING } = data;
+const MANAGE = `/events/${READING}/manage`;
+
+const city: EvCity = { id: CITY, name: data.CITY_NAME, loaded: true, members: new Set(data.RESIDENTS), member: true, reviewer: false };
+
+let drawn: Drawn | undefined;
+
+afterEach(() => {
+  drawn?.unmount();
+  drawn = undefined;
+  document.body.replaceChildren();
+});
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+};
+const button = (box: ParentNode, text: string): HTMLButtonElement | undefined =>
+  [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const withText = (box: ParentNode, text: string): HTMLElement | undefined =>
+  [...box.querySelectorAll<HTMLElement>("a, button")].find((b) => b.textContent?.includes(text));
+const press = async (el: Element | null | undefined): Promise<void> => {
+  await act(async () => (el as HTMLElement | null)?.click());
+  await settle();
+};
+const key = async (el: Element | null, name: string): Promise<void> => {
+  await act(async () => {
+    el?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  });
+  await settle();
+};
+
+const rec = (type: string, by: string, at: number): OsRecord => data.rec(type, by, at);
+
+function listOf(people: readonly Person[]): Pick<Ev, "people" | "going" | "here" | "seen" | "checked" | "atStart"> {
+  const going = new Map<string, OsRecord>();
+  const here = new Map<string, OsRecord>();
+  for (const p of people) {
+    if (p.status === "going" || p.status === "checked") going.set(p.who, rec("ev/join", p.who, p.joinAt ?? 0));
+    if (p.status === "checked") here.set(p.who, rec("ev/seen", ME, p.checkAt ?? 0));
+  }
+  return {
+    people: new Map(people.map((p) => [p.who, p])),
+    going,
+    here,
+    seen: here,
+    checked: new Map([...here].map(([who, r]) => [who, { at: r.at, by: r.by, kind: "manual", rec: r, here: r }])),
+    atStart: new Set(people.filter((p) => p.start).map((p) => p.who)),
+  };
+}
+
+const on = (...ids: CapabilityId[]): Ev["capabilities"] => {
+  const caps = { ...CAPABILITIES_OFF };
+  for (const id of ids) caps[id] = { enabled: true, source: "record" };
+  return caps;
+};
+
+function before(over: Partial<Ev> = {}): Ev {
+  const now = Date.now();
+  return data.ev(READING, ME, "读书会", now + 48 * HOUR, { place: "天台", ...over });
+}
+function day(over: Partial<Ev> = {}): Ev {
+  const now = Date.now();
+  return data.ev(READING, ME, "读书会", now - 20 * MIN, {
+    end: now + 90 * MIN,
+    place: "天台",
+    checkin: "self",
+    checkinCode: "venue-code",
+    ...over,
+  });
+}
+function after(over: Partial<Ev> = {}): Ev {
+  const now = Date.now();
+  return data.ev(READING, ME, "读书会", now - 4 * HOUR, { end: now - 2 * HOUR, place: "天台", checkin: "host", ...over });
+}
+
+const crowd = (): Person[] => {
+  const now = Date.now();
+  return [
+    data.person(ANN, "checked", now - 2 * HOUR, { start: true, checkAt: now - 10 * MIN, kind: "self" }),
+    data.person(BEN, "checked", now - 2 * HOUR, { start: true, checkAt: now - 5 * MIN, kind: "scan" }),
+    data.person(GUEST, "going", now - 2 * HOUR, { start: true }),
+    data.person(WALK, "checked", now - 3 * MIN, { start: false, checkAt: now - 3 * MIN, kind: "manual", pending: true }),
+    data.person("did:zu:waiting", "pending", now - HOUR),
+  ];
+};
+
+type Seen = [string, unknown];
+function slots(fill: (name: string, owner: unknown) => ReactNode = () => null): {
+  seen: Seen[];
+  renderSlot: NonNullable<Setting["renderSlot"]>;
+} {
+  const seen: Seen[] = [];
+  return {
+    seen,
+    renderSlot: anchored((name, owner) => {
+      seen.push([name, owner]);
+      return fill(name, owner);
+    }),
+  };
+}
+const ownerOf = (seen: Seen[], name: string): EventSlotOwner | undefined =>
+  seen.findLast(([n]) => n === name)?.[1] as EventSlotOwner | undefined;
+
+async function open(sub: string, events: readonly Ev[], over: Partial<Setting> = {}): Promise<Drawn> {
+  drawn?.unmount();
+  document.body.replaceChildren();
+  drawn = await draw(sub, { me: ME, events, city, title: "events", names: data.NAMES, ...over });
+  await settle();
+  return drawn;
+}
+
+const legacy = (name: string): ReactNode =>
+  ["events.poap", "events.materials", "events.record", "events.says"].includes(name) ? (
+    <div className="legacy-card">{`旧卡 ${name}`}</div>
+  ) : null;
+
+const emptyCards = (box: ParentNode): Element[] =>
+  [...box.querySelectorAll(".ev-panel")].filter((card) =>
+    [...card.children].every((c) => c.matches("[data-slot]") && c.childElementCount === 0),
+  );
+const fromOf = (href: string | null | undefined): string | null => new URL(href ?? "", "http://x").searchParams.get("from");
+const hrefTo = (box: ParentNode, path: string): HTMLAnchorElement | undefined =>
+  [...box.querySelectorAll<HTMLAnchorElement>("a")].find((a) => (a.getAttribute("href") ?? "").split("?")[0] === path);
+
+describe("the manage page follows the event's phase", () => {
+  test("before, the day and after each open their own view, with no empty card when nothing is switched on", async () => {
+    for (const [e, phase] of [
+      [before(), "before"],
+      [day(), "day"],
+      [after(), "after"],
+    ] as const) {
+      const { renderSlot } = slots(legacy);
+      const { box } = await open(`${READING}/manage`, [e], { renderSlot });
+      const view = box.querySelector(".ev-tab [data-phase]");
+      expect(view?.getAttribute("data-phase")).toBe(phase);
+      expect(box.textContent).not.toContain("旧卡");
+      expect(box.querySelector('[aria-label="开启现场"]')).toBeNull();
+      expect(box.textContent).not.toContain("尚未配置纪念章");
+      expect(emptyCards(box)).toEqual([]);
+    }
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/client/events.css"), "utf8");
+    expect(css).toContain(".ev-strip:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }");
+  });
+
+  test("the old plugin cards show only once their capability is on for this event", async () => {
+    const { renderSlot } = slots(legacy);
+    const { box } = await open(`${READING}/manage`, [before({ capabilities: on("poap", "archive") })], { renderSlot });
+    expect(box.querySelector(".ev-overview")?.textContent).toContain("旧卡 events.poap");
+    expect(box.querySelector(".ev-overview")?.textContent).toContain("旧卡 events.materials");
+  });
+
+  test("before: the invite rows and the host list are gone, sign-ups, the strip and the content row stay", async () => {
+    const { box } = await open(`${READING}/manage`, [before({ ...listOf(crowd()), plan: 30 })]);
+    const view = box.querySelector(".ev-overview") as HTMLElement;
+    expect(view.textContent).not.toContain("邀请");
+    expect(view.querySelector(".ev-hosts")).toBeNull();
+    expect(view.textContent).toContain("计划 30 人");
+    expect(view.querySelector(`a[href="${MANAGE}/guests/pending"]`)).not.toBeNull();
+    expect(view.querySelector(".ev-strip")).not.toBeNull();
+    const edit = hrefTo(view, `/events/${READING}/edit`);
+    expect(edit?.textContent).toContain("编辑活动内容");
+    expect(fromOf(edit?.getAttribute("href"))).toBe(MANAGE);
+    expect(view.querySelector(`a[href="${MANAGE}/settings"]`)?.textContent).toContain("发起人与协作者");
+  });
+
+  test("each new slot gets an owner naming this event, its surface and its phase, and a way back here", async () => {
+    const base = { key: { city: CITY, event: READING }, sub: READING, role: "host", from: MANAGE };
+    let s = slots();
+    await open(`${READING}/manage`, [before()], { renderSlot: s.renderSlot });
+    expect(ownerOf(s.seen, "events.next")).toEqual({ ...base, phase: "before", surface: "prepare" });
+    expect(ownerOf(s.seen, "events.strip")).toEqual({ ...base, phase: "before", surface: "prepare" });
+
+    s = slots();
+    const live = await open(`${READING}/manage`, [day()], { renderSlot: s.renderSlot });
+    expect(ownerOf(s.seen, "events.strip")).toEqual({ ...base, phase: "day", surface: "live" });
+    await press(button(live.box, "更多工具"));
+    expect(ownerOf(s.seen, "events.toolbox")).toEqual({ ...base, phase: "day", surface: "live" });
+
+    s = slots();
+    await open(`${READING}/manage`, [after()], { renderSlot: s.renderSlot });
+    expect(ownerOf(s.seen, "events.next")).toEqual({ ...base, phase: "after", surface: "recap" });
+    expect(ownerOf(s.seen, "events.recap")).toEqual({ ...base, phase: "after", surface: "recap" });
+
+    s = slots();
+    const prep = await open(`${READING}/manage`, [before()], { renderSlot: s.renderSlot });
+    await press(button(prep.box, "宣发与分享"));
+    expect(ownerOf(s.seen, "events.promote")).toEqual({ ...base, phase: "before", surface: "prepare" });
+  });
+
+  test("someone who does not host the event gets its public page at /manage", async () => {
+    const { box } = await open(`${READING}/manage`, [before()], { me: ANN });
+    expect(box.querySelector(".ev-manage")).toBeNull();
+    expect(box.querySelector(".ev-pub")).not.toBeNull();
+  });
+});
+
+describe("宣发与分享", () => {
+  test("one sheet holds the link, the poster QR and the promote slot, and closing it keeps the page where it was", async () => {
+    const s = slots((name) => (name === "events.promote" ? <div className="promo">Social Layer</div> : null));
+    const { box, said, went } = await open(`${READING}/manage`, [before()], { renderSlot: s.renderSlot });
+    const page = box.querySelector(".ev-overview");
+    window.scrollTo(0, 420);
+    const opener = button(box, "宣发与分享");
+    await press(opener);
+    const sheet = document.querySelector('.ev-sheet[role="dialog"]') as HTMLElement;
+    expect(sheet.textContent).toContain("宣发与分享");
+    expect(sheet.querySelector(".ev-qr")).not.toBeNull();
+    expect(sheet.querySelector(".promo")?.textContent).toBe("Social Layer");
+    await press(button(sheet, "复制链接"));
+    expect(said).toContain("已复制");
+    await key(sheet, "Escape");
+    expect(document.querySelector('.ev-sheet[role="dialog"]')).toBeNull();
+    expect(went).toEqual([]);
+    expect(box.querySelector(".ev-overview")).toBe(page);
+    expect(window.scrollY).toBe(420);
+  });
+
+  test("a cancelled event offers no promotion", async () => {
+    const { box } = await open(`${READING}/manage`, [before({ state: "cancelled" })]);
+    expect(button(box, "宣发与分享")).toBeUndefined();
+  });
+});
+
+describe("the day", () => {
+  test("progress, the pending link, the venue code, the strip and the newest check-ins with how and whether sent", async () => {
+    const { box } = await open(`${READING}/manage`, [day({ ...listOf(crowd()) })]);
+    const live = box.querySelector(".ev-live-tab") as HTMLElement;
+    expect(live.textContent).toContain("2 / 3 已签到");
+    expect(live.querySelector(`a[href="${MANAGE}/guests/pending"]`)).not.toBeNull();
+    expect(button(live, "现场签到码")).toBeDefined();
+    expect(live.querySelector(".ev-strip")).not.toBeNull();
+    const rows = [...live.querySelectorAll(".ev-recent li")];
+    expect(rows.map((li) => li.querySelector(".ev-recent-n")?.textContent)).toEqual([data.NAMES[WALK], data.NAMES[BEN], data.NAMES[ANN]]);
+    expect(rows[0]?.querySelector(".unsent")).not.toBeNull();
+    expect(rows[1]?.querySelector(".unsent")).toBeNull();
+    expect(rows[1]?.querySelector(".ev-tag")?.textContent).toBe("扫码");
+  });
+
+  test("the venue code sheet carries the self check-in address, and is refused while self check-in is off", async () => {
+    const page = await open(`${READING}/manage`, [day()]);
+    await press(button(page.box, "现场签到码"));
+    expect(document.querySelector(".ev-sheet .ev-sheet-mono")?.textContent).toBe(
+      `http://localhost:3000/events/${READING}/self-checkin?k=venue-code`,
+    );
+    const host = await open(`${READING}/manage`, [day({ checkin: "host" })]);
+    expect(button(host.box, "现场签到码")).toBeUndefined();
+    expect(fromOf(hrefTo(host.box, `/events/${READING}/checkin`)?.getAttribute("href"))).toBe(MANAGE);
+  });
+
+  test("live is reached from settings, not switched on from the day view", async () => {
+    const { box, asked } = await open(`${READING}/manage`, [day()]);
+    expect(box.querySelector('[aria-label="开启现场"]')).toBeNull();
+    expect(asked.filter(([name]) => name === "edit")).toEqual([]);
+  });
+
+  test("wide: 更多工具 is a menu moved by the arrow keys; Escape closes it and gives focus back", async () => {
+    const s = slots((name) =>
+      name === "events.toolbox" ? (
+        <a href="/zutalk/captions">实时字幕</a>
+      ) : name === "events.record" ? (
+        <a href="/zutalk/rec">录音</a>
+      ) : null,
+    );
+    const { box } = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
+      renderSlot: s.renderSlot,
+      device: { wide: () => true },
+    });
+    const trigger = button(box, "更多工具") as HTMLButtonElement;
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await press(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = box.querySelector('[role="menu"]') as HTMLElement;
+    const items = [...menu.querySelectorAll('[role="menuitem"]')];
+    expect(items.map((x) => x.textContent?.trim())).toEqual(["名单", "本场能力设置", "编辑活动内容", "实时字幕", "录音"]);
+    expect(items.map((x) => (x.getAttribute("href") ?? "").split("?")[0])).toEqual([
+      `${MANAGE}/guests`,
+      `${MANAGE}/settings`,
+      `/events/${READING}/edit`,
+      "/zutalk/captions",
+      "/zutalk/rec",
+    ]);
+    expect(fromOf(items[2]?.getAttribute("href"))).toBe(MANAGE);
+    expect(document.activeElement).toBe(items[0]);
+    await key(document.activeElement, "ArrowDown");
+    expect(document.activeElement).toBe(items[1]);
+    await key(document.activeElement, "ArrowUp");
+    await key(document.activeElement, "ArrowUp");
+    expect(document.activeElement).toBe(items[items.length - 1]);
+    await key(document.activeElement, "Home");
+    expect(document.activeElement).toBe(items[0]);
+    await key(document.activeElement, "Escape");
+    expect(box.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("narrow: 更多工具 opens a bottom sheet; Escape closes it and gives focus back", async () => {
+    const { box } = await open(`${READING}/manage`, [day()], { device: { wide: () => false } });
+    const trigger = button(box, "更多工具") as HTMLButtonElement;
+    expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
+    await press(trigger);
+    const sheet = document.querySelector('.ev-sheet[role="dialog"]') as HTMLElement;
+    expect(sheet.textContent).toContain("更多工具");
+    expect([...sheet.querySelectorAll("a")].map((a) => (a.getAttribute("href") ?? "").split("?")[0])).toEqual([
+      `${MANAGE}/guests`,
+      `${MANAGE}/settings`,
+      `/events/${READING}/edit`,
+    ]);
+    await key(sheet, "Escape");
+    expect(document.querySelector('.ev-sheet[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("after", () => {
+  test("four tiles: the rate is over the approved sign-ups and walk-ins stand apart", async () => {
+    const { box } = await open(`${READING}/manage`, [after({ ...listOf(crowd()) })]);
+    const tiles = [...box.querySelectorAll(".ev-ov-stats > div")].map((d) => [
+      d.querySelector("dt")?.textContent,
+      d.querySelector("dd")?.textContent,
+    ]);
+    expect(tiles).toEqual([
+      ["已报名", "3"],
+      ["签到人数", "3"],
+      ["签到率", "67%"],
+      ["临时到场", "1"],
+    ]);
+  });
+
+  test("with no one approved there is no rate to show", async () => {
+    const now = Date.now();
+    const walkIn = data.person(WALK, "checked", now - 3 * HOUR, { start: false, checkAt: now - 3 * HOUR });
+    const { box } = await open(`${READING}/manage`, [after({ ...listOf([walkIn]) })]);
+    const labels = [...box.querySelectorAll(".ev-ov-stats dt")].map((d) => d.textContent);
+    expect(labels).toEqual(["已报名", "签到人数", "临时到场"]);
+    expect(box.querySelector(".ev-ov-stats")?.textContent).not.toContain("%");
+  });
+
+  test("the list is exported straight from this device, and the next one is a copy away", async () => {
+    const saved: [string, string, string][] = [];
+    const { box } = await open(`${READING}/manage`, [after({ ...listOf(crowd()) })], {
+      device: {
+        save: (name, text, type) => {
+          saved.push([name, text, type]);
+          return undefined;
+        },
+      },
+    });
+    expect(box.textContent).not.toContain("进入现场");
+    await press(withText(box, "导出名单"));
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.[0]).toBe("读书会 名单.csv");
+    expect(saved[0]?.[1]).toContain(data.NAMES[ANN]);
+    expect(saved[0]?.[2]).toBe("text/csv");
+    expect(withText(box, "复制办下一期")).toBeDefined();
+  });
+
+  test("only hosts may export the list", () => {
+    const t = domain("events");
+    const e = after({ ...listOf(crowd()) });
+    const snap = snapOf({ me: ANN, events: [e], city });
+    const out = exportGuests(t, snap, { city: CITY, event: READING }, (who) => who);
+    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } });
+    const mine = exportGuests(t, { ...snap, me: ME }, { city: CITY, event: READING }, (who) => who);
+    expect(mine.ok && mine.data.text).toContain(ANN.slice(0, 16));
+  });
+});
+
+describe("the guest list answers person by person", () => {
+  test("a batch that partly fails says how many were left and keeps them picked to try again", async () => {
+    const now = Date.now();
+    const a = data.person("did:zu:aaa", "pending", now - HOUR);
+    const b = data.person("did:zu:bbb", "pending", now - HOUR);
+    const outcome: BatchGuestsOutcome = {
+      items: [
+        { who: a.who, status: "ok" },
+        { who: b.who, status: "failed", error: { code: "conflict", retryable: false, messageKey: "需要主办审批通过后才能签到" } },
+      ],
+    };
+    const page = await open(`${READING}/manage/guests`, [before({ ...listOf([a, b]), approve: true })], {
+      names: { [a.who]: "阿甲", [b.who]: "阿乙" },
+      actions: { decide: async () => outcome },
+    });
+    const pick = (name: string): HTMLInputElement | null => page.box.querySelector(`input[type="checkbox"][aria-label="${name}"]`);
+    await press(pick("阿甲"));
+    await press(pick("阿乙"));
+    await press(button(page.box, "通过（2）"));
+    expect(page.asked.find(([name]) => name === "decide")?.[1]).toEqual({
+      key: { city: CITY, event: READING },
+      whos: [a.who, b.who],
+      decision: "approve",
+    });
+    expect(page.said).toEqual(["!1 人未完成：需要主办审批通过后才能签到"]);
+    expect(pick("阿甲")?.checked).toBe(false);
+    expect(pick("阿乙")?.checked).toBe(true);
+  });
+
+  test("people whose change is still only on this device are marked unsent on the list", async () => {
+    const { box } = await open(`${READING}/manage/guests`, [day({ ...listOf(crowd()) })]);
+    const row = (name: string | undefined): Element | undefined =>
+      [...box.querySelectorAll('[data-testid="guest"]')].find((li) => li.textContent?.includes(name ?? "?"));
+    expect(row(data.NAMES[WALK])?.querySelector(".unsent")?.textContent).toContain("未发送");
+    expect(row(data.NAMES[ANN])?.querySelector(".unsent")).toBeNull();
+  });
+});

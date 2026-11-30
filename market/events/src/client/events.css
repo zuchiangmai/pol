@@ -263,11 +263,7 @@ ul.plain.ev-crew li.ev-more { justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .ev-live-dot { animation: none; } }
 /* 首页：你的活动 · 日历两个标签；日历顶上一排标签筛选；你的活动里卡底一排去处（管理 · 签到 · 复制，门票） */
 .ev-list > .ev-tabs { margin-top: 16px; }
-.ev-chips { justify-content: flex-start; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 0; border: 0; }
-.ev-chips .chip { margin: 0; cursor: pointer; }
-.ev-chips .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 /* pol: the count on a chosen chip is in the chip's own colour, as on a solid one (.ev-door-f), not grey on ink. */
-.ev-chips .chip.on .ev-count-n { color: inherit; opacity: .7; }
 .ev-item > .ev-card { margin-bottom: 0; }
 .ev-item { margin-bottom: 10px; }
 .ev-acts { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 16px 0; font-size: 14px; font-weight: 600; }
@@ -996,3 +992,12 @@ span.ev-sheet-meta { margin: 0; }
 .ev-handoff { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; }
 .ev-handoff .m { color: var(--muted); }
 .ev-materials { scroll-margin-top: 76px; }
+.ev-more { position: relative; }
+.ev-more-pop { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--ev-line); border-radius: var(--ui-radius-lg); background: var(--ev-popover); box-shadow: 0 8px 24px color-mix(in srgb, var(--ui-ink) 14%, transparent); }
+.ev-more-item, .ev-more-slot [role="menuitem"] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: var(--ui-radius); color: var(--ui-ink); text-decoration: none; }
+.ev-more-item svg { width: 16px; height: 16px; color: var(--ui-muted); }
+.ev-more-item:focus-visible, .ev-more-slot [role="menuitem"]:focus-visible, .ev-more-item:hover { background: var(--ui-hover); outline: none; }
+.ev-more-slot:not(:empty) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
+.ev-promote .ev-qr-box { margin-inline: auto; }
+.ev-promote-slot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.ev-manage-title .ev-mbar { flex-wrap: wrap; justify-content: flex-end; }

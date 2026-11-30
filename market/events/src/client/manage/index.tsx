@@ -1,5 +1,5 @@
-import { ExternalLink } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import { ExternalLink, Megaphone } from "lucide-react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import type { PageProps } from "../event.tsx";
 import type { T } from "../kit.ts";
 import { phase, tally } from "../lib/ev.ts";
@@ -7,13 +7,18 @@ import { Count, kickerOf, rejected } from "../parts.tsx";
 import { Guests } from "./guests.tsx";
 import { Live } from "./live.tsx";
 import { Overview } from "./overview.tsx";
+import { PromoteSheet } from "./promote.tsx";
 import { Settings } from "./settings.tsx";
 import { LinkButton, StatusBadge } from "./ui.tsx";
 
 type TabDef = readonly [string, string, ComponentType<PageProps & { readonly part?: string }>];
 
-const TABS = (t: T, canRun: boolean): TabDef[] => [
-  ["overview", t("概览", { $ctx: "管理页的标签：这一场的要紧事和数字" }), Overview],
+const TABS = (t: T, canRun: boolean, over: boolean): TabDef[] => [
+  [
+    "overview",
+    over ? t("复盘", { $ctx: "会后管理页的标签：这一场的数字和下一步" }) : t("概览", { $ctx: "管理页的标签：这一场的要紧事和数字" }),
+    Overview,
+  ],
   ...(canRun ? ([["live", t("活动中"), Live]] as const) : []),
   ["guests", t("名单", { $ctx: "管理页的标签：报名的人" }), Guests],
   ["settings", t("设置"), Settings],
@@ -24,7 +29,8 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
   const { t } = k;
   const canRun = !rejected(e) && m !== "cancelled";
   const defaultTab = canRun && m === "day" ? "live" : "overview";
-  const tabs = TABS(t, canRun);
+  const tabs = TABS(t, canRun, m === "after");
+  const [promoting, setPromoting] = useState(false);
   const normalized = tab === "registration" || tab === "more" ? "settings" : tab;
   const wanted = normalized === "" ? defaultTab : normalized;
   const found = tabs.find(([key]) => key === wanted);
@@ -46,10 +52,18 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
         </div>
         <div className="ev-manage-title">
           <h1 className="ev-title">{e.title || t("未命名")}</h1>
-          <LinkButton href={`/events/${e.id}`} variant="secondary">
-            <ExternalLink aria-hidden />
-            {t("公开页")}
-          </LinkButton>
+          <div className="ev-mbar">
+            {canRun ? (
+              <button type="button" data-variant="secondary" className="ui-button ev-promote-open" onClick={() => setPromoting(true)}>
+                <Megaphone aria-hidden />
+                {t("宣发与分享")}
+              </button>
+            ) : null}
+            <LinkButton href={`/events/${e.id}`} variant="secondary">
+              <ExternalLink aria-hidden />
+              {t("公开页")}
+            </LinkButton>
+          </div>
         </div>
       </div>
       <div className="ev-tabs" role="tablist">
@@ -69,6 +83,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
       <div className="ev-tab" role="tabpanel">
         <Tab {...props} part={part} />
       </div>
+      {promoting ? <PromoteSheet k={k} e={e} close={() => setPromoting(false)} /> : null}
     </div>
   );
 }

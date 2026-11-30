@@ -1,14 +1,16 @@
+import { withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
-import { ClipboardList, CopyPlus, Download, Pencil, Share2, UserPlus, Users } from "lucide-react";
+import { ClipboardList, CopyPlus, Download, Pencil, Users } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
+import { attendanceCounts, type Ev, eventKeyOf } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
-import { HostList } from "../hosts.tsx";
+import { capabilityOn } from "../jit.ts";
 import type { Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
-import { Stage } from "./live.tsx";
-import { CopyEvent, Remove, Restore, removable, States } from "./settings.tsx";
-import { LinkButton, Panel, Row } from "./ui.tsx";
+import { exportGuests } from "./csv.ts";
+import { Remove, Restore, removable, States } from "./settings.tsx";
+import { LinkButton, manageHome, Panel, Row, snapOfKit, useManageOwner } from "./ui.tsx";
 
 export function Overview(props: PageProps): ReactNode {
   if (rejected(props.e)) return <Rejected {...props} />;
@@ -19,7 +21,7 @@ function Rejected(props: PageProps): ReactNode {
   const { k, e, m } = props;
   const gone = removable(e);
   return (
-    <section className="ev-overview">
+    <section className="ev-overview" data-phase="rejected">
       <Review k={k} e={e} />
       {gone || m !== "after" ? <Panel>{gone ? <Remove {...props} /> : <States {...props} />}</Panel> : null}
     </section>
@@ -27,25 +29,22 @@ function Rejected(props: PageProps): ReactNode {
 }
 
 function Before(props: PageProps): ReactNode {
-  const { k, e, m, run } = props;
+  const { k, e, m } = props;
   const { t } = k;
   const n = tally(e);
-  const to = (path: string): string => `/events/${e.id}${path}`;
-  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
-  const materials = m === "cancelled" ? null : k.renderSlot("events.materials", manageOwner);
-  const poap = m === "cancelled" ? null : k.renderSlot("events.poap", manageOwner);
+  const home = manageHome(e);
+  const owner = useManageOwner(k, e, "prepare");
+  const legacy = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
+  const live = m !== "cancelled";
   return (
-    <section className="ev-overview">
-      {m === "cancelled" ? (
+    <section className="ev-overview" data-phase={live ? "before" : "cancelled"}>
+      {live ? null : (
         <Panel>
           <Restore {...props} />
         </Panel>
-      ) : null}
+      )}
       <Review k={k} e={e} />
-      <Panel>
-        <Row icon={<UserPlus aria-hidden />} title={t("邀请")} sub={t("二维码和链接")} onClick={() => k.open({ kind: "invite", e })} />
-        <Row icon={<Share2 aria-hidden />} title={t("分享")} sub={t("发给别的应用")} onClick={run(() => share(k, e))} />
-      </Panel>
+      {live ? k.renderSlot("events.next", owner) : null}
       <Panel title={t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" })}>
         <div className="ev-ov-sum">
           <p>
@@ -57,51 +56,65 @@ function Before(props: PageProps): ReactNode {
             {e.plan ? <span className="meta">{t("计划 {n} 人", { n: e.plan })}</span> : null}
           </p>
           {n.pending ? (
-            <LinkButton href={to("/manage/guests/pending")}>
+            <LinkButton href={`${home}/guests/pending`}>
               {t("待审批")} <Count n={n.pending} due />
             </LinkButton>
           ) : (
-            <LinkButton href={to("/manage/guests")}>
+            <LinkButton href={`${home}/guests`}>
               <Users aria-hidden />
               {t("名单", { $ctx: "管理页的标签：报名的人" })}
             </LinkButton>
           )}
         </div>
       </Panel>
+      {live ? <div className="ev-strip">{k.renderSlot("events.strip", owner)}</div> : null}
+      {live && capabilityOn(e, "poap") ? k.renderSlot("events.poap", legacy) : null}
+      {live && capabilityOn(e, "archive") ? k.renderSlot("events.materials", legacy) : null}
       <Panel>
-        <HostList {...props} />
+        <Row icon={<Users aria-hidden />} title={t("发起人与协作者")} sub={hostsLine(k, e)} href={`${home}/settings`} />
+        <Row
+          icon={<Pencil aria-hidden />}
+          title={t("编辑活动内容")}
+          sub={t("封面、时间地点、介绍与议程")}
+          href={withFrom(`/events/${e.id}/edit`, home)}
+        />
       </Panel>
-      {poap}
-      {materials}
-      {m !== "cancelled" ? (
+      {live ? (
         <Panel>
           <States {...props} />
         </Panel>
       ) : null}
-      <Footer {...props} />
     </section>
   );
 }
 
 function After(props: PageProps): ReactNode {
-  const { k, e } = props;
+  const { k, e, run } = props;
   const { t } = k;
-  const n = tally(e);
-  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
-  const materials = k.renderSlot("events.materials", manageOwner);
-  const poap = k.renderSlot("events.poap", manageOwner);
-  const showCheckin = e.checkin !== "off" || n.checked > 0;
-  const stats: [string, string][] = showCheckin
-    ? [
-        [t("已报名"), fmt.number(e.going.size)],
-        [t("签到人数"), fmt.number(n.checked)],
-        [t("签到率"), n.rate === null ? "—" : fmt.number(n.rate, { style: "percent", maximumFractionDigits: 0 })],
-        [t("临时到场", { $ctx: "会后的数：没报名就到场签到的人数" }), fmt.number(n.walkIn)],
-      ]
-    : [[t("已报名"), fmt.number(e.going.size)]];
+  const owner = useManageOwner(k, e, "recap");
+  const legacy = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
+  const n = attendanceCounts(e);
+  const came = n.checked + n.walkIn;
+  const showCheckin = e.checkin !== "off" || came > 0;
+  const stats: (readonly [string, string])[] = [[t("已报名"), fmt.number(n.approved)]];
+  if (showCheckin) {
+    stats.push([t("签到人数"), fmt.number(came)]);
+    if (n.rate !== null) stats.push([t("签到率"), fmt.number(n.rate, { style: "percent", maximumFractionDigits: 0 })]);
+    stats.push([t("临时到场", { $ctx: "会后的数：没报名就到场签到的人数" }), fmt.number(n.walkIn)]);
+  }
+  const dump = (): void => {
+    const out = exportGuests(t, snapOfKit(k), eventKeyOf(e), k.nameOf);
+    if (!out.ok) {
+      k.toast(t(out.error.messageKey), true);
+      return;
+    }
+    const saved = k.a.save(out.data.name, out.data.text, "text/csv");
+    if (saved) k.open({ kind: "dump", dump: saved });
+  };
   return (
-    <section className="ev-overview">
+    <section className="ev-overview" data-phase="after">
       <Review k={k} e={e} />
+      {k.renderSlot("events.next", owner)}
       <dl className="ev-ov-stats">
         {stats.map(([label, v]) => (
           <div key={label}>
@@ -110,16 +123,27 @@ function After(props: PageProps): ReactNode {
           </div>
         ))}
       </dl>
-      {poap}
-      {materials}
-      <Panel>
-        <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("在名单里导出 CSV")} href={`/events/${e.id}/manage/guests`} />
-        <CopyEvent {...props} />
+      {k.renderSlot("events.recap", owner)}
+      {capabilityOn(e, "poap") ? k.renderSlot("events.poap", legacy) : null}
+      {capabilityOn(e, "archive") ? k.renderSlot("events.materials", legacy) : null}
+      <Panel title={t("延续", { $ctx: "会后管理页的一张卡：导出名单、复制办下一期" })}>
+        <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("CSV，在本机生成")} onClick={run(dump)} />
+        <Row
+          icon={<CopyPlus aria-hidden />}
+          title={t("复制办下一期")}
+          sub={t("沿用主题与地点，不带名单")}
+          href={`/events/new/copy/${e.id}`}
+        />
       </Panel>
-      <Stage {...props} />
-      <Footer {...props} />
     </section>
   );
+}
+
+function hostsLine(k: Kit, e: Ev): string {
+  const { t } = k;
+  const hosts = e.hosts.map((who) => (who === e.host ? t("{name}（发起人）", { name: k.nameOf(who) }) : k.nameOf(who)));
+  const crew = e.crew.map((who) => t("{name}（记录员）", { name: k.nameOf(who) }));
+  return [...hosts, ...crew].join(" · ");
 }
 
 function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
@@ -148,23 +172,4 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
       />
     </Panel>
   );
-}
-
-function Footer({ k, e }: PageProps): ReactNode {
-  const { t } = k;
-  return (
-    <Panel>
-      <Row
-        icon={<Pencil aria-hidden />}
-        title={t("编辑活动")}
-        sub={t("名称、时间、地点、介绍、标签")}
-        href={`/events/${e.id}/edit?from=manage`}
-      />
-    </Panel>
-  );
-}
-
-function share(k: Kit, e: PageProps["e"]): Promise<void> | void {
-  if (!k.a.canShare()) return k.open({ kind: "invite", e });
-  return k.a.share(e.title, k.a.publicUrl(`/events/${e.id}`));
 }

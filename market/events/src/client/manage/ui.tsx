@@ -1,8 +1,18 @@
 import { ChevronRight } from "lucide-react";
-import { type AnchorHTMLAttributes, type ReactNode, useId } from "react";
+import { type AnchorHTMLAttributes, type ReactNode, useId, useMemo } from "react";
 import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
-import type { ActionOutcome, BatchGuestsOutcome, Ev, EventsSnap } from "../../model.ts";
+import {
+  type ActionOutcome,
+  type BatchGuestsOutcome,
+  type Ev,
+  type EventSlotOwner,
+  type EventSurface,
+  type EventsSnap,
+  eventPhase,
+  eventRole,
+  slotOwnerOf,
+} from "../../model.ts";
 import type { Kit, T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 
@@ -132,4 +142,14 @@ export function undone(k: Kit, out: BatchGuestsOutcome): string[] {
   else if (left.length)
     k.toast(t("{n} 人未完成：{why}", { n: left.length, why, $ctx: "批量操作后：有几个人没做成，后面是第一个原因" }), true);
   return left;
+}
+
+/** Where the manage page of `e` is: every way out of it comes back here. */
+export const manageHome = (e: Pick<Ev, "id">): `/${string}` => `/events/${e.id}/manage`;
+
+/** The owner a slot on the manage page of `e` gets, on `surface`. */
+export function useManageOwner(k: Kit, e: Ev, surface: EventSurface): EventSlotOwner {
+  const role = eventRole(e, k.me, k.city);
+  const phase = eventPhase(e, k.now);
+  return useMemo(() => slotOwnerOf(e, surface, role, phase, manageHome(e)), [e, surface, role, phase]);
 }

@@ -1067,6 +1067,97 @@
   {
    "s": "申请加入本城",
    "en": "Apply to join this city"
+  },
+  {
+   "s": "{n} 人未完成：{why}",
+   "en": "{n} not done: {why}",
+   "ctx": "批量操作后：有几个人没做成，后面是第一个原因"
+  },
+  {
+   "s": "这个人不在名单上",
+   "en": "This person isn’t on the list."
+  },
+  {
+   "s": "这个身份号无效",
+   "en": "This ID isn’t valid."
+  },
+  {
+   "s": "请选择通过或不通过",
+   "en": "Choose approve or decline."
+  },
+  {
+   "s": "已签到的人需先撤销签到",
+   "en": "Undo this person’s check-in first."
+  },
+  {
+   "s": "这个人还没有签到",
+   "en": "This person hasn’t checked in."
+  },
+  {
+   "s": "查询无效",
+   "en": "This search isn’t valid."
+  },
+  {
+   "s": "宣发与分享",
+   "en": "Promote & share"
+  },
+  {
+   "s": "海报二维码：居民用应用内的「扫码」即可打开",
+   "en": "Poster QR code: residents open it with Scan in the app."
+  },
+  {
+   "s": "更多工具",
+   "en": "More tools"
+  },
+  {
+   "s": "本场能力设置",
+   "en": "Event features"
+  },
+  {
+   "s": "编辑活动内容",
+   "en": "Edit event details"
+  },
+  {
+   "s": "发起人与协作者",
+   "en": "Hosts and collaborators"
+  },
+  {
+   "s": "封面、时间地点、介绍与议程",
+   "en": "Cover, time and place, description and agenda"
+  },
+  {
+   "s": "{name}（发起人）",
+   "en": "{name} (host)"
+  },
+  {
+   "s": "{name}（记录员）",
+   "en": "{name} (recorder)"
+  },
+  {
+   "s": "延续",
+   "en": "Follow-up",
+   "ctx": "会后管理页的一张卡：导出名单、复制办下一期"
+  },
+  {
+   "s": "CSV，在本机生成",
+   "en": "CSV, made on this device"
+  },
+  {
+   "s": "复制办下一期",
+   "en": "Copy for the next one"
+  },
+  {
+   "s": "沿用主题与地点，不带名单",
+   "en": "Keeps the topic and place, not the guest list"
+  },
+  {
+   "s": "复盘",
+   "en": "Recap",
+   "ctx": "会后管理页的标签：这一场的数字和下一步"
+  },
+  {
+   "s": "临时到场 {n} 人",
+   "en": "{n} walk-ins"
   }
  ],
  "embassy": [
