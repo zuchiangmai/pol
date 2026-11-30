@@ -2,11 +2,74 @@
    日期小方块 40×40、圆角 8、上面一条窄带写月份；报名卡圆角 24、顶上一条浅色带、底下一个通栏按钮；
    分节标题 16px 不加粗，下面一条细线；列表是一条 2px 的竖虚线，按天分组，圆点扣在线上，今天那天的点是实心的。
    颜色用这座城自己的（大理石的底、墨蓝的字、爱琴海的蓝），不用 Luma 的。 */
-.ev { --ev-line: color-mix(in srgb, var(--ink) 9%, transparent); --ev-faint: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+.ev { --ev-faint: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+/* 暖米色、陶土色的试点（Decision D3，spec §3.1）：只在活动的根和它的浮层里换一套颜色，城的设计变量（--ui-*）和工坊的（--bg、--ink……）在这里指向它，不上 :root。 */
+.ev-app, .ev-page, .ev-sheet {
+  --ev-bg: oklch(0.9818 0.0054 95.0986);
+  --ev-raised: var(--ev-bg);
+  --ev-popover: #ffffff;
+  --ev-ink: oklch(0.2671 0.0196 98.939);
+  --ev-muted: oklch(0.48 0.0177 98.6048);
+  --ev-line: oklch(0.8847 0.0069 97.3627);
+  --ev-soft: oklch(0.9341 0.0153 90.239);
+  --ev-soft-ink: oklch(0.3438 0.0269 95.7226);
+  --ev-accent: oklch(0.565 0.1375 39.0427);
+  --ev-on-accent: #ffffff;
+  --ev-input: oklch(0.7621 0.0156 98.3528);
+  --ev-hover: color-mix(in srgb, var(--ev-ink) 6%, transparent);
+  --ui-bg: var(--ev-bg);
+  --ui-raised: var(--ev-raised);
+  --ui-ink: var(--ev-ink);
+  --ui-muted: var(--ev-muted);
+  --ui-line: var(--ev-line);
+  --ui-soft: var(--ev-soft);
+  --ui-soft-ink: var(--ev-soft-ink);
+  --ui-accent: var(--ev-accent);
+  --ui-on-accent: var(--ev-on-accent);
+  --ui-focus: var(--ev-accent);
+  --ui-hover: var(--ev-hover);
+  --bg: var(--ev-bg);
+  --raised: var(--ev-raised);
+  --ink: var(--ev-ink);
+  --muted: var(--ev-muted);
+  --line: var(--ev-line);
+  --soft: var(--ev-soft);
+  --soft-ink: var(--ev-soft-ink);
+  --accent: var(--ev-accent);
+  --on-accent: var(--ev-on-accent);
+}
+:root[data-theme="dark"] :is(.ev-app, .ev-page, .ev-sheet) {
+  --ev-bg: oklch(0.2679 0.0036 106.6427);
+  --ev-popover: oklch(0.3085 0.0035 106.6039);
+  --ev-ink: oklch(0.9818 0.0054 95.0986);
+  --ev-muted: oklch(0.7713 0.0169 99.0657);
+  --ev-line: oklch(0.3618 0.0101 106.8928);
+  --ev-soft: oklch(0.2213 0.0038 106.707);
+  --ev-soft-ink: oklch(0.9211 0.004 106.4781);
+  --ev-accent: oklch(0.6724 0.1308 38.7559);
+  --ev-on-accent: oklch(0.19 0.002 106.5859);
+  --ev-input: oklch(0.4336 0.0113 100.2195);
+  --ev-hover: color-mix(in srgb, var(--ev-ink) 10%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.ev-app, .ev-page, .ev-sheet) {
+    --ev-bg: oklch(0.2679 0.0036 106.6427);
+    --ev-popover: oklch(0.3085 0.0035 106.6039);
+    --ev-ink: oklch(0.9818 0.0054 95.0986);
+    --ev-muted: oklch(0.7713 0.0169 99.0657);
+    --ev-line: oklch(0.3618 0.0101 106.8928);
+    --ev-soft: oklch(0.2213 0.0038 106.707);
+    --ev-soft-ink: oklch(0.9211 0.004 106.4781);
+    --ev-accent: oklch(0.6724 0.1308 38.7559);
+    --ev-on-accent: oklch(0.19 0.002 106.5859);
+    --ev-input: oklch(0.4336 0.0113 100.2195);
+    --ev-hover: color-mix(in srgb, var(--ev-ink) 10%, transparent);
+  }
+}
 
 /* 整屏：一条粘在上面的顶栏；下面首页是日历（时间轴、月历），点开一页（一场、新建、编辑、管理……）就只有那一页，占满宽度，日历那一栏藏起来。
    点开的那一页自己也是一个容器（ev-one），够宽（≥ 740px）才排成左边海报、右边正文的两栏。 */
-.ev-app { min-height: 100%; }
+.ev-app { min-height: 100%; background: var(--ev-bg); color: var(--ev-ink); }
 .ev-ico { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: var(--soft); color: var(--soft-ink); }
 .ev-ico svg { width: 21px; height: 21px; }
 .ev-new { height: 40px; flex: none; padding: 0 16px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
@@ -827,7 +890,6 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
 }
 
 /* ---------- 门户弹纸自包含样式（挂在 body > .ui-portals，不依赖 .ev 或旧版 .v02） ---------- */
-.ev-sheet { --ev-line: color-mix(in srgb, var(--ui-ink, var(--ink)) 9%, transparent); }
 .ev-sheet .ui-sheet-title { overflow-wrap: anywhere; }
 .ev-sheet-in { box-sizing: border-box; width: 100%; min-height: var(--ui-control-h, 44px); padding: 10px 14px; border: 1px solid var(--ui-line, var(--line)); border-radius: var(--ui-radius-lg, 12px); background: var(--ui-raised, var(--bg)); color: var(--ui-ink, var(--ink)); font: inherit; font-size: 16px; -webkit-appearance: none; appearance: none; }
 .ev-sheet-in::placeholder { color: var(--ui-muted, var(--muted)); }
@@ -865,8 +927,21 @@ span.ev-sheet-meta { margin: 0; }
 .ev-map-t b { font-weight: 600; }
 .ev-map-t span { font-size: 13px; color: var(--ui-muted, var(--muted)); }
 
-.ev-opt-subrow { padding-top: 8px; padding-bottom: 10px; }
-.ev-opt-mode-label { font-size: 13px; color: var(--muted); }
+/* 本场启用（capabilities.tsx）：和活动选项一样的一块底，一组一个小标题；每行图标、名字和一句说明、右边开关或「去启用」；签到开着时下面一行选方式 */
+.ev-caps { display: flex; flex-direction: column; gap: 12px; }
+.ev-cap-group { display: flex; flex-direction: column; border-radius: 14px; background: var(--ev-faint); overflow: hidden; }
+.ev-cap-group-h { margin: 0; padding: 10px 16px 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.ev-cap { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 60px; padding: 10px 16px; }
+.ev-cap + .ev-cap { border-top: 1px solid var(--ev-line); }
+.ev-cap-i { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--soft); color: var(--soft-ink); }
+.ev-cap-i svg { width: 17px; height: 17px; }
+.ev-cap-b { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.ev-cap-t { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.ev-cap-sub { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.ev-cap-c { flex: none; }
+.ev-cap-get { min-height: 34px; padding: 0 12px; font-size: 13.5px; }
+.ev-cap-more { flex-basis: 100%; padding-inline-start: 44px; }
+.ev-to-settings { margin-top: 18px; text-decoration: none; border-bottom: 0; }
 .ev-self-checkin { max-width: 460px; margin: 0 auto; }
 
 .ev-space-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); font-size: 13px; }
