@@ -66,6 +66,12 @@ export function Sheet({
           onCloseAutoFocus={(e) => {
             const to = back.current;
             back.current = null;
+            const at = document.activeElement;
+            const placed = at instanceof HTMLElement && at !== document.body && at.isConnected && !box?.contains(at);
+            if (placed) {
+              e.preventDefault();
+              return;
+            }
             if (!to?.isConnected) return;
             e.preventDefault();
             to.focus();

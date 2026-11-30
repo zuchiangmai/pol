@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, type ReactNode, useState } from "react";
+import { act, type ReactNode, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { Sheet } from "../src/sheet.tsx";
@@ -122,4 +122,43 @@ test("a sheet opened from a menu's item gives the focus back to the menu's butto
   await tick();
   expect(document.querySelector("[role=dialog]")).toBeNull();
   expect(document.activeElement).toBe(document.getElementById("trigger"));
+});
+
+function OwnReturn(): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [was, setWas] = useState(false);
+  useEffect(() => {
+    if (was && !open) document.getElementById("own")?.focus();
+    setWas(open);
+  }, [open, was]);
+  return (
+    <>
+      <div id="page" tabIndex={-1}>
+        <button type="button" id="own" onClick={() => setOpen(true)}>
+          open
+        </button>
+      </div>
+      <Sheet open={open} onOpenChange={setOpen} title="Own" closeLabel="Close">
+        <textarea aria-label="Why" />
+      </Sheet>
+    </>
+  );
+}
+
+test("a sheet leaves the focus where its caller has already put it on close", async () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  act(() => root?.render(<OwnReturn />));
+  const page = document.getElementById("page");
+  const own = document.getElementById("own");
+  if (!(page instanceof HTMLElement) || !(own instanceof HTMLButtonElement)) throw new Error("no page");
+  page.focus();
+  act(() => own.click());
+  await tick();
+  expect(document.querySelector("[role=dialog]")).not.toBeNull();
+  pressEscape();
+  await tick();
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  expect(document.activeElement).toBe(own);
 });
