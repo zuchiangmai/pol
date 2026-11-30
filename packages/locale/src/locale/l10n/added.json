@@ -10512,6 +10512,136 @@
   {
    "s": "加密存储",
    "en": "Encrypted"
+  },
+  {
+   "s": "身份与名片",
+   "en": "Identity & Profile"
+  },
+  {
+   "s": "账号与偏好",
+   "en": "Account & Preferences"
+  },
+  {
+   "s": "城邦治理",
+   "en": "City Governance"
+  },
+  {
+   "s": "出品",
+   "en": "Publish"
+  },
+  {
+   "s": "笔记",
+   "en": "Notes"
+  },
+  {
+   "s": "在地传输",
+   "en": "Nearby"
+  },
+  {
+   "s": "播客",
+   "en": "Podcasts"
+  },
+  {
+   "s": "本地数据",
+   "en": "Local Data"
+  },
+  {
+   "s": "文件与媒体",
+   "en": "Files & Media"
+  },
+  {
+   "s": "暂无文件与媒体",
+   "en": "No Files or Media"
+  },
+  {
+   "s": "加入城邦",
+   "en": "Joined City"
+  },
+  {
+   "s": "退出城邦",
+   "en": "Left City"
+  },
+  {
+   "s": "协调者任命",
+   "en": "Appointed Coordinator"
+  },
+  {
+   "s": "卸任协调者",
+   "en": "Removed as Coordinator"
+  },
+  {
+   "s": "策展人任命",
+   "en": "Appointed Curator"
+  },
+  {
+   "s": "卸任策展人",
+   "en": "Removed as Curator"
+  },
+  {
+   "s": "邀请人任命",
+   "en": "Appointed Inviter"
+  },
+  {
+   "s": "卸任邀请人",
+   "en": "Removed as Inviter"
+  },
+  {
+   "s": "旧版身份认领 · {id}",
+   "en": "Legacy Identity Claim · {id}"
+  },
+  {
+   "s": "城邦护照",
+   "en": "City Passport"
+  },
+  {
+   "s": "加密附件 · {mime}",
+   "en": "Encrypted Attachment · {mime}"
+  },
+  {
+   "s": "句柄",
+   "en": "Handle"
+  },
+  {
+   "s": "个人名片",
+   "en": "Profile Card"
+  },
+  {
+   "s": "升级进度",
+   "en": "Upgrade Progress"
+  },
+  {
+   "s": "园地页面",
+   "en": "Garden Page"
+  },
+  {
+   "s": "园地站点",
+   "en": "Garden Site"
+  },
+  {
+   "s": "园地草稿",
+   "en": "Garden Draft"
+  },
+  {
+   "s": "园地偏好",
+   "en": "Garden Preferences"
+  },
+  {
+   "s": "{n} 项",
+   "en": "{n, plural, one {# item} other {# items}}"
+  }
+ ],
+ "pol-perm": [
+  {
+   "s": "园地",
+   "en": "Garden"
+  },
+  {
+   "s": "句柄",
+   "en": "Handle"
+  },
+  {
+   "s": "个人名片",
+   "en": "Profile Card"
   }
  ]
 }

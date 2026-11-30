@@ -1,6 +1,7 @@
 import { cell, derive, keepFields, keepSame, POL_TYPES, type Source } from "@pol/app-kit";
 import { compareCid, type ProjectionSource, type ProjectionState } from "@pol/app-kit/projection";
 import type { KnownType } from "@pol/apps";
+import { LISTING_TYPE, parseListing } from "@pol/contract/market";
 import type { DataItem, RecordClient } from "@pol/device";
 import { kindOf as classWord } from "@pol/locale/perm";
 import { appTitle, domain, lang } from "@pol/locale/words";
@@ -32,6 +33,7 @@ import { collectBlobs, type VaultFoldItem, type VaultFoldView, vaultRecordsUnit 
 const READ_MS = 200;
 const SEALED_TYPE = "me/box";
 const tVault = domain("pol-vault");
+const tPerm = domain("pol-perm");
 const tOs = domain("os");
 
 function slotLabelsNow(): Readonly<Record<string, string>> {
@@ -46,7 +48,9 @@ function slotLabelsNow(): Readonly<Record<string, string>> {
 
 function wordLabel(raw: string): string {
   const own = tVault(raw);
-  return own !== raw ? own : tOs(raw);
+  if (own !== raw) return own;
+  const perm = tPerm(raw);
+  return perm !== raw ? perm : tOs(raw);
 }
 
 function kvOfBody(body: ValueMap | undefined): number | undefined {
@@ -58,7 +62,28 @@ function kvOfBody(body: ValueMap | undefined): number | undefined {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 1 ? raw : undefined;
 }
 
-const SYSTEM_PREFIXES: ReadonlySet<string> = new Set(["city", "pol", "app", "me", "near", "v02", "upgrade"]);
+const IDENTITY_SYSTEM_TYPES: ReadonlySet<string> = new Set([
+  "garden/name",
+  "site/card",
+  "city/role",
+  "pol/passport",
+  "v02/from",
+  "upgrade/steps",
+]);
+
+const CITY_GOVERNANCE_TYPES: ReadonlySet<string> = new Set([
+  "city/invite",
+  "pol/city",
+  "pol/card",
+  "pol/svc",
+  "v02/record",
+  "v02/roster",
+  "v02/link",
+]);
+
+const PUSH_SYSTEM_TYPES: ReadonlySet<string> = new Set(["app/listing", "app/withdrawal", "app/takedown", "app/default", "app/desk"]);
+
+const POL_TYPE_SET: ReadonlySet<string> = new Set(POL_TYPES.map((d) => d.type));
 
 const EMPTY_SNAPSHOT: VaultSnapshot = {
   settled: false,
@@ -96,14 +121,30 @@ function cleanText(raw: string, max = 64): string {
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 
+function summarizeCityRole(body: ValueMap): string | undefined {
+  const kind = body.kind;
+  const off = body.ok === false;
+  if (kind === "resident") return off ? tVault("退出城邦") : tVault("加入城邦");
+  if (kind === "coordinator") return off ? tVault("卸任协调者") : tVault("协调者任命");
+  if (kind === "curator") return off ? tVault("卸任策展人") : tVault("策展人任命");
+  if (kind === "inviter") return off ? tVault("卸任邀请人") : tVault("邀请人任命");
+  return undefined;
+}
+
 function summarizeBody(type: string, key: string, body: ValueMap | undefined, removal: boolean): string {
   if (removal) return tVault("（已撤回）");
+  if (type === "garden/name") return `@${key}`;
+  if (type === "city/role" && body) {
+    const roleLabel = summarizeCityRole(body);
+    if (roleLabel) return roleLabel;
+  }
+  if (type === "v02/from") return tVault("旧版身份认领 · {id}", { id: key.slice(0, 16) });
   if (!body) return key;
   for (const field of ["title", "name", "subject", "headline", "text", "content", "summary", "about", "note"]) {
     const v = body[field];
     if (typeof v === "string" && v.trim() !== "") return cleanText(v, 64);
   }
-  if (type === "garden/name") return `@${key}`;
+  if (type === "pol/passport") return tVault("城邦护照");
   return key.slice(0, 32);
 }
 
@@ -213,24 +254,37 @@ function summarizeSlotValue(name: string, value: ValueMap | undefined): string {
     const alive = entries.filter((r) => typeof r.cl === "number" && r.cl > 0 && r.cl % 2 === 1).length;
     return tVault("{n} 行有效数据", { n: alive });
   }
+  if (value.v === 2 && value.kind === "pod.file" && typeof value.mime === "string") {
+    return tVault("加密附件 · {mime}", { mime: value.mime });
+  }
   if (Array.isArray(value.records)) {
     return tVault("{n} 条记录", { n: value.records.length });
   }
   return tVault("{n} 项", { n: Object.keys(value).length });
 }
 
-function iconForGroup(key: string): VaultGroupIcon {
+function iconForGroup(key: string, category?: string, appIcon?: string): VaultGroupIcon {
+  if (appIcon === "a-cal" || category === "活动") return "cal";
+  if (appIcon === "a-wave" || appIcon === "a-caption") return "mic";
+  if (appIcon === "a-book" || category === "记录") return "doc";
   const k = key.toLowerCase();
-  if (k.includes("health")) return "heart";
   if (k.includes("event") || k === "ev" || k.includes("clock") || k.includes("cal")) return "cal";
   if (k.includes("podcast") || k.includes("tape") || k.includes("audio") || k.includes("voice") || k.includes("talk")) return "mic";
   if (k.includes("archive") || k.includes("library")) return "archive";
-  if (k.includes("garden") || k.includes("bulletin") || k.includes("plaza") || k.includes("note") || k.includes("site")) return "doc";
+  if (
+    k.includes("garden") ||
+    k.includes("bulletin") ||
+    k.includes("plaza") ||
+    k.includes("note") ||
+    k.includes("site") ||
+    k.includes("post")
+  ) {
+    return "doc";
+  }
   return "layers";
 }
 
 function spaceLabel(space: string): string {
-  if (space === "health") return tVault("健康");
   if (space === "personal") return tVault("本地数据");
   return space;
 }
@@ -302,11 +356,23 @@ interface PlaceBrief {
   readonly host?: string;
 }
 
-interface OwnerBrief {
+interface AppCatalogBrief {
   readonly id: string;
+  readonly groupId: string;
   readonly title: string;
   readonly name?: string;
+  readonly category?: string;
+  readonly icon?: string;
+  readonly enabled: boolean;
   readonly types: readonly string[];
+}
+
+interface ResolvedGroupTarget {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: VaultGroupIcon;
+  readonly orphaned: boolean;
+  readonly order: number;
 }
 
 interface VaultEnv {
@@ -318,8 +384,7 @@ interface VaultEnv {
   readonly places: readonly PlaceBrief[];
   readonly tables: readonly PodTableInfo[];
   readonly runtimeTypes: ReadonlyMap<string, KnownType>;
-  readonly enabledIds: ReadonlySet<string>;
-  readonly owners: readonly OwnerBrief[];
+  readonly appsCatalog: readonly AppCatalogBrief[];
 }
 
 const EMPTY_SPACES: readonly RawSpaceData[] = [];
@@ -328,36 +393,114 @@ const EMPTY_FILES: readonly HeldFileSummary[] = [];
 const EMPTY_BOXES: DecryptedBoxesState = { slotKeyToName: new Map(), byCid: new Map() };
 const DEFAULT_TYPES: ReadonlyMap<string, KnownType> = new Map(POL_TYPES.map((d) => [d.type, { ...d, appTitle: "Pol" }]));
 
-function describeTypeFromEnv(env: VaultEnv) {
-  const activeOwners = new Map<string, { title: string; name?: string }>();
-  for (const owner of env.owners) {
-    const info = owner.name === undefined ? { title: owner.title } : { title: owner.title, name: owner.name };
-    for (const t of owner.types) {
-      if (!activeOwners.has(t)) activeOwners.set(t, info);
+function resolveSystemGroup(type: string, appsByShort: ReadonlyMap<string, AppCatalogBrief>): ResolvedGroupTarget | undefined {
+  if (IDENTITY_SYSTEM_TYPES.has(type)) {
+    return { id: "sys:identity", name: tVault("身份与名片"), icon: "user", orphaned: false, order: 0 };
+  }
+  if (CITY_GOVERNANCE_TYPES.has(type)) {
+    return { id: "sys:city", name: tVault("城邦治理"), icon: "layers", orphaned: false, order: 2 };
+  }
+  if (PUSH_SYSTEM_TYPES.has(type)) {
+    return { id: "app:push", name: appTitle("push", tVault("出品")), icon: "layers", orphaned: false, order: 2 };
+  }
+  if (type === "pol/note") {
+    return { id: "sys:notes", name: tVault("笔记"), icon: "doc", orphaned: false, order: 2 };
+  }
+  if (type === "near/card") {
+    const localApp = appsByShort.get("local");
+    return {
+      id: "app:local",
+      name: localApp?.title ?? appTitle("local", tVault("在地传输")),
+      icon: "layers",
+      orphaned: localApp ? !localApp.enabled : false,
+      order: localApp && !localApp.enabled ? 4 : 2,
+    };
+  }
+  if (type === "pod/show" || type === "pod/episode") {
+    const podApp = appsByShort.get("podcast");
+    const orphaned = podApp ? !podApp.enabled : true;
+    return {
+      id: "app:podcast",
+      name: podApp?.title ?? appTitle("podcast", tVault("播客")),
+      icon: "mic",
+      orphaned,
+      order: orphaned ? 4 : 2,
+    };
+  }
+  return undefined;
+}
+
+function describeTypeFromEnv(env: VaultEnv, extraApps: readonly AppCatalogBrief[] = []) {
+  const appById = new Map<string, AppCatalogBrief>();
+  const appsByShort = new Map<string, AppCatalogBrief>();
+  const grantOwners = new Map<string, AppCatalogBrief>();
+
+  const allApps = [...env.appsCatalog, ...extraApps];
+  const sortedApps = [...allApps].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  for (const app of sortedApps) {
+    if (!appById.has(app.id)) appById.set(app.id, app);
+    if (app.name && !appsByShort.has(app.name)) appsByShort.set(app.name, app);
+    for (const t of app.types) {
+      if (!POL_TYPE_SET.has(t) && !grantOwners.has(t)) grantOwners.set(t, app);
     }
   }
+
   return (type: string, defaultReach: "public" | "self" | "device") => {
     const decl = env.runtimeTypes.get(type);
-    const owner =
-      activeOwners.get(type) ??
-      (decl?.appId && env.enabledIds.has(decl.appId)
-        ? {
-            title: decl.appName ? appTitle(decl.appName, decl.appTitle) : decl.appTitle,
-            ...(decl.appName ? { name: decl.appName } : {}),
-          }
-        : undefined);
+    const sysGroup = resolveSystemGroup(type, appsByShort);
     const prefix = type.split("/")[0] ?? type;
-    const rawWord = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : (owner?.title ?? type));
+
+    if (sysGroup) {
+      const rawWord = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : sysGroup.name);
+      const word = decl?.word ? wordLabel(rawWord) : rawWord;
+      return {
+        word,
+        hasDecl: decl !== undefined,
+        reach: decl?.reach ?? defaultReach,
+        growth: decl?.growth ?? "state",
+        appTitle: sysGroup.name,
+        appName: undefined,
+        orphaned: sysGroup.orphaned,
+        group: sysGroup,
+      };
+    }
+
+    const declaredApp = decl?.appId ? appById.get(decl.appId) : undefined;
+    const ownerApp = declaredApp ?? grantOwners.get(type);
+    if (ownerApp) {
+      const rawWord = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : ownerApp.title);
+      const word = decl?.word ? wordLabel(rawWord) : rawWord;
+      const orphaned = !ownerApp.enabled;
+      const group: ResolvedGroupTarget = {
+        id: ownerApp.groupId,
+        name: ownerApp.title,
+        icon: iconForGroup(ownerApp.name ?? prefix, ownerApp.category, ownerApp.icon),
+        orphaned,
+        order: orphaned ? 4 : 2,
+      };
+      return {
+        word,
+        hasDecl: decl !== undefined,
+        reach: decl?.reach ?? defaultReach,
+        growth: decl?.growth ?? "state",
+        appTitle: ownerApp.title,
+        appName: ownerApp.name,
+        orphaned,
+        group,
+      };
+    }
+
+    const rawWord = decl?.word ?? (classWord(type) !== prefix ? classWord(type) : type);
     const word = decl?.word ? wordLabel(rawWord) : rawWord;
-    const isSystem = SYSTEM_PREFIXES.has(prefix);
-    const orphaned = !isSystem && owner === undefined;
     return {
       word,
+      hasDecl: decl !== undefined && !POL_TYPE_SET.has(type),
       reach: decl?.reach ?? defaultReach,
       growth: decl?.growth ?? "state",
-      appTitle: owner?.title,
-      appName: owner?.name,
-      orphaned,
+      appTitle: undefined,
+      appName: undefined,
+      orphaned: true,
+      group: undefined,
     };
   };
 }
@@ -399,14 +542,22 @@ export function vaultModel(ctx: Context): VaultModel {
       }),
     );
     const apps = ctx.get("apps");
-    const runtimeTypes = apps?.types() ?? DEFAULT_TYPES;
-    const enabledApps = (apps?.list() ?? []).filter((a) => a.enabled);
+    const mergedTypes = new Map<string, KnownType>(DEFAULT_TYPES);
+    if (apps) {
+      for (const [k, v] of apps.types()) {
+        if (!mergedTypes.has(k)) mergedTypes.set(k, v);
+      }
+    }
+    const rosterApps = apps?.list() ?? [];
     const shippedApps = (apps?.shipped() ?? []).filter((s) => s.running && s.home !== undefined);
-    const owners: OwnerBrief[] = [
-      ...enabledApps.map((app) => ({
+    const appsCatalog: AppCatalogBrief[] = [
+      ...rosterApps.map((app) => ({
         id: app.id,
+        groupId: app.publisher === "pol" ? `app:${app.name}` : `app:${app.id}`,
         title: app.publisher === "pol" ? appTitle(app.name, app.title) : app.title,
         ...(app.publisher === "pol" ? { name: app.name } : {}),
+        icon: app.icon,
+        enabled: app.enabled !== false,
         types: [
           ...grantList(app.grants, "keys", "types"),
           ...grantList(app.grants, "data", "write"),
@@ -417,8 +568,10 @@ export function vaultModel(ctx: Context): VaultModel {
         const short = row.id.replace(/^app-/, "");
         return {
           id: row.id,
+          groupId: `app:${short}`,
           title: appTitle(short, row.title),
           name: short,
+          enabled: true,
           types: [
             ...grantList(row.grants, "keys", "types"),
             ...grantList(row.grants, "data", "write"),
@@ -435,9 +588,8 @@ export function vaultModel(ctx: Context): VaultModel {
       hostOrigin: hostOrigin(),
       places,
       tables: pod.tables(),
-      runtimeTypes,
-      enabledIds: new Set(enabledApps.map((a) => a.id)),
-      owners,
+      runtimeTypes: mergedTypes,
+      appsCatalog,
     };
   };
 
@@ -686,7 +838,38 @@ export function vaultModel(ctx: Context): VaultModel {
       const seals = env.seals;
       const cityDid = env.cityDid;
       const cityName = env.cityName;
-      const describeType = describeTypeFromEnv(env);
+      const refusedById = new Map<string, RefusedFoldItem>();
+      for (const r of refusedItems) refusedById.set(r.item.id, r);
+      const allItems: { item: VaultFoldItem; refused?: string }[] = [
+        ...folded.items.filter((i) => !refusedById.has(i.id)).map((item) => ({ item })),
+        ...refusedItems.map(({ item, word }) => ({ item, refused: word })),
+      ];
+      const knownRecordCids = [...new Set(allItems.map((w) => w.item.id))].sort();
+
+      const extraListingApps: AppCatalogBrief[] = [];
+      const seenListingIds = new Set<string>(env.appsCatalog.map((a) => a.id));
+      for (const { item, refused } of allItems) {
+        if (refused !== undefined || item.header.type !== LISTING_TYPE || item.header.body === null) continue;
+        const parsed = parseListing({ cid: Cid.parse(item.id), header: item.header, body: item.body });
+        if (!parsed || seenListingIds.has(parsed.id)) continue;
+        seenListingIds.add(parsed.id);
+        extraListingApps.push({
+          id: parsed.id,
+          groupId: parsed.publisher === "pol" ? `app:${parsed.name}` : `app:${parsed.id}`,
+          title: parsed.publisher === "pol" ? appTitle(parsed.name, parsed.title) : parsed.title,
+          ...(parsed.publisher === "pol" ? { name: parsed.name } : {}),
+          category: parsed.category,
+          icon: parsed.icon,
+          enabled: false,
+          types: [
+            ...grantList(parsed.grants, "keys", "types"),
+            ...grantList(parsed.grants, "data", "write"),
+            ...grantList(parsed.grants, "data", "read"),
+          ],
+        });
+      }
+
+      const describeType = describeTypeFromEnv(env, extraListingApps);
       const placeMap = new Map(env.places.map((p) => [p.did, p]));
 
       const resolveCityLabel = (did: string): string => {
@@ -696,9 +879,46 @@ export function vaultModel(ctx: Context): VaultModel {
         return p?.name || p?.handle || `…${did.slice(-6)}`;
       };
 
+      const groupAcc = new Map<
+        string,
+        {
+          id: string;
+          name: string;
+          icon: VaultGroupIcon;
+          count: number;
+          bytes: number;
+          badge: VaultGroup["badge"];
+          order: number;
+        }
+      >();
+      const addToGroup = (
+        target: {
+          readonly id: string;
+          readonly name: string;
+          readonly icon: VaultGroupIcon;
+          readonly badge: VaultGroup["badge"];
+          readonly order: number;
+        },
+        count: number,
+        bytes: number,
+      ): void => {
+        const prev = groupAcc.get(target.id);
+        if (!prev) {
+          groupAcc.set(target.id, { ...target, count, bytes });
+          return;
+        }
+        prev.count += count;
+        prev.bytes += bytes;
+        if (target.order < prev.order) {
+          prev.order = target.order;
+          prev.badge = target.badge;
+        } else if (prev.badge === "uninstalled" && target.badge === "") {
+          prev.badge = "";
+        }
+      };
+
       const spaceSummaries: VaultSpaceSummary[] = [];
       const deviceDomains: VaultDomain[] = [];
-      const deviceGroups: VaultGroup[] = [];
       const deviceEntries: VaultEntryItem[] = [];
       let totalDeviceTypes = 0;
       let totalDeviceItems = 0;
@@ -733,41 +953,39 @@ export function vaultModel(ctx: Context): VaultModel {
         totalDeviceBytes += spaceBytes;
         spaceSummaries.push({ space: spaceData.space, types: spaceData.stats.length, items: spaceItems, bytes: spaceBytes });
 
-        if (spaceItems > 0) {
-          const groupId = `space:${spaceData.space}`;
-          deviceGroups.push({
-            id: groupId,
-            name: spaceLabel(spaceData.space),
-            icon: spaceData.space === "health" ? "heart" : "layers",
-            count: spaceData.exported.length,
-            bytes: spaceBytes,
+        for (const item of spaceData.exported) {
+          const meta = describeType(item.type, "device");
+          const summary = summarizeLocalItem(item, meta.word);
+          const itemBytes = encode(item.value).length;
+          const target = meta.group
+            ? {
+                id: meta.group.id,
+                name: meta.group.name,
+                icon: meta.group.icon,
+                badge: (meta.group.orphaned ? "uninstalled" : "") as VaultGroup["badge"],
+                order: meta.group.order,
+              }
+            : {
+                id: `space:${spaceData.space}`,
+                name: spaceLabel(spaceData.space),
+                icon: "layers" as VaultGroupIcon,
+                badge: "device" as VaultGroup["badge"],
+                order: 3,
+              };
+          addToGroup(target, 1, itemBytes);
+          deviceEntries.push({
+            id: `data:${encodeURIComponent(spaceData.space)}:${encodeURIComponent(item.type)}:${encodeURIComponent(item.key)}`,
+            groupId: target.id,
+            cityDid: "",
+            title: summary.title,
+            sub: summary.sub,
+            at: summary.at,
+            bytes: itemBytes,
+            pending: false,
             badge: "device",
           });
-          for (const item of spaceData.exported) {
-            const meta = describeType(item.type, "device");
-            const summary = summarizeLocalItem(item, meta.word);
-            deviceEntries.push({
-              id: `data:${encodeURIComponent(spaceData.space)}:${encodeURIComponent(item.type)}:${encodeURIComponent(item.key)}`,
-              groupId,
-              cityDid: "",
-              title: summary.title,
-              sub: summary.sub,
-              at: summary.at,
-              bytes: encode(item.value).length,
-              pending: false,
-              badge: "device",
-            });
-          }
         }
       }
-
-      const refusedById = new Map<string, RefusedFoldItem>();
-      for (const r of refusedItems) refusedById.set(r.item.id, r);
-      const allItems: { item: VaultFoldItem; refused?: string }[] = [
-        ...folded.items.filter((i) => !refusedById.has(i.id)).map((item) => ({ item })),
-        ...refusedItems.map(({ item, word }) => ({ item, refused: word })),
-      ];
-      const knownRecordCids = [...new Set(allItems.map((w) => w.item.id))].sort();
 
       const myOldIds = who !== "" ? (folded.v02Claims.get(who) ?? new Set<string>()) : new Set<string>();
       const isMineOrMyV02 = (item: VaultFoldItem): { mine: boolean; v02Mine: boolean } => {
@@ -860,6 +1078,17 @@ export function vaultModel(ctx: Context): VaultModel {
         {
           slot: VaultSealedSlot;
           entry: VaultEntryItem;
+          media?: {
+            cid: string;
+            mime: string;
+            size: number;
+            recordId: string;
+            recordType: string;
+            word: string;
+            at: number;
+            entryId: string;
+            encrypted: boolean;
+          };
         }
       >();
       const tableSlotGroups = new Map<
@@ -974,9 +1203,24 @@ export function vaultModel(ctx: Context): VaultModel {
         }
         if (decoded) preview = summarizeSlotValue(slotName, decoded);
         const slotLabels = slotLabelsNow();
-        const label = slotName.startsWith("pod.table:")
-          ? tVault("同步表 · {type}", { type: slotName.slice("pod.table:".length) })
-          : (slotLabels[slotName] ?? slotName);
+        const sealedFile =
+          decoded?.v === 2 &&
+          decoded.kind === "pod.file" &&
+          typeof decoded.name === "string" &&
+          typeof decoded.mime === "string" &&
+          typeof decoded.cid === "string"
+            ? {
+                name: decoded.name,
+                mime: decoded.mime,
+                cid: decoded.cid,
+                size: typeof decoded.size === "number" ? decoded.size : cipherBytes,
+              }
+            : undefined;
+        const label = sealedFile
+          ? cleanText(sealedFile.name, 64)
+          : slotName.startsWith("pod.table:")
+            ? tVault("同步表 · {type}", { type: slotName.slice("pod.table:".length) })
+            : (slotLabels[slotName] ?? slotName);
         const prevSlot = sealedSlotByName.get(slotName);
         const mergedVersions = (prevSlot?.slot.versions ?? 0) + entries.length;
         const mergedBytes = (prevSlot?.slot.cipherBytes ?? 0) + cipherBytes;
@@ -1008,15 +1252,52 @@ export function vaultModel(ctx: Context): VaultModel {
             pending: chosenPending,
             badge: "encrypted",
           },
+          ...(sealedFile && newest
+            ? {
+                media: {
+                  cid: sealedFile.cid,
+                  mime: sealedFile.mime,
+                  size: sealedFile.size,
+                  recordId: newest.item.id,
+                  recordType: SEALED_TYPE,
+                  word: label,
+                  at: chosenAt,
+                  entryId: `box:${chosenKey}`,
+                  encrypted: true,
+                },
+              }
+            : {}),
         });
       }
 
       const sealedSlots: VaultSealedSlot[] = [...sealedSlotByName.values()].map((x) => x.slot);
-      const selfEntries: VaultEntryItem[] = [...sealedSlotByName.values()].map((x) => x.entry);
+      const selfEntries: VaultEntryItem[] = [];
+      let accountBoxCount = 0;
+      let accountBoxBytes = 0;
+      for (const x of sealedSlotByName.values()) {
+        selfEntries.push(x.entry);
+        accountBoxCount += 1;
+        accountBoxBytes += x.slot.cipherBytes;
+      }
+      if (accountBoxCount > 0) {
+        addToGroup(
+          {
+            id: "self:box",
+            name: tVault("账号与偏好"),
+            icon: "key",
+            badge: "encrypted",
+            order: 1,
+          },
+          accountBoxCount,
+          accountBoxBytes,
+        );
+      }
 
       for (const [tableType, group] of tableSlotGroups) {
         const slotName = `pod.table:${tableType}`;
-        const label = tVault("同步表 · {type}", { type: tableType });
+        const meta = describeType(tableType, "self");
+        const prefix = tableType.split("/")[0] ?? tableType;
+        const label = meta.hasDecl ? meta.word : tVault("同步表 · {type}", { type: tableType });
         let alive = 0;
         for (const cl of group.rowCl.values()) {
           if (cl > 0 && cl % 2 === 1) alive += 1;
@@ -1032,9 +1313,25 @@ export function vaultModel(ctx: Context): VaultModel {
           preview,
           refused: group.refusedWord,
         });
+        const target = meta.group
+          ? {
+              id: meta.group.id,
+              name: meta.group.name,
+              icon: meta.group.icon,
+              badge: (meta.group.orphaned ? "uninstalled" : "") as VaultGroup["badge"],
+              order: meta.group.order,
+            }
+          : {
+              id: `type:${prefix}`,
+              name: classWord(tableType) !== prefix ? classWord(tableType) : prefix,
+              icon: iconForGroup(prefix),
+              badge: "uninstalled" as VaultGroup["badge"],
+              order: 4,
+            };
+        addToGroup(target, 1, group.cipherBytes);
         selfEntries.push({
           id: `box:${group.key}`,
-          groupId: "self:box",
+          groupId: target.id,
           cityDid: "",
           title: label,
           sub: preview,
@@ -1059,15 +1356,26 @@ export function vaultModel(ctx: Context): VaultModel {
       let totalActivePaths = 0;
       let totalHistoryVersions = 0;
       const recordDomains: VaultDomain[] = [];
-      const publicGroupAcc = new Map<
-        string,
-        { id: string; name: string; icon: VaultGroupIcon; count: number; bytes: number; orphaned: boolean }
-      >();
       const publicEntries: VaultEntryItem[] = [];
       const referencedMedia = new Map<
         string,
-        { cid: string; mime: string; size: number; recordId: string; recordType: string; word: string; at: number }
+        {
+          cid: string;
+          mime: string;
+          size: number;
+          recordId: string;
+          recordType: string;
+          word: string;
+          at: number;
+          entryId?: string;
+          encrypted?: boolean;
+        }
       >();
+      for (const x of sealedSlotByName.values()) {
+        if (x.media && !referencedMedia.has(x.media.cid)) {
+          referencedMedia.set(x.media.cid, x.media);
+        }
+      }
 
       for (const [type, entries] of byType) {
         const meta = describeType(type, "public");
@@ -1121,20 +1429,22 @@ export function vaultModel(ctx: Context): VaultModel {
 
         if (activeEntries.length > 0) {
           const prefix = type.split("/")[0] ?? type;
-          const groupId = meta.appName ? `app:${meta.appName}` : meta.appTitle ? `app:${meta.appTitle}` : `type:${prefix}`;
-          const groupName = meta.appTitle ?? (classWord(type) !== prefix ? classWord(type) : meta.word);
-          const prevGroup = publicGroupAcc.get(groupId) ?? {
-            id: groupId,
-            name: groupName,
-            icon: iconForGroup(meta.appName ?? prefix),
-            count: 0,
-            bytes: 0,
-            orphaned: meta.orphaned,
-          };
-          prevGroup.count += activeEntries.length;
-          prevGroup.bytes += bytes;
-          prevGroup.orphaned = prevGroup.orphaned && meta.orphaned;
-          publicGroupAcc.set(groupId, prevGroup);
+          const target = meta.group
+            ? {
+                id: meta.group.id,
+                name: meta.group.name,
+                icon: meta.group.icon,
+                badge: (meta.group.orphaned ? "uninstalled" : "") as VaultGroup["badge"],
+                order: meta.group.order,
+              }
+            : {
+                id: `type:${prefix}`,
+                name: classWord(type) !== prefix ? classWord(type) : meta.word,
+                icon: iconForGroup(prefix),
+                badge: "uninstalled" as VaultGroup["badge"],
+                order: 4,
+              };
+          addToGroup(target, activeEntries.length, bytes);
 
           for (const e of activeEntries) {
             const title = summarizeBody(type, e.item.header.key, e.item.body, false);
@@ -1144,7 +1454,7 @@ export function vaultModel(ctx: Context): VaultModel {
             const isForeign = recTo !== "" && cityDid !== "" && recTo !== cityDid;
             publicEntries.push({
               id: `rec:${e.item.id}`,
-              groupId,
+              groupId: target.id,
               cityDid: recTo,
               title,
               sub,
@@ -1198,32 +1508,11 @@ export function vaultModel(ctx: Context): VaultModel {
       );
       const domains = keepItemsByKey(last.domains, rawDomains, (d) => d.id);
 
-      const publicGroups: VaultGroup[] = [...publicGroupAcc.values()]
-        .sort((a, b) => Number(a.orphaned) - Number(b.orphaned) || b.count - a.count || a.name.localeCompare(b.name))
-        .map((g) => ({
-          id: g.id,
-          name: g.name,
-          icon: g.icon,
-          count: g.count,
-          bytes: g.bytes,
-          badge: g.orphaned ? "uninstalled" : "",
-        }));
+      const sortedGroups: VaultGroup[] = [...groupAcc.values()]
+        .sort((a, b) => a.order - b.order || b.count - a.count || a.name.localeCompare(b.name))
+        .map(({ id, name, icon, count, bytes, badge }) => ({ id, name, icon, count, bytes, badge }));
 
-      const selfGroups: VaultGroup[] =
-        selfEntries.length > 0
-          ? [
-              {
-                id: "self:box",
-                name: tVault("应用与设置"),
-                icon: "key",
-                count: selfEntries.length,
-                bytes: selfCipherBytes,
-                badge: "encrypted",
-              },
-            ]
-          : [];
-
-      const groups = keepItemsByKey(last.groups, [...publicGroups, ...deviceGroups, ...selfGroups], (g) => g.id);
+      const groups = keepItemsByKey(last.groups, sortedGroups, (g) => g.id);
       const rawEntries = [...publicEntries, ...deviceEntries, ...selfEntries].sort((a, b) => b.at - a.at || a.title.localeCompare(b.title));
       const entries = keepItemsByKey(last.entries, rawEntries, (e) => e.id);
 
@@ -1252,6 +1541,8 @@ export function vaultModel(ctx: Context): VaultModel {
           recordType: ref.recordType,
           word: ref.word,
           at: ref.at,
+          ...(ref.entryId === undefined ? {} : { entryId: ref.entryId }),
+          ...(ref.encrypted === undefined ? {} : { encrypted: ref.encrypted }),
         });
       }
       rawMediaItems.sort((a, b) => b.at - a.at || compareCid(a.cid, b.cid));
@@ -1583,9 +1874,18 @@ export function vaultModel(ctx: Context): VaultModel {
           slotName = `pod.table:${decodedMap.type}`;
         }
         const slotLabels = slotLabelsNow();
-        const title = slotName.startsWith("pod.table:")
-          ? tVault("同步表 · {type}", { type: slotName.slice("pod.table:".length) })
-          : (slotLabels[slotName] ?? slotName);
+        const sealedFileName =
+          decodedMap?.v === 2 && decodedMap.kind === "pod.file" && typeof decodedMap.name === "string" ? decodedMap.name : undefined;
+        let title: string;
+        if (sealedFileName !== undefined) {
+          title = cleanText(sealedFileName, 64);
+        } else if (slotName.startsWith("pod.table:")) {
+          const tableType = slotName.slice("pod.table:".length);
+          const meta = describeTypeFromEnv(readEnv())(tableType, "self");
+          title = meta.hasDecl ? meta.word : tVault("同步表 · {type}", { type: tableType });
+        } else {
+          title = slotLabels[slotName] ?? slotName;
+        }
         const rows =
           slotKey === KEYCHAIN_KEY && newest.body
             ? [

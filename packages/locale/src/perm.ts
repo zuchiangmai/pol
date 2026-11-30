@@ -8,6 +8,7 @@ export interface PermissionWord {
 }
 
 const t = domain("os");
+const tPol = domain("pol-perm");
 const K = { $key: true };
 
 interface DomainRule {
@@ -64,7 +65,7 @@ const NAMES = (): Record<string, string> => ({
   ev: t("活动"),
   arc: t("档案馆"),
   site: t("网站"),
-  garden: t("设计助手"),
+  garden: tPol("园地"),
   os: t("应用"),
   app: t("发布"),
   tape: t("录制"),
@@ -101,6 +102,8 @@ const NAMES = (): Record<string, string> => ({
 const ALIAS: Record<string, string> = { city: "polis" };
 
 export const kindOf = (type: string): string => {
+  if (type === "garden/name") return tPol("句柄");
+  if (type === "site/card") return tPol("个人名片");
   const p = String(type).split("/")[0] ?? "";
   return NAMES()[ALIAS[p] ?? p] ?? p;
 };

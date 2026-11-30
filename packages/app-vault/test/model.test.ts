@@ -79,7 +79,14 @@ async function makeDevice(cityDid: string, cityLabel: string) {
           { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
           { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: cityDid, label: cityLabel } } },
           { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
-          { op: "insert", row: { id: "pod", name: "@pol/pod", intercept: { keys: { types: ["me/box"] } } } },
+          {
+            op: "insert",
+            row: {
+              id: "pod",
+              name: "@pol/pod",
+              intercept: { keys: { types: ["me/box"] }, files: { write: ["application/octet-stream"] } },
+            },
+          },
           {
             op: "insert",
             row: {
@@ -87,7 +94,10 @@ async function makeDevice(cityDid: string, cityLabel: string) {
               name: "test/personal-app",
               intercept: {
                 keys: { types: ["me/box"] },
-                data: { read: ["local/history"], write: ["local/history"] },
+                data: {
+                  read: ["local/history", "upgrade/steps", "habit/pref"],
+                  write: ["local/history", "upgrade/steps", "habit/pref"],
+                },
               },
             },
           },
@@ -383,6 +393,148 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(placesDetail?.title).toBe("漫游城邦");
     expect(placesDetail?.json).toContain("A城");
     expect(await dev.model.inspectEntry(`box:${legacyAppsKey}`)).toBeUndefined();
+    unsub();
+  });
+
+  it("groups core identity records under 身份与名片 without garden installed, and auto-categorizes future Workshop apps across public, self, and device tiers", async () => {
+    const dev = await makeDevice(CITY_A, "A城");
+    const unsub = dev.model.sources.vault.subscribe(() => {});
+
+    const handleRec = await makeSigned(aliceId.signer, { by: ALICE, to: CITY_A, type: "garden/name", key: "lin", at: T0 + 1 }, {});
+    const cardRec = await makeSigned(
+      aliceId.signer,
+      { by: ALICE, to: CITY_A, type: "site/card", key: "card", at: T0 + 2 },
+      { name: "林夏", bio: "", links: [] },
+    );
+    const joinRec = await makeSigned(
+      aliceId.signer,
+      { by: ALICE, to: CITY_A, type: "city/role", key: "join-1764000001", at: T0 + 3 },
+      { who: ALICE, kind: "resident", ok: true },
+    );
+    await dev.ctx.store.accept(handleRec.header, handleRec.body);
+    await dev.ctx.store.accept(cardRec.header, cardRec.body);
+    await dev.ctx.store.accept(joinRec.header, joinRec.body);
+    await dev.personalData.write("upgrade/steps", CITY_A, { state: "done" });
+
+    let habitEnabled = true;
+    let habitListed = true;
+    const habitAppId = "apphabitcustom000000000001";
+    const habitTypes = [
+      { type: "habit/checkin", word: "打卡记录", reach: "public" as const, growth: "event" as const },
+      { type: "habit/secret", word: "私密日记", reach: "self" as const, growth: "state" as const },
+      { type: "habit/pref", word: "打卡提醒", reach: "device" as const, growth: "state" as const },
+    ];
+    dev.ctx.provide("apps", {
+      list: () =>
+        habitListed
+          ? [
+              {
+                id: habitAppId,
+                city: CITY_A,
+                publisher: BOB,
+                name: "habit",
+                title: "习惯打卡",
+                version: "0.1.0",
+                byDefault: false,
+                icon: "a-cal",
+                color: "green",
+                for: [],
+                desk: true,
+                enabled: habitEnabled,
+                grants: {
+                  keys: { types: ["habit/checkin"] },
+                  data: { read: ["habit/secret", "habit/pref"], write: ["habit/secret", "habit/pref"] },
+                },
+                services: [],
+                code: "",
+                listing: "bafyreihabit",
+                error: undefined,
+                waiting: undefined,
+                client: false,
+              },
+            ]
+          : [],
+      shipped: () => [],
+      types: () => (habitListed ? new Map(habitTypes.map((t) => [t.type, { ...t, appId: habitAppId, appTitle: "习惯打卡" }])) : new Map()),
+    });
+    dev.ctx.emit("apps/changed");
+
+    const checkinRec = await makeSigned(
+      aliceId.signer,
+      { by: ALICE, to: CITY_A, type: "habit/checkin", key: "c1", at: T0 + 10 },
+      { title: "晨跑 5 公里" },
+    );
+    await dev.ctx.store.accept(checkinRec.header, checkinRec.body);
+    await dev.ctx.pod.put({ type: "habit/secret", reach: "self" }, { key: "s1", body: { title: "静心复盘" } });
+    await dev.personalData.write("habit/pref", "alarm", { title: "早 7 点提醒" });
+    const sealedFile = await dev.ctx.pod.sealPrivateFile({
+      slot: "file:habit-voice",
+      name: "morning-note.ogg",
+      mime: "audio/ogg",
+      bytes: utf8("encrypted-audio"),
+    });
+
+    await vi.waitFor(() => {
+      const snap = dev.model.sources.vault.getSnapshot();
+      const idGroup = snap.groups.find((g) => g.id === "sys:identity");
+      expect(idGroup).toMatchObject({ name: "身份与名片", badge: "", count: 4 });
+      expect(snap.groups.some((g) => g.name === "设计助手")).toBe(false);
+      expect(snap.entries.find((e) => e.id === `rec:${joinRec.id}`)?.title).toBe("加入城邦");
+
+      const habitGroup = snap.groups.find((g) => g.id === `app:${habitAppId}`);
+      expect(habitGroup).toMatchObject({ name: "习惯打卡", icon: "cal", badge: "", count: 3 });
+      const habitEntries = snap.entries.filter((e) => e.groupId === `app:${habitAppId}`);
+      expect(habitEntries.map((e) => e.badge).sort()).toEqual(["", "device", "encrypted"]);
+      expect(habitEntries.find((e) => e.badge === "encrypted")?.title).toBe("私密日记");
+
+      const accountGroup = snap.groups.find((g) => g.id === "self:box");
+      expect(accountGroup?.name).toBe("账号与偏好");
+      expect(snap.media.items.some((m) => m.cid === sealedFile.cid)).toBe(true);
+    });
+
+    habitEnabled = false;
+    dev.ctx.emit("apps/changed");
+    await vi.waitFor(() => {
+      const snap = dev.model.sources.vault.getSnapshot();
+      expect(snap.groups.find((g) => g.id === `app:${habitAppId}`)).toMatchObject({
+        name: "习惯打卡",
+        badge: "uninstalled",
+        count: 3,
+      });
+    });
+
+    const listingRec = await makeSigned(
+      bobId.signer,
+      { by: BOB, to: CITY_A, type: "app/listing", key: "habit", at: T0 + 20 },
+      {
+        name: "habit",
+        title: "习惯打卡",
+        summary: "每日习惯",
+        version: "0.1.0",
+        code: "() => ({})",
+        grants: {
+          keys: { types: ["habit/checkin"] },
+          data: { read: ["habit/secret", "habit/pref"], write: ["habit/secret", "habit/pref"] },
+        },
+        services: [],
+        category: "活动",
+        icon: "a-cal",
+        color: "green",
+      },
+    );
+    await dev.ctx.store.accept(listingRec.header, listingRec.body);
+    habitListed = false;
+    dev.ctx.emit("apps/changed");
+    await vi.waitFor(() => {
+      const snap = dev.model.sources.vault.getSnapshot();
+      const listingGroup = snap.groups.find((g) => g.name === "习惯打卡");
+      expect(listingGroup).toMatchObject({
+        icon: "cal",
+        badge: "uninstalled",
+        count: 3,
+      });
+    });
+
     unsub();
   });
 

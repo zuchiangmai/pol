@@ -1,6 +1,6 @@
 import { cell } from "@pol/contract/source";
 import type { Context } from "cordis";
-import { domain, format, SOURCE, type Values, WORDS_EVENT } from "./locale/i18n.ts";
+import { domain, format, onWordsChange, SOURCE, type Values, WORDS_EVENT } from "./locale/i18n.ts";
 import { bootL10n } from "./locale/l10n/load.ts";
 import { VERSION } from "./version.ts";
 
@@ -60,8 +60,11 @@ export function apply(ctx: Context): void {
     ctx.emit("locale/change", revision);
   };
   ctx.effect(() => {
-    globalThis.addEventListener?.(WORDS, changed);
-    return () => globalThis.removeEventListener?.(WORDS, changed);
+    if (typeof globalThis.addEventListener === "function") {
+      globalThis.addEventListener(WORDS, changed);
+      return () => globalThis.removeEventListener?.(WORDS, changed);
+    }
+    return onWordsChange(changed);
   }, "locale.words");
   ctx.provide("locale", face);
   (ctx.get("slots") as SlotsLocaleHost).installLocale(face);

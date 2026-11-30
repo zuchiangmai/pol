@@ -118,9 +118,9 @@ export function ExportSheet({
         <div className="vault-well-list">
           <div className="vault-well-row">
             <span>
-              {t("照片与音频")}（{fmt.bytes(mediaBytes)}）
+              {t("文件与媒体")}（{fmt.bytes(mediaBytes)}）
             </span>
-            <Switch aria-label={t("照片与音频")} checked={includeFiles} onCheckedChange={setIncludeFiles} />
+            <Switch aria-label={t("文件与媒体")} checked={includeFiles} onCheckedChange={setIncludeFiles} />
           </div>
           <div className="vault-well-row">
             <span>
