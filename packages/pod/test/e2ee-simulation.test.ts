@@ -205,7 +205,7 @@ class RevokeAndRotateCommand implements fc.AsyncCommand<SimModel, SimReal> {
 }
 
 describe("stateful multi-device E2EE simulation (fast-check asyncModelRun)", () => {
-  it("converges across offline partitions, append-recovery devices, and vault rotations while enforcing forward secrecy and host me/* isolation", async () => {
+  const runE2eeSimulation = async (assertOpts: fc.Parameters<[Iterable<fc.AsyncCommand<SimModel, SimReal>>]>, replayPath?: string) => {
     const cmdArbs = [
       fc
         .tuple(
@@ -221,217 +221,228 @@ describe("stateful multi-device E2EE simulation (fast-check asyncModelRun)", () 
     ];
 
     await fc.assert(
-      fc.asyncProperty(fc.commands(cmdArbs, { maxCommands: 15 }), async (cmds) => {
-        const hostRoot = mkdtempSync(join(tmpdir(), "pol-e2ee-sim-"));
-        const storage = new Storage(hostRoot);
-        const live = new LiveBus();
-        const activeKeys = new Set<string>();
-        const removedKeys = new Map<string, number>();
-        const eveSecret = randomSecretKey();
-        const evePub = toMultikey(publicKeyOf(eveSecret));
-        const stops: (() => Promise<void>)[] = [];
+      fc.asyncProperty(
+        fc.commands(cmdArbs, replayPath === undefined ? { maxCommands: 15 } : { maxCommands: 15, replayPath }),
+        async (cmds) => {
+          const hostRoot = mkdtempSync(join(tmpdir(), "pol-e2ee-sim-"));
+          const storage = new Storage(hostRoot);
+          const live = new LiveBus();
+          const activeKeys = new Set<string>();
+          const removedKeys = new Map<string, number>();
+          const eveSecret = randomSecretKey();
+          const evePub = toMultikey(publicKeyOf(eveSecret));
+          const stops: (() => Promise<void>)[] = [];
 
-        const handle = createHandler({
-          storage,
-          live,
-          keys: {
-            isKeyOf: (by, pub, at) => {
-              if (by === EVE) return pub === evePub;
-              if (by !== ALICE) return false;
-              if (activeKeys.has(pub)) return true;
-              const rem = removedKeys.get(pub);
-              return rem !== undefined && BigInt(at) <= BigInt(rem);
+          const handle = createHandler({
+            storage,
+            live,
+            keys: {
+              isKeyOf: (by, pub, at) => {
+                if (by === EVE) return pub === evePub;
+                if (by !== ALICE) return false;
+                if (activeKeys.has(pub)) return true;
+                const rem = removedKeys.get(pub);
+                return rem !== undefined && BigInt(at) <= BigInt(rem);
+              },
+              isCurrentKey: (by, pub) => (by === EVE ? pub === evePub : by === ALICE && activeKeys.has(pub)),
             },
-            isCurrentKey: (by, pub) => (by === EVE ? pub === evePub : by === ALICE && activeKeys.has(pub)),
-          },
-        });
+          });
 
-        try {
-          const rotationSecret = randomRotationSecret("p256");
-          const recoveryAgeId = deriveRecoveryAgeIdentity(ALICE, rotationSecret);
-          const recoveryRecip = await identityToRecipient(recoveryAgeId);
-          const devices: SimDevice[] = [];
-          let nextId = 0;
+          try {
+            const rotationSecret = randomRotationSecret("p256");
+            const recoveryAgeId = deriveRecoveryAgeIdentity(ALICE, rotationSecret);
+            const recoveryRecip = await identityToRecipient(recoveryAgeId);
+            const devices: SimDevice[] = [];
+            let nextId = 0;
 
-          const spawnDevice = async (
-            secret: Uint8Array,
-            vault: Uint8Array | undefined,
-            recAge: string | undefined,
-            online: boolean,
-          ): Promise<SimDevice> => {
-            const id = nextId++;
-            const pub = toMultikey(publicKeyOf(secret));
-            let appCtx: Context | undefined;
-            const profile: Profile = {
-              name: `sim-dev-${id}`,
-              kind: "device",
-              layers: [
-                {
-                  source: "sim",
-                  patches: [
-                    { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
-                    {
-                      op: "insert",
-                      row: {
-                        id: "link",
-                        name: "@pol/device/link",
-                        config: { origin: ORIGIN, deadlineMs: 800, downAfterMs: 120, retryBaseMs: 10, retryMaxMs: 30 },
+            const spawnDevice = async (
+              secret: Uint8Array,
+              vault: Uint8Array | undefined,
+              recAge: string | undefined,
+              online: boolean,
+            ): Promise<SimDevice> => {
+              const id = nextId++;
+              const pub = toMultikey(publicKeyOf(secret));
+              let appCtx: Context | undefined;
+              const profile: Profile = {
+                name: `sim-dev-${id}`,
+                kind: "device",
+                layers: [
+                  {
+                    source: "sim",
+                    patches: [
+                      { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+                      {
+                        op: "insert",
+                        row: {
+                          id: "link",
+                          name: "@pol/device/link",
+                          config: { origin: ORIGIN, deadlineMs: 800, downAfterMs: 120, retryBaseMs: 10, retryMaxMs: 30 },
+                        },
                       },
-                    },
-                    {
-                      op: "insert",
-                      row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } },
-                    },
-                    {
-                      op: "insert",
-                      row: { id: "files", name: "@pol/device/files", config: { keep: "memory", tickMs: 20, recheckMs: 40 } },
-                    },
-                    {
-                      op: "insert",
-                      row: {
-                        id: "sync",
-                        name: "@pol/device/sync",
-                        config: { firstReadMs: 300, settleMs: 25, tickMs: 20, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
+                      {
+                        op: "insert",
+                        row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } },
                       },
-                    },
-                    { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
-                    {
-                      op: "insert",
-                      row: {
-                        id: "places",
-                        name: "@pol/places",
-                        config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, dev: true },
+                      {
+                        op: "insert",
+                        row: { id: "files", name: "@pol/device/files", config: { keep: "memory", tickMs: 20, recheckMs: 40 } },
                       },
-                    },
-                    {
-                      op: "insert",
-                      row: {
-                        id: "pod",
-                        name: "@pol/pod",
-                        config: { anchor: CITY_A },
-                        intercept: { keys: { types: [SEALED_TYPE] }, files: { write: ["application/octet-stream"] } },
+                      {
+                        op: "insert",
+                        row: {
+                          id: "sync",
+                          name: "@pol/device/sync",
+                          config: { firstReadMs: 300, settleMs: 25, tickMs: 20, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
+                        },
                       },
-                    },
-                    {
-                      op: "insert",
-                      row: {
-                        id: "sim-app",
-                        name: "@app/sim",
-                        intercept: { data: { read: ["sim/note"], write: ["sim/note"] } },
+                      { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+                      {
+                        op: "insert",
+                        row: {
+                          id: "places",
+                          name: "@pol/places",
+                          config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, dev: true },
+                        },
                       },
+                      {
+                        op: "insert",
+                        row: {
+                          id: "pod",
+                          name: "@pol/pod",
+                          config: { anchor: CITY_A },
+                          intercept: { keys: { types: [SEALED_TYPE] }, files: { write: ["application/octet-stream"] } },
+                        },
+                      },
+                      {
+                        op: "insert",
+                        row: {
+                          id: "sim-app",
+                          name: "@app/sim",
+                          intercept: { data: { read: ["sim/note"], write: ["sim/note"] } },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              };
+
+              const booted = await boot(profile, [], {
+                modules: {
+                  ...deviceModules,
+                  "@pol/places": async () => PlacesService,
+                  "@pol/pod": async () => PodService,
+                  "@app/sim": async () => ({
+                    name: "sim-app",
+                    inject: ["pod"],
+                    apply(c: Context) {
+                      appCtx = c;
                     },
-                  ],
+                  }),
                 },
-              ],
+              });
+              stops.push(() => booted.dispose());
+              if (!appCtx) throw new Error("missing sim-app ctx");
+
+              const simDev: SimDevice = { id, pub, ctx: booted.ctx, appCtx, online, revoked: false };
+              booted.ctx.on("link/fetch", async (req) => {
+                if (!simDev.online) throw new LinkError("offline", 0, "simulated offline");
+                return handle(req);
+              });
+              booted.ctx.on("store/is-key", async (by, keyPub, at) => {
+                if (by !== ALICE) return false;
+                if (activeKeys.has(keyPub)) return true;
+                const rem = removedKeys.get(keyPub);
+                return rem !== undefined && BigInt(at) <= BigInt(rem);
+              });
+              booted.ctx.on("pod/current-keys", () => [...activeKeys]);
+
+              booted.ctx.keys.load(identityOf(ALICE, secret, vault, recAge));
+              devices.push(simDev);
+              return simDev;
             };
 
-            const booted = await boot(profile, [], {
-              modules: {
-                ...deviceModules,
-                "@pol/places": async () => PlacesService,
-                "@pol/pod": async () => PodService,
-                "@app/sim": async () => ({
-                  name: "sim-app",
-                  inject: ["pod"],
-                  apply(c: Context) {
-                    appCtx = c;
-                  },
-                }),
-              },
-            });
-            stops.push(() => booted.dispose());
-            if (!appCtx) throw new Error("missing sim-app ctx");
+            const s0 = randomSecretKey();
+            activeKeys.add(toMultikey(publicKeyOf(s0)));
+            const ring0 = encodeVaultKeyring(createVaultKeyring(deriveVaultKey(ALICE, rotationSecret), recoveryRecip));
+            const dev0 = await spawnDevice(s0, ring0, undefined, true);
+            await dev0.ctx.pod.syncKeychain();
 
-            const simDev: SimDevice = { id, pub, ctx: booted.ctx, appCtx, online, revoked: false };
-            booted.ctx.on("link/fetch", async (req) => {
-              if (!simDev.online) throw new LinkError("offline", 0, "simulated offline");
-              return handle(req);
-            });
-            booted.ctx.on("store/is-key", async (by, keyPub, at) => {
-              if (by !== ALICE) return false;
-              if (activeKeys.has(keyPub)) return true;
-              const rem = removedKeys.get(keyPub);
-              return rem !== undefined && BigInt(at) <= BigInt(rem);
-            });
-            booted.ctx.on("pod/current-keys", () => [...activeKeys]);
+            const model: SimModel = {
+              postRevokeKeysByVictim: new Map(),
+              currentKv: 1,
+              activeDeviceCount: 1,
+              seq: 0,
+            };
+            const real: SimReal = {
+              devices,
+              activeKeys,
+              removedKeys,
+              rotationSecret,
+              recoveryAgeId,
+              recoveryRecip,
+              handle,
+              spawnDevice,
+            };
 
-            booted.ctx.keys.load(identityOf(ALICE, secret, vault, recAge));
-            devices.push(simDev);
-            return simDev;
-          };
+            await fc.asyncModelRun(() => ({ model, real }), cmds);
 
-          const s0 = randomSecretKey();
-          activeKeys.add(toMultikey(publicKeyOf(s0)));
-          const ring0 = encodeVaultKeyring(createVaultKeyring(deriveVaultKey(ALICE, rotationSecret), recoveryRecip));
-          const dev0 = await spawnDevice(s0, ring0, undefined, true);
-          await dev0.ctx.pod.syncKeychain();
-
-          const model: SimModel = {
-            postRevokeKeysByVictim: new Map(),
-            currentKv: 1,
-            activeDeviceCount: 1,
-            seq: 0,
-          };
-          const real: SimReal = {
-            devices,
-            activeKeys,
-            removedKeys,
-            rotationSecret,
-            recoveryAgeId,
-            recoveryRecip,
-            handle,
-            spawnDevice,
-          };
-
-          await fc.asyncModelRun(() => ({ model, real }), cmds);
-
-          const activeDevices = devices.filter((d) => !d.revoked);
-          for (const d of activeDevices) {
-            d.online = true;
-          }
-          for (let round = 0; round < 3; round++) {
+            const activeDevices = devices.filter((d) => !d.revoked);
             for (const d of activeDevices) {
-              await d.ctx.sync.now().catch(() => undefined);
-              await d.ctx.store.want({ by: ALICE, type: SEALED_TYPE }).catch(() => undefined);
-              await d.ctx.pod.syncKeychain().catch(() => undefined);
+              d.online = true;
             }
-            await new Promise((r) => setTimeout(r, 40));
-          }
-
-          const firstActive = activeDevices[0];
-          expect(firstActive).toBeDefined();
-          if (firstActive) {
-            const baselineRows = await firstActive.appCtx.pod.query(NOTE_SPEC);
-            const baselineMap = new Map(baselineRows.map((row) => [row.key, row.body.text]));
-
-            for (const d of activeDevices) {
-              expect(d.ctx.keys.kv()).toBe(model.currentKv);
-              const rows = await d.appCtx.pod.query(NOTE_SPEC);
-              const rowMap = new Map(rows.map((row) => [row.key, row.body.text]));
-              expect(rowMap).toEqual(baselineMap);
+            for (let round = 0; round < 3; round++) {
+              for (const d of activeDevices) {
+                await d.ctx.sync.now().catch(() => undefined);
+                await d.ctx.store.want({ by: ALICE, type: SEALED_TYPE }).catch(() => undefined);
+                await d.ctx.pod.syncKeychain().catch(() => undefined);
+              }
+              await new Promise((r) => setTimeout(r, 40));
             }
-          }
 
-          for (const victim of devices.filter((d) => d.revoked)) {
-            const forbidden = model.postRevokeKeysByVictim.get(victim.id);
-            if (!forbidden || forbidden.size === 0) continue;
-            const victimRows = await victim.appCtx.pod.query(NOTE_SPEC);
-            for (const fKey of forbidden) {
-              expect(victimRows.some((r) => r.key === fKey)).toBe(false);
+            const firstActive = activeDevices[0];
+            expect(firstActive).toBeDefined();
+            if (firstActive) {
+              const baselineRows = await firstActive.appCtx.pod.query(NOTE_SPEC);
+              const baselineMap = new Map(baselineRows.map((row) => [row.key, row.body.text]));
+
+              for (const d of activeDevices) {
+                expect(d.ctx.keys.kv()).toBe(model.currentKv);
+                const rows = await d.appCtx.pod.query(NOTE_SPEC);
+                const rowMap = new Map(rows.map((row) => [row.key, row.body.text]));
+                expect(rowMap).toEqual(baselineMap);
+              }
             }
-          }
 
-          const eveUrl = `${ORIGIN}/.well-known/zu-recs?by=${encodeURIComponent(ALICE)}&type=${encodeURIComponent(SEALED_TYPE)}`;
-          const eveAuth = await authorize(EVE, eveUrl, secretKeySigner(eveSecret));
-          const eveRes = await handle(new Request(eveUrl, { headers: { authorization: eveAuth } }));
-          expect(eveRes.status).toBe(403);
-        } finally {
-          for (const stop of stops.splice(0)) await stop();
-          storage.close();
-          rmSync(hostRoot, { recursive: true, force: true });
-        }
-      }),
-      { numRuns: 18 },
+            for (const victim of devices.filter((d) => d.revoked)) {
+              const forbidden = model.postRevokeKeysByVictim.get(victim.id);
+              if (!forbidden || forbidden.size === 0) continue;
+              const victimRows = await victim.appCtx.pod.query(NOTE_SPEC);
+              for (const fKey of forbidden) {
+                expect(victimRows.some((r) => r.key === fKey)).toBe(false);
+              }
+            }
+
+            const eveUrl = `${ORIGIN}/.well-known/zu-recs?by=${encodeURIComponent(ALICE)}&type=${encodeURIComponent(SEALED_TYPE)}`;
+            const eveAuth = await authorize(EVE, eveUrl, secretKeySigner(eveSecret));
+            const eveRes = await handle(new Request(eveUrl, { headers: { authorization: eveAuth } }));
+            expect(eveRes.status).toBe(403);
+          } finally {
+            for (const stop of stops.splice(0)) await stop();
+            storage.close();
+            rmSync(hostRoot, { recursive: true, force: true });
+          }
+        },
+      ),
+      assertOpts,
     );
+  };
+
+  it("converges deterministically on seed 59506239 append-recovery concurrent row write counterexample", async () => {
+    await runE2eeSimulation({ seed: 59506239, path: "10:3:2:5", endOnFailure: true }, "AHBM:K");
+  }, 30_000);
+
+  it("converges across offline partitions, append-recovery devices, and vault rotations while enforcing forward secrecy and host me/* isolation", async () => {
+    await runE2eeSimulation({ numRuns: 18 });
   }, 60_000);
 });

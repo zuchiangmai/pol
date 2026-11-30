@@ -357,4 +357,114 @@ describe("Unified Pod table driver (@pol/pod + @pol/app-kit defineTable)", () =>
       await dev2.booted.dispose();
     }
   });
+
+  it("converges across all replicas when an incoming me/box record lands in store mid-seal", async () => {
+    const bootTableDevice = async () => {
+      let appCtx!: Context;
+      const profile: Profile = {
+        name: "test-pod-self-race",
+        kind: "device",
+        layers: [
+          {
+            source: "test",
+            patches: [
+              { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+              { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+              { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal", keep: "memory" } } },
+              { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+              { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+              {
+                op: "insert",
+                row: { id: "pod", name: "@pol/pod", config: { anchor: CITY_A }, intercept: { keys: { types: ["me/box"] } } },
+              },
+              {
+                op: "insert",
+                row: {
+                  id: "@app/notes",
+                  name: "test/notes-app",
+                  intercept: { data: { read: ["notes/draft"], write: ["notes/draft"] } },
+                },
+              },
+            ],
+          },
+        ],
+      };
+      const booted = await boot(profile, [], {
+        modules: {
+          ...deviceModules,
+          "@pol/pod": async () => PodService,
+          "test/notes-app": async () => ({
+            name: "@app/notes",
+            inject: ["pod"],
+            apply(ctx: Context) {
+              appCtx = facade(ctx);
+            },
+          }),
+        },
+      });
+      booted.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+      booted.ctx.keys.load(aliceId);
+      return { booted, ctx: booted.ctx, appCtx };
+    };
+
+    const dev1 = await bootTableDevice();
+    const dev2 = await bootTableDevice();
+    const dev3 = await bootTableDevice();
+    try {
+      await DraftRow.put(dev1.appCtx.pod, {
+        key: "n5",
+        body: { title: "Note", text: "gamma", rank: 1 },
+        at: 1_700_000_010_001,
+      });
+      await vi.waitFor(async () => {
+        const held = await dev1.ctx.store.localQuery({ by: ALICE, type: "me/box", all: true });
+        expect(held).toHaveLength(1);
+      });
+      const [c0] = await dev1.ctx.store.localQuery({ by: ALICE, type: "me/box", all: true });
+      expect(c0).toBeDefined();
+
+      const origSeal = dev2.ctx.keys.sealOwn.bind(dev2.ctx.keys);
+      let injected = false;
+      const sealSpy = vi.spyOn(dev2.ctx.keys, "sealOwn").mockImplementation(async (plain, bound) => {
+        const sealed = await origSeal(plain, bound);
+        if (!injected && c0) {
+          injected = true;
+          await dev2.ctx.store.accept(c0.header, c0.body);
+        }
+        return sealed;
+      });
+      try {
+        await DraftRow.put(dev2.appCtx.pod, {
+          key: "n5",
+          body: { title: "Note", text: "delta", rank: 1 },
+          at: 1_700_000_010_002,
+        });
+        await new Promise((r) => setTimeout(r, 40));
+      } finally {
+        sealSpy.mockRestore();
+      }
+
+      const allRecords = [
+        ...(await dev1.ctx.store.localQuery({ by: ALICE, type: "me/box", all: true })),
+        ...(await dev2.ctx.store.localQuery({ by: ALICE, type: "me/box", all: true })),
+      ];
+      for (const rec of allRecords) {
+        await dev1.ctx.store.accept(rec.header, rec.body);
+        await dev2.ctx.store.accept(rec.header, rec.body);
+        await dev3.ctx.store.accept(rec.header, rec.body);
+      }
+      await new Promise((r) => setTimeout(r, 40));
+
+      const r1 = await DraftRow.get(dev1.appCtx.pod, "n5");
+      const r2 = await DraftRow.get(dev2.appCtx.pod, "n5");
+      const r3 = await DraftRow.get(dev3.appCtx.pod, "n5");
+      expect(r1?.body).toBeDefined();
+      expect(r2?.body).toEqual(r1?.body);
+      expect(r3?.body).toEqual(r1?.body);
+    } finally {
+      await dev1.booted.dispose();
+      await dev2.booted.dispose();
+      await dev3.booted.dispose();
+    }
+  });
 });

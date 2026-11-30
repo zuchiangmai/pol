@@ -278,3 +278,52 @@ test("when the page comes back to the front, a stream that only looks silent is 
   await vi.waitFor(() => expect(streams).toBe(2), SYNCED);
   await vi.waitFor(() => expect(count("POST zu-diff")).toBeGreaterThan(diffs), SYNCED);
 });
+
+test("when a visibilitychange resume timer fires 1ms early from clock truncation, a silent stream still reopens without waiting on tickMs", async () => {
+  const page = new EventTarget();
+  vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
+  vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
+  vi.stubGlobal("document", { visibilityState: "visible" });
+  let streams = 0;
+  r = await rig({
+    sync: { tickMs: 600_000, liveQuietMs: 300, liveResumeMs: 200, liveRetryMs: 400, liveRetryMaxMs: 400 },
+    intercept: (call, _url, answer, request) => {
+      if (call !== "GET zu-live") return undefined;
+      streams += 1;
+      if (streams > 1) return answer();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(":\n\n"));
+          request.signal.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  vi.spyOn(Math, "random").mockReturnValue(0.9);
+  expect(await texts()).toEqual([]);
+  await vi.waitFor(() => expect(r.device.sync.status()).toMatchObject({ live: true, syncing: false }), SYNCED);
+  await sleep(400);
+
+  const realNow = Date.now.bind(Date);
+  const realSetTimeout = globalThis.setTimeout;
+  let truncatedOnce = false;
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((cb: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (!truncatedOnce && ms === 200) {
+      truncatedOnce = true;
+      const scheduledAt = realNow();
+      return realSetTimeout(() => {
+        const nowSpy = vi.spyOn(Date, "now").mockReturnValue(scheduledAt + 199);
+        try {
+          cb(...args);
+        } finally {
+          nowSpy.mockRestore();
+        }
+      }, 190);
+    }
+    return realSetTimeout(cb, ms, ...args);
+  }) as typeof setTimeout);
+
+  page.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(() => expect(streams).toBe(2), { timeout: 2_500 });
+});

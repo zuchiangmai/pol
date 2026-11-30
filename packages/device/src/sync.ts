@@ -118,6 +118,7 @@ export class SyncService extends Service {
     stopped: false,
     liveAfter: 0,
     liveFailures: 0,
+    liveRetryTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     lost: new Map<string, number>(),
     due: new Set<ReturnType<typeof setTimeout>>(),
     sorted: new Map<string, NegentropyView>(),
@@ -175,9 +176,20 @@ export class SyncService extends Service {
       let resumed: ReturnType<typeof setTimeout> | undefined;
       const seen = (): void => {
         if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden") return;
-        this.resume();
+        const now = Date.now();
+        const dueAt = now + config.liveResumeMs;
+        this.resume(now);
         clearTimeout(resumed);
-        resumed = setTimeout(() => this.kick(), config.liveResumeMs);
+        const check = (): void => {
+          const left = dueAt - Date.now();
+          if (left > 0) {
+            resumed = setTimeout(check, left);
+            return;
+          }
+          resumed = undefined;
+          this.kick();
+        };
+        resumed = setTimeout(check, config.liveResumeMs);
       };
       target.addEventListener?.("visibilitychange", seen);
       let bootKick: ReturnType<typeof setTimeout> | undefined;
@@ -218,6 +230,7 @@ export class SyncService extends Service {
         clearTimeout(bootKick);
         for (const wait of this.s.due) clearTimeout(wait);
         this.s.due.clear();
+        this.s.liveRetryTimer = undefined;
         target.removeEventListener?.("visibilitychange", seen);
         for (const stream of this.s.streams.values()) stream.ctrl.abort();
         this.release("pending");
@@ -442,6 +455,7 @@ export class SyncService extends Service {
   private yieldLeadership(): void {
     for (const wait of this.s.due) clearTimeout(wait);
     this.s.due.clear();
+    this.s.liveRetryTimer = undefined;
     for (const [id, stream] of this.s.streams) {
       stream.quiet = false;
       stream.ctrl.abort();
@@ -1030,7 +1044,24 @@ export class SyncService extends Service {
   }
 
   private watch(): void {
-    if (!this.config.live || !this.leads() || Date.now() < this.s.liveAfter) return;
+    if (!this.config.live || !this.leads()) return;
+    const wait = this.s.liveAfter - Date.now();
+    if (wait > 0) {
+      const needsStream = [...this.s.runs.values()].some((run) => {
+        const id = idOf(this.streamOf(run.set));
+        return !this.s.streams.has(id) && !this.s.unwatched.has(id);
+      });
+      if (needsStream && this.s.liveRetryTimer === undefined) {
+        const timer = setTimeout(() => {
+          this.s.due.delete(timer);
+          if (this.s.liveRetryTimer === timer) this.s.liveRetryTimer = undefined;
+          this.kick();
+        }, wait);
+        this.s.liveRetryTimer = timer;
+        this.s.due.add(timer);
+      }
+      return;
+    }
     for (const run of this.s.runs.values()) {
       const filter = this.streamOf(run.set);
       const id = idOf(filter);
@@ -1219,8 +1250,8 @@ export class SyncService extends Service {
     this.s.due.add(timer);
   }
 
-  private resume(): void {
-    const floor = Date.now() - this.config.liveQuietMs + this.config.liveResumeMs;
+  private resume(now = Date.now()): void {
+    const floor = now - this.config.liveQuietMs + this.config.liveResumeMs;
     for (const stream of this.s.streams.values()) if (stream.open && stream.heardAt < floor) stream.heardAt = floor;
     this.kick();
   }
