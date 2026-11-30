@@ -108,11 +108,13 @@ export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
   return built;
 }
 
-async function readClientFills(dir: string): Promise<readonly string[]> {
+export async function readClientFills(dir: string): Promise<readonly string[]> {
   try {
     const src = await readFile(join(dir, "src", "client", "index.ts"), "utf8");
     const owners = new Set<string>();
-    for (const match of src.matchAll(/slots\.inject\(\s*["']([a-z0-9-]+)\.[a-z0-9.-]+["']/g)) {
+    const named = src.matchAll(/slots\.inject\(\s*["']([a-z0-9-]+)\.[a-z0-9.-]+["']/g);
+    const tabled = src.matchAll(/\[\s*["']([a-z0-9-]+)\.[a-z0-9.-]+["']\s*,\s*[A-Z][A-Za-z0-9]*\s*\]/g);
+    for (const match of [...named, ...tabled]) {
       const owner = match[1];
       if (owner && owner !== "main") owners.add(owner);
     }
