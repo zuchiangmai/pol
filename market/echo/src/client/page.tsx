@@ -25,8 +25,14 @@ export function EchoPage(props: EchoProps): ReactNode {
   const usage = useEcho((s) => s.service?.usage);
 
   const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? t("回声"));
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-echo", color: "ink" } } }, { fallback: plain });
+  const from = props.backTo("/");
+  const goBack = (): void => go(from);
+  const plain = <PageBar title={title} picture={null} back={{ label: from === "/" ? t("返回桌面") : t("返回"), go: goBack }} />;
+  const bar = renderFactorySlot(
+    "city.bar",
+    { title, picture: { app: { icon: "p-echo", color: "ink" } }, ...(from === "/" ? {} : { goBack }) },
+    { fallback: plain },
+  );
   const line = renderFactorySlot("city.line", {});
 
   const parts = (sub || "").split("/");

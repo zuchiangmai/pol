@@ -3,6 +3,8 @@ import {
   cell,
   checkedIn,
   derive,
+  eventCapabilitiesOf,
+  eventHeldUnit,
   type Happening,
   Hidden,
   hostsOf,
@@ -49,6 +51,8 @@ import {
   type EchoPref,
   type EchoProcessStep,
   type EchoProviderStatus,
+  type EchoRecap,
+  type EchoRecapRow,
   type EchoSeed,
   type EchoServiceView,
   type EchoVerdict,
@@ -954,6 +958,22 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
   );
 
+  const held = ctx.projections.register(eventHeldUnit(cityDid, "echo.events"));
+  let lastRecap: EchoRecap = { loaded: false, rows: new Map() };
+  const recap = derive([echo, held, held.status, ctx.city.source], (snap, records, status, view): EchoRecap => {
+    if (snap.loaded !== true || !status.ready) return lastRecap;
+    const rows = new Map<string, EchoRecapRow>();
+    if (snap.echoServiceAvailable) {
+      for (const [event, caps] of eventCapabilitiesOf(records, view)) {
+        const report = caps.echo.enabled ? snap.reports.get(event) : undefined;
+        if (report) rows.set(event, { event, inCity: report.city.total, outside: report.outward.mentions, pending: report.pending.length });
+      }
+    }
+    const nextRows = keptMap(lastRecap.rows, rows);
+    if (!lastRecap.loaded || nextRows !== lastRecap.rows) lastRecap = { loaded: true, rows: nextRows };
+    return lastRecap;
+  });
+
   const requireReport = (eventId: string): EchoEventReport => {
     const r = echo.getSnapshot().reports.get(eventId);
     if (!r) throw new Error(REFUSED.unknownEvent);
@@ -1052,7 +1072,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   };
 
   return {
-    sources: { echo, pref },
+    sources: { echo, pref, recap },
 
     async setPref(key, value) {
       await localReady;

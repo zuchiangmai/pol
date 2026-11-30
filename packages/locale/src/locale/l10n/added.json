@@ -5060,6 +5060,26 @@
   {
    "s": "无",
    "en": "None"
+  },
+  {
+   "s": "传播回声",
+   "en": "Echo"
+  },
+  {
+   "s": "城内衍生",
+   "en": "In the city"
+  },
+  {
+   "s": "城外提及",
+   "en": "Outside mentions"
+  },
+  {
+   "s": "完整报告",
+   "en": "Full report"
+  },
+  {
+   "s": "返回",
+   "en": "Back"
   }
  ],
  "health-desk": [

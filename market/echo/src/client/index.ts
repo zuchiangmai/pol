@@ -1,9 +1,11 @@
+import { readSafeFrom } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { EchoFace } from "./face.ts";
 import { hueOf } from "./lib/ev.ts";
 import { EchoPage } from "./page.tsx";
+import { EchoRecapLine } from "./recap.tsx";
 import { echoStore } from "./store.ts";
 
 export const inject = ["slots", "model.echo"];
@@ -49,7 +51,7 @@ export function apply(ctx: Context): void {
   });
 
   const face: EchoFace = {
-    hooks: { echo, pref: model.sources.pref },
+    hooks: { echo, pref: model.sources.pref, recap: model.sources.recap },
     ...actions,
     async shareCard(report, ratio) {
       const { renderShareCard } = await import("./lib/card.ts");
@@ -70,8 +72,12 @@ export function apply(ctx: Context): void {
     print() {
       window.print();
     },
+    backTo: (fallback) => readSafeFrom(location.search, fallback),
   };
 
   const store = echoStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "echo", locale: "echo", store, inject: () => face }, EchoPage));
+  ctx.slots.inject("events.recap", () =>
+    ctx.slots.register({ name: "events.recap", id: "echo", order: 30, locale: "echo", inject: () => face }, EchoRecapLine),
+  );
 }
