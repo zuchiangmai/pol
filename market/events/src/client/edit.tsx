@@ -18,7 +18,11 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
   const city = cityOf(k, e);
-  const hints = useMemo(() => hintsOf([...k.world.values()], k.me, city, k.a.places), [k.world, k.me, city, k.a.places]);
+  const spacesOn = k.apps.some((x) => x.name === "spaces" && x.enabled);
+  const hints = useMemo(
+    () => hintsOf([...k.world.values()], k.me, city, k.a.places, spacesOn),
+    [k.world, k.me, city, k.a.places, spacesOn],
+  );
   const pickedSpace = useMemo(() => matchCitySpace(hints.spaces, d.place, d.space), [hints.spaces, d.place, d.space]);
   const spaceSlots = useMemo(() => {
     const { start, end } = draftRange(d);

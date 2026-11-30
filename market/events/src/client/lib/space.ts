@@ -11,8 +11,11 @@ interface SpaceSlot {
   readonly end?: number | null;
 }
 
+/** One taken time of the day, as the form may show it: when and how it stands, never whose it is or what for. */
 interface DayHoldBar {
-  readonly hold: CityHold;
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
   readonly leftPct: number;
   readonly widthPct: number;
   readonly timeText: string;
@@ -29,8 +32,10 @@ interface DaySchedule {
   readonly pick: { readonly leftPct: number; readonly widthPct: number } | null;
 }
 
+/** The time that is taken, as the form may say it: when, never whose it is or what for. */
 export interface SpaceConflictInfo {
-  readonly hold: CityHold;
+  readonly start: number;
+  readonly end: number;
   readonly timeText: string;
   readonly message: string;
   readonly day?: string;
@@ -127,10 +132,11 @@ export function findSpaceConflict(
     const timeText = formatHoldSpan(hit.start, hit.end, zone);
     const message =
       i > 0 && slot.day
-        ? t("{date} 与《{title}》（{time}）时间冲突", { date: slot.day, title: hit.title, time: timeText })
-        : t("与《{title}》（{time}）时间冲突", { title: hit.title, time: timeText });
+        ? t("{date} 该时段已被占用（{time}）", { date: slot.day, time: timeText })
+        : t("该时段已被占用（{time}）", { time: timeText });
     return {
-      hold: hit,
+      start: hit.start,
+      end: hit.end,
       timeText,
       message,
       ...(slot.day === undefined ? {} : { day: slot.day }),
@@ -171,14 +177,16 @@ export function buildDaySchedule(
     )
     .sort((a, b) => a.start - b.start || a.end - b.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-  const items: DayHoldBar[] = dayHolds.map((hold) => {
+  const items: DayHoldBar[] = dayHolds.map((hold, i) => {
     const s = Math.max(hold.start, dayStartMs);
     const e = Math.min(hold.end, dayEndMs);
     const leftPct = ((s - dayStartMs) / span) * 100;
     const widthPct = Math.max(1.5, ((e - s) / span) * 100);
     const conflicting = hold.standing === "ok" && hasSlot && startMs < hold.end && slotEnd > hold.start;
     return {
-      hold,
+      id: `${hold.start}-${hold.end}-${i}`,
+      start: hold.start,
+      end: hold.end,
       leftPct,
       widthPct,
       timeText: formatHoldSpan(hold.start, hold.end, zone),
@@ -198,4 +206,10 @@ export function buildDaySchedule(
   }
 
   return { day, dayStartMs, dayEndMs, zone, items, pick };
+}
+
+/** What choosing this space means before the event is saved: one an officer approves says so; one booked directly says nothing. */
+export function spaceRuleHint(t: SpaceTranslate, space: CitySpace | undefined): string | undefined {
+  if (!space || space.rule === "direct") return undefined;
+  return t("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
 }

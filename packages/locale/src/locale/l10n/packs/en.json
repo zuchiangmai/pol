@@ -644,7 +644,21 @@
   "0gh870vfn1v": "Add Host",
   "0k6ytblna1j": "Add Myself as Host",
   "23yuhljv14z": "Places hosts have entered",
-  "233c2fma9ls": "Sent to this city and the hosts"
+  "233c2fma9ls": "Sent to this city and the hosts",
+  "1d8nkbeilsc": "Open in Curate",
+  "1i966psv7hr": "Approved",
+  "1hg9c8c2y35": "Declined",
+  "27mprlvbdqp": "Event review",
+  "1alvgjjyke0": "Awaiting review",
+  "0coprsdm9sa": "Decline",
+  "1bpfjfr37q0": "Briefly say why",
+  "0osbjev5tab": "Reason for declining",
+  "1nrkhqp0kuv": "Decline this event",
+  "0o8sdnwg0jr": "This event can’t be found.",
+  "020b67wbao6": "Choose approve or decline.",
+  "0l5ra1wwkw9": "Approving takes no reason.",
+  "0ylb0ey4lat": "Give a reason for declining.",
+  "2aizcxjiaod": "The reason is too long."
  },
  "door": {},
  "echo": {
@@ -2881,7 +2895,10 @@
   "21e090nyde8": "Copy for the next one",
   "2gd1np9pv7v": "Keeps the topic and place, not the guest list",
   "0txoxbvhjcb": "Recap",
-  "1ommflsfkdv": "{n} walk-ins"
+  "1ommflsfkdv": "{n} walk-ins",
+  "1u8er8lxi9m": "{date}: this time is already taken ({time}).",
+  "1y3vi438x6k": "This time is already taken ({time}).",
+  "0pj5vhcv4u9": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city."
  },
  "files": {
   "15ujpl1z57y": "Files",

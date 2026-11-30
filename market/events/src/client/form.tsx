@@ -169,10 +169,11 @@ export interface Hints {
   readonly spaceHolds?: readonly CityHold[];
   readonly ask?: Ask;
 }
-export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?: Ask): Hints {
+/** The place hints for the form; `spacesOn` false (空间 not on this device) leaves the city's spaces and their holds out. */
+export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?: Ask, spacesOn = true): Hints {
   const mine = list.filter((e) => !e.src && (e.by === me || e.hosts.includes(me))).sort((a, b) => b.at - a.at);
   const ofCity = city ? list.filter((e) => e.polis === city.id) : [];
-  const spaces = city?.spaces ?? [];
+  const spaces = spacesOn ? (city?.spaces ?? []) : [];
   return {
     recent: uniq(mine.map((e) => e.place)).slice(0, 5),
     common: spaces.map((s) => s.name),

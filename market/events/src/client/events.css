@@ -958,7 +958,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-space-row.bad { background: color-mix(in srgb, var(--danger) 10%, var(--bg)); color: var(--danger); }
 .ev-space-row-t { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; flex: none; }
 .ev-space-row.bad .ev-space-row-t { color: var(--danger); font-weight: 600; }
-.ev-space-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .ev-space-tag { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
 .ev-space-tag.busy { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--muted); }
 .ev-space-tag.wait { background: var(--ev-yellow-bg); color: var(--ev-yellow); }
@@ -1001,3 +1000,4 @@ span.ev-sheet-meta { margin: 0; }
 .ev-promote .ev-qr-box { margin-inline: auto; }
 .ev-promote-slot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .ev-manage-title .ev-mbar { flex-wrap: wrap; justify-content: flex-end; }
+.ev-space-rule { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }

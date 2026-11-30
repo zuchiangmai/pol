@@ -1,6 +1,6 @@
 import type { CityHold, CitySpace } from "@pol/app-kit";
 import type { ReactNode } from "react";
-import { buildDaySchedule, type SpaceConflictInfo, type SpaceTranslate } from "./lib/space.ts";
+import { buildDaySchedule, type SpaceConflictInfo, type SpaceTranslate, spaceRuleHint } from "./lib/space.ts";
 
 export function SpaceSchedulePanel({
   t,
@@ -23,6 +23,7 @@ export function SpaceSchedulePanel({
 }): ReactNode {
   const schedule = buildDaySchedule(space, holds, startMs, endMs, tz, ignoreEventRef);
   if (!space || !schedule) return null;
+  const rule = spaceRuleHint(t, space);
 
   return (
     <div className="ev-space-panel" aria-live="polite">
@@ -34,13 +35,14 @@ export function SpaceSchedulePanel({
           {schedule.items.length > 0 ? t("当日 {n} 条占用", { n: schedule.items.length }) : t("当日空闲")}
         </span>
       </div>
+      {rule ? <p className="ev-space-rule">{rule}</p> : null}
       <div className="ev-space-bar" role="presentation">
         {schedule.items.map((item) => (
           <span
-            key={item.hold.id}
+            key={item.id}
             className={`ev-space-seg ${item.conflicting ? "bad" : item.pending ? "wait" : "busy"}`}
             style={{ left: `${item.leftPct}%`, width: `${item.widthPct}%` }}
-            title={`${item.hold.title} ${item.timeText}`}
+            title={item.timeText}
           />
         ))}
         {schedule.pick ? (
@@ -62,9 +64,8 @@ export function SpaceSchedulePanel({
       ) : (
         <ul className="ev-space-list">
           {schedule.items.map((item) => (
-            <li key={item.hold.id} className={`ev-space-row${item.conflicting ? " bad" : ""}`}>
+            <li key={item.id} className={`ev-space-row${item.conflicting ? " bad" : ""}`}>
               <span className="ev-space-row-t">{item.timeText}</span>
-              <span className="ev-space-row-title">{item.hold.title}</span>
               <span className={`ev-space-tag ${item.conflicting ? "bad" : item.pending ? "wait" : "busy"}`}>
                 {item.conflicting ? t("时间冲突") : item.pending ? t("待审核") : t("已占用")}
               </span>

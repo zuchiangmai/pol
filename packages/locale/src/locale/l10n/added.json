@@ -372,6 +372,62 @@
   {
    "s": "发送至本城和发起人",
    "en": "Sent to this city and the hosts"
+  },
+  {
+   "s": "在策展中打开",
+   "en": "Open in Curate"
+  },
+  {
+   "s": "已通过",
+   "en": "Approved"
+  },
+  {
+   "s": "已驳回",
+   "en": "Declined"
+  },
+  {
+   "s": "活动审核",
+   "en": "Event review"
+  },
+  {
+   "s": "待策展审核",
+   "en": "Awaiting review"
+  },
+  {
+   "s": "确认驳回",
+   "en": "Decline"
+  },
+  {
+   "s": "简短说明原因",
+   "en": "Briefly say why"
+  },
+  {
+   "s": "驳回理由",
+   "en": "Reason for declining"
+  },
+  {
+   "s": "驳回这场活动",
+   "en": "Decline this event"
+  },
+  {
+   "s": "找不到这场活动",
+   "en": "This event can’t be found."
+  },
+  {
+   "s": "请选择通过或驳回",
+   "en": "Choose approve or decline."
+  },
+  {
+   "s": "通过时不填写理由",
+   "en": "Approving takes no reason."
+  },
+  {
+   "s": "请填写驳回理由",
+   "en": "Give a reason for declining."
+  },
+  {
+   "s": "理由太长了",
+   "en": "The reason is too long."
   }
  ],
  "events": [
@@ -1158,6 +1214,18 @@
   {
    "s": "临时到场 {n} 人",
    "en": "{n} walk-ins"
+  },
+  {
+   "s": "{date} 该时段已被占用（{time}）",
+   "en": "{date}: this time is already taken ({time})."
+  },
+  {
+   "s": "该时段已被占用（{time}）",
+   "en": "This time is already taken ({time})."
+  },
+  {
+   "s": "该空间需空间管理员审批，审批前活动仍可保存并在城内分享",
+   "en": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city."
   }
  ],
  "embassy": [

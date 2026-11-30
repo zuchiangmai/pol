@@ -17,7 +17,8 @@
   "17oiqfenor3": "啓動請求"
  },
  "curate": {
-  "2e5hevpxmzg": "自動收入 · {name} 開啓"
+  "2e5hevpxmzg": "自動收入 · {name} 開啓",
+  "1bpfjfr37q0": "簡短説明原因"
  },
  "echo": {
   "2bxc271dn35": "閲讀 {n, number}",

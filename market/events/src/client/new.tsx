@@ -194,7 +194,8 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   }, [a, draftKey]);
   const review = !!c && scope !== "link" && !resident && c.allowVisitors === false && !c.reviewer;
   const all = k.world;
-  const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places), [all, me, c, a.places]);
+  const spacesOn = k.apps.some((x) => x.name === "spaces" && x.enabled);
+  const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places, spacesOn), [all, me, c, a.places, spacesOn]);
   const owner = useMemo(() => ({ sub: polis, scope, review }), [polis, scope, review]);
 
   const [sDay = "", sTime = "19:00"] = d.start.split("T");

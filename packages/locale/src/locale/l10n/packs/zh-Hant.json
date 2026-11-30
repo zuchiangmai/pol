@@ -590,7 +590,21 @@
   "0gh870vfn1v": "添加發起人",
   "0k6ytblna1j": "把自己加為發起人",
   "23yuhljv14z": "發起人填寫過的地點",
-  "233c2fma9ls": "發送至本城和發起人"
+  "233c2fma9ls": "發送至本城和發起人",
+  "1d8nkbeilsc": "在策展中打開",
+  "1i966psv7hr": "已通過",
+  "1hg9c8c2y35": "已駁回",
+  "27mprlvbdqp": "活動審核",
+  "1alvgjjyke0": "待策展審核",
+  "0coprsdm9sa": "確認駁回",
+  "1bpfjfr37q0": "簡短說明原因",
+  "0osbjev5tab": "駁回理由",
+  "1nrkhqp0kuv": "駁回這場活動",
+  "0o8sdnwg0jr": "找不到這場活動",
+  "020b67wbao6": "請選擇通過或駁回",
+  "0l5ra1wwkw9": "通過時不填寫理由",
+  "0ylb0ey4lat": "請填寫駁回理由",
+  "2aizcxjiaod": "理由太長了"
  },
  "echo": {
   "2abid6bdj3o": "公眾號",
@@ -2606,7 +2620,10 @@
   "21e090nyde8": "複製辦下一期",
   "2gd1np9pv7v": "沿用主題與地點，不帶名單",
   "0txoxbvhjcb": "復盤",
-  "1ommflsfkdv": "臨時到場 {n} 人"
+  "1ommflsfkdv": "臨時到場 {n} 人",
+  "1u8er8lxi9m": "{date} 該時段已被佔用（{time}）",
+  "1y3vi438x6k": "該時段已被佔用（{time}）",
+  "0pj5vhcv4u9": "該空間需空間管理員審批，審批前活動仍可保存並在城內分享"
  },
  "files": {
   "2fms54jhcmz": "文件上傳失敗（{status}）",
