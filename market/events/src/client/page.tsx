@@ -1,13 +1,11 @@
 import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Ev } from "../model.ts";
 import { PEEK } from "./drawer.tsx";
 import { EventPage } from "./event.tsx";
 import { Home } from "./home.tsx";
 import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
 import { type EventsProps, type Kit, useEventsUi } from "./kit.ts";
-import { partOf } from "./lib/ev.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./events.css";
@@ -17,11 +15,7 @@ const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 const ID = /^[^/~\s]+~[^/\s]+$/;
 const OLD_ID = /^[0-9a-f]{64}$/;
 
-function backOf(k: Kit, e: Ev | undefined, page: string, from: string): InternalRoute {
-  if (from === "manage" && e && ["checkin", "edit"].includes(page)) {
-    const role = partOf(e, k.me);
-    if (role === "host" || role === "steward") return `/events/${e.id}/manage`;
-  }
+function backOf(from: string): InternalRoute {
   return isSafeInternalRoute(from) ? from : "/events";
 }
 
@@ -74,7 +68,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   const looking = ID.test(id) ? id : "";
   const peek = id === PEEK && ID.test(sid) ? sid : "";
   const one = looking || (id === "new" && closed === undefined);
-  const back = backOf(k, world.get(looking), sid, props.query("from"));
+  const back = backOf(props.query("from"));
 
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);

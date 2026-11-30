@@ -785,11 +785,20 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   await settle();
   expect(day.box.querySelector(".ev-overview")?.textContent).toContain("发起人与协作者");
 
-  const checkin = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
+  const checkin = await open(`${READING}/checkin`, [liveEv], {
+    now,
+    device: { query: (k) => (k === "from" ? `/events/${READING}/manage` : "") },
+  });
   const backBtn = checkin.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;
   expect(backBtn?.getAttribute("aria-label")).toBe("返回管理");
   backBtn?.click();
   expect(checkin.went).toEqual([`/events/${READING}/manage`]);
+
+  const legacy = await open(`${READING}/checkin`, [liveEv], { now, device: { query: (k) => (k === "from" ? "manage" : "") } });
+  const legacyBack = legacy.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;
+  expect(legacyBack?.getAttribute("aria-label")).toBe("返回活动");
+  legacyBack?.click();
+  expect(legacy.went).toEqual(["/events"]);
 }, 30_000);
 
 test("the public page lifts only the recap above the description once over, and draws no old live or materials place", async () => {
