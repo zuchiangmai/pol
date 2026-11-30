@@ -13,8 +13,8 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 
 const HOUR = 3_600_000;
 const { ME, CITY, READING } = data;
-const MANAGE = `/events/${READING}/manage`;
-const SETTINGS = `${MANAGE}/settings`;
+const MANAGE: `/${string}` = `/events/${READING}/manage`;
+const SETTINGS: `/${string}` = `${MANAGE}/settings`;
 const city: EvCity = { id: CITY, name: data.CITY_NAME, loaded: true, members: new Set(data.RESIDENTS), member: true, reviewer: false };
 
 let drawn: Drawn | undefined;
@@ -103,4 +103,32 @@ test("a closed city or a cancelled event offers no install", async () => {
   document.body.replaceChildren();
   const gone = await open(before({ capabilities: on("post"), state: "cancelled" }));
   expect(hintOf(gone)).toBeNull();
+});
+
+test("uninstalling 传播回声, 发布 and 播客 one by one leaves their rows gone, no empty ones, and no errors", async () => {
+  const errors = vi.spyOn(console, "error");
+  const rows: Readonly<Record<string, readonly [string, string]>> = {
+    echo: ["events.recap", "ec-recap"],
+    post: ["events.next", "ps-ev-row"],
+    podcast: ["events.recap", "pc-ev-row"],
+  };
+  let here = ["echo", "post", "podcast"];
+  const fill = anchored((name) => here.filter((app) => rows[app]?.[0] === name).map((app) => <div key={app} className={rows[app]?.[1]} />));
+  const e = after({ capabilities: on("echo", "post", "podcast") });
+  for (const gone of [undefined, "echo", "post", "podcast"]) {
+    here = here.filter((app) => app !== gone);
+    drawn?.unmount();
+    document.body.replaceChildren();
+    const box = await open(e, { renderSlot: fill, apps: [...DEFAULT_APPS.filter((a) => a !== "echo"), ...here] });
+    const drawnRows = [...box.querySelectorAll("[data-slot] > *")].map((c) => c.className);
+    expect(drawnRows.sort(), String(gone)).toEqual(here.map((app) => rows[app]?.[1]).sort());
+    expect(
+      [...box.querySelectorAll("[data-slot] > *")].every((c) => c.className !== ""),
+      String(gone),
+    ).toBe(true);
+    expect(box.querySelectorAll(".ev-post-hint"), String(gone)).toHaveLength(here.includes("post") ? 0 : 1);
+  }
+  const said = errors.mock.calls.map((c) => String(c[0])).filter((m) => !m.includes("not configured to support act"));
+  expect(said).toEqual([]);
+  errors.mockRestore();
 });
