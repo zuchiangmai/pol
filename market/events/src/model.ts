@@ -634,6 +634,15 @@ export interface EventsModel {
   pushTo(e: Ev, cities: readonly string[]): Promise<void>;
   /** A host or current co-host switches one capability of one event on or off; anyone else is refused. */
   setCapability(input: SetCapabilityInput): Promise<ActionOutcome>;
+  /**
+   * A host or current co-host changes the event's rules: what the patch leaves out stays, `plan: null` clears the plan.
+   * Only the rule fields are taken; `live` switches the live capability too, so the two never disagree.
+   */
+  saveRules(input: SaveRulesInput): Promise<ActionOutcome>;
+  /** Keeps a form's draft on this device only (the trip to the workshop and back); "" lets it go. */
+  keepDraft(key: string, text: string): Promise<void>;
+  /** The draft kept under `key` on this device; "" for none. */
+  draft(key: string): Promise<string>;
 }
 
 /** V0.2's limits. */
@@ -643,6 +652,12 @@ export const GUESTS_MAX = 200;
 export const WHY_MAX = 200;
 /** An event's name, in characters: what the name box takes is what is kept of it. */
 export const TITLE_MAX = 80;
+/** The largest plan a host may set: what the plan box takes. */
+export const PLAN_MAX = 999_999;
+/** The longest draft this device keeps, in characters. */
+export const DRAFT_MAX = 64_000;
+/** The rule fields `saveRules` takes, in the order the settings page shows them. */
+export const RULE_FIELDS = ["approve", "plan", "checkin", "live"] as const;
 
 const HOUR = 3_600_000;
 const LIVE_GRACE = 12 * HOUR;

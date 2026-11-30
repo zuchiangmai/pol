@@ -1,5 +1,5 @@
 import { type AppContext, derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
-import { eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
+import { DRAFT, eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
 
 export type {
   ActionError,
@@ -40,7 +40,7 @@ export const grants: Grants = {
   keys: {
     types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/checkin", "ev/review", "ev/capability", "ev/ticket"],
   },
-  data: { read: [PREF, MARKS], write: [PREF, MARKS] },
+  data: { read: [PREF, MARKS, DRAFT], write: [PREF, MARKS, DRAFT] },
   files: { write: ["image/*"] },
 };
 

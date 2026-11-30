@@ -1,0 +1,281 @@
+import { CAPABILITY_IDS } from "@pol/app-kit";
+import { start, type TestDevice } from "@pol/app-kit/testing";
+import { describe, expect, expectTypeOf, test } from "vitest";
+import * as events from "../src/index.ts";
+import { DRAFT_MAX, type EventKey, type EventsModel, publicEventOf, type SaveRulesInput } from "../src/model.ts";
+import { modelOn, one, snapOf } from "./drive.ts";
+
+const CITY = "did:zu:city";
+const HOST = "did:zu:host";
+const COHOST = "did:zu:cohost";
+const GUEST = "did:zu:guest";
+const CREW = "did:zu:crew";
+const CURATOR = "did:zu:curator";
+const COORD = "did:zu:coord";
+const STRANGER = "did:zu:stranger";
+const HOUR = 3_600_000;
+const NOW = Date.UTC(2026, 10, 18, 12, 0);
+const ID = `${HOST}~k1`;
+const KEY: EventKey = { city: CITY, event: ID };
+const body = (extra: object = {}) => ({
+  title: "读书会",
+  start: NOW + 48 * HOUR,
+  end: NOW + 50 * HOUR,
+  place: "天台",
+  about: "",
+  ...extra,
+});
+
+async function setup(options: { offline?: boolean; extra?: object } = {}): Promise<{ device: TestDevice; api: EventsModel }> {
+  const device = start(events, {
+    me: HOST,
+    residents: [HOST, COHOST, GUEST, CREW, CURATOR, COORD],
+    now: NOW,
+    ...(options.offline ? { offline: true } : {}),
+  });
+  device.office("curator", [CURATOR]);
+  device.office("coordinator", [COORD]);
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body({ crew: [CREW], ...options.extra }) });
+  device.seed(HOST, { type: "ev/hosts", key: ID, to: CITY, at: NOW - 50_000, body: { hosts: [HOST, COHOST] } });
+  const api = await modelOn(device);
+  return { device, api };
+}
+
+const rules = (api: EventsModel, patch: SaveRulesInput["patch"], key: EventKey = KEY) => api.saveRules({ key, patch });
+const OK = { ok: true, data: undefined };
+const eventWrites = (device: TestDevice): number => device.records("ev/event").length + device.records("ev/edit").length;
+
+describe("saveRules: the contract at compile time", () => {
+  test("only the four rule fields; plan alone may be null", () => {
+    expectTypeOf<SaveRulesInput["patch"]>().toEqualTypeOf<
+      Readonly<{ approve?: boolean; plan?: number | null; checkin?: "off" | "self" | "host"; live?: boolean }>
+    >();
+    // @ts-expect-error the title is content: the edit page changes it, never a rule
+    const title: SaveRulesInput = { key: KEY, patch: { title: "x" } };
+    // @ts-expect-error approve cannot be cleared, only set
+    const cleared: SaveRulesInput = { key: KEY, patch: { approve: null } };
+    // @ts-expect-error no such check-in mode
+    const door: SaveRulesInput = { key: KEY, patch: { checkin: "door" } };
+    const plan: SaveRulesInput = { key: KEY, patch: { plan: null } };
+    expect([title, cleared, door, plan]).toHaveLength(4);
+  });
+});
+
+describe("saveRules", () => {
+  test("a host sets each rule; what is left out stays, and null clears the plan", async () => {
+    const { api } = await setup();
+    expect(await rules(api, { approve: true, plan: 30 })).toEqual(OK);
+    expect(one(api, ID)).toMatchObject({ approve: true, plan: 30, checkin: "off" });
+    expect(await rules(api, { checkin: "host" })).toEqual(OK);
+    expect(one(api, ID)).toMatchObject({ approve: true, plan: 30, checkin: "host", title: "读书会", place: "天台" });
+    expect(await rules(api, { plan: null })).toEqual(OK);
+    expect(one(api, ID)).toMatchObject({ approve: true, plan: null, checkin: "host" });
+    expect(await rules(api, { approve: false, checkin: "off" })).toEqual(OK);
+    expect(one(api, ID)).toMatchObject({ approve: false, plan: null, checkin: "off" });
+  });
+
+  test("an empty patch, or one that changes nothing, writes nothing", async () => {
+    const { device, api } = await setup({ extra: { plan: 12 } });
+    const before = eventWrites(device);
+    expect(await rules(api, {})).toEqual(OK);
+    expect(await rules(api, { plan: 12, approve: false, checkin: "off", live: false })).toEqual(OK);
+    expect(eventWrites(device)).toBe(before);
+    expect(device.records("ev/capability")).toEqual([]);
+  });
+
+  test("the switches are independent: live alone turns on neither check-in nor any other capability", async () => {
+    const { api } = await setup();
+    expect(await rules(api, { live: true })).toEqual(OK);
+    const e = one(api, ID);
+    expect(e.live).toBe(true);
+    expect(e.checkin).toBe("off");
+    expect(e.capabilities.live).toMatchObject({ enabled: true, source: "record" });
+    for (const id of CAPABILITY_IDS.filter((x) => x !== "live")) expect(e.capabilities[id].enabled).toBe(false);
+    expect(await rules(api, { checkin: "self" })).toEqual(OK);
+    expect(one(api, ID).capabilities.poap.enabled).toBe(false);
+    expect(one(api, ID).checkinCode).not.toBe("");
+  });
+
+  test("the live rule and the live capability stay in step, whichever way it is switched", async () => {
+    const { device, api } = await setup();
+    expect(await rules(api, { live: true })).toEqual(OK);
+    expect(device.records("ev/capability").map((r) => r.body)).toEqual([{ event: ID, capability: "live", enabled: true }]);
+    expect(await api.setCapability({ key: KEY, capability: "live", enabled: false })).toEqual(OK);
+    expect(one(api, ID).live).toBeUndefined();
+    expect(one(api, ID).capabilities.live.enabled).toBe(false);
+    expect(await api.setCapability({ key: KEY, capability: "live", enabled: true })).toEqual(OK);
+    expect(one(api, ID).live).toBe(true);
+    expect(await rules(api, { live: false })).toEqual(OK);
+    expect(one(api, ID)).toMatchObject({ capabilities: { live: { enabled: false, source: "record" } } });
+    expect(one(api, ID).live).toBeUndefined();
+    expect(device.records("ev/capability")).toHaveLength(1);
+  });
+
+  test("an event whose body has live on but no capability record gets the record once its live rule is saved again", async () => {
+    const { device, api } = await setup({ extra: { live: true } });
+    expect(one(api, ID).capabilities.live).toMatchObject({ enabled: true, source: "proven" });
+    expect(await rules(api, { live: true })).toEqual(OK);
+    expect(device.records("ev/capability").map((r) => r.body)).toEqual([{ event: ID, capability: "live", enabled: true }]);
+    expect(one(api, ID).capabilities.live.source).toBe("record");
+  });
+
+  test("a co-host saves rules through their own edit record", async () => {
+    const { device, api } = await setup();
+    device.as(COHOST);
+    expect(await rules(api, { approve: true, plan: 8 })).toEqual(OK);
+    expect(device.records("ev/edit").filter((r) => r.header.by === COHOST)).toHaveLength(1);
+    expect(one(api, ID)).toMatchObject({ approve: true, plan: 8 });
+  });
+
+  test.each([
+    ["an attendee", GUEST],
+    ["crew", CREW],
+    ["a curator", CURATOR],
+    ["a coordinator", COORD],
+    ["a non-resident", STRANGER],
+    ["nobody signed in", ""],
+  ])("%s is refused and nothing is written", async (_, who) => {
+    const { device, api } = await setup();
+    if (who === GUEST) await api.join(one(api, ID));
+    const before = eventWrites(device);
+    device.as(who);
+    expect(await rules(api, { approve: true })).toEqual({
+      ok: false,
+      error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" },
+    });
+    expect(await rules(api, { live: true })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(eventWrites(device)).toBe(before);
+    expect(device.records("ev/capability")).toEqual([]);
+    expect(device.askedForIdentity).toBe(0);
+  });
+
+  test("a co-host who was removed is refused", async () => {
+    const { api, device } = await setup();
+    await api.setHosts(one(api, ID), [HOST]);
+    device.as(COHOST);
+    expect(await rules(api, { approve: true })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  });
+
+  test("the boundary: only rule fields, each of its own kind; unknown events and other cities' keys are not found", async () => {
+    const { device, api } = await setup();
+    const raw = api.saveRules as (input: unknown) => ReturnType<EventsModel["saveRules"]>;
+    const invalid = (field: string) => ({ ok: false, error: expect.objectContaining({ code: "invalid", field, retryable: false }) });
+    expect(await raw({ key: KEY, patch: { title: "改名" } })).toEqual(invalid("title"));
+    expect(await raw({ key: KEY, patch: { approve: true, hosts: [GUEST] } })).toEqual(invalid("hosts"));
+    expect(await raw({ key: KEY, patch: { __proto__: { approve: true }, checkinCode: "x" } })).toEqual(invalid("checkinCode"));
+    expect(await raw({ key: KEY, patch: { approve: null } })).toEqual(invalid("approve"));
+    expect(await raw({ key: KEY, patch: { approve: "yes" } })).toEqual(invalid("approve"));
+    for (const plan of [0, -1, 1.5, 1_000_000, Number.NaN, Number.POSITIVE_INFINITY, "20"])
+      expect(await raw({ key: KEY, patch: { plan } })).toEqual(invalid("plan"));
+    expect(await raw({ key: KEY, patch: { plan: 999_999 } })).toEqual(OK);
+    expect(await raw({ key: KEY, patch: { plan: 1 } })).toEqual(OK);
+    for (const checkin of ["door", "", null, true]) expect(await raw({ key: KEY, patch: { checkin } })).toEqual(invalid("checkin"));
+    expect(await raw({ key: KEY, patch: { live: 1 } })).toEqual(invalid("live"));
+    expect(await raw({ key: KEY, patch: null })).toEqual(invalid("patch"));
+    expect(await raw({ key: KEY, patch: [true] })).toEqual(invalid("patch"));
+    expect(await raw({ key: KEY })).toEqual(invalid("patch"));
+    expect(await raw({ key: { city: CITY }, patch: {} })).toEqual(invalid("key"));
+    expect(await raw(null)).toEqual(invalid("key"));
+    expect(await rules(api, { approve: true }, { city: CITY, event: `${HOST}~nope` })).toEqual({
+      ok: false,
+      error: { code: "not_found", retryable: false, messageKey: "未找到活动" },
+    });
+    expect(await rules(api, { approve: true }, { city: "did:zu:else", event: ID })).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    expect(one(api, ID)).toMatchObject({ approve: false, plan: 1 });
+    expect(device.records("ev/capability")).toEqual([]);
+  });
+
+  test("offline the rules land on this device as pending, then sync once", async () => {
+    const { device, api } = await setup({ offline: true });
+    expect(await rules(api, { approve: true, plan: null, live: true })).toEqual(OK);
+    expect(one(api, ID)).toMatchObject({ approve: true, live: true, capabilities: { live: { enabled: true, pending: true } } });
+    device.online(true);
+    await device.settle();
+    expect(one(api, ID).capabilities.live).toMatchObject({ enabled: true, pending: false });
+    expect(device.records("ev/capability")).toHaveLength(1);
+    expect(one(api, ID).approve).toBe(true);
+  });
+
+  test("an unrelated rule change keeps the other events the same objects", async () => {
+    const { device, api } = await setup();
+    device.seed(GUEST, { type: "ev/event", key: "k2", to: CITY, at: NOW - 30_000, body: body({ title: "夜跑" }) });
+    device.online(true);
+    await device.settle();
+    const other = one(api, `${GUEST}~k2`);
+    expect(await rules(api, { approve: true })).toEqual(OK);
+    expect(one(api, `${GUEST}~k2`)).toBe(other);
+  });
+});
+
+describe("creating with capabilities, and closing one (D5)", () => {
+  test("offline: the event and its chosen capabilities land as pending; back online, one event and one record each", async () => {
+    const device = start(events, { me: HOST, residents: [HOST, GUEST], now: NOW, offline: true });
+    const api = await modelOn(device);
+    const id = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR, live: true });
+    const key = { city: CITY, event: id };
+    expect(await api.setCapability({ key, capability: "live", enabled: true })).toEqual(OK);
+    expect(await api.setCapability({ key, capability: "poap", enabled: true })).toEqual(OK);
+    expect(one(api, id)).toMatchObject({ pending: true, live: true, checkin: "off" });
+    expect(one(api, id).capabilities.poap).toMatchObject({ enabled: true, pending: true });
+    device.online(true);
+    await device.settle();
+    expect(device.records("ev/event")).toHaveLength(1);
+    expect(device.records("ev/capability")).toHaveLength(2);
+    expect(snapOf(api).world.size).toBe(1);
+    expect(one(api, id)).toMatchObject({ pending: false, capabilities: { poap: { enabled: true, pending: false } } });
+  });
+
+  test("every capability off: the event publishes with none of them on", async () => {
+    const device = start(events, { me: HOST, residents: [HOST], now: NOW });
+    const api = await modelOn(device);
+    const id = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR });
+    const view = publicEventOf(snapOf(api), { city: CITY, event: id }, NOW);
+    expect(view?.capabilities).toEqual([]);
+    expect(one(api, id).checkin).toBe("off");
+    expect(device.records("ev/capability")).toEqual([]);
+  });
+
+  test("closing a capability stops it on the page, while what it left stays as it was", async () => {
+    const { device, api } = await setup();
+    device.seed(HOST, { type: "poap/drop", key: "d1", to: CITY, at: NOW - 10_000, body: { title: "章", event: ID } });
+    device.online(true);
+    await device.settle();
+    expect(publicEventOf(snapOf(api), KEY, NOW)?.capabilities).toEqual(["poap"]);
+    expect(await api.setCapability({ key: KEY, capability: "poap", enabled: false })).toEqual(OK);
+    expect(publicEventOf(snapOf(api), KEY, NOW)?.capabilities).toEqual([]);
+    expect(device.records("poap/drop")).toHaveLength(1);
+    expect(one(api, ID).capabilities.poap).toMatchObject({ enabled: false, source: "record" });
+  });
+});
+
+describe("drafts kept on this device for the trip to the workshop", () => {
+  test("kept by key, read back, and let go with an empty text; never sent anywhere", async () => {
+    const device = start(events, { me: HOST, residents: [HOST], now: NOW, offline: true });
+    const api = await modelOn(device);
+    expect(await api.draft("new")).toBe("");
+    await api.keepDraft("new", '{"title":"读书会"}');
+    await api.keepDraft("copy:x", "other");
+    expect(await api.draft("new")).toBe('{"title":"读书会"}');
+    expect(await api.draft("copy:x")).toBe("other");
+    await api.keepDraft("new", "");
+    expect(await api.draft("new")).toBe("");
+    expect(await api.draft("copy:x")).toBe("other");
+    device.online(true);
+    await device.settle();
+    expect(device.records().filter((r) => r.header.type.startsWith("events/"))).toEqual([]);
+  });
+
+  test("a draft too long, or under a key that is not one, is refused", async () => {
+    const device = start(events, { me: HOST, residents: [HOST], now: NOW });
+    const api = await modelOn(device);
+    await expect(api.keepDraft("new", "x".repeat(DRAFT_MAX + 1))).rejects.toThrow();
+    await expect(api.keepDraft("", "x")).rejects.toThrow();
+    await expect(api.keepDraft("a".repeat(201), "x")).rejects.toThrow();
+    expect(await api.draft("new")).toBe("");
+    await api.keepDraft("new", "x".repeat(DRAFT_MAX));
+    expect((await api.draft("new")).length).toBe(DRAFT_MAX);
+  });
+});

@@ -117,6 +117,9 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     importFrom: wrote("importFrom", never),
     pushTo: wrote("pushTo", never),
     setCapability: wrote("setCapability", never),
+    saveRules: wrote("saveRules", never),
+    keepDraft: wrote("keepDraft", async () => {}),
+    draft: async () => "",
   };
   for (const [name, fn] of Object.entries(s.actions ?? {})) {
     (actions as unknown as Record<string, unknown>)[name] = wrote(name, fn as (...args: unknown[]) => Promise<unknown>);

@@ -47,8 +47,11 @@ import { notYet } from "./later.ts";
 import {
   type ActionError,
   type ActionOutcome,
+  type CapabilityId,
   type CheckHow,
+  type CheckinMode,
   CREW_MAX,
+  DRAFT_MAX,
   type Ev,
   type EvCity,
   type EventsModel,
@@ -56,6 +59,8 @@ import {
   type EvFields,
   GUESTS_MAX,
   MODS_MAX,
+  PLAN_MAX,
+  type SaveRulesInput,
   type Seen as SeenMarks,
   type SpaceSlotConflict,
   TITLE_MAX,
@@ -70,6 +75,8 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" 
 /** Where this device keeps the page's choices and what the person has seen (`ctx.pod` device tables). */
 export const PREF = "events/pref";
 export const MARKS = "events/marks";
+/** Where this device keeps a form's draft while the person installs an app in the workshop. */
+export const DRAFT = "events/draft";
 
 const PrefTable = defineTable({
   type: PREF,
@@ -85,6 +92,13 @@ const MarksTable = defineTable({
     ids: s.record(s.string()),
   }),
 });
+
+const DraftTable = defineTable({
+  type: DRAFT,
+  reach: "device",
+  schema: s.object({ text: s.string(DRAFT_MAX) }),
+});
+const DRAFT_KEY = /^[\w:~.-]{1,200}$/;
 
 const HOUR = 3_600_000;
 const LIVE_GRACE = 12 * HOUR;
@@ -398,6 +412,43 @@ const eventKeyOk = (key: unknown): key is { readonly city: string; readonly even
   typeof (key as { city?: unknown }).city === "string" &&
   typeof (key as { event?: unknown }).event === "string";
 
+type Rules = { -readonly [K in keyof SaveRulesInput["patch"]]: SaveRulesInput["patch"][K] };
+
+const isCheckinMode = (v: unknown): v is CheckinMode => v === "off" || v === "self" || v === "host";
+const badRule = (field: string, messageKey: string): ActionError<"invalid"> => ({ code: "invalid", field, retryable: false, messageKey });
+
+function readRules(patch: unknown): Rules | ActionError<"invalid"> {
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) return badRule("patch", "这项不能在规则里修改");
+  const out: Rules = {};
+  for (const [field, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    if (field === "approve" || field === "live") {
+      if (typeof value !== "boolean") return badRule(field, "请选择开启或关闭");
+      out[field] = value;
+    } else if (field === "plan") {
+      if (value !== null && !(typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= PLAN_MAX))
+        return badRule(field, "计划人数须为 1 到 999999 之间的整数");
+      out.plan = value;
+    } else if (field === "checkin") {
+      if (!isCheckinMode(value)) return badRule(field, "请选择签到方式");
+      out.checkin = value;
+    } else return badRule(field, "这项不能在规则里修改");
+  }
+  return out;
+}
+
+function changedRules(e: Ev, rules: Rules): EvFields {
+  return {
+    ...(rules.approve !== undefined && rules.approve !== e.approve ? { approve: rules.approve } : {}),
+    ...(rules.plan !== undefined && rules.plan !== e.plan ? { plan: rules.plan } : {}),
+    ...(rules.checkin !== undefined && rules.checkin !== e.checkin ? { checkin: rules.checkin } : {}),
+    ...(rules.live !== undefined && rules.live !== !!e.live ? { live: rules.live } : {}),
+  };
+}
+
+const liveRecordFor = (e: Ev, on: boolean): boolean =>
+  e.capabilities.live.enabled !== on || (on && e.capabilities.live.source !== "record");
+
 export function eventsOf(ctx: Ctx): EventsModel {
   const initialCity = ctx.city.now();
   const cityDid = initialCity.did;
@@ -539,6 +590,32 @@ export function eventsOf(ctx: Ctx): EventsModel {
     if (!isHost(x)) throw new Error("仅发起人可执行此操作");
     return x;
   };
+  const mayHost = (x: Ev): boolean => {
+    const who = me();
+    return who !== "" && x.archived !== true && (who === x.host || isHost(x, who));
+  };
+  const hostOf = async (key: unknown): Promise<Ev | ActionOutcome> => {
+    await load();
+    const x = eventKeyOk(key) ? read?.world.get(key.event) : undefined;
+    if (!eventKeyOk(key) || !x || x.polis !== key.city) return NOT_FOUND;
+    return mayHost(x) ? x : FORBIDDEN;
+  };
+  const writeRules = async (x: Ev, fields: EvFields): Promise<void> => {
+    if (Object.keys(fields).length === 0) return;
+    const base = read?.bodies.get(x.id);
+    if (!base) throw new Error("未找到活动");
+    await write(x, bodyFor(fields, base, now()));
+  };
+  const writeCapability = (x: Ev, capability: CapabilityId, enabled: boolean): Promise<void> =>
+    EventCapabilities.put(ctx.store, {
+      key: capabilityKey(x.id, capability),
+      to: x.polis,
+      body: { event: x.id, capability, enabled },
+    });
+  const unavailable = (err: unknown): ActionOutcome => ({
+    ok: false,
+    error: { code: "unavailable", retryable: true, messageKey: said(err) },
+  });
   const write = async (e: Ev, body: EventBody): Promise<void> => {
     if (me() === e.host) await EventsTable.put(ctx.pod, { key: e.key, to: e.polis, body });
     else await Edits.put(ctx.store, { key: e.id, to: e.polis, body });
@@ -957,22 +1034,45 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if (typeof capability !== "string" || !isCapabilityId(capability))
         return refused("invalid", "这个能力不在本场可选范围内", "capability");
       if (typeof enabled !== "boolean") return refused("invalid", "请选择开启或关闭", "enabled");
-      await load();
-      const x = read?.world.get(key.event);
-      if (!x || x.polis !== key.city) return NOT_FOUND;
-      const who = me();
-      if (who === "" || x.archived === true || !(who === x.host || isHost(x, who))) return FORBIDDEN;
+      const x = await hostOf(key);
+      if ("ok" in x) return x;
       try {
-        await EventCapabilities.put(ctx.store, {
-          key: capabilityKey(x.id, capability),
-          to: x.polis,
-          body: { event: x.id, capability, enabled },
-        });
+        await writeCapability(x, capability, enabled);
+        if (capability === "live") await writeRules(x, changedRules(x, { live: enabled }));
       } catch (err) {
-        return { ok: false, error: { code: "unavailable", retryable: true, messageKey: said(err) } };
+        return unavailable(err);
       }
       await load();
       return { ok: true, data: undefined };
+    },
+
+    async saveRules(input) {
+      const given: { key?: unknown; patch?: unknown } = typeof input === "object" && input !== null ? input : {};
+      if (!eventKeyOk(given.key)) return refused("invalid", "未找到活动", "key");
+      const rules = readRules(given.patch);
+      if ("code" in rules) return { ok: false, error: rules };
+      const x = await hostOf(given.key);
+      if ("ok" in x) return x;
+      try {
+        await writeRules(x, changedRules(x, rules));
+        if (rules.live !== undefined && liveRecordFor(x, rules.live)) await writeCapability(x, "live", rules.live);
+      } catch (err) {
+        return unavailable(err);
+      }
+      await load();
+      return { ok: true, data: undefined };
+    },
+
+    async keepDraft(key, text) {
+      if (typeof key !== "string" || !DRAFT_KEY.test(key)) throw new Error("草稿无法保存");
+      if (typeof text !== "string" || text.length > DRAFT_MAX) throw new Error("草稿太长，无法保存");
+      if (text === "") await DraftTable.remove(ctx.pod, { key });
+      else await DraftTable.put(ctx.pod, { key, body: { text } });
+    },
+    async draft(key) {
+      if (typeof key !== "string" || !DRAFT_KEY.test(key)) return "";
+      const row = await DraftTable.get(ctx.pod, key).catch(() => undefined);
+      return row?.body.text ?? "";
     },
   };
 }

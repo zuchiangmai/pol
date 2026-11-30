@@ -94,6 +94,9 @@ function modelOf(): EventsModel {
     importFrom: no,
     pushTo: no,
     setCapability: no,
+    saveRules: no,
+    keepDraft: async () => {},
+    draft: async () => "",
   };
 }
 

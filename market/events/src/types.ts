@@ -15,4 +15,5 @@ export const types = declareTypes([
   { type: "ev/ticket", word: "活动", reach: "device", growth: "event" },
   { type: "events/pref", word: "活动", reach: "device", growth: "state" },
   { type: "events/marks", word: "活动", reach: "device", growth: "state" },
+  { type: "events/draft", word: "活动", reach: "device", growth: "state" },
 ]);

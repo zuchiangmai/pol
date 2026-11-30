@@ -214,6 +214,9 @@ export function apply(ctx: Context): void {
     places: said.places,
     importFrom: said.importFrom,
     setCapability: said.setCapability,
+    saveRules: said.saveRules,
+    keepDraft: said.keepDraft,
+    draft: said.draft,
     pushTo: said.pushTo,
   };
   const device: EventsDevice = {
