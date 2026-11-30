@@ -22,7 +22,18 @@ import {
   type PodTableSpec,
   writeCausalRow,
 } from "@pol/contract/table";
-import { compareRecent, decode, type Header, isValueMap, KEYCHAIN_KEY, resolvePath, utf8, type Value, type ValueMap } from "@pol/zu";
+import {
+  compareRecent,
+  decode,
+  encode,
+  type Header,
+  isValueMap,
+  KEYCHAIN_KEY,
+  resolvePath,
+  utf8,
+  type Value,
+  type ValueMap,
+} from "@pol/zu";
 import type { Context } from "cordis";
 
 const SEALED_RECORD_TYPE = "me/box";
@@ -66,6 +77,19 @@ function serializeCausalRowRecord(type: string, row: CausalRow): ValueMap {
     type,
     row: serializeCausalRowValue(row),
   };
+}
+
+function sameCausalRow(a: CausalRow | undefined, b: CausalRow | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.key !== b.key || a.cl !== b.cl || a.at !== b.at) return false;
+  const ba = encode(serializeCausalRowValue(a));
+  const bb = encode(serializeCausalRowValue(b));
+  if (ba.byteLength !== bb.byteLength) return false;
+  for (let i = 0; i < ba.byteLength; i++) {
+    if (ba[i] !== bb[i]) return false;
+  }
+  return true;
 }
 
 function parseCausalEntry(fallbackKey: string, entry: ValueMap): CausalRow | undefined {
@@ -653,24 +677,142 @@ export class PodTableEngine {
     return table;
   }
 
-  private persistSelfRow(type: string, rowKey: string): void {
+  private async decodeMeBoxValue(held: HeldRecord | undefined, tipId: string, bound: Uint8Array): Promise<ValueMap | null> {
+    const cached = this.decodedMeBox.get(tipId);
+    if (cached !== undefined) return cached;
+    const keys = this.home.get("keys");
+    const box = held?.body?.box;
+    if (!keys || !held || !(box instanceof Uint8Array)) {
+      this.decodedMeBox.set(tipId, null);
+      return null;
+    }
+    const plain = (await keys.openOwn(box, bound, kvOfBody(held.body))) ?? (await keys.openLegacyOwn(box, bound));
+    if (!plain) return null;
+    let value: ValueMap | null = null;
+    try {
+      const parsed = decode(plain);
+      value = isValueMap(parsed) ? parsed : null;
+    } catch {
+      value = null;
+    }
+    this.decodedMeBox.set(tipId, value);
+    return value;
+  }
+
+  private async readRowSlotState(
+    type: string,
+    rowKey: string,
+    knownBefore?: ReadonlySet<string>,
+  ): Promise<{
+    readonly frontierRow: CausalRow | undefined;
+    readonly newlyArrivedRow: CausalRow | undefined;
+    readonly frontierCount: number;
+    readonly allCids: Set<string>;
+  }> {
     const store = this.home.get("store");
     const keys = this.home.get("keys");
-    if (!store || !keys?.did() || !keys.seals()) return;
+    const who = keys?.did();
+    if (!store || !who || !keys?.seals()) {
+      return { frontierRow: undefined, newlyArrivedRow: undefined, frontierCount: 0, allCids: new Set() };
+    }
+    const slotKey = await keys.slotOf(selfRowSlotName(type, rowKey));
+    const records = await store.localQuery({ by: who, type: SEALED_RECORD_TYPE, key: slotKey, all: true });
+    const byCid = new Map<string, Header>();
+    const pathRecords: HeldRecord[] = [];
+    const heldByCid = new Map<string, HeldRecord>();
+    const allCids = new Set<string>();
+    for (const r of records) {
+      const id = r.cid.toString();
+      allCids.add(id);
+      byCid.set(id, r.header);
+      if (r.header.to === undefined) {
+        pathRecords.push(r);
+        if (r.body?.box instanceof Uint8Array) heldByCid.set(id, r);
+      }
+    }
+    if (pathRecords.length === 0) {
+      return { frontierRow: undefined, newlyArrivedRow: undefined, frontierCount: 0, allCids };
+    }
+    const bound = utf8(`${who}\n${SEALED_RECORD_TYPE}\n${slotKey}`);
+    const frontier = [...resolvePath(pathRecords, (id) => byCid.get(id)).current].sort(compareRecent);
+    let frontierRow: CausalRow | undefined;
+    for (const tip of frontier) {
+      const tipId = tip.cid.toString();
+      const value = await this.decodeMeBoxValue(heldByCid.get(tipId), tipId, bound);
+      if (!value) continue;
+      const entry = parseCausalRowRecord(value);
+      if (!entry || entry.type !== type || entry.row.key !== rowKey) continue;
+      frontierRow = frontierRow ? mergeCausalRow(frontierRow, entry.row) : entry.row;
+    }
+    let newlyArrivedRow: CausalRow | undefined;
+    if (knownBefore) {
+      for (const r of pathRecords) {
+        const id = r.cid.toString();
+        if (knownBefore.has(id)) continue;
+        const value = await this.decodeMeBoxValue(heldByCid.get(id), id, bound);
+        if (!value) continue;
+        const entry = parseCausalRowRecord(value);
+        if (!entry || entry.type !== type || entry.row.key !== rowKey) continue;
+        newlyArrivedRow = newlyArrivedRow ? mergeCausalRow(newlyArrivedRow, entry.row) : entry.row;
+      }
+    }
+    return { frontierRow, newlyArrivedRow, frontierCount: frontier.length, allCids };
+  }
+
+  private persistSelfRow(type: string, rowKey: string): Promise<void> {
+    const store = this.home.get("store");
+    const keys = this.home.get("keys");
+    if (!store || !keys?.did() || !keys.seals()) return Promise.resolve();
     const queueKey = `${type}\u0000${rowKey}`;
     const prev = this.selfSealing.get(queueKey) ?? Promise.resolve();
     const run = prev
       .then(async () => {
-        if (this.stopped) return;
-        const row = this.selfStates.get(type)?.[rowKey];
-        if (!row) return;
-        const slot = store.sealed(selfRowSlotName(type, rowKey));
-        await slot.write(serializeCausalRowRecord(type, row));
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (this.stopped) return;
+          const initialLocal = this.selfStates.get(type)?.[rowKey];
+          if (!initialLocal) return;
+          const before = await this.readRowSlotState(type, rowKey);
+          if (this.stopped) return;
+          const latestLocal = this.selfStates.get(type)?.[rowKey] ?? initialLocal;
+          const toSeal = before.frontierRow ? mergeCausalRow(latestLocal, before.frontierRow) : latestLocal;
+          if (!sameCausalRow(toSeal, latestLocal)) {
+            const nextMap = { ...(this.selfStates.get(type) ?? {}), [rowKey]: toSeal };
+            this.selfStates.set(type, nextMap);
+            this.selfProjectors.get(type)?.(nextMap);
+          }
+          if (before.frontierCount === 1 && sameCausalRow(toSeal, before.frontierRow)) {
+            return;
+          }
+          const slot = store.sealed(selfRowSlotName(type, rowKey));
+          await slot.write(serializeCausalRowRecord(type, toSeal));
+          if (this.stopped) return;
+          const after = await this.readRowSlotState(type, rowKey, before.allCids);
+          if (this.stopped) return;
+          let reconciled = toSeal;
+          if (after.frontierRow) reconciled = mergeCausalRow(reconciled, after.frontierRow);
+          if (after.newlyArrivedRow) reconciled = mergeCausalRow(reconciled, after.newlyArrivedRow);
+          const curLocal = this.selfStates.get(type)?.[rowKey];
+          if (curLocal) reconciled = mergeCausalRow(reconciled, curLocal);
+          if (!sameCausalRow(reconciled, curLocal)) {
+            const nextMap = { ...(this.selfStates.get(type) ?? {}), [rowKey]: reconciled };
+            this.selfStates.set(type, nextMap);
+            this.selfProjectors.get(type)?.(nextMap);
+          }
+          if (after.frontierCount === 1 && sameCausalRow(reconciled, after.frontierRow)) {
+            return;
+          }
+        }
       })
       .catch((err: unknown) => {
         this.home.logger("pod").debug(err);
+      })
+      .finally(() => {
+        if (this.selfSealing.get(queueKey) === run) {
+          this.selfSealing.delete(queueKey);
+        }
       });
     this.selfSealing.set(queueKey, run);
+    return run;
   }
 
   private resolveTable(callerCtx: Context, spec: PodTableSpec, queryTo?: string): ManagedTable | undefined {
@@ -779,21 +921,15 @@ export class PodTableEngine {
     }
     const table = this.getSelfTable(spec, spec.indexes ?? {});
     await table.ensureReady(callerCtx);
-    const current = this.selfStates.get(spec.type) ?? {};
+    const { frontierRow } = await this.readRowSlotState(spec.type, input.key);
+    const heldLocal = this.selfStates.get(spec.type)?.[input.key];
+    const prevRow = heldLocal && frontierRow ? mergeCausalRow(heldLocal, frontierRow) : (heldLocal ?? frontierRow);
     const at = input.at ?? Date.now();
-    const updatedRow = writeCausalRow(current[input.key], input.key, input.body, at);
-    this.selfStates.set(spec.type, { ...current, [input.key]: updatedRow });
-    table.range.upsert({
-      key: input.key,
-      by: who,
-      to: undefined,
-      at: updatedRow.at,
-      cid: undefined,
-      pending: false,
-      body: updatedRow.body,
-    });
-    this.notifySubs(table);
-    this.persistSelfRow(spec.type, input.key);
+    const updatedRow = writeCausalRow(prevRow, input.key, input.body, at);
+    const nextMap = { ...(this.selfStates.get(spec.type) ?? {}), [input.key]: updatedRow };
+    this.selfStates.set(spec.type, nextMap);
+    this.selfProjectors.get(spec.type)?.(nextMap);
+    await this.persistSelfRow(spec.type, input.key);
   }
 
   async remove(callerCtx: Context, spec: PodTableSpec, input: PodRemoveInput): Promise<void> {
@@ -839,14 +975,15 @@ export class PodTableEngine {
     }
     const table = this.getSelfTable(spec, spec.indexes ?? {});
     await table.ensureReady(callerCtx);
-    const current = this.selfStates.get(spec.type) ?? {};
+    const { frontierRow } = await this.readRowSlotState(spec.type, input.key);
+    const heldLocal = this.selfStates.get(spec.type)?.[input.key];
+    const prevRow = heldLocal && frontierRow ? mergeCausalRow(heldLocal, frontierRow) : (heldLocal ?? frontierRow);
     const at = input.at ?? Date.now();
-    const tomb = deleteCausalRow(current[input.key], input.key, at);
-    this.selfStates.set(spec.type, { ...current, [input.key]: tomb });
-    if (table.range.delete(who, input.key)) {
-      this.notifySubs(table);
-    }
-    this.persistSelfRow(spec.type, input.key);
+    const tomb = deleteCausalRow(prevRow, input.key, at);
+    const nextMap = { ...(this.selfStates.get(spec.type) ?? {}), [input.key]: tomb };
+    this.selfStates.set(spec.type, nextMap);
+    this.selfProjectors.get(spec.type)?.(nextMap);
+    await this.persistSelfRow(spec.type, input.key);
   }
 
   live(callerCtx: Context, spec: PodTableSpec, q: PodTableQuery = {}): PodLiveSource<ValueMap> {
