@@ -6507,6 +6507,70 @@
     {
       "s": "登录窗口已关闭，未完成登录。",
       "en": "The sign-in window was closed before finishing."
+    },
+    {
+      "s": "无法连接城邦，请联网后修改句柄。",
+      "en": "Couldn’t reach the city. Connect to the internet to change your handle."
+    },
+    {
+      "s": "已保存昵称",
+      "en": "Display name saved"
+    },
+    {
+      "s": "已更新句柄",
+      "en": "Handle updated"
+    },
+    {
+      "s": "已更换头像",
+      "en": "Avatar updated"
+    },
+    {
+      "s": "已恢复默认头像",
+      "en": "Restored default avatar"
+    },
+    {
+      "s": "更换头像",
+      "en": "Change Avatar"
+    },
+    {
+      "s": "恢复默认",
+      "en": "Reset"
+    },
+    {
+      "s": "昵称",
+      "en": "Display Name"
+    },
+    {
+      "s": "输入昵称",
+      "en": "Enter a display name"
+    },
+    {
+      "s": "保存",
+      "en": "Save"
+    },
+    {
+      "s": "点击设置昵称",
+      "en": "Set a display name"
+    },
+    {
+      "s": "未设置",
+      "en": "Not set"
+    },
+    {
+      "s": "点击设置句柄",
+      "en": "Set a handle"
+    },
+    {
+      "s": "修改",
+      "en": "Change"
+    },
+    {
+      "s": "设置",
+      "en": "Set"
+    },
+    {
+      "s": "无法保存头像",
+      "en": "Couldn’t save avatar"
     }
   ],
   "pol-services": [

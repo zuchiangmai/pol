@@ -316,10 +316,17 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
     if (!kept && untouched(draft)) {
       const profile = { name: mine.card?.body.name ?? "", bio: mine.card?.body.bio ?? "" };
-      if (profile.name !== draft.profile.name || profile.bio !== draft.profile.bio) draft = template(profile, newId, null, words);
+      const card = {
+        ...(mine.card?.body.avatar ? { avatar: mine.card.body.avatar } : {}),
+        ...(mine.card?.body.links?.length ? { links: mine.card.body.links } : {}),
+      };
+      if (profile.name !== draft.profile.name || profile.bio !== draft.profile.bio || !same(card, draft.card)) {
+        const next = template(profile, newId, null, words);
+        draft = { ...next, card };
+      }
       return;
     }
-    if (pub && draft.rev === (draft.pubRev ?? 0) && pub.id !== draft.based) {
+    if (pub && draft.rev === (draft.pubRev ?? 0) && (pub.id !== draft.based || (mine.card?.cid ?? undefined) !== draft.meta.base.card)) {
       past = [];
       future = [];
       draft = publishedDraft(pub, mine);

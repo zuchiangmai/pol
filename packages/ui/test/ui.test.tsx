@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { keepFresh } from "../src/fresh.ts";
 import { type MainProps, UiService } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
-import { filesOf, namesOf } from "../src/standard.ts";
+import { avatarsOf, filesOf, namesOf } from "../src/standard.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -497,6 +497,41 @@ test("namesOf updates mounted subscribers, evicts unmounted DIDs, and bounds unc
     directQueried.length = 0;
     ctx.emit("names/changed", "did:zu:mounted");
     expect(directQueried).toEqual([]);
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
+
+test("avatarsOf tracks card avatars on names/changed, keeps equal snapshots stable, and evicts unmounted listeners", async () => {
+  const ctx = new Context();
+  try {
+    const avatars = new Map<string, { readonly style: string; readonly seed: string }>([
+      ["did:zu:ada", { style: "notionists", seed: "Ada1" }],
+    ]);
+    ctx.provide("names", {
+      of: () => undefined,
+      avatar: (did: string) => avatars.get(did),
+    });
+    const avatar = avatarsOf(ctx);
+    const src = avatar("did:zu:ada");
+    let wakes = 0;
+    const stop = src.subscribe(() => {
+      wakes += 1;
+    });
+    const first = src.getSnapshot();
+    expect(first).toEqual({ style: "notionists", seed: "Ada1" });
+
+    avatars.set("did:zu:ada", { style: "notionists", seed: "Ada1" });
+    ctx.emit("names/changed", "did:zu:ada");
+    expect(src.getSnapshot()).toBe(first);
+    expect(wakes).toBe(0);
+
+    avatars.set("did:zu:ada", { style: "notionists", seed: "Ada2" });
+    ctx.emit("names/changed", "did:zu:ada");
+    expect(src.getSnapshot()).toEqual({ style: "notionists", seed: "Ada2" });
+    expect(wakes).toBe(1);
+
+    stop();
   } finally {
     await ctx.fiber.dispose();
   }

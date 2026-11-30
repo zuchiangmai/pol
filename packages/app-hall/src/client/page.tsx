@@ -1,6 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
-import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { Icon, PersonAvatar, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { type HallCity, type HallSectionOwner, HOME, isSyncCandidate } from "../model.ts";
@@ -158,6 +158,8 @@ function Nav({
   useLanguages,
   useMe,
   useName,
+  useAvatar,
+  useFile,
   useApps,
   renderSlot,
   t,
@@ -170,6 +172,7 @@ function Nav({
 }): ReactNode {
   const did = useMe((m) => m.did) ?? "";
   const name = useName(did);
+  const avatar = useAvatar(did, (a) => a);
   const size = useHall((h) => h.data.records);
   const settled = useHall((h) => h.settled);
   const kept = useHall((h) => h.cities.length);
@@ -196,7 +199,7 @@ function Nav({
     <nav className="hl-nav">
       <a className={`hl-me${shown === "me" ? " on" : ""}`} href={`${HOME}/me`}>
         <span>
-          <Sigil value={did} size={48} />
+          <PersonAvatar did={did} avatar={did ? avatar : undefined} useFile={useFile} size={48} />
         </span>
         <span className="grow">
           <b>{did ? name : ""}</b>

@@ -1,13 +1,17 @@
+import { SITE_NAME } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import { Sigil } from "@pol/ui-kit/figures";
-import { type ReactNode, useState } from "react";
-import type { Person, RecoveryCheck, RecoveryState } from "../model.ts";
+import { PersonAvatar } from "@pol/ui-kit/figures";
+import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import type { NameCheck, Person, RecoveryCheck, RecoveryState } from "../model.ts";
 import { KeyText, Prove, SheetSave, type SheetTools, type Way } from "./keeping.tsx";
 import type { Net, NetHooks, Words } from "./page.tsx";
 import { username } from "./remember.tsx";
 import "./section.css";
 
+const HANDLE_CHECK_MS = 300;
+
+/** Props injected into `IdentitySection` inside Settings (`hall.section`). */
 export interface SectionFace extends Net {
   readonly hooks: { readonly person: Source<Person | undefined> } & NetHooks;
   readonly recoveryKey: () => string | undefined;
@@ -20,9 +24,14 @@ export interface SectionFace extends Net {
   readonly paste: () => Promise<string | undefined>;
   readonly sheet: SheetTools;
   readonly words: Words;
-  readonly garden: () => void;
+  readonly saveNickname?: (nickname: string) => Promise<void>;
+  readonly saveAvatar?: (bytes: Uint8Array, mime: string) => Promise<void>;
+  readonly clearAvatar?: () => Promise<void>;
+  readonly checkHandle?: (want: string) => Promise<NameCheck>;
+  readonly saveHandle?: (want: string) => Promise<void>;
 }
 
+/** Slot owner passed by `app-hall` when rendering `hall.section`. */
 export interface HallSectionOwner {
   readonly section: string;
   readonly place: string;
@@ -30,9 +39,11 @@ export interface HallSectionOwner {
   readonly home?: string;
 }
 
+/** Full component props for `IdentitySection`. */
 export type SectionProps = Omit<MainProps<SectionFace, "pol-identity">, "sub"> & HallSectionOwner;
 type T = SectionProps["t"];
 
+/** Renders the Identity (`身份`) section in Settings. */
 export function IdentitySection(props: SectionProps): ReactNode {
   const { usePerson, section, place, sub = "", home = "/settings/hall", t } = props;
   const person = usePerson((p) => p);
@@ -46,6 +57,15 @@ export function IdentitySection(props: SectionProps): ReactNode {
 }
 
 type Inner = SectionProps & { readonly person: Person; readonly base: string };
+
+type HandleStatus =
+  | { readonly kind: "idle" }
+  | { readonly kind: "checking" }
+  | { readonly kind: "bad" }
+  | { readonly kind: "taken" }
+  | { readonly kind: "offline" }
+  | { readonly kind: "free" }
+  | { readonly kind: "error"; readonly text: string };
 
 const stateOf = (s: RecoveryState, due: boolean, t: T): { readonly text: string; readonly warn: boolean } =>
   s === "unsaved"
@@ -64,8 +84,355 @@ const Go = (): ReactNode => (
   </i>
 );
 
-function Overview({ person, base, signOut, removeAccount, copy, garden, toast, useRegistration, need, t }: Inner): ReactNode {
+function handleHintOf(status: HandleStatus, t: T): { readonly text: string; readonly tone: "muted" | "ok" | "warn" } {
+  switch (status.kind) {
+    case "idle":
+      return { text: t("2 到 32 位：小写字母、数字、-"), tone: "muted" };
+    case "checking":
+      return { text: t("正在检查…"), tone: "muted" };
+    case "bad":
+      return { text: t("2 到 32 位：小写字母、数字、-"), tone: "warn" };
+    case "taken":
+      return { text: t("这个句柄已被使用，请换一个。"), tone: "warn" };
+    case "offline":
+      return { text: t("无法连接城邦，请联网后修改句柄。"), tone: "warn" };
+    case "free":
+      return { text: t("可以使用"), tone: "ok" };
+    case "error":
+      return { text: status.text, tone: "warn" };
+  }
+}
+
+function handleFailureText(err: unknown, t: T): string {
+  const word = err !== null && typeof err === "object" && "word" in err ? String((err as { word: unknown }).word) : "";
+  if (word === "deny") return t("这个句柄已被使用，请换一个。");
+  if (word === "bad") return t("这个句柄不能使用，请换一个。");
+  if (word === "offline" || word === "timeout") return t("无法连接城邦，请联网后修改句柄。");
+  return err instanceof Error ? err.message : String(err);
+}
+
+function ProfileCard({
+  person,
+  closed,
+  down,
+  useAvatar,
+  useFile,
+  saveNickname,
+  saveAvatar,
+  clearAvatar,
+  checkHandle,
+  saveHandle,
+  toast,
+  t,
+}: Pick<
+  Inner,
+  "person" | "useAvatar" | "useFile" | "saveNickname" | "saveAvatar" | "clearAvatar" | "checkHandle" | "saveHandle" | "toast" | "t"
+> & {
+  readonly closed: boolean;
+  readonly down: boolean;
+}): ReactNode {
+  const liveAvatar = useAvatar(person.did, (a) => a);
+  const shownAvatar = person.avatar !== undefined ? (person.avatar ?? undefined) : liveAvatar;
+  const nickname = person.nickname ?? null;
+  const currentHandle = person.name;
+
+  const [editing, setEditing] = useState<"nickname" | "handle" | null>(null);
+  const [draftNickname, setDraftNickname] = useState("");
+  const [savingNickname, setSavingNickname] = useState(false);
+  const [draftHandle, setDraftHandle] = useState("");
+  const [handleStatus, setHandleStatus] = useState<HandleStatus>({ kind: "idle" });
+  const [savingHandle, setSavingHandle] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const nicknameInputRef = useRef<HTMLInputElement>(null);
+  const handleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing === "nickname") nicknameInputRef.current?.focus();
+    if (editing === "handle") handleInputRef.current?.focus();
+  }, [editing]);
+
+  const wantedHandle = draftHandle.trim().toLowerCase();
+
+  useEffect(() => {
+    if (editing !== "handle") return undefined;
+    if (wantedHandle === "" || wantedHandle === (currentHandle ?? "")) {
+      setHandleStatus({ kind: "idle" });
+      return undefined;
+    }
+    if (!SITE_NAME.test(wantedHandle)) {
+      setHandleStatus({ kind: "bad" });
+      return undefined;
+    }
+    if (down) {
+      setHandleStatus({ kind: "offline" });
+      return undefined;
+    }
+    if (!checkHandle) {
+      setHandleStatus({ kind: "free" });
+      return undefined;
+    }
+    setHandleStatus({ kind: "checking" });
+    let alive = true;
+    const timer = setTimeout(() => {
+      void checkHandle(wantedHandle).then((answer) => {
+        if (!alive) return;
+        if (answer === "taken") setHandleStatus({ kind: "taken" });
+        else if (answer === "bad") setHandleStatus({ kind: "bad" });
+        else if (answer === "unknown") setHandleStatus({ kind: "offline" });
+        else setHandleStatus({ kind: "free" });
+      });
+    }, HANDLE_CHECK_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [editing, wantedHandle, currentHandle, down, checkHandle]);
+
+  const openNickname = (): void => {
+    if (closed || !saveNickname) return;
+    setDraftNickname(nickname ?? "");
+    setEditing("nickname");
+  };
+
+  const openHandle = (): void => {
+    if (closed || !saveHandle) return;
+    setDraftHandle(currentHandle ?? "");
+    setHandleStatus({ kind: "idle" });
+    setEditing("handle");
+  };
+
+  const submitNickname = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!saveNickname || savingNickname) return;
+    setSavingNickname(true);
+    try {
+      await saveNickname(draftNickname);
+      setEditing(null);
+      toast(t("已保存昵称"));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setSavingNickname(false);
+    }
+  };
+
+  const submitHandle = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!saveHandle || savingHandle) return;
+    if (wantedHandle === (currentHandle ?? "")) {
+      setEditing(null);
+      return;
+    }
+    if (handleStatus.kind !== "free") return;
+    setSavingHandle(true);
+    try {
+      await saveHandle(wantedHandle);
+      setEditing(null);
+      toast(t("已更新句柄"));
+    } catch (err) {
+      setHandleStatus({ kind: "error", text: handleFailureText(err, t) });
+    } finally {
+      setSavingHandle(false);
+    }
+  };
+
+  const onPickAvatar = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !saveAvatar) return;
+    setAvatarBusy(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const mime = file.type || "image/png";
+      await saveAvatar(bytes, mime);
+      toast(t("已更换头像"));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const onClearAvatar = async (): Promise<void> => {
+    if (!clearAvatar || avatarBusy) return;
+    setAvatarBusy(true);
+    try {
+      await clearAvatar();
+      toast(t("已恢复默认头像"));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const hint = handleHintOf(handleStatus, t);
+  const canSubmitHandle = wantedHandle !== "" && (wantedHandle === (currentHandle ?? "") || handleStatus.kind === "free") && !down;
+
+  return (
+    <div className="me-card">
+      <div className="me-avatar-col">
+        {!closed && saveAvatar ? (
+          <>
+            <button
+              type="button"
+              className="me-avatar-btn"
+              title={t("更换头像")}
+              aria-label={t("更换头像")}
+              disabled={avatarBusy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <PersonAvatar did={person.did} avatar={shownAvatar} useFile={useFile} size={64} />
+            </button>
+            <input
+              ref={fileInputRef}
+              className="me-hidden"
+              type="file"
+              accept="image/*"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(e) => void onPickAvatar(e)}
+            />
+            {shownAvatar !== undefined && clearAvatar ? (
+              <button type="button" className="link me-avatar-reset" disabled={avatarBusy} onClick={() => void onClearAvatar()}>
+                {t("恢复默认")}
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <span className="me-sigil">
+            <PersonAvatar did={person.did} avatar={shownAvatar} useFile={useFile} size={64} />
+          </span>
+        )}
+      </div>
+
+      <div className="me-card-fields">
+        {editing === "nickname" ? (
+          <form className="me-edit-row" onSubmit={(e) => void submitNickname(e)}>
+            <span className="me-field-label">{t("昵称")}</span>
+            <input
+              ref={nicknameInputRef}
+              className="field me-inline-in"
+              type="text"
+              maxLength={40}
+              value={draftNickname}
+              placeholder={t("输入昵称")}
+              aria-label={t("昵称")}
+              disabled={savingNickname}
+              onChange={(e) => setDraftNickname(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setEditing(null);
+              }}
+            />
+            <button type="submit" className="btn primary me-inline-btn" disabled={savingNickname}>
+              {t("保存")}
+            </button>
+            <button type="button" className="btn me-inline-btn" disabled={savingNickname} onClick={() => setEditing(null)}>
+              {t("取消")}
+            </button>
+          </form>
+        ) : (
+          <div className="me-profile-line">
+            <span className="me-field-label">{t("昵称")}</span>
+            {!closed && saveNickname ? (
+              <>
+                <button type="button" className="me-inline-val" onClick={openNickname}>
+                  <b className={nickname ? "me-nickname" : "me-nickname is-empty"}>{nickname ?? t("点击设置昵称")}</b>
+                </button>
+                <button type="button" className="link" onClick={openNickname}>
+                  {t("编辑")}
+                </button>
+              </>
+            ) : (
+              <b className="grow me-nickname">{nickname ?? t("未设置")}</b>
+            )}
+          </div>
+        )}
+
+        {editing === "handle" ? (
+          <form className="me-edit-handle" onSubmit={(e) => void submitHandle(e)}>
+            <div className="me-edit-row">
+              <span className="me-field-label">{t("句柄")}</span>
+              <span className="me-handle-box">
+                <span aria-hidden="true">@</span>
+                <input
+                  ref={handleInputRef}
+                  className="me-handle-in"
+                  type="text"
+                  maxLength={32}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  value={draftHandle}
+                  placeholder={t("例如 lin")}
+                  aria-label={t("句柄")}
+                  disabled={savingHandle}
+                  onChange={(e) => setDraftHandle(e.target.value.toLowerCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setEditing(null);
+                  }}
+                />
+              </span>
+              <button type="submit" className="btn primary me-inline-btn" disabled={!canSubmitHandle || savingHandle}>
+                {t("保存")}
+              </button>
+              <button type="button" className="btn me-inline-btn" disabled={savingHandle} onClick={() => setEditing(null)}>
+                {t("取消")}
+              </button>
+            </div>
+            <p className={`me-handle-hint ${hint.tone}`} aria-live="polite">
+              {hint.text}
+            </p>
+          </form>
+        ) : (
+          <div className="me-profile-line">
+            <span className="me-field-label">{t("句柄")}</span>
+            {!closed && saveHandle ? (
+              <>
+                <button type="button" className="me-inline-val" onClick={openHandle}>
+                  <span className={currentHandle ? "me-handle-text" : "me-handle-text is-empty"}>
+                    {currentHandle ? `@${currentHandle}` : t("点击设置句柄")}
+                  </span>
+                </button>
+                <button type="button" className="link" onClick={openHandle}>
+                  {currentHandle ? t("修改") : t("设置")}
+                </button>
+              </>
+            ) : (
+              <span className="grow me-handle-text">{currentHandle ? `@${currentHandle}` : t("未设置")}</span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Overview({
+  person,
+  base,
+  signOut,
+  removeAccount,
+  copy,
+  toast,
+  useRegistration,
+  useCity,
+  useLink,
+  useAvatar,
+  useFile,
+  saveNickname,
+  saveAvatar,
+  clearAvatar,
+  checkHandle,
+  saveHandle,
+  need,
+  t,
+}: Inner): ReactNode {
   const unregistered = useRegistration((r) => r.state === "unregistered");
+  const closed = useCity((c) => c.closed !== undefined);
+  const down = useLink((l) => l === "down");
   const [removing, setRemoving] = useState(false);
   const [said, setSaid] = useState("");
   const state = stateOf(person.recovery, person.due, t);
@@ -80,15 +447,20 @@ function Overview({ person, base, signOut, removeAccount, copy, garden, toast, u
   };
   return (
     <div className="me-sec">
-      <div className="me-card">
-        <span className="me-sigil">
-          <Sigil value={person.did} size={64} />
-        </span>
-        <b className="grow">{person.name ?? t("还没有名字")}</b>
-        <button type="button" className="link" onClick={garden}>
-          {t("编辑")}
-        </button>
-      </div>
+      <ProfileCard
+        person={person}
+        closed={closed}
+        down={down}
+        useAvatar={useAvatar}
+        useFile={useFile}
+        {...(saveNickname ? { saveNickname } : {})}
+        {...(saveAvatar ? { saveAvatar } : {})}
+        {...(clearAvatar ? { clearAvatar } : {})}
+        {...(checkHandle ? { checkHandle } : {})}
+        {...(saveHandle ? { saveHandle } : {})}
+        toast={toast}
+        t={t}
+      />
       {unregistered ? (
         <ul className="plain set hl-rows">
           <li>

@@ -22,6 +22,7 @@ const { GivePage } = await import("../src/client/give.tsx");
 const { LoginPage } = await import("../src/client/login.tsx");
 const { CityLoginPage } = await import("../src/client/city.tsx");
 const { MeSheet } = await import("../src/client/me.tsx");
+const { IdentitySection } = await import("../src/client/section.tsx");
 
 beforeAll(async () => {
   await bootL10n();
@@ -215,7 +216,51 @@ test("a person who reads English gets the identity pages in English", async () =
     />,
   );
 
-  for (const text of [card, recover, give, loginAsked, loginRefused, cityEnter, cityReady, me])
+  const section = await draw(
+    <IdentitySection
+      {...standardKit({
+        useFile: () => "blob:avatar",
+      })}
+      section="me"
+      place="pane"
+      sub=""
+      home="/settings/hall"
+      usePerson={hookOf({
+        ...person,
+        nickname: "Lin",
+        avatar: { file: { hash: "bafkreilin", mime: "image/png", size: 99 } },
+      })}
+      useRegistration={hookOf({ state: "registered" as const })}
+      need={() => {}}
+      recoveryKey={() => "p256:key"}
+      confirm={async () => "saved"}
+      copy={async () => true}
+      paste={async () => undefined}
+      sheet={{
+        site: "city.test",
+        make: async () => new Blob([]),
+        fileName: () => "x.png",
+        canShare: () => false,
+        share: async () => {},
+        read: async () => undefined,
+      }}
+      saveNickname={async () => {}}
+      saveAvatar={async () => {}}
+      clearAvatar={async () => {}}
+      checkHandle={async () => "free"}
+      saveHandle={async () => {}}
+      signOut={async () => undefined}
+      removeAccount={async () => undefined}
+      words={words}
+      t={t}
+    />,
+  );
+  expect(section).toContain("Display Name");
+  expect(section).toContain("Handle");
+  expect(section).toContain("Reset");
+  expect(section).toContain("Change");
+
+  for (const text of [card, recover, give, loginAsked, loginRefused, cityEnter, cityReady, me, section])
     expect(text.replace(/did:zu:\w+/g, "")).not.toMatch(/\p{Script=Han}/u);
   expect(document.documentElement.lang).toBe("en");
 });

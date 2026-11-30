@@ -1,4 +1,4 @@
-import { type Cell, cell, type Source } from "@pol/app-kit";
+import { type CardAvatar, type Cell, cell, type Source, sameData } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { appTitle } from "@pol/locale/words";
 import type { Context, Events } from "cordis";
@@ -22,6 +22,7 @@ interface LinkFace {
 }
 interface NameFace {
   of(did: string): string | undefined;
+  avatar?(did: string): CardAvatar | undefined;
 }
 interface FileFace {
   show(cid: string, type: string): Promise<{ readonly url: string; release(): void } | undefined>;
@@ -131,6 +132,74 @@ export function namesOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) =
           entry.listeners += 1;
           const off = value.subscribe(listener);
           value.set(display(did));
+          let done = false;
+          return () => {
+            if (done) return;
+            done = true;
+            off();
+            entry.listeners -= 1;
+            if (entry.listeners === 0 && live.get(did) === entry) {
+              live.delete(did);
+            }
+          };
+        },
+      },
+    };
+    live.set(did, entry);
+    idle += 1;
+    trimIdle();
+    return entry.source;
+  };
+}
+
+interface AvatarEntry {
+  readonly value: Cell<CardAvatar | undefined>;
+  readonly source: Source<CardAvatar | undefined>;
+  listeners: number;
+}
+
+/** `useAvatar(did)`: a person's card avatar (`ctx.names.avatar`), refreshed on `names/changed`. */
+export function avatarsOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) => Source<CardAvatar | undefined> {
+  const limit = Math.max(1, maxIdle);
+  const current = (did: string): CardAvatar | undefined => (ctx.get("names", false) as NameFace | undefined)?.avatar?.(did);
+  const live = new Map<string, AvatarEntry>();
+  let idle = 0;
+  const trimIdle = (): void => {
+    if (idle <= limit) return;
+    for (const [key, entry] of live) {
+      if (entry.listeners === 0) {
+        live.delete(key);
+        idle -= 1;
+        if (idle <= limit) break;
+      }
+    }
+  };
+  const setIfChanged = (entry: AvatarEntry, next: CardAvatar | undefined): void => {
+    if (!sameData(entry.value.getSnapshot(), next)) entry.value.set(next);
+  };
+  ctx.on("names/changed", (did) => {
+    const held = live.get(did);
+    if (held && held.listeners > 0) setIfChanged(held, current(did));
+  });
+  return (did) => {
+    const existing = live.get(did);
+    if (existing) return existing.source;
+    const value = cell(current(did));
+    const entry: AvatarEntry = {
+      value,
+      listeners: 0,
+      source: {
+        getSnapshot: () => (live.get(did) ?? entry).value.getSnapshot(),
+        subscribe(listener) {
+          const active = live.get(did);
+          if (active && active !== entry) return active.source.subscribe(listener);
+          if (entry.listeners === 0) {
+            if (active === entry) idle -= 1;
+            else live.set(did, entry);
+          }
+          entry.listeners += 1;
+          const off = value.subscribe(listener);
+          setIfChanged(entry, current(did));
           let done = false;
           return () => {
             if (done) return;

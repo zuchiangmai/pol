@@ -1,10 +1,40 @@
+import type { BlobRef } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
-import { type Infer, s } from "../schema.ts";
+import { type Infer, type Schema, s } from "../schema.ts";
+import { blobSchema } from "./archive.ts";
 import { isStandIn, readV02, standIn } from "./v02.ts";
 
+/** Avatar stored on a `site/card` record: a DiceBear preset or an uploaded image file. */
+export type CardAvatar =
+  | { readonly style: string; readonly seed: string }
+  | { readonly file: { readonly hash: string; readonly mime: string; readonly size: number; readonly blob?: BlobRef } };
+
+const isRecordMap = (x: unknown): x is Readonly<Record<string, unknown>> => x !== null && typeof x === "object" && !Array.isArray(x);
+
+/** Schema validating `CardAvatar` values in `site/card` bodies. */
+export const cardAvatarSchema: Schema<CardAvatar> = {
+  is: (x): x is CardAvatar => {
+    if (!isRecordMap(x)) return false;
+    if (typeof x.style === "string" && typeof x.seed === "string") return /^[A-Za-z0-9]{1,32}$/.test(x.seed);
+    const f = x.file;
+    return (
+      isRecordMap(f) &&
+      typeof f.hash === "string" &&
+      typeof f.mime === "string" &&
+      typeof f.size === "number" &&
+      (f.blob === undefined || blobSchema.is(f.blob))
+    );
+  },
+};
+
 const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
-const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array(LinkBody, 8) });
+const CardBody = s.object({
+  name: s.string(40),
+  bio: s.string(400),
+  links: s.array(LinkBody, 8),
+  avatar: s.optional(cardAvatarSchema),
+});
 const PageBody = s.object({ title: s.text(120), text: s.string(20_000), order: s.optional(s.int()) });
 export type Card = Infer<typeof CardBody>;
 export type SitePage = Infer<typeof PageBody>;

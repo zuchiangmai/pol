@@ -298,6 +298,39 @@ test("the row unloaded: its pages and their addresses are gone", async () => {
   expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "shell.receive")).toBe(false);
 }, 30_000);
 
+test("profile editing under page sandbox grants: nickname, uploaded avatar, and handle change propagate to names and release old handle", async () => {
+  const { ctx, identity } = await device();
+  const me = identity();
+  await me.create.make("ren");
+  const did = me.person.person.getSnapshot()?.did as string;
+
+  await me.profile.saveNickname("林夏");
+  expect(me.person.person.getSnapshot()).toMatchObject({ name: "ren", nickname: "林夏" });
+  await vi.waitFor(() => {
+    expect(ctx.names?.of(did)).toBe("林夏");
+    expect(ctx.names?.nickname(did)).toBe("林夏");
+  });
+
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  await me.profile.saveAvatar(pngBytes, "image/png");
+  expect(me.person.person.getSnapshot()?.avatar).toMatchObject({ file: { mime: "image/png", size: 8 } });
+  await vi.waitFor(() => expect(ctx.names?.avatar(did)).toMatchObject({ file: { mime: "image/png", size: 8 } }));
+
+  expect(await me.profile.checkHandle("renxia")).toBe("free");
+  await me.profile.saveHandle("renxia");
+  expect(me.person.person.getSnapshot()).toMatchObject({ name: "renxia", nickname: "林夏" });
+  expect(await ctx.get("garden")?.find("renxia")).toBe(did);
+  expect(await ctx.get("garden")?.find("ren")).toBeUndefined();
+
+  const other = await device();
+  expect(await other.identity().create.check("ren")).toBe("free");
+  expect(await other.identity().create.check("renxia")).toBe("taken");
+
+  await me.profile.clearAvatar();
+  expect(me.person.person.getSnapshot()?.avatar).toBeNull();
+  await vi.waitFor(() => expect(ctx.names?.avatar(did)).toBeUndefined());
+}, 30_000);
+
 test("end-to-end multi-device E2EE across real dev process: private tables, age encrypted blobs, vault rotation, recovery-append, QR handover, and host 401/403 isolation", async () => {
   const noteSpec = { type: "note/item", reach: "self" } as const;
   const mac = await device();

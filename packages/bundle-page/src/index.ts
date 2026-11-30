@@ -13,7 +13,14 @@ export const bundle = {
     { op: "insert", row: { id: "app-services-ui", name: "@pol/app-services/client" } },
     { op: "insert", row: { id: "app-push-ui", name: "@pol/app-push/client" } },
     { op: "insert", row: { id: "app-workshop-ui", name: "@pol/app-workshop/client" } },
-    { op: "insert", row: { id: "ui-identity", name: "@pol/ui-identity/client", intercept: { keys: { types: ["garden/name"] } } } },
+    {
+      op: "insert",
+      row: {
+        id: "ui-identity",
+        name: "@pol/ui-identity/client",
+        intercept: { keys: { types: ["garden/name", "site/card"] }, files: { write: ["image/*"] } },
+      },
+    },
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk/client" } },
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes", intercept: { keys: { types: ["pol/note"] } } } },
     { op: "insert", row: { id: "app-passport-ui", name: "@pol/app-passport/client" } },

@@ -1,7 +1,7 @@
 import "./ui.css";
 import { type Cell, cell, isModel, type Source, type Tile } from "@pol/app-kit";
 import { type Context, Service } from "cordis";
-import { filesOf, namesOf, standardSources } from "./standard.ts";
+import { avatarsOf, filesOf, namesOf, standardSources } from "./standard.ts";
 import { type AppSignal, tileSignalOf } from "./tile.ts";
 import { VERSION } from "./version.ts";
 
@@ -47,7 +47,7 @@ export class UiService extends Service {
 
     registry.provideRoot({
       hooks: standardSources(ctx),
-      keyedHooks: { name: namesOf(ctx), file: filesOf(ctx), tile: (name) => this.tile(name) },
+      keyedHooks: { name: namesOf(ctx), avatar: avatarsOf(ctx), file: filesOf(ctx), tile: (name) => this.tile(name) },
     });
 
     const pol = ctx.get("views") as ViewFace;

@@ -1,5 +1,7 @@
 import { type CheckedIcon, type CheckedQr, type CheckedSigil, iconHref, qrFigure, sigilFigure, sigilSize } from "@pol/contract/view";
-import { type ReactElement, useMemo } from "react";
+import { type ReactElement, useEffect, useMemo, useState } from "react";
+import "@pol/ui-theme/tokens.css";
+import "./avatar.css";
 
 export interface IconProps {
   /** One of the page's icons (a-…, i-…) or pictures (p-…), such as "i-left". */
@@ -72,4 +74,62 @@ export function drawSigil(sigil: CheckedSigil): ReactElement {
       </g>
     </svg>
   );
+}
+
+/** Props for rendering a person's card avatar with automatic fallback to their geometric `Sigil`. */
+export interface PersonAvatarProps {
+  readonly did: string;
+  readonly avatar:
+    | { readonly style: string; readonly seed: string }
+    | { readonly file: { readonly hash: string; readonly mime: string } }
+    | undefined;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly size?: number;
+  readonly className?: string;
+}
+
+function DrawnPersonAvatar({
+  did,
+  style,
+  seed,
+  size,
+  className,
+}: {
+  readonly did: string;
+  readonly style: string;
+  readonly seed: string;
+  readonly size: number;
+  readonly className?: string;
+}): ReactElement {
+  const [src, setSrc] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    void import("./avatar-art.ts").then(
+      (art) => {
+        if (alive) setSrc(art.avatarSrc({ style, seed }, did, () => ""));
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [did, style, seed]);
+  if (!src) return <Sigil value={did} size={size} {...(className ? { className } : {})} />;
+  return <img className={className ? `ui-avatar ${className}` : "ui-avatar"} src={src} alt="" width={size} height={size} />;
+}
+
+/** Renders a person's uploaded or drawn avatar when available, falling back to `Sigil` without eagerly bundling DiceBear. */
+export function PersonAvatar({ did, avatar, useFile, size = 64, className }: PersonAvatarProps): ReactElement {
+  const file = avatar && "file" in avatar ? avatar.file : undefined;
+  const src = useFile(file ? file.hash : "", file ? file.mime : "image/png");
+  if (file) {
+    if (src) {
+      return <img className={className ? `ui-avatar ${className}` : "ui-avatar"} src={src} alt="" width={size} height={size} />;
+    }
+    return <Sigil value={did} size={size} {...(className ? { className } : {})} />;
+  }
+  if (avatar && "style" in avatar) {
+    return <DrawnPersonAvatar did={did} style={avatar.style} seed={avatar.seed} size={size} {...(className ? { className } : {})} />;
+  }
+  return <Sigil value={did} size={size} {...(className ? { className } : {})} />;
 }
