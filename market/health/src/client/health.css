@@ -571,7 +571,7 @@
   .h-get-web { align-self: center; padding: 8px; font-size: 14px; color: #50575c; }
   .h-get-shot { position: relative; margin: 0; inline-size: min(76vw, 320px); aspect-ratio: 1206 / 2622; flex: none; border-radius: 40px; overflow: hidden; box-shadow: 0 0 0 8px rgb(253 252 250 / .55), 0 30px 60px rgb(40 35 20 / .22); -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 92%); mask-image: linear-gradient(180deg, #000 55%, transparent 92%); margin-block-end: -38%; }
   .h-get-shot img { display: block; inline-size: 100%; block-size: 100%; }
-  .h-get-ring { position: absolute; inset-inline-start: 74.5%; inset-block-start: 6.8%; inline-size: 22%; aspect-ratio: 2 / 1.1; border-radius: 999px; border: 3px solid #0b6b63; animation: h-get-pulse 2s ease-out infinite; }
+  .h-get-ring { position: absolute; inset-inline-start: 74.5%; inset-block-start: 6.85%; inline-size: 12%; aspect-ratio: 1; border-radius: 999px; border: 3px solid #0b6b63; animation: h-get-pulse 2s ease-out infinite; }
   @keyframes h-get-pulse { 0% { box-shadow: 0 0 0 0 rgb(11 107 99 / .45); } 70% { box-shadow: 0 0 0 14px rgb(11 107 99 / 0); } 100% { box-shadow: 0 0 0 0 rgb(11 107 99 / 0); } }
   @media (prefers-reduced-motion: reduce) { .h-get-ring { animation: none; } .h-get-btn { transition: none; } }
   @media (min-width: 760px) {

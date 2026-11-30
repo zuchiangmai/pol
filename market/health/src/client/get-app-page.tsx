@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { Download, ScanQrCode } from "lucide-react";
+import { Download, ScanLine } from "lucide-react";
 import { useState } from "react";
 import home from "./devices/app-home.webp";
 import type { Os } from "./env.ts";
@@ -66,7 +66,7 @@ export function GetApp({
             <h1>{t("用 App 扫码检测")}</h1>
             <p className="h-get-sub">
               {t("装好 App 后，点首页右上角的")}
-              <ScanQrCode aria-label={t("扫码")} className="h-get-inline" />
+              <ScanLine aria-label={t("扫码")} className="h-get-inline" />
               {t("，扫设备上的二维码。")}
             </p>
             <div className="h-get-btns">{os === "android" ? [droid, ios] : [ios, droid]}</div>
