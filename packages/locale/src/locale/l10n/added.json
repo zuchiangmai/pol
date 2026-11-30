@@ -247,6 +247,14 @@
   {
    "s": "无法预览此视频，可下载原文件查看",
    "en": "Can’t play this video. Download the file to watch it."
+  },
+  {
+   "s": "传资料",
+   "en": "Upload"
+  },
+  {
+   "s": "资料墙",
+   "en": "Materials wall"
   }
  ],
  "bulletin": [
@@ -5212,6 +5220,42 @@
   {
    "s": "尚未启用观点归纳",
    "en": "View summarization isn’t turned on."
+  },
+  {
+   "s": "预置话题",
+   "en": "Starter topics"
+  },
+  {
+   "s": "现场开场时先摆出的几个话题，参与者可以接着写。",
+   "en": "Topics laid out when the room opens; people can write under them."
+  },
+  {
+   "s": "添加话题",
+   "en": "Add a topic"
+  },
+  {
+   "s": "进入现场",
+   "en": "Enter the room"
+  },
+  {
+   "s": "现场讨论已封存：{title}",
+   "en": "Room discussion sealed: {title}"
+  },
+  {
+   "s": "现场 {n} 条想法尚未封存",
+   "en": "{n} thoughts from the room aren’t sealed yet"
+  },
+  {
+   "s": "查看报告",
+   "en": "View report"
+  },
+  {
+   "s": "一键封存进档案馆",
+   "en": "Seal into the archive"
+  },
+  {
+   "s": "现场共识",
+   "en": "Room consensus"
   }
  ],
  "sola": [
@@ -10160,6 +10204,22 @@
   {
    "s": "取消",
    "en": "Cancel"
+  },
+  {
+   "s": "约 {h} 小时额度",
+   "en": "About {h} hours of quota"
+  },
+  {
+   "s": "暂无字幕额度",
+   "en": "No caption quota yet"
+  },
+  {
+   "s": "需在 macOS 上使用",
+   "en": "Needs macOS"
+  },
+  {
+   "s": "实时字幕",
+   "en": "Live captions"
   }
  ],
  "pol-said": [

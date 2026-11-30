@@ -360,7 +360,9 @@
   "0x2it9r14kg": "{n, plural, one {# video} other {# videos}}",
   "0h9yfvpbecb": "Only images, videos, PDF and PPTX are supported.",
   "0exov4o9vu1": "This video hasn’t synced yet.",
-  "1jelr15vu5k": "Can’t play this video. Download the file to watch it."
+  "1jelr15vu5k": "Can’t play this video. Download the file to watch it.",
+  "2f5agd06kxo": "Upload",
+  "0c18noadi80": "Materials wall"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -5349,7 +5351,16 @@
   "2blbaf6jqpl": "Enter a title.",
   "1057kaxnhdk": "Saving…",
   "119zpfayrtb": "No public thoughts to save.",
-  "0oli48z65a8": "View summarization isn’t turned on."
+  "0oli48z65a8": "View summarization isn’t turned on.",
+  "0n3xq9xnjp2": "Starter topics",
+  "0vabw1y6uos": "Topics laid out when the room opens; people can write under them.",
+  "0bsvkqsh7s1": "Add a topic",
+  "0d7svbyjezx": "Enter the room",
+  "0b3ijf0dh8d": "Room discussion sealed: {title}",
+  "1cg2avvhthc": "{n} thoughts from the room aren’t sealed yet",
+  "29cyqqk24gq": "View report",
+  "1xi1il4qse3": "Seal into the archive",
+  "17ofi0fpxbe": "Room consensus"
  },
  "local": {
   "0ujj8k9wtve": "Via server",
@@ -8704,7 +8715,11 @@
   "13pb6lq1u7m": "Until {date}",
   "0f0v17ydvs8": "Withdraw",
   "2crxmqfuxuc": "Withdraw this allocation?",
-  "053cv2wa6a3": "Cancel"
+  "053cv2wa6a3": "Cancel",
+  "030gz2pdatk": "About {h} hours of quota",
+  "0k7dvav0iva": "No caption quota yet",
+  "0fubuelo4ic": "Needs macOS",
+  "23uwr9dkmlg": "Live captions"
  },
  "poap": {
   "1nl7s5dnhhx": "POAP",

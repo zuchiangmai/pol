@@ -333,7 +333,9 @@
   "0x2it9r14kg": "{n} 段視頻",
   "0h9yfvpbecb": "僅支持圖片、視頻、PDF 和 PPTX",
   "0exov4o9vu1": "視頻尚未同步",
-  "1jelr15vu5k": "無法預覽此視頻，可下載原文件查看"
+  "1jelr15vu5k": "無法預覽此視頻，可下載原文件查看",
+  "2f5agd06kxo": "傳資料",
+  "0c18noadi80": "資料牆"
  },
  "beam": {
   "22xr3gkaiqu": "兩臺設備當面直連，無法直連時改用中轉",
@@ -4883,7 +4885,16 @@
   "2blbaf6jqpl": "請填寫標題",
   "1057kaxnhdk": "正在保存…",
   "119zpfayrtb": "暫無可封存的想法",
-  "0oli48z65a8": "尚未啟用觀點歸納"
+  "0oli48z65a8": "尚未啟用觀點歸納",
+  "0n3xq9xnjp2": "預置話題",
+  "0vabw1y6uos": "現場開場時先擺出的幾個話題，參與者可以接著寫。",
+  "0bsvkqsh7s1": "添加話題",
+  "0d7svbyjezx": "進入現場",
+  "0b3ijf0dh8d": "現場討論已封存：{title}",
+  "1cg2avvhthc": "現場 {n} 條想法尚未封存",
+  "29cyqqk24gq": "查看報告",
+  "1xi1il4qse3": "一鍵封存進檔案館",
+  "17ofi0fpxbe": "現場共識"
  },
  "local": {
   "105y7gv0lqj": "「{name}」過大，單次最多 {n} MB",
@@ -7014,7 +7025,11 @@
   "13pb6lq1u7m": "有效至 {date}",
   "0f0v17ydvs8": "撤回",
   "2crxmqfuxuc": "撤回這筆額度？",
-  "053cv2wa6a3": "取消"
+  "053cv2wa6a3": "取消",
+  "030gz2pdatk": "約 {h} 小時額度",
+  "0k7dvav0iva": "暫無字幕額度",
+  "0fubuelo4ic": "需在 macOS 上使用",
+  "23uwr9dkmlg": "實時字幕"
  },
  "poap": {
   "1nl7s5dnhhx": "紀念章",
