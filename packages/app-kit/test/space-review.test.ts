@@ -45,7 +45,7 @@ const room = item<SpaceItemBody>(COORD, "room", 10, { name: "会议室", rule: "
 const hall = item<SpaceItemBody>(COORD, "hall", 10, { name: "大厅", rule: "direct" });
 const open = item<SpaceItemBody>(COORD, "lawn", 10, { name: "草坪", rule: "open" });
 
-const happening = (over: Partial<EventBody> = {}, standing: Happening["standing"] = "on", host = HOST): Happening => ({
+const happening = (over: Partial<EventBody> = {}, standing: Happening["standing"] = "pending", host = HOST): Happening => ({
   ref: `${host}~e1`,
   host,
   key: "e1",
@@ -67,8 +67,18 @@ const statusOf = (input: { events?: Happening[]; reviews?: Item<SpaceReviewBody>
   );
 
 describe("a space approval is the space's own word, apart from the event's review", () => {
-  test("an event on the calendar still waits for a space that needs review", () => {
-    expect(statusOf({ events: [happening({}, "on")] })).toMatchObject({ holdId: `ev:${EVENT}`, standing: "wait" });
+  test("an event still waiting for its review waits for a space that needs review", () => {
+    expect(statusOf({ events: [happening({}, "pending")] })).toMatchObject({ holdId: `ev:${EVENT}`, standing: "wait" });
+  });
+
+  test("an event approved before, with no space review, keeps its space as it always had", () => {
+    expect(statusOf({ events: [happening({}, "on")] })).toMatchObject({ holdId: `ev:${EVENT}`, spaceId: "room", standing: "ok" });
+    expect(statusOf({ events: [happening({ space: "lawn" }, "on")] })).toMatchObject({ spaceId: "lawn", standing: "ok" });
+  });
+
+  test("a space decline wins over the event's approval", () => {
+    const no = review(200, { ok: false, why: "维修中", space: "room", start: START, end: START + HOUR });
+    expect(statusOf({ events: [happening({}, "on")], reviews: [no] })).toMatchObject({ standing: "no", why: "维修中" });
   });
 
   test("an event still waiting for its review holds a space booked directly", () => {
@@ -76,7 +86,7 @@ describe("a space approval is the space's own word, apart from the event's revie
   });
 
   test("an open space is asked for, like a booking", () => {
-    expect(statusOf({ events: [happening({ space: "lawn" }, "on")] })).toMatchObject({ spaceId: "lawn", standing: "wait" });
+    expect(statusOf({ events: [happening({ space: "lawn" })] })).toMatchObject({ spaceId: "lawn", standing: "wait" });
   });
 
   test("a space officer's own event needs nobody's approval", () => {

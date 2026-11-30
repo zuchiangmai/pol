@@ -353,6 +353,9 @@ export function foldSpaces(
     if (rev) {
       baseStanding = rev.body.ok ? "ok" : "no";
       priority = 0;
+    } else if (ev.standing === "on") {
+      baseStanding = "ok";
+      priority = 1;
     } else if (officers.has(ev.host)) {
       baseStanding = "ok";
       priority = 1;

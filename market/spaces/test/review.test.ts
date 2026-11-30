@@ -11,10 +11,11 @@ const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
 const CUR = "did:zu:cur";
 const BOB = "did:zu:bob";
+const GUS = "did:zu:gus";
 const VIS = "did:zu:vis";
 const NOW = Date.UTC(2026, 11, 2, 6);
 const H = 3_600_000;
-const HOLD = `ev:${BOB}~e1`;
+const HOLD = `ev:${GUS}~e1`;
 
 type Device = ReturnType<typeof start>;
 
@@ -22,8 +23,9 @@ function device(me: string, roles: readonly Role[] = [], opts: { offline?: boole
   const d = start(spacesApp, { me, roles, residents: [ADA, CUR, BOB], now: NOW, ...(opts.offline ? { offline: true } : {}) });
   d.office("coordinator", [ADA]);
   d.office("curator", [CUR]);
+  d.seed(CUR, { type: "ev/places", key: "policy", to: CITY, at: NOW - 95_000, body: { allowVisitors: false } });
   d.seed(ADA, { type: "space/item", key: "room", to: CITY, at: NOW - 90_000, body: { name: "会议室", kind: "room", rule: "review" } });
-  d.seed(BOB, {
+  d.seed(GUS, {
     type: "ev/event",
     key: "e1",
     to: CITY,
@@ -45,7 +47,8 @@ describe("who may review a space hold", () => {
   test.each([
     ["a coordinator", ADA, ["coordinator"] as Role[], true],
     ["a curator", CUR, ["curator"] as Role[], true],
-    ["the event's host, a resident", BOB, [] as Role[], false],
+    ["a resident who holds no office", BOB, [] as Role[], false],
+    ["the event's host", GUS, [] as Role[], false],
     ["a visitor", VIS, [] as Role[], false],
     ["nobody signed in", "", [] as Role[], false],
   ])("%s", async (_who, me, roles, allowed) => {
@@ -145,9 +148,9 @@ describe("a review is of a slot", () => {
     expect(await modelOf(d).reviewHold(approve())).toMatchObject({ ok: true });
     expect(d.records("space/review").map((r) => r.body)).toEqual([{ ok: true, space: "room", start: NOW + 2 * H, end: NOW + 3 * H }]);
     expect(holdOf(d)?.standing).toBe("ok");
-    d.seed(BOB, {
+    d.seed(GUS, {
       type: "ev/edit",
-      key: `${BOB}~e1`,
+      key: `${GUS}~e1`,
       to: CITY,
       at: NOW - 1_000,
       body: { title: "读书会", start: NOW + 5 * H, end: NOW + 6 * H, place: "会议室", space: "room", about: "" },
@@ -193,6 +196,7 @@ describe("the space duty on the events home", () => {
 
     for (const [me, roles] of [
       [BOB, []],
+      [GUS, []],
       [VIS, []],
       ["", []],
     ] as const) {
