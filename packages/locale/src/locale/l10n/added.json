@@ -8237,6 +8237,54 @@
   {
    "s": "城已关闭，未举行",
    "en": "Not held: the city closed"
+  },
+  {
+   "s": "已确认",
+   "en": "Confirmed"
+  },
+  {
+   "s": "未通过",
+   "en": "Declined"
+  },
+  {
+   "s": "待审批",
+   "en": "Awaiting approval"
+  },
+  {
+   "s": "空间审批",
+   "en": "Space approval"
+  },
+  {
+   "s": "驳回空间预订",
+   "en": "Decline the space booking"
+  },
+  {
+   "s": "确认驳回",
+   "en": "Decline"
+  },
+  {
+   "s": "驳回理由",
+   "en": "Reason for declining"
+  },
+  {
+   "s": "{n} 条空间预订待审批",
+   "en": "{n, plural, one {# space booking awaits approval} other {# space bookings await approval}}"
+  },
+  {
+   "s": "请选择通过或驳回",
+   "en": "Choose approve or decline."
+  },
+  {
+   "s": "通过时不填写理由",
+   "en": "Approving takes no reason."
+  },
+  {
+   "s": "请填写驳回理由",
+   "en": "Give a reason for declining."
+  },
+  {
+   "s": "理由太长了",
+   "en": "The reason is too long."
   }
  ],
  "plaza": [

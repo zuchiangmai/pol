@@ -1,8 +1,8 @@
 import { start } from "@pol/app-kit/testing";
-import type { Role } from "@pol/contract/city";
 import { withFrom } from "@pol/contract/routes";
+import type { Role } from "@pol/zu";
+import type { ReviewHoldInput } from "@pol-market/events";
 import { describe, expect, expectTypeOf, test } from "vitest";
-import type { ReviewHoldInput } from "../../events/src/model.ts";
 import { spaceDutyOf } from "../src/duty.ts";
 import * as spacesApp from "../src/index.ts";
 import type { SpacesModel } from "../src/model.ts";

@@ -8468,7 +8468,19 @@
   "07gdw4y6620": "Equipment and how to use the space",
   "1n8gpvtn1qe": "Manage schedules, bookings and requests for public spaces and rooms",
   "0jbmwkfmtmq": "This city has closed. You can no longer change bookings.",
-  "0lwf9up1zyq": "Not held: the city closed"
+  "0lwf9up1zyq": "Not held: the city closed",
+  "29z5dgufuiu": "Confirmed",
+  "0hfnjmpnd4s": "Declined",
+  "29yi7w2p207": "Awaiting approval",
+  "1160b2724d4": "Space approval",
+  "28vjks3dl8b": "Decline the space booking",
+  "0coprsdm9sa": "Decline",
+  "0osbjev5tab": "Reason for declining",
+  "0r30hamlx6t": "{n, plural, one {# space booking awaits approval} other {# space bookings await approval}}",
+  "020b67wbao6": "Choose approve or decline.",
+  "0l5ra1wwkw9": "Approving takes no reason.",
+  "0ylb0ey4lat": "Give a reason for declining.",
+  "2aizcxjiaod": "The reason is too long."
  },
  "podcast-r2": {
   "0lnsj12lpqy": "Podcast Hosting",

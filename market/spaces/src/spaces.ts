@@ -47,7 +47,7 @@ const ERR_CITY_CLOSED = "这座城已关闭，不能再更改预订。";
 
 const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
 
-const refused = (code: ActionErrorCode, messageKey: string, field?: string): ActionOutcome => {
+const refused = (code: ActionErrorCode, messageKey: string, field?: string): Readonly<{ ok: false; error: ActionError }> => {
   const error: ActionError = { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }) };
   return { ok: false, error };
 };
