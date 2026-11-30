@@ -262,6 +262,13 @@ export class SyncService extends Service {
     await Promise.race([this.run(run), paged, sleep(limit)]);
   }
 
+  /** Kernel only: whether a set covering `q` has completed at least one full sync with this host. */
+  hasSynced(q: RecordQuery): boolean {
+    const set = setOf(q);
+    if (!set) return false;
+    return [...this.s.runs.values()].some((run) => run.syncedAt !== undefined && run.from === undefined && covers(run.set, set));
+  }
+
   /**
    * Gives a record written here to the host. Answers "ok" when the host kept
    * it, the host's word when it refused, and "pending" when the host has not

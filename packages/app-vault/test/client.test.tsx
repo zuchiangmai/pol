@@ -388,15 +388,13 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       b.textContent?.includes("驻地读书笔记草稿"),
     );
     await act(async () => entryRow?.click());
-    const sendToPublishBtn = await vi.waitFor(() => {
-      const btn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "送往发布台");
-      if (!btn) throw new Error("missing send to publish button");
-      return btn;
+    await vi.waitFor(() => {
+      const copyBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "复制");
+      if (!copyBtn) throw new Error("missing inspect copy button");
     });
-    await act(async () => sendToPublishBtn.click());
-    expect(root.layout.panelInfo.getSnapshot().path).toContain("/post/pod/");
-    root.layout.go(VAULT_HOME);
-    await vi.waitFor(() => expect(frame.box.textContent).toContain("本机磁盘"));
+    expect([...document.body.querySelectorAll<HTMLButtonElement>("button")].some((b) => b.textContent === "送往发布台")).toBe(false);
+    const closeBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "关闭");
+    await act(async () => closeBtn?.click());
 
     const diskBtn = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("本机磁盘"));
     expect(diskBtn).toBeDefined();

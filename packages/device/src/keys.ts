@@ -267,6 +267,11 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     this.ctx.emit("keys/vault", identity.did, encodeVaultKeyring(ring));
   }
 
+  /** Kernel only: whether transient recovery `age` key material is still held on this device. */
+  hasRecoveryAge(): boolean {
+    return Boolean(this.state().identity?.recoveryAgeIdentity);
+  }
+
   /** Kernel only: scrubs transient recovery `age` key material once this device's own `#zu-*` key is enrolled. */
   clearRecoveryAge(): void {
     const st = this.state();

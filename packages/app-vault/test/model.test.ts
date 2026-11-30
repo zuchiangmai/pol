@@ -1,7 +1,19 @@
 import { boot, type Profile } from "@pol/boot";
 import { type DataService, deviceModules, identityOf } from "@pol/device";
 import { didDirName, PodService } from "@pol/pod";
-import { blobRef, bodyCid, concatAll, fromHex, type RecordInput, recordCid, signRecord, utf8, type ValueMap } from "@pol/zu";
+import {
+  blobRef,
+  bodyCid,
+  concatAll,
+  decodeVaultKeyring,
+  deriveInitialVault,
+  fromHex,
+  type RecordInput,
+  recordCid,
+  signRecord,
+  utf8,
+  type ValueMap,
+} from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as vaultPlugin from "../src/index.ts";
@@ -325,6 +337,50 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     used = 4096;
     await dev.model.readHostSpace();
     expect(dev.model.sources.vault.getSnapshot()).toBe(afterSpace);
+    unsub();
+  });
+
+  it("hides tombstoned legacy me/box slots and decrypts un-migrated legacy me/box slots after VaultKeyring adoption", async () => {
+    const dev = await makeDevice(CITY_A, "A城");
+    const unsub = dev.model.sources.vault.subscribe(() => {});
+
+    await dev.personalCtx.store.sealed("apps").write({ v: 1, apps: { [CITY_A]: { "app-legacy": { at: T0, on: true } } } });
+    await dev.personalCtx.store.sealed("places").write({ v: 1, cities: { [CITY_A]: { at: T0, on: true, name: "A城" } } });
+    const legacyAppsKey = await dev.ctx.keys.slotOf("apps");
+    const legacyPlacesKey = await dev.ctx.keys.slotOf("places");
+
+    const vaultBytes = await deriveInitialVault(ALICE, BOB_SEED);
+    const ring = decodeVaultKeyring(vaultBytes);
+    if (!ring) throw new Error("expected vault keyring");
+    dev.ctx.keys.adoptKeyring(ring);
+
+    await dev.personalCtx.store.sealed("apps").write({ v: 1, apps: { [CITY_A]: { "app-migrated": { at: T0 + 10, on: true } } } });
+
+    await vi.waitFor(() => {
+      const snap = dev.model.sources.vault.getSnapshot();
+      expect(snap.rings.self.slots.map((s) => s.key)).not.toContain(legacyAppsKey);
+      expect(snap.entries.map((e) => e.id)).not.toContain(`box:${legacyAppsKey}`);
+      expect(snap.rings.self.slots).toContainEqual(
+        expect.objectContaining({
+          name: "places",
+          label: "漫游城邦",
+          key: legacyPlacesKey,
+          preview: "1 座已存城邦",
+        }),
+      );
+      expect(snap.rings.self.slots).toContainEqual(
+        expect.objectContaining({
+          name: "apps",
+          label: "已装应用",
+          preview: "1 座城 · 1 项应用选择（migrated）",
+        }),
+      );
+    });
+
+    const placesDetail = await dev.model.inspectEntry(`box:${legacyPlacesKey}`);
+    expect(placesDetail?.title).toBe("漫游城邦");
+    expect(placesDetail?.json).toContain("A城");
+    expect(await dev.model.inspectEntry(`box:${legacyAppsKey}`)).toBeUndefined();
     unsub();
   });
 });

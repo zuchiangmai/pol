@@ -375,6 +375,15 @@ describe("model-based offline/online sync & authority state-machine simulation (
 });
 
 describe("property-based UI fuzzing over mounted dsh/React workshop views", () => {
+  test("standalone-capable @pol-market/health mounts non-empty UI offline and disposes with zero leaked units or slots", async () => {
+    const repoRoot = new URL("..", import.meta.url).pathname;
+    const res = await inspectWorkshopApp({ rootDir: repoRoot, appId: "health", role: "coordinator", offline: true });
+    expect(res.snapshot.textPreview.length).toBeGreaterThan(4);
+    expect(res.snapshot.elements.length).toBeGreaterThan(0);
+    expect(res.leakedUnitsAfterDispose).toBe(0);
+    expect(res.leakedSlotsAfterDispose).toBe(0);
+  });
+
   test("random @eN clicks and text fills on offline mounted apps never crash, blank the view, or leak units/slots", async () => {
     const repoRoot = new URL("..", import.meta.url).pathname;
     const actionSeqArb = fc.array(

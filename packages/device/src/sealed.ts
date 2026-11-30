@@ -52,18 +52,18 @@ export function sealedSlot(ctx: Context, name: string): Slot {
 
       if (allHeld.length > 0) {
         const byCid = new Map<string, Header>();
-        const validHeld = [];
+        const pathHeld = [];
         const heldByCid = new Map<string, (typeof allHeld)[number]>();
         for (const held of allHeld) {
           const id = held.cid.toString();
           byCid.set(id, held.header);
-          if (held.header.to === undefined && held.body?.box instanceof Uint8Array) {
-            validHeld.push(held);
-            heldByCid.set(id, held);
+          if (held.header.to === undefined) {
+            pathHeld.push(held);
+            if (held.body?.box instanceof Uint8Array) heldByCid.set(id, held);
           }
         }
-        if (validHeld.length > 0) {
-          const frontier = [...resolvePath(validHeld, (id) => byCid.get(id)).current].sort(compareRecent);
+        if (pathHeld.length > 0) {
+          const frontier = [...resolvePath(pathHeld, (id) => byCid.get(id)).current].sort(compareRecent);
           for (const tip of frontier) {
             const held = heldByCid.get(tip.cid.toString());
             const box = held?.body?.box;
@@ -82,19 +82,19 @@ export function sealedSlot(ctx: Context, name: string): Slot {
         const legacyHeld = await store.query({ by: at.did, type: SEALED_TYPE, key: at.legacyKey, all: true });
         if (legacyHeld.length > 0) {
           const byCid = new Map<string, Header>();
-          const validLegacy = [];
+          const pathLegacy = [];
           const heldByCid = new Map<string, (typeof legacyHeld)[number]>();
           for (const held of legacyHeld) {
             const id = held.cid.toString();
             byCid.set(id, held.header);
-            if (held.header.to === undefined && held.body?.box instanceof Uint8Array) {
-              validLegacy.push(held);
-              heldByCid.set(id, held);
+            if (held.header.to === undefined) {
+              pathLegacy.push(held);
+              if (held.body?.box instanceof Uint8Array) heldByCid.set(id, held);
             }
           }
-          if (validLegacy.length > 0) {
+          if (pathLegacy.length > 0) {
             const legacyBound = utf8(`${at.did}\n${SEALED_TYPE}\n${at.legacyKey}`);
-            const frontier = [...resolvePath(validLegacy, (id) => byCid.get(id)).current].sort(compareRecent);
+            const frontier = [...resolvePath(pathLegacy, (id) => byCid.get(id)).current].sort(compareRecent);
             for (const tip of frontier) {
               const held = heldByCid.get(tip.cid.toString());
               const box = held?.body?.box;

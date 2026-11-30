@@ -524,18 +524,18 @@ export class PodTableEngine {
     const discovered = new Map<string, Record<string, CausalRow>>();
     for (const [slotKey, records] of bySlotKey) {
       const byCid = new Map<string, Header>();
-      const valid: HeldRecord[] = [];
+      const pathRecords: HeldRecord[] = [];
       const heldByCid = new Map<string, HeldRecord>();
       for (const r of records) {
         const id = r.cid.toString();
         byCid.set(id, r.header);
-        if (r.header.to === undefined && r.body?.box instanceof Uint8Array) {
-          valid.push(r);
-          heldByCid.set(id, r);
+        if (r.header.to === undefined) {
+          pathRecords.push(r);
+          if (r.body?.box instanceof Uint8Array) heldByCid.set(id, r);
         }
       }
-      if (valid.length === 0) continue;
-      const frontier = [...resolvePath(valid, (id) => byCid.get(id)).current].sort(compareRecent);
+      if (pathRecords.length === 0) continue;
+      const frontier = [...resolvePath(pathRecords, (id) => byCid.get(id)).current].sort(compareRecent);
       const bound = utf8(`${who}\n${SEALED_RECORD_TYPE}\n${slotKey}`);
       for (const tip of frontier) {
         const tipId = tip.cid.toString();

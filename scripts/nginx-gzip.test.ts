@@ -25,3 +25,15 @@ test("every machine sends a release's precompressed files as they are, and says 
     expect(text, path).toMatch(/^\s*gzip_vary on;/m);
   }
 });
+
+test("every machine sends anti-framing headers on the @page_as_built static fallback", () => {
+  for (const path of CONFIGS) {
+    const text = readFileSync(join(ROOT, path), "utf8");
+    const start = text.indexOf("location @page_as_built {");
+    expect(start, path).toBeGreaterThanOrEqual(0);
+    const block = text.slice(start, text.indexOf("}", start) + 1);
+    expect(block, path).toContain('add_header Cache-Control "no-cache";');
+    expect(block, path).toContain("add_header Content-Security-Policy \"frame-ancestors 'none'\";");
+    expect(block, path).toContain('add_header X-Frame-Options "DENY";');
+  }
+});

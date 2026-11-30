@@ -321,6 +321,44 @@ test("a follower page hears of late bodies, discards and purged city copies the 
   }
 });
 
+test("cross-tab OPFS reread clears settled pending entries from m.waiting instead of leaving stale Entry references", async () => {
+  const world = await opfsWorld();
+  try {
+    const tab1 = await storeOn((await choose(world, "auto", new Page())).db);
+    const tab2 = await storeOn((await choose(world, "auto", new Page())).db);
+
+    const h1 = await write(tab1, "p1", "first", T + 30);
+    const h2 = await write(tab1, "p2", "second", T + 31);
+    expect(tab1.store.pending()).toHaveLength(2);
+    await vi.waitFor(() => expect(tab2.store.pending()).toHaveLength(2));
+
+    const ids = tab1.store.pending().map((e) => e.id);
+    await tab1.store.settleAll(ids.map((id) => [id, "ok"] as const));
+    expect(tab1.store.pending()).toEqual([]);
+    await vi.waitFor(() => expect(tab2.store.pending()).toEqual([]));
+
+    const h3 = await write(tab1, "p3", "third", T + 32);
+    await vi.waitFor(() => expect(tab2.store.pending()).toHaveLength(1));
+    const [p3] = tab1.store.pending();
+    if (!p3) throw new Error("expected pending p3");
+    expect(p3.header).toEqual(h3);
+    await tab2.store.settleAll([[p3.id, "deny"]]);
+    expect(tab2.store.pending()).toEqual([]);
+    expect(tab2.store.refused().map((r) => r.word)).toEqual(["deny"]);
+    await vi.waitFor(() => {
+      expect(tab1.store.pending()).toEqual([]);
+      expect(tab1.store.refused().map((r) => r.word)).toEqual(["deny"]);
+    });
+    expect(h1.key).toBe("p1");
+    expect(h2.key).toBe("p2");
+
+    await tab1.fiber.dispose();
+    await tab2.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});
+
 test("an account removed from this device closes its database on every page, so that its files can go", async () => {
   const world = await opfsWorld();
   try {
