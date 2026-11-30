@@ -1,6 +1,6 @@
 import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript, refusal } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
-import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
+import { grantKey, SOCIAL_GRANT_ROLES, SOCIAL_PLATFORMS, type SocialGrantRole, type SocialPlatform } from "@pol/contract/svc/social";
 import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
@@ -38,7 +38,7 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
-import { Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit } from "./units.ts";
+import { Grants, Notes, noteKeyOf, postNoteKeysUnit, postNotesUnit, resolveSocialGrants, socialGrantsUnit } from "./units.ts";
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
@@ -87,9 +87,21 @@ function accountLabel(platform: SocialPlatform, account: SocialAccount | undefin
   return account?.handle ? `${PLATFORM_LABEL[platform]} @${account.handle}` : PLATFORM_LABEL[platform];
 }
 
-function accountArgs(target: DraftTarget, account: SocialAccount | undefined): { owner?: string; account?: string } {
+const DID_PATTERN = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
+
+function accountArgs(target: DraftTarget, account: SocialAccount | undefined): { owner?: string; holder?: string; account?: string } {
   const id = account?.id ?? target.account;
-  return { ...(target.owner === "city" ? { owner: "city" } : {}), ...(id ? { account: id } : {}) };
+  const holder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
+  return {
+    ...(target.owner !== "me" ? { owner: target.owner } : {}),
+    ...(holder ? { holder } : {}),
+    ...(id ? { account: id } : {}),
+  };
+}
+
+function ownerFrom(raw: string | undefined): AccountOwner {
+  if (raw === "city" || raw === "delegated") return raw;
+  return "me";
 }
 
 function messageOf(err: unknown): string {
@@ -109,6 +121,7 @@ interface ReadJob {
   readonly error?: string;
   readonly account?: string;
   readonly owner: AccountOwner;
+  readonly holder?: string;
   readonly handle?: string;
   readonly items: readonly { readonly id: string; readonly url: string }[];
   readonly posts?: readonly { readonly text: string; readonly media?: readonly { cid: string; mime: string; alt?: string }[] }[];
@@ -136,9 +149,14 @@ interface SocialPost {
 
 function pinDraft(draft: PostDraft, platforms: readonly PlatformStatus[]): PostDraft {
   const pin = <T extends DraftTarget>(t: T): T => {
-    if (t.account) return t;
+    if (t.account && (t.owner !== "delegated" || t.holder)) return t;
     const account = accountOf(platforms, t);
-    return account ? { ...t, account: account.id } : t;
+    if (!account) return t;
+    return {
+      ...t,
+      account: account.id,
+      ...(account.owner === "delegated" && account.holder ? { holder: account.holder } : {}),
+    };
   };
   return {
     ...draft,
@@ -204,6 +222,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const notesSlice = ctx.projections.register(postNotesUnit(initialCity));
   const noteKeysSlice = ctx.projections.register(postNoteKeysUnit(initialCity));
   const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity));
+  const grantsSlice = ctx.projections.register(socialGrantsUnit(initialCity));
   void ctx.city.refresh().catch(() => {});
 
   const authKindOf = (platform: SocialPlatform): string =>
@@ -337,15 +356,19 @@ export function postStudio(ctx: PostCtx): PostModel {
     try {
       const res = await svc.call("state", {});
       const accounts: SocialAccount[] = res.accounts
-        ? res.accounts.map((a) => ({
-            platform,
-            id: a.id,
-            handle: a.handle,
-            name: a.name,
-            ...(a.avatar ? { avatar: a.avatar } : {}),
-            owner: a.owner === "city" ? "city" : "me",
-            broken: a.broken,
-          }))
+        ? res.accounts.map((a) => {
+            const owner = ownerFrom(a.owner);
+            return {
+              platform,
+              id: a.id,
+              handle: a.handle,
+              name: a.name,
+              ...(a.avatar ? { avatar: a.avatar } : {}),
+              owner,
+              ...(owner === "delegated" && a.holder ? { holder: a.holder } : {}),
+              broken: a.broken,
+            };
+          })
         : res.on && res.account
           ? [
               {
@@ -395,25 +418,29 @@ export function postStudio(ctx: PostCtx): PostModel {
         const res = await svc.call("queue", {});
         out.set(
           platform,
-          res.jobs.map((j) => ({
-            platform,
-            id: j.id,
-            runAt: Number(j.runAt),
-            status: j.status,
-            ...(j.error ? { error: j.error } : {}),
-            ...(j.account ? { account: j.account } : {}),
-            owner: j.owner === "city" ? "city" : "me",
-            ...(j.handle ? { handle: j.handle } : {}),
-            items: j.items ? j.items.map((x) => ({ id: x.id, url: x.url })) : j.url ? [{ id: j.url, url: j.url }] : [],
-            ...(j.posts
-              ? {
-                  posts: j.posts.map((p) => ({
-                    text: p.text,
-                    ...(p.media ? { media: p.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
-                  })),
-                }
-              : {}),
-          })),
+          res.jobs.map((j) => {
+            const owner = ownerFrom(j.owner);
+            return {
+              platform,
+              id: j.id,
+              runAt: Number(j.runAt),
+              status: j.status,
+              ...(j.error ? { error: j.error } : {}),
+              ...(j.account ? { account: j.account } : {}),
+              owner,
+              ...(owner === "delegated" && j.holder ? { holder: j.holder } : {}),
+              ...(j.handle ? { handle: j.handle } : {}),
+              items: j.items ? j.items.map((x) => ({ id: x.id, url: x.url })) : j.url ? [{ id: j.url, url: j.url }] : [],
+              ...(j.posts
+                ? {
+                    posts: j.posts.map((p) => ({
+                      text: p.text,
+                      ...(p.media ? { media: p.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
+                    })),
+                  }
+                : {}),
+            };
+          }),
         );
       } catch {}
     }
@@ -421,7 +448,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const writeReceipts = async (city: string, me: string, jobsBy: ReadonlyMap<SocialPlatform, readonly ReadJob[]>): Promise<void> => {
-    const order = (j: ReadJob): string => `${SOCIAL_PLATFORMS.indexOf(j.platform)}|${j.owner}|${j.account ?? ""}`;
+    const order = (j: ReadJob): string => `${SOCIAL_PLATFORMS.indexOf(j.platform)}|${j.owner}|${j.holder ?? ""}|${j.account ?? ""}`;
     const byId = new Map<string, ReadJob[]>();
     for (const jobs of jobsBy.values()) {
       for (const j of jobs) {
@@ -437,6 +464,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         url: j.items[0]?.url ?? "",
         ...(j.handle ? { handle: j.handle } : {}),
         owner: j.owner,
+        ...(j.owner === "delegated" && j.holder ? { holder: j.holder } : {}),
       }));
       const key = receiptKey(id);
       if (noteKeysSlice.getSnapshot()[noteKeyOf(me, key)] === "removed") continue;
@@ -511,7 +539,9 @@ export function postStudio(ctx: PostCtx): PostModel {
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
       const remaining: DraftTarget[] = [];
       const outcomes: TargetOutcome[] = [];
-      let changed = draft.targets.some((t, i) => t.account !== held.targets[i]?.account);
+      let changed = draft.targets.some(
+        (t, i) => t.account !== held.targets[i]?.account || (t.holder ?? "") !== (held.targets[i]?.holder ?? ""),
+      );
       for (const target of draft.targets) {
         const jobs = jobsBy.get(target.platform);
         const prev = before.get(targetKey(target));
@@ -521,13 +551,25 @@ export function postStudio(ctx: PostCtx): PostModel {
           continue;
         }
         const account = accountOf(platforms, target);
-        const job = jobs.find((j) => j.id === draft.id && (j.account ? j.account === target.account : j.owner === target.owner));
+        const holder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
+        const job = jobs.find(
+          (j) =>
+            j.id === draft.id &&
+            j.owner === target.owner &&
+            (target.owner !== "delegated" || !holder || !j.holder || j.holder === holder) &&
+            (j.account ? j.account === target.account : true),
+        );
         let next: TargetOutcome | undefined;
         if (job?.status === "sent" && job.items.length > 0) {
           changed = true;
           continue;
         }
-        const base = { platform: target.platform, owner: target.owner, account: target.account };
+        const base = {
+          platform: target.platform,
+          owner: target.owner,
+          ...(holder ? { holder } : {}),
+          account: target.account,
+        };
         if (job?.status === "partial") {
           const lastSentId = job.items.at(-1)?.id ?? prev?.lastId;
           next = {
@@ -627,22 +669,36 @@ export function postStudio(ctx: PostCtx): PostModel {
   if (stopHearing) ctx.effect(() => stopHearing, "post.services");
 
   const studio = derive(
-    [notesSlice, materialsSlice, ctx.city.source, localCell, accountRows],
-    (allNotes, matFold, cityView, loc, rows): PostSnapshot => {
+    [notesSlice, materialsSlice, grantsSlice, ctx.city.source, localCell, accountRows],
+    (allNotes, matFold, rawGrants, cityView, loc, rows): PostSnapshot => {
       const me = cityView.me;
+      const city = cityView.did ?? "";
       const posted = me ? allNotes.filter((n) => n.by === me) : allNotes;
       const now = ctx.clock.now();
       const resolved = matFold.resolve(cityView);
+      const grants = resolveSocialGrants(rawGrants, cityView);
+      const sharedKeys = new Set(grants.map((g) => `${g.platform}\u0000${g.holder}\u0000${g.account}`));
+      const withShared = (list: readonly PlatformStatus[]): PlatformStatus[] =>
+        list.map((p) => ({
+          ...p,
+          accounts: p.accounts.map((a) => {
+            const holder = a.owner === "me" ? me : a.owner === "city" ? city : undefined;
+            const shared = holder ? sharedKeys.has(`${p.platform}\u0000${holder}\u0000${a.id}`) : false;
+            return shared ? { ...a, shared: true } : a;
+          }),
+        }));
 
       return {
         now,
         zoneMinutes: ctx.clock.zone(now),
         me: me ?? null,
         aiAvailable: loc.aiAvailable,
-        platforms: withRecordedAccounts(
-          loc.platforms,
-          rows.map((r) => r.body),
-          cityView.did ?? "",
+        platforms: withShared(
+          withRecordedAccounts(
+            loc.platforms,
+            rows.map((r) => r.body),
+            city,
+          ),
         ),
         slotTimes: loc.slotTimes,
         drafts: loc.drafts,
@@ -656,6 +712,12 @@ export function postStudio(ctx: PostCtx): PostModel {
         privateMaterials: resolved.ownPrivateMaterials,
         materialPrefs: loc.materialPrefs,
         tapeQuotes: loc.tapeQuotes,
+        residents: cityView.residents,
+        holders: {
+          coordinator: cityView.holders.coordinator,
+          curator: cityView.holders.curator,
+        },
+        grants,
       };
     },
   );
@@ -789,7 +851,13 @@ export function postStudio(ctx: PostCtx): PostModel {
     insSlides: readonly MediaAttachment[] | undefined,
     staged?: Map<SocialPlatform, Set<string>>,
   ): Promise<TargetOutcome | undefined> => {
-    const base = { platform: target.platform, owner: target.owner, account: account?.id ?? target.account };
+    const holder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
+    const base = {
+      platform: target.platform,
+      owner: target.owner,
+      ...(holder ? { holder } : {}),
+      account: account?.id ?? target.account,
+    };
     const svc = socialBridge(ctx, target.platform);
     if (!svc || !account || account.broken) return { ...base, state: "undelivered" };
     try {
@@ -966,6 +1034,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             ...accountArgs(target, account),
           });
           const first = res.items[0];
+          const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           if (first) {
             receipts.push({
               platform: target.platform,
@@ -973,6 +1042,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               url: first.url,
               ...(account?.handle ? { handle: account.handle } : {}),
               owner: target.owner,
+              ...(targetHolder ? { holder: targetHolder } : {}),
             });
             sentCount += 1;
           }
@@ -982,6 +1052,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             outcomes.set(key, {
               platform: target.platform,
               owner: target.owner,
+              ...(targetHolder ? { holder: targetHolder } : {}),
               account: target.account,
               state: "partial",
               sent: skip + res.items.length,
@@ -995,12 +1066,14 @@ export function postStudio(ctx: PostCtx): PostModel {
           }
         } catch (err) {
           const msg = messageOf(err);
+          const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           errors.push(`${label}: ${msg}`);
           if (prev) outcomes.set(key, { ...prev, error: msg.slice(0, 500) });
           else if (scheduled)
             outcomes.set(key, {
               platform: target.platform,
               owner: target.owner,
+              ...(targetHolder ? { holder: targetHolder } : {}),
               account: target.account,
               state: "failed",
               error: msg.slice(0, 500),
@@ -1081,7 +1154,11 @@ export function postStudio(ctx: PostCtx): PostModel {
           continue;
         }
         if (!account) continue;
-        const pinned: DraftTarget = { ...target, account: account.id };
+        const pinned: DraftTarget = {
+          ...target,
+          ...(target.owner === "delegated" && account.holder ? { holder: account.holder } : {}),
+          account: account.id,
+        };
         targets.push(pinned);
         const outcome = await submitOne(draft, pinned, account, runAt, insSlides, staged);
         if (outcome) {
@@ -1130,6 +1207,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     refreshConnections,
 
     async startPlatformAuth(platform, owner, returnTo) {
+      if (owner === "delegated") throw refusal("仅账号持有人可绑定或解绑该账号");
       const svc = socialBridge(ctx, platform);
       if (!svc) throw new Error("此平台服务尚未连接");
       const res = await svc.call("auth", { returnTo: returnTo || "/post", ...(owner === "city" ? { owner: "city" } : {}) });
@@ -1137,6 +1215,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async connectPlatform(platform, input) {
+      if (input.owner === "delegated") throw refusal("仅账号持有人可绑定或解绑该账号");
       const svc = socialBridge(ctx, platform);
       if (!svc) throw new Error("此平台服务尚未连接");
       const res = await svc.call("login", {
@@ -1173,6 +1252,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async disconnectPlatform(platform, account) {
+      if (account?.owner === "delegated") throw refusal("仅账号持有人可绑定或解绑该账号");
       const svc = socialBridge(ctx, platform);
       const dropFromDrafts = async (owner: AccountOwner, id: string | undefined): Promise<void> => {
         for (const d of localCell.getSnapshot().drafts) {
@@ -1183,9 +1263,30 @@ export function postStudio(ctx: PostCtx): PostModel {
           if (kept.length !== d.targets.length) await putDraft({ ...d, targets: kept });
         }
       };
+      const revokeGrantFor = async (owner: "me" | "city", id: string): Promise<void> => {
+        const cityView = ctx.city.now();
+        const city = cityView.did;
+        const holder = owner === "city" ? city : cityView.me;
+        if (!city || !holder) return;
+        const key = grantKey(platform, holder, id);
+        const existing = grantsSlice.getSnapshot().find((g) => g.key === key && g.holder === holder);
+        if (!existing) return;
+        if (owner === "city") {
+          if (!cityView.roles.includes("coordinator")) return;
+          await Grants.put(ctx.store, {
+            to: city,
+            key,
+            at: ctx.clock.now(),
+            body: { platform, holder: city, account: id, shared: false, members: [], roles: [] },
+          }).catch(() => {});
+          return;
+        }
+        await Grants.remove(ctx.store, { key, to: city }).catch(() => {});
+      };
       if (account?.owner === "city") {
         if (!svc) throw new Error("此平台服务尚未连接");
         await svc.call("logout", { owner: "city", account: account.id });
+        await revokeGrantFor("city", account.id);
         await dropFromDrafts("city", account.id);
         await refreshConnections();
         return;
@@ -1195,6 +1296,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         (r) => r.city === city && r.platform === platform && !r.leaving && (account === undefined || r.id === account.id),
       );
       for (const r of leaving) await AccountTable.put(ctx.pod, { key: accountKey(city, platform, r.id), body: { ...r, leaving: true } });
+      for (const r of leaving) await revokeGrantFor("me", r.id);
+      if (leaving.length === 0 && account?.id) await revokeGrantFor("me", account.id);
       await dropFromDrafts("me", account?.id);
       if (!svc) return;
       const told = await svc.call("logout", account ? { account: account.id } : {}).then(
@@ -1203,6 +1306,95 @@ export function postStudio(ctx: PostCtx): PostModel {
       );
       if (told) for (const r of leaving) await AccountTable.remove(ctx.pod, { key: accountKey(city, platform, r.id) });
       void refreshConnections().catch(() => {});
+    },
+
+    async setAccountGrant(input) {
+      if (input.owner === "delegated") throw refusal("仅账号持有人可修改共享授权");
+      const cityView = ctx.city.now();
+      const city = cityView.did;
+      const me = cityView.me;
+      if (!city) throw refusal("尚未加入城邦");
+      if (!me) throw refusal("请先登录城邦身份");
+      if (input.owner === "city" && !cityView.roles.includes("coordinator")) {
+        throw refusal("仅城邦协调者可修改城邦账号授权");
+      }
+      const holder = input.owner === "city" ? city : me;
+      const account = input.account.trim();
+      if (!account) throw refusal("未指定要授权的账号");
+
+      const members: string[] = [];
+      const seenMembers = new Set<string>();
+      for (const raw of input.members) {
+        const did = raw.trim();
+        if (!did) continue;
+        if (!DID_PATTERN.test(did) || did.length > 256) {
+          throw refusal("请输入有效的 DID，例如 did:zu:...");
+        }
+        if (did === holder || seenMembers.has(did)) continue;
+        seenMembers.add(did);
+        members.push(did);
+        if (members.length >= 100) break;
+      }
+      const roles: SocialGrantRole[] = [];
+      for (const r of input.roles) {
+        if ((SOCIAL_GRANT_ROLES as readonly string[]).includes(r) && !roles.includes(r)) roles.push(r);
+      }
+      if (input.shared && members.length === 0 && roles.length === 0) {
+        throw refusal("请至少选择一位授权成员或团队角色");
+      }
+      const handle = input.handle?.trim().slice(0, 200);
+      const accountName = input.name?.trim().slice(0, 500);
+      await Grants.put(ctx.store, {
+        to: city,
+        key: grantKey(input.platform, holder, account),
+        at: ctx.clock.now(),
+        body: {
+          platform: input.platform,
+          holder,
+          account,
+          ...(handle ? { handle } : {}),
+          ...(accountName ? { name: accountName } : {}),
+          shared: input.shared,
+          members: input.shared ? members : [],
+          roles: input.shared ? roles : [],
+        },
+      });
+    },
+
+    async revokeAccountGrant(account) {
+      if (account.owner === "delegated") throw refusal("仅账号持有人可修改共享授权");
+      const cityView = ctx.city.now();
+      const city = cityView.did;
+      const me = cityView.me;
+      if (!city) throw refusal("尚未加入城邦");
+      if (!me) throw refusal("请先登录城邦身份");
+      if (account.owner === "city" && !cityView.roles.includes("coordinator")) {
+        throw refusal("仅城邦协调者可修改城邦账号授权");
+      }
+      const holder = account.owner === "city" ? city : me;
+      const key = grantKey(account.platform, holder, account.id);
+      if (account.owner === "city") {
+        await Grants.put(ctx.store, {
+          to: city,
+          key,
+          at: ctx.clock.now(),
+          body: {
+            platform: account.platform,
+            holder: city,
+            account: account.id,
+            ...(account.handle ? { handle: account.handle.slice(0, 200) } : {}),
+            ...(account.name ? { name: account.name.slice(0, 500) } : {}),
+            shared: false,
+            members: [],
+            roles: [],
+          },
+        });
+        return;
+      }
+      const ownRecord = grantsSlice.getSnapshot().find((g) => g.key === key && g.by === me);
+      if (ownRecord) {
+        await Grants.remove(ctx.store, { key, to: city });
+      }
     },
 
     async refreshReplies(opts) {
@@ -1214,8 +1406,9 @@ export function postStudio(ctx: PostCtx): PostModel {
           const prevReplies = localCell.getSnapshot().replies;
           const prevByUid = new Map(prevReplies.map((r) => [r.uid, r]));
           const scopeKeyOf = (platform: SocialPlatform, account: SocialAccount | undefined): string =>
-            account ? `${platform}:${account.owner}:${account.id}` : platform;
-          const replyScopeOf = (r: ReplyEntry): string => (r.owner && r.account ? `${r.platform}:${r.owner}:${r.account}` : r.platform);
+            account ? `${platform}:${account.owner}:${account.holder ?? ""}:${account.id}` : platform;
+          const replyScopeOf = (r: ReplyEntry): string =>
+            r.owner && r.account ? `${r.platform}:${r.owner}:${r.holder ?? ""}:${r.account}` : r.platform;
 
           interface FetchTarget {
             readonly platform: SocialPlatform;
@@ -1269,7 +1462,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               const items = Array.isArray(res.items) ? res.items : [];
               for (const item of items) {
                 const uid = target.account
-                  ? `${target.platform}:${target.account.owner}:${target.account.id}:${item.id}`
+                  ? `${target.platform}:${target.account.owner}:${target.account.holder ? `${target.account.holder}:` : ""}${target.account.id}:${item.id}`
                   : `${target.platform}:${item.id}`;
                 const prev = prevByUid.get(uid);
                 const repliedText = item.repliedText ?? prev?.repliedText;
@@ -1277,7 +1470,13 @@ export function postStudio(ctx: PostCtx): PostModel {
                 merged.push({
                   uid,
                   platform: target.platform,
-                  ...(target.account ? { owner: target.account.owner, account: target.account.id } : {}),
+                  ...(target.account
+                    ? {
+                        owner: target.account.owner,
+                        ...(target.account.owner === "delegated" && target.account.holder ? { holder: target.account.holder } : {}),
+                        account: target.account.id,
+                      }
+                    : {}),
                   id: item.id,
                   postId: item.postId,
                   authorName: item.authorName,
@@ -1334,8 +1533,15 @@ export function postStudio(ctx: PostCtx): PostModel {
         replyToId: entry.id,
         ...(entry.postId ? { postId: entry.postId } : {}),
         text: trimmed,
-        ...(entry.owner === "city" ? { owner: "city" } : {}),
-        ...(entry.account ? { account: entry.account } : {}),
+        ...accountArgs(
+          {
+            platform: entry.platform,
+            owner: entry.owner ?? "me",
+            ...(entry.holder ? { holder: entry.holder } : {}),
+            account: entry.account ?? "",
+          },
+          undefined,
+        ),
       });
       const at = ctx.clock.now();
       const updated = localCell.getSnapshot().replies.map((r) => (r.uid === entry.uid ? { ...r, repliedText: trimmed, repliedAt: at } : r));

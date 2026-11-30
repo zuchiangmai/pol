@@ -419,6 +419,8 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
           startPlatformAuth={async () => ({ kind: "oauth" })}
           connectPlatform={async () => {}}
           disconnectPlatform={async () => {}}
+          setAccountGrant={async () => {}}
+          revokeAccountGrant={async () => {}}
           openExternal={() => {}}
           tSocial={(s, v) => tSocial(s, v)}
           refreshReplies={async () => {}}

@@ -90,3 +90,22 @@ test("Post image cropping sheet strings resolve English translations", () => {
     "Output 1080 × 1350",
   ]);
 });
+
+test("Delegated social account sharing and X account-switch hint resolve English translations", () => {
+  const tp = domain("post");
+  expect([
+    tp("授权代管账号"),
+    tp("代管"),
+    tp("共享授权"),
+    tp("标记为城邦 / 团队共享账号"),
+    tp("如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。"),
+    tp("仅账号持有人可绑定或解绑该账号"),
+  ]).toEqual([
+    "Delegated Accounts",
+    "Delegated",
+    "Sharing",
+    "Share with city team",
+    "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing.",
+    "Only the account holder can connect or disconnect this account.",
+  ]);
+});

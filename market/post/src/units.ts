@@ -13,8 +13,9 @@ import {
   s,
   type Unit,
 } from "@pol/app-kit";
-import type { SocialPlatform } from "@pol/contract/svc/social";
-import type { ExternalReceipt, MediaAttachment, MediaOrigin, PublishedNote } from "./model.ts";
+import type { CityView } from "@pol/contract/city";
+import { grantKey, parseSocialGrant, SOCIAL_GRANT_TYPE, type SocialPlatform } from "@pol/contract/svc/social";
+import type { ExternalReceipt, MediaAttachment, MediaOrigin, PublishedNote, SocialGrantEntry } from "./model.ts";
 
 const MediaItemBody = s.object({
   cid: s.string(200),
@@ -30,8 +31,22 @@ const ReceiptBody = s.object({
   id: s.string(300),
   url: s.string(2000),
   handle: s.optional(s.string(200)),
-  owner: s.optional(s.oneOf("me", "city")),
+  owner: s.optional(s.oneOf("me", "city", "delegated")),
+  holder: s.optional(s.string(256)),
 });
+
+const GrantBody = s.object({
+  platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb"),
+  holder: s.string(256),
+  account: s.string(256),
+  handle: s.optional(s.string(200)),
+  name: s.optional(s.string(500)),
+  shared: s.boolean(),
+  members: s.optional(s.array(s.string(256), 100)),
+  roles: s.optional(s.array(s.oneOf("coordinator", "curator"), 4)),
+});
+
+export const Grants = record(SOCIAL_GRANT_TYPE, GrantBody);
 
 const NoteBody = s.object({
   text: s.optional(s.string(20_000)),
@@ -58,7 +73,8 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     id: r.id,
     url: r.url,
     ...(r.handle !== undefined ? { handle: r.handle } : {}),
-    ...(r.owner === "me" || r.owner === "city" ? { owner: r.owner } : {}),
+    ...(r.owner === "me" || r.owner === "city" || r.owner === "delegated" ? { owner: r.owner } : {}),
+    ...(r.owner === "delegated" && r.holder !== undefined ? { holder: r.holder } : {}),
   }));
   return {
     key: item.key,
@@ -128,4 +144,65 @@ export function postNoteKeysUnit(city: string): Unit<Paths<true>, Readonly<Recor
 /** The name `postNoteKeysUnit` gives an author's key. */
 export function noteKeyOf(by: string, key: string): string {
   return `${by}\u0000${key}`;
+}
+
+/** Pure order-invariant fold over active `social/grant` records in `city`. */
+export function socialGrantsUnit(city: string): Unit<Paths<HeldRecord>, readonly SocialGrantEntry[]> {
+  return {
+    key: "post.social-grants",
+    reads: [{ to: city, type: SOCIAL_GRANT_TYPE }],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, rec, draft) {
+      if (rec.header.to !== city || rec.header.type !== SOCIAL_GRANT_TYPE) return state;
+      return latest(state, rec, (r) => r, draft);
+    },
+    retract: retractPath,
+    view(state) {
+      const grants: SocialGrantEntry[] = [];
+      for (const entry of entriesOf(state)) {
+        const parsedRecord = Grants.parse(entry.value);
+        if (!parsedRecord) continue;
+        const parsed = parseSocialGrant(parsedRecord.body as Readonly<Record<string, unknown>>);
+        if (!parsed || parsedRecord.key !== grantKey(parsed.platform, parsed.holder, parsed.account)) continue;
+        grants.push({
+          key: parsedRecord.key,
+          cid: parsedRecord.cid,
+          by: parsedRecord.by,
+          at: parsedRecord.at,
+          pending: parsedRecord.pending,
+          platform: parsed.platform,
+          holder: parsed.holder,
+          account: parsed.account,
+          ...(parsed.handle !== undefined ? { handle: parsed.handle } : {}),
+          ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+          shared: parsed.shared,
+          members: parsed.members,
+          roles: parsed.roles,
+        });
+      }
+      return grants.sort(
+        (a, b) => b.at - a.at || (a.cid < b.cid ? 1 : a.cid > b.cid ? -1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+      );
+    },
+  };
+}
+
+/** Validates raw `social/grant` records against current city membership and resolves newest grant per account. */
+export function resolveSocialGrants(entries: readonly SocialGrantEntry[], city: CityView): readonly SocialGrantEntry[] {
+  if (!city.did) return [];
+  const winners = new Map<string, SocialGrantEntry>();
+  for (const entry of entries) {
+    const signerValid =
+      entry.holder === city.did
+        ? city.holders.coordinator.includes(entry.by)
+        : entry.by === entry.holder && city.residents.includes(entry.by);
+    if (!signerValid) continue;
+    const id = `${entry.platform}\u0000${entry.holder}\u0000${entry.account}`;
+    const prev = winners.get(id);
+    if (!prev || entry.at > prev.at || (entry.at === prev.at && entry.cid > prev.cid)) {
+      winners.set(id, entry);
+    }
+  }
+  return [...winners.values()].filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0));
 }

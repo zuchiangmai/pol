@@ -857,11 +857,17 @@ a.ps-plat-dot:hover {
 /* Destination selector bar */
 .ps-dest-bar {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
   padding: 0 0 14px;
   margin-bottom: 14px;
   border-bottom: 1px solid var(--ps-line);
+}
+
+.ps-dest-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -879,6 +885,7 @@ a.ps-plat-dot:hover {
   gap: 6px;
   flex-wrap: wrap;
   flex: 1;
+  min-width: 0;
 }
 
 .ps-dest-pill {
@@ -919,16 +926,34 @@ a.ps-plat-dot:hover {
   color: var(--ps-danger);
 }
 
-.ps-city-mark {
+.ps-city-mark,
+.ps-delegated-mark,
+.ps-shared-mark {
   display: inline-flex;
   align-items: center;
   height: 16px;
   padding: 0 5px;
   border-radius: 4px;
-  background: var(--ps-amber-soft);
-  color: var(--ps-amber);
   font-size: 10.5px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ps-city-mark {
+  background: var(--ps-amber-soft);
+  color: var(--ps-amber);
+}
+
+.ps-delegated-mark,
+.ps-shared-mark {
+  background: var(--ps-blue-soft);
+  color: var(--ps-blue);
+}
+
+.ps-reply-acct {
+  font-size: 11px;
+  color: var(--ps-muted);
 }
 
 .ps-dest-pill small {
@@ -2170,32 +2195,207 @@ textarea.ps-caption-editor {
   color: var(--ps-ink);
 }
 
+.ps-conn-subhead {
+  margin: 4px 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ps-muted);
+}
+
+.ps-conn-tip {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ps-amber) 35%, transparent);
+  background: var(--ps-amber-soft);
+  color: var(--ps-ink);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .ps-conn-list {
   display: grid;
   gap: 6px;
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   padding: 0;
   list-style: none;
+}
+
+.ps-conn-item {
+  display: grid;
+  gap: 6px;
 }
 
 .ps-conn-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-height: 38px;
-  padding: 4px 4px 4px 12px;
+  padding: 6px 8px 6px 12px;
   border-radius: 10px;
   border: 1px solid var(--ps-line);
   font-size: 13px;
+  flex-wrap: wrap;
 }
 
 .ps-conn-who {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+  flex: 1;
   overflow-wrap: anywhere;
+}
+
+.ps-conn-holder,
+.ps-conn-readonly {
+  font-size: 11px;
+  color: var(--ps-muted);
+}
+
+.ps-conn-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.ps-conn-share {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ps-blue);
+  cursor: pointer;
+}
+
+.ps-conn-share:hover {
+  background: var(--ps-blue-soft);
+}
+
+.ps-conn-share:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ps-conn-share:focus-visible,
+.ps-conn-share-save:focus-visible,
+.ps-conn-share-cancel:focus-visible {
+  outline: 2px solid var(--ps-blue);
+  outline-offset: 1px;
+}
+
+.ps-share-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ps-line);
+  background: var(--ps-soft);
+  font-size: 12.5px;
+}
+
+.ps-share-toggle,
+.ps-share-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--ps-ink);
+  min-width: 0;
+}
+
+.ps-share-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ps-muted);
+}
+
+.ps-share-roles {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ps-share-members {
+  display: grid;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding-inline-end: 4px;
+}
+
+.ps-share-member-name {
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+
+.ps-share-member-did {
+  font-size: 11px;
+  color: var(--ps-muted);
+  margin-inline-start: auto;
+}
+
+.ps-share-did-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ps-share-did-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.ps-share-did-add {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ps-line);
+  background: var(--ps-bg);
+  color: var(--ps-ink);
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ps-share-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ps-conn-share-save {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--ps-blue);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ps-conn-share-save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ps-conn-share-cancel {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--ps-muted);
+  cursor: pointer;
 }
 
 .ps-conn-broken {

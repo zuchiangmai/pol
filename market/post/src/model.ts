@@ -1,7 +1,7 @@
 import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
-import type { SocialPlatform } from "@pol/contract/svc/social";
+import type { SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 
-export type { MaterialChannel, SocialPlatform, TapeQuote };
+export type { MaterialChannel, SocialGrantRole, SocialPlatform, TapeQuote };
 export type MaterialItem = ArchiveMaterialItem;
 
 /** Front-and-center platform priority: X, Instagram, and Facebook first, followed by Bluesky and Farcaster. */
@@ -48,8 +48,8 @@ export interface ThreadSegment {
   readonly media: readonly MediaAttachment[];
 }
 
-/** Who holds a social account: the person on this device, or the city. */
-export type AccountOwner = "me" | "city";
+/** Who holds a social account: the person on this device, the city, or a delegating team member. */
+export type AccountOwner = "me" | "city" | "delegated";
 
 /** One account the person may post from, as the city's social service lists it. */
 export interface SocialAccount {
@@ -60,6 +60,8 @@ export interface SocialAccount {
   readonly name: string;
   readonly avatar?: string;
   readonly owner: AccountOwner;
+  readonly holder?: string;
+  readonly shared?: boolean;
   readonly broken: boolean;
 }
 
@@ -70,6 +72,7 @@ export interface SocialAccount {
 export interface DraftTarget {
   readonly platform: SocialPlatform;
   readonly owner: AccountOwner;
+  readonly holder?: string;
   readonly account: string;
 }
 
@@ -81,6 +84,7 @@ export interface DraftTarget {
 export interface TargetOutcome {
   readonly platform: SocialPlatform;
   readonly owner: AccountOwner;
+  readonly holder?: string;
   readonly account: string;
   readonly state: "undelivered" | "missed" | "failed" | "partial";
   readonly error?: string;
@@ -129,6 +133,7 @@ export interface ExternalReceipt {
   /** The account's handle on the platform, when known. */
   readonly handle?: string;
   readonly owner?: AccountOwner;
+  readonly holder?: string;
 }
 
 export interface PublishedNote {
@@ -178,6 +183,7 @@ export interface ReplyEntry {
   readonly platform: SocialPlatform;
   /** The account the reply came to, so the answer goes out from it. */
   readonly owner?: AccountOwner;
+  readonly holder?: string;
   readonly account?: string;
   readonly id: string;
   readonly postId: string;
@@ -188,6 +194,35 @@ export interface ReplyEntry {
   readonly url?: string;
   readonly repliedText?: string;
   readonly repliedAt?: number;
+}
+
+/** Active team/city delegation grant written as a `social/grant` Zu record. */
+export interface SocialGrantEntry {
+  readonly key: string;
+  readonly cid: string;
+  readonly by: string;
+  readonly at: number;
+  readonly pending: boolean;
+  readonly platform: SocialPlatform;
+  readonly holder: string;
+  readonly account: string;
+  readonly handle?: string;
+  readonly name?: string;
+  readonly shared: boolean;
+  readonly members: readonly string[];
+  readonly roles: readonly SocialGrantRole[];
+}
+
+/** Input passed when updating team/city sharing settings on a connected social account. */
+export interface SetAccountGrantInput {
+  readonly platform: SocialPlatform;
+  readonly owner: AccountOwner;
+  readonly account: string;
+  readonly handle?: string;
+  readonly name?: string;
+  readonly shared: boolean;
+  readonly members: readonly string[];
+  readonly roles: readonly SocialGrantRole[];
 }
 
 export interface MaterialPrefs {
@@ -216,6 +251,12 @@ export interface PostSnapshot {
   readonly privateMaterials?: readonly MaterialItem[];
   readonly materialPrefs?: MaterialPrefs;
   readonly tapeQuotes?: Readonly<Record<string, readonly TapeQuote[]>>;
+  readonly residents?: readonly string[];
+  readonly holders?: Readonly<{
+    readonly coordinator: readonly string[];
+    readonly curator: readonly string[];
+  }>;
+  readonly grants?: readonly SocialGrantEntry[];
 }
 
 interface PublishInput {
@@ -259,7 +300,19 @@ export interface PostModel {
   ): Promise<{ readonly kind: string; readonly url?: string }>;
   connectPlatform(platform: SocialPlatform, input: ConnectPlatformInput): Promise<void>;
   /** Disconnects one account; with none named, the platform's only own account. */
-  disconnectPlatform(platform: SocialPlatform, account?: { readonly owner: AccountOwner; readonly id: string }): Promise<void>;
+  disconnectPlatform(
+    platform: SocialPlatform,
+    account?: { readonly owner: AccountOwner; readonly id: string; readonly holder?: string },
+  ): Promise<void>;
+  setAccountGrant(input: SetAccountGrantInput): Promise<void>;
+  revokeAccountGrant(account: {
+    readonly platform: SocialPlatform;
+    readonly owner: AccountOwner;
+    readonly id: string;
+    readonly holder?: string;
+    readonly handle?: string;
+    readonly name?: string;
+  }): Promise<void>;
   refreshReplies(opts?: { readonly force?: boolean }): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
@@ -271,22 +324,28 @@ export interface PostModel {
 
 /** A stable string for a draft target, for keys and comparisons. */
 export function targetKey(target: DraftTarget): string {
-  return `${target.platform}:${target.owner}:${target.account}`;
+  return target.holder
+    ? `${target.platform}:${target.owner}:${target.holder}:${target.account}`
+    : `${target.platform}:${target.owner}:${target.account}`;
 }
 
 /** The account a draft target means now: a named one, or the holder's first on that platform. */
 export function accountOf(platforms: readonly PlatformStatus[], target: DraftTarget): SocialAccount | undefined {
   const list = platforms.find((p) => p.platform === target.platform)?.accounts ?? [];
-  if (!target.account) return list.find((a) => a.owner === target.owner);
-  return list.find((a) => a.owner === target.owner && a.id === target.account);
+  const matchesOwner = (a: SocialAccount) =>
+    a.owner === target.owner && (target.owner !== "delegated" || !target.holder || a.holder === target.holder);
+  if (!target.account) return list.find(matchesOwner);
+  return list.find((a) => matchesOwner(a) && a.id === target.account);
 }
 
 /** Whether two targets mean the same account now. */
 export function sameTarget(platforms: readonly PlatformStatus[], a: DraftTarget, b: DraftTarget): boolean {
   if (a.platform !== b.platform || a.owner !== b.owner) return false;
-  if (a.account === b.account) return true;
+  if (a.holder && b.holder && a.holder !== b.holder) return false;
+  if (a.account === b.account && (a.holder ?? "") === (b.holder ?? "")) return true;
   const x = accountOf(platforms, a);
-  return x !== undefined && x.id === accountOf(platforms, b)?.id;
+  const y = accountOf(platforms, b);
+  return x !== undefined && y !== undefined && x.id === y.id && (x.holder ?? "") === (y.holder ?? "");
 }
 
 /** Resolves the media CID and MIME for `platform`, preferring a platform crop variant over the base attachment. */

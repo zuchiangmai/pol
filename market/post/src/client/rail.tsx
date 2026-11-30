@@ -355,24 +355,39 @@ export function PostRail(p: PostRailProps): ReactNode {
             {visibleReplies.length === 0 ? (
               <div className="ps-q-head">{p.t("暂无跨平台回复")}</div>
             ) : (
-              visibleReplies.map((r) => (
-                <div key={r.uid} className={`ps-draft-item${p.activeReplyUid === r.uid ? " on" : ""}`}>
-                  <button
-                    type="button"
-                    className="ps-pop-item"
-                    onClick={() => {
-                      p.onSelectReply(r.uid);
-                      p.onCloseMobile();
-                    }}
-                  >
-                    <span>
-                      <b>{r.authorName}</b> · {PLATFORM_LABEL[r.platform]}
-                    </span>
-                    {r.repliedText ? <span className="ps-tag-chip">{p.t("已回")}</span> : null}
-                  </button>
-                  <p className="ps-draft-text">{r.text}</p>
-                </div>
-              ))
+              visibleReplies.map((r) => {
+                const recv = r.account
+                  ? p.platforms
+                      .find((st) => st.platform === r.platform)
+                      ?.accounts.find(
+                        (a) => a.id === r.account && (!r.owner || a.owner === r.owner) && (!r.holder || a.holder === r.holder),
+                      )
+                  : undefined;
+                return (
+                  <div key={r.uid} className={`ps-draft-item${p.activeReplyUid === r.uid ? " on" : ""}`}>
+                    <button
+                      type="button"
+                      className="ps-pop-item"
+                      onClick={() => {
+                        p.onSelectReply(r.uid);
+                        p.onCloseMobile();
+                      }}
+                    >
+                      <span>
+                        <b>{r.authorName}</b> · {PLATFORM_LABEL[r.platform]}
+                        {recv && recv.owner !== "me" ? <small className="ps-reply-acct"> · @{recv.handle}</small> : null}
+                      </span>
+                      {recv?.owner === "delegated" ? (
+                        <span className="ps-delegated-mark">{p.t("代管")}</span>
+                      ) : recv?.owner === "city" ? (
+                        <span className="ps-city-mark">{p.t("城")}</span>
+                      ) : null}
+                      {r.repliedText ? <span className="ps-tag-chip">{p.t("已回")}</span> : null}
+                    </button>
+                    <p className="ps-draft-text">{r.text}</p>
+                  </div>
+                );
+              })
             )}
           </div>
         </>

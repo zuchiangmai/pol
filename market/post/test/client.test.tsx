@@ -104,6 +104,8 @@ test("post interface plugin registers into main when model arrives and unregiste
     startPlatformAuth: async () => ({ kind: "oauth", url: "https://example.com/oauth" }),
     connectPlatform: async () => {},
     disconnectPlatform: async () => {},
+    setAccountGrant: async () => {},
+    revokeAccountGrant: async () => {},
     refreshReplies: async (opts) => {
       replyCalls.push(opts);
     },
