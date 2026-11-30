@@ -680,9 +680,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
   await api.edit(one(api, afternoonId), { title: "接档沙龙修订版", start: at(20, 16) + 30 * 60_000, end: at(20, 18) });
   expect(one(api, afternoonId).title).toBe("接档沙龙修订版");
 
-  await expect(api.edit(one(api, afternoonId), { start: at(20, 15), end: at(20, 17) })).rejects.toThrow(
-    "该时段已被占用（14:00–16:00）",
-  );
+  await expect(api.edit(one(api, afternoonId), { start: at(20, 15), end: at(20, 17) })).rejects.toThrow("该时段已被占用（14:00–16:00）");
 
   await api.edit(one(api, afternoonId), { place: "外部咖啡馆", start: at(20, 15), end: at(20, 17) });
   expect(one(api, afternoonId)).toMatchObject({ place: "外部咖啡馆" });
