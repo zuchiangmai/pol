@@ -82,8 +82,7 @@ export function cameForApp(
   return has(asked.name === "" ? (asked.id ?? "") : asked.name) ? undefined : asked;
 }
 
-/** An app another page of this site sent the person to install, and the page to come back to once it is here. */
-export interface AppSent {
+interface AppSent {
   readonly key: string;
   readonly back: InternalRoute;
 }

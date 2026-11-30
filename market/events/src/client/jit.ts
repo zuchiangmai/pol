@@ -5,11 +5,7 @@ import { type CapabilityStatus, type CheckinMode, DRAFT_MAX, type Ev, PLAN_MAX, 
 import type { DraftAgendaRow, RepeatState } from "./create-parts.tsx";
 import type { Draft } from "./form.tsx";
 
-/**
- * One capability an event may switch on: the app that brings it, whether it is one of the two basic ones (beside
- * check-in) or a plugin's, and whether it is a service the city runs, offered only once the city has it.
- */
-export interface CapabilityMeta {
+interface CapabilityMeta {
   readonly id: CapabilityId;
   readonly app: string;
   readonly group: "basic" | "plugin";
@@ -30,8 +26,7 @@ export const CAPABILITY_META: Readonly<Record<CapabilityId, CapabilityMeta>> = {
   podcast: meta("podcast", "plugin"),
 };
 
-/** Whether the app `name` is on this device and turned on. */
-export const hasApp = (apps: readonly AppEntry[], name: string): boolean => apps.some((a) => a.name === name && a.enabled);
+const hasApp = (apps: readonly AppEntry[], name: string): boolean => apps.some((a) => a.name === name && a.enabled);
 
 /**
  * Whether `id` is switched on for `e`, as the fold says. Live with no record of its own follows the event's live flag,

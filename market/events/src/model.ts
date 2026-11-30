@@ -656,8 +656,6 @@ export const TITLE_MAX = 80;
 export const PLAN_MAX = 999_999;
 /** The longest draft this device keeps, in characters. */
 export const DRAFT_MAX = 64_000;
-/** The rule fields `saveRules` takes, in the order the settings page shows them. */
-export const RULE_FIELDS = ["approve", "plan", "checkin", "live"] as const;
 
 const HOUR = 3_600_000;
 const LIVE_GRACE = 12 * HOUR;

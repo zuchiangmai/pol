@@ -37,21 +37,15 @@ const ICONS: Readonly<Record<CapabilityId, ReactNode>> = {
   podcast: <Mic aria-hidden />,
 };
 
-/** What the create and settings pages hand the list of capabilities this event may switch on. */
-export interface CapabilityListProps {
+interface CapabilityListProps {
   readonly t: T;
-  /** Each capability as capabilityStatuses gives it; unavailable ones are not listed. */
   readonly rows: readonly CapabilityStatus[];
   readonly checkin: CheckinMode;
   readonly onCheckin: (mode: CheckinMode) => void;
   readonly onSwitch: (id: CapabilityId, on: boolean) => void;
-  /** The person chose to go to the workshop for the app of `id`, after reading what it is for. */
   readonly onInstall: (id: CapabilityId) => void;
-  /** The row to put the focus on (coming back from the workshop). */
   readonly focus?: CapabilityId | undefined;
-  /** What other apps add to the list (the events.toolbox place), drawn after the plugins with nothing around it. */
   readonly toolbox?: ReactNode;
-  /** Whether the switch of `id` was written on this device and not yet kept by the city. */
   readonly unsent?: (id: CapabilityId) => boolean;
 }
 
