@@ -66,7 +66,7 @@ async function screen(
     me = data.ME,
     act: doing,
     ...over
-  }: Partial<Setting> & { view?: "page" | "links" | "today"; act?: (box: HTMLElement) => Promise<void> | void } = {},
+  }: Partial<Setting> & { view?: "page" | "banner" | "duty" | "today"; act?: (box: HTMLElement) => Promise<void> | void } = {},
 ): Promise<{ page: string; sheet: string }> {
   const s = setting(me, over);
   const drawn: Drawn = view === "page" ? await draw(sub, s) : await fill(view, sub, s);
@@ -119,10 +119,11 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   section: async () => (await screen(at("sola", id(data.SOLA)))).page,
   "no-office": async () => (await screen(at("inbox"), { me: data.BEN })).page,
   opening: async () => (await screen(at("inbox"), { loaded: false, office: "", city: null })).page,
-  "links-wait": async () => (await screen(id(data.READING), { view: "links" })).page,
-  "links-on": async () => (await screen(id(data.MARKET), { view: "links" })).page,
-  "links-back": async () => (await screen(id(data.JOG), { view: "links" })).page,
-  "links-none": async () => (await screen(id(data.MARKET), { view: "links", me: data.BEN })).page,
+  "banner-wait": async () => (await screen(id(data.READING), { view: "banner" })).page,
+  "banner-on": async () => (await screen(id(data.MARKET), { view: "banner" })).page,
+  "banner-back": async () => (await screen(id(data.JOG), { view: "banner" })).page,
+  "banner-none": async () => (await screen(id(data.MARKET), { view: "banner", me: data.BEN })).page,
+  duty: async () => (await screen(data.CITY, { view: "duty" })).page,
   today: async () => (await screen(data.CITY, { view: "today" })).page,
   "today-none": async () => (await screen(data.CITY, { view: "today", me: data.BEN })).page,
 };
@@ -133,6 +134,7 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-trash": async () => (await screen(at("inbox", id(data.READING)), { act: press("删除", ".cu-actions") })).sheet,
   "sheet-trash-sola": async () => (await screen(at("calendar", id(data.SOLA)), { act: press("删除", ".cu-actions") })).sheet,
   "sheet-hosts": async () => (await screen(at("inbox", id(data.READING)), { act: press("添加发起人", ".cu-hosts") })).sheet,
+  "sheet-banner-decline": async () => (await screen(id(data.READING), { view: "banner", act: press("驳回", ".cu-ban-acts") })).sheet,
   "sheet-map": async () => (await screen(at("places"), { act: press("地图", ".cu-pad") })).sheet,
 };
 

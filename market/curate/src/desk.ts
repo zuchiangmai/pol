@@ -15,6 +15,7 @@ import {
   Trash,
   VisitorPolicy,
 } from "@pol/app-kit";
+import type { ActionError, ActionErrorCode, ActionOutcome, ReviewEventInput } from "@pol-market/events";
 import {
   type CurateCity,
   type CurateEvent,
@@ -33,6 +34,41 @@ import { curateUnit } from "./units.ts";
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 const ARCHIVED = "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。";
+const ERR_NO_EVENT = "找不到这场活动";
+const ERR_PICK_DECISION = "请选择通过或驳回";
+const ERR_NO_REASON_OK = "通过时不填写理由";
+const ERR_NEED_REASON = "请填写驳回理由";
+const ERR_REASON_LONG = "理由太长了";
+const ERR_OFFICE = "仅协调者和策展人可访问";
+const ERR_CLOSED = "这座城已关闭，不能再审核活动。";
+
+const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
+
+type Refusal = Readonly<{ ok: false; error: ActionError }>;
+
+const refused = (code: ActionErrorCode, messageKey: string, field?: string): Refusal => ({
+  ok: false,
+  error: { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }) },
+});
+
+type Verdict = Readonly<{ city: string; event: string; body: { readonly ok: boolean; readonly why?: string } }>;
+
+function verdictOf(input: ReviewEventInput): Refusal | Readonly<{ ok: true; data: Verdict }> {
+  const raw: Readonly<Record<string, unknown>> = input;
+  const key = raw.key;
+  if (typeof key !== "object" || key === null || !("city" in key) || !("event" in key)) return refused("invalid", ERR_NO_EVENT, "key");
+  const { city, event } = key;
+  if (typeof city !== "string" || typeof event !== "string" || event === "") return refused("invalid", ERR_NO_EVENT, "key");
+  if (raw.decision === "approve") {
+    if (raw.reason !== undefined) return refused("invalid", ERR_NO_REASON_OK, "reason");
+    return { ok: true, data: { city, event, body: { ok: true } } };
+  }
+  if (raw.decision !== "decline") return refused("invalid", ERR_PICK_DECISION, "decision");
+  const why = typeof raw.reason === "string" ? raw.reason.replace(CONTROL, "").trim() : "";
+  if (why === "") return refused("invalid", ERR_NEED_REASON, "reason");
+  if (why.length > WHY_MAX) return refused("invalid", ERR_REASON_LONG, "reason");
+  return { ok: true, data: { city, event, body: { ok: false, why } } };
+}
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>
@@ -250,7 +286,7 @@ export function deskOf(ctx: Ctx): CurateModel {
     snap.getSnapshot();
     const now = ctx.city.source.getSnapshot();
     const me = now.me ?? "";
-    if (me === "" || !read?.reviewers.has(me) || read.city === null || read.city.id !== now.did) throw new Error("仅协调者和策展人可访问");
+    if (me === "" || !read?.reviewers.has(me) || read.city === null || read.city.id !== now.did) throw new Error(ERR_OFFICE);
     return now.did;
   };
   const open = (e: CurateEvent): void => {
@@ -275,10 +311,28 @@ export function deskOf(ctx: Ctx): CurateModel {
     snap.getSnapshot();
     return read?.city?.places ?? [];
   };
+  const reviewEvent = async (input: ReviewEventInput): Promise<ActionOutcome> => {
+    const said = verdictOf(input);
+    if (!said.ok) return said;
+    await localReady(slice);
+    snap.getSnapshot();
+    const view = ctx.city.source.getSnapshot();
+    const me = view.me ?? "";
+    if (view.did === "" || said.data.city !== view.did) return refused("not_found", ERR_NO_EVENT);
+    if (me === "" || !read?.reviewers.has(me) || read.city?.id !== view.did) return refused("forbidden", ERR_OFFICE);
+    if (view.closed !== undefined) return refused("forbidden", ERR_CLOSED);
+    const e = read.world.get(said.data.event);
+    if (!e || e.trash !== null) return refused("not_found", ERR_NO_EVENT);
+    if (e.archived === true) return refused("forbidden", ARCHIVED);
+    await Reviews.put(ctx.store, { key: e.id, to: view.did, body: said.data.body });
+    await localReady(slice);
+    return { ok: true, data: undefined };
+  };
 
   return {
     sources: { curate: snap },
     tile,
+    reviewEvent,
     pass: async (list) => (list.length === 0 ? false : judge(list, { ok: true })),
     async decline(list, why) {
       if (list.length === 0) return false;

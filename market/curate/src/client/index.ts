@@ -3,8 +3,8 @@ import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import { EventLinks, TodayRow } from "./fills.tsx";
-import type { CurateActions, CurateDevice, CurateFace, FillFace, NameOf } from "./kit.ts";
+import { CurateBanner, CurateDuty, TodayRow } from "./fills.tsx";
+import type { CurateActions, CurateDevice, CurateFace, EventsFace, FillFace, NameOf } from "./kit.ts";
 import { CuratePage } from "./page.tsx";
 import { curateStore } from "./store.ts";
 
@@ -78,6 +78,7 @@ export function apply(ctx: Context): void {
     addPlace: said.addPlace,
     removePlace: said.removePlace,
     setAllowVisitors: said.setAllowVisitors,
+    reviewEvent: said.reviewEvent,
   };
   const clock = minute(ctx);
   const face: CurateFace = { hooks: { curate: model.sources.curate, names: namesOf(ctx), clock }, ...actions, ...device };
@@ -87,8 +88,12 @@ export function apply(ctx: Context): void {
   );
 
   const fill: FillFace = { hooks: { curate: model.sources.curate, clock } };
-  ctx.slots.inject("events.curate", () =>
-    ctx.slots.register({ name: "events.curate", id: "curate", order: 10, locale: "curate", inject: () => fill }, EventLinks),
+  const events: EventsFace = { ...fill, reviewEvent: actions.reviewEvent };
+  ctx.slots.inject("events.banner", () =>
+    ctx.slots.register({ name: "events.banner", id: "curate", order: 10, locale: "curate", inject: () => events }, CurateBanner),
+  );
+  ctx.slots.inject("events.duties", () =>
+    ctx.slots.register({ name: "events.duties", id: "curate", order: 10, locale: "curate", inject: () => events }, CurateDuty),
   );
   ctx.slots.inject("embassy.today", () =>
     ctx.slots.register({ name: "embassy.today", id: "curate", order: 10, locale: "curate", inject: () => fill }, TodayRow),

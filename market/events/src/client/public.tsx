@@ -181,7 +181,6 @@ export function PublicPage(props: PageProps): ReactNode {
           </span>
         ) : null}
         {k.renderSlot("events.out", owner)}
-        {city ? k.renderSlot("events.curate", owner) : null}
       </div>
     </div>
   );

@@ -1,4 +1,7 @@
 import type { Source, Tile } from "@pol/app-kit";
+import type { ActionOutcome, ReviewEventInput } from "@pol-market/events";
+
+export type { ReviewEventInput };
 
 declare module "cordis" {
   interface Context {
@@ -179,6 +182,12 @@ export interface CurateModel {
   removePlace(name: string): Promise<boolean>;
   /** Sets whether visitors' events go straight onto the city's calendar without waiting for review. */
   setAllowVisitors(on: boolean): Promise<boolean>;
+  /**
+   * A reviewer approves one event, or declines it with a reason, from wherever it is shown (the event's role bar).
+   * Refused as invalid, not_found (another city, no such event, one taken off) or forbidden (no office, a closed
+   * city, an event kept from V0.2).
+   */
+  reviewEvent(input: ReviewEventInput): Promise<ActionOutcome>;
 }
 
 /** The longest place name, and how many places a city keeps (V0.2's PLACE_MAX, PLACES_MAX). */
