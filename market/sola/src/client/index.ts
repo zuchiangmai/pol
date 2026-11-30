@@ -7,7 +7,8 @@ import type { SolaRemote } from "../model.ts";
 import type { Names, SolaFace } from "./face.ts";
 import { event, reader } from "./lib/remote.ts";
 import { SolaPage } from "./page.tsx";
-import { EventOut, NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
+import { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
+import { EventOut, EventPromote } from "./promote.tsx";
 import { Section } from "./section.tsx";
 import { solaStore } from "./store.ts";
 
@@ -88,6 +89,9 @@ export function apply(ctx: Context): void {
 
   ctx.slots.inject("events.out", () =>
     ctx.slots.register({ name: "events.out", id: "sola", order: 0, locale: "sola", inject: () => face }, EventOut),
+  );
+  ctx.slots.inject("events.promote", () =>
+    ctx.slots.register({ name: "events.promote", id: "sola", order: 0, locale: "sola", inject: () => face }, EventPromote),
   );
   ctx.slots.inject("events.new", () =>
     ctx.slots.register({ name: "events.new", id: "sola", order: 0, locale: "sola", inject: () => face }, NewLine),

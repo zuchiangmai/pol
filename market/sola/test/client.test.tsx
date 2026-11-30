@@ -118,13 +118,22 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
-const PLACES = ["events.out", "events.new", "curate.review", "curate.row", "curate.place", "curate.section", "embassy.today"];
+const PLACES = [
+  "events.out",
+  "events.promote",
+  "events.new",
+  "curate.review",
+  "curate.row",
+  "curate.place",
+  "curate.section",
+  "embassy.today",
+];
 
 function TestSolaOwner({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
   return createElement(
     "div",
     { className: "owner" },
-    renderSlot("events.out", { sub: data.TALK }),
+    renderSlot("events.promote", { sub: data.TALK, surface: "prepare" }),
     renderSlot("embassy.today", { sub: data.CITY.id }),
   );
 }
@@ -145,7 +154,7 @@ test("its parts go into the places 活动, 策展 and 大使馆 leave, draw ther
   await vi.waitFor(() => expect(PLACES.map((p) => slots.entriesOfSlot(p).map((e) => e.options.id))).toEqual(PLACES.map(() => ["sola"])));
   const box = frame?.box as HTMLElement;
   frame?.open("Events");
-  await vi.waitFor(() => expect(box.querySelector(".sl-out .sl-name span")?.textContent).toBe("Our City"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".sl-promote .sl-name span")?.textContent).toBe("Our City"), { timeout: 5000 });
   expect(box.querySelector(".cu-today b")?.textContent).toBe("1 event not posted to Social Layer");
 
   await app.dispose();

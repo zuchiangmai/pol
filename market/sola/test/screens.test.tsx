@@ -16,7 +16,8 @@ vi.hoisted(() => {
 const { answered, draw, faceOf, settle, unmount } = await import("./screens/draw.tsx");
 type Shape = import("./screens/draw.tsx").Shape;
 const { SolaPage } = await import("../src/client/page.tsx");
-const { EventOut, NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } = await import("../src/client/parts.tsx");
+const { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } = await import("../src/client/parts.tsx");
+const { EventOut, EventPromote } = await import("../src/client/promote.tsx");
 const { Section } = await import("../src/client/section.tsx");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
@@ -64,12 +65,23 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "page-empty": async () => html(await page({ may: true, served: false, read: { group: "", on: false, events: [] } })),
   "page-reading": async () => html(await page({ may: true, served: true, read: null })),
   "page-out": async () => html(await page({ may: false, served: true, read: null })),
-  "out-queued": async () => html(await part(C(EventOut), { sub: data.TALK })),
   "out-sent": async () => html(await part(C(EventOut), { sub: data.TALK }, { status: sent })),
-  "out-failed": async () => html(await part(C(EventOut), { sub: data.TALK }, { status: failed })),
-  "out-host-off": async () => html(await part(C(EventOut), { sub: data.TALK }, { picks: { host: false } })),
-  "out-visitor": async () => html(await part(C(EventOut), { sub: data.TALK }, { me: data.BOB, status: sent })),
-  "out-none": async () => html(await part(C(EventOut), { sub: data.TALK }, { bound: false })),
+  "out-none": async () => html(await part(C(EventOut), { sub: data.TALK })),
+  "promote-queued": async () => html(await part(C(EventPromote), { sub: data.TALK, surface: "prepare" })),
+  "promote-sent": async () => html(await part(C(EventPromote), { sub: data.TALK, surface: "prepare" }, { status: sent })),
+  "promote-failed": async () => html(await part(C(EventPromote), { sub: data.TALK, surface: "prepare" }, { status: failed })),
+  "promote-host-off": async () =>
+    html(await part(C(EventPromote), { sub: data.TALK, surface: "prepare" }, { picks: { host: false, pending: true } })),
+  "promote-space": async () =>
+    html(
+      await part(
+        C(EventPromote),
+        { sub: data.TALK, surface: "prepare" },
+        { events: { [data.TALK]: { space: { name: "Hall A", standing: "wait", why: "" } } } },
+      ),
+    ),
+  "promote-cohost": async () =>
+    html(await part(C(EventPromote), { sub: data.TALK, surface: "prepare", role: "host" }, { me: data.BOB, status: sent })),
   "new-auto": async () => html(await part(C(NewLine), { sub: data.CITY.id, scope: "public", review: false })),
   "new-review": async () => html(await part(C(NewLine), { sub: data.CITY.id, scope: "public", review: true })),
   "new-private": async () => html(await part(C(NewLine), { sub: data.CITY.id, scope: "polis", review: true })),

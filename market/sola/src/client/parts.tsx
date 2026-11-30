@@ -2,7 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useState } from "react";
 import { KINDS, type SolaBind } from "../model.ts";
-import { bindOf, hosts, Mark, Open, picksOf, reviews, ruleOf, statusAt, statusOf, useRun } from "./common.tsx";
+import { bindOf, Mark, picksOf, reviews, ruleOf, statusAt, statusOf, useRun } from "./common.tsx";
 import type { SolaFace, SolaProps } from "./face.ts";
 import { placeKey } from "./lib/ev.ts";
 import type { Group } from "./lib/sola.ts";
@@ -38,79 +38,6 @@ export function useGroup(group: SolaFace["group"], b: SolaBind | null): Group | 
     };
   }, [group, id]);
   return got;
-}
-
-export function EventOut({ sub, useLayer, useNow, useCity, pick, retry, toast, t }: SolaProps): ReactNode {
-  const l = useLayer((x) => x);
-  const now = useNow((n) => n);
-  const closed = useCity((c) => c.closed !== undefined);
-  const [run, busy] = useRun(toast);
-  const e = l.events.get(sub);
-  const s = statusOf(l, e, t);
-  const b = bindOf(l, e?.polis);
-  if (!e || !s || !b) return null;
-  const host = hosts(l, e);
-  const p = picksOf(l, e);
-  if (!host || closed)
-    return s.sent && s.url ? (
-      <>
-        <h4 className="ev-sec">{t("同时发布于")}</h4>
-        <p className="ev-small">
-          <a className="link sl-also" href={s.url} target="_blank" rel="noopener">
-            <Mark size={18} />
-            {t("同时发布于 Social Layer")}
-            <Open />
-          </a>
-        </p>
-      </>
-    ) : null;
-  const again = async (): Promise<void> => {
-    await retry(e);
-    toast(t("已重新提交"));
-  };
-  return (
-    <div className="sl-out">
-      <h4 className="ev-sec">{t("同时发布于")}</h4>
-      <div className="ev-who sl-row">
-        <Mark size={28} />
-        <span className="sl-name">
-          <b>Social Layer</b>
-          <span>{b.group.nickname}</span>
-        </span>
-        {s.url ? (
-          <a className="sl-open" href={s.url} target="_blank" rel="noopener" aria-label={t("在 Social Layer 上查看本场活动")}>
-            <Open />
-          </a>
-        ) : null}
-      </div>
-      <p className="sl-state">
-        <span className={`ev-tag ${s.cls}`}>{s.label}</span>
-        {s.why ? (
-          <span className="ev-small" dir="auto">
-            {s.why}
-          </span>
-        ) : s.sent && s.at ? (
-          <span className="ev-small">{fmt.ago(s.at, now)}</span>
-        ) : null}
-      </p>
-      <p className="sl-acts">
-        {s.key === "failed" ? (
-          <button type="button" className="link" disabled={busy} onClick={run(again)}>
-            {t("立即重试")}
-          </button>
-        ) : null}
-        {p.host === false ? (
-          <button type="button" className="link" disabled={busy} onClick={run(() => pick(e, true))}>
-            {t("发送", { $ctx: "按钮：主办同意这一场发到 Social Layer" })}
-          </button>
-        ) : (
-          <button type="button" className="link sl-quiet" disabled={busy} onClick={run(() => pick(e, false))}>
-            {s.sent ? t("从 Social Layer 撤回") : t("不发送", { $ctx: "按钮：主办不让这一场发到 Social Layer" })}
-          </button>
-        )}
-      </p>
-    </div>
-  );
 }
 
 /** What 活动's sheet for a new event hands its place: the city picked, who sees the event, whether the city reviews it. */
