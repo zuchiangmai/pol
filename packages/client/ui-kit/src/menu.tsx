@@ -4,6 +4,7 @@ import "@pol/ui-theme/tokens.css";
 import "./menu.css";
 import { given } from "./given.ts";
 import { scopeHost } from "./host.ts";
+import { menuTrigger } from "./trigger.ts";
 
 export type MenuItem = {
   label: string;
@@ -32,8 +33,12 @@ export function Menu({ trigger, items, align = "end", defaultOpen, modal }: Menu
               key={item.label}
               className="ui-menu-item"
               {...given({ disabled: item.disabled, "data-danger": item.danger ? "" : undefined })}
-              onSelect={() => {
-                setTimeout(item.onSelect, 0);
+              onSelect={(event) => {
+                const back = event.target instanceof Element ? menuTrigger(event.target) : null;
+                setTimeout(() => {
+                  back?.focus();
+                  item.onSelect();
+                }, 0);
               }}
             >
               {item.icon}

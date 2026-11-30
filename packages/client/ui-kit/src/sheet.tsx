@@ -1,10 +1,17 @@
 import { X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { PortalHost } from "./popover.tsx";
 import "@pol/ui-theme/tokens.css";
 import "./sheet.css";
 import { scopeHost } from "./host.ts";
+import { menuTrigger } from "./trigger.ts";
+
+function opener(): HTMLElement | null {
+  const at = document.activeElement;
+  if (!(at instanceof HTMLElement) || at === document.body) return null;
+  return menuTrigger(at) ?? at;
+}
 
 export type SheetProps = {
   open: boolean;
@@ -39,10 +46,9 @@ export function Sheet({
 }: SheetProps) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const back = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (open && document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
-      back.current = document.activeElement;
-  }, [open]);
+  const shown = useRef(false);
+  if (open && !shown.current) back.current = opener() ?? back.current;
+  shown.current = open;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal container={container ?? scopeHost()}>
