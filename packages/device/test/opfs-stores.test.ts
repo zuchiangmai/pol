@@ -546,3 +546,109 @@ test("OpfsAuxClient suspends on bfcache pagehide and resumes on pageshow, and Fi
     world.dispose();
   }
 });
+
+test("openDidStore, openFileDb, and openKeyringKv defer OPFS worker creation until first operation", async () => {
+  const world = await opfsWorld();
+  try {
+    vi.stubGlobal("indexedDB", world.idb);
+    vi.stubGlobal("IDBKeyRange", FakeKeyRange);
+    const page = new Page();
+    let spawns = 0;
+    const baseEnv = world.auxEnv(page);
+    const makeWorker = baseEnv.createWorker;
+    if (!makeWorker) throw new Error("missing worker factory");
+    const countedEnv = {
+      ...baseEnv,
+      createWorker: () => {
+        spawns += 1;
+        return makeWorker();
+      },
+    };
+
+    const didUnused = openDidStore("auto", DID_DB, { opfs: countedEnv });
+    const filesUnused = openFileDb("auto", `pol-files:pub:${ALICE}`, { opfs: countedEnv });
+    const keysUnused = openKeyringKv("auto", KEYRING_DB, { opfs: countedEnv });
+    const unwatch = filesUnused.watch(() => {});
+    expect(spawns).toBe(0);
+    unwatch();
+    didUnused?.close();
+    filesUnused.close();
+    await keysUnused.closeAsync();
+    expect(spawns).toBe(0);
+
+    const didLazy = openDidStore("auto", DID_DB, { opfs: countedEnv });
+    const filesLazy = openFileDb("auto", `pol-files:pub:${ALICE}`, { opfs: countedEnv });
+    const keysLazy = openKeyringKv("auto", KEYRING_DB, { opfs: countedEnv });
+    expect(spawns).toBe(0);
+
+    await didLazy?.put(makeKeptDid(ALICE, 1_000));
+    expect(spawns).toBe(1);
+    expect(await didLazy?.get(ALICE)).toBeDefined();
+
+    const payload = utf8("lazy-file-bytes");
+    const meta = makeStoredFile(payload, "text/plain");
+    await filesLazy.put(meta, payload);
+    expect(spawns).toBe(2);
+    expect(await filesLazy.bytes(meta.cid)).toEqual(payload);
+
+    await keysLazy.put("current", utf8(ALICE));
+    expect(spawns).toBe(3);
+    expect(await keysLazy.get("current")).toEqual(utf8(ALICE));
+
+    didLazy?.close();
+    filesLazy.close();
+    await keysLazy.closeAsync();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("FileService defers opening its OPFS worker on visitor boot and opens on demand or when pending hint is set", async () => {
+  const world = await opfsWorld();
+  try {
+    vi.stubGlobal("indexedDB", world.idb);
+    vi.stubGlobal("IDBKeyRange", FakeKeyRange);
+    const localMap = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => localMap.get(k) ?? null,
+      setItem: (k: string, v: string) => void localMap.set(k, v),
+      removeItem: (k: string) => void localMap.delete(k),
+    });
+
+    const page = new Page();
+    let spawns = 0;
+    const baseEnv = world.auxEnv(page);
+    const makeWorker = baseEnv.createWorker;
+    if (!makeWorker) throw new Error("missing worker factory");
+    const countedEnv = {
+      ...baseEnv,
+      createWorker: () => {
+        spawns += 1;
+        return makeWorker();
+      },
+    };
+    const pubName = `pol-files:pub:${ALICE}`;
+    const ctx = new Context();
+    ctx.provide("link", { origin: "https://city.test", state: "down", request: async () => new Response() });
+    ctx.on("files/db", () => openFileDb("auto", pubName, { opfs: countedEnv }));
+    await ctx.plugin(FileService, {
+      maxBytes: 1_000_000,
+      maxReadBytes: 1_000_000,
+      keep: "auto",
+      name: pubName,
+      tickMs: 60_000,
+      recheckMs: 60_000,
+      uploadMs: 60_000,
+      publicCacheDays: 30,
+    });
+    expect(spawns).toBe(0);
+
+    const payload = utf8("on-demand-blob");
+    const ref = blobRef(payload, "text/plain");
+    expect(await ctx.files.state(ref.ref.toString())).toBe("absent");
+    expect(spawns).toBe(1);
+    await ctx.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});

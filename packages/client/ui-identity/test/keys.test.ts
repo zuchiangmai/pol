@@ -1,4 +1,4 @@
-import type { KeyringKv } from "@pol/contract/identity";
+import { encodeHeld, type KeyringKv } from "@pol/contract/identity";
 import { decode, encode, randomRotationSecret, randomSecretKey, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import { type Held, keysHere } from "../src/keys.ts";
@@ -486,4 +486,57 @@ test("keysHere over KeyringKv persists multiple accounts in DRISL, activeAccount
       "pol-opfs-lock:pol-data:did:zu:alice:did:zu:other:personal",
     ].sort(),
   );
+});
+
+test("activeAccount skips touching KeyringKv on fresh browser storage or signed-out hint, and reads on upgrading storage", async () => {
+  const makeBrowserStorage = (initial: Record<string, string> = {}) => {
+    const map = new Map<string, string>(Object.entries(initial));
+    return {
+      get length() {
+        return map.size;
+      },
+      key: (i: number) => [...map.keys()][i] ?? null,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+      removeItem: (k: string) => void map.delete(k),
+    };
+  };
+
+  let kvReads = 0;
+  const heldRecord = encodeHeld({
+    did: "did:zu:alice",
+    secret: randomSecretKey(),
+    saved: 100,
+    used: 100,
+  });
+  const kvMap = new Map<string, Uint8Array>([
+    ["current", encode("did:zu:alice")],
+    ["account:did:zu:alice", heldRecord],
+  ]);
+  const countedKv = {
+    get: async (k: string) => {
+      kvReads += 1;
+      return kvMap.get(k);
+    },
+    entries: async () => {
+      kvReads += 1;
+      return [...kvMap.entries()];
+    },
+    put: async (k: string, v: Uint8Array) => void kvMap.set(k, v),
+    delete: async (k: string) => void kvMap.delete(k),
+    close: () => {},
+  };
+
+  const incognitoStorage = makeBrowserStorage({ "pol.city": '{"did":"did:zu:city"}', "pol.visit": "1" });
+  expect(await activeAccount({ storage: incognitoStorage, kv: countedKv })).toBeUndefined();
+  expect(kvReads).toBe(0);
+
+  const signedOutStorage = makeBrowserStorage({ "pol.keyring.hint": "signed-out", "pol.apps:did:zu:alice": "[]" });
+  expect(await activeAccount({ storage: signedOutStorage, kv: countedKv })).toBeUndefined();
+  expect(kvReads).toBe(0);
+
+  const upgradingStorage = makeBrowserStorage({ "pol.apps:did:zu:alice": "[]" });
+  expect(await activeAccount({ storage: upgradingStorage, kv: countedKv })).toBe("did:zu:alice");
+  expect(kvReads).toBeGreaterThan(0);
+  expect(upgradingStorage.getItem("pol.keyring.hint")).toBe("active");
 });

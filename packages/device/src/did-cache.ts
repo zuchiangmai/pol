@@ -237,38 +237,46 @@ export function openDidStore(
 
   let closed = false;
   let activeOpfs: OpfsDidStore | undefined;
-  const chosen: Promise<(DidStore & { close(): void }) | undefined> = (async () => {
-    const opfs = new OpfsDidStore(name, options.opfs);
-    activeOpfs = opfs;
-    try {
-      await opfs.ready();
-      if (closed) {
-        await opfs.closeAsync();
-        return undefined;
-      }
-      return opfs;
-    } catch (err) {
-      activeOpfs = undefined;
-      await opfs.closeAsync();
-      if (closed) return undefined;
-      const why = err instanceof Error ? err.message : String(err);
-      if (keep === "opfs") throw new RangeError(`this page cannot keep DID resolutions in OPFS: ${why}`);
-      return indexed();
+  let chosen: Promise<(DidStore & { close(): void }) | undefined> | undefined;
+
+  const ensure = (): Promise<(DidStore & { close(): void }) | undefined> => {
+    if (closed) return Promise.resolve(undefined);
+    if (!chosen) {
+      chosen = (async () => {
+        const opfs = new OpfsDidStore(name, options.opfs);
+        activeOpfs = opfs;
+        try {
+          await opfs.ready();
+          if (closed) {
+            await opfs.closeAsync();
+            return undefined;
+          }
+          return opfs;
+        } catch (err) {
+          activeOpfs = undefined;
+          await opfs.closeAsync();
+          if (closed) return undefined;
+          const why = err instanceof Error ? err.message : String(err);
+          if (keep === "opfs") throw new RangeError(`this page cannot keep DID resolutions in OPFS: ${why}`);
+          return indexed();
+        }
+      })();
+      chosen.catch(() => undefined);
     }
-  })();
-  chosen.catch(() => undefined);
+    return chosen;
+  };
 
   return {
     get: async (did) => {
-      const store = await chosen;
+      const store = await ensure();
       return store ? store.get(did) : undefined;
     },
     put: async (kept) => {
-      const store = await chosen;
+      const store = await ensure();
       if (store) await store.put(kept);
     },
     delete: async (did) => {
-      const store = await chosen;
+      const store = await ensure();
       if (store) await store.delete(did);
     },
     close: () => {
@@ -279,7 +287,7 @@ export function openDidStore(
         target.close();
         return;
       }
-      void chosen.then(
+      void chosen?.then(
         (store) => store?.close(),
         () => undefined,
       );

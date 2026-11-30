@@ -6,7 +6,7 @@ import { blobRef, Cid, type Header, isValueMap, RAW, recordCid, type Value } fro
 import { type Context, Service } from "cordis";
 import { type FileDb, isCopy, openFileDb, type StoredFile } from "./file-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
-import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
+import { deleteIndexedDb, isPublicCopy, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { LinkError, type NextStep, sentenceOf, stepOf } from "./link.ts";
 import { idbLockName } from "./record-db.ts";
 import { removeOpfsAuxDir } from "./sqlite-aux.ts";
@@ -128,7 +128,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private readonly cacheBytes: number;
   private readonly home: Context;
   private readonly db: FileDb;
-  private readonly opened: Promise<void>;
+  private readonly injectedDb: boolean;
+  private opened: Promise<void> | undefined;
   private readonly m = {
     files: new Map<string, StoredFile>(),
     later: new Map<string, number>(),
@@ -148,8 +149,9 @@ export class FileService extends Service implements AppFacing, AppFiles {
     this.home = ctx;
     this.config = config;
     this.cacheBytes = config.cacheBytes ?? CACHE_BYTES;
-    this.db = ctx.bail("files/db", config.name) ?? openFileDb(config.keep, config.name);
-    this.opened = this.open();
+    const injected = ctx.bail("files/db", config.name);
+    this.injectedDb = injected !== undefined;
+    this.db = injected ?? openFileDb(config.keep, config.name);
     ctx.on("link/state", (state) => {
       if (state === "up") this.drain();
     });
@@ -158,7 +160,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     ctx.effect(() => {
       const timer = setInterval(() => this.drain(), config.tickMs);
       const unwatch = this.db.watch((cid) => void this.reread(cid));
-      void this.opened.then(() => this.drain());
+      if (this.hasPendingHint()) this.drain();
       return () => {
         this.m.stopped = true;
         clearInterval(timer);
@@ -168,6 +170,39 @@ export class FileService extends Service implements AppFacing, AppFiles {
         this.db.close();
       };
     }, "files");
+  }
+
+  private pendingHintKey(): string {
+    return `pol.files.pending:${this.config.name}`;
+  }
+
+  private hasPendingHint(): boolean {
+    if (this.opened !== undefined) return true;
+    const storage = pageStorage();
+    if (storage) {
+      try {
+        const flag = storage.getItem(this.pendingHintKey());
+        if (flag === "1") return true;
+        if (flag === "0") return false;
+      } catch {
+        return true;
+      }
+      return !isPublicCopy(this.config.name);
+    }
+    return this.injectedDb;
+  }
+
+  private syncPendingHint(): void {
+    const storage = pageStorage();
+    if (!storage) return;
+    try {
+      storage.setItem(this.pendingHintKey(), this.pending().length > 0 ? "1" : "0");
+    } catch {}
+  }
+
+  private ensureOpen(): Promise<void> {
+    this.opened ??= this.open();
+    return this.opened;
   }
 
   /**
@@ -192,7 +227,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const copy = bytes.slice();
     const ref = blobRef(copy, type);
     const cid = ref.ref.toString();
-    await this.opened;
+    await this.ensureOpen();
     const existing = this.m.files.get(cid);
     const activeOrigin = this.activeLink().origin;
     if (!existing) {
@@ -207,6 +242,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       };
       await this.db.put(file, copy);
       this.m.files.set(cid, file);
+      this.syncPendingHint();
       this.changed(cid);
       this.drain();
     } else if (this.needsUploadForOrigin(existing, activeOrigin)) {
@@ -224,7 +260,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   async read(cid: string): Promise<Uint8Array | undefined> {
     const parsed = rawCid(cid);
     if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "这不是一个文件的地址。");
-    await this.opened;
+    await this.ensureOpen();
     const id = parsed.toString();
     if (this.m.files.has(id)) {
       const bytes = await this.db.bytes(id);
@@ -243,7 +279,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   /** How a file stands; see FileState. */
   async state(cid: string): Promise<FileState> {
-    await this.opened;
+    await this.ensureOpen();
     return stateOf(this.m.files.get(rawCid(cid)?.toString() ?? cid));
   }
 
@@ -261,7 +297,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   /** Resolves once what was kept on this device has been read. */
   ready(): Promise<void> {
-    return this.opened;
+    return this.ensureOpen();
   }
 
   /**
@@ -310,7 +346,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   /** Puts a refused file back in the queue: the person tries again (after making room, say). */
   async retry(cid: string): Promise<void> {
-    await this.opened;
+    await this.ensureOpen();
     const file = this.m.files.get(cid);
     if (!file?.delivery?.startsWith("refused:")) return;
     await this.settle(file, "pending");
@@ -320,7 +356,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   /** Kernel only: every blob currently stored on this device, with its size, media type, and delivery state. */
   async inventory(): Promise<readonly StoredFile[]> {
     assertKernelFileCaller(this.ctx, "inventory");
-    await this.opened;
+    await this.ensureOpen();
     return [...this.m.files.values()].map((f) => ({ ...f }));
   }
 
@@ -329,7 +365,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     assertKernelFileCaller(this.ctx, "bytesLocal");
     const parsed = rawCid(cid);
     if (!parsed) return undefined;
-    await this.opened;
+    await this.ensureOpen();
     const id = parsed.toString();
     if (!this.m.files.has(id)) return undefined;
     return (await this.db.bytes(id))?.slice();
@@ -345,7 +381,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (!parsed || !(bytes instanceof Uint8Array) || !parsed.matches(bytes)) return "bad";
     const id = parsed.toString();
     const mime = typeof type === "string" && MEDIA_TYPE.test(type) ? type : "application/octet-stream";
-    await this.opened;
+    await this.ensureOpen();
     const existing = this.m.files.get(id);
     if (existing) {
       if (queue && existing.delivery !== "pending") {
@@ -364,6 +400,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     };
     await this.db.put(file, copy);
     this.m.files.set(id, file);
+    this.syncPendingHint();
     this.changed(id);
     if (queue) this.drain();
     return "kept";
@@ -372,7 +409,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   /** Kernel only: queues locally held blobs so they upload to the target or current city host once referring records arrive. */
   async queueAll(cids: readonly string[], targetOrigin?: string): Promise<number> {
     assertKernelFileCaller(this.ctx, "queueAll");
-    await this.opened;
+    await this.ensureOpen();
     const origin = targetOrigin && targetOrigin !== "" ? targetOrigin : undefined;
     let count = 0;
     for (const raw of cids) {
@@ -397,6 +434,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private async open(): Promise<void> {
     for (const file of await this.db.load()) this.m.files.set(file.cid, file);
+    this.syncPendingHint();
     const now = Date.now();
     const name = this.config.name;
     noteOpened(pageStorage(), name, now);
@@ -416,7 +454,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private async reread(cid: string): Promise<void> {
-    await this.opened;
+    await this.ensureOpen();
     const file = await this.db.file(cid);
     if (!file) {
       if (this.m.files.delete(cid)) this.changed(cid);
@@ -502,7 +540,6 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private async recordWritten(header: Header): Promise<void> {
     if (header.body === null) return;
-    await this.opened;
     const store = this.home.get("store");
     const entry = store ? await store.entryOf(recordCid(header).toString()) : undefined;
     if (!store || !entry || this.m.stopped) return;
@@ -522,6 +559,9 @@ export class FileService extends Service implements AppFacing, AppFiles {
       for (const child of Object.values(v)) walk(child);
     };
     walk(body);
+    if (cids.size === 0) return;
+    await this.ensureOpen();
+    if (this.m.stopped) return;
     const writeOrigin = this.linkForWrite(header.to)?.origin ?? "";
     let queuedAny = false;
     for (const cid of cids) {
@@ -547,6 +587,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private drain(): void {
     if (this.m.stopped) return;
+    if (this.opened === undefined && !this.hasPendingHint()) return;
     if (this.m.draining) {
       this.m.again = true;
       return;
@@ -565,7 +606,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private async uploadAll(): Promise<void> {
-    await this.opened;
+    await this.ensureOpen();
     for (const initial of this.pending()) {
       if (this.m.stopped) return;
       if ((this.m.later.get(initial.cid) ?? 0) > Date.now()) continue;
@@ -700,6 +741,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     };
     this.m.files.set(file.cid, next);
     await this.db.update(next);
+    this.syncPendingHint();
     this.changed(file.cid);
   }
 

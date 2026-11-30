@@ -981,26 +981,34 @@ export function openKeyringKv(
 
   let closed = false;
   let activeOpfs: OpfsKeyringKv | undefined;
-  const chosen: Promise<KeyringKv> = (async () => {
-    const opfs = new OpfsKeyringKv(name, options.opfs);
-    activeOpfs = opfs;
-    try {
-      await opfs.ready();
-      if (closed) {
-        await opfs.closeAsync();
-        throw new Error("KeyringKv is closed");
-      }
-      return opfs;
-    } catch (err) {
-      activeOpfs = undefined;
-      await opfs.closeAsync();
-      if (closed) throw err;
-      const why = err instanceof Error ? err.message : String(err);
-      if (keep === "opfs") throw new RangeError(`this page cannot keep keys in OPFS: ${why}`);
-      return idb ? new IndexedKeyringKv(idb) : new MemoryKeyringKv();
+  let chosen: Promise<KeyringKv> | undefined;
+
+  const ensure = (): Promise<KeyringKv> => {
+    if (closed) return Promise.reject(new Error("KeyringKv is closed"));
+    if (!chosen) {
+      chosen = (async () => {
+        const opfs = new OpfsKeyringKv(name, options.opfs);
+        activeOpfs = opfs;
+        try {
+          await opfs.ready();
+          if (closed) {
+            await opfs.closeAsync();
+            throw new Error("KeyringKv is closed");
+          }
+          return opfs;
+        } catch (err) {
+          activeOpfs = undefined;
+          await opfs.closeAsync();
+          if (closed) throw err;
+          const why = err instanceof Error ? err.message : String(err);
+          if (keep === "opfs") throw new RangeError(`this page cannot keep keys in OPFS: ${why}`);
+          return idb ? new IndexedKeyringKv(idb) : new MemoryKeyringKv();
+        }
+      })();
+      chosen.catch(() => undefined);
     }
-  })();
-  chosen.catch(() => undefined);
+    return chosen;
+  };
 
   const closeAsync = async (): Promise<void> => {
     closed = true;
@@ -1010,18 +1018,19 @@ export function openKeyringKv(
       await target.closeAsync();
       return;
     }
+    if (!chosen) return;
     const resolved = await chosen.catch(() => undefined);
     if (resolved instanceof OpfsKeyringKv) await resolved.closeAsync();
     else resolved?.close();
   };
 
   return {
-    get: async (k) => (await chosen).get(k),
-    entries: async () => (await chosen).entries(),
-    put: async (k, v) => (await chosen).put(k, v),
-    delete: async (k) => (await chosen).delete(k),
+    get: async (k) => (await ensure()).get(k),
+    entries: async () => (await ensure()).entries(),
+    put: async (k, v) => (await ensure()).put(k, v),
+    delete: async (k) => (await ensure()).delete(k),
     batch: async (puts, deletes) => {
-      const store = await chosen;
+      const store = await ensure();
       if (store.batch) {
         await store.batch(puts, deletes);
         return;

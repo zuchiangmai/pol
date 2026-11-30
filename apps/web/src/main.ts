@@ -100,6 +100,24 @@ const bootHealthPage = async (): Promise<App> => {
 };
 
 const bootCityPage = async (): Promise<App> => {
+  const fetchCity = (): Promise<Running | undefined> =>
+    Promise.race([
+      fetch("/.well-known/pol-city")
+        .then((r) => (r.ok ? (r.json() as Promise<Running>) : undefined))
+        .catch(() => undefined),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
+    ]);
+
+  let prefetchedCity: Promise<Running | undefined> | undefined = CITY === "" ? fetchCity() : undefined;
+  const askCity = (): Promise<Running | undefined> => {
+    if (prefetchedCity) {
+      const first = prefetchedCity;
+      prefetchedCity = undefined;
+      return first;
+    }
+    return fetchCity();
+  };
+
   const [
     { deviceModules },
     { pageModules },
@@ -117,14 +135,6 @@ const bootCityPage = async (): Promise<App> => {
     import("@pol/ui-identity/start"),
     import("@pol/ui-layout/place"),
   ]);
-
-  const askCity = (): Promise<Running | undefined> =>
-    Promise.race([
-      fetch("/.well-known/pol-city")
-        .then((r) => (r.ok ? (r.json() as Promise<Running>) : undefined))
-        .catch(() => undefined),
-      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
-    ]);
 
   const lastSeen = (): Running | undefined => {
     try {
@@ -147,12 +157,14 @@ const bootCityPage = async (): Promise<App> => {
     }
   };
 
-  const { running } = await bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
-  const ownCity = running.did;
   const bootKeyring = openKeyringKv("auto");
   let keyringAdopted = false;
   try {
-    const account = await activeAccount({ storage, kv: bootKeyring });
+    const [{ running }, account] = await Promise.all([
+      bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked),
+      activeAccount({ storage, kv: bootKeyring }),
+    ]);
+    const ownCity = running.did;
     const shown = await shownCity(location.pathname, ownCity, {
       directory: DIRECTORY,
       dev: DEV,

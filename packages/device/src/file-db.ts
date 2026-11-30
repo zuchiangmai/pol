@@ -272,42 +272,49 @@ export function openFileDb(keep: string, name: string, options: OpenFileDbOption
   let activeOpfs: OpfsFileDb | undefined;
   const watchers = new Set<(cid: string) => void>();
   let innerUnwatch: (() => void) | undefined;
+  let chosen: Promise<FileDb> | undefined;
 
-  const chosen: Promise<FileDb> = (async () => {
-    const opfs = new OpfsFileDb(name, options.opfs);
-    activeOpfs = opfs;
-    let db: FileDb;
-    try {
-      await opfs.ready();
-      if (closed) {
-        await opfs.closeAsync();
-        throw new Error("FileDb is closed");
-      }
-      db = opfs;
-    } catch (err) {
-      activeOpfs = undefined;
-      await opfs.closeAsync();
-      if (closed) throw err;
-      const why = err instanceof Error ? err.message : String(err);
-      if (keep === "opfs") throw new RangeError(`this page cannot keep files in OPFS: ${why}`);
-      db = indexed() ?? new MemoryFileDb();
+  const ensure = (): Promise<FileDb> => {
+    if (closed) return Promise.reject(new Error("FileDb is closed"));
+    if (!chosen) {
+      chosen = (async () => {
+        const opfs = new OpfsFileDb(name, options.opfs);
+        activeOpfs = opfs;
+        let db: FileDb;
+        try {
+          await opfs.ready();
+          if (closed) {
+            await opfs.closeAsync();
+            throw new Error("FileDb is closed");
+          }
+          db = opfs;
+        } catch (err) {
+          activeOpfs = undefined;
+          await opfs.closeAsync();
+          if (closed) throw err;
+          const why = err instanceof Error ? err.message : String(err);
+          if (keep === "opfs") throw new RangeError(`this page cannot keep files in OPFS: ${why}`);
+          db = indexed() ?? new MemoryFileDb();
+        }
+        if (!closed) {
+          innerUnwatch = db.watch((cid) => {
+            for (const fn of [...watchers]) fn(cid);
+          });
+        }
+        return db;
+      })();
+      chosen.catch(() => undefined);
     }
-    if (!closed) {
-      innerUnwatch = db.watch((cid) => {
-        for (const fn of [...watchers]) fn(cid);
-      });
-    }
-    return db;
-  })();
-  chosen.catch(() => undefined);
+    return chosen;
+  };
 
   return {
-    load: async () => (await chosen).load(),
-    put: async (file, bytes) => (await chosen).put(file, bytes),
-    update: async (file) => (await chosen).update(file),
-    file: async (cid) => (await chosen).file(cid),
-    bytes: async (cid) => (await chosen).bytes(cid),
-    remove: async (cid) => (await chosen).remove(cid),
+    load: async () => (await ensure()).load(),
+    put: async (file, bytes) => (await ensure()).put(file, bytes),
+    update: async (file) => (await ensure()).update(file),
+    file: async (cid) => (await ensure()).file(cid),
+    bytes: async (cid) => (await ensure()).bytes(cid),
+    remove: async (cid) => (await ensure()).remove(cid),
     watch: (changed) => {
       watchers.add(changed);
       return () => {
@@ -325,7 +332,7 @@ export function openFileDb(keep: string, name: string, options: OpenFileDbOption
         target.close();
         return;
       }
-      void chosen.then(
+      void chosen?.then(
         (db) => db.close(),
         () => undefined,
       );

@@ -101,6 +101,62 @@ const LEGACY_APPS_CITY = "pol.apps.";
 const LEGACY_PLACES = "pol.places";
 const CARRIED = "pol.apps.carried";
 const HEALTH_MIGRATED = "pol.health.device-migrated";
+const KEYRING_HINT = "pol.keyring.hint";
+
+/** Cached keyring presence hint stored in `localStorage` so signed-out and fresh visits skip opening the OPFS keyring worker. */
+export type KeyringHint = "active" | "signed-out" | "empty";
+
+interface EnumerableStorage {
+  readonly length: number;
+  key(index: number): string | null;
+}
+
+function isEnumerableStorage(storage: WebStorage): storage is WebStorage & EnumerableStorage {
+  return (
+    "length" in storage &&
+    typeof (storage as { readonly length?: unknown }).length === "number" &&
+    "key" in storage &&
+    typeof (storage as { readonly key?: unknown }).key === "function"
+  );
+}
+
+const ACCOUNT_KEY_PREFIXES = [POD_ANCHOR_PREFIX, "pol.apps", "pol.places", "sibian-os:"] as const;
+
+/** Reads only an explicitly persisted keyring hint (`pol.keyring.hint`), returning `undefined` when unset. */
+export function readExplicitKeyringHint(storage: WebStorage | undefined): KeyringHint | undefined {
+  if (!storage) return undefined;
+  try {
+    const raw = storage.getItem(KEYRING_HINT);
+    return raw === "active" || raw === "signed-out" || raw === "empty" ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads the cached keyring hint; returns `"empty"` for fresh browser storage with no account keys, or `undefined` when unknown. */
+export function readKeyringHint(storage: WebStorage | undefined): KeyringHint | undefined {
+  const explicit = readExplicitKeyringHint(storage);
+  if (explicit !== undefined) return explicit;
+  if (!storage) return undefined;
+  try {
+    if (!isEnumerableStorage(storage)) return undefined;
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k !== null && ACCOUNT_KEY_PREFIXES.some((prefix) => k.startsWith(prefix))) return undefined;
+    }
+    return "empty";
+  } catch {
+    return undefined;
+  }
+}
+
+/** Updates the cached keyring presence hint in `localStorage`. */
+export function writeKeyringHint(storage: WebStorage | undefined, hint: KeyringHint): void {
+  if (!storage) return;
+  try {
+    storage.setItem(KEYRING_HINT, hint);
+  } catch {}
+}
 
 /** Device-scoped IndexedDB prefix for standalone spaces (`health`) isolated outside `@pol/pod`. */
 export const DEVICE_DATA = POD_DEVICE_DATA;
@@ -394,9 +450,15 @@ async function purgeOpfsAccountAux(did: string, env: OpfsPurgeEnv = {}): Promise
 export async function activeAccount(
   options: { readonly storage?: WebStorage | undefined; readonly idb?: IDBFactory | undefined; readonly kv?: KeyringKv | undefined } = {},
 ): Promise<string | undefined> {
+  const hint = readKeyringHint(options.storage);
+  if (hint === "empty" || hint === "signed-out") {
+    writeKeyringHint(options.storage, hint);
+    return undefined;
+  }
   const keys = options.kv ? keysHere(options.kv) : keysHere(options.idb);
   const held = await keys.load().catch(() => undefined);
   if (held?.did) {
+    writeKeyringHint(options.storage, "active");
     migrateAccountStorage(held.did, options.storage);
     let existingAnchor: string | null = null;
     try {
@@ -411,6 +473,9 @@ export async function activeAccount(
         writePodAnchor(held.did, held.homeCity, options.storage);
       }
     }
+  } else if (options.storage) {
+    const saved = await keys.list().catch(() => []);
+    writeKeyringHint(options.storage, saved.length > 0 ? "signed-out" : "empty");
   }
   return held?.did;
 }

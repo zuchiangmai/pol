@@ -51,7 +51,7 @@ import {
   sameGiver,
   sameReceiver,
 } from "./same.ts";
-import { markQuietBoot, purgeAccountStorage } from "./start.ts";
+import { markQuietBoot, purgeAccountStorage, readExplicitKeyringHint, writeKeyringHint } from "./start.ts";
 import { VERSION } from "./version.ts";
 import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
@@ -131,7 +131,43 @@ export class UiIdentityService extends Service {
     const me = cell(false);
     this.m = { keys, me, bootDid: undefined, olds: false, upgrading: undefined };
     this.meOpen = { getSnapshot: me.getSnapshot, subscribe: me.subscribe };
-    const { load, get, list, save, note, activate, deactivate, forget } = keys;
+    const { load, get, list, save: rawSave, note, activate: rawActivate, deactivate: rawDeactivate, forget: rawForget } = keys;
+    const localStore = (): Storage | undefined => {
+      try {
+        return globalThis.localStorage;
+      } catch {
+        return undefined;
+      }
+    };
+    const syncHintFromKeyring = async (): Promise<void> => {
+      const storage = localStore();
+      if (!storage) return;
+      const active = await load().catch(() => undefined);
+      if (active?.did) {
+        writeKeyringHint(storage, "active");
+        return;
+      }
+      const saved = await list().catch(() => []);
+      writeKeyringHint(storage, saved.length > 0 ? "signed-out" : "empty");
+    };
+    const save: Keys["save"] = async (held, activateAccount) => {
+      await rawSave(held, activateAccount);
+      if (activateAccount !== false) writeKeyringHint(localStore(), "active");
+      else if (readExplicitKeyringHint(localStore()) === "empty") writeKeyringHint(localStore(), "signed-out");
+    };
+    const activate: Keys["activate"] = async (did) => {
+      const ok = await rawActivate(did);
+      if (ok) writeKeyringHint(localStore(), "active");
+      return ok;
+    };
+    const deactivate: Keys["deactivate"] = async () => {
+      await rawDeactivate();
+      writeKeyringHint(localStore(), "signed-out");
+    };
+    const forget: Keys["forget"] = async (did) => {
+      await rawForget(did);
+      await syncHintFromKeyring();
+    };
     const ensureVault = async (held: Held): Promise<Held> => {
       if (held.vault !== undefined || held.rotation === undefined) return held;
       const vault = await deriveInitialVault(held.did, held.rotation.secret);
@@ -157,14 +193,6 @@ export class UiIdentityService extends Service {
         name: cityCached?.name ?? held?.name ?? null,
         handle: cityCached?.handle ?? held?.handle ?? null,
       };
-    };
-
-    const localStore = (): Storage | undefined => {
-      try {
-        return globalThis.localStorage;
-      } catch {
-        return undefined;
-      }
     };
 
     const readSavedAnchor = (did: string): string | undefined => {
@@ -443,9 +471,21 @@ export class UiIdentityService extends Service {
   }
 
   async [Service.init](): Promise<void> {
+    let storage: Storage | undefined;
+    try {
+      storage = globalThis.localStorage;
+    } catch {}
+    const hint = readExplicitKeyringHint(storage);
+    if (hint === "empty" || hint === "signed-out") {
+      this.m.bootDid = undefined;
+      void this.m.upgrading?.resume().catch((err: unknown) => this.ctx.logger("upgrade").debug(err));
+      await this.readOlds();
+      return;
+    }
     const unlocked = await this.m.keys.load();
     this.m.bootDid = unlocked?.did;
     if (unlocked) {
+      writeKeyringHint(storage, "active");
       const hydrated = await (unlocked.vault === undefined && unlocked.rotation !== undefined
         ? deriveInitialVault(unlocked.did, unlocked.rotation.secret).then(async (vault) => {
             await this.m.keys.note(unlocked.did, { vault });
@@ -462,6 +502,9 @@ export class UiIdentityService extends Service {
     }
     void this.m.upgrading?.resume().catch((err: unknown) => this.ctx.logger("upgrade").debug(err));
     await Promise.all([this.person.readKeys(), this.readOlds()]);
+    if (!unlocked && storage) {
+      writeKeyringHint(storage, this.person.accounts.getSnapshot().length > 0 ? "signed-out" : "empty");
+    }
   }
 
   /** The active account's keys on this origin; undefined while signed out or with no identity here. */
@@ -600,6 +643,13 @@ export class UiIdentityService extends Service {
   /** Opens 「我」's sheet (the desktop's avatar). */
   openMe(): void {
     this.m.me.set(true);
+    let storage: Storage | undefined;
+    try {
+      storage = globalThis.localStorage;
+    } catch {}
+    if (readExplicitKeyringHint(storage) === "signed-out" && this.person.accounts.getSnapshot().length === 0) {
+      void this.person.readKeys().catch(() => undefined);
+    }
   }
 
   /** Closes 「我」's sheet. */
