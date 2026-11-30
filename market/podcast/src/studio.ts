@@ -1,16 +1,22 @@
 import {
   type AppContext,
+  calendarFromHeld,
   cell,
   derive,
+  eventCapabilitiesOf,
+  eventHeldUnit,
   extractTapeQuotes,
   keepSame,
   local,
+  localReady,
   newKey,
   type PAGE_SERVICES,
   readTranscript,
   refusal,
   s,
+  type Take,
   type TapeQuote,
+  v02FromHeld,
 } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { applyEdit } from "./edit.ts";
@@ -25,6 +31,9 @@ import type {
   Edit,
   EpisodeDraft,
   ExportResult,
+  ImportedTapeTake,
+  PodcastEventRow,
+  PodcastEvents,
   PodcastModel,
   PodcastSnapshot,
   Session,
@@ -119,6 +128,37 @@ const KitStore = local("pod/kit", KitSchema);
 
 const LOUDNESS = new Set([-16, -14, -23]);
 
+function eventDraftId(event: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < event.length; i++) {
+    const c = event.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  }
+  return `ev-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
+
+/**
+ * The recordings of each event `me` may read, by event ref: their own, and the ones the city archive shows
+ * (a resident's or an archived one, not kept private, not hidden).
+ */
+function readableTakes(tapes: readonly ImportedTapeTake[], shown: ReadonlyMap<string, Take>, me: string): Map<string, ImportedTapeTake[]> {
+  const out = new Map<string, ImportedTapeTake[]>();
+  for (const take of tapes) {
+    if (!take.eventRef || take.partCids.length === 0) continue;
+    if (take.by !== me && !shown.has(`arc:${take.by}~${take.key}`)) continue;
+    const list = out.get(take.eventRef) ?? [];
+    list.push(take);
+    out.set(take.eventRef, list);
+  }
+  return out;
+}
+
+function sameEventRow(a: PodcastEventRow, b: PodcastEventRow): boolean {
+  return a.title === b.title && a.start === b.start && a.cancelled === b.cancelled && a.takes === b.takes && a.durationMs === b.durationMs;
+}
+
 function showGuid(seed: string): string {
   const hex = toHex(sha256(utf8(`pol-podcast-guid:${seed}`)));
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -172,6 +212,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const episodesSlice = ctx.projections.register(podEpisodesUnit(initialCity));
   const tapesSlice = ctx.projections.register(podTapeUnit(initialCity));
   const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity));
+  const eventsSlice = ctx.projections.register(eventHeldUnit(initialCity, "podcast.events"));
 
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>({});
@@ -306,6 +347,71 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     unread: false,
   }));
 
+  let lastEvents: PodcastEvents = { loaded: false, rows: new Map() };
+  const events = derive(
+    [eventsSlice, eventsSlice.status, tapesSlice, materialsSlice, ctx.city.source],
+    (held, status, tapes, matFold, city): PodcastEvents => {
+      if (!status.ready) return lastEvents;
+      const caps = eventCapabilitiesOf(held, city);
+      const readable = readableTakes(tapes, matFold.resolve(city).takesByItemId, city.me ?? "");
+      const rows = new Map<string, PodcastEventRow>();
+      for (const h of calendarFromHeld(held, city, v02FromHeld(held, city.did))) {
+        const takes = readable.get(h.ref);
+        if (!takes || caps.get(h.ref)?.podcast.enabled !== true) continue;
+        const row: PodcastEventRow = {
+          event: h.ref,
+          title: h.body.title,
+          start: h.body.start,
+          cancelled: h.standing === "cancelled",
+          takes: takes.length,
+          durationMs: takes.reduce((sum, t) => sum + t.durationMs, 0),
+        };
+        const was = lastEvents.rows.get(h.ref);
+        rows.set(h.ref, was && sameEventRow(was, row) ? was : row);
+      }
+      const kept = lastEvents.loaded && rows.size === lastEvents.rows.size && [...rows].every(([k, v]) => lastEvents.rows.get(k) === v);
+      if (!kept) lastEvents = { loaded: true, rows };
+      return lastEvents;
+    },
+  );
+
+  const withTake = (d: EpisodeDraft, take: ImportedTapeTake, now: number): EpisodeDraft => {
+    const session = newId("s");
+    let at = 0;
+    const assets: Asset[] = take.partCids.map((p, i) => {
+      const asset: Asset = {
+        id: newId("a"),
+        name: take.partCids.length > 1 ? `${take.title} ${i + 1}` : take.title,
+        kind: "voice",
+        speaker: "",
+        session,
+        offsetMs: at,
+        source: "tape",
+        cid: p.cid,
+        mime: p.mime,
+        size: p.size,
+        durationMs: p.durMs,
+        peaks: [],
+        muted: false,
+      };
+      at += p.durMs;
+      return asset;
+    });
+    return {
+      ...d,
+      assets: [...d.assets, ...assets],
+      sessions: [...d.sessions, { id: session, at: take.start, durationMs: at }],
+      clips: [...d.clips, { id: newId("c"), session, fromMs: 0, toMs: at }],
+      chapters: [
+        ...d.chapters,
+        ...take.marks.map((m) => ({ id: newId("m"), session, atMs: Math.max(0, Math.min(at, m.atMs)), title: m.text.slice(0, 160) })),
+      ],
+      title: d.title || take.title.slice(0, 120),
+      editedAt: now,
+      updatedAt: now,
+    };
+  };
+
   const storeAsset = async (bytes: Uint8Array, mime: string, path: string): Promise<StoredAsset> => {
     const kept = await ctx.files.put(bytes, mime);
     return { cid: kept.cid, hash: toHex(sha256(bytes)), mime, size: kept.size, path };
@@ -370,7 +476,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   };
 
   return {
-    sources: { studio, tile },
+    sources: { studio, tile, events },
 
     async saveShow(input: ShowInput): Promise<void> {
       const city = ctx.city.now();
@@ -456,42 +562,33 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     async importTapeTake(draftId: string, takeKey: string): Promise<void> {
       const take = studio.getSnapshot().tapeTakes.find((t) => t.key === takeKey);
       if (!take) throw refusal("未找到这场录音");
+      if (take.partCids.length === 0) throw refusal("这场录音没有声音");
       const now = ctx.clock.now();
-      const session = newId("s");
-      let at = 0;
-      const assets: Asset[] = take.partCids.map((p, i) => {
-        const asset: Asset = {
-          id: newId("a"),
-          name: take.partCids.length > 1 ? `${take.title} ${i + 1}` : take.title,
-          kind: "voice",
-          speaker: "",
-          session,
-          offsetMs: at,
-          source: "tape",
-          cid: p.cid,
-          mime: p.mime,
-          size: p.size,
-          durationMs: p.durMs,
-          peaks: [],
-          muted: false,
-        };
-        at += p.durMs;
-        return asset;
+      await change(draftId, (d) => withTake(d, take, now));
+    },
+
+    async createEventDraft(event: string): Promise<string> {
+      await new Promise<void>((resolve) => {
+        if (localLoaded.getSnapshot()) return resolve();
+        const off = localLoaded.subscribe(() => {
+          if (!localLoaded.getSnapshot()) return;
+          off();
+          resolve();
+        });
       });
-      if (assets.length === 0) throw refusal("这场录音没有声音");
-      await change(draftId, (d) => ({
-        ...d,
-        assets: [...d.assets, ...assets],
-        sessions: [...d.sessions, { id: session, at: take.start, durationMs: at }],
-        clips: [...d.clips, { id: newId("c"), session, fromMs: 0, toMs: at }],
-        chapters: [
-          ...d.chapters,
-          ...take.marks.map((m) => ({ id: newId("m"), session, atMs: Math.max(0, Math.min(at, m.atMs)), title: m.text.slice(0, 160) })),
-        ],
-        title: d.title || take.title.slice(0, 120),
-        editedAt: now,
-        updatedAt: now,
-      }));
+      await localReady(eventsSlice).catch(() => undefined);
+      const row = events.getSnapshot().rows.get(event);
+      if (!row) throw refusal("这场活动没有你能用的录音");
+      const id = eventDraftId(event);
+      if (draftsCell.getSnapshot().some((d) => d.id === id)) return id;
+      const city = ctx.city.now();
+      const takes =
+        readableTakes(tapesSlice.getSnapshot(), materialsSlice.getSnapshot().resolve(city).takesByItemId, city.me ?? "").get(event) ?? [];
+      const now = ctx.clock.now();
+      const ordered = [...takes].sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      const draft = ordered.reduce((d, take) => withTake(d, take, now), { ...blankDraft(id, now), title: row.title.slice(0, 120) });
+      await put(draft);
+      return id;
     },
 
     async bin(draftId: string): Promise<void> {

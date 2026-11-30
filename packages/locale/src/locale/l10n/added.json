@@ -10048,6 +10048,22 @@
   {
    "s": "当前筛选下暂无匹配的现场录音",
    "en": "No event recordings match this filter"
+  },
+  {
+   "s": "这场活动没有你能用的录音",
+   "en": "This event has no recordings you can use."
+  },
+  {
+   "s": "用本场录音剪辑播客",
+   "en": "Edit a podcast from this event's recordings"
+  },
+  {
+   "s": "{n} 段录音 · {length}",
+   "en": "{n} recordings · {length}"
+  },
+  {
+   "s": "返回",
+   "en": "Back"
   }
  ],
  "podcast-r2": [

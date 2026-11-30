@@ -45,6 +45,7 @@ export function Editor(props: EditorProps): ReactNode {
     snap,
     t,
     go,
+    backTo,
     toast,
     renderFactorySlot,
     usePlayer,
@@ -240,8 +241,14 @@ export function Editor(props: EditorProps): ReactNode {
   const musicAssets = draft.assets.filter((a) => a.kind === "music");
   const lanesHeight = lanes.length * (LANE_H + 1);
 
+  const backTarget = backTo("/podcast");
   const back = (
-    <button type="button" className="pc-icon pc-back" aria-label={t("返回单集列表")} onClick={() => go("/podcast")}>
+    <button
+      type="button"
+      className="pc-icon pc-back"
+      aria-label={backTarget === "/podcast" ? t("返回单集列表") : t("返回")}
+      onClick={() => go(backTarget)}
+    >
       <Chevron />
     </button>
   );

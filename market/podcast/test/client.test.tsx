@@ -38,7 +38,11 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
 
   const edits: unknown[] = [];
   const model: PodcastModel = {
-    sources: { studio: cell(SNAPSHOT), tile: cell({ waiting: 0, label: "", unread: false }) },
+    sources: {
+      studio: cell(SNAPSHOT),
+      tile: cell({ waiting: 0, label: "", unread: false }),
+      events: cell({ loaded: true, rows: new Map() }),
+    },
     saveShow: async () => {
       throw new Error("请填写节目名称");
     },
@@ -52,6 +56,7 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
     redo: async () => {},
     addSounds: async () => {},
     importTapeTake: async () => {},
+    createEventDraft: async () => "ev-1",
     bin: async () => {},
     unbin: async () => {},
     deleteDraft: async () => {},

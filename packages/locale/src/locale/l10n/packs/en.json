@@ -6861,7 +6861,11 @@
   "216p40jzn7a": "No items marked Private in Archive yet",
   "0hkkr9mox6a": "Search event recordings",
   "0euu9e16p2l": "Search recording titles or events…",
-  "19yfmkz2wmq": "No event recordings match this filter"
+  "19yfmkz2wmq": "No event recordings match this filter",
+  "0rpem5oco7n": "This event has no recordings you can use.",
+  "1svzrtrwhbh": "Edit a podcast from this event's recordings",
+  "0b48bsp8c94": "{n} recordings · {length}",
+  "177ocrgt1bb": "Back"
  },
  "pol-hall": {
   "01cy5umeace": "Default in {city}",

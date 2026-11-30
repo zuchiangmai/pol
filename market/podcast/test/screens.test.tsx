@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell, type Source } from "@pol/app-kit";
+import { type InternalRoute, readSafeFrom, withFrom } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -23,13 +24,27 @@ const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
 afterEach(() => document.body.replaceChildren());
 
-function page(sub: string, city?: Source<CityNow>): ReactNode {
+interface PageOver {
+  readonly search?: string;
+  readonly go?: (to: string) => void;
+  readonly toast?: (text: string) => void;
+  readonly createEventDraft?: (event: string) => Promise<string>;
+  readonly withBar?: boolean;
+}
+
+function page(sub: string, city?: Source<CityNow>, over: PageOver = {}): ReactNode {
   const store = podcastStore().create();
   const kit = standardKit({
     useApps: hookOf([{ id: "pod", name: "podcast", title: "播客", publisher: "pol", enabled: true }]),
     ...(city ? { useCity: hookOf(city) } : {}),
+    ...(over.go ? { go: over.go } : {}),
+    ...(over.toast ? { toast: over.toast } : {}),
+    ...(over.withBar
+      ? { renderFactorySlot: (_name: string, _owner: object, opts?: { fallback?: ReactNode }) => opts?.fallback ?? null }
+      : {}),
   });
   const none = async (): Promise<void> => {};
+  const search = over.search ?? "";
   return (
     <PodcastPage
       {...kit}
@@ -54,6 +69,8 @@ function page(sub: string, city?: Source<CityNow>): ReactNode {
       deleteDraft={none}
       addFiles={none}
       importTapeTake={none}
+      createEventDraft={over.createEventDraft ?? (async () => "ev-1")}
+      backTo={(fallback: InternalRoute) => readSafeFrom(search, fallback)}
       addKitMusic={none}
       refreshInputs={none}
       startRecording={none}
@@ -238,6 +255,8 @@ test("podcast editor filters field recordings by event tag and picks cover and s
         deleteDraft={none}
         addFiles={none}
         importTapeTake={none}
+        createEventDraft={async () => "ev-1"}
+        backTo={(fallback: InternalRoute) => fallback}
         addKitMusic={none}
         refreshInputs={none}
         startRecording={none}
@@ -301,4 +320,86 @@ test("podcast editor filters field recordings by event tag and picks cover and s
   expect((fieldsSaved.at(-1)?.fields as { about?: string })?.about).toContain("留给本期简介补充的背景说明");
 
   act(() => root.unmount());
+});
+
+const TALK = "did:zu:host~talk/2026";
+
+async function mount(node: ReactNode): Promise<{ box: HTMLElement; root: ReturnType<typeof createRoot> }> {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  await act(async () => root.render(node));
+  return { box, root };
+}
+
+test("an event's episode address makes the episode once and opens it, keeping the way back to the event", async () => {
+  const from = `/events/${TALK}/recap`;
+  const search = `?from=${encodeURIComponent(from)}`;
+  const went: string[] = [];
+  const asked: string[] = [];
+  const createEventDraft = async (event: string): Promise<string> => {
+    asked.push(event);
+    return "ev-abc";
+  };
+  const { root } = await mount(page(`from-event/${TALK}`, undefined, { search, go: (to) => void went.push(to), createEventDraft }));
+  await vi.waitFor(() => expect(went).toEqual([withFrom("/podcast/e/ev-abc", from)]));
+  expect(asked).toEqual([TALK]);
+  act(() => root.unmount());
+
+  const editor = await mount(page("e/ep-42", undefined, { search, go: (to) => void went.push(to) }));
+  const back = editor.box.querySelector<HTMLButtonElement>(".pc-back");
+  expect(back?.getAttribute("aria-label")).toBe("返回");
+  await act(async () => back?.click());
+  expect(went.at(-1)).toBe(from);
+  act(() => editor.root.unmount());
+
+  const home = await mount(page("", undefined, { search, go: (to) => void went.push(to), withBar: true }));
+  const bar = home.box.querySelector<HTMLButtonElement>("button[aria-label^='返回']");
+  expect(bar?.getAttribute("aria-label")).toBe("返回");
+  await act(async () => bar?.click());
+  expect(went.at(-1)).toBe(from);
+  act(() => home.root.unmount());
+});
+
+test("an event with no recording the person may use lands on 播客 with the reason, still keeping the way back", async () => {
+  const from = `/events/${TALK}/recap`;
+  const went: string[] = [];
+  const toasts: string[] = [];
+  const node = page(`from-event/${TALK}`, undefined, {
+    search: `?from=${encodeURIComponent(from)}`,
+    go: (to) => void went.push(to),
+    toast: (text) => void toasts.push(text),
+    createEventDraft: async () => {
+      throw new Error("这场活动没有你能用的录音");
+    },
+  });
+  const { root } = await mount(node);
+  await vi.waitFor(() => expect(went).toEqual([withFrom("/podcast", from)]));
+  expect(toasts).toEqual(["这场活动没有你能用的录音"]);
+  act(() => root.unmount());
+});
+
+test("an unsafe ?from= is never followed: 播客 goes back to its list and to the desktop instead", async () => {
+  for (const bad of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com", "/%2F%2Fevil.com", "/events\u0000x"]) {
+    const search = `?from=${encodeURIComponent(bad)}`;
+    const went: string[] = [];
+    const routed = await mount(page(`from-event/${TALK}`, undefined, { search, go: (to) => void went.push(to) }));
+    await vi.waitFor(() => expect(went).toEqual(["/podcast/e/ev-1"]));
+    act(() => routed.root.unmount());
+
+    const editor = await mount(page("e/ep-42", undefined, { search, go: (to) => void went.push(to) }));
+    const back = editor.box.querySelector<HTMLButtonElement>(".pc-back");
+    expect(back?.getAttribute("aria-label"), bad).toBe("返回单集列表");
+    await act(async () => back?.click());
+    expect(went.at(-1)).toBe("/podcast");
+    act(() => editor.root.unmount());
+
+    const home = await mount(page("", undefined, { search, go: (to) => void went.push(to), withBar: true }));
+    const bar = home.box.querySelector<HTMLButtonElement>("button[aria-label^='返回']");
+    expect(bar?.getAttribute("aria-label"), bad).toBe("返回桌面");
+    await act(async () => bar?.click());
+    expect(went.at(-1)).toBe("/");
+    expect(went.some((w) => w.includes("evil") || w.includes("javascript"))).toBe(false);
+    act(() => home.root.unmount());
+  }
 });

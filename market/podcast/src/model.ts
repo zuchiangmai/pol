@@ -328,10 +328,28 @@ export interface DraftFields {
   readonly pauseRule?: PauseRule;
 }
 
+/** A city event with 播客 on and recordings the person may read, as far as cutting an episode from them needs. */
+export interface PodcastEventRow {
+  readonly event: string;
+  readonly title: string;
+  readonly start: number;
+  readonly cancelled: boolean;
+  /** How many of the event's recordings the person may read: their own, or a resident's the city has not hidden or kept private. */
+  readonly takes: number;
+  readonly durationMs: number;
+}
+
+/** The events 播客 can cut an episode from, by ref; `loaded` once the device has folded them. */
+export interface PodcastEvents {
+  readonly loaded: boolean;
+  readonly rows: ReadonlyMap<string, PodcastEventRow>;
+}
+
 export interface PodcastModel {
   readonly sources: {
     readonly studio: Source<PodcastSnapshot>;
     readonly tile: Source<{ readonly waiting: number; readonly label: string; readonly unread: boolean }>;
+    readonly events: Source<PodcastEvents>;
   };
   saveShow(input: ShowInput): Promise<void>;
   saveSoundKit(kit: SoundKit): Promise<void>;
@@ -342,6 +360,8 @@ export interface PodcastModel {
   redo(draftId: string): Promise<void>;
   addSounds(draftId: string, sounds: readonly AddedSound[], as: AddAs): Promise<void>;
   importTapeTake(draftId: string, takeKey: string): Promise<void>;
+  /** Makes the event's episode on this device once from every recording of it the person may read; refused when there is none. */
+  createEventDraft(event: string): Promise<string>;
   bin(draftId: string): Promise<void>;
   unbin(draftId: string): Promise<void>;
   deleteDraft(draftId: string): Promise<void>;
