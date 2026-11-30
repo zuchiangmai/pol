@@ -8,6 +8,7 @@ import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
+import type { EventSlotOwner } from "@pol-market/events";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -47,13 +48,20 @@ const DESK: ZutalkDesk = {
       mineToRevoke: true,
     },
   ],
+  events: new Map([["did:zu:ada~ev1", { on: true, hosts: ["did:zu:ada"] }]]),
 };
 
-const RecordHost = ({
-  renderSlot,
-}: {
-  readonly renderSlot: (name: "events.record", owner: { readonly sub: string }) => ReactNode;
-}): ReactNode => createElement("div", { className: "ev-stage" }, renderSlot("events.record", { sub: "did:zu:ada~ev1" }));
+const OWNER: EventSlotOwner = {
+  key: { city: "did:zu:city", event: "did:zu:ada~ev1" },
+  sub: "did:zu:ada~ev1",
+  phase: "day",
+  surface: "live",
+  role: "host",
+  from: "/events/did:zu:ada~ev1/manage",
+};
+
+const ToolHost = ({ renderSlot }: { readonly renderSlot: (name: "events.toolbox", owner: EventSlotOwner) => ReactNode }): ReactNode =>
+  createElement("div", { className: "ev-more-slot" }, renderSlot("events.toolbox", OWNER));
 
 test("client plugin mounts with model.zutalk, translates refusals in English, and unmounts cleanly on dispose", async () => {
   await applyLanguages(["en"]);
@@ -78,15 +86,17 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   await vi.waitFor(() => expect(root.ui.has("zutalk")).toBe(true));
 
   root.slots.register(
-    { name: "main", key: "events", children: { "events.record": { kind: "list", scope: "root" } }, inject: () => ({}) },
-    RecordHost,
+    { name: "main", key: "events", children: { "events.toolbox": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    ToolHost,
   );
-  await vi.waitFor(() => expect(root.slots.entriesOfSlot("events.record").map((e) => e.options.id)).toEqual(["zutalk"]));
+  await vi.waitFor(() => expect(root.slots.entriesOfSlot("events.toolbox").map((e) => e.options.id)).toEqual(["zutalk"]));
+  expect(root.slots.entriesOfSlot("events.record")).toEqual([]);
 
   const { box } = frame;
   frame.open("events");
-  await vi.waitFor(() => expect(box.querySelector('a.zt-rec-row[href="/zutalk"]')).not.toBeNull(), { timeout: 5000 });
-  expect(box.querySelector("a.zt-rec-row")?.textContent).toContain("ZuTalk");
+  const back = `/zutalk?${new URLSearchParams({ from: OWNER.from })}`;
+  await vi.waitFor(() => expect(box.querySelector(`a.zt-tool[href="${back}"]`)).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector("a.zt-tool .zt-tool-t")?.textContent).toBe("Live captions");
 
   frame.open("zutalk");
   await vi.waitFor(() => expect(box.querySelector(".zt-off")).not.toBeNull(), { timeout: 5000 });
@@ -108,5 +118,5 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
   await vi.waitFor(() => expect(box.querySelector(".zt")).toBeNull());
   expect(root.ui.has("zutalk")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "zutalk")).toBe(false);
-  expect(root.slots.entriesOfSlot("events.record")).toEqual([]);
+  expect(root.slots.entriesOfSlot("events.toolbox")).toEqual([]);
 });

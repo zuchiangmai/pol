@@ -75,11 +75,14 @@
 .zt-ask .zt-off { margin-inline-start: auto; }
 .zt-ask button:last-child { padding: 4px 10px; border-radius: 8px; }
 .zt-empty { margin: 8px 0; text-align: center; color: var(--muted); }
-.zt-rec-i { color: #1F5C44; }
+.zt-tool { display: flex; align-items: center; gap: 8px; min-height: 36px; text-decoration: none; color: var(--ink); }
+.zt-tool svg { width: 16px; height: 16px; flex: none; color: #1F5C44; }
+.zt-tool-t { font-weight: 500; }
+.zt-tool-m { margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .zt-rec-i { color: #56B88C; }
+  :root:not([data-theme="light"]) .zt-tool svg { color: #56B88C; }
 }
-:root[data-theme="dark"] .zt-rec-i { color: #56B88C; }
+:root[data-theme="dark"] .zt-tool svg { color: #56B88C; }
 
 @container app (min-width: 720px) {
   .zt-top { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: stretch; }

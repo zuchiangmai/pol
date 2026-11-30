@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
+import type { InternalRoute } from "@pol/contract/routes";
 import { applyLanguages, domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { act } from "react";
+import type { EventPhase, EventRole, EventSlotOwner, EventSurface } from "@pol-market/events";
+import { act, createElement, type FunctionComponent } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ZutalkDesk, ZutalkGrant } from "../src/model.ts";
@@ -12,6 +14,7 @@ import type { ZutalkDesk, ZutalkGrant } from "../src/model.ts";
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { ZutalkPage } = await import("../src/client/page.tsx");
+const { ZutalkTool } = await import("../src/client/slot.tsx");
 const { zutalkStore } = await import("../src/client/store.ts");
 
 afterEach(() => document.body.replaceChildren());
@@ -38,6 +41,7 @@ const makeDesk = (grants: readonly ZutalkGrant[], can = true): ZutalkDesk => ({
   activeRecipients: grants.length > 0 ? 1 : 0,
   mine: { cents: 1000, count: 1, until: DAY + 30 * 86_400_000 },
   grants,
+  events: new Map(),
 });
 
 function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Parameters<typeof ZutalkPage>[0]> = {}) {
@@ -64,6 +68,7 @@ function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Paramet
       calls.revoke.push(id);
       return true;
     },
+    backTo: (fallback: InternalRoute) => fallback,
     t: domain("zutalk"),
     ...over,
   };
@@ -145,4 +150,99 @@ test("switching language updates words without remounting form inputs", async ()
   expect(box.querySelector('.zt-compose input[type="text"]')).toBe(input);
   expect(input.value).toBe("did:zu:custom");
   await applyLanguages(["zh-Hans"]);
+});
+
+const EV = "did:zu:ada~ev1";
+const toolOwner = (more: Partial<EventSlotOwner> = {}): EventSlotOwner => ({
+  key: { city: "did:zu:city", event: EV },
+  sub: EV,
+  phase: "day",
+  surface: "live",
+  role: "host",
+  from: `/events/${EV}/manage`,
+  ...more,
+});
+
+function tool(
+  who: EventSlotOwner,
+  ev: { readonly on: boolean; readonly hosts: readonly string[] } | null = { on: true, hosts: ["did:zu:ada"] },
+  more: { readonly cents?: number; readonly mac?: boolean; readonly closed?: boolean } = {},
+): HTMLElement {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const d: ZutalkDesk = {
+    ...makeDesk([]),
+    mine: { cents: more.cents ?? 0, count: more.cents ? 1 : 0, until: 0 },
+    events: new Map(ev ? [[EV, ev]] : []),
+  };
+  const city: CityNow = {
+    did: "did:zu:city",
+    name: "测试城",
+    loaded: true,
+    resident: true,
+    roles: [],
+    ...(more.closed ? { closed: DAY } : {}),
+  };
+  const props: Record<string, unknown> = {
+    ...standardKit({ useCity: hookOf(city) }),
+    useDesk: hookOf(cell(d)),
+    onMac: () => more.mac ?? true,
+    t: domain("zutalk"),
+    ...who,
+  };
+  const Tool = ZutalkTool as FunctionComponent<Record<string, unknown>>;
+  act(() => root.render(createElement(Tool, props)));
+  cleanup.push(() => act(() => root.unmount()));
+  return box;
+}
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const done of cleanup.splice(0)) done();
+});
+
+test("ZuTalk is one item of the day's 更多工具 for the event's hosts while it is on, and nowhere else", () => {
+  const ROLES: readonly EventRole[] = ["host", "steward", "crew", "attendee", "visitor", "curator", "space-admin"];
+  const PHASES: readonly EventPhase[] = ["before", "day", "after", "cancelled"];
+  const SURFACES: readonly EventSurface[] = ["public", "prepare", "live", "recap", "settings", "create"];
+  const where: string[] = [];
+  for (const phase of PHASES)
+    for (const surface of SURFACES)
+      for (const role of ROLES) if (tool(toolOwner({ phase, surface, role })).innerHTML !== "") where.push(`${phase}/${surface}/${role}`);
+  expect(where).toEqual(PHASES.flatMap((p) => ["host", "steward"].map((r) => `${p}/live/${r}`)));
+});
+
+test("with ZuTalk off, an event it does not know, or someone its hosts are not, there is no item; a closed city has none", () => {
+  expect(tool(toolOwner(), { on: false, hosts: ["did:zu:ada"] }).innerHTML).toBe("");
+  expect(tool(toolOwner(), null).innerHTML).toBe("");
+  expect(tool(toolOwner(), { on: true, hosts: ["did:zu:bob"] }).innerHTML).toBe("");
+  expect(tool(toolOwner(), undefined, { closed: true }).innerHTML).toBe("");
+});
+
+test("the item says the person's quota and platform, and links to ZuTalk with the way back; an unsafe from is dropped", () => {
+  const box = tool(toolOwner(), undefined, { cents: 1800 });
+  const a = box.querySelector("a.zt-tool");
+  expect(a?.getAttribute("href")).toBe(`/zutalk?${new URLSearchParams({ from: `/events/${EV}/manage` })}`);
+  expect(a?.querySelector(".zt-tool-m")?.textContent).toBe("约 100 小时额度 · macOS");
+  expect(tool(toolOwner(), undefined, { mac: false }).querySelector(".zt-tool-m")?.textContent).toBe("暂无字幕额度 · 需在 macOS 上使用");
+  for (const from of ["//evil.com", "https://evil.com", "javascript:alert(1)"])
+    expect(
+      tool(toolOwner({ from: from as InternalRoute }))
+        .querySelector("a")
+        ?.getAttribute("href"),
+    ).toBe("/zutalk");
+});
+
+test("the page goes back where the address says it came from, and to the desktop otherwise", () => {
+  const went: string[] = [];
+  const { box, root } = draw(cell(makeDesk([])), {
+    backTo: () => `/events/${EV}/manage`,
+    go: (to: string) => void went.push(to),
+    renderFactorySlot: (_name, _props, options) => options?.fallback ?? null,
+  });
+  const back = box.querySelector<HTMLElement>(".v2bar > button");
+  expect(back?.getAttribute("aria-label")).toBe("返回");
+  act(() => back?.click());
+  expect(went).toEqual([`/events/${EV}/manage`]);
+  act(() => root.unmount());
 });

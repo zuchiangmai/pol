@@ -18,7 +18,9 @@
     "./records": "./src/records.ts"
   },
   "devDependencies": {
+    "@pol-market/events": "*",
     "@pol/app-kit": "*",
+    "@pol/contract": "*",
     "@pol/page-testing": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",

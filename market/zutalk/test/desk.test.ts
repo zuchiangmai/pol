@@ -170,3 +170,44 @@ test("offline and dead-host writes stay pending locally without hanging, clear p
   await syncDevice.settle();
   expect(syncModel.sources.desk.getSnapshot().grants[0]?.pending).toBe(false);
 });
+
+test("the desk knows each event's hosts and whether ZuTalk is switched on for it, as 活动 folds it, offline too", async () => {
+  const device = start(zutalk, {
+    me: "did:zu:bob",
+    roles: [],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    offline: true,
+  });
+  const event = { title: "开幕夜", start: NOW + DAY, end: NOW + DAY + 7_200_000, place: "广场", about: "" };
+  device.seed("did:zu:ada", { type: "ev/event", key: "e1", to: "did:zu:city", at: NOW - 100_000, body: event });
+  device.seed("did:zu:ada", {
+    type: "ev/hosts",
+    key: "did:zu:ada~e1",
+    to: "did:zu:city",
+    at: NOW - 90_000,
+    body: { hosts: ["did:zu:ada", "did:zu:bob"] },
+  });
+  const model = device.model<ZutalkModel>("zutalk");
+  const desk = () => model.sources.desk.getSnapshot();
+  await device.settle();
+  expect(desk().events.get("did:zu:ada~e1")).toEqual({ on: false, hosts: ["did:zu:ada", "did:zu:bob"] });
+
+  const cap = (at: number, enabled: boolean, by = "did:zu:ada") =>
+    device.seed(by, {
+      type: "ev/capability",
+      key: "did:zu:ada~e1~zutalk",
+      to: "did:zu:city",
+      at,
+      body: { event: "did:zu:ada~e1", capability: "zutalk", enabled },
+    });
+  cap(NOW - 50_000, true, "did:zu:carol");
+  await device.settle();
+  expect(desk().events.get("did:zu:ada~e1")?.on).toBe(false);
+  cap(NOW - 40_000, true);
+  await device.settle();
+  expect(desk().events.get("did:zu:ada~e1")?.on).toBe(true);
+  cap(NOW - 30_000, false);
+  await device.settle();
+  expect(desk().events.get("did:zu:ada~e1")?.on).toBe(false);
+});

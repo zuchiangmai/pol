@@ -46,6 +46,7 @@ function desk({ me = "", can = false, city = true, empty = false }: Shape): Zuta
       until: mineGrants.reduce((m, g) => Math.max(g.until, m), 0),
     },
     grants,
+    events: new Map(),
   };
 }
 
@@ -68,6 +69,7 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
         useStore={hookOf(store)}
         actions={store.actions}
         grant={async () => true}
+        backTo={(fallback) => fallback}
         revoke={async () => true}
         t={domain("zutalk")}
       />,

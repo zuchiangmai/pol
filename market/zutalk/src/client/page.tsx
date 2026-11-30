@@ -1,3 +1,4 @@
+import type { InternalRoute } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
@@ -20,6 +21,8 @@ export interface ZutalkFace {
   readonly hooks: { readonly desk: Source<ZutalkDesk> };
   readonly grant: ZutalkModel["grant"];
   readonly revoke: ZutalkModel["revoke"];
+  /** Where the address says to go back to (its `?from=`, readSafeFrom): one of the city's own pages, else `fallback`. */
+  backTo(fallback: InternalRoute): InternalRoute;
 }
 
 export type ZutalkProps = MainProps<ZutalkFace, "zutalk"> & ZutalkStoreProps;
@@ -52,6 +55,7 @@ export function ZutalkPage({
   go,
   grant,
   revoke,
+  backTo,
   toast,
   t,
 }: ZutalkProps): ReactNode {
@@ -59,7 +63,8 @@ export function ZutalkPage({
   const deskLoaded = useDesk((d) => d.loaded !== false);
   const ready = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "zutalk")?.title ?? "ZuTalk");
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const back = backTo("/");
+  const plain = <PageBar title={title} picture={null} back={{ label: back === "/" ? t("返回桌面") : t("返回"), go: () => go(back) }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "a-caption", color: "green" } } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   return (
