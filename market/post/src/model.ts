@@ -25,12 +25,21 @@ declare module "cordis" {
   }
 }
 
+/** Platform-specific cropped or edited media replacement stored on a draft attachment. */
+export interface MediaVariant {
+  readonly cid: string;
+  readonly mime: string;
+}
+
 export interface MediaAttachment {
   readonly cid: string;
   readonly mime: string;
   readonly alt?: string;
   readonly origin?: MediaOrigin;
   readonly fromRef?: string;
+  readonly originalCid?: string;
+  readonly originalMime?: string;
+  readonly variants?: Readonly<Partial<Record<SocialPlatform, MediaVariant>>>;
 }
 
 export interface ThreadSegment {
@@ -278,4 +287,15 @@ export function sameTarget(platforms: readonly PlatformStatus[], a: DraftTarget,
   if (a.account === b.account) return true;
   const x = accountOf(platforms, a);
   return x !== undefined && x.id === accountOf(platforms, b)?.id;
+}
+
+/** Resolves the media CID and MIME for `platform`, preferring a platform crop variant over the base attachment. */
+export function mediaForPlatform(media: MediaAttachment, platform: SocialPlatform): MediaVariant {
+  const variant = media.variants?.[platform];
+  return variant ? { cid: variant.cid, mime: variant.mime } : { cid: media.cid, mime: media.mime };
+}
+
+/** Resolves the uncropped source CID and MIME for non-destructive re-cropping. */
+export function sourceMediaOf(media: MediaAttachment): MediaVariant {
+  return media.originalCid ? { cid: media.originalCid, mime: media.originalMime ?? media.mime } : { cid: media.cid, mime: media.mime };
 }

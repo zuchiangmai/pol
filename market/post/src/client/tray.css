@@ -540,8 +540,12 @@
 
 .ps-media-origin {
   position: absolute;
-  left: 4px;
-  bottom: 4px;
+  top: 4px;
+  inset-inline-start: 4px;
+  max-width: 68px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(16, 24, 40, 0.72);

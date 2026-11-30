@@ -26,6 +26,7 @@
     "@pol/page-testing": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
+    "@pol/ui-theme": "*",
     "@pol/zu": "*",
     "cordis": "*",
     "react": "19.3.0",

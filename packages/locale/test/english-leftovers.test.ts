@@ -61,3 +61,32 @@ test("Facebook Page publishing, Embassy keys, and Services labels resolve Englis
     "Connect a Facebook Page to post updates, schedule and manage comments",
   ]);
 });
+
+test("Post image cropping sheet strings resolve English translations", () => {
+  const tp = domain("post");
+  expect([
+    tp("裁切"),
+    tp("裁切图片"),
+    tp("自由比例"),
+    tp("1:1 通用"),
+    tp("9:16 竖屏"),
+    tp("应用到全部平台"),
+    tp("仅替换 {name} 预览", { name: "Instagram" }),
+    tp("已裁切并应用到全部平台"),
+    tp("已裁切并替换 {name} 预览", { name: "X" }),
+    tp("已还原 {name} 原图", { name: "Facebook" }),
+    tp("输出尺寸 {w} × {h}", { w: 1080, h: 1350 }),
+  ]).toEqual([
+    "Crop",
+    "Crop image",
+    "Free",
+    "1:1 Square",
+    "9:16 Story",
+    "Apply to all platforms",
+    "Only Instagram preview",
+    "Cropped and applied to all platforms",
+    "Cropped and updated X preview",
+    "Restored original image for Facebook",
+    "Output 1080 × 1350",
+  ]);
+});

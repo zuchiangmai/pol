@@ -7360,6 +7360,130 @@
   {
    "s": "{n}/140 字",
    "en": "{weight}/280 characters"
+  },
+  {
+   "s": "裁切",
+   "en": "Crop"
+  },
+  {
+   "s": "裁切图片",
+   "en": "Crop image"
+  },
+  {
+   "s": "调整构图、比例或旋转方向，生成新副本写入当前草稿，不会改动档案馆原图。",
+   "en": "Adjust framing, aspect ratio, or rotation. Saves a new copy to this draft without altering the Archive original."
+  },
+  {
+   "s": "自由比例",
+   "en": "Free"
+  },
+  {
+   "s": "1:1 通用",
+   "en": "1:1 Square"
+  },
+  {
+   "s": "4:5 IG",
+   "en": "4:5 IG"
+  },
+  {
+   "s": "16:9 X",
+   "en": "16:9 X"
+  },
+  {
+   "s": "1.91:1 FB",
+   "en": "1.91:1 FB"
+  },
+  {
+   "s": "9:16 竖屏",
+   "en": "9:16 Story"
+  },
+  {
+   "s": "缩放",
+   "en": "Zoom"
+  },
+  {
+   "s": "旋转 90°",
+   "en": "Rotate 90°"
+  },
+  {
+   "s": "重置",
+   "en": "Reset"
+  },
+  {
+   "s": "还原原图",
+   "en": "Restore original"
+  },
+  {
+   "s": "生效范围",
+   "en": "Apply to"
+  },
+  {
+   "s": "应用到全部平台",
+   "en": "Apply to all platforms"
+  },
+  {
+   "s": "仅替换 {name} 预览",
+   "en": "Only {name} preview"
+  },
+  {
+   "s": "目标平台",
+   "en": "Target platform"
+  },
+  {
+   "s": "确认裁切",
+   "en": "Apply crop"
+  },
+  {
+   "s": "导出中…",
+   "en": "Exporting…"
+  },
+  {
+   "s": "正在读取图片…",
+   "en": "Loading image…"
+  },
+  {
+   "s": "图片加载失败，请稍后重试",
+   "en": "Could not load image. Please try again."
+  },
+  {
+   "s": "已裁切并应用到全部平台",
+   "en": "Cropped and applied to all platforms"
+  },
+  {
+   "s": "已裁切并替换 {name} 预览",
+   "en": "Cropped and updated {name} preview"
+  },
+  {
+   "s": "已还原原图",
+   "en": "Restored original image"
+  },
+  {
+   "s": "已还原 {name} 原图",
+   "en": "Restored original image for {name}"
+  },
+  {
+   "s": "画幅比例",
+   "en": "Aspect ratio"
+  },
+  {
+   "s": "拖拽平移图片",
+   "en": "Drag to pan image"
+  },
+  {
+   "s": "裁切框",
+   "en": "Crop frame"
+  },
+  {
+   "s": "调整裁切边界",
+   "en": "Resize crop boundary"
+  },
+  {
+   "s": "输出尺寸 {w} × {h}",
+   "en": "Output {w} × {h}"
+  },
+  {
+   "s": "已分平台",
+   "en": "Custom"
   }
  ],
  "spaces": [

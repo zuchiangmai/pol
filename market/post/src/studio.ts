@@ -13,6 +13,7 @@ import {
   type MaterialItem,
   type MaterialPrefs,
   type MediaAttachment,
+  mediaForPlatform,
   type PlatformStatus,
   type PostDraft,
   type PostModel,
@@ -701,7 +702,14 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
     return segments.map((s, idx) => ({
       text: platform === "x" ? (xTexts[idx] ?? s.text) : s.text,
-      ...(s.media.length > 0 ? { media: s.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
+      ...(s.media.length > 0
+        ? {
+            media: s.media.map((m) => {
+              const resolved = mediaForPlatform(m, platform);
+              return { cid: resolved.cid, mime: resolved.mime, ...(m.alt ? { alt: m.alt } : {}) };
+            }),
+          }
+        : {}),
     }));
   };
 
@@ -1000,7 +1008,15 @@ export function postStudio(ctx: PostCtx): PostModel {
         }
       }
 
-      const allMedia = await withNoteBlobs(nonEmptySegments.flatMap((s) => s.media));
+      const noteMedia = nonEmptySegments.flatMap((s) =>
+        s.media.map((m) => {
+          const resolvedList = ordered.map((tg) => mediaForPlatform(m, tg.platform));
+          const first = resolvedList[0];
+          const uniform = first !== undefined && resolvedList.every((r) => r.cid === first.cid);
+          return uniform ? { ...m, cid: first.cid, mime: first.mime } : m;
+        }),
+      );
+      const allMedia = await withNoteBlobs(noteMedia);
       const fullText = nonEmptySegments
         .map((s) => s.text.trim())
         .filter(Boolean)
