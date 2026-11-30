@@ -746,11 +746,16 @@ export class AppsService extends Service {
   }
 
   private takeAudience(listing: Listing): void {
-    const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean }): string =>
-      `${(x.for ?? []).join(" ")}|${x.desk !== false}`;
+    const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean; readonly fills?: readonly string[] }): string =>
+      `${(x.for ?? []).join(" ")}|${x.desk !== false}|${(x.fills ?? []).join(" ")}`;
     const app = this.roster.apps.find((a) => a.id === listing.id);
     if (!app || said(app) === said(listing)) return;
-    this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, for: listing.for, desk: listing.desk } : a));
+    const fills = listing.fills && listing.fills.length > 0 ? [...listing.fills] : undefined;
+    this.roster.apps = this.roster.apps.map((a) => {
+      if (a.id !== app.id) return a;
+      const { fills: _old, ...rest } = a;
+      return { ...rest, for: listing.for, desk: listing.desk, ...(fills ? { fills } : {}) };
+    });
     this.write();
   }
 

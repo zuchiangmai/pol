@@ -200,6 +200,17 @@ test("whom an app is for follows its newest listing even while that version wait
   expect(apps.installed(ID)?.waiting?.version).toBe("0.1.2");
 });
 
+test("which apps' places an app fills follows its listing with no new version, so it is woken with the apps it fills", async () => {
+  const { apps, changed } = await device();
+  await apps.install(version("0.1.1", DATA), CITY, DATA);
+  const before = changed();
+  await apps.follow([{ ...version("0.1.1", DATA), fills: ["events"] }]);
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", fills: ["events"], waiting: undefined });
+  expect(changed()).toBeGreaterThan(before);
+  await apps.follow([version("0.1.1", DATA)]);
+  expect(apps.installed(ID)?.fills).toBeUndefined();
+});
+
 test("an app built for an older pol does not run and says why, instead of waiting for a service that never comes", async () => {
   const { apps } = await device();
   const old = { ...version("0.1.0"), code: `(require) => ({ inject: ["slots"], apply(ctx) { ctx.slots.show("aide", {}); } })` };
