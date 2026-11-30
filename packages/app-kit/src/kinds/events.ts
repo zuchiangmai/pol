@@ -712,6 +712,57 @@ export function calendarFromHeld(
 }
 
 /**
+ * The capabilities of every event in a held record slice, by the event's ref, folded as 活动 folds them
+ * (capabilitiesOf): the creator's and current co-hosts' `ev/capability` records, then the history the slice holds
+ * (PROOF_TYPES records and the event's own live switch). An app that shows an event's capability reads it here and
+ * never recomputes it; one whose slice lacks a proof type only misses that proof.
+ */
+export function capabilitiesFromHeld(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02?: V02Archive,
+): ReadonlyMap<string, EventCapabilityMap> {
+  const byType = heldByType(held);
+  const r = eventRecordsOf(held, city.did, v02, byType);
+  const reviewers = reviewersOf(city);
+  const hostsBy = byKey(r.hosts);
+  const editsBy = byKey(r.edits);
+  const recordsBy = groupBy(parseHeld(byType.get(EventCapabilities.type) ?? NONE, EventCapabilities, city.did), (c) => c.body.event);
+  const proofsBy = new Map<string, CapabilityProof[]>();
+  for (const type of PROOF_TYPES) {
+    for (const h of byType.get(type) ?? NONE) {
+      const proof = proofOf(type, h.header.key, h.body);
+      if (!proof) continue;
+      const item = { ...proof, by: h.header.by, at: Number(h.header.at) };
+      const list = proofsBy.get(proof.event);
+      if (list) list.push(item);
+      else proofsBy.set(proof.event, [item]);
+    }
+  }
+  const out = new Map<string, EventCapabilityMap>();
+  for (const event of r.events) {
+    const id = ref(event.by, event.key);
+    const archived = event.archived === true;
+    if (archived && event.listed !== true) continue;
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers);
+    const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns);
+    out.set(
+      id,
+      capabilitiesOf({
+        event: id,
+        creator: event.by,
+        turns,
+        reviewers,
+        records: recordsBy.get(id) ?? NONE,
+        proofs: proofsBy.get(id) ?? NONE,
+        live: body.live === true,
+      }),
+    );
+  }
+  return out;
+}
+
+/**
  * Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. The
  * events the city keeps from V0.2 (kinds/v02.ts) are on it as V0.2 listed them, with V0.2's sign-ups; `v02` is that
  * archive when the caller has read it already, with the readings of ev/* (readV02's `read`).
