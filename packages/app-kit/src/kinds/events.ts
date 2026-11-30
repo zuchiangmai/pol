@@ -1,5 +1,5 @@
 import type { CityView } from "@pol/contract/city";
-import { compareCid } from "@pol/contract/projection";
+import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
@@ -794,4 +794,37 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     grants,
     allowVisitors: visitorsAllowed(city, policies),
   });
+}
+
+const isEventHeldType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link";
+
+/**
+ * Pure order-invariant fold of the city's event records (`ev/*`) and its V0.2 links, as held records sorted by CID:
+ * an app that only needs an event's capabilities registers this under its own `key` and reads them with
+ * eventCapabilitiesOf.
+ */
+export function eventHeldUnit(city: string, key: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return {
+    key,
+    reads: [
+      { to: city, type: "ev/*" },
+      { to: city, by: city, type: "v02/link" },
+    ],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, rec, draft) {
+      if (rec.header.to !== city || !isEventHeldType(rec.header.type)) return state;
+      return latest(state, rec, (r) => r, draft);
+    },
+    retract: retractPath,
+    view: (state) =>
+      entriesOf(state)
+        .map((e) => e.value)
+        .sort((a, b) => (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0)),
+  };
+}
+
+/** Each event's capabilities, by ref, from eventHeldUnit's view read against `city`. */
+export function eventCapabilitiesOf(held: readonly HeldRecord[], city: CityView): ReadonlyMap<string, EventCapabilityMap> {
+  return capabilitiesFromHeld(held, city, v02FromHeld(held, city.did));
 }
