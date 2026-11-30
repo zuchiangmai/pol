@@ -2,10 +2,13 @@ import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoSortKey } from "../model.ts";
-import { EventReportView } from "./event.tsx";
+import { WatchReportView, watchRouteOf } from "./event.tsx";
 import type { EchoProps } from "./face.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
+import { CreatorSigil, MiniTrendSvg } from "./parts.tsx";
+import { NewWatchSheet } from "./sheets.tsx";
 import { SettingsSheet } from "./sheets-admin.tsx";
+import type { EchoRailFilter } from "./store.ts";
 import { EchoTable, PeriodPulseBar } from "./table.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./echo.css";
@@ -17,6 +20,7 @@ export function EchoPage(props: EchoProps): ReactNode {
   const city = useEcho((s) => s.city);
   const echoLoaded = useEcho((s) => s.loaded !== false);
   const steward = useEcho((s) => s.steward);
+  const viewerRole = useEcho((s) => s.viewerRole);
   const closed = useCity((c) => c.closed !== undefined);
   const usage = useEcho((s) => s.service?.usage);
 
@@ -37,47 +41,182 @@ export function EchoPage(props: EchoProps): ReactNode {
     if (frameRef.current) frameRef.current.scrollTop = 0;
   }, [kind, id]);
 
+  const isDirectReport = (kind === "e" || kind === "w") && Boolean(id);
+
   const body = !city ? (
     echoLoaded ? (
       <p className="ec-empty">{t("请先进入一座城邦。")}</p>
     ) : null
-  ) : kind === "e" && id ? (
-    <EventReportView key={id} {...props} id={id} panel={panel} />
-  ) : steward ? (
-    <CoordinatorHome {...props} closed={closed} />
+  ) : isDirectReport ? (
+    <WatchReportView key={id} {...props} id={id} panel={panel} />
+  ) : kind === "pulse" ? (
+    <PulseOverview {...props} closed={closed} />
   ) : (
-    <ResidentHome {...props} closed={closed} />
+    <WatchWorkspace {...props} closed={closed} />
   );
 
   return (
     <div className="frame ec-frame" ref={frameRef}>
       {bar}
       {line}
-      {steward && kind !== "e" ? (
+      {city && !isDirectReport ? (
         <header className="ec-topbar no-print">
-          <span className="ec-muted">{t("全城活动回声与周期脉搏")}</span>
+          <nav className="ec-topnav" aria-label={t("视图切换")}>
+            <a className={`ec-nav-pill${kind !== "pulse" ? " on" : ""}`} href="/echo">
+              {t("追踪单")}
+            </a>
+            <a className={`ec-nav-pill${kind === "pulse" ? " on" : ""}`} href="/echo/pulse">
+              {t("周期脉搏")}
+            </a>
+          </nav>
           <span className="grow" />
-          {usage?.month ? <span className="ec-muted">{t("{m} 已调 {n} 次", { m: usage.month, n: fmt.number(usage.calls) })}</span> : null}
-          {closed ? null : (
+          {steward && usage?.month ? (
+            <span className="ec-muted">{t("{m} 已调 {n} 次", { m: usage.month, n: fmt.number(usage.calls) })}</span>
+          ) : null}
+          {!closed && viewerRole !== "visitor" ? (
+            <a className="ec-btn small primary" href="/echo/new">
+              {t("+ 新建追踪")}
+            </a>
+          ) : null}
+          {steward && !closed ? (
             <a className="ec-btn small" href="/echo/settings">
               {t("渠道与配额")}
             </a>
-          )}
+          ) : null}
         </header>
       ) : null}
       <div className="ec">{body}</div>
+      {kind === "new" && !closed && viewerRole !== "visitor" ? <NewWatchSheet {...props} /> : null}
       {steward && kind === "settings" && !closed ? <SettingsSheet {...props} /> : null}
     </div>
   );
 }
 
-type Home = EchoProps & { readonly closed: boolean };
+function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactNode {
+  const { useEcho, useStore, actions, closed, t } = props;
+  const watches = useEcho((s) => s.watches);
+  const reportsMap = useEcho((s) => s.reports);
+  const watchReportsMap = useEcho((s) => s.watchReports);
+  const viewerRole = useEcho((s) => s.viewerRole);
 
-function CoordinatorHome({ useEcho, usePref, useStore, actions, setPref, closed, toast, t }: Home): ReactNode {
+  const railFilter = useStore((s) => s.railFilter);
+  const railQuery = useStore((s) => s.railQuery);
+  const selectedWatchId = useStore((s) => s.selectedWatchId);
+
+  const qLower = railQuery.trim().toLowerCase();
+  const filteredWatches = watches.filter((w) => {
+    if (railFilter !== "all" && w.kind !== railFilter) return false;
+    if (qLower) {
+      const hay = `${w.title} ${w.sub}`.toLowerCase();
+      if (!hay.includes(qLower)) return false;
+    }
+    return true;
+  });
+
+  const activeWatch =
+    filteredWatches.find((w) => w.id === selectedWatchId) ??
+    filteredWatches[0] ??
+    watches.find((w) => w.id === selectedWatchId) ??
+    watches[0];
+
+  const filterTabs: readonly { readonly key: EchoRailFilter; readonly label: string }[] = [
+    { key: "all", label: t("全部") },
+    { key: "event", label: t("事件") },
+    { key: "creator", label: t("创作者") },
+  ];
+
+  return (
+    <div className="ec-workspace">
+      <aside className="ec-rail no-print" aria-label={t("追踪列表")}>
+        <input
+          type="search"
+          className="ec-input"
+          value={railQuery}
+          onChange={(ev) => actions.setRailQuery(ev.target.value)}
+          placeholder={t("搜事件或创作者…")}
+          aria-label={t("搜事件或创作者")}
+        />
+
+        <div className="ec-seg ec-rail-seg" role="tablist" aria-label={t("追踪分类")}>
+          {filterTabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={railFilter === tab.key}
+              className={`ec-seg-btn${railFilter === tab.key ? " on" : ""}`}
+              onClick={() => actions.setRailFilter(tab.key)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {filteredWatches.length === 0 ? (
+          <div className="ec-empty">
+            <p>{watches.length === 0 ? t("暂无事件或创作者追踪单。") : t("没有匹配的追踪单。")}</p>
+            {!closed && viewerRole !== "visitor" && watches.length === 0 ? (
+              <a className="ec-btn small primary" href="/echo/new">
+                {t("+ 新建追踪")}
+              </a>
+            ) : null}
+          </div>
+        ) : (
+          <div className="ec-watch-list">
+            {filteredWatches.map((w) => {
+              const selected = activeWatch?.id === w.id;
+              const unsure = reportsMap.get(w.id)?.outward.unsure ?? w.unsure;
+              const canManage = reportsMap.get(w.id)?.canManage ?? watchReportsMap.get(w.id)?.canManage ?? false;
+              const checkHref = `${watchRouteOf(w)}/check`;
+
+              return (
+                <div key={w.id} className={`ec-watch-card${selected ? " on" : ""}`}>
+                  <button type="button" className="ec-watch-select" onClick={() => actions.selectWatch(w.id)}>
+                    <div className="ec-watch-head">
+                      <span className={`ec-kind-tag ${w.kind}`}>{w.kind === "event" ? t("事件") : t("创作者")}</span>
+                      {w.kind === "creator" ? <CreatorSigil seed={w.did ?? w.id} size={18} /> : null}
+                      <strong className="ec-watch-title">{w.title || t("未命名")}</strong>
+                    </div>
+                    <div className="ec-watch-foot">
+                      <span className="ec-muted">
+                        {w.sub ? `${w.sub} · ` : ""}
+                        {t("{n} 篇", { n: w.count })}
+                      </span>
+                      <MiniTrendSvg values={w.spark} kind={w.kind} />
+                    </div>
+                  </button>
+                  {!closed && canManage && unsure > 0 ? (
+                    <a className="ec-tag warn ec-watch-warn" href={checkHref}>
+                      {t("待确认 {n}", { n: unsure })}
+                    </a>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </aside>
+
+      <main className="ec-stage">
+        {activeWatch ? (
+          <WatchReportView key={activeWatch.id} {...props} id={activeWatch.id} panel="" embedded />
+        ) : (
+          <div className="ec-empty-box">
+            <p>{t("从左侧选择一项事件或创作者，或新建追踪单。")}</p>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function PulseOverview(props: EchoProps & { readonly closed: boolean }): ReactNode {
+  const { useEcho, usePref, useStore, actions, setPref, closed, toast, t } = props;
   const events = useEcho((s) => s.events);
   const reportsMap = useEcho((s) => s.reports);
   const periods = useEcho((s) => s.periods);
   const categories = useEcho((s) => s.categories);
+  const viewerRole = useEcho((s) => s.viewerRole);
   const period = usePref((p) => p.period);
   const sort = usePref((p) => p.sort);
 
@@ -94,7 +233,7 @@ function CoordinatorHome({ useEcho, usePref, useStore, actions, setPref, closed,
       (!catFilter || r.seed.cat === catFilter),
   );
 
-  const pendingEvents = closed ? [] : allReports.filter((r) => r.outward.unsure > 0).slice(0, 4);
+  const pendingEvents = closed ? [] : allReports.filter((r) => r.canManage && r.outward.unsure > 0).slice(0, 4);
 
   const onSelectPeriod = (p: EchoPeriodKey): void => {
     void setPref("period", p).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
@@ -139,71 +278,7 @@ function CoordinatorHome({ useEcho, usePref, useStore, actions, setPref, closed,
         </div>
       ) : null}
 
-      <EchoTable reports={inPeriod} sort={sort} onSort={onSort} showPending t={t} />
-    </div>
-  );
-}
-
-function ResidentHome({ useEcho, usePref, useStore, actions, setPref, closed, toast, t }: Home): ReactNode {
-  const myEvents = useEcho((s) => s.myEvents);
-  const events = useEcho((s) => s.events);
-  const reportsMap = useEcho((s) => s.reports);
-  const viewerRole = useEcho((s) => s.viewerRole);
-  const sort = usePref((p) => p.sort);
-
-  const residentTab = useStore((s) => s.residentTab);
-  const tab = residentTab === "auto" ? (myEvents.length > 0 ? "mine" : "city") : residentTab;
-  const setTab = actions.setResidentTab;
-
-  const sourceList = tab === "mine" && myEvents.length > 0 ? myEvents : events;
-  const reports = sourceList.map((e) => reportsMap.get(e.id)).filter((r): r is EchoEventReport => r !== undefined);
-
-  const myHostedPending = myEvents
-    .map((e) => reportsMap.get(e.id))
-    .filter((r): r is EchoEventReport => Boolean(!closed && r?.canManage && r.outward.unsure > 0));
-
-  const onSort = (s: EchoSortKey): void => {
-    void setPref("sort", s).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
-  };
-
-  return (
-    <div className="ec-home">
-      <div className="ec-resident-head">
-        <div>
-          <h2>{t("活动回声与余波")}</h2>
-          <p className="ec-muted-line">
-            {viewerRole === "visitor"
-              ? t("浏览本城活动的现场沉淀与外部讨论；登录居民身份后可随手补充链接。")
-              : t("你发起的活动可在此配置传播种子、审核待确认链接并导出复盘卡。")}
-          </p>
-        </div>
-        {myEvents.length > 0 ? (
-          <div className="ec-seg">
-            <button type="button" className={`ec-seg-btn${tab === "mine" ? " on" : ""}`} onClick={() => setTab("mine")}>
-              {t("我发起与参与 ({n})", { n: myEvents.length })}
-            </button>
-            <button type="button" className={`ec-seg-btn${tab === "city" ? " on" : ""}`} onClick={() => setTab("city")}>
-              {t("全城近期 ({n})", { n: events.length })}
-            </button>
-          </div>
-        ) : null}
-      </div>
-
-      {myHostedPending.length > 0 ? (
-        <section className="ec-todo-strip">
-          {myHostedPending.map((r) => (
-            <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${encodeURIComponent(r.event.id)}/check`}>
-              <div>
-                <strong>{r.event.title || t("未命名")}</strong>
-                <span className="ec-muted">{t("你是本场发起人 · 有居民或检索新链接待确认")}</span>
-              </div>
-              <span className="ec-tag warn">{t("待确认 {n}", { n: r.outward.unsure })}</span>
-            </a>
-          ))}
-        </section>
-      ) : null}
-
-      <EchoTable reports={reports} sort={sort} onSort={onSort} showPending={viewerRole !== "visitor"} t={t} />
+      <EchoTable reports={inPeriod} sort={sort} onSort={onSort} showPending={viewerRole !== "visitor"} t={t} />
     </div>
   );
 }

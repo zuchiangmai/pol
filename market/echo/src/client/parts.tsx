@@ -1,6 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { type FormEvent, type ReactNode, useState } from "react";
-import type { EchoMentionRole, EchoMentionView } from "../model.ts";
+import type { EchoAddLinkOptions, EchoMentionRole, EchoMentionView, EchoStance } from "../model.ts";
 import type { T } from "./face.ts";
 import { METRIC_NAMES, PLATFORM_NAMES } from "./lib/ev.ts";
 
@@ -8,9 +8,23 @@ export function PlatformPill({ pf }: { readonly pf: string }): ReactNode {
   return <span className={`ec-pf ec-pf-${pf}`}>{PLATFORM_NAMES[pf] ?? pf}</span>;
 }
 
-export function RolePill({ role, t }: { readonly role: EchoMentionRole; readonly t: T }): ReactNode {
-  const label = role === "own" ? t("官方发布") : role === "org" ? t("媒体与机构") : t("独立参与者");
+export function RolePill({
+  role,
+  creatorMode,
+  t,
+}: {
+  readonly role: EchoMentionRole;
+  readonly creatorMode?: boolean;
+  readonly t: T;
+}): ReactNode {
+  const label = role === "own" ? (creatorMode ? t("创作者原发") : t("官方发布")) : role === "org" ? t("媒体与机构") : t("独立参与者");
   return <span className={`ec-role ec-role-${role}`}>{label}</span>;
+}
+
+export function StancePill({ stance, t }: { readonly stance: EchoStance; readonly t: T }): ReactNode {
+  const label =
+    stance === "critique" ? t("质疑批评") : stance === "question" ? t("实操求证") : stance === "extend" ? t("延伸讨论") : t("共鸣支持");
+  return <span className={`ec-stance ec-stance-${stance}`}>{label}</span>;
 }
 
 function PrecisionMark({ m, t }: { readonly m: EchoMentionView; readonly t: T }): ReactNode {
@@ -49,7 +63,7 @@ export function MetricChips({ m, t }: { readonly m: EchoMentionView; readonly t:
   );
 }
 
-/** Highlights a verbatim quote substring safely using React elements (zero HTML injection). */
+/** Highlights a verbatim quote substring safely using React elements. */
 export function QuoteHighlight({ text, quote }: { readonly text: string; readonly quote: string }): ReactNode {
   if (!text) return null;
   const cleanQuote = quote.trim();
@@ -91,21 +105,78 @@ export function Sparkline7d({ bins, maxScale }: { readonly bins: readonly number
   );
 }
 
-/** Inline bar letting any signed-in resident paste an external post/article link. */
+/** Deterministic 5x5 symmetric sigil badge for creator watches. */
+export function CreatorSigil({ seed, size = 36 }: { readonly seed: string; readonly size?: number }): ReactNode {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const rects: { readonly key: string; readonly x: number; readonly y: number }[] = [];
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < 3; x++) {
+      if (((h >>> (y * 3 + x)) & 1) === 1) {
+        rects.push({ key: `${x}-${y}`, x: 1 + x, y: 1 + y });
+        if (x < 2) rects.push({ key: `${4 - x}-${y}`, x: 5 - x, y: 1 + y });
+      }
+    }
+  }
+  return (
+    <svg className="ec-creator-sigil" width={size} height={size} viewBox="0 0 7 7" aria-hidden="true">
+      {rects.map((r) => (
+        <rect key={r.key} x={r.x} y={r.y} width={1} height={1} fill="currentColor" />
+      ))}
+    </svg>
+  );
+}
+
+/** Mini trend polyline used inside the left watch rail. */
+export function MiniTrendSvg({ values, kind }: { readonly values: readonly number[]; readonly kind: "event" | "creator" }): ReactNode {
+  const safe = values.length >= 2 ? values : [0, values[0] ?? 0];
+  const max = Math.max(1, ...safe);
+  const min = Math.min(...safe);
+  const pts = safe
+    .map((v, i) => {
+      const x = (i / Math.max(1, safe.length - 1)) * 52;
+      const y = 16 - ((v - min) / Math.max(1, max - min)) * 13;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return (
+    <svg width={54} height={18} viewBox="0 0 54 18" aria-hidden="true" className="ec-mini-trend">
+      <polyline
+        fill="none"
+        stroke={kind === "event" ? "var(--ui-clay)" : "var(--ui-accent)"}
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={pts}
+      />
+    </svg>
+  );
+}
+
+/** Inline link intake bar placed directly inside each specific Event or Creator post collection. */
 export function InlineLinkAdder({
-  eventId,
+  targetId,
+  creatorMode,
   canConfirmImmediately,
   value,
   onValueChange,
+  roleDraft,
+  onRoleDraftChange,
   addLink,
   toast,
   t,
 }: {
-  readonly eventId: string;
+  readonly targetId: string;
+  readonly creatorMode?: boolean;
   readonly canConfirmImmediately: boolean;
   readonly value?: string;
   readonly onValueChange?: (value: string) => void;
-  readonly addLink: (event: string, url: string) => Promise<void>;
+  readonly roleDraft?: EchoMentionRole;
+  readonly onRoleDraftChange?: (role: EchoMentionRole) => void;
+  readonly addLink: (target: string, url: string, opts?: EchoAddLinkOptions) => Promise<void>;
   readonly toast: (msg: string, err?: boolean) => void;
   readonly t: T;
 }): ReactNode {
@@ -113,16 +184,18 @@ export function InlineLinkAdder({
   const [busy, setBusy] = useState(false);
   const url = value ?? localUrl;
   const setUrl = onValueChange ?? setLocalUrl;
+  const selectedRole = roleDraft ?? "person";
 
   const onSubmit = (ev: FormEvent): void => {
     ev.preventDefault();
     const trimmed = url.trim();
     if (!trimmed || busy) return;
     setBusy(true);
-    void addLink(eventId, trimmed)
+    const opts: EchoAddLinkOptions | undefined = creatorMode ? { role: selectedRole } : undefined;
+    void addLink(targetId, trimmed, opts)
       .then(() => {
         setUrl("");
-        toast(canConfirmImmediately ? t("已收录外部回声链接") : t("已提交链接，待本场发起人确认后公开展示"));
+        toast(canConfirmImmediately ? t("已将链接收录进当前单子") : t("已提交链接，待本场发起人确认后公开展示"));
       })
       .catch((err: unknown) => {
         toast(err instanceof Error ? err.message : String(err), true);
@@ -133,22 +206,33 @@ export function InlineLinkAdder({
   return (
     <form className="ec-add-link" onSubmit={onSubmit}>
       <input
-        type="url"
+        type="text"
         className="ec-input"
         value={url}
         onChange={(ev) => setUrl(ev.target.value)}
-        placeholder={t("粘贴小红书、X、公众号、博客或视频链接…")}
-        aria-label={t("补充相关外部链接")}
+        placeholder={t("贴入小红书、公众号、X、小宇宙、B站或网页链接（支持分享口令），收录进当前单子…")}
+        aria-label={t("贴入链接到当前单子")}
       />
-      <button type="submit" className="ec-btn" disabled={busy || url.trim() === ""}>
-        {busy ? t("提交中…") : t("补充链接")}
+      {creatorMode && onRoleDraftChange ? (
+        <select
+          className="ec-select ec-role-select"
+          value={selectedRole}
+          aria-label={t("帖子归属")}
+          onChange={(ev) => onRoleDraftChange(ev.target.value as EchoMentionRole)}
+        >
+          <option value="person">{t("作为外部回声")}</option>
+          <option value="own">{t("作为创作者原发")}</option>
+        </select>
+      ) : null}
+      <button type="submit" className="ec-btn primary" disabled={busy || url.trim() === ""}>
+        {busy ? t("收录中…") : t("贴入链接")}
       </button>
     </form>
   );
 }
 
 export function dayBadgeText(day: number | null, t: T): string {
-  if (day === null) return t("日期未知");
+  if (day === null) return t("长期收录");
   if (day === 0) return t("活动当天");
   if (day > 0) return t("第 +{n} 天", { n: day });
   return t("前 {n} 天", { n: Math.abs(day) });

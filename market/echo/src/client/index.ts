@@ -16,6 +16,8 @@ export function apply(ctx: Context): void {
     {
       setPref: model.setPref,
       saveSeed: model.saveSeed,
+      saveWatch: model.saveWatch,
+      saveEventStructure: model.saveEventStructure,
       addLink: model.addLink,
       judge: model.judge,
       revisit: model.revisit,
@@ -24,6 +26,7 @@ export function apply(ctx: Context): void {
       publishNote: model.publishNote,
       suggest: model.suggest,
       listen: model.listen,
+      listenWatch: model.listenWatch,
       stop: model.stop,
       refreshService: model.refreshService,
       setProviderKey: model.setProviderKey,
@@ -36,9 +39,9 @@ export function apply(ctx: Context): void {
     void model.refreshService();
     const timer = setInterval(() => {
       const snap = echo.getSnapshot();
-      for (const [eventId, job] of snap.jobs) {
+      for (const [targetId, job] of snap.jobs) {
         if (job.state === "running" || job.state === "judging") {
-          void model.pollJob(eventId);
+          void model.pollJob(targetId);
         }
       }
     }, 2_500);

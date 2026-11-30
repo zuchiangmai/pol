@@ -6,11 +6,12 @@ import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { EchoProps } from "../src/client/face.ts";
 import type { Echo, EchoEventReport } from "../src/model.ts";
-import { makeEchoState } from "./fixtures.ts";
+import { CREATOR_WATCH, makeEchoState } from "./fixtures.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -85,12 +86,7 @@ function makeCoordinatorEcho(): Echo {
   };
 }
 
-async function draw(
-  sub: string,
-  echoState: Echo = makeCoordinatorEcho(),
-  overrides: Record<string, unknown> = {},
-  city = cell<CityNow>(HOME),
-) {
+async function draw(sub: string, echoState: Echo = makeCoordinatorEcho(), overrides: Partial<EchoProps> = {}, city = cell<CityNow>(HOME)) {
   const asked: unknown[][] = [];
   const said: [string, boolean | undefined][] = [];
   const went: string[] = [];
@@ -100,7 +96,7 @@ async function draw(
 
   const echoCell = cell(echoState);
   const prefCell = cell({ period: "30d" as const, sort: "start" as const, intro: false });
-  const appsCell = cell([{ name: "echo", title: "回声" }]);
+  const appsCell = cell([{ name: "echo", title: "回声", icon: "p-echo", color: "ink", path: "/echo" }]);
   const store = echoStore().create();
 
   const props = {
@@ -113,9 +109,14 @@ async function draw(
     useName: () => ({ name: "Ada" }),
     useFile: () => undefined,
     renderSlot: () => null,
-    renderFactorySlot: (_name: string, _p: unknown, opts?: { fallback?: unknown }) => opts?.fallback ?? null,
+    renderFactorySlot: (_name: string, _p: object, opts?: { fallback?: ReactNode }) => opts?.fallback ?? null,
     setPref: async (...args: unknown[]) => void asked.push(["setPref", ...args]),
     saveSeed: async (...args: unknown[]) => void asked.push(["saveSeed", ...args]),
+    saveWatch: async (...args: unknown[]) => {
+      asked.push(["saveWatch", ...args]);
+      return "did:zu:coord~new-watch";
+    },
+    saveEventStructure: async (...args: unknown[]) => void asked.push(["saveEventStructure", ...args]),
     addLink: async (...args: unknown[]) => void asked.push(["addLink", ...args]),
     judge: async (...args: unknown[]) => void asked.push(["judge", ...args]),
     revisit: async () => 1,
@@ -124,11 +125,12 @@ async function draw(
     publishNote: async (...args: unknown[]) => void asked.push(["publishNote", ...args]),
     suggest: async () => ["协议夜谈 清迈"],
     listen: async (...args: unknown[]) => void asked.push(["listen", ...args]),
+    listenWatch: async (...args: unknown[]) => void asked.push(["listenWatch", ...args]),
     stop: async (...args: unknown[]) => void asked.push(["stop", ...args]),
     refreshService: async () => {},
     setProviderKey: async (...args: unknown[]) => void asked.push(["setProviderKey", ...args]),
     saveCaps: async (...args: unknown[]) => void asked.push(["saveCaps", ...args]),
-    shareCard: async (_r: unknown, ratio: string) => `data:image/png;base64,${ratio}`,
+    shareCard: async (_r: EchoEventReport, ratio: string) => `data:image/png;base64,${ratio}`,
     keys: () => () => {},
     print: () => void asked.push(["print"]),
     toast: (msg: string, bad?: boolean) => void said.push([msg, bad]),
@@ -136,11 +138,11 @@ async function draw(
     sub,
     t: domain("echo"),
     ...overrides,
-  };
+  } as unknown as EchoProps;
 
-  await act(async () => root?.render(createElement(EchoPage, props as never)));
+  await act(async () => root?.render(createElement(EchoPage, props)));
   await settle();
-  return { box, asked, said, went };
+  return { box, asked, said, went, store };
 }
 
 const press = async (el: Element | null | undefined): Promise<void> => {
@@ -148,8 +150,91 @@ const press = async (el: Element | null | undefined): Promise<void> => {
   await settle();
 };
 
-test("coordinator overview shows period pulse, resident self-hosted rate, and switches period & sort", async () => {
-  const { box, asked } = await draw("");
+const fillInput = async (el: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> => {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  await act(async () => {
+    setter?.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+};
+
+test("unified workspace tags items strictly as 事件 / 创作者 without 个体, omits topbar 贴入链接, and switches to Creator view", async () => {
+  const { box } = await draw("");
+
+  expect(box.textContent).not.toContain("个体");
+  const topbar = box.querySelector(".ec-topbar");
+  expect(topbar?.textContent).not.toContain("贴入链接");
+
+  const railSegLabels = [...box.querySelectorAll(".ec-rail-seg .ec-seg-btn")].map((b) => b.textContent);
+  expect(railSegLabels).toEqual(["全部", "事件", "创作者"]);
+
+  const kindTags = [...box.querySelectorAll(".ec-rail .ec-kind-tag")].map((el) => el.textContent);
+  expect(kindTags).toEqual(["事件", "创作者"]);
+
+  const creatorCardBtn = [...box.querySelectorAll(".ec-watch-select")].find((b) => b.textContent?.includes("ZuChiangMai"));
+  await press(creatorCardBtn);
+
+  expect(box.querySelector(".ec-stage")?.textContent).toContain("创作者原发");
+  expect(box.querySelector(".ec-stage")?.textContent).toContain("外部独立回声");
+  expect(box.querySelector(".ec-stage")?.textContent).toContain("回声放大倍数");
+  expect(box.querySelector(".ec-stage")?.textContent).toContain("各篇原发作品激起的回响");
+  expect(box.querySelector("#post-ledger .ec-add-link")).not.toBeNull();
+});
+
+test("creator watch hides inline 贴入链接 for ordinary residents, while allowing the bound did:zu creator and coordinators", async () => {
+  const creatorId = encodeURIComponent(CREATOR_WATCH.id);
+
+  const ordinaryResident = makeEchoState({ viewerRole: "resident", steward: false, me: "did:zu:other-resident" });
+  const { box: boxDenied } = await draw(`w/${creatorId}`, ordinaryResident);
+  expect(boxDenied.querySelector("#post-ledger")).not.toBeNull();
+  expect(boxDenied.querySelector("#post-ledger .ec-add-link")).toBeNull();
+
+  const boundCreator = makeEchoState({ viewerRole: "resident", steward: false, me: "did:zu:zuchiangmai" });
+  const { box: boxAllowed, asked } = await draw(`w/${creatorId}`, boundCreator);
+  const form = boxAllowed.querySelector("#post-ledger .ec-add-link") as HTMLFormElement | null;
+  expect(form).not.toBeNull();
+
+  const urlInput = form?.querySelector("input.ec-input") as HTMLInputElement;
+  await fillInput(urlInput, "https://x.com/zuchiangmai/status/202");
+  await act(async () => {
+    form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+  expect(asked).toContainEqual(["addLink", CREATOR_WATCH.id, "https://x.com/zuchiangmai/status/202", { role: "person" }]);
+});
+
+test("event watch renders 这个事的过程, 讨论度, 不同的观点, inline 贴入链接 inside #post-ledger, and saves refined stages", async () => {
+  const rawId = "did:zu:host~talk";
+  const talkId = encodeURIComponent(rawId);
+  const { box, asked } = await draw(`e/${talkId}`);
+
+  expect(box.textContent).toContain("城内反链与沉淀");
+  expect(box.textContent).toContain("How do signatures sync?");
+  expect(box.textContent).toContain("这个事的过程");
+  expect(box.textContent).toContain("讨论度");
+  expect(box.textContent).toContain("不同的观点");
+  expect(box.textContent).toContain("收录帖子单子");
+  expect(box.querySelector("#post-ledger .ec-add-link")).not.toBeNull();
+
+  const firstKpi = box.querySelector(".ec-kpi-card.interactive");
+  await press(firstKpi);
+  expect(box.textContent).toContain("口径：");
+
+  const editProcessBtn = [...box.querySelectorAll("button.ec-btn")].find((b) => b.textContent === "微调过程");
+  expect(editProcessBtn).toBeDefined();
+  await press(editProcessBtn);
+
+  const saveProcessBtn = [...box.querySelectorAll("button.ec-btn")].find((b) => b.textContent === "保存过程");
+  expect(saveProcessBtn).toBeDefined();
+  await press(saveProcessBtn);
+  expect(asked.some((call) => call[0] === "saveEventStructure" && call[1] === rawId)).toBe(true);
+});
+
+test("pulse overview shows period pulse, resident self-hosted rate, and switches period & sort; closed city hides 渠道与配额 and 待确认", async () => {
+  const { box, asked } = await draw("pulse");
   expect(box.textContent).toContain("居民发起 100%");
   expect(box.querySelector("svg.ec-spark")).not.toBeNull();
   expect(box.querySelector(".ec-th")).toBeNull();
@@ -157,17 +242,33 @@ test("coordinator overview shows period pulse, resident self-hosted rate, and sw
   const btn90 = [...box.querySelectorAll(".ec-seg-btn")].find((b) => b.textContent?.includes("近 90 天"));
   await press(btn90);
   expect(asked).toContainEqual(["setPref", "period", "90d"]);
+
+  const city = cell<CityNow>(CLOSED);
+  const { box: closedBox } = await draw("pulse", makeCoordinatorEcho(), {}, city);
+  expect(closedBox.querySelector('a[href="/echo/settings"]')).toBeNull();
+  expect(closedBox.querySelector(".ec-todo-strip")).toBeNull();
+  expect(closedBox.querySelector("svg.ec-spark")).not.toBeNull();
+  await act(async () => city.set(HOME));
+  expect(closedBox.querySelector('a[href="/echo/settings"]')).not.toBeNull();
+  expect(closedBox.querySelector(".ec-todo-strip")).not.toBeNull();
 });
 
-test("single-event report expands KPI definition cards and filters evidence stream by timeline day", async () => {
-  const talkId = encodeURIComponent("did:zu:host~talk");
-  const { box } = await draw(`e/${talkId}`);
-  expect(box.textContent).toContain("城内反链与沉淀");
-  expect(box.textContent).toContain("How do signatures sync?");
+test("NewWatchSheet offers strictly 事件 and 创作者 without 个体 and creates a watch", async () => {
+  const { asked, went } = await draw("new");
+  const sheet = document.body.querySelector(".ec-sheet-wide");
+  expect(sheet).not.toBeNull();
+  expect(sheet?.textContent).not.toContain("个体");
 
-  const firstKpi = box.querySelector(".ec-kpi-card.interactive");
-  await press(firstKpi);
-  expect(box.textContent).toContain("口径：");
+  const segLabels = [...(sheet?.querySelectorAll(".ec-seg-btn") ?? [])].map((b) => b.textContent);
+  expect(segLabels).toEqual(["事件", "创作者"]);
+
+  const titleInput = sheet?.querySelector("input.ec-input") as HTMLInputElement;
+  await fillInput(titleInput, "Sandbox × 项飙：重建「附近」");
+  const createBtn = [...(sheet?.querySelectorAll("button.ec-btn") ?? [])].find((b) => b.textContent === "创建追踪单");
+  await press(createBtn);
+
+  expect(asked.some((c) => c[0] === "saveWatch")).toBe(true);
+  expect(went).toContain("/echo/w/did%3Azu%3Acoord~new-watch");
 });
 
 test("CheckSheet judges focused item via Y shortcut and supports ShareSheet 9:16 / 1200x630 toggle", async () => {
@@ -199,17 +300,6 @@ test("echo.css wraps titles, quotes, and links cleanly without ellipsis truncati
   const css = readFileSync(join(import.meta.dirname, "../src/client/echo.css"), "utf8");
   expect(css).not.toMatch(/text-overflow:\s*ellipsis/);
   expect(css).toContain("overflow-wrap: anywhere");
-});
-
-test("in a closed city the overview offers no 渠道与配额 and no 待确认 inbox, and the table stays; reopened, both are back", async () => {
-  const city = cell<CityNow>(CLOSED);
-  const { box } = await draw("", makeCoordinatorEcho(), {}, city);
-  expect(box.querySelector('a[href="/echo/settings"]')).toBeNull();
-  expect(box.querySelector(".ec-todo-strip")).toBeNull();
-  expect(box.querySelector("svg.ec-spark")).not.toBeNull();
-  await act(async () => city.set(HOME));
-  expect(box.querySelector('a[href="/echo/settings"]')).not.toBeNull();
-  expect(box.querySelector(".ec-todo-strip")).not.toBeNull();
 });
 
 test("in a closed city an event's report shows its echoes and no way to change them, with one line why; the note kept on this device stays", async () => {

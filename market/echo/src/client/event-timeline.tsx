@@ -1,13 +1,22 @@
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
-import type { EchoEventReport } from "../model.ts";
+import type { EchoCityRipples, EchoCreatorDailyBin, EchoSpike, EchoTimelineBin, EchoTurnout } from "../model.ts";
 import type { T } from "./face.ts";
 import { pctText } from "./parts.tsx";
 
-export function TurnoutAndCitySection({ report, t }: { readonly report: EchoEventReport; readonly t: T }): ReactNode {
-  const { event, turnout, city } = report;
+export function TurnoutAndCitySection({
+  eventId,
+  turnout,
+  city,
+  t,
+}: {
+  readonly eventId: string;
+  readonly turnout: EchoTurnout;
+  readonly city: EchoCityRipples;
+  readonly t: T;
+}): ReactNode {
   const maxReg = Math.max(1, turnout.registered);
-  const encodedId = encodeURIComponent(event.id);
+  const encodedId = encodeURIComponent(eventId);
 
   return (
     <div className="ec-two-col">
@@ -154,43 +163,38 @@ export function TurnoutAndCitySection({ report, t }: { readonly report: EchoEven
   );
 }
 
-export function UnifiedTimelineSection({
-  report,
+export function UnifiedTimelineChart({
+  timeline,
+  spikes,
   selectedDay,
   onSelectDay,
   t,
 }: {
-  readonly report: EchoEventReport;
+  readonly timeline: readonly EchoTimelineBin[];
+  readonly spikes: readonly EchoSpike[];
   readonly selectedDay: number | null;
   readonly onSelectDay: (day: number | null) => void;
   readonly t: T;
 }): ReactNode {
-  const { timeline, spikes, before7Count, after30Count } = report;
   const maxTotal = Math.max(2, ...timeline.map((b) => b.total));
 
   return (
-    <section className="ec-panel">
-      <div className="ec-panel-head">
-        <div>
-          <h3>{t("城内与城外统一时间轴（T-7d 至 T+30d）")}</h3>
-          <p className="ec-muted-line">{t("点击任一日期柱可筛选下方提及卡片；斜纹柱表示当日尚未走完。")}</p>
-        </div>
-        <div className="ec-legend">
-          <span className="ec-leg city">{t("城内沉淀")}</span>
-          <span className="ec-leg person">{t("独立参与者")}</span>
-          <span className="ec-leg org">{t("媒体与机构")}</span>
-          <span className="ec-leg own">{t("官方发布")}</span>
-          {selectedDay !== null ? (
-            <button type="button" className="ec-chip on" onClick={() => onSelectDay(null)}>
-              {t("清除筛选（第 {d} 天）", { d: selectedDay >= 0 ? `+${selectedDay}` : String(selectedDay) })}
-            </button>
-          ) : null}
-        </div>
+    <div className="ec-heat-col">
+      <div className="ec-legend">
+        <span className="ec-leg person">{t("独立参与者")}</span>
+        <span className="ec-leg org">{t("媒体与机构")}</span>
+        <span className="ec-leg own">{t("官方发布")}</span>
+        <span className="ec-leg city">{t("城内沉淀")}</span>
+        {selectedDay !== null ? (
+          <button type="button" className="ec-chip on" onClick={() => onSelectDay(null)}>
+            {t("清除日期筛选（第 {d} 天）", { d: selectedDay >= 0 ? `+${selectedDay}` : String(selectedDay) })}
+          </button>
+        ) : null}
       </div>
 
       {spikes.length > 0 ? (
         <div className="ec-spikes">
-          <span className="ec-muted">{t("关键节点：")}</span>
+          <span className="ec-muted">{t("热度峰值：")}</span>
           {spikes.map((sp) => (
             <button
               key={`spike-${sp.day}`}
@@ -243,13 +247,65 @@ export function UnifiedTimelineSection({
           );
         })}
       </div>
+    </div>
+  );
+}
 
-      {before7Count > 0 || after30Count > 0 ? (
-        <p className="ec-muted-line">
-          {before7Count > 0 ? t("T-7d 之前另有 {n} 条预热记录。", { n: before7Count }) : ""}{" "}
-          {after30Count > 0 ? t("T+30d 之后另有 {n} 条长尾记录。", { n: after30Count }) : ""}
-        </p>
-      ) : null}
-    </section>
+export function CreatorDualTrackChart({ dailyDual, t }: { readonly dailyDual: readonly EchoCreatorDailyBin[]; readonly t: T }): ReactNode {
+  if (dailyDual.length === 0) {
+    return <p className="ec-muted-line">{t("贴入或抓取原发动态与外部回声后，此处将绘制双轨对照曲线。")}</p>;
+  }
+  const W = 500;
+  const H = 172;
+  const padL = 58;
+  const padR = 14;
+  const midY = 66;
+  const topH = 42;
+  const botH = 74;
+  const plotW = W - padL - padR;
+  const maxOwn = Math.max(2, ...dailyDual.map((d) => d.ownCount));
+  const maxExt = Math.max(2, ...dailyDual.map((d) => d.externalCount)) * 1.15;
+
+  const xOf = (idx: number): number => (dailyDual.length === 1 ? padL + plotW / 2 : padL + (idx / (dailyDual.length - 1)) * plotW);
+  const yExt = (v: number): number => midY + 12 + (v / maxExt) * (botH - 18);
+
+  const wavePts = dailyDual.map((b, idx) => `${xOf(idx).toFixed(1)},${yExt(b.externalCount).toFixed(1)}`).join(" ");
+
+  return (
+    <div className="ec-dual-chart-wrap">
+      <svg viewBox={`0 0 ${W} ${H}`} className="ec-dual-svg" aria-label={t("创作者原发与外部回声双轨趋势")}>
+        <text x={0} y={midY - 16} fontSize={11} fontWeight={600} fill="var(--ui-clay)">
+          {t("创作者原发")}
+        </text>
+        <text x={0} y={midY + 42} fontSize={11} fontWeight={600} fill="var(--ui-soft-ink)">
+          {t("外部回声")}
+        </text>
+        <line x1={padL} y1={midY} x2={W - padR} y2={midY} stroke="var(--ui-line)" strokeWidth={1.2} />
+        {dailyDual.length > 1 ? (
+          <polyline fill="none" stroke="var(--ui-accent)" strokeWidth={2.3} strokeLinejoin="round" points={wavePts} />
+        ) : null}
+        {dailyDual.map((b, idx) => {
+          const cx = xOf(idx);
+          const stemH = b.ownCount > 0 ? 14 + (b.ownCount / maxOwn) * (topH - 16) : 0;
+          const ey = yExt(b.externalCount);
+          return (
+            <g key={b.date}>
+              {b.ownCount > 0 ? (
+                <>
+                  <line x1={cx} y1={midY} x2={cx} y2={midY - stemH} stroke="var(--ui-clay)" strokeWidth={2.3} strokeLinecap="round" />
+                  <circle cx={cx} cy={midY - stemH} r={4} fill="var(--ui-clay)" />
+                </>
+              ) : (
+                <circle cx={cx} cy={midY} r={2} fill="var(--ui-line)" />
+              )}
+              <circle cx={cx} cy={ey} r={3.6} fill="var(--ui-raised)" stroke="var(--ui-accent)" strokeWidth={2} />
+              <text x={cx} y={H - 4} textAnchor="middle" fontSize={10} fill="var(--ui-muted)">
+                {b.date}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }

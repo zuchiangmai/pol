@@ -8,17 +8,18 @@
 }
 
 .ec-topbar {
-  max-width: 1040px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: 10px 20px 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   font-size: var(--ui-text-sm);
 }
 
 .ec {
-  max-width: 1040px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: 16px 20px 64px;
 }
@@ -1201,7 +1202,409 @@ a.ec-backlink-card:hover {
   flex: 1 1 260px;
 }
 
+/* ---------- Dual-watch workspace, process, viewpoints & creator views ---------- */
+
+.ec-topnav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-soft);
+  border: 1px solid var(--ui-line);
+}
+
+.ec-nav-pill {
+  padding: 5px 12px;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ec-nav-pill.on {
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  box-shadow: var(--ui-shadow-1);
+}
+
+.ec-workspace {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.ec-rail {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--ui-radius-lg);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+}
+
+.ec-rail-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ec-rail-seg .ec-seg-btn {
+  text-align: center;
+}
+
+.ec-watch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.ec-watch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.ec-watch-card:hover {
+  background: var(--ui-hover);
+}
+
+.ec-watch-card.on {
+  background: var(--ui-bg);
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-shadow-1);
+}
+
+.ec-watch-select {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.ec-watch-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ec-watch-title {
+  font-size: var(--ui-text-sm);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ec-watch-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ec-watch-warn {
+  align-self: flex-start;
+}
+
+.ec-stage {
+  min-width: 0;
+}
+
+.ec-kind-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--ui-radius-sm);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ec-kind-tag.event {
+  background: color-mix(in srgb, var(--ui-clay) 14%, var(--ui-soft));
+  color: var(--ui-clay);
+}
+
+.ec-kind-tag.creator {
+  background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-soft));
+  color: var(--ui-soft-ink);
+}
+
+.ec-creator-sigil {
+  flex-shrink: 0;
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-soft));
+  color: var(--ui-accent);
+}
+
+.ec-creator-head-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex: 1 1 420px;
+}
+
+.ec-handle-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ec-mini-trend {
+  flex-shrink: 0;
+}
+
+.ec-stance {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--ui-radius-full);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ec-stance-support {
+  background: color-mix(in srgb, var(--ui-ok) 14%, var(--ui-soft));
+  color: var(--ui-ok);
+}
+
+.ec-stance-extend {
+  background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-soft));
+  color: var(--ui-soft-ink);
+}
+
+.ec-stance-critique {
+  background: color-mix(in srgb, var(--ui-clay) 16%, var(--ui-soft));
+  color: var(--ui-clay);
+}
+
+.ec-stance-question {
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+}
+
+.ec-process-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.ec-vp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.ec-step-card,
+.ec-vp-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.ec-step-card:hover,
+.ec-vp-card:hover {
+  border-color: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-line));
+}
+
+.ec-step-card.on,
+.ec-vp-card.on {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 6%, var(--ui-bg));
+}
+
+.ec-step-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ec-step-idx,
+.ec-vp-share {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ec-step-title {
+  font-size: var(--ui-text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ec-vp-pfs {
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.ec-heat-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ec-pf-heat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+}
+
+.ec-pf-heat-row {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-md);
+  padding: 7px 10px;
+  background: var(--ui-bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ec-pf-heat-row:hover,
+.ec-pf-heat-row.on {
+  border-color: var(--ui-accent);
+}
+
+.ec-pf-heat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--ui-text-xs);
+}
+
+.ec-pf-bar-bg {
+  height: 7px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-soft);
+  overflow: hidden;
+}
+
+.ec-pf-bar-fill {
+  height: 100%;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-clay);
+}
+
+.ec-dual-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ec-dual-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.ec-inline-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--ui-radius-md);
+  border: 1px dashed var(--ui-line);
+  background: var(--ui-bg);
+}
+
+.ec-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ec-edit-row .ec-input {
+  flex: 1 1 160px;
+}
+
+.ec-ledger-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ec-ledger-search {
+  width: 210px;
+}
+
+.ec-role-select {
+  width: auto;
+  min-width: 132px;
+}
+
+.ec-mini-select {
+  max-width: 170px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.ec-ev-assign {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ec-single-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 /* ---------- Mobile responsive ---------- */
+
+@media (max-width: 920px) {
+  .ec-workspace {
+    grid-template-columns: 1fr;
+  }
+  .ec-rail {
+    position: static;
+  }
+  .ec-watch-list {
+    max-height: 300px;
+  }
+}
 
 @media (max-width: 720px) {
   .ec {
@@ -1224,6 +1627,9 @@ a.ec-backlink-card:hover {
   .ec-add-link {
     flex-direction: column;
   }
+  .ec-ledger-search {
+    width: 100%;
+  }
 }
 
 /* ---------- Print / PDF report ---------- */
@@ -1232,8 +1638,12 @@ a.ec-backlink-card:hover {
   .no-print,
   .no-print-controls,
   .ec-add-link,
-  .ec-ev-ops {
+  .ec-ev-ops,
+  .ec-ev-assign {
     display: none !important;
+  }
+  .ec-workspace {
+    display: block;
   }
   .ec-frame {
     background: #ffffff !important;
