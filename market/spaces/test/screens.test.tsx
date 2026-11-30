@@ -68,7 +68,7 @@ async function screen(shape: Shape): Promise<string> {
         removeSpace={async () => {}}
         book={async () => "h-new"}
         cancelHold={async () => {}}
-        reviewHold={async () => {}}
+        reviewHold={async () => ({ ok: true, data: undefined })}
         t={domain("spaces")}
       />,
     ),
@@ -130,7 +130,7 @@ test("in a closed city the bookings stay and nothing writes: no booking, cancell
       removeSpace={async () => {}}
       book={async () => "h-new"}
       cancelHold={async () => {}}
-      reviewHold={async () => {}}
+      reviewHold={async () => ({ ok: true, data: undefined })}
       t={t}
     />
   );

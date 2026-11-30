@@ -1,6 +1,7 @@
 import type { CityHold, CitySpace, Source, SpaceKind, SpaceRule, Tile } from "@pol/app-kit";
+import type { ActionOutcome, ReviewHoldInput } from "@pol-market/events";
 
-export type { CityHold, CitySpace, SpaceKind, SpaceRule };
+export type { CityHold, CitySpace, ReviewHoldInput, SpaceKind, SpaceRule };
 
 export const SPACE_NAME_MAX = 80;
 export const SPACE_PLACE_MAX = 120;
@@ -63,5 +64,9 @@ export interface SpacesModel {
   removeSpace(id: string): Promise<void>;
   book(input: HoldInput): Promise<string>;
   cancelHold(id: string): Promise<void>;
-  reviewHold(id: string, ok: boolean, why?: string): Promise<void>;
+  /**
+   * A space officer approves a hold, or declines it with a reason, for the slot it holds now: moving it asks again.
+   * Refused as invalid, not_found (another city, no such hold), forbidden (not an officer, a closed city) or conflict.
+   */
+  reviewHold(input: ReviewHoldInput): Promise<ActionOutcome>;
 }

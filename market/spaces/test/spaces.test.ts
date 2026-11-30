@@ -141,7 +141,10 @@ test("direct booking, review request, conflict rejection, and deterministic conc
   await curDevice.settle();
   expect(curModel.tile.getSnapshot()).toEqual({ waiting: 1 });
 
-  await curModel.reviewHold("did:zu:bob~req1", true);
+  expect(await curModel.reviewHold({ city: "did:zu:city", holdId: "did:zu:bob~req1", decision: "approve" })).toEqual({
+    ok: true,
+    data: undefined,
+  });
   expect(curModel.tile.getSnapshot()).toEqual({});
   expect(curModel.sources.board.getSnapshot().holds.map((h) => [h.id, h.standing])).toEqual([["did:zu:bob~req1", "ok"]]);
 });

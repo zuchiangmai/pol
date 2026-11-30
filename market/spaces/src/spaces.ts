@@ -3,6 +3,7 @@ import {
   canManageSpaces,
   cell,
   derive,
+  localReady,
   newKey,
   type PAGE_SERVICES,
   SpaceHolds,
@@ -11,6 +12,7 @@ import {
   spaceConflict,
   type Tile,
 } from "@pol/app-kit";
+import type { ActionError, ActionErrorCode, ActionOutcome, ReviewHoldInput } from "@pol-market/events";
 import {
   HOLD_TITLE_MAX,
   REVIEW_WHY_MAX,
@@ -37,6 +39,32 @@ const ERR_TIME_ORDER = "结束时间须晚于开始时间";
 const ERR_SLOT_TAKEN = "该时段已有安排";
 const ERR_HOLD_MISSING = "记录不存在";
 const ERR_CANCEL_OWN = "只能取消自己的预订";
+const ERR_PICK_DECISION = "请选择通过或驳回";
+const ERR_NO_REASON_OK = "通过时不填写理由";
+const ERR_NEED_REASON = "请填写驳回理由";
+const ERR_REASON_LONG = "理由太长了";
+const ERR_CITY_CLOSED = "这座城已关闭，不能再更改预订。";
+
+const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
+
+const refused = (code: ActionErrorCode, messageKey: string, field?: string): ActionOutcome => {
+  const error: ActionError = { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }) };
+  return { ok: false, error };
+};
+
+function reviewOf(input: ReviewHoldInput): ActionOutcome<{ readonly ok: boolean; readonly why?: string }> {
+  const raw: Readonly<Record<string, unknown>> = input;
+  if (typeof raw.holdId !== "string" || raw.holdId === "") return refused("invalid", ERR_HOLD_MISSING, "holdId");
+  if (raw.decision === "approve") {
+    if (raw.reason !== undefined) return refused("invalid", ERR_NO_REASON_OK, "reason");
+    return { ok: true, data: { ok: true } };
+  }
+  if (raw.decision !== "decline") return refused("invalid", ERR_PICK_DECISION, "decision");
+  const why = typeof raw.reason === "string" ? raw.reason.replace(CONTROL, "").trim() : "";
+  if (why === "") return refused("invalid", ERR_NEED_REASON, "reason");
+  if (why.length > REVIEW_WHY_MAX) return refused("invalid", ERR_REASON_LONG, "reason");
+  return { ok: true, data: { ok: false, why } };
+}
 
 function dayBounds(now: number, zone: number): readonly [from: number, to: number] {
   const shift = zone * 60_000;
@@ -216,24 +244,26 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
       }
       throw new Error(ERR_CANCEL_OWN);
     },
-    async reviewHold(id, ok, why) {
-      const snap = board.getSnapshot();
+    async reviewHold(input) {
+      const said = reviewOf(input);
+      if (!said.ok) return said;
+      await localReady(slice);
       const view = ctx.city.source.getSnapshot();
-      if (!canManageSpaces(view, view.me)) throw new Error(ERR_OFFICE_REVIEW);
-      const hold = snap.holds.find((h) => h.id === id);
-      if (!hold) throw new Error(ERR_HOLD_MISSING);
-      if (ok && spaceConflict(snap.holds, hold.space, hold.start, hold.end, { holdId: hold.id })) {
-        throw new Error(ERR_SLOT_TAKEN);
+      if (input.city !== view.did) return refused("not_found", ERR_HOLD_MISSING);
+      if (!canManageSpaces(view, view.me)) return refused("forbidden", ERR_OFFICE_REVIEW);
+      if (view.closed !== undefined) return refused("forbidden", ERR_CITY_CLOSED);
+      const snap = board.getSnapshot();
+      const hold = snap.holds.find((h) => h.id === input.holdId);
+      if (!hold) return refused("not_found", ERR_HOLD_MISSING);
+      if (said.data.ok && spaceConflict(snap.holds, hold.space, hold.start, hold.end, { holdId: hold.id })) {
+        return refused("conflict", ERR_SLOT_TAKEN);
       }
-      const cleanWhy = (why ?? "").trim().slice(0, REVIEW_WHY_MAX);
       await SpaceReviews.put(ctx.store, {
         key: hold.id,
-        to: ctx.city.now().did,
-        body: {
-          ok,
-          ...(cleanWhy ? { why: cleanWhy } : {}),
-        },
+        to: view.did,
+        body: { ...said.data, space: hold.space, start: hold.start, end: hold.end },
       });
+      return { ok: true, data: undefined };
     },
   };
 }

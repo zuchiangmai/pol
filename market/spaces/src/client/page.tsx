@@ -4,6 +4,7 @@ import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
+import type { ActionOutcome } from "@pol-market/events";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   type CityHold,
@@ -51,6 +52,11 @@ const START_TIMES = halfHourOptions(8, 21);
 const END_TIMES = halfHourOptions(9, 22);
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+async function decided(t: T, out: Promise<ActionOutcome>): Promise<void> {
+  const said = await out;
+  if (!said.ok) throw new Error(t(said.error.messageKey));
+}
 
 function tabFromSub(sub: string | undefined, canManage: boolean): TabKey {
   const seg = (sub ?? "").split("/")[0] ?? "";
@@ -260,7 +266,16 @@ export function SpacesPage({
         ) : tab === "mine" ? (
           <MineSection board={board} closed={closed} cut={cut} cancelHold={cancelHold} toast={toast} t={t} />
         ) : (
-          <ReviewSection board={board} closed={closed} cut={cut} useName={useName} reviewHold={reviewHold} toast={toast} t={t} />
+          <ReviewSection
+            board={board}
+            closed={closed}
+            cut={cut}
+            useName={useName}
+            reviewHold={reviewHold}
+            onDecline={(holdId) => setModal({ kind: "hold", holdId })}
+            toast={toast}
+            t={t}
+          />
         )}
       </main>
 
@@ -670,6 +685,7 @@ function ReviewSection({
   cut,
   useName,
   reviewHold,
+  onDecline,
   toast,
   t,
 }: {
@@ -678,6 +694,7 @@ function ReviewSection({
   readonly cut: number;
   readonly useName: SpacesProps["useName"];
   readonly reviewHold: SpacesModel["reviewHold"];
+  readonly onDecline: (holdId: string) => void;
   readonly toast: SpacesProps["toast"];
   readonly t: T;
 }): ReactNode {
@@ -690,9 +707,13 @@ function ReviewSection({
   }
 
   const onDecision = async (id: string, ok: boolean): Promise<void> => {
+    if (!ok) {
+      onDecline(id);
+      return;
+    }
     setBusyId(id);
     try {
-      await reviewHold(id, ok);
+      await decided(t, reviewHold({ city: board.city?.id ?? "", holdId: id, decision: "approve" }));
     } catch (err) {
       toast(errMsg(err), true);
     }
@@ -902,6 +923,7 @@ function HoldDetailSheet({
   const canCancel = mayCancel && !closed;
   const canReview = mayReview && !closed;
   const fromTag = sourceLabel(hold.from, t);
+  const city = board.city?.id ?? "";
 
   const act = async (fn: () => Promise<void>, doneMsg: string): Promise<void> => {
     setBusy(true);
@@ -946,14 +968,19 @@ function HoldDetailSheet({
           ) : null}
           {canReview ? (
             <>
-              <button type="button" className="btn" disabled={busy} onClick={() => act(() => reviewHold(hold.id, false, why), t("已驳回"))}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || why.trim() === ""}
+                onClick={() => act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "decline", reason: why })), t("已驳回"))}
+              >
                 {t("驳回")}
               </button>
               <button
                 type="button"
                 className="btn accent"
                 disabled={busy}
-                onClick={() => act(() => reviewHold(hold.id, true), t("已通过"))}
+                onClick={() => act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "approve" })), t("已通过"))}
               >
                 {t("通过")}
               </button>
@@ -993,7 +1020,7 @@ function HoldDetailSheet({
 
       {canReview ? (
         <label className="sp-field sp-mt">
-          <span>{t("驳回说明（选填）")}</span>
+          <span>{t("驳回理由")}</span>
           <input
             type="text"
             value={why}
