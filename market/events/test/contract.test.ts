@@ -9,6 +9,7 @@ import type {
   BatchPersonResult,
   CapabilityId,
   CapabilityStatus,
+  EventGuestOwner,
   EventKey,
   EventPhase,
   EventRole,
@@ -36,14 +37,14 @@ describe("L1 frozen contracts", () => {
     expectTypeOf<EventRole>().toEqualTypeOf<"host" | "steward" | "crew" | "attendee" | "curator" | "space-admin" | "visitor">();
     expectTypeOf<EventKey>().toEqualTypeOf<Readonly<{ city: string; event: string }>>();
     expectTypeOf<EventSlotOwner>().toEqualTypeOf<{
-      readonly key: EventKey;
+      readonly event: EventKey;
       readonly sub: string;
       readonly phase: EventPhase;
       readonly surface: EventSurface;
       readonly role: EventRole;
       readonly from: InternalRoute;
     }>();
-    const owner: EventSlotOwner = { key, sub: key.event, phase: "day", surface: "live", role: "host", from: "/events" };
+    const owner: EventSlotOwner = { event: key, sub: key.event, phase: "day", surface: "live", role: "host", from: "/events" };
     // @ts-expect-error from must be an internal route
     const offsite: EventSlotOwner = { ...owner, from: "https://evil.com" };
     // @ts-expect-error an unknown surface is refused
@@ -78,10 +79,21 @@ describe("L1 frozen contracts", () => {
       readonly scope: string;
       readonly review: boolean;
     }>();
-    const contributor = (owner: SlotMap["events.strip"]["owner"]): string => `${owner.key.city}/${owner.sub}/${owner.role}`;
+    const contributor = (owner: SlotMap["events.strip"]["owner"]): string => `${owner.event.city}/${owner.sub}/${owner.role}`;
     // @ts-expect-error a contributor cannot read a field the owner does not carry
     const leak = (owner: SlotMap["events.strip"]["owner"]): unknown => owner.guests;
     expect([contributor, leak].length).toBe(2);
+  });
+
+  test("no owner hands its contributors a prop React keeps for itself, so each one reaches them", () => {
+    type Reserved = "key" | "ref";
+    expectTypeOf<Extract<keyof EventSlotOwner, Reserved>>().toEqualTypeOf<never>();
+    expectTypeOf<Extract<keyof EventGuestOwner, Reserved>>().toEqualTypeOf<never>();
+    for (const place of ["events.strip", "events.next", "events.promote", "events.recap", "events.toolbox", "events.banner"] as const) {
+      expectTypeOf<Extract<keyof SlotMap[typeof place]["owner"], Reserved>>().toEqualTypeOf<never>();
+    }
+    expectTypeOf<Extract<keyof SlotMap["events.guest"]["owner"], Reserved>>().toEqualTypeOf<never>();
+    expectTypeOf<EventGuestOwner["event"]>().toEqualTypeOf<EventKey>();
   });
 
   test("results and errors are a closed union", () => {

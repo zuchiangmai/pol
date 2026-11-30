@@ -69,7 +69,8 @@ const board = (canManage: boolean, h: CityHold = hold(), rule: "review" | "direc
   holds: [h],
 });
 
-const owner = (role: EventRole, surface: EventSurface = "public"): Omit<EventSlotOwner, "key"> => ({
+const owner = (role: EventRole, surface: EventSurface = "public"): EventSlotOwner => ({
+  event: { city: CITY, event: REF },
   sub: REF,
   phase: "before",
   surface,
@@ -96,7 +97,7 @@ interface Drawn {
 
 async function banner(
   b: SpacesBoard,
-  o: Omit<EventSlotOwner, "key">,
+  o: EventSlotOwner,
   answer: ActionOutcome = { ok: true, data: undefined },
   closed = false,
 ): Promise<Drawn> {

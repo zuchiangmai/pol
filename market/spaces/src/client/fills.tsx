@@ -15,7 +15,7 @@ export interface FillFace {
 }
 
 /** What the banner is given: React keeps the owner's `key` to itself, so the event is `sub`. */
-export type BannerProps = Omit<EntryProps<"events.banner", FillFace, never, "spaces">, "key">;
+export type BannerProps = EntryProps<"events.banner", FillFace, never, "spaces">;
 export type DutyProps = EntryProps<"events.duties", FillFace, never, "spaces">;
 
 const HOSTS: ReadonlySet<string> = new Set(["host", "steward"]);

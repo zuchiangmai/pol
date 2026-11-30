@@ -123,7 +123,7 @@ export async function moveTo(sub: string): Promise<void> {
 
 /** An event's owner of one of 活动's places, as 活动 hands it: the first made-up event, the day, its public page, its host. */
 export const owner = (more: Partial<EventSlotOwner> = {}): EventSlotOwner => ({
-  key: { city: data.CITY.id, event: data.EVENTS[0]?.ref ?? "" },
+  event: { city: data.CITY.id, event: data.EVENTS[0]?.ref ?? "" },
   sub: data.EVENTS[0]?.ref ?? "",
   phase: "day",
   surface: "public",

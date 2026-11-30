@@ -161,7 +161,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   const here: InternalRoute = like ? `/events/new/copy/${like.id}` : "/events/new";
   const rows = useMemo(() => capabilityStatuses(k.apps, (id) => selected.has(id)), [k.apps, selected]);
   const toolboxOwner = useMemo<EventSlotOwner>(
-    () => ({ key: { city: polis, event: draftKey }, sub: draftKey, phase: "before", surface: "create", role: "host", from: here }),
+    () => ({ event: { city: polis, event: draftKey }, sub: draftKey, phase: "before", surface: "create", role: "host", from: here }),
     [polis, draftKey, here],
   );
   const restored = useRef(false);

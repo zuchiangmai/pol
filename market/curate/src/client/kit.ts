@@ -65,7 +65,7 @@ export interface EventsFace extends FillFace {
   readonly reviewEvent: CurateModel["reviewEvent"];
 }
 /** What the review line on an event's role bar is given; React keeps the owner's `key` to itself, so the event is `sub`. */
-export type BannerProps = Omit<EntryProps<"events.banner", EventsFace, never, "curate">, "key">;
+export type BannerProps = EntryProps<"events.banner", EventsFace, never, "curate">;
 /** What the row on 活动's home is given: the city and the person's role there. */
 export type DutyProps = EntryProps<"events.duties", EventsFace, never, "curate">;
 

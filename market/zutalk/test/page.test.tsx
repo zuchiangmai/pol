@@ -154,7 +154,7 @@ test("switching language updates words without remounting form inputs", async ()
 
 const EV = "did:zu:ada~ev1";
 const toolOwner = (more: Partial<EventSlotOwner> = {}): EventSlotOwner => ({
-  key: { city: "did:zu:city", event: EV },
+  event: { city: "did:zu:city", event: EV },
   sub: EV,
   phase: "day",
   surface: "live",

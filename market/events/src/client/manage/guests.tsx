@@ -385,7 +385,7 @@ function Guest({
   const state = STATE(t);
   const how = [from ? SOURCE(t)[from] : "", p.kind ? kind[p.kind] : ""].filter(Boolean);
   const owner = useMemo(
-    (): EventGuestOwner => ({ key: eventKeyOf(e), sub: e.id, who: p.who, from: `${manageHome(e)}/guests` }),
+    (): EventGuestOwner => ({ event: eventKeyOf(e), sub: e.id, who: p.who, from: `${manageHome(e)}/guests` }),
     [e, p.who],
   );
   return (

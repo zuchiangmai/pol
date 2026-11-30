@@ -182,6 +182,7 @@ export async function fill(which: "banner" | "duty" | "today", sub: string, s: S
     if (which === "banner") {
       const bar: BannerProps = {
         ...props(at),
+        event: { city: s.city?.id ?? "", event: at },
         role: "curator",
         surface: owner.surface ?? "public",
         phase: owner.phase ?? "before",

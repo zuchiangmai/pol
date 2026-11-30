@@ -20,9 +20,9 @@ export interface PoapEventFace {
   readonly revoke: PoapModel["revoke"];
 }
 
-type StripProps = Omit<EntryProps<"events.strip", PoapEventFace, never, "poap">, "key">;
-type ToolboxProps = Omit<EntryProps<"events.toolbox", PoapEventFace, never, "poap">, "key">;
-type GuestProps = Omit<EntryProps<"events.guest", PoapEventFace, never, "poap">, "key">;
+type StripProps = EntryProps<"events.strip", PoapEventFace, never, "poap">;
+type ToolboxProps = EntryProps<"events.toolbox", PoapEventFace, never, "poap">;
+type GuestProps = EntryProps<"events.guest", PoapEventFace, never, "poap">;
 type T = StripProps["t"];
 
 function useBack(open: boolean): RefObject<HTMLButtonElement | null> {

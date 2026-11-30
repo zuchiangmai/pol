@@ -194,9 +194,9 @@ describe("old events (D4) and history after closing (D5)", () => {
 describe("selectors for the pages", () => {
   const owner = (e: Ev) => slotOwnerOf(e, "public", "attendee", eventPhase(e, NOW), "/events");
 
-  test("an owner names the event by key and sub", async () => {
+  test("an owner names the event and its id", async () => {
     const { api } = await setup();
-    expect(owner(one(api, ID))).toEqual({ key: KEY, sub: ID, phase: "before", surface: "public", role: "attendee", from: "/events" });
+    expect(owner(one(api, ID))).toEqual({ event: KEY, sub: ID, phase: "before", surface: "public", role: "attendee", from: "/events" });
   });
 
   test("phases follow the clock and the host's state", async () => {

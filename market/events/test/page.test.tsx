@@ -445,7 +445,7 @@ test("an event's page leaves its places to other apps with the event's id", asyn
   }
   expect(places.get("events.recap")).toMatchObject({
     sub: TEA,
-    key: { event: TEA },
+    event: { event: TEA },
     surface: "public",
     phase: "after",
     from: `/events/${TEA}`,

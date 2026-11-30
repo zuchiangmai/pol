@@ -52,7 +52,7 @@ const DESK: ZutalkDesk = {
 };
 
 const OWNER: EventSlotOwner = {
-  key: { city: "did:zu:city", event: "did:zu:ada~ev1" },
+  event: { city: "did:zu:city", event: "did:zu:ada~ev1" },
   sub: "did:zu:ada~ev1",
   phase: "day",
   surface: "live",

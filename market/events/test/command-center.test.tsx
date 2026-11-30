@@ -190,7 +190,7 @@ describe("the manage page follows the event's phase", () => {
   });
 
   test("each new slot gets an owner naming this event, its surface and its phase, and a way back here", async () => {
-    const base = { key: { city: CITY, event: READING }, sub: READING, role: "host", from: MANAGE };
+    const base = { event: { city: CITY, event: READING }, sub: READING, role: "host", from: MANAGE };
     let s = slots();
     await open(`${READING}/manage`, [before()], { renderSlot: s.renderSlot });
     expect(ownerOf(s.seen, "events.next")).toEqual({ ...base, phase: "before", surface: "prepare" });
@@ -446,6 +446,6 @@ describe("the guest detail's place for other apps", () => {
     await press([...page.box.querySelectorAll(".ev-who-b")].find((b) => b.textContent?.includes(data.NAMES[ANN] ?? "?")));
     const detail = page.box.querySelector(".ev-guest");
     expect(detail?.querySelector('[data-slot="events.guest"]')?.childElementCount).toBe(0);
-    expect(owners.at(-1)).toEqual({ key: { city: CITY, event: READING }, sub: READING, who: ANN, from: `${MANAGE}/guests` });
+    expect(owners.at(-1)).toEqual({ event: { city: CITY, event: READING }, sub: READING, who: ANN, from: `${MANAGE}/guests` });
   });
 });

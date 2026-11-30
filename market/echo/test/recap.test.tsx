@@ -160,7 +160,7 @@ function Host({ renderSlot }: Pick<EntryProps<"main", object, "events.recap">, "
 }
 
 const ownerOf = (role: EventRole, phase: EventPhase, surface: EventSurface, sub = TALK): EventSlotOwner => ({
-  key: { city: CITY, event: sub },
+  event: { city: CITY, event: sub },
   sub,
   role,
   phase,

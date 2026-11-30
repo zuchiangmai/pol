@@ -181,7 +181,7 @@ describe("browsing: wide shows a preview beside the list, narrow opens the event
     expect(drawer?.querySelector(".ev-drawer-t")?.textContent).toBe("读书会");
     expect(drawer?.querySelector(`a[href="/events/${READ}/manage"]`)).not.toBeNull();
     expect(host.banners.at(-1)).toMatchObject({
-      key: { city: CITY, event: READ },
+      event: { city: CITY, event: READ },
       sub: READ,
       surface: "drawer",
       role: "host",
@@ -190,7 +190,7 @@ describe("browsing: wide shows a preview beside the list, narrow opens the event
     });
     host.unmount();
     const curator = await home(`peek/${TEA}`, { me: CURATOR });
-    expect(curator.banners.at(-1)).toMatchObject({ surface: "drawer", role: "curator", key: { city: CITY, event: TEA } });
+    expect(curator.banners.at(-1)).toMatchObject({ surface: "drawer", role: "curator", event: { city: CITY, event: TEA } });
     expect(curator.box.querySelector(`.ev-drawer a[href="/events/${TEA}/manage"]`)).toBeNull();
   });
 });

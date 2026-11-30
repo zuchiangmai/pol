@@ -109,7 +109,7 @@ function Host({ renderSlot }: Pick<EntryProps<"main", object, Place>, "renderSlo
 }
 
 const ownerOf = (role: EventRole, phase: EventPhase, surface: EventSurface, sub = TALK): EventSlotOwner => ({
-  key: { city: CITY, event: sub },
+  event: { city: CITY, event: sub },
   sub,
   role,
   phase,
@@ -234,7 +234,7 @@ test("in a closed city neither row is drawn", async () => {
     const props = {
       ...standardKit({ useCity: hookOf(city) }),
       sub: TALK,
-      key: { city: CITY, event: TALK },
+      event: { city: CITY, event: TALK },
       from: `/events/${TALK}/manage` as const,
       useEvents: hookOf(cell(ON)),
       t,

@@ -236,7 +236,7 @@ describe("the action card evolves with the phase", () => {
     expect([...(strip?.children ?? [])].map((x) => x.getAttribute("data-place"))).toEqual(["events.strip"]);
     const owner = slots.find(([name]) => name === "events.strip")?.[1];
     expect(owner).toEqual({
-      key: { city: CITY, event: ID },
+      event: { city: CITY, event: ID },
       sub: ID,
       phase: "day",
       surface: "public",
@@ -427,7 +427,7 @@ describe("what never reaches the page", () => {
   test("the owner handed to the strip and banner carries no person but the role", async () => {
     const { slots } = await open(ev("day", { capabilities: on("live", "poap", "archive") }), HOST);
     for (const [, owner] of slots.filter(([name]) => name === "events.strip" || name === "events.banner")) {
-      expect(Object.keys(owner as object).sort()).toEqual(["from", "key", "phase", "role", "sub", "surface"]);
+      expect(Object.keys(owner as object).sort()).toEqual(["event", "from", "phase", "role", "sub", "surface"]);
     }
   });
 

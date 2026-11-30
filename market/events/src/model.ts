@@ -35,11 +35,11 @@ export type EventSurface = "home" | "create" | "public" | "prepare" | "live" | "
 export type EventRole = "host" | "steward" | "crew" | "attendee" | "curator" | "space-admin" | "visitor";
 
 /**
- * What every new event slot hands its contributors. `key` names the event (a local draft id on the create page);
- * `sub` is `key.event`, for contributors of the old slots; `from` is the safe route to come back to.
+ * What every event slot hands its contributors. `event` names the event (a local draft id on the create page), under a
+ * name React does not keep for itself; `sub` is `event.event`; `from` is the safe route to come back to.
  */
 export interface EventSlotOwner {
-  readonly key: EventKey;
+  readonly event: EventKey;
   readonly sub: string;
   readonly phase: EventPhase;
   readonly surface: EventSurface;
@@ -49,13 +49,13 @@ export interface EventSlotOwner {
 
 /** What the guest detail on the manage page hands its contributors: the event, the person shown, and the route back. */
 export interface EventGuestOwner {
-  readonly key: EventKey;
+  readonly event: EventKey;
   readonly sub: string;
   readonly who: string;
   readonly from: InternalRoute;
 }
 
-/** The places 活动 leaves for other apps, and what each hands them. The old places stay until every app has moved. */
+/** The places 活动 leaves for other apps, and what each hands them. */
 export interface EventsPlaces {
   /** One compact capability chip per app. */
   readonly "events.strip": EventSlotOwner;
@@ -732,7 +732,7 @@ export function eventRole(e: Ev, who: string, city: EvCity | null): EventRole {
 
 /** The owner a new event slot hands its contributors; an unsafe `from` falls back to the events page. */
 export function slotOwnerOf(e: Ev, surface: EventSurface, role: EventRole, phase: EventPhase, from: InternalRoute): EventSlotOwner {
-  return { key: { city: e.polis, event: e.id }, sub: e.id, phase, surface, role, from: isSafeInternalRoute(from) ? from : "/events" };
+  return { event: { city: e.polis, event: e.id }, sub: e.id, phase, surface, role, from: isSafeInternalRoute(from) ? from : "/events" };
 }
 
 const enabledCapabilities = (e: Ev): readonly CapabilityId[] =>

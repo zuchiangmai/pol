@@ -168,7 +168,7 @@ describe("the create page lists each capability on its own", () => {
     const { box } = await open("new", [], renderSlot ? { renderSlot } : {});
     await shown(box, ".ev-caps");
     expect(owners.at(-1)).toEqual({
-      key: { city: CITY, event: "new" },
+      event: { city: CITY, event: "new" },
       sub: "new",
       phase: "before",
       surface: "create",
@@ -400,7 +400,7 @@ describe("the settings page changes rules and capabilities", () => {
     expect(d.box.textContent).toContain("记录员 1 人");
     const places = new Map(owners);
     expect(places.get("events.toolbox")).toEqual({
-      key,
+      event: key,
       sub: READING,
       phase: "before",
       surface: "settings",

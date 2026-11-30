@@ -89,7 +89,7 @@ const HOST_SNAP = snapOf(
 const GUEST_SNAP = snapOf(GUEST, [dropOf()]);
 
 const ownerOf = (role: EventRole, phase: EventPhase, surface: EventSurface): EventSlotOwner => ({
-  key: { city: CITY, event: EVENT },
+  event: { city: CITY, event: EVENT },
   sub: EVENT,
   role,
   phase,
@@ -309,7 +309,7 @@ describe("contributions", () => {
             await act(async () =>
               owners.set({
                 strip: ownerOf(role, phase, surface),
-                guest: { key: { city: CITY, event: EVENT }, sub: EVENT, who: GUEST, from: "/events" },
+                guest: { event: { city: CITY, event: EVENT }, sub: EVENT, who: GUEST, from: "/events" },
               }),
             );
             expect(anchorOf(m.box, "events.strip")?.childElementCount, `${role} ${phase} ${surface}`).toBe(0);
@@ -446,7 +446,7 @@ describe("issuing in the settings toolbox", () => {
 
 describe("holder status in the guest detail", () => {
   const guest = (who: string): EventGuestOwner => ({
-    key: { city: CITY, event: EVENT },
+    event: { city: CITY, event: EVENT },
     sub: EVENT,
     who,
     from: `/events/${EVENT}/manage/guests`,
