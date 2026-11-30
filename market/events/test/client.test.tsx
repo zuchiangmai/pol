@@ -37,12 +37,6 @@ const PLACES = [
   "events.toolbox",
   "events.banner",
   "events.duties",
-  "events.live",
-  "events.says",
-  "events.materials",
-  "events.poap",
-  "events.record",
-  "events.curate",
   "events.out",
   "events.new",
 ];

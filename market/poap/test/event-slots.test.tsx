@@ -131,13 +131,12 @@ type Owners = Readonly<{
   strip?: EventSlotOwner;
   toolbox?: EventSlotOwner;
   guest?: EventGuestOwner;
-  poap?: { readonly sub: string; readonly variant?: "public" | "manage" };
 }>;
 
 const owners = cell<Owners>({});
 const subscribe = (fn: () => void): (() => void) => owners.subscribe(fn);
 
-type Places = "events.strip" | "events.toolbox" | "events.guest" | "events.poap";
+type Places = "events.strip" | "events.toolbox" | "events.guest";
 
 function Host({ renderSlot }: Pick<EntryProps<"main", object, Places>, "renderSlot">): ReactNode {
   const o = useSyncExternalStore(subscribe, owners.getSnapshot);
@@ -147,7 +146,6 @@ function Host({ renderSlot }: Pick<EntryProps<"main", object, Places>, "renderSl
     o.strip ? createElement("div", { className: "ev-strip" }, renderSlot("events.strip", o.strip)) : null,
     o.toolbox ? createElement("div", { className: "ev-tools" }, renderSlot("events.toolbox", o.toolbox)) : null,
     o.guest ? createElement("aside", { className: "ev-guest" }, renderSlot("events.guest", o.guest)) : null,
-    o.poap ? createElement("div", { className: "ev-old" }, renderSlot("events.poap", o.poap)) : null,
   );
 }
 
@@ -218,7 +216,6 @@ async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
         "events.strip": { kind: "list", scope: "root" },
         "events.toolbox": { kind: "list", scope: "root" },
         "events.guest": { kind: "list", scope: "root" },
-        "events.poap": { kind: "list", scope: "root" },
       },
       inject: () => ({}),
     },
@@ -259,12 +256,10 @@ const typeInto = async (input: HTMLInputElement | null, value: string): Promise<
 };
 
 describe("contributions", () => {
-  test("poap fills strip, toolbox and the guest detail, leaves the old events.poap place, and goes away when unloaded", async () => {
-    const { root, app, box } = await mount(HOST_SNAP, { strip: ownerOf("host", "day", "live"), poap: { sub: EVENT, variant: "manage" } });
+  test("poap fills strip, toolbox and the guest detail, and goes away when unloaded", async () => {
+    const { root, app, box } = await mount(HOST_SNAP, { strip: ownerOf("host", "day", "live") });
     expect(root.slots.entriesOfSlot("events.toolbox").map((e) => e.options.id)).toEqual(["poap"]);
     expect(root.slots.entriesOfSlot("events.guest").map((e) => e.options.id)).toEqual(["poap"]);
-    expect(root.slots.entriesOfSlot("events.poap")).toEqual([]);
-    expect(anchorOf(box, "events.poap")?.childElementCount ?? 0).toBe(0);
     expect(anchorOf(box, "events.strip")?.childElementCount).toBe(1);
 
     await app.dispose();

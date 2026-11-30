@@ -407,8 +407,8 @@ describe("the settings page changes rules and capabilities", () => {
       role: "host",
       from: `/events/${READING}/manage/settings`,
     });
-    expect(places.get("events.poap")).toEqual({ sub: READING, variant: "manage" });
-    expect(places.get("events.says")).toEqual({ sub: READING });
+    expect(places.has("events.poap")).toBe(false);
+    expect(places.has("events.says")).toBe(false);
   });
 
   test("written offline, the rules and a switched capability say they are not sent yet", async () => {

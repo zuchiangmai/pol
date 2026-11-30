@@ -71,12 +71,6 @@ export interface EventsPlaces {
   readonly "events.banner": EventSlotOwner;
   /** The home page's count of what waits for the person in this role. */
   readonly "events.duties": Readonly<{ city: string; role: EventRole }>;
-  readonly "events.live": { readonly sub: string };
-  readonly "events.says": { readonly sub: string };
-  readonly "events.materials": { readonly sub: string; readonly variant?: "public" | "manage" };
-  readonly "events.poap": { readonly sub: string; readonly variant?: "public" | "manage" };
-  readonly "events.record": { readonly sub: string };
-  readonly "events.curate": { readonly sub: string };
   readonly "events.out": { readonly sub: string };
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
   /** One status line per app about the person in the guest detail (a host's view only). */
@@ -95,12 +89,6 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "events.toolbox": { kind: "list"; scope: "root"; owner: EventsPlaces["events.toolbox"] };
     "events.banner": { kind: "list"; scope: "root"; owner: EventsPlaces["events.banner"] };
     "events.duties": { kind: "list"; scope: "root"; owner: EventsPlaces["events.duties"] };
-    "events.live": { kind: "list"; scope: "root"; owner: EventsPlaces["events.live"] };
-    "events.says": { kind: "list"; scope: "root"; owner: EventsPlaces["events.says"] };
-    "events.materials": { kind: "list"; scope: "root"; owner: EventsPlaces["events.materials"] };
-    "events.poap": { kind: "list"; scope: "root"; owner: EventsPlaces["events.poap"] };
-    "events.record": { kind: "list"; scope: "root"; owner: EventsPlaces["events.record"] };
-    "events.curate": { kind: "list"; scope: "root"; owner: EventsPlaces["events.curate"] };
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };
     "events.guest": { kind: "list"; scope: "root"; owner: EventsPlaces["events.guest"] };

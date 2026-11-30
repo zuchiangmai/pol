@@ -128,7 +128,6 @@ test("策展's review line and duty go into 活动's banner and duties, and its 
       children: {
         "events.banner": { kind: "list", scope: "root" },
         "events.duties": { kind: "list", scope: "root" },
-        "events.curate": { kind: "list", scope: "root" },
       },
       inject: () => ({}),
     },
@@ -141,7 +140,6 @@ test("策展's review line and duty go into 活动's banner and duties, and its 
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.banner").map((e) => e.options.id)).toEqual(["curate"]));
   expect(slots.entriesOfSlot("events.duties").map((e) => e.options.id)).toEqual(["curate"]);
   await vi.waitFor(() => expect(slots.entriesOfSlot("embassy.today").map((e) => e.options.id)).toEqual(["curate"]));
-  expect(slots.entriesOfSlot("events.curate")).toEqual([]);
   await app.dispose();
   await vi.waitFor(() => expect(slots.entriesOfSlot("events.banner")).toEqual([]));
   expect(slots.entriesOfSlot("events.duties")).toEqual([]);

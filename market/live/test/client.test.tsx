@@ -115,29 +115,25 @@ function TestEventPage({ renderSlot }: { readonly renderSlot: (name: string, own
     renderSlot("events.strip", ownerOf(data.TALK.id, "day", "public", "attendee")),
     renderSlot("events.next", ownerOf(data.PAST.id, "after", "recap")),
     renderSlot("events.recap", ownerOf(data.PAST.id, "after", "public", "visitor")),
-    renderSlot("events.says", { sub: data.SEEDED.id }),
-    renderSlot("events.live", { sub: data.PAST.id }),
     renderSlot("curate.review", { sub: data.TALK.id, city: data.CITY.id }),
   );
 }
 
-test("现场's parts go into the new places an event's page leaves, not the old ones, draw there, and go with the app", async () => {
+test("现场's parts go into the places an event's page leaves, draw there, and go with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model, "zh-Hans");
   const slots = root?.slots as unknown as AnyPlace;
   const PLACES = ["events.toolbox", "events.strip", "events.next", "events.recap", "curate.review"] as const;
-  const OLD = ["events.says", "events.live"] as const;
   slots.register(
     {
       name: "main",
       key: "events",
-      children: Object.fromEntries([...PLACES, ...OLD].map((p) => [p, { kind: "list", scope: "root" }])),
+      children: Object.fromEntries(PLACES.map((p) => [p, { kind: "list", scope: "root" }])),
       inject: () => ({}),
     },
     TestEventPage,
   );
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place).map((e) => e.options.id)).toEqual(["live"]));
-  for (const place of OLD) expect(slots.entriesOfSlot(place)).toEqual([]);
   const { box } = frame;
   frame.open("events");
   await vi.waitFor(

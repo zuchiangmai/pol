@@ -254,7 +254,7 @@ describe("the action card evolves with the phase", () => {
     expect(buttons(card as Element)).not.toContain("扫码签到");
   });
 
-  test("day: a capability left off takes no room: no 进入现场, no badge or materials place", async () => {
+  test("day: a capability left off takes no room: no 进入现场 and no old live, badge or materials place", async () => {
     const { box, slots } = await open(ev("day"), GUEST);
     expect(pub(box).textContent).not.toContain("进入现场");
     for (const name of ["events.live", "events.poap", "events.materials"]) {
@@ -262,18 +262,16 @@ describe("the action card evolves with the phase", () => {
     }
   });
 
-  test("after: one who came gets the recap card; one who did not gets none; the flow lifts recap and materials above the description", async () => {
+  test("after: one who came gets the recap card; one who did not gets none; the flow lifts the recap above the description", async () => {
     const came = await open(withMe(ev("after", { capabilities: on("live", "archive", "poap") }), GUEST, person(GUEST, "checked")), GUEST);
     const card = pub(came.box).querySelector(".ev-act");
     expect(card?.getAttribute("data-phase")).toBe("after");
     expect(card?.textContent).toContain("已签到");
     expect(placed(card as Element, "events.strip")).toBe(true);
-    expect(placed(card as Element, "events.poap")).toBe(true);
     const html = pub(came.box).innerHTML;
-    for (const name of ["events.live", "events.recap", "events.materials"]) {
-      expect(html.indexOf(`data-place="${name}"`)).toBeGreaterThan(-1);
-      expect(html.indexOf(`data-place="${name}"`)).toBeLessThan(html.indexOf("带一本书。"));
-    }
+    expect(html.indexOf('data-place="events.recap"')).toBeGreaterThan(-1);
+    expect(html.indexOf('data-place="events.recap"')).toBeLessThan(html.indexOf("带一本书。"));
+    for (const name of ["events.live", "events.poap", "events.materials"]) expect(came.slots.some(([x]) => x === name)).toBe(false);
     expect(pub(came.box).textContent).not.toContain("进入现场");
 
     const missed = await open(ev("after"), STRANGER);
@@ -451,11 +449,13 @@ describe("the ticket", () => {
     expect(document.body.innerHTML).not.toContain(VENUE);
   });
 
-  test("checked in, the badge place shows only when badges are on", async () => {
-    const off = await open(withMe(ev("day"), GUEST, person(GUEST, "checked")), GUEST, {}, `${ID}/ticket`);
-    expect(off.slots.some(([x]) => x === "events.poap")).toBe(false);
-    const onn = await open(withMe(ev("day", { capabilities: on("poap") }), GUEST, person(GUEST, "checked")), GUEST, {}, `${ID}/ticket`);
-    expect(onn.slots.some(([x]) => x === "events.poap")).toBe(true);
+  test("checked in, the ticket asks for no old badge place, badges on or off", async () => {
+    for (const capabilities of [undefined, on("poap")]) {
+      const e = withMe(ev("day", capabilities ? { capabilities } : {}), GUEST, person(GUEST, "checked"));
+      const page = await open(e, GUEST, {}, `${ID}/ticket`);
+      await vi.waitFor(() => expect(document.querySelector(".ev-ticket")?.textContent).toContain("已签到"));
+      expect(page.slots.some(([x]) => x === "events.poap")).toBe(false);
+    }
   });
 });
 

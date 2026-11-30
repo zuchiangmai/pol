@@ -137,8 +137,6 @@ function Capabilities({ k, e, now, run }: PageProps): ReactNode {
     () => slotOwnerOf(e, "settings", eventRole(e, k.me, k.city), eventPhase(e, now), here),
     [e, k.me, k.city, now, here],
   );
-  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
-  const saysOwner = useMemo(() => ({ sub: e.id }), [e.id]);
   const show = (id: CapabilityId, value: boolean | undefined): void =>
     setShown((was) => {
       const next: Partial<Record<CapabilityId, boolean>> = { ...was };
@@ -161,23 +159,19 @@ function Capabilities({ k, e, now, run }: PageProps): ReactNode {
     })();
   };
   return (
-    <>
-      <CapabilityList
-        t={t}
-        rows={rows}
-        checkin={checkin ?? e.checkin}
-        onCheckin={(mode) => {
-          setCheckin(mode);
-          saveRules({ checkin: mode }, () => setCheckin(undefined));
-        }}
-        onSwitch={flip}
-        onInstall={(id) => k.go(installAddress(CAPABILITY_META[id].app, here))}
-        toolbox={k.renderSlot("events.toolbox", owner)}
-        unsent={(id) => !!e.capabilities[id].pending}
-      />
-      {k.renderSlot("events.poap", manageOwner)}
-      {on("live") ? k.renderSlot("events.says", saysOwner) : null}
-    </>
+    <CapabilityList
+      t={t}
+      rows={rows}
+      checkin={checkin ?? e.checkin}
+      onCheckin={(mode) => {
+        setCheckin(mode);
+        saveRules({ checkin: mode }, () => setCheckin(undefined));
+      }}
+      onSwitch={flip}
+      onInstall={(id) => k.go(installAddress(CAPABILITY_META[id].app, here))}
+      toolbox={k.renderSlot("events.toolbox", owner)}
+      unsent={(id) => !!e.capabilities[id].pending}
+    />
   );
 }
 

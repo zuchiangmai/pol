@@ -90,7 +90,6 @@ test("client plugin mounts with model.zutalk, translates refusals in English, an
     ToolHost,
   );
   await vi.waitFor(() => expect(root.slots.entriesOfSlot("events.toolbox").map((e) => e.options.id)).toEqual(["zutalk"]));
-  expect(root.slots.entriesOfSlot("events.record")).toEqual([]);
 
   const { box } = frame;
   frame.open("events");

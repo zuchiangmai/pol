@@ -7,7 +7,7 @@ import { Raw } from "./icons.tsx";
 
 const EVERY = 30;
 
-export function TicketSheet({ k, e, m, owner }: PageProps): ReactNode {
+export function TicketSheet({ k, e, m }: PageProps): ReactNode {
   const { t } = k;
   const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, k.now);
   const hosting = view?.role === "host" || view?.role === "steward";
@@ -20,7 +20,6 @@ export function TicketSheet({ k, e, m, owner }: PageProps): ReactNode {
         <div className="ev-line">
           <span className="ev-tag ok">{t("已签到", { $ctx: "门票页：主办已经给我签了到" })}</span>
         </div>
-        {view.capabilities.includes("poap") ? k.renderSlot("events.poap", owner) : null}
         <a className="ev-sbtn primary wide" href={`/events/${e.id}`}>
           {t("返回活动页")}
         </a>

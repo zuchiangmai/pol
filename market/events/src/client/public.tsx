@@ -12,8 +12,6 @@ import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Unheld, WhenWhere } from "./parts.tsx";
 
-type Flow = "events.live" | "events.recap" | "events.materials";
-
 export function PublicPage(props: PageProps): ReactNode {
   const { k, e, m, now, run, owner } = props;
   const { t } = k;
@@ -36,42 +34,6 @@ export function PublicPage(props: PageProps): ReactNode {
     seen.add(key);
     speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
   }
-  const flow = (names: readonly Flow[]): ReactNode => {
-    const shown = names.filter((name) =>
-      name === "events.live"
-        ? view.capabilities.includes("live")
-        : name === "events.materials"
-          ? view.capabilities.includes("archive")
-          : true,
-    );
-    if (!shown.length) return null;
-    return (
-      <div className="ev-after">
-        {shown.map((name) =>
-          name === "events.materials" ? (
-            <div key={name} id="ev-materials" className="ev-materials">
-              {k.renderSlot(name, owner)}
-            </div>
-          ) : name === "events.recap" ? (
-            <div key={name} className="ev-recap">
-              {k.renderSlot(name, slotOwner)}
-            </div>
-          ) : (
-            <div key={name} className="ev-live-slot">
-              {k.renderSlot(name, owner)}
-            </div>
-          ),
-        )}
-      </div>
-    );
-  };
-  const top =
-    view.phase === "after"
-      ? flow(["events.live", "events.recap", "events.materials"])
-      : view.phase === "day"
-        ? flow(["events.materials"])
-        : null;
-  const bottom = view.phase === "before" ? flow(["events.live", "events.materials"]) : view.phase === "day" ? flow(["events.live"]) : null;
   const strip = (): ReactNode => k.renderSlot("events.strip", slotOwner);
   const hosting = view.role === "host" || view.role === "steward";
   return (
@@ -102,10 +64,13 @@ export function PublicPage(props: PageProps): ReactNode {
           scan: () => k.open({ kind: "scan" }),
         }}
         strip={strip}
-        badge={() => k.renderSlot("events.poap", owner)}
       />
       {hosting && (view.phase === "day" || view.phase === "after") && k.closed === undefined ? <Strip slot={strip} /> : null}
-      {top}
+      {view.phase === "after" ? (
+        <div className="ev-after">
+          <div className="ev-recap">{k.renderSlot("events.recap", slotOwner)}</div>
+        </div>
+      ) : null}
       {e.about ? (
         <>
           <h4 className="ev-sec">{t("关于")}</h4>
@@ -155,7 +120,6 @@ export function PublicPage(props: PageProps): ReactNode {
           </div>
         ))}
       </div>
-      {bottom}
       <div className="ev-foot">
         {city ? (
           <a className="ev-foot-c" href={`/passport/${city.id}`}>
@@ -197,7 +161,6 @@ interface ActionCardProps {
   readonly closed: boolean;
   readonly acts: CardActs;
   readonly strip: () => ReactNode;
-  readonly badge: () => ReactNode;
 }
 
 function countOf(t: T, view: PublicEventView): string {
@@ -224,7 +187,7 @@ function Strip({ slot }: { readonly slot: () => ReactNode }): ReactNode {
   return <div className="ev-strip">{slot()}</div>;
 }
 
-export function ActionCard({ t, view, signedIn, closed, acts, strip, badge }: ActionCardProps): ReactNode {
+export function ActionCard({ t, view, signedIn, closed, acts, strip }: ActionCardProps): ReactNode {
   const { role, phase: at, event } = view;
   if (role === "host" || role === "steward") return null;
   const from: InternalRoute = `/events/${event.key.event}`;
@@ -233,7 +196,6 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, badge }: Ac
   const signed = going || view.mySignup === "pending";
   const sync = <Unsent pending={view.mySync === "pending"} />;
   const here = <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>;
-  const badgeOn = checked && view.capabilities.includes("poap");
   if (at === "cancelled")
     return (
       <Card at={at} head={t("活动已取消")}>
@@ -252,7 +214,6 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, badge }: Ac
           {here}
           {sync}
         </div>
-        {badgeOn ? badge() : null}
         <Strip slot={strip} />
       </Card>
     );
@@ -297,7 +258,6 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, badge }: Ac
             </button>
           ) : null
         ) : null}
-        {badgeOn ? badge() : null}
         {at === "before" ? (
           <button type="button" className="btn wide ev-ic" onClick={acts.calendar}>
             <Raw>{CAL}</Raw>

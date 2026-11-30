@@ -243,7 +243,7 @@ export interface Grants {
   readonly files?: { readonly write?: readonly string[] };
   /** What the app may open with ctx.near, as `local`. */
   readonly near?: { readonly topics: readonly string[] };
-  /** Named UI slots a plugin may fill with checked declarative data trees, such as `events.poap`. */
+  /** Named UI slots a plugin may fill with checked declarative data trees, such as `events.strip`. */
   readonly slots?: readonly string[] | { readonly fill: readonly string[] };
 }
 

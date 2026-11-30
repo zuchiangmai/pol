@@ -102,7 +102,6 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const when = eventPhase(e, now);
   const banner = useMemo(() => slotOwnerOf(e, "drawer", access, when, `/events/${PEEK}/${e.id}`), [e, access, when]);
   const props: PageProps = { k, e, m, now, role, run, owner };
-  const materials = m === "cancelled" || rejected(e) ? null : k.renderSlot("events.materials", owner);
   const p = phase(e, now);
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
@@ -166,7 +165,6 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
           {role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
         </>
       )}
-      {materials ? <div className="ev-after">{materials}</div> : null}
       {e.about ? (
         <>
           <h4 className="ev-sec">{t("关于")}</h4>

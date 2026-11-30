@@ -2,10 +2,9 @@ import { withFrom } from "@pol/contract/routes";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { QrCode, ScanLine } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 import { attendanceOf, eventKeyOf, venueQrOf } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
-import { capabilityOn } from "../jit.ts";
 import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { KIND } from "./csv.ts";
@@ -21,7 +20,6 @@ export function Live(props: PageProps): ReactNode {
   const n = tally(e);
   const home = manageHome(e);
   const owner = useManageOwner(k, e, "live");
-  const legacy = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const snap = snapOfKit(k);
   const key = eventKeyOf(e);
   const venue = venueQrOf(snap, key);
@@ -68,7 +66,6 @@ export function Live(props: PageProps): ReactNode {
         {k.renderSlot("events.strip", owner)}
         <MoreTools k={k} e={e} />
       </div>
-      {capabilityOn(e, "archive") ? k.renderSlot("events.materials", legacy) : null}
       {showCheckin ? (
         <Panel title={recentTitle}>
           {recent.length ? (

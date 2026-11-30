@@ -1,9 +1,8 @@
 import { withFrom } from "@pol/contract/routes";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronDown, Pencil, Settings2, Users } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Ev } from "../../model.ts";
-import { capabilityOn } from "../jit.ts";
 import type { Kit } from "../kit.ts";
 import { manageHome, Row, useManageOwner } from "./ui.tsx";
 
@@ -13,7 +12,6 @@ const FOCUSABLE = "a[href], button:not([disabled])";
 export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactNode {
   const { t } = k;
   const owner = useManageOwner(k, e, "live");
-  const record = useMemo(() => ({ sub: e.id }), [e.id]);
   const [open, setOpen] = useState<"" | "menu" | "sheet">("");
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -26,7 +24,6 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
     [<Pencil key="i" aria-hidden />, t("编辑活动内容"), withFrom(`/events/${e.id}/edit`, home)],
   ];
   const toolbox = open ? k.renderSlot("events.toolbox", owner) : null;
-  const recorder = open && capabilityOn(e, "zutalk") ? k.renderSlot("events.record", record) : null;
   const items = (): HTMLElement[] => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
   useLayoutEffect(() => {
     if (open !== "menu" || !menu.current) return;
@@ -97,7 +94,6 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
           ))}
           <div className="ev-more-slot" role="none" onClick={() => setOpen("")} onKeyDown={() => undefined}>
             {toolbox}
-            {recorder}
           </div>
         </div>
       ) : null}
@@ -113,7 +109,6 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
             <Row key={href} icon={icon} title={label} href={href} />
           ))}
           {toolbox}
-          {recorder}
         </Sheet>
       ) : null}
     </div>

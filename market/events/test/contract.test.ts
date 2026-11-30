@@ -53,14 +53,26 @@ describe("L1 frozen contracts", () => {
     expect([offsite, surface].length).toBe(2);
   });
 
-  test("the six event places take an EventSlotOwner, duties a city and role, and the old places stay", () => {
+  test("the six event places take an EventSlotOwner, duties a city and role, and no old place is left", () => {
     type New = "events.strip" | "events.next" | "events.promote" | "events.recap" | "events.toolbox" | "events.banner";
     expectTypeOf<EventsPlaces[New]>().toEqualTypeOf<EventSlotOwner>();
     expectTypeOf<EventsPlaces["events.duties"]>().toEqualTypeOf<Readonly<{ city: string; role: EventRole }>>();
     expectTypeOf<SlotMap["events.strip"]["owner"]>().toEqualTypeOf<EventSlotOwner>();
     expectTypeOf<SlotMap["events.banner"]["owner"]>().toEqualTypeOf<EventSlotOwner>();
     expectTypeOf<SlotMap["events.duties"]["owner"]>().toEqualTypeOf<Readonly<{ city: string; role: EventRole }>>();
-    expectTypeOf<SlotMap["events.poap"]["owner"]>().toEqualTypeOf<EventsPlaces["events.poap"]>();
+    expectTypeOf<keyof EventsPlaces>().toEqualTypeOf<
+      | "events.strip"
+      | "events.next"
+      | "events.promote"
+      | "events.recap"
+      | "events.toolbox"
+      | "events.banner"
+      | "events.duties"
+      | "events.out"
+      | "events.new"
+      | "events.guest"
+    >();
+    expectTypeOf<SlotMap["events.out"]["owner"]>().toEqualTypeOf<{ readonly sub: string }>();
     expectTypeOf<SlotMap["events.new"]["owner"]>().toEqualTypeOf<{
       readonly sub: string;
       readonly scope: string;

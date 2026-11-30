@@ -313,14 +313,13 @@ const TestArchiveEvent = ({ renderSlot }: { readonly renderSlot: (name: string, 
     ),
   );
 
-test("archive's parts go into the strip, banner and recap 活动 leaves, not the old materials place, and go with the app", async () => {
+test("archive's parts go into the strip, banner and recap 活动 leaves, and go with the app", async () => {
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
   const children = Object.fromEntries(PLACES.map((name) => [name, { kind: "list", scope: "root" }]));
   slots.register({ name: "main", key: "events", children, inject: () => ({}) }, TestArchiveEvent);
   for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name).map((e) => e.options.id)).toEqual(["archive"]));
-  expect(slots.entriesOfSlot("events.materials")).toEqual([]);
   await app.dispose();
   for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name)).toEqual([]));
 });

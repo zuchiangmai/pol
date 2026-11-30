@@ -55,7 +55,6 @@ test("with 空间 and 策展 gone, a curator's event page keeps no empty role ba
   const owner = seen.findLast(([n]) => n === "events.banner")?.[1] as EventSlotOwner | undefined;
   expect(owner).toMatchObject({ key: { city: CITY, event: TEA }, sub: TEA, surface: "public", role: "curator", from: `/events/${TEA}` });
   expect(seen.some(([n]) => n === "events.curate")).toBe(false);
-  expect(page.box.querySelector(".ev-foot [data-slot='events.curate']")).toBeNull();
 
   drawn?.unmount();
   const home = await open("", { renderSlot });

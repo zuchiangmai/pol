@@ -439,10 +439,10 @@ test("an event's page leaves its places to other apps with the event's id", asyn
     ...(renderSlot ? { renderSlot } : {}),
   });
   const places = new Map(asked);
-  for (const name of ["events.live", "events.materials", "events.out"]) {
-    expect(places.get(name)).toEqual({ sub: TEA });
+  expect(places.get("events.out")).toEqual({ sub: TEA });
+  for (const name of ["events.live", "events.says", "events.materials", "events.poap", "events.record", "events.curate"]) {
+    expect(places.has(name)).toBe(false);
   }
-  expect(places.has("events.curate")).toBe(false);
   expect(places.get("events.recap")).toMatchObject({
     sub: TEA,
     key: { event: TEA },
@@ -756,8 +756,8 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   const day = await open(`${READING}/manage`, [liveEv], {
     now,
     renderSlot: (name, owner) => {
-      if (name === "events.materials") return <div data-slot={(owner as { variant?: string }).variant}>本场素材</div>;
-      if (name === "events.record")
+      if (name === "events.strip") return <div data-slot={(owner as { surface?: string }).surface}>本场素材</div>;
+      if (name === "events.toolbox")
         return (
           <a href="/zutalk" data-record={(owner as { sub?: string }).sub}>
             ZuTalk
@@ -774,7 +774,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
     ["设置", "false"],
   ]);
   expect(day.box.querySelector(".ev-live-dot")).not.toBeNull();
-  expect(day.box.querySelector('[data-slot="manage"]')?.textContent).toBe("本场素材");
+  expect(day.box.querySelector('.ev-live-tab [data-slot="live"]')?.textContent).toBe("本场素材");
   const scan = day.box.querySelector(`.ev-live-tab a[href^="/events/${READING}/checkin?"]`)?.getAttribute("href") ?? "";
   expect(new URL(scan, "http://x").searchParams.get("from")).toBe(`/events/${READING}/manage`);
   await act(async () => button(day.box, "更多工具")?.click());
@@ -792,7 +792,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   expect(checkin.went).toEqual([`/events/${READING}/manage`]);
 }, 30_000);
 
-test("the public page lifts materials above the description during the event, and lifts recap and materials above it once over, without echo", async () => {
+test("the public page lifts only the recap above the description once over, and draws no old live or materials place", async () => {
   const now = Date.now();
   const renderSlot = (name: string) => <div data-place={name}>{name}</div>;
 
@@ -814,8 +814,8 @@ test("the public page lifts materials above the description during the event, an
   expect(during.box.querySelector('a[href^="/tape/"]')).toBeNull();
   expect(during.box.textContent).not.toContain("录制");
   expect(during.box.querySelector('[data-place="events.echo"]')).toBeNull();
-  const duringHtml = during.box.querySelector(".ev-pub")?.innerHTML ?? "";
-  expect(duringHtml.indexOf('data-place="events.materials"')).toBeLessThan(duringHtml.indexOf("长介绍正文"));
+  expect(during.box.querySelector(".ev-after")).toBeNull();
+  expect(during.box.querySelector('[data-place="events.materials"], [data-place="events.live"]')).toBeNull();
 
   const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文", crew: [ME], live: true });
   const after = await open(TEA, [endedEv], { now, renderSlot });
@@ -823,8 +823,9 @@ test("the public page lifts materials above the description during the event, an
   expect(after.box.textContent).not.toContain("录制");
   expect(after.box.querySelector('[data-place="events.echo"]')).toBeNull();
   const afterHtml = after.box.querySelector(".ev-pub")?.innerHTML ?? "";
-  expect(afterHtml.indexOf('data-place="events.live"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
-  expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+  expect(afterHtml.indexOf('data-place="events.recap"')).toBeGreaterThan(-1);
+  expect(afterHtml.indexOf('data-place="events.recap"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
+  expect(after.box.querySelector('[data-place="events.materials"], [data-place="events.live"]')).toBeNull();
 }, 30_000);
 
 test("enabling Live and check-in in manage/settings immediately saves each as a rule and legacy registration/more routes open Settings", async () => {
@@ -1006,25 +1007,21 @@ test("a long calendar draws its first fifty events and fifty more on asking; pas
   expect(again.box.querySelectorAll(".ev-list .ev-item").length).toBe(60);
 }, 60_000);
 
-test("the home right-side peek drawer renders events.materials so hosts and residents can add materials directly in place", async () => {
+test("the home right-side peek drawer leaves its banner to other apps and asks for no old materials place", async () => {
   const reading = at(NOW + 2 * HOUR, ev(READING, ME, "读书会", { about: "详细介绍" }));
-  const cancelled = at(NOW + 4 * HOUR, ev(TEA, OTHER, "已取消茶会", { state: "cancelled" }));
-  const seenOwners: unknown[] = [];
-  const page = await open(`peek/${READING}`, [reading, cancelled], {
+  const asked: string[] = [];
+  const page = await open(`peek/${READING}`, [reading], {
     now: NOW,
-    renderSlot: (name, owner) => {
-      if (name !== "events.materials") return null;
-      seenOwners.push(owner);
-      return <div data-peek-materials="">+ 添加素材</div>;
+    renderSlot: (name) => {
+      asked.push(name);
+      return null;
     },
   });
   await settle();
-  expect(page.box.querySelector(".ev-drawer [data-peek-materials]")?.textContent).toBe("+ 添加素材");
-  expect(seenOwners).toContainEqual({ sub: READING });
-
-  await page.at(`peek/${TEA}`);
-  await settle();
-  expect(page.box.querySelector(".ev-drawer [data-peek-materials]")).toBeNull();
+  expect(page.box.querySelector(".ev-drawer")).not.toBeNull();
+  expect(asked).toContain("events.banner");
+  expect(asked).not.toContain("events.materials");
+  expect(page.box.querySelector(".ev-drawer .ev-after")).toBeNull();
 });
 
 const hintText = (box: ParentNode): string =>

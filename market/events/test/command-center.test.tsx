@@ -160,11 +160,19 @@ describe("the manage page follows the event's phase", () => {
     expect(css).toContain(".ev-strip:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }");
   });
 
-  test("the old plugin cards show only once their capability is on for this event", async () => {
-    const { renderSlot } = slots(legacy);
-    const { box } = await open(`${READING}/manage`, [before({ capabilities: on("poap", "archive") })], { renderSlot });
-    expect(box.querySelector(".ev-overview")?.textContent).toContain("旧卡 events.poap");
-    expect(box.querySelector(".ev-overview")?.textContent).toContain("旧卡 events.materials");
+  test("the old plugin places are never asked for, even with their capability on", async () => {
+    for (const e of [
+      before({ capabilities: on("poap", "archive", "live", "zutalk") }),
+      day({ capabilities: on("poap", "archive", "zutalk") }),
+      after({ capabilities: on("poap", "archive", "live") }),
+    ]) {
+      const { renderSlot, seen } = slots(legacy);
+      const { box } = await open(`${READING}/manage`, [e], { renderSlot });
+      expect(box.textContent).not.toContain("旧卡");
+      expect(
+        seen.map(([name]) => name).filter((name) => ["events.poap", "events.materials", "events.record", "events.says"].includes(name)),
+      ).toEqual([]);
+    }
   });
 
   test("before: the invite rows and the host list are gone, sign-ups, the strip and the content row stay", async () => {
@@ -274,9 +282,10 @@ describe("the day", () => {
   test("wide: 更多工具 is a menu moved by the arrow keys; Escape closes it and gives focus back", async () => {
     const s = slots((name) =>
       name === "events.toolbox" ? (
-        <a href="/zutalk/captions">实时字幕</a>
-      ) : name === "events.record" ? (
-        <a href="/zutalk/rec">录音</a>
+        <>
+          <a href="/zutalk/captions">实时字幕</a>
+          <a href="/zutalk/rec">录音</a>
+        </>
       ) : null,
     );
     const { box } = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {

@@ -1,10 +1,9 @@
 import { withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { ClipboardList, CopyPlus, Download, Pencil, Users } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 import { attendanceCounts, type Ev, eventKeyOf } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
-import { capabilityOn } from "../jit.ts";
 import type { Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
@@ -35,7 +34,6 @@ function Before(props: PageProps): ReactNode {
   const n = tally(e);
   const home = manageHome(e);
   const owner = useManageOwner(k, e, "prepare");
-  const legacy = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const live = m !== "cancelled";
   return (
     <section className="ev-overview" data-phase={live ? "before" : "cancelled"}>
@@ -69,8 +67,6 @@ function Before(props: PageProps): ReactNode {
         </div>
       </Panel>
       {live ? <div className="ev-strip">{k.renderSlot("events.strip", owner)}</div> : null}
-      {live && capabilityOn(e, "poap") ? k.renderSlot("events.poap", legacy) : null}
-      {live && capabilityOn(e, "archive") ? k.renderSlot("events.materials", legacy) : null}
       <Panel>
         <Row icon={<Users aria-hidden />} title={t("发起人与协作者")} sub={hostsLine(k, e)} href={`${home}/settings`} />
         <Row
@@ -93,7 +89,6 @@ function After(props: PageProps): ReactNode {
   const { k, e, run } = props;
   const { t } = k;
   const owner = useManageOwner(k, e, "recap");
-  const legacy = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const n = attendanceCounts(e);
   const came = n.checked + n.walkIn;
   const showCheckin = e.checkin !== "off" || came > 0;
@@ -126,8 +121,6 @@ function After(props: PageProps): ReactNode {
       </dl>
       {k.renderSlot("events.recap", owner)}
       <PostHint k={k} e={e} owner={owner} />
-      {capabilityOn(e, "poap") ? k.renderSlot("events.poap", legacy) : null}
-      {capabilityOn(e, "archive") ? k.renderSlot("events.materials", legacy) : null}
       <Panel title={t("延续", { $ctx: "会后管理页的一张卡：导出名单、复制办下一期" })}>
         <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("CSV，在本机生成")} onClick={run(dump)} />
         <Row
