@@ -1,4 +1,4 @@
-import { type CityHold, type CitySpace, spaceConflict } from "@pol/app-kit";
+import { type CityHold, type CitySpace, DEFAULT_SPACE_HOLD_MS } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Combobox, type ComboboxItem } from "@pol/ui-kit/combobox";
 import { DatePicker } from "@pol/ui-kit/date-picker";
@@ -13,6 +13,8 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { type Ev, type EvCity, TITLE_MAX } from "../model.ts";
 import type { T } from "./kit.ts";
 import { inputValue, localeNow, placeCounts, placeKey, SCOPE_HINTS, SCOPES, TAG_LEN, TAGS_MAX, tagCounts, zoned } from "./lib/ev.ts";
+import { effectiveSpaceEnd, findSpaceConflict, matchCitySpace } from "./lib/space.ts";
+import { SpaceSchedulePanel } from "./space-schedule.tsx";
 
 type City = EvCity;
 
@@ -210,9 +212,11 @@ export function Fields({
 }): ReactNode {
   const lang = localeNow();
   const [sDay = "", sTime = ""] = d.start.split("T");
-  const endBase = d.end || (Number.isFinite(zoned(d.start, d.tz)) ? inputValue(zoned(d.start, d.tz) + 2 * 3600e3, d.tz) : d.start);
+  const endBase =
+    d.end || (Number.isFinite(zoned(d.start, d.tz)) ? inputValue(zoned(d.start, d.tz) + DEFAULT_SPACE_HOLD_MS, d.tz) : d.start);
   const [eDay = "", eTime = ""] = d.end.split("T");
   const [bDay = "", bTime = ""] = endBase.split("T");
+  const range = draftRange(d);
   const start = (v: string): void => {
     const a = zoned(d.start, d.tz),
       b = zoned(v, d.tz),
@@ -305,10 +309,11 @@ export function Fields({
         t={t}
         value={d.place}
         {...(d.space === undefined ? {} : { space: d.space })}
-        startMs={zoned(d.start, d.tz)}
-        endMs={zoned(endBase, d.tz)}
+        startMs={range.start}
+        endMs={effectiveSpaceEnd(range.start, range.end)}
+        tz={d.tz}
         {...(eventId === undefined ? {} : { eventId })}
-        set={(place, space) => set(space === undefined ? { place } : { place, space })}
+        set={(place, space) => set(space === undefined ? { place, space: "" } : { place, space })}
         hints={hints}
       />
       <About t={t} value={d.about} set={(about) => set({ about })} />
@@ -326,6 +331,7 @@ function Place({
   space,
   startMs,
   endMs,
+  tz = "UTC",
   eventId,
   set,
   hints,
@@ -335,6 +341,7 @@ function Place({
   readonly space?: string;
   readonly startMs: number;
   readonly endMs: number;
+  readonly tz?: string;
   readonly eventId?: string;
   readonly set: (place: string, space?: string) => void;
   readonly hints: Hints;
@@ -350,10 +357,8 @@ function Place({
     if (k && !spaceByKey.has(k)) spaceByKey.set(k, sp);
   }
   const spaceHint = (sp: CitySpace): string => {
-    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
-      const taken = spaceConflict(hints.spaceHolds ?? [], sp.id, startMs, endMs, eventId ? { eventRef: eventId } : undefined);
-      if (taken) return t("该时段已有安排");
-    }
+    const hit = findSpaceConflict(t, hints.spaceHolds ?? [], sp, [{ start: startMs, end: endMs }], tz, eventId);
+    if (hit) return hit.message;
     const rule = sp.rule === "direct" ? t("直接预订") : sp.rule === "open" ? t("开放") : t("需审核");
     return [sp.cap > 0 ? t("{n}人", { n: sp.cap }) : "", rule].filter(Boolean).join(" · ");
   };
@@ -423,11 +428,8 @@ function Place({
     updatePlace(p);
     setOpen(false);
   };
-  const pickedSpace = space ? (hints.spaces ?? []).find((s) => s.id === space) : undefined;
-  const takenNow =
-    pickedSpace && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
-      ? spaceConflict(hints.spaceHolds ?? [], pickedSpace.id, startMs, endMs, eventId ? { eventRef: eventId } : undefined)
-      : undefined;
+  const pickedSpace = matchCitySpace(hints.spaces, value, space);
+  const takenNow = findSpaceConflict(t, hints.spaceHolds ?? [], pickedSpace, [{ start: startMs, end: endMs }], tz, eventId);
   return (
     <>
       <Combobox
@@ -438,8 +440,10 @@ function Place({
             type="button"
             className="ev-fbox ev-srow"
             data-online={online ? "" : undefined}
+            data-bad={takenNow ? "" : undefined}
             aria-label={t("地点")}
             aria-describedby={id}
+            aria-invalid={takenNow ? true : undefined}
           >
             {online ? <Link2 className="ev-opt-i" aria-hidden /> : <MapPin className="ev-opt-i" aria-hidden />}
             <span id={id} className={q ? "grow ev-srow-v" : "grow ev-srow-ph"}>
@@ -459,9 +463,19 @@ function Place({
       />
       {takenNow ? (
         <p className="say bad ev-when-why" role="alert">
-          {t("该时段已有安排")}
+          {takenNow.message}
         </p>
       ) : null}
+      <SpaceSchedulePanel
+        t={t}
+        space={pickedSpace}
+        holds={hints.spaceHolds ?? []}
+        startMs={startMs}
+        endMs={endMs}
+        tz={tz}
+        {...(eventId === undefined ? {} : { ignoreEventRef: eventId })}
+        {...(takenNow === undefined ? {} : { conflict: takenNow })}
+      />
     </>
   );
 }

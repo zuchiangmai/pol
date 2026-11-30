@@ -253,6 +253,18 @@ export interface EvCity {
   readonly spaceHolds?: readonly CityHold[];
 }
 
+/** Structured details attached to space conflict errors when creating, editing, or restoring an event. */
+export interface SpaceSlotConflict {
+  readonly space: string;
+  readonly spaceName?: string;
+  readonly holdId: string;
+  readonly title: string;
+  readonly start: number;
+  readonly end: number;
+  readonly tz: string;
+  readonly ref?: string;
+}
+
 /** 活动 as the app last read it from the records on this device. A part that did not change keeps its reference. */
 export interface EventsSnap {
   /** False until the records on this device have been read once. */

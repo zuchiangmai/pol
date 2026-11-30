@@ -1,4 +1,4 @@
-import { type CitySpace, spaceConflict } from "@pol/app-kit";
+import type { CitySpace } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { DatePicker } from "@pol/ui-kit/date-picker";
 import { Input } from "@pol/ui-kit/input";
@@ -32,8 +32,10 @@ import {
   zoned,
 } from "./lib/ev.ts";
 import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
+import { findSpaceConflict, matchCitySpace, type SpaceConflictInfo } from "./lib/space.ts";
 import { Mark } from "./parts.tsx";
 import type { Style } from "./sheets.tsx";
+import { SpaceSchedulePanel } from "./space-schedule.tsx";
 
 type RepeatMode = "none" | "daily" | "weekly";
 
@@ -292,6 +294,8 @@ export function InlinePlace({
   space,
   startMs,
   endMs,
+  tz = "UTC",
+  conflict,
   hints,
   error,
   onPlaceChange,
@@ -304,6 +308,8 @@ export function InlinePlace({
   readonly space?: string;
   readonly startMs: number;
   readonly endMs: number;
+  readonly tz?: string;
+  readonly conflict?: SpaceConflictInfo;
   readonly hints: Hints;
   readonly error?: string;
   readonly onPlaceChange: (place: string, space?: string) => void;
@@ -346,10 +352,8 @@ export function InlinePlace({
 
   const options = useMemo((): PlaceOption[] => {
     const spaceHint = (sp: CitySpace): string => {
-      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
-        const taken = spaceConflict(hints.spaceHolds ?? [], sp.id, startMs, endMs);
-        if (taken) return t("该时段已有安排");
-      }
+      const hit = findSpaceConflict(t, hints.spaceHolds ?? [], sp, [{ start: startMs, end: endMs }], tz);
+      if (hit) return hit.message;
       const rule = sp.rule === "direct" ? t("直接预订") : sp.rule === "open" ? t("开放") : t("需审核");
       return [sp.cap > 0 ? t("{n}人", { n: sp.cap }) : "", rule].filter(Boolean).join(" · ");
     };
@@ -386,7 +390,7 @@ export function InlinePlace({
         return { value: x.place, label: x.label, ...(hint ? { hint } : {}) };
       }),
     ];
-  }, [online, q, hints.recent, hints.common, hints.past, remote, spaceByKey, startMs, endMs, hints.spaceHolds, t]);
+  }, [online, q, hints.recent, hints.common, hints.past, remote, spaceByKey, startMs, endMs, hints.spaceHolds, t, tz]);
 
   const updatePlace = (next: string): void => {
     setLit(-1);
@@ -426,11 +430,8 @@ export function InlinePlace({
     }
   };
 
-  const pickedSpace = space ? (hints.spaces ?? []).find((s) => s.id === space) : undefined;
-  const takenNow =
-    pickedSpace && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
-      ? spaceConflict(hints.spaceHolds ?? [], pickedSpace.id, startMs, endMs)
-      : undefined;
+  const pickedSpace = matchCitySpace(hints.spaces, value, space);
+  const takenNow = conflict ?? findSpaceConflict(t, hints.spaceHolds ?? [], pickedSpace, [{ start: startMs, end: endMs }], tz);
 
   const showList = open && options.length > 0;
 
@@ -440,10 +441,12 @@ export function InlinePlace({
     setExtracted(res.extracted);
   };
 
+  const hasBad = !!(error || takenNow);
+
   return (
     <div className="ev-place-stack">
       <div className="ev-place-wrap">
-        <div className="ev-fbox ev-inrow" data-bad={error ? "" : undefined}>
+        <div className="ev-fbox ev-inrow" data-bad={hasBad ? "" : undefined}>
           {online ? <Link2 className="ev-opt-i" aria-hidden /> : <MapPin className="ev-opt-i" aria-hidden />}
           <input
             ref={placeRef}
@@ -454,7 +457,7 @@ export function InlinePlace({
             aria-controls={showList ? listId : undefined}
             aria-autocomplete="list"
             aria-activedescendant={showList && lit >= 0 ? `${listId}-${lit}` : undefined}
-            aria-invalid={error ? true : undefined}
+            aria-invalid={hasBad ? true : undefined}
             autoComplete="off"
             maxLength={200}
             placeholder={t("输入地点或线上链接")}
@@ -513,9 +516,18 @@ export function InlinePlace({
       ) : null}
       {takenNow ? (
         <p className="say bad ev-when-why" role="alert">
-          {t("该时段已有安排")}
+          {takenNow.message}
         </p>
       ) : null}
+      <SpaceSchedulePanel
+        t={t}
+        space={pickedSpace}
+        holds={hints.spaceHolds ?? []}
+        startMs={startMs}
+        endMs={endMs}
+        tz={tz}
+        {...(takenNow === undefined ? {} : { conflict: takenNow })}
+      />
       <div className="ev-fbox ev-inrow">
         <Link2 className="ev-opt-i" aria-hidden />
         <input

@@ -575,6 +575,38 @@
    "en": "This time slot is already booked."
   },
   {
+   "s": "与《{title}》（{time}）时间冲突",
+   "en": "Conflicts with “{title}” ({time})."
+  },
+  {
+   "s": "{date} 与《{title}》（{time}）时间冲突",
+   "en": "{date}: conflicts with “{title}” ({time})."
+  },
+  {
+   "s": "当日 {n} 条占用",
+   "en": "{n, plural, one {# booking today} other {# bookings today}}"
+  },
+  {
+   "s": "当日空闲",
+   "en": "Open all day"
+  },
+  {
+   "s": "当日暂无其他占用",
+   "en": "No other bookings today."
+  },
+  {
+   "s": "时间冲突",
+   "en": "Conflict"
+  },
+  {
+   "s": "已占用",
+   "en": "Booked"
+  },
+  {
+   "s": "待审核",
+   "en": "Pending review"
+  },
+  {
    "s": "直接预订",
    "en": "Direct booking"
   },

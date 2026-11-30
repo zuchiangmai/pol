@@ -1,7 +1,11 @@
 import {
   type AppContext,
   Marks as ArchiveMarks,
+  type CityHold,
+  type CitySpace,
   cell,
+  clock,
+  DEFAULT_SPACE_HOLD_MS,
   Decisions,
   defineTable,
   derive,
@@ -19,6 +23,7 @@ import {
   isAccountHost,
   isStandIn,
   Joins,
+  matchCitySpace,
   newKey,
   type PAGE_SERVICES,
   Reviews,
@@ -47,6 +52,7 @@ import {
   GUESTS_MAX,
   MODS_MAX,
   type Seen as SeenMarks,
+  type SpaceSlotConflict,
   TITLE_MAX,
   WHY_MAX,
 } from "./model.ts";
@@ -127,6 +133,43 @@ const cleanHostEntries = (list: readonly string[]): string[] => {
   return out;
 };
 
+function clockInZone(at: number, zone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(at);
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "UTC",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(at);
+  }
+}
+
+function formatConflictSpan(start: number, end: number, zone: string): string {
+  return `${clockInZone(start, zone)}–${clockInZone(end, zone)}`;
+}
+
+function resolveSpace(body: EventBody, fields: EvFields, base: EventBody | undefined, spaces: readonly CitySpace[] | undefined): EventBody {
+  if (!spaces || spaces.length === 0) return body;
+  const placeChanged = fields.space === undefined && fields.place !== undefined && base !== undefined && body.place !== base.place;
+  const requestedSpace = placeChanged ? undefined : body.space;
+  const matched = matchCitySpace(spaces, body.place, requestedSpace);
+  if (matched) {
+    if (body.space === matched.id) return body;
+    return { ...body, space: matched.id };
+  }
+  if (body.space === undefined) return body;
+  const next: { -readonly [K in keyof EventBody]: EventBody[K] } = { ...body };
+  delete next.space;
+  return next;
+}
+
 /**
  * The record body for these fields over `base` (the event as it is now, or nothing for a new one). `file` is the
  * picture `fields.cover` names, when it is a file pol keeps: it is written as the cover file; another id is V0.2's.
@@ -139,8 +182,8 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
     fields.end === undefined
       ? base?.end !== undefined && base.end > start
         ? base.end
-        : start + 3 * HOUR
-      : (fields.end ?? start + 3 * HOUR);
+        : start + DEFAULT_SPACE_HOLD_MS
+      : (fields.end ?? start + DEFAULT_SPACE_HOLD_MS);
   if (!(end > start)) throw new Error("结束时间须晚于开始时间");
   const out: { -readonly [K in keyof EventBody]: EventBody[K] } = {
     ...(base ?? {}),
@@ -492,19 +535,39 @@ export function eventsOf(ctx: Ctx): EventsModel {
     files.set(kept.cid, refFile);
     return refFile;
   };
-  const checkSpaceSlot = (body: EventBody, eventRef?: string): void => {
+  const checkSpaceSlot = (body: EventBody, spaces: readonly CitySpace[], holds: readonly CityHold[], eventRef?: string): void => {
     if (!body.space) return;
-    const holds = snap.getSnapshot().city?.spaceHolds ?? [];
-    if (spaceConflict(holds, body.space, body.start, body.end, eventRef ? { eventRef } : undefined)) {
-      throw new Error("该时段已有安排");
-    }
+    const hit = spaceConflict(holds, body.space, body.start, body.end, eventRef ? { eventRef } : undefined);
+    if (!hit) return;
+    const rawZone = body.tz || hit.tz;
+    const time = rawZone
+      ? formatConflictSpan(hit.start, hit.end, rawZone)
+      : `${clock(hit.start, ctx.clock.zone(hit.start))}–${clock(hit.end, ctx.clock.zone(hit.end))}`;
+    const spaceName = spaces.find((sp) => sp.id === body.space)?.name;
+    const conflict: SpaceSlotConflict = {
+      space: hit.space,
+      ...(spaceName === undefined ? {} : { spaceName }),
+      holdId: hit.id,
+      title: hit.title,
+      start: hit.start,
+      end: hit.end,
+      tz: rawZone,
+      ...(hit.ref === "" ? {} : { ref: hit.ref }),
+    };
+    throw Object.assign(refusal("与《{title}》（{time}）时间冲突", { title: hit.title, time }), { conflict });
+  };
+  const spaceState = async (): Promise<{ readonly spaces: readonly CitySpace[]; readonly holds: readonly CityHold[] }> => {
+    await unitReady(slice);
+    const city = snap.getSnapshot().city;
+    return { spaces: city?.spaces ?? [], holds: city?.spaceHolds ?? [] };
   };
   const change = async (e: Ev, patch: EvFields): Promise<void> => {
     const x = mustHost(e);
     const base = read?.bodies.get(x.id);
     const file = await coverFile(patch.cover);
-    const body = bodyFor(patch, base, now(), file);
-    checkSpaceSlot(body, x.id);
+    const { spaces, holds } = await spaceState();
+    const body = resolveSpace(bodyFor(patch, base, now(), file), patch, base, spaces);
+    checkSpaceSlot(body, spaces, holds, x.id);
     await write(x, body);
   };
   const keepMarks = (key: "review" | "join"): void => {
@@ -514,8 +577,10 @@ export function eventsOf(ctx: Ctx): EventsModel {
 
   const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
     const at = now();
-    const body = bodyFor(fields, undefined, at, await coverFile(fields.cover));
-    checkSpaceSlot(body);
+    const file = await coverFile(fields.cover);
+    const { spaces, holds } = await spaceState();
+    const body = resolveSpace(bodyFor(fields, undefined, at, file), fields, undefined, spaces);
+    checkSpaceSlot(body, spaces, holds);
     const key = newKey(at, body.title);
     await EventsTable.put(ctx.pod, { key, to: to(), body });
     return { id: ref(me(), key), key };
@@ -653,7 +718,13 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if (target === "cancelled") Object.assign(rest, { state: "cancelled", cancelled: true });
       else if (target === "live" || target === "ended" || target === "removed") rest.state = target;
       else if (target !== "upcoming") throw new Error(`no such state: ${target}`);
-      await write(x, rest);
+      let nextBody: EventBody = rest;
+      if (target === "upcoming" || target === "live") {
+        const { spaces, holds } = await spaceState();
+        nextBody = resolveSpace(rest, {}, base, spaces);
+        checkSpaceSlot(nextBody, spaces, holds, x.id);
+      }
+      await write(x, nextBody);
       await load();
     },
     async setHosts(e, hosts) {

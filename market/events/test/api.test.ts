@@ -556,3 +556,145 @@ test("queries events in a start-time range offline via EventsTable on ctx.pod an
   await api.setPref("view", "compact");
   expect(snapOf(api).pref.view).toBe("compact");
 });
+
+test("space conflict guard: 60m fallback when end omitted, auto-binds matching space name, excludes self/cancelled/trashed/rejected, allows head-to-tail, and throws structured conflict", async () => {
+  const CURATOR = "did:zu:curator";
+  const device = start(events, { me: GUEST, residents: [HOST, GUEST, CURATOR], now: NOW, offline: true, hangHost: true });
+  device.office("coordinator", [HOST]);
+  device.office("curator", [CURATOR]);
+  device.seed(HOST, {
+    type: "space/item",
+    key: "sp-meet",
+    to: CITY,
+    at: NOW - 90_000,
+    body: { name: "讨论室", kind: "room", rule: "direct", cap: 8 },
+  });
+  device.seed(HOST, {
+    type: "space/item",
+    key: "sp-off",
+    to: CITY,
+    at: NOW - 90_000,
+    body: { name: "旧房间", kind: "room", rule: "direct", off: true },
+  });
+  device.seed(HOST, {
+    type: "space/hold",
+    key: "h-existing",
+    to: CITY,
+    at: NOW - 60_000,
+    body: { space: "sp-meet", start: at(20, 14), end: at(20, 16), tz: "UTC", title: "设计评审" },
+  });
+  device.seed(HOST, {
+    type: "space/hold",
+    key: "h-rejected",
+    to: CITY,
+    at: NOW - 55_000,
+    body: { space: "sp-meet", start: at(20, 16), end: at(20, 18), tz: "UTC", title: "被驳回预订" },
+  });
+  device.seed(CURATOR, {
+    type: "space/review",
+    key: `${HOST}~h-rejected`,
+    to: CITY,
+    at: NOW - 50_000,
+    body: { ok: false, why: "改期" },
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-cancelled",
+    to: CITY,
+    at: NOW - 45_000,
+    body: body("已取消沙龙", {
+      place: "讨论室",
+      space: "sp-meet",
+      start: at(20, 16),
+      end: at(20, 17),
+      state: "cancelled",
+      cancelled: true,
+    }),
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-trashed",
+    to: CITY,
+    at: NOW - 40_000,
+    body: body("被删除沙龙", { place: "讨论室", space: "sp-meet", start: at(20, 17), end: at(20, 18) }),
+  });
+  device.seed(CURATOR, {
+    type: "ev/trash",
+    key: `${HOST}~ev-trashed`,
+    to: CITY,
+    at: NOW - 35_000,
+    body: { on: true },
+  });
+
+  const api = await modelOn(device);
+
+  let caught: (Error & { conflict?: { title: string; start: number; end: number; space: string } }) | undefined;
+  try {
+    await api.create({
+      title: "自由输入绕过测试",
+      place: "  讨论室 ",
+      start: at(20, 15),
+      end: at(20, 17),
+      tz: "UTC",
+    });
+  } catch (err) {
+    caught = err as Error & { conflict?: { title: string; start: number; end: number; space: string } };
+  }
+  expect(caught?.message).toBe("与《设计评审》（14:00–16:00）时间冲突");
+  expect(caught?.conflict).toMatchObject({
+    title: "设计评审",
+    start: at(20, 14),
+    end: at(20, 16),
+    space: "sp-meet",
+  });
+
+  await expect(
+    api.create({
+      title: "无结束时间撞车",
+      place: "讨论室",
+      start: at(20, 13) + 30 * 60_000,
+      tz: "UTC",
+    }),
+  ).rejects.toThrow("与《设计评审》（14:00–16:00）时间冲突");
+
+  const morningId = await api.create({
+    title: "头尾相接无结束时间",
+    place: "讨论室",
+    start: at(20, 13),
+    tz: "UTC",
+  });
+  expect(one(api, morningId)).toMatchObject({ space: "sp-meet", start: at(20, 13), end: at(20, 14), pending: true });
+
+  const afternoonId = await api.create({
+    title: "接档沙龙",
+    place: "讨论室",
+    start: at(20, 16),
+    end: at(20, 18),
+    tz: "UTC",
+  });
+  expect(one(api, afternoonId)).toMatchObject({ space: "sp-meet", start: at(20, 16), end: at(20, 18) });
+
+  await api.edit(one(api, afternoonId), { title: "接档沙龙修订版", start: at(20, 16) + 30 * 60_000, end: at(20, 18) });
+  expect(one(api, afternoonId).title).toBe("接档沙龙修订版");
+
+  await expect(api.edit(one(api, afternoonId), { start: at(20, 15), end: at(20, 17) })).rejects.toThrow(
+    "与《设计评审》（14:00–16:00）时间冲突",
+  );
+
+  await api.edit(one(api, afternoonId), { place: "外部咖啡馆", start: at(20, 15), end: at(20, 17) });
+  expect(one(api, afternoonId)).toMatchObject({ place: "外部咖啡馆" });
+  expect(one(api, afternoonId).space).toBeUndefined();
+
+  await expect(api.edit(one(api, afternoonId), { place: "讨论室", start: at(20, 15), end: at(20, 17) })).rejects.toThrow(
+    "与《设计评审》（14:00–16:00）时间冲突",
+  );
+
+  const offSpaceId = await api.create({
+    title: "已停用空间同名地点",
+    place: "旧房间",
+    start: at(20, 14),
+    end: at(20, 16),
+    tz: "UTC",
+  });
+  expect(one(api, offSpaceId).space).toBeUndefined();
+});
