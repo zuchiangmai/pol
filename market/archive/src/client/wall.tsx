@@ -70,6 +70,28 @@ export function Face({
         </span>
       );
     }
+    case "video":
+      return (
+        <span className="ar-wc-box vd">
+          <Pic
+            useFile={useFile}
+            b={b}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            fallback={
+              <span className="ar-wc-none">
+                <KindIcon k="video" />
+                <b>{nameOf(b, c, t)}</b>
+              </span>
+            }
+          />
+          <span className="ar-wc-vplay" aria-hidden="true">
+            <PlayIcon />
+          </span>
+          {b.dur ? <span className="ar-wc-bd">{lengthOf(b.dur)}</span> : null}
+        </span>
+      );
     case "image":
       return (
         <span className="ar-wc-box im">

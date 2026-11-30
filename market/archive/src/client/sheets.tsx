@@ -313,7 +313,9 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
               : formatLiveReportSummary(rep);
             return { id, kind: "text", name: b.title || t("现场"), text: text.slice(0, 60000) };
           }
-          return b.kind === "image" || b.kind === "file" ? null : { id, kind: "text", name: b.title, text: b.body.slice(0, 60000) };
+          return b.kind === "image" || b.kind === "video" || b.kind === "file"
+            ? null
+            : { id, kind: "text", name: b.title, text: b.body.slice(0, 60000) };
         })
         .filter((m) => m !== null);
       const e = c?.kind === "event" ? c.ev : undefined;
@@ -509,13 +511,16 @@ function PosterSheet({
     setErr("");
     setSt({ text: t("正在排版…"), cls: "mp-st busy" });
     try {
-      const mats = picked.map((b, i) => {
-        const id = `m${i + 1}`;
-        if (b.kind === "image") return { id, kind: "image", name: b.title, w: b.w, h: b.h };
-        return b.kind === "link"
-          ? { id, kind: "link", url: b.url, title: b.title }
-          : { id, kind: "text", name: b.title, text: b.body.slice(0, 4000) };
-      });
+      const mats = picked
+        .map((b, i) => {
+          const id = `m${i + 1}`;
+          if (b.kind === "image") return { id, kind: "image", name: b.title, w: b.w, h: b.h };
+          if (b.kind === "video" || b.kind === "file") return null;
+          return b.kind === "link"
+            ? { id, kind: "link", url: b.url, title: b.title }
+            : { id, kind: "text", name: b.title, text: b.body.slice(0, 4000) };
+        })
+        .filter((m) => m !== null);
       const e = c?.kind === "event" ? c.ev : undefined;
       const payload = {
         v: 1,

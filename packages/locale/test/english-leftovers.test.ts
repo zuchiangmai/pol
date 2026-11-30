@@ -35,6 +35,12 @@ test("Live sealing sheet and Archive report view resolve English translations", 
     "12 participated · 5 thoughts",
     "3 more thoughts",
   ]);
+  expect([
+    ta("视频"),
+    ta("视频", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
+    ta("{n} 段视频", { n: 2 }),
+    ta("仅支持图片、视频、PDF 和 PPTX"),
+  ]).toEqual(["Video", "Videos", "2 videos", "Only images, videos, PDF and PPTX are supported."]);
 });
 
 test("Facebook Page publishing, Embassy keys, and Services labels resolve English translations", () => {

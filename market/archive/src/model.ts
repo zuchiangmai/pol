@@ -6,8 +6,8 @@ declare module "cordis" {
   }
 }
 
-/** What a block is: a text, a link, a picture, a document (PDF or PPTX), a recording, or a sealed Live discussion report. */
-export type ArcKind = "text" | "link" | "image" | "file" | "audio" | "report";
+/** What a block is: a text, a link, a picture, a short video, a document (PDF or PPTX), a recording, or a sealed Live discussion report. */
+export type ArcKind = "text" | "link" | "image" | "video" | "file" | "audio" | "report";
 
 /** Who shared a block: a person of the city, or a name written in (with a link, maybe). */
 export type ArcSharer = { readonly by: string } | { readonly who: string; readonly url?: string };
@@ -199,7 +199,7 @@ interface ArcPicture {
 
 /** One item to add, as the page hands it over. Files come as bytes the page has read. */
 export interface ArcNewItem {
-  readonly kind: "text" | "link" | "image" | "file";
+  readonly kind: "text" | "link" | "image" | "video" | "file";
   readonly title?: string;
   readonly body?: string;
   readonly url?: string;
@@ -207,12 +207,15 @@ export interface ArcNewItem {
   readonly site?: string;
   /** AI tidy's one line for a link, kept as its caption. */
   readonly tr?: string;
-  /** The link's card picture, or the image itself, or a file's first page. */
+  /** The link's card picture, or the image itself, or a file's or video's cover frame. */
   readonly picture?: ArcPicture;
-  /** A file's bytes (a PDF or PPTX). */
+  /** A file's or short video's bytes. */
   readonly bytes?: Uint8Array;
   readonly type?: string;
   readonly name?: string;
+  readonly w?: number;
+  readonly h?: number;
+  readonly dur?: number;
   readonly pages?: number;
   /** The blocks it was made from (minutes, a poster), by id. */
   readonly from?: readonly string[];

@@ -15,7 +15,7 @@ import { bars, clock, locate, speaker } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { LiveReportView } from "./live-report.tsx";
 import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
-import { docLabel } from "./sections.tsx";
+import { docLabel, videoLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
 
@@ -140,7 +140,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
           return;
         const target = e.target instanceof Element ? e.target : null;
-        if (target?.closest("input, textarea, select, [contenteditable], [role=slider], [role=menu], audio, .ui-sheet")) return;
+        if (target?.closest("input, textarea, select, [contenteditable], [role=slider], [role=menu], audio, video, .ui-sheet")) return;
         e.preventDefault();
         stepRef.current(e.key === "ArrowLeft" ? -1 : 1);
       }),
@@ -222,6 +222,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       <Player b={b} w={w} face={face} useFile={useFile} t={t} />
     ) : b.kind === "report" ? (
       <LiveReportView b={b} w={w} inChan={inChan ?? ""} names={names} t={t} />
+    ) : b.kind === "video" ? (
+      <VideoRead b={b} face={face} useFile={useFile} t={t} />
     ) : b.kind === "file" ? (
       <FileRead b={b} face={face} useFile={useFile} t={t} />
     ) : mine ? (
@@ -253,7 +255,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   if (b.may.open) {
     if (!b.private || mine) marks.push(markItem("open", t("公开")));
     if (!b.private && b.may.hide) marks.push(markItem("hide", t("隐藏")));
-    if (b.may.mine && ["text", "link", "image", "file"].includes(b.kind)) marks.push(markItem("mine", t("不公开")));
+    if (b.may.mine && ["text", "link", "image", "video", "file"].includes(b.kind)) marks.push(markItem("mine", t("不公开")));
     if (b.may.drop)
       marks.push({
         label: t("删除…"),
@@ -382,7 +384,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 const x = w.blocks.get(f);
                 return x?.may.see ? (
                   <a key={f} href={`/archive/b/${f}`}>
-                    {x.title || (x.kind === "image" ? t("图片") : (x.body || "").slice(0, 30))}
+                    {x.title || (x.kind === "image" ? t("图片") : x.kind === "video" ? t("视频") : (x.body || "").slice(0, 30))}
                   </a>
                 ) : null;
               })}
@@ -725,6 +727,71 @@ function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number
 
 const sizeOf = (n: number): string =>
   n >= 1048576 ? `${fmt.number(Math.round(n / 104857.6) / 10)} MB` : `${fmt.number(Math.max(1, Math.round(n / 1024)))} KB`;
+
+function VideoRead({
+  b,
+  face,
+  useFile,
+  t,
+}: {
+  readonly b: Block;
+  readonly face: BlockProps["face"];
+  readonly useFile: ArchiveProps["useFile"];
+  readonly t: T;
+}): ReactNode {
+  const f = b.files?.[0];
+  const [missing, setMissing] = useState(false);
+  const [bad, setBad] = useState(false);
+  const fileId = f?.file ?? "";
+  const fileType = f?.type || "video/mp4";
+  useEffect(() => {
+    setMissing(false);
+    setBad(false);
+    if (!fileId) return undefined;
+    let gone = false;
+    face.missing(fileId, fileType).then(
+      (no) => {
+        if (!gone) setMissing(no);
+      },
+      () => {
+        if (!gone) setMissing(true);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [face, fileId, fileType]);
+  const href = useFile(fileId, fileType);
+  const poster = useFile(b.pic, b.picType || "application/octet-stream");
+  if (!f) return null;
+  const label = videoLabel(b);
+  return (
+    <div className="ar-fread ar-vread">
+      <div className="ar-ftop">
+        <span className="ar-fmeta">{[label, b.dur ? clock(b.dur) : "", sizeOf(f.size)].filter(Boolean).join(" · ")}</span>
+        <a className="btn" download={f.name || b.title || label.toLowerCase()} href={href || undefined}>
+          {t("下载", { $ctx: "按钮：下载原文件" })}
+        </a>
+      </div>
+      {missing && !href ? (
+        <p className="ar-fill-why">{t("视频尚未同步")}</p>
+      ) : (
+        <div className="ar-vbox">
+          {/* biome-ignore lint/a11y/useMediaCaption: user-uploaded event short videos carry no separate caption track */}
+          <video
+            controls
+            playsInline
+            preload="metadata"
+            poster={poster || undefined}
+            src={href || undefined}
+            onError={() => setBad(true)}
+          />
+          {bad ? <p className="ar-fill-why">{t("无法预览此视频，可下载原文件查看")}</p> : null}
+        </div>
+      )}
+    </div>
+  );
+}
 function FileRead({
   b,
   face,

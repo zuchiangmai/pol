@@ -93,6 +93,8 @@ function mediaExt(mime: string): string {
     "audio/wav": "wav",
     "audio/mp4": "m4a",
     "video/mp4": "mp4",
+    "video/quicktime": "mov",
+    "video/webm": "webm",
     "application/pdf": "pdf",
   };
   return map[clean] ?? "bin";

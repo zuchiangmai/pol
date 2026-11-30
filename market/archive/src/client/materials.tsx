@@ -62,6 +62,27 @@ function Thumb({
         {unsent}
       </a>
     );
+  if (b.kind === "video")
+    return (
+      <a className="arm-t vid" href={href}>
+        <Pic
+          useFile={useFile}
+          b={b}
+          alt={b.title}
+          loading="lazy"
+          fallback={
+            <span className="arm-vid-ph">
+              <b>{b.title || t("视频")}</b>
+            </span>
+          }
+        />
+        <span className="arm-vid-b" aria-hidden="true">
+          <i />
+          {b.dur ? <b>{clock(b.dur)}</b> : null}
+        </span>
+        {unsent}
+      </a>
+    );
   if (b.kind === "audio")
     return (
       <a className="arm-t aud" href={href}>

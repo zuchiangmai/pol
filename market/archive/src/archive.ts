@@ -88,6 +88,15 @@ const EMPTY: Archive = {
   cards: false,
 };
 
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+
+function normalizeVideoMime(raw: string | undefined): string {
+  const essence = (raw?.split(";")[0] ?? "").trim().toLowerCase();
+  if (essence === "video/x-m4v") return "video/mp4";
+  return VIDEO_TYPES.has(essence) ? essence : "";
+}
+
 const NO = {
   add: "无法添加到此处",
   set: "仅协调者可设置",
@@ -473,17 +482,27 @@ export function archiveOf(
         from: from.length > 0 ? from.slice(0, 60) : undefined,
       };
       let key: string;
-      if (it.kind === "image" || it.kind === "file") {
-        if (it.kind === "file" && !fileOk(chanId)) throw new Error("仅支持图片");
+      if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
+        if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("仅支持图片");
         const bytes = it.kind === "image" ? it.picture?.bytes : it.bytes;
-        if (!bytes) throw new Error("无法读取此文件");
-        const type = it.kind === "image" ? (it.picture?.type ?? "image/jpeg") : (it.type ?? "application/pdf");
+        if (!bytes || bytes.byteLength === 0) throw new Error("无法读取此文件");
+        if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("文件过大，上限为 50 MB");
+        const type =
+          it.kind === "image"
+            ? (it.picture?.type ?? "image/jpeg")
+            : it.kind === "video"
+              ? normalizeVideoMime(it.type)
+              : (it.type ?? "application/pdf");
+        if (!type) throw new Error("仅支持图片、视频、PDF 和 PPTX");
         const kept = await files.keep(bytes, type);
-        const cover = it.kind === "file" ? await keepPicture(it.picture).catch(() => undefined) : undefined;
+        const cover = it.kind === "file" || it.kind === "video" ? await keepPicture(it.picture).catch(() => undefined) : undefined;
         const title =
           (it.title ?? "").trim().slice(0, 60) ||
           (it.name ?? "").replace(/\.[^.]+$/, "").slice(0, 60) ||
-          (it.kind === "image" ? "图片" : "文件");
+          (it.kind === "image" ? "图片" : it.kind === "video" ? "视频" : "文件");
+        const dur = it.kind === "video" && it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0 ? Math.round(it.dur) : undefined;
+        const w = it.kind === "image" ? it.picture?.w : it.kind === "video" ? (it.w ?? cover?.w) : undefined;
+        const h = it.kind === "image" ? it.picture?.h : it.kind === "video" ? (it.h ?? cover?.h) : undefined;
         key = newKey(now, title);
         await FileMaterials.put(ctx.store, {
           key,
@@ -492,8 +511,9 @@ export function archiveOf(
             kind: it.kind,
             title,
             file: clean({ cid: kept.cid, type: kept.type, size: kept.size, name: it.name?.slice(0, 120), blob: kept.blob }),
-            w: it.kind === "image" ? it.picture?.w : undefined,
-            h: it.kind === "image" ? it.picture?.h : undefined,
+            w,
+            h,
+            dur,
             pages: it.kind === "file" ? it.pages : undefined,
             cover,
             ...common,

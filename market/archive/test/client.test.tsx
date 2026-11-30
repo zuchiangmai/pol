@@ -332,15 +332,29 @@ test("an item of the add sheet reaches the model as the app takes it; a link's c
   );
 });
 
-test("a file is checked before it is read: only PDF and PPTX where documents may go, pictures elsewhere", async () => {
+test("a file is checked before it is read: PDF, PPTX, and short videos where files may go, pictures elsewhere", async () => {
   const { model, added } = modelOf();
   const { face } = await up(model);
   const ppt = new File([new Uint8Array([1, 2, 3])], "talk.ppt", { type: "application/vnd.ms-powerpoint" });
   const pdf = new File([new Uint8Array([1, 2, 3])], "talk.pdf", { type: "application/pdf" });
+  const badMp4 = new File([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])], "bad.mp4", { type: "video/mp4" });
+  const mp4Bytes = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  const mp4 = new File([mp4Bytes], "highlight.mp4", { type: "video/mp4" });
   await expect(face.add(data.TOPIC, { id: "f0", kind: "file", title: "talk", file: pdf }, false, null)).rejects.toThrow();
+  await expect(face.add(data.TOPIC, { id: "v0", kind: "video", title: "highlight", file: mp4 }, false, null)).rejects.toThrow();
   await expect(face.add(data.EVENT, { id: "f1", kind: "file", title: "talk", file: ppt }, false, null)).rejects.toThrow();
   await expect(face.add(data.EVENT, { id: "f2", kind: "file", title: "talk", file: pdf }, false, null)).rejects.toThrow();
+  await expect(face.add(data.EVENT, { id: "v1", kind: "video", title: "bad", file: badMp4 }, false, null)).rejects.toThrow();
   expect(added).toEqual([]);
+
+  await face.add(data.EVENT, { id: "v2", kind: "video", title: "开场短视频", file: mp4 }, false, null);
+  expect(added).toEqual([
+    {
+      chan: data.EVENT,
+      item: { kind: "video", title: "开场短视频", bytes: mp4Bytes, type: "video/mp4", name: "highlight.mp4" },
+      priv: false,
+    },
+  ]);
 });
 
 test("AI 整理 goes to the design assistant one batch after another, and nothing goes once it is turned off", async () => {

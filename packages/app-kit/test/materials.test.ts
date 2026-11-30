@@ -92,6 +92,23 @@ test("archiveMaterialsUnit is order-invariant, inherits event tags and dates, an
     },
   });
 
+  device.seed(BOB, {
+    type: "arc/file",
+    key: "vid-clip",
+    to: CITY,
+    at: NOW - 45_000,
+    body: {
+      kind: "video",
+      title: "开场花絮",
+      file: { cid: "bafy-vid-mp4", type: "video/mp4", size: 16_000_000, name: "clip.mp4" },
+      w: 1920,
+      h: 1080,
+      dur: 35_000,
+      cover: { cid: "bafy-vid-cover", type: "image/webp", size: 12_000, w: 640, h: 360 },
+      event: `${HOST}~ev-salon`,
+    },
+  });
+
   device.seed(ADA, {
     type: "tape/take",
     key: "take-1",
@@ -157,7 +174,19 @@ test("archiveMaterialsUnit is order-invariant, inherits event tags and dates, an
   const resolved = unit.view(state).resolve(device.ctx.city.now());
 
   expect(resolved.channels.find((c) => c.id === `${HOST}~ev-salon`)?.tags).toEqual(["共居", "治理"]);
-  expect(resolved.archiveMaterials.map((m) => m.title)).toEqual(["治理夜谈全场录音", "院子灯火", "夜谈速记"]);
+  expect(resolved.archiveMaterials.map((m) => m.title)).toEqual(["治理夜谈全场录音", "开场花絮", "院子灯火", "夜谈速记"]);
+
+  const clip = resolved.archiveMaterials.find((m) => m.title === "开场花絮");
+  expect(clip).toMatchObject({
+    kind: "file",
+    cid: "bafy-vid-cover",
+    mime: "image/webp",
+    fileCid: "bafy-vid-mp4",
+    fileMime: "video/mp4",
+    size: 16_000_000,
+    eventRef: `${HOST}~ev-salon`,
+    tags: ["共居", "治理"],
+  });
 
   const note = resolved.archiveMaterials.find((m) => m.title === "夜谈速记");
   expect(note?.tags).toEqual(["共居", "治理", "圆桌"]);
