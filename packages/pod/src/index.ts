@@ -374,6 +374,23 @@ export class PodService extends Service implements AppFacing, AppPod {
       }
     });
 
+    ctx.on("sync/status", () => {
+      const who = this.me();
+      if (who === "" || this.s.stopped || !this.home.get("keys")?.hasRecoveryAge()) return;
+      if (this.anchorSync()?.hasSynced({ by: who, type: SEALED_TYPE })) {
+        void this.s.settlingKeychain
+          .then(() => this.syncKeychain({ pulled: true }))
+          .catch((err: unknown) => this.home.logger("pod").debug(err));
+      }
+    });
+
+    ctx.on("link/state", (state) => {
+      const who = this.me();
+      if (state === "up" && who !== "" && !this.s.unanchored && this.home.get("keys")?.hasRecoveryAge()) {
+        void this.pullPersonalRecords(who);
+      }
+    });
+
     ctx.on("places/changed", () => {
       if (this.s.adoptingPlaces) return;
       if (this.s.seededPlaces) this.captureLocalPlaces();
@@ -581,13 +598,21 @@ export class PodService extends Service implements AppFacing, AppPod {
     this.home.emit("pod/anchor", cityDid);
   }
 
+  private anchorSync() {
+    const places = this.home.get("places");
+    if (this.s.anchor !== "" && places) {
+      return places.syncOf(this.s.anchor) ?? this.home.get("sync");
+    }
+    return this.home.get("sync");
+  }
+
   private async pullPersonalRecords(did: string): Promise<void> {
     if (!did) return;
     const store = this.home.get("store");
     if (!store) return;
     await store.want({ by: did, type: SEALED_TYPE }).catch(() => undefined);
     await this.settleKeychain().catch(() => undefined);
-    if (this.me() === did && this.home.get("keys")?.keyring()) {
+    if (this.me() === did && this.home.get("keys")?.vaultKeyring()) {
       await this.syncKeychain({ pulled: true }).catch(() => undefined);
     }
   }
@@ -675,6 +700,15 @@ export class PodService extends Service implements AppFacing, AppPod {
     const selfPub = keys.pub();
     const selfEnrolled = selfPub !== undefined && sortedPubs.includes(selfPub);
     const [currentTip] = await store.localQuery({ by: who, type: SEALED_TYPE, key: KEYCHAIN_KEY });
+    if (currentTip?.body) {
+      const tipKv = kvOfBody(currentTip.body) ?? 1;
+      if (ring.currentKv < tipKv) return ring;
+    } else if (keys.hasRecoveryAge()) {
+      const sync = this.anchorSync();
+      if (this.s.unanchored || (sync !== undefined && !sync.hasSynced({ by: who, type: SEALED_TYPE }))) {
+        return ring;
+      }
+    }
     if (
       currentTip?.body &&
       kvOfBody(currentTip.body) === ring.currentKv &&

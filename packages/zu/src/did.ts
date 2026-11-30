@@ -260,6 +260,7 @@ export class DidResolver {
   private readonly heldMax: number;
   private readonly m = {
     held: new Map<string, Resolution>(),
+    missedAt: new Map<string, number>(),
     recalling: new Map<string, Promise<Resolution | undefined>>(),
     reading: new Map<string, Promise<Resolution>>(),
     down: new Map<string, number>(),
@@ -295,8 +296,10 @@ export class DidResolver {
   async isKeyOf(did: string, pub: string, at: number | bigint): Promise<boolean> {
     const got = await this.resolution(did, "held");
     if (wasKeyAt(got.resolution.history, pub, at)) return true;
-    if (got.read || this.now() - got.resolution.fetchedAt < this.refresh) return false;
-    return wasKeyAt((await this.resolution(did, "fresh")).resolution.history, pub, at);
+    if (this.throttledMiss(did, got.read)) return false;
+    const ok = wasKeyAt((await this.resolution(did, "fresh")).resolution.history, pub, at);
+    if (!ok) this.recordMiss(did);
+    return ok;
   }
 
   /**
@@ -313,8 +316,29 @@ export class DidResolver {
       throw err;
     }
     if (got.resolution.history.identity.keys.includes(pub)) return true;
-    if (got.read || this.now() - got.resolution.fetchedAt < this.refresh) return false;
-    return (await this.resolution(did, "fresh")).resolution.history.identity.keys.includes(pub);
+    if (this.throttledMiss(did, got.read)) return false;
+    const ok = (await this.resolution(did, "fresh")).resolution.history.identity.keys.includes(pub);
+    if (!ok) this.recordMiss(did);
+    return ok;
+  }
+
+  private recordMiss(did: string): void {
+    this.m.missedAt.delete(did);
+    this.m.missedAt.set(did, this.now());
+    if (this.m.missedAt.size > this.heldMax) {
+      const oldest = this.m.missedAt.keys().next().value;
+      if (oldest !== undefined) this.m.missedAt.delete(oldest);
+    }
+  }
+
+  private throttledMiss(did: string, read: boolean): boolean {
+    if (read) {
+      this.recordMiss(did);
+      return true;
+    }
+    const missed = this.m.missedAt.get(did);
+    const now = this.now();
+    return missed !== undefined && now - missed >= 0 && now - missed < this.refresh;
   }
 
   async history(did: string): Promise<KeyHistory> {
@@ -413,6 +437,7 @@ export class DidResolver {
 
   private forget(did: string): void {
     this.m.held.delete(did);
+    this.m.missedAt.delete(did);
     const store = this.store;
     if (store)
       void Promise.resolve()

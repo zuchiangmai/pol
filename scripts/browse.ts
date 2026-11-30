@@ -287,6 +287,7 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
   }
   const loadModule = async <T = Record<string, unknown>>(spec: string, isFile = false): Promise<T> => {
     if (viteServer) return (await viteServer.ssrLoadModule(spec)) as T;
+    if (inVitest) return (await import(spec)) as T;
     return (await import(isFile ? pathToFileURL(spec).href : spec)) as T;
   };
 
@@ -377,13 +378,18 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
     await ctx.plugin(localeMod);
     const frame = await framed(ctx);
     await ctx.plugin(UiService);
-    await ctx.plugin(clientMod);
     const modelFiber = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show(appId, handed.api) }, appId));
     await modelFiber;
+    await settleRender(2);
+    const clientFiber = await ctx.plugin(clientMod);
     frame.open(appId);
     await settleRender(10);
-
     let snap = snapshotDom(frame.box, document.title || appId);
+    for (let wait = 0; wait < 120; wait++) {
+      if (snap.elements.length > 0) break;
+      await settleRender(2);
+      snap = snapshotDom(frame.box, document.title || appId);
+    }
     for (const step of steps) {
       actOnRef(snap, step);
       await device.settle();
@@ -392,7 +398,10 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
     }
 
     const activeBefore = device.activeUnits();
+    const rawInject = (clientMod as { inject?: unknown }).inject;
+    const injectsModel = Array.isArray(rawInject) && rawInject.includes(`model.${appId}`);
     await modelFiber.dispose();
+    if (!injectsModel) await clientFiber.dispose();
     await settleRender(4);
     const leakedSlots = ctx.slots.entriesOfSlot("main").filter((e) => e.options.key === appId).length;
     await ctx.fiber.dispose();
@@ -486,8 +495,10 @@ if (import.meta.main) {
       }),
     );
     if (res.leakedUnitsAfterDispose > 0 || res.leakedSlotsAfterDispose > 0) process.exit(1);
+    process.exit(0);
   } else if (sub === "url" && args[1]) {
     await inspectUrl(args[1]);
+    process.exit(0);
   } else {
     console.error("Usage: node scripts/browse.ts <map | app <shortName> [...] | url <http-url>>");
     process.exit(1);

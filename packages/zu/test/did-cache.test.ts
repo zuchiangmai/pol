@@ -138,6 +138,44 @@ describe("DidResolver: the cache", () => {
     expect(p.asked).toEqual(["log/audit", "log/audit"]);
   });
 
+  test("with default refreshMs, a newly added key is found right after a positive hit while bogus keys are throttled", async () => {
+    let now = 0;
+    const p = await person();
+    const r = new DidResolver({ directory: DIR, fetch: p.fetch, now: () => now });
+    expect(await r.isCurrentKey(p.did, p.first)).toBe(true);
+    expect(p.asked).toEqual(["log/audit"]);
+
+    now = 500;
+    const added = await p.add();
+    expect(await r.isCurrentKey(p.did, added)).toBe(true);
+    expect(await r.isKeyOf(p.did, added, 0)).toBe(true);
+    expect(p.asked).toEqual(["log/audit", "log/audit"]);
+
+    now = 600;
+    const bogusA = secretKeySigner(randomSecretKey()).pub;
+    const bogusB = secretKeySigner(randomSecretKey()).pub;
+    expect(await r.isCurrentKey(p.did, bogusA)).toBe(false);
+    expect(await r.isCurrentKey(p.did, bogusB)).toBe(false);
+    expect(await r.isKeyOf(p.did, bogusB, 0)).toBe(false);
+    expect(p.asked).toEqual(["log/audit", "log/audit", "log/audit"]);
+
+    now = 600 + RESOLVER_DEFAULTS.refreshMs - 1;
+    expect(await r.isCurrentKey(p.did, bogusB)).toBe(false);
+    expect(p.asked).toHaveLength(3);
+
+    now = 600 + RESOLVER_DEFAULTS.refreshMs;
+    expect(await r.isCurrentKey(p.did, bogusB)).toBe(false);
+    expect(p.asked).toHaveLength(4);
+
+    let coldNow = 0;
+    const coldPerson = await person();
+    const coldResolver = new DidResolver({ directory: DIR, fetch: coldPerson.fetch, now: () => coldNow });
+    expect(await coldResolver.isCurrentKey(coldPerson.did, bogusA)).toBe(false);
+    coldNow = RESOLVER_DEFAULTS.refreshMs - 1;
+    expect(await coldResolver.isCurrentKey(coldPerson.did, bogusB)).toBe(false);
+    expect(coldPerson.asked).toEqual(["log/audit"]);
+  });
+
   test("a directory that cannot be reached: an answer younger than maxStaleMs is used, an older one is not", async () => {
     let now = 0;
     const p = await person();

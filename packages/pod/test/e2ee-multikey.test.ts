@@ -11,6 +11,7 @@ import {
   bodyCid,
   createGenesis,
   createVaultKeyring,
+  DidResolver,
   decode,
   deriveRecoveryAgeIdentity,
   deriveVaultKey,
@@ -800,5 +801,183 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
     expect(devRecovered.ctx.keys.kv()).toBe(1);
     const leakedRows = await devRecovered.appCtx.pod.query(NOTE_SPEC);
     expect(leakedRows.some((r) => r.key === "post-revoke")).toBe(false);
+  });
+
+  it("retains recoveryAge across offline/failed initial sync and resolves newly appended keys immediately under production refreshMs=10s", async () => {
+    const rotSecret = randomRotationSecret("p256");
+    const rotSigner = rotationKey("p256", rotSecret);
+    const s1 = randomSecretKey();
+    const s2 = randomSecretKey();
+    const p1 = toMultikey(publicKeyOf(s1));
+    const p2 = toMultikey(publicKeyOf(s2));
+
+    const { did, op: genesisOp } = await createGenesis({ rotation: rotSigner, zuKeys: [p1] });
+    const auditLog: AuditEntry[] = [
+      { did, operation: genesisOp, cid: operationCid(genesisOp), nullified: false, createdAt: new Date(1_700_000_000_000).toISOString() },
+    ];
+    let latestOp: PlcOperation = genesisOp;
+    const dirOrigin = "http://plc.prod-refresh.test";
+    const origFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${dirOrigin}/${did}/log/audit`) {
+        return new Response(JSON.stringify(auditLog), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url === `${dirOrigin}/${did}/log/last`) {
+        return new Response(JSON.stringify(latestOp), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return origFetch(input, init);
+    });
+
+    try {
+      const hostResolver = new DidResolver({ directory: dirOrigin });
+      handle = createHandler({
+        storage,
+        live,
+        keys: {
+          isKeyOf: (by, pub, at) => hostResolver.isKeyOf(by, pub, at),
+          isCurrentKey: (by, pub) => hostResolver.isCurrentKey(by, pub),
+        },
+      });
+
+      const recoveryAgeId = deriveRecoveryAgeIdentity(did, rotSecret);
+      const recoveryRecip = await identityToRecipient(recoveryAgeId);
+      const initialVault = encodeVaultKeyring(createVaultKeyring(deriveVaultKey(did, rotSecret), recoveryRecip));
+
+      let blockDev2Host = false;
+      const bootProdDev = async (name: string, secret: Uint8Array, vault: Uint8Array, recAge?: string, gate?: () => boolean) => {
+        let appCtx: Context | undefined;
+        const booted = await boot(
+          {
+            name,
+            kind: "device",
+            layers: [
+              {
+                source: "test",
+                patches: [
+                  { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "link",
+                      name: "@pol/device/link",
+                      config: { origin: ORIGIN, deadlineMs: 1_500, downAfterMs: 200, retryBaseMs: 10, retryMaxMs: 40 },
+                    },
+                  },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "store",
+                      name: "@pol/device/store",
+                      config: { directory: dirOrigin, dev: true, keep: "memory", did: { ttlMs: 300_000 } },
+                    },
+                  },
+                  { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory", tickMs: 25, recheckMs: 50 } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "sync",
+                      name: "@pol/device/sync",
+                      config: { firstReadMs: 300, settleMs: 40, tickMs: 25, live: false, liveJitterMs: 0, liveSpreadMs: 0 },
+                    },
+                  },
+                  { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "places",
+                      name: "@pol/places",
+                      config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, dev: true },
+                    },
+                  },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "pod",
+                      name: "@pol/pod",
+                      config: { anchor: CITY_A },
+                      intercept: { keys: { types: [SEALED_TYPE] }, files: { write: ["application/octet-stream"] } },
+                    },
+                  },
+                  { op: "insert", row: { id: "data", name: "@pol/device/data", config: { keep: "memory" } } },
+                  {
+                    op: "insert",
+                    row: {
+                      id: "notes-app",
+                      name: "@app/notes",
+                      intercept: { data: { read: ["note/item"], write: ["note/item"] } },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          [],
+          {
+            modules: {
+              ...deviceModules,
+              "@pol/places": async () => PlacesService,
+              "@pol/pod": async () => PodService,
+              "@app/notes": async () => ({
+                name: "notes",
+                inject: ["pod", "data"],
+                apply(c: Context) {
+                  appCtx = c;
+                },
+              }),
+            },
+          },
+        );
+        stops.push(() => booted.dispose());
+        booted.ctx.on("link/fetch", async (req) => {
+          if (gate?.()) return new Response("Service Unavailable", { status: 503 });
+          return handle(req);
+        });
+        booted.ctx.keys.load(identityOf(did, secret, vault, recAge));
+        if (!appCtx) throw new Error("missing appCtx");
+        return { ctx: booted.ctx, appCtx };
+      };
+
+      const dev1 = await bootProdDev("prod-dev1", s1, initialVault);
+      await dev1.ctx.pod.syncKeychain();
+      await dev1.ctx.pod.rotateVault();
+      await dev1.appCtx.pod.put(NOTE_SPEC, { key: "kv2-only", body: { title: "Must survive offline recovery" } });
+      await dev1.ctx.sync.now();
+
+      const appendOp = await updateOperation(latestOp, { zuKeys: [p1, p2] }, rotSigner);
+      latestOp = appendOp;
+      auditLog.push({
+        did,
+        operation: appendOp,
+        cid: operationCid(appendOp),
+        nullified: false,
+        createdAt: new Date(1_700_000_005_000).toISOString(),
+      });
+
+      blockDev2Host = true;
+      const dev2 = await bootProdDev("prod-dev2-recover", s2, initialVault, recoveryAgeId, () => blockDev2Host);
+      await dev2.ctx.pod.syncKeychain();
+      expect(await dev2.ctx.store.localQuery({ by: did, type: SEALED_TYPE, key: "keychain" })).toEqual([]);
+
+      blockDev2Host = false;
+      await dev2.ctx.sync.now();
+      await vi.waitFor(
+        async () => {
+          expect(dev2.ctx.keys.kv()).toBe(2);
+          const rows = await dev2.appCtx.pod.query(NOTE_SPEC);
+          expect(rows.find((r) => r.key === "kv2-only")?.body.title).toBe("Must survive offline recovery");
+          const [tip] = await dev2.ctx.store.localQuery({ by: did, type: SEALED_TYPE, key: "keychain" });
+          expect(tip?.body?.kv).toBe(2);
+          expect(tip?.body?.pubs).toEqual([p1, p2].sort());
+        },
+        { timeout: 4_000 },
+      );
+
+      await dev2.appCtx.pod.put(NOTE_SPEC, { key: "dev2-immediate-write", body: { title: "Accepted within <10s refreshMs" } });
+      await dev2.ctx.sync.now();
+      expect(dev2.ctx.sync.status().refused).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
