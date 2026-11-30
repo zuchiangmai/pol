@@ -2,7 +2,7 @@ import type { CityView } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
-import type { Happening } from "./events.ts";
+import type { Happening, SyncState } from "./events.ts";
 
 export type SpaceRule = "direct" | "review" | "open";
 export type SpaceKind = "public" | "room";
@@ -433,6 +433,45 @@ export function matchCitySpace(spaces: readonly CitySpace[] | undefined, place: 
   const key = normPlace(place);
   if (key === "") return undefined;
   return spaces.find((s) => normPlace(s.name) === key);
+}
+
+/** Where an event's managed space stands: the hold that counts for it and the newest office review of that hold. */
+export type EventSpaceStatus = Readonly<{
+  spaceId: string;
+  spaceName: string;
+  rule: SpaceRule;
+  holdId: string;
+  standing: HoldStanding;
+  why?: string;
+  sync: SyncState;
+}>;
+
+/**
+ * The space status of the event at `eventRef`, from folded spaces (foldSpaces): the newest explicit `space/hold` that
+ * names the event (time, then id), else the hold the event makes itself (`ev:<ref>`); its standing already carries the
+ * newest review by a space officer. Undefined when the event holds no managed space.
+ */
+export function eventSpaceStatus(folded: Pick<FoldedSpaces, "spaces" | "holds">, eventRef: string): EventSpaceStatus | undefined {
+  let hold: CityHold | undefined;
+  let derived: CityHold | undefined;
+  for (const h of folded.holds) {
+    if (h.eventHold) {
+      if (h.id === `ev:${eventRef}`) derived = h;
+    } else if (h.ref === eventRef && (!hold || h.at > hold.at || (h.at === hold.at && h.id > hold.id))) hold = h;
+  }
+  const chosen = hold ?? derived;
+  if (!chosen) return undefined;
+  const space = folded.spaces.find((sp) => sp.id === chosen.space);
+  if (!space) return undefined;
+  return {
+    spaceId: space.id,
+    spaceName: space.name,
+    rule: space.rule,
+    holdId: chosen.id,
+    standing: chosen.standing,
+    ...(chosen.why === "" ? {} : { why: chosen.why }),
+    sync: chosen.pending ? "pending" : "synced",
+  };
 }
 
 /** First accepted hold on `spaceId` overlapping `[start, end)`, falling back to `DEFAULT_SPACE_HOLD_MS` when `end` is omitted and ignoring `holdId` or event `ref`. */

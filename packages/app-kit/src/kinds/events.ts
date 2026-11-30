@@ -158,6 +158,149 @@ export type TrashBody = Infer<typeof TrashBody>;
 export const Trash = record("ev/trash", TrashBody);
 export const VisitorPolicy = record("ev/places", s.object({ allowVisitors: s.boolean() }));
 
+/** How far a write has got: kept on this device only, waiting to reach the city, kept by the city, or refused. */
+export type SyncState = "local" | "pending" | "synced" | "failed";
+
+/** The optional capabilities a host turns on or off for one event, in the order the settings list them. */
+export const CAPABILITY_IDS = ["live", "poap", "archive", "zutalk", "sola", "echo", "post", "podcast"] as const;
+export type CapabilityId = (typeof CAPABILITY_IDS)[number];
+
+const CAPABILITY_SET: ReadonlySet<string> = new Set(CAPABILITY_IDS);
+
+/** Whether `id` is a capability this build knows; a record naming any other is kept but ignored. */
+export const isCapabilityId = (id: string): id is CapabilityId => CAPABILITY_SET.has(id);
+
+/** One capability of one event switched on or off (`ev/capability`); `capability` is free text so later ids can be read. */
+export const EventCapabilityBody = s.object({
+  event: s.string(600),
+  capability: s.string(40),
+  enabled: s.boolean(),
+});
+export type EventCapabilityBody = Infer<typeof EventCapabilityBody>;
+
+/** The key of an `ev/capability` record: the event's ref, then the capability, so each capability has a path of its own. */
+export const capabilityKey = (event: string, capability: CapabilityId): string => `${event}~${capability}`;
+
+export const EventCapabilities = record("ev/capability", EventCapabilityBody);
+export const EventCapabilityTable = defineTable({
+  type: "ev/capability",
+  reach: "public",
+  schema: EventCapabilityBody,
+});
+
+/** Where a capability's state came from: a host's record, the event's own history (D4), or the default (off). */
+export type CapabilitySource = "record" | "proven" | "default";
+
+/** One capability of one event after folding. `by`, `at` and `pending` describe the record that decided it. */
+export interface EventCapabilityState {
+  readonly enabled: boolean;
+  readonly source: CapabilitySource;
+  readonly by?: string;
+  readonly at?: number;
+  readonly pending?: boolean;
+}
+
+/** Every capability of one event, folded. */
+export type EventCapabilityMap = Readonly<Record<CapabilityId, EventCapabilityState>>;
+
+const OFF: EventCapabilityState = Object.freeze({ enabled: false, source: "default" });
+const PROVEN: EventCapabilityState = Object.freeze({ enabled: true, source: "proven" });
+
+/** Every capability off by default: an event with no records and no history. */
+export const CAPABILITIES_OFF: EventCapabilityMap = Object.freeze({
+  live: OFF,
+  poap: OFF,
+  archive: OFF,
+  zutalk: OFF,
+  sola: OFF,
+  echo: OFF,
+  post: OFF,
+  podcast: OFF,
+});
+
+/**
+ * A record of another app that shows a capability was used for an event before `ev/capability` existed (D4).
+ * `anyone`: whoever signed it, it counts (a thought in the live room, a file in the archive); otherwise only a host
+ * of the event when they signed it counts, or for Social Layer a reviewer of the city.
+ */
+export interface CapabilityProof {
+  readonly event: string;
+  readonly capability: CapabilityId;
+  readonly by: string;
+  readonly at: number;
+  readonly anyone: boolean;
+}
+
+/** The record types that can prove a capability was used (proofOf). */
+export const PROOF_TYPES = ["poap/drop", "live/say", "live/report", "sola/pick", "arc/file", "arc/item"] as const;
+
+const PROVES: Readonly<Record<(typeof PROOF_TYPES)[number], { readonly capability: CapabilityId; readonly anyone: boolean }>> = {
+  "poap/drop": { capability: "poap", anyone: false },
+  "live/say": { capability: "live", anyone: true },
+  "live/report": { capability: "live", anyone: false },
+  "sola/pick": { capability: "sola", anyone: false },
+  "arc/file": { capability: "archive", anyone: true },
+  "arc/item": { capability: "archive", anyone: true },
+};
+
+const isProofType = (type: string): type is (typeof PROOF_TYPES)[number] => Object.hasOwn(PROVES, type);
+const eventRefOk = (v: unknown): v is string => typeof v === "string" && v !== "" && v.length <= 600;
+
+/**
+ * What one record of type `type` at `key` proves: the event it is about and the capability it shows was used.
+ * `sola/pick` proves Social Layer when it says send (its key is the event's ref); the others name their event in
+ * `body.event`. Undefined for any other record.
+ */
+export function proofOf(
+  type: string,
+  key: string,
+  body: unknown,
+): { readonly event: string; readonly capability: CapabilityId; readonly anyone: boolean } | undefined {
+  if (!isProofType(type) || body === null || typeof body !== "object") return undefined;
+  const fields = body as { readonly event?: unknown; readonly send?: unknown };
+  const event = type === "sola/pick" ? (fields.send === true ? key : undefined) : fields.event;
+  return eventRefOk(event) ? { event, ...PROVES[type] } : undefined;
+}
+
+/**
+ * The capabilities of the event at ref `event`, created by `creator`. A record counts when its signer is the event's creator, or a co-host both when they
+ * signed it and now, and its key is capabilityKey of its own body; of those, the newest (time, then CID) of each
+ * capability decides. A capability with no such record is on when the event's history proves it was used (`proofs`,
+ * `live` for the event's own live switch), off otherwise; so an explicit off always wins. Unknown ids are ignored.
+ */
+export function capabilitiesOf(input: {
+  readonly event: string;
+  readonly creator: string;
+  readonly turns: readonly HostTurn[];
+  readonly reviewers: ReadonlySet<string>;
+  readonly records: readonly Item<EventCapabilityBody>[];
+  readonly proofs: readonly CapabilityProof[];
+  readonly live?: boolean;
+}): EventCapabilityMap {
+  const { creator, turns, reviewers } = input;
+  const newest = new Map<CapabilityId, Item<EventCapabilityBody>>();
+  for (const r of input.records) {
+    const id = r.body.capability;
+    if (!isCapabilityId(id) || r.body.event !== input.event || r.key !== capabilityKey(input.event, id)) continue;
+    if (r.by !== creator && !(hostAt(turns, r.by, r.at) && hostAt(turns, r.by))) continue;
+    const had = newest.get(id);
+    if (!had || r.at > had.at || (r.at === had.at && compareCid(r.cid, had.cid) > 0)) newest.set(id, r);
+  }
+  const proven = new Set<CapabilityId>(input.live === true ? ["live"] : []);
+  for (const p of input.proofs) {
+    if (p.event !== input.event || proven.has(p.capability)) continue;
+    if (p.anyone || p.by === creator || hostAt(turns, p.by, p.at) || (p.capability === "sola" && reviewers.has(p.by)))
+      proven.add(p.capability);
+  }
+  if (newest.size === 0 && proven.size === 0) return CAPABILITIES_OFF;
+  const out: Partial<Record<CapabilityId, EventCapabilityState>> = {};
+  for (const id of CAPABILITY_IDS) {
+    const r = newest.get(id);
+    out[id] = r ? { enabled: r.body.enabled, source: "record", by: r.by, at: r.at, pending: r.pending } : proven.has(id) ? PROVEN : OFF;
+  }
+  return { ...CAPABILITIES_OFF, ...out };
+}
+
 /** Whether an entry in `ev/hosts` names a Zu/web/stand-in DID rather than a plain display name. */
 export const isAccountHost = (entry: string): boolean => entry.startsWith("did:");
 
