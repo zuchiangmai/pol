@@ -20,7 +20,7 @@ type AppKey =
   | "whatsapp"
   | "google";
 
-type Os = "ios" | "android" | "other";
+export type Os = "ios" | "android" | "other";
 export type Env = { kind: "ok" } | { kind: "inapp"; app: AppKey | null; os: Os; menu: boolean };
 
 const APPS: readonly [AppKey, RegExp, boolean][] = [
@@ -46,7 +46,7 @@ const APPS: readonly [AppKey, RegExp, boolean][] = [
   ["google", /\bGSA\//, false],
 ];
 
-const osOf = (ua: string): Os => (/iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : "other");
+export const osOf = (ua: string): Os => (/iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : "other");
 
 /** 打开健康的环境。standalone：加到主屏幕打开的；search：地址的查询串，带 via=escape 的是我们自己的跳转链接，不再拦 */
 export function envOf(ua: string, at: { standalone: boolean; search: string }): Env {

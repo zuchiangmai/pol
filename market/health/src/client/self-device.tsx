@@ -1,6 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
+import { BikeSelf } from "./bike-self.tsx";
 import type { Deps } from "./deps.ts";
 import { FdSelf } from "./fd-self.tsx";
 import type { DeviceKind } from "./fd-self-flow.ts";
@@ -23,6 +24,7 @@ export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device
   }, [deps, device, round]);
 
   if (kind?.ok && kind.kind === "seca") return <SecaSelf deps={deps} device={device} back={back} changed={changed} />;
+  if (kind?.ok && kind.kind === "bike") return <BikeSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
   if (kind?.ok && kind.kind === "forcedecks") return <FdSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
   return (
     <div className="h-page h-self">

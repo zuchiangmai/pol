@@ -3,8 +3,20 @@ import type { HealthOs } from "../os.ts";
 type Rec = { jws: string };
 
 /** 后端的错误码（协议 0）加上本地才有的三种：network（没连上）、server（回应不是协议里的形状）、denied（os.detach 拒了） */
-export type Code = "bad" | "auth" | "unknown" | "busy" | "gone" | "clock" | "slow" | "upstream" | "network" | "server" | "denied";
-const SERVER_CODES: ReadonlySet<string> = new Set(["bad", "auth", "unknown", "busy", "gone", "clock", "slow", "upstream"]);
+export type Code =
+  | "bad"
+  | "auth"
+  | "unknown"
+  | "busy"
+  | "gone"
+  | "clock"
+  | "slow"
+  | "upstream"
+  | "not_ready"
+  | "network"
+  | "server"
+  | "denied";
+const SERVER_CODES: ReadonlySet<string> = new Set(["bad", "auth", "unknown", "busy", "gone", "clock", "slow", "upstream", "not_ready"]);
 
 export type Failure = { ok: false; code: Code; status?: number; signed?: Rec };
 export type Result<T = Record<string, unknown>> = { ok: true; body: T } | Failure;

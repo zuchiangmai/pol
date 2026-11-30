@@ -1,6 +1,8 @@
 import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppleRow } from "./apple-import.tsx";
+import type { BikeRide } from "./bike-model.ts";
+import { BikeReport } from "./bike-report.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
@@ -53,6 +55,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [counts, setCounts] = useState<Counts | null>(null);
   const [scans, setScans] = useState<BodyScan[] | null>(null);
   const [fd, setFd] = useState<FdSession[] | null>(null);
+  const [rides, setRides] = useState<BikeRide[] | null>(null);
   const [fresh, setFresh] = useState(0);
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
@@ -109,13 +112,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (!ready) return;
     let live = true;
     setReadFailed(false);
-    Promise.all([deps.db.rpc.latest(), deps.db.rpc.counts(), deps.db.rpc.bodyScans(), deps.db.rpc.fdTrials()])
-      .then(([r, c, b, f]) => {
+    Promise.all([deps.db.rpc.latest(), deps.db.rpc.counts(), deps.db.rpc.bodyScans(), deps.db.rpc.fdTrials(), deps.db.rpc.bikeRides()])
+      .then(([r, c, b, f, k]) => {
         if (!live) return;
         setRows(r);
         setCounts(c);
         setScans(b);
         setFd(sessionsOf(f));
+        setRides(k);
       })
       .catch(() => {
         if (live) setReadFailed(true);
@@ -177,6 +181,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     shell.go("health/more");
   }, [deps, shell]);
   const nameOf = useCallback((id: string) => id.slice(0, 8), []);
+  const bikeSeries = useCallback((r: BikeRide) => deps.db.rpc.bikeSeries({ source_id: r.source_id, start_ms: r.start_ms }), [deps]);
   const device = deviceOf(sub);
   const secaDevice = secaDeviceOf(sub);
   const onSecaPage = secaDevice !== null;
@@ -184,7 +189,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (!ready || onSecaPage) return;
     let live = true;
     void (async () => {
-      const fd = await deps.fd.catchUp().catch(() => 0);
+      const fd = (await deps.fd.catchUp().catch(() => 0)) + (await deps.bike.catchUp().catch(() => 0));
       if (live && fd > 0) {
         setFresh((n) => n + fd);
         refresh();
@@ -290,6 +295,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
   else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
+  else if (sub === "bike") page = <BikeReport rides={ready ? rides : null} series={bikeSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} />;
@@ -302,6 +308,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           rows={rows}
           scans={scans}
           fd={fd}
+          rides={rides}
           counts={counts}
           fresh={fresh}
           dropped={dropped}
@@ -336,14 +343,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             <SideNav
               here={
                 at ??
-                (sub === "seca" || sub === "fd" || sub === "sync" || sub === "id"
+                (sub === "seca" || sub === "fd" || sub === "bike" || sub === "sync" || sub === "id"
                   ? sub
                   : sub === "link" || sub === "link/join" || sub === "link/give"
                     ? "link"
                     : null)
               }
               go={go}
-              reports={{ seca: ready && !!scans?.length, fd: ready && !!fd?.length }}
+              reports={{ seca: ready && !!scans?.length, fd: ready && !!fd?.length, bike: ready && !!rides?.length }}
             />
             <div className="h-body">{page}</div>
           </div>

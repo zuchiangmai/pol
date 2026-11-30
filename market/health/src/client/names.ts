@@ -132,6 +132,17 @@ const NAMES: Record<string, () => string> = {
   "x:fd/cmj/concentric_peak_velocity": () => t("向心峰值速度"),
   "x:fd/cmj/eccentric_braking_rfd": () => t("离心制动发力率"),
   "x:fd/cmj/body_mass": () => t("VALD ForceDecks 测得体重"),
+  "x:bike/session": () => t("骑行"),
+  "x:bike/distance": () => t("骑行距离"),
+  "x:bike/work": () => t("骑行做功"),
+  "x:bike/power_avg": () => t("骑行平均功率"),
+  "x:bike/power_max": () => t("骑行最大功率"),
+  "x:bike/cadence_avg": () => t("骑行平均踏频"),
+  "x:bike/hr_avg": () => t("骑行平均心率"),
+  "x:bike/hr_max": () => t("骑行最高心率"),
+  "x:bike/power_1s": () => t("骑行逐秒功率"),
+  "x:bike/cadence_1s": () => t("骑行逐秒踏频"),
+  "x:bike/hr_1s": () => t("骑行逐秒心率"),
 };
 
 /** 指标给人看的名字：配过的按界面语言，没配的照目录原样 */

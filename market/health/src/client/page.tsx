@@ -2,12 +2,16 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";
-import { envOf } from "./env.ts";
+import { BikeRoom, BikeRoomGate } from "./bike-room.tsx";
+import { envOf, osOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
+import { appPageOf, latestApk, sentToApp, webPageOf } from "./get-app.ts";
+import { GetApp } from "./get-app-page.tsx";
 import "./health.css";
 import { writeClip } from "./lib/clip.ts";
 import { LiveCtx } from "./parts.tsx";
+import { DEVICE, roomDeviceOf } from "./self-flow.ts";
 
 const t = domain("health");
 
@@ -17,6 +21,25 @@ const standalone = (): boolean =>
 
 export function HealthPage(p: HealthProps): ReactNode {
   const env = useMemo(() => envOf(navigator.userAgent, { standalone: standalone(), search: location.search }), []);
+  const sub = p.sub ?? "";
+  const toApp = sentToApp(sub, location.search);
+  useEffect(() => {
+    if (toApp) location.replace(appPageOf(location.pathname, toApp));
+  }, [toApp]);
+  if (toApp) return null;
+  if (sub === "app") {
+    const from = new URLSearchParams(location.search).get("from");
+    return (
+      <div className="ui-root v02">
+        <GetApp
+          os={osOf(navigator.userAgent)}
+          web={from && DEVICE.test(from) ? webPageOf(location.pathname, from) : null}
+          apk={() => latestApk(fetch)}
+          open={(url) => location.assign(url)}
+        />
+      </div>
+    );
+  }
   if (env.kind === "inapp")
     return (
       <div className="ui-root v02">
@@ -56,7 +79,22 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, switcher],
   );
   let body: ReactNode;
-  if (wiring.k === "ready")
+  const room = roomDeviceOf(p.sub ?? "");
+  const retry = () => {
+    if (tried) location.reload();
+    else {
+      setTried(true);
+      p.rewire();
+    }
+  };
+  if (room)
+    body =
+      wiring.k === "ready" ? (
+        <BikeRoom device={room} live={wiring.deps.bikeLive} />
+      ) : (
+        <BikeRoomGate failed={wiring.k === "failed"} retry={retry} />
+      );
+  else if (wiring.k === "ready")
     body = (
       <LiveCtx.Provider value={live}>
         <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} />
@@ -68,17 +106,7 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
         {wiring.k === "failed" ? (
           <div className="h-gate">
             <p className="h-note">{t("打开失败，请检查网络后重试")}</p>
-            <Button
-              onClick={() => {
-                if (tried) location.reload();
-                else {
-                  setTried(true);
-                  p.rewire();
-                }
-              }}
-            >
-              {t("重试")}
-            </Button>
+            <Button onClick={retry}>{t("重试")}</Button>
           </div>
         ) : (
           <p className="h-note">{t("正在打开…")}</p>
