@@ -653,3 +653,76 @@ test("legacy unslimmed pol roster entries mount models in parallel without impor
   panelInfo.set({ activePanelId: "events", app: appId("pol", "events"), path: "/events" });
   await vi.waitFor(() => expect(importedClients).toEqual(["events"]));
 });
+
+test("scheduleBundleWarm waits for data-pol-ready when boot is in progress, and applyDefaults prioritizes the active deep link", async () => {
+  vi.useFakeTimers();
+  try {
+    const dataset: Record<string, string | undefined> = { polBoot: "0.3" };
+    vi.stubGlobal("document", { documentElement: { dataset } });
+    vi.stubGlobal("caches", {
+      open: async () => ({
+        match: async () => undefined,
+        put: async () => undefined,
+      }),
+    });
+    const archiveCode = `(require) => ({ name: "archive", apply() {} })`;
+    const bulletinCode = `(require) => ({ name: "bulletin", apply() {} })`;
+    const fetchedUrls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const s = String(url);
+      fetchedUrls.push(s);
+      return new Response(s.includes("bulletin") ? bulletinCode : archiveCode, { status: 200 });
+    });
+
+    const panelInfo = cell({
+      activePanelId: null as string | null,
+      app: null as string | null,
+      path: "/bulletin",
+    });
+
+    const profile: Profile = {
+      name: "test-ready-gate",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "views", name: "@pol/views" } },
+            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+          ],
+        },
+      ],
+    };
+
+    const running = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/views": async () => (await import("@pol/views")).ViewService,
+        "@pol/ui-layout/client": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("layout", { panelInfo });
+          },
+        }),
+        "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      },
+    });
+    stop = running.dispose;
+    await running.loader.await();
+
+    const archive = catalogListing("archive", archiveCode);
+    const bulletin = catalogListing("bulletin", bulletinCode);
+    const apps = running.ctx.get("apps") as AppsService;
+    await apps.applyDefaults(CITY, [archive, bulletin], new Set([archive.id, bulletin.id]));
+
+    expect(fetchedUrls).toEqual(["https://zuchiangmai.com/market/bulletin.js"]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(fetchedUrls).toEqual(["https://zuchiangmai.com/market/bulletin.js"]);
+
+    dataset.polReady = "1";
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(fetchedUrls).toEqual(["https://zuchiangmai.com/market/bulletin.js", "https://zuchiangmai.com/market/archive.js"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

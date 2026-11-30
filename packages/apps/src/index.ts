@@ -780,7 +780,12 @@ export class AppsService extends Service {
   }
 
   private async applyAll(city: string, listings: readonly Listing[], defaults: ReadonlySet<string>): Promise<void> {
-    for (const listing of listings) {
+    const ordered = [...listings].sort((a, b) => {
+      const aNeed = this.routeNeeds({ id: a.id, name: a.name, fills: a.fills }) ? 0 : 1;
+      const bNeed = this.routeNeeds({ id: b.id, name: b.name, fills: b.fills }) ? 0 : 1;
+      return aNeed - bNeed;
+    });
+    for (const listing of ordered) {
       const wanted = this.roster.wanted.includes(listing.id);
       const choice = this.roster.chosen[listing.id];
       if (!this.installed(listing.id)) {
@@ -855,7 +860,7 @@ export class AppsService extends Service {
     return app.publisher === POL && this.hasPageLayout() && !this.routeNeeds(app);
   }
 
-  private routeNeeds(app: Installed): boolean {
+  private routeNeeds(app: { readonly id: string; readonly name: string; readonly fills?: readonly string[] | undefined }): boolean {
     const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
     if (!layout) return false;
     const info = layout.panelInfo.getSnapshot();
@@ -943,7 +948,13 @@ export class AppsService extends Service {
     );
   }
 
-  private scheduleBundleWarm(): void {
+  private isPagePending(): boolean {
+    if (!this.hasPageLayout() || typeof document === "undefined") return false;
+    const root = document.documentElement;
+    return Boolean(root.dataset.polBoot) && root.dataset.polReady !== "1";
+  }
+
+  private scheduleBundleWarm(delay = BUNDLE_WARM_MS): void {
     if (this.disposed || this.bundleTimer !== undefined || this.idleCancel !== undefined || this.warmingBundles || !bundleCaches()) return;
     const link = this.ctx.get("link", false) as LinkMirror | undefined;
     if (link?.state === "down") return;
@@ -951,11 +962,15 @@ export class AppsService extends Service {
     this.bundleTimer = setTimeout(() => {
       this.bundleTimer = undefined;
       if (this.disposed) return;
+      if (this.isPagePending()) {
+        this.scheduleBundleWarm(BUNDLE_WARM_POLL_MS);
+        return;
+      }
       this.idleCancel = onIdle(() => {
         this.idleCancel = undefined;
         void this.runBundleWarm();
       });
-    }, BUNDLE_WARM_MS);
+    }, delay);
   }
 
   private async runBundleWarm(): Promise<void> {
@@ -1246,6 +1261,7 @@ export class AppsService extends Service {
 
 const HOLD = 800;
 const BUNDLE_WARM_MS = 1800;
+const BUNDLE_WARM_POLL_MS = 500;
 const BUNDLE_WARM_CONCURRENCY = 1;
 const BUNDLE_CACHE = "pol-app-code-v1";
 

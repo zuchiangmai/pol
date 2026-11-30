@@ -59,6 +59,7 @@ export interface VerifyPoolOptions {
 }
 
 const SMALL = 8;
+const WORKER_BATCH = 48;
 
 interface Waiting {
   readonly resolve: (verdicts: readonly (string | null)[]) => void;
@@ -98,11 +99,12 @@ export class VerifyPool {
         return undefined;
       }
     });
-    const workers = this.start();
-    if (workers.length === 0) return this.here(headers);
-    const out: PreVerdict[] = new Array(headers.length);
     const sendable: number[] = [];
     for (let i = 0; i < headers.length; i++) if (bytes[i] !== undefined) sendable.push(i);
+    const need = Math.min(this.size, Math.max(1, Math.ceil(sendable.length / WORKER_BATCH)));
+    const workers = this.start(need);
+    if (workers.length === 0) return this.here(headers);
+    const out: PreVerdict[] = new Array(headers.length);
     const per = Math.ceil(sendable.length / workers.length);
     const parts = workers.map((running, w) => ({ running, at: sendable.slice(w * per, (w + 1) * per) })).filter((p) => p.at.length > 0);
     await Promise.all(
@@ -132,10 +134,11 @@ export class VerifyPool {
     this.inline = true;
   }
 
-  private start(): Running[] {
-    if (this.workers) return this.workers;
-    const workers: Running[] = [];
-    for (let i = 0; i < this.size; i++) {
+  private start(target = this.size): Running[] {
+    const want = Math.min(this.size, Math.max(1, target));
+    const workers = this.workers ?? [];
+    this.workers = workers;
+    while (workers.length < want) {
       let worker: VerifyWorkerLike;
       try {
         worker = this.createWorker();
@@ -158,7 +161,6 @@ export class VerifyPool {
       workers.push(running);
     }
     if (workers.length === 0) this.inline = true;
-    this.workers = workers;
     return workers;
   }
 

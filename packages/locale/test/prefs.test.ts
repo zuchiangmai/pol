@@ -2,6 +2,7 @@
 
 import { afterEach, expect, test, vi } from "vitest";
 import { applyPrefs, chain, chainOf, chosen, followsBrowser, lang, prefs, SOURCE } from "../src/locale/i18n.ts";
+import { bootPacksFor } from "../src/locale/l10n/load.ts";
 import { langChoices } from "../src/locale/l10n/pick.ts";
 
 vi.hoisted(() => {
@@ -62,4 +63,12 @@ test("following the browser, once picked, is kept as an empty list and reads the
   expect(localStorage.getItem("pol.langs")).toBe(JSON.stringify(["en"]));
   expect(followsBrowser()).toBe(false);
   expect(lang()).toBe("en");
+});
+
+test("bootPacksFor skips fallback packs behind SOURCE so Chinese locales never fetch English", () => {
+  expect(bootPacksFor(chainOf(["zh-CN"]))).toEqual([]);
+  expect(bootPacksFor(chainOf(["zh-TW"]))).toEqual(["zh-Hant"]);
+  expect(bootPacksFor(chainOf(["zh-HK"]))).toEqual(["zh-Hant-HK", "zh-Hant"]);
+  expect(bootPacksFor(chainOf(["en-US"]))).toEqual(["en"]);
+  expect(bootPacksFor(chainOf(["ja"]))).toEqual(["ja", "en"]);
 });

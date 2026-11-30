@@ -29,8 +29,20 @@ export async function builtinPack(loc: string): Promise<Pack | null> {
   return f ? await f() : null;
 }
 
+/** Returns the built-in locale packs needed for `chainList`, stopping once `SOURCE` covers all remaining fallbacks. */
+export function bootPacksFor(chainList: readonly string[]): string[] {
+  const sourceAt = chainList.indexOf(SOURCE);
+  const needed = sourceAt >= 0 ? chainList.slice(0, sourceAt) : chainList;
+  return packsFor(needed).filter((l) => l !== SOURCE && `./packs/${l}.json` in PACKS);
+}
+
 export async function bootL10n(): Promise<void> {
-  const want = packsFor(chain()).filter((l) => l !== SOURCE);
+  const want = bootPacksFor(chain());
+  if (want.length === 0) {
+    builtin = [];
+    apply();
+    return;
+  }
   const got = await Promise.all(want.map(async (loc): Promise<[string, Pack | null]> => [loc, await builtinPack(loc)]));
   builtin = got
     .filter((entry): entry is [string, Pack] => entry[1] !== null)
