@@ -411,6 +411,23 @@ describe("the settings page changes rules and capabilities", () => {
     expect(places.get("events.says")).toEqual({ sub: READING });
   });
 
+  test("written offline, the rules and a switched capability say they are not sent yet", async () => {
+    const offline = ev(READING, {
+      pending: true,
+      capabilities: { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record", pending: true } },
+    });
+    const d = await open(settings, [offline]);
+    await shown(d.box, ".ev-caps");
+    const [rules, caps] = [...d.box.querySelectorAll<HTMLElement>(".ev-panel")];
+    expect(rules?.querySelector(".unsent")).not.toBeNull();
+    expect(row(caps as HTMLElement, "archive")?.querySelector(".unsent")).not.toBeNull();
+    expect(row(caps as HTMLElement, "live")?.querySelector(".unsent")).toBeNull();
+
+    const synced = await open(settings, [ev(READING)]);
+    await shown(synced.box, ".ev-caps");
+    expect(synced.box.querySelector(".ev-settings-tab .unsent")).toBeNull();
+  });
+
   test("someone who is not a host does not reach the settings page", async () => {
     const theirs = data.ev(data.TEA, data.ANN, "茶会", Date.now() + 48 * HOUR);
     const d = await open(`${data.TEA}/manage/settings`, [theirs]);

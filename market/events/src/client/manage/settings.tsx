@@ -1,6 +1,7 @@
 import { CAPABILITY_IDS, type CapabilityId } from "@pol/app-kit";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { Ban, CopyPlus, PenLine, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -106,7 +107,12 @@ function Rules({ k, e, run }: PageProps): ReactNode {
     if ((next.plan === null) !== (v.plan === null)) flush();
     else timer.current = setTimeout(flush, WAIT);
   };
-  return <Options t={k.t} value={v} onChange={save} />;
+  return (
+    <>
+      <Unsent pending={e.pending} />
+      <Options t={k.t} value={v} onChange={save} />
+    </>
+  );
 }
 
 function Capabilities({ k, e, now, run }: PageProps): ReactNode {
@@ -167,6 +173,7 @@ function Capabilities({ k, e, now, run }: PageProps): ReactNode {
         onSwitch={flip}
         onInstall={(id) => k.go(installAddress(CAPABILITY_META[id].app, here))}
         toolbox={k.renderSlot("events.toolbox", owner)}
+        unsent={(id) => !!e.capabilities[id].pending}
       />
       {k.renderSlot("events.poap", manageOwner)}
       {on("live") ? k.renderSlot("events.says", saysOwner) : null}

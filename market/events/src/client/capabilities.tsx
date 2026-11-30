@@ -2,6 +2,7 @@ import type { CapabilityId } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { Archive, AudioLines, Captions, DoorOpen, Medal, Megaphone, Mic, QrCode, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { CapabilityStatus, CheckinMode } from "../model.ts";
@@ -50,13 +51,25 @@ export interface CapabilityListProps {
   readonly focus?: CapabilityId | undefined;
   /** What other apps add to the list (the events.toolbox place), drawn after the plugins with nothing around it. */
   readonly toolbox?: ReactNode;
+  /** Whether the switch of `id` was written on this device and not yet kept by the city. */
+  readonly unsent?: (id: CapabilityId) => boolean;
 }
 
 /**
  * Each capability on its own line: check-in and live first, then the plugins'. One the device has is a switch; one it
  * has not offers to go and install its app, and is never switched on for the person.
  */
-export function CapabilityList({ t, rows, checkin, onCheckin, onSwitch, onInstall, focus, toolbox }: CapabilityListProps): ReactNode {
+export function CapabilityList({
+  t,
+  rows,
+  checkin,
+  onCheckin,
+  onSwitch,
+  onInstall,
+  focus,
+  toolbox,
+  unsent,
+}: CapabilityListProps): ReactNode {
   const words = WORDS(t);
   const controls = useRef(new Map<CapabilityId, HTMLButtonElement>());
   const [asking, setAsking] = useState<CapabilityId | null>(null);
@@ -85,6 +98,7 @@ export function CapabilityList({ t, rows, checkin, onCheckin, onSwitch, onInstal
       icon={ICONS[r.id]}
       title={words[r.id].title}
       sub={words[r.id].sub}
+      unsent={!!unsent?.(r.id)}
       control={
         r.setup === "ready" ? (
           <Switch ref={keep(r.id)} aria-label={words[r.id].title} checked={r.enabled} onCheckedChange={(on) => onSwitch(r.id, on)} />
@@ -147,6 +161,7 @@ function CapabilityRow({
   sub,
   control,
   more,
+  unsent = false,
 }: {
   readonly id: string;
   readonly icon: ReactNode;
@@ -154,12 +169,16 @@ function CapabilityRow({
   readonly sub: string;
   readonly control: ReactNode;
   readonly more?: ReactNode;
+  readonly unsent?: boolean;
 }): ReactNode {
   return (
     <div className="ev-cap" data-cap={id}>
       <span className="ev-cap-i">{icon}</span>
       <span className="ev-cap-b">
-        <b className="ev-cap-t">{title}</b>
+        <b className="ev-cap-t">
+          {title}
+          <Unsent pending={unsent} />
+        </b>
         <span className="ev-cap-sub">{sub}</span>
       </span>
       <span className="ev-cap-c">{control}</span>
