@@ -275,10 +275,56 @@ interface UploadMediaOptions {
   readonly fromRef?: string;
 }
 
+/** A city event that switched 发布 on, as far as a draft about it needs. */
+export interface PostEventRow {
+  readonly event: string;
+  readonly title: string;
+  readonly start: number;
+  readonly end: number;
+  readonly place: string;
+  readonly tz?: string;
+  readonly cancelled: boolean;
+  /** Refs of the event's archive materials anyone in the city may read; never anyone's private item. */
+  readonly materials: readonly string[];
+}
+
+/** The events 发布 can write about, by ref; `loaded` once the device has folded them. */
+export interface PostEvents {
+  readonly loaded: boolean;
+  readonly rows: ReadonlyMap<string, PostEventRow>;
+}
+
+/** Asks for the warm-up or recap draft of an event; `refs` narrows a recap to some of its readable materials. */
+export interface EventDraftInput {
+  readonly event: string;
+  readonly kind: "promote" | "recap";
+  readonly refs?: readonly string[];
+  /** The event's public address, put in a warm-up post. */
+  readonly link?: string;
+}
+
+/** How sending a draft to one account went. */
+export interface PublishResult {
+  readonly platform: SocialPlatform;
+  /** The platform and the account's handle, as the person knows it. */
+  readonly label: string;
+  readonly ok: boolean;
+  readonly url?: string;
+  readonly error?: string;
+}
+
+/** What sending a draft did: how many accounts got it, the failures in words, and each account's result. */
+export interface PublishOutcome {
+  readonly sentCount: number;
+  readonly errors: readonly string[];
+  readonly results: readonly PublishResult[];
+}
+
 export interface PostModel {
   readonly sources: {
     readonly studio: Source<PostSnapshot>;
     readonly tile: Source<{ readonly waiting: number; readonly label: string; readonly unread: boolean }>;
+    readonly events: Source<PostEvents>;
   };
   createDraft(initialText?: string | readonly string[], scheduledAt?: number): Promise<string>;
   saveDraft(draft: PostDraft): Promise<void>;
@@ -287,7 +333,7 @@ export interface PostModel {
   togglePinDraft(draftId: string): Promise<void>;
   setSlotTimes(times: readonly string[]): Promise<void>;
   uploadMedia(bytes: Uint8Array, mime: string, alt?: string, opts?: UploadMediaOptions): Promise<MediaAttachment>;
-  publishDraft(input: PublishInput): Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
+  publishDraft(input: PublishInput): Promise<PublishOutcome>;
   /** Submits the schedule to the host for every account; `errors` names the ones it did not reach. */
   scheduleDraft(input: ScheduleInput): Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
   unscheduleDraft(draftId: string): Promise<void>;
@@ -319,6 +365,8 @@ export interface PostModel {
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
   updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
+  /** Makes the event's warm-up or recap draft on this device once, and hands back its id; refused when the event keeps 发布 off. */
+  createEventDraft(input: EventDraftInput): Promise<string>;
   splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
 }
 

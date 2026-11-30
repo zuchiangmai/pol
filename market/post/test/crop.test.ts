@@ -265,7 +265,7 @@ test("offline crop saves new CID to draft variants without altering Archive reco
   await device.settle();
 
   const res = await model.publishDraft({ draftId });
-  expect(res).toEqual({ sentCount: 3, errors: [] });
+  expect(res).toMatchObject({ sentCount: 3, errors: [] });
   expect(publishedMedia.x).toEqual([archiveCid]);
   expect(publishedMedia.ins).toEqual([igCropped.cid]);
   expect(publishedMedia.fb).toEqual([fbCropped.cid]);

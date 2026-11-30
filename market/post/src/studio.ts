@@ -1,4 +1,17 @@
-import { type AppContext, cell, derive, localReady, newKey, type PAGE_SERVICES, readTranscript, refusal } from "@pol/app-kit";
+import {
+  type AppContext,
+  calendarFromHeld,
+  cell,
+  derive,
+  eventCapabilitiesOf,
+  eventHeldUnit,
+  localReady,
+  newKey,
+  type PAGE_SERVICES,
+  readTranscript,
+  refusal,
+  v02FromHeld,
+} from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
 import { grantKey, SOCIAL_GRANT_ROLES, SOCIAL_PLATFORMS, type SocialGrantRole, type SocialPlatform } from "@pol/contract/svc/social";
 import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
@@ -9,6 +22,7 @@ import {
   DEFAULT_MATERIAL_PREFS,
   DEFAULT_SLOTS,
   type DraftTarget,
+  type EventDraftInput,
   type ExternalReceipt,
   type MaterialItem,
   type MaterialPrefs,
@@ -16,8 +30,11 @@ import {
   mediaForPlatform,
   type PlatformStatus,
   type PostDraft,
+  type PostEventRow,
+  type PostEvents,
   type PostModel,
   type PostSnapshot,
+  type PublishResult,
   type ReplyEntry,
   type SocialAccount,
   type TapeQuote,
@@ -188,6 +205,51 @@ function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDr
   };
 }
 
+const EVENT_MATERIALS_MAX = 8;
+
+function eventDraftId(kind: EventDraftInput["kind"], event: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < event.length; i++) {
+    const c = event.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  }
+  return `ev-${kind}-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
+
+function stampOf(ms: number, tz: string | undefined, zoneMinutes: number): string {
+  if (tz) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(ms);
+      const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+      return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
+    } catch {}
+  }
+  return new Date(ms + zoneMinutes * 60_000).toISOString().slice(0, 16).replace("T", " ");
+}
+
+function sameEventRow(a: PostEventRow, b: PostEventRow): boolean {
+  return (
+    a.title === b.title &&
+    a.start === b.start &&
+    a.end === b.end &&
+    a.place === b.place &&
+    a.tz === b.tz &&
+    a.cancelled === b.cancelled &&
+    a.materials.length === b.materials.length &&
+    a.materials.every((m, i) => b.materials[i] === m)
+  );
+}
+
 function isBlankDraft(d: PostDraft): boolean {
   return (
     d.scheduledAt === undefined &&
@@ -223,6 +285,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const noteKeysSlice = ctx.projections.register(postNoteKeysUnit(initialCity));
   const materialsSlice = ctx.projections.register(postMaterialsUnit(initialCity));
   const grantsSlice = ctx.projections.register(socialGrantsUnit(initialCity));
+  const eventsSlice = ctx.projections.register(eventHeldUnit(initialCity, "post.events"));
   void ctx.city.refresh().catch(() => {});
 
   const authKindOf = (platform: SocialPlatform): string =>
@@ -732,6 +795,38 @@ export function postStudio(ctx: PostCtx): PostModel {
     };
   });
 
+  let lastEvents: PostEvents = { loaded: false, rows: new Map() };
+  const events = derive([eventsSlice, eventsSlice.status, materialsSlice, ctx.city.source], (held, status, matFold, cityView) => {
+    if (!status.ready) return lastEvents;
+    const caps = eventCapabilitiesOf(held, cityView);
+    const readable = new Map<string, string[]>();
+    for (const m of matFold.resolve(cityView).archiveMaterials) {
+      if (m.source !== "archive" || !m.eventRef) continue;
+      const list = readable.get(m.eventRef) ?? [];
+      list.push(m.ref);
+      readable.set(m.eventRef, list);
+    }
+    const rows = new Map<string, PostEventRow>();
+    for (const h of calendarFromHeld(held, cityView, v02FromHeld(held, cityView.did))) {
+      if (caps.get(h.ref)?.post.enabled !== true) continue;
+      const row: PostEventRow = {
+        event: h.ref,
+        title: h.body.title,
+        start: h.body.start,
+        end: h.body.end,
+        place: h.body.place,
+        ...(h.body.tz ? { tz: h.body.tz } : {}),
+        cancelled: h.standing === "cancelled",
+        materials: readable.get(h.ref) ?? [],
+      };
+      const was = lastEvents.rows.get(h.ref);
+      rows.set(h.ref, was && sameEventRow(was, row) ? was : row);
+    }
+    const kept = lastEvents.loaded && rows.size === lastEvents.rows.size && [...rows].every(([k, v]) => lastEvents.rows.get(k) === v);
+    if (!kept) lastEvents = { loaded: true, rows };
+    return lastEvents;
+  });
+
   const putDraft = async (draft: PostDraft): Promise<void> => {
     const cleaned = cleanDraft(draft, ctx.clock.now());
     const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== cleaned.id);
@@ -892,8 +987,63 @@ export function postStudio(ctx: PostCtx): PostModel {
     return quotes;
   };
 
+  const segmentsFrom = async (matched: readonly MaterialItem[], now: number): Promise<ThreadSegment[]> => {
+    const segments: ThreadSegment[] = [];
+    for (let i = 0; i < matched.length; i++) {
+      const item = matched[i];
+      if (!item) continue;
+      if (item.kind === "audio") {
+        const quotes = await readQuotesInternal(item.id);
+        const top = quotes[0];
+        const text = top ? `「${top.text}」 — ${top.speaker}（${item.title} ${top.timeLabel}）` : `${item.title}\n${item.excerpt}`;
+        segments.push({
+          id: newKey(now + i + 1, `mseg${i}`),
+          text,
+          media: [],
+        });
+        continue;
+      }
+
+      if (item.kind === "text" && matched.length === 1 && item.fullText && item.fullText.length > 140) {
+        const parts = splitTextDeterministic(item.title, item.fullText);
+        for (let k = 0; k < parts.length; k++) {
+          segments.push({
+            id: newKey(now + k + 1, `tseg${k}`),
+            text: parts[k] ?? "",
+            media: [],
+          });
+        }
+        continue;
+      }
+
+      const baseText =
+        item.kind === "link" && item.url
+          ? `${item.title}\n${item.url}`
+          : item.kind === "text"
+            ? item.fullText?.slice(0, 260) || item.excerpt || item.title
+            : item.excerpt || item.title;
+
+      segments.push({
+        id: newKey(now + i + 1, `mseg${i}`),
+        text: baseText.trim(),
+        media: item.cid
+          ? [
+              {
+                cid: item.cid,
+                mime: item.mime ?? "image/jpeg",
+                alt: item.title,
+                origin: item.source === "private" ? "pod" : "archive",
+                fromRef: item.ref,
+              },
+            ]
+          : [],
+      });
+    }
+    return segments;
+  };
+
   return {
-    sources: { studio, tile },
+    sources: { studio, tile, events },
 
     async createDraft(initial = "", scheduledAt) {
       const snap = localCell.getSnapshot();
@@ -1002,6 +1152,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
       const receipts: ExternalReceipt[] = [];
       const errors: string[] = [];
+      const results: PublishResult[] = [];
       const done = new Set<string>();
       const outcomes = new Map(before);
       const staged = new Map<SocialPlatform, Set<string>>();
@@ -1015,6 +1166,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         const svc = socialBridge(ctx, target.platform);
         if (!svc) {
           errors.push(`${label}: offline`);
+          results.push({ platform: target.platform, label, ok: false, error: "offline" });
           continue;
         }
         const all = postsFor(draft, target.platform, insSlides);
@@ -1048,6 +1200,13 @@ export function postStudio(ctx: PostCtx): PostModel {
           }
           if (res.error) {
             errors.push(`${label}: ${res.error}`);
+            results.push({
+              platform: target.platform,
+              label,
+              ok: false,
+              ...(first ? { url: first.url } : {}),
+              error: res.error.slice(0, 500),
+            });
             const lastSentId = res.items.at(-1)?.id ?? prev?.lastId;
             outcomes.set(key, {
               platform: target.platform,
@@ -1061,6 +1220,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               error: res.error.slice(0, 500),
             });
           } else {
+            results.push({ platform: target.platform, label, ok: true, ...(first ? { url: first.url } : {}) });
             done.add(key);
             outcomes.delete(key);
           }
@@ -1068,6 +1228,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           const msg = messageOf(err);
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           errors.push(`${label}: ${msg}`);
+          results.push({ platform: target.platform, label, ok: false, error: msg.slice(0, 500) });
           if (prev) outcomes.set(key, { ...prev, error: msg.slice(0, 500) });
           else if (scheduled)
             outcomes.set(key, {
@@ -1122,7 +1283,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         await putDraft({ ...draft, targets: remaining, outcomes: nextOutcomes });
         void refreshConnections();
       }
-      return { sentCount, errors };
+      return { sentCount, errors, results };
     },
 
     async scheduleDraft({ draftId, runAt, insSlides }) {
@@ -1587,74 +1748,61 @@ export function postStudio(ctx: PostCtx): PostModel {
       const matched = cleanRefs.map((r) => pool.find((m) => m.ref === r || m.id === r)).filter((m): m is MaterialItem => m !== undefined);
 
       const now = ctx.clock.now();
-      const segments: ThreadSegment[] = [];
-      let detectedEvent = eventRef?.trim() || undefined;
-
-      for (let i = 0; i < matched.length; i++) {
-        const item = matched[i];
-        if (!item) continue;
-        if (!detectedEvent && item.eventRef) detectedEvent = item.eventRef;
-
-        if (item.kind === "audio") {
-          const quotes = await readQuotesInternal(item.id);
-          const top = quotes[0];
-          const text = top ? `「${top.text}」 — ${top.speaker}（${item.title} ${top.timeLabel}）` : `${item.title}\n${item.excerpt}`;
-          segments.push({
-            id: newKey(now + i + 1, `mseg${i}`),
-            text,
-            media: [],
-          });
-          continue;
-        }
-
-        if (item.kind === "text" && matched.length === 1 && item.fullText && item.fullText.length > 140) {
-          const parts = splitTextDeterministic(item.title, item.fullText);
-          for (let k = 0; k < parts.length; k++) {
-            segments.push({
-              id: newKey(now + k + 1, `tseg${k}`),
-              text: parts[k] ?? "",
-              media: [],
-            });
-          }
-          continue;
-        }
-
-        const baseText =
-          item.kind === "link" && item.url
-            ? `${item.title}\n${item.url}`
-            : item.kind === "text"
-              ? item.fullText?.slice(0, 260) || item.excerpt || item.title
-              : item.excerpt || item.title;
-
-        segments.push({
-          id: newKey(now + i + 1, `mseg${i}`),
-          text: baseText.trim(),
-          media: item.cid
-            ? [
-                {
-                  cid: item.cid,
-                  mime: item.mime ?? "image/jpeg",
-                  alt: item.title,
-                  origin: item.source === "private" ? "pod" : "archive",
-                  fromRef: item.ref,
-                },
-              ]
-            : [],
-        });
-      }
-
+      const detectedEvent = eventRef?.trim() || matched.find((m) => m.eventRef)?.eventRef;
+      const segments = await segmentsFrom(matched, now);
       if (segments.length === 0) {
         segments.push({ id: newKey(now, "seg1"), text: "", media: [] });
       }
+      const readRefs = [...new Set(matched.map((m) => m.ref))];
 
       const draft: PostDraft = {
         ...defaultDraft(now, platformsNow()),
         segments,
         ...(detectedEvent ? { event: detectedEvent } : {}),
-        ...(cleanRefs.length > 0 ? { from: cleanRefs } : {}),
+        ...(readRefs.length > 0 ? { from: readRefs } : {}),
       };
       await putDraft(draft);
       return draft.id;
+    },
+
+    async createEventDraft({ event, kind, refs, link }) {
+      await loaded;
+      await localReady(eventsSlice).catch(() => {});
+      const row = events.getSnapshot().rows.get(event);
+      if (!row) throw refusal("这场活动没有开启发布");
+      const id = eventDraftId(kind, event);
+      if (localCell.getSnapshot().drafts.some((d) => d.id === id)) return id;
+
+      const now = ctx.clock.now();
+      const when = stampOf(row.start, row.tz, ctx.clock.zone(row.start));
+      const head = [row.title, `${when} · ${row.place}`];
+      const segments: ThreadSegment[] = [];
+      let from: string[] = [];
+      if (kind === "promote") {
+        segments.push({ id: newKey(now, "seg1"), text: [...head, ...(link ? [link] : [])].join("\n"), media: [] });
+      } else {
+        const asked = refs && refs.length > 0 ? new Set(refs.map((r) => r.trim())) : undefined;
+        const allowed = row.materials.filter((r) => !asked || asked.has(r));
+        const pool = studio.getSnapshot().archiveMaterials ?? [];
+        const matched = allowed
+          .map((r) => pool.find((m) => m.ref === r && m.source === "archive"))
+          .filter((m): m is MaterialItem => m !== undefined)
+          .sort((a, b) => Number(b.kind === "text") - Number(a.kind === "text"))
+          .slice(0, EVENT_MATERIALS_MAX);
+        segments.push({ id: newKey(now, "seg1"), text: head.join("\n"), media: [] });
+        segments.push(...(await segmentsFrom(matched, now + 1)));
+        from = matched.map((m) => m.ref);
+      }
+
+      const draft: PostDraft = {
+        ...defaultDraft(now, platformsNow()),
+        id,
+        segments,
+        event,
+        ...(from.length > 0 ? { from } : {}),
+      };
+      await putDraft(draft);
+      return id;
     },
 
     async splitTextToSegments(title, text) {

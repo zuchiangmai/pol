@@ -8436,7 +8436,22 @@
   "05tiybvqcdp": "Team sharing updated.",
   "01jlxaqgjof": "Team sharing disabled.",
   "1mueozrhx8h": "All delegated access revoked.",
-  "19uc1r0yyvi": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing."
+  "19uc1r0yyvi": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing.",
+  "1q7urii53kr": "This event hasn’t turned on Post.",
+  "29g7wr2zomk": "Write a warm-up post",
+  "1k1rbxbvyyo": "Starts a draft from the event’s title, time and place. Nothing is sent until you confirm.",
+  "1a9ebhbaydw": "Write a recap thread from this event’s materials",
+  "0m8n7zxcxuw": "Brings in {n} public materials",
+  "0veakquiyuo": "No public materials yet. Start from the title and time.",
+  "0eddx3plpez": "Sent to {ok}. {n} didn’t go out.",
+  "1wqictapx0w": "Nothing was sent.",
+  "24ud4ot9utf": "View",
+  "0k6zongwvm1": "Sent",
+  "27j78eewt12": "You’re offline. The draft is kept, so you can send it later.",
+  "1yrr06tkmvb": "Not sent: {why}",
+  "1w1wv9f5snb": "Warm-up draft ready",
+  "27rep8zlihj": "Recap thread draft ready",
+  "177ocrgt1bb": "Back"
  },
  "spaces": {
   "13ifropim7h": "Spaces",

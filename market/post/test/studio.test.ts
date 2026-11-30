@@ -475,7 +475,7 @@ test("stages local image bytes to host before X publish and schedule, attaches B
 
   staged.clear();
   const pubRes = await model.publishDraft({ draftId: imgDraftId });
-  expect(pubRes).toEqual({ sentCount: 1, errors: [] });
+  expect(pubRes).toMatchObject({ sentCount: 1, errors: [] });
   expect(staged.has(media.cid)).toBe(true);
   await device.settle();
 

@@ -155,7 +155,7 @@ test("two accounts on one platform: a draft picks both, each gets its own call, 
   });
   device.tick(1_000);
   const res = await model.publishDraft({ draftId: id });
-  expect(res).toEqual({ sentCount: 2, errors: [] });
+  expect(res).toMatchObject({ sentCount: 2, errors: [] });
   const published = x.calls.filter((c) => c.call === "publish").map((c) => ({ owner: c.input.owner, account: c.input.account }));
   expect(published).toEqual([
     { owner: undefined, account: "x-ada" },
@@ -241,7 +241,7 @@ test("a thread that stopped midway keeps its draft, says where, and the posts th
 
   stopAfter = undefined;
   const second = await model.publishDraft({ draftId: "thread" });
-  expect(second).toEqual({ sentCount: 1, errors: [] });
+  expect(second).toMatchObject({ sentCount: 1, errors: [] });
   const pubCalls = x.calls.filter((c) => c.call === "publish");
   const sent = pubCalls.map((c) => (c.input.posts as ValueMap[]).map((p) => p.text));
   expect(sent).toEqual([
@@ -411,7 +411,7 @@ test("a failed job keeps its draft in the queue with the reason; a partial one s
   expect(model.sources.studio.getSnapshot().posted[0]?.receipts.map((r) => `${r.owner}:${r.handle}`)).toEqual(["city:zuchiangmai"]);
 
   const retry = await model.publishDraft({ draftId: "both" });
-  expect(retry).toEqual({ sentCount: 2, errors: [] });
+  expect(retry).toMatchObject({ sentCount: 2, errors: [] });
   const sent = x.calls
     .filter((c) => c.call === "publish")
     .map((c) => `${String(c.input.account)}:${(c.input.posts as ValueMap[]).map((p) => p.text).join("|")}`);

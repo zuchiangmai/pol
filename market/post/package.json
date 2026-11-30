@@ -17,6 +17,7 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
+    "@pol-market/events": "*",
     "@pol/app-kit": "*",
     "@pol/app-vault": "*",
     "@pol/contract": "*",
@@ -29,6 +30,7 @@
     "@pol/ui-theme": "*",
     "@pol/zu": "*",
     "cordis": "*",
+    "lucide-react": "1.50.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   }

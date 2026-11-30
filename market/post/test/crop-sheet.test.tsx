@@ -411,7 +411,7 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
             };
           }}
           makeWaveCard={async () => ({ cid: "bafy-wave", mime: "image/jpeg" })}
-          publishNow={async () => ({ sentCount: 1, errors: [] })}
+          publishNow={async () => ({ sentCount: 1, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 1, errors: [] })}
           unscheduleDraft={async () => {}}
           takeDownNote={async () => {}}
@@ -430,6 +430,8 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
           loadTapeQuotes={async () => []}
           updateMaterialPrefs={async () => {}}
           createDraftFromRefs={async () => "draft-crop"}
+          createEventDraft={async () => "draft-event"}
+          backTo={(fallback) => fallback}
           splitTextToSegments={async (_, text) => [text]}
           t={(s, v) => t(s, v)}
         />,

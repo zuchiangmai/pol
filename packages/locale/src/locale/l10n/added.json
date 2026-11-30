@@ -8049,6 +8049,66 @@
   {
    "s": "如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。",
    "en": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing."
+  },
+  {
+   "s": "这场活动没有开启发布",
+   "en": "This event hasn’t turned on Post."
+  },
+  {
+   "s": "发预热帖",
+   "en": "Write a warm-up post"
+  },
+  {
+   "s": "用活动的标题、时间和地点起一份草稿，确认后再发",
+   "en": "Starts a draft from the event’s title, time and place. Nothing is sent until you confirm."
+  },
+  {
+   "s": "用本场资料写复盘连帖",
+   "en": "Write a recap thread from this event’s materials"
+  },
+  {
+   "s": "带入 {n} 件可公开的资料",
+   "en": "Brings in {n} public materials"
+  },
+  {
+   "s": "本场还没有可公开的资料，先从标题和时间写起",
+   "en": "No public materials yet. Start from the title and time."
+  },
+  {
+   "s": "已发往 {ok} 处，{n} 处没有发出",
+   "en": "Sent to {ok}. {n} didn’t go out."
+  },
+  {
+   "s": "都没有发出",
+   "en": "Nothing was sent."
+  },
+  {
+   "s": "查看",
+   "en": "View"
+  },
+  {
+   "s": "已发出",
+   "en": "Sent"
+  },
+  {
+   "s": "没有连上网络，草稿留着，可稍后再发",
+   "en": "You’re offline. The draft is kept, so you can send it later."
+  },
+  {
+   "s": "没有发出：{why}",
+   "en": "Not sent: {why}"
+  },
+  {
+   "s": "已起好预热帖草稿",
+   "en": "Warm-up draft ready"
+  },
+  {
+   "s": "已起好复盘连帖草稿",
+   "en": "Recap thread draft ready"
+  },
+  {
+   "s": "返回",
+   "en": "Back"
   }
  ],
  "spaces": [
