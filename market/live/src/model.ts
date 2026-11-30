@@ -39,7 +39,7 @@ export interface LiveEvent {
   readonly going: ReadonlySet<string>;
   /** Who the host saw there. */
   readonly here: ReadonlySet<string>;
-  /** Whether the Live room is enabled in this event's settings; off by default. */
+  /** Whether the event's live capability is on (capabilitiesFromHeld): its switch, or a room it already had; off by default. */
   readonly live?: boolean;
 }
 
@@ -102,6 +102,8 @@ export interface RoomReport {
   readonly title: string;
   readonly about: string;
   readonly archivedAt: number;
+  /** Sealed on this device and not yet kept by the city's host. */
+  readonly pending: boolean;
 }
 
 /** One event's room: its thoughts, who sits where, and the city's summary of it. */

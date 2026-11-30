@@ -18,7 +18,18 @@ export function liveOf(shape: data.Shape = {}): Live {
   const rooms = new Map(
     [...events.values()].map((e) => {
       const h = heard(e);
-      return [e.id, roomFrom(e, data.thoughtsOf(e, shape), data.viewOf(e, shape), me, h, h === "idle" ? (shape.pending ?? 0) : 0)];
+      return [
+        e.id,
+        roomFrom(
+          e,
+          data.thoughtsOf(e, shape),
+          data.viewOf(e, shape),
+          me,
+          h,
+          h === "idle" ? (shape.pending ?? 0) : 0,
+          data.reportOf(e, shape),
+        ),
+      ];
     }),
   );
   return {
@@ -60,6 +71,7 @@ export function faceOf(live: Live, asked: unknown[][] = [], now = data.NOW) {
     seed: note("seed"),
     seal: note("seal"),
     draftAbout: note("draftAbout", ""),
+    backTo: (fallback: string) => fallback,
     follow: (id: string) => {
       asked.push(["follow", id]);
       return () => void asked.push(["unfollow", id]);

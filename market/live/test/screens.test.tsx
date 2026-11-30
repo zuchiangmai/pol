@@ -16,7 +16,7 @@ vi.hoisted(() => {
 });
 
 const { LivePage } = await import("../src/client/page.tsx");
-const { LiveSays, LiveRecap, LiveReview } = await import("../src/client/boxes.tsx");
+const { LiveTools, LiveStrip, LiveNext, LiveRecap, LiveReview } = await import("../src/client/boxes.tsx");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,11 +30,17 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
 };
 
-async function draw(C: FunctionComponent<Record<string, unknown>>, sub: string, shape: data.Shape = {}, then?: (box: HTMLElement) => void) {
+async function draw(
+  C: FunctionComponent<Record<string, unknown>>,
+  sub: string,
+  shape: data.Shape = {},
+  then?: (box: HTMLElement) => void,
+  owner: Record<string, unknown> = {},
+) {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
-  const props = { ...kit(), ...faceOf(liveOf(shape)), sub, t: domain("live") };
+  const props = { ...kit(), ...faceOf(liveOf(shape)), sub, ...owner, t: domain("live") };
   await act(async () => root.render(createElement(C, props)));
   await settle();
   if (then) {
@@ -56,11 +62,30 @@ const click = (selector: string) => (box: HTMLElement) => {
 const C = (c: unknown): FunctionComponent<Record<string, unknown>> => c as FunctionComponent<Record<string, unknown>>;
 const page = (sub: string, shape?: data.Shape, then?: (box: HTMLElement) => void) => async () =>
   (await draw(C(LivePage), sub, shape, then)).page;
-const says = (sub: string, shape?: data.Shape) => async () => (await draw(C(LiveSays), sub, shape)).page;
-const recap = (sub: string, shape?: data.Shape) => async () => (await draw(C(LiveRecap), sub, shape)).page;
+const ownerOf = (sub: string, phase: string, surface: string, role: string) => ({
+  key: { city: data.CITY.id, event: sub },
+  phase,
+  surface,
+  role,
+  from: `/events/${sub}/manage`,
+});
+const slot = (part: unknown, sub: string, phase: string, surface: string, role: string, shape?: data.Shape) => async () =>
+  (await draw(C(part), sub, shape, undefined, ownerOf(sub, phase, surface, role))).page;
+const tools = (shape?: data.Shape) => slot(LiveTools, data.SEEDED.id, "before", "settings", "host", shape);
+const strip = (shape?: data.Shape) => slot(LiveStrip, data.TALK.id, "day", "live", "host", shape);
+const next = (shape?: data.Shape) => slot(LiveNext, data.PAST.id, "after", "recap", "host", { me: data.HOST, ...shape });
+const recap = (role: string, shape?: data.Shape) => slot(LiveRecap, data.PAST.id, "after", "public", role, shape);
 const review = (sub: string, shape?: data.Shape) => async () => (await draw(C(LiveReview), sub, shape)).page;
 const seal = (shape?: data.Shape) => async () =>
-  (await draw(C(LiveRecap), data.PAST.id, { me: data.HOST, ...shape }, click("[data-collect]"))).sheet;
+  (
+    await draw(
+      C(LiveNext),
+      data.PAST.id,
+      { me: data.HOST, ...shape },
+      click("[data-collect]"),
+      ownerOf(data.PAST.id, "after", "recap", "host"),
+    )
+  ).sheet;
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   list: page(""),
@@ -83,13 +108,13 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "all-past": page(`${data.PAST.id}/all`),
   "unknown-reading": page("did:zu:nobody~none", { read: false }),
   unknown: page("did:zu:nobody~none"),
-  says: says(data.SEEDED.id),
-  "says-visitor": says(data.SEEDED.id, { me: data.ADA }),
-  "says-over": says(data.PAST.id, { me: data.HOST }),
-  recap: recap(data.PAST.id, { me: data.HOST }),
-  "recap-resident": recap(data.PAST.id),
-  "recap-bare": recap(data.PAST.id, { bare: true }),
-  "recap-before": recap(data.TALK.id),
+  tools: tools(),
+  strip: strip(),
+  next: next(),
+  "next-sealed": next({ sealed: "pending" }),
+  recap: recap("attendee"),
+  "recap-sealed": recap("visitor", { sealed: "kept" }),
+  "recap-off": recap("visitor", { off: true, bare: true }),
   review: review(data.TALK.id),
   "review-bare": review(data.TALK.id, { bare: true }),
   "review-quiet": review(data.TALK.id, { quiet: true }),

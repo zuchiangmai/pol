@@ -1,4 +1,4 @@
-import type { LiveEvent, Thought, ViewDoc } from "../../src/model.ts";
+import type { LiveEvent, RoomReport, Thought, ViewDoc } from "../../src/model.ts";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -143,6 +143,10 @@ export interface Shape {
   readonly read?: boolean;
   /** No event at all is in the city's calendar (false). */
   readonly none?: boolean;
+  /** The live capability is off for every event: their rooms keep only what was said (false). */
+  readonly off?: boolean;
+  /** The room of PAST was sealed: kept by the city, or still only on this device (not sealed). */
+  readonly sealed?: "kept" | "pending";
 }
 
 /** One event's thoughts, hidden or not. */
@@ -156,4 +160,17 @@ export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {
 
 /** The events of the city, by id. */
 export const worldOf = (shape: Shape = {}): ReadonlyMap<string, LiveEvent> =>
-  new Map(shape.none || shape.read === false ? [] : EVENTS.map((e) => [e.id, e]));
+  new Map(shape.none || shape.read === false ? [] : EVENTS.map((e) => [e.id, shape.off ? { ...e, live: false } : e]));
+
+/** The sealed report of `e`'s room, as `shape` says; null when unsealed. */
+export const reportOf = (e: LiveEvent, shape: Shape = {}): RoomReport | null =>
+  shape.sealed && e.id === PAST.id
+    ? {
+        by: HOST,
+        key: "past",
+        title: "早市现场讨论",
+        about: "摊位费公开，早市改到周六。",
+        archivedAt: NOW - 2 * HOUR,
+        pending: shape.sealed === "pending",
+      }
+    : null;

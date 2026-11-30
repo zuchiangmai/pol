@@ -1,7 +1,9 @@
 import {
   type CityView,
   calendarFromHeld,
+  capabilitiesFromHeld,
   EMPTY_PATHS,
+  type EventCapabilityMap,
   entriesOf,
   type Happening,
   type HeldRecord,
@@ -18,6 +20,8 @@ import { Hides, Leans, Reports, type Say, Says, type ViewBody, Views } from "./r
 
 interface LiveSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
+  /** Each event's capabilities, folded as 活动 folds them (capabilitiesFromHeld), by its ref. */
+  readonly capabilities: (city: CityView) => ReadonlyMap<string, EventCapabilityMap>;
   readonly says: readonly Item<Say>[];
   readonly leans: readonly Item<object>[];
   readonly hides: readonly Item<object>[];
@@ -52,6 +56,7 @@ export function liveUnit(city: string): Unit<Paths<HeldRecord>, LiveSlice> {
       const v02 = v02FromHeld(all, city);
       return {
         calendar: (view) => calendarFromHeld(all, view, v02),
+        capabilities: (view) => capabilitiesFromHeld(all, view, v02),
         says: parseHeld(all, Says, city),
         leans: parseHeld(all, Leans, city),
         hides: parseHeld(all, Hides, city),

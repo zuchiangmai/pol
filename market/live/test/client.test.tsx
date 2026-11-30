@@ -98,43 +98,74 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
+const ownerOf = (sub: string, phase: string, surface: string, role = "host") => ({
+  key: { city: data.CITY.id, event: sub },
+  sub,
+  phase,
+  surface,
+  role,
+  from: `/events/${sub}/manage`,
+});
+
 function TestEventPage({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode {
   return createElement(
     "div",
     { className: "ev" },
+    renderSlot("events.toolbox", ownerOf(data.SEEDED.id, "before", "settings")),
+    renderSlot("events.strip", ownerOf(data.TALK.id, "day", "public", "attendee")),
+    renderSlot("events.next", ownerOf(data.PAST.id, "after", "recap")),
+    renderSlot("events.recap", ownerOf(data.PAST.id, "after", "public", "visitor")),
     renderSlot("events.says", { sub: data.SEEDED.id }),
     renderSlot("events.live", { sub: data.PAST.id }),
     renderSlot("curate.review", { sub: data.TALK.id, city: data.CITY.id }),
   );
 }
 
-test("现场's boxes go into the places an event's page and 策展 leave, draw there, and go with the app", async () => {
+test("现场's parts go into the new places an event's page leaves, not the old ones, draw there, and go with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model, "zh-Hans");
   const slots = root?.slots as unknown as AnyPlace;
-  const PLACES = ["events.says", "events.live", "curate.review"] as const;
+  const PLACES = ["events.toolbox", "events.strip", "events.next", "events.recap", "curate.review"] as const;
+  const OLD = ["events.says", "events.live"] as const;
   slots.register(
     {
       name: "main",
       key: "events",
-      children: Object.fromEntries(PLACES.map((p) => [p, { kind: "list", scope: "root" }])),
+      children: Object.fromEntries([...PLACES, ...OLD].map((p) => [p, { kind: "list", scope: "root" }])),
       inject: () => ({}),
     },
     TestEventPage,
   );
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place).map((e) => e.options.id)).toEqual(["live"]));
+  for (const place of OLD) expect(slots.entriesOfSlot(place)).toEqual([]);
   const { box } = frame;
   frame.open("events");
-  await vi.waitFor(() => expect(box.querySelector(".ev .lv-recap-c")?.getAttribute("href")).toBe(`/live/${data.PAST.id}/all`), {
-    timeout: 5000,
-  });
-  expect(box.querySelector(".ev .lv-seeds")?.hasAttribute("hidden")).toBe(false);
-  expect([...box.querySelectorAll(".ev .lv-seeds li span")].map((s) => s.textContent)).toEqual(["预算先公开草案", "每一项都写清楚谁来花"]);
+  await vi.waitFor(
+    () => expect(box.querySelector(".ev .lv-recap-c")?.getAttribute("href")).toMatch(new RegExp(`^/live/${data.PAST.id}/all\\?from=`)),
+    {
+      timeout: 5000,
+    },
+  );
+  expect(box.querySelector(".ev .lv-pill")?.getAttribute("href")).toMatch(new RegExp(`^/live/${data.TALK.id}\\?from=`));
+  expect([...box.querySelectorAll(".ev .lv-tool li span")].map((s) => s.textContent)).toEqual(["预算先公开草案", "每一项都写清楚谁来花"]);
   expect(box.querySelector(".ev .lv-cu-a")?.getAttribute("href")).toBe(`/live/${data.TALK.id}/all`);
 
   await app.dispose();
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place)).toEqual([]));
-  expect(box.querySelector(".lv-recap, .lv-seeds, .lv-cu")).toBeNull();
+  expect(box.querySelector(".lv-recap, .lv-seeds, .lv-cu, .lv-pill, .lv-next")).toBeNull();
+  expect(box.querySelector(".ev a[href^='/live']")).toBeNull();
+});
+
+test("the room's back button follows a safe ?from= and refuses an unsafe one", async () => {
+  const { model } = modelOf();
+  const { face } = await up(model);
+  history.replaceState(null, "", `/live/${data.TALK.id}?from=${encodeURIComponent("/events/x/manage")}`);
+  expect(face.backTo(`/events/${data.TALK.id}`)).toBe("/events/x/manage");
+  for (const bad of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com", "manage"]) {
+    history.replaceState(null, "", `/live/${data.TALK.id}?from=${encodeURIComponent(bad)}`);
+    expect(face.backTo(`/events/${data.TALK.id}`)).toBe(`/events/${data.TALK.id}`);
+  }
+  history.replaceState(null, "", "/");
 });
 
 test("a room shown is followed: looked at once, polled every ten seconds while the page can be seen, and let go", async () => {

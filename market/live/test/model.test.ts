@@ -366,3 +366,57 @@ test("someone with no identity here reads the room, and a like goes to the store
   expect(device.askedForIdentity).toBe(1);
   expect(device.records("live/lean")).toHaveLength(0);
 });
+
+const capability = (at: number, enabled: boolean) => ({
+  type: "ev/capability",
+  key: `${EVENT}~live`,
+  to: CITY,
+  at,
+  body: { event: EVENT, capability: "live", enabled },
+});
+
+test("the room follows the event's live capability: an explicit off closes it to new thoughts, history keeps it on", async () => {
+  const { device, model } = room(HOST, []);
+  await device.settle();
+  expect(now(model).events.get(EVENT)?.live).toBe(true);
+
+  device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "先讲问题" } });
+  device.seed(HOST, capability(NOW - 1000, false));
+  await arrive(device);
+  expect(now(model).events.get(EVENT)?.live).toBeUndefined();
+  expect(roomOf(model).open.map((x) => x.text)).toEqual(["先讲问题"]);
+  await expect(model.seed(EVENT, "再加一条")).rejects.toThrow(REFUSED.off);
+  await expect(model.like(EVENT, ref(GUEST, "s1"), true)).rejects.toThrow(REFUSED.off);
+
+  device.seed(GUEST, capability(NOW, true));
+  await arrive(device);
+  expect(now(model).events.get(EVENT)?.live).toBeUndefined();
+
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "old",
+    to: CITY,
+    body: { title: "旧场", start: NOW - 3 * HOUR, end: NOW - 2 * HOUR, place: "", about: "" },
+  });
+  device.seed(GUEST, { type: "live/say", key: "o1", to: CITY, body: { event: ref(HOST, "old"), text: "旧想法" } });
+  await arrive(device);
+  expect(now(model).events.get(ref(HOST, "old"))?.live).toBe(true);
+});
+
+test("a seal written offline shows as not yet sent and is kept once, without the city's AI", async () => {
+  const { device, model } = room(HOST, [], { offline: true });
+  device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "先讲问题" } });
+  await device.settle();
+  expect(now(model).ai).toBe(false);
+  await expect(model.draftAbout(EVENT)).rejects.toThrow(REFUSED.noAi);
+
+  await model.seal(EVENT, { title: "现场讨论", about: "人工写的说明" });
+  expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "人工写的说明", pending: true });
+  expect(roomOf(model).open.map((x) => x.text)).toEqual(["先讲问题"]);
+
+  await arrive(device);
+  expect(roomOf(model).report?.pending).toBe(false);
+  expect(device.records("live/report")).toHaveLength(1);
+  await arrive(device);
+  expect(device.records("live/report")).toHaveLength(1);
+});

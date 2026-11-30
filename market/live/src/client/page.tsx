@@ -30,7 +30,7 @@ export function LivePage(props: LivePageProps): ReactNode {
     body = (
       <div className="lv">
         <header className="lv-bar">
-          <Back href="/live" t={t} />
+          <Back href={props.backTo("/live")} t={t} />
         </header>
         <p className="lv-empty">{read ? t("未找到活动") : t("正在查找活动…")}</p>
       </div>
@@ -39,7 +39,7 @@ export function LivePage(props: LivePageProps): ReactNode {
     body = (
       <div className="lv">
         <header className="lv-bar">
-          <Back href={`/events/${e.id}`} t={t} />
+          <Back href={props.backTo(`/events/${e.id}`)} t={t} />
         </header>
         <p className="lv-empty">{t("本场活动未开启现场")}</p>
       </div>
@@ -48,14 +48,14 @@ export function LivePage(props: LivePageProps): ReactNode {
   return <div className="frame lv-frame">{body}</div>;
 }
 
-function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProps): ReactNode {
+function Picker({ useLive, useNow, useApps, renderFactorySlot, go, backTo, t }: LiveProps): ReactNode {
   const now = useNow((n) => n);
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const events = useLive((l) => l.events);
   const settled = useLive((l) => l.settled);
   const title = useApps((apps) => apps.find((a) => a.name === "live")?.title ?? "live");
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go(backTo("/")) }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-bema", color: "ink" } } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   const list = [...events.values()]
@@ -115,7 +115,7 @@ function Write(props: RoomProps): ReactNode {
   return (
     <div className="lv lv-p1">
       <header className="lv-bar">
-        <Back href={`/events/${e.id}`} t={t} />
+        <Back href={props.backTo(`/events/${e.id}`)} t={t} />
         <span className="lv-sp" />
         <a className="lv-btn lv-all" href={`/live/${e.id}/all`}>
           {room.view ? <Mini placed={room.placed} /> : null}
@@ -356,7 +356,7 @@ function All(props: RoomProps): ReactNode {
   return (
     <div className="lv lv-p2">
       <header className="lv-bar">
-        <Back href={`/live/${e.id}`} t={t} />
+        <Back href={props.backTo(`/live/${e.id}`)} t={t} />
         <span className="lv-tt">
           <b>{t("全场")}</b>
           <span>{t("{n} 人在场", { n: placed.total })}</span>

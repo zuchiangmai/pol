@@ -52,7 +52,7 @@ function hostState(e: Happening): LiveEvent["state"] {
   return e.body.state === "live" || e.body.state === "ended" ? e.body.state : "";
 }
 
-function eventOf(e: Happening, city: string, reviewers: readonly string[]): LiveEvent {
+function eventOf(e: Happening, city: string, reviewers: readonly string[], on: boolean): LiveEvent {
   const review = e.standing === "on" || e.standing === "cancelled" ? "ok" : e.standing === "pending" ? "pending" : "no";
   return {
     id: e.ref,
@@ -69,7 +69,7 @@ function eventOf(e: Happening, city: string, reviewers: readonly string[]): Live
     mods: [...new Set([...(e.body.mods ?? []), ...reviewers])],
     going: new Set(e.joined),
     here: new Set(e.seen),
-    ...(e.body.live === true ? { live: true } : {}),
+    ...(on ? { live: true } : {}),
   };
 }
 
@@ -230,6 +230,7 @@ export function liveOf(ctx: Ctx): LiveModel {
           title: best.body.title,
           about: best.body.about ?? "",
           archivedAt: best.body.archivedAt,
+          pending: best.pending,
         }
       : null;
   };
@@ -255,10 +256,11 @@ export function liveOf(ctx: Ctx): LiveModel {
       return last;
     }
     const calendar = data.calendar(view);
+    const caps = data.capabilities(view);
     const mods = [...reviewersOf(view)];
     const residents = new Set(view.residents);
     const who = view.me ?? "";
-    const events = new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods)]));
+    const events = new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true)]));
     const byEvent = new Map<string, Item<Say>[]>();
     for (const say of data.says) {
       const list = byEvent.get(say.body.event);

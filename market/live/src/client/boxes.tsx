@@ -1,29 +1,36 @@
+import { withFrom } from "@pol/contract/routes";
 import { Sheet } from "@pol/ui-kit/sheet";
+import { Unsent } from "@pol/ui-kit/unsent";
+import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight } from "lucide-react";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { type LiveEvent, type Room, SAY_MAX } from "../model.ts";
 import type { LiveProps } from "./face.ts";
-import { after, moderates, over } from "./lib/ev.ts";
+import { moderates, over } from "./lib/ev.ts";
 import { Mini, SeatsSvg } from "./parts.tsx";
 import "./live.css";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-export function LiveSays({ sub, useLive, useNow, useCity, seed, hide, toast, t }: LiveProps): ReactNode {
-  const id = sub ?? "";
-  const e = useLive((l) => l.events.get(id));
-  const room = useLive((l) => l.rooms.get(id));
+type Slot = LiveProps & EventSlotOwner;
+
+const hosting = (role: EventSlotOwner["role"]): boolean => role === "host" || role === "steward";
+
+/** The preset topics a host writes before the event, in the settings toolbox while the room is on. */
+export function LiveTools({ sub, surface, role, useLive, useNow, useCity, seed, hide, toast, t }: Slot): ReactNode {
+  const e = useLive((l) => l.events.get(sub));
+  const room = useLive((l) => l.rooms.get(sub));
   const me = useLive((l) => l.me);
-  const ended = useNow((n) => (e ? over(e, n) : false));
+  const ended = useNow((n) => (e ? over(e, n) : true));
   const closed = useCity((c) => c.closed !== undefined);
   const field = useRef<HTMLInputElement>(null);
-  const shown = e !== undefined && !!e.live && room !== undefined && moderates(e, me) && !ended;
-  const mine = shown ? room.open.filter((x) => moderates(e, x.by)).sort((a, b) => a.at - b.at) : [];
+  if (surface !== "settings" || !hosting(role) || !e?.live || !room || !moderates(e, me) || ended || closed) return null;
+  const mine = room.open.filter((x) => moderates(e, x.by)).sort((a, b) => a.at - b.at);
   const add = async (ev: FormEvent): Promise<void> => {
     ev.preventDefault();
     const input = field.current;
     const text = input?.value ?? "";
-    if (!e || !input || !text.trim()) return;
+    if (!input || !text.trim()) return;
     input.value = "";
     try {
       await seed(e.id, text);
@@ -32,103 +39,140 @@ export function LiveSays({ sub, useLive, useNow, useCity, seed, hide, toast, t }
       toast(said(x), true);
     }
   };
-  const drop = (thought: string) => (): void => {
-    if (e) void hide(e.id, thought).catch((x: unknown) => toast(said(x), true));
-  };
+  const drop = (thought: string) => (): void => void hide(e.id, thought).catch((x: unknown) => toast(said(x), true));
   return (
-    <div>
-      <div className="lv-seeds" hidden={!shown}>
-        <div className="lv-seeds-h">
-          <h4 className="ev-sec">{t("想法", { $ctx: "活动页上一格的标题：主办会前写好的几条想法" })}</h4>
-          <span data-n="">{mine.length ? String(mine.length) : ""}</span>
-        </div>
+    <section className="lv-seeds lv-tool" aria-label={t("预置话题")}>
+      <div className="lv-seeds-h">
+        <h4 className="ev-sec">{t("预置话题")}</h4>
+        <span data-n="">{mine.length ? String(mine.length) : ""}</span>
+      </div>
+      <p className="lv-sheet-meta">{t("现场开场时先摆出的几个话题，参与者可以接着写。")}</p>
+      {mine.length ? (
         <ol data-list="">
           {mine.map((x) => (
             <li key={x.id}>
               <span>{x.text}</span>
-              {closed ? null : (
-                <button type="button" aria-label={t("移除此条")} data-drop={x.id} onClick={drop(x.id)}>
-                  ×
-                </button>
-              )}
+              <Unsent pending={x.pending} />
+              <button type="button" aria-label={t("移除此条")} data-drop={x.id} onClick={drop(x.id)}>
+                ×
+              </button>
             </li>
           ))}
         </ol>
-        {closed ? (
-          <p className="lv-sheet-meta">{t("这座城已关闭，不能再写想法。")}</p>
-        ) : (
-          <form data-add="" onSubmit={add}>
-            <input
-              ref={field}
-              className="field"
-              maxLength={SAY_MAX}
-              placeholder={t("添加")}
-              aria-label={t("添加想法")}
-              autoComplete="off"
-            />
-          </form>
-        )}
-      </div>
+      ) : null}
+      <form data-add="" onSubmit={add}>
+        <input
+          ref={field}
+          className="field"
+          maxLength={SAY_MAX}
+          placeholder={t("添加话题")}
+          aria-label={t("添加话题")}
+          autoComplete="off"
+        />
+      </form>
+    </section>
+  );
+}
+
+/** The day's capsule: how many thoughts the room holds, and the way in. */
+export function LiveStrip({ sub, phase, surface, from, useLive, t }: Slot): ReactNode {
+  const e = useLive((l) => l.events.get(sub));
+  const n = useLive((l) => l.rooms.get(sub)?.open.length ?? 0);
+  if (phase !== "day" || (surface !== "public" && surface !== "live") || !e?.live || e.state === "cancelled") return null;
+  return (
+    <a className="ev-pill lv-pill" href={withFrom(`/live/${e.id}`, from)}>
+      <span>{t("进入现场")}</span>
+      {n ? <span className="lv-pill-n">{t("{n} 条想法", { n })}</span> : null}
+    </a>
+  );
+}
+
+/** After the event, the host's one next step: seal the discussion into the archive, then read the report. */
+export function LiveNext(props: Slot): ReactNode {
+  const { sub, phase, surface, role, from, useLive, useCity, t } = props;
+  const e = useLive((l) => l.events.get(sub));
+  const room = useLive((l) => l.rooms.get(sub));
+  const me = useLive((l) => l.me);
+  const closed = useCity((c) => c.closed !== undefined);
+  const [sealing, setSealing] = useState(false);
+  if (phase !== "after" || surface !== "recap" || !hosting(role) || closed) return null;
+  if (!e?.live || !room?.open.length || !moderates(e, me)) return null;
+  const { report } = room;
+  return (
+    <div className="lv-next" data-sealed={report ? "" : undefined}>
+      <span className="lv-next-t">
+        {report ? t("现场讨论已封存：{title}", { title: report.title }) : t("现场 {n} 条想法尚未封存", { n: room.open.length })}
+        {report ? <Unsent pending={report.pending} /> : null}
+      </span>
+      {report ? (
+        <a className="btn sm" href={withFrom(`/live/${e.id}/all`, from)}>
+          {t("查看报告")}
+        </a>
+      ) : (
+        <button type="button" className="btn sm primary" data-collect="" onClick={() => setSealing(true)}>
+          {t("一键封存进档案馆")}
+        </button>
+      )}
+      {sealing ? (
+        <SealSheet
+          useLive={useLive}
+          seal={props.seal}
+          draftAbout={props.draftAbout}
+          toast={props.toast}
+          t={t}
+          e={e}
+          room={room}
+          close={() => setSealing(false)}
+        />
+      ) : null}
     </div>
   );
 }
 
-export function LiveRecap(props: LiveProps): ReactNode {
-  const { sub, useLive, useNow, useCity, t } = props;
-  const id = sub ?? "";
-  const e = useLive((l) => l.events.get(id));
-  const room = useLive((l) => l.rooms.get(id));
-  const me = useLive((l) => l.me);
-  const shown = useNow((n) => (e ? after(e, n) : false));
-  const closed = useCity((c) => c.closed !== undefined);
-  const [sealing, setSealing] = useState(false);
-  if (!e?.live || !room || !shown || !room.open.length) return <div />;
+/** What the room left: its consensus and sealed report, for everyone who may read the event, even once it is off. */
+export function LiveRecap({ sub, phase, surface, from, useLive, t }: Slot): ReactNode {
+  const e = useLive((l) => l.events.get(sub));
+  const room = useLive((l) => l.rooms.get(sub));
+  if (phase !== "after" || (surface !== "public" && surface !== "recap") || !e || !room) return null;
   const { placed, agree, report } = room;
+  if (!room.open.length && !report) return null;
+  const head = (
+    <>
+      <span className="lv-recap-st">
+        <SeatsSvg placed={placed} />
+      </span>
+      <span className="lv-recap-t">
+        <b>{t("{n} 条想法", { n: room.open.length })}</b>
+        <span>{t("{n} 人", { n: placed.total })}</span>
+      </span>
+    </>
+  );
   return (
-    <div>
-      <section className="lv-recap lv-fill">
-        <h4 className="ev-sec">{t("现场")}</h4>
-        <a className="lv-recap-c" href={`/live/${e.id}/all`}>
-          <span className="lv-recap-st">
-            <SeatsSvg placed={placed} />
-          </span>
-          <span className="lv-recap-t">
-            <b>{t("{n} 条想法", { n: room.open.length })}</b>
-            <span>{t("{n} 人", { n: placed.total })}</span>
-          </span>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M9 6l6 6-6 6" />
-          </svg>
+    <section className="lv-recap lv-fill" aria-label={t("现场共识")}>
+      <h4 className="ev-sec">{t("现场共识")}</h4>
+      {e.live ? (
+        <a className="lv-recap-c" href={withFrom(`/live/${e.id}/all`, from)}>
+          {head}
+          <ChevronRight size={20} aria-hidden="true" />
         </a>
-        {agree ? (
-          <div className="lv-recap-agree">
-            <span className="lv-lab">{t("共识")}</span>
-            <div className="lv-slip">
-              <p dir="auto">{agree.text}</p>
-            </div>
+      ) : (
+        <div className="lv-recap-c">{head}</div>
+      )}
+      {agree ? (
+        <div className="lv-recap-agree">
+          <span className="lv-lab">{t("共识")}</span>
+          <div className="lv-slip">
+            <p dir="auto">{agree.text}</p>
           </div>
-        ) : null}
-        {moderates(e, me) && closed ? (
-          <p className="lv-sheet-meta">{t("这座城已关闭，不能再收入档案馆。")}</p>
-        ) : moderates(e, me) ? (
-          <div className="lv-recap-row">
-            <button type="button" className="btn" data-collect="" onClick={() => setSealing(true)}>
-              {report ? t("更新报告") : t("收入档案馆")}
-            </button>
-            {report ? <span className="lv-sheet-meta">{t("已收入档案馆")}</span> : null}
-          </div>
-        ) : null}
-      </section>
-      {sealing && !closed ? <SealSheet {...props} e={e} room={room} close={() => setSealing(false)} /> : null}
-    </div>
+        </div>
+      ) : null}
+      {report ? (
+        <div className="lv-recap-report">
+          <b dir="auto">{report.title}</b>
+          {report.about ? <p dir="auto">{report.about}</p> : null}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -141,7 +185,11 @@ function SealSheet({
   draftAbout,
   toast,
   t,
-}: LiveProps & { readonly e: LiveEvent; readonly room: Room; readonly close: () => void }): ReactNode {
+}: Pick<LiveProps, "useLive" | "seal" | "draftAbout" | "toast" | "t"> & {
+  readonly e: LiveEvent;
+  readonly room: Room;
+  readonly close: () => void;
+}): ReactNode {
   const ai = useLive((l) => l.ai);
   const [title, setTitle] = useState(room.report?.title || t("现场讨论"));
   const [about, setAbout] = useState(room.report?.about || "");

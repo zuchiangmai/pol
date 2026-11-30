@@ -1,3 +1,4 @@
+import type { InternalRoute } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import type { Live, LiveModel } from "../model.ts";
 import type { LiveStoreProps } from "./store.ts";
@@ -22,11 +23,14 @@ export interface LiveFace {
    * returns is called.
    */
   follow(id: string): () => void;
+
+  /** Where the page's back button goes: the safe `?from=` it was opened with, else `fallback`. */
+  backTo(fallback: InternalRoute): InternalRoute;
 }
 
 /**
  * What 现场's page is given, and its boxes in other apps' places. The owners hand `sub`, the event's ref (活动 for
- * events.says and events.live, 策展 for curate.review, market/events and market/curate model.ts), as `main`'s owner
+ * its events.* places, 策展 for curate.review, market/events and market/curate model.ts), as `main`'s owner
  * hands the part of the address after the app.
  */
 export type LiveProps = MainProps<LiveFace, "live">;
