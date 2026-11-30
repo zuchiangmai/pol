@@ -9,8 +9,7 @@ export interface DropPath {
   readonly event: string;
 }
 
-/** What one fold of the POAP slice gives: the snapshot's parts, each drop's record path, and the artwork refs seen. */
-export interface PoapFold {
+interface PoapFold {
   readonly me: string;
   readonly city: NonNullable<PoapSnap["city"]>;
   readonly drops: readonly PoapDrop[];

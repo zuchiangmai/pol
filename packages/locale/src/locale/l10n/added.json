@@ -10811,6 +10811,98 @@
    "s": "活动与城邦 POAP 徽章发行、领取与调试",
    "ctx": "manifest.about",
    "en": "Issue, claim, and debug event and city POAPs."
+  },
+  {
+   "s": "关闭",
+   "en": "Close"
+  },
+  {
+   "s": "本场未开启纪念章",
+   "en": "Keepsakes are not on for this event"
+  },
+  {
+   "s": "这枚纪念章已被发起人撤销",
+   "en": "The host has revoked this keepsake"
+  },
+  {
+   "s": "发放纪念章",
+   "en": "Grant keepsake"
+  },
+  {
+   "s": "口令领取",
+   "en": "Claim by code"
+  },
+  {
+   "s": "在纪念章里编辑",
+   "en": "Edit in POAP"
+  },
+  {
+   "s": "已发放纪念章",
+   "en": "Keepsake granted"
+  },
+  {
+   "s": "已开始发放纪念章",
+   "en": "Keepsakes are now being issued"
+  },
+  {
+   "s": "已撤销纪念章",
+   "en": "Keepsake revoked"
+  },
+  {
+   "s": "已暂停领取",
+   "en": "Claiming paused"
+  },
+  {
+   "s": "已领 {n} 枚",
+   "en": "{n} claimed"
+  },
+  {
+   "s": "已领纪念章",
+   "en": "Keepsake claimed"
+  },
+  {
+   "s": "开始发放",
+   "en": "Start issuing"
+  },
+  {
+   "s": "恢复领取",
+   "en": "Resume claiming"
+  },
+  {
+   "s": "手动发放",
+   "en": "Grant by hand"
+  },
+  {
+   "s": "撤销纪念章",
+   "en": "Revoke keepsake"
+  },
+  {
+   "s": "暂停领取",
+   "en": "Pause claiming"
+  },
+  {
+   "s": "未领纪念章",
+   "en": "No keepsake yet"
+  },
+  {
+   "s": "纪念章发放",
+   "en": "Keepsake issuing"
+  },
+  {
+   "s": "纪念章口令",
+   "en": "Keepsake code"
+  },
+  {
+   "s": "输入现场公布的口令",
+   "en": "Enter the code announced at the event"
+  },
+  {
+   "s": "领取口令",
+   "en": "Claim code"
+  },
+  {
+   "s": "领取方式",
+   "en": "How to claim"
   }
  ],
  "pol-vault": [

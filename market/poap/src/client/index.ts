@@ -1,8 +1,8 @@
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { PoapModel, PoapPictureInput } from "../model.ts";
+import { type PoapEventFace, PoapGuest, PoapStrip, PoapToolbox } from "./event-slots.tsx";
 import { type PoapDevice, type PoapFace, PoapPage } from "./page.tsx";
-import { type EventPoapFace, EventPoapSlot } from "./slot.tsx";
 import { poapStore } from "./store.ts";
 
 export const inject = ["slots", "model.poap"];
@@ -47,7 +47,7 @@ function deviceHelpers(): PoapDevice {
   };
 }
 
-/** Registers the standalone `/poap` page and the `events.poap` slot block. */
+/** Registers the standalone `/poap` page, and the keepsake's parts on an event's strip, settings toolbox and guest detail. */
 export function apply(ctx: Context): void {
   const model: PoapModel = ctx["model.poap"];
   const rawDevice = deviceHelpers();
@@ -73,11 +73,21 @@ export function apply(ctx: Context): void {
   const store = poapStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "poap", locale: "poap", store, inject: face }, PoapPage));
 
-  const slotFace = (): EventPoapFace => ({
+  const eventFace = (): PoapEventFace => ({
     hooks: model.sources,
     claim: actions.claim,
+    createDrop: actions.createDrop,
+    updateDrop: actions.updateDrop,
+    grant: actions.grant,
+    revoke: actions.revoke,
   });
-  ctx.slots.inject("events.poap", () =>
-    ctx.slots.register({ name: "events.poap", id: "poap", order: 10, locale: "poap", inject: slotFace }, EventPoapSlot),
+  ctx.slots.inject("events.strip", () =>
+    ctx.slots.register({ name: "events.strip", id: "poap", order: 10, locale: "poap", inject: eventFace }, PoapStrip),
+  );
+  ctx.slots.inject("events.toolbox", () =>
+    ctx.slots.register({ name: "events.toolbox", id: "poap", order: 10, locale: "poap", inject: eventFace }, PoapToolbox),
+  );
+  ctx.slots.inject("events.guest", () =>
+    ctx.slots.register({ name: "events.guest", id: "poap", order: 10, locale: "poap", inject: eventFace }, PoapGuest),
   );
 }

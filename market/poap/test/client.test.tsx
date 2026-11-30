@@ -9,7 +9,6 @@ import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
-import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { PoapModel, PoapSnap } from "../src/model.ts";
@@ -54,6 +53,8 @@ const SNAP: PoapSnap = {
       ownedAt: null,
       ownedVia: null,
       eligible: true,
+      capabilityOn: true,
+      revoked: false,
       holders: [],
     },
   ],
@@ -65,17 +66,12 @@ const SNAP: PoapSnap = {
       tz: "Asia/Bangkok",
       canManage: true,
       checkedIn: true,
+      poapOn: true,
     },
   ],
 };
 
-const TestEventHost = ({
-  renderSlot,
-}: {
-  readonly renderSlot: (name: "events.poap", owner: { readonly sub: string; readonly variant?: "public" | "manage" }) => ReactNode;
-}): ReactNode => createElement("div", { className: "ev-host" }, renderSlot("events.poap", { sub: "did:zu:ada~ev1" }));
-
-test("mounts poap page in main and fills events.poap slot, then cleans up when app disposes", async () => {
+test("mounts poap page in main and cleans up when app disposes", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
   await root.plugin(ViewService);
@@ -105,16 +101,6 @@ test("mounts poap page in main and fills events.poap slot, then cleans up when a
   frame.open("poap");
   await vi.waitFor(() => expect(frame.box.querySelector(".poap-main")?.textContent).toContain("夜谈纪念章"));
 
-  root.slots.register(
-    { name: "main", key: "events", children: { "events.poap": { kind: "list", scope: "root" } }, inject: () => ({}) },
-    TestEventHost,
-  );
-  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.poap").map((e) => e.options.id)).toEqual(["poap"]));
-
-  frame.open("events");
-  await vi.waitFor(() => expect(frame.box.querySelector(".poap-slot-card")?.textContent).toContain("夜谈纪念章"));
-
   await app.dispose();
-  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.poap")).toEqual([]));
-  expect(root.ui.has("poap")).toBe(false);
+  await vi.waitFor(() => expect(root?.ui.has("poap")).toBe(false));
 });
