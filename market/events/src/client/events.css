@@ -347,8 +347,6 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
   color: var(--ink); font: inherit; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
 }
 .ev-stepper-n:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-.ev-opt-sel.ui-select { min-height: 36px; max-width: 55%; background: transparent; color: var(--muted); }
-.ev-opt-sel.ui-select > span { overflow-wrap: anywhere; text-align: start; }
 /* 门票（ticket.tsx）、签到页（checkin.tsx）：手机上用，码和取景框占满一列 */
 .ev-box a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .ev-ticket { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
@@ -395,18 +393,8 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-foot-c { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; font-weight: 600; }
 .ev-foot .ev-sec { display: none; }
 .ev-foot .ev-who, .ev-foot .sl-out, .ev-foot .ev-small { font-size: 13.5px; margin: 0; }
-.ev-foot .cu-evlinks { margin: 0; }
-/* 流程单：当天一个大键「下一环节」 */
-/* 筹备、收尾：一行一件 */
-.ev-check-slot:empty { display: none; }
-.ev-check-slot { border-bottom: 1px solid var(--ev-line); }
-.ev-check-slot .ev-sec { display: none; }
-.ev-check-slot .sl-out, .ev-check-slot .cu-evlinks, .ev-check-slot .ev-small { padding: 10px 0 10px 34px; margin: 0; font-size: 14px; }
-.ev-check-slot .sl-out .ev-who { font-size: 14px; }
 /* 议程一段：谁讲那一行 */
 .ev-ag-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-/* 标题按正文的宽度定字号：手机上 30 上下，宽栏里到 48；长标题小一档 */
-.ev-main { container: ev-main / inline-size; min-width: 0; }
 .ev-sec:has(> span) { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ev-sec { scroll-margin-top: 76px; margin: 22px 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--ev-line); font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
 .ev-who { display: flex; align-items: center; gap: 10px; font-weight: 500; color: inherit; text-decoration: none; }
@@ -418,8 +406,6 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-face { border-radius: 50%; object-fit: cover; flex: none; background: var(--soft); }
 a.ev-who:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .ev .ev-small { font-size: 14px; color: var(--muted); margin: 0; }
-.ev-review { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; }
-.ev-review .link { font-size: 14px; }
 .ev .ev-kicker { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .ev .ev-kicker.live, .ev .ev-kicker.due { color: var(--accent); }
 .ev .ev-kicker.cancelled { color: var(--danger); }
@@ -439,20 +425,13 @@ button.ev-row:hover .ev-row-t > b { text-decoration: underline; text-underline-o
 .ev-box .in { padding: 16px 18px 18px; display: grid; gap: 12px; justify-items: start; }
 .ev-box .in p { margin: 0; }
 .ev .btn.wide { width: 100%; height: 40px; border-radius: 16px; }
-.ev-count { display: flex; gap: 24px; }
-.ev-count span { color: var(--muted); font-size: 13px; }
-.ev-count b { display: block; font-size: 24px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .ev-list { width: 100%; margin: 0; }
 .ev-list .row { gap: 10px; }
 .ev-title[data-edit] { margin-left: -8px; margin-right: -8px; }
 .ev-title[data-len="long"] { font-size: clamp(24px, 6.8cqi, 38px); }   /* 主办点字就改：和别的可改的字一样往外让 8px，字和上下对齐 */
 .ev-about { font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.6em; }
 
-/* 建一场、改时间 */
-.ev-lab { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; color: var(--muted); }
-.ev-lab .field { color: var(--ink); font-size: 16px; }
-textarea.field.ev-ta { font-family: inherit; font-size: 16px; }
-.ev-lab .m { font-size: 12.5px; }
+/* 建一场：别的应用放在表单里的一行小字（如 Social Layer 的发送说明） */
 .ev-lab-to { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .ev-lab-to[hidden] { display: none; }
 /* 新建、编辑页（form.tsx，照原型 B1、B2）：最宽 980，左边 330 的方形封面，右边一张表；窄的时候封面在上。
@@ -516,10 +495,8 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ev-form-sec { margin: 14px 2px 0; font-size: 15px; font-weight: 600; color: var(--muted); }
 .ev-form-r > .ev-sec { margin: 14px 0 0; }
 .ev-go.ui-button { width: 100%; height: 50px; margin-top: 14px; border-radius: 14px; font-size: 16px; }
-.ev-go-note { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
 .ev-form-r .say.bad { margin: 0; text-align: center; }
 .ev-form-r .say.bad.ev-when-why { min-height: 0; text-align: start; }
-.ev-form-r .ev-check { margin-top: 18px; }
 @container ev-main (max-width: 760px) {
   .ev-form { grid-template-columns: 1fr; gap: 20px; }
   .ev-form-l { position: static; }
@@ -635,28 +612,12 @@ ul.ev-picks li { padding: 0; }
 .ev .btn.ev-ic { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .ev .btn.ev-ic svg { width: 18px; height: 18px; }
 .ev .link.danger { color: var(--danger); font-size: 14px; }
-/* 一格一个去处：进入现场（现场的暗底琥珀）、录制（录制的暗底红点）、签收（浅色） */
-.ev-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; width: 100%; }
-.ev-t2 { min-height: 84px; padding: 12px 14px; border-radius: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 10px; text-align: left; text-decoration: none; font: inherit; }
-.ev-t2 svg { width: 22px; height: 22px; flex: none; }
-.ev-t2-b { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.ev-t2-b b { font-size: 16px; font-weight: 700; }
-.ev-t2-b span { font-size: 12.5px; opacity: .78; font-variant-numeric: tabular-nums; }
-.ev-t2.stage { background: #23201C; color: #F2C14E; }
-.ev-t2.stage .ev-t2-b b { color: #F4EFE6; }
-.ev-t2.rec { background: #2B1416; color: #FFFFFF; }
-.ev-t2.off { opacity: .45; cursor: default; }
-a.ev-t2:hover, button.ev-t2:hover { filter: brightness(1.08); }
-/* 深色主题：舞台色（#23201C）的块和底色几乎一样深，描一圈淡琥珀，块才立得住；下拉的小箭头跟着变亮 */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ev { --stage-edge: rgba(242, 193, 78, .3); --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393A1AE' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); } }
-:root[data-theme="dark"] .ev { --stage-edge: rgba(242, 193, 78, .3); --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393A1AE' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); }
-.ev-t2.stage, .ev-t2.rec { box-shadow: inset 0 0 0 1px var(--stage-edge, transparent); }
+/* 深色主题：下拉的小箭头跟着变亮 */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ev { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393A1AE' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); } }
+:root[data-theme="dark"] .ev { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393A1AE' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); }
 .ev-f { background-image: var(--chev, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235F6B75' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E")); }
-/* 会前主办的清单：有了的打个勾 */
-ul.plain.ev-check { width: 100%; margin: 0; }
-ul.plain.ev-check li { padding: 0; }
+/* 编辑页去设置页的那一行 */
 .ev-check-r { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; border-bottom: 1px solid var(--ev-line); text-align: left; font: inherit; color: inherit; }
-.ev-check li:last-child .ev-check-r { border-bottom: 0; }
 .ev-check-r > i { flex: none; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); display: grid; place-items: center; }
 .ev-check-r.ok > i { background: var(--ok); box-shadow: none; color: var(--on-accent); }
 .ev-check-r .m { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -890,7 +851,6 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
 .ev-sheet-in { box-sizing: border-box; width: 100%; min-height: var(--ui-control-h, 44px); padding: 10px 14px; border: 1px solid var(--ui-line, var(--line)); border-radius: var(--ui-radius-lg, 12px); background: var(--ui-raised, var(--bg)); color: var(--ui-ink, var(--ink)); font: inherit; font-size: 16px; -webkit-appearance: none; appearance: none; }
 .ev-sheet-in::placeholder { color: var(--ui-muted, var(--muted)); }
 .ev-sheet-in:focus-visible { outline: 2px solid var(--ui-focus, var(--accent)); outline-offset: -1px; }
-textarea.ev-sheet-in.ev-ta { resize: vertical; }
 .ev-scan-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .ev-scan-row .ev-sheet-in { flex: 1; min-width: 0; }
 .ev-sheet-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; }
@@ -990,7 +950,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-pill svg { width: 16px; height: 16px; }
 .ev-handoff { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; }
 .ev-handoff .m { color: var(--muted); }
-.ev-materials { scroll-margin-top: 76px; }
 .ev-more { position: relative; }
 .ev-more-pop { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--ev-line); border-radius: var(--ui-radius-lg); background: var(--ev-popover); box-shadow: 0 8px 24px color-mix(in srgb, var(--ui-ink) 14%, transparent); }
 .ev-more-item, .ev-more-slot [role="menuitem"] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: var(--ui-radius); color: var(--ui-ink); text-decoration: none; }

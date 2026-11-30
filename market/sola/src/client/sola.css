@@ -7,8 +7,6 @@
 .sl-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .sl-name b { font-weight: 600; }
 .sl-name span { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sl-open { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--accent); flex: none; }
-.sl-open:hover { background: var(--soft); }
 .sl-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
 .sl-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: 13.5px; }
 .sl-quiet { color: var(--muted); }
