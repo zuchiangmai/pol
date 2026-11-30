@@ -50,11 +50,31 @@ test("echoUnit is order-invariant across echo/* and cross-app backlink records, 
         event: evRef,
         receipts: [{ platform: "x", url: "https://x.com/alice/status/1234567890" }],
       }),
+      rec(8, "echo/watch", "w-sandbox", {
+        kind: "event",
+        title: "Sandbox × 项飙",
+        start: 2000,
+        terms: ["Sandbox 项飙"],
+        exclude: ["docker"],
+      }),
+      rec(9, "echo/watch", "w-creator", {
+        kind: "creator",
+        title: "ZuChiangMai",
+        did: ALICE,
+        handles: [{ pf: "x", handle: "zuchiangmai" }],
+        terms: ["ZuChiangMai"],
+      }),
+      rec(10, "echo/draft", `${ALICE}~w-sandbox`, {
+        steps: [{ id: "s1", date: "11.24", title: "现场对话首发" }],
+        viewpoints: [{ id: "vp1", stance: "support", title: "共担具体麻烦" }],
+      }),
     ],
-    [rec(8, "other/type", "x", { ok: true }), rec(9, "echo/seed", "y", { cat: "z" }, "did:zu:other")],
+    [rec(11, "other/type", "x", { ok: true }), rec(12, "echo/seed", "y", { cat: "z" }, "did:zu:other")],
   );
   expect(res.events).toHaveLength(1);
   expect(res.seeds).toHaveLength(1);
+  expect(res.watches).toHaveLength(2);
+  expect(res.drafts).toHaveLength(1);
   expect(res.mentions).toHaveLength(1);
   expect(res.judges).toHaveLength(1);
   expect(res.liveSays).toHaveLength(1);

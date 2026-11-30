@@ -1,103 +1,253 @@
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
-import { BenchmarkAndNoteSection, EvidenceStreamSection, ExpandableKpiGrid } from "./event-panels.tsx";
-import { TurnoutAndCitySection, UnifiedTimelineSection } from "./event-timeline.tsx";
+import type { Echo, EchoEventWatchView, EchoWatchView } from "../model.ts";
+import {
+  BenchmarkAndNoteSection,
+  CreatorWorksSection,
+  EventProcessSection,
+  EventViewpointsSection,
+  ExpandableKpiGrid,
+  PlatformHeatList,
+  WatchPostLedgerSection,
+} from "./event-panels.tsx";
+import { CreatorDualTrackChart, TurnoutAndCitySection, UnifiedTimelineChart } from "./event-timeline.tsx";
 import type { EchoProps } from "./face.ts";
-import { mdLabel, wall } from "./lib/ev.ts";
-import { CheckSheet, SeedAndListenSheet } from "./sheets.tsx";
+import { mdLabel, PLATFORM_NAMES, wall } from "./lib/ev.ts";
+import { CreatorSigil } from "./parts.tsx";
+import { CheckSheet, WatchSeedSheet } from "./sheets.tsx";
 import { ShareSheet } from "./sheets-admin.tsx";
 
-export function EventReportView(props: EchoProps & { readonly id: string; readonly panel: string }): ReactNode {
-  const { useEcho, useCity, useStore, actions, revisit, stop, print, toast, t, id, panel } = props;
+export function watchRouteOf(watch: { readonly id: string; readonly kind: "event" | "creator"; readonly eventRef?: string }): string {
+  const prefix = watch.kind === "event" && watch.eventRef ? "e" : "w";
+  return `/echo/${prefix}/${encodeURIComponent(watch.id)}`;
+}
+
+function resolveWatchView(s: Echo, rawId: string): EchoWatchView | undefined {
+  const decodedId = decodeURIComponent(rawId);
+  const w = s.watchReports.get(decodedId) ?? s.watchReports.get(rawId);
+  const r = s.reports.get(decodedId) ?? s.reports.get(rawId);
+
+  if (w && w.kind === "creator") return w;
+
+  if (w && w.kind === "event") {
+    if (!r) return w;
+    const excluded = r.excluded ?? r.mentions.filter((m) => m.verdict === "n");
+    const confirmed = r.confirmed.length !== w.confirmed.length ? r.confirmed : w.confirmed;
+    const allMentions = r.mentions.length > 0 ? r.mentions : w.mentions.length > 0 ? w.mentions : [...confirmed, ...r.pending, ...excluded];
+    return {
+      ...w,
+      canManage: r.canManage,
+      canAddLink: s.viewerRole !== "visitor",
+      mentions: allMentions,
+      confirmed,
+      pending: r.pending,
+      excluded,
+      excludedCount: r.excludedCount,
+      outward: r.outward,
+      turnout: r.turnout,
+      city: r.city,
+      band: r.band,
+      headline: r.headline,
+      note: r.note,
+    };
+  }
+
+  if (r) {
+    const excluded = r.excluded ?? r.mentions.filter((m) => m.verdict === "n");
+    const allMentions = r.mentions.length > 0 ? r.mentions : [...r.confirmed, ...r.pending, ...excluded];
+    const fallback: EchoEventWatchView = {
+      kind: "event",
+      id: r.event.id,
+      polis: r.event.polis,
+      title: r.event.title,
+      about: r.event.about,
+      start: r.event.start,
+      end: r.event.end,
+      tz: r.event.tz,
+      place: r.event.place,
+      speakers: r.event.speakers,
+      cat: r.seed.cat,
+      eventRef: r.event.id,
+      canManage: r.canManage,
+      canAddLink: s.viewerRole !== "visitor",
+      terms: r.seed.tags,
+      exclude: r.seed.exclude ?? [],
+      accounts: r.seed.accounts,
+      links: r.seed.links,
+      queries: r.seed.queries,
+      sources: r.seed.sources,
+      steps: r.steps ?? [],
+      viewpoints: r.viewpoints ?? [],
+      platformStats: r.platformStats ?? [],
+      mentions: allMentions,
+      confirmed: r.confirmed,
+      pending: r.pending,
+      excluded,
+      excludedCount: r.excludedCount,
+      outward: r.outward,
+      timeline: r.timeline,
+      spikes: r.spikes,
+      turnout: r.turnout,
+      city: r.city,
+      band: r.band,
+      headline: r.headline,
+      note: r.note,
+      ageDays: r.ageDays,
+    };
+    return fallback;
+  }
+
+  return undefined;
+}
+
+export function WatchReportView(
+  props: EchoProps & { readonly id: string; readonly panel: string; readonly embedded?: boolean },
+): ReactNode {
+  const { useEcho, useCity, useStore, actions, revisit, stop, print, toast, t, id, panel, embedded } = props;
   const decodedId = decodeURIComponent(id);
-  const report = useEcho((s) => s.reports.get(decodedId) ?? s.reports.get(id));
+  const watch = useEcho((s) => resolveWatchView(s, id));
+  const linkedReport = useEcho((s) => s.reports.get(decodedId) ?? s.reports.get(id));
   const steward = useEcho((s) => s.steward);
   const viewerRole = useEcho((s) => s.viewerRole);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const job = useEcho((s) => s.jobs.get(decodedId) ?? s.jobs.get(id));
   const closed = useCity((c) => c.closed !== undefined);
+
   const roleFilter = useStore((s) => s.roleFilter);
-  const eventKey = report?.event.id ?? decodedId;
-  const linkDraft = useStore((s) => s.linkDrafts[eventKey] ?? "");
-  const noteDraft = useStore((s) => s.noteDrafts[eventKey]);
+  const pfFilter = useStore((s) => s.pfFilter);
+  const stepFilter = useStore((s) => s.stepFilter);
+  const vpFilter = useStore((s) => s.vpFilter);
+  const workFilter = useStore((s) => s.workFilter);
+  const postQuery = useStore((s) => s.postQuery);
+  const postSort = useStore((s) => s.postSort);
+  const linkRoleDraft = useStore((s) => s.linkRoleDraft);
+  const targetKey = watch?.id ?? decodedId;
+  const linkDraft = useStore((s) => s.linkDrafts[targetKey] ?? "");
+  const noteDraft = useStore((s) => s.noteDrafts[targetKey]);
 
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  if (!report) {
+  if (!watch) {
     return (
       <div className="ec-empty-box">
-        <p>{t("未找到该活动的回声记录。")}</p>
-        <a className="ec-btn" href="/echo">
-          {t("返回回声首页")}
-        </a>
+        <p>{t("未找到该追踪记录。")}</p>
+        {!embedded ? (
+          <a className="ec-btn" href="/echo">
+            {t("返回回声首页")}
+          </a>
+        ) : null}
       </div>
     );
   }
 
-  const { event, seed, outward } = report;
-  const canManage = report.canManage && !closed;
-  const canAdd = viewerRole !== "visitor" && !closed;
-  const encodedId = encodeURIComponent(event.id);
+  const canManage = watch.canManage && !closed;
+  const canAdd = watch.canAddLink && !closed;
+  const baseRoute = watchRouteOf(watch);
   const isJobRunning = job?.state === "running" || job?.state === "judging";
 
   const onRevisit = (): void => {
     setRefreshing(true);
-    void revisit(event.id)
+    void revisit(watch.id)
       .then((n) => toast(t("已刷新 {n} 条提及的最新互动快照", { n })))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setRefreshing(false));
   };
 
   const onStop = (): void => {
-    void stop(event.id).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
+    void stop(watch.id).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true));
   };
 
   return (
     <div className="ec-report">
-      <nav className="ec-crumb no-print">
-        <a href="/echo">{t("← 回声总览")}</a>
-        <span>·</span>
-        <a href={`/events/${encodedId}`}>{t("打开活动页 ↗")}</a>
-      </nav>
+      {!embedded ? (
+        <nav className="ec-crumb no-print">
+          <a href="/echo">{t("← 回声总览")}</a>
+          {watch.kind === "event" && watch.eventRef ? (
+            <>
+              <span>·</span>
+              <a href={`/events/${encodeURIComponent(watch.eventRef)}`}>{t("打开活动页 ↗")}</a>
+            </>
+          ) : null}
+        </nav>
+      ) : null}
 
       <header className="ec-report-head">
-        <div className="ec-report-title-block">
-          <div className="ec-report-kicker">
-            <span>{mdLabel(wall(event.start, event.tz))}</span>
-            {event.place ? <span>· {event.place}</span> : null}
-            {seed.cat ? <span className="ec-cat-pill">{seed.cat}</span> : null}
-            {event.selfHosted ? <span className="ec-self-pill">{t("居民发起")}</span> : null}
-            {report.ageDays >= 0 && report.ageDays < 30 ? (
-              <span className="ec-muted">{t("截至第 +{n} 天", { n: report.ageDays })}</span>
-            ) : null}
+        {watch.kind === "creator" ? (
+          <div className="ec-creator-head-row">
+            <CreatorSigil seed={watch.did ?? watch.id} size={44} />
+            <div className="ec-report-title-block">
+              <div className="ec-report-kicker">
+                <span className="ec-kind-tag creator">{t("创作者")}</span>
+                {watch.roleLabel ? <span>{watch.roleLabel}</span> : null}
+                {watch.did ? <span className="ec-cat-pill">{t("已绑定城邦身份")}</span> : null}
+              </div>
+              <h1 className="ec-report-title">{watch.title || t("未命名")}</h1>
+              {watch.about ? <p className="ec-headline">{watch.about}</p> : null}
+              {watch.handles.length > 0 ? (
+                <div className="ec-handle-row">
+                  {watch.handles.map((h) => (
+                    <span key={`${h.pf}:${h.handle}`} className="ec-cat-pill">
+                      {PLATFORM_NAMES[h.pf] ?? h.pf} @{h.handle}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </div>
-          <h1 className="ec-report-title">{event.title || t("未命名")}</h1>
-          <p className="ec-headline">{report.headline}</p>
-        </div>
+        ) : (
+          <div className="ec-report-title-block">
+            <div className="ec-report-kicker">
+              <span className="ec-kind-tag event">{t("事件")}</span>
+              <span>{mdLabel(wall(watch.start, watch.tz))}</span>
+              {watch.place ? <span>· {watch.place}</span> : null}
+              {watch.cat ? <span className="ec-cat-pill">{watch.cat}</span> : null}
+              {linkedReport?.event.selfHosted ? <span className="ec-self-pill">{t("居民发起")}</span> : null}
+              {watch.ageDays >= 0 && watch.ageDays < 30 ? (
+                <span className="ec-muted">{t("截至第 +{n} 天", { n: watch.ageDays })}</span>
+              ) : null}
+              {embedded && watch.eventRef ? (
+                <a className="ec-link-subtle no-print" href={`/events/${encodeURIComponent(watch.eventRef)}`}>
+                  {t("打开活动页 ↗")}
+                </a>
+              ) : null}
+            </div>
+            <h1 className="ec-report-title">{watch.title || t("未命名")}</h1>
+            <p className="ec-headline">{watch.headline}</p>
+            {watch.about && watch.about !== watch.headline ? <p className="ec-muted-line">{watch.about}</p> : null}
+          </div>
+        )}
 
         <div className="ec-report-actions no-print">
-          {closed && (report.canManage || viewerRole !== "visitor") ? (
-            <span className="ec-muted">{t("这座城已关闭，不能再更改这场活动的回声。")}</span>
+          {closed && (watch.canManage || (watch.kind === "event" && viewerRole !== "visitor")) ? (
+            <span className="ec-muted">
+              {watch.kind === "creator" ? t("这座城已关闭，不能再更改该创作者的回声。") : t("这座城已关闭，不能再更改这场活动的回声。")}
+            </span>
           ) : null}
-          {canManage && outward.unsure > 0 ? (
-            <a className="ec-btn warn" href={`/echo/e/${encodedId}/check`}>
-              {t("待确认 {n}", { n: outward.unsure })}
+          {canManage && watch.outward.unsure > 0 ? (
+            <a className="ec-btn warn" href={`${baseRoute}/check`}>
+              {t("待确认 {n}", { n: watch.outward.unsure })}
+            </a>
+          ) : canManage && watch.excludedCount > 0 ? (
+            <a className="ec-btn" href={`${baseRoute}/check`}>
+              {t("已排除 {n}", { n: watch.excludedCount })}
             </a>
           ) : null}
           {canManage ? (
-            <a className="ec-btn" href={`/echo/e/${encodedId}/seed`}>
-              {steward ? t("种子与检索") : t("传播种子")}
+            <a className="ec-btn" href={`${baseRoute}/seed`}>
+              {watch.kind === "creator" ? t("账号与检索") : steward ? t("种子与检索") : t("传播种子")}
             </a>
           ) : null}
-          {canManage && svcAvailable && report.confirmed.length > 0 ? (
+          {canManage && svcAvailable && watch.confirmed.length > 0 ? (
             <button type="button" className="ec-btn" disabled={refreshing} onClick={onRevisit}>
               {refreshing ? t("刷新中…") : t("刷新快照")}
             </button>
           ) : null}
-          <a className="ec-btn" href={`/echo/e/${encodedId}/share`}>
-            {t("分享卡")}
-          </a>
+          {linkedReport ? (
+            <a className="ec-btn" href={`/echo/e/${encodeURIComponent(linkedReport.event.id)}/share`}>
+              {t("分享卡")}
+            </a>
+          ) : null}
           <button type="button" className="ec-btn" onClick={print}>
             {t("打印 / PDF")}
           </button>
@@ -141,22 +291,133 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
         </div>
       ) : null}
 
-      <ExpandableKpiGrid report={report} t={t} />
+      {watch.kind === "event" ? (
+        <>
+          <ExpandableKpiGrid watch={watch} t={t} />
 
-      <TurnoutAndCitySection report={report} t={t} />
+          {watch.turnout && watch.city ? (
+            <TurnoutAndCitySection eventId={watch.eventRef ?? watch.id} turnout={watch.turnout} city={watch.city} t={t} />
+          ) : null}
 
-      <UnifiedTimelineSection report={report} selectedDay={selectedDay} onSelectDay={setSelectedDay} t={t} />
+          <EventProcessSection
+            watch={watch}
+            canEdit={canManage}
+            selectedStep={stepFilter}
+            onSelectStep={actions.setStepFilter}
+            saveEventStructure={props.saveEventStructure}
+            toast={toast}
+            t={t}
+          />
 
-      <EvidenceStreamSection
-        report={report}
+          <section className="ec-panel">
+            <div className="ec-panel-head">
+              <div>
+                <h3>{t("讨论度")}</h3>
+                <p className="ec-muted-line">{t("按日发酵曲线与各平台声量分布；点击日期柱或平台条联动筛选下方帖子单子。")}</p>
+              </div>
+              {pfFilter !== "all" ? (
+                <button type="button" className="ec-chip on" onClick={() => actions.setPfFilter("all")}>
+                  {PLATFORM_NAMES[pfFilter] ?? pfFilter} ×
+                </button>
+              ) : null}
+            </div>
+            <div className="ec-two-col">
+              <UnifiedTimelineChart
+                timeline={watch.timeline}
+                spikes={watch.spikes}
+                selectedDay={selectedDay}
+                onSelectDay={setSelectedDay}
+                t={t}
+              />
+              <PlatformHeatList stats={watch.platformStats} selectedPf={pfFilter} onSelectPf={actions.setPfFilter} t={t} />
+            </div>
+          </section>
+
+          <EventViewpointsSection
+            watch={watch}
+            canEdit={canManage}
+            selectedVp={vpFilter}
+            onSelectVp={actions.setVpFilter}
+            saveEventStructure={props.saveEventStructure}
+            toast={toast}
+            t={t}
+          />
+        </>
+      ) : (
+        <>
+          <div className="ec-kpi-grid">
+            <div className="ec-kpi-card">
+              <span className="ec-kpi-label">{t("创作者原发")}</span>
+              <strong className="ec-kpi-val">{fmt.number(watch.ownCount)}</strong>
+              <span className="ec-kpi-sub">{t("累计公开发声动态")}</span>
+            </div>
+            <div className="ec-kpi-card">
+              <span className="ec-kpi-label">{t("外部独立回声")}</span>
+              <strong className="ec-kpi-val">{fmt.number(watch.externalCount)}</strong>
+              <span className="ec-kpi-sub">{t("{a} 位独立作者参与讨论", { a: fmt.number(watch.outward.authors) })}</span>
+            </div>
+            <div className="ec-kpi-card">
+              <span className="ec-kpi-label">{t("回声放大倍数")}</span>
+              <strong className="ec-kpi-val">{watch.ampRatio !== null ? `${watch.ampRatio}×` : "—"}</strong>
+              <span className="ec-kpi-sub">{t("每条原发平均激起外部提及")}</span>
+            </div>
+            <div className="ec-kpi-card">
+              <span className="ec-kpi-label">{t("公开互动量")}</span>
+              <strong className="ec-kpi-val">{fmt.number(watch.outward.eng)}</strong>
+              <span className="ec-kpi-sub">{t("覆盖 {p} 个平台", { p: watch.platformStats.length })}</span>
+            </div>
+          </div>
+
+          <section className="ec-panel">
+            <div className="ec-panel-head">
+              <div>
+                <h3>{t("发声与外部讨论度")}</h3>
+                <p className="ec-muted-line">{t("上方脉冲杆为创作者原发，下方曲线与右侧条形为外部讨论声量。")}</p>
+              </div>
+              {pfFilter !== "all" ? (
+                <button type="button" className="ec-chip on" onClick={() => actions.setPfFilter("all")}>
+                  {PLATFORM_NAMES[pfFilter] ?? pfFilter} ×
+                </button>
+              ) : null}
+            </div>
+            <div className="ec-two-col">
+              <CreatorDualTrackChart dailyDual={watch.dailyDual} t={t} />
+              <PlatformHeatList stats={watch.platformStats} selectedPf={pfFilter} onSelectPf={actions.setPfFilter} creatorMode t={t} />
+            </div>
+          </section>
+
+          <CreatorWorksSection works={watch.works} selectedWork={workFilter} onSelectWork={actions.setWorkFilter} t={t} />
+        </>
+      )}
+
+      <WatchPostLedgerSection
+        watch={watch}
         canAdd={canAdd}
         canManage={canManage}
         selectedDay={selectedDay}
         onClearDay={() => setSelectedDay(null)}
         roleFilter={roleFilter}
         onSelectRole={actions.setRoleFilter}
+        pfFilter={pfFilter}
+        onSelectPf={actions.setPfFilter}
+        stepFilter={stepFilter}
+        onClearStep={() => actions.setStepFilter("")}
+        vpFilter={vpFilter}
+        onClearVp={() => actions.setVpFilter("")}
+        workFilter={workFilter}
+        onClearWork={() => actions.setWorkFilter("")}
+        postQuery={postQuery}
+        onPostQueryChange={actions.setPostQuery}
+        postSort={postSort}
+        onPostSortChange={actions.setPostSort}
+        onClearAllFilters={() => {
+          setSelectedDay(null);
+          actions.clearLedgerFilters();
+        }}
         linkDraft={linkDraft}
-        onLinkDraftChange={(url) => actions.setLinkDraft(report.event.id, url)}
+        onLinkDraftChange={(url) => actions.setLinkDraft(watch.id, url)}
+        linkRoleDraft={linkRoleDraft}
+        onLinkRoleDraftChange={actions.setLinkRoleDraft}
         addLink={props.addLink}
         judge={props.judge}
         keep={props.keep}
@@ -165,19 +426,26 @@ export function EventReportView(props: EchoProps & { readonly id: string; readon
       />
 
       <BenchmarkAndNoteSection
-        report={report}
+        targetId={watch.id}
+        targetTitle={watch.title}
+        note={watch.note}
+        canManage={watch.canManage}
         canPublish={!closed}
+        {...(watch.kind === "event" && watch.band ? { band: watch.band } : {})}
+        {...(watch.kind === "event" && watch.turnout ? { turnout: watch.turnout } : {})}
+        {...(watch.kind === "event" && watch.city ? { city: watch.city } : {})}
+        outward={watch.outward}
         noteDraft={noteDraft}
-        onNoteDraftChange={(text) => actions.setNoteDraft(report.event.id, text)}
+        onNoteDraftChange={(text) => actions.setNoteDraft(watch.id, text)}
         saveNote={props.saveNote}
         publishNote={props.publishNote}
         toast={toast}
         t={t}
       />
 
-      {canManage && (panel === "seed" || panel === "listen") ? <SeedAndListenSheet {...props} report={report} /> : null}
-      {canManage && panel === "check" ? <CheckSheet {...props} report={report} /> : null}
-      {panel === "share" ? <ShareSheet {...props} report={report} /> : null}
+      {canManage && (panel === "seed" || panel === "listen") ? <WatchSeedSheet {...props} watch={watch} closeHref={baseRoute} /> : null}
+      {canManage && panel === "check" ? <CheckSheet {...props} watch={watch} closeHref={baseRoute} /> : null}
+      {linkedReport && panel === "share" ? <ShareSheet {...props} report={linkedReport} /> : null}
     </div>
   );
 }

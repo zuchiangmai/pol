@@ -6,6 +6,8 @@ export interface MetricEntry {
   readonly count: number;
 }
 
+export type CandidateStance = "support" | "extend" | "critique" | "question";
+
 export interface NormalizedCandidate {
   readonly key: string;
   readonly url: string;
@@ -19,6 +21,10 @@ export interface NormalizedCandidate {
   readonly quote?: string;
   readonly q?: string;
   readonly ai?: "y" | "u" | "n";
+  readonly stance?: CandidateStance;
+  readonly step?: string;
+  readonly topic?: string;
+  readonly replyTo?: string;
   readonly metrics?: readonly MetricEntry[];
   readonly views?: number;
   readonly floor?: boolean;
@@ -325,14 +331,31 @@ export function deduplicateCandidates(items: readonly NormalizedCandidate[]): No
 }
 
 export interface EventContextForJudge {
+  readonly kind?: "event" | "creator";
   readonly title: string;
   readonly start: number;
   readonly end?: number;
   readonly place?: string;
   readonly speakers?: readonly string[];
   readonly terms: readonly string[];
+  readonly exclude?: readonly string[];
   readonly accounts: readonly string[];
+  readonly domains?: readonly string[];
   readonly links: readonly string[];
+}
+
+export interface DraftProcessStep {
+  readonly id: string;
+  readonly date: string;
+  readonly title: string;
+  readonly desc?: string;
+}
+
+export interface DraftViewpoint {
+  readonly id: string;
+  readonly stance: CandidateStance;
+  readonly title: string;
+  readonly desc?: string;
 }
 
 /** Verifies that `quote` appears verbatim (ignoring consecutive whitespace differences) in `sourceText`. */
@@ -347,7 +370,7 @@ export function verifyVerbatimQuote(sourceText: string, quote: string | undefine
   return undefined;
 }
 
-/**Splits a query/term by whitespace so multi-token queries match when all tokens appear anywhere in text (fixing V0.2's bug). */
+/** Splits a query/term by whitespace so multi-token queries match when all tokens appear anywhere in text (fixing V0.2's bug). */
 export function matchesAllTokens(haystackLower: string, phrase: string): boolean {
   const parts = phrase
     .toLowerCase()
@@ -365,15 +388,92 @@ function bestExcerptAround(source: string, needle: string): string {
   return source.slice(start, end).trim();
 }
 
+function inferStanceFromText(text: string): CandidateStance {
+  const lower = text.toLowerCase();
+  if (/质疑|批评|反对|悬浮|泡沫|焦虑|担忧|收紧|退回|争议|bubble|critique|skeptic|panic|problem/.test(lower)) {
+    return "critique";
+  }
+  if (/如何|怎么|追问|请问|是否|实测|清单|求证|question|how to|curious/.test(lower)) {
+    return "question";
+  }
+  if (/延伸|反思|对比|精读|播客|拆解|视角|reflect|compare|essay/.test(lower)) {
+    return "extend";
+  }
+  return "support";
+}
+
+function urlHostMatchesDomain(rawUrl: string, domains: readonly string[]): boolean {
+  const parsed = checkUrl(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  return domains.some((d) => {
+    const clean = d
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .replace(/\/.*$/, "");
+    return clean.length > 0 && (host === clean || host.endsWith(`.${clean}`));
+  });
+}
+
 /**
- * Deterministic evidence-grid judge:
- * - Exact link or official account in event window => `"y"` (role `"own"` when author matches host account).
- * - Title/term hit + (place, speaker, or tight date window) => `"y"` with verbatim quote.
- * - Title/term hit alone => `"u"` (routed to human review queue).
- * - Generic/unmatched or published > 14 days before event start => `"n"`.
+ * Deterministic evidence-grid judge supporting both `event` and `creator` watches,
+ * with upfront negative `exclude` filtering before any AI call.
  */
 export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventContextForJudge): NormalizedCandidate {
   const DAY = 86_400_000;
+  const full = [item.title ?? "", item.text ?? ""].filter(Boolean).join(" — ").trim();
+  const lower = full.toLowerCase();
+  const urlLower = item.url.toLowerCase();
+
+  for (const neg of ev.exclude ?? []) {
+    const cleanNeg = neg.trim().toLowerCase();
+    if (cleanNeg && (matchesAllTokens(lower, cleanNeg) || urlLower.includes(cleanNeg))) {
+      return { ...item, ai: "n" };
+    }
+  }
+
+  const authorLower = (item.author ?? "").toLowerCase().replace(/^@/, "");
+  const isOwnAccount = authorLower !== "" && ev.accounts.some((acc) => acc.toLowerCase().replace(/^@/, "") === authorLower);
+  const domains = (ev.domains ?? []).map((d) => d.trim()).filter(Boolean);
+  const stance = item.stance ?? inferStanceFromText(full);
+
+  if (ev.kind === "creator") {
+    const ownDomain = urlHostMatchesDomain(item.url, domains);
+    if (isOwnAccount || ownDomain) {
+      const quote = full.slice(0, 160);
+      return { ...item, role: "own", ai: "y", stance, ...(quote ? { quote } : {}) };
+    }
+    for (const link of [...ev.links, ...domains]) {
+      const clean = link.trim().toLowerCase();
+      if (clean && (urlLower.includes(clean) || lower.includes(clean))) {
+        const quote = verifyVerbatimQuote(full, bestExcerptAround(full, clean)) ?? full.slice(0, 160);
+        return { ...item, role: item.role ?? "person", ai: "y", stance, ...(quote ? { quote } : {}) };
+      }
+    }
+    for (const acc of ev.accounts) {
+      const cleanAcc = acc.trim().toLowerCase().replace(/^@/, "");
+      if (cleanAcc.length >= 3 && (lower.includes(`@${cleanAcc}`) || lower.includes(cleanAcc))) {
+        const quote = verifyVerbatimQuote(full, bestExcerptAround(full, cleanAcc)) ?? full.slice(0, 160);
+        return { ...item, role: item.role ?? "person", ai: "y", stance, ...(quote ? { quote } : {}) };
+      }
+    }
+    const anchors = [ev.title, ...ev.terms].map((t) => t.trim()).filter((t) => t.length >= 2);
+    const matched = anchors.find((a) => matchesAllTokens(lower, a));
+    if (!matched) return { ...item, ai: "n" };
+    const firstTok = matched.split(/\s+/)[0] ?? matched;
+    const quote = verifyVerbatimQuote(full, bestExcerptAround(full, firstTok)) ?? full.slice(0, 160);
+    const strong = matched.includes(" ") || [...matched].length >= 4;
+    return {
+      ...item,
+      role: item.role ?? "person",
+      ai: strong ? "y" : "u",
+      stance,
+      ...(quote ? { quote } : {}),
+    };
+  }
+
   if (item.at !== undefined && ev.start > 0 && item.at < ev.start - 14 * DAY) {
     return { ...item, ai: "n" };
   }
@@ -382,20 +482,15 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
     return { ...item, ai: "n" };
   }
 
-  const full = [item.title ?? "", item.text ?? ""].filter(Boolean).join(" — ").trim();
-  const lower = full.toLowerCase();
-  const authorLower = (item.author ?? "").toLowerCase().replace(/^@/, "");
-
-  const isOwnAccount = authorLower !== "" && ev.accounts.some((acc) => acc.toLowerCase().replace(/^@/, "") === authorLower);
-
   for (const link of ev.links) {
     const clean = link.trim().toLowerCase();
-    if (clean && (item.url.toLowerCase().includes(clean) || lower.includes(clean))) {
+    if (clean && (urlLower.includes(clean) || lower.includes(clean))) {
       const quote = verifyVerbatimQuote(full, bestExcerptAround(full, link.trim())) ?? full.slice(0, 160);
       return {
         ...item,
         role: isOwnAccount ? "own" : (item.role ?? "person"),
         ai: "y",
+        stance,
         ...(quote ? { quote } : {}),
       };
     }
@@ -403,7 +498,7 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
 
   if (isOwnAccount && item.at !== undefined && item.at >= ev.start - 3 * DAY && item.at <= (ev.end ?? ev.start) + 14 * DAY) {
     const quote = full.slice(0, 160);
-    return { ...item, role: "own", ai: "y", ...(quote ? { quote } : {}) };
+    return { ...item, role: "own", ai: "y", stance, ...(quote ? { quote } : {}) };
   }
 
   const anchors = [ev.title, ...ev.terms].map((t) => t.trim()).filter((t) => t.length >= 2);
@@ -429,6 +524,7 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
       ...item,
       role: isOwnAccount ? "own" : (item.role ?? "person"),
       ai: "y",
+      stance,
       ...(quote ? { quote } : {}),
     };
   }
@@ -441,6 +537,121 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
     ...item,
     role: isOwnAccount ? "own" : (item.role ?? "person"),
     ai: "u",
+    stance,
     ...(quote ? { quote } : {}),
   };
+}
+
+function mdDateUtc(ms: number): string {
+  const d = new Date(ms);
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${m}.${day}`;
+}
+
+const DEFAULT_VP_TITLES: Readonly<Record<CandidateStance, { readonly title: string; readonly desc: string }>> = {
+  support: { title: "现场共鸣与正向支持", desc: "认同核心议题与现场表达，分享一手体悟与收获。" },
+  extend: { title: "跨圈层延伸与深度阐释", desc: "结合其他案例或自身经历做进一步拆解与长文复盘。" },
+  critique: { title: "不同立场质疑与批评", desc: "提出反面追问、边界反思或对现实落差的批评。" },
+  question: { title: "具体细节求证与实操追问", desc: "围绕具体做法、材料经验或后续落地提出问题。" },
+};
+
+/** Builds a deterministic initial draft of event process steps and distinct viewpoints from confirmed mentions. */
+export function buildDeterministicEventDraft(
+  items: readonly NormalizedCandidate[],
+  fallbackStartMs: number,
+): {
+  readonly steps: readonly DraftProcessStep[];
+  readonly viewpoints: readonly DraftViewpoint[];
+  readonly items: readonly NormalizedCandidate[];
+} {
+  if (items.length === 0) return { steps: [], viewpoints: [], items: [] };
+
+  const byDate = new Map<string, NormalizedCandidate[]>();
+  for (const it of [...items].sort((a, b) => (a.at ?? fallbackStartMs) - (b.at ?? fallbackStartMs))) {
+    const d = mdDateUtc(it.at ?? fallbackStartMs);
+    const list = byDate.get(d) ?? [];
+    list.push(it);
+    byDate.set(d, list);
+  }
+
+  const steps: DraftProcessStep[] = [];
+  const stepIdByDate = new Map<string, string>();
+  let sIdx = 1;
+  for (const [date, group] of [...byDate.entries()].slice(0, 8)) {
+    const id = `s${sIdx}`;
+    sIdx += 1;
+    stepIdByDate.set(date, id);
+    const lead = group[0];
+    const leadTitle = (lead?.title || lead?.quote || lead?.text || `${date} 讨论节点`).slice(0, 44);
+    steps.push({
+      id,
+      date,
+      title: leadTitle,
+      desc: `${date} 共收录 ${group.length} 篇讨论`,
+    });
+  }
+  const fallbackStepId = steps.at(-1)?.id ?? "s1";
+
+  const byStance = new Map<CandidateStance, NormalizedCandidate[]>();
+  for (const it of items) {
+    const st = it.stance ?? inferStanceFromText(`${it.title ?? ""} ${it.text ?? ""}`);
+    const list = byStance.get(st) ?? [];
+    list.push(it);
+    byStance.set(st, list);
+  }
+
+  const order: CandidateStance[] = ["support", "extend", "critique", "question"];
+  const viewpoints: DraftViewpoint[] = [];
+  const vpIdByStance = new Map<CandidateStance, string>();
+  let vIdx = 1;
+  for (const st of order) {
+    const group = byStance.get(st);
+    if (!group || group.length === 0) continue;
+    const id = `vp${vIdx}`;
+    vIdx += 1;
+    vpIdByStance.set(st, id);
+    const meta = DEFAULT_VP_TITLES[st];
+    const sample = (group[0]?.title || group[0]?.quote || meta.title).slice(0, 56);
+    viewpoints.push({
+      id,
+      stance: st,
+      title: sample.length >= 6 ? sample : meta.title,
+      desc: meta.desc,
+    });
+  }
+
+  const enriched = items.map((it) => {
+    const d = mdDateUtc(it.at ?? fallbackStartMs);
+    const st = it.stance ?? inferStanceFromText(`${it.title ?? ""} ${it.text ?? ""}`);
+    const step = it.step ?? stepIdByDate.get(d) ?? fallbackStepId;
+    const topic = it.topic ?? vpIdByStance.get(st) ?? viewpoints[0]?.id;
+    return {
+      ...it,
+      stance: st,
+      step,
+      ...(topic ? { topic } : {}),
+    };
+  });
+
+  return { steps, viewpoints, items: enriched };
+}
+
+/** Links external creator mentions to the closest preceding `own` creator post within 30 days when unlinked. */
+export function assignCreatorReplies(items: readonly NormalizedCandidate[]): readonly NormalizedCandidate[] {
+  const DAY = 86_400_000;
+  const owns = items.filter((it) => it.role === "own").sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  if (owns.length === 0) return items;
+  return items.map((it) => {
+    if (it.role === "own" || it.replyTo) return it;
+    const textLower = `${it.title ?? ""} ${it.text ?? ""} ${it.url}`.toLowerCase();
+    const direct = owns.find((o) => o.url && textLower.includes(o.url.toLowerCase()));
+    if (direct) return { ...it, replyTo: direct.key };
+    const itAt = it.at;
+    if (itAt !== undefined) {
+      const prior = [...owns].reverse().find((o) => o.at !== undefined && o.at <= itAt && itAt - o.at <= 30 * DAY);
+      if (prior) return { ...it, replyTo: prior.key };
+    }
+    return { ...it, replyTo: owns.at(-1)?.key ?? "" };
+  });
 }

@@ -19,35 +19,62 @@ import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import {
   categoryBandOf,
   cityRipplesOf,
+  creatorWorksAndDualOf,
   dayOf,
   foldMentionsForEvent,
+  foldMentionsForTarget,
   headlineOf,
   outwardSummaryOf,
   periodSummaryOf,
+  platformStatsOf,
+  resolveEventStructure,
   timelineAndSpikes,
   turnoutOf,
 } from "./metrics.ts";
 import {
   CAT_MAX,
   type Echo,
+  type EchoAddLinkOptions,
   type EchoChannelStatus,
   type EchoCover,
+  type EchoCreatorWatchView,
   type EchoEvent,
   type EchoEventReport,
+  type EchoEventWatchView,
   type EchoJobView,
+  type EchoJudgeMeta,
   type EchoMentionRole,
   type EchoModel,
   type EchoPeriodKey,
   type EchoPref,
+  type EchoProcessStep,
   type EchoProviderStatus,
   type EchoSeed,
   type EchoServiceView,
   type EchoVerdict,
   type EchoViewerRole,
+  type EchoViewpoint,
+  type EchoWatchInput,
+  type EchoWatchSummary,
+  type EchoWatchView,
   NOTE_MAX,
 } from "./model.ts";
 import { queriesOf, suggestPrompt, termsOf } from "./plan.ts";
-import { Judges, type MentionBody, Mentions, Notes, Prefs, parseUrlLocally, Seeds, type SnapBody } from "./records.ts";
+import {
+  type CreatorHandleBody,
+  Judges,
+  type MentionBody,
+  Mentions,
+  Notes,
+  Prefs,
+  type ProcessStepBody,
+  parseUrlLocally,
+  Seeds,
+  type SnapBody,
+  type ViewpointBody,
+  type WatchBody,
+  Watches,
+} from "./records.ts";
 import { echoUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai">;
@@ -64,21 +91,26 @@ export const REFUSED = {
   signIn: "请先登录本城居民身份后再补充链接",
   resident: "仅本城居民可补充回声链接",
   hostOrCoord: "仅本场发起人或本城协调者可执行此操作",
+  creatorOrCoord: "仅本城协调者或绑定该身份的创作者本人可执行此操作",
   coordinator: "仅本城协调者可执行此操作",
   badUrl: "请输入有效的 http(s) 链接",
+  badTitle: "请填写有效的追踪名称",
   privateEvent: "仅限持链接者的私密活动不发起全网检索",
   noService: "本城尚未启用回声检索服务",
   noAi: "本城尚未启用 AI 服务",
   unknownEvent: "未找到该活动",
 } as const;
 
+const DEFAULT_SOURCES = ["bsky", "hn", "github", "mastodon", "reddit"] as const;
+
 const EMPTY_SEED: EchoSeed = {
   cat: "",
   tags: [],
+  exclude: [],
   accounts: [],
   links: [],
   queries: [],
-  sources: ["bsky", "hn", "github", "mastodon", "reddit"],
+  sources: [...DEFAULT_SOURCES],
 };
 
 const EMPTY_PERIOD = (key: EchoPeriodKey) => ({
@@ -106,6 +138,8 @@ const EMPTY: Echo = {
   events: [],
   myEvents: [],
   reports: new Map(),
+  watches: [],
+  watchReports: new Map(),
   periods: {
     "30d": EMPTY_PERIOD("30d"),
     "90d": EMPTY_PERIOD("90d"),
@@ -148,6 +182,8 @@ function kept(was: Echo, next: Echo): Echo {
     events: keepRef(was.events, next.events),
     myEvents: keepRef(was.myEvents, next.myEvents),
     reports: keptMap(was.reports, next.reports),
+    watches: keepRef(was.watches, next.watches),
+    watchReports: keptMap(was.watchReports, next.watchReports),
     periods: keepRef(was.periods, next.periods),
     categories: keepRef(was.categories, next.categories),
     covers: keepRef(was.covers, next.covers),
@@ -281,6 +317,52 @@ function parseJobView(raw: unknown): EchoJobView | undefined {
   };
 }
 
+function cleanStrings(arr: readonly string[] | undefined, maxLen: number, maxCount: number): string[] {
+  return [...new Set((arr ?? []).map((x) => x.trim().slice(0, maxLen)).filter(Boolean))].slice(0, maxCount);
+}
+
+function cleanSteps(steps: readonly EchoProcessStep[] | undefined): ProcessStepBody[] {
+  const out: ProcessStepBody[] = [];
+  for (const st of (steps ?? []).slice(0, 12)) {
+    const id = st.id.trim().slice(0, 32);
+    const date = st.date.trim().slice(0, 24) || "阶段";
+    const title = st.title.trim().slice(0, 80);
+    const desc = st.desc?.trim().slice(0, 240);
+    if (!id || !title) continue;
+    out.push({ id, date, title, ...(desc ? { desc } : {}) });
+  }
+  return out;
+}
+
+function cleanViewpoints(vps: readonly EchoViewpoint[] | undefined): ViewpointBody[] {
+  const out: ViewpointBody[] = [];
+  for (const vp of (vps ?? []).slice(0, 8)) {
+    const id = vp.id.trim().slice(0, 32);
+    const title = vp.title.trim().slice(0, 100);
+    const desc = vp.desc?.trim().slice(0, 280);
+    if (!id || !title) continue;
+    out.push({
+      id,
+      stance: vp.stance,
+      title,
+      ...(desc ? { desc } : {}),
+    });
+  }
+  return out;
+}
+
+function cleanHandles(handles: readonly CreatorHandleBody[] | undefined): CreatorHandleBody[] {
+  const out: CreatorHandleBody[] = [];
+  for (const h of (handles ?? []).slice(0, 16)) {
+    const pf = h.pf.trim().slice(0, 24);
+    const handle = h.handle.trim().replace(/^@/, "").slice(0, 120);
+    const url = h.url?.trim().slice(0, 600);
+    if (!pf || !handle) continue;
+    out.push({ pf, handle, ...(url ? { url } : {}) });
+  }
+  return out;
+}
+
 export function echoOf(ctx: Ctx): EchoModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(echoUnit(cityDid));
@@ -334,7 +416,12 @@ export function echoOf(ctx: Ctx): EchoModel {
       const archiveItems = data.archive(view);
       const archiveFiles = data.archiveFiles(view);
       const byEventArchiveNotes = new Map<string, { ref: string; kind: "link" | "note"; url?: string; at: number }[]>();
+      const allCityArchivedUrls = new Set<string>();
       for (const item of archiveItems) {
+        if (item.body.kind === "link" && item.body.url) {
+          const p = parseUrlLocally(item.body.url);
+          allCityArchivedUrls.add(p ? p.url : item.body.url.trim());
+        }
         if (!item.body.event) continue;
         const arr = byEventArchiveNotes.get(item.body.event) ?? [];
         arr.push({
@@ -357,6 +444,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         data.files.filter((f) => f.body.kind === "image").map((f) => [ref(f.by, f.key), { cid: f.body.file.cid, type: f.body.file.type }]),
       );
       const eventItemsByRef = new Map(data.events.map((x) => [ref(x.by, x.key), x]));
+      const evHostsByRef = new Map<string, readonly string[]>();
 
       const covers = new Map<string, EchoCover>();
       const prelimReports: {
@@ -366,9 +454,13 @@ export function echoOf(ctx: Ctx): EchoModel {
         seed: EchoSeed;
         turnout: EchoEventReport["turnout"];
         city: EchoEventReport["city"];
+        steps: readonly EchoProcessStep[];
+        viewpoints: readonly EchoViewpoint[];
+        platformStats: EchoEventReport["platformStats"];
         mentions: EchoEventReport["mentions"];
         confirmed: EchoEventReport["confirmed"];
         pending: EchoEventReport["pending"];
+        excluded: readonly EchoEventReport["mentions"][number][];
         excludedCount: number;
         outward: EchoEventReport["outward"];
         timeline: EchoEventReport["timeline"];
@@ -386,6 +478,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         const evItem = eventItemsByRef.get(h.ref);
         const hostTurns = evItem ? hostsOf(evItem, data.hosts, reviewers) : undefined;
         const evHosts = hostTurns ? (hostTurns.at(-1)?.hosts ?? [h.host]) : (h.hosts ?? [h.host]);
+        evHostsByRef.set(h.ref, evHosts);
         const managers = new Set([...evHosts, ...coordinators]);
         const canManage = me !== undefined && managers.has(me);
         if (me !== undefined && evHosts.includes(me)) hostsAnyEvent = true;
@@ -406,10 +499,13 @@ export function echoOf(ctx: Ctx): EchoModel {
         const seed: EchoSeed = {
           cat: latestSeed?.cat ?? legacyCat?.cat ?? legacyPlan?.cat ?? "",
           tags: latestSeed?.tags ?? legacyPlan?.terms ?? EMPTY_SEED.tags,
+          exclude: latestSeed?.exclude ?? [],
           accounts: latestSeed?.accounts ?? legacyPlan?.accounts ?? EMPTY_SEED.accounts,
           links: latestSeed?.links ?? legacyPlan?.links ?? EMPTY_SEED.links,
           queries: latestSeed?.queries ?? legacyPlan?.queries ?? EMPTY_SEED.queries,
           sources: latestSeed?.sources ?? legacyPlan?.sources ?? EMPTY_SEED.sources,
+          ...(latestSeed?.steps ? { steps: latestSeed.steps } : {}),
+          ...(latestSeed?.viewpoints ? { viewpoints: latestSeed.viewpoints } : {}),
         };
 
         const evJoins = data.joins.filter((j) => j.key === h.ref);
@@ -439,7 +535,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           postNotes: data.postNotes,
         });
 
-        const mentions = foldMentionsForEvent({
+        const rawMentions = foldMentionsForEvent({
           cityDid: to,
           event: ev,
           zone,
@@ -451,18 +547,29 @@ export function echoOf(ctx: Ctx): EchoModel {
           postReceipts: computedCity.postReceipts,
         });
 
-        const confirmed = mentions.filter((m) => m.verdict === "y");
-        const pending = mentions.filter((m) => m.verdict === "u");
-        const excludedCount = mentions.filter((m) => m.verdict === "n").length;
+        const rawConfirmed = rawMentions.filter((m) => m.verdict === "y");
+        const pending = rawMentions.filter((m) => m.verdict === "u");
+        const excluded = rawMentions.filter((m) => m.verdict === "n");
+
+        const hostDraft = data.drafts
+          .filter((d) => d.key === h.ref && (d.by === to || managers.has(d.by)))
+          .sort((a, b) => a.at - b.at)
+          .at(-1)?.body;
+
+        const structured = resolveEventStructure(rawConfirmed, seed.steps, seed.viewpoints, hostDraft, ev.start, zone);
+        const confirmedByKey = new Map(structured.confirmed.map((m) => [m.key, m]));
+        const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
+
         const outward = outwardSummaryOf(mentions);
         const ageDays = dayOf(now, ev.start, zone);
         const { timeline, before7Count, after30Count, spikes } = timelineAndSpikes(
           ev.start,
           ageDays,
           zone,
-          confirmed,
+          structured.confirmed,
           computedCity.timestamps,
         );
+        const platformStats = platformStatsOf(structured.confirmed, false);
 
         prelimReports.push({
           h,
@@ -471,10 +578,14 @@ export function echoOf(ctx: Ctx): EchoModel {
           seed,
           turnout,
           city: computedCity.ripples,
+          steps: structured.steps,
+          viewpoints: structured.viewpoints,
+          platformStats,
           mentions,
-          confirmed,
+          confirmed: structured.confirmed,
           pending,
-          excludedCount,
+          excluded,
+          excludedCount: excluded.length,
           outward,
           timeline,
           before7Count,
@@ -506,9 +617,13 @@ export function echoOf(ctx: Ctx): EchoModel {
           seed: p.seed,
           turnout: p.turnout,
           city: p.city,
+          steps: p.steps,
+          viewpoints: p.viewpoints,
+          ...(p.platformStats ? { platformStats: p.platformStats } : {}),
           mentions: p.mentions,
           confirmed: p.confirmed,
           pending: p.pending,
+          excluded: p.excluded,
           excludedCount: p.excludedCount,
           outward: p.outward,
           timeline: p.timeline,
@@ -521,6 +636,276 @@ export function echoOf(ctx: Ctx): EchoModel {
           ageDays: p.ageDays,
         });
       }
+
+      const watchReports = new Map<string, EchoWatchView>();
+      const watchSummaries: EchoWatchSummary[] = [];
+      const coveredEventRefs = new Set<string>();
+
+      const watchesByKey = new Map<string, Item<WatchBody>[]>();
+      for (const w of data.watches) {
+        const list = watchesByKey.get(w.key) ?? [];
+        list.push(w);
+        watchesByKey.set(w.key, list);
+      }
+
+      for (const [watchKey, rawRecords] of watchesByKey) {
+        const isAuthorizedSigner = (item: Item<WatchBody>): boolean => {
+          if (coordinators.has(item.by)) return true;
+          if (item.body.kind === "event") {
+            const linkedHosts = item.body.eventRef ? (evHostsByRef.get(item.body.eventRef) ?? []) : [];
+            return linkedHosts.includes(item.by);
+          }
+          return residents.has(item.by) && item.body.did !== undefined && item.body.did === item.by;
+        };
+
+        const valid = rawRecords.filter(isAuthorizedSigner).sort((a, b) => a.at - b.at);
+        const first = valid[0];
+        if (!first) continue;
+
+        const scoped = valid.filter((item) => {
+          if (coordinators.has(item.by)) return true;
+          if (first.body.kind === "creator") {
+            return item.body.kind === "creator" && item.body.did === first.body.did && item.by === first.body.did;
+          }
+          const linkedRef = first.body.eventRef;
+          const linkedHosts = linkedRef ? (evHostsByRef.get(linkedRef) ?? []) : [];
+          return linkedHosts.includes(item.by);
+        });
+
+        const latestWatch = scoped.at(-1);
+        if (!latestWatch || latestWatch.body.off === true) continue;
+        const body = latestWatch.body;
+
+        if (body.kind === "event") {
+          const linkedRep = body.eventRef ? reports.get(body.eventRef) : undefined;
+          if (body.eventRef) coveredEventRefs.add(body.eventRef);
+          const evHosts = body.eventRef ? (evHostsByRef.get(body.eventRef) ?? []) : [];
+          const managers = new Set([...coordinators, ...evHosts]);
+          const canManage = me !== undefined && (isSteward || managers.has(me));
+          const canAddLink = me !== undefined && (isSteward || residents.has(me));
+
+          const rawMentions = foldMentionsForTarget({
+            cityDid: to,
+            targetId: watchKey,
+            start: body.start,
+            zone,
+            ownAccounts: linkedRep?.seed.accounts ?? [],
+            hostDids: evHosts,
+            managers,
+            mentions: data.mentions,
+            judges: data.judges,
+            archivedUrls: allCityArchivedUrls,
+          });
+
+          const rawConfirmed = rawMentions.filter((m) => m.verdict === "y");
+          const pending = rawMentions.filter((m) => m.verdict === "u");
+          const excluded = rawMentions.filter((m) => m.verdict === "n");
+          const hostDraft = data.drafts
+            .filter((d) => d.key === watchKey && (d.by === to || managers.has(d.by)))
+            .sort((a, b) => a.at - b.at)
+            .at(-1)?.body;
+
+          const structured = resolveEventStructure(rawConfirmed, body.steps, body.viewpoints, hostDraft, body.start, zone);
+          const confirmedByKey = new Map(structured.confirmed.map((m) => [m.key, m]));
+          const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
+          const outward = outwardSummaryOf(mentions);
+          const ageDays = dayOf(now, body.start, zone);
+          const { timeline, spikes } = timelineAndSpikes(body.start, ageDays, zone, structured.confirmed, []);
+          const platformStats = platformStatsOf(structured.confirmed, false);
+          const headline = linkedRep
+            ? linkedRep.headline
+            : structured.confirmed.length > 0
+              ? `已收录 ${structured.confirmed.length} 篇帖子，覆盖 ${platformStats.length} 个平台、${structured.viewpoints.length} 派不同观点。`
+              : "已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。";
+
+          const viewObj: EchoEventWatchView = {
+            kind: "event",
+            id: watchKey,
+            polis: to,
+            title: body.title,
+            about: body.about ?? linkedRep?.event.about ?? "",
+            start: body.start,
+            end: body.end ?? linkedRep?.event.end ?? null,
+            tz: linkedRep?.event.tz,
+            place: body.place ?? linkedRep?.event.place ?? "",
+            speakers: body.speakers ?? linkedRep?.event.speakers ?? [],
+            cat: body.cat ?? linkedRep?.seed.cat ?? "",
+            ...(body.eventRef ? { eventRef: body.eventRef } : {}),
+            canManage,
+            canAddLink,
+            terms: body.terms,
+            exclude: body.exclude ?? [],
+            accounts: linkedRep?.seed.accounts ?? [],
+            links: linkedRep?.seed.links ?? [],
+            queries: body.queries ?? [],
+            sources: body.sources && body.sources.length > 0 ? body.sources : [...DEFAULT_SOURCES],
+            steps: structured.steps,
+            viewpoints: structured.viewpoints,
+            platformStats,
+            mentions,
+            confirmed: structured.confirmed,
+            pending,
+            excluded,
+            excludedCount: excluded.length,
+            outward,
+            timeline,
+            spikes,
+            ...(linkedRep ? { turnout: linkedRep.turnout, city: linkedRep.city, band: linkedRep.band } : {}),
+            headline,
+            note: noteOf.get(watchKey) ?? "",
+            ageDays,
+          };
+          watchReports.set(watchKey, viewObj);
+          watchSummaries.push({
+            id: watchKey,
+            kind: "event",
+            title: body.title,
+            sub: body.place || "事件追踪",
+            count: structured.confirmed.length,
+            unsure: pending.length,
+            spark: outward.spark7d,
+            sortAt: Math.max(body.start, latestWatch.at),
+            ...(body.eventRef ? { eventRef: body.eventRef } : {}),
+          });
+        } else {
+          const creatorDid = body.did;
+          const managers = new Set([...coordinators, ...(creatorDid && residents.has(creatorDid) ? [creatorDid] : [])]);
+          const canManage = me !== undefined && (isSteward || managers.has(me));
+          const canAddLink = canManage;
+
+          const rawMentions = foldMentionsForTarget({
+            cityDid: to,
+            targetId: watchKey,
+            start: null,
+            zone,
+            ownAccounts: body.handles.map((h) => h.handle),
+            ownDomains: body.domains ?? [],
+            hostDids: creatorDid ? [creatorDid] : [],
+            managers,
+            mentions: data.mentions,
+            judges: data.judges,
+            archivedUrls: allCityArchivedUrls,
+          });
+
+          const rawConfirmed = rawMentions.filter((m) => m.verdict === "y");
+          const pending = rawMentions.filter((m) => m.verdict === "u");
+          const excluded = rawMentions.filter((m) => m.verdict === "n");
+          const creatorFold = creatorWorksAndDualOf(rawConfirmed, zone);
+          const confirmedByKey = new Map(creatorFold.confirmed.map((m) => [m.key, m]));
+          const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
+          const outward = outwardSummaryOf(mentions);
+          const platformStats = platformStatsOf(creatorFold.confirmed, true);
+          const ownCount = creatorFold.ownPosts.length;
+          const externalCount = creatorFold.externalPosts.length;
+          const ampRatio = ownCount > 0 ? Math.round((externalCount / ownCount) * 10) / 10 : null;
+          const latestPostAt = creatorFold.confirmed.reduce((mx, p) => Math.max(mx, p.at ?? 0), 0);
+
+          const viewObj: EchoCreatorWatchView = {
+            kind: "creator",
+            id: watchKey,
+            polis: to,
+            title: body.title,
+            about: body.about ?? "",
+            roleLabel: body.roleLabel ?? "创作者",
+            ...(creatorDid ? { did: creatorDid } : {}),
+            handles: body.handles,
+            domains: body.domains ?? [],
+            canManage,
+            canAddLink,
+            terms: body.terms,
+            exclude: body.exclude ?? [],
+            queries: body.queries ?? [],
+            sources: body.sources && body.sources.length > 0 ? body.sources : [...DEFAULT_SOURCES],
+            ownPosts: creatorFold.ownPosts,
+            externalPosts: creatorFold.externalPosts,
+            ownCount,
+            externalCount,
+            ampRatio,
+            works: creatorFold.works,
+            dailyDual: creatorFold.dailyDual,
+            platformStats,
+            mentions,
+            confirmed: creatorFold.confirmed,
+            pending,
+            excluded,
+            excludedCount: excluded.length,
+            outward,
+            note: noteOf.get(watchKey) ?? "",
+          };
+          watchReports.set(watchKey, viewObj);
+          watchSummaries.push({
+            id: watchKey,
+            kind: "creator",
+            title: body.title,
+            sub: `${ownCount} 原发 · ${externalCount} 回声`,
+            count: creatorFold.confirmed.length,
+            unsure: pending.length,
+            spark: creatorFold.spark,
+            sortAt: Math.max(latestWatch.at, latestPostAt),
+            ...(creatorDid ? { did: creatorDid } : {}),
+          });
+        }
+      }
+
+      for (const rep of reports.values()) {
+        if (coveredEventRefs.has(rep.event.id) || watchReports.has(rep.event.id)) continue;
+        const canAddLink = me !== undefined && (isSteward || residents.has(me));
+        const evView: EchoEventWatchView = {
+          kind: "event",
+          id: rep.event.id,
+          polis: rep.event.polis,
+          title: rep.event.title,
+          about: rep.event.about,
+          start: rep.event.start,
+          end: rep.event.end,
+          tz: rep.event.tz,
+          place: rep.event.place,
+          speakers: rep.event.speakers,
+          cat: rep.seed.cat,
+          eventRef: rep.event.id,
+          canManage: rep.canManage,
+          canAddLink,
+          terms: rep.seed.tags.length > 0 ? rep.seed.tags : [rep.event.title],
+          exclude: rep.seed.exclude ?? [],
+          accounts: rep.seed.accounts,
+          links: rep.seed.links,
+          queries: rep.seed.queries,
+          sources: rep.seed.sources,
+          steps: rep.steps ?? [],
+          viewpoints: rep.viewpoints ?? [],
+          platformStats: rep.platformStats ?? [],
+          mentions: rep.mentions,
+          confirmed: rep.confirmed,
+          pending: rep.pending,
+          excluded: rep.excluded ?? [],
+          excludedCount: rep.excludedCount,
+          outward: rep.outward,
+          timeline: rep.timeline,
+          spikes: rep.spikes,
+          turnout: rep.turnout,
+          city: rep.city,
+          band: rep.band,
+          headline: rep.headline,
+          note: rep.note,
+          ageDays: rep.ageDays,
+        };
+        watchReports.set(rep.event.id, evView);
+        if (rep.event.started || rep.canManage || rep.mentions.length > 0) {
+          watchSummaries.push({
+            id: rep.event.id,
+            kind: "event",
+            title: rep.event.title,
+            sub: rep.event.place || rep.seed.cat || "本城活动",
+            count: rep.confirmed.length,
+            unsure: rep.pending.length,
+            spark: rep.outward.spark7d,
+            sortAt: rep.event.start,
+            eventRef: rep.event.id,
+          });
+        }
+      }
+
+      watchSummaries.sort((a, b) => b.sortAt - a.sortAt || a.id.localeCompare(b.id));
 
       const startedReports = prelimReports
         .filter((p) => p.event.started)
@@ -553,6 +938,8 @@ export function echoOf(ctx: Ctx): EchoModel {
         events: startedEvents,
         myEvents,
         reports,
+        watches: watchSummaries,
+        watchReports,
         periods: {
           "30d": periodSummaryOf("30d", now, startedReports),
           "90d": periodSummaryOf("90d", now, startedReports),
@@ -573,6 +960,12 @@ export function echoOf(ctx: Ctx): EchoModel {
     return r;
   };
 
+  const requireWatch = (targetId: string): EchoWatchView => {
+    const w = echo.getSnapshot().watchReports.get(targetId);
+    if (!w) throw new Error(REFUSED.unknownEvent);
+    return w;
+  };
+
   const requireManager = (eventId: string): EchoEventReport => {
     const view = ctx.city.source.getSnapshot();
     const r = requireReport(eventId);
@@ -580,6 +973,15 @@ export function echoOf(ctx: Ctx): EchoModel {
       throw new Error(REFUSED.hostOrCoord);
     }
     return r;
+  };
+
+  const requireWatchManager = (targetId: string): EchoWatchView => {
+    const view = ctx.city.source.getSnapshot();
+    const w = requireWatch(targetId);
+    if (!view.me || !w.canManage || w.polis !== view.did) {
+      throw new Error(w.kind === "creator" ? REFUSED.creatorOrCoord : REFUSED.hostOrCoord);
+    }
+    return w;
   };
 
   const requireCoordinator = (): string => {
@@ -595,9 +997,9 @@ export function echoOf(ctx: Ctx): EchoModel {
     jobsCell.set(next);
   };
 
-  const ownMention = (eventId: string, key: string): Item<MentionBody> | undefined => {
+  const ownMention = (targetId: string, key: string): Item<MentionBody> | undefined => {
     const me = ctx.city.source.getSnapshot().me;
-    return slice.getSnapshot().mentions.find((m) => m.by === me && m.key === key && m.body.of === eventId);
+    return slice.getSnapshot().mentions.find((m) => m.by === me && m.key === key && m.body.of === targetId);
   };
 
   const inspectLink = async (url: string): Promise<LinkFacts | undefined> => {
@@ -632,9 +1034,9 @@ export function echoOf(ctx: Ctx): EchoModel {
     };
   };
 
-  const describeLink = async (eventId: string, polis: string, key: string, url: string): Promise<void> => {
+  const describeLink = async (targetId: string, polis: string, key: string, url: string): Promise<void> => {
     const facts = await inspectLink(url);
-    const held = facts && ownMention(eventId, key);
+    const held = facts && ownMention(targetId, key);
     if (!facts || !held) return;
     const was = held.body;
     const body: MentionBody = {
@@ -663,18 +1065,19 @@ export function echoOf(ctx: Ctx): EchoModel {
       await unitReady(slice);
       const r = requireManager(eventId);
       const cur = r.seed;
-      const cleanList = (arr: readonly string[] | undefined, maxLen: number, maxCount: number): string[] =>
-        [...new Set((arr ?? []).map((x) => x.trim().slice(0, maxLen)).filter(Boolean))].slice(0, maxCount);
       const cat = (patch.cat !== undefined ? patch.cat : cur.cat).trim().slice(0, CAT_MAX);
-      const tags = cleanList(patch.tags ?? cur.tags, 60, 8);
-      const accounts = cleanList(
+      const tags = cleanStrings(patch.tags ?? cur.tags, 60, 8);
+      const exclude = cleanStrings(patch.exclude ?? cur.exclude, 60, 16);
+      const accounts = cleanStrings(
         (patch.accounts ?? cur.accounts).map((a) => a.replace(/^@/, "")),
         60,
         8,
       );
-      const links = cleanList(patch.links ?? cur.links, 600, 8);
-      const queries = cleanList(patch.queries ?? cur.queries, 80, 8);
-      const sources = cleanList(patch.sources ?? cur.sources, 24, 30);
+      const links = cleanStrings(patch.links ?? cur.links, 600, 8);
+      const queries = cleanStrings(patch.queries ?? cur.queries, 80, 8);
+      const sources = cleanStrings(patch.sources ?? cur.sources, 24, 30);
+      const steps = cleanSteps(patch.steps ?? cur.steps);
+      const viewpoints = cleanViewpoints(patch.viewpoints ?? cur.viewpoints);
 
       await Seeds.put(ctx.store, {
         key: r.event.id,
@@ -682,64 +1085,197 @@ export function echoOf(ctx: Ctx): EchoModel {
         body: {
           ...(cat ? { cat } : {}),
           ...(tags.length > 0 ? { tags } : {}),
+          ...(exclude.length > 0 ? { exclude } : {}),
           ...(accounts.length > 0 ? { accounts } : {}),
           ...(links.length > 0 ? { links } : {}),
           ...(queries.length > 0 ? { queries } : {}),
           ...(sources.length > 0 ? { sources } : {}),
+          ...(steps.length > 0 ? { steps } : {}),
+          ...(viewpoints.length > 0 ? { viewpoints } : {}),
         },
       });
       await unitReady(slice);
     },
 
-    async addLink(eventId, rawUrl) {
+    async saveWatch(input: EchoWatchInput, existingId?: string) {
+      await unitReady(slice);
+      const view = ctx.city.source.getSnapshot();
+      const me = view.me;
+      const isSteward = Boolean(me && view.roles.includes("coordinator"));
+      const isResident = Boolean(me && view.residents.includes(me));
+      const title = input.title.trim().slice(0, 120);
+      if (!title) throw new Error(REFUSED.badTitle);
+
+      if (existingId) {
+        requireWatchManager(existingId);
+      }
+
+      const terms = cleanStrings(input.terms.length > 0 ? input.terms : [title], 60, 12);
+      const exclude = cleanStrings(input.exclude, 60, 16);
+      const queries = cleanStrings(input.queries, 100, 8);
+      const sources = cleanStrings(input.sources && input.sources.length > 0 ? input.sources : DEFAULT_SOURCES, 24, 30);
+      const about = input.about?.trim().slice(0, 500);
+      const watchKey = existingId ?? `w-${newKey(ctx.clock.now(), title)}`;
+
+      if (input.kind === "event") {
+        if (!isSteward) {
+          const linkedReport = input.eventRef ? echo.getSnapshot().reports.get(input.eventRef) : undefined;
+          if (!me || !linkedReport?.canManage) throw new Error(REFUSED.hostOrCoord);
+        }
+        const prevWatch = slice
+          .getSnapshot()
+          .watches.filter((w) => w.key === watchKey && w.body.kind === "event")
+          .sort((a, b) => a.at - b.at)
+          .at(-1)?.body;
+        const prevEv = prevWatch?.kind === "event" ? prevWatch : undefined;
+
+        const body: WatchBody = {
+          kind: "event",
+          title,
+          ...(about ? { about } : {}),
+          start: Math.round(input.start),
+          ...(input.end !== undefined ? { end: Math.round(input.end) } : {}),
+          ...(input.eventRef ? { eventRef: input.eventRef.trim().slice(0, 600) } : {}),
+          ...(input.place?.trim() ? { place: input.place.trim().slice(0, 120) } : {}),
+          ...(input.speakers && input.speakers.length > 0 ? { speakers: cleanStrings(input.speakers, 60, 12) } : {}),
+          ...(input.cat?.trim() ? { cat: input.cat.trim().slice(0, CAT_MAX) } : {}),
+          terms,
+          ...(exclude.length > 0 ? { exclude } : {}),
+          ...(queries.length > 0 ? { queries } : {}),
+          ...(sources.length > 0 ? { sources } : {}),
+          ...(prevEv?.steps ? { steps: prevEv.steps } : {}),
+          ...(prevEv?.viewpoints ? { viewpoints: prevEv.viewpoints } : {}),
+        };
+        await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
+      } else {
+        const targetDid = input.did?.trim().slice(0, 120);
+        if (!isSteward) {
+          if (!isResident || !me || !targetDid || targetDid !== me) {
+            throw new Error(REFUSED.creatorOrCoord);
+          }
+        }
+        const handles = cleanHandles(input.handles);
+        const safeHandles = handles.length > 0 ? handles : [{ pf: "web", handle: title.slice(0, 60) }];
+        const domains = cleanStrings(input.domains, 120, 8);
+        const body: WatchBody = {
+          kind: "creator",
+          title,
+          ...(about ? { about } : {}),
+          ...(input.roleLabel?.trim() ? { roleLabel: input.roleLabel.trim().slice(0, 40) } : {}),
+          ...(targetDid ? { did: targetDid } : {}),
+          handles: safeHandles,
+          ...(domains.length > 0 ? { domains } : {}),
+          terms,
+          ...(exclude.length > 0 ? { exclude } : {}),
+          ...(queries.length > 0 ? { queries } : {}),
+          ...(sources.length > 0 ? { sources } : {}),
+        };
+        await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
+      }
+
+      await unitReady(slice);
+      return watchKey;
+    },
+
+    async saveEventStructure(targetId, patch) {
+      await unitReady(slice);
+      const w = requireWatchManager(targetId);
+      if (w.kind !== "event") throw new Error(REFUSED.hostOrCoord);
+
+      const steps = patch.steps !== undefined ? cleanSteps(patch.steps) : cleanSteps(w.steps);
+      const viewpoints = patch.viewpoints !== undefined ? cleanViewpoints(patch.viewpoints) : cleanViewpoints(w.viewpoints);
+
+      const explicitWatch = slice
+        .getSnapshot()
+        .watches.filter((x) => x.key === targetId && x.body.kind === "event")
+        .sort((a, b) => a.at - b.at)
+        .at(-1);
+
+      if (explicitWatch && explicitWatch.body.kind === "event") {
+        const body: WatchBody = {
+          ...explicitWatch.body,
+          ...(steps.length > 0 ? { steps } : {}),
+          ...(viewpoints.length > 0 ? { viewpoints } : {}),
+        };
+        await Watches.put(ctx.store, { key: targetId, to: w.polis, body });
+        await unitReady(slice);
+        return;
+      }
+
+      await this.saveSeed(targetId, { steps, viewpoints });
+    },
+
+    async addLink(targetId, rawUrl, opts?: EchoAddLinkOptions) {
       await unitReady(slice);
       const view = ctx.city.source.getSnapshot();
       if (!view.me) throw new Error(REFUSED.signIn);
-      if (!view.residents.includes(view.me) && !view.roles.includes("coordinator")) {
+      const w = requireWatch(targetId);
+
+      if (w.kind === "creator") {
+        const isCreatorSelf = view.residents.includes(view.me) && w.did !== undefined && w.did === view.me;
+        if (!view.roles.includes("coordinator") && !isCreatorSelf) {
+          throw new Error(REFUSED.creatorOrCoord);
+        }
+      } else if (!view.residents.includes(view.me) && !view.roles.includes("coordinator")) {
         throw new Error(REFUSED.resident);
       }
-      const r = requireReport(eventId);
+
       const parsed = parseUrlLocally(rawUrl);
       if (!parsed) throw new Error(REFUSED.badUrl);
 
-      if (!ownMention(r.event.id, parsed.key)) {
-        const body: MentionBody = { of: r.event.id, url: parsed.url, pf: parsed.pf, via: "hand", snaps: [{ at: ctx.clock.now() }] };
-        await Mentions.put(ctx.store, { key: parsed.key, to: r.event.polis, body });
+      if (!ownMention(w.id, parsed.key)) {
+        const body: MentionBody = {
+          of: w.id,
+          url: parsed.url,
+          pf: parsed.pf,
+          via: "hand",
+          ...(opts?.role ? { role: opts.role } : {}),
+          ...(opts?.stance ? { stance: opts.stance } : {}),
+          ...(opts?.step ? { step: opts.step.slice(0, 32) } : {}),
+          ...(opts?.topic ? { topic: opts.topic.slice(0, 32) } : {}),
+          ...(opts?.replyTo ? { replyTo: opts.replyTo.slice(0, 200) } : {}),
+          snaps: [{ at: ctx.clock.now() }],
+        };
+        await Mentions.put(ctx.store, { key: parsed.key, to: w.polis, body });
         await unitReady(slice);
       }
-      void describeLink(r.event.id, r.event.polis, parsed.key, parsed.url).catch(() => undefined);
+      void describeLink(w.id, w.polis, parsed.key, parsed.url).catch(() => undefined);
     },
 
-    async judge(eventId, keys, verdict: EchoVerdict, role?: EchoMentionRole) {
+    async judge(targetId, keys, verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta) {
       await unitReady(slice);
-      const r = requireManager(eventId);
+      const w = requireWatchManager(targetId);
       for (const mKey of keys) {
         if (!mKey) continue;
         await Judges.put(ctx.store, {
-          key: `${r.event.id}~${mKey}`,
-          to: r.event.polis,
+          key: `${w.id}~${mKey}`,
+          to: w.polis,
           body: {
             v: verdict,
             ...(role ? { role } : {}),
+            ...(meta?.stance ? { stance: meta.stance } : {}),
+            ...(meta?.step ? { step: meta.step.slice(0, 32) } : {}),
+            ...(meta?.topic ? { topic: meta.topic.slice(0, 32) } : {}),
+            ...(meta?.replyTo ? { replyTo: meta.replyTo.slice(0, 200) } : {}),
           },
         });
       }
       await unitReady(slice);
     },
 
-    async revisit(eventId) {
+    async revisit(targetId) {
       await unitReady(slice);
-      const r = requireManager(eventId);
+      const w = requireWatchManager(targetId);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
-      const batch = r.confirmed.slice(0, 20).map((m) => ({ key: m.key, url: m.url, pf: m.pf }));
+      const batch = w.confirmed.slice(0, 20).map((m) => ({ key: m.key, url: m.url, pf: m.pf }));
       if (batch.length === 0) return 0;
       const res = await svcEcho.call("revisit", { items: batch });
       const now = ctx.clock.now();
       let updated = 0;
       for (const it of res.items) {
         const key = String(it.key ?? "");
-        const prev = r.mentions.find((m) => m.key === key);
+        const prev = w.mentions.find((m) => m.key === key);
         if (!prev) continue;
         const pairs: [string, number][] = Array.isArray(it.metrics)
           ? it.metrics.map((m) => [String(m.kind).slice(0, 16), Number(m.count)])
@@ -751,14 +1287,14 @@ export function echoOf(ctx: Ctx): EchoModel {
           ...(it.floor === true ? { floor: true } : {}),
           ...(it.gone === true ? { gone: true } : {}),
         };
-        const existingRecords = slice.getSnapshot().mentions.filter((m) => m.body.of === r.event.id && m.key === key);
+        const existingRecords = slice.getSnapshot().mentions.filter((m) => m.body.of === w.id && m.key === key);
         const priorSnaps = existingRecords.flatMap((rec) => rec.body.snaps ?? []).sort((a, b) => a.at - b.at);
         const merged = [...priorSnaps, freshSnap].slice(-8);
         await Mentions.put(ctx.store, {
           key,
-          to: r.event.polis,
+          to: w.polis,
           body: {
-            of: r.event.id,
+            of: w.id,
             url: prev.url,
             pf: prev.pf,
             ...(prev.at !== undefined ? { at: prev.at } : {}),
@@ -769,6 +1305,10 @@ export function echoOf(ctx: Ctx): EchoModel {
             via: prev.via === "post" ? "hand" : prev.via,
             ...(prev.q ? { q: prev.q } : {}),
             ...(prev.ai ? { ai: prev.ai } : {}),
+            ...(prev.stance ? { stance: prev.stance } : {}),
+            ...(prev.step ? { step: prev.step } : {}),
+            ...(prev.topic ? { topic: prev.topic } : {}),
+            ...(prev.replyTo ? { replyTo: prev.replyTo } : {}),
             snaps: merged,
           },
         });
@@ -778,78 +1318,99 @@ export function echoOf(ctx: Ctx): EchoModel {
       return updated;
     },
 
-    async keep(eventId, keys, hide) {
+    async keep(targetId, keys, hide) {
       await unitReady(slice);
-      const r = requireManager(eventId);
+      const w = requireWatchManager(targetId);
       const selected = new Set(keys);
       const me = ctx.city.source.getSnapshot().me ?? "";
-      for (const m of r.confirmed) {
+      const eventField = w.kind === "event" ? (w.eventRef ?? (echo.getSnapshot().reports.has(w.id) ? w.id : undefined)) : undefined;
+      for (const m of w.confirmed) {
         if (!selected.has(m.key) || m.archived) continue;
         const title = (m.title || m.quote || m.author || m.url).slice(0, 120);
         const itemKey = newKey(ctx.clock.now(), m.url);
         await Materials.put(ctx.store, {
           key: itemKey,
-          to: r.event.polis,
+          to: w.polis,
           body: {
             kind: "link",
             title,
             url: m.url,
-            event: r.event.id,
+            ...(eventField ? { event: eventField } : {}),
             ...(m.quote ? { about: m.quote.slice(0, 1000) } : {}),
             ...(m.author ? { sharer: { who: m.author.slice(0, 40), url: m.url.slice(0, 500) } } : {}),
           },
         });
         if (hide && me) {
-          await Hidden.put(ctx.store, { key: ref(me, itemKey), to: r.event.polis, body: {} });
+          await Hidden.put(ctx.store, { key: ref(me, itemKey), to: w.polis, body: {} });
         }
       }
       await unitReady(slice);
     },
 
-    async saveNote(eventId, text) {
+    async saveNote(targetId, text) {
       await localReady;
       await unitReady(slice);
-      const r = requireManager(eventId);
+      const w = requireWatchManager(targetId);
       const cut = text.slice(0, NOTE_MAX);
-      await Notes.put(ctx.data, r.event.id, { text: cut });
+      await Notes.put(ctx.data, w.id, { text: cut });
       const next = new Map(notesCell.getSnapshot());
-      next.set(r.event.id, cut);
+      next.set(w.id, cut);
       notesCell.set(next);
     },
 
-    async publishNote(eventId, title, text) {
+    async publishNote(targetId, title, text) {
       await unitReady(slice);
-      const r = requireManager(eventId);
+      const w = requireWatchManager(targetId);
       const cleanText = text.trim().slice(0, NOTE_MAX);
       if (!cleanText) return;
-      const cleanTitle = (title.trim() || `${r.event.title} · 复盘手记`).slice(0, 120);
-      const itemKey = newKey(ctx.clock.now(), `echo-note:${r.event.id}`);
+      const cleanTitle = (title.trim() || `${w.title} · 复盘手记`).slice(0, 120);
+      const itemKey = newKey(ctx.clock.now(), `echo-note:${w.id}`);
+      const eventField = w.kind === "event" ? (w.eventRef ?? (echo.getSnapshot().reports.has(w.id) ? w.id : undefined)) : undefined;
       await Materials.put(ctx.store, {
         key: itemKey,
-        to: r.event.polis,
+        to: w.polis,
         body: {
           kind: "note",
           title: cleanTitle,
           text: cleanText,
-          event: r.event.id,
+          ...(eventField ? { event: eventField } : {}),
         },
       });
       await unitReady(slice);
     },
 
-    async suggest(eventId, terms) {
+    async suggest(targetId, terms) {
       await unitReady(slice);
-      const r = requireManager(eventId);
-      if (r.event.scope === "link") throw new Error(REFUSED.privateEvent);
-      const others = [...siblingTitles].filter(([k]) => k !== r.event.id).map(([, t]) => t);
+      const w = requireWatchManager(targetId);
+      const linkedReport = echo.getSnapshot().reports.get(targetId);
+      if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
+      const others = [...siblingTitles].filter(([k]) => k !== w.id).map(([, t]) => t);
       const ai = ctx["svc.ai"];
       if (!ai) {
-        return terms.length > 0 ? [...terms].slice(0, 8) : termsOf(r.event.title, others);
+        return terms.length > 0 ? [...terms].slice(0, 8) : termsOf(w.title, others);
       }
-      const messages = suggestPrompt(r.event, terms, r.event.speakers, others);
+      const pseudoEvent: EchoEvent = linkedReport?.event ?? {
+        id: w.id,
+        polis: w.polis,
+        host: "",
+        hosts: [],
+        selfHosted: false,
+        title: w.title,
+        start: w.kind === "event" ? w.start : ctx.clock.now(),
+        end: w.kind === "event" ? w.end : null,
+        tz: w.kind === "event" ? w.tz : undefined,
+        place: w.kind === "event" ? w.place : "",
+        about: w.about,
+        scope: "",
+        cover: "",
+        state: "",
+        started: true,
+        speakers: w.kind === "event" ? w.speakers : [],
+      };
+      const messages = suggestPrompt(pseudoEvent, terms, pseudoEvent.speakers, others);
       const answer = await ai.call("chat", { messages, max: 800, think: true });
       const parsed = queriesOf(answer.text);
-      return parsed.length > 0 ? parsed : termsOf(r.event.title, others);
+      return parsed.length > 0 ? parsed : termsOf(w.title, others);
     },
 
     async listen(eventId, seed, maxCalls) {
@@ -863,6 +1424,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const endMs = r.event.end;
       const res = await svcEcho.call("start", {
         event: r.event.id,
+        kind: "event",
         title: r.event.title,
         start: r.event.start,
         ...(endMs !== null ? { end: endMs } : {}),
@@ -870,28 +1432,76 @@ export function echoOf(ctx: Ctx): EchoModel {
         ...(r.event.about ? { about: r.event.about.slice(0, 500) } : {}),
         ...(r.event.speakers.length > 0 ? { speakers: [...r.event.speakers] } : {}),
         terms: seed.tags.length > 0 ? [...seed.tags] : [r.event.title],
+        ...(seed.exclude && seed.exclude.length > 0 ? { exclude: [...seed.exclude] } : {}),
         accounts: [...seed.accounts],
         links: [...seed.links],
         queries: [...seed.queries],
-        channels: seed.sources.length > 0 ? [...seed.sources] : ["bsky", "hn", "github", "mastodon", "reddit"],
+        channels: seed.sources.length > 0 ? [...seed.sources] : [...DEFAULT_SOURCES],
         max: Math.max(1, Math.min(200, Math.round(maxCalls))),
       });
       upsertJob(parseJobView(res.job));
     },
 
-    async stop(eventId) {
+    async listenWatch(watchId, maxCalls) {
+      await unitReady(slice);
       requireCoordinator();
+      const w = requireWatch(watchId);
+      const linkedReport = echo.getSnapshot().reports.get(watchId);
+      if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
-      const res = await svcEcho.call("stop", { event: eventId });
+
+      const res =
+        w.kind === "event"
+          ? await svcEcho.call("start", {
+              event: w.id,
+              kind: "event",
+              title: w.title,
+              start: w.start,
+              ...(w.end !== null ? { end: w.end } : {}),
+              ...(w.place ? { place: w.place } : {}),
+              ...(w.about ? { about: w.about.slice(0, 500) } : {}),
+              ...(w.speakers.length > 0 ? { speakers: [...w.speakers] } : {}),
+              terms: w.terms.length > 0 ? [...w.terms] : [w.title],
+              ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
+              accounts: [...w.accounts],
+              links: [...w.links],
+              queries: [...w.queries],
+              channels: w.sources.length > 0 ? [...w.sources] : [...DEFAULT_SOURCES],
+              max: Math.max(1, Math.min(200, Math.round(maxCalls))),
+            })
+          : await svcEcho.call("start", {
+              event: w.id,
+              kind: "creator",
+              title: w.title,
+              start: 0,
+              ...(w.about ? { about: w.about.slice(0, 500) } : {}),
+              terms: w.terms.length > 0 ? [...w.terms] : [w.title],
+              ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
+              accounts: w.handles.map((h) => h.handle),
+              ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
+              links: w.handles.map((h) => h.url ?? "").filter(Boolean),
+              queries: [...w.queries],
+              channels: w.sources.length > 0 ? [...w.sources] : [...DEFAULT_SOURCES],
+              max: Math.max(1, Math.min(200, Math.round(maxCalls))),
+            });
+
       upsertJob(parseJobView(res.job));
     },
 
-    async pollJob(eventId) {
+    async stop(targetId) {
+      requireCoordinator();
+      const svcEcho = ctx["svc.echo"];
+      if (!svcEcho) throw new Error(REFUSED.noService);
+      const res = await svcEcho.call("stop", { event: targetId });
+      upsertJob(parseJobView(res.job));
+    },
+
+    async pollJob(targetId) {
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) return;
       try {
-        const res = await svcEcho.call("job", { event: eventId });
+        const res = await svcEcho.call("job", { event: targetId });
         upsertJob(parseJobView(res.job));
       } catch {}
     },

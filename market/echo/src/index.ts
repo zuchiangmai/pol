@@ -11,7 +11,7 @@ export const inject = {
 
 export const grants: Grants = {
   keys: {
-    types: ["echo/seed", "echo/mention", "echo/judge", "echo/cat", "echo/plan", "arc/item", "arc/hide"],
+    types: ["echo/watch", "echo/seed", "echo/mention", "echo/judge", "echo/cat", "echo/plan", "arc/item", "arc/hide"],
   },
   data: {
     read: ["echo/pref", "echo/note"],

@@ -3535,6 +3535,674 @@
   {
    "s": "我发起与参与 ({n})",
    "en": "Hosting and Attending ({n})"
+  },
+  {
+   "s": "仅本城协调者或绑定该身份的创作者本人可执行此操作",
+   "en": "Only this city’s coordinators or the creator linked to this account can do this."
+  },
+  {
+   "s": "请填写有效的追踪名称",
+   "en": "Enter a name to track."
+  },
+  {
+   "s": "事件",
+   "en": "Event"
+  },
+  {
+   "s": "创作者",
+   "en": "Creator"
+  },
+  {
+   "s": "+ 新建追踪",
+   "en": "New Watch"
+  },
+  {
+   "s": "+ 添加观点",
+   "en": "Add Viewpoint"
+  },
+  {
+   "s": "+ 添加阶段",
+   "en": "Add Stage"
+  },
+  {
+   "s": "{a} 位作者参与讨论",
+   "en": "{a} authors in the discussion"
+  },
+  {
+   "s": "{a} 位独立作者 · 官方 {o} 条",
+   "en": "{a} independent authors · {o} official posts"
+  },
+  {
+   "s": "{a} 位独立作者参与讨论",
+   "en": "{a} independent authors in the discussion"
+  },
+  {
+   "s": "{pct}% · {n} 篇",
+   "en": "{pct}% · {n} posts"
+  },
+  {
+   "s": "上方脉冲杆为创作者原发，下方曲线与右侧条形为外部讨论声量。",
+   "en": "Top stems show the creator’s own posts. The curve below and bars on the right show outside discussion."
+  },
+  {
+   "s": "不同的观点",
+   "en": "Different Viewpoints"
+  },
+  {
+   "s": "不同观点分歧",
+   "en": "Viewpoint groups"
+  },
+  {
+   "s": "事件名称",
+   "en": "Event name"
+  },
+  {
+   "s": "事件类别",
+   "en": "Category"
+  },
+  {
+   "s": "事件类别（选填）",
+   "en": "Category (optional)"
+  },
+  {
+   "s": "事件背景摘要",
+   "en": "Background summary"
+  },
+  {
+   "s": "事件起始日期",
+   "en": "Start date"
+  },
+  {
+   "s": "互动 {e}",
+   "en": "{e} interactions"
+  },
+  {
+   "s": "从左侧选择一项事件或创作者，或新建追踪单。",
+   "en": "Select an event or creator on the left, or start a new watch."
+  },
+  {
+   "s": "作为创作者原发",
+   "en": "As creator’s own post"
+  },
+  {
+   "s": "作为外部回声",
+   "en": "As outside echo"
+  },
+  {
+   "s": "例如：Sandbox × 项飙：重建「附近」与数字游牧",
+   "en": "For example, Sandbox × Xiang Biao: Rebuilding the Nearby"
+  },
+  {
+   "s": "例如：ZuChiangMai 或创作者署名",
+   "en": "For example, ZuChiangMai or a creator’s name"
+  },
+  {
+   "s": "例如：ZuChiangMai, 4Seas 清迈",
+   "en": "For example, ZuChiangMai, 4Seas Chiang Mai"
+  },
+  {
+   "s": "例如：公共对谈、政策实测、黑客松",
+   "en": "For example, Public Talk, Policy Notes, Hackathon"
+  },
+  {
+   "s": "例如：公共对谈、社区议题、工作坊",
+   "en": "For example, Public Talk, Community Topic, Workshop"
+  },
+  {
+   "s": "例如：招聘广告, 同名账号",
+   "en": "For example, job ads, unrelated accounts"
+  },
+  {
+   "s": "例如：新加坡现场 / 4Seas 大厅",
+   "en": "For example, Singapore / 4Seas Hall"
+  },
+  {
+   "s": "例如：游戏沙盒, Minecraft",
+   "en": "For example, sandbox game, Minecraft"
+  },
+  {
+   "s": "例如：游戏沙盒, Minecraft, 广告抽奖",
+   "en": "For example, sandbox game, Minecraft, giveaway"
+  },
+  {
+   "s": "例如：社区官方号、人类学学者、独立创作者",
+   "en": "For example, Official community account, Anthropologist, Independent creator"
+  },
+  {
+   "s": "例如：社区官方号、人类学学者、独立开发者",
+   "en": "For example, Official community account, Anthropologist, Indie developer"
+  },
+  {
+   "s": "保存中…",
+   "en": "Saving…"
+  },
+  {
+   "s": "保存观点",
+   "en": "Save Viewpoints"
+  },
+  {
+   "s": "保存过程",
+   "en": "Save Stages"
+  },
+  {
+   "s": "保存配置",
+   "en": "Save Settings"
+  },
+  {
+   "s": "共收录 {n} 篇帖子",
+   "en": "{n} collected posts"
+  },
+  {
+   "s": "共鸣支持",
+   "en": "Support"
+  },
+  {
+   "s": "关联原发作品",
+   "en": "Linked original post"
+  },
+  {
+   "s": "创作者单子将绑定你的当前城邦身份；仅本城协调者与你本人可贴入链接。",
+   "en": "This creator watch will be linked to your city identity. Only this city’s coordinators and you can paste links into it."
+  },
+  {
+   "s": "创作者原发",
+   "en": "Creator’s posts"
+  },
+  {
+   "s": "创作者原发 ({n})",
+   "en": "Creator’s posts ({n})"
+  },
+  {
+   "s": "创作者原发与外部回声双轨趋势",
+   "en": "Creator’s posts and outside echoes over time"
+  },
+  {
+   "s": "创作者各平台原发账号（每行一条，格式 平台:账号）",
+   "en": "Creator’s accounts on each platform (one per line, platform:handle)"
+  },
+  {
+   "s": "创作者名称",
+   "en": "Creator name"
+  },
+  {
+   "s": "创作者定位说明",
+   "en": "Role or focus"
+  },
+  {
+   "s": "创作者定位说明（选填）",
+   "en": "Role or focus (optional)"
+  },
+  {
+   "s": "创作者简介",
+   "en": "Bio"
+  },
+  {
+   "s": "创作者简介（选填）",
+   "en": "Bio (optional)"
+  },
+  {
+   "s": "创作者账号与检索配置",
+   "en": "Creator Accounts & Search"
+  },
+  {
+   "s": "创建中…",
+   "en": "Creating…"
+  },
+  {
+   "s": "创建追踪单",
+   "en": "Create Watch"
+  },
+  {
+   "s": "删除",
+   "en": "Remove"
+  },
+  {
+   "s": "原发互动 {o} · 外部回声互动 {r}",
+   "en": "{o} on original · {r} on echoes"
+  },
+  {
+   "s": "发声与外部讨论度",
+   "en": "Posts & Discussion Volume"
+  },
+  {
+   "s": "发生地点或场景（选填）",
+   "en": "Place or context (optional)"
+  },
+  {
+   "s": "取消作品筛选 ×",
+   "en": "Clear post filter ×"
+  },
+  {
+   "s": "取消观点筛选 ×",
+   "en": "Clear viewpoint filter ×"
+  },
+  {
+   "s": "取消阶段筛选 ×",
+   "en": "Clear stage filter ×"
+  },
+  {
+   "s": "口径：各平台公开互动整数直接相加，不做加权估算。",
+   "en": "How it’s counted: the sum of public likes, saves, comments and reposts returned by each platform, with no weighting."
+  },
+  {
+   "s": "口径：平台公开返回阅读或播放量的实测累加下界。",
+   "en": "How it’s counted: the lower bound of public read and play counts returned by platforms."
+  },
+  {
+   "s": "口径：当前事件单子内全部已核验与确认收录的帖子总数（城外独立提及 {m} 条，T+7d 冻结值 {n} 条）。",
+   "en": "How it’s counted: all verified and confirmed posts collected in this event watch ({m} independent outside mentions; day 7 fixed at {n})."
+  },
+  {
+   "s": "口径：当前事件单子内全部已核验与贴入确认的帖子总数。",
+   "en": "How it’s counted: all verified and confirmed posts collected in this event watch."
+  },
+  {
+   "s": "口径：由主机扫描自动归纳并经协调者或发起人微调的立场派别数。",
+   "en": "How it’s counted: viewpoint groups drafted during search and refined by coordinators or hosts."
+  },
+  {
+   "s": "各篇原发作品激起的回响",
+   "en": "Echoes Sparked by Each Post"
+  },
+  {
+   "s": "周期脉搏",
+   "en": "City Pulse"
+  },
+  {
+   "s": "回声放大倍数",
+   "en": "Echo ratio"
+  },
+  {
+   "s": "外部回声",
+   "en": "Outside echoes"
+  },
+  {
+   "s": "外部回声 ({n})",
+   "en": "Outside echoes ({n})"
+  },
+  {
+   "s": "外部回声 {n} 篇",
+   "en": "{n} outside echoes"
+  },
+  {
+   "s": "外部提及核心词（每行或逗号分隔）",
+   "en": "Search terms for outside mentions (one per line or comma-separated)"
+  },
+  {
+   "s": "外部独立回声",
+   "en": "Outside echoes"
+  },
+  {
+   "s": "外部讨论检索词（每行或逗号分隔）",
+   "en": "Search terms for outside discussion (one per line or comma-separated)"
+  },
+  {
+   "s": "实操求证",
+   "en": "Practical questions"
+  },
+  {
+   "s": "已从当前单子排除（可在审核队列还原）",
+   "en": "Excluded from this watch. You can restore it in Review."
+  },
+  {
+   "s": "已保存不同观点分类",
+   "en": "Saved viewpoints."
+  },
+  {
+   "s": "已保存事件过程阶段",
+   "en": "Saved event stages."
+  },
+  {
+   "s": "已保存创作者追踪配置",
+   "en": "Saved creator watch settings."
+  },
+  {
+   "s": "已创建追踪单",
+   "en": "Created watch."
+  },
+  {
+   "s": "已将链接收录进当前单子",
+   "en": "Added link to this watch."
+  },
+  {
+   "s": "已排除 {n}",
+   "en": "Excluded {n}"
+  },
+  {
+   "s": "已排除无关噪音 {n} 条",
+   "en": "{n} unrelated items excluded"
+  },
+  {
+   "s": "已收录帖子",
+   "en": "Collected posts"
+  },
+  {
+   "s": "已更新帖子归属",
+   "en": "Updated post assignment."
+  },
+  {
+   "s": "已知阅读与收听",
+   "en": "Known reads and listens"
+  },
+  {
+   "s": "已绑定城邦身份",
+   "en": "Linked to city ID"
+  },
+  {
+   "s": "已选原发作品",
+   "en": "Selected post"
+  },
+  {
+   "s": "已选观点",
+   "en": "Selected viewpoint"
+  },
+  {
+   "s": "已选过程阶段",
+   "en": "Selected stage"
+  },
+  {
+   "s": "帖子归属",
+   "en": "Post role"
+  },
+  {
+   "s": "延伸讨论",
+   "en": "Further discussion"
+  },
+  {
+   "s": "归因创作者每一次公开发声引出了多少外部讨论与评测；点击任一作品筛选下方单子。",
+   "en": "Shows how much outside discussion each post by the creator sparked. Select a post to filter the list below."
+  },
+  {
+   "s": "归属观点",
+   "en": "Viewpoint"
+  },
+  {
+   "s": "归属过程阶段",
+   "en": "Stage"
+  },
+  {
+   "s": "当前创作者单子暂未收录帖子（仅协调者与绑定该身份的创作者本人可贴入链接）。",
+   "en": "No posts collected yet. Only this city’s coordinators and the linked creator can paste links here."
+  },
+  {
+   "s": "当前单子暂未收录帖子。",
+   "en": "No posts collected in this watch yet."
+  },
+  {
+   "s": "当前单子暂未收录帖子；可直接在上方输入框贴入相关文章、笔记、推文或播客链接。",
+   "en": "No posts collected yet. Paste an article, note, post or podcast link above to add it."
+  },
+  {
+   "s": "当前筛选 {s} / {n} 篇",
+   "en": "Showing {s} of {n} posts"
+  },
+  {
+   "s": "当前筛选条件下没有匹配的帖子。",
+   "en": "No posts match the current filters."
+  },
+  {
+   "s": "微调观点",
+   "en": "Edit Viewpoints"
+  },
+  {
+   "s": "微调过程",
+   "en": "Edit Stages"
+  },
+  {
+   "s": "拆解讨论中的共鸣支持、延伸阐释与尖锐质疑；点击任一观点筛出对应原帖。",
+   "en": "Groups agreement, follow-on ideas and critiques across the discussion. Select a viewpoint to filter the posts below."
+  },
+  {
+   "s": "按日发酵曲线与各平台声量分布；点击日期柱或平台条联动筛选下方帖子单子。",
+   "en": "Daily pace and volume by platform. Select a day or platform to filter the posts below."
+  },
+  {
+   "s": "按时间",
+   "en": "Recent"
+  },
+  {
+   "s": "按时间推进还原事件从起头、发酵到破圈的阶段脉络；点击任一阶段筛选下方帖子单子。",
+   "en": "Follows how the event unfolded step by step. Select a stage to filter the posts below."
+  },
+  {
+   "s": "按讨论度",
+   "en": "Top engagement"
+  },
+  {
+   "s": "搜事件或创作者",
+   "en": "Search events or creators"
+  },
+  {
+   "s": "搜事件或创作者…",
+   "en": "Search events or creators"
+  },
+  {
+   "s": "搜标题、作者或引文…",
+   "en": "Search titles, authors or quotes"
+  },
+  {
+   "s": "收录中…",
+   "en": "Adding…"
+  },
+  {
+   "s": "收录帖子单子",
+   "en": "Collected Posts"
+  },
+  {
+   "s": "收录帖子或运行扫描后，主机将自动归纳事件演进过程。",
+   "en": "Stages are drafted automatically once posts are added or a search finishes."
+  },
+  {
+   "s": "收录帖子或运行扫描后，主机将自动归纳各方不同观点。",
+   "en": "Viewpoints are drafted automatically once posts are added or a search finishes."
+  },
+  {
+   "s": "新建回声追踪",
+   "en": "New Echo Watch"
+  },
+  {
+   "s": "日期，如 11.24",
+   "en": "Date, such as Nov 24"
+  },
+  {
+   "s": "暂无事件或创作者追踪单。",
+   "en": "No event or creator watches yet."
+  },
+  {
+   "s": "暂无平台声量数据；贴入链接或运行扫描后自动汇总。",
+   "en": "No platform breakdown yet. Paste links or run a search to populate this."
+  },
+  {
+   "s": "暂未收录创作者原发动态；可在下方单子选择「作为创作者原发」贴入链接。",
+   "en": "No original posts from this creator yet. Choose “As creator’s own post” below to paste one."
+  },
+  {
+   "s": "未找到该追踪记录。",
+   "en": "Couldn’t find this watch."
+  },
+  {
+   "s": "核对原文片段是否确实指向当前追踪对象；支持键盘 J/K 切换、Y 确认、N 排除、Z 撤销。",
+   "en": "Check whether each quote refers to this watch. Press J or K to move, Y to confirm, N to exclude and Z to undo."
+  },
+  {
+   "s": "核心检索词（每行或逗号分隔）",
+   "en": "Core search terms (one per line or comma-separated)"
+  },
+  {
+   "s": "核心论据说明（选填）",
+   "en": "Summary of argument (optional)"
+  },
+  {
+   "s": "检索单子内帖子",
+   "en": "Search collected posts"
+  },
+  {
+   "s": "每条原发平均激起外部提及",
+   "en": "Outside mentions per original post"
+  },
+  {
+   "s": "没有匹配的追踪单。",
+   "en": "No watches match your search."
+  },
+  {
+   "s": "清除全部筛选",
+   "en": "Clear Filters"
+  },
+  {
+   "s": "清除日期筛选（第 {d} 天）",
+   "en": "Clear day filter (day {d})"
+  },
+  {
+   "s": "激起 {n} 篇回声",
+   "en": "{n} echoes"
+  },
+  {
+   "s": "热度峰值：",
+   "en": "Peaks:"
+  },
+  {
+   "s": "独立网站 / 域名（选填，每行一条）",
+   "en": "Websites or domains (optional, one per line)"
+  },
+  {
+   "s": "留空时默认使用事件名称作为检索词",
+   "en": "Uses the event name when left blank"
+  },
+  {
+   "s": "确认收录 (Y)",
+   "en": "Confirm (Y)"
+  },
+  {
+   "s": "简述事件起因与关注重点…",
+   "en": "Briefly describe what happened and what to watch for"
+  },
+  {
+   "s": "简述该创作者的长期创作主题与社区关联…",
+   "en": "Briefly describe this creator’s work and connection to the city"
+  },
+  {
+   "s": "累计公开发声动态",
+   "en": "Public posts collected"
+  },
+  {
+   "s": "绑定创作者城邦身份 did:zu（选填，绑定后本人可贴入与管理链接）",
+   "en": "Creator’s did:zu in this city (optional — lets them paste and manage links)"
+  },
+  {
+   "s": "绑定独立网站 / 域名（自动识别原发与外链）",
+   "en": "Websites or domains (identifies original posts and backlinks)"
+  },
+  {
+   "s": "维护创作者各平台原发账号、检索词与负向排除词，精准区分原发动态与外部回声。",
+   "en": "Manage this creator’s accounts, search terms and excluded words to separate their own posts from outside echoes."
+  },
+  {
+   "s": "背景说明（选填）",
+   "en": "Background (optional)"
+  },
+  {
+   "s": "覆盖 {p} 个平台",
+   "en": "Across {p} platforms"
+  },
+  {
+   "s": "观点标题",
+   "en": "Viewpoint title"
+  },
+  {
+   "s": "观点立场",
+   "en": "Stance"
+  },
+  {
+   "s": "视图切换",
+   "en": "View"
+  },
+  {
+   "s": "讨论度",
+   "en": "Discussion Volume"
+  },
+  {
+   "s": "记录关键观察、后续跟进或归档说明…",
+   "en": "Note key takeaways, follow-ups or archive context"
+  },
+  {
+   "s": "负向排除词（命中即过滤，逗号分隔）",
+   "en": "Excluded words (comma-separated)"
+  },
+  {
+   "s": "负向排除词（逗号分隔，选填）",
+   "en": "Excluded words (comma-separated, optional)"
+  },
+  {
+   "s": "账号与检索",
+   "en": "Accounts & Search"
+  },
+  {
+   "s": "质疑批评",
+   "en": "Critique"
+  },
+  {
+   "s": "贴入小红书、公众号、X、小宇宙、B站或网页链接（支持分享口令），收录进当前单子…",
+   "en": "Paste a Xiaohongshu, WeChat, X, Xiaoyuzhou, Bilibili or web link (share text works too)"
+  },
+  {
+   "s": "贴入或抓取原发动态与外部回声后，此处将绘制双轨对照曲线。",
+   "en": "Paste or fetch original posts and outside echoes to plot them here."
+  },
+  {
+   "s": "贴入链接",
+   "en": "Paste Link"
+  },
+  {
+   "s": "贴入链接到当前单子",
+   "en": "Paste link into this watch"
+  },
+  {
+   "s": "赞 · 藏 · 评 · 转发之和",
+   "en": "Likes, saves, comments and reposts"
+  },
+  {
+   "s": "这个事的过程",
+   "en": "How It Unfolded"
+  },
+  {
+   "s": "这座城已关闭，不能再更改该创作者的回声。",
+   "en": "This city has closed. You can no longer change this creator’s echo."
+  },
+  {
+   "s": "追踪分类",
+   "en": "Watch kind"
+  },
+  {
+   "s": "追踪列表",
+   "en": "Watches"
+  },
+  {
+   "s": "追踪单",
+   "en": "Watches"
+  },
+  {
+   "s": "追踪类型",
+   "en": "Kind"
+  },
+  {
+   "s": "选择追踪「事件」的过程与观点分歧，或长期追踪「创作者」的原发与外部回响。",
+   "en": "Track how an event unfolds and the viewpoints around it, or follow a creator’s posts and outside echoes over time."
+  },
+  {
+   "s": "长期收录",
+   "en": "Ongoing"
+  },
+  {
+   "s": "阶段 1",
+   "en": "Stage 1"
+  },
+  {
+   "s": "阶段标题",
+   "en": "Stage title"
+  },
+  {
+   "s": "阶段补充说明（选填）",
+   "en": "Stage notes (optional)"
   }
  ],
  "health-desk": [

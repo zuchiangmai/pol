@@ -8,6 +8,8 @@ export interface EchoFace {
   readonly hooks: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref> };
   readonly setPref: EchoModel["setPref"];
   readonly saveSeed: EchoModel["saveSeed"];
+  readonly saveWatch: EchoModel["saveWatch"];
+  readonly saveEventStructure: EchoModel["saveEventStructure"];
   readonly addLink: EchoModel["addLink"];
   readonly judge: EchoModel["judge"];
   readonly revisit: EchoModel["revisit"];
@@ -16,6 +18,7 @@ export interface EchoFace {
   readonly publishNote: EchoModel["publishNote"];
   readonly suggest: EchoModel["suggest"];
   readonly listen: EchoModel["listen"];
+  readonly listenWatch: EchoModel["listenWatch"];
   readonly stop: EchoModel["stop"];
   readonly refreshService: EchoModel["refreshService"];
   readonly setProviderKey: EchoModel["setProviderKey"];

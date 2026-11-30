@@ -14,7 +14,7 @@ import type { EchoFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
 import { REFUSED } from "../src/echo.ts";
 import type { Echo, EchoModel } from "../src/model.ts";
-import { makeEchoState } from "./fixtures.ts";
+import { CREATOR_WATCH, makeEchoState } from "./fixtures.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -37,7 +37,15 @@ function modelOf(state: Echo = makeEchoState()) {
     sources: { echo: cell(state), pref: cell({ period: "30d", sort: "start", intro: false }) },
     setPref: async (...args) => void asked.push(["setPref", ...args]),
     saveSeed: async (...args) => void asked.push(["saveSeed", ...args]),
-    addLink: async (...args) => void asked.push(["addLink", ...args]),
+    saveWatch: async (...args) => {
+      asked.push(["saveWatch", ...args]);
+      return "w-new";
+    },
+    saveEventStructure: async (...args) => void asked.push(["saveEventStructure", ...args]),
+    addLink: async (targetId, url, opts) => {
+      if (targetId === CREATOR_WATCH.id) throw new Error(REFUSED.creatorOrCoord);
+      asked.push(["addLink", targetId, url, opts]);
+    },
     judge: async (...args) => void asked.push(["judge", ...args]),
     revisit: async () => 1,
     keep: async (...args) => void asked.push(["keep", ...args]),
@@ -45,6 +53,7 @@ function modelOf(state: Echo = makeEchoState()) {
     publishNote: async (...args) => void asked.push(["publishNote", ...args]),
     suggest: async () => ["Zu Protocol Chiang Mai"],
     listen: denyCoord,
+    listenWatch: denyCoord,
     stop: denyCoord,
     pollJob: async () => {},
     refreshService: async () => {},
@@ -71,23 +80,32 @@ async function up(m: EchoModel) {
   return { app, frame, face: entry?.inject?.() as unknown as EchoFace };
 }
 
-test("interface plugin renders Echo for non-coordinators, translates refusals to English, and unregisters on dispose", async () => {
+test("interface plugin renders unified Event & Creator watches in English, preserves rail filter across navigation, and translates refusals", async () => {
   const { model, asked } = modelOf();
   const { app, face, frame } = await up(model);
   frame.open("echo");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Zu Protocol Night"));
-  expect(frame.box.textContent).toContain("Hosting and Attending");
-  const segButtons = [...frame.box.querySelectorAll<HTMLButtonElement>(".ec-seg-btn")];
-  segButtons[1]?.click();
-  await vi.waitFor(() => expect(segButtons[1]?.classList.contains("on")).toBe(true));
+  expect(frame.box.textContent).toContain("ZuChiangMai");
+  expect(frame.box.textContent).toContain("How It Unfolded");
+  expect(frame.box.textContent).toContain("Discussion Volume");
+  expect(frame.box.textContent).toContain("Different Viewpoints");
+  expect(frame.box.textContent).toContain("Collected Posts");
+
+  const railSegButtons = [...frame.box.querySelectorAll<HTMLButtonElement>(".ec-rail-seg .ec-seg-btn")];
+  expect(railSegButtons.map((b) => b.textContent)).toEqual(["All", "Event", "Creator"]);
+  railSegButtons[1]?.click();
+  await vi.waitFor(() => expect(railSegButtons[1]?.classList.contains("on")).toBe(true));
   frame.open("shell.home");
   await vi.waitFor(() => expect(frame.box.querySelector(".ec-frame")).toBeNull());
   frame.open("echo");
-  await vi.waitFor(() => expect(frame.box.querySelectorAll(".ec-seg-btn")[1]?.classList.contains("on")).toBe(true));
+  await vi.waitFor(() => expect(frame.box.querySelectorAll(".ec-rail-seg .ec-seg-btn")[1]?.classList.contains("on")).toBe(true));
 
   await face.setPref("sort", "came");
   expect(asked).toEqual([["setPref", "sort", "came"]]);
   await expect(face.setProviderKey("bocha", "k")).rejects.toThrow(/Only this city’s coordinators can do this/i);
+  await expect(face.addLink(CREATOR_WATCH.id, "https://x.com/a/status/1")).rejects.toThrow(
+    /Only this city’s coordinators or the creator linked to this account can do this/i,
+  );
 
   await app.dispose();
   await vi.waitFor(() => expect(frame.box.querySelector(".ec-frame")).toBeNull());
@@ -97,6 +115,6 @@ test("interface plugin renders Echo for non-coordinators, translates refusals to
 test("interface plugin registers only its own main page and mounts nothing on event pages", async () => {
   const { model } = modelOf();
   await up(model);
-  const entriesOfSlot = root?.slots.entriesOfSlot.bind(root.slots) as ((name: string) => readonly unknown[]) | undefined;
+  const entriesOfSlot = root?.slots.entriesOfSlot.bind(root.slots) as ((name: string) => readonly object[]) | undefined;
   expect(entriesOfSlot?.("events.echo")).toEqual([]);
 });

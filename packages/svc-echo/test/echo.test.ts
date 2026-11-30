@@ -351,3 +351,161 @@ test("the month's count survives a restart and a damaged state file; with no goo
   expect(() => broken.addUsage("2026-11", 1)).toThrow(/cannot read/);
   expect(readFileSync(file, "utf8")).toBe("{");
 });
+
+test("evaluateCandidateEvidence filters negative exclude terms and handles creator watches, while start signs auto-drafted event process steps and viewpoints", async () => {
+  const evWithExclude = {
+    kind: "event" as const,
+    title: "Sandbox × 项飙",
+    start: Date.parse("2026-11-24T12:00:00Z"),
+    place: "新加坡 Sandbox",
+    speakers: ["项飙"],
+    terms: ["Sandbox 项飙", "Sandbox 附近"],
+    exclude: ["docker", "codesandbox"],
+    accounts: ["sandbox_sg"],
+    links: [],
+  };
+  const noise = evaluateCandidateEvidence(
+    {
+      key: "x:noise1",
+      url: "https://x.com/dev/status/1",
+      pf: "x",
+      at: Date.parse("2026-11-25T10:00:00Z"),
+      text: "Sandbox 附近节点的 Docker 容器冷启动优化",
+    },
+    evWithExclude,
+  );
+  expect(noise.ai).toBe("n");
+
+  const creatorCtx = {
+    kind: "creator" as const,
+    title: "ZuChiangMai",
+    start: 0,
+    terms: ["ZuChiangMai", "四海清迈"],
+    accounts: ["zuchiangmai"],
+    domains: ["zuchiangmai.com"],
+    links: [],
+  };
+  const ownPost = evaluateCandidateEvidence(
+    {
+      key: "x:own1",
+      url: "https://x.com/zuchiangmai/status/100",
+      pf: "x",
+      author: "zuchiangmai",
+      at: Date.parse("2026-09-01T10:00:00Z"),
+      text: "Autumn calendar is live!",
+    },
+    creatorCtx,
+  );
+  expect(ownPost).toMatchObject({ ai: "y", role: "own" });
+
+  const extPost = evaluateCandidateEvidence(
+    {
+      key: "hn:200",
+      url: "https://news.ycombinator.com/item?id=200",
+      pf: "hn",
+      author: "karl_v",
+      at: Date.parse("2026-11-23T10:00:00Z"),
+      text: "Explored https://zuchiangmai.com local-first stack in Chiang Mai.",
+    },
+    creatorCtx,
+  );
+  expect(extPost).toMatchObject({ ai: "y", role: "person" });
+
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY);
+  const signedMentions = new Map<string, ValueMap>();
+  const signedDrafts = new Map<string, ValueMap>();
+
+  const fakeFetch = (async (url: string) => {
+    if (url.includes("app.bsky.feed.searchPosts")) {
+      return new Response(
+        JSON.stringify({
+          posts: [
+            {
+              uri: "at://did:plc:lin/app.bsky.feed.post/3ks1",
+              author: { handle: "lin.bsky.social", displayName: "Lin" },
+              record: {
+                text: "今晚在新加坡 Sandbox 听项飙聊共同承担具体麻烦，非常受触动！",
+                createdAt: "2026-11-24T14:00:00Z",
+              },
+              likeCount: 30,
+              repostCount: 5,
+              replyCount: 4,
+              quoteCount: 1,
+            },
+            {
+              uri: "at://did:plc:evan/app.bsky.feed.post/3ks2",
+              author: { handle: "evan.bsky.social", displayName: "Evan" },
+              record: {
+                text: "质疑新加坡 Sandbox 项飙对谈里提到的数字游民是否只是悬浮泡沫？",
+                createdAt: "2026-11-25T09:00:00Z",
+              },
+              likeCount: 18,
+              repostCount: 6,
+              replyCount: 9,
+              quoteCount: 0,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    fetcher: fakeFetch,
+    signCityMention: async (k, body) => {
+      signedMentions.set(k, body);
+    },
+    signCityDraft: async (k, body) => {
+      signedDrafts.set(k, body);
+    },
+  });
+
+  await svc.call(
+    "start",
+    {
+      event: "did:zu:coord~w-sandbox",
+      kind: "event",
+      title: "Sandbox × 项飙",
+      start: Date.parse("2026-11-24T12:00:00Z"),
+      place: "新加坡 Sandbox",
+      speakers: ["项飙"],
+      terms: ["Sandbox 项飙"],
+      exclude: ["docker"],
+      accounts: [],
+      links: [],
+      queries: [],
+      channels: ["bsky"],
+      max: 3,
+    },
+    { asker: COORD, to: CITY },
+  );
+
+  await vi.waitFor(async () => {
+    const res = (await svc.call("job", { event: "did:zu:coord~w-sandbox" }, { asker: COORD, to: CITY })) as {
+      job?: { state: string; kept: number };
+    };
+    expect(res.job?.state).toBe("done");
+    expect(res.job?.kept).toBe(2);
+  });
+
+  const draft = signedDrafts.get("did:zu:coord~w-sandbox") as {
+    steps?: readonly { id: string; title: string }[];
+    viewpoints?: readonly { id: string; title: string }[];
+  };
+  expect((draft?.steps ?? []).length).toBeGreaterThanOrEqual(1);
+  expect((draft?.viewpoints ?? []).length).toBeGreaterThanOrEqual(1);
+  expect(signedMentions.get("bsky:lin.bsky.social_3ks1")).toMatchObject({
+    of: "did:zu:coord~w-sandbox",
+    ai: "y",
+  });
+  expect((signedMentions.get("bsky:lin.bsky.social_3ks1") as { step?: string; topic?: string })?.step).toBeTruthy();
+  expect((signedMentions.get("bsky:lin.bsky.social_3ks1") as { step?: string; topic?: string })?.topic).toBeTruthy();
+});

@@ -80,6 +80,8 @@ export const PLATFORM_NAMES: Readonly<Record<string, string>> = {
   bili: "哔哩哔哩",
   douyin: "抖音",
   zhihu: "知乎",
+  xyz: "小宇宙",
+  substack: "Substack",
   sogou: "搜狗微信/知乎",
   bocha: "博查网页",
   brave: "Brave 网页",
