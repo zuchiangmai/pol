@@ -296,3 +296,174 @@ test("what the city's service says of a pasted link is filled in after the link 
   expect(after[0]?.n).toEqual([["like", 12]]);
   expect(device.records("echo/mention").map((r) => r.header.key)).toEqual(["bsky:ada.bsky.social_3kXyZ"]);
 });
+
+test("event watch folds host auto-drafted process & viewpoints with manager overrides, and creator watch restricts link intake strictly to coordinators and the bound did:zu creator", async () => {
+  const CREATOR = "did:zu:nora";
+  const OTHER_RES = "did:zu:bob";
+
+  const coordDev = start(echo, {
+    me: COORD,
+    roles: ["coordinator"],
+    residents: [COORD, HOST, RES, CREATOR, OTHER_RES],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  coordDev.office("coordinator", [COORD]);
+  const coordModel = coordDev.model<EchoModel>("echo");
+  await coordDev.settle();
+
+  const evWatchId = await coordModel.saveWatch({
+    kind: "event",
+    title: "Sandbox × 项飙：重建附近",
+    start: START,
+    place: "新加坡 Sandbox",
+    speakers: ["项飙"],
+    terms: ["Sandbox 项飙"],
+    exclude: ["docker"],
+    queries: [],
+    sources: ["bsky", "x"],
+  });
+
+  coordDev.seed(CITY, {
+    type: "echo/draft",
+    key: evWatchId,
+    to: CITY,
+    at: START + 10_000,
+    body: {
+      steps: [
+        { id: "s1", date: "11.17", title: "自动归纳：夜场对话首发", desc: "现场速记流出" },
+        { id: "s2", date: "11.18", title: "自动归纳：长文破圈", desc: "多平台转发" },
+      ],
+      viewpoints: [
+        { id: "vp1", stance: "support", title: "自动归纳：共担具体麻烦", desc: "认同共同关切" },
+        { id: "vp2", stance: "critique", title: "自动归纳：质疑悬浮飞地", desc: "反思脱离本地街道" },
+      ],
+    },
+  });
+  coordDev.seed(CITY, {
+    type: "echo/mention",
+    key: "xhs:672480000000000099887766",
+    to: CITY,
+    at: START + 20_000,
+    body: {
+      of: evWatchId,
+      url: "https://www.xiaohongshu.com/explore/672480000000000099887766",
+      pf: "xhs",
+      at: START + 3_600_000,
+      author: "林舟",
+      role: "person",
+      title: "刚从 Sandbox 出来",
+      quote: "项飙谈带毛刺的真实现场",
+      via: "search",
+      ai: "y",
+      step: "s1",
+      topic: "vp1",
+      stance: "support",
+      snaps: [{ at: START + 20_000, n: [["like", 120]], views: 5000 }],
+    },
+  });
+  await coordDev.settle();
+
+  const evView0 = coordModel.sources.echo.getSnapshot().watchReports.get(evWatchId);
+  expect(evView0?.kind).toBe("event");
+  if (evView0?.kind === "event") {
+    expect(evView0.steps.map((s) => s.title)).toEqual(["自动归纳：夜场对话首发", "自动归纳：长文破圈"]);
+    expect(evView0.viewpoints.map((v) => v.title)).toEqual(["自动归纳：共担具体麻烦", "自动归纳：质疑悬浮飞地"]);
+  }
+  expect(evView0?.confirmed).toHaveLength(1);
+
+  await coordModel.saveEventStructure(evWatchId, {
+    steps: [
+      { id: "s1", date: "11.17", title: "新加坡夜场对话与前排速记", desc: "现场速记流出" },
+      { id: "s2", date: "11.18", title: "公众号万字长文破圈", desc: "多平台转发" },
+    ],
+    viewpoints: [
+      { id: "vp1", stance: "support", title: "共担具体麻烦才能长出附近", desc: "认同共同关切" },
+      { id: "vp2", stance: "critique", title: "质疑游牧社区仍是悬浮飞地", desc: "反思脱离本地街道" },
+    ],
+  });
+  await coordModel.judge(evWatchId, ["xhs:672480000000000099887766"], "y", "person", { step: "s2", topic: "vp2", stance: "critique" });
+
+  const evView1 = coordModel.sources.echo.getSnapshot().watchReports.get(evWatchId);
+  if (evView1?.kind === "event") {
+    expect(evView1.steps[0]?.title).toBe("新加坡夜场对话与前排速记");
+    expect(evView1.viewpoints[1]?.title).toBe("质疑游牧社区仍是悬浮飞地");
+  }
+  expect(evView1?.confirmed[0]).toMatchObject({ step: "s2", topic: "vp2", stance: "critique" });
+
+  await coordModel.addLink(evWatchId, "58 推荐阅读小红书笔记 https://www.xiaohongshu.com/explore/672480000000000011223344 复制本条信息");
+  expect(coordModel.sources.echo.getSnapshot().watchReports.get(evWatchId)?.confirmed).toHaveLength(2);
+
+  const creatorDev = start(echo, {
+    me: CREATOR,
+    roles: [],
+    residents: [COORD, HOST, RES, CREATOR, OTHER_RES],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  creatorDev.office("coordinator", [COORD]);
+  const creatorModel = creatorDev.model<EchoModel>("echo");
+  await creatorDev.settle();
+
+  await expect(
+    creatorModel.saveWatch({
+      kind: "creator",
+      title: "Someone Else",
+      did: OTHER_RES,
+      handles: [{ pf: "x", handle: "bob_dev" }],
+      domains: [],
+      terms: ["Bob"],
+      exclude: [],
+      queries: [],
+      sources: ["x"],
+    }),
+  ).rejects.toThrow(REFUSED.creatorOrCoord);
+
+  const crWatchId = await creatorModel.saveWatch({
+    kind: "creator",
+    title: "Nora Lin",
+    roleLabel: "驻留独立创作者",
+    did: CREATOR,
+    handles: [{ pf: "x", handle: "noralin_dev" }],
+    domains: ["nora.zuchiangmai.com"],
+    terms: ["Nora Lin", "noralin"],
+    exclude: [],
+    queries: [],
+    sources: ["x", "hn"],
+  });
+
+  await creatorModel.addLink(crWatchId, "https://x.com/noralin_dev/status/1893600000000000001", { role: "own" });
+  await creatorModel.addLink(crWatchId, "https://news.ycombinator.com/item?id=429810", {
+    role: "person",
+    replyTo: "x:1893600000000000001",
+  });
+
+  const crView = creatorModel.sources.echo.getSnapshot().watchReports.get(crWatchId);
+  expect(crView?.kind).toBe("creator");
+  expect(crView?.canAddLink).toBe(true);
+  expect(crView?.confirmed).toHaveLength(2);
+  if (crView?.kind === "creator") {
+    expect(crView.ownCount).toBe(1);
+    expect(crView.externalCount).toBe(1);
+  }
+
+  const bobDev = start(echo, {
+    me: OTHER_RES,
+    roles: [],
+    residents: [COORD, HOST, RES, CREATOR, OTHER_RES],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  bobDev.office("coordinator", [COORD]);
+  for (const r of creatorDev.records("echo/watch")) {
+    bobDev.seed(r.header.by, { type: "echo/watch", key: r.header.key, to: CITY, at: Number(r.header.at), body: r.body ?? {} });
+  }
+  const bobModel = bobDev.model<EchoModel>("echo");
+  await bobDev.settle();
+
+  expect(bobModel.sources.echo.getSnapshot().watchReports.get(crWatchId)?.canAddLink).toBe(false);
+  await expect(bobModel.addLink(crWatchId, "https://x.com/random/status/1899999999999999999")).rejects.toThrow(REFUSED.creatorOrCoord);
+});

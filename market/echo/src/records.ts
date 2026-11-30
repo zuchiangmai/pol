@@ -3,13 +3,86 @@ import { CAT_MAX, NOTE_MAX } from "./model.ts";
 
 const words = (max: number, count: number) => s.array(s.string(max), count);
 
+const StanceSchema = s.oneOf("support", "extend", "critique", "question");
+
+const ProcessStepSchema = s.object({
+  id: s.string(32),
+  date: s.string(24),
+  title: s.string(80),
+  desc: s.optional(s.string(240)),
+});
+export type ProcessStepBody = Infer<typeof ProcessStepSchema>;
+
+const ViewpointSchema = s.object({
+  id: s.string(32),
+  stance: StanceSchema,
+  title: s.string(100),
+  desc: s.optional(s.string(280)),
+});
+export type ViewpointBody = Infer<typeof ViewpointSchema>;
+
+const CreatorHandleSchema = s.object({
+  pf: s.string(24),
+  handle: s.string(120),
+  url: s.optional(s.string(600)),
+});
+export type CreatorHandleBody = Infer<typeof CreatorHandleSchema>;
+
+const WatchCommon = {
+  title: s.text(120),
+  about: s.optional(s.string(500)),
+  terms: s.array(s.string(60), 12),
+  exclude: s.optional(words(60, 16)),
+  queries: s.optional(words(100, 8)),
+  sources: s.optional(words(24, 30)),
+  off: s.optional(s.boolean()),
+};
+
+const EventWatchSchema = s.object({
+  ...WatchCommon,
+  kind: s.oneOf("event"),
+  start: s.int(),
+  end: s.optional(s.int()),
+  eventRef: s.optional(s.string(600)),
+  place: s.optional(s.string(120)),
+  speakers: s.optional(words(60, 12)),
+  cat: s.optional(s.string(CAT_MAX)),
+  steps: s.optional(s.array(ProcessStepSchema, 12)),
+  viewpoints: s.optional(s.array(ViewpointSchema, 8)),
+});
+
+const CreatorWatchSchema = s.object({
+  ...WatchCommon,
+  kind: s.oneOf("creator"),
+  roleLabel: s.optional(s.string(40)),
+  did: s.optional(s.string(120)),
+  handles: s.array(CreatorHandleSchema, 16),
+  domains: s.optional(words(120, 8)),
+});
+
+export type WatchBody = Infer<typeof EventWatchSchema> | Infer<typeof CreatorWatchSchema>;
+const WatchSchema: Schema<WatchBody> = {
+  is: (x): x is WatchBody => EventWatchSchema.is(x) || CreatorWatchSchema.is(x),
+};
+export const Watches = record("echo/watch", WatchSchema);
+
+const DraftSchema = s.object({
+  steps: s.optional(s.array(ProcessStepSchema, 12)),
+  viewpoints: s.optional(s.array(ViewpointSchema, 8)),
+});
+export const Drafts = record("echo/draft", DraftSchema);
+export type DraftBody = Infer<typeof DraftSchema>;
+
 const SeedSchema = s.object({
   cat: s.optional(s.string(CAT_MAX)),
   tags: s.optional(words(60, 8)),
+  exclude: s.optional(words(60, 16)),
   accounts: s.optional(words(60, 8)),
   links: s.optional(words(600, 8)),
   queries: s.optional(words(80, 8)),
   sources: s.optional(words(24, 30)),
+  steps: s.optional(s.array(ProcessStepSchema, 12)),
+  viewpoints: s.optional(s.array(ViewpointSchema, 8)),
 });
 export const Seeds = record("echo/seed", SeedSchema);
 export type SeedBody = Infer<typeof SeedSchema>;
@@ -44,6 +117,10 @@ const MentionSchema = s.object({
   via: s.oneOf("hand", "search", "post", "backlink"),
   q: s.optional(s.string(120)),
   ai: s.optional(s.oneOf("y", "u", "n")),
+  stance: s.optional(StanceSchema),
+  step: s.optional(s.string(32)),
+  topic: s.optional(s.string(32)),
+  replyTo: s.optional(s.string(200)),
   snaps: s.optional(s.array(SnapEntry, 12)),
 });
 export const Mentions = record("echo/mention", MentionSchema);
@@ -52,6 +129,10 @@ export type MentionBody = Infer<typeof MentionSchema>;
 const JudgeSchema = s.object({
   v: s.oneOf("y", "n", "u"),
   role: s.optional(s.oneOf("own", "org", "person")),
+  stance: s.optional(StanceSchema),
+  step: s.optional(s.string(32)),
+  topic: s.optional(s.string(32)),
+  replyTo: s.optional(s.string(200)),
 });
 export const Judges = record("echo/judge", JudgeSchema);
 export type JudgeBody = Infer<typeof JudgeSchema>;
@@ -233,11 +314,16 @@ interface ParsedLocalUrl {
   readonly pf: string;
 }
 
-/** Parses and canonicalizes an external URL inside the compartment, matching `@pol/svc-echo`. */
+/** Parses and canonicalizes an external URL (or share text containing an HTTP(S) URL) inside the compartment. */
 export function parseUrlLocally(rawUrl: string): ParsedLocalUrl | undefined {
+  const trimmed = rawUrl.trim();
+  const extracted = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : (/https?:\/\/\S+/i.exec(trimmed)?.[0]?.replace(/[，。！？；：）”’】》>,.!?;:)\]]+$/u, "") ?? "");
+  if (!extracted) return undefined;
   let u: URL;
   try {
-    u = new URL(rawUrl.trim());
+    u = new URL(extracted);
   } catch {
     return undefined;
   }
@@ -332,6 +418,14 @@ export function parseUrlLocally(rawUrl: string): ParsedLocalUrl | undefined {
     const m = /^\/(?:p|reel)\/([A-Za-z0-9_-]{5,24})/.exec(path);
     if (m?.[1]) return { key: `ins:${m[1]}`, url: u.href, pf: "ins" };
     return { key: `ins:${sha256Hex20(u.href)}`, url: u.href, pf: "ins" };
+  }
+  if (host === "xiaoyuzhoufm.com") {
+    const m = /^\/(?:episode|podcast)\/([0-9a-fA-F]{12,32})/.exec(path);
+    if (m?.[1]) return { key: `xyz:${m[1].toLowerCase()}`, url: u.href, pf: "xyz" };
+    return { key: `xyz:${sha256Hex20(u.href)}`, url: u.href, pf: "xyz" };
+  }
+  if (host === "substack.com" || host.endsWith(".substack.com")) {
+    return { key: `substack:${sha256Hex20(u.href)}`, url: u.href, pf: "substack" };
   }
   const masto = /^\/@[^/]+\/(\d{10,25})$/.exec(path);
   if (masto?.[1]) return { key: `mastodon:${host}_${masto[1]}`, url: u.href, pf: "mastodon" };

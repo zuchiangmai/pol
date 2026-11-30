@@ -15,6 +15,56 @@ export type EchoPeriodKey = "30d" | "90d" | "all";
 export type EchoSortKey = "start" | "came" | "city" | "out";
 export type EchoVerdict = "y" | "n" | "u";
 export type EchoMentionRole = "own" | "org" | "person";
+export type EchoWatchKind = "event" | "creator";
+export type EchoStance = "support" | "extend" | "critique" | "question";
+
+export interface EchoProcessStep {
+  readonly id: string;
+  readonly date: string;
+  readonly title: string;
+  readonly desc?: string;
+}
+
+export interface EchoViewpoint {
+  readonly id: string;
+  readonly stance: EchoStance;
+  readonly title: string;
+  readonly desc?: string;
+}
+
+export interface EchoCreatorHandle {
+  readonly pf: string;
+  readonly handle: string;
+  readonly url?: string;
+}
+
+export interface EchoPlatformStat {
+  readonly pf: string;
+  readonly count: number;
+  readonly eng: number;
+  readonly views: number;
+  readonly viewsFloor: boolean;
+}
+
+export interface EchoCreatorWorkView {
+  readonly key: string;
+  readonly pf: string;
+  readonly at?: number;
+  readonly title: string;
+  readonly url: string;
+  readonly ownEng: number;
+  readonly ownViews?: number;
+  readonly replyCount: number;
+  readonly replyEng: number;
+}
+
+export interface EchoCreatorDailyBin {
+  readonly date: string;
+  readonly ownCount: number;
+  readonly ownTitle?: string;
+  readonly externalCount: number;
+  readonly externalEng: number;
+}
 
 export interface EchoCity {
   readonly id: string;
@@ -104,10 +154,13 @@ export interface EchoCityRipples {
 export interface EchoSeed {
   readonly cat: string;
   readonly tags: readonly string[];
+  readonly exclude?: readonly string[];
   readonly accounts: readonly string[];
   readonly links: readonly string[];
   readonly queries: readonly string[];
   readonly sources: readonly string[];
+  readonly steps?: readonly EchoProcessStep[];
+  readonly viewpoints?: readonly EchoViewpoint[];
 }
 
 export interface EchoMentionView {
@@ -126,6 +179,10 @@ export interface EchoMentionView {
   readonly ai?: EchoVerdict;
   readonly human?: EchoVerdict;
   readonly verdict: EchoVerdict;
+  readonly stance?: EchoStance;
+  readonly step?: string;
+  readonly topic?: string;
+  readonly replyTo?: string;
   readonly n: readonly (readonly [string, number])[];
   readonly eng: number;
   readonly eng7d: number;
@@ -196,9 +253,13 @@ export interface EchoEventReport {
   readonly seed: EchoSeed;
   readonly turnout: EchoTurnout;
   readonly city: EchoCityRipples;
+  readonly steps?: readonly EchoProcessStep[];
+  readonly viewpoints?: readonly EchoViewpoint[];
+  readonly platformStats?: readonly EchoPlatformStat[];
   readonly mentions: readonly EchoMentionView[];
   readonly confirmed: readonly EchoMentionView[];
   readonly pending: readonly EchoMentionView[];
+  readonly excluded?: readonly EchoMentionView[];
   readonly excludedCount: number;
   readonly outward: EchoOutwardSummary;
   readonly timeline: readonly EchoTimelineBin[];
@@ -209,6 +270,139 @@ export interface EchoEventReport {
   readonly headline: string;
   readonly note: string;
   readonly ageDays: number;
+}
+
+export interface EchoWatchSummary {
+  readonly id: string;
+  readonly kind: EchoWatchKind;
+  readonly title: string;
+  readonly sub: string;
+  readonly count: number;
+  readonly unsure: number;
+  readonly spark: readonly number[];
+  readonly sortAt: number;
+  readonly eventRef?: string;
+  readonly did?: string;
+}
+
+export interface EchoEventWatchView {
+  readonly kind: "event";
+  readonly id: string;
+  readonly polis: string;
+  readonly title: string;
+  readonly about: string;
+  readonly start: number;
+  readonly end: number | null;
+  readonly tz: string | undefined;
+  readonly place: string;
+  readonly speakers: readonly string[];
+  readonly cat: string;
+  readonly eventRef?: string;
+  readonly canManage: boolean;
+  readonly canAddLink: boolean;
+  readonly terms: readonly string[];
+  readonly exclude: readonly string[];
+  readonly accounts: readonly string[];
+  readonly links: readonly string[];
+  readonly queries: readonly string[];
+  readonly sources: readonly string[];
+  readonly steps: readonly EchoProcessStep[];
+  readonly viewpoints: readonly EchoViewpoint[];
+  readonly platformStats: readonly EchoPlatformStat[];
+  readonly mentions: readonly EchoMentionView[];
+  readonly confirmed: readonly EchoMentionView[];
+  readonly pending: readonly EchoMentionView[];
+  readonly excluded: readonly EchoMentionView[];
+  readonly excludedCount: number;
+  readonly outward: EchoOutwardSummary;
+  readonly timeline: readonly EchoTimelineBin[];
+  readonly spikes: readonly EchoSpike[];
+  readonly turnout?: EchoTurnout;
+  readonly city?: EchoCityRipples;
+  readonly band?: EchoCategoryBand;
+  readonly headline: string;
+  readonly note: string;
+  readonly ageDays: number;
+}
+
+export interface EchoCreatorWatchView {
+  readonly kind: "creator";
+  readonly id: string;
+  readonly polis: string;
+  readonly title: string;
+  readonly about: string;
+  readonly roleLabel: string;
+  readonly did?: string;
+  readonly handles: readonly EchoCreatorHandle[];
+  readonly domains: readonly string[];
+  readonly canManage: boolean;
+  readonly canAddLink: boolean;
+  readonly terms: readonly string[];
+  readonly exclude: readonly string[];
+  readonly queries: readonly string[];
+  readonly sources: readonly string[];
+  readonly ownPosts: readonly EchoMentionView[];
+  readonly externalPosts: readonly EchoMentionView[];
+  readonly ownCount: number;
+  readonly externalCount: number;
+  readonly ampRatio: number | null;
+  readonly works: readonly EchoCreatorWorkView[];
+  readonly dailyDual: readonly EchoCreatorDailyBin[];
+  readonly platformStats: readonly EchoPlatformStat[];
+  readonly mentions: readonly EchoMentionView[];
+  readonly confirmed: readonly EchoMentionView[];
+  readonly pending: readonly EchoMentionView[];
+  readonly excluded: readonly EchoMentionView[];
+  readonly excludedCount: number;
+  readonly outward: EchoOutwardSummary;
+  readonly note: string;
+}
+
+export type EchoWatchView = EchoEventWatchView | EchoCreatorWatchView;
+
+export type EchoWatchInput =
+  | {
+      readonly kind: "event";
+      readonly title: string;
+      readonly about?: string;
+      readonly start: number;
+      readonly end?: number;
+      readonly eventRef?: string;
+      readonly place?: string;
+      readonly speakers?: readonly string[];
+      readonly cat?: string;
+      readonly terms: readonly string[];
+      readonly exclude?: readonly string[];
+      readonly queries?: readonly string[];
+      readonly sources?: readonly string[];
+    }
+  | {
+      readonly kind: "creator";
+      readonly title: string;
+      readonly about?: string;
+      readonly roleLabel?: string;
+      readonly did?: string;
+      readonly handles: readonly EchoCreatorHandle[];
+      readonly domains?: readonly string[];
+      readonly terms: readonly string[];
+      readonly exclude?: readonly string[];
+      readonly queries?: readonly string[];
+      readonly sources?: readonly string[];
+    };
+
+export interface EchoAddLinkOptions {
+  readonly role?: EchoMentionRole;
+  readonly step?: string;
+  readonly topic?: string;
+  readonly stance?: EchoStance;
+  readonly replyTo?: string;
+}
+
+export interface EchoJudgeMeta {
+  readonly step?: string;
+  readonly topic?: string;
+  readonly stance?: EchoStance;
+  readonly replyTo?: string;
 }
 
 export interface EchoPeriodSummary {
@@ -287,6 +481,10 @@ export interface Echo {
   readonly myEvents: readonly EchoEvent[];
   /** Full per-event report map keyed by event ref (`<hostDid>~<key>`), including upcoming events for host seed setup. */
   readonly reports: ReadonlyMap<string, EchoEventReport>;
+  /** Unified flat watch summaries tagged as `event` or `creator`, sorted by recent activity. */
+  readonly watches: readonly EchoWatchSummary[];
+  /** Detailed watch views keyed by watch or event ref (`<did>~<key>`). */
+  readonly watchReports: ReadonlyMap<string, EchoWatchView>;
   readonly periods: Readonly<Record<EchoPeriodKey, EchoPeriodSummary>>;
   readonly categories: readonly string[];
   readonly covers: ReadonlyMap<string, EchoCover>;
@@ -299,22 +497,31 @@ export interface EchoModel {
   setPref<K extends keyof EchoPref>(key: K, value: EchoPref[K]): Promise<void>;
   /** Saves category, tags, official accounts, links, and queries for an event (host or coordinator). */
   saveSeed(event: string, seed: Partial<EchoSeed>): Promise<void>;
-  /** Adds an external mention URL to an event (any resident, host, or coordinator; works offline). */
-  addLink(event: string, url: string): Promise<void>;
-  /** Confirms, rejects, or marks unsure one or more mentions for an event (host or coordinator). */
-  judge(event: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole): Promise<void>;
-  /** Refreshes engagement snapshots for confirmed mentions of an event via `svc.echo` (host or coordinator). */
-  revisit(event: string): Promise<number>;
-  /** Saves confirmed external mentions into the city's `/archive` channel for this event (host or coordinator). */
-  keep(event: string, keys: readonly string[], hide: boolean): Promise<void>;
-  /** Saves a private recap draft on this device (host or coordinator). */
-  saveNote(event: string, text: string): Promise<void>;
-  /** Publishes the recap note into the event's public `/archive` channel (host or coordinator). */
-  publishNote(event: string, title: string, text: string): Promise<void>;
+  /** Creates or updates an `event` or `creator` watch (coordinator, event initiator, or bound `did:zu` creator). */
+  saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
+  /** Updates process steps and viewpoints on an event watch (coordinator or event initiator). */
+  saveEventStructure(
+    targetId: string,
+    patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
+  ): Promise<void>;
+  /** Adds an external mention URL into a watch's post collection (resident for events; coordinator or bound `did:zu` creator for creators). */
+  addLink(targetId: string, url: string, opts?: EchoAddLinkOptions): Promise<void>;
+  /** Confirms, rejects, marks unsure, or reassigns step/viewpoint/work for mentions of a watch (manager). */
+  judge(targetId: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta): Promise<void>;
+  /** Refreshes engagement snapshots for confirmed mentions of a watch via `svc.echo` (manager). */
+  revisit(targetId: string): Promise<number>;
+  /** Saves confirmed external mentions into the city's `/archive` channel (manager). */
+  keep(targetId: string, keys: readonly string[], hide: boolean): Promise<void>;
+  /** Saves a private recap draft on this device (manager). */
+  saveNote(targetId: string, text: string): Promise<void>;
+  /** Publishes the recap note into the `/archive` channel (manager). */
+  publishNote(targetId: string, title: string, text: string): Promise<void>;
   /** Suggests multi-angle search queries via `svc.ai` (or deterministic fallback). */
-  suggest(event: string, terms: readonly string[]): Promise<string[]>;
-  /** Starts a multi-channel discovery run via `svc.echo` (coordinator). */
+  suggest(targetId: string, terms: readonly string[]): Promise<string[]>;
+  /** Starts a multi-channel discovery run for an event via `svc.echo` (coordinator). */
   listen(event: string, seed: EchoSeed, maxCalls: number): Promise<void>;
+  /** Starts a multi-channel discovery run for any `event` or `creator` watch via `svc.echo` (coordinator). */
+  listenWatch(watchId: string, maxCalls: number): Promise<void>;
   /** Cancels an active discovery run via `svc.echo` (coordinator). */
   stop(event: string): Promise<void>;
   /** Polls active job progress for `event` from `svc.echo`. */

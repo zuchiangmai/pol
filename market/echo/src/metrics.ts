@@ -2,6 +2,8 @@ import { type Item, ref, type SitePage, type Take } from "@pol/app-kit";
 import type {
   EchoCategoryBand,
   EchoCityRipples,
+  EchoCreatorDailyBin,
+  EchoCreatorWorkView,
   EchoEvent,
   EchoEventReport,
   EchoIntervalStat,
@@ -10,15 +12,20 @@ import type {
   EchoOutwardSummary,
   EchoPeriodKey,
   EchoPeriodSummary,
+  EchoPlatformStat,
+  EchoProcessStep,
   EchoSeed,
   EchoSpike,
+  EchoStance,
   EchoTimelineBin,
   EchoTurnout,
   EchoVerdict,
+  EchoViewpoint,
 } from "./model.ts";
 import {
   type ArcCommentBody,
   type ArcConnectBody,
+  type DraftBody,
   type JudgeBody,
   type LiveSayBody,
   type MentionBody,
@@ -296,25 +303,62 @@ function snapAtWindow(snaps: readonly SnapBody[], cutoffMs: number): SnapBody | 
   return chosen ?? snaps[0];
 }
 
-interface MentionFoldContext {
+interface TargetMentionFoldContext {
   readonly cityDid: string;
-  readonly event: EchoEvent;
+  readonly targetId: string;
+  readonly start: number | null;
   readonly zone: number;
-  readonly seed: EchoSeed;
+  readonly ownAccounts: readonly string[];
+  readonly ownDomains?: readonly string[];
+  readonly hostDids?: readonly string[];
   readonly managers: ReadonlySet<string>;
   readonly mentions: readonly Item<MentionBody>[];
   readonly judges: readonly Item<JudgeBody>[];
   readonly archivedUrls: ReadonlySet<string>;
-  readonly postReceipts: ComputedCityRipples["postReceipts"];
+  readonly postReceipts?: ComputedCityRipples["postReceipts"];
 }
 
-/** Folds `echo/mention`, `echo/judge`, and `post/note` receipts into deduplicated mention views with `T+7d` snapshots. */
-export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[] {
-  const { event, zone, seed, managers, cityDid } = ctx;
-  const ownAccounts = new Set(seed.accounts.map((a) => a.trim().toLowerCase().replace(/^@/, "")).filter(Boolean));
-  const hostSet = new Set(event.hosts);
+function urlMatchesOwnDomain(url: string, domains: readonly string[]): boolean {
+  if (domains.length === 0) return false;
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return false;
+  }
+  return domains.some((d) => {
+    const clean = d
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .replace(/\/.*$/, "");
+    return clean.length > 0 && (host === clean || host.endsWith(`.${clean}`));
+  });
+}
 
-  const prefix = `${event.id}~`;
+function inferLocalStance(text: string): EchoStance {
+  const lower = text.toLowerCase();
+  if (/质疑|批评|反对|悬浮|泡沫|焦虑|担忧|收紧|退回|争议|bubble|critique|skeptic|panic|problem/.test(lower)) {
+    return "critique";
+  }
+  if (/如何|怎么|追问|请问|是否|实测|清单|求证|question|how to|curious/.test(lower)) {
+    return "question";
+  }
+  if (/延伸|反思|对比|精读|播客|拆解|视角|reflect|compare|essay/.test(lower)) {
+    return "extend";
+  }
+  return "support";
+}
+
+/** Folds `echo/mention`, `echo/judge`, and optional `post/note` receipts for any `event` or `creator` watch target. */
+export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentionView[] {
+  const { targetId, start, zone, managers, cityDid } = ctx;
+  const ownAccounts = new Set(ctx.ownAccounts.map((a) => a.trim().toLowerCase().replace(/^@/, "")).filter(Boolean));
+  const ownDomains = ctx.ownDomains ?? [];
+  const hostSet = new Set(ctx.hostDids ?? []);
+
+  const prefix = `${targetId}~`;
   const judgeByKey = new Map<string, Item<JudgeBody>>();
   for (const j of [...ctx.judges].sort((a, b) => a.at - b.at)) {
     if (!managers.has(j.by) || !j.key.startsWith(prefix)) continue;
@@ -323,14 +367,14 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
 
   const grouped = new Map<string, Item<MentionBody>[]>();
   for (const m of ctx.mentions) {
-    if (m.body.of !== event.id) continue;
+    if (m.body.of !== targetId) continue;
     const list = grouped.get(m.key) ?? [];
     list.push(m);
     grouped.set(m.key, list);
   }
 
   const synthesized = new Map<string, { by: string; at: number; url: string; pf: string; author: string; quote: string }>();
-  for (const r of ctx.postReceipts) {
+  for (const r of ctx.postReceipts ?? []) {
     const parsed = parseUrlLocally(r.url);
     if (!parsed || grouped.has(parsed.key) || synthesized.has(parsed.key)) continue;
     synthesized.set(parsed.key, {
@@ -344,7 +388,7 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
   }
 
   const out: EchoMentionView[] = [];
-  const cutoff7d = event.start + 7 * DAY;
+  const cutoff7d = start !== null ? start + 7 * DAY : Number.POSITIVE_INFINITY;
 
   for (const [key, records] of grouped) {
     const tier = (by: string): number => (managers.has(by) ? 3 : by === cityDid ? 2 : 1);
@@ -383,26 +427,35 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
       verdict = "u";
     }
 
+    const parsedCanonical = parseUrlLocally(primary.body.url);
+    const canonicalUrl = parsedCanonical ? parsedCanonical.url : primary.body.url.trim();
+
     const authorClean = (primary.body.author ?? "").trim();
     const authorNorm = authorClean.toLowerCase().replace(/^@/, "");
     const inferredRole: EchoMentionRole =
       primary.body.role ??
-      (ownAccounts.has(authorNorm) || records.some((r) => hostSet.has(r.by) && r.body.via === "post") ? "own" : "person");
+      (ownAccounts.has(authorNorm) ||
+      urlMatchesOwnDomain(canonicalUrl, ownDomains) ||
+      records.some((r) => hostSet.has(r.by) && r.body.via === "post")
+        ? "own"
+        : "person");
     const role: EchoMentionRole = judge?.body.role ?? inferredRole;
 
     const pubAt = primary.body.at ?? firstSnap?.at ?? earliest.at;
-    const day = pubAt !== undefined ? dayOf(pubAt, event.start, zone) : null;
+    const day = pubAt !== undefined && start !== null ? dayOf(pubAt, start, zone) : null;
 
     const pairs = latestSnap?.n ?? [];
     const eng = sumPairs(pairs);
     const firstEng = sumPairs(firstSnap?.n);
-    const eng7d = day !== null && day <= 7 ? sumPairs(snap7d?.n) : 0;
+    const eng7d = start !== null ? (day !== null && day <= 7 ? sumPairs(snap7d?.n) : 0) : eng;
     const floor = latestSnap?.floor === true;
     const gone = latestSnap?.gone === true;
     const precision: "exact" | "floor" | "revisit" = floor ? "floor" : dedupSnaps.length >= 2 ? "revisit" : "exact";
 
-    const parsedCanonical = parseUrlLocally(primary.body.url);
-    const canonicalUrl = parsedCanonical ? parsedCanonical.url : primary.body.url.trim();
+    const stance = judge?.body.stance ?? primary.body.stance;
+    const step = judge?.body.step ?? primary.body.step;
+    const topic = judge?.body.topic ?? primary.body.topic;
+    const replyTo = judge?.body.replyTo ?? primary.body.replyTo;
 
     out.push({
       key,
@@ -420,6 +473,10 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
       ...(primary.body.ai ? { ai: primary.body.ai } : {}),
       ...(judge ? { human: judge.body.v } : {}),
       verdict,
+      ...(stance ? { stance } : {}),
+      ...(step ? { step } : {}),
+      ...(topic ? { topic } : {}),
+      ...(replyTo ? { replyTo } : {}),
       n: pairs,
       eng,
       eng7d,
@@ -440,7 +497,7 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
     const verdict: EchoVerdict = judge ? judge.body.v : "y";
     const isOwn = hostSet.has(syn.by) || ownAccounts.has(syn.author.toLowerCase().replace(/^@/, ""));
     const role: EchoMentionRole = judge?.body.role ?? (isOwn ? "own" : "person");
-    const day = dayOf(syn.at, event.start, zone);
+    const day = start !== null ? dayOf(syn.at, start, zone) : null;
     out.push({
       key,
       url: syn.url,
@@ -455,6 +512,10 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
       by: syn.by,
       ...(judge ? { human: judge.body.v } : {}),
       verdict,
+      ...(judge?.body.stance ? { stance: judge.body.stance } : {}),
+      ...(judge?.body.step ? { step: judge.body.step } : {}),
+      ...(judge?.body.topic ? { topic: judge.body.topic } : {}),
+      ...(judge?.body.replyTo ? { replyTo: judge.body.replyTo } : {}),
       n: [],
       eng: 0,
       eng7d: 0,
@@ -468,6 +529,35 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
   }
 
   return out.sort((a, b) => b.eng - a.eng || (b.at ?? 0) - (a.at ?? 0));
+}
+
+interface MentionFoldContext {
+  readonly cityDid: string;
+  readonly event: EchoEvent;
+  readonly zone: number;
+  readonly seed: EchoSeed;
+  readonly managers: ReadonlySet<string>;
+  readonly mentions: readonly Item<MentionBody>[];
+  readonly judges: readonly Item<JudgeBody>[];
+  readonly archivedUrls: ReadonlySet<string>;
+  readonly postReceipts: ComputedCityRipples["postReceipts"];
+}
+
+/** Folds `echo/mention`, `echo/judge`, and `post/note` receipts into deduplicated mention views with `T+7d` snapshots. */
+export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[] {
+  return foldMentionsForTarget({
+    cityDid: ctx.cityDid,
+    targetId: ctx.event.id,
+    start: ctx.event.start,
+    zone: ctx.zone,
+    ownAccounts: ctx.seed.accounts,
+    hostDids: ctx.event.hosts,
+    managers: ctx.managers,
+    mentions: ctx.mentions,
+    judges: ctx.judges,
+    archivedUrls: ctx.archivedUrls,
+    postReceipts: ctx.postReceipts,
+  });
 }
 
 /** Builds unified `T-7d..T+30d` Cartesian bins and up to 3 spike driver callouts. */
@@ -753,5 +843,193 @@ export function periodSummaryOf(key: EchoPeriodKey, now: number, reports: readon
     externalMentions,
     externalAuthors: uniqueAuthors.size,
     pendingTotal,
+  };
+}
+
+function mdLabelWithZone(ms: number, zone: number): string {
+  const d = new Date(ms + zone * 60_000);
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${m}.${day}`;
+}
+
+/** Aggregates per-platform post counts, engagement sums, and view lower bounds. */
+export function platformStatsOf(confirmed: readonly EchoMentionView[], externalOnly: boolean): readonly EchoPlatformStat[] {
+  const map = new Map<string, { pf: string; count: number; eng: number; views: number; viewsFloor: boolean }>();
+  for (const m of confirmed) {
+    if (externalOnly && m.role === "own") continue;
+    const cur = map.get(m.pf) ?? { pf: m.pf, count: 0, eng: 0, views: 0, viewsFloor: false };
+    cur.count += 1;
+    cur.eng += m.eng;
+    cur.views += m.views ?? 0;
+    if (m.floor && (m.views ?? 0) > 0) cur.viewsFloor = true;
+    map.set(m.pf, cur);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || b.eng - a.eng);
+}
+
+const STANCE_DEFAULTS: Readonly<Record<EchoStance, { readonly title: string; readonly desc: string }>> = {
+  support: { title: "现场共鸣与支持观点", desc: "认同核心议题与现场表达，分享一手体悟与收获。" },
+  extend: { title: "延伸阐释与跨圈层复盘", desc: "结合其他社区实践或长文播客做进一步拆解。" },
+  critique: { title: "不同立场质疑与批评", desc: "提出反面追问、边界反思或对现实落差的批评。" },
+  question: { title: "具体细节求证与实操追问", desc: "围绕具体做法、材料经验或后续协作机制提出追问。" },
+};
+
+/**
+ * Merges manager overrides (`explicitSteps`/`explicitViewpoints`), host auto-drafts (`draft`),
+ * and deterministic fallbacks so event process steps, viewpoints, and mention assignments stay consistent.
+ */
+export function resolveEventStructure(
+  confirmed: readonly EchoMentionView[],
+  explicitSteps: readonly EchoProcessStep[] | undefined,
+  explicitViewpoints: readonly EchoViewpoint[] | undefined,
+  draft: DraftBody | undefined,
+  start: number,
+  zone: number,
+): {
+  readonly steps: readonly EchoProcessStep[];
+  readonly viewpoints: readonly EchoViewpoint[];
+  readonly confirmed: readonly EchoMentionView[];
+} {
+  const steps: EchoProcessStep[] = [...(explicitSteps && explicitSteps.length > 0 ? explicitSteps : (draft?.steps ?? []))];
+  if (steps.length === 0 && confirmed.length > 0) {
+    const byDate = new Map<string, EchoMentionView[]>();
+    for (const m of [...confirmed].sort((a, b) => (a.at ?? start) - (b.at ?? start))) {
+      const d = mdLabelWithZone(m.at ?? start, zone);
+      const list = byDate.get(d) ?? [];
+      list.push(m);
+      byDate.set(d, list);
+    }
+    let idx = 1;
+    for (const [date, group] of [...byDate.entries()].slice(0, 8)) {
+      const lead = group[0];
+      steps.push({
+        id: `s${idx}`,
+        date,
+        title: (lead?.title || lead?.quote || `${date} 讨论节点`).slice(0, 48),
+        desc: `${date} 收录 ${group.length} 篇讨论`,
+      });
+      idx += 1;
+    }
+  }
+
+  const viewpoints: EchoViewpoint[] = [
+    ...(explicitViewpoints && explicitViewpoints.length > 0 ? explicitViewpoints : (draft?.viewpoints ?? [])),
+  ];
+  if (viewpoints.length === 0 && confirmed.length > 0) {
+    const byStance = new Map<EchoStance, EchoMentionView[]>();
+    for (const m of confirmed) {
+      const st = m.stance ?? inferLocalStance(`${m.title} ${m.quote}`);
+      const list = byStance.get(st) ?? [];
+      list.push(m);
+      byStance.set(st, list);
+    }
+    let idx = 1;
+    for (const st of ["support", "extend", "critique", "question"] as const) {
+      const group = byStance.get(st);
+      if (!group || group.length === 0) continue;
+      const meta = STANCE_DEFAULTS[st];
+      viewpoints.push({
+        id: `vp${idx}`,
+        stance: st,
+        title: (group[0]?.title || group[0]?.quote || meta.title).slice(0, 64),
+        desc: meta.desc,
+      });
+      idx += 1;
+    }
+  }
+
+  const stepIds = new Set(steps.map((s) => s.id));
+  const stepByDate = new Map(steps.map((s) => [s.date, s.id]));
+  const vpIds = new Set(viewpoints.map((v) => v.id));
+  const vpByStance = new Map(viewpoints.map((v) => [v.stance, v.id]));
+
+  const normalizedConfirmed = confirmed.map((m) => {
+    const stance = m.stance ?? inferLocalStance(`${m.title} ${m.quote}`);
+    const dateStr = mdLabelWithZone(m.at ?? start, zone);
+    const step = m.step && stepIds.has(m.step) ? m.step : (stepByDate.get(dateStr) ?? steps[0]?.id);
+    const topic = m.topic && vpIds.has(m.topic) ? m.topic : (vpByStance.get(stance) ?? viewpoints[0]?.id);
+    return {
+      ...m,
+      stance,
+      ...(step ? { step } : {}),
+      ...(topic ? { topic } : {}),
+    };
+  });
+
+  return { steps, viewpoints, confirmed: normalizedConfirmed };
+}
+
+/** Computes creator own-vs-external split, work attribution cards, and daily dual-track series. */
+export function creatorWorksAndDualOf(
+  confirmed: readonly EchoMentionView[],
+  zone: number,
+): {
+  readonly confirmed: readonly EchoMentionView[];
+  readonly ownPosts: readonly EchoMentionView[];
+  readonly externalPosts: readonly EchoMentionView[];
+  readonly works: readonly EchoCreatorWorkView[];
+  readonly dailyDual: readonly EchoCreatorDailyBin[];
+  readonly spark: readonly number[];
+} {
+  const owns = confirmed.filter((m) => m.role === "own").sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  const ownKeys = new Set(owns.map((o) => o.key));
+  const ownsAsc = [...owns].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+
+  const resolved = confirmed.map((m) => {
+    if (m.role === "own") return m;
+    if (m.replyTo && ownKeys.has(m.replyTo)) return m;
+    const hay = `${m.title} ${m.quote} ${m.url}`.toLowerCase();
+    const byUrl = ownsAsc.find((o) => o.url && hay.includes(o.url.toLowerCase()));
+    if (byUrl) return { ...m, replyTo: byUrl.key };
+    const mAt = m.at;
+    if (mAt !== undefined) {
+      const prior = [...ownsAsc].reverse().find((o) => o.at !== undefined && o.at <= mAt && mAt - o.at <= 30 * DAY);
+      if (prior) return { ...m, replyTo: prior.key };
+    }
+    const fallbackOwn = owns[0]?.key;
+    return fallbackOwn ? { ...m, replyTo: fallbackOwn } : m;
+  });
+
+  const externalPosts = resolved.filter((m) => m.role !== "own");
+  const works: EchoCreatorWorkView[] = owns.map((o) => {
+    const replies = externalPosts.filter((e) => e.replyTo === o.key);
+    return {
+      key: o.key,
+      pf: o.pf,
+      ...(o.at !== undefined ? { at: o.at } : {}),
+      title: o.title || o.quote || o.url,
+      url: o.url,
+      ownEng: o.eng,
+      ...(o.views !== undefined ? { ownViews: o.views } : {}),
+      replyCount: replies.length,
+      replyEng: replies.reduce((s, r) => s + r.eng, 0),
+    };
+  });
+
+  const byDate = new Map<string, { date: string; ownCount: number; ownTitle?: string; externalCount: number; externalEng: number }>();
+  for (const m of [...resolved].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
+    if (m.at === undefined) continue;
+    const d = mdLabelWithZone(m.at, zone);
+    const cur = byDate.get(d) ?? { date: d, ownCount: 0, externalCount: 0, externalEng: 0 };
+    if (m.role === "own") {
+      cur.ownCount += 1;
+      if (!cur.ownTitle) cur.ownTitle = (m.title || m.quote).slice(0, 32);
+    } else {
+      cur.externalCount += 1;
+      cur.externalEng += m.eng;
+    }
+    byDate.set(d, cur);
+  }
+  const dailyDual = [...byDate.values()].slice(-14);
+  const spark = dailyDual.length >= 2 ? dailyDual.slice(-8).map((b) => b.externalCount + b.ownCount) : [externalPosts.length];
+
+  return {
+    confirmed: resolved,
+    ownPosts: owns,
+    externalPosts,
+    works,
+    dailyDual,
+    spark,
   };
 }

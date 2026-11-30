@@ -38,6 +38,8 @@ import {
   ArcConnects,
   type CatBody,
   Cats,
+  type DraftBody,
+  Drafts,
   type JudgeBody,
   Judges,
   type LegacyPlanBody,
@@ -52,6 +54,8 @@ import {
   PostNotes,
   type SeedBody,
   Seeds,
+  type WatchBody,
+  Watches,
 } from "./records.ts";
 
 type SeenItem = ReturnType<typeof Seen.parse> & {};
@@ -74,6 +78,8 @@ interface EchoSlice {
   readonly sitePages: readonly Item<SitePage>[];
   readonly gardenNames: readonly Item<object>[];
   readonly postNotes: readonly Item<PostNoteBody>[];
+  readonly watches: readonly Item<WatchBody>[];
+  readonly drafts: readonly Item<DraftBody>[];
   readonly seeds: readonly Item<SeedBody>[];
   readonly mentions: readonly Item<MentionBody>[];
   readonly judges: readonly Item<JudgeBody>[];
@@ -161,6 +167,8 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
         sitePages: parseHeld(all, Pages, city),
         gardenNames: parseHeld(all, Names, city),
         postNotes: parseHeld(all, PostNotes, city),
+        watches: parseHeld(all, Watches, city),
+        drafts: parseHeld(all, Drafts, city),
         seeds: parseHeld(all, Seeds, city),
         mentions: parseHeld(all, Mentions, city),
         judges: parseHeld(all, Judges, city),
