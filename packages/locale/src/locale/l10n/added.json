@@ -1043,6 +1043,30 @@
   {
    "s": "草稿太长，无法保存",
    "en": "The draft is too long to save."
+  },
+  {
+   "s": "你是共同主办",
+   "en": "You’re a co-host"
+  },
+  {
+   "s": "你是本场记录员",
+   "en": "You’re keeping the record for this event"
+  },
+  {
+   "s": "传资料",
+   "en": "Add materials"
+  },
+  {
+   "s": "登录后报名",
+   "en": "Sign in to register"
+  },
+  {
+   "s": "仅本城居民可报名",
+   "en": "Only residents of this city can register."
+  },
+  {
+   "s": "申请加入本城",
+   "en": "Apply to join this city"
   }
  ],
  "embassy": [

@@ -383,38 +383,3 @@ export function Box({
     </section>
   );
 }
-
-export function Tile({
-  kind,
-  icon,
-  name,
-  sub,
-  href,
-  onClick,
-}: {
-  readonly kind: string;
-  readonly icon: ReactNode;
-  readonly name: string;
-  readonly sub?: string;
-  readonly href?: string;
-  readonly onClick?: () => void;
-}): ReactNode {
-  const inner = (
-    <>
-      <Raw>{icon}</Raw>
-      <span className="ev-t2-b">
-        <b>{name}</b>
-        {sub ? <span>{sub}</span> : null}
-      </span>
-    </>
-  );
-  return href ? (
-    <a className={`ev-t2 ${kind}`} href={href}>
-      {inner}
-    </a>
-  ) : (
-    <button type="button" className={`ev-t2 ${kind}`} onClick={onClick}>
-      {inner}
-    </button>
-  );
-}

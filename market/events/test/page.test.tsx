@@ -434,11 +434,21 @@ test("an event's page leaves its places to other apps with the event's id", asyn
     asked.push([name, owner]);
     return null;
   }) as Setting["renderSlot"];
-  await open(TEA, [ev(TEA, OTHER, "茶会", { state: "ended", live: true })], { ...(renderSlot ? { renderSlot } : {}) });
+  const archive = { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record" as const } };
+  await open(TEA, [ev(TEA, OTHER, "茶会", { state: "ended", live: true, capabilities: archive })], {
+    ...(renderSlot ? { renderSlot } : {}),
+  });
   const places = new Map(asked);
   for (const name of ["events.live", "events.materials", "events.out", "events.curate"]) {
     expect(places.get(name)).toEqual({ sub: TEA });
   }
+  expect(places.get("events.recap")).toMatchObject({
+    sub: TEA,
+    key: { event: TEA },
+    surface: "public",
+    phase: "after",
+    from: `/events/${TEA}`,
+  });
   expect(places.has("events.echo")).toBe(false);
 });
 
@@ -562,7 +572,8 @@ test("an event the city keeps from V0.2 shows as any event, unmarked, and is sig
   expect(asked).toContainEqual(["join", OLD]);
   const after = box.querySelector(".ev-page")?.textContent ?? "";
   expect(after).toContain("取消报名");
-  expect(links(box.querySelector(".ev-page"))).toContain(`/events/${OLD}/ticket`);
+  expect(after).toContain("添加到日历");
+  expect(links(box.querySelector(".ev-pub .ev-act"))).not.toContain(`/events/${OLD}/ticket`);
 
   const home = await open("", [joined(kept)], { pref: { tab: "mine" } });
   const item = [...home.box.querySelectorAll(".ev-item")].find((c) => c.textContent?.includes("去年的分享会"));
@@ -666,8 +677,8 @@ test("on the edit page the poster keeps its date clear of overlay buttons, while
 test("a rejected event: its hosts read why on its page, and are offered only to copy it, or delete it, not to send it out or run it", async () => {
   const e = ev(READING, ME, "读书会", { review: "no", why: "地点不对", everListed: false });
   const page = await open(READING, [e]);
-  await shown(page.box, ".ev-box");
-  const box = page.box.querySelector(".ev-box")?.textContent ?? "";
+  await shown(page.box, ".ev-banner");
+  const box = page.box.querySelector(".ev-banner")?.textContent ?? "";
   expect(box).toContain("已驳回");
   expect(box).toContain("驳回原因");
   expect(box).toContain("地点不对");
@@ -943,8 +954,9 @@ test("in a closed city a host has no 新建活动, no 管理 · 签到 · 复制
   act(() => city.set(cityNow(CLOSED)));
   await page.at(`${READING}/manage`);
   await settle();
-  expect(box.querySelector(".ev-pub .ev-box")?.textContent).toContain("这座城已关闭，不能再管理这场活动。");
-  expect(links(box.querySelector(".ev-pub .ev-box"))).toEqual([]);
+  expect(box.querySelector(".ev-pub .ev-banner")?.textContent).toContain("这座城已关闭，不能再管理这场活动。");
+  expect(links(box.querySelector(".ev-pub .ev-banner"))).toEqual([]);
+  expect(box.querySelector(".ev-pub .ev-act")).toBeNull();
   await page.at("new");
   await settle();
   expect(box.querySelector(".ev-app")?.getAttribute("data-at")).toBe("");

@@ -1,0 +1,456 @@
+// @vitest-environment happy-dom
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CAPABILITIES_OFF, type CapabilityId, type EventCapabilityMap } from "@pol/app-kit";
+import { isSafeInternalRoute } from "@pol/contract/routes";
+import { act, type ReactNode } from "react";
+import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest";
+import type { ActionCard, RoleBanner } from "../src/client/public.tsx";
+import type { Ev, EvCity, EventSlotOwner, OsRecord, Person, PublicEventView } from "../src/model.ts";
+import { type Drawn, draw, type Setting } from "./face.tsx";
+
+const HOST = "did:zu:host";
+const COHOST = "did:zu:cohost";
+const GUEST = "did:zu:guest";
+const OTHER = "did:zu:other";
+const CREW = "did:zu:crew";
+const CURATOR = "did:zu:curator";
+const COORD = "did:zu:coord";
+const ADDED = "did:zu:added";
+const STRANGER = "did:zu:stranger";
+const CITY = "did:zu:city";
+const HOUR = 3_600_000;
+const NOW = Date.UTC(2026, 10, 20, 10, 0);
+const ID = `${HOST}~k1`;
+const VENUE = "venue-secret-123";
+const OTHERS_REASON = "名额已满-私密理由";
+const MY_REASON = "请补充资料";
+const REVIEW_WHY = "地点不对-审核理由";
+
+const city: EvCity = {
+  id: CITY,
+  name: "本城",
+  loaded: true,
+  members: new Set([HOST, COHOST, GUEST, OTHER, CREW, CURATOR, COORD]),
+  member: true,
+  reviewer: false,
+  curators: new Set([CURATOR]),
+  coordinators: new Set([COORD]),
+};
+
+const rec = (type: string, by: string, pending = false): OsRecord => ({
+  id: `${type}-${by}`,
+  type,
+  by,
+  key: "",
+  links: [],
+  body: {},
+  at: NOW - HOUR,
+  deps: 0,
+  path: "",
+  pending,
+});
+
+const person = (who: string, status: "going" | "pending" | "rejected" | "checked", why = ""): Person => ({
+  who,
+  status,
+  signup: status === "checked" ? "going" : status,
+  joinAt: NOW - HOUR,
+  okAt: null,
+  okBy: "",
+  noAt: null,
+  noBy: "",
+  why,
+  checkAt: status === "checked" ? NOW - HOUR : null,
+  checkBy: "",
+  kind: "",
+  start: false,
+  recs: [],
+  log: [],
+});
+
+const on = (...ids: CapabilityId[]): EventCapabilityMap => {
+  const map: Record<CapabilityId, EventCapabilityMap[CapabilityId]> = { ...CAPABILITIES_OFF };
+  for (const id of ids) map[id] = { enabled: true, source: "record" };
+  return map;
+};
+
+type When = "before" | "day" | "after" | "cancelled";
+const START: Record<When, number> = { before: NOW + 48 * HOUR, day: NOW - 20 * 60_000, after: NOW - 6 * HOUR, cancelled: NOW + 48 * HOUR };
+
+function ev(when: When, over: Partial<Ev> = {}): Ev {
+  const start = START[when];
+  return {
+    id: ID,
+    host: HOST,
+    by: HOST,
+    at: NOW - 2 * HOUR,
+    title: "读书会",
+    about: "带一本书。",
+    place: "天台",
+    start,
+    end: start + 2 * HOUR,
+    tz: "UTC",
+    scope: "public",
+    polis: CITY,
+    state: when === "cancelled" ? "cancelled" : "",
+    stateAt: 0,
+    stateFrom: "",
+    sequence: 0,
+    updated: NOW - HOUR,
+    agenda: [],
+    steps: [],
+    cover: "",
+    coverType: "",
+    image: "",
+    srcHosts: [],
+    tint: "teal",
+    motif: "rings",
+    crew: [CREW],
+    mods: [],
+    guests: [ADDED],
+    medal: "",
+    frame: "stamp",
+    going: new Map([
+      [GUEST, rec("ev/join", GUEST)],
+      [ADDED, rec("ev/join", ADDED)],
+    ]),
+    here: new Map(),
+    seen: new Map(),
+    badges: new Map(),
+    review: "ok",
+    why: REVIEW_WHY,
+    reviewRec: "",
+    reviewBy: CURATOR,
+    reviewAt: 0,
+    leads: [],
+    lead: "",
+    src: null,
+    hosts: [HOST, COHOST],
+    hostLog: [{ at: Number.NEGATIVE_INFINITY, id: ID, by: HOST, hosts: [HOST, COHOST] }],
+    plan: 20,
+    approve: true,
+    checkin: "self",
+    checkinCode: VENUE,
+    tags: [],
+    people: new Map([
+      [GUEST, person(GUEST, "going")],
+      [ADDED, person(ADDED, "going")],
+      [OTHER, person(OTHER, "rejected", OTHERS_REASON)],
+    ]),
+    checked: new Map(),
+    atStart: new Set(),
+    removed: false,
+    removedBy: "",
+    removedRec: "",
+    everListed: true,
+    key: "k1",
+    cap: null,
+    pending: false,
+    capabilities: CAPABILITIES_OFF,
+    ...over,
+  };
+}
+
+const withMe = (e: Ev, me: string, p: Person, pending = false): Ev => ({
+  ...e,
+  people: new Map([...e.people, [me, p]]),
+  going: p.signup === "going" ? new Map([...e.going, [me, rec("ev/join", me, pending)]]) : e.going,
+});
+
+let drawn: Drawn | undefined;
+afterEach(() => {
+  drawn?.unmount();
+  drawn = undefined;
+  document.body.replaceChildren();
+});
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+};
+
+type Slotted = [string, unknown][];
+
+async function open(e: Ev, me: string, over: Partial<Setting> = {}, sub = ID): Promise<Drawn & { readonly slots: Slotted }> {
+  drawn?.unmount();
+  document.body.replaceChildren();
+  const slots: Slotted = [];
+  const renderSlot = ((name: string, owner: unknown): ReactNode => {
+    slots.push([name, owner]);
+    return <i data-place={name} />;
+  }) as Setting["renderSlot"];
+  const page = await draw(sub, { me, events: [e], city, now: NOW, title: "events", ...(renderSlot ? { renderSlot } : {}), ...over });
+  drawn = page;
+  await settle();
+  return { ...page, slots };
+}
+
+const pub = (box: ParentNode): HTMLElement => {
+  const found = box.querySelector(".ev-pub");
+  if (!(found instanceof HTMLElement)) throw new Error("no public page");
+  return found;
+};
+const buttons = (box: ParentNode): string[] => [...box.querySelectorAll("button")].map((b) => b.textContent ?? "");
+const hrefs = (box: ParentNode | null): string[] => [...(box?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href") ?? "");
+const placed = (box: ParentNode, name: string): boolean => box.querySelector(`[data-place="${name}"]`) !== null;
+
+describe("the action card evolves with the phase", () => {
+  test("before: one not signed up is offered 申请报名 with the count and the plan", async () => {
+    const { box, asked } = await open(ev("before"), STRANGER);
+    const card = pub(box).querySelector(".ev-act");
+    expect(card?.getAttribute("data-phase")).toBe("before");
+    expect(card?.textContent).toContain("已报名 2 · 计划 20 人");
+    const join = [...(card?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "申请报名");
+    join?.click();
+    await settle();
+    expect(asked).toContainEqual(["join", ID]);
+    expect(pub(box).querySelector(".ev-strip")).toBeNull();
+  });
+
+  test("before: one going sees their tag, 添加到日历 and 取消报名, and no ticket yet", async () => {
+    const { box } = await open(ev("before"), GUEST);
+    const card = pub(box).querySelector(".ev-act");
+    expect(card?.textContent).toContain("已报名");
+    expect(buttons(card as Element)).toEqual(expect.arrayContaining(["取消报名", "添加到日历"]));
+    expect(hrefs(card as Element)).not.toContain(`/events/${ID}/ticket`);
+    expect(buttons(card as Element)).not.toContain("扫码签到");
+  });
+
+  test("before: one turned down reads their own reason and may ask again", async () => {
+    const { box } = await open(withMe(ev("before"), STRANGER, person(STRANGER, "rejected", MY_REASON)), STRANGER);
+    const card = pub(box).querySelector(".ev-act");
+    expect(card?.textContent).toContain(MY_REASON);
+    expect(buttons(card as Element)).toContain("再次报名");
+    expect(pub(box).textContent).not.toContain(OTHERS_REASON);
+  });
+
+  test("day: the card becomes the pass, with self check-in, and the strip carries the public owner", async () => {
+    const { box, slots } = await open(ev("day", { capabilities: on("live") }), GUEST);
+    const card = pub(box).querySelector(".ev-act");
+    expect(card?.getAttribute("data-phase")).toBe("day");
+    expect(buttons(card as Element)).toContain("扫码签到");
+    expect(buttons(card as Element)).not.toContain("添加到日历");
+    const strip = card?.querySelector(".ev-strip");
+    expect(strip?.querySelector(`a[href="/live/${ID}"]`)?.textContent).toContain("进入现场");
+    expect(placed(strip as Element, "events.strip")).toBe(true);
+    const owner = slots.find(([name]) => name === "events.strip")?.[1];
+    expect(owner).toEqual({
+      key: { city: CITY, event: ID },
+      sub: ID,
+      phase: "day",
+      surface: "public",
+      role: "attendee",
+      from: `/events/${ID}`,
+    } satisfies EventSlotOwner);
+  });
+
+  test("day: with host check-in the pass is the ticket; once checked in it says so", async () => {
+    const ticket = await open(ev("day", { checkin: "host" }), GUEST);
+    expect(hrefs(pub(ticket.box).querySelector(".ev-act"))).toContain(`/events/${ID}/ticket`);
+    const done = await open(withMe(ev("day"), GUEST, person(GUEST, "checked")), GUEST);
+    const card = pub(done.box).querySelector(".ev-act");
+    expect(card?.textContent).toContain("已签到");
+    expect(buttons(card as Element)).not.toContain("扫码签到");
+  });
+
+  test("day: a capability left off takes no room: no 进入现场, no badge or materials place", async () => {
+    const { box, slots } = await open(ev("day"), GUEST);
+    expect(pub(box).textContent).not.toContain("进入现场");
+    for (const name of ["events.live", "events.poap", "events.materials"]) {
+      expect(slots.some(([x]) => x === name)).toBe(false);
+    }
+  });
+
+  test("after: one who came gets the recap card; one who did not gets none; the flow lifts recap and materials above the description", async () => {
+    const came = await open(withMe(ev("after", { capabilities: on("live", "archive", "poap") }), GUEST, person(GUEST, "checked")), GUEST);
+    const card = pub(came.box).querySelector(".ev-act");
+    expect(card?.getAttribute("data-phase")).toBe("after");
+    expect(card?.textContent).toContain("已签到");
+    expect(placed(card as Element, "events.strip")).toBe(true);
+    expect(placed(card as Element, "events.poap")).toBe(true);
+    const html = pub(came.box).innerHTML;
+    for (const name of ["events.live", "events.recap", "events.materials"]) {
+      expect(html.indexOf(`data-place="${name}"`)).toBeGreaterThan(-1);
+      expect(html.indexOf(`data-place="${name}"`)).toBeLessThan(html.indexOf("带一本书。"));
+    }
+    expect(pub(came.box).textContent).not.toContain("进入现场");
+
+    const missed = await open(ev("after"), STRANGER);
+    expect(pub(missed.box).querySelector(".ev-act")).toBeNull();
+    expect(buttons(pub(missed.box))).not.toContain("申请报名");
+  });
+
+  test("cancelled: the card only says so; nothing to sign up for, no strip", async () => {
+    const { box, slots } = await open(ev("cancelled", { capabilities: on("live", "poap", "archive") }), GUEST);
+    const card = pub(box).querySelector(".ev-act");
+    expect(card?.getAttribute("data-phase")).toBe("cancelled");
+    expect(card?.textContent).toContain("活动已取消");
+    expect(card?.textContent).toContain("你报名了这场活动。");
+    expect(card?.querySelectorAll("button, a")).toHaveLength(0);
+    expect(slots.some(([x]) => x === "events.strip")).toBe(false);
+  });
+
+  test("offline: the person's own sign-up says it is not sent yet", async () => {
+    const { box } = await open(withMe(ev("before"), STRANGER, person(STRANGER, "going"), true), STRANGER);
+    expect(pub(box).querySelector(".ev-act .unsent")).not.toBeNull();
+    const sent = await open(ev("before"), GUEST);
+    expect(pub(sent.box).querySelector(".ev-act .unsent")).toBeNull();
+  });
+
+  test("leaving shows at once: the page hears the model's next read", async () => {
+    const page = await open(ev("before"), GUEST);
+    const leave = [...pub(page.box).querySelectorAll("button")].find((b) => b.textContent === "取消报名");
+    leave?.click();
+    await settle();
+    expect(page.asked).toContainEqual(["leave", ID]);
+    const people = new Map(ev("before").people);
+    people.delete(GUEST);
+    page.put({ ...ev("before"), people, going: new Map([[ADDED, rec("ev/join", ADDED)]]) });
+    await settle();
+    expect(buttons(pub(page.box))).toContain("申请报名");
+    expect(pub(page.box).querySelector(".ev-act")?.textContent).toContain("已报名 1 · 计划 20 人");
+  });
+});
+
+describe("the role banner", () => {
+  test("the host sees who they are, the review's word and the way to manage, in a slim banner, not a card", async () => {
+    const { box, slots } = await open(ev("before", { review: "no", everListed: false }), HOST);
+    const banner = pub(box).querySelector(".ev-banner");
+    expect(banner?.getAttribute("data-role")).toBe("host");
+    expect(banner?.textContent).toContain("你是发起人");
+    expect(banner?.textContent).toContain(REVIEW_WHY);
+    expect(hrefs(banner)).toContain(`/events/${ID}/manage`);
+    expect(pub(box).querySelector(".ev-act")).toBeNull();
+    expect(slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ surface: "public", role: "host", phase: "before" });
+  });
+
+  test("a co-host is named as one", async () => {
+    const { box } = await open(ev("day"), COHOST);
+    const banner = pub(box).querySelector(".ev-banner");
+    expect(banner?.getAttribute("data-role")).toBe("steward");
+    expect(banner?.textContent).toContain("你是共同主办");
+    expect(buttons(banner as Element)).toContain("现场签到码");
+  });
+
+  test("crew get the quick way to add materials when materials are on, and the banner place", async () => {
+    const off = await open(ev("day"), CREW);
+    const bare = pub(off.box).querySelector(".ev-banner");
+    expect(bare?.textContent).toContain("你是本场记录员");
+    expect(buttons(bare as Element)).toEqual([]);
+    const upload = await open(ev("day", { capabilities: on("archive") }), CREW);
+    const banner = pub(upload.box).querySelector(".ev-banner");
+    const wall = pub(upload.box).querySelector<HTMLElement>("#ev-materials");
+    expect(placed(wall as Element, "events.materials")).toBe(true);
+    const scrolled = vi.fn();
+    if (wall) wall.scrollIntoView = scrolled;
+    [...(banner?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "传资料")?.click();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(upload.slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ role: "crew" });
+  });
+
+  test("curators and space officers get only the place their apps fill", async () => {
+    for (const [who, role] of [
+      [CURATOR, "curator"],
+      [COORD, "space-admin"],
+    ] as const) {
+      const { box, slots } = await open(ev("before", { review: "wait" }), who);
+      const banner = pub(box).querySelector(".ev-banner");
+      expect(banner?.getAttribute("data-role")).toBe(role);
+      expect(placed(banner as Element, "events.banner")).toBe(true);
+      expect(banner?.querySelector(".ev-banner-me")).toBeNull();
+      expect(slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ role, surface: "public" });
+    }
+  });
+
+  test("attendees and visitors have no banner at all", async () => {
+    for (const who of [GUEST, STRANGER, ""]) {
+      const { box, slots } = await open(ev("day"), who);
+      expect(pub(box).querySelector(".ev-banner")).toBeNull();
+      expect(slots.some(([x]) => x === "events.banner")).toBe(false);
+    }
+  });
+});
+
+describe("visitors", () => {
+  test("with no identity they read everything public, and 报名 asks for one; the sign-in link brings them back", async () => {
+    const { box, asked } = await open(ev("before", { approve: false }), "");
+    const page = pub(box);
+    expect(page.textContent).toContain("带一本书。");
+    expect(page.textContent).toContain("天台");
+    [...page.querySelectorAll("button")].find((b) => b.textContent === "报名")?.click();
+    await settle();
+    expect(asked).toContainEqual(["join", ID]);
+    const login = page.querySelector<HTMLAnchorElement>(".ev-handoff a");
+    const href = login?.getAttribute("href") ?? "";
+    expect(href.startsWith("/receive?from=")).toBe(true);
+    expect(isSafeInternalRoute(href)).toBe(true);
+    expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+  });
+
+  test("one not living in the city is sent to join it, and back, for an event only residents may join", async () => {
+    const { box } = await open(ev("before", { scope: "polis" }), STRANGER);
+    const card = pub(box).querySelector(".ev-act");
+    expect(buttons(card as Element)).not.toContain("申请报名");
+    expect(card?.textContent).toContain("仅本城居民可报名");
+    const href = card?.querySelector(".ev-handoff a")?.getAttribute("href") ?? "";
+    expect(href.startsWith("/passport?from=")).toBe(true);
+    expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+  });
+});
+
+describe("what never reaches the page", () => {
+  const ROLES = [HOST, COHOST, CREW, CURATOR, COORD, GUEST, STRANGER, ""];
+  for (const when of ["before", "day", "after", "cancelled"] as const) {
+    for (const who of ROLES) {
+      test(`${when}, as ${who || "nobody"}: no list, venue code or someone else's reason in the DOM`, async () => {
+        const e = ev(when, { capabilities: on("live", "poap", "archive") });
+        const { box } = await open(e, who);
+        const html = pub(box).outerHTML;
+        for (const secret of [VENUE, OTHERS_REASON, ADDED, OTHER, CREW]) expect(html).not.toContain(secret);
+        if (who !== HOST && who !== COHOST) expect(html).not.toContain(REVIEW_WHY);
+        if (who !== GUEST) expect(html).not.toContain(GUEST);
+        const banner = pub(box).querySelector(".ev-banner");
+        if (banner) expect(banner.textContent).not.toContain(VENUE);
+      });
+    }
+  }
+
+  test("the owner handed to the strip and banner carries no person but the role", async () => {
+    const { slots } = await open(ev("day", { capabilities: on("live", "poap", "archive") }), HOST);
+    for (const [, owner] of slots.filter(([name]) => name === "events.strip" || name === "events.banner")) {
+      expect(Object.keys(owner as object).sort()).toEqual(["from", "key", "phase", "role", "sub", "surface"]);
+    }
+  });
+
+  test("the card and banner take the public view, never the event with its list", () => {
+    expectTypeOf<Parameters<typeof ActionCard>[0]>().toHaveProperty("view").toEqualTypeOf<PublicEventView>();
+    expectTypeOf<Parameters<typeof ActionCard>[0]>().not.toHaveProperty("e");
+    expectTypeOf<Parameters<typeof RoleBanner>[0]>().toHaveProperty("view").toEqualTypeOf<PublicEventView>();
+    expectTypeOf<Parameters<typeof RoleBanner>[0]>().not.toHaveProperty("e");
+  });
+});
+
+describe("the ticket", () => {
+  test("one turned down reads their own reason; someone else's never shows", async () => {
+    await open(withMe(ev("day", { checkin: "host" }), STRANGER, person(STRANGER, "rejected", MY_REASON)), STRANGER, {}, `${ID}/ticket`);
+    await vi.waitFor(() => expect(document.querySelector(".ev-ticket")).not.toBeNull());
+    const sheet = document.querySelector(".ev-ticket")?.textContent ?? "";
+    expect(sheet).toContain(MY_REASON);
+    expect(document.body.innerHTML).not.toContain(OTHERS_REASON);
+    expect(document.body.innerHTML).not.toContain(VENUE);
+  });
+
+  test("checked in, the badge place shows only when badges are on", async () => {
+    const off = await open(withMe(ev("day"), GUEST, person(GUEST, "checked")), GUEST, {}, `${ID}/ticket`);
+    expect(off.slots.some(([x]) => x === "events.poap")).toBe(false);
+    const onn = await open(withMe(ev("day", { capabilities: on("poap") }), GUEST, person(GUEST, "checked")), GUEST, {}, `${ID}/ticket`);
+    expect(onn.slots.some(([x]) => x === "events.poap")).toBe(true);
+  });
+});
+
+test("an empty slot leaves no chrome: the banner and strip hide when nothing in them drew", () => {
+  const css = readFileSync(join(import.meta.dirname, "../src/client/events.css"), "utf8");
+  expect(css).toMatch(/\.ev-banner:not\(:has\(/);
+  expect(css).toMatch(/\.ev-strip:not\(:has\(/);
+});

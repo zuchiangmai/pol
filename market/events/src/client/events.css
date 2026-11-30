@@ -973,3 +973,26 @@ span.ev-sheet-meta { margin: 0; }
 .ev-duties > .ev-due { margin: 0; }
 .ev-duty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 16px; border-radius: 14px; background: var(--soft); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .ev-duty:hover { background: var(--hover); }
+
+/* ---------- 公开页（public.tsx）：角色顶栏、单一行动主卡、能力胶囊条 ---------- */
+/* dsh 的插槽总会留一个 display:contents 的锚点 div；里面什么都没画时，顶栏、胶囊条与内容流整块不占地方 */
+.ev-banner:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
+.ev-strip:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
+.ev-after:not(:has(> * > :not([data-slot]), > * > [data-slot] > *)) { display: none; }
+.ev-after > :not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
+.ev-banner { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; padding: 8px 14px; border: 1px solid var(--ev-line); border-radius: 14px; background: var(--ev-soft); font-size: 14px; }
+.ev-banner-me { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 32px; }
+.ev-banner-me .grow { flex: 1; }
+.ev-banner-who { font-weight: 600; color: var(--ink); }
+.ev-banner-me .m { color: var(--muted); font-size: 13.5px; }
+.ev-banner-me .ev-no-said { flex-basis: 100%; }
+.ev-banner-me .btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13.5px; text-decoration: none; }
+.ev-act[data-phase="cancelled"] h4 { color: var(--danger); }
+.ev-strip { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.ev-pub > .ev-strip { margin: 16px 0 4px; }
+.ev-pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid var(--ev-line); border-radius: 999px; background: var(--ev-raised); color: var(--ink); font-size: 14px; font-weight: 500; text-decoration: none; }
+.ev-pill:hover { background: var(--ev-hover); }
+.ev-pill svg { width: 16px; height: 16px; }
+.ev-handoff { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; }
+.ev-handoff .m { color: var(--muted); }
+.ev-materials { scroll-margin-top: 76px; }
