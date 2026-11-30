@@ -1035,6 +1035,14 @@
   {
    "s": "这个能力不在本场可选范围内",
    "en": "This feature isn’t available for this event."
+  },
+  {
+   "s": "草稿无法保存",
+   "en": "The draft couldn’t be saved."
+  },
+  {
+   "s": "草稿太长，无法保存",
+   "en": "The draft is too long to save."
   }
  ],
  "embassy": [

@@ -2851,7 +2851,9 @@
   "0ds8zwj8m6t": "Choose on or off.",
   "1c95zenwrt6": "The planned number must be a whole number from 1 to 999999.",
   "1zcu1hjo1ts": "Choose a check-in method.",
-  "0nzzkn3aqr7": "This feature isn’t available for this event."
+  "0nzzkn3aqr7": "This feature isn’t available for this event.",
+  "1ci9lsy6wt4": "The draft couldn’t be saved.",
+  "0r3hqixu0vp": "The draft is too long to save."
  },
  "files": {
   "15ujpl1z57y": "Files",
