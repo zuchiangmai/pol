@@ -71,11 +71,11 @@ class Channel implements OpfsChannelLike {
 
 type PageListener = (event: { readonly persisted?: boolean }) => void;
 
-/** One page of the origin: what it hears of the back-forward cache. */
+/** One page of the origin: what it hears of the back-forward cache and page lifecycle freeze/resume. */
 export class Page implements OpfsPageLike {
   hidden = false;
   private readonly listeners = new Map<string, Set<PageListener>>();
-  addEventListener(type: "pagehide" | "pageshow", listener: PageListener): void {
+  addEventListener(type: "pagehide" | "pageshow" | "freeze" | "resume", listener: PageListener): void {
     let set = this.listeners.get(type);
     if (!set) {
       set = new Set();
@@ -83,7 +83,7 @@ export class Page implements OpfsPageLike {
     }
     set.add(listener);
   }
-  removeEventListener(type: "pagehide" | "pageshow", listener: PageListener): void {
+  removeEventListener(type: "pagehide" | "pageshow" | "freeze" | "resume", listener: PageListener): void {
     this.listeners.get(type)?.delete(listener);
   }
   /** Into the back-forward cache (`persisted`), or closed. */
@@ -94,6 +94,16 @@ export class Page implements OpfsPageLike {
   show(): void {
     this.hidden = false;
     for (const fn of [...(this.listeners.get("pageshow") ?? [])]) fn({ persisted: true });
+  }
+  /** Freezes this background page so its Leader Worker releases the cross-tab Web Lock. */
+  freeze(): void {
+    this.hidden = true;
+    for (const fn of [...(this.listeners.get("freeze") ?? [])]) fn({});
+  }
+  /** Resumes this frozen page so it re-joins multi-tab coordination. */
+  resume(): void {
+    this.hidden = false;
+    for (const fn of [...(this.listeners.get("resume") ?? [])]) fn({});
   }
 }
 

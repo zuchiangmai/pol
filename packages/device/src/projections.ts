@@ -3,7 +3,11 @@ import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
 import { type PodKernelBridge, scopePodQuery, scopePodUnitId } from "@pol/contract/pod";
 import {
+  decodePathsSnapshot,
+  encodePathsSnapshot,
   foldDraft,
+  type PathEntry,
+  type Paths,
   type ProjectionSource,
   type ProjectionState,
   type RecordPath,
@@ -12,8 +16,9 @@ import {
 } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { batch, type Cell, cell } from "@pol/contract/source";
-import type { Header } from "@pol/zu";
+import { asHeader, Cid, decode, encode, type Header, sha256, toHex, utf8, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { MAX_UNIT_SNAPSHOT_BYTES } from "./sqlite-views.ts";
 import { stretch } from "./turns.ts";
 import { VERSION } from "./version.ts";
 
@@ -27,17 +32,54 @@ export class ProjectionError extends Error {
   override name = "ProjectionError";
 }
 
+/** Kernel-only read-only diagnostic snapshot of a single registered projection unit. */
+export interface ProjectionUnitInspect {
+  readonly id: string;
+  readonly key: string;
+  readonly version: number;
+  readonly started: boolean;
+  readonly ready: boolean;
+  readonly syncing: boolean;
+  readonly evicted: boolean;
+  readonly skippedOversize: boolean;
+  readonly subscribers: number;
+  readonly watermarkSeq: number;
+  readonly paths: number;
+  readonly hasError: boolean;
+}
+
+/** Kernel-only read-only diagnostic snapshot of `ProjectionService` (contains zero secrets or record bodies). */
+export interface ProjectionServiceInspect {
+  readonly settleMs: number;
+  readonly snapshotDebounceMs: number;
+  readonly evictAfterMs: number;
+  readonly activeUnits: number;
+  readonly evictedUnits: number;
+  readonly dirtySnapshots: number;
+  readonly oversizeSnapshots: number;
+  readonly units: readonly ProjectionUnitInspect[];
+}
+
 interface UnitEntry {
   readonly id: string;
   readonly unit: Unit<unknown, unknown>;
   readonly reads: readonly RecordQuery[];
   readonly allowHeader: (header: Header) => boolean;
+  readonly fingerprint: string;
+  readonly readsHash: string;
+  readonly initialView: unknown;
   readonly value: Cell<unknown>;
   readonly status: Cell<ProjectionState>;
   state: unknown;
   folded: Map<string, Map<string, string>> | undefined;
   changed: Map<string, Header> | "all";
   lastDigest: string | undefined;
+  watermarkSeq: number;
+  snapshotDirty: boolean;
+  skippedOversize: boolean;
+  subscribers: number;
+  evicted: boolean;
+  cancelEvict: (() => void) | undefined;
   syncing: boolean;
   pendingWant: boolean;
   finishWant: (() => void) | undefined;
@@ -53,26 +95,114 @@ interface UnitEntry {
 export interface ProjectionsConfig {
   /** A unit without its own `settleMs` folds at most once in this many ms while records keep coming, ms. */
   readonly settleMs: number;
+  /** Idle debounce window before writing dirty unit snapshots to disposable `views.db`, ms (0 disables auto-timer). */
+  readonly snapshotDebounceMs?: number;
+  /** Inactive TTL after a unit's subscriber count reaches 0 before releasing its in-memory state, ms (0 disables eviction). */
+  readonly evictAfterMs?: number;
+}
+
+const SNAP_ENVELOPE_PATHS = 1;
+
+function fingerprintUnit(unit: Unit<unknown, unknown>): string {
+  const source = [
+    unit.init.toString(),
+    unit.apply.toString(),
+    typeof unit.retract === "function" ? unit.retract.toString() : "",
+    unit.view.toString(),
+  ].join("\u0000");
+  return toHex(sha256(utf8(source))).slice(0, 32);
+}
+
+function hashReads(reads: readonly RecordQuery[]): string {
+  return toHex(sha256(utf8(JSON.stringify(reads)))).slice(0, 32);
+}
+
+function isPathsState(state: unknown): state is Paths<unknown> {
+  if (!(state instanceof Map)) return false;
+  for (const val of state.values()) {
+    if (val === null || typeof val !== "object") return false;
+    const entry = val as Partial<PathEntry<unknown>>;
+    return (
+      typeof entry.cid === "string" &&
+      entry.rawCid instanceof Cid &&
+      typeof entry.by === "string" &&
+      typeof entry.type === "string" &&
+      typeof entry.key === "string"
+    );
+  }
+  return true;
+}
+
+function foldedFromPaths(paths: Paths<unknown>): Map<string, Map<string, string>> {
+  const folded = new Map<string, Map<string, string>>();
+  for (const [path, entry] of paths) {
+    const stood = `${entry.pending ? "p" : "s"}${entry.value !== undefined ? "b" : "n"}`;
+    folded.set(path, new Map([[entry.cid, stood]]));
+  }
+  return folded;
+}
+
+function encodeUnitState(state: unknown, maxBytes: number): Uint8Array | "oversize" | undefined {
+  if (!isPathsState(state)) return undefined;
+  const raw = encodePathsSnapshot(state, maxBytes);
+  if (raw === undefined || raw === "oversize") return raw;
+  const wrapped = encode([SNAP_ENVELOPE_PATHS, raw]);
+  return wrapped.byteLength > maxBytes ? "oversize" : wrapped;
+}
+
+function decodeUnitState(
+  payload: Uint8Array,
+): { readonly state: Paths<unknown>; readonly folded: Map<string, Map<string, string>> } | undefined {
+  let env: Value;
+  try {
+    env = decode(payload);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(env) || env.length < 2) return undefined;
+  if (env[0] !== SNAP_ENVELOPE_PATHS || !(env[1] instanceof Uint8Array)) return undefined;
+  const decoded = decodePathsSnapshot(env[1]);
+  if (decoded === undefined || !isPathsState(decoded)) return undefined;
+  return { state: decoded, folded: foldedFromPaths(decoded) };
+}
+
+function decodeDeltaHeader(bytes: Uint8Array): Header | undefined {
+  try {
+    const h = asHeader(decode(bytes));
+    return typeof h === "string" ? undefined : h;
+  } catch {
+    return undefined;
+  }
 }
 
 export class ProjectionService extends Service implements AppFacing, AppProjections {
   static readonly about = { title: "投影", summary: "把记录折成应用要的视图", version: VERSION };
 
   static readonly inject = ["store"];
-  static readonly Config = fields<ProjectionsConfig>({ settleMs: field.integer(0, 10_000, 150) });
+  static readonly Config = fields<ProjectionsConfig>({
+    settleMs: field.integer(0, 10_000, 150),
+    snapshotDebounceMs: field.integer(0, 60_000, 3_000),
+    evictAfterMs: field.integer(0, 3_600_000, 30_000),
+  });
 
   readonly [appSurface] = ["register"];
   private readonly home: Context;
   private readonly units = new Map<string, UnitEntry>();
   private readonly settleMs: number;
+  private readonly snapshotDebounceMs: number;
+  private readonly evictAfterMs: number;
+  private cancelSnapshotTimer: (() => void) | undefined;
+  private flushingSnapshots: Promise<void> = Promise.resolve();
 
   constructor(ctx: Context, config: Partial<ProjectionsConfig> = {}) {
     super(ctx, "projections");
     this.home = ctx;
     this.settleMs = config.settleMs ?? 150;
+    this.snapshotDebounceMs = config.snapshotDebounceMs ?? 3_000;
+    this.evictAfterMs = config.evictAfterMs ?? 30_000;
     ctx.on("store/batch", (headers) => {
       for (const entry of this.units.values()) {
-        if (!entry.started) continue;
+        if (!entry.started || entry.evicted) continue;
         let touched = false;
         for (const h of headers) {
           if (!entry.allowHeader(h) || !entry.reads.some((q) => recordMatches(q, h))) continue;
@@ -85,9 +215,16 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     ctx.on("keys/loaded", () => {
       for (const entry of this.units.values()) {
         entry.changed = "all";
-        if (entry.started) this.schedule(entry);
+        if (entry.started && !entry.evicted) this.schedule(entry);
       }
     });
+    ctx.effect(
+      () => () => {
+        this.cancelSnapshotTimer?.();
+        this.cancelSnapshotTimer = undefined;
+      },
+      "projections.snapshots",
+    );
   }
 
   /**
@@ -118,17 +255,27 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
 
     const valueCell = cell<unknown>(initial);
     const statusCell = cell<ProjectionState>(initError ? { ready: true, error: initError } : { ready: false });
+    const typedUnit = unit as Unit<unknown, unknown>;
     const entry: UnitEntry = {
       id,
-      unit: unit as Unit<unknown, unknown>,
+      unit: typedUnit,
       reads: scopedReads,
       allowHeader,
+      fingerprint: fingerprintUnit(typedUnit),
+      readsHash: hashReads(scopedReads),
+      initialView: initial,
       value: valueCell,
       status: statusCell,
       state: undefined,
       folded: undefined,
       changed: "all",
       lastDigest: undefined,
+      watermarkSeq: 0,
+      snapshotDirty: false,
+      skippedOversize: false,
+      subscribers: 0,
+      evicted: false,
+      cancelEvict: undefined,
       syncing: false,
       pendingWant: false,
       finishWant: undefined,
@@ -141,17 +288,45 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       disposed: false,
     };
 
-    const start = (): void => {
-      if (entry.started || entry.disposed || initError || !this.units.has(id)) return;
-      entry.started = true;
-      if (!entry.unit.localOnly && entry.reads.length > 0) {
-        entry.syncing = true;
-        entry.pendingWant = true;
-        entry.initialSync = new Promise<void>((resolve) => {
-          entry.finishWant = resolve;
-        });
+    const wake = (): void => {
+      if (entry.disposed || initError || !this.units.has(id)) return;
+      if (entry.cancelEvict !== undefined) {
+        entry.cancelEvict();
+        entry.cancelEvict = undefined;
       }
-      this.schedule(entry);
+      if (!entry.started) {
+        entry.started = true;
+        if (!entry.unit.localOnly && entry.reads.length > 0) {
+          entry.syncing = true;
+          entry.pendingWant = true;
+          entry.initialSync = new Promise<void>((resolve) => {
+            entry.finishWant = resolve;
+          });
+        }
+        this.schedule(entry);
+        return;
+      }
+      if (entry.evicted) {
+        entry.evicted = false;
+        entry.changed = "all";
+        this.schedule(entry);
+      }
+    };
+
+    const trackSubscribe = (sub: (listener: () => void) => () => void, listener: () => void): (() => void) => {
+      entry.subscribers += 1;
+      wake();
+      const unsub = sub(listener);
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        unsub();
+        entry.subscribers = Math.max(0, entry.subscribers - 1);
+        if (entry.subscribers === 0 && !entry.disposed && this.evictAfterMs > 0) {
+          this.armEviction(entry);
+        }
+      };
     };
 
     const stop = this.ctx.effect(() => {
@@ -166,32 +341,30 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
           entry.cancelTimer();
           entry.cancelTimer = undefined;
         }
+        if (entry.cancelEvict !== undefined) {
+          entry.cancelEvict();
+          entry.cancelEvict = undefined;
+        }
         this.units.delete(id);
       };
     }, `projections.register(${id})`);
 
     const status = {
       getSnapshot: () => {
-        start();
+        wake();
         return statusCell.getSnapshot();
       },
-      subscribe: (listener: () => void) => {
-        start();
-        return statusCell.subscribe(listener);
-      },
+      subscribe: (listener: () => void) => trackSubscribe((fn) => statusCell.subscribe(fn), listener),
     };
     return {
       getSnapshot: () => {
-        start();
+        wake();
         return valueCell.getSnapshot() as V;
       },
-      subscribe: (listener: () => void) => {
-        start();
-        return valueCell.subscribe(listener);
-      },
+      subscribe: (listener: () => void) => trackSubscribe((fn) => valueCell.subscribe(fn), listener),
       status,
       settled: async () => {
-        start();
+        wake();
         await entry.initialSync;
         if (entry.cancelTimer !== undefined) {
           entry.cancelTimer();
@@ -207,6 +380,223 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     };
   }
 
+  /** Kernel only: flushes dirty unit watermark snapshots (`<= 2 MiB`) to disposable `views.db`. */
+  async flushSnapshots(): Promise<void> {
+    if (this.cancelSnapshotTimer !== undefined) {
+      this.cancelSnapshotTimer();
+      this.cancelSnapshotTimer = undefined;
+    }
+    const work = this.flushingSnapshots.then(async () => {
+      const store = this.home.get("store");
+      if (!store || typeof store.putUnitSnapshot !== "function" || typeof store.currentWatermark !== "function") return;
+      for (const entry of [...this.units.values()]) {
+        if (entry.disposed || entry.evicted || !entry.snapshotDirty || entry.state === undefined) continue;
+        await this.persistUnitSnapshot(entry);
+      }
+    });
+    this.flushingSnapshots = work.catch(() => undefined);
+    await work;
+  }
+
+  /** Kernel only: evicts in-memory state of started units with zero subscribers after saving snapshots. */
+  async evictInactive(): Promise<number> {
+    let count = 0;
+    for (const entry of [...this.units.values()]) {
+      if (await this.evictEntry(entry)) count += 1;
+    }
+    return count;
+  }
+
+  /** Kernel only: returns a read-only diagnostic snapshot of all registered projection units (zero secrets). */
+  inspect(): ProjectionServiceInspect {
+    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    if (typeof caller === "string" && caller.startsWith("@app/")) {
+      throw new ProjectionError(`${caller} may not inspect projection units`);
+    }
+    const units: ProjectionUnitInspect[] = [];
+    let evictedUnits = 0;
+    let dirtySnapshots = 0;
+    let oversizeSnapshots = 0;
+    for (const entry of this.units.values()) {
+      if (entry.evicted) evictedUnits += 1;
+      if (entry.snapshotDirty) dirtySnapshots += 1;
+      if (entry.skippedOversize) oversizeSnapshots += 1;
+      const st = entry.status.getSnapshot();
+      units.push({
+        id: entry.id,
+        key: entry.unit.key,
+        version: entry.unit.version,
+        started: entry.started,
+        ready: st.ready,
+        syncing: Boolean(st.syncing),
+        evicted: entry.evicted,
+        skippedOversize: entry.skippedOversize,
+        subscribers: entry.subscribers,
+        watermarkSeq: entry.watermarkSeq,
+        paths: entry.folded?.size ?? 0,
+        hasError: st.error !== undefined,
+      });
+    }
+    return {
+      settleMs: this.settleMs,
+      snapshotDebounceMs: this.snapshotDebounceMs,
+      evictAfterMs: this.evictAfterMs,
+      activeUnits: units.length - evictedUnits,
+      evictedUnits,
+      dirtySnapshots,
+      oversizeSnapshots,
+      units,
+    };
+  }
+
+  private armEviction(entry: UnitEntry): void {
+    if (entry.cancelEvict !== undefined) entry.cancelEvict();
+    entry.cancelEvict = this.delay(this.evictAfterMs, () => {
+      entry.cancelEvict = undefined;
+      void this.evictEntry(entry);
+    });
+  }
+
+  private async evictEntry(entry: UnitEntry): Promise<boolean> {
+    if (entry.disposed || entry.evicted || entry.subscribers > 0 || !entry.started) return false;
+    await entry.running.catch(() => undefined);
+    if (entry.disposed || entry.evicted || entry.subscribers > 0) return false;
+    if (entry.snapshotDirty && entry.state !== undefined) {
+      await this.persistUnitSnapshot(entry);
+    }
+    if (entry.disposed || entry.evicted || entry.subscribers > 0) return false;
+    if (entry.cancelTimer !== undefined) {
+      entry.cancelTimer();
+      entry.cancelTimer = undefined;
+    }
+    entry.state = undefined;
+    entry.folded = undefined;
+    entry.lastDigest = undefined;
+    entry.changed = "all";
+    entry.evicted = true;
+    batch(() => {
+      entry.value.set(entry.initialView);
+      entry.status.set({ ready: false });
+    });
+    return true;
+  }
+
+  private scheduleSnapshotFlush(): void {
+    if (this.snapshotDebounceMs <= 0 || this.cancelSnapshotTimer !== undefined) return;
+    this.cancelSnapshotTimer = this.delay(this.snapshotDebounceMs, () => {
+      this.cancelSnapshotTimer = undefined;
+      void this.flushSnapshots();
+    });
+  }
+
+  private async persistUnitSnapshot(entry: UnitEntry): Promise<void> {
+    if (entry.disposed || entry.state === undefined || entry.folded === undefined) return;
+    const store = this.home.get("store");
+    if (!store || typeof store.putUnitSnapshot !== "function" || typeof store.currentWatermark !== "function") return;
+    if (typeof store.isLeader === "function" && !store.isLeader()) {
+      entry.snapshotDirty = false;
+      return;
+    }
+    const payload = encodeUnitState(entry.state, MAX_UNIT_SNAPSHOT_BYTES);
+    if (payload === undefined) {
+      entry.snapshotDirty = false;
+      return;
+    }
+    if (payload === "oversize") {
+      entry.skippedOversize = true;
+      entry.snapshotDirty = false;
+      if (typeof store.deleteUnitSnapshot === "function") {
+        await store.deleteUnitSnapshot(entry.id).catch(() => undefined);
+      }
+      return;
+    }
+    const wm = store.currentWatermark();
+    if (!wm.epoch || entry.disposed) return;
+    const kept = await store.putUnitSnapshot({
+      unitId: entry.id,
+      fingerprint: entry.fingerprint,
+      version: entry.unit.version,
+      readsHash: entry.readsHash,
+      dbEpoch: wm.epoch,
+      watermarkSeq: entry.watermarkSeq,
+      updatedAt: this.now(),
+      payload,
+    });
+    entry.skippedOversize = !kept;
+    entry.snapshotDirty = false;
+  }
+
+  private async tryHydrateSnapshot(entry: UnitEntry, readAll: ReadAll): Promise<boolean> {
+    const store = this.home.get("store");
+    if (
+      !store ||
+      typeof store.getUnitSnapshot !== "function" ||
+      typeof store.currentWatermark !== "function" ||
+      typeof store.deltaSince !== "function"
+    ) {
+      return false;
+    }
+    const snap = await store.getUnitSnapshot(entry.id);
+    if (entry.disposed || !snap) return false;
+    const wm = store.currentWatermark();
+    if (
+      !wm.epoch ||
+      snap.fingerprint !== entry.fingerprint ||
+      snap.version !== entry.unit.version ||
+      snap.readsHash !== entry.readsHash ||
+      snap.dbEpoch !== wm.epoch
+    ) {
+      return false;
+    }
+    const delta = await store.deltaSince(snap.watermarkSeq);
+    if (entry.disposed || !delta || delta.gap || delta.truncated || delta.dbEpoch !== snap.dbEpoch) return false;
+    const decoded = decodeUnitState(snap.payload);
+    if (!decoded) return false;
+
+    entry.state = decoded.state;
+    entry.folded = decoded.folded;
+    entry.lastDigest = undefined;
+    entry.watermarkSeq = delta.currentSeq;
+
+    const deltaItems = [...delta.records, ...delta.removed.map(([, rec]) => rec)];
+    if (deltaItems.length > 0) {
+      const matched: Header[] = [];
+      for (const item of deltaItems) {
+        const h = decodeDeltaHeader(item.header);
+        if (h && entry.allowHeader(h) && entry.reads.some((q) => recordMatches(q, h))) {
+          matched.push(h);
+        }
+      }
+      if (matched.length > 0) {
+        const applied = await this.foldOn(entry, readAll, matched);
+        if (!applied) {
+          entry.state = undefined;
+          entry.folded = undefined;
+          return false;
+        }
+        const hydratedView = entry.unit.view(entry.state);
+        batch(() => {
+          entry.value.set(hydratedView);
+          this.settle(entry);
+        });
+        entry.watermarkSeq = delta.currentSeq;
+        entry.snapshotDirty = true;
+        this.scheduleSnapshotFlush();
+        return true;
+      }
+    }
+
+    const view = entry.unit.view(decoded.state);
+    if (entry.disposed) return true;
+    entry.snapshotDirty = delta.currentSeq > snap.watermarkSeq;
+    if (entry.snapshotDirty) this.scheduleSnapshotFlush();
+    batch(() => {
+      entry.value.set(view);
+      this.settle(entry);
+    });
+    return true;
+  }
+
   private async wantAll(entry: UnitEntry): Promise<void> {
     try {
       const store = this.home.get("store");
@@ -219,7 +609,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       entry.syncing = false;
       if (!entry.disposed) {
         void entry.running.then(() => {
-          if (entry.disposed || entry.syncing) return;
+          if (entry.disposed || entry.syncing || entry.evicted) return;
           const prev = entry.status.getSnapshot();
           if (prev.ready && prev.syncing) {
             entry.status.set(prev.error !== undefined ? { ready: true, error: prev.error } : { ready: true });
@@ -250,7 +640,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       if (entry.cancelTimer !== undefined) entry.cancelTimer();
       entry.cancelTimer = this.delay(own, () => {
         entry.cancelTimer = undefined;
-        if (!entry.disposed) this.schedule(entry);
+        if (!entry.disposed && !entry.evicted) this.schedule(entry);
       });
       return;
     }
@@ -262,7 +652,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     }
     entry.cancelTimer = this.delay(wait, () => {
       entry.cancelTimer = undefined;
-      if (!entry.disposed) this.schedule(entry);
+      if (!entry.disposed && !entry.evicted) this.schedule(entry);
     });
   }
 
@@ -297,7 +687,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
   }
 
   private async fold(entry: UnitEntry): Promise<void> {
-    if (entry.disposed) {
+    if (entry.disposed || entry.evicted) {
       this.startWant(entry);
       return;
     }
@@ -316,7 +706,18 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const changed = entry.changed;
     entry.changed = new Map();
     try {
-      if (changed !== "all" && entry.folded !== undefined && (await this.foldOn(entry, readAll, [...changed.values()]))) return;
+      if (changed !== "all" && entry.folded !== undefined && (await this.foldOn(entry, readAll, [...changed.values()]))) {
+        const wm = typeof store.currentWatermark === "function" ? store.currentWatermark() : undefined;
+        if (wm?.epoch !== undefined) {
+          entry.watermarkSeq = wm.seq;
+          if (!entry.skippedOversize) {
+            entry.snapshotDirty = true;
+            this.scheduleSnapshotFlush();
+          }
+        }
+        return;
+      }
+      if (entry.folded === undefined && (await this.tryHydrateSnapshot(entry, readAll))) return;
       await this.foldAll(entry, read, typeof localQuery === "function");
     } catch (err) {
       entry.folded = undefined;
@@ -404,6 +805,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
   private async foldAll(entry: UnitEntry, read: Read, local: boolean): Promise<void> {
     const reads = local ? dedupLocalReads(entry.reads) : entry.reads;
     const store = this.home.get("store");
+    const wm = store && typeof store.currentWatermark === "function" ? store.currentWatermark() : undefined;
     const slices =
       local && store && typeof store.localQueryAll === "function" ? await store.localQueryAll(reads) : await Promise.all(reads.map(read));
     if (entry.disposed) return;
@@ -450,6 +852,12 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     entry.state = state;
     entry.folded = folded;
     entry.lastDigest = digest;
+    entry.skippedOversize = false;
+    if (wm?.epoch !== undefined) {
+      entry.watermarkSeq = wm.seq;
+      entry.snapshotDirty = true;
+      this.scheduleSnapshotFlush();
+    }
     batch(() => {
       entry.value.set(view);
       this.settle(entry);

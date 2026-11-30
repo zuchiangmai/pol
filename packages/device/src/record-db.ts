@@ -1,5 +1,64 @@
+import type { Source } from "@pol/contract/source";
 import { asHeader, Cid, DRISL, decode, type Header, type NegentropyItem } from "@pol/zu";
-import { mayKeepOpfs, type OpfsEnv, OpfsRecordDb } from "./opfs-db.ts";
+import { type MultiTabCoordEnv, mayKeepOpfs, type OpfsEnv, OpfsRecordDb } from "./opfs-db.ts";
+
+/** Maximum inline body payload bytes carried in one cross-tab `DeltaEnvelope` or `deltaSince` batch. */
+export const DELTA_INLINE_BODY_CAP_BYTES = 256 * 1024;
+
+/** Maximum inline record count carried in one cross-tab `DeltaEnvelope` or `deltaSince` batch. */
+export const DELTA_INLINE_RECORD_CAP = 128;
+
+/** Compact cross-tab write delta carried over `watchChannel`. */
+export interface DeltaEnvelope {
+  readonly kind: "delta";
+  readonly dbEpoch: string;
+  readonly seqFrom: number;
+  readonly seqTo: number;
+  readonly cids: readonly string[];
+  readonly records?: readonly StoredRecord[];
+  readonly bodies?: readonly (readonly [cid: string, bytes: Uint8Array])[];
+  readonly removed?: readonly (readonly [cid: string, record: StoredRecord])[];
+  readonly pathWinners?: readonly (readonly [path: string, winnerCid: string | null])[];
+  readonly nextHeldBackAt: number | undefined;
+  readonly truncated?: true;
+}
+
+/** Result of `deltaSince(fromSeq)` for self-healing follower sequence gaps. */
+export interface DeltaSinceResult {
+  readonly dbEpoch: string;
+  readonly currentSeq: number;
+  readonly gap: boolean;
+  readonly cids: readonly string[];
+  readonly records: readonly StoredRecord[];
+  readonly bodies: readonly (readonly [cid: string, bytes: Uint8Array])[];
+  readonly removed: readonly (readonly [cid: string, record: StoredRecord])[];
+  readonly nextHeldBackAt: number | undefined;
+  readonly truncated?: true;
+}
+
+/** Disposable materialized projection snapshot stored in `views._unit_snapshots`. */
+export interface UnitSnapshotRow {
+  readonly unitId: string;
+  readonly fingerprint: string;
+  readonly version: number;
+  readonly readsHash: string;
+  readonly dbEpoch: string;
+  readonly watermarkSeq: number;
+  readonly updatedAt: number;
+  readonly payload: Uint8Array;
+}
+
+/** Lightweight metadata returned by the SQLite core after a mutating write. */
+export interface MutationReceipt {
+  readonly dbEpoch: string;
+  readonly seqFrom: number;
+  readonly seqTo: number;
+  readonly nextHeldBackAt: number | undefined;
+  readonly pathWinners?: readonly (readonly [path: string, winnerCid: string | null])[];
+  readonly extraRecords?: readonly StoredRecord[];
+  readonly removed?: readonly (readonly [cid: string, record: StoredRecord])[];
+  readonly truncated?: true;
+}
 
 /** A record header as kept. `cid` is its key. */
 export interface StoredRecord {
@@ -87,7 +146,14 @@ export interface RecordDb {
    * What the store reads when it opens: the CID of every record kept, every set, and the records written here
    * whose delivery is not settled (waiting for the host, or refused by it). Not the records themselves.
    */
-  open(): Promise<{ ids: string[]; sets: StoredSet[]; waiting: StoredRecord[] }>;
+  open(): Promise<{
+    ids: string[];
+    sets: StoredSet[];
+    waiting: StoredRecord[];
+    dbEpoch?: string;
+    seq?: number;
+    nextHeldBackAt?: number | undefined;
+  }>;
   /** The records of these parts, each read from the index that holds it together, in one reading. */
   slices(parts: readonly Slice[]): Promise<StoredRecord[]>;
   /** The records one signer signed with an `at` not before this one: the latest of theirs, and those dated ahead. */
@@ -116,17 +182,30 @@ export interface RecordDb {
   deleteSet(id: string): Promise<void>;
   /**
    * Tells of records that another page on this device kept or dropped: those of one batch together, a single
-   * record alone. Returns the way to stop.
+   * record alone, or a compact `DeltaEnvelope`. Returns the way to stop.
    */
-  watch(changed: (cids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>) => void): () => void;
+  watch(changed: (cids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>, delta?: DeltaEnvelope) => void): () => void;
   close(): void;
 }
 
-export function parseWatchMessage(data: unknown): { cids: readonly string[]; removed?: ReadonlyMap<string, StoredRecord> } | undefined {
+export function parseWatchMessage(data: unknown):
+  | {
+      cids: readonly string[];
+      removed?: ReadonlyMap<string, StoredRecord>;
+      delta?: DeltaEnvelope;
+    }
+  | undefined {
   if (typeof data === "string") return { cids: [data] };
   if (Array.isArray(data) && data.every((cid) => typeof cid === "string")) return { cids: data };
   if (data !== null && typeof data === "object") {
-    const msg = data as { cids?: unknown; removed?: unknown };
+    const msg = data as {
+      kind?: unknown;
+      dbEpoch?: unknown;
+      seqFrom?: unknown;
+      seqTo?: unknown;
+      cids?: unknown;
+      removed?: unknown;
+    };
     if (Array.isArray(msg.cids) && msg.cids.every((cid) => typeof cid === "string")) {
       const map = new Map<string, StoredRecord>();
       if (Array.isArray(msg.removed)) {
@@ -135,6 +214,10 @@ export function parseWatchMessage(data: unknown): { cids: readonly string[]; rem
             map.set(pair[0], pair[1] as StoredRecord);
           }
         }
+      }
+      if (msg.kind === "delta" && typeof msg.dbEpoch === "string" && typeof msg.seqFrom === "number" && typeof msg.seqTo === "number") {
+        const delta = data as DeltaEnvelope;
+        return { cids: delta.cids, ...(map.size > 0 ? { removed: map } : {}), delta };
       }
       return map.size > 0 ? { cids: msg.cids, removed: map } : { cids: msg.cids };
     }
@@ -198,6 +281,15 @@ export interface PagedRecordDb extends RecordDb {
    * than `keepAuthorDid` and settled (no `delivery`), with the bodies no record names any more.
    */
   forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult>;
+  deltaSince?(fromSeq: number): Promise<DeltaSinceResult>;
+  lastReceipt?(): MutationReceipt | undefined;
+  getUnitSnapshot?(unitId: string): Promise<UnitSnapshotRow | undefined>;
+  putUnitSnapshot?(row: UnitSnapshotRow): Promise<boolean>;
+  deleteUnitSnapshot?(unitId: string): Promise<void>;
+  recoverViews?(): Promise<void>;
+  listSets?(): Promise<StoredSet[]>;
+  readonly leadsSource?: Source<boolean>;
+  readonly coordEnv?: MultiTabCoordEnv;
 }
 
 /** What names a set's records (StoredSet without its bookkeeping). */

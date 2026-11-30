@@ -1,7 +1,7 @@
 import { decodeHeld, encodeHeld, type KeyringKv, mergeHeld, normalizeHeld } from "@pol/contract/identity";
 import { onPodAccountPurge, POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
 import { decode, encode } from "@pol/zu";
-import { mayKeepOpfs, type OpfsChannelLike, type OpfsLockManagerLike, type OpfsPageLike } from "./opfs-db.ts";
+import { browserOpfsPage, mayKeepOpfs, type OpfsChannelLike, type OpfsLockManagerLike, type OpfsPageLike } from "./opfs-db.ts";
 import { OpfsUnsupported } from "./opfs-serve.ts";
 import {
   type AuxInit,
@@ -167,13 +167,7 @@ export interface OpfsAuxEnv {
   readonly rpcMs?: number | undefined;
 }
 
-function windowPage(): OpfsPageLike | undefined {
-  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
-  return {
-    addEventListener: (type, listener) => window.addEventListener(type, listener),
-    removeEventListener: (type, listener) => window.removeEventListener(type, listener),
-  };
-}
+const windowPage = browserOpfsPage;
 
 const DEFAULT_START_MS = 20_000;
 const DEFAULT_RPC_MS = 30_000;
