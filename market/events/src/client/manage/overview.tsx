@@ -9,6 +9,7 @@ import type { Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { exportGuests } from "./csv.ts";
+import { PostHint } from "./redistribute.tsx";
 import { Remove, Restore, removable, States } from "./settings.tsx";
 import { LinkButton, manageHome, Panel, Row, snapOfKit, useManageOwner } from "./ui.tsx";
 
@@ -124,6 +125,7 @@ function After(props: PageProps): ReactNode {
         ))}
       </dl>
       {k.renderSlot("events.recap", owner)}
+      <PostHint k={k} e={e} owner={owner} />
       {capabilityOn(e, "poap") ? k.renderSlot("events.poap", legacy) : null}
       {capabilityOn(e, "archive") ? k.renderSlot("events.materials", legacy) : null}
       <Panel title={t("延续", { $ctx: "会后管理页的一张卡：导出名单、复制办下一期" })}>

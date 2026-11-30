@@ -2905,7 +2905,11 @@
   "1ommflsfkdv": "{n} walk-ins",
   "1u8er8lxi9m": "{date}: this time is already taken ({time}).",
   "1y3vi438x6k": "This time is already taken ({time}).",
-  "0pj5vhcv4u9": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city."
+  "0pj5vhcv4u9": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city.",
+  "0s929sjphkl": "Install Post to write a recap thread from this event's materials",
+  "0mhv49t31iq": "Install Post to write a warm-up post",
+  "1iode6untjq": "Install it in the Workshop, then come back here",
+  "08k9271hu21": "Once installed, turn on Post for this event in Settings"
  },
  "files": {
   "15ujpl1z57y": "Files",

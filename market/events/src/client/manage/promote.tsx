@@ -3,6 +3,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import type { ReactNode } from "react";
 import type { Ev } from "../../model.ts";
 import type { Kit } from "../kit.ts";
+import { PostHint } from "./redistribute.tsx";
 import { useManageOwner } from "./ui.tsx";
 
 /** 宣发与分享: the event's link and poster code in one place, with what the city's apps offer to spread it. */
@@ -38,6 +39,7 @@ export function PromoteSheet({ k, e, close }: { readonly k: Kit; readonly e: Ev;
         ) : null}
       </div>
       <div className="ev-promote-slot">{k.renderSlot("events.promote", owner)}</div>
+      <PostHint k={k} e={e} owner={owner} />
     </Sheet>
   );
 }

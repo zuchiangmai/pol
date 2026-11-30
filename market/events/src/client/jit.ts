@@ -26,7 +26,8 @@ export const CAPABILITY_META: Readonly<Record<CapabilityId, CapabilityMeta>> = {
   podcast: meta("podcast", "plugin"),
 };
 
-const hasApp = (apps: readonly AppEntry[], name: string): boolean => apps.some((a) => a.name === name && a.enabled);
+/** Whether the app named `name` is installed and on, on this device. */
+export const hasApp = (apps: readonly AppEntry[], name: string): boolean => apps.some((a) => a.name === name && a.enabled);
 
 /**
  * Whether `id` is switched on for `e`, as the fold says. Live with no record of its own follows the event's live flag,

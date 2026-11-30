@@ -1234,6 +1234,22 @@
   {
    "s": "该空间需空间管理员审批，审批前活动仍可保存并在城内分享",
    "en": "This space needs a space officer’s approval. Until then you can still save the event and share it in the city."
+  },
+  {
+   "s": "安装「发布」，用本场资料写复盘连帖",
+   "en": "Install Post to write a recap thread from this event's materials"
+  },
+  {
+   "s": "安装「发布」，发预热帖",
+   "en": "Install Post to write a warm-up post"
+  },
+  {
+   "s": "在工坊装好后回到这里",
+   "en": "Install it in the Workshop, then come back here"
+  },
+  {
+   "s": "装好后在设置里为这场开启「发布」",
+   "en": "Once installed, turn on Post for this event in Settings"
   }
  ],
  "embassy": [

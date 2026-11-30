@@ -1000,5 +1000,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-promote .ev-qr-box { margin-inline: auto; }
 .ev-promote-slot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
+.ev-promote .ev-post-hint { margin-top: 12px; }
 .ev-manage-title .ev-mbar { flex-wrap: wrap; justify-content: flex-end; }
 .ev-space-rule { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
