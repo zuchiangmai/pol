@@ -47,7 +47,7 @@ const PLACES = [
   "events.new",
 ];
 
-function modelOf(): EventsModel {
+function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
   const snap: EventsSnap = {
     loaded: true,
     me: data.ME,
@@ -57,6 +57,7 @@ function modelOf(): EventsModel {
     pref: { when: "up", view: "list", f: "all" },
     reviewSeen: { since: 0, ids: {} },
     joinSeen: { since: 0, ids: {} },
+    ...over,
   };
   const no = async (): Promise<never> => {
     throw new Error("仅发起人可执行此操作");
@@ -169,4 +170,59 @@ test("the address given to others is the city's, as its door last told this devi
   expect(face.ours("https://old.example/events/x")).toBe(true);
   expect(face.ours(`${location.origin}/events/x`)).toBe(true);
   expect(face.ours("https://elsewhere.example/events/x")).toBe(false);
+});
+
+const CURATOR = "did:zu:curator";
+const ZERO = ".ev-duties:not(:has(> :not(:empty)))";
+const takesNoRoom = (el: Element | null | undefined): boolean => {
+  const fresh = el?.cloneNode(true);
+  return fresh instanceof Element && fresh.matches(ZERO);
+};
+const CuratorDuty = ({ role }: { readonly role: string }): ReactNode =>
+  createElement("a", { className: "ev-duty", href: "/curate/inbox" }, createElement("span", null, `review ${role}`));
+const NoDuty = (): ReactNode => null;
+
+test("the duties place takes no room until an app gives a duty, and the duty leaves with its app", async () => {
+  const city = {
+    id: data.CITY,
+    name: data.CITY_NAME,
+    loaded: true,
+    members: new Set([...data.RESIDENTS, CURATOR]),
+    member: true,
+    reviewer: true,
+    curators: new Set([CURATOR]),
+  };
+  const { frame } = await up(modelOf({ me: CURATOR, city }));
+  const { box } = frame;
+  frame.open("events");
+  await vi.waitFor(() => expect(box.querySelector(".ev-duties")).not.toBeNull(), { timeout: 5000 });
+  const duties = (): Element | null => box.querySelector(".ev-duties");
+  expect(duties()?.querySelector('[data-slot="events.duties"]')).not.toBeNull();
+  expect(takesNoRoom(duties())).toBe(true);
+
+  const quiet = root?.plugin({
+    name: "quiet-duties",
+    inject: ["slots"],
+    apply: (c: Context) => void c.slots.inject("events.duties", () => c.slots.register({ name: "events.duties", id: "quiet" }, NoDuty)),
+  });
+  await quiet;
+  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.duties").length).toBe(1));
+  expect(takesNoRoom(duties())).toBe(true);
+
+  const curate = root?.plugin({
+    name: "curate-duties",
+    inject: ["slots"],
+    apply: (c: Context) =>
+      void c.slots.inject("events.duties", () => c.slots.register({ name: "events.duties", id: "curate" }, CuratorDuty)),
+  });
+  await curate;
+  await vi.waitFor(() => expect(duties()?.querySelector("a.ev-duty")?.textContent).toBe("review curator"));
+  expect(takesNoRoom(duties())).toBe(false);
+
+  await curate?.dispose();
+  await vi.waitFor(() => expect(duties()?.querySelector("a.ev-duty")).toBeNull());
+  expect(root?.slots.entriesOfSlot("events.duties").map((e) => e.options.id)).toEqual(["quiet"]);
+  expect(takesNoRoom(duties())).toBe(true);
+  await quiet?.dispose();
+  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.duties")).toEqual([]));
 });

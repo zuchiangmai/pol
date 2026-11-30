@@ -8,13 +8,12 @@ import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import type { Ev } from "../model.ts";
 import { Drawer, PEEK } from "./drawer.tsx";
 import { NEXT, PIN, Raw } from "./icons.tsx";
-import { coverOf, type Kit, ofCity, shownAlone, type T } from "./kit.ts";
+import { coverOf, type Kit, type T } from "./kit.ts";
 import { groupOf, zoneOf } from "./lib/calendar.ts";
 import {
   clock,
   dayLabel,
   decisionOf,
-  findEvents,
   HOUR,
   localTz,
   mdLabel,
@@ -32,6 +31,7 @@ import {
   weekday,
   weekStart,
 } from "./lib/ev.ts";
+import { ALL_TIME, calendarMatches, type HomeScope, homeRole, type SignupDuty, showsDuties, signupDuties } from "./lib/home.ts";
 import { statusOf } from "./manage/ui.tsx";
 import {
   Count,
@@ -60,13 +60,14 @@ interface HomeProps {
 interface ListProps extends HomeProps {
   readonly now: number;
   readonly tz: string;
+  readonly scope: HomeScope;
   readonly setPref: (key: string, value: string) => void;
   readonly open: (id: string) => (x: MouseEvent) => void;
 }
 
 export function Home(props: HomeProps): ReactNode {
   const { k } = props;
-  const { t, pref } = k;
+  const { t, pref, me, city, world, now, nameOf } = k;
   const setPref = (key: string, value: string): void => void k.a.setPref(key, value).catch(() => undefined);
   const guest = !k.me;
   const tab = guest || pref.tab !== "mine" ? "cal" : "mine";
@@ -75,10 +76,11 @@ export function Home(props: HomeProps): ReactNode {
     x.preventDefault();
     k.go(`/events/${PEEK}/${id}`);
   };
-  const list: ListProps = { ...props, now: k.now, tz: localTz(), setPref, open };
+  const scope = useMemo<HomeScope>(() => ({ me, city, world, now, nameOf }), [me, city, world, now, nameOf]);
+  const list: ListProps = { ...props, now, tz: localTz(), scope, setPref, open };
   return (
     <div className="ev-list">
-      {guest || k.closed !== undefined ? null : <Due k={k} now={list.now} />}
+      {guest || k.closed !== undefined ? null : <Duties k={k} scope={scope} />}
       {guest ? null : (
         <div className="ev-tabs" role="tablist">
           {(
@@ -121,13 +123,22 @@ const GOING = (t: T): [string, string][] => ["pending", "going", "rejected", "ch
 const stateOf = (t: T, e: Ev, me: string, now: number): string =>
   hosting(e, me) ? statusOf(t, e, moment(e, now))[0] : e.people.get(me)?.status || "";
 
-function Due({ k, now }: { readonly k: Kit; readonly now: number }): ReactNode {
+function Duties({ k, scope }: { readonly k: Kit; readonly scope: HomeScope }): ReactNode {
+  const role = useMemo(() => homeRole(scope), [scope]);
+  const city = k.city?.id ?? "";
+  const owner = useMemo(() => ({ city, role }), [city, role]);
+  const signups = useMemo(() => signupDuties(scope, city), [scope, city]);
+  if (!showsDuties(role)) return null;
+  return (
+    <div className="ev-duties">
+      <Due k={k} list={signups} />
+      {k.renderSlot("events.duties", owner)}
+    </div>
+  );
+}
+
+function Due({ k, list }: { readonly k: Kit; readonly list: readonly SignupDuty[] }): ReactNode {
   const { t } = k;
-  const list = [...k.world.values()]
-    .filter((e) => hosting(e, k.me) && !over(e, now) && phase(e, now) !== "cancelled")
-    .map((e) => ({ e, n: tally(e).pending }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => a.e.start - b.e.start);
   const first = list[0];
   if (!first) return null;
   const m = list.reduce((s, x) => s + x.n, 0);
@@ -212,7 +223,7 @@ function More({ t, left, more }: { readonly t: T; readonly left: number; readonl
 }
 
 function Mine(props: ListProps): ReactNode {
-  const { k, now, tz, setPref } = props;
+  const { k, now, tz, scope, setPref } = props;
   const { t, me, pref, world } = k;
   const past = pref.when === "past";
   const chips = [
@@ -225,25 +236,19 @@ function Mine(props: ListProps): ReactNode {
   const setQ = k.uiActions.setMineQuery;
   const sk = k.ui.statusFor === f ? k.ui.statusKey : "";
   const finding = q.trim() !== "";
-  const nameOf = k.nameOf;
-  const matched = useMemo(
-    () =>
-      findEvents(
-        [...world.values()].filter((e) =>
-          f === "mine" ? hosting(e, me) : f === "going" ? !hosting(e, me) && joined(e, me) : hosting(e, me) || joined(e, me),
-        ),
-        q,
-        nameOf,
-      ),
-    [world, f, me, q, nameOf],
-  );
-  const all = matched.filter((e) => finding || past === over(e, now));
+  const city = k.city?.id ?? "";
+  const [upAll, oldAll] = useMemo(() => {
+    const kept = (e: Ev): boolean => (f === "mine" ? hosting(e, me) : f === "going" ? !hosting(e, me) && joined(e, me) : true);
+    const side = (when: "upcoming" | "past"): Ev[] =>
+      calendarMatches(scope, { city, tab: "mine", range: ALL_TIME, filters: { query: q, when } }).filter(kept);
+    return [finding || !past ? side("upcoming") : [], finding || past ? side("past") : []];
+  }, [scope, city, f, me, q, finding, past]);
+  const all = [...upAll, ...oldAll];
   const n = new Map<string, number>();
   for (const e of all) n.set(stateOf(t, e, me, now), (n.get(stateOf(t, e, me, now)) || 0) + 1);
   const states = [...(f === "going" ? [] : HOSTED(t)), ...(f === "mine" ? [] : GOING(t))].filter(([key]) => n.get(key) || key === sk);
-  const list = sk ? all.filter((e) => stateOf(t, e, me, now) === sk) : all;
-  const up = list.filter((e) => !over(e, now)).sort((a, b) => a.start - b.start);
-  const old = list.filter((e) => over(e, now)).sort((a, b) => b.start - a.start);
+  const up = sk ? upAll.filter((e) => stateOf(t, e, me, now) === sk) : upAll;
+  const old = sk ? oldAll.filter((e) => stateOf(t, e, me, now) === sk) : oldAll;
   const [shown0, setShown] = useState<Shown>({ for: "", up: PAGE, old: PAGE });
   const shown = shownFor(shown0, `${f}\u0000${sk}\u0000${q}\u0000${past}`);
   const reviews = unseenReviews(world, me, k.reviewSeen);
@@ -345,32 +350,34 @@ function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { rea
 }
 
 function Calendar(props: ListProps): ReactNode {
-  const { k, now, tz, setPref } = props;
-  const { t, pref, world } = k;
+  const { k, now, tz, scope, setPref } = props;
+  const { t, pref } = k;
   const c = k.city;
-  const city = useMemo(() => [...world.values()].filter((e) => (c ? ofCity(e, c) : shownAlone(e)) && e.state !== "cancelled"), [world, c]);
-  const zone = useMemo(() => zoneOf(city, tz), [city, tz]);
+  const city = c?.id ?? "";
+  const zone = useMemo(() => zoneOf([...calendarMatches(scope, { city, tab: "city", range: ALL_TIME })], tz), [scope, city, tz]);
   const q = k.ui.calQuery;
   const setQ = k.uiActions.setCalQuery;
   const past = k.ui.calPast;
   const setPast = k.uiActions.setCalPast;
   const finding = q.trim() !== "";
   const compact = pref.view === "compact";
-  const nameOf = k.nameOf;
-  const matched = useMemo(() => findEvents(city, q, nameOf), [city, q, nameOf]);
-  const found = matched.filter((e) => finding || past === over(e, now));
-  const opts = tagCounts(found);
   const tag = k.ui.tag;
   const setTag = k.uiActions.setTag;
   const more = k.ui.moreTags;
   const setMore = k.uiActions.setMoreTags;
-  const on = opts.find((x) => x.toLowerCase() === tag.toLowerCase()) || "";
-  const has = (e: Ev): boolean => e.tags.some((x) => x.toLowerCase() === on.toLowerCase());
+  const sides = useMemo(() => {
+    const side = (when: "upcoming" | "past", tags: readonly string[]): readonly Ev[] =>
+      calendarMatches(scope, { city, tab: "city", range: ALL_TIME, filters: { query: q, when, tags } });
+    const upAll = finding || !past ? side("upcoming", []) : [];
+    const oldAll = finding || past ? side("past", []) : [];
+    const opts = tagCounts([...upAll, ...oldAll]);
+    const on = opts.find((x) => x.toLowerCase() === tag.toLowerCase()) || "";
+    if (!on) return { opts, on, up: upAll, old: oldAll };
+    return { opts, on, up: upAll.length ? side("upcoming", [on]) : upAll, old: oldAll.length ? side("past", [on]) : oldAll };
+  }, [scope, city, q, finding, past, tag]);
+  const { opts, on, up, old } = sides;
   const chips = more ? opts : [...opts.slice(0, TAGS_SHOWN), ...(opts.indexOf(on) >= TAGS_SHOWN ? [on] : [])];
-  const list = on ? found.filter(has) : found;
   const ws = weekStart();
-  const up = list.filter((e) => !over(e, now)).sort((a, b) => a.start - b.start);
-  const old = list.filter((e) => over(e, now)).sort((a, b) => b.start - a.start);
   const [shown0, setShown] = useState<Shown>({ for: "", up: PAGE, old: PAGE });
   const shown = shownFor(shown0, `${on}\u0000${q}\u0000${past}`);
   const upShown = up.slice(0, shown.up);

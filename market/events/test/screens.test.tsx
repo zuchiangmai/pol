@@ -76,8 +76,15 @@ async function screen(
     me = data.ME,
     pref = {},
     closed,
+    city = CITY,
     act: doing,
-  }: { me?: string; pref?: Record<string, string>; closed?: number; act?: (box: HTMLElement) => Promise<void> | void } = {},
+  }: {
+    me?: string;
+    pref?: Record<string, string>;
+    closed?: number;
+    city?: typeof CITY & { readonly curators?: ReadonlySet<string> };
+    act?: (box: HTMLElement) => Promise<void> | void;
+  } = {},
 ): Promise<{ page: string; sheet: string }> {
   const shut =
     closed === undefined
@@ -86,7 +93,7 @@ async function screen(
   const drawn: Drawn = await draw(sub, {
     me,
     events: data.EVENTS,
-    city: CITY,
+    city,
     pref,
     names: data.NAMES,
     now: data.AT,
@@ -122,6 +129,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "calendar-past": async () => (await screen("", { act: press("往期", () => document) })).page,
   mine: async () => (await screen("", { pref: { tab: "mine" } })).page,
   "mine-past": async () => (await screen("", { pref: { tab: "mine", when: "past" } })).page,
+  "home-curator": async () => (await screen("", { me: data.WALK, city: { ...CITY, reviewer: true, curators: new Set([data.WALK]) } })).page,
   guest: async () => (await screen("", { me: "" })).page,
   peek: async () => (await screen(`peek/${data.TEA}`)).page,
   public: async () => (await screen(data.RUN)).page,
