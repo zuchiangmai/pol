@@ -1,12 +1,45 @@
 import { type AppContext, derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
 
+export type {
+  ActionError,
+  ActionErrorCode,
+  ActionOutcome,
+  AttendanceQuery,
+  AttendanceRow,
+  BatchGuestsOutcome,
+  BatchPersonResult,
+  CalendarQuery,
+  CapabilityId,
+  CapabilityStatus,
+  DutyItem,
+  EventAccess,
+  EventKey,
+  EventPhase,
+  EventRole,
+  EventSlotOwner,
+  EventSurface,
+  EventsPlace,
+  EventsPlaces,
+  InternalRoute,
+  Page,
+  PublicEventSummary,
+  PublicEventView,
+  ReviewEventInput,
+  ReviewHoldInput,
+  SaveRulesInput,
+  SetCapabilityInput,
+  SyncState,
+  SyncView,
+} from "./model.ts";
 export { types } from "./types.ts";
 
 export const name = "events";
 export const inject = { required: [...PAGE_SERVICES, "pod", "data", "files", "keys"], optional: OPTIONAL } as const;
 export const grants: Grants = {
-  keys: { types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/checkin", "ev/review", "ev/ticket"] },
+  keys: {
+    types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/checkin", "ev/review", "ev/capability", "ev/ticket"],
+  },
   data: { read: [PREF, MARKS], write: [PREF, MARKS] },
   files: { write: ["image/*"] },
 };

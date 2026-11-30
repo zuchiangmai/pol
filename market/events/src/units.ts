@@ -1,8 +1,10 @@
 import {
+  type CapabilityProof,
   type CityView,
   calendarOf,
   Decisions,
   EMPTY_PATHS,
+  EventCapabilities,
   entriesOf,
   eventRecordsOf,
   type FoldedSpaces,
@@ -11,7 +13,9 @@ import {
   heldByType,
   latest,
   type Paths,
+  PROOF_TYPES,
   parseHeld,
+  proofOf,
   type RecordType,
   retractPath,
   SpaceHolds,
@@ -25,7 +29,7 @@ import {
 import { type Folded, fold } from "./fold.ts";
 
 interface EventsSlice {
-  readonly fold: (city: CityView) => Folded;
+  readonly fold: (city: CityView, proofs?: ReadonlyMap<string, readonly CapabilityProof[]>) => Folded;
   readonly spaces: (city: CityView) => FoldedSpaces;
   readonly allowVisitors: (city: CityView) => boolean;
 }
@@ -63,9 +67,10 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       const spaceHolds = of(SpaceHolds);
       const spaceReviews = of(SpaceReviews);
       const spacePlaces = v02.with(SpacePlaces, of(SpacePlaces)).filter((p) => p.key === "list");
+      const capabilities = of(EventCapabilities);
       return {
         allowVisitors: (view) => visitorsAllowed(view, r.policies),
-        fold: (view) =>
+        fold: (view, proofs) =>
           fold(view, {
             events: r.events,
             edits: r.edits,
@@ -81,6 +86,8 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             grants: r.grants,
             allowVisitors: visitorsAllowed(view, r.policies),
             was: (at) => v02.was(at),
+            capabilities,
+            ...(proofs === undefined ? {} : { proofs }),
           }),
         spaces: (view) =>
           foldSpaces(view, {
@@ -91,6 +98,48 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             events: calendarOf(view, r),
           }),
       };
+    },
+  };
+}
+
+const PROOF_SET: ReadonlySet<string> = new Set(PROOF_TYPES);
+
+const byProof = (a: CapabilityProof, b: CapabilityProof): number =>
+  a.capability.localeCompare(b.capability) || (a.by < b.by ? -1 : a.by > b.by ? 1 : 0) || a.at - b.at;
+
+/**
+ * What other apps' records in the city prove was used for each event (D4): a medal dropped, a thought in the live room,
+ * a Social Layer pick, a file in the archive. Each path keeps its newest record, so one taken back proves nothing.
+ */
+export function eventsProofUnit(city: string): Unit<Paths<CapabilityProof>, ReadonlyMap<string, readonly CapabilityProof[]>> {
+  return {
+    key: "events.proofs",
+    reads: PROOF_TYPES.map((type) => ({ to: city, type })),
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, record, draft) {
+      const { to, type, key, by, at } = record.header;
+      if (to !== city || !PROOF_SET.has(type)) return state;
+      return latest(
+        state,
+        record,
+        (r) => {
+          const proof = proofOf(type, key, r.body);
+          return proof && { ...proof, by, at: Number(at) };
+        },
+        draft,
+      );
+    },
+    retract: retractPath,
+    view(state) {
+      const out = new Map<string, CapabilityProof[]>();
+      for (const { value } of entriesOf(state)) {
+        const list = out.get(value.event);
+        if (list) list.push(value);
+        else out.set(value.event, [value]);
+      }
+      for (const list of out.values()) list.sort(byProof);
+      return out;
     },
   };
 }

@@ -2,9 +2,12 @@ import {
   binnedOf,
   bodyOf,
   byKey,
+  type CapabilityProof,
+  capabilitiesOf,
   compareCid,
   type DecisionBody,
   type EventBody,
+  type EventCapabilityBody,
   fileCid,
   groupBy,
   type HostsBody,
@@ -47,6 +50,10 @@ export interface Records {
   readonly allowVisitors?: boolean;
   /** What led to the record at a ref before it took their place (V02Archive.was): old links to those lead to it. */
   readonly was?: (ref: string) => readonly string[];
+  /** The hosts' capability switches (ev/capability). */
+  readonly capabilities?: readonly Item<EventCapabilityBody>[];
+  /** What other apps' records prove was used, by event (D4: an event from before ev/capability). */
+  readonly proofs?: ReadonlyMap<string, readonly CapabilityProof[]>;
 }
 
 export interface Folded {
@@ -144,6 +151,7 @@ export function fold(city: CityView, r: Records): Folded {
   const seenBy = seenByEvent(r.seen);
   const selfBy = byKey(r.selfCheckins ?? []);
   const grantsBy = byKey(r.grants ?? []);
+  const capabilitiesBy = groupBy(r.capabilities ?? [], (c) => c.body.event);
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
@@ -443,6 +451,15 @@ export function fold(city: CityView, r: Records): Folded {
       ...(body.live === true ? { live: true } : {}),
       ...(body.series ? { series: body.series } : {}),
       ...(also.length > 0 ? { also } : {}),
+      capabilities: capabilitiesOf({
+        event: id,
+        creator: event.by,
+        turns,
+        reviewers,
+        records: capabilitiesBy.get(id) ?? NONE,
+        proofs: r.proofs?.get(id) ?? NONE,
+        live: body.live === true,
+      }),
     });
   }
   return { world, gone, turns: turnsOf, records, bodies };

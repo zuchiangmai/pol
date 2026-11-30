@@ -1,6 +1,20 @@
-import type { CheckinMode, CityHold, CitySpace, OsRecord, Source, Tile } from "@pol/app-kit";
+import {
+  CAPABILITY_IDS,
+  type CapabilityId,
+  type CheckinMode,
+  type CityHold,
+  type CitySpace,
+  type EventCapabilityMap,
+  type EventSpaceStatus,
+  eventSpaceStatus,
+  type OsRecord,
+  type Source,
+  type SyncState,
+  type Tile,
+} from "@pol/app-kit";
+import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 
-export type { CheckinMode, OsRecord };
+export type { CapabilityId, CheckinMode, InternalRoute, OsRecord, SyncState };
 
 declare module "cordis" {
   interface Context {
@@ -8,7 +22,47 @@ declare module "cordis" {
   }
 }
 
-interface EventsPlaces {
+/** One event, by the city it belongs to and its ref there. */
+export type EventKey = Readonly<{ city: string; event: string }>;
+
+/** Where an event stands for its pages: before its day, on its day (or live), after it, or cancelled. */
+export type EventPhase = "before" | "day" | "after" | "cancelled";
+
+/** The page an event slot is drawn on. */
+export type EventSurface = "home" | "create" | "public" | "prepare" | "live" | "recap" | "settings" | "drawer" | "ticket";
+
+/** What the person is to one event: its creator, a co-host, crew, a curator, a space officer, an attendee or a visitor. */
+export type EventRole = "host" | "steward" | "crew" | "attendee" | "curator" | "space-admin" | "visitor";
+
+/**
+ * What every new event slot hands its contributors. `key` names the event (a local draft id on the create page);
+ * `sub` is `key.event`, for contributors of the old slots; `from` is the safe route to come back to.
+ */
+export interface EventSlotOwner {
+  readonly key: EventKey;
+  readonly sub: string;
+  readonly phase: EventPhase;
+  readonly surface: EventSurface;
+  readonly role: EventRole;
+  readonly from: InternalRoute;
+}
+
+/** The places 活动 leaves for other apps, and what each hands them. The old places stay until every app has moved. */
+export interface EventsPlaces {
+  /** One compact capability chip per app. */
+  readonly "events.strip": EventSlotOwner;
+  /** The one next step for the phase (prepare or recap). */
+  readonly "events.next": EventSlotOwner;
+  /** A channel row in the promote and share sheet. */
+  readonly "events.promote": EventSlotOwner;
+  /** What the event left behind, after it and on its public page. */
+  readonly "events.recap": EventSlotOwner;
+  /** One switch or settings row per capability, on the create and settings pages. */
+  readonly "events.toolbox": EventSlotOwner;
+  /** The role bar at the top (review waiting, space approval, co-host notes). */
+  readonly "events.banner": EventSlotOwner;
+  /** The home page's count of what waits for the person in this role. */
+  readonly "events.duties": Readonly<{ city: string; role: EventRole }>;
   readonly "events.live": { readonly sub: string };
   readonly "events.says": { readonly sub: string };
   readonly "events.materials": { readonly sub: string; readonly variant?: "public" | "manage" };
@@ -24,6 +78,13 @@ export type EventsPlace = keyof EventsPlaces;
 
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
+    "events.strip": { kind: "list"; scope: "root"; owner: EventsPlaces["events.strip"] };
+    "events.next": { kind: "list"; scope: "root"; owner: EventsPlaces["events.next"] };
+    "events.promote": { kind: "list"; scope: "root"; owner: EventsPlaces["events.promote"] };
+    "events.recap": { kind: "list"; scope: "root"; owner: EventsPlaces["events.recap"] };
+    "events.toolbox": { kind: "list"; scope: "root"; owner: EventsPlaces["events.toolbox"] };
+    "events.banner": { kind: "list"; scope: "root"; owner: EventsPlaces["events.banner"] };
+    "events.duties": { kind: "list"; scope: "root"; owner: EventsPlaces["events.duties"] };
     "events.live": { kind: "list"; scope: "root"; owner: EventsPlaces["events.live"] };
     "events.says": { kind: "list"; scope: "root"; owner: EventsPlaces["events.says"] };
     "events.materials": { kind: "list"; scope: "root"; owner: EventsPlaces["events.materials"] };
@@ -33,6 +94,167 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };
   }
+}
+
+/** How far a write has got, and why it failed when it did. */
+export type SyncView = Readonly<{ state: SyncState; reason?: string }>;
+
+export type ActionErrorCode = "invalid" | "forbidden" | "not_found" | "conflict" | "offline" | "unavailable" | "external_failed";
+
+/** Why an action did not happen: `field` names the input at fault, `messageKey` the text to show. */
+export interface ActionError<C extends ActionErrorCode = ActionErrorCode> {
+  readonly code: C;
+  readonly field?: string;
+  readonly retryable: boolean;
+  readonly messageKey: string;
+}
+
+/** What an action gives back instead of throwing: its data, or the error. */
+export type ActionOutcome<T = void, E extends ActionError = ActionError> =
+  | Readonly<{ ok: true; data: T }>
+  | Readonly<{ ok: false; error: E }>;
+
+/** The home page's query for its calendar. */
+export interface CalendarQuery {
+  readonly city: string;
+  readonly tab: "city" | "mine";
+  readonly range: Readonly<{ from: number; until: number }>;
+  readonly filters?: Readonly<{ query?: string; tags?: readonly string[]; when?: "upcoming" | "past" }>;
+  readonly page?: Readonly<{ limit?: number; cursor?: string }>;
+}
+
+/** One page of results, and where the next starts. */
+export interface Page<T> {
+  readonly items: readonly T[];
+  readonly nextCursor?: string;
+}
+
+/** One kind of work waiting for the person on the home page. */
+export interface DutyItem {
+  readonly kind: "signup" | "event-review" | "space-review";
+  readonly count: number;
+  readonly target: InternalRoute;
+}
+
+/** The rules a host may change on their own: omitted keeps, `plan: null` clears the plan. */
+export interface SaveRulesInput {
+  readonly key: EventKey;
+  readonly patch: Readonly<{
+    approve?: boolean;
+    plan?: number | null;
+    checkin?: CheckinMode;
+    live?: boolean;
+  }>;
+}
+
+/** One capability of one event switched on or off by a host. */
+export interface SetCapabilityInput {
+  readonly key: EventKey;
+  readonly capability: CapabilityId;
+  readonly enabled: boolean;
+}
+
+/** A capability as the settings list it: whether its app is installed, switched on, and ready to use. */
+export interface CapabilityStatus {
+  readonly id: CapabilityId;
+  readonly installed: boolean;
+  readonly enabled: boolean;
+  readonly setup: "ready" | "required" | "unavailable";
+  readonly reason?: string;
+}
+
+/** A reviewer's word on an event: approving takes no reason, declining needs one. */
+export type ReviewEventInput =
+  | Readonly<{ key: EventKey; decision: "approve"; reason?: never }>
+  | Readonly<{ key: EventKey; decision: "decline"; reason: string }>;
+
+/** A space officer's word on a hold: approving takes no reason, declining needs one. */
+export type ReviewHoldInput =
+  | Readonly<{ city: string; holdId: string; decision: "approve"; reason?: never }>
+  | Readonly<{ city: string; holdId: string; decision: "decline"; reason: string }>;
+
+/** The attendance list's query. */
+export interface AttendanceQuery {
+  readonly key: EventKey;
+  readonly filter?: "all" | "checked" | "going" | "pending" | "walkin";
+  readonly query?: string;
+  readonly page?: Readonly<{ limit?: number; cursor?: string }>;
+}
+
+/** One person on the attendance list. `badgeClaimed` comes from 纪念章 and is left out when it is not installed. */
+export interface AttendanceRow {
+  readonly who: string;
+  readonly displayName: string;
+  readonly status: "checked" | "going" | "pending" | "rejected";
+  readonly method?: "scan" | "self" | "manual";
+  readonly checkedAt?: number;
+  readonly badgeClaimed?: boolean;
+  readonly sync: SyncView;
+}
+
+/** What a batch action did to one person: done, or failed and why. */
+export type BatchPersonResult = Readonly<{ who: string; status: "ok" }> | Readonly<{ who: string; status: "failed"; error: ActionError }>;
+
+/** A batch action's result, person by person; a batch is never reported as one yes or no. */
+export interface BatchGuestsOutcome {
+  readonly items: readonly BatchPersonResult[];
+}
+
+/** What the person may do on an event's page. */
+export interface EventAccess {
+  readonly canView: boolean;
+  readonly canEdit: boolean;
+  readonly canManageGuests: boolean;
+  readonly canReview: boolean;
+  readonly canCheckIn: boolean;
+  readonly canUpload: boolean;
+}
+
+/** An event as anyone may see it: no list of people, no venue code, no reviewer and no one's reason. */
+export interface PublicEventSummary {
+  readonly key: EventKey;
+  readonly title: string;
+  readonly about: string;
+  readonly place: string;
+  readonly link?: string;
+  readonly start: number;
+  readonly end: number | null;
+  readonly tz: string;
+  readonly allDay?: boolean;
+  readonly scope: Scope;
+  readonly state: EvState;
+  readonly review: EvReview;
+  readonly hosts: readonly string[];
+  readonly agenda: readonly EvAgendaPart[];
+  readonly cover: string;
+  readonly coverType: string;
+  readonly image: string;
+  readonly tint: string;
+  readonly motif: string;
+  readonly tags: readonly string[];
+  readonly plan: number | null;
+  readonly cap: number | null;
+  readonly approve: boolean;
+  readonly checkin: CheckinMode;
+  readonly space?: string;
+  readonly series?: string;
+  /** How many are going now. */
+  readonly going: number;
+}
+
+/**
+ * An event's public page for the person on this device: what they may do, their own sign-up and the reason they were
+ * not let in (theirs only), and the capabilities switched on. It never carries the list or a secret.
+ */
+export interface PublicEventView {
+  readonly role: EventRole;
+  readonly phase: EventPhase;
+  readonly access: EventAccess;
+  readonly event: PublicEventSummary;
+  readonly capabilities: readonly CapabilityId[];
+  readonly mySignup?: "going" | "pending" | "rejected";
+  readonly myDecline?: string;
+  readonly myCheckedIn?: boolean;
 }
 
 export type Scope = "public" | "polis" | "link";
@@ -226,6 +448,8 @@ export interface Ev {
    * leads here: an event V0.2 took in from elsewhere and the city then took in itself, or one its host signed again.
    */
   readonly also?: readonly string[];
+  /** Which capabilities are on for this event (ev/capability, else its history, else off). */
+  readonly capabilities: EventCapabilityMap;
 }
 
 /** What this device remembers the person has seen (V0.2's reviewSeen and joinSeen): since when, and by event. */
@@ -245,6 +469,10 @@ export interface EvCity {
   readonly member: boolean;
   /** The person is one of its curators or coordinators. */
   readonly reviewer: boolean;
+  /** Its curators now. */
+  readonly curators?: ReadonlySet<string>;
+  /** Its coordinators (the officers of its spaces) now. */
+  readonly coordinators?: ReadonlySet<string>;
   /** Whether visitors may publish directly onto the city's calendar (default true). */
   readonly allowVisitors?: boolean;
   /** Managed spaces in the city (`space/item`), when any exist. */
@@ -404,6 +632,8 @@ export interface EventsModel {
   importFrom(source: "sola" | "luma", url: string): Promise<readonly string[]>;
   /** Puts the event on other cities' calendars too. Waits for cities to talk to one another. */
   pushTo(e: Ev, cities: readonly string[]): Promise<void>;
+  /** A host or current co-host switches one capability of one event on or off; anyone else is refused. */
+  setCapability(input: SetCapabilityInput): Promise<ActionOutcome>;
 }
 
 /** V0.2's limits. */
@@ -413,3 +643,114 @@ export const GUESTS_MAX = 200;
 export const WHY_MAX = 200;
 /** An event's name, in characters: what the name box takes is what is kept of it. */
 export const TITLE_MAX = 80;
+
+const HOUR = 3_600_000;
+const LIVE_GRACE = 12 * HOUR;
+
+const dayIn = (at: number, zone: string): string => {
+  const format = (timeZone: string): string =>
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  try {
+    return format(zone);
+  } catch {
+    return format("UTC");
+  }
+};
+
+/** The event's phase at `now`: the host's state first, then the clock, the start's calendar day counting as its day. */
+export function eventPhase(e: Ev, now: number): EventPhase {
+  if (e.state === "cancelled") return "cancelled";
+  if (e.state === "ended") return "after";
+  const end = e.end ?? e.start + 3 * HOUR;
+  if (e.state === "live") return now > Math.max(end, e.stateAt) + LIVE_GRACE ? "after" : "day";
+  if (now >= end) return "after";
+  if (now >= e.start || dayIn(now, e.tz) === dayIn(e.start, e.tz)) return "day";
+  return "before";
+}
+
+/** What `who` is to `e` in `city`, the strongest first; "" is a visitor. */
+export function eventRole(e: Ev, who: string, city: EvCity | null): EventRole {
+  if (who === "") return "visitor";
+  if (who === e.host) return "host";
+  if (e.hosts.includes(who)) return "steward";
+  if (e.crew.includes(who)) return "crew";
+  if (city?.curators?.has(who)) return "curator";
+  if (city?.coordinators?.has(who)) return "space-admin";
+  if (e.people.has(who) || city?.members.has(who)) return "attendee";
+  return "visitor";
+}
+
+/** The owner a new event slot hands its contributors; an unsafe `from` falls back to the events page. */
+export function slotOwnerOf(e: Ev, surface: EventSurface, role: EventRole, phase: EventPhase, from: InternalRoute): EventSlotOwner {
+  return { key: { city: e.polis, event: e.id }, sub: e.id, phase, surface, role, from: isSafeInternalRoute(from) ? from : "/events" };
+}
+
+const enabledCapabilities = (e: Ev): readonly CapabilityId[] => CAPABILITY_IDS.filter((id) => e.capabilities[id].enabled);
+
+function accessOf(e: Ev, role: EventRole): EventAccess {
+  const hosts = role === "host" || role === "steward";
+  return {
+    canView: e.scope !== "polis" || role !== "visitor",
+    canEdit: hosts,
+    canManageGuests: hosts,
+    canReview: role === "curator" || role === "space-admin",
+    canCheckIn: hosts || role === "crew",
+    canUpload: hosts || role === "crew",
+  };
+}
+
+const summaryOf = (e: Ev): PublicEventSummary => ({
+  key: { city: e.polis, event: e.id },
+  title: e.title,
+  about: e.about,
+  place: e.place,
+  ...(e.link === undefined ? {} : { link: e.link }),
+  start: e.start,
+  end: e.end,
+  tz: e.tz,
+  ...(e.allDay ? { allDay: true } : {}),
+  scope: e.scope,
+  state: e.state,
+  review: e.review,
+  hosts: e.hosts,
+  agenda: e.agenda,
+  cover: e.cover,
+  coverType: e.coverType,
+  image: e.image,
+  tint: e.tint,
+  motif: e.motif,
+  tags: e.tags,
+  plan: e.plan,
+  cap: e.cap,
+  approve: e.approve,
+  checkin: e.checkin,
+  ...(e.space === undefined ? {} : { space: e.space }),
+  ...(e.series === undefined ? {} : { series: e.series }),
+  going: e.going.size,
+});
+
+/** The public page of the event at `key` for the person on this device; undefined when this device knows no such event. */
+export function publicEventOf(snap: EventsSnap, key: EventKey, now: number): PublicEventView | undefined {
+  const e = snap.world.get(key.event);
+  if (!e || e.polis !== key.city) return undefined;
+  const role = eventRole(e, snap.me, snap.city);
+  const mine = snap.me === "" ? undefined : e.people.get(snap.me);
+  const signup = mine?.signup;
+  return {
+    role,
+    phase: eventPhase(e, now),
+    access: accessOf(e, role),
+    event: summaryOf(e),
+    capabilities: enabledCapabilities(e),
+    ...(signup === "going" || signup === "pending" || signup === "rejected" ? { mySignup: signup } : {}),
+    ...(signup === "rejected" && mine?.why ? { myDecline: mine.why } : {}),
+    ...(mine?.status === "checked" ? { myCheckedIn: true } : {}),
+  };
+}
+
+/** Where the managed space of the event at `eventRef` stands; undefined when it holds none. */
+export function spaceStatusOf(snap: EventsSnap, eventRef: string): EventSpaceStatus | undefined {
+  const city = snap.city;
+  if (!city?.spaces) return undefined;
+  return eventSpaceStatus({ spaces: city.spaces, holds: city.spaceHolds ?? [] }, eventRef);
+}

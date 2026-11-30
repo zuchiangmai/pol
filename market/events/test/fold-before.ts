@@ -1,6 +1,7 @@
 import {
   binnedOf,
   bodyOf,
+  CAPABILITIES_OFF,
   checkedIn,
   compareCid,
   type DecisionBody,
@@ -370,6 +371,7 @@ export function foldBefore(city: CityView, r: Records): Folded {
       ...(body.live === true ? { live: true } : {}),
       ...(body.series ? { series: body.series } : {}),
       ...(also.length > 0 ? { also } : {}),
+      capabilities: CAPABILITIES_OFF,
     });
   }
   return { world, gone, turns: turnsOf, records, bodies };

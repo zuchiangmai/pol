@@ -3,6 +3,7 @@ import {
   Marks as ArchiveMarks,
   type CityHold,
   type CitySpace,
+  capabilityKey,
   cell,
   clock,
   DEFAULT_SPACE_HOLD_MS,
@@ -11,6 +12,7 @@ import {
   derive,
   Edits,
   type EventBody,
+  EventCapabilities,
   type EventSource,
   EventsTable,
   FileMaterials,
@@ -21,6 +23,7 @@ import {
   HostLists,
   hostAt,
   isAccountHost,
+  isCapabilityId,
   isStandIn,
   Joins,
   matchCitySpace,
@@ -42,6 +45,8 @@ import { base64urlEncode, encode, type Header } from "@pol/zu";
 import { endOf, type Folded } from "./fold.ts";
 import { notYet } from "./later.ts";
 import {
+  type ActionError,
+  type ActionOutcome,
   type CheckHow,
   CREW_MAX,
   type Ev,
@@ -56,7 +61,7 @@ import {
   TITLE_MAX,
   WHY_MAX,
 } from "./model.ts";
-import { eventsUnit } from "./units.ts";
+import { eventsProofUnit, eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
@@ -380,10 +385,24 @@ function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>):
 
 const NOTHING_SEEN: SeenMarks = { since: 0, ids: {} };
 
+const refused = (code: ActionError["code"], messageKey: string, field?: string): ActionOutcome => ({
+  ok: false,
+  error: { code, ...(field === undefined ? {} : { field }), retryable: false, messageKey },
+});
+const FORBIDDEN = refused("forbidden", "仅发起人可执行此操作");
+const NOT_FOUND = refused("not_found", "未找到活动");
+
+const eventKeyOk = (key: unknown): key is { readonly city: string; readonly event: string } =>
+  typeof key === "object" &&
+  key !== null &&
+  typeof (key as { city?: unknown }).city === "string" &&
+  typeof (key as { event?: unknown }).event === "string";
+
 export function eventsOf(ctx: Ctx): EventsModel {
   const initialCity = ctx.city.now();
   const cityDid = initialCity.did;
   const slice = ctx.projections.register(eventsUnit(cityDid));
+  const proofSlice = ctx.projections.register(eventsProofUnit(cityDid));
   if (!initialCity.loaded) void ctx.city.refresh().catch(() => undefined);
 
   let read: Folded | undefined;
@@ -451,10 +470,10 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   let lastTile: Tile = {};
 
-  const snap = derive([slice, slice.status, ctx.city.source, localTick], (data, status, view): EventsSnap => {
+  const snap = derive([slice, slice.status, proofSlice, ctx.city.source, localTick], (data, status, proofs, view): EventsSnap => {
     const foldedSpaces = status.ready ? data.spaces(view) : undefined;
     if (status.ready) {
-      read = data.fold(view);
+      read = data.fold(view, proofs);
       for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
       if (keptFrom !== read) {
         world = keptWorld(world, read.world);
@@ -474,6 +493,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
             members: new Set(view.residents),
             member: view.resident,
             reviewer: who !== "" && reviewersOf(view).has(who),
+            curators: new Set(view.holders.curator),
+            coordinators: new Set(view.holders.coordinator),
             allowVisitors: status.ready ? data.allowVisitors(view) : true,
             ...(foldedSpaces && foldedSpaces.spaces.length > 0 ? { spaces: foldedSpaces.spaces, spaceHolds: foldedSpaces.holds } : {}),
           };
@@ -499,7 +520,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   });
 
   const load = async (): Promise<void> => {
-    await Promise.all([unitReady(slice), localReady]);
+    await Promise.all([unitReady(slice), unitReady(proofSlice), localReady]);
     snap.getSnapshot();
   };
 
@@ -929,5 +950,29 @@ export function eventsOf(ctx: Ctx): EventsModel {
       return taken;
     },
     pushTo: async () => notYet("cities"),
+
+    async setCapability(input) {
+      const { key, capability, enabled }: { key?: unknown; capability?: unknown; enabled?: unknown } = input;
+      if (!eventKeyOk(key)) return refused("invalid", "未找到活动", "key");
+      if (typeof capability !== "string" || !isCapabilityId(capability))
+        return refused("invalid", "这个能力不在本场可选范围内", "capability");
+      if (typeof enabled !== "boolean") return refused("invalid", "请选择开启或关闭", "enabled");
+      await load();
+      const x = read?.world.get(key.event);
+      if (!x || x.polis !== key.city) return NOT_FOUND;
+      const who = me();
+      if (who === "" || x.archived === true || !(who === x.host || isHost(x, who))) return FORBIDDEN;
+      try {
+        await EventCapabilities.put(ctx.store, {
+          key: capabilityKey(x.id, capability),
+          to: x.polis,
+          body: { event: x.id, capability, enabled },
+        });
+      } catch (err) {
+        return { ok: false, error: { code: "unavailable", retryable: true, messageKey: said(err) } };
+      }
+      await load();
+      return { ok: true, data: undefined };
+    },
   };
 }

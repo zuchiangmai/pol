@@ -10,6 +10,13 @@ import { EventsPage } from "./page.tsx";
 export const inject = ["slots", "model.events"];
 
 const PLACES = {
+  "events.strip": { kind: "list", scope: "root" },
+  "events.next": { kind: "list", scope: "root" },
+  "events.promote": { kind: "list", scope: "root" },
+  "events.recap": { kind: "list", scope: "root" },
+  "events.toolbox": { kind: "list", scope: "root" },
+  "events.banner": { kind: "list", scope: "root" },
+  "events.duties": { kind: "list", scope: "root" },
   "events.live": { kind: "list", scope: "root" },
   "events.says": { kind: "list", scope: "root" },
   "events.materials": { kind: "list", scope: "root" },
@@ -206,6 +213,7 @@ export function apply(ctx: Context): void {
     linkCard: said.linkCard,
     places: said.places,
     importFrom: said.importFrom,
+    setCapability: said.setCapability,
     pushTo: said.pushTo,
   };
   const device: EventsDevice = {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { CAPABILITIES_OFF, cell } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -137,6 +137,7 @@ function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev
     key: id.split("~")[1] ?? "",
     cap: null,
     pending: false,
+    capabilities: CAPABILITIES_OFF,
     ...over,
   };
 }

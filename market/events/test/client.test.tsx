@@ -30,6 +30,13 @@ afterEach(async () => {
 });
 
 const PLACES = [
+  "events.strip",
+  "events.next",
+  "events.promote",
+  "events.recap",
+  "events.toolbox",
+  "events.banner",
+  "events.duties",
   "events.live",
   "events.says",
   "events.materials",
@@ -86,6 +93,7 @@ function modelOf(): EventsModel {
     places: async () => [],
     importFrom: no,
     pushTo: no,
+    setCapability: no,
   };
 }
 
