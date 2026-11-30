@@ -98,6 +98,7 @@ export interface SolaSource {
   /** The group's id on Social Layer. */
   readonly gid: string;
   readonly series: string;
+  readonly venueId?: string;
 }
 
 /** One host of an event on Social Layer; `own` marks the account that made it there. */
@@ -126,6 +127,9 @@ export interface SolaEvent {
   /** Its time zone's name; empty: the viewer's. */
   readonly tz: string;
   readonly place: string;
+  readonly space?: string;
+  readonly link?: string;
+  readonly agenda?: readonly { readonly at: number; readonly title: string; readonly who: string }[];
   readonly scope: SolaScope;
   /** "ok" approved, "" waiting, "no" declined. */
   readonly review: "ok" | "" | "no";
@@ -224,6 +228,7 @@ export interface SolaRemote {
   readonly end: number | null;
   readonly tz: string;
   readonly place: string;
+  readonly venueId?: string;
   readonly url: string;
   readonly external: string;
   readonly host: string;
@@ -292,6 +297,8 @@ export interface SolaLayer {
   readonly accounts: readonly SolaAccountRow[];
   /** What the city's service last said; null when it has said nothing. */
   readonly status: SolaStatus | null;
+  /** The city's spaces, folded from space/item and ev/places. */
+  readonly spaces?: readonly { readonly id: string; readonly name: string }[];
 }
 
 /** One of the city's coming events on Social Layer's own page, and whether the city sends it. */

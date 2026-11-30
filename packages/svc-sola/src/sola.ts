@@ -84,6 +84,7 @@ export interface SolaEvent {
   end?: number;
   tz: string;
   place: string;
+  venueId?: string;
   url: string;
   image: string;
   status?: string;
@@ -93,9 +94,14 @@ export interface SolaEvent {
 export interface SolaApi {
   requestCode(email: string): Promise<void>;
   verifyCode(email: string, code: string): Promise<{ token: string; account: Account }>;
-  create(token: string, event: Record<string, unknown>): Promise<{ id: string; status: string }>;
+  create(
+    token: string,
+    event: Record<string, unknown>,
+    roles?: readonly Record<string, unknown>[],
+  ): Promise<{ id: string; status: string }>;
   update(token: string, id: string, event: Record<string, unknown>): Promise<{ id: string; status: string }>;
   cancel(token: string, id: string): Promise<void>;
+  place?(token: string, name: string): Promise<string>;
   list(query: { group: string; from?: number; to?: number }): Promise<SolaEvent[]>;
 }
 
@@ -116,6 +122,7 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
   const end = Date.parse(str(e.end_time));
   const venue = asObject(e.venue);
   const place = asObject(e.place);
+  const venueId = str(venue?.id);
   return {
     id,
     title: str(e.title).slice(0, 120),
@@ -124,6 +131,7 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
     ...(Number.isFinite(end) && end > start ? { end } : {}),
     tz: str(e.timezone) || "UTC",
     place: (str(venue?.title) || str(venue?.name) || str(place?.name) || str(e.location)).slice(0, 200),
+    ...(venueId ? { venueId } : {}),
     url: `${web.replace(/\/$/, "")}/event/detail/${id}`,
     image: str(e.image_url),
     ...(e.status ? { status: str(e.status) } : {}),
@@ -182,14 +190,25 @@ export function solaApi(base: string, web: string, timeoutMs: number, fetcher: t
       const user = asObject(j?.user);
       return { token, account: { id: str(user?.id), name: str(user?.name) || str(user?.email) } };
     },
-    async create(token, event) {
-      return written(await call("POST", "/events", { event }, token));
+    async create(token, event, roles) {
+      return written(await call("POST", "/events", { event, ...(roles && roles.length > 0 ? { event_roles: roles } : {}) }, token));
     },
     async update(token, id, event) {
       return written(await call("PATCH", `/events/${encodeURIComponent(id)}`, { event }, token));
     },
     async cancel(token, id) {
       await call("DELETE", `/events/${encodeURIComponent(id)}`, undefined, token);
+    },
+    async place(token, name) {
+      const clean = name.trim().slice(0, 120);
+      if (!clean) return "";
+      try {
+        const j = asObject(data(await call("POST", "/places", { place: { name: clean } }, token)));
+        return str(j?.id);
+      } catch (err) {
+        if (err instanceof ProviderError) return "";
+        throw err;
+      }
     },
     async list(query) {
       const out: SolaEvent[] = [];
@@ -235,16 +254,22 @@ function failure(err: unknown, onRefusedToken?: () => void): SvcFailure {
   return new SvcFailure("busy", `Social Layer failed (${err.status})`);
 }
 
+const placeKey = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
+
 /** An event in Social Layer's form, from a push's input. */
-export function solaEvent(input: ValueMap, group: string | undefined): Record<string, unknown> {
+export function solaEvent(input: ValueMap, group: string | undefined, placeId?: string): Record<string, unknown> {
   const start = Number(input.start);
   const end = input.end === undefined ? start + 3 * 3_600_000 : Number(input.end);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start)
     throw new SvcFailure("bad", "the event ends after it starts");
   const kind = typeof input.kind === "string" && KINDS.includes(input.kind) ? input.kind : "other";
+  const venue = typeof input.venue === "string" && input.venue ? input.venue : "";
+  const place = typeof input.place === "string" ? input.place.trim().slice(0, 120) : "";
+  const about = typeof input.about === "string" ? input.about : "";
+  const content = !venue && !placeId && place ? (about ? `📍 ${place}\n\n${about}` : `📍 ${place}`) : about;
   const out: Record<string, unknown> = {
     title: (typeof input.title === "string" && input.title.trim()) || "Untitled",
-    content: typeof input.about === "string" ? input.about : "",
+    content,
     start_time: iso(start),
     end_time: iso(end),
     timezone: typeof input.tz === "string" && input.tz ? input.tz : "UTC",
@@ -252,7 +277,8 @@ export function solaEvent(input: ValueMap, group: string | undefined): Record<st
     status: "published",
   };
   if (typeof input.url === "string" && /^https?:\/\//.test(input.url)) out.external_url = input.url;
-  if (typeof input.venue === "string" && input.venue) out.venue_id = input.venue;
+  if (venue) out.venue_id = venue;
+  else if (placeId) out.place_id = placeId;
   if (typeof input.image === "string" && IMAGE.test(input.image)) out.image_url = input.image;
   if (group !== undefined) Object.assign(out, { group_id: group, visibility: "normal" });
   return out;
@@ -262,6 +288,7 @@ export function solaEvent(input: ValueMap, group: string | undefined): Record<st
 export function solaProvider(opts: SolaOptions): Provider {
   const { config, api, credentials, is } = opts;
   const now = opts.now ?? Date.now;
+  const placeIds = new Map<string, string>();
   const token = (): string => {
     const c = credentials.read();
     if (!c) throw new SvcFailure("busy", "the city is not signed in to Social Layer; a coordinator signs in");
@@ -299,9 +326,22 @@ export function solaProvider(opts: SolaOptions): Provider {
         const group = input.group;
         if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
         const id = typeof input.id === "string" && input.id !== "" ? input.id : undefined;
-        const event = solaEvent(input.event, id === undefined ? group : undefined);
         const t = token();
-        const done = id === undefined ? await api.create(t, event) : await api.update(t, id, event);
+        const venue = typeof input.event.venue === "string" && input.event.venue ? input.event.venue : "";
+        const place = typeof input.event.place === "string" ? input.event.place.trim().slice(0, 120) : "";
+        let placeId = "";
+        if (!venue && place && api.place) {
+          const key = placeKey(place);
+          placeId = placeIds.get(key) ?? "";
+          if (!placeId) {
+            placeId = await api.place(t, place);
+            if (placeId) placeIds.set(key, placeId);
+          }
+        }
+        const event = solaEvent(input.event, id === undefined ? group : undefined, placeId || undefined);
+        const host = typeof input.event.host === "string" ? input.event.host.trim().slice(0, 120) : "";
+        const roles = id === undefined && host ? [{ role: "custom_host", item_type: "User", display_name: host }] : undefined;
+        const done = id === undefined ? await api.create(t, event, roles) : await api.update(t, id, event);
         return { id: done.id, url: `${config.web.replace(/\/$/, "")}/event/detail/${done.id}`, status: done.status };
       },
       async cancel(input) {
@@ -369,7 +409,17 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.effect(() => job.start(), "sola intake");
   ctx.on("records/kept", (header) => {
-    if (header.to === city && header.by !== city && (header.type === "sola/auto" || header.type === "sola/follow")) job.soon();
+    if (
+      header.to === city &&
+      header.by !== city &&
+      (header.type === "sola/auto" ||
+        header.type === "sola/follow" ||
+        header.type === "sola/rule" ||
+        header.type === "space/item" ||
+        header.type === "ev/places")
+    ) {
+      job.soon();
+    }
   });
 }
 
