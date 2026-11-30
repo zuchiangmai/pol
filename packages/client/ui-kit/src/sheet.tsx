@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { PortalHost } from "./popover.tsx";
 import "@pol/ui-theme/tokens.css";
 import "./sheet.css";
@@ -38,6 +38,11 @@ export function Sheet({
   onOpenAutoFocus,
 }: SheetProps) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const back = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open && document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
+      back.current = document.activeElement;
+  }, [open]);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal container={container ?? scopeHost()}>
@@ -52,6 +57,13 @@ export function Sheet({
             if (!dismissOutside) e.preventDefault();
           }}
           onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={(e) => {
+            const to = back.current;
+            back.current = null;
+            if (!to?.isConnected) return;
+            e.preventDefault();
+            to.focus();
+          }}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
           <Dialog.Title className="ui-sheet-title">{title}</Dialog.Title>

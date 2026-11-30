@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+
+import { act, type ReactNode, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test } from "vitest";
+import { Sheet } from "../src/sheet.tsx";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+});
+
+const tick = (): Promise<void> => act(() => new Promise<void>((done) => setTimeout(done, 20)));
+
+function Opener({ mounted }: { readonly mounted: boolean }): ReactNode {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" id="opener" onClick={() => setOpen(true)}>
+        open
+      </button>
+      {mounted || open ? (
+        <Sheet open={open} onOpenChange={setOpen} title="Pick" closeLabel="Close">
+          <button type="button" id="inside">
+            inside
+          </button>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
+async function openFrom(mounted: boolean): Promise<HTMLButtonElement> {
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  act(() => root?.render(<Opener mounted={mounted} />));
+  const opener = document.getElementById("opener");
+  if (!(opener instanceof HTMLButtonElement)) throw new Error("no opener");
+  opener.focus();
+  act(() => opener.click());
+  await tick();
+  expect(document.querySelector("[role=dialog]")).not.toBeNull();
+  expect(document.activeElement).not.toBe(opener);
+  return opener;
+}
+
+const pressEscape = (): void => {
+  const at = document.activeElement ?? document.body;
+  act(() => {
+    at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+};
+
+test.each([true, false])(
+  "Escape closes a sheet opened from a button and gives the focus back to it (stays mounted: %s)",
+  async (mounted) => {
+    const opener = await openFrom(mounted);
+    pressEscape();
+    await tick();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  },
+);
+
+test("the close button gives the focus back to the button that opened the sheet", async () => {
+  const opener = await openFrom(true);
+  const close = document.querySelector<HTMLButtonElement>(".ui-sheet-close");
+  if (!close) throw new Error("no close button");
+  act(() => close.click());
+  await tick();
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  expect(document.activeElement).toBe(opener);
+});
