@@ -1,8 +1,6 @@
 import type { Source, Tile } from "@pol/app-kit";
 import type { ActionOutcome, ReviewEventInput } from "@pol-market/events";
 
-export type { ReviewEventInput };
-
 declare module "cordis" {
   interface Context {
     "model.curate": CurateModel;

@@ -1,7 +1,7 @@
 import type { CityHold, CitySpace, Source, SpaceKind, SpaceRule, Tile } from "@pol/app-kit";
 import type { ActionOutcome, ReviewHoldInput } from "@pol-market/events";
 
-export type { CityHold, CitySpace, ReviewHoldInput, SpaceKind, SpaceRule };
+export type { CityHold, CitySpace, SpaceKind, SpaceRule };
 
 export const SPACE_NAME_MAX = 80;
 export const SPACE_PLACE_MAX = 120;

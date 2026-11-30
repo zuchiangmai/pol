@@ -11,7 +11,6 @@ interface SpaceSlot {
   readonly end?: number | null;
 }
 
-/** One taken time of the day, as the form may show it: when and how it stands, never whose it is or what for. */
 interface DayHoldBar {
   readonly id: string;
   readonly start: number;
