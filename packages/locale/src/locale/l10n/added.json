@@ -21,14 +21,6 @@
    "en": "You can’t comment here."
   },
   {
-   "s": "上传现场照片、讲义或粘贴链接，公开页同步可见",
-   "en": "Upload photos and slides from the event, or paste links. They also show on the public page."
-  },
-  {
-   "s": "上传现场照片、讲义或粘贴链接",
-   "en": "Upload photos and slides from the event, or paste links"
-  },
-  {
    "s": "信息",
    "en": "Details"
   },
@@ -639,14 +631,6 @@
    "en": "This time slot is already booked."
   },
   {
-   "s": "与《{title}》（{time}）时间冲突",
-   "en": "Conflicts with “{title}” ({time})."
-  },
-  {
-   "s": "{date} 与《{title}》（{time}）时间冲突",
-   "en": "{date}: conflicts with “{title}” ({time})."
-  },
-  {
    "s": "当日 {n} 条占用",
    "en": "{n, plural, one {# booking today} other {# bookings today}}"
   },
@@ -845,14 +829,6 @@
   {
    "s": "更换图片",
    "en": "Change Image"
-  },
-  {
-   "s": "开启现场",
-   "en": "Turn on Live"
-  },
-  {
-   "s": "开启后，所有人当天可进入现场互动",
-   "en": "Everyone can join Live on the day of the event."
   },
   {
    "s": "城已关闭，未举行",
@@ -1115,10 +1091,6 @@
   {
    "s": "你是本场记录员",
    "en": "You’re keeping the record for this event"
-  },
-  {
-   "s": "传资料",
-   "en": "Add materials"
   },
   {
    "s": "登录后报名",
@@ -5214,10 +5186,6 @@
    "en": "Live Discussion"
   },
   {
-   "s": "更新报告",
-   "en": "Update Report"
-  },
-  {
    "s": "已收入档案馆",
    "en": "Saved to Archive"
   },
@@ -8407,10 +8375,6 @@
    "en": "Status"
   },
   {
-   "s": "驳回说明（选填）",
-   "en": "Reason for declining (optional)"
-  },
-  {
    "s": "简短说明原因",
    "en": "Briefly explain why"
   },
@@ -10737,46 +10701,6 @@
   {
    "s": "编辑 / 空投",
    "en": "Edit / Airdrop"
-  },
-  {
-   "s": "活动纪念章（POAP）",
-   "en": "Event POAP"
-  },
-  {
-   "s": "新增一枚",
-   "en": "Add another"
-  },
-  {
-   "s": "发行活动纪念章",
-   "en": "Issue Event POAP"
-  },
-  {
-   "s": "签到后领取",
-   "en": "Claim after check-in"
-  },
-  {
-   "s": "口令 / 扫码领取",
-   "en": "Claim by secret / QR"
-  },
-  {
-   "s": "去 POAP 工作台调试",
-   "en": "Debug in POAP Studio"
-  },
-  {
-   "s": "尚未为本场配置纪念章。独立 POAP 插件支持签到领取、现场扫码口令与手动空投。",
-   "en": "No POAP configured for this event yet. The standalone POAP plugin supports check-in, venue QR secret, and manual airdrops."
-  },
-  {
-   "s": "打开 POAP",
-   "en": "Open POAP"
-  },
-  {
-   "s": "完成活动签到后可领取",
-   "en": "Check in to claim"
-  },
-  {
-   "s": "由发起人手动空投",
-   "en": "Airdropped by host"
   },
   {
    "s": "编辑纪念章",
