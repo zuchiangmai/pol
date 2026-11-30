@@ -255,6 +255,8 @@ export interface PublicEventView {
   readonly mySignup?: "going" | "pending" | "rejected";
   readonly myDecline?: string;
   readonly myCheckedIn?: boolean;
+  /** Whether the person's own sign-up or check-in has reached the city; absent when they have neither. */
+  readonly mySync?: "pending" | "synced";
 }
 
 export type Scope = "public" | "polis" | "link";
@@ -698,7 +700,8 @@ export function slotOwnerOf(e: Ev, surface: EventSurface, role: EventRole, phase
   return { key: { city: e.polis, event: e.id }, sub: e.id, phase, surface, role, from: isSafeInternalRoute(from) ? from : "/events" };
 }
 
-const enabledCapabilities = (e: Ev): readonly CapabilityId[] => CAPABILITY_IDS.filter((id) => e.capabilities[id].enabled);
+const enabledCapabilities = (e: Ev): readonly CapabilityId[] =>
+  CAPABILITY_IDS.filter((id) => e.capabilities[id].enabled || (id === "live" && e.capabilities.live.source === "default" && !!e.live));
 
 function accessOf(e: Ev, role: EventRole): EventAccess {
   const hosts = role === "host" || role === "steward";
@@ -743,21 +746,26 @@ const summaryOf = (e: Ev): PublicEventSummary => ({
 });
 
 /** The public page of the event at `key` for the person on this device; undefined when this device knows no such event. */
-export function publicEventOf(snap: EventsSnap, key: EventKey, now: number): PublicEventView | undefined {
+export function publicEventOf(snap: Pick<EventsSnap, "world" | "me" | "city">, key: EventKey, now: number): PublicEventView | undefined {
   const e = snap.world.get(key.event);
   if (!e || e.polis !== key.city) return undefined;
   const role = eventRole(e, snap.me, snap.city);
   const mine = snap.me === "" ? undefined : e.people.get(snap.me);
   const signup = mine?.signup;
+  const checked = mine?.status === "checked";
+  const own = snap.me === "" ? [] : [e.going.get(snap.me), e.checked.get(snap.me)?.rec];
+  const unsent = own.some((x) => x?.pending === true);
+  const kept = signup === "going" || signup === "pending" || signup === "rejected";
   return {
     role,
     phase: eventPhase(e, now),
     access: accessOf(e, role),
     event: summaryOf(e),
     capabilities: enabledCapabilities(e),
-    ...(signup === "going" || signup === "pending" || signup === "rejected" ? { mySignup: signup } : {}),
+    ...(kept ? { mySignup: signup } : {}),
     ...(signup === "rejected" && mine?.why ? { myDecline: mine.why } : {}),
-    ...(mine?.status === "checked" ? { myCheckedIn: true } : {}),
+    ...(checked ? { myCheckedIn: true } : {}),
+    ...(kept || checked ? { mySync: unsent ? "pending" : "synced" } : {}),
   };
 }
 
