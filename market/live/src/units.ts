@@ -20,7 +20,6 @@ import { Hides, Leans, Reports, type Say, Says, type ViewBody, Views } from "./r
 
 interface LiveSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
-  /** Each event's capabilities, folded as 活动 folds them (capabilitiesFromHeld), by its ref. */
   readonly capabilities: (city: CityView) => ReadonlyMap<string, EventCapabilityMap>;
   readonly says: readonly Item<Say>[];
   readonly leans: readonly Item<object>[];

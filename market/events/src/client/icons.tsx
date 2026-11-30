@@ -54,21 +54,6 @@ export const CAL = (
     <path d="M3.5 10h17M8 3v4M16 3v4" />
   </svg>
 );
-/** The live room's door: on the public page on the day, and the first row of the overview's 现场 card. */
-export const DOOR = (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h11A1.5 1.5 0 0 1 19 5.5V20M3 20h18" />
-    <circle cx="15" cy="12.5" r="1" fill="currentColor" />
-  </svg>
-);
 export const MAP = (
   <svg
     viewBox="0 0 24 24"

@@ -26,9 +26,6 @@ export const going = (e: LiveEvent, now: number): boolean => {
   return p === "live" || p === "due" || (p === "upcoming" && e.start - now <= 2 * HOUR);
 };
 
-/** After it: what the event's page shows once it is over (V0.2's moment "after"). */
-export const after = (e: LiveEvent, now: number): boolean => phase(e, now) !== "cancelled" && over(e, now);
-
 export const isHost = (e: LiveEvent, who: string): boolean => who !== "" && e.hosts.includes(who);
 /** Who may hide in it: its hosts, the moderators they named, and the city's reviewers in office. */
 export const moderates = (e: LiveEvent, who: string): boolean => isHost(e, who) || (who !== "" && e.mods.includes(who));
