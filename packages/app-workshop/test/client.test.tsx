@@ -176,6 +176,32 @@ test("opened for one of V0.2's apps that is not here, the workshop goes back the
   expect(back).toHaveBeenCalledTimes(2);
 });
 
+test("sent from another page with ?from= for an app not here, the workshop returns there once it is installed, and only to a page of this site", async () => {
+  const ctx = await start();
+  const { row, device } = stand();
+  await ctx.plugin(row);
+  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+  const back = vi.spyOn(LayoutService.prototype, "back");
+  const poap = { ...(data.APPS[0] as Device["apps"][number]), name: "poap" };
+  ctx.layout.go("/events/new");
+  ctx.layout.go("/workshop/poap?from=%2Fevents%2Fnew");
+  device.set({ ...device.getSnapshot(), apps: [poap] });
+  expect(back).toHaveBeenCalledTimes(1);
+
+  device.set({ ...device.getSnapshot(), apps: [] });
+  ctx.layout.go("/settings");
+  ctx.layout.go("/workshop/poap?from=%2Fevents%2Fa~b%2Fmanage%2Fsettings");
+  device.set({ ...device.getSnapshot(), apps: [poap] });
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(location.pathname).toBe("/events/a~b/manage/settings");
+
+  device.set({ ...device.getSnapshot(), apps: [] });
+  ctx.layout.go("/workshop/poap?from=https%3A%2F%2Fevil.example%2F");
+  device.set({ ...device.getSnapshot(), apps: [poap] });
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(location.pathname).toBe("/workshop/poap");
+});
+
 test("the list, or another app's page, opened from an app's address waits for no app: it never jumps back there by itself", async () => {
   const ctx = await start();
   const { row, device } = stand();
