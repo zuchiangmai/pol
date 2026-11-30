@@ -17,7 +17,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 | 接到的任务 | 第一站 | 如何确认找对了 |
 |---|---|---|
 | 修改花园 | 改 `/@名字`、名字分配或额度 → `packages/garden`；改个人站点的名片、页面编辑与发布 → `market/garden` | 两个包都叫「花园」，职责分别写在各自 `package.json` 的 `description` |
-| 新增或修改工坊应用 | 必读 [docs/插件开发指南.md](docs/插件开发指南.md)；随 `pol` 发布的双面插件参考 [packages/ui/README.md](packages/ui/README.md)（样板 `market/bulletin`），第三方单包插件参考 [market/README.md](market/README.md) | 统一走纯投影 `Unit` + `derive`：随 `pol` 发布的应用用 `ctx.views.show` 交模型、在 `src/client/` 用 `ctx.slots.register` 挂组件并在 `packages/bundle-page/src/modules.ts` 登记 `./client`；第三方单包应用用 `@pol/app-kit/tree` 的 `definePage` 交数据树 |
+| 新增或修改工坊应用 | 必读 [docs/插件开发指南.md](docs/插件开发指南.md)；随 `pol` 发布的双面插件参考 [packages/ui/README.md](packages/ui/README.md)（样板 `market/bulletin`），第三方单包插件参考 [market/README.md](market/README.md) | 统一走纯投影 `Unit` + `deriveKept`：随 `pol` 发布的应用用 `ctx.provide("model.<短名>", 模型)` 交模型、在 `src/client/` 用 `ctx.slots.register` 挂组件并在 `packages/bundle-page/src/modules.ts` 登记主包与 `./client`；第三方单包应用用 `@pol/app-kit/tree` 的 `definePage` 交数据树 |
 | 分清带 `app` 的目录 | 载体 → `apps/`（`cli`、`web`）；应用名册与权限覆盖 → `packages/apps`；随城核心插件 → `packages/app-*`；工坊应用 → `market/*` | 除 `apps/` 外，其余都在 `scripts/check-deps.ts` 的 `KINDS` 中有明确分类 |
 | 修改界面组件或样式 | dsh 渲染器与桥接 → `packages/ui`；通用部件与数据树样式 → `packages/client/ui-kit`；外壳页面 → `packages/client/ui-*`；自带工坊 UI → `market/*/src/client/` | 前端规范见 [docs/前端质量标准.md](docs/前端质量标准.md)，由 `npm run check:ui` 扫描 |
 | 新增或调用主机城服务 | 查契约 → `packages/contract/src/svc/`；查实现 → `packages/svc-*`；查调用方式 → [packages/host/SERVICES.md](packages/host/SERVICES.md) | 新增包先在 `scripts/check-deps.ts` 的 `KINDS` 归类，并在 `packages/contract/src/app.ts` 登记类型 |
@@ -79,7 +79,7 @@ npm run verify   # 依次运行：check、typecheck、check:entrypoints、check:
 - **本地优先**：数据权威在本人设备，主机是同步服务器。设备必需行激活时不等网络（`apps/cli/test/offline.test.ts` 卡住）；新功能测试必须包含断网用例；代码里写「for now」的临时做法需写明结束条件。
 - **注册即副作用**：每项贡献经 `ctx.effect()` 或 `ctx.on()`；注册表的 `register()`、`provide()`、`offer()` 返回撤销函数。
 - **界面可见即已记录**：持久状态都能从记录重建；新的持久状态定义为新的记录种类。
-- **统一投影路径**：`ctx.store` → `ctx.projections.register(unit)` + `derive()` → `ctx.views.show` → `@pol/ui` → 纯 props React 组件。领域插件交纯函数 `Unit`（用 `checkUnit` 验顺序无关性），动作只写记录；不新增 `store.watch`（样板见 `market/bulletin`）。
+- **统一投影路径**：`ctx.store` → `ctx.projections.register(unit)` + `deriveKept()` → `ctx.provide("model.<短名>", model)` → `@pol/ui` → 纯 props React 组件。领域插件交纯函数 `Unit`（用 `checkUnit` 验顺序无关性），动作只写记录；不新增 `store.watch`（样板见 `market/bulletin`）。
 - **界面照 dsh，守质量标准**：外壳和核心插件页面登记在 dsh 插槽里，数据走源、状态走 dsh 存储；新写或改动界面遵守 [docs/前端质量标准.md](docs/前端质量标准.md) 与 [packages/ui/README.md](packages/ui/README.md)。
 - **插件，不改内核**：新行为挂在 [ARCHITECTURE.md](ARCHITECTURE.md) 的 Extension seams 上；改内核行为须同步更新 `ARCHITECTURE.md`。
 - **seam 三角色一起设计**：定义、提供者、使用者缺一不算 seam；只有在角色各自演进时才拆包。
