@@ -8,6 +8,7 @@ import { blockHref, KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.t
 import { linkParts } from "./lib/link.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
+import { ReportWallFace } from "./live-report.tsx";
 import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 
@@ -31,12 +32,14 @@ export function Face({
   cell,
   c,
   tapes,
+  reports,
   useFile,
   t,
 }: {
   readonly cell: WallCell;
   readonly c: Chan | undefined;
   readonly tapes: Archive["tapes"];
+  readonly reports?: Archive["reports"];
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
@@ -55,6 +58,9 @@ export function Face({
         </span>
       );
     case "minutes": {
+      if (b.kind === "report") {
+        return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;
+      }
       const rest = restOf(b);
       return (
         <span className="ar-wc-box tx min">
@@ -119,6 +125,7 @@ function Cell({
   cell,
   c,
   tapes,
+  reports,
   pick,
   sel,
   names,
@@ -128,6 +135,7 @@ function Cell({
   readonly cell: WallCell;
   readonly c: Chan | undefined;
   readonly tapes: Archive["tapes"];
+  readonly reports?: Archive["reports"];
   readonly pick: Pick;
   readonly sel: ReadonlySet<string> | null;
   readonly names: Names;
@@ -140,7 +148,7 @@ function Cell({
   const by = [sharerName(b.sharer, names), ago(b.at)].filter(Boolean).join(" · ");
   const inner = (
     <>
-      <Face cell={cell} c={c} tapes={tapes} useFile={useFile} t={t} />
+      <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} t={t} />
       <span className="ar-wc-cap">
         {cell.kind === "text" ? null : <b className="ar-wc-t">{nameOf(b, c, t)}</b>}
         <span className="ar-wc-h">
@@ -175,6 +183,7 @@ export function Wall({
   cells,
   c,
   tapes,
+  reports,
   pick,
   sel,
   names,
@@ -184,6 +193,7 @@ export function Wall({
   readonly cells: readonly WallCell[];
   readonly c?: Chan;
   readonly tapes: Archive["tapes"];
+  readonly reports?: Archive["reports"];
   readonly pick: Pick;
   readonly sel: ReadonlySet<string> | null;
   readonly names: Names;
@@ -194,7 +204,18 @@ export function Wall({
   return (
     <div className="ar-wall">
       {cells.map((cell) => (
-        <Cell key={cell.b.id} cell={cell} c={c} tapes={tapes} pick={pick} sel={sel} names={names} useFile={useFile} t={t} />
+        <Cell
+          key={cell.b.id}
+          cell={cell}
+          c={c}
+          tapes={tapes}
+          reports={reports}
+          pick={pick}
+          sel={sel}
+          names={names}
+          useFile={useFile}
+          t={t}
+        />
       ))}
     </div>
   );

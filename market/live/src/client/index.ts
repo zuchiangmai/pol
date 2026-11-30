@@ -61,7 +61,15 @@ function follower(model: LiveModel, held: Set<() => void>): (id: string) => () =
 export function apply(ctx: Context): void {
   const model = ctx["model.live"];
   const acts = withSaid(
-    { say: model.say, like: model.like, hide: model.hide, restore: model.restore, seed: model.seed, collect: model.collect },
+    {
+      say: model.say,
+      like: model.like,
+      hide: model.hide,
+      restore: model.restore,
+      seed: model.seed,
+      seal: model.seal,
+      draftAbout: model.draftAbout,
+    },
     "live",
   );
 

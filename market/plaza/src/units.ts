@@ -3,16 +3,20 @@ import {
   blobSchema,
   type CityView,
   calendarFromHeld,
+  compareCid,
   EMPTY_PATHS,
   entriesOf,
   type FileMaterial,
   FileMaterials,
+  formatLiveReportSummary,
   type Happening,
   type HeldRecord,
   Hidden,
   type Infer,
   type Item,
+  LiveReports,
   latest,
+  liveReportArchiveKey,
   Marks,
   type Material,
   Names,
@@ -229,40 +233,101 @@ function itemsWithConnectsAndEdits(
   connectedEvents: ReadonlyMap<string, string>,
   edits: ReadonlyMap<string, Item<PlazaArcEdit>>,
 ): Item<Material>[] {
-  return archiveFromHeld(held, city, v02).map((it) => {
-    const itemRef = ref(it.by, it.key);
-    const connEvent = it.body.event === undefined ? connectedEvents.get(itemRef) : undefined;
-    const ed = edits.get(itemRef);
-    const sameAuthor = ed !== undefined && v02.links.did(ed.by) === v02.links.did(it.by);
-    const title = sameAuthor && ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : it.body.title;
-    const text = sameAuthor && it.body.kind === "note" && ed.body.body !== undefined ? ed.body.body : it.body.text;
-    const about = sameAuthor && it.body.kind === "link" && ed.body.body !== undefined ? ed.body.body : it.body.about;
-    const desc = sameAuthor && ed.body.desc !== undefined ? ed.body.desc : it.body.desc;
-    const site = sameAuthor && ed.body.site !== undefined ? ed.body.site : it.body.site;
-    const event = it.body.event ?? connEvent;
-    if (
-      event === it.body.event &&
-      title === it.body.title &&
-      text === it.body.text &&
-      about === it.body.about &&
-      desc === it.body.desc &&
-      site === it.body.site
-    ) {
-      return it;
-    }
-    return {
-      ...it,
+  const cal = calendarFromHeld(held, city, v02);
+  const calByRef = new Map(cal.map((e) => [e.ref, e]));
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const rawReports = parseHeld(held, LiveReports, city.did);
+  const sortedReports = [...rawReports].sort((a, b) => b.body.archivedAt - a.body.archivedAt || b.at - a.at || compareCid(b.cid, a.cid));
+  const latestByEvent = new Map<string, (typeof rawReports)[number]>();
+  for (const rep of sortedReports) {
+    const evRef = v02.here(rep.body.event);
+    if (!evRef || latestByEvent.has(evRef)) continue;
+    const ev = calByRef.get(evRef);
+    if (!ev) continue;
+    const mods = new Set<string>([ev.host, ...(ev.hosts ?? []), ...(ev.body.mods ?? []), ...inOffice]);
+    if (!mods.has(rep.by)) continue;
+    latestByEvent.set(evRef, rep);
+  }
+
+  const hidden = parseHeld(held, Hidden, city.did);
+  const marks = parseHeld(held, Marks, city.did);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const reportAuthors = new Map<string, string>();
+  for (const rep of latestByEvent.values()) {
+    reportAuthors.set(ref(rep.by, liveReportArchiveKey(rep.key)), rep.by);
+  }
+  for (const m of marks) {
+    if (m.body.to === "open") continue;
+    if (reportAuthors.get(m.key) === m.by || (coordinators.has(m.by) && m.body.to !== "mine")) gone.add(m.key);
+  }
+
+  const synthReportKeys = new Set<string>();
+  const reportItems: Item<Material>[] = [];
+  for (const [evRef, rep] of latestByEvent) {
+    const synthKey = liveReportArchiveKey(rep.key);
+    const synthRef = ref(rep.by, synthKey);
+    if (gone.has(synthRef)) continue;
+    synthReportKeys.add(synthKey);
+    const ed = edits.get(synthRef);
+    const sameAuthor = ed !== undefined && v02.links.did(ed.by) === v02.links.did(rep.by);
+    const title = sameAuthor && ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : rep.body.title;
+    const about = sameAuthor && ed.body.body !== undefined ? ed.body.body : rep.body.about;
+    reportItems.push({
+      cid: rep.cid,
+      by: rep.by,
+      to: rep.to,
+      key: synthKey,
+      at: rep.at,
+      pending: rep.pending,
+      ...(rep.archived === true ? { archived: true } : {}),
       body: {
-        ...it.body,
-        title,
-        ...(event !== undefined ? { event } : {}),
-        ...(text !== undefined ? { text } : {}),
-        ...(about !== undefined ? { about } : {}),
-        ...(desc !== undefined ? { desc } : {}),
-        ...(site !== undefined ? { site } : {}),
+        kind: "note",
+        title: title.trim() || "现场讨论",
+        text: formatLiveReportSummary({ ...rep.body, ...(about !== undefined ? { about } : {}) }),
+        event: evRef,
       },
-    };
-  });
+    });
+  }
+
+  const baseItems = archiveFromHeld(held, city, v02)
+    .filter((it) => !(it.key.startsWith("live-") && synthReportKeys.has(it.key)))
+    .map((it) => {
+      const itemRef = ref(it.by, it.key);
+      const connEvent = it.body.event === undefined ? connectedEvents.get(itemRef) : undefined;
+      const ed = edits.get(itemRef);
+      const sameAuthor = ed !== undefined && v02.links.did(ed.by) === v02.links.did(it.by);
+      const title = sameAuthor && ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : it.body.title;
+      const text = sameAuthor && it.body.kind === "note" && ed.body.body !== undefined ? ed.body.body : it.body.text;
+      const about = sameAuthor && it.body.kind === "link" && ed.body.body !== undefined ? ed.body.body : it.body.about;
+      const desc = sameAuthor && ed.body.desc !== undefined ? ed.body.desc : it.body.desc;
+      const site = sameAuthor && ed.body.site !== undefined ? ed.body.site : it.body.site;
+      const event = it.body.event ?? connEvent;
+      if (
+        event === it.body.event &&
+        title === it.body.title &&
+        text === it.body.text &&
+        about === it.body.about &&
+        desc === it.body.desc &&
+        site === it.body.site
+      ) {
+        return it;
+      }
+      return {
+        ...it,
+        body: {
+          ...it.body,
+          title,
+          ...(event !== undefined ? { event } : {}),
+          ...(text !== undefined ? { text } : {}),
+          ...(about !== undefined ? { about } : {}),
+          ...(desc !== undefined ? { desc } : {}),
+          ...(site !== undefined ? { site } : {}),
+        },
+      };
+    });
+
+  return [...baseItems, ...reportItems];
 }
 
 function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive, connectedEvents?: ReadonlyMap<string, string>): Take[] {
@@ -290,7 +355,7 @@ interface PlazaSlice {
   readonly links: V02Links;
 }
 
-const RELEVANT = new Set(["plaza/show", "sola/auto", "v02/link", "garden/name", CITY_CARD_TYPE]);
+const RELEVANT = new Set(["plaza/show", "live/report", "sola/auto", "v02/link", "garden/name", CITY_CARD_TYPE]);
 
 function isRelevant(type: string): boolean {
   return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("tape/") || type.startsWith("site/");
@@ -304,6 +369,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, type: "ev/*" },
       { to: city, type: "arc/*" },
       { to: city, type: "tape/*" },
+      { to: city, type: "live/report" },
       { to: city, type: "plaza/show" },
       { to: city, type: "sola/auto" },
       { to: city, type: "site/*" },

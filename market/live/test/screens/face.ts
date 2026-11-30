@@ -58,7 +58,8 @@ export function faceOf(live: Live, asked: unknown[][] = [], now = data.NOW) {
     hide: note("hide"),
     restore: note("restore"),
     seed: note("seed"),
-    collect: note("collect", 0),
+    seal: note("seal"),
+    draftAbout: note("draftAbout", ""),
     follow: (id: string) => {
       asked.push(["follow", id]);
       return () => void asked.push(["unfollow", id]);

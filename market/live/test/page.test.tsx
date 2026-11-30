@@ -166,40 +166,43 @@ test("a host writes 想法 before the event; a failed one comes back to the fiel
   expect(failed.toasts).toEqual([["仅发起人可执行此操作", true]]);
 });
 
-test("after the event a host puts the picked thoughts and the whole room into the archive", async () => {
-  const picked: unknown[][] = [];
-  const collect = async (...args: unknown[]): Promise<number> => {
-    picked.push(args);
-    return 2;
+test("after the event a host seals the discussion into the archive with optional AI one-line summary", async () => {
+  const sealed: unknown[][] = [];
+  const seal = async (...args: unknown[]): Promise<void> => {
+    sealed.push(args);
   };
-  const { box, toasts } = await draw(LiveRecap, data.PAST.id, { collect }, { me: data.HOST });
+  const draftAbout = async (): Promise<string> => "围绕周三夜话达成共学共识。";
+  const { box, toasts } = await draw(LiveRecap, data.PAST.id, { seal, draftAbout }, { me: data.HOST });
   await press(box.querySelector("[data-collect]"));
   const sheet = document.body.querySelector(".ui-sheet");
-  const ada = [...(sheet?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((i) => i.value === `${data.ADA}~p1ffffff`);
-  await press(ada);
-  await press([...(sheet?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入"));
-  expect(picked).toEqual([[data.PAST.id, [`${data.BOB}~p2gggggg`], true]]);
-  expect(toasts).toEqual([["已收入档案馆 2 件", undefined]]);
+  const aiBtn = [...(sheet?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "自动拟一句");
+  await press(aiBtn);
+  expect(sheet?.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("围绕周三夜话达成共学共识。");
+  await press([...(sheet?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入档案馆"));
+  expect(sealed).toEqual([[data.PAST.id, { title: "现场讨论", about: "围绕周三夜话达成共学共识。" }]]);
+  expect(toasts).toEqual([["已收入档案馆", undefined]]);
   expect(document.body.querySelector(".ui-sheet")).toBeNull();
 });
 
-test("the sheet says to pick one when nothing is picked, and what the model throws", async () => {
-  const picked: unknown[][] = [];
-  const collect = async (...args: unknown[]): Promise<number> => {
-    picked.push(args);
+test("the seal sheet validates empty title and surfaces errors thrown by the model", async () => {
+  const sealed: unknown[][] = [];
+  const seal = async (...args: unknown[]): Promise<void> => {
+    sealed.push(args);
     throw new Error("仅发起人可执行此操作");
   };
-  const { box } = await draw(LiveRecap, data.PAST.id, { collect }, { me: data.HOST });
+  const { box } = await draw(LiveRecap, data.PAST.id, { seal }, { me: data.HOST });
   await press(box.querySelector("[data-collect]"));
   const sheet = () => document.body.querySelector(".ui-sheet");
-  for (const input of [...(sheet()?.querySelectorAll<HTMLInputElement>("input:checked") ?? [])]) await press(input);
-  const take = () => [...(sheet()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入");
-  await press(take());
-  expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("至少选择一项");
-  expect(picked).toEqual([]);
-  await press([...(sheet()?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((i) => i.value === "map"));
-  await press(take());
-  expect(picked).toEqual([[data.PAST.id, [], true]]);
+  const titleInput = sheet()?.querySelector<HTMLInputElement>("input");
+  if (!titleInput) throw new Error("missing title input");
+  await type(titleInput, "   ");
+  const saveBtn = () => [...(sheet()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入档案馆");
+  await press(saveBtn());
+  expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("请填写标题");
+  expect(sealed).toEqual([]);
+  await type(titleInput, "现场讨论");
+  await press(saveBtn());
+  expect(sealed).toEqual([[data.PAST.id, { title: "现场讨论", about: "" }]]);
   expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("仅发起人可执行此操作");
 });
 

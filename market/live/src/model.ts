@@ -95,6 +95,15 @@ export interface RoomView extends View {
   readonly says: readonly Thought[];
 }
 
+/** Metadata of the latest sealed Archive report for this room, or null when unsealed. */
+export interface RoomReport {
+  readonly by: string;
+  readonly key: string;
+  readonly title: string;
+  readonly about: string;
+  readonly archivedAt: number;
+}
+
 /** One event's room: its thoughts, who sits where, and the city's summary of it. */
 export interface Room {
   /** The thoughts not hidden, newest first. */
@@ -113,6 +122,8 @@ export interface Room {
   readonly heard: "off" | "idle" | "busy";
   /** How many new thoughts wait to be summarised. */
   readonly pending: number;
+  /** Latest sealed Archive report for this room; null when not yet sealed. */
+  readonly report: RoomReport | null;
 }
 
 /** The city, as the room last read it. Its id is empty when there is no city. */
@@ -154,8 +165,10 @@ export interface LiveModel {
   restore(event: string, thought: string): Promise<void>;
   /** A host writes a thought before the event (the event page's 想法). */
   seed(event: string, text: string): Promise<void>;
-  /** A host puts thoughts into the archive under the event; `map`: the room's views too. How many items went in. */
-  collect(event: string, picked: readonly string[], map: boolean): Promise<number>;
+  /** Seals or updates the room's discussion report and CID pack in the Archive. */
+  seal(event: string, input?: { readonly title?: string; readonly about?: string }): Promise<void>;
+  /** Drafts a concise one-line Archive description for the room via the city's AI service. */
+  draftAbout(event: string): Promise<string>;
   /** The page looks at the room's summary (`poke`: and asks the city's AI to summarise again if it is stale). */
   ask(event: string, poke: boolean): Promise<void>;
   /** The page's poll while the room is shown: pokes, looks, or does nothing, as V0.2's rules say. */

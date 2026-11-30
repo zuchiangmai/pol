@@ -3,14 +3,18 @@ import {
   cell,
   derive,
   FileMaterials,
+  type LivePackFile,
+  type LiveReport,
   localReady,
   Marks,
   type Material,
   Materials,
   newKey,
   type PAGE_SERVICES,
+  readLivePack,
   readTranscript,
   readTranslation,
+  reviewersOf,
   type Take,
   type TranscriptFile,
   type TranslationFile,
@@ -64,6 +68,7 @@ const EMPTY_WORLD: World = {
   city: { did: "", label: "", residents: [], coordinators: [] },
   byRef: new Map(),
   tapes: new Map(),
+  reports: new Map(),
 };
 
 const EMPTY: Archive = {
@@ -77,6 +82,7 @@ const EMPTY: Archive = {
   comments: new Map(),
   cities: new Map(),
   tapes: new Map(),
+  reports: new Map(),
   dests: [],
   ai: "",
   cards: false,
@@ -147,6 +153,7 @@ function kept(was: Archive, next: Archive): Archive {
     comments: keptMap(was.comments, next.comments),
     cities: keptMap(was.cities, next.cities),
     tapes: keptMap(was.tapes, next.tapes),
+    reports: keptMap(was.reports ?? new Map(), next.reports ?? new Map()),
     dests: keep(was.dests, next.dests),
     ai: next.ai,
     cards: next.cards,
@@ -204,6 +211,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
     comments: w.comments,
     cities: w.cities,
     tapes: w.tapes,
+    reports: w.reports,
     dests,
     ai: services.ai && here?.member ? here.id : "",
     cards: services.cards,
@@ -220,10 +228,32 @@ export function archiveOf(
   let lastArchive: Archive = EMPTY;
   const transcripts = new Map<string, TranscriptFile>();
   const translations = new Map<string, TranslationFile>();
+  const packs = new Map<string, LivePackFile>();
   const breath = (ms?: number): Promise<void> => ctx.clock.pause?.(ms) ?? Promise.resolve();
 
   const tapeMemo: TapeMemo = new Map();
   const fileExtras = cell<{ readonly waiting: ReadonlySet<string>; readonly revision: number }>({ waiting: new Set(), revision: 0 });
+  const readReportFiles = async (reports: readonly LiveReport[], remote: boolean): Promise<boolean> => {
+    const cids = [...new Set(reports.map((r) => r.body.pack.file).filter((cid) => cid !== "" && !packs.has(cid)))];
+    let loaded = false;
+    await Promise.all(
+      cids.map(async (cid) => {
+        if (!remote) {
+          const st = await files.state(cid).catch(() => "absent");
+          if (st === "absent") return;
+        }
+        const bytes = await files.read(cid).catch(() => undefined);
+        if (bytes === undefined) return;
+        await breath();
+        const pack = readLivePack(bytes);
+        if (pack) {
+          packs.set(cid, pack);
+          loaded = true;
+        }
+      }),
+    );
+    return loaded;
+  };
   const readTapeFiles = async (takes: readonly Take[], remote: boolean): Promise<boolean> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
     for (const t of takes) {
@@ -262,7 +292,7 @@ export function archiveOf(
   const syncFiles = async (): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
-    const loadedTape = await readTapeFiles(data.takes, false);
+    const [loadedTape, loadedReport] = await Promise.all([readTapeFiles(data.takes, false), readReportFiles(data.reports, false)]);
     const who = ctx.city.source.getSnapshot().me ?? "";
     const prevWaiting = fileExtras.getSnapshot().waiting;
     const cids = new Set<string>(prevWaiting);
@@ -274,13 +304,14 @@ export function archiveOf(
         if (f.body.cover) cids.add(f.body.cover.cid);
       }
       for (const e of data.edits) if (e.by === who && e.body.pic) cids.add(e.body.pic.cid);
+      for (const r of data.reports) if (r.by === who && r.body.pack.file) cids.add(r.body.pack.file);
     }
     const states =
       cids.size > 0 ? await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const)) : [];
     const nextWaiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
     const prev = fileExtras.getSnapshot();
     const waiting = run === generation ? nextWaiting : prev.waiting;
-    if (loadedTape || !same(prev.waiting, waiting)) {
+    if (loadedTape || loadedReport || !same(prev.waiting, waiting)) {
       fileExtras.set({ waiting, revision: prev.revision + 1 });
     }
   };
@@ -291,8 +322,15 @@ export function archiveOf(
 
   const archive = derive([slice, slice.status, ctx.city.source, fileExtras], (data, status, view, extras): Archive => {
     if (!status.ready) return lastArchive;
-    const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
+    const city: CityNow = {
+      did: view.did,
+      label: view.label,
+      residents: view.residents,
+      coordinators: view.holders.coordinator,
+      reviewers: [...reviewersOf(view)],
+    };
     const tapes = { takes: data.takes, transcripts, translations };
+    const reports = { reports: data.reports, packs, liveHides: data.liveHides };
     const records: Records = {
       channels: data.channels,
       items: data.items,
@@ -305,6 +343,7 @@ export function archiveOf(
       comments: data.comments,
       calendar: data.calendar(view),
       tapes,
+      reports,
     };
     world = fold(city, records, {
       waiting: (cid) => extras.waiting.has(cid),
@@ -605,6 +644,15 @@ export function archiveOf(
       const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
       if (wanted.length === 0) return;
       if (await readTapeFiles(wanted, true)) {
+        const prev = fileExtras.getSnapshot();
+        fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+      }
+    },
+    async loadReports(reportIds) {
+      const all = slice.getSnapshot().reports;
+      const wanted = reportIds === undefined ? all : all.filter((r) => reportIds.includes(`${r.by}~${r.key}`));
+      if (wanted.length === 0) return;
+      if (await readReportFiles(wanted, true)) {
         const prev = fileExtras.getSnapshot();
         fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
       }

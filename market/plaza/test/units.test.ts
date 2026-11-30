@@ -109,6 +109,15 @@ test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, c
       }),
       rec(16, "arc/connect", "conn-1", { chan: `${ALICE}~ev1`, to: `${ALICE}~p2` }),
       rec(17, "arc/edit", `${ALICE}~p2`, { title: "Vitalik Stage Keynote" }),
+      rec(18, "live/report", `${ALICE}~ev1`, {
+        event: `${ALICE}~ev1`,
+        title: "现场讨论",
+        archivedAt: 2800,
+        people: 18,
+        says: 24,
+        agree: "先推进每周共学",
+        pack: { file: "bafkreipack", size: 120 },
+      }),
     ],
     [rec(13, "other/type", "x", { ok: true }), rec(14, "plaza/show", "y", {}, ALICE, "did:zu:other-city")],
   );
@@ -135,4 +144,5 @@ test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, c
     ["bafkreipic", `${ALICE}~ev1`, "Opening"],
   ]);
   expect(res.takes(view).map((t) => [t.body.title, t.body.event])).toEqual([["Vitalik Buterin", `${ALICE}~ev1`]]);
+  expect(res.archive(view).map((it) => [it.body.title, it.body.event])).toEqual([["现场讨论", `${ALICE}~ev1`]]);
 });

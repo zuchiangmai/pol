@@ -1,3 +1,4 @@
+import { formatLivePackForMinutes, formatLiveReportSummary } from "@pol/app-kit";
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -9,6 +10,7 @@ import type { ArchiveFace, ArchiveProps, Names, Shown, T } from "./face.ts";
 import { zoneOk } from "./lib/ev.ts";
 import { linkParts } from "./lib/link.ts";
 import { cleanPoster, draftPoster, drawPoster, type Poster, posterCatalog, posterThemes } from "./lib/poster.ts";
+import { clock, speaker } from "./lib/tape.ts";
 
 /** A sheet the page is asked to open. */
 export type SheetAsk =
@@ -20,7 +22,10 @@ export type SheetAsk =
   | { readonly kind: "poster"; readonly chan: string; readonly ids: readonly string[] };
 export type Ask = (sheet: SheetAsk) => void;
 
-type Face = Pick<ArchiveFace, "newChannel" | "connect" | "mark" | "design" | "addText" | "addCanvas" | "fileUrl" | "savePng">;
+type Face = Pick<
+  ArchiveFace,
+  "newChannel" | "connect" | "mark" | "design" | "addText" | "addCanvas" | "fileUrl" | "savePng" | "loadTapes" | "loadReports"
+>;
 
 interface Common {
   readonly w: Archive;
@@ -247,6 +252,8 @@ type Status = { readonly text: string; readonly cls: string };
 const IDLE: Status = { text: "", cls: "mp-st" };
 
 function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly chan: string; readonly ids: readonly string[] }): ReactNode {
+  const wRef = useRef(w);
+  wRef.current = w;
   const c = w.chans.get(chan);
   const picked = useMemo(() => ids.map((id) => w.blocks.get(id)).filter((b): b is Block => !!b), [ids, w]);
   const priv = picked.some((b) => b.private);
@@ -268,13 +275,45 @@ function Minutes({ w, names, face, close, t, chan, ids }: Common & { readonly ch
     setErr("");
     setSt({ text: t("正在排版…"), cls: "mp-st busy" });
     try {
-      const mats = picked
+      const takeIds = picked.filter((b) => b.kind === "audio" && b.take !== "").map((b) => b.take);
+      const reportIds = picked.filter((b) => b.kind === "report" && !!b.report).map((b) => b.report as string);
+      if (takeIds.length > 0 || reportIds.length > 0) {
+        await Promise.all([
+          takeIds.length > 0 ? face.loadTapes?.(takeIds) : Promise.resolve(),
+          reportIds.length > 0 ? face.loadReports?.(reportIds) : Promise.resolve(),
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      const cur = wRef.current;
+      const curPicked = ids.map((id) => cur.blocks.get(id)).filter((b): b is Block => !!b);
+      const tapeStarts = curPicked
+        .filter((b) => b.kind === "audio" && b.take !== "")
+        .map((b) => cur.tapes.get(b.take)?.at)
+        .filter((at): at is number => at !== undefined);
+      const baseStart = tapeStarts.length > 0 ? Math.min(...tapeStarts) : c?.ev?.start;
+
+      const mats = curPicked
         .map((b, i) => {
           const id = `m${i + 1}`;
           if (b.kind === "link") return { id, kind: "link", url: b.url, title: b.title };
-          return b.kind === "image" || b.kind === "file" || b.kind === "audio"
-            ? null
-            : { id, kind: "text", name: b.title, text: b.body.slice(0, 60000) };
+          if (b.kind === "audio") {
+            const tp = b.take ? cur.tapes.get(b.take) : undefined;
+            if (!tp || tp.segs.length === 0) return null;
+            const lines = tp.segs.map((s) => {
+              const who = speaker(tp, s.sp, t);
+              return `${clock(s.t)} ${who ? `${who}：` : ""}${s.text}`;
+            });
+            return { id, kind: "text", name: b.title || t("录音"), text: lines.join("\n").slice(0, 60000) };
+          }
+          if (b.kind === "report") {
+            const rep = b.report ? cur.reports?.get(b.report) : undefined;
+            if (!rep) return null;
+            const text = rep.pack
+              ? formatLivePackForMinutes(rep.pack, rep.hiddenIds, (did) => names.of(did), baseStart)
+              : formatLiveReportSummary(rep);
+            return { id, kind: "text", name: b.title || t("现场"), text: text.slice(0, 60000) };
+          }
+          return b.kind === "image" || b.kind === "file" ? null : { id, kind: "text", name: b.title, text: b.body.slice(0, 60000) };
         })
         .filter((m) => m !== null);
       const e = c?.kind === "event" ? c.ev : undefined;

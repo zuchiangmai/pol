@@ -1,4 +1,4 @@
-import type { Source } from "@pol/app-kit";
+import type { LivePackFile, LiveReportViewSummary, Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
@@ -6,8 +6,8 @@ declare module "cordis" {
   }
 }
 
-/** What a block is: a text, a link, a picture, a document (PDF or PPTX), or a recording 录制 put into the archive. */
-export type ArcKind = "text" | "link" | "image" | "file" | "audio";
+/** What a block is: a text, a link, a picture, a document (PDF or PPTX), a recording, or a sealed Live discussion report. */
+export type ArcKind = "text" | "link" | "image" | "file" | "audio" | "report";
 
 /** Who shared a block: a person of the city, or a name written in (with a link, maybe). */
 export type ArcSharer = { readonly by: string } | { readonly who: string; readonly url?: string };
@@ -58,6 +58,7 @@ export interface ArcBlock {
   readonly ups: number;
   readonly done: boolean;
   readonly take: string;
+  readonly report?: string;
   readonly dur: number;
   readonly files?: readonly ArcFile[];
   readonly pages?: number;
@@ -264,6 +265,24 @@ export interface ArcTape {
   readonly archived?: boolean;
 }
 
+/** A sealed Live discussion report projected onto its event channel, with optional loaded `LivePackFile`. */
+export interface ArcLiveReport {
+  readonly id: string;
+  readonly by: string;
+  readonly event: string;
+  readonly title: string;
+  readonly about: string;
+  readonly archivedAt: number;
+  readonly people: number;
+  readonly says: number;
+  readonly undecided: number;
+  readonly agree: string;
+  readonly views: readonly LiveReportViewSummary[];
+  readonly packCid: string;
+  readonly pack?: LivePackFile;
+  readonly hiddenIds: ReadonlySet<string>;
+}
+
 /** What the person may do with a block, as the city's offices say now. */
 export interface BlockMay {
   /** It is shown to them: not deleted; private ones to its author and coordinators; hidden ones to those who may open them. */
@@ -310,6 +329,8 @@ export interface Archive {
   readonly cities: ReadonlyMap<string, ArcCity>;
   /** The recordings, by their take's ref. */
   readonly tapes: ReadonlyMap<string, ArcTape>;
+  /** Sealed Live discussion reports, by their report record's ref (`<host>~<key>`). */
+  readonly reports?: ReadonlyMap<string, ArcLiveReport>;
   /** Where the person may add, events first (the latest first), then topics (the most recently changed first). */
   readonly dests: readonly ArcDest[];
   /** The city whose design assistant is on for the person (it runs svc.ai, and they live there); "" for none. */
@@ -336,7 +357,7 @@ export interface ArchiveModel {
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   /** Places a block or a channel into a channel (`on`), or takes it out. */
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
-  /** Changes one field: of a channel ("c": title, about, status) or of a block ("b": title, body, sharer). */
+  /** Changes one field: of a channel ("c": title, about, status) or of a block ("b": title, about, sharer). */
   edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
   setStatus(id: string, status: "open" | "closed"): Promise<void>;
   comment(id: string, text: string): Promise<void>;
@@ -349,6 +370,8 @@ export interface ArchiveModel {
   readFile(cid: string): Promise<Uint8Array | undefined>;
   /** Loads remote transcript and translation files on demand for specific recording takes (or all takes when omitted). */
   loadTapes?(takeIds?: readonly string[]): Promise<void>;
+  /** Loads remote `LivePackFile` blobs on demand for specific Live reports (or all reports when omitted). */
+  loadReports?(reportIds?: readonly string[]): Promise<void>;
   /** Hands a request to the city's design assistant (poster, minutes, tidy); its answer, checked as V0.2's server checked it. */
   design(payload: unknown): Promise<unknown>;
 }

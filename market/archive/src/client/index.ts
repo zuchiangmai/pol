@@ -277,6 +277,9 @@ export function apply(ctx: Context): void {
     ...(model.loadTapes
       ? { loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve() }
       : {}),
+    ...(model.loadReports
+      ? { loadReports: (reportIds?: readonly string[]) => model.loadReports?.(reportIds).catch(() => undefined) ?? Promise.resolve() }
+      : {}),
     card,
     async firstPage(file) {
       try {

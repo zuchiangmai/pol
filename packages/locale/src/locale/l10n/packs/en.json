@@ -342,7 +342,18 @@
   "07v68n793zp": "All tags",
   "16uhq8zsyf3": "By event date",
   "11oxfwx1vyt": "Clear date filter",
-  "0xj7iu9qwrv": "No items match this filter"
+  "0xj7iu9qwrv": "No items match this filter",
+  "26wdm44g8nx": "Live",
+  "28g5lpsh6w6": "Consensus",
+  "0x2r08v7285": "{n} people",
+  "0787afd3uvb": "{n} likes",
+  "1fqn6qvnijh": "Show Less",
+  "25sw56u4l2a": "{people} people · {says}",
+  "1i283tho1zi": "{people} people · {says} thoughts",
+  "17ed6i8hg1v": "{people} participated · {says} thoughts",
+  "0g1t61c6usj": "Syncing quotes to this device…",
+  "06rgh2t51ys": "{n} more thoughts",
+  "1zh9y34jtig": "Other Thoughts · {n}"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -4946,7 +4957,19 @@
   "0sav6qlrz3n": "Show {n} More",
   "1rvm4sfi3ar": "Hosting",
   "1gc7z0t8wco": "Only hosts can do this.",
-  "13r9q80a1co": "Another host hid this. Only they can restore it."
+  "13r9q80a1co": "Another host hid this. Only they can restore it.",
+  "0v92436p849": "Live Discussion",
+  "27cpfdc2vdt": "Update Report",
+  "06xqpmwjxnw": "Saved to Archive",
+  "09z3m0nnni1": "Save {says} public thoughts from {people} people as a Live report under this event.",
+  "0bqt8am12xj": "Title",
+  "1gl73ai936d": "Summary (Optional)",
+  "1h12cene7l7": "Draft Summary",
+  "0t1z0luy8xe": "Generating…",
+  "2blbaf6jqpl": "Enter a title.",
+  "1057kaxnhdk": "Saving…",
+  "119zpfayrtb": "No public thoughts to save.",
+  "0oli48z65a8": "View summarization isn’t turned on."
  },
  "local": {
   "0ujj8k9wtve": "Via server",
