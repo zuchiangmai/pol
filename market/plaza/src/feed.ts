@@ -24,6 +24,7 @@ import {
   type PlazaCity,
   type PlazaConfig,
   type PlazaEvent,
+  type PlazaHidden,
   type PlazaModel,
   type PlazaRule,
   type Pressed,
@@ -451,6 +452,16 @@ const eventOf = (
 
 const isPublicEvent = (e: Happening): boolean => e.standing === "on" && e.body.scope !== "link";
 
+function hiddenOf(calendar: readonly Happening[], choices: ReadonlyMap<string, Item<ShowChoice>>): PlazaHidden[] {
+  const out: PlazaHidden[] = [];
+  for (const e of calendar) {
+    if (!isPublicEvent(e)) continue;
+    const v = verdictOf(e.ref, seriesKeyOf({ title: e.body.title, series: e.body.src?.series }), choices).explicit;
+    if (v === "hidden" || v === "series-hidden") out.push({ id: e.ref, series: v === "series-hidden" });
+  }
+  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 const hasStarted = (e: { readonly start: number; readonly state: Pressed }, now: number): boolean =>
   e.state === "live" || e.state === "ended" || e.start <= now;
 
@@ -764,6 +775,7 @@ function kept(was: Plaza, next: Plaza): Plaza {
     events: events.length === was.events.length && events.every((e, i) => e === was.events[i]) ? was.events : events,
     residents: residents.length === was.residents.length && residents.every((r, i) => r === was.residents[i]) ? was.residents : residents,
     mine: next.mine,
+    ...(next.hidden ? { hidden: keep(was.hidden ?? next.hidden, next.hidden) } : {}),
   };
   return (Object.keys(plaza) as (keyof Plaza)[]).every((k) => plaza[k] === was[k]) ? was : plaza;
 }
@@ -819,6 +831,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       events: eventsOf(calendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames),
       residents,
       mine: city.me !== undefined && offices.has(city.me),
+      hidden: hiddenOf(calendar, activeChoices),
     };
     last = kept(last, next);
     return last;

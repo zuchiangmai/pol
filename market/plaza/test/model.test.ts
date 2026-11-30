@@ -752,3 +752,23 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
     ["P2", 3],
   ]);
 });
+
+test("an event a curator hid is listed as hidden even with nothing to show, so its host can be told why", async () => {
+  const device = seeded();
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+  expect(model.sources.plaza.getSnapshot().hidden).toEqual([]);
+
+  expect(await model.show("did:zu:host~下周的", false)).toBe(true);
+  await device.settle();
+  const p = model.sources.plaza.getSnapshot();
+  expect(p.coming.map((e) => e.title)).toEqual(["正在开"]);
+  expect(p.hidden).toEqual([{ id: "did:zu:host~下周的", series: false }]);
+
+  expect(await model.show("did:zu:host~读书会", false, true)).toBe(true);
+  await device.settle();
+  expect(model.sources.plaza.getSnapshot().hidden).toEqual([
+    { id: "did:zu:host~下周的", series: false },
+    { id: "did:zu:host~读书会", series: false },
+  ]);
+});

@@ -1768,3 +1768,7 @@ button.pz-lb-cover:hover {
     transform: none;
   }
 }
+
+.pz-promote-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.pz-promote .ev-small { margin: 6px 0 0; }
+.pz-promote-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: 13.5px; }

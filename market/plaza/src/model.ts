@@ -178,6 +178,14 @@ export interface Plaza {
   readonly residents: readonly ShowcaseResident[];
   /** Whether the viewer holds curator or coordinator office and may configure/curate the showcase. */
   readonly mine: boolean;
+  /** Public events a curator hid from the plaza, by itself or by its series, sorted by id; absent before the first fold. */
+  readonly hidden?: readonly PlazaHidden[];
+}
+
+/** A public event a curator took off the plaza: `series` when it went with its whole series. */
+export interface PlazaHidden {
+  readonly id: string;
+  readonly series: boolean;
 }
 
 export interface PlazaModel {
