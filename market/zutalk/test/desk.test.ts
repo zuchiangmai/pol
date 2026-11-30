@@ -1,14 +1,63 @@
-import { checkUnit } from "@pol/app-kit";
+import { type CityView, checkUnit, type HeldRecord } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as zutalk from "../src/index.ts";
 import type { ZutalkModel } from "../src/model.ts";
 import { Grants } from "../src/records.ts";
-import { zutalkUnit } from "../src/units.ts";
+import { zutalkEvents, zutalkEventsUnit, zutalkUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
 const DAY = 86_400_000;
+
+function held(by: string, type: string, key: string, at: number, body?: ValueMap): HeldRecord {
+  const header: Header = {
+    $type: "record",
+    v: 1,
+    by,
+    to: "did:zu:city",
+    type,
+    key,
+    at,
+    prev: [],
+    body: body === undefined ? null : bodyCid(body),
+    pub: "zpub",
+    sig: new Uint8Array(64),
+  };
+  return { cid: recordCid(header), header, body };
+}
+
+test("zutalkEventsUnit is order-invariant: hosts and the ZuTalk switch come out the same whatever order the records arrive in", () => {
+  const city = "did:zu:city";
+  const host = "did:zu:ada";
+  const cohost = "did:zu:bob";
+  const cityView: CityView = {
+    did: city,
+    label: "City",
+    me: host,
+    resident: true,
+    roles: [],
+    residents: [host, cohost, "did:zu:eve"],
+    holders: { coordinator: [], curator: [], inviter: [] },
+    loaded: true,
+  };
+  const event = (key: string) => ({ title: key, start: NOW + DAY, end: NOW + DAY + 3_600_000, place: "Hall", about: "" });
+  const slice = checkUnit(
+    zutalkEventsUnit(city),
+    [
+      held(host, "ev/event", "e1", NOW - 60_000, event("e1")),
+      held(host, "ev/hosts", `${host}~e1`, NOW - 50_000, { event: `${host}~e1`, hosts: [host, cohost] }),
+      held(host, "ev/capability", `${host}~e1~zutalk`, NOW - 40_000, { event: `${host}~e1`, capability: "zutalk", enabled: true }),
+      held(host, "ev/event", "e2", NOW - 30_000, event("e2")),
+      held("did:zu:eve", "ev/capability", `${host}~e2~zutalk`, NOW - 20_000, { event: `${host}~e2`, capability: "zutalk", enabled: true }),
+    ],
+    [held(host, "notice/post", "n1", NOW, { text: "unrelated" })],
+  );
+  expect(slice.all.map((h) => h.header.type).sort()).toEqual(["ev/capability", "ev/capability", "ev/event", "ev/event", "ev/hosts"]);
+  const got = zutalkEvents(slice, cityView);
+  expect(got.get(`${host}~e1`)).toEqual({ on: true, hosts: [host, cohost] });
+  expect(got.get(`${host}~e2`)).toEqual({ on: false, hosts: [host] });
+});
 
 test("zutalkUnit is order-invariant, resolves replacements and removals, and ignores malformed or unrelated records", () => {
   const city = "did:zu:city";

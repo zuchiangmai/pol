@@ -61,8 +61,13 @@ export function zutalkUnit(city: string, Grants: RecordType<GrantBody>): Unit<Pa
 
 const isEventType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link";
 
-/** Pure order-invariant fold unit for the city's events: each one's hosts and whether ZuTalk is switched on for it. */
-export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, (view: CityView) => ReadonlyMap<string, ZutalkEvent>> {
+interface ZutalkEventsSlice {
+  readonly all: readonly HeldRecord[];
+  readonly v02: ReturnType<typeof v02FromHeld>;
+}
+
+/** Pure order-invariant fold unit for the city's event records (`ev/*`) and its V0.2 links. */
+export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEventsSlice> {
   return {
     key: `zutalk.events:${city}`,
     reads: [
@@ -77,15 +82,19 @@ export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, (view: C
     },
     retract: retractPath,
     view(state) {
-      const all = entriesOf(state).map((e) => e.value);
-      const v02 = v02FromHeld(all, city);
-      return (view) => {
-        const caps = capabilitiesFromHeld(all, view, v02);
-        const out = new Map<string, ZutalkEvent>();
-        for (const e of calendarFromHeld(all, view, v02))
-          out.set(e.ref, { on: !!caps.get(e.ref)?.zutalk.enabled, hosts: e.hosts?.length ? e.hosts : [e.host] });
-        return out;
-      };
+      const all = entriesOf(state)
+        .map((e) => e.value)
+        .sort((a, b) => (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
+      return { all, v02: v02FromHeld(all, city) };
     },
   };
+}
+
+/** Each of the city's events, by ref, read against `view`: its hosts and whether ZuTalk is switched on for it. */
+export function zutalkEvents(slice: ZutalkEventsSlice, view: CityView): ReadonlyMap<string, ZutalkEvent> {
+  const caps = capabilitiesFromHeld(slice.all, view, slice.v02);
+  const out = new Map<string, ZutalkEvent>();
+  for (const e of calendarFromHeld(slice.all, view, slice.v02))
+    out.set(e.ref, { on: !!caps.get(e.ref)?.zutalk.enabled, hosts: e.hosts?.length ? e.hosts : [e.host] });
+  return out;
 }

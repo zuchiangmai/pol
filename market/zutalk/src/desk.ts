@@ -23,7 +23,7 @@ import {
   type ZutalkModel,
 } from "./model.ts";
 import type { GrantBody } from "./records.ts";
-import { isGrantDid, zutalkEventsUnit, zutalkUnit } from "./units.ts";
+import { isGrantDid, zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -74,7 +74,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   let lastEvents: ReadonlyMap<string, ZutalkEvent> = EMPTY_DESK.events;
   const desk = derive(
     [slice, slice.status, held, held.status, ctx.city.source, day],
-    (data, status, eventsOf, heldStatus, view): ZutalkDesk => {
+    (data, status, eventsHeld, heldStatus, view): ZutalkDesk => {
       if (!status.ready || !heldStatus.ready) return last;
       const now = ctx.clock.now();
       const me = view.me ?? "";
@@ -121,7 +121,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
 
       lastMine = keepMine(lastMine, { cents: mineCents, count: mineCount, until: mineUntil });
       const residents = [...view.residents].sort();
-      lastEvents = sameEvents(lastEvents, eventsOf(view));
+      lastEvents = sameEvents(lastEvents, zutalkEvents(eventsHeld, view));
       const next: ZutalkDesk = {
         loaded: true,
         city: view.did !== "" ? { id: view.did, name: view.label } : null,
