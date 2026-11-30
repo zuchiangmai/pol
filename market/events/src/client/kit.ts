@@ -1,5 +1,5 @@
 import { isAccountHost, isStandIn } from "@pol/app-kit";
-import type { MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
+import type { AppEntry, MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type { Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
@@ -179,6 +179,8 @@ export interface Kit {
   readonly closed: number | undefined;
   readonly nameOf: NameOf;
   readonly useFile: EventsProps["useFile"];
+  /** The apps on this device: which capabilities an event may switch on here. */
+  readonly apps: readonly AppEntry[];
   /** Moves to an address of the page ("/events/…"). */
   readonly go: (address: string) => void;
   readonly toast: (text: string, bad?: boolean) => void;

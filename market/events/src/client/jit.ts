@@ -1,7 +1,7 @@
 import { CAPABILITY_IDS, type CapabilityId, isCapabilityId } from "@pol/app-kit";
 import { type InternalRoute, isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import type { AppEntry } from "@pol/ui";
-import { type CapabilityStatus, type CheckinMode, DRAFT_MAX, PLAN_MAX, type Scope } from "../model.ts";
+import { type CapabilityStatus, type CheckinMode, DRAFT_MAX, type Ev, PLAN_MAX, type Scope } from "../model.ts";
 import type { DraftAgendaRow, RepeatState } from "./create-parts.tsx";
 import type { Draft } from "./form.tsx";
 
@@ -32,6 +32,15 @@ export const CAPABILITY_META: Readonly<Record<CapabilityId, CapabilityMeta>> = {
 
 /** Whether the app `name` is on this device and turned on. */
 export const hasApp = (apps: readonly AppEntry[], name: string): boolean => apps.some((a) => a.name === name && a.enabled);
+
+/**
+ * Whether `id` is switched on for `e`, as the fold says. Live with no record of its own follows the event's live flag,
+ * which the fold reads as proof of it; the two are kept in step by saveRules and setCapability.
+ */
+export function capabilityOn(e: Ev, id: CapabilityId): boolean {
+  const state = e.capabilities[id];
+  return id === "live" && state.source === "default" ? state.enabled || !!e.live : state.enabled;
+}
 
 /**
  * Each capability as the create and settings pages list it: ready when its app is here; required (offered, with the

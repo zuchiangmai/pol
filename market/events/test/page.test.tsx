@@ -442,7 +442,7 @@ test("an event's page leaves its places to other apps with the event's id", asyn
   expect(places.has("events.echo")).toBe(false);
 });
 
-test("any account host edits through the edit page and public page links account hosts to their @handle", async () => {
+test("any account host edits through the edit page, finds the hosts in settings, and the public page links account hosts to their @handle", async () => {
   const shared = ev(READING, OTHER, "读书会", { hosts: [OTHER, ME, "清迈老城茶馆"] });
   const events = [shared, ev(TEA, OTHER, "茶会")];
   const { box, asked } = await open(`${READING}/edit`, events, {
@@ -453,13 +453,20 @@ test("any account host edits through the edit page and public page links account
   const form = box.querySelector(".ev-form") as HTMLElement;
   expect(form.textContent).not.toContain("不能改");
   expect([...form.querySelectorAll(".ev-pill[data-locked]")].map((x) => x.textContent)).toEqual(["本城", "公开"]);
-  expect(form.querySelector(".ev-hosts-card .ev-cohost-chips")?.textContent).toContain("小茶@xiaocha");
-  expect(form.querySelector(".ev-hosts-card .ev-cohost-chips")?.textContent).toContain("清迈老城茶馆");
+  expect(form.querySelector(".ev-hosts-card")).toBeNull();
   type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "读书夜");
   await settle();
   [...box.querySelectorAll<HTMLButtonElement>(".ev-go")].find((b) => b.textContent === "保存")?.click();
   await settle();
   expect(asked).toContainEqual(["edit", READING, expect.objectContaining({ title: "读书夜" })]);
+
+  const settings = await open(`${READING}/manage/settings`, events, {
+    names: { [ME]: "我", [OTHER]: "小茶" },
+    handles: { [ME]: "me", [OTHER]: "xiaocha" },
+  });
+  await shown(settings.box, ".ev-hosts");
+  expect(settings.box.querySelector(".ev-hosts")?.textContent).toContain("小茶@xiaocha");
+  expect(settings.box.querySelector(".ev-hosts")?.textContent).toContain("清迈老城茶馆");
 
   const pub = await open(READING, events, {
     names: { [ME]: "我", [OTHER]: "小茶" },
@@ -799,21 +806,24 @@ test("the public page lifts materials above the description during the event, an
   expect(afterHtml.indexOf('data-place="events.materials"')).toBeLessThan(afterHtml.indexOf("长介绍正文"));
 }, 30_000);
 
-test("enabling Live and check-in in manage/settings immediately saves them and legacy registration/more routes open Settings", async () => {
-  const { box, asked, at } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")]);
+test("enabling Live and check-in in manage/settings immediately saves each as a rule and legacy registration/more routes open Settings", async () => {
+  const { box, asked, at } = await open(`${READING}/manage/registration`, [ev(READING, ME, "读书会")], {
+    actions: { saveRules: async () => ({ ok: true, data: undefined }) },
+  });
   await shown(box, ".ev-settings-tab");
   expect(box.querySelector('.ev-tabs a[aria-selected="true"]')?.textContent?.trim()).toBe("设置");
-  const switches = [...box.querySelectorAll<HTMLButtonElement>('.ev-opts [role="switch"]')];
-  const checkinSwitch = switches[2];
-  const liveSwitch = switches[3];
+  const checkinSwitch = box.querySelector<HTMLButtonElement>('.ev-cap[data-cap="checkin"] [role="switch"]');
+  const liveSwitch = box.querySelector<HTMLButtonElement>('.ev-cap[data-cap="live"] [role="switch"]');
   expect(checkinSwitch?.getAttribute("aria-checked")).toBe("false");
   expect(liveSwitch?.getAttribute("aria-checked")).toBe("false");
   liveSwitch?.click();
   await settle();
-  expect(asked).toContainEqual(["edit", READING, { live: true }]);
+  const key = { city: CITY, event: READING };
+  expect(asked).toContainEqual(["saveRules", { key, patch: { live: true } }]);
   checkinSwitch?.click();
   await settle();
-  expect(asked).toContainEqual(["edit", READING, { checkin: "self", live: true }]);
+  expect(asked).toContainEqual(["saveRules", { key, patch: { checkin: "self" } }]);
+  expect(asked.filter(([what]) => what === "edit")).toEqual([]);
 
   await at(`${READING}/manage/more`);
   await settle();

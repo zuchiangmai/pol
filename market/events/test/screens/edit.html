@@ -618,166 +618,17 @@
 </li>
 </ol>
 <button type="button" class="link ev-ag-add">添加环节</button>
-<section class="ev-fbox ev-hosts-card">
-<div class="ev-hosts-card-h">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user-round lucide-user-2 ev-opt-i" aria-hidden="true">
-<circle cx="12" cy="8" r="5">
-</circle>
-<path d="M20 21a8 8 0 0 0-16 0">
-</path>
-</svg>
-<span>发起人</span>
-</div>
-<div class="ev-cohost-chips">
-<span class="ev-cohost-chip">
-<span style="display: contents;">
-<svg class="sigil" viewBox="-1 -1 7 7" width="18" height="18" aria-hidden="true">
-<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
-</rect>
-<g fill="hsl(38 50% 30%)" shape-rendering="crispEdges">
-<rect x="1" y="0" width="1" height="1">
-</rect>
-<rect x="3" y="0" width="1" height="1">
-</rect>
-<rect x="2" y="1" width="1" height="1">
-</rect>
-<rect x="1" y="3" width="1" height="1">
-</rect>
-<rect x="3" y="3" width="1" height="1">
-</rect>
-<rect x="2" y="3" width="1" height="1">
-</rect>
-</g>
-</svg>
-</span>
-<span>林一</span>
-</span>
-</div>
-<div class="ev-cohost-search">
-<input class="ev-cohost-in" role="combobox" aria-label="添加发起人" aria-expanded="false" placeholder="搜索姓名、@handle，或输入名字回车" autocomplete="off" value="">
-</div>
-</section>
-<h4 class="ev-form-sec">活动选项</h4>
-<div class="ev-opts">
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check ev-opt-i" aria-hidden="true">
-<path d="M20 6 9 17l-5-5">
-</path>
-</svg>
-<label class="grow" for="«id16»">需要审批</label>
-<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id16»">
-<span data-state="checked" class="ui-switch-thumb">
-</span>
-</button>
-</div>
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users ev-opt-i" aria-hidden="true">
-<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
-</path>
-<path d="M16 3.128a4 4 0 0 1 0 7.744">
-</path>
-<path d="M22 21v-2a4 4 0 0 0-3-3.87">
-</path>
-<circle cx="9" cy="7" r="4">
-</circle>
-</svg>
-<label class="grow" for="«id17»">计划人数</label>
-<span class="ev-stepper">
-<button type="button" data-variant="ghost" class="ui-button" aria-label="减少">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minus" aria-hidden="true">
-<path d="M5 12h14">
-</path>
-</svg>
-</button>
-<input class="ev-stepper-n" inputmode="numeric" autocomplete="off" aria-label="计划人数" value="12">
-<button type="button" data-variant="ghost" class="ui-button" aria-label="增加">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true">
-<path d="M5 12h14">
-</path>
-<path d="M12 5v14">
-</path>
-</svg>
-</button>
-</span>
-<button type="button" role="switch" aria-checked="true" data-state="checked" value="on" class="ui-switch" id="«id17»">
-<span data-state="checked" class="ui-switch-thumb">
-</span>
-</button>
-</div>
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-qr-code ev-opt-i" aria-hidden="true">
-<rect width="5" height="5" x="3" y="3" rx="1">
-</rect>
-<rect width="5" height="5" x="16" y="3" rx="1">
-</rect>
-<rect width="5" height="5" x="3" y="16" rx="1">
-</rect>
-<path d="M21 16h-3a2 2 0 0 0-2 2v3">
-</path>
-<path d="M21 21v.01">
-</path>
-<path d="M12 7v3a2 2 0 0 1-2 2H7">
-</path>
-<path d="M3 12h.01">
-</path>
-<path d="M12 3h.01">
-</path>
-<path d="M12 16v.01">
-</path>
-<path d="M16 12h1">
-</path>
-<path d="M21 12v.01">
-</path>
-<path d="M12 21v-1">
-</path>
-</svg>
-<div class="grow ev-opt-stack">
-<label for="«id18»">开启签到</label>
-<span class="ev-opt-sub">默认关闭；需要统计到场或现场核验时按需开启</span>
-</div>
-<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id18»">
-<span data-state="unchecked" class="ui-switch-thumb">
-</span>
-</button>
-</div>
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-door-open ev-opt-i" aria-hidden="true">
-<path d="M10 21H2">
-</path>
-<path d="M10 3H7a2 2 0 00-2 2v16">
-</path>
-<path d="M14 12h.01">
-</path>
-<path d="M19 21V5a2 2 0 00-1.675-1.974l-6.163-1.013A1 1 0 0010 3v18a1 1 0 001.124.992z">
-</path>
-<path d="M22 21h-3">
-</path>
-</svg>
-<div class="grow ev-opt-stack">
-<label for="«id19»">开启现场</label>
-<span class="ev-opt-sub">开启后，所有人当天可进入现场互动</span>
-</div>
-<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id19»">
-<span data-state="unchecked" class="ui-switch-thumb">
-</span>
-</button>
-</div>
-</div>
 <button type="button" data-variant="primary" class="ui-button ev-go">保存</button>
-<ul class="plain ev-check">
-<li>
-<button type="button" class="ev-check-r">
-<span class="grow">记录员</span>
-<span class="m">记录员 1 人</span>
+<a class="ev-check-r ev-to-settings" href="/events/did:zu:ewvi7nxzyoun6zhxrhs64oiz~read/manage/settings">
+<span class="grow">报名规则、本场启用与协作者</span>
+<span class="m">在设置中修改</span>
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <path d="M9 6l6 6-6 6">
 </path>
 </svg>
 </span>
-</button>
-</li>
-</ul>
+</a>
 </div>
 </div>
 </div>

@@ -877,6 +877,164 @@
   {
    "s": "设置",
    "en": "Settings"
+  },
+  {
+   "s": "现场互动",
+   "en": "Live interaction"
+  },
+  {
+   "s": "活动当天开放现场，来宾可以发想法和提问",
+   "en": "On the day, guests can share ideas and ask questions live."
+  },
+  {
+   "s": "现场",
+   "ctx": "应用名：活动当天的现场互动",
+   "en": "Live"
+  },
+  {
+   "s": "发放电子纪念章",
+   "en": "Hand out digital badges"
+  },
+  {
+   "s": "到场的来宾可以领取本场纪念章",
+   "en": "Guests who attend can claim this event’s badge."
+  },
+  {
+   "s": "收集活动资料",
+   "en": "Collect event materials"
+  },
+  {
+   "s": "照片、讲稿等资料汇入档案馆",
+   "en": "Photos, slides and other materials go to the Archive."
+  },
+  {
+   "s": "实时字幕",
+   "en": "Live captions"
+  },
+  {
+   "s": "把现场发言转写成字幕",
+   "en": "Turns what’s said into captions."
+  },
+  {
+   "s": "同步到 Social Layer",
+   "en": "Sync to Social Layer"
+  },
+  {
+   "s": "把本场同步到 Social Layer 的日历",
+   "en": "Puts this event on the Social Layer calendar."
+  },
+  {
+   "s": "活动回声",
+   "en": "Event echo"
+  },
+  {
+   "s": "会后汇总本场的数据和反馈",
+   "en": "Sums up this event’s numbers and feedback afterwards."
+  },
+  {
+   "s": "发预热与复盘帖",
+   "en": "Teaser and recap posts"
+  },
+  {
+   "s": "会前预热、会后复盘，一键成帖",
+   "en": "Write a teaser before and a recap after in one tap."
+  },
+  {
+   "s": "发布",
+   "ctx": "应用名：发帖",
+   "en": "Post"
+  },
+  {
+   "s": "剪辑播客",
+   "en": "Make a podcast"
+  },
+  {
+   "s": "把现场录音剪成播客",
+   "en": "Turns the event’s recording into a podcast."
+  },
+  {
+   "s": "纪念章",
+   "en": "Badges"
+  },
+  {
+   "s": "档案馆",
+   "en": "Archive"
+  },
+  {
+   "s": "回声",
+   "en": "Echo"
+  },
+  {
+   "s": "播客",
+   "en": "Podcast"
+  },
+  {
+   "s": "去启用",
+   "en": "Set up"
+  },
+  {
+   "s": "基础功能",
+   "en": "Basics"
+  },
+  {
+   "s": "插件功能",
+   "en": "Plugins"
+  },
+  {
+   "s": "启用「{title}」",
+   "en": "Turn on “{title}”"
+  },
+  {
+   "s": "需要先在工坊安装「{app}」。装好后会回到这里，已填的内容都在，开不开由你决定。",
+   "en": "First install “{app}” from the Workshop. You’ll come back here with everything you filled in, and it’s still up to you whether to turn it on."
+  },
+  {
+   "s": "暂不",
+   "en": "Not now"
+  },
+  {
+   "s": "前往工坊启用",
+   "en": "Go to the Workshop"
+  },
+  {
+   "s": "报名规则、本场启用与协作者",
+   "en": "Sign-up rules, features and collaborators"
+  },
+  {
+   "s": "在设置中修改",
+   "en": "Change in Settings"
+  },
+  {
+   "s": "报名规则",
+   "en": "Sign-up rules"
+  },
+  {
+   "s": "本场启用",
+   "en": "Features for this event"
+  },
+  {
+   "s": "协作者",
+   "en": "Collaborators"
+  },
+  {
+   "s": "这项不能在规则里修改",
+   "en": "This can’t be changed in the rules."
+  },
+  {
+   "s": "请选择开启或关闭",
+   "en": "Choose on or off."
+  },
+  {
+   "s": "计划人数须为 1 到 999999 之间的整数",
+   "en": "The planned number must be a whole number from 1 to 999999."
+  },
+  {
+   "s": "请选择签到方式",
+   "en": "Choose a check-in method."
+  },
+  {
+   "s": "这个能力不在本场可选范围内",
+   "en": "This feature isn’t available for this event."
   }
  ],
  "embassy": [

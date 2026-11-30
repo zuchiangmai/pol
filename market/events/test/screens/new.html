@@ -582,7 +582,7 @@
 <input class="ev-cohost-in" role="combobox" aria-label="添加发起人" aria-expanded="false" placeholder="搜索姓名、@handle，或输入名字回车" autocomplete="off" value="">
 </div>
 </section>
-<h4 class="ev-form-sec">活动选项</h4>
+<h4 class="ev-form-sec">报名规则</h4>
 <div class="ev-opts">
 <div class="ev-opt">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check ev-opt-i" aria-hidden="true">
@@ -616,8 +616,14 @@
 </span>
 </button>
 </div>
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-qr-code ev-opt-i" aria-hidden="true">
+</div>
+<h4 class="ev-form-sec">本场启用</h4>
+<div class="ev-caps">
+<section class="ev-cap-group" aria-label="基础功能">
+<h5 class="ev-cap-group-h">基础功能</h5>
+<div class="ev-cap" data-cap="checkin">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-qr-code" aria-hidden="true">
 <rect width="5" height="5" x="3" y="3" rx="1">
 </rect>
 <rect width="5" height="5" x="16" y="3" rx="1">
@@ -643,17 +649,21 @@
 <path d="M12 21v-1">
 </path>
 </svg>
-<div class="grow ev-opt-stack">
-<label for="«id12»">开启签到</label>
-<span class="ev-opt-sub">默认关闭；需要统计到场或现场核验时按需开启</span>
-</div>
-<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id12»">
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">开启签到</b>
+<span class="ev-cap-sub">默认关闭；需要统计到场或现场核验时按需开启</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" aria-label="开启签到">
 <span data-state="unchecked" class="ui-switch-thumb">
 </span>
 </button>
+</span>
 </div>
-<div class="ev-opt">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-door-open ev-opt-i" aria-hidden="true">
+<div class="ev-cap" data-cap="live">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-door-open" aria-hidden="true">
 <path d="M10 21H2">
 </path>
 <path d="M10 3H7a2 2 0 00-2 2v16">
@@ -665,15 +675,152 @@
 <path d="M22 21h-3">
 </path>
 </svg>
-<div class="grow ev-opt-stack">
-<label for="«id13»">开启现场</label>
-<span class="ev-opt-sub">开启后，所有人当天可进入现场互动</span>
-</div>
-<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" id="«id13»">
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">现场互动</b>
+<span class="ev-cap-sub">活动当天开放现场，来宾可以发想法和提问</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" aria-label="现场互动">
 <span data-state="unchecked" class="ui-switch-thumb">
 </span>
 </button>
+</span>
 </div>
+</section>
+<section class="ev-cap-group" aria-label="插件功能">
+<h5 class="ev-cap-group-h">插件功能</h5>
+<div class="ev-cap" data-cap="poap">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-medal" aria-hidden="true">
+<path d="M7.21 15 2.66 7.14a2 2 0 0 1 .13-2.2L4.4 2.8A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.14a2 2 0 0 1 .14 2.2L16.79 15">
+</path>
+<path d="M11 12 5.12 2.2">
+</path>
+<path d="m13 12 5.88-9.8">
+</path>
+<path d="M8 7h8">
+</path>
+<circle cx="12" cy="17" r="5">
+</circle>
+<path d="M12 18v-2h-.5">
+</path>
+</svg>
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">发放电子纪念章</b>
+<span class="ev-cap-sub">到场的来宾可以领取本场纪念章</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" data-variant="secondary" class="ui-button ev-cap-get">去启用</button>
+</span>
+</div>
+<div class="ev-cap" data-cap="archive">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-archive" aria-hidden="true">
+<rect width="20" height="5" x="2" y="3" rx="1">
+</rect>
+<path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8">
+</path>
+<path d="M10 12h4">
+</path>
+</svg>
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">收集活动资料</b>
+<span class="ev-cap-sub">照片、讲稿等资料汇入档案馆</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" aria-label="收集活动资料">
+<span data-state="unchecked" class="ui-switch-thumb">
+</span>
+</button>
+</span>
+</div>
+<div class="ev-cap" data-cap="zutalk">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-captions lucide-subtitles" aria-hidden="true">
+<rect width="18" height="14" x="3" y="5" rx="2" ry="2">
+</rect>
+<path d="M7 15h4M15 15h2M7 11h2M13 11h4">
+</path>
+</svg>
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">实时字幕</b>
+<span class="ev-cap-sub">把现场发言转写成字幕</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" data-variant="secondary" class="ui-button ev-cap-get">去启用</button>
+</span>
+</div>
+<div class="ev-cap" data-cap="echo">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-audio-lines" aria-hidden="true">
+<path d="M2 10v3">
+</path>
+<path d="M6 6v11">
+</path>
+<path d="M10 3v18">
+</path>
+<path d="M14 8v7">
+</path>
+<path d="M18 5v13">
+</path>
+<path d="M22 10v3">
+</path>
+</svg>
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">活动回声</b>
+<span class="ev-cap-sub">会后汇总本场的数据和反馈</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" role="switch" aria-checked="false" data-state="unchecked" value="on" class="ui-switch" aria-label="活动回声">
+<span data-state="unchecked" class="ui-switch-thumb">
+</span>
+</button>
+</span>
+</div>
+<div class="ev-cap" data-cap="post">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-megaphone" aria-hidden="true">
+<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z">
+</path>
+<path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14">
+</path>
+<path d="M8 6v8">
+</path>
+</svg>
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">发预热与复盘帖</b>
+<span class="ev-cap-sub">会前预热、会后复盘，一键成帖</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" data-variant="secondary" class="ui-button ev-cap-get">去启用</button>
+</span>
+</div>
+<div class="ev-cap" data-cap="podcast">
+<span class="ev-cap-i">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-mic" aria-hidden="true">
+<path d="M12 19v3">
+</path>
+<path d="M19 10v2a7 7 0 0 1-14 0v-2">
+</path>
+<rect x="9" y="2" width="6" height="13" rx="3">
+</rect>
+</svg>
+</span>
+<span class="ev-cap-b">
+<b class="ev-cap-t">剪辑播客</b>
+<span class="ev-cap-sub">把现场录音剪成播客</span>
+</span>
+<span class="ev-cap-c">
+<button type="button" data-variant="secondary" class="ui-button ev-cap-get">去启用</button>
+</span>
+</div>
+</section>
 </div>
 <section class="ev-fbox ev-pub-box" aria-label="发布去向">
 <div class="ev-pub-row">

@@ -37,6 +37,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   const now = useClock((n) => n);
   const closed = useCity((c) => c.closed);
   const appName = useApps((apps) => apps.find((a) => a.name === "events")?.title ?? "events");
+  const apps = useApps((list) => list);
   const { ui, uiActions } = useEventsUi(props.useStore, props.actions);
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const k: Kit = {
@@ -54,6 +55,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     closed,
     nameOf,
     useFile,
+    apps,
     go,
     toast,
     renderSlot,

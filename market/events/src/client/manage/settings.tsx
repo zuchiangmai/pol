@@ -1,9 +1,23 @@
+import { CAPABILITY_IDS, type CapabilityId } from "@pol/app-kit";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
-import { Ban, CopyPlus, RotateCcw, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Ev, EvFields } from "../../model.ts";
+import { Ban, CopyPlus, PenLine, RotateCcw, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ActionOutcome,
+  type CheckinMode,
+  type Ev,
+  type EventSlotOwner,
+  eventPhase,
+  eventRole,
+  type SaveRulesInput,
+  slotOwnerOf,
+} from "../../model.ts";
+import { CapabilityList } from "../capabilities.tsx";
 import type { PageProps } from "../event.tsx";
+import { HostList } from "../hosts.tsx";
+import { CAPABILITY_META, capabilityOn, capabilityStatuses, installAddress } from "../jit.ts";
+import type { Kit } from "../kit.ts";
 import { over } from "../lib/ev.ts";
 import { Options, type Opts } from "../options.tsx";
 import type { Run } from "../parts.tsx";
@@ -11,45 +25,34 @@ import { Panel, Row } from "./ui.tsx";
 
 const WAIT = 800;
 
-/** Combined event settings tab holding activity options, duplication, and lifecycle actions. */
+type Patch = { -readonly [K in keyof SaveRulesInput["patch"]]: SaveRulesInput["patch"][K] };
+
+const said = (k: Kit, out: ActionOutcome): boolean => {
+  if (!out.ok) k.toast(k.t(out.error.messageKey), true);
+  return out.ok;
+};
+
+/** The settings tab: the rules, the capabilities switched on for this event, its collaborators, copying and its lifecycle. */
 export function Settings(props: PageProps): ReactNode {
-  const { k, e, m, run } = props;
+  const { k, e, m } = props;
   const { t } = k;
-  const [v, setV] = useState<Opts>({ plan: e.plan, approve: e.approve, checkin: e.checkin, live: !!e.live });
-  useEffect(() => setV({ plan: e.plan, approve: e.approve, checkin: e.checkin, live: !!e.live }), [e.plan, e.approve, e.checkin, e.live]);
-  const now = useRef({ e, run, k });
-  now.current = { e, run, k };
-  const pending = useRef<Opts | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const flush = (): void => {
-    clearTimeout(timer.current);
-    const next = pending.current;
-    pending.current = null;
-    if (!next) return;
-    const { e, run, k } = now.current;
-    const diff: { -readonly [K in keyof EvFields]: EvFields[K] } = {};
-    if (next.plan !== e.plan) diff.plan = next.plan;
-    if (next.approve !== e.approve) diff.approve = next.approve;
-    if ((next.checkin ?? "off") !== e.checkin) diff.checkin = next.checkin ?? "off";
-    if (!!next.live !== !!e.live) diff.live = !!next.live;
-    if (Object.keys(diff).length) run(() => k.a.edit(e, diff))();
-  };
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
-  useEffect(() => () => flushRef.current(), []);
-  const save = (next: Opts): void => {
-    const quick = next.approve !== v.approve || (next.checkin ?? "off") !== (v.checkin ?? "off") || !!next.live !== !!v.live;
-    setV(next);
-    pending.current = next;
-    clearTimeout(timer.current);
-    if (quick) flush();
-    else timer.current = setTimeout(flush, WAIT);
-  };
   const rows = m !== "after" || removable(e);
   return (
     <section className="ev-settings-tab">
-      <Panel title={t("活动选项")}>
-        <Options t={t} value={v} onChange={save} />
+      <Panel title={t("报名规则")}>
+        <Rules {...props} />
+      </Panel>
+      <Panel title={t("本场启用")}>
+        <Capabilities {...props} />
+      </Panel>
+      <Panel title={t("协作者")}>
+        <HostList {...props} />
+        <Row
+          icon={<PenLine aria-hidden />}
+          title={t("记录员")}
+          {...(e.crew.length ? { sub: t("记录员 {n} 人", { n: e.crew.length }) } : {})}
+          onClick={() => k.open({ kind: "people", e, key: "crew" })}
+        />
       </Panel>
       <Panel>
         <CopyEvent {...props} />
@@ -61,6 +64,113 @@ export function Settings(props: PageProps): ReactNode {
         </Panel>
       ) : null}
     </section>
+  );
+}
+
+function useSaveRules(k: Kit, e: Ev, run: Run): (patch: Patch, refused?: () => void) => void {
+  const now = useRef({ k, e, run });
+  now.current = { k, e, run };
+  return useMemo(
+    () =>
+      (patch: Patch, refused?: () => void): void => {
+        const { k, e, run } = now.current;
+        void run(async () => {
+          if (!said(k, await k.a.saveRules({ key: { city: e.polis, event: e.id }, patch }))) refused?.();
+        })();
+      },
+    [],
+  );
+}
+
+function Rules({ k, e, run }: PageProps): ReactNode {
+  const [v, setV] = useState<Opts>({ plan: e.plan, approve: e.approve });
+  useEffect(() => setV({ plan: e.plan, approve: e.approve }), [e.plan, e.approve]);
+  const saveRules = useSaveRules(k, e, run);
+  const pending = useRef<number | null | undefined>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flush = (): void => {
+    clearTimeout(timer.current);
+    const plan = pending.current;
+    pending.current = undefined;
+    if (plan !== undefined) saveRules({ plan });
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => () => flushRef.current(), []);
+  const save = (next: Opts): void => {
+    setV(next);
+    if (next.approve !== v.approve) saveRules({ approve: next.approve });
+    if (next.plan === v.plan) return;
+    pending.current = next.plan;
+    clearTimeout(timer.current);
+    if ((next.plan === null) !== (v.plan === null)) flush();
+    else timer.current = setTimeout(flush, WAIT);
+  };
+  return <Options t={k.t} value={v} onChange={save} />;
+}
+
+function Capabilities({ k, e, now, run }: PageProps): ReactNode {
+  const { t } = k;
+  const saveRules = useSaveRules(k, e, run);
+  const [shown, setShown] = useState<Readonly<Partial<Record<CapabilityId, boolean>>>>({});
+  const [checkin, setCheckin] = useState<CheckinMode | undefined>(undefined);
+  const on = (id: CapabilityId): boolean => shown[id] ?? capabilityOn(e, id);
+  const truth = CAPABILITY_IDS.map((id) => capabilityOn(e, id)).join();
+  useEffect(() => {
+    void truth;
+    setShown({});
+  }, [truth]);
+  const ruled = e.checkin;
+  useEffect(() => {
+    void ruled;
+    setCheckin(undefined);
+  }, [ruled]);
+  const rows = capabilityStatuses(k.apps, on);
+  const here = `/events/${e.id}/manage/settings` as const;
+  const owner = useMemo<EventSlotOwner>(
+    () => slotOwnerOf(e, "settings", eventRole(e, k.me, k.city), eventPhase(e, now), here),
+    [e, k.me, k.city, now, here],
+  );
+  const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
+  const saysOwner = useMemo(() => ({ sub: e.id }), [e.id]);
+  const show = (id: CapabilityId, value: boolean | undefined): void =>
+    setShown((was) => {
+      const next: Partial<Record<CapabilityId, boolean>> = { ...was };
+      if (value === undefined) delete next[id];
+      else next[id] = value;
+      return next;
+    });
+  const flip = (id: CapabilityId, enabled: boolean): void => {
+    show(id, enabled);
+    if (id === "live") {
+      saveRules({ live: enabled }, () => show(id, undefined));
+      return;
+    }
+    void run(async () => {
+      const out = await k.a.setCapability({ key: { city: e.polis, event: e.id }, capability: id, enabled });
+      if (!out.ok) {
+        show(id, undefined);
+        said(k, out);
+      }
+    })();
+  };
+  return (
+    <>
+      <CapabilityList
+        t={t}
+        rows={rows}
+        checkin={checkin ?? e.checkin}
+        onCheckin={(mode) => {
+          setCheckin(mode);
+          saveRules({ checkin: mode }, () => setCheckin(undefined));
+        }}
+        onSwitch={flip}
+        onInstall={(id) => k.go(installAddress(CAPABILITY_META[id].app, here))}
+        toolbox={k.renderSlot("events.toolbox", owner)}
+      />
+      {k.renderSlot("events.poap", manageOwner)}
+      {on("live") ? k.renderSlot("events.says", saysOwner) : null}
+    </>
   );
 }
 

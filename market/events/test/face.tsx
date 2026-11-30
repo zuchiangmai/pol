@@ -1,6 +1,6 @@
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
-import { shortName } from "@pol/ui";
+import { type AppEntry, shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -30,7 +30,13 @@ export interface Setting {
   readonly useCity?: EventsProps["useCity"];
   readonly renderSlot?: EventsProps["renderSlot"];
   readonly title?: string;
+  /** The apps on this device besides 活动; those pol turns on by default when not given. */
+  readonly apps?: readonly string[];
 }
+
+/** The apps pol turns on by default that bring an event capability. */
+export const DEFAULT_APPS: readonly string[] = ["live", "archive", "echo"];
+const appOf = (name: string, title = name): AppEntry => ({ id: `pol/${name}`, name, title, publisher: "pol", enabled: true });
 
 /** The page as drawn, and what reached the model and the root from it. */
 export interface Drawn {
@@ -144,7 +150,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     ...s.device,
   };
   const kit = standardKit({
-    useApps: hookOf([{ id: "pol/events", name: "events", title: s.title ?? "活动", publisher: "pol", enabled: true }]),
+    useApps: hookOf([appOf("events", s.title ?? "活动"), ...(s.apps ?? DEFAULT_APPS).map((name) => appOf(name))]),
     ...(s.useFile ? { useFile: s.useFile } : {}),
     ...(s.useCity ? { useCity: s.useCity } : {}),
     go: (to) => void went.push(to),
