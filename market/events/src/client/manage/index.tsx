@@ -1,4 +1,5 @@
 import type { EventSpaceStatus } from "@pol/app-kit";
+import { Button } from "@pol/ui-kit/button";
 import { ExternalLink, Megaphone } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { spaceStatusOf } from "../../select.ts";
@@ -75,10 +76,10 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
           <h1 className="ev-title">{e.title || t("未命名")}</h1>
           <div className="ev-mbar">
             {canRun ? (
-              <button type="button" data-variant="secondary" className="ui-button ev-promote-open" onClick={() => setPromoting(true)}>
+              <Button className="ev-promote-open" onClick={() => setPromoting(true)}>
                 <Megaphone aria-hidden />
                 {t("宣发与分享")}
-              </button>
+              </Button>
             ) : null}
             <LinkButton href={`/events/${e.id}`} variant="secondary">
               <ExternalLink aria-hidden />

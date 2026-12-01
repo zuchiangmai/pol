@@ -18,6 +18,8 @@ import { Panel, Row } from "./ui.tsx";
 
 const WAIT = 800;
 
+type Shown = { readonly at: string; readonly by: Readonly<Partial<Record<CapabilityId, boolean>>> };
+
 type Patch = { -readonly [K in keyof SaveRulesInput["patch"]]: SaveRulesInput["patch"][K] };
 
 const said = (k: Kit, out: ActionOutcome): boolean => {
@@ -110,19 +112,12 @@ function Rules({ k, e, run }: PageProps): ReactNode {
 function Capabilities({ k, e, now, run }: PageProps): ReactNode {
   const { t } = k;
   const saveRules = useSaveRules(k, e, run);
-  const [shown, setShown] = useState<Readonly<Partial<Record<CapabilityId, boolean>>>>({});
-  const [checkin, setCheckin] = useState<CheckinMode | undefined>(undefined);
-  const on = (id: CapabilityId): boolean => shown[id] ?? capabilityOn(e, id);
   const truth = CAPABILITY_IDS.map((id) => capabilityOn(e, id)).join();
-  useEffect(() => {
-    void truth;
-    setShown({});
-  }, [truth]);
-  const ruled = e.checkin;
-  useEffect(() => {
-    void ruled;
-    setCheckin(undefined);
-  }, [ruled]);
+  const [guess, setGuess] = useState<Shown>({ at: truth, by: {} });
+  const shown = guess.at === truth ? guess.by : {};
+  const [picked, setPicked] = useState<{ readonly at: CheckinMode; readonly mode: CheckinMode } | undefined>(undefined);
+  const checkin = picked?.at === e.checkin ? picked.mode : undefined;
+  const on = (id: CapabilityId): boolean => shown[id] ?? capabilityOn(e, id);
   const rows = capabilityStatuses(k.apps, on);
   const here = `/events/${e.id}/manage/settings` as const;
   const owner = useMemo<EventSlotOwner>(
@@ -130,11 +125,11 @@ function Capabilities({ k, e, now, run }: PageProps): ReactNode {
     [e, k.me, k.city, now, here],
   );
   const show = (id: CapabilityId, value: boolean | undefined): void =>
-    setShown((was) => {
-      const next: Partial<Record<CapabilityId, boolean>> = { ...was };
+    setGuess((was) => {
+      const next: Partial<Record<CapabilityId, boolean>> = was.at === truth ? { ...was.by } : {};
       if (value === undefined) delete next[id];
       else next[id] = value;
-      return next;
+      return { at: truth, by: next };
     });
   const flip = (id: CapabilityId, enabled: boolean): void => {
     show(id, enabled);
@@ -156,8 +151,8 @@ function Capabilities({ k, e, now, run }: PageProps): ReactNode {
       rows={rows}
       checkin={checkin ?? e.checkin}
       onCheckin={(mode) => {
-        setCheckin(mode);
-        saveRules({ checkin: mode }, () => setCheckin(undefined));
+        setPicked({ at: e.checkin, mode });
+        saveRules({ checkin: mode }, () => setPicked(undefined));
       }}
       onSwitch={flip}
       onInstall={(id) => k.go(installAddress(CAPABILITY_META[id].app, here))}

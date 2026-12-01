@@ -97,9 +97,9 @@ export function CapabilityList({
         r.setup === "ready" ? (
           <Switch ref={keep(r.id)} aria-label={words[r.id].title} checked={r.enabled} onCheckedChange={(on) => onSwitch(r.id, on)} />
         ) : (
-          <button ref={keep(r.id)} type="button" data-variant="secondary" className="ui-button ev-cap-get" onClick={() => setAsking(r.id)}>
+          <Button ref={keep(r.id)} className="ev-cap-get" onClick={() => setAsking(r.id)}>
             {t("去启用")}
-          </button>
+          </Button>
         )
       }
     />
