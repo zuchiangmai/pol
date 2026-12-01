@@ -121,6 +121,17 @@
   color: #15803d;
 }
 
+.poap-pill svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-inline-end: 3px;
+}
+
+.poap-mark {
+  white-space: nowrap;
+}
+
 .poap-claim-row {
   display: flex;
   gap: 8px;

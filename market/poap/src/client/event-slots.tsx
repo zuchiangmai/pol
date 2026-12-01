@@ -22,7 +22,7 @@ export interface PoapEventFace {
 
 type StripProps = EntryProps<"events.strip", PoapEventFace, never, "poap">;
 type ToolboxProps = EntryProps<"events.toolbox", PoapEventFace, never, "poap">;
-type GuestProps = EntryProps<"events.guest", PoapEventFace, never, "poap">;
+type GuestProps = EntryProps<"events.guest", PoapEventFace, never, "poap"> & { readonly at?: "detail" | "row" | "feed" };
 type T = StripProps["t"];
 
 function useBack(open: boolean): RefObject<HTMLButtonElement | null> {
@@ -250,8 +250,28 @@ export function PoapToolbox({ sub, surface, from, usePoap, createDrop, updateDro
   );
 }
 
-/** Whether the person in the guest detail holds the keepsake, with revoking and granting, for those who manage it. */
-export function PoapGuest({ sub, who, usePoap, grant, revoke, toast, t }: GuestProps): ReactNode {
+function GuestMark({ sub, who, usePoap, t }: Pick<GuestProps, "sub" | "who" | "usePoap" | "t">): ReactNode {
+  const mark = usePoap((s) => s.marks.get(`${sub}\u0000${who}`));
+  if (!mark) return null;
+  return (
+    <span className="poap-pill ok poap-mark">
+      <Medal aria-hidden />
+      {t("已领章")}
+      <Unsent pending={mark === "pending"} />
+    </span>
+  );
+}
+
+/**
+ * Whether a guest holds the keepsake, for those who manage it: in the guest detail with revoking and granting; on a
+ * roster row or a live feed line one read-only mark for a holder, and nothing for anyone else.
+ */
+export function PoapGuest(props: GuestProps): ReactNode {
+  if ((props.at ?? "detail") !== "detail") return <GuestMark sub={props.sub} who={props.who} usePoap={props.usePoap} t={props.t} />;
+  return <GuestDetail {...props} />;
+}
+
+function GuestDetail({ sub, who, usePoap, grant, revoke, toast, t }: GuestProps): ReactNode {
   const held = usePoap((s) => holderOf(s, sub, who));
   const [busy, setBusy] = useState(false);
   if (!held) return null;

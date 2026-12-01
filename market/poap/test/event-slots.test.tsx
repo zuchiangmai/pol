@@ -129,10 +129,12 @@ describe("selectors", () => {
   });
 });
 
+type GuestOwner = EventGuestOwner & { readonly at?: "detail" | "row" | "feed" };
+
 type Owners = Readonly<{
   strip?: EventSlotOwner;
   toolbox?: EventSlotOwner;
-  guest?: EventGuestOwner;
+  guest?: GuestOwner;
 }>;
 
 const owners = cell<Owners>({});
@@ -475,5 +477,85 @@ describe("holder status in the guest detail", () => {
     });
     expect(anchorOf(m.box, "events.guest")?.childElementCount).toBe(0);
     expect(buttonOf(m.box, "撤销纪念章")).toBeUndefined();
+  });
+});
+
+describe("holder marks on roster and live feed rows", () => {
+  const LATE = "did:zu:late";
+  const at = (who: string, where: "row" | "feed"): GuestOwner => ({
+    event: { city: CITY, event: EVENT },
+    sub: EVENT,
+    who,
+    from: `/events/${EVENT}/manage/${where === "feed" ? "live" : "guests"}`,
+    at: where,
+  });
+  const ROW_SNAP: PoapSnap = {
+    ...HOST_SNAP,
+    marks: new Map([
+      [`${EVENT}\u0000${GUEST}`, "held"],
+      [`${EVENT}\u0000${LATE}`, "pending"],
+    ]),
+  };
+
+  test("a row or feed line of someone who holds it gets one read-only mark, unsent while only on this device; anyone else gets nothing", async () => {
+    const m = await mount(ROW_SNAP, { guest: at(GUEST, "row") });
+    const guestBox = (): Element | null => m.box.querySelector(".ev-guest");
+    expect(guestBox()?.querySelector(".poap-mark")?.textContent).toBe("已领章");
+    expect(guestBox()?.querySelector(".unsent")).toBeNull();
+    expect(guestBox()?.querySelectorAll("button, a, input")).toHaveLength(0);
+
+    await act(async () => owners.set({ guest: at(LATE, "feed") }));
+    expect(guestBox()?.querySelector(".poap-mark")?.textContent).toContain("已领章");
+    expect(guestBox()?.querySelector(".unsent")).not.toBeNull();
+    expect(guestBox()?.querySelectorAll("button")).toHaveLength(0);
+
+    for (const where of ["row", "feed"] as const) {
+      await act(async () => owners.set({ guest: at("did:zu:none", where) }));
+      expect(anchorOf(m.box, "events.guest")?.childElementCount, where).toBe(0);
+    }
+
+    await act(async () => owners.set({ guest: { ...at(GUEST, "row"), at: "detail" } }));
+    expect(buttonOf(m.box, "撤销纪念章")).toBeDefined();
+    await act(async () => owners.set({ guest: at(GUEST, "row") }));
+    expect(buttonOf(m.box, "撤销纪念章")).toBeUndefined();
+  });
+
+  test("someone who does not manage the drop sees no mark on any row, even their own", async () => {
+    const m = await mount(
+      snapOf(GUEST, [dropOf({ owned: true, holders: [{ who: GUEST, at: 1, via: "secret", by: GUEST, pending: false }] })]),
+      {
+        guest: at(GUEST, "row"),
+      },
+    );
+    expect(anchorOf(m.box, "events.guest")?.childElementCount).toBe(0);
+    await act(async () => owners.set({ guest: at(GUEST, "feed") }));
+    expect(anchorOf(m.box, "events.guest")?.childElementCount).toBe(0);
+  });
+});
+
+describe("the public strip after the event, whatever the check-in", () => {
+  test("a holder whose check-in was undone still sees the badge; a code keepsake is claimable unchecked; otherwise nothing", async () => {
+    const held = snapOf(GUEST, [
+      dropOf({
+        mode: "checkin",
+        owned: true,
+        ownedVia: "checkin",
+        eligible: false,
+        holders: [{ who: GUEST, at: 9, via: "checkin", by: GUEST, pending: false }],
+      }),
+    ]);
+    const m = await mount(held, { strip: ownerOf("visitor", "after", "public") });
+    expect(m.box.querySelector(".ev-strip")?.textContent).toContain("已领纪念章");
+
+    await act(async () =>
+      m.snap.set(snapOf(GUEST, [dropOf({ mode: "manual", owned: true, ownedVia: "grant", eligible: false, holders: [] })])),
+    );
+    expect(m.box.querySelector(".ev-strip")?.textContent).toContain("已领纪念章");
+
+    await act(async () => m.snap.set(snapOf(GUEST, [dropOf({ mode: "secret", eligible: true })])));
+    expect(buttonOf(m.box, "领取纪念章")).toBeDefined();
+
+    await act(async () => m.snap.set(snapOf(GUEST, [dropOf({ mode: "checkin", eligible: false })])));
+    expect(anchorOf(m.box, "events.strip")?.childElementCount).toBe(0);
   });
 });
