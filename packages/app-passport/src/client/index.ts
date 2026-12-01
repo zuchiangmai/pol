@@ -1,6 +1,8 @@
 import { passportAt } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
+import type { EntryProps } from "@pol/ui";
 import type {} from "@pol/ui-identity";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, lazy, type ReactNode, Suspense } from "react";
@@ -9,8 +11,14 @@ import type { PassportFace } from "./booklet.tsx";
 import { browser } from "./browser.ts";
 
 const LazyPassportPage = lazy(async () => ({ default: (await import("./booklet.tsx")).PassportPage }));
+function PassportShellFallback(props: Pick<EntryProps<"main", object>, "renderFactorySlot">): ReactNode {
+  const title = domain("passport")("护照");
+  const bar = props.renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-passport", color: "blue" } }, named: false });
+  const line = props.renderFactorySlot("city.line", {});
+  return createElement("div", { className: "ppf" }, bar, line, createElement(PageSkeleton, { label: title }));
+}
 function PassportPage(props: Parameters<typeof import("./booklet.tsx").PassportPage>[0]): ReactNode {
-  return createElement(Suspense, { fallback: null }, createElement(LazyPassportPage, props));
+  return createElement(Suspense, { fallback: createElement(PassportShellFallback, props) }, createElement(LazyPassportPage, props));
 }
 
 export const inject = ["slots", "layout", "model.passport", "passport"];
@@ -20,8 +28,8 @@ const HANDING = "app-passport.handing";
 
 const inviting = (at: PanelInfo): boolean => passportAt({ pathname: at.path, hash: at.hash }).invite !== undefined;
 
-function Handing(): null {
-  return null;
+function Handing(props: EntryProps<"main", object>): ReactNode {
+  return createElement(PassportShellFallback, props);
 }
 
 export function apply(ctx: Context): void {

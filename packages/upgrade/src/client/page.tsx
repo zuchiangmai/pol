@@ -12,7 +12,7 @@ interface PageProps {
   readonly children?: ReactNode;
 }
 
-export function Page({ title, back, stepBack = false, mark, renderFactorySlot, children }: PageProps): ReactNode {
+export function Page({ title, back, mark, renderFactorySlot, children }: PageProps): ReactNode {
   const actions = mark ? <span className="upg-barslot">{mark}</span> : undefined;
   const plain = <PageBar title={title} picture={<Picture art="seal" />} back={back} {...(actions ? { actions } : {})} />;
   const bar =
@@ -21,7 +21,9 @@ export function Page({ title, back, stepBack = false, mark, renderFactorySlot, c
       {
         title,
         picture: { art: "seal" },
-        goBack: stepBack ? back.go : true,
+        goBack: back.go,
+        backLabel: back.label,
+        flow: true,
         ...(actions ? { actions } : {}),
       },
       { fallback: plain },

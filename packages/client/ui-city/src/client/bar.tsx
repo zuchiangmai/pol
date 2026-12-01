@@ -132,6 +132,7 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
     picture,
     named = true,
     goBack: pageBack,
+    backLabel: customBackLabel,
     flow = false,
     actions,
     useMark,
@@ -146,7 +147,7 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
   const note = <ClosedNote useCity={useCity} t={t} />;
   const fromShell = usePanelInfo((info) => info.from !== undefined);
   const stepped = pageBack !== undefined && pageBack !== false;
-  const backLabel = typeof pageBack === "function" || fromShell ? words.os("返回") : words.os("返回桌面");
+  const backLabel = customBackLabel ?? (typeof pageBack === "function" || fromShell ? words.os("返回") : words.os("返回桌面"));
   const onBack = typeof pageBack === "function" ? pageBack : back;
   const homeLabel = words.os("返回桌面");
 

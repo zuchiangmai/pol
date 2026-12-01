@@ -1,5 +1,6 @@
 import { backTitle, clockOf } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useState } from "react";
 import type { NotesProps } from "./face.ts";
 import type { NoteRow } from "./notes.ts";
@@ -91,17 +92,8 @@ function Note({ note, t }: { readonly note: NoteRow; readonly t: T }): ReactNode
       <div dir="auto">{note.text ?? t("（没有正文）")}</div>
       <div className="muted meta">
         <span>{clockOf(note.at, Date.now())}</span>
-        {note.unkept ? <span className="unkept">{t("被拒绝")}</span> : note.pending ? <Unsent t={t} /> : null}
+        {note.unkept ? <span className="unkept">{t("被拒绝")}</span> : <Unsent pending={note.pending} />}
       </div>
     </li>
-  );
-}
-
-function Unsent({ t }: { readonly t: T }): ReactNode {
-  return (
-    <span className="unsent">
-      <span className="off">{t("未发送")}</span>
-      <span className="on">{t("正在发送")}</span>
-    </span>
   );
 }

@@ -209,6 +209,8 @@ export interface CityBarProps {
    * the compact app switcher beside it (or draws PageBar alone when `flow` is true).
    */
   readonly goBack?: boolean | (() => void);
+  /** Explicit accessible label for the step-back button when `goBack` is a custom callback. */
+  readonly backLabel?: string;
   /**
    * True for focused step-by-step onboarding, sign-in, recovery, and upgrade flows: draws PageBar's step arrow without
    * the app switcher capsule so mid-step flows stay distraction-free.
