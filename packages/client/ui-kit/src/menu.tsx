@@ -1,10 +1,9 @@
 import { DropdownMenu } from "radix-ui";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useRef } from "react";
 import "@pol/ui-theme/tokens.css";
 import "./menu.css";
 import { given } from "./given.ts";
 import { scopeHost } from "./host.ts";
-import { menuTrigger } from "./trigger.ts";
 
 export type MenuItem = {
   label: string;
@@ -23,9 +22,12 @@ export type MenuProps = {
 };
 
 export function Menu({ trigger, items, align = "end", defaultOpen, modal }: MenuProps) {
+  const opener = useRef<HTMLButtonElement>(null);
   return (
     <DropdownMenu.Root {...given({ defaultOpen, modal })}>
-      <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger asChild ref={opener}>
+        {trigger}
+      </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={scopeHost()}>
         <DropdownMenu.Content className="ui-menu" align={align} sideOffset={6}>
           {items.map((item) => (
@@ -33,10 +35,9 @@ export function Menu({ trigger, items, align = "end", defaultOpen, modal }: Menu
               key={item.label}
               className="ui-menu-item"
               {...given({ disabled: item.disabled, "data-danger": item.danger ? "" : undefined })}
-              onSelect={(event) => {
-                const back = event.target instanceof Element ? menuTrigger(event.target) : null;
+              onSelect={() => {
                 setTimeout(() => {
-                  back?.focus();
+                  opener.current?.focus();
                   item.onSelect();
                 }, 0);
               }}

@@ -5,13 +5,6 @@ import { PortalHost } from "./popover.tsx";
 import "@pol/ui-theme/tokens.css";
 import "./sheet.css";
 import { scopeHost } from "./host.ts";
-import { menuTrigger } from "./trigger.ts";
-
-function opener(): HTMLElement | null {
-  const at = document.activeElement;
-  if (!(at instanceof HTMLElement) || at === document.body) return null;
-  return menuTrigger(at) ?? at;
-}
 
 export type SheetProps = {
   open: boolean;
@@ -46,9 +39,6 @@ export function Sheet({
 }: SheetProps) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const back = useRef<HTMLElement | null>(null);
-  const shown = useRef(false);
-  if (open && !shown.current) back.current = opener() ?? back.current;
-  shown.current = open;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal container={container ?? scopeHost()}>
@@ -62,7 +52,11 @@ export function Sheet({
           onInteractOutside={(e) => {
             if (!dismissOutside) e.preventDefault();
           }}
-          onOpenAutoFocus={onOpenAutoFocus}
+          onOpenAutoFocus={(e) => {
+            const at = document.activeElement;
+            back.current = at instanceof HTMLElement && at !== document.body ? at : null;
+            onOpenAutoFocus?.(e);
+          }}
           onCloseAutoFocus={(e) => {
             const to = back.current;
             back.current = null;

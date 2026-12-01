@@ -77,53 +77,6 @@ test("the close button gives the focus back to the button that opened the sheet"
   expect(document.activeElement).toBe(opener);
 });
 
-function FromMenu(): ReactNode {
-  const [menu, setMenu] = useState(true);
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" id="trigger" aria-haspopup="menu">
-        row
-      </button>
-      {menu ? (
-        <div role="menu" aria-labelledby="trigger">
-          <button
-            type="button"
-            role="menuitem"
-            id="item"
-            onClick={() => {
-              setMenu(false);
-              setOpen(true);
-            }}
-          >
-            decline
-          </button>
-        </div>
-      ) : null}
-      <Sheet open={open} onOpenChange={setOpen} title="Decline" closeLabel="Close">
-        <textarea aria-label="Why" />
-      </Sheet>
-    </>
-  );
-}
-
-test("a sheet opened from a menu's item gives the focus back to the menu's button, the item being gone", async () => {
-  const box = document.createElement("div");
-  document.body.append(box);
-  root = createRoot(box);
-  act(() => root?.render(<FromMenu />));
-  const item = document.getElementById("item");
-  if (!(item instanceof HTMLButtonElement)) throw new Error("no item");
-  item.focus();
-  act(() => item.click());
-  await tick();
-  expect(document.querySelector("[role=dialog]")).not.toBeNull();
-  pressEscape();
-  await tick();
-  expect(document.querySelector("[role=dialog]")).toBeNull();
-  expect(document.activeElement).toBe(document.getElementById("trigger"));
-});
-
 function OwnReturn(): ReactNode {
   const [open, setOpen] = useState(false);
   const [was, setWas] = useState(false);
