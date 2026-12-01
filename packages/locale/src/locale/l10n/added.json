@@ -5992,10 +5992,6 @@
       "en": "So far everyone sees it the same way."
     },
     {
-      "s": "已有 {n} 人发表看法，再有 {m} 人就开始归纳观点",
-      "en": "{n, plural, one {# person has} other {# people have}} spoken; views are summarised once {m, plural, one {# more joins} other {# more join}}."
-    },
-    {
       "s": "未归类",
       "ctx": "现场观点页：有立场但归不进任何一种观点的想法",
       "en": "Unsorted"
@@ -6003,10 +5999,6 @@
     {
       "s": "提问与闲聊",
       "en": "Questions and chat"
-    },
-    {
-      "s": "{n} 条想法 · {k} 人",
-      "en": "{n, plural, one {# thought} other {# thoughts}} · {k, plural, one {# person} other {# people}}"
     },
     {
       "s": "每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场",
@@ -6168,6 +6160,122 @@
     {
       "s": "依据 {n} 条想法归纳",
       "en": "Summarized from {n} thoughts"
+    },
+    {
+      "s": "{n} 人，{k} 种观点",
+      "en": "{n, plural, one {# person} other {# people}}, {k, plural, one {# view} other {# views}}"
+    },
+    {
+      "s": "怎么算的",
+      "en": "How this is counted"
+    },
+    {
+      "s": "观点的排法",
+      "en": "View layout"
+    },
+    {
+      "s": "气泡",
+      "en": "Bubbles"
+    },
+    {
+      "s": "便签墙",
+      "en": "Note wall"
+    },
+    {
+      "s": "人",
+      "ctx": "气泡里的大字：跟在人数后面",
+      "en": "people"
+    },
+    {
+      "s": "我",
+      "ctx": "气泡角上的小标记：我算在这一种观点",
+      "en": "Me"
+    },
+    {
+      "s": "还在想",
+      "en": "Still thinking"
+    },
+    {
+      "s": "还在想 {n} 人",
+      "en": "{n, plural, one {# person is} other {# people are}} still thinking"
+    },
+    {
+      "s": "{name} {n} 人，你在这里",
+      "en": "{name}: {n, plural, one {# person} other {# people}}, you are here"
+    },
+    {
+      "s": "你在这里",
+      "en": "You are here"
+    },
+    {
+      "s": "大家都认同",
+      "en": "Everyone agrees"
+    },
+    {
+      "s": "未归类 · 闲聊",
+      "en": "Unsorted · Chat"
+    },
+    {
+      "s": "再看 {n} 条",
+      "en": "Show {n} more"
+    },
+    {
+      "s": "全部",
+      "ctx": "观点页：回到所有观点",
+      "en": "All"
+    },
+    {
+      "s": "回应",
+      "ctx": "便签上别人回应的一条：跟在回应者名字后面",
+      "en": "replied"
+    },
+    {
+      "s": "{a}、{b} 等 {n} 人",
+      "en": "{a}, {b} and others · {n} people"
+    },
+    {
+      "s": "{n} 人 · {m} 条想法 · 获赞 {k}",
+      "en": "{n, plural, one {# person} other {# people}} · {m, plural, one {# thought} other {# thoughts}} · {k, plural, one {# like} other {# likes}}"
+    },
+    {
+      "s": "有立场、但还归不进哪一种观点的想法",
+      "en": "Thoughts that take a stance but fit none of the views yet"
+    },
+    {
+      "s": "提问、闲聊，和被标为无关的想法：不算立场",
+      "en": "Questions, chat, and thoughts marked off-topic: not counted as a stance"
+    },
+    {
+      "s": "收集中",
+      "en": "Collecting"
+    },
+    {
+      "s": "再有 {m} 人表态，就开始归纳观点",
+      "en": "Views are summarised once {m, plural, one {# more person takes} other {# more people take}} a stance"
+    },
+    {
+      "s": "写下一条自己的想法，就算表态",
+      "en": "Writing a thought of your own counts as taking a stance"
+    },
+    {
+      "s": "已经写下的想法",
+      "en": "Thoughts so far"
+    },
+    {
+      "s": "还没有人写想法",
+      "en": "No one has written a thought yet"
+    },
+    {
+      "s": "去写第一条",
+      "en": "Write the first one"
+    },
+    {
+      "s": "目前大家看法一致 · {n} 人",
+      "en": "So far everyone sees it the same way · {n, plural, one {# person} other {# people}}"
+    },
+    {
+      "s": "另有 {n} 人还在想",
+      "en": "{n, plural, one {# more person is} other {# more people are}} still thinking"
     }
   ],
   "sola": [

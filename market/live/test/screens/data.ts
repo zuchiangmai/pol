@@ -18,7 +18,6 @@ export const FAY = "did:zu:fayfayfayfayfayfayfay";
 
 /** Names the device knows; anyone else is called by the end of their DID. */
 export const NAMES: Readonly<Record<string, string>> = { [HOST]: "主办方", [ADA]: "阿达", [BOB]: "鲍勃", [ME]: "我" };
-export const nameOf = (did: string): string => NAMES[did] ?? `…${did.slice(-6)}`;
 
 const ev = (over: Partial<LiveEvent> & Pick<LiveEvent, "id" | "title" | "start">): LiveEvent => ({
   end: over.start + 2 * HOUR,
@@ -123,6 +122,8 @@ export const LATE: readonly Thought[] = [
 ];
 
 const tail = (id: string): string => id.slice(-8);
+/** What the device calls `did`. */
+export const nameOf = (did: string): string => NAMES[did] ?? RICH_NAMES[did] ?? `…${did.slice(-6)}`;
 
 /** The room's summary, as a moderator's device signed it ten minutes ago. */
 export const TALK_VIEW: ViewDoc = {
@@ -139,6 +140,91 @@ export const PAST_VIEW: ViewDoc = {
   n: 2,
   views: [{ id: 0, name: "公开透明", say: "早市的钱要说清楚", slot: 0, of: [tail(P2.id)] }],
   agree: tail(P2.id),
+};
+
+const who = (key: string): string => `did:zu:${key.repeat(8).slice(0, 20)}`;
+const LIN = who("lin");
+const CHEN = who("chen");
+const SHU = who("shu");
+const AN = who("an");
+const YI = who("yi");
+const YOU = who("you");
+const HE = who("he");
+const KIKI = who("kiki");
+const FENG = who("feng");
+const TU = who("tu");
+const ZHOU = who("zhou");
+const SHI = who("shi");
+const CHUAN = who("chuan");
+const MI = who("mi");
+const DOU = who("dou");
+
+const RICH_NAMES: Readonly<Record<string, string>> = {
+  [LIN]: "林溪",
+  [CHEN]: "老陈",
+  [SHU]: "大树",
+  [AN]: "安安",
+  [YI]: "一一",
+  [YOU]: "青柚",
+  [HE]: "小禾",
+  [KIKI]: "Kiki",
+  [FENG]: "南风",
+  [TU]: "阿土",
+  [ZHOU]: "周末",
+  [SHI]: "石头",
+  [CHUAN]: "晴川",
+  [MI]: "米粒",
+  [DOU]: "豆豆",
+};
+
+const rich = (by: string, key: string, min: number, text: string, likes: readonly string[] = [], re?: Thought): Thought =>
+  thought(TALK, { id: `${by}~${key.repeat(8).slice(0, 8)}`, by, at: NOW - min * MIN, text, ...(re ? { re: re.id } : {}) }, likes);
+
+const R0 = rich(HOST, "h", 59, "今天想听听大家：明年城里最想先做成哪一件事？");
+const A1 = rich(LIN, "a1", 56, "图书室那间每周三晚上都空着，能不能先租下来试三个月？", [CHEN, SHU, AN, YI, YOU, BOB, ZHOU]);
+const A2 = rich(CHEN, "a2", 54, "没有固定的地方，每次光找场地就花掉一半精力。", [LIN, SHU, AN, YI, YOU]);
+const A3 = rich(SHU, "a3", 50, "场地定了，海报上的地址就不用每次都改了。", [LIN, CHEN, AN]);
+const A4 = rich(AN, "a4", 47, "可以先和社区中心谈个长期价，比自己租便宜。", [LIN, YI]);
+const A5 = rich(YI, "a5", 44, "地方固定下来，也方便放共享的书和工具。", [CHEN, YOU]);
+const B1 = rich(HE, "b1", 55, "大会上总是那几个人在说，小组里每个人都能开口。", [ME, KIKI, FENG, TU, BOB, MI, LIN, ADA]);
+const B2 = rich(ME, "b2", 49, "按兴趣分成四五个小组，每组自己定见面时间。", [HE, KIKI, FENG, TU]);
+const B3 = rich(KIKI, "b3", 43, "小组多了也要有人串起来，每组派一位联络人就好。", [HE, ME, FENG]);
+const B4 = rich(FENG, "b4", 40, "场地重要，不过先有小组，人多了自然知道要多大的地方。", [TU], A1);
+const C1 = rich(ZHOU, "c1", 52, "去年的会费花在哪了，我到现在也不太清楚。", [SHI, CHUAN, ADA, DOU, AN, YI]);
+const C2 = rich(SHI, "c2", 46, "每月贴一张简单的账单就好，不用很复杂。", [ZHOU, CHUAN, HE, KIKI]);
+const C3 = rich(CHUAN, "c3", 38, "账目清楚了，大家才更愿意多出一份力。", [], C1);
+const D1 = rich(MI, "d1", 48, "我上个月才来，第一次来真不知道该找谁说话。", [DOU, LIN, SHU, FENG, CHEN]);
+const D2 = rich(DOU, "d2", 42, "办个新人茶话会吧，老成员轮流来接待。", [MI, TU, YOU]);
+const L1 = rich(YOU, "l1", 36, "要不要试试和隔壁城合办一次市集？", [MI]);
+const O1 = rich(BOB, "o1", 34, "请问今天的茶点是谁准备的？太好吃了", [KIKI, DOU]);
+const O2 = rich(ADA, "o2", 30, "后排有点听不清，麦克风能再大声一点吗？", [SHI]);
+const E1 = rich(TU, "e1", 45, "不管先做哪件，希望明年的活动都能提前一个月公布。", [LIN, CHEN, SHU, AN, YI, HE, ME, KIKI, ZHOU, MI, BOB]);
+
+const RICH: readonly Thought[] = [R0, A1, A2, A3, A4, A5, B1, B2, B3, B4, C1, C2, C3, D1, D2, L1, O1, O2, E1];
+const RICH_ONE: readonly Thought[] = [R0, A1, A2, A3, A4, A5, O1];
+
+const tails = (...says: readonly Thought[]): string[] => says.map((x) => tail(x.id));
+
+const RICH_VIEW: ViewDoc = {
+  t: NOW - 24 * MIN,
+  n: RICH.length,
+  views: [
+    { id: 0, name: "先把场地定下来", say: "有个固定的地方，其他活动才排得开。", slot: 0, of: tails(R0, A1, A2, A3, A4, A5) },
+    { id: 1, name: "多办小组，少开大会", say: "小组里每个人都能开口，比大会有用。", slot: 1, of: tails(B1, B2, B3, B4) },
+    { id: 2, name: "账目先摊开", say: "钱花在哪里说清楚，大家才愿意出力。", slot: 2, of: tails(C1, C2, C3) },
+    { id: 3, name: "照顾好新来的人", say: "新来的人不知道该找谁，先把这件事接住。", slot: 3, of: tails(D1, D2) },
+  ],
+  agree: tail(E1.id),
+  loose: tails(L1),
+  off: tails(O1, O2),
+};
+const RICH_ONE_VIEW: ViewDoc = {
+  t: NOW - 40 * MIN,
+  n: RICH_ONE.length,
+  views: [{ id: 0, name: "先把场地定下来", say: "有个固定的地方，其他活动才排得开。", slot: 0, of: tails(R0, A1, A2, A3, A4, A5) }],
+  agree: "",
+  loose: [],
+  off: tails(O1),
 };
 
 /** Each event's thoughts, by its id. */
@@ -182,6 +268,11 @@ export interface Shape {
   readonly marked?: boolean;
   /** The tab 全场 opens on (its own: 动态). */
   readonly tab?: "flow" | "views";
+  /**
+   * TALK's room is a fuller one: eighteen people in four views, replies across them, a thought that fits no view,
+   * questions set aside, and what all agree on ("all"); or everyone with a stance in one view ("one").
+   */
+  readonly rich?: "all" | "one";
   /** FAY is on this device, let in to TALK and checked in, and has neither written nor liked there yet (false). */
   readonly newcomer?: boolean;
 }
@@ -190,22 +281,27 @@ export interface Shape {
 export const thoughtsOf = (e: LiveEvent, shape: Shape = {}): readonly Thought[] =>
   shape.quiet
     ? []
-    : [
-        ...(SAYS.get(e.id) ?? []).map((x) =>
-          !shape.marked
-            ? x
-            : x.id === T2.id
-              ? { ...x, mark: "dup" as const, dupOf: T1.id }
-              : x.id === T3.id
-                ? { ...x, mark: "off" as const }
-                : x,
-        ),
-        ...(shape.replies && e.id === TALK.id ? REPLIES : []),
-      ];
+    : shape.rich && e.id === TALK.id
+      ? shape.rich === "one"
+        ? RICH_ONE
+        : RICH
+      : [
+          ...(SAYS.get(e.id) ?? []).map((x) =>
+            !shape.marked
+              ? x
+              : x.id === T2.id
+                ? { ...x, mark: "dup" as const, dupOf: T1.id }
+                : x.id === T3.id
+                  ? { ...x, mark: "off" as const }
+                  : x,
+          ),
+          ...(shape.replies && e.id === TALK.id ? REPLIES : []),
+        ];
 
 /** The checked summary of the room; null when there is none. */
 export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {
   if (shape.bare || shape.quiet) return null;
+  if (shape.rich && e.id === TALK.id) return shape.rich === "one" ? RICH_ONE_VIEW : RICH_VIEW;
   return e.id === TALK.id ? TALK_VIEW : e.id === PAST.id ? PAST_VIEW : null;
 }
 

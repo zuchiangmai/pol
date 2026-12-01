@@ -234,6 +234,7 @@ function SealSheet({
   return (
     <Sheet
       open
+      tone="warm"
       onOpenChange={(on) => {
         if (!on) close();
       }}

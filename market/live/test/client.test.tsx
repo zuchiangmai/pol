@@ -246,3 +246,87 @@ test("with no network, the page opens on the app's own model, shows what this de
   frame.open("live", EVENT);
   await vi.waitFor(() => expect((box.querySelector(".lv-tx") as HTMLTextAreaElement | null)?.value).toBe("未发草稿"));
 });
+
+test("with no network, 观点 draws the summary this device has: a thought is liked and answered from its note on the wall, and both are kept here", async () => {
+  const NOW = data.NOW;
+  const CITY = "did:zu:city";
+  const HOST = "did:zu:host";
+  const GUEST = "did:zu:guest";
+  const OTHER = "did:zu:other";
+  const THIRD = "did:zu:third";
+  const EVENT = ref(HOST, "talk");
+  const device = start(live, { me: GUEST, roles: [], residents: [HOST, GUEST, OTHER, THIRD], now: NOW, offline: true });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "talk",
+    to: CITY,
+    body: { title: "圆桌", start: NOW - 3_600_000, end: NOW + 3_600_000, place: "大厅", about: "", live: true },
+  });
+  for (const who of [GUEST, OTHER, THIRD]) {
+    device.seed(who, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+    device.seed(HOST, {
+      type: "ev/seen",
+      key: `talk~${who}`,
+      to: CITY,
+      at: NOW - 3_600_000,
+      body: { who, event: EVENT, how: "manual" },
+    });
+  }
+  device.seed(OTHER, { type: "live/say", key: "s1aaaaaa", to: CITY, at: NOW - 120_000, body: { event: EVENT, text: "先把场地定下来" } });
+  device.seed(THIRD, { type: "live/say", key: "s2bbbbbb", to: CITY, at: NOW - 90_000, body: { event: EVENT, text: "账目先摊开" } });
+  device.seed(HOST, {
+    type: "live/view",
+    key: EVENT,
+    to: CITY,
+    at: NOW - 60_000,
+    body: {
+      event: EVENT,
+      t: NOW - 60_000,
+      n: 2,
+      views: [
+        { id: 0, name: "场地", say: "先有地方", slot: 0, of: ["s1aaaaaa"] },
+        { id: 1, name: "账目", say: "先说清钱", slot: 1, of: ["s2bbbbbb"] },
+      ],
+    },
+  });
+  const model = device.model<LiveModel>("live");
+  await device.settle();
+  const { frame } = await up(model, "zh-Hans");
+  const { box } = frame;
+  frame.open("live", `${EVENT}/all`);
+  await vi.waitFor(() => expect(box.querySelector(".lv-tabs")).not.toBeNull(), { timeout: 5000 });
+  [...box.querySelectorAll<HTMLElement>(".lv-tabs button")].find((b) => b.textContent === "观点")?.click();
+  await vi.waitFor(() => expect(box.querySelector(".lv-vhead h2")?.textContent).toBe("2 人，2 种观点"));
+  expect(box.querySelector(".lv-frame .lv")?.classList.contains("ui-tone-warm")).toBe(true);
+  expect([...box.querySelectorAll("button.lv-bub b")].map((b) => b.textContent)).toEqual(["场地", "账目"]);
+  box.querySelector<HTMLElement>(".lv-seg button:last-child")?.click();
+  await vi.waitFor(() => expect(box.querySelector(".lv-wall")).not.toBeNull());
+  const note = (): Element | null => box.querySelector(".lv-col.s0 .lv-note");
+  expect(note()?.querySelector(":scope > p")?.textContent).toBe("先把场地定下来");
+
+  note()?.querySelector<HTMLElement>("button.lv-like")?.click();
+  await vi.waitFor(() => expect(note()?.querySelector("button.lv-like.on")?.textContent).toBe("1"));
+  expect([...box.querySelectorAll(".lv-col.s0 .lv-col-hd > *")].map((x) => x.textContent)).toEqual(["", "场地", "你", "2 人"]);
+
+  note()?.querySelector<HTMLElement>(".lv-differ")?.click();
+  await vi.waitFor(() => expect(note()?.querySelector(".lv-reply .lv-tx")).not.toBeNull());
+  const field = note()?.querySelector(".lv-reply .lv-tx") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(field, "先问问大家哪天有空");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(note()?.querySelector<HTMLButtonElement>(".lv-reply .lv-go")?.disabled).toBe(false));
+  note()
+    ?.querySelector(".lv-reply")
+    ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() =>
+    expect([...box.querySelectorAll(".lv-col.s0 .lv-answers p")].map((p) => p.textContent)).toEqual(["先问问大家哪天有空"]),
+  );
+  expect(box.querySelector(".lv-reply")).toBeNull();
+  const room = model.sources.live.getSnapshot().rooms.get(EVENT);
+  expect(new Map(room?.flow.map((x) => [x.text, [x.pending, x.ups, x.re]]))).toEqual(
+    new Map([
+      ["先把场地定下来", [false, 1, undefined]],
+      ["账目先摊开", [false, 0, undefined]],
+      ["先问问大家哪天有空", [true, 0, ref(OTHER, "s1aaaaaa")]],
+    ]),
+  );
+});

@@ -5,16 +5,20 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { ChevronLeft, CornerDownRight, Ellipsis, EyeOff, Link2, MessageSquareReply, Reply, ThumbsUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { type LiveCity, type LiveEvent, type Placed, type Thought, UNDECIDED, type ViewDoc } from "../model.ts";
-import type { LiveProps, T } from "./face.ts";
+import type { LiveProps, RoomProps, T } from "./face.ts";
 import { hemicycle, slotClass } from "./lib/seats.ts";
 
-/** Runs an action; what it throws (in the person's words already) is said at the foot of the page. */
-export type Run = (act: () => Promise<unknown>) => () => void;
+type Run = (act: () => Promise<unknown>) => () => void;
+
+/** Makes the way to run an action: what it throws (in the person's words already) is said at the foot of the page. */
 export const runner =
   (toast: LiveProps["toast"]): Run =>
   (act) =>
   () =>
     void act().catch((x: unknown) => toast(x instanceof Error ? x.message : String(x), true));
+
+/** `at` on the event's clock; "" for a time that cannot be shown. */
+export const clockOf = (e: LiveEvent, at: number): string => (Number.isNaN(new Date(at).getTime()) ? "" : fmt.clock(at, e.tz));
 
 /** The way back: to the desktop, or to an address of the page. */
 export function Back({ href, t }: { readonly href?: string; readonly t: T }): ReactNode {
@@ -76,8 +80,7 @@ export function Mini({ placed }: { readonly placed: Placed }): ReactNode {
   );
 }
 
-/** What ties a thought to the one it answers: the way to answer it, and the thought it answers (null when no longer shown) with the way to it. */
-export interface Thread {
+interface Thread {
   readonly onDiffer?: (() => void) | undefined;
   readonly quote?: Thought | null | undefined;
   readonly onQuote?: (() => void) | undefined;
@@ -87,7 +90,8 @@ export interface Thread {
 export const quoteOf = (shown: ReadonlyMap<string, Thought>, a: Thought): Thought | null | undefined =>
   a.re === undefined ? undefined : (shown.get(a.re) ?? null);
 
-function Quote({
+/** The thought another one answers, quoted above it: who wrote it and its first words; `onGo` takes the person to it. One no longer shown says so. */
+export function Quote({
   of,
   onGo,
   useName,
@@ -117,6 +121,120 @@ function Quote({
     </button>
   ) : (
     <div className="lv-re">{body}</div>
+  );
+}
+
+/** The small marks beside a thought's writer: 发起人 on a host's, 你 on the person's own (`mine`), and 无关 or 重复 where those who moderate marked it. */
+export function Tags({ a, mine, t }: { readonly a: Thought; readonly mine: boolean; readonly t: T }): ReactNode {
+  return (
+    <>
+      {a.own ? null : <span className="lv-chip">{t("发起人", { $ctx: "小标记：这条想法是活动发起人写的" })}</span>}
+      {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : null}
+      {a.mark ? (
+        <span className="lv-chip lv-mark">
+          {a.mark === "off"
+            ? t("无关", { $ctx: "小标记：发起人把这条想法标成和讨论无关" })
+            : t("重复", { $ctx: "小标记：发起人把这条想法标成和另一条重复" })}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** A thought's likes: the count, pressed to like it and again to take the like back; only the count on the person's own, and for one who may not like now (`still`). */
+export function Like({
+  a,
+  me,
+  still,
+  onLike,
+  t,
+}: {
+  readonly a: Thought;
+  readonly me: string;
+  readonly still: boolean;
+  readonly onLike: (on: boolean) => () => void;
+  readonly t: T;
+}): ReactNode {
+  const liked = me !== "" && a.likes.has(me);
+  return (me !== "" && a.by === me) || still ? (
+    <span className="lv-like st" role="img" aria-label={t("{n} 个赞", { n: a.ups })}>
+      <ThumbsUp size={17} aria-hidden="true" />
+      {a.ups}
+    </span>
+  ) : (
+    <button
+      type="button"
+      className={`lv-like${liked ? " on" : ""}`}
+      aria-pressed={liked}
+      aria-label={t("{n} 个赞", { n: a.ups })}
+      onClick={onLike(!liked)}
+    >
+      <ThumbsUp size={17} aria-hidden="true" />
+      {a.ups}
+    </button>
+  );
+}
+
+/** The menu of what those who moderate may do to a thought. */
+export function More({ items, t }: { readonly items: readonly MenuItem[]; readonly t: T }): ReactNode {
+  return (
+    <Menu
+      tone="warm"
+      items={[...items]}
+      trigger={
+        <button type="button" className="lv-act lv-more-acts" aria-label={t("标记这条想法")}>
+          <Ellipsis size={16} aria-hidden="true" />
+        </button>
+      }
+    />
+  );
+}
+
+/** What those who moderate do to thoughts from their menus: `pick` is the thought whose original they are picking ("" when not), `marksOf` a thought's menu, `pickOf` the way to choose a thought as that original. */
+export interface Marking {
+  readonly pick: string;
+  readonly marksOf: (a: Thought) => MenuItem[];
+  readonly pickOf: (a: Thought) => (() => void) | undefined;
+}
+
+/** The marking of event `e`'s room for one who may mark now (`marking`), while they pick the original of `picking`. */
+export function markingOf(
+  { e, mark, unmark, actions, t }: Pick<RoomProps, "e" | "mark" | "unmark" | "actions" | "t">,
+  marking: boolean,
+  picking: string,
+  run: Run,
+): Marking {
+  const pick = marking ? picking : "";
+  return {
+    pick,
+    marksOf: (a) =>
+      !marking || pick
+        ? []
+        : a.mark
+          ? [{ label: t("取消标记"), onSelect: run(() => unmark(e.id, a.id)) }]
+          : [
+              { label: t("标为无关"), onSelect: run(() => mark(e.id, a.id, "off")) },
+              { label: t("标为重复…"), onSelect: () => actions.setPick(e.id, a.id) },
+            ],
+    pickOf: (a) =>
+      pick && a.id !== pick
+        ? run(async () => {
+            actions.setPick(e.id, "");
+            await mark(e.id, pick, "dup", a.id);
+          })
+        : undefined,
+  };
+}
+
+/** Said while those who moderate pick the thought a repeat repeats, with the way to stop. */
+export function Picking({ onCancel, t }: { readonly onCancel: () => void; readonly t: T }): ReactNode {
+  return (
+    <div className="lv-picking" role="status">
+      <span>{t("选出它重复的那条想法")}</span>
+      <button type="button" className="lv-btn quiet sm" onClick={onCancel}>
+        {t("取消")}
+      </button>
+    </div>
   );
 }
 
@@ -171,7 +289,6 @@ export function Slip({
 }): ReactNode {
   const name = useName(a.by);
   const mine = me !== "" && a.by === me;
-  const liked = me !== "" && a.likes.has(me);
   return (
     <li ref={anchor} className={`lv-slip${mine ? " mine" : ""}${arrive ? " arrive" : ""}${hit ? " hit" : ""}`}>
       <span className="lv-av" aria-hidden="true">
@@ -182,15 +299,7 @@ export function Slip({
           <span className="lv-who" dir="auto">
             {name}
           </span>
-          {a.own ? null : <span className="lv-chip">{t("发起人", { $ctx: "小标记：这条想法是活动发起人写的" })}</span>}
-          {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : null}
-          {a.mark ? (
-            <span className="lv-chip lv-mark">
-              {a.mark === "off"
-                ? t("无关", { $ctx: "小标记：发起人把这条想法标成和讨论无关" })
-                : t("重复", { $ctx: "小标记：发起人把这条想法标成和另一条重复" })}
-            </span>
-          ) : null}
+          <Tags a={a} mine={mine} t={t} />
           {time ? (
             <>
               <span className="lv-dotsep" aria-hidden="true">
@@ -211,23 +320,7 @@ export function Slip({
           </blockquote>
         ) : null}
         <div className="lv-acts">
-          {mine || still ? (
-            <span className="lv-like st" role="img" aria-label={t("{n} 个赞", { n: a.ups })}>
-              <ThumbsUp size={17} aria-hidden="true" />
-              {a.ups}
-            </span>
-          ) : (
-            <button
-              type="button"
-              className={`lv-like${liked ? " on" : ""}`}
-              aria-pressed={liked}
-              aria-label={t("{n} 个赞", { n: a.ups })}
-              onClick={onLike(!liked)}
-            >
-              <ThumbsUp size={17} aria-hidden="true" />
-              {a.ups}
-            </button>
-          )}
+          <Like a={a} me={me} still={still} onLike={onLike} t={t} />
           {onDiffer && !mine && !still ? (
             <button type="button" className="lv-act lv-differ" onClick={onDiffer}>
               <MessageSquareReply size={16} aria-hidden="true" />
@@ -246,16 +339,7 @@ export function Slip({
               {t("选为原想法")}
             </button>
           ) : null}
-          {marks.length ? (
-            <Menu
-              items={[...marks]}
-              trigger={
-                <button type="button" className="lv-act lv-more-acts" aria-label={t("标记这条想法")}>
-                  <Ellipsis size={16} aria-hidden="true" />
-                </button>
-              }
-            />
-          ) : null}
+          {marks.length ? <More items={marks} t={t} /> : null}
         </div>
         {children}
       </div>

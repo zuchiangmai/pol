@@ -388,7 +388,7 @@ test("全场 opens on 想法 even with no AI: the thoughts newest first, each wi
 
   await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
   expect(box.querySelector(".lv-stream")).toBeNull();
-  expect(box.querySelector(".lv-arc")).not.toBeNull();
+  expect(box.querySelector(".lv-cloud, .lv-wall, .lv-arc")).toBeNull();
   expect(box.querySelector(".lv-p2 .lv-empty")?.textContent).toBe("暂无观点");
 });
 
@@ -721,14 +721,18 @@ test("a quote of a thought not yet loaded loads down to it, and one seen from �
   expect(slipOf(box, "想法 49")?.classList.contains("hit")).toBe(true);
 });
 
-test("我有不同看法 on 观点 opens the box under that thought on 想法", async () => {
-  const { box } = await draw(LivePage, `${data.TALK.id}/all`);
+test("我有不同看法 on 观点 opens the box under that thought there, and the reply reaches the model with what it answers", async () => {
+  const { box, asked } = await draw(LivePage, `${data.TALK.id}/all`);
   await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
-  const agree = box.querySelector(".lv-blk .lv-differ");
-  expect(agree).not.toBeNull();
+  const agree = box.querySelector(".lv-agree .lv-differ");
+  expect(agree?.getAttribute("aria-label")).toBe("我有不同看法");
   await press(agree);
-  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["想法"]);
-  expect(slipOf(box, "欢迎大家，先说说你最关心的事")?.querySelector(".lv-reply .lv-tx")).not.toBeNull();
+  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["观点"]);
+  expect(box.querySelectorAll(".lv-reply").length).toBe(1);
+  await type(box.querySelector(".lv-agree .lv-reply .lv-tx") as HTMLTextAreaElement, "也想先听听方案");
+  await submit(box.querySelector(".lv-agree .lv-reply"));
+  expect(asked).toContainEqual(["say", data.TALK.id, "也想先听听方案", `${data.HOST}~t4dddddd`]);
+  expect(box.querySelector(".lv-reply")).toBeNull();
 });
 
 const openMenu = async (slip: Element | undefined): Promise<HTMLElement[]> => {
@@ -796,15 +800,15 @@ test("观点 still draws when a summary's time cannot be shown: the note leaves 
   const live = cell<Live>(viewing({ ...data.TALK_VIEW, t: 8_640_000_000_000_001 }));
   const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(live) });
   await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
-  expect(box.querySelector(".lv-arc")).not.toBeNull();
+  expect(box.querySelector(".lv-cloud")).not.toBeNull();
   expect(box.querySelector(".lv-ainote")?.textContent).toBe("AI依据 4 条想法归纳");
 });
 
 test("a summary that kept only the chat, with too few people left with a stance, says how many more are needed", async () => {
   const live = cell<Live>(viewing({ ...data.TALK_VIEW, views: [], agree: "" }));
   const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(live) });
-  await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
-  expect(texts(box, ".lv-p2 .lv-empty")).toEqual(["已有 3 人发表看法，再有 1 人就开始归纳观点"]);
+  await toViews(box);
+  expect(texts(box, ".lv-gather h2")).toEqual(["再有 1 人表态，就开始归纳观点"]);
   expect(box.textContent).not.toContain("目前大家看法一致");
 });
 
@@ -826,4 +830,345 @@ test("a visitor with enough voices in an unsummarised room sees who can start th
   const { box } = await draw(LivePage, data.TALK.id, { useLive: hookOf(cell<Live>({ ...base, rooms })) }, { tab: "views" });
   await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
   expect(box.querySelector(".lv-p2 .lv-empty")?.textContent).toBe("等发起人或审核人打开现场后开始归纳");
+});
+
+const toViews = async (box: Element): Promise<void> =>
+  press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
+const rich = async (shape: data.Shape = {}, over: Record<string, unknown> = {}) => {
+  const drawn = await draw(LivePage, `${data.TALK.id}/all`, over, { rich: "all", ...shape });
+  await toViews(drawn.box);
+  return drawn;
+};
+const noteOf = (box: Element, text: string): Element | undefined =>
+  [...box.querySelectorAll(".lv-note")].find((x) => x.querySelector(":scope > p")?.textContent === text);
+const bubbleOf = (box: Element, name: string): Element | undefined =>
+  [...box.querySelectorAll("button.lv-bub")].find((x) => x.querySelector("b")?.textContent === name);
+const chipOf = (box: Element, selector: string, label: string): Element | undefined =>
+  [...box.querySelectorAll(selector)].find((x) => x.textContent?.startsWith(label));
+
+test("观点 opens on bubbles: one a view sized by its people, the most liked words on the largest, those still thinking as an outline, the person's own marked 我", async () => {
+  const { box } = await rich();
+  expect(box.querySelector(".lv")?.classList.contains("ui-tone-warm")).toBe(true);
+  expect(texts(box, ".lv-vhead h2")).toEqual(["18 人，4 种观点"]);
+  expect(texts(box, ".lv-vhead .lv-ainote")).toEqual(["AI依据 19 条想法归纳，18:36 更新"]);
+  expect(texts(box, ".lv-seg button[aria-pressed=true]")).toEqual(["气泡"]);
+  expect(texts(box, "button.lv-bub b")).toEqual(["先把场地定下来", "多办小组，少开大会", "账目先摊开", "照顾好新来的人"]);
+  expect(texts(box, "button.lv-bub .lv-bub-n")).toEqual(["6人", "5人", "3人", "2人"]);
+  const sizes = [...box.querySelectorAll<HTMLElement>("button.lv-bub")].map((x) => Number(x.style.getPropertyValue("--nd")));
+  expect(sizes).toEqual([...sizes].sort((a, b) => b - a));
+  expect(texts(box, ".lv-bub-q")).toEqual([
+    "图书室那间每周三晚上都空着，能不能先租下来试三个月？",
+    "大会上总是那几个人在说，小组里每个人都能开口。",
+  ]);
+  expect(bubbleOf(box, "多办小组，少开大会")?.querySelector(".lv-bub-me")?.textContent).toBe("我");
+  expect(box.querySelectorAll(".lv-bub-me").length).toBe(1);
+  const quiet = box.querySelector(".lv-bub.u");
+  expect(quiet?.tagName).toBe("DIV");
+  expect(quiet?.getAttribute("aria-label")).toBe("还在想 2 人");
+  expect(quiet?.querySelector(".lv-av")).toBeNull();
+  expect(Number((quiet as HTMLElement).style.getPropertyValue("--nd"))).toBeLessThan(sizes[0] ?? 0);
+  expect(texts(box, ".lv-agree h3, .lv-agree-b > p")).toEqual(["大家都认同", "不管先做哪件，希望明年的活动都能提前一个月公布。"]);
+  expect(texts(box, ".lv-rchip")).toEqual(["未归类1", "提问与闲聊2"]);
+  expect(box.querySelector(".lv-arc, .lv-legend")).toBeNull();
+});
+
+test("a view no one leans to is a chip under the bubbles, not a bubble", async () => {
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`);
+  await toViews(box);
+  expect(texts(box, "button.lv-bub b")).toEqual(["先定问题"]);
+  expect(texts(box, ".lv-rchip")).toEqual(["多留提问0 人"]);
+  await press(box.querySelector(".lv-rchip"));
+  expect(texts(box, ".lv-hero h2")).toEqual(["多留提问"]);
+});
+
+test("观点 has nothing that folds, no way to vote down or skip, and its 怎么算的 opens a note in the warm tone", async () => {
+  const { box } = await rich();
+  const plain = (): void => {
+    expect(box.querySelector(".lv-vmain details, .lv-vmain summary, .lv-vmain [aria-expanded]:not([aria-haspopup])")).toBeNull();
+    expect(box.querySelector(".lv-vmain")?.textContent).not.toMatch(/踩|跳过|-\d/);
+  };
+  plain();
+  expect(box.querySelector(".lv-vmain")?.textContent).not.toContain("每人按自己写的和赞过的想法");
+  await press(box.querySelector(".lv-how"));
+  const pop = document.querySelector(".lv-how-pop");
+  expect(pop?.textContent).toBe("每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场");
+  expect(pop?.classList.contains("ui-tone-warm")).toBe(true);
+  await press(box.querySelector(".lv-how"));
+  await press(box.querySelector(".lv-seg button:last-child"));
+  plain();
+  await press(box.querySelector("button.lv-col-hd"));
+  plain();
+});
+
+test("气泡 or 便签墙 is remembered for the event: back from 想法, and when the page is opened again", async () => {
+  const face = faceOf(liveOf({ rich: "all" }));
+  const first = await draw(LivePage, `${data.TALK.id}/all`, face);
+  await toViews(first.box);
+  expect(first.box.querySelector(".lv-cloud")).not.toBeNull();
+  expect(first.box.querySelector(".lv-wall")).toBeNull();
+  await press(chipOf(first.box, ".lv-seg button", "便签墙"));
+  expect(texts(first.box, ".lv-seg button[aria-pressed=true]")).toEqual(["便签墙"]);
+  expect(first.box.querySelector(".lv-cloud")).toBeNull();
+  expect(first.box.querySelector(".lv-wall")).not.toBeNull();
+  await press([...first.box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "想法"));
+  await toViews(first.box);
+  expect(first.box.querySelector(".lv-wall")).not.toBeNull();
+  act(() => mounted?.unmount());
+
+  const again = await draw(LivePage, `${data.TALK.id}/all`, face);
+  expect(again.box.querySelector(".lv-wall")).not.toBeNull();
+  const other = await draw(LivePage, `${data.PAST.id}/all`, face);
+  await toViews(other.box);
+  expect(other.box.querySelector(".lv-wall")).toBeNull();
+  await press(chipOf(again.box, ".lv-seg button", "气泡"));
+  expect(again.box.querySelector(".lv-cloud")).not.toBeNull();
+});
+
+test("便签墙 has a column a view, the most people first, and a last one for what fits no view; a note carries its replies with the view each replier leans to", async () => {
+  const { box } = await rich();
+  await press(chipOf(box, ".lv-seg button", "便签墙"));
+  expect(texts(box, ".lv-col-hd b")).toEqual(["先把场地定下来", "多办小组，少开大会", "账目先摊开", "照顾好新来的人", "未归类 · 闲聊"]);
+  expect(texts(box, ".lv-col-hd > span:last-child")).toEqual(["6 人", "5 人", "3 人", "2 人", "3 条"]);
+  expect(texts(box, ".lv-col.s1 .lv-col-hd .lv-tag")).toEqual(["你"]);
+  expect(texts(box, ".lv-col.s0 .lv-note > p")).toEqual([
+    "图书室那间每周三晚上都空着，能不能先租下来试三个月？",
+    "没有固定的地方，每次光找场地就花掉一半精力。",
+    "场地定了，海报上的地址就不用每次都改了。",
+    "可以先和社区中心谈个长期价，比自己租便宜。",
+    "地方固定下来，也方便放共享的书和工具。",
+  ]);
+  expect(box.querySelector(".lv-vmain")?.textContent).not.toContain("今天想听听大家");
+  const first = noteOf(box, "图书室那间每周三晚上都空着，能不能先租下来试三个月？");
+  expect(texts(first ?? box, ".lv-answer-by b, .lv-answer-by .lv-vpill, .lv-answer p")).toEqual([
+    "南风",
+    "多办小组，少开大会",
+    "场地重要，不过先有小组，人多了自然知道要多大的地方。",
+  ]);
+  expect(texts(box, ".lv-col.s2 .lv-answer-by .lv-vpill")).toEqual([]);
+  expect(texts(box, ".lv-col.u .lv-note > p")).toHaveLength(3);
+  expect(texts(box, ".lv-agree-b > p")).toEqual(["不管先做哪件，希望明年的活动都能提前一个月公布。"]);
+});
+
+test("a bubble, a column's head or a chip opens one view: its claim, who leans to it and its notes; the chips go to the others, and 全部 goes back", async () => {
+  const { box } = await rich();
+  await press(bubbleOf(box, "先把场地定下来"));
+  expect(box.querySelector(".lv-cloud, .lv-vhead")).toBeNull();
+  expect(texts(box, ".lv-strip .lv-vchip")).toEqual([
+    "全部",
+    "6先把场地定下来",
+    "5多办小组，少开大会",
+    "3账目先摊开",
+    "2照顾好新来的人",
+    "1未归类",
+    "2提问与闲聊",
+  ]);
+  expect(texts(box, ".lv-strip .lv-vchip[aria-pressed=true]")).toEqual(["6先把场地定下来"]);
+  expect(texts(box, ".lv-hero-k, .lv-hero h2, .lv-hero-say")).toEqual([
+    "6 人 · 5 条想法 · 获赞 19",
+    "先把场地定下来",
+    "有个固定的地方，其他活动才排得开。",
+  ]);
+  expect(box.querySelector(".lv-hero-who > span:last-child")?.textContent).toBe("林溪、老陈 等 6 人");
+  expect(box.querySelectorAll(".lv-hero-who .lv-faces .lv-av").length).toBe(6);
+  expect(box.querySelectorAll(".lv-notes.masonry > .lv-note").length).toBe(5);
+  expect(box.querySelector(".lv-vmain")?.textContent).not.toContain("今天想听听大家");
+
+  await press(chipOf(box, ".lv-strip .lv-vchip", "5多办小组"));
+  expect(texts(box, ".lv-hero-k, .lv-hero h2")).toEqual(["5 人 · 4 条想法 · 获赞 16你在这里", "多办小组，少开大会"]);
+  expect(texts(box, ".lv-note .lv-re")).toHaveLength(1);
+  await press(chipOf(box, ".lv-strip .lv-vchip", "全部"));
+  expect(box.querySelector(".lv-hero, .lv-strip")).toBeNull();
+  expect(box.querySelector(".lv-cloud")).not.toBeNull();
+
+  await press(chipOf(box, ".lv-seg button", "便签墙"));
+  await press(box.querySelector(".lv-col.s2 button.lv-col-hd"));
+  expect(texts(box, ".lv-hero h2")).toEqual(["账目先摊开"]);
+  await press(chipOf(box, ".lv-strip .lv-vchip", "全部"));
+  expect(box.querySelector(".lv-wall")).not.toBeNull();
+});
+
+test("未归类 and 提问与闲聊 open from their chips, each with what it holds", async () => {
+  const { box } = await rich();
+  await press(chipOf(box, ".lv-rchip", "未归类"));
+  expect(texts(box, ".lv-hero-k, .lv-hero h2")).toEqual(["1 条想法", "未归类"]);
+  expect(texts(box, ".lv-strip .lv-vchip[aria-pressed=true]")).toEqual(["1未归类"]);
+  expect(texts(box, ".lv-note > p")).toEqual(["要不要试试和隔壁城合办一次市集？"]);
+  await press(chipOf(box, ".lv-strip .lv-vchip", "2提问与闲聊"));
+  expect(texts(box, ".lv-hero-k, .lv-hero h2, .lv-hero-say")).toEqual([
+    "2 条想法",
+    "提问与闲聊",
+    "提问、闲聊，和被标为无关的想法：不算立场",
+  ]);
+  expect(texts(box, ".lv-note > p")).toEqual(["后排有点听不清，麦克风能再大声一点吗？", "请问今天的茶点是谁准备的？太好吃了"]);
+  await press(chipOf(box, ".lv-strip .lv-vchip", "全部"));
+  expect(box.querySelector(".lv-cloud")).not.toBeNull();
+});
+
+const crowded = (k: number): Live => {
+  const base = liveOf();
+  const many: Thought[] = Array.from({ length: k }, (_, i) => ({
+    id: `${data.ADA}~p${String(i).padStart(7, "0")}`,
+    by: data.ADA,
+    at: data.NOW - (i + 1) * 1000,
+    text: `想法 ${i}`,
+    likes: new Set<string>(),
+    ups: 0,
+    state: "open",
+    own: true,
+    pending: false,
+  }));
+  const other: Thought = { ...(many[0] as Thought), id: `${data.BOB}~q0000000`, by: data.BOB, text: "另一种" };
+  const view: ViewDoc = {
+    t: data.NOW - 60_000,
+    n: k + 1,
+    views: [
+      { id: 0, name: "写得多的", say: "", slot: 0, of: many.map((x) => x.id.slice(-8)) },
+      { id: 1, name: "写得少的", say: "", slot: 1, of: [other.id.slice(-8)] },
+    ],
+    agree: "",
+  };
+  const rooms = new Map(base.rooms);
+  rooms.set(data.TALK.id, roomFrom(data.TALK, [...many, other], view, data.ME, "idle", 0));
+  return { ...base, rooms };
+};
+
+test("a column and an open view show twenty notes, then twenty more at a time", async () => {
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(cell<Live>(crowded(45))) });
+  await toViews(box);
+  await press(chipOf(box, ".lv-seg button", "便签墙"));
+  const notes = (): number => box.querySelectorAll(".lv-col.s0 .lv-note").length;
+  expect(notes()).toBe(20);
+  expect(texts(box, ".lv-col.s0 .lv-earlier button")).toEqual(["再看 20 条"]);
+  expect(box.querySelector(".lv-col.s1 .lv-earlier")).toBeNull();
+  await press(box.querySelector(".lv-col.s0 .lv-earlier button"));
+  expect(notes()).toBe(40);
+  expect(texts(box, ".lv-col.s0 .lv-earlier button")).toEqual(["再看 5 条"]);
+  await press(box.querySelector(".lv-col.s0 .lv-earlier button"));
+  expect(notes()).toBe(45);
+  expect(box.querySelector(".lv-earlier")).toBeNull();
+
+  await press(box.querySelector(".lv-col.s0 button.lv-col-hd"));
+  expect(box.querySelectorAll(".lv-notes.masonry > .lv-note").length).toBe(20);
+  await press(box.querySelector(".lv-earlier button"));
+  expect(box.querySelectorAll(".lv-notes.masonry > .lv-note").length).toBe(40);
+});
+
+test("a note is liked and answered where it stands: the like and the reply reach the model, the box opens under the note, one's own has neither", async () => {
+  const { box, asked } = await rich();
+  await press(chipOf(box, ".lv-seg button", "便签墙"));
+  const text = "图书室那间每周三晚上都空着，能不能先租下来试三个月？";
+  const id = [...(liveOf({ rich: "all" }).rooms.get(data.TALK.id)?.flow ?? [])].find((x) => x.text === text)?.id;
+  await press(noteOf(box, text)?.querySelector("button.lv-like"));
+  expect(asked).toContainEqual(["like", data.TALK.id, id, true]);
+  await press(noteOf(box, "大会上总是那几个人在说，小组里每个人都能开口。")?.querySelector("button.lv-like.on"));
+  expect(asked.filter((x) => x[0] === "like").at(-1)?.[3]).toBe(false);
+
+  const own = noteOf(box, "按兴趣分成四五个小组，每组自己定见面时间。");
+  expect(own?.classList.contains("mine")).toBe(true);
+  expect(own?.querySelector("button.lv-like, .lv-differ")).toBeNull();
+  expect(own?.querySelector(".lv-like.st")?.textContent).toBe("4");
+
+  await press(noteOf(box, text)?.querySelector(".lv-differ"));
+  expect(box.querySelectorAll(".lv-reply").length).toBe(1);
+  const field = noteOf(box, text)?.querySelector(".lv-reply .lv-tx") as HTMLTextAreaElement;
+  expect(field.placeholder).toBe("说说你的不同看法");
+  await type(field, "周三晚上很多人要加班");
+  await submit(noteOf(box, text)?.querySelector(".lv-reply") ?? null);
+  expect(asked).toContainEqual(["say", data.TALK.id, "周三晚上很多人要加班", id]);
+  expect(box.querySelector(".lv-reply")).toBeNull();
+  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["观点"]);
+});
+
+test("what liking throws from a note is said at the foot of the page", async () => {
+  const like = async (): Promise<never> => {
+    throw new Error("签到后才能点赞");
+  };
+  const { box, toasts } = await rich({}, { like });
+  await press(chipOf(box, ".lv-seg button", "便签墙"));
+  await press(box.querySelector(".lv-note button.lv-like"));
+  expect(toasts).toEqual([["签到后才能点赞", true]]);
+});
+
+test("those who moderate hide and mark a thought from its note's menu, in the warm tone; others have no menu, and no one likes or answers once they may not write", async () => {
+  const { box, asked } = await rich({ me: data.HOST });
+  await press(chipOf(box, ".lv-seg button", "便签墙"));
+  const text = "没有固定的地方，每次光找场地就花掉一半精力。";
+  const id = [...(liveOf({ rich: "all" }).rooms.get(data.TALK.id)?.flow ?? [])].find((x) => x.text === text)?.id;
+  const items = await openMenu(noteOf(box, text));
+  expect(items.map((x) => x.textContent)).toEqual(["隐藏", "标为无关", "标为重复…"]);
+  expect(document.querySelector(".ui-menu")?.classList.contains("ui-tone-warm")).toBe(true);
+  await choose(items, "隐藏");
+  expect(asked).toContainEqual(["hide", data.TALK.id, id]);
+  await choose(await openMenu(noteOf(box, text)), "标为无关");
+  expect(asked).toContainEqual(["mark", data.TALK.id, id, "off"]);
+  await choose(await openMenu(noteOf(box, text)), "标为重复…");
+  expect(box.querySelector(".lv-vmain > .lv-picking")).not.toBeNull();
+  expect(box.querySelector(".lv-more-acts")).toBeNull();
+  const first = "图书室那间每周三晚上都空着，能不能先租下来试三个月？";
+  await press(noteOf(box, first)?.querySelector(".lv-pick"));
+  expect(asked.at(-1)?.slice(0, 4)).toEqual(["mark", data.TALK.id, id, "dup"]);
+  expect(box.querySelector(".lv-picking")).toBeNull();
+  act(() => mounted?.unmount());
+
+  const guest = await rich();
+  await press(chipOf(guest.box, ".lv-seg button", "便签墙"));
+  expect(guest.box.querySelectorAll(".lv-note").length).toBeGreaterThan(0);
+  expect(guest.box.querySelector(".lv-more-acts")).toBeNull();
+  act(() => mounted?.unmount());
+
+  const visitor = await rich({ me: data.DAN });
+  await press(chipOf(visitor.box, ".lv-seg button", "便签墙"));
+  expect(visitor.box.querySelector("button.lv-like, .lv-differ, .lv-more-acts")).toBeNull();
+  expect(visitor.box.querySelectorAll(".lv-like.st").length).toBeGreaterThan(0);
+});
+
+test("before there are views 观点 says how many more people it waits for, with those who spoke and their notes, and no count of people that says otherwise", async () => {
+  const { box, asked } = await draw(LivePage, `${data.TALK.id}/all`, {}, { bare: true });
+  await toViews(box);
+  expect(box.querySelector(".lv-vhead, .lv-cloud, .lv-wall, .lv-seg")).toBeNull();
+  expect(texts(box, ".lv-gather h2")).toEqual(["再有 1 人表态，就开始归纳观点"]);
+  expect(box.querySelectorAll(".lv-gather .lv-faces .lv-av").length).toBe(3);
+  expect(texts(box, ".lv-gather .lv-slot")).toEqual(["+1"]);
+  expect(texts(box, ".lv-gather .lv-ainote")).toEqual(["写下一条自己的想法，就算表态"]);
+  expect(box.querySelector(".lv-vmain")?.textContent).not.toMatch(/种观点|看法一致/);
+  expect(texts(box, ".lv-note > p")).toEqual(["能不能把录音放进档案馆", "后半场留给提问", "先讲问题，再讲方案"]);
+  await press(noteOf(box, "后半场留给提问")?.querySelector("button.lv-like"));
+  expect(asked).toContainEqual(["like", data.TALK.id, `${data.BOB}~t2bbbbbb`, true]);
+});
+
+test("with one view 观点 says the room agrees, how many, and shows that view's notes", async () => {
+  const { box } = await rich({ rich: "one" });
+  expect(texts(box, ".lv-vhead h2")).toEqual(["目前大家看法一致 · 8 人"]);
+  expect(box.querySelector(".lv-seg, .lv-cloud, .lv-wall, .lv-strip")).toBeNull();
+  expect(texts(box, ".lv-hero h2")).toEqual(["先把场地定下来"]);
+  expect(texts(box, ".lv-also")).toEqual(["另有 2 人还在想"]);
+  expect(box.querySelectorAll(".lv-notes.masonry.s0 > .lv-note").length).toBe(5);
+  expect(texts(box, ".lv-rchip")).toEqual(["提问与闲聊1"]);
+  await press(box.querySelector(".lv-rchip"));
+  expect(texts(box, ".lv-hero h2")).toEqual(["提问与闲聊"]);
+  expect(texts(box, ".lv-strip .lv-vchip")).toEqual(["全部", "1提问与闲聊"]);
+  await press(box.querySelector(".lv-strip .lv-vchip"));
+  expect(texts(box, ".lv-vhead h2")).toEqual(["目前大家看法一致 · 8 人"]);
+});
+
+test("with no thought yet 观点 says so and takes who may write to 想法; who may not write reads why", async () => {
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`, {}, { quiet: true });
+  await toViews(box);
+  expect(texts(box, ".lv-blank-t")).toEqual(["还没有人写想法"]);
+  expect(box.querySelector(".lv-vhead, .lv-gather")).toBeNull();
+  await press(chipOf(box, ".lv-blank button", "去写第一条"));
+  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["想法"]);
+  expect(box.querySelector(".lv-compose .lv-tx")).not.toBeNull();
+  act(() => mounted?.unmount());
+
+  const visitor = await draw(LivePage, `${data.TALK.id}/all`, {}, { quiet: true, me: data.DAN });
+  await toViews(visitor.box);
+  expect(texts(visitor.box, ".lv-blank-t, .lv-blank-s")).toEqual(["还没有人写想法", "签到后可以写想法"]);
+  expect(visitor.box.querySelector(".lv-blank button")).toBeNull();
+  act(() => mounted?.unmount());
+
+  const reading = await draw(LivePage, `${data.TALK.id}/all`, {}, { quiet: true, syncing: true });
+  await toViews(reading.box);
+  expect(texts(reading.box, ".lv-blank-t")).toEqual(["正在读取…"]);
+  expect(reading.box.querySelector(".lv-blank button")).toBeNull();
 });

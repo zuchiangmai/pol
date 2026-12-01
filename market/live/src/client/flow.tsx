@@ -1,13 +1,12 @@
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
-import type { MenuItem } from "@pol/ui-kit/menu";
 import { ArrowUp, Eye, MessagesSquare, PenLine, PenOff } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, Thought } from "../model.ts";
 import { moderates, over } from "../phase.ts";
 import { Compose, Primer, useWhy } from "./compose.tsx";
 import type { LiveProps, RoomProps, T } from "./face.ts";
-import { quoteOf, runner, Slip } from "./parts.tsx";
+import { markingOf, Picking, quoteOf, runner, Slip } from "./parts.tsx";
 import type { Show } from "./store.ts";
 
 const PAGE = 20;
@@ -27,7 +26,7 @@ const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "
  * marked one keeps its place.
  */
 export function Flow(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, mark, unmark, toast, t } = props;
+  const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
   const me = useLive((l) => l.me);
   const syncing = useLive((l) => l.syncing);
   const closed = useCity((c) => c.closed !== undefined);
@@ -71,23 +70,7 @@ export function Flow(props: RoomProps): ReactNode {
   const fresh = show === "all" ? waiting.length : 0;
   const more = show !== "hidden" && earlier > 0;
   const marking = mod && !closed;
-  const pick = marking ? picking : "";
-  const marksOf = (a: Thought): MenuItem[] =>
-    !marking || pick
-      ? []
-      : a.mark
-        ? [{ label: t("取消标记"), onSelect: run(() => unmark(e.id, a.id)) }]
-        : [
-            { label: t("标为无关"), onSelect: run(() => mark(e.id, a.id, "off")) },
-            { label: t("标为重复…"), onSelect: () => actions.setPick(e.id, a.id) },
-          ];
-  const pickOf = (a: Thought): (() => void) | undefined =>
-    pick && a.id !== pick
-      ? run(async () => {
-          actions.setPick(e.id, "");
-          await mark(e.id, pick, "dup", a.id);
-        })
-      : undefined;
+  const { pick, marksOf, pickOf } = markingOf(props, marking, picking, run);
   const rise = (): void => {
     setSeen(new Set(flow.map((x) => x.id)));
     jump(head.current);
@@ -197,14 +180,7 @@ export function Flow(props: RoomProps): ReactNode {
           </button>
         </div>
       ) : null}
-      {pick ? (
-        <div className="lv-picking" role="status">
-          <span>{t("选出它重复的那条想法")}</span>
-          <button type="button" className="lv-btn quiet sm" onClick={() => actions.setPick(e.id, "")}>
-            {t("取消")}
-          </button>
-        </div>
-      ) : null}
+      {pick ? <Picking onCancel={() => actions.setPick(e.id, "")} t={t} /> : null}
       {show === "hidden" ? (
         hidden.length ? (
           <ul className="lv-feed lv-stack">
