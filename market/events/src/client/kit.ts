@@ -3,7 +3,7 @@ import { sentence } from "@pol/locale/said";
 import type { AppEntry, MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
-import type { ActionError, Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
+import type { ActionError, CapabilityId, Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
 import { inCity, isHost, listed } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
 
@@ -147,8 +147,8 @@ export interface EventsDevice {
 
 /** The model's actions, each saying what it throws in the person's words; with the cover's file kept on the way. */
 export interface EventsActions extends Omit<EventsModel, "sources" | "tile" | "create" | "copy"> {
-  create(fields: Parameters<EventsModel["create"]>[0], file?: File | null): Promise<string>;
-  copy(e: Ev, fields: Parameters<EventsModel["copy"]>[1], file?: File | null): Promise<string>;
+  create(fields: Parameters<EventsModel["create"]>[0], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<string>;
+  copy(e: Ev, fields: Parameters<EventsModel["copy"]>[1], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<string>;
 }
 
 /** What 活动's registration hands its page (index.ts). */

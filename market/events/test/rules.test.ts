@@ -215,11 +215,9 @@ describe("creating with capabilities, and closing one (D5)", () => {
   test("offline: the event and its chosen capabilities land as pending; back online, one event and one record each", async () => {
     const device = start(events, { me: HOST, residents: [HOST, GUEST], now: NOW, offline: true });
     const api = await modelOn(device);
-    const id = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR, live: true });
-    const key = { city: CITY, event: id };
-    expect(await api.setCapability({ key, capability: "live", enabled: true })).toEqual(OK);
-    expect(await api.setCapability({ key, capability: "poap", enabled: true })).toEqual(OK);
+    const id = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR }, ["live", "poap"]);
     expect(one(api, id)).toMatchObject({ pending: true, live: true, checkin: "off" });
+    expect(one(api, id).capabilities.live).toMatchObject({ enabled: true, pending: true });
     expect(one(api, id).capabilities.poap).toMatchObject({ enabled: true, pending: true });
     device.online(true);
     await device.settle();
@@ -227,6 +225,27 @@ describe("creating with capabilities, and closing one (D5)", () => {
     expect(device.records("ev/capability")).toHaveLength(2);
     expect(snapOf(api).world.size).toBe(1);
     expect(one(api, id)).toMatchObject({ pending: false, capabilities: { poap: { enabled: true, pending: false } } });
+  });
+
+  test("a copy is made with its chosen capabilities in the same action", async () => {
+    const { device, api } = await setup({ offline: true });
+    const id = await api.copy(one(api, ID), { title: "读书会", start: NOW + 72 * HOUR, end: NOW + 74 * HOUR }, ["archive"]);
+    expect(one(api, id).capabilities.archive).toMatchObject({ enabled: true, pending: true });
+    device.online(true);
+    await device.settle();
+    expect(device.records("ev/capability").map((r) => r.body)).toEqual([{ event: id, capability: "archive", enabled: true }]);
+  });
+
+  test("a capability that is not one refuses the whole create: no event, no switch", async () => {
+    const device = start(events, { me: HOST, residents: [HOST], now: NOW });
+    const api = await modelOn(device);
+    const create = api.create as (fields: object, capabilities: readonly string[]) => Promise<string>;
+    await expect(create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR }, ["live", "nope"])).rejects.toThrow(
+      "这个能力不在本场可选范围内",
+    );
+    expect(device.records("ev/event")).toEqual([]);
+    expect(device.records("ev/capability")).toEqual([]);
+    expect(snapOf(api).world.size).toBe(0);
   });
 
   test("every capability off: the event publishes with none of them on", async () => {

@@ -602,10 +602,16 @@ export interface EventsModel {
   setPref(key: string, value: string): Promise<void>;
   /** The event the person is looking at: its review, and the decision on their sign-up, count as seen. */
   look(id: string): Promise<void>;
-  /** Makes an event from the form; gives its id. */
-  create(fields: EvFields): Promise<string>;
-  /** A new event like `e`, at the form's time, with its run sheet moved along and its other hosts; gives its id. */
-  copy(e: Ev, fields: EvFields): Promise<string>;
+  /**
+   * Makes an event from the form with `capabilities` switched on in the same action; gives its id. A capability that
+   * is not one refuses the whole create before anything is written.
+   */
+  create(fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<string>;
+  /**
+   * A new event like `e`, at the form's time, with its run sheet moved along, its other hosts and `capabilities`
+   * switched on; gives its id.
+   */
+  copy(e: Ev, fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<string>;
   edit(e: Ev, patch: EvFields): Promise<void>;
   /** Starts, ends, cancels or takes away an event (to: live, ended, cancelled, upcoming, removed). */
   state(e: Ev, to: string): Promise<void>;

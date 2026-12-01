@@ -179,13 +179,13 @@ export function apply(ctx: Context): void {
     inRange: said.inRange,
     setPref: said.setPref,
     look: said.look,
-    async create(fields, file) {
+    async create(fields, file, capabilities) {
       const cover = file ? await said.uploadCover(null, await picture(file)) : "";
-      return said.create(cover ? { ...fields, cover } : fields);
+      return said.create(cover ? { ...fields, cover } : fields, capabilities);
     },
-    async copy(e, fields, file) {
+    async copy(e, fields, file, capabilities) {
       const cover = file ? await said.uploadCover(null, await picture(file)) : "";
-      return said.copy(e, cover ? { ...fields, cover } : fields);
+      return said.copy(e, cover ? { ...fields, cover } : fields, capabilities);
     },
     edit: said.edit,
     state: said.state,

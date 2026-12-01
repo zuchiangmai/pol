@@ -96,6 +96,16 @@ const MarksTable = defineTable({
   }),
 });
 
+function capabilityIds(given: unknown): readonly CapabilityId[] {
+  if (!Array.isArray(given)) throw new Error("这个能力不在本场可选范围内");
+  const on: CapabilityId[] = [];
+  for (const id of given) {
+    if (typeof id !== "string" || !isCapabilityId(id)) throw new Error("这个能力不在本场可选范围内");
+    if (!on.includes(id)) on.push(id);
+  }
+  return on;
+}
+
 const DraftTable = defineTable({
   type: DRAFT,
   reach: "device",
@@ -645,7 +655,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     if (!base) throw new Error("未找到活动");
     await write(x, bodyFor(fields, base, now()));
   };
-  const writeCapability = (x: Ev, capability: CapabilityId, enabled: boolean): Promise<void> =>
+  const writeCapability = (x: Pick<Ev, "id" | "polis">, capability: CapabilityId, enabled: boolean): Promise<void> =>
     EventCapabilities.put(ctx.store, {
       key: capabilityKey(x.id, capability),
       to: x.polis,
@@ -794,8 +804,9 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if (moved) publish();
     },
 
-    async create(fields) {
-      const { id } = await make(fields);
+    async create(fields, capabilities = []) {
+      const on = capabilityIds(capabilities);
+      const { id } = await make(on.includes("live") ? { ...fields, live: true } : fields);
       if (fields.hosts !== undefined) {
         const clean = cleanHostEntries(fields.hosts);
         const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
@@ -803,10 +814,12 @@ export function eventsOf(ctx: Ctx): EventsModel {
           await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
         }
       }
+      for (const capability of on) await writeCapability({ id, polis: to() }, capability, true);
       await load();
       return id;
     },
-    async copy(e, fields) {
+    async copy(e, fields, capabilities = []) {
+      const on = capabilityIds(capabilities);
       const like = fresh(e);
       const start = fields.start ?? like.start;
       const shift = start - like.start;
@@ -823,11 +836,13 @@ export function eventsOf(ctx: Ctx): EventsModel {
         ...(like.live ? { live: true } : {}),
         scope: like.scope,
         ...fields,
+        ...(on.includes("live") ? { live: true } : {}),
       });
       const raw =
         fields.hosts !== undefined ? cleanHostEntries(fields.hosts) : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())]);
       const desired = raw.some(isAccountHost) ? raw : [me(), ...raw];
       if (desired.length !== 1 || desired[0] !== me()) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
+      for (const capability of on) await writeCapability({ id, polis: to() }, capability, true);
       await load();
       return id;
     },

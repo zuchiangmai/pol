@@ -144,7 +144,8 @@ describe("the create page lists each capability on its own", () => {
     const [fields] = calls(d, "create")[0] as [EvFields];
     expect(fields.live).toBe(true);
     expect(fields).not.toHaveProperty("checkin");
-    expect(calls(d, "setCapability")).toEqual([[{ key: { city: CITY, event: NEW_ID }, capability: "live", enabled: true }]]);
+    expect(calls(d, "create")[0]?.[2]).toEqual(["live"]);
+    expect(calls(d, "setCapability")).toEqual([]);
     expect(d.went).toEqual([`/events/${NEW_ID}`]);
   });
 
@@ -164,22 +165,27 @@ describe("the create page lists each capability on its own", () => {
     const [fields] = calls(d, "create")[0] as [EvFields];
     expect(fields.checkin).toBe("host");
     expect(fields).not.toHaveProperty("live");
-    expect(calls(d, "setCapability")).toEqual([[{ key: { city: CITY, event: NEW_ID }, capability: "archive", enabled: true }]]);
+    expect(calls(d, "create")[0]?.[2]).toEqual(["archive"]);
+    expect(calls(d, "setCapability")).toEqual([]);
   });
 
-  test("a switch the model refuses after the event is made is said, and the host is sent to its settings, not to make it again", async () => {
-    const made = ev(NEW_ID);
+  test("a create the model refuses with its switches is said on the form, and nothing is left half made", async () => {
     const d = await open("new", [], {
-      actions: { create: async () => NEW_ID, setCapability: async () => REFUSED },
-      device: { latest: (id) => (id === NEW_ID ? made : undefined) },
+      actions: {
+        create: async () => {
+          throw new Error("这个能力不在本场可选范围内");
+        },
+      },
     });
     await fill(d.box);
     toggle(d.box, "echo")?.click();
     await settle();
     await publish(d.box);
     expect(calls(d, "create")).toHaveLength(1);
-    expect(d.said).toContain("!仅发起人可执行此操作");
-    expect(d.went).toEqual([`/events/${NEW_ID}/manage/settings`]);
+    expect(calls(d, "create")[0]?.[2]).toEqual(["echo"]);
+    expect(calls(d, "setCapability")).toEqual([]);
+    expect(d.box.textContent).toContain("这个能力不在本场可选范围内");
+    expect(d.went).toEqual([]);
   });
 
   test("the toolbox place is handed a create-page owner, and nothing is drawn around it", async () => {

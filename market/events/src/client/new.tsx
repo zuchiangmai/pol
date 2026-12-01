@@ -36,7 +36,7 @@ import {
   encodeDraft,
   installAddress,
 } from "./jit.ts";
-import { coverOf, errorText, hostCandidates, type Kit } from "./kit.ts";
+import { coverOf, hostCandidates, type Kit } from "./kit.ts";
 import {
   buildSeriesDates,
   cleanTags,
@@ -330,9 +330,8 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     setErr({ msg: "", check: false });
     try {
       if (activeDates.length <= 1) {
-        const id = like ? await a.copy(like, baseBody, file) : await a.create(baseBody, file);
-        const done = await switchAll([id], switchOn);
-        k.go(done ? `/events/${id}` : `/events/${id}/manage/settings`);
+        const id = like ? await a.copy(like, baseBody, file, switchOn) : await a.create(baseBody, file, switchOn);
+        k.go(`/events/${id}`);
         return;
       }
       const seriesId = `s-${w.start.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -341,7 +340,6 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       const eTime = d.end.split("T")[1] ?? "21:00";
       const spanDays = Math.max(0, Math.round((Date.parse(`${eDay}T00:00Z`) - Date.parse(`${sDay}T00:00Z`)) / (24 * HOUR)));
       let firstId = "";
-      const made: string[] = [];
       for (const occDay of activeDates) {
         const occStart = d.allDay ? zoned(`${occDay}T00:00`, d.tz) : zoned(`${occDay}T${sTime}`, d.tz);
         const occEndDay = spanDays > 0 ? shiftDay(occDay, spanDays) : occDay;
@@ -355,32 +353,16 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ...(uploadedCover ? { cover: uploadedCover } : {}),
           ...(occAgenda.length > 0 ? { agenda: occAgenda } : {}),
         };
-        const createdId = like && !firstId ? await a.copy(like, occBody, null) : await a.create(occBody, null);
+        const createdId = like && !firstId ? await a.copy(like, occBody, null, switchOn) : await a.create(occBody, null, switchOn);
         if (!firstId) firstId = createdId;
-        made.push(createdId);
       }
-      const done = await switchAll(made, switchOn);
       k.toast(t("已创建 {n} 场系列活动", { n: activeDates.length }));
-      k.go(done ? `/events/${firstId}` : `/events/${firstId}/manage/settings`);
+      k.go(`/events/${firstId}`);
     } catch (x) {
       going.current = false;
       setBusy(false);
       setErr({ msg: (x as Error).message, check: false });
     }
-  };
-
-  const switchAll = async (ids: readonly string[], caps: readonly CapabilityId[]): Promise<boolean> => {
-    let done = true;
-    for (const id of ids) {
-      for (const capability of caps) {
-        const out = await a.setCapability({ key: { city: a.latest(id)?.polis ?? polis, event: id }, capability, enabled: true });
-        if (!out.ok) {
-          if (done) k.toast(errorText(out.error), true);
-          done = false;
-        }
-      }
-    }
-    return done;
   };
 
   const install = async (id: CapabilityId): Promise<void> => {

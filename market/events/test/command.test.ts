@@ -405,9 +405,7 @@ describe("the attendance list, the venue code and the export are the hosts' alon
     const snap = snapWith(data.ev(data.READING, data.ME, "读书会", data.AT, { people }));
     const key = { city: data.CITY, event: data.READING };
     const at = (p: Person): number => (p.status === "checked" && p.checkAt !== null ? p.checkAt : -1);
-    const ordered = [...people.values()]
-      .sort((a, b) => at(b) - at(a) || (a.who < b.who ? -1 : 1))
-      .map((p) => p.who);
+    const ordered = [...people.values()].sort((a, b) => at(b) - at(a) || (a.who < b.who ? -1 : 1)).map((p) => p.who);
     const sort = vi.spyOn(Array.prototype, "sort");
     try {
       for (const limit of [1, 5, 7]) {
