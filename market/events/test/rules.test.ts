@@ -120,6 +120,43 @@ describe("saveRules", () => {
     expect(one(api, ID).capabilities.live.source).toBe("record");
   });
 
+  test("live has one authority, the capability record: switching it writes only that record, and the event's live follows it", async () => {
+    const { device, api } = await setup();
+    const before = eventWrites(device);
+    expect(await rules(api, { live: true })).toEqual(OK);
+    expect(await api.setCapability({ key: KEY, capability: "live", enabled: false })).toEqual(OK);
+    expect(await api.setCapability({ key: KEY, capability: "live", enabled: true })).toEqual(OK);
+    expect(eventWrites(device)).toBe(before);
+    expect(device.records("ev/event").map((r) => r.body)).not.toContainEqual(expect.objectContaining({ live: true }));
+    expect(one(api, ID)).toMatchObject({ live: true, capabilities: { live: { enabled: true, source: "record" } } });
+  });
+
+  test.each([
+    ["saving the live rule", (api: EventsModel) => rules(api, { live: true })],
+    ["switching the live capability", (api: EventsModel) => api.setCapability({ key: KEY, capability: "live", enabled: true })],
+  ])("when the live write fails while %s, the event is not live anywhere, and trying again makes it live", async (_, turn) => {
+    const { device, api } = await setup();
+    const write = device.ctx.store.write.bind(device.ctx.store);
+    const fail = vi.spyOn(device.ctx.store, "write").mockImplementation(async (input) => {
+      if (input.type === "ev/capability") throw new Error("write failed");
+      return write(input);
+    });
+    expect(await turn(api)).toMatchObject({ ok: false, error: { code: "unavailable", retryable: true } });
+    expect(one(api, ID).live).toBeUndefined();
+    expect(one(api, ID).capabilities.live.enabled).toBe(false);
+    fail.mockRestore();
+    device.tick(1000);
+    expect(await turn(api)).toEqual(OK);
+    expect(one(api, ID)).toMatchObject({ live: true, capabilities: { live: { enabled: true } } });
+  });
+
+  test("a body that says live, from before the record, gives way to an explicit off", async () => {
+    const { api } = await setup({ extra: { live: true } });
+    expect(one(api, ID).live).toBe(true);
+    expect(await api.setCapability({ key: KEY, capability: "live", enabled: false })).toEqual(OK);
+    expect(one(api, ID).live).toBeUndefined();
+  });
+
   test("a co-host saves rules through their own edit record", async () => {
     const { device, api } = await setup();
     device.as(COHOST);

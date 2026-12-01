@@ -98,6 +98,9 @@ const MarksTable = defineTable({
   }),
 });
 
+const withLive = (on: readonly CapabilityId[], live: boolean | undefined): readonly CapabilityId[] =>
+  live === undefined ? on : live ? (on.includes("live") ? on : [...on, "live"]) : on.filter((id) => id !== "live");
+
 function capabilityIds(given: unknown): readonly CapabilityId[] {
   if (!Array.isArray(given)) throw new Error("这个能力不在本场可选范围内");
   const on: CapabilityId[] = [];
@@ -236,10 +239,6 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
   if (fields.allDay !== undefined) {
     if (fields.allDay) out.allDay = true;
     else delete out.allDay;
-  }
-  if (fields.live !== undefined) {
-    if (fields.live) out.live = true;
-    else delete out.live;
   }
   if (fields.series !== undefined) {
     const v = clip(fields.series.trim(), 120);
@@ -478,7 +477,6 @@ function changedRules(e: Ev, rules: Rules): EvFields {
     ...(rules.approve !== undefined && rules.approve !== e.approve ? { approve: rules.approve } : {}),
     ...(rules.plan !== undefined && rules.plan !== e.plan ? { plan: rules.plan } : {}),
     ...(rules.checkin !== undefined && rules.checkin !== e.checkin ? { checkin: rules.checkin } : {}),
-    ...(rules.live !== undefined && rules.live !== !!e.live ? { live: rules.live } : {}),
   };
 }
 
@@ -826,16 +824,16 @@ export function eventsOf(ctx: Ctx): EventsModel {
     },
 
     async create(fields, capabilities = []) {
-      const on = capabilityIds(capabilities);
-      const { id } = await make(on.includes("live") ? { ...fields, live: true } : fields);
+      const on = withLive(capabilityIds(capabilities), fields.live);
+      const { id } = await make(fields);
       const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts);
       const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
       const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
       return finish(id, hosts, on);
     },
     async copy(e, fields, capabilities = []) {
-      const on = capabilityIds(capabilities);
       const like = fresh(e);
+      const on = withLive(capabilityIds(capabilities), fields.live ?? (like.live ? true : undefined));
       const start = fields.start ?? like.start;
       const shift = start - like.start;
       const { id } = await make({
@@ -848,10 +846,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
         ...(like.tags.length ? { tags: like.tags } : {}),
         ...(like.link ? { link: like.link } : {}),
         ...(like.allDay ? { allDay: true } : {}),
-        ...(like.live ? { live: true } : {}),
         scope: like.scope,
         ...fields,
-        ...(on.includes("live") ? { live: true } : {}),
       });
       const raw =
         fields.hosts !== undefined ? cleanHostEntries(fields.hosts) : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())]);
@@ -1118,7 +1114,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if ("ok" in x) return x;
       try {
         await writeCapability(x, capability, enabled);
-        if (capability === "live") await writeRules(x, changedRules(x, { live: enabled }));
       } catch (err) {
         return unavailable(err);
       }

@@ -392,6 +392,15 @@ export function fold(city: CityView, r: Records): Folded {
       });
     }
 
+    const capabilities = capabilitiesOf({
+      event: id,
+      creator: event.by,
+      turns,
+      reviewers,
+      records: capabilitiesBy.get(id) ?? NONE,
+      proofs: r.proofs?.get(id) ?? NONE,
+      live: body.live === true,
+    });
     world.set(id, {
       id,
       host: event.by,
@@ -457,18 +466,10 @@ export function fold(city: CityView, r: Records): Folded {
       ...(body.space ? { space: body.space } : {}),
       ...(body.link ? { link: body.link } : {}),
       ...(body.allDay ? { allDay: true } : {}),
-      ...(body.live === true ? { live: true } : {}),
+      ...(capabilities.live.enabled ? { live: true } : {}),
       ...(body.series ? { series: body.series } : {}),
       ...(also.length > 0 ? { also } : {}),
-      capabilities: capabilitiesOf({
-        event: id,
-        creator: event.by,
-        turns,
-        reviewers,
-        records: capabilitiesBy.get(id) ?? NONE,
-        proofs: r.proofs?.get(id) ?? NONE,
-        live: body.live === true,
-      }),
+      capabilities,
     });
   }
   return { world, gone, turns: turnsOf, records, bodies };
