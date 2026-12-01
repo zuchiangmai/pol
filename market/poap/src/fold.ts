@@ -1,5 +1,5 @@
 import { type CityView, type FileRef, fileCid, ref } from "@pol/app-kit";
-import type { PoapDrop, PoapEventOption, PoapFrame, PoapHolder, PoapImage, PoapMode, PoapOrigin, PoapSnap } from "./model.ts";
+import type { PoapDrop, PoapEventOption, PoapFrame, PoapHolder, PoapImage, PoapMark, PoapMode, PoapOrigin, PoapSnap } from "./model.ts";
 import type { PoapSlice } from "./units.ts";
 
 /** Where a drop's record lives, so the model can rewrite or remove it. */
@@ -14,6 +14,7 @@ interface PoapFold {
   readonly city: NonNullable<PoapSnap["city"]>;
   readonly drops: readonly PoapDrop[];
   readonly events: readonly PoapEventOption[];
+  readonly marks: ReadonlyMap<string, PoapMark>;
   readonly paths: ReadonlyMap<string, DropPath>;
   readonly files: readonly FileRef[];
 }
@@ -27,7 +28,8 @@ const imageOf = (file: FileRef | undefined): PoapImage | null =>
 /**
  * The drops of the city as `view.me` sees them. Pure, and linear in the records: claims and grants are grouped by
  * drop once. A check-in claim counts when its signer is checked in, or was until a host undid it; a manager's latest
- * revoke of a person outweighs any claim of theirs. A drop's code is kept only for those who manage it.
+ * revoke of a person outweighs any claim of theirs. A drop's code and its holders are kept only for those who manage it;
+ * anyone else reads how many hold it and whether they do.
  */
 export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
   const me = view.me ?? "";
@@ -80,6 +82,7 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
   const nextKeys = new Map<string, DropPath>();
   const files: FileRef[] = [];
   const drops: PoapDrop[] = [];
+  const marks = new Map<string, PoapMark>();
 
   for (const item of data.drops) {
     const eventRef = item.body.event ?? "";
@@ -168,8 +171,14 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
       eligible,
       capabilityOn,
       revoked,
-      holders,
+      count: holders.length,
+      holders: canManage ? holders : mine ? [mine] : [],
     });
+    if (canManage && capabilityOn && eventRef !== "")
+      for (const h of holders) {
+        const key = `${eventRef}\u0000${h.who}`;
+        if (marks.get(key) !== "held") marks.set(key, h.pending ? "pending" : "held");
+      }
   }
 
   drops.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
@@ -191,6 +200,7 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
     city: { id: view.did, name: view.label, residents: [...view.residents], canIssueCity: isResident },
     drops,
     events,
+    marks,
     paths: nextKeys,
     files,
   };

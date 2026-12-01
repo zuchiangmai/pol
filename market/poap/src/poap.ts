@@ -35,6 +35,7 @@ const EMPTY_POAP: PoapSnap = {
   artAvailable: false,
   drops: [],
   events: [],
+  marks: new Map(),
 };
 
 const kept = keepFields<PoapSnap>;
@@ -66,6 +67,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       artAvailable: Boolean(ctx["svc.art"]),
       drops: folded.drops,
       events: folded.events,
+      marks: folded.marks,
     };
     last = kept(last, next);
     return last;

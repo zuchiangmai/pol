@@ -57,6 +57,7 @@ const dropOf = (over: Partial<PoapDrop> = {}): PoapDrop => ({
   capabilityOn: true,
   revoked: false,
   holders: [],
+  count: over.holders?.length ?? 0,
   ...over,
 });
 
@@ -77,6 +78,7 @@ const snapOf = (me: string, drops: readonly PoapDrop[], event: { canManage?: boo
       poapOn: event.poapOn ?? true,
     },
   ],
+  marks: new Map(),
 });
 
 const HOST_SNAP = snapOf(

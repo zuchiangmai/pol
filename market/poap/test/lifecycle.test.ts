@@ -270,3 +270,40 @@ test("the claim code reaches the snapshot only for those who manage the drop", a
     expect(drop(device).secret, label).toBe(sees ? CODE : "");
   }
 });
+
+test("only those who manage a drop see who holds it: anyone else reads their own badge and how many were given; a coordinator keeps the code", async () => {
+  const OTHER = "did:zu:other";
+  const device = start(poap, { me: GUEST, residents: [HOST, COHOST, GUEST, OTHER, STRANGER, COORD], now: NOW });
+  device.office("coordinator", [COORD]);
+  seedEvent(device);
+  seedDrop(device, "secret");
+  device.seed(GUEST, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 1_000, body: { code: CODE } });
+  device.seed(OTHER, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 2_000, body: { code: CODE } });
+  await device.settle();
+  const snap = () => device.model<PoapModel>("poap").sources.poap.getSnapshot();
+
+  expect(drop(device)).toMatchObject({ canManage: false, secret: "", count: 2, owned: true });
+  expect(drop(device).holders.map((h) => h.who)).toEqual([GUEST]);
+  expect(snap().marks.size).toBe(0);
+
+  device.as(STRANGER);
+  await device.settle();
+  expect(drop(device)).toMatchObject({ canManage: false, secret: "", count: 2, owned: false, holders: [] });
+  expect(snap().marks.size).toBe(0);
+
+  for (const who of [HOST, COHOST, COORD]) {
+    device.as(who);
+    await device.settle();
+    expect(drop(device)).toMatchObject({ canManage: true, secret: CODE, count: 2 });
+    expect(drop(device).holders.map((h) => h.who)).toEqual([OTHER, GUEST]);
+    expect(snap().marks.get(`${EVENT}\u0000${GUEST}`)).toBe("held");
+    expect(snap().marks.has(`${EVENT}\u0000${STRANGER}`)).toBe(false);
+  }
+
+  device.as(HOST);
+  device.online(false);
+  await device.model<PoapModel>("poap").grant(DROP, STRANGER);
+  await device.settle();
+  expect(snap().marks.get(`${EVENT}\u0000${STRANGER}`)).toBe("pending");
+  expect(drop(device).count).toBe(3);
+});

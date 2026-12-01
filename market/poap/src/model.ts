@@ -79,8 +79,14 @@ export interface PoapDrop {
   readonly capabilityOn: boolean;
   /** Whether a manager explicitly revoked the signed-in person's keepsake; a later claim of theirs then counts for nothing. */
   readonly revoked: boolean;
+  /** How many hold it. */
+  readonly count: number;
+  /** Who holds it, newest first: everyone for those who manage it (`canManage`), only the signed-in person for anyone else. */
   readonly holders: readonly PoapHolder[];
 }
+
+/** Whether someone holds an event's keepsake, as its managers see it: signed and sent, or only on this device yet. */
+export type PoapMark = "held" | "pending";
 
 interface PoapCity {
   readonly id: string;
@@ -97,6 +103,8 @@ export interface PoapSnap {
   readonly artAvailable: boolean;
   readonly drops: readonly PoapDrop[];
   readonly events: readonly PoapEventOption[];
+  /** `${eventRef}\u0000${who}` for each holder of an event's keepsake whose drop the signed-in person manages and POAP is on. */
+  readonly marks: ReadonlyMap<string, PoapMark>;
 }
 
 /** Input payload for creating or updating a POAP drop. */

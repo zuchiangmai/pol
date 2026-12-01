@@ -319,7 +319,7 @@ function DropList({
               <p className="poap-meta">
                 {drop.eventTitle ? t("活动：{title}", { title: drop.eventTitle }) : t("城邦独立纪念章")}
                 {" · "}
-                {t("已发放 {n} 枚", { n: drop.holders.length })}
+                {t("已发放 {n} 枚", { n: drop.count })}
               </p>
               <div className="poap-pills">
                 {drop.owned ? <span className="poap-pill ok">{t("已持有")}</span> : null}

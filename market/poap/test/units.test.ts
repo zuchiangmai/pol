@@ -88,9 +88,10 @@ test("folding many claims stays linear", () => {
       ...Array.from({ length: n }, (_, i) => held(`did:zu:p${i}`, "poap/claim", DROP, CITY, NOW + i, { code: "x" })),
     ];
     const t0 = performance.now();
-    const out = fold(records);
+    const out = fold(records, HOST);
     const spent = performance.now() - t0;
     expect(out.drops[0]?.holders).toHaveLength(n);
+    expect(out.drops[0]?.count).toBe(n);
     return spent;
   };
   run(1_000);

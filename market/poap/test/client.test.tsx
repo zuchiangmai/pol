@@ -55,6 +55,7 @@ const SNAP: PoapSnap = {
       eligible: true,
       capabilityOn: true,
       revoked: false,
+      count: 0,
       holders: [],
     },
   ],
@@ -69,6 +70,7 @@ const SNAP: PoapSnap = {
       poapOn: true,
     },
   ],
+  marks: new Map(),
 };
 
 test("mounts poap page in main and cleans up when app disposes", async () => {

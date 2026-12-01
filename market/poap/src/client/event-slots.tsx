@@ -229,7 +229,7 @@ export function PoapToolbox({ sub, surface, from, usePoap, createDrop, updateDro
       {drop ? (
         <>
           <p className="poap-meta">
-            {t("已领 {n} 枚", { n: drop.holders.length })}
+            {t("已领 {n} 枚", { n: drop.count })}
             {drop.active ? null : ` · ${t("已暂停领取")}`}
           </p>
           <div className="poap-actions">

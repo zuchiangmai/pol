@@ -53,7 +53,7 @@ function badgeOf(drop: PoapDrop, me: string): EventBadge {
     title: drop.title,
     mode: drop.mode,
     active: drop.active,
-    count: drop.holders.length,
+    count: drop.count,
     claimed: drop.owned,
     claimedVia: drop.ownedVia,
     pending: mine?.pending ?? false,
