@@ -1,20 +1,40 @@
 import { expect, test } from "vitest";
 import { ANDROID_PAGE, apkOf, appPageOf, latestApk, sentToApp, webPageOf } from "../src/client/get-app.ts";
 
-test("opening the seca mBCA Pro and VALD ForceDecks pages sends them to the app's download page, unless they asked to stay on the web", () => {
-  expect(sentToApp("s/seca-mbca-01", "")).toBe("seca-mbca-01");
-  expect(sentToApp("s/forcedecks-01/", "")).toBe("forcedecks-01");
-  expect(sentToApp("s/forcedecks-01", "?web=1")).toBeNull();
-  expect(sentToApp("s/kickr-01", "")).toBeNull();
-  expect(sentToApp("d/seca-mbca-01", "")).toBeNull();
-  expect(sentToApp("", "")).toBeNull();
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+test("on a phone, the seca mBCA Pro, VALD ForceDecks and power bike pages are sent to the app's download page, unless asked to stay on the web", () => {
+  expect(sentToApp("s/seca-mbca-01", "", IPHONE, false)).toBe("seca-mbca-01");
+  expect(sentToApp("s/forcedecks-01/", "", ANDROID, false)).toBe("forcedecks-01");
+  expect(sentToApp("s/kickr-01", "", IPHONE, false)).toBe("kickr-01");
+  expect(sentToApp("s/forcedecks-01", "?web=1", IPHONE, false)).toBeNull();
+  expect(sentToApp("s/kickr-01", "?web=1", ANDROID, false)).toBeNull();
+  expect(sentToApp("room/kickr-01", "", IPHONE, false)).toBeNull();
+  expect(sentToApp("d/seca-mbca-01", "", IPHONE, false)).toBeNull();
+  expect(sentToApp("", "", IPHONE, false)).toBeNull();
+});
+
+test("a computer's browser goes straight to the test page", () => {
+  expect(sentToApp("s/seca-mbca-01", "", MAC, false)).toBeNull();
+  expect(sentToApp("s/kickr-01", "", WINDOWS, false)).toBeNull();
+});
+
+test("a phone that chose not to be shown the app again stays on the web", () => {
+  expect(sentToApp("s/seca-mbca-01", "", IPHONE, true)).toBeNull();
+  expect(sentToApp("s/kickr-01", "", ANDROID, true)).toBeNull();
 });
 
 test("the download page and the way back keep the path the page lives under", () => {
   expect(appPageOf("/health/s/seca-mbca-01", "seca-mbca-01")).toBe("/health/app?from=seca-mbca-01");
   expect(appPageOf("/health/s/forcedecks-01/", "forcedecks-01")).toBe("/health/app?from=forcedecks-01");
   expect(webPageOf("/health/app", "forcedecks-01")).toBe("/health/s/forcedecks-01?web=1");
-  expect(sentToApp("s/forcedecks-01", new URL(webPageOf("/health/app", "forcedecks-01"), "https://x.test").search)).toBeNull();
+  expect(
+    sentToApp("s/forcedecks-01", new URL(webPageOf("/health/app", "forcedecks-01"), "https://x.test").search, IPHONE, false),
+  ).toBeNull();
 });
 
 const RELEASE = {

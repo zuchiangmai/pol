@@ -598,17 +598,21 @@
   .h-get h1 { margin: 0; font-size: clamp(28px, 7vw, 40px); line-height: 1.15; font-weight: 600; }
   .h-get-sub { margin: 0; font-size: 16px; line-height: 1.55; color: #50575c; }
   .h-get-inline { display: inline-block; inline-size: 1.15em; block-size: 1.15em; vertical-align: -0.2em; margin-inline: 3px; color: #0b6b63; }
-  .h-get-btns { display: flex; flex-direction: column; gap: 10px; margin-block-start: 6px; }
-  .h-get-btn { display: flex; align-items: center; gap: 14px; min-block-size: 64px; padding: 12px 20px; border-radius: 18px; text-decoration: none; color: #1d2124; background: rgb(253 252 250 / .82); box-shadow: 0 1px 2px rgb(40 35 20 / .06), 0 6px 20px rgb(40 35 20 / .08); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: transform .15s ease, box-shadow .15s ease; }
+  .h-get-btns { display: flex; flex-direction: column; gap: 8px; margin-block-start: 4px; }
+  .h-get-btn { display: flex; align-items: center; gap: 12px; min-block-size: 48px; padding: 8px 16px; border-radius: 14px; text-decoration: none; color: #1d2124; background: rgb(253 252 250 / .82); box-shadow: 0 1px 2px rgb(40 35 20 / .06), 0 6px 20px rgb(40 35 20 / .08); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: transform .15s ease, box-shadow .15s ease; }
   .h-get-btn[data-mine="true"] { background: #0b6b63; color: #ffffff; }
   .h-get-btn:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgb(40 35 20 / .08), 0 10px 28px rgb(40 35 20 / .12); }
   .h-get-btn:focus-visible { outline: 3px solid #0b6b63; outline-offset: 3px; }
   .h-get-btn[aria-busy="true"] { opacity: .75; cursor: progress; }
-  .h-get-btn svg { flex: none; inline-size: 24px; block-size: 24px; }
-  .h-get-btn span { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
-  .h-get-btn b { font-size: 18px; font-weight: 600; }
-  .h-get-btn small { font-size: 13px; opacity: .75; }
-  .h-get-web { align-self: center; padding: 8px; font-size: 14px; color: #50575c; }
+  .h-get-btn svg { flex: none; inline-size: 20px; block-size: 20px; }
+  .h-get-btn span { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
+  .h-get-btn b { font-size: 16px; font-weight: 600; }
+  .h-get-btn small { font-size: 12px; opacity: .75; }
+  .h-get-stay { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-block-start: 10px; }
+  .h-get-web { padding: 8px 12px; font-size: 18px; font-weight: 600; color: #0b6b63; text-underline-offset: 4px; }
+  .h-get-web:focus-visible { outline: 3px solid #0b6b63; outline-offset: 2px; border-radius: 8px; }
+  .h-get-quiet { display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; padding-inline: 8px; font-size: 15px; color: #50575c; cursor: pointer; }
+  .h-get-quiet input { inline-size: 18px; block-size: 18px; margin: 0; accent-color: #0b6b63; }
   .h-get-shot { position: relative; margin: 0; inline-size: min(76vw, 320px); aspect-ratio: 1206 / 2622; flex: none; border-radius: 40px; overflow: hidden; box-shadow: 0 0 0 8px rgb(253 252 250 / .55), 0 30px 60px rgb(40 35 20 / .22); -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 92%); mask-image: linear-gradient(180deg, #000 55%, transparent 92%); margin-block-end: -38%; }
   .h-get-shot img { display: block; inline-size: 100%; block-size: 100%; }
   .h-get-ring { position: absolute; inset-inline-start: 74.5%; inset-block-start: 6.85%; inline-size: 12%; aspect-ratio: 1; border-radius: 999px; border: 3px solid #0b6b63; animation: h-get-pulse 2s ease-out infinite; }

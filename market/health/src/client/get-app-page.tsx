@@ -7,19 +7,25 @@ import { ANDROID_PAGE, IOS_URL } from "./get-app.ts";
 
 const t = domain("health");
 
-/** The app's download page (`app`): both stores up front, the app's home screen behind them, and a way back to the web page it came from */
+/**
+ * The app's download page (`app`): both stores up front, the app's home screen behind them, and a way back to the web
+ * page it came from; ticking "don't show again" before going back calls `stay`
+ */
 export function GetApp({
   os,
   web,
   apk,
   open,
+  stay,
 }: {
   os: Os;
   web: string | null;
   apk: () => Promise<string | null>;
   open: (url: string) => void;
+  stay: () => void;
 }) {
   const [finding, setFinding] = useState(false);
+  const [quiet, setQuiet] = useState(false);
   const android = async () => {
     if (finding) return;
     setFinding(true);
@@ -71,9 +77,21 @@ export function GetApp({
             </p>
             <div className="h-get-btns">{os === "android" ? [droid, ios] : [ios, droid]}</div>
             {web ? (
-              <a className="h-get-web" href={web}>
-                {t("继续用网页版")}
-              </a>
+              <div className="h-get-stay">
+                <a
+                  className="h-get-web"
+                  href={web}
+                  onClick={() => {
+                    if (quiet) stay();
+                  }}
+                >
+                  {t("继续用网页版")}
+                </a>
+                <label className="h-get-quiet">
+                  <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.currentTarget.checked)} />
+                  {t("不再提示")}
+                </label>
+              </div>
             ) : null}
           </div>
           <figure className="h-get-shot" aria-hidden="true">

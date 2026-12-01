@@ -7,7 +7,7 @@ import { BikeRoom, RoomGuard } from "./bike-room.tsx";
 import { envOf, osOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
-import { appPageOf, latestApk, sentToApp, webPageOf } from "./get-app.ts";
+import { appPageOf, latestApk, sentToApp, stayOnWeb, staysOnWeb, webPageOf } from "./get-app.ts";
 import { GetApp } from "./get-app-page.tsx";
 import "./health.css";
 import { writeClip } from "./lib/clip.ts";
@@ -28,7 +28,7 @@ const standalone = (): boolean =>
 export function HealthPage(p: HealthProps): ReactNode {
   const env = useMemo(() => envOf(navigator.userAgent, { standalone: standalone(), search: location.search }), []);
   const sub = p.sub ?? "";
-  const toApp = sentToApp(sub, location.search);
+  const toApp = sentToApp(sub, location.search, navigator.userAgent, staysOnWeb());
   useEffect(() => {
     if (toApp) location.replace(appPageOf(location.pathname, toApp));
   }, [toApp]);
@@ -57,6 +57,7 @@ export function HealthPage(p: HealthProps): ReactNode {
           web={from && DEVICE.test(from) ? webPageOf(location.pathname, from) : null}
           apk={() => latestApk(fetch)}
           open={(url) => location.assign(url)}
+          stay={stayOnWeb}
         />
       </div>
     );

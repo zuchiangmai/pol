@@ -1,3 +1,5 @@
+import { osOf } from "./env.ts";
+
 /** Where iPhones install the app: its TestFlight invitation */
 export const IOS_URL = "https://testflight.apple.com/join/H9Xkkjup";
 /** The app's latest release page; Android falls back to it when the APK can't be found */
@@ -5,13 +7,34 @@ export const ANDROID_PAGE = "https://github.com/zuchiangmai/PhysiMind/releases/l
 
 const RELEASE_API = "https://api.github.com/repos/zuchiangmai/PhysiMind/releases/latest";
 const DOWNLOAD = "https://github.com/zuchiangmai/PhysiMind/releases/download/";
-const SENT_TO_APP = new Set(["seca-mbca-01", "forcedecks-01"]);
+const SENT_TO_APP = new Set(["seca-mbca-01", "forcedecks-01", "kickr-01"]);
+const STAY_KEY = "health:stay-on-web";
 
-/** The self-service page (`s/<device>`) that opening sends to the app's download page, or null; `?web` keeps the web page */
-export function sentToApp(sub: string, search: string): string | null {
+/**
+ * The self-service page (`s/<device>`) that opening sends to the app's download page, or null. Only phones and tablets
+ * (iOS, Android) are sent; `?web` or having chosen to stay on the web keeps the web page.
+ */
+export function sentToApp(sub: string, search: string, ua: string, stay: boolean): string | null {
   const m = /^s\/([^/]+)\/?$/.exec(sub);
   if (!m || !SENT_TO_APP.has(m[1] as string)) return null;
-  return new URLSearchParams(search).has("web") ? null : (m[1] as string);
+  if (stay || osOf(ua) === "other" || new URLSearchParams(search).has("web")) return null;
+  return m[1] as string;
+}
+
+/** Whether this browser chose to stay on the web and never be shown the app's download page again */
+export function staysOnWeb(): boolean {
+  try {
+    return localStorage.getItem(STAY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers that this browser stays on the web from now on */
+export function stayOnWeb(): void {
+  try {
+    localStorage.setItem(STAY_KEY, "1");
+  } catch {}
 }
 
 /** The download page's address for a path ending in `s/<device>` */
