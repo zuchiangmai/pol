@@ -477,8 +477,10 @@ test("on the role bar a reviewer approves in place, and declines only with a rea
   expect(shown.said).toEqual(["已通过"]);
 
   await act(async () => button("驳回").click());
-  const area = $<HTMLTextAreaElement>(document, ".ui-sheet textarea");
+  const area = $<HTMLTextAreaElement>(document, ".ui-sheet .ui-field textarea");
   expect(area.required).toBe(true);
+  expect(area.labels?.[0]?.textContent).toBe("驳回理由");
+  expect($(document, ".ui-sheet").classList.contains("cu-sheet")).toBe(true);
   expect(button("确认驳回").hasAttribute("disabled")).toBe(true);
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "和市集撞了");

@@ -1,8 +1,8 @@
 import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
-import { Sheet } from "@pol/ui-kit/sheet";
+import { ReasonSheet } from "@pol/ui-kit/reason-sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { eventDutyOf } from "../duty.ts";
 import { WHY_MAX } from "../model.ts";
 import { FRAME } from "./icons.tsx";
@@ -62,10 +62,16 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
         ) : null}
       </span>
       {declining ? (
-        <DeclineSheet
-          t={t}
+        <ReasonSheet
+          title={t("驳回这场活动")}
+          label={t("驳回理由")}
+          placeholder={t("简短说明原因")}
+          submitLabel={t("确认驳回")}
+          closeLabel={t("关闭")}
+          maxLength={WHY_MAX}
+          className="cu-sheet"
           onClose={() => setDeclining(false)}
-          onDecline={async (reason) => {
+          onSubmit={async (reason) => {
             try {
               const out = await reviewEvent({ key, decision: "decline", reason });
               if (!out.ok) return t(out.error.messageKey);
@@ -78,62 +84,6 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
         />
       ) : null}
     </div>
-  );
-}
-
-function DeclineSheet({
-  t,
-  onClose,
-  onDecline,
-}: {
-  readonly t: BannerProps["t"];
-  readonly onClose: () => void;
-  readonly onDecline: (reason: string) => Promise<string>;
-}): ReactNode {
-  const id = useId();
-  const [why, setWhy] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const send = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const said = await onDecline(why);
-      if (said === "") onClose();
-      else setError(said);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={t("驳回这场活动")}
-      closeLabel={t("关闭")}
-      className="cu-sheet"
-      {...(error ? { error } : {})}
-      actions={
-        <button type="button" className="btn primary" disabled={busy || why.trim() === ""} onClick={() => void send()}>
-          {t("确认驳回")}
-        </button>
-      }
-    >
-      <label className="cu-ban-field" htmlFor={id}>
-        <span>{t("驳回理由")}</span>
-        <textarea
-          id={id}
-          required
-          rows={3}
-          value={why}
-          maxLength={WHY_MAX}
-          dir="auto"
-          placeholder={t("简短说明原因")}
-          onChange={(x) => setWhy(x.target.value)}
-        />
-      </label>
-    </Sheet>
   );
 }
 
