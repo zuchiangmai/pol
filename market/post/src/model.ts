@@ -310,6 +310,7 @@ export interface PublishResult {
   readonly label: string;
   readonly ok: boolean;
   readonly url?: string;
+  /** Why it was not sent: `offline`, `account` (gone or broken, to connect again), or the platform's own words. */
   readonly error?: string;
 }
 

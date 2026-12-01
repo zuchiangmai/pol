@@ -8141,6 +8141,10 @@
   {
    "s": "返回",
    "en": "Back"
+  },
+  {
+   "s": "这个账号要重新连接，草稿留着，连上后可再发",
+   "en": "This account needs reconnecting. The draft is kept, so you can send it once it’s connected."
   }
  ],
  "spaces": [

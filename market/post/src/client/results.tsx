@@ -38,7 +38,11 @@ export function SendResults({
               )
             ) : (
               <span className="ps-sent-why" dir="auto">
-                {r.error === "offline" ? t("没有连上网络，草稿留着，可稍后再发") : t("没有发出：{why}", { why: r.error ?? "" })}
+                {r.error === "offline"
+                  ? t("没有连上网络，草稿留着，可稍后再发")
+                  : r.error === "account"
+                    ? t("这个账号要重新连接，草稿留着，连上后可再发")
+                    : t("没有发出：{why}", { why: r.error ?? "" })}
               </span>
             )}
           </li>

@@ -1143,12 +1143,14 @@ export function postStudio(ctx: PostCtx): PostModel {
 
       const scheduled = draft.scheduledAt !== undefined && draft.submitted !== false;
       const before = new Map((draft.outcomes ?? []).map((o) => [targetKey(o), o]));
-      const chosen = draft.targets.filter((tg) => {
+      const wanted = draft.targets.filter((tg) => !scheduled || before.has(targetKey(tg)));
+      const usable = (tg: DraftTarget): boolean => {
         const account = accountOf(platformsNow(), tg);
-        if (!account || account.broken) return false;
-        return !scheduled || before.has(targetKey(tg));
-      });
-      if (chosen.length === 0) {
+        return account !== undefined && !account.broken;
+      };
+      const chosen = wanted.filter(usable);
+      const skipped = wanted.filter((tg) => !usable(tg));
+      if (wanted.length === 0) {
         throw new Error(scheduled && before.size === 0 ? "草稿已排期，如需立即发出请先取消排期" : "请至少选择一个发布目标");
       }
       const ordered = [...chosen].sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform));
@@ -1250,6 +1252,12 @@ export function postStudio(ctx: PostCtx): PostModel {
         }
       }
 
+      for (const target of skipped) {
+        const label = accountLabel(target.platform, accountOf(platformsNow(), target));
+        errors.push(`${label}: account`);
+        results.push({ platform: target.platform, label, ok: false, error: "account" });
+      }
+
       const noteMedia = nonEmptySegments.flatMap((s) =>
         s.media.map((m) => {
           const resolvedList = ordered.map((tg) => mediaForPlatform(m, tg.platform));
@@ -1281,7 +1289,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         });
       }
 
-      const remaining = (scheduled ? draft.targets : chosen).filter((tg) => !done.has(targetKey(tg)));
+      const remaining = draft.targets.filter((tg) => !done.has(targetKey(tg)));
       const nextOutcomes = [...outcomes.values()];
       const outcomesChanged = nextOutcomes.length !== before.size || nextOutcomes.some((o) => !sameOutcome(before.get(targetKey(o)), o));
       if (remaining.length === 0) {
