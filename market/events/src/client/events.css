@@ -210,7 +210,7 @@
 .ev-recent-n { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .ev-roster-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .ev-roster-x, .ev-recent-x { display: inline-flex; align-items: center; gap: 6px; }
-.ev-roster-x:not(:has(> [data-slot] > :not([data-slot-error]))), .ev-recent-x:not(:has(> [data-slot] > :not([data-slot-error])))  { display: none; }
+.ev-roster-x:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))), .ev-recent-x:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
 /* 管理 · 名单（manage/guests.tsx）：一张表，表头和每一行用同一套列（subgrid），上下对齐：勾选 | 头像和名字 | 状态（本身是下拉） | 时刻 */
 .ev-roster .ev-roster-table { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 16px; padding: 12px 16px 0; }
 .ev-roster .ev-roster-th, .ev-roster ul.plain.ev-roster-rows, .ev-roster ul.plain.ev-roster-rows > li.ev-roster-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
@@ -659,7 +659,7 @@ ul.ev-picks li { padding: 0; }
 @media (pointer: coarse) { .ev-map { height: 40px; } }
 
 /* 新建页里别的应用放的一格（events.new）：空着就不占地方 */
-.ev-new-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
+.ev-new-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
 .ev-new-slot { margin-top: 4px; }
 
 /* 管理 · 名单（manage/guests.tsx）：筛选一排，窄屏折行；全部后面一道竖线；已通过底下的未签到、已签到小一号；名字是按钮，点开右边的侧栏（这个人的时间线和状态下拉） */
@@ -927,15 +927,15 @@ span.ev-sheet-meta { margin: 0; }
 .ev-space-tag.bad { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
 
 .ev-duties { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 16px 0 0; }
-.ev-duties:not(:has(> :not(:empty))) { display: none; }
+.ev-duties:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
 .ev-duties > .ev-due { margin: 0; }
 
 /* ---------- 公开页（public.tsx）：角色顶栏、单一行动主卡、能力胶囊条 ---------- */
-/* dsh 的插槽总会留一个 display:contents 的锚点 div；里面什么都没画时，顶栏、胶囊条与内容流整块不占地方 */
-.ev-banner:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
-.ev-strip:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
-.ev-after:not(:has(> * > :not([data-slot]), > * > [data-slot] > :not([data-slot-error]))) { display: none; }
-.ev-after > :not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
+/* dsh 的插槽总会留一个 display:contents 的锚点 div；里面什么都没画、只有出错占位或空包装时，顶栏、胶囊条与内容流整块不占地方 */
+.ev-banner:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
+.ev-strip:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
+.ev-after:not(:has(> * > :not([data-slot]), > * > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
+.ev-after > :not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
 .ev-banner { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; padding: 8px 14px; border: 1px solid var(--ev-line); border-radius: 14px; background: var(--ev-soft); font-size: 14px; }
 .ev-banner-me { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 32px; }
 .ev-banner-me .grow { flex: 1; }
@@ -956,10 +956,10 @@ span.ev-sheet-meta { margin: 0; }
 .ev-more-item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: var(--ui-radius-sm); color: var(--ui-ink); text-decoration: none; }
 .ev-more-item svg { width: 16px; height: 16px; color: var(--ui-muted); }
 .ev-more-item:focus-visible, .ev-more-item:hover { background: var(--ui-hover); outline: none; }
-.ev-more-slot:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error])) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
+.ev-more-slot:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button)) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
 .ev-promote .ev-qr-box { margin-inline: auto; }
 .ev-promote-slot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
+.ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
 .ev-promote .ev-post-hint { margin-top: 12px; }
 .ev-manage-title .ev-mbar { flex-wrap: wrap; justify-content: flex-end; }
 .ev-space-rule { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }

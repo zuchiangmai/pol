@@ -7,7 +7,7 @@ import { hookOf } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Ev, EvCity, EventRole } from "../src/model.ts";
-import { type Drawn, draw, type Setting } from "./face.tsx";
+import { type Drawn, draw, type Setting, takesNoRoom } from "./face.tsx";
 import { ANN, AT, BEN, CITY, ev, GUEST, ME, NAMES, person, WALK } from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -17,11 +17,8 @@ const DAY = 24 * HOUR;
 const CURATOR = "did:zu:curator";
 const COORD = "did:zu:coordinator";
 const OUTSIDER = "did:zu:outsider";
-const ZERO = ".ev-duties:not(:has(> :not(:empty)))";
-const takesNoRoom = (el: Element | null | undefined): boolean => {
-  const fresh = el?.cloneNode(true);
-  return fresh instanceof Element && fresh.matches(ZERO);
-};
+const ZERO =
+  ".ev-duties:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button)))";
 
 const city: EvCity = {
   id: CITY,
@@ -137,6 +134,14 @@ describe("duties on the home page", () => {
     const box = page.box.querySelector(".ev-duties");
     expect(box?.querySelector("a.ev-duty")?.getAttribute("href")).toBe("/curate/inbox");
     expect(takesNoRoom(box)).toBe(false);
+  });
+
+  test.each([
+    ["an error mark", <div key="x" data-slot-error="" />],
+    ["an empty wrapper", <div key="x" />],
+  ])("a duty that drew only %s leaves no card", async (_, drawn) => {
+    const page = await home("", { me: CURATOR }, (name) => (name === "events.duties" ? drawn : null));
+    expect(takesNoRoom(page.box.querySelector(".ev-duties"))).toBe(true);
   });
 
   test("in a closed city nobody is shown duties", async () => {

@@ -13,7 +13,8 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 const HOUR = 3_600_000;
 const { ME, CITY, READING } = data;
 const city: EvCity = { id: CITY, name: data.CITY_NAME, loaded: true, members: new Set(data.RESIDENTS), member: true, reviewer: false };
-const EMPTY_SLOT = ".ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }";
+const EMPTY_SLOT =
+  ".ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }";
 
 let drawn: Drawn | undefined;
 afterEach(() => {

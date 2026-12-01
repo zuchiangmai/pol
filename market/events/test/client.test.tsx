@@ -14,6 +14,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { EventsFace } from "../src/client/kit.ts";
 import type { Ev, EventsModel, EventsSnap } from "../src/model.ts";
+import { takesNoRoom } from "./face.tsx";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -166,11 +167,6 @@ test("the address given to others is the city's, as its door last told this devi
 });
 
 const CURATOR = "did:zu:curator";
-const ZERO = ".ev-duties:not(:has(> :not(:empty)))";
-const takesNoRoom = (el: Element | null | undefined): boolean => {
-  const fresh = el?.cloneNode(true);
-  return fresh instanceof Element && fresh.matches(ZERO);
-};
 const CuratorDuty = ({ role }: { readonly role: string }): ReactNode =>
   createElement("a", { className: "ev-duty", href: "/curate/inbox" }, createElement("span", null, `review ${role}`));
 const NoDuty = (): ReactNode => null;

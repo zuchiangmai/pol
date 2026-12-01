@@ -70,6 +70,16 @@ export const anchored =
     </div>
   );
 
+const MEDIA = "img, svg, video, audio, canvas, iframe, input, select, textarea, button";
+const drawnIn = (el: Element): boolean => !el.matches("[data-slot-error]") && (el.childNodes.length > 0 || el.matches(MEDIA));
+
+/**
+ * Whether a box around other apps' places shows nothing, as events.css decides it in a browser: every child is a dsh anchor
+ * holding no more than error marks and empty wrappers. happy-dom cannot evaluate that `:has` rule, so the tests ask this.
+ */
+export const takesNoRoom = (el: Element | null | undefined): boolean =>
+  !!el && [...el.children].every((c) => c.matches("[data-slot]") && ![...c.children].some(drawnIn));
+
 /** The snapshot the model would hand for these events. */
 export function snapOf(s: Setting): EventsSnap {
   return {
