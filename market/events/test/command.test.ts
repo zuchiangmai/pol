@@ -206,6 +206,21 @@ describe("batches answer person by person", () => {
     expect(device.records("ev/seen")).toHaveLength(1);
   });
 
+  test("a person given as something other than a string is refused as invalid, never turned into a name and let in", async () => {
+    const { device, api } = await setup();
+    const ok = device.records("ev/ok").length;
+    const seen = device.records("ev/seen").length;
+    const whos: readonly string[] = JSON.parse(JSON.stringify([[WAITS], { who: IN }, 7]));
+    const decided = await api.decide({ key: KEY, whos, decision: "approve" });
+    expect(decided.items.map((x) => [x.status, x.status === "failed" ? x.error.code : ""])).toEqual([
+      ["failed", "invalid"],
+      ["failed", "invalid"],
+      ["failed", "invalid"],
+    ]);
+    expect((await api.checkInMany({ key: KEY, whos })).items.every((x) => x.status === "failed")).toBe(true);
+    expect([device.records("ev/ok").length, device.records("ev/seen").length]).toEqual([ok, seen]);
+  });
+
   test("a bad key, another city's key and an unknown event fail every person, and write nothing", async () => {
     const { device, api } = await setup();
     const seen = device.records("ev/seen").length;

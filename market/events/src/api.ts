@@ -439,7 +439,8 @@ const failed = (who: string, error: ActionError): BatchPersonResult => ({ who, s
 const done = (who: string): BatchPersonResult => ({ who, status: "ok" });
 const notOnList = (who: string): BatchPersonResult => failed(who, { code: "not_found", retryable: false, messageKey: "这个人不在名单上" });
 const conflict = (who: string, messageKey: string): BatchPersonResult => failed(who, { code: "conflict", retryable: false, messageKey });
-const distinct = (whos: readonly unknown[]): string[] => [...new Set(whos.map((who) => (typeof who === "string" ? who : String(who))))];
+const distinct = (whos: readonly unknown[]): unknown[] => [...new Set(whos)];
+const named = (who: unknown): string => (typeof who === "string" ? who : typeof who);
 
 const eventKeyOk = (key: unknown): key is { readonly city: string; readonly event: string } =>
   typeof key === "object" &&
@@ -635,7 +636,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     return mayHost(x) ? x : FORBIDDEN;
   };
   const everyone = (whos: unknown, error: ActionError): BatchGuestsOutcome => ({
-    items: Array.isArray(whos) ? distinct(whos).map((who) => failed(who, error)) : [],
+    items: Array.isArray(whos) ? distinct(whos).map((who) => failed(named(who), error)) : [],
   });
   const batch = async (
     key: unknown,
@@ -649,7 +650,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     const items: BatchPersonResult[] = [];
     for (const who of distinct(whos)) {
       if (!whoOk(who)) {
-        items.push(failed(who, { code: "invalid", field: "whos", retryable: false, messageKey: "这个身份号无效" }));
+        items.push(failed(named(who), { code: "invalid", field: "whos", retryable: false, messageKey: "这个身份号无效" }));
         continue;
       }
       try {
