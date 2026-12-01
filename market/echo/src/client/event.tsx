@@ -305,7 +305,7 @@ export function WatchReportView(
         <>
           <ExpandableKpiGrid watch={watch} t={t} />
 
-          {watch.turnout && watch.city ? (
+          {watch.turnout && watch.city && (watch.turnout.came > 0 || watch.turnout.registered > 0 || watch.city.total > 0) ? (
             <TurnoutAndCitySection eventId={watch.eventRef ?? watch.id} turnout={watch.turnout} city={watch.city} t={t} />
           ) : null}
 

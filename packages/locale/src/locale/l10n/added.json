@@ -5336,6 +5336,286 @@
     {
       "s": "{turnout}；{city}；{outward}。",
       "en": "{turnout}; {city}; {outward}."
+    },
+    {
+      "s": "追踪规则",
+      "en": "Rules"
+    },
+    {
+      "s": "暂无已触发调研的追踪单。",
+      "en": "No active watches yet."
+    },
+    {
+      "s": "另有 {n} 场活动未开启调研",
+      "en": "{n} untracked events"
+    },
+    {
+      "s": "导入活动 ›",
+      "en": "Import Event ›"
+    },
+    {
+      "s": "未识别到有效的 http(s) 链接",
+      "en": "No valid http(s) link found"
+    },
+    {
+      "s": "已创建追踪单并启动首轮调研",
+      "en": "Watch created and first scan started"
+    },
+    {
+      "s": "仅在此显式立项或开启调研的对象才会进入回声列表；日常未追踪活动不再自动刷屏。",
+      "en": "Only events and creators you set up or scan appear in Echo. Everyday untracked calendar events stay out of the list."
+    },
+    {
+      "s": "仅建单手动贴链",
+      "en": "Create Without Scanning"
+    },
+    {
+      "s": "创建并启动首轮调研",
+      "en": "Create & Start Scan"
+    },
+    {
+      "s": "过程与观点分歧",
+      "en": "Stages & viewpoints"
+    },
+    {
+      "s": "一场活动、公共对谈或外部议题",
+      "en": "An event, public talk or outside topic"
+    },
+    {
+      "s": "梳理起头、发酵与交锋阶段；全体居民可协助贴入链接。",
+      "en": "Map how a discussion starts, spreads and diverges. Any resident can paste links."
+    },
+    {
+      "s": "原发与回声归因",
+      "en": "Posts & outside echoes"
+    },
+    {
+      "s": "社区官方号、学者或独立创作者",
+      "en": "Official account, scholar or independent creator"
+    },
+    {
+      "s": "区分本人原发与外部回声；仅协调者与绑定本人可维护和贴链。",
+      "en": "Separate original posts from outside echoes. Only coordinators and the linked creator can edit or paste links."
+    },
+    {
+      "s": "权限规则：普通居民不能直接新建公共事件追踪单",
+      "en": "Residents can’t start public event watches directly"
+    },
+    {
+      "s": "事件追踪需由本城协调者，或本城活动的发起人开启。你可以切换至「创作者」为自己的身份建立创作回声单，或在已有事件单子内补充链接。",
+      "en": "Only a city coordinator or an event’s host can start an event watch. Switch to Creator to track your own work, or paste links into an existing event watch."
+    },
+    {
+      "s": "切换至创作者追踪",
+      "en": "Switch to Creator Watch"
+    },
+    {
+      "s": "事件起手方式",
+      "en": "How to start"
+    },
+    {
+      "s": "从本城活动导入 ({n})",
+      "en": "Import City Event ({n})"
+    },
+    {
+      "s": "粘贴首发链接立项",
+      "en": "Paste Seed Link"
+    },
+    {
+      "s": "自由填写外部话题",
+      "en": "Custom Topic"
+    },
+    {
+      "s": "已签到 {n} 人",
+      "en": "{n} checked in"
+    },
+    {
+      "s": "私密活动禁搜",
+      "en": "Private event"
+    },
+    {
+      "s": "已选中",
+      "en": "Selected"
+    },
+    {
+      "s": "导入",
+      "en": "Import"
+    },
+    {
+      "s": "粘贴首发文章、推文或分享口令",
+      "en": "Paste a seed article, post or share text"
+    },
+    {
+      "s": "粘贴带链接的分享文案或 https:// 首发报道地址…",
+      "en": "Paste share text with a link or an https:// URL…"
+    },
+    {
+      "s": "提取标题与链接",
+      "en": "Extract Title & Link"
+    },
+    {
+      "s": "已识别 {pf} 首发链接，创建后自动签入帖子单子。",
+      "en": "Detected a {pf} seed link. It will be added to collected posts when created."
+    },
+    {
+      "s": "检索时间窗规则",
+      "en": "Search window"
+    },
+    {
+      "s": "标准窗口：起始日前 7 天至后 30 天",
+      "en": "Standard: 7 days before to 30 days after start"
+    },
+    {
+      "s": "长期议题：起始日起持续追踪",
+      "en": "Ongoing: keep tracking from start date"
+    },
+    {
+      "s": "例如：4Seas Nimman 大厅",
+      "en": "For example, 4Seas Nimman Hall"
+    },
+    {
+      "s": "例如：公共对谈、政策舆情、黑客松",
+      "en": "For example, Public Talk, Policy Debate, Hackathon"
+    },
+    {
+      "s": "身份绑定与防污染规则",
+      "en": "Identity & access"
+    },
+    {
+      "s": "仅协调者与绑定本人可贴入链接",
+      "en": "Only coordinators and the linked creator can paste links"
+    },
+    {
+      "s": "绑定本城居民身份",
+      "en": "Link City Resident"
+    },
+    {
+      "s": "社区官方号 / 外部创作者",
+      "en": "Official or Outside Creator"
+    },
+    {
+      "s": "创作者城邦身份",
+      "en": "Creator’s city identity"
+    },
+    {
+      "s": "不绑定个人身份时，仅本城协调者可维护账号与补充链接。",
+      "en": "Without a linked resident identity, only city coordinators can manage accounts and paste links."
+    },
+    {
+      "s": "已自动绑定你的当前城邦身份；创建后仅本城协调者与你本人可维护账号与贴入链接。",
+      "en": "Linked to your city identity. Only city coordinators and you can manage accounts and paste links."
+    },
+    {
+      "s": "创作者原发账号与独立域名（双轨归因锚点）",
+      "en": "Creator’s accounts and domains (original-post anchors)"
+    },
+    {
+      "s": "匹配以下账号或域名的内容自动归为「创作者原发」，其余人提及归为「外部回声」。",
+      "en": "Posts from these accounts or domains count as the creator’s own posts. Mentions by others count as outside echoes."
+    },
+    {
+      "s": "选择平台",
+      "en": "Platform"
+    },
+    {
+      "s": "独立域名 / 博客",
+      "en": "Website or Domain"
+    },
+    {
+      "s": "输入 @账号、域名，或粘贴个人主页链接自动识别…",
+      "en": "Enter @handle, domain or paste a profile URL…"
+    },
+    {
+      "s": "+ 添加账号",
+      "en": "+ Add Account"
+    },
+    {
+      "s": "检索匹配与噪音排除规则",
+      "en": "Search terms & noise filters"
+    },
+    {
+      "s": "生成多视角检索词",
+      "en": "Suggest Search Queries"
+    },
+    {
+      "s": "核心检索词（留空默认按名称检索；多词空格分隔须同时命中）",
+      "en": "Core search terms (defaults to the name; space-separated words must all match)"
+    },
+    {
+      "s": "输入关键词或标签后按回车添加…",
+      "en": "Type a keyword or tag and press Return…"
+    },
+    {
+      "s": "添加",
+      "en": "Add"
+    },
+    {
+      "s": "负向排除词（标题或正文命中任一排除词直接前置丢弃，不耗判定额度）",
+      "en": "Excluded words (posts matching any word in title or body are dropped before AI review)"
+    },
+    {
+      "s": "例如：Minecraft, 招聘广告, 抽奖",
+      "en": "For example, Minecraft, job ads, giveaway"
+    },
+    {
+      "s": "添加排除",
+      "en": "Add Exclusion"
+    },
+    {
+      "s": "将下发的多视角组合查询：",
+      "en": "Queries to run:"
+    },
+    {
+      "s": "检索渠道与调用预算（预计首轮 ≤ {est} 次计费调用 · 单轮上限 {max} 次）",
+      "en": "Channels & call budget (est. ≤ {est} paid calls · cap {max} per run)"
+    },
+    {
+      "s": "单轮硬性调用上限",
+      "en": "Hard call cap per run"
+    },
+    {
+      "s": "回声追踪与归因规则",
+      "en": "Echo Watch & Attribution Rules"
+    },
+    {
+      "s": "明确界定什么内容进入回声列表、各角色权限边界、噪音过滤机制与双轨归因口径。",
+      "en": "How items enter Echo, who can create or edit watches, how noise is filtered, and how posts are attributed."
+    },
+    {
+      "s": "知道了",
+      "en": "Got It"
+    },
+    {
+      "s": "1. 列表准入：不触发不入列",
+      "en": "1. Admission: Untracked Events Stay Out"
+    },
+    {
+      "s": "未开启回声调研的日常日历活动不会自动进入左侧追踪列表，避免「0 篇」例会刷屏；可在「+ 新建追踪 → 从本城活动导入」中按需选用并启动调研。仅限持链接者的私密活动不发起全网检索。",
+      "en": "Everyday calendar events don’t appear in Watches until Echo research is started, keeping 0-post recurring meetups out of the rail. Import them anytime from New Watch. Link-only private events are never searched outside the city."
+    },
+    {
+      "s": "2. 权限边界：事件开放共创，创作者严格防污染",
+      "en": "2. Permissions: Open Events, Protected Creators"
+    },
+    {
+      "s": "事件追踪由本城协调者或对应活动的发起人建立，全体居民均可补充相关链接（管理者直通收录，普通居民进入「待确认」）。创作者追踪仅协调者与绑定该身份的创作者本人可建立、维护账号与贴入链接。",
+      "en": "Event watches are started by coordinators or event hosts, and any resident can contribute links (stewards confirm immediately; resident submissions enter To Confirm). Creator watches can only be created, edited or added to by coordinators and the linked creator."
+    },
+    {
+      "s": "3. 检索过滤：三级漏斗与计费熔断",
+      "en": "3. Filtering: Three-Stage Funnel & Paid-Call Cutoff"
+    },
+    {
+      "s": "① 标题或正文命中「负向排除词」直接前置丢弃，不耗判定额度；② 付费渠道首屏有效率低于 10% 时自动熔断停翻；③ 命中活动外链或多重锚点直通收录，模糊同名项进入「待确认」队列人工拍板。",
+      "en": "1) Posts matching excluded words are dropped upfront without spending review quota. 2) Paid channels stop paging when first-page precision falls below 10%. 3) Direct backlinks or multi-anchor hits confirm automatically, while ambiguous matches go to To Confirm."
+    },
+    {
+      "s": "4. 归因口径：剥离官方自发与单篇作品回响",
+      "en": "4. Attribution: Separating Official & Original Posts"
+    },
+    {
+      "s": "事件中发起人与讲者账号发布的动态归为「官方发布」，不虚增城外独立提及数。创作者单子中匹配绑定账号或独立域名的动态归为「创作者原发」，外部引用或 14 天内命中标题词的讨论自动归因至对应作品。",
+      "en": "In event watches, posts from host or speaker accounts are labeled Official so outside mention counts stay independent. In creator watches, posts from linked accounts or domains count as original posts, and outside replies or discussions within 14 days link back to that work."
     }
   ],
   "health-desk": [

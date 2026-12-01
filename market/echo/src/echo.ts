@@ -49,8 +49,10 @@ import {
   type EchoPref,
   type EchoProcessStep,
   type EchoProviderStatus,
+  type EchoResidentOption,
   type EchoSeed,
   type EchoServiceView,
+  type EchoUntrackedEvent,
   type EchoVerdict,
   type EchoViewerRole,
   type EchoViewpoint,
@@ -137,6 +139,8 @@ const EMPTY: Echo = {
   echoServiceAvailable: false,
   events: [],
   myEvents: [],
+  untrackedEvents: [],
+  residents: [],
   reports: new Map(),
   watches: [],
   watchReports: new Map(),
@@ -181,6 +185,8 @@ function kept(was: Echo, next: Echo): Echo {
     echoServiceAvailable: next.echoServiceAvailable,
     events: keepRef(was.events, next.events),
     myEvents: keepRef(was.myEvents, next.myEvents),
+    untrackedEvents: keepRef(was.untrackedEvents, next.untrackedEvents),
+    residents: keepRef(was.residents, next.residents),
     reports: keptMap(was.reports, next.reports),
     watches: keepRef(was.watches, next.watches),
     watchReports: keptMap(was.watchReports, next.watchReports),
@@ -447,6 +453,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const evHostsByRef = new Map<string, readonly string[]>();
 
       const covers = new Map<string, EchoCover>();
+      const triggeredEventIds = new Set<string>();
       const prelimReports: {
         h: Happening;
         event: EchoEvent;
@@ -559,6 +566,16 @@ export function echoOf(ctx: Ctx): EchoModel {
         const structured = resolveEventStructure(rawConfirmed, seed.steps, seed.viewpoints, hostDraft, ev.start, zone);
         const confirmedByKey = new Map(structured.confirmed.map((m) => [m.key, m]));
         const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
+        if (
+          latestSeed !== undefined ||
+          legacyPlan !== undefined ||
+          legacyCat !== undefined ||
+          hostDraft !== undefined ||
+          mentions.length > 0 ||
+          jobs.has(h.ref)
+        ) {
+          triggeredEventIds.add(h.ref);
+        }
 
         const outward = outwardSummaryOf(mentions);
         const ageDays = dayOf(now, ev.start, zone);
@@ -847,6 +864,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         }
       }
 
+      const untrackedEvents: EchoUntrackedEvent[] = [];
       for (const rep of reports.values()) {
         if (coveredEventRefs.has(rep.event.id) || watchReports.has(rep.event.id)) continue;
         const canAddLink = me !== undefined && (isSteward || residents.has(me));
@@ -890,7 +908,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           ageDays: rep.ageDays,
         };
         watchReports.set(rep.event.id, evView);
-        if (rep.event.started || rep.canManage || rep.mentions.length > 0) {
+        if (triggeredEventIds.has(rep.event.id)) {
           watchSummaries.push({
             id: rep.event.id,
             kind: "event",
@@ -902,20 +920,56 @@ export function echoOf(ctx: Ctx): EchoModel {
             sortAt: rep.event.start,
             eventRef: rep.event.id,
           });
+        } else if (rep.event.state !== "cancelled") {
+          untrackedEvents.push({
+            id: rep.event.id,
+            title: rep.event.title,
+            start: rep.event.start,
+            end: rep.event.end,
+            tz: rep.event.tz,
+            place: rep.event.place,
+            about: rep.event.about,
+            scope: rep.event.scope,
+            speakers: rep.event.speakers,
+            canManage: rep.canManage,
+            came: rep.turnout.came,
+            registered: rep.turnout.registered,
+          });
         }
       }
 
+      untrackedEvents.sort((a, b) => b.start - a.start || a.id.localeCompare(b.id));
       watchSummaries.sort((a, b) => b.sortAt - a.sortAt || a.id.localeCompare(b.id));
 
+      const isActiveEvent = (id: string): boolean => triggeredEventIds.has(id) || coveredEventRefs.has(id);
+
       const startedReports = prelimReports
-        .filter((p) => p.event.started)
+        .filter((p) => p.event.started && isActiveEvent(p.event.id))
         .map((p) => reports.get(p.event.id))
         .filter((r): r is EchoEventReport => r !== undefined);
 
       const startedEvents = startedReports.map((r) => r.event);
       const myEvents = prelimReports
-        .filter((p) => me !== undefined && (p.event.hosts.includes(me) || p.h.joined.includes(me) || p.h.seen.includes(me)))
+        .filter(
+          (p) =>
+            isActiveEvent(p.event.id) &&
+            me !== undefined &&
+            (p.event.hosts.includes(me) || p.h.joined.includes(me) || p.h.seen.includes(me)),
+        )
         .map((p) => p.event);
+
+      const residentOptions: EchoResidentOption[] = [...residents]
+        .sort((a, b) => {
+          const ha = gardenHandleByDid.get(a);
+          const hb = gardenHandleByDid.get(b);
+          if (ha && !hb) return -1;
+          if (!ha && hb) return 1;
+          return (ha ?? a).localeCompare(hb ?? b);
+        })
+        .map((did) => {
+          const handle = gardenHandleByDid.get(did);
+          return handle ? { did, handle } : { did };
+        });
 
       const viewerRole: EchoViewerRole = isSteward
         ? "coordinator"
@@ -937,6 +991,8 @@ export function echoOf(ctx: Ctx): EchoModel {
         echoServiceAvailable: Boolean(ctx["svc.echo"]),
         events: startedEvents,
         myEvents,
+        untrackedEvents,
+        residents: residentOptions,
         reports,
         watches: watchSummaries,
         watchReports,
@@ -1118,8 +1174,9 @@ export function echoOf(ctx: Ctx): EchoModel {
       const watchKey = existingId ?? `w-${newKey(ctx.clock.now(), title)}`;
 
       if (input.kind === "event") {
+        const linkedReport = input.eventRef ? echo.getSnapshot().reports.get(input.eventRef) : undefined;
+        if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
         if (!isSteward) {
-          const linkedReport = input.eventRef ? echo.getSnapshot().reports.get(input.eventRef) : undefined;
           if (!me || !linkedReport?.canManage) throw new Error(REFUSED.hostOrCoord);
         }
         const prevWatch = slice
@@ -1446,7 +1503,8 @@ export function echoOf(ctx: Ctx): EchoModel {
       await unitReady(slice);
       requireCoordinator();
       const w = requireWatch(watchId);
-      const linkedReport = echo.getSnapshot().reports.get(watchId);
+      const linkedRef = w.kind === "event" ? (w.eventRef ?? w.id) : w.id;
+      const linkedReport = echo.getSnapshot().reports.get(linkedRef);
       if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
