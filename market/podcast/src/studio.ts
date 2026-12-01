@@ -290,7 +290,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   };
 
   void ctx.city.refresh().catch(() => undefined);
-  void loadLocal().catch(() => undefined);
+  const loaded = loadLocal().catch(() => undefined);
 
   let last: PodcastSnapshot | undefined;
   const studio = derive(
@@ -563,14 +563,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async createEventDraft(event: string): Promise<string> {
-      await new Promise<void>((resolve) => {
-        if (localLoaded.getSnapshot()) return resolve();
-        const off = localLoaded.subscribe(() => {
-          if (!localLoaded.getSnapshot()) return;
-          off();
-          resolve();
-        });
-      });
+      await loaded;
       await localReady(eventsSlice).catch(() => undefined);
       const row = events.getSnapshot().rows.get(event);
       if (!row) throw refusal("这场活动没有你能用的录音");
