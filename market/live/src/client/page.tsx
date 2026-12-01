@@ -1,24 +1,24 @@
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
-import { type LiveEvent, type Room, type RoomView, SAY_MAX } from "../model.ts";
-import type { LivePageProps, LiveProps, T } from "./face.ts";
-import { going, isHost, listed, moderates, over } from "./lib/ev.ts";
+import { type ReactNode, useEffect } from "react";
+import type { LiveEvent, Room, RoomView } from "../model.ts";
+import { going, isHost, listed, moderates, over } from "../phase.ts";
+import { useWhy } from "./compose.tsx";
+import type { LivePageProps, LiveProps, RoomProps, T } from "./face.ts";
+import { Flow } from "./flow.tsx";
 import { slotClass } from "./lib/seats.ts";
-import { Back, Mini, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
+import { Back, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
 const ID = /^[^/~]+~[^/]+$/;
 const hhmm = (e: LiveEvent, at: number): string => fmt.clock(at, e.tz);
-const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 export function LivePage(props: LivePageProps): ReactNode {
   const { sub, useLive, follow, t } = props;
-  const [head = "", rest] = (sub ?? "").split("/");
+  const [head = ""] = (sub ?? "").split("/");
   const id = ID.test(head) ? head : "";
-  const all = rest === "all" || rest === "where";
   const e = useLive((l) => (id ? l.events.get(id) : undefined));
   const room = useLive((l) => (id ? l.rooms.get(id) : undefined));
   const read = useLive((l) => l.read);
@@ -44,7 +44,7 @@ export function LivePage(props: LivePageProps): ReactNode {
         <p className="lv-empty">{t("本场活动未开启现场")}</p>
       </div>
     );
-  else body = all ? <All {...props} e={e} room={room} /> : <Write {...props} e={e} room={room} />;
+  else body = <All {...props} e={e} room={room} />;
   return <div className="frame lv-frame">{body}</div>;
 }
 
@@ -96,175 +96,6 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, backTo, t }: 
   );
 }
 
-type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room };
-
-const PAGE = 100;
-
-function Write(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
-  const me = useLive((l) => l.me);
-  const resident = useLive((l) => l.city.resident);
-  const closed = useCity((c) => c.closed !== undefined);
-  const past = useNow((n) => over(e, n));
-  const ended = past || closed;
-  const mod = moderates(e, me);
-  const peek = useStore((s) => s.peekHidden[e.id] ?? false);
-  const [shown, setShown] = useState(PAGE);
-  const run = runner(toast);
-  const hidden = mod ? room.hidden : [];
-  return (
-    <div className="lv lv-p1">
-      <header className="lv-bar">
-        <Back href={props.backTo(`/events/${e.id}`)} t={t} />
-        <span className="lv-sp" />
-        <a className="lv-btn lv-all" href={`/live/${e.id}/all`}>
-          {room.view ? <Mini placed={room.placed} /> : null}
-          {t("全场")}
-          <ChevronRight size={18} aria-hidden="true" />
-        </a>
-      </header>
-      <h1 className="lv-ev" dir="auto">
-        {e.title || t("未命名")}
-      </h1>
-      {past || !resident ? null : closed ? <p className="lv-empty">{t("这座城已关闭，不能再写想法。")}</p> : <Compose {...props} />}
-      <main className="lv-main">
-        {room.open.length ? (
-          <ul className="lv-feed">
-            {room.open.slice(0, shown).map((a) => (
-              <Slip
-                key={a.id}
-                a={a}
-                me={me}
-                ended={ended}
-                mod={mod}
-                onLike={(on) => run(() => like(e.id, a.id, on))}
-                onHide={run(() => hide(e.id, a.id))}
-                useName={useName}
-                t={t}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="lv-empty">{t("暂无想法")}</p>
-        )}
-        {room.open.length > shown ? (
-          <div className="lv-shown">
-            <button type="button" className="lv-btn quiet sm" onClick={() => setShown(shown + PAGE)}>
-              {t("再显示 {n} 条", { n: Math.min(PAGE, room.open.length - shown) })}
-            </button>
-          </div>
-        ) : null}
-        {hidden.length ? (
-          <section className="lv-hid">
-            <div className="lv-hid-h">
-              <span>{t("已隐藏 {n} 条", { n: hidden.length })}</span>
-              <button type="button" className="lv-btn quiet sm" aria-expanded={peek} onClick={() => actions.togglePeekHidden(e.id)}>
-                {peek ? t("收起") : t("查看")}
-              </button>
-            </div>
-            {peek ? (
-              <ul className="lv-feed">
-                {hidden.map((a) => (
-                  <Hidden
-                    key={a.id}
-                    by={a.by}
-                    text={a.text}
-                    onRestore={closed ? undefined : run(() => restore(e.id, a.id))}
-                    useName={useName}
-                    t={t}
-                  />
-                ))}
-              </ul>
-            ) : null}
-          </section>
-        ) : null}
-      </main>
-    </div>
-  );
-}
-
-function Hidden({
-  by,
-  text,
-  onRestore,
-  useName,
-  t,
-}: {
-  readonly by: string;
-  readonly text: string;
-  readonly onRestore: (() => void) | undefined;
-  readonly useName: LiveProps["useName"];
-  readonly t: T;
-}): ReactNode {
-  const name = useName(by);
-  return (
-    <li className="lv-slip dim">
-      <p dir="auto">{text}</p>
-      <div className="lv-by">
-        <span>{name}</span>
-        {onRestore ? (
-          <span className="lv-rt">
-            <button type="button" className="lv-btn quiet sm" onClick={onRestore}>
-              {t("恢复")}
-            </button>
-          </span>
-        ) : null}
-      </div>
-    </li>
-  );
-}
-
-function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode {
-  const text = useStore((s) => s.drafts[e.id] ?? "");
-  const [focus, setFocus] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const send = async (ev: FormEvent): Promise<void> => {
-    ev.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      await say(e.id, text);
-      actions.setDraft(e.id, "");
-    } catch (x) {
-      toast(said(x), true);
-    }
-    setBusy(false);
-  };
-  return (
-    <form
-      className={`lv-dock${focus || text ? " open" : ""}`}
-      onSubmit={send}
-      onFocus={() => setFocus(true)}
-      onBlur={(ev) => {
-        if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setFocus(false);
-      }}
-    >
-      <div className="lv-write">
-        <textarea
-          className="lv-tx"
-          dir="auto"
-          rows={1}
-          value={text}
-          maxLength={SAY_MAX}
-          placeholder={t("添加想法")}
-          aria-label={t("添加想法")}
-          onChange={(ev) => actions.setDraft(e.id, ev.target.value)}
-        />
-        <div className="lv-line">
-          {text.length >= SAY_MAX - 40 ? (
-            <span className="lv-r">
-              {text.length}/{SAY_MAX}
-            </span>
-          ) : null}
-        </div>
-        <button type="submit" className="lv-btn solid lv-go" disabled={busy} onMouseDown={(ev) => ev.preventDefault()}>
-          {t("发布")}
-        </button>
-      </div>
-    </form>
-  );
-}
-
 function Status({ e, room, t }: { readonly e: LiveEvent; readonly room: Room; readonly t: T }): ReactNode {
   const { view, pending: k } = room;
   const text =
@@ -292,6 +123,7 @@ function ViewCard({
   mine,
   me,
   ended,
+  still,
   run,
   props,
 }: {
@@ -301,6 +133,7 @@ function ViewCard({
   readonly mine: boolean;
   readonly me: string;
   readonly ended: boolean;
+  readonly still: boolean;
   readonly run: Run;
   readonly props: LivePageProps;
 }): ReactNode {
@@ -330,6 +163,7 @@ function ViewCard({
               a={a}
               me={me}
               ended={ended}
+              still={still}
               mod={false}
               onLike={(on) => run(() => like(e.id, a.id, on))}
               onHide={run(() => hide(e.id, a.id))}
@@ -344,24 +178,43 @@ function ViewCard({
 }
 
 function All(props: RoomProps): ReactNode {
+  const { e, room, useStore, actions, t } = props;
+  const tab = useStore((s) => s.tabs[e.id] ?? "flow");
+  return (
+    <div className={`lv ${tab === "flow" ? "lv-p3" : "lv-p2"}`}>
+      <header className="lv-bar">
+        <Back href={props.backTo(`/events/${e.id}`)} t={t} />
+        <span className="lv-tt">
+          <b dir="auto">{e.title || t("未命名")}</b>
+          <span>{t("{n} 人参与 · {m} 人签到", { n: room.placed.people, m: e.here.size })}</span>
+        </span>
+        <div className="lv-tabs">
+          <button type="button" aria-pressed={tab === "flow"} onClick={() => actions.setTab(e.id, "flow")}>
+            {t("动态")}
+          </button>
+          <button type="button" aria-pressed={tab === "views"} onClick={() => actions.setTab(e.id, "views")}>
+            {t("观点")}
+          </button>
+        </div>
+      </header>
+      {tab === "flow" ? <Flow {...props} /> : <Views {...props} />}
+    </div>
+  );
+}
+
+function Views(props: RoomProps): ReactNode {
   const { e, room, useLive, useNow, useCity, useName, like, hide, toast, t } = props;
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const ai = useLive((l) => l.ai);
   const closed = useCity((c) => c.closed !== undefined);
   const ended = useNow((n) => over(e, n)) || closed;
+  const still = useWhy(props) !== "";
   const run = runner(toast);
   const { placed, view, views, agree } = room;
   const most = Math.max(0, ...placed.views.map((x) => x.n));
   return (
-    <div className="lv lv-p2">
-      <header className="lv-bar">
-        <Back href={props.backTo(`/live/${e.id}`)} t={t} />
-        <span className="lv-tt">
-          <b>{t("全场")}</b>
-          <span>{t("{n} 人在场", { n: placed.total })}</span>
-        </span>
-      </header>
+    <>
       <div className="lv-top">
         <div className="lv-hemibox">
           <Seats placed={placed} view={view} ring t={t} />
@@ -377,6 +230,7 @@ function All(props: RoomProps): ReactNode {
                 a={agree}
                 me={me}
                 ended={ended}
+                still={still}
                 mod={false}
                 onLike={(on) => run(() => like(e.id, agree.id, on))}
                 onHide={run(() => hide(e.id, agree.id))}
@@ -390,7 +244,18 @@ function All(props: RoomProps): ReactNode {
       {views.length ? (
         <div className="lv-views" data-n={views.length}>
           {views.map((v) => (
-            <ViewCard key={v.id} e={e} v={v} most={most} mine={placed.mine === v.id} me={me} ended={ended} run={run} props={props} />
+            <ViewCard
+              key={v.id}
+              e={e}
+              v={v}
+              most={most}
+              mine={placed.mine === v.id}
+              me={me}
+              ended={ended}
+              still={still}
+              run={run}
+              props={props}
+            />
           ))}
         </div>
       ) : null}
@@ -400,6 +265,6 @@ function All(props: RoomProps): ReactNode {
           {t("未定 {n} 人", { n: placed.undecided })}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }

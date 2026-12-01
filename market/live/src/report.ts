@@ -1,12 +1,11 @@
 import type { LivePackFile, LivePackQuote, LivePackView, LiveReportBody } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
 import type { LiveEvent, Thought, ViewDoc } from "./model.ts";
-import { agreed, place, seatOrder, thoughtsOf } from "./place.ts";
+import { agreed, byTime, place, seatOrder, thoughtsOf } from "./place.ts";
 
 const SMALL_ROOM_MIN = 8;
 
 const byRank = (a: Thought, b: Thought): number => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1);
-const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
 /** Compiles an event's open thoughts and moderator summary into a deterministic `LivePackFile`. */
 export function buildLivePack(e: LiveEvent, open: readonly Thought[], view: ViewDoc | null, archivedAt: number): LivePackFile {
@@ -16,7 +15,7 @@ export function buildLivePack(e: LiveEvent, open: readonly Thought[], view: View
     at: x.at,
     text: x.text,
     ups: x.ups,
-    ...(x.anon ? { anon: true } : {}),
+    ...(x.own ? { anon: true } : {}),
   }));
 
   const placed = place(open, view, { here: e.here.size });

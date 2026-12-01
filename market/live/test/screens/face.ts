@@ -35,6 +35,7 @@ export function liveOf(shape: data.Shape = {}): Live {
   return {
     read,
     settled: read,
+    syncing: shape.syncing ?? false,
     me,
     city: { id: data.CITY.id, name: data.CITY.name, resident: shape.resident ?? true, manage: shape.coordinator ?? false },
     ai,

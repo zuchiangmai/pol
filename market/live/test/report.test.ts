@@ -17,11 +17,13 @@ const EVENT: LiveEvent = {
   hosts: ["did:zu:host"],
   mods: [],
   going: new Set(),
+  approved: new Set(),
   here: new Set(),
+  checkin: true,
   live: true,
 };
 
-function thought(id: string, by: string, text: string, likes: string[], at: number, anon = true): Thought {
+function thought(id: string, by: string, text: string, likes: string[], at: number, own = true): Thought {
   return {
     id,
     by,
@@ -30,7 +32,7 @@ function thought(id: string, by: string, text: string, likes: string[], at: numb
     likes: new Set(likes),
     ups: likes.length,
     state: "open",
-    anon,
+    own,
     pending: false,
   };
 }

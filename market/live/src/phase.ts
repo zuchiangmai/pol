@@ -1,5 +1,5 @@
 import { LIVE_GRACE_MS } from "@pol/app-kit";
-import type { LiveEvent } from "../../model.ts";
+import type { LiveEvent } from "./model.ts";
 
 const HOUR = 3_600_000;
 
@@ -26,6 +26,24 @@ export const going = (e: LiveEvent, now: number): boolean => {
   return p === "live" || p === "due" || (p === "upcoming" && e.start - now <= 2 * HOUR);
 };
 
+/** Whether thoughts may be written at `now`: not yet (before it starts and a host has not started it), open, or no more (over or cancelled). */
+export function stage(e: LiveEvent, now: number): "early" | "open" | "over" {
+  if (e.state === "cancelled" || over(e, now)) return "over";
+  return e.state === "live" || now >= e.start ? "open" : "early";
+}
+
 export const isHost = (e: LiveEvent, who: string): boolean => who !== "" && e.hosts.includes(who);
 /** Who may hide in it: its hosts, the moderators they named, and the city's reviewers in office. */
 export const moderates = (e: LiveEvent, who: string): boolean => isHost(e, who) || (who !== "" && e.mods.includes(who));
+/** Rooms of events that start from here on admit only hosts and approved guests; earlier rooms keep admitting the city's residents (2026-12-01 UTC). */
+export const RULES_FROM = Date.UTC(2026, 11, 1);
+/**
+ * Who may write and like in its room: its hosts, and those whose sign-up was approved and who are checked in where the
+ * event checks people in. A room of an event that started before RULES_FROM also admits `residents`, as it did then.
+ */
+export const writes = (e: LiveEvent, who: string, residents?: ReadonlySet<string>): boolean => {
+  if (who === "") return false;
+  if (isHost(e, who)) return true;
+  if (e.start < RULES_FROM && residents?.has(who) === true) return true;
+  return e.approved.has(who) && (!e.checkin || e.here.has(who));
+};

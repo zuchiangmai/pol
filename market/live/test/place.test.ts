@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Thought, ViewDoc } from "../src/model.ts";
 import { type Asked, nextAsk, place } from "../src/place.ts";
 
-const thought = (id: string, by: string, likes: string[], anon = true): Thought => ({
+const thought = (id: string, by: string, likes: string[], own = true): Thought => ({
   id,
   by,
   at: 0,
@@ -10,7 +10,7 @@ const thought = (id: string, by: string, likes: string[], anon = true): Thought 
   likes: new Set(likes),
   ups: likes.length,
   state: "open",
-  anon,
+  own,
   pending: false,
 });
 

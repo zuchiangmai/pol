@@ -4,8 +4,9 @@ import { expect, test, vi } from "vitest";
 import * as live from "../src/index.ts";
 import { REFUSED } from "../src/live.ts";
 import type { Live, LiveModel, Room } from "../src/model.ts";
+import { RULES_FROM } from "../src/phase.ts";
 
-const NOW = Date.UTC(2026, 10, 18, 12, 0);
+const NOW = Date.UTC(2026, 11, 8, 12, 0);
 const HOUR = 3_600_000;
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -14,15 +15,20 @@ const EVENT = ref(HOST, "talk");
 
 type Device = ReturnType<typeof start>;
 
+const checkIn = (device: Device, who: string, at = NOW - HOUR): void =>
+  device.seed(HOST, { type: "ev/seen", key: `talk~${who}`, to: CITY, at, body: { who, event: EVENT, how: "manual" } });
+
 function room(me = HOST, roles: ("coordinator" | "curator")[] = ["coordinator"], options: Parameters<typeof start>[1] = {}) {
   const device = start(live, { me, roles, residents: [HOST, GUEST], now: NOW, ...options });
   device.seed(HOST, {
     type: "ev/event",
     key: "talk",
     to: CITY,
-    body: { title: "圆桌", start: NOW - HOUR, end: NOW + HOUR, place: "大厅", about: "", live: true },
+    body: { title: "圆桌", start: NOW - HOUR, end: NOW + HOUR, place: "大厅", about: "", live: true, checkin: "host" },
   });
   device.seed(HOST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  checkIn(device, GUEST);
   return { device, model: device.model<LiveModel>("live") };
 }
 
@@ -58,7 +64,8 @@ test("the room is read from the records here: the event, residents' thoughts, li
   expect(snapshot.city).toEqual({ id: CITY, name: "本城", resident: true, manage: true });
   const e = snapshot.events.get(EVENT);
   expect(e).toMatchObject({ title: "圆桌", polis: CITY, review: "ok", hosts: [HOST] });
-  expect([...(e?.going ?? [])]).toEqual([HOST]);
+  expect([...(e?.going ?? [])]).toEqual([HOST, GUEST]);
+  expect([...(e?.here ?? [])]).toEqual([GUEST]);
   const r = roomOf(model);
   expect(r.open.map((x) => [x.text, x.ups])).toEqual([["先讲问题", 1]]);
   expect(r.hidden.map((x) => x.text)).toEqual(["再讲方案"]);
@@ -84,7 +91,7 @@ test("reading again reads this device alone, and a room that did not change is t
     to: CITY,
     body: { title: "夜谈", start: NOW + HOUR, end: NOW + 2 * HOUR, place: "", about: "", live: true },
   });
-  device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, body: { event: ref(HOST, "later"), text: "晚上见" } });
+  device.seed(HOST, { type: "live/say", key: "s2", to: CITY, body: { event: ref(HOST, "later"), text: "晚上见" } });
   await arrive(device);
   expect(now(model)).not.toBe(first);
   expect(roomOf(model)).toBe(r);
@@ -92,7 +99,7 @@ test("reading again reads this device alone, and a room that did not change is t
   expect(roomOf(model, ref(HOST, "later")).open.map((x) => x.text)).toEqual(["晚上见"]);
 });
 
-test("a resident writes under their name and likes; someone who does not live here writes nothing", async () => {
+test("someone checked in with a sign-up that stands writes under their name and likes; someone else writes nothing", async () => {
   const { device, model } = room(GUEST, []);
   await device.settle();
   expect(now(model).city.resident).toBe(true);
@@ -129,7 +136,7 @@ test("a resident writes under their name and likes; someone who does not live he
   expect(device.records("live/lean")).toHaveLength(0);
 
   device.as("did:zu:visitor", [], false);
-  await expect(model.say(EVENT, "我也说一句")).rejects.toThrow(REFUSED.resident);
+  await expect(model.say(EVENT, "我也说一句")).rejects.toThrow(REFUSED.writer);
   expect(device.records("live/say")).toHaveLength(2);
 });
 
@@ -227,6 +234,8 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
       mods: ["did:zu:mod"],
     },
   });
+  device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  checkIn(device, GUEST);
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 3000, body: { event: EVENT, text: "先讲问题" } });
   device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, at: NOW - 2000, body: { event: EVENT, text: "再讲方案" } });
   device.seed(HOST, { type: "live/say", key: "s3", to: CITY, at: NOW - 1000, body: { event: EVENT, text: "问题和方案\n都要" } });
@@ -452,4 +461,230 @@ test("with 现场 switched off the host seals nothing new and asks the city's AI
   expect(device.records("live/view")).toEqual([]);
   expect(device.records("live/report")).toHaveLength(1);
   expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "开着时封存的" });
+});
+
+const say = (key: string, at: number, text: string, event = EVENT) => ({
+  type: "live/say",
+  key,
+  to: CITY,
+  at,
+  body: { event, text },
+});
+
+test("the room's flow is its open thoughts oldest first; a hidden one is not in it", async () => {
+  const { device, model } = room();
+  device.seed(GUEST, say("b", NOW - 20_000, "第二条"));
+  device.seed(GUEST, say("a", NOW - 30_000, "第一条"));
+  device.seed(HOST, say("c", NOW - 10_000, "第三条"));
+  device.seed(GUEST, say("d", NOW - 5_000, "被隐藏的"));
+  device.seed(HOST, { type: "live/hide", key: ref(GUEST, "d"), to: CITY, body: {} });
+  await device.settle();
+  const r = roomOf(model);
+  expect(r.flow.map((x) => x.text)).toEqual(["第一条", "第二条", "第三条"]);
+  expect(r.open.map((x) => x.text)).toEqual(["第三条", "第二条", "第一条"]);
+  expect(r.flow.find((x) => x.by === HOST)?.own).toBe(false);
+  expect(r.flow.find((x) => x.by === GUEST)?.own).toBe(true);
+});
+
+test("a thought from another device comes to the foot of the flow, and those already there stay the same objects", async () => {
+  const { device, model } = room(GUEST, []);
+  device.seed(HOST, say("a", NOW - 30_000, "开场"));
+  device.seed(GUEST, say("b", NOW - 20_000, "第一句"));
+  await device.settle();
+  const before = roomOf(model).flow;
+
+  device.seed(HOST, say("c", NOW - 1_000, "刚到的"));
+  await arrive(device);
+  const after = roomOf(model).flow;
+  expect(after.map((x) => x.text)).toEqual(["开场", "第一句", "刚到的"]);
+  expect(after[0]).toBe(before[0]);
+  expect(after[1]).toBe(before[1]);
+
+  device.seed(HOST, say("late", NOW - 25_000, "断网时写、晚到的"));
+  await arrive(device);
+  const late = roomOf(model).flow;
+  expect(late.map((x) => x.text)).toEqual(["开场", "断网时写、晚到的", "第一句", "刚到的"]);
+  expect(late[0]).toBe(before[0]);
+  expect(late[3]).toBe(after[2]);
+});
+
+test("offline, a thought is in the flow at once, not yet sent, and keeps its place once the city has it", async () => {
+  const { device, model } = room(GUEST, [], { offline: true });
+  device.seed(HOST, say("a", NOW - 30_000, "开场"));
+  await device.settle();
+  await model.say(EVENT, "断网时写的");
+  expect(roomOf(model).flow.map((x) => [x.text, x.pending])).toEqual([
+    ["开场", false],
+    ["断网时写的", true],
+  ]);
+  const mine = roomOf(model).flow[1];
+  device.seed(HOST, say("b", NOW + 60_000, "之后的"));
+  await arrive(device);
+  expect(roomOf(model).flow.map((x) => [x.text, x.pending])).toEqual([
+    ["开场", false],
+    ["断网时写的", false],
+    ["之后的", false],
+  ]);
+  expect(roomOf(model).flow[1]?.id).toBe(mine?.id);
+});
+
+test("a thought is written only once the event has started, or a host started it early, and until it is over, offline too", async () => {
+  const { device, model } = room(GUEST, [], { offline: true });
+  const SOON = ref(HOST, "soon");
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "soon",
+    to: CITY,
+    body: { title: "晚场", start: NOW + HOUR, end: NOW + 2 * HOUR, place: "", about: "", live: true },
+  });
+  device.seed(GUEST, { type: "ev/join", key: SOON, to: CITY, body: {} });
+  device.seed(HOST, { type: "ev/seen", key: `soon~${GUEST}`, to: CITY, body: { who: GUEST, event: SOON, how: "manual" } });
+  device.seed(HOST, say("t", NOW - 1000, "预置的话题", SOON));
+  await device.settle();
+  const topic = roomOf(model, SOON).flow[0];
+  if (!topic) throw new Error("the host's topic is not there");
+  await expect(model.say(SOON, "太早了")).rejects.toThrow(REFUSED.early);
+  await expect(model.like(SOON, topic.id, true)).rejects.toThrow(REFUSED.earlyLike);
+
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "soon",
+    to: CITY,
+    at: NOW + 1,
+    body: { title: "晚场", start: NOW + HOUR, end: NOW + 2 * HOUR, place: "", about: "", live: true, state: "live" },
+  });
+  await device.settle();
+  await model.say(SOON, "提前开始了");
+  expect(roomOf(model, SOON).flow.map((x) => x.text)).toEqual(["预置的话题", "提前开始了"]);
+
+  await model.say(EVENT, "正在进行");
+  device.tick(2 * HOUR);
+  await expect(model.say(EVENT, "散场以后")).rejects.toThrow(REFUSED.late);
+  await expect(model.like(EVENT, topic.id, true)).rejects.toThrow(REFUSED.lateLike);
+  expect(
+    device
+      .records("live/say")
+      .filter((r) => r.header.by === GUEST)
+      .map((r) => r.body),
+  ).toEqual([
+    { event: SOON, text: "提前开始了" },
+    { event: EVENT, text: "正在进行" },
+  ]);
+});
+
+test("a host seeds topics before the event; no one else seeds, and no one writes in the room before it starts", async () => {
+  const { device, model } = room(HOST, []);
+  const SOON = ref(HOST, "soon");
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "soon",
+    to: CITY,
+    body: { title: "晚场", start: NOW + 6 * HOUR, end: NOW + 7 * HOUR, place: "", about: "", live: true },
+  });
+  await device.settle();
+  await model.seed(SOON, "先想想预算");
+  expect(roomOf(model, SOON).flow.map((x) => [x.text, x.pending])).toEqual([["先想想预算", false]]);
+  await expect(model.say(SOON, "主持人也要等开始")).rejects.toThrow(REFUSED.early);
+  device.as(GUEST, []);
+  await expect(model.seed(SOON, "我也想预置")).rejects.toThrow(REFUSED.host);
+  device.office("curator", ["did:zu:curator"]);
+  device.as("did:zu:curator", ["curator"]);
+  await expect(model.seed(SOON, "策展人不预置")).rejects.toThrow(REFUSED.host);
+  expect(device.records("live/say")).toHaveLength(1);
+});
+
+test("only hosts and those checked in with a sign-up that stands write and like; the room counts no one else's thoughts or likes", async () => {
+  const { device, model } = room(GUEST, []);
+  const WALKER = "did:zu:walker";
+  const PENDING = "did:zu:pending";
+  device.seed(HOST, say("h", NOW - 40_000, "开场"));
+  device.seed(WALKER, say("w", NOW - 30_000, "没报名也没签到"));
+  device.seed(PENDING, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  device.seed(PENDING, say("p", NOW - 20_000, "报了名没签到"));
+  device.seed(WALKER, { type: "live/lean", key: ref(HOST, "h"), to: CITY, body: {} });
+  device.seed(PENDING, { type: "live/lean", key: ref(HOST, "h"), to: CITY, body: {} });
+  device.seed(GUEST, { type: "live/lean", key: ref(HOST, "h"), to: CITY, body: {} });
+  await device.settle();
+  expect(roomOf(model).flow.map((x) => [x.text, [...x.likes]])).toEqual([["开场", [GUEST]]]);
+  expect(roomOf(model).placed.people).toBe(1);
+
+  device.as(PENDING, [], false);
+  await expect(model.say(EVENT, "我也说一句")).rejects.toThrow(REFUSED.writer);
+  await expect(model.like(EVENT, ref(HOST, "h"), true)).rejects.toThrow(REFUSED.liker);
+  device.office("curator", ["did:zu:curator"]);
+  device.as("did:zu:curator", ["curator"]);
+  await expect(model.say(EVENT, "策展人没签到")).rejects.toThrow(REFUSED.writer);
+
+  checkIn(device, PENDING);
+  device.as(PENDING, [], false);
+  await device.settle();
+  expect(roomOf(model).flow.map((x) => x.text)).toEqual(["开场", "报了名没签到"]);
+  expect(roomOf(model).flow[0]?.likes.has(PENDING)).toBe(true);
+  await model.say(EVENT, "签到以后，外城的人也能写");
+  expect(roomOf(model).flow.at(-1)?.text).toBe("签到以后，外城的人也能写");
+});
+
+test("where the host approves sign-ups, one checked in but not yet approved writes nothing until they are", async () => {
+  const device = start(live, { me: GUEST, roles: [], residents: [HOST, GUEST], now: NOW });
+  const model = device.model<LiveModel>("live");
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "talk",
+    to: CITY,
+    body: { title: "圆桌", start: NOW - HOUR, end: NOW + HOUR, place: "大厅", about: "", live: true, approve: true, checkin: "host" },
+  });
+  device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  checkIn(device, GUEST);
+  await device.settle();
+  await expect(model.say(EVENT, "还没批准")).rejects.toThrow(REFUSED.writer);
+  device.seed(HOST, { type: "ev/ok", key: `talk~${GUEST}`, to: CITY, body: { event: EVENT, who: GUEST, ok: true } });
+  await arrive(device);
+  await model.say(EVENT, "批准了");
+  expect(roomOf(model).flow.map((x) => x.text)).toEqual(["批准了"]);
+});
+
+test("where the event checks no one in, a sign-up that stands is enough to write and like", async () => {
+  const device = start(live, { me: GUEST, roles: [], residents: [HOST], now: NOW });
+  const model = device.model<LiveModel>("live");
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "talk",
+    to: CITY,
+    body: { title: "圆桌", start: NOW - HOUR, end: NOW + HOUR, place: "大厅", about: "", live: true, checkin: "off" },
+  });
+  device.seed(HOST, say("h", NOW - 40_000, "开场"));
+  device.seed("did:zu:walker", say("w", NOW - 30_000, "没报名"));
+  await device.settle();
+  await expect(model.say(EVENT, "还没报名")).rejects.toThrow(REFUSED.writer);
+  device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  await arrive(device);
+  await model.say(EVENT, "报了名就能写");
+  await model.like(EVENT, ref(HOST, "h"), true);
+  expect(roomOf(model).flow.map((x) => [x.text, x.ups])).toEqual([
+    ["开场", 1],
+    ["报了名就能写", 0],
+  ]);
+});
+
+test("a room of an event that started before the rule keeps the city's residents' thoughts and lets them write; one that starts after does not", async () => {
+  const OLD = RULES_FROM - 2 * HOUR;
+  const device = start(live, { me: GUEST, roles: [], residents: [HOST, GUEST], now: OLD + HOUR });
+  const model = device.model<LiveModel>("live");
+  for (const [key, start] of [
+    ["old", OLD],
+    ["new", RULES_FROM + HOUR],
+  ] as const) {
+    device.seed(HOST, {
+      type: "ev/event",
+      key,
+      to: CITY,
+      body: { title: key, start, end: start + 2 * HOUR, place: "大厅", about: "", live: true, checkin: "host" },
+    });
+    device.seed(GUEST, say(`s-${key}`, start + 60_000, `居民在 ${key}`, ref(HOST, key)));
+  }
+  await device.settle();
+  expect(roomOf(model, ref(HOST, "old")).flow.map((x) => x.text)).toEqual(["居民在 old"]);
+  expect(roomOf(model, ref(HOST, "new")).flow).toEqual([]);
+  await model.say(ref(HOST, "old"), "旧房间照旧能写");
+  expect(roomOf(model, ref(HOST, "old")).flow.at(-1)?.text).toBe("旧房间照旧能写");
 });

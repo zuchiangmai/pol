@@ -37,8 +37,12 @@ export interface LiveEvent {
   readonly mods: readonly string[];
   /** Who said they are coming. */
   readonly going: ReadonlySet<string>;
+  /** Whose sign-up stands: everyone who said they are coming, less those a host has not approved where it asks for approval. */
+  readonly approved: ReadonlySet<string>;
   /** Who the host saw there. */
   readonly here: ReadonlySet<string>;
+  /** Whether the event checks people in (by the host or at the door); where it does not, an approved sign-up is enough to write. */
+  readonly checkin: boolean;
   /** Whether the event's live capability is on (capabilitiesFromHeld): its switch, or a room it already had; off by default. */
   readonly live?: boolean;
 }
@@ -54,8 +58,8 @@ export interface Thought {
   readonly likes: ReadonlySet<string>;
   readonly ups: number;
   readonly state: "open" | "hide";
-  /** Counts as its writer's own when placing people among the views (V0.2: written under the event's alias). */
-  readonly anon: boolean;
+  /** Counts as its writer's own stance when placing people among the views: written by someone other than a host, whose thoughts are topics. */
+  readonly own: boolean;
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
 }
@@ -110,6 +114,8 @@ export interface RoomReport {
 export interface Room {
   /** The thoughts not hidden, newest first. */
   readonly open: readonly Thought[];
+  /** The thoughts not hidden, oldest first: the room's flow, as 全场 draws it. */
+  readonly flow: readonly Thought[];
   /** The hidden thoughts, newest first. */
   readonly hidden: readonly Thought[];
   /** Who sits where, from the likes. */
@@ -132,7 +138,7 @@ export interface Room {
 export interface LiveCity {
   readonly id: string;
   readonly name: string;
-  /** The person lives here: they may write thoughts. */
+  /** The person lives here. */
   readonly resident: boolean;
   /** The person holds the coordinator's office here: they set the city's keys. */
   readonly manage: boolean;
@@ -144,6 +150,8 @@ export interface Live {
   readonly read: boolean;
   /** True once read, or when there is no city to read: until then no event is known to be on. */
   readonly settled: boolean;
+  /** True while the first reading from the city's host is under way: a room with no thoughts yet may still fill. */
+  readonly syncing: boolean;
   /** The person on this device; "" while none. */
   readonly me: string;
   readonly city: LiveCity;
@@ -157,15 +165,15 @@ export interface Live {
 
 export interface LiveModel {
   readonly sources: { readonly live: Source<Live> };
-  /** Writes a thought under the person's name; residents only. */
+  /** Writes a thought under the person's name, once the event has started and until it is over; its hosts and those checked in with an approved sign-up only. */
   say(event: string, text: string): Promise<void>;
-  /** Likes a thought, or takes the like back. */
+  /** Likes a thought, or takes the like back; who may write, while they may. */
   like(event: string, thought: string, on: boolean): Promise<void>;
   /** Someone who moderates the event hides a thought from everyone. */
   hide(event: string, thought: string): Promise<void>;
   /** They take their hide back; another's stays, and it says so. */
   restore(event: string, thought: string): Promise<void>;
-  /** A host writes a thought before the event (the event page's 想法). */
+  /** A host writes a topic, before the event too (the event page's 预置话题). */
   seed(event: string, text: string): Promise<void>;
   /** Seals or updates the room's discussion report and CID pack in the Archive. */
   seal(event: string, input?: { readonly title?: string; readonly about?: string }): Promise<void>;

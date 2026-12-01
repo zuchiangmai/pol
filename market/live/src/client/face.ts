@@ -1,6 +1,6 @@
 import type { InternalRoute } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
-import type { Live, LiveModel } from "../model.ts";
+import type { Live, LiveEvent, LiveModel, Room } from "../model.ts";
 import type { LiveStoreProps } from "./store.ts";
 
 export interface LiveFace {
@@ -36,4 +36,6 @@ export interface LiveFace {
 export type LiveProps = MainProps<LiveFace, "live">;
 /** Props passed to LivePage in `main`, including its per-registration UI store. */
 export type LivePageProps = LiveProps & LiveStoreProps;
+/** The page of one event's room: the event and its room, read. */
+export type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room };
 export type T = LiveProps["t"];

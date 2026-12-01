@@ -3,7 +3,7 @@ import type { LiveEvent, RoomReport, Thought, ViewDoc } from "../../src/model.ts
 const MIN = 60_000;
 const HOUR = 3_600_000;
 
-export const NOW = Date.UTC(2026, 10, 20, 12, 0);
+export const NOW = Date.UTC(2026, 11, 8, 12, 0);
 export const CITY = { id: "did:zu:citycitycitycity", name: "测试城" } as const;
 /** The person on this device: a resident. */
 export const ME = "did:zu:mememememememememe";
@@ -11,6 +11,8 @@ export const HOST = "did:zu:hosthosthosthosthost";
 export const ADA = "did:zu:adaadaadaadaadaada";
 export const BOB = "did:zu:bobbobbobbobbobbobbo";
 export const CAROL = "did:zu:carolcarolcarolcaro";
+/** Checked in, never signed up: may read the room, not write in it. */
+export const DAN = "did:zu:dandandandandandandan";
 
 /** Names the device knows; anyone else is called by the end of their DID. */
 export const NAMES: Readonly<Record<string, string>> = { [HOST]: "主办方", [ADA]: "阿达", [BOB]: "鲍勃", [ME]: "我" };
@@ -27,12 +29,14 @@ const ev = (over: Partial<LiveEvent> & Pick<LiveEvent, "id" | "title" | "start">
   hosts: [HOST],
   mods: [],
   going: new Set(),
+  approved: new Set(),
   here: new Set(),
+  checkin: true,
   live: true,
   ...over,
 });
 
-/** Under way now, hosted by someone else; the person said they are coming. */
+/** Under way now, hosted by someone else; the person said they are coming, was let in, and is checked in. */
 export const TALK = ev({
   id: `${HOST}~talk`,
   title: "圆桌：城的下一年",
@@ -41,7 +45,8 @@ export const TALK = ev({
   tz: "Asia/Bangkok",
   place: "大厅",
   going: new Set([ME, ADA]),
-  here: new Set([ADA, BOB, CAROL, HOST, "did:zu:dandandandandandandan", "did:zu:eveeveeveeveeveeveev"]),
+  approved: new Set([ME, ADA, BOB, CAROL]),
+  here: new Set([ME, ADA, BOB, CAROL, HOST, DAN, "did:zu:eveeveeveeveeveeveev"]),
 });
 /** The person's own, an hour from now: for residents only. */
 export const MINE = ev({ id: `${ME}~read`, title: "晚间读书会", start: NOW + HOUR, hosts: [ME], scope: "polis", place: "图书室" });
@@ -71,7 +76,7 @@ const thought = (
   likes: new Set(likes),
   ups: likes.length,
   state: "open",
-  anon: !(e.hosts.includes(over.by) || e.mods.includes(over.by)),
+  own: !e.hosts.includes(over.by),
   pending: false,
   ...over,
 });
@@ -94,6 +99,12 @@ const P2 = thought(PAST, { id: `${BOB}~p2gggggg`, by: BOB, at: NOW - 4 * HOUR + 
 const S1 = thought(SEEDED, { id: `${ME}~s1hhhhhh`, by: ME, at: NOW - 2 * HOUR, text: "预算先公开草案" });
 const S2 = thought(SEEDED, { id: `${ME}~s2iiiiii`, by: ME, at: NOW - HOUR, text: "每一项都写清楚谁来花" });
 const S3 = thought(SEEDED, { id: `${ADA}~s3jjjjjj`, by: ADA, at: NOW - 30 * MIN, text: "要留一笔应急的钱" });
+
+/** Two thoughts that come into TALK's room after it was drawn. */
+export const LATE: readonly Thought[] = [
+  thought(TALK, { id: `${BOB}~l1kkkkkk`, by: BOB, at: NOW - 2 * MIN, text: "录音要征得讲者同意" }),
+  thought(TALK, { id: `${CAROL}~l2llllll`, by: CAROL, at: NOW - MIN, text: "可以先放文字纪要" }),
+];
 
 const tail = (id: string): string => id.slice(-8);
 
@@ -147,6 +158,10 @@ export interface Shape {
   readonly off?: boolean;
   /** The room of PAST was sealed: kept by the city, or still only on this device (not sealed). */
   readonly sealed?: "kept" | "pending";
+  /** The first reading from the city's host is under way (false). */
+  readonly syncing?: boolean;
+  /** The tab 全场 opens on (its own: 动态). */
+  readonly tab?: "flow" | "views";
 }
 
 /** One event's thoughts, hidden or not. */

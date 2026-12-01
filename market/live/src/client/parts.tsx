@@ -101,13 +101,16 @@ export function Mini({ placed }: { readonly placed: Placed }): ReactNode {
 }
 
 /**
- * One thought on its slip. The like is the count; pressed again it is taken back. The person's own carries 你 and only
- * the count, as does every thought once the event is over; those who moderate it have 隐藏.
+ * One thought on its slip, with the time it was written when `time` is given. The like is the count; pressed again it
+ * is taken back. The person's own carries 你 and only the count, as does every thought for one who may not like now
+ * (`still`); those who moderate it have 隐藏 until it is over (`ended`).
  */
 export function Slip({
   a,
   me,
   ended,
+  still = ended,
+  time,
   mod,
   onLike,
   onHide,
@@ -117,6 +120,8 @@ export function Slip({
   readonly a: Thought;
   readonly me: string;
   readonly ended: boolean;
+  readonly still?: boolean;
+  readonly time?: string;
   readonly mod: boolean;
   readonly onLike: (on: boolean) => () => void;
   readonly onHide: () => void;
@@ -130,6 +135,7 @@ export function Slip({
     <li className="lv-slip">
       <p dir="auto">{a.text}</p>
       <div className="lv-by">
+        {time ? <time className="lv-time">{time}</time> : null}
         {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : <span>{name}</span>}
         <Unsent pending={a.pending} />
         <span className="lv-rt">
@@ -138,7 +144,7 @@ export function Slip({
               {t("隐藏")}
             </button>
           ) : null}
-          {mine || ended ? (
+          {mine || still ? (
             // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the count is read out as how many liked it, as V0.2's page read it
             <span className="lv-like st" aria-label={t("{n} 个赞", { n: a.ups })}>
               <ThumbsUp size={16} aria-hidden="true" />

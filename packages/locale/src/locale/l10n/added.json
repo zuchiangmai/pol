@@ -5290,8 +5290,29 @@
  ],
  "live": [
   {
-   "s": "仅本城居民可发表想法",
-   "en": "Only residents of this city can write thoughts."
+   "s": "显示哪些想法",
+   "en": "Which thoughts to show"
+  },
+  {
+   "s": "全部",
+   "ctx": "筛选：全场所有人的想法",
+   "en": "All"
+  },
+  {
+   "s": "我发的",
+   "en": "Mine"
+  },
+  {
+   "s": "已隐藏",
+   "en": "Hidden"
+  },
+  {
+   "s": "没有隐藏的想法",
+   "en": "No hidden thoughts"
+  },
+  {
+   "s": "你还没有发过想法",
+   "en": "You have not shared a thought yet"
   },
   {
    "s": "仅主办可执行此操作",
@@ -5316,10 +5337,6 @@
   {
    "s": "这座城已关闭，不能再收入档案馆。",
    "en": "This city has closed. You can no longer save to Archive."
-  },
-  {
-   "s": "再显示 {n} 条",
-   "en": "Show {n} More"
   },
   {
    "s": "发起人",
@@ -5412,6 +5429,62 @@
   {
    "s": "现场共识",
    "en": "Room consensus"
+  },
+  {
+   "s": "签到后才能写想法",
+   "en": "Check in to write thoughts."
+  },
+  {
+   "s": "签到后才能点赞",
+   "en": "Check in to like thoughts."
+  },
+  {
+   "s": "活动开始后才能写想法",
+   "en": "You can write thoughts once the event starts."
+  },
+  {
+   "s": "活动已结束，不能再写想法",
+   "en": "This event has ended. You can no longer write thoughts."
+  },
+  {
+   "s": "活动开始后才能点赞",
+   "en": "You can like thoughts once the event starts."
+  },
+  {
+   "s": "活动已结束，不能再点赞",
+   "en": "This event has ended. You can no longer like thoughts."
+  },
+  {
+   "s": "签到后可以写想法",
+   "en": "Check in to write a thought."
+  },
+  {
+   "s": "活动开始后可以写想法",
+   "en": "You can write a thought once the event starts."
+  },
+  {
+   "s": "正在读取…",
+   "en": "Reading…"
+  },
+  {
+   "s": "动态",
+   "en": "Feed"
+  },
+  {
+   "s": "观点",
+   "en": "Views"
+  },
+  {
+   "s": "{n} 条新想法",
+   "en": "{n} new"
+  },
+  {
+   "s": "显示更早的 {n} 条",
+   "en": "Show {n} Earlier"
+  },
+  {
+   "s": "{n} 人参与 · {m} 人签到",
+   "en": "{n} taking part · {m} checked in"
   }
  ],
  "sola": [

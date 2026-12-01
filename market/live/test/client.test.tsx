@@ -43,7 +43,7 @@ function modelOf(shape: data.Shape = {}) {
     sources: { live: cell(liveOf(shape)) },
     say: async (...args) => {
       asked.push(["say", ...args]);
-      throw new Error(REFUSED.resident);
+      throw new Error(REFUSED.writer);
     },
     like: note("like"),
     hide: note("hide"),
@@ -85,7 +85,7 @@ test("the plugin comes up with the app's model, draws 现场 in main, says a ref
   expect([...box.querySelectorAll(".lv-card b")].map((b) => b.textContent)).toEqual([data.TALK.title, data.MINE.title]);
   await face.like(data.TALK.id, "x", true);
   expect(asked).toEqual([["like", data.TALK.id, "x", true]]);
-  await expect(face.say(data.TALK.id, "hi")).rejects.toThrow(/residents/i);
+  await expect(face.say(data.TALK.id, "hi")).rejects.toThrow(/check in/i);
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".lv-frame")).toBeNull());
@@ -211,6 +211,14 @@ test("with no network, the page opens on the app's own model, shows what this de
     to: CITY,
     body: { title: "圆桌", start: NOW - 3_600_000, end: NOW + 3_600_000, place: "大厅", about: "", live: true },
   });
+  device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  device.seed(HOST, {
+    type: "ev/seen",
+    key: `talk~${GUEST}`,
+    to: CITY,
+    at: NOW - 3_600_000,
+    body: { who: GUEST, event: EVENT, how: "manual" },
+  });
   device.seed(HOST, { type: "live/say", key: "s1", to: CITY, at: NOW - 60_000, body: { event: EVENT, text: "上次的" } });
   const model = device.model<LiveModel>("live");
   await device.settle();
@@ -221,7 +229,7 @@ test("with no network, the page opens on the app's own model, shows what this de
     timeout: 5000,
   });
   await model.say(EVENT, "这次的");
-  await vi.waitFor(() => expect([...box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toEqual(["这次的", "上次的"]));
+  await vi.waitFor(() => expect([...box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toEqual(["上次的", "这次的"]));
   expect(box.querySelector(".lv-feed .lv-slip .unsent")).not.toBeNull();
   const draft = box.querySelector(".lv-tx") as HTMLTextAreaElement;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(draft, "未发草稿");

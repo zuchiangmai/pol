@@ -5,8 +5,8 @@ import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight } from "lucide-react";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { type LiveEvent, type Room, SAY_MAX } from "../model.ts";
+import { isHost, moderates, over } from "../phase.ts";
 import type { LiveProps } from "./face.ts";
-import { moderates, over } from "./lib/ev.ts";
 import { Mini, SeatsSvg } from "./parts.tsx";
 import "./live.css";
 
@@ -24,8 +24,8 @@ export function LiveTools({ sub, surface, role, useLive, useNow, useCity, seed, 
   const ended = useNow((n) => (e ? over(e, n) : true));
   const closed = useCity((c) => c.closed !== undefined);
   const field = useRef<HTMLInputElement>(null);
-  if (surface !== "settings" || !hosting(role) || !e?.live || !room || !moderates(e, me) || ended || closed) return null;
-  const mine = room.open.filter((x) => moderates(e, x.by)).sort((a, b) => a.at - b.at);
+  if (surface !== "settings" || !hosting(role) || !e?.live || !room || !isHost(e, me) || ended || closed) return null;
+  const mine = room.flow.filter((x) => isHost(e, x.by));
   const add = async (ev: FormEvent): Promise<void> => {
     ev.preventDefault();
     const input = field.current;

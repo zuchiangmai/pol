@@ -5,7 +5,12 @@ interface LiveUiState {
   drafts: Record<string, string>;
   peekHidden: Record<string, boolean>;
   openViews: Record<string, boolean>;
+  tabs: Record<string, "flow" | "views">;
+  shows: Record<string, Show>;
 }
+
+/** Which thoughts 动态 lists: everyone's, the person's own, or those hidden (for those who moderate). */
+export type Show = "all" | "mine" | "hidden";
 
 /** Creates a per-registration dsh store for LivePage. */
 export const liveStore = () =>
@@ -14,6 +19,8 @@ export const liveStore = () =>
       drafts: {},
       peekHidden: {},
       openViews: {},
+      tabs: {},
+      shows: {},
     }),
     actions: {
       setDraft(state, eventId: string, text: string) {
@@ -26,6 +33,12 @@ export const liveStore = () =>
         const key = `${eventId}:${viewId}`;
         state.openViews[key] = !state.openViews[key];
       },
+      setTab(state, eventId: string, tab: "flow" | "views") {
+        state.tabs[eventId] = tab;
+      },
+      setShow(state, eventId: string, show: Show) {
+        state.shows[eventId] = show;
+      },
     },
   });
 
@@ -36,5 +49,7 @@ export interface LiveStoreProps {
     readonly setDraft: (eventId: string, text: string) => void;
     readonly togglePeekHidden: (eventId: string) => void;
     readonly toggleView: (eventId: string, viewId: number) => void;
+    readonly setTab: (eventId: string, tab: "flow" | "views") => void;
+    readonly setShow: (eventId: string, show: Show) => void;
   };
 }

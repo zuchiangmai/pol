@@ -4,6 +4,8 @@ const tailOf = (id: string): string => id.slice(-8);
 
 /** Newest first. */
 export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < b.id ? 1 : -1);
+/** Oldest first. */
+export const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
 /** The views from left to right on the seats: the first leftmost, the second rightmost, the rest between. */
 export function seatOrder<T extends { readonly id: number }>(views: readonly T[]): T[] {
@@ -84,7 +86,7 @@ export function nextAsk(
 /**
  * Which view each person leans to, how many each has, and the blocks of seats
  * from left to right. A person counts by the thoughts they liked and those
- * they wrote that count as theirs (`anon`); most wins, a tie goes to the
+ * they wrote that count as theirs (`own`); most wins, a tie goes to the
  * lower view id; none is undecided. The seats are as many as were there or as
  * took part, whichever is more. `me`: whom the person's likes are by.
  */
@@ -107,7 +109,7 @@ export function place(
   for (const x of says) {
     if (x.state === "hide") continue;
     const vid = viewAt.get(tailOf(x.id));
-    if (x.anon) count(x.by, vid);
+    if (x.own) count(x.by, vid);
     for (const who of x.likes) count(who, vid);
   }
   const of = new Map<string, number>();
