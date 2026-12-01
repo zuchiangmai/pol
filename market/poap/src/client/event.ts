@@ -63,11 +63,17 @@ function badgeOf(drop: PoapDrop, me: string): EventBadge {
   };
 }
 
-/** The keepsake of the event at `eventRef`, when POAP is on for it and configured; undefined otherwise. */
+/**
+ * The keepsake of the event at `eventRef`, when POAP is on for it and configured; with POAP off, only the badge this
+ * person holds, read-only. Undefined otherwise.
+ */
 export function eventBadgeOf(snap: PoapSnap, eventRef: string): EventBadge | undefined {
   if (!snap.loaded || eventRef === "") return undefined;
   const drop = dropOf(snap, eventRef);
-  return drop?.capabilityOn ? badgeOf(drop, snap.me) : undefined;
+  if (drop?.capabilityOn) return badgeOf(drop, snap.me);
+  if (!drop?.owned) return undefined;
+  const { code: _code, ...held } = badgeOf(drop, snap.me);
+  return { ...held, canManage: false };
 }
 
 /** The toolbox's view of the event, when this person may issue for it and POAP is on for it; undefined otherwise. */

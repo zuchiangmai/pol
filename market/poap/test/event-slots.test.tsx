@@ -100,9 +100,12 @@ const ownerOf = (role: EventRole, phase: EventPhase, surface: EventSurface): Eve
 });
 
 describe("selectors", () => {
-  test("a badge exists only when POAP is on for the event and a drop is configured", () => {
+  test("a badge exists when POAP is on for the event and a drop is configured, and with POAP off only for its holder, read-only", () => {
     expect(eventBadgeOf(GUEST_SNAP, EVENT)?.dropId).toBe(DROP);
     expect(eventBadgeOf(snapOf(GUEST, [dropOf({ capabilityOn: false })]), EVENT)).toBeUndefined();
+    const kept = eventBadgeOf(snapOf(HOST, [dropOf({ capabilityOn: false, owned: true, canManage: true, secret: CODE })]), EVENT);
+    expect(kept).toMatchObject({ dropId: DROP, claimed: true, canManage: false });
+    expect(JSON.stringify(kept)).not.toContain(CODE);
     expect(eventBadgeOf(snapOf(GUEST, []), EVENT)).toBeUndefined();
     expect(eventBadgeOf({ ...GUEST_SNAP, loaded: false }, EVENT)).toBeUndefined();
     expect(eventBadgeOf(GUEST_SNAP, "")).toBeUndefined();

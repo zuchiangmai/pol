@@ -1,5 +1,6 @@
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { eventBadgeOf } from "../src/client/event.ts";
 import * as poap from "../src/index.ts";
 import type { PoapDrop, PoapModel } from "../src/model.ts";
 
@@ -104,6 +105,11 @@ test("turning the capability off keeps every badge already claimed readable", as
   await device.settle();
   expect(drop(device).owned).toBe(true);
   expect(drop(device).holders.map((h) => h.who)).toEqual([GUEST]);
+  expect(eventBadgeOf(model.sources.poap.getSnapshot(), EVENT)).toMatchObject({ dropId: DROP, claimed: true });
+
+  device.as(HOST);
+  await device.settle();
+  expect(eventBadgeOf(model.sources.poap.getSnapshot(), EVENT)).toBeUndefined();
 });
 
 test("a capability record signed by someone who is not a host does not switch POAP on or off", async () => {
