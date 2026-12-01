@@ -386,6 +386,103 @@
     {
       "s": "共 {n} 页",
       "en": "{n} pages"
+    },
+    {
+      "s": "全部活动",
+      "en": "All events"
+    },
+    {
+      "s": "最近活动",
+      "en": "Recent events"
+    },
+    {
+      "s": "查看全部 {n} 场",
+      "en": "See all {n} events"
+    },
+    {
+      "s": "已取消",
+      "en": "Cancelled"
+    },
+    {
+      "s": "进行中",
+      "en": "Happening now"
+    },
+    {
+      "s": "主办 {name}",
+      "en": "Hosted by {name}"
+    },
+    {
+      "s": "未结束",
+      "en": "Not over"
+    },
+    {
+      "s": "已结束",
+      "en": "Over"
+    },
+    {
+      "s": "活动时间从新到旧",
+      "en": "Event date, newest first"
+    },
+    {
+      "s": "活动时间从旧到新",
+      "en": "Event date, oldest first"
+    },
+    {
+      "s": "最近添加资料",
+      "en": "Recently added material"
+    },
+    {
+      "s": "资料最多",
+      "en": "Most material"
+    },
+    {
+      "s": "找到 {n} 场",
+      "en": "{n} found"
+    },
+    {
+      "s": "{n} 场",
+      "en": "{n} events"
+    },
+    {
+      "s": "搜索活动名、地点、主办、标签",
+      "en": "Search event names, places, hosts, tags"
+    },
+    {
+      "s": "列表",
+      "ctx": "切换：活动一场一行，带日期、时间地点和资料",
+      "en": "List"
+    },
+    {
+      "s": "这一段时间没有带资料的活动",
+      "en": "No events with material in this period"
+    },
+    {
+      "s": "另有 {n} 场活动暂无资料",
+      "en": "{n} more events have no material yet"
+    },
+    {
+      "s": "翻页",
+      "en": "Pages"
+    },
+    {
+      "s": "第 {from}–{to} 场，共 {n} 场",
+      "en": "{from}–{to} of {n} events"
+    },
+    {
+      "s": "活动",
+      "en": "Event"
+    },
+    {
+      "s": "主办",
+      "en": "Host"
+    },
+    {
+      "s": "资料",
+      "en": "Material"
+    },
+    {
+      "s": "最近更新",
+      "en": "Last updated"
     }
   ],
   "bulletin": [

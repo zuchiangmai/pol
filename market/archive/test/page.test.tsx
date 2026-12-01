@@ -116,10 +116,12 @@ test("on a wide screen the side list takes the place of the choice of space and 
     ["/archive", "全部资料10", "page"],
     [`/archive/u/${data.ME}`, "我上传的5", null],
     ["/archive", "未归入活动3", null],
-    [`/archive/c/${data.EVENT}`, "1611月城邦夜谈：身份怎么带走7", null],
+    ["/archive/events", "全部活动1", null],
+    [`/archive/c/${data.EVENT}`, "城邦夜谈：身份怎么带走11月16日 周一7", null],
     [`/archive/c/${data.TOPIC}`, "城史2", null],
   ]);
-  expect([...side.querySelectorAll(".ar-nav-h")].map((x) => x.textContent)).toEqual(["活动1", "专题"]);
+  expect([...side.querySelectorAll(".ar-nav-h")].map((x) => x.textContent)).toEqual(["最近活动", "专题"]);
+  expect(side.querySelector(".ar-nav-all")).toBeNull();
   expect(side.querySelector(".ar-nav-new")?.getAttribute("aria-label")).toBe("新建专题");
   await act(async () => click(side, "a:nth-of-type(3)"));
   expect(box.querySelector(".ar-sp-head h2")?.textContent).toBe("未归入活动");

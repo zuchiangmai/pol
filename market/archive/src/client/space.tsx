@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Calendar } from "@pol/ui-kit/calendar";
 import { dayText } from "@pol/ui-kit/date-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Calendar as CalendarIcon, X } from "lucide-react";
+import { CalendarDays, Calendar as CalendarIcon, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
 import { TZDate } from "react-day-picker";
 import type { Archive, Block, Chan } from "../model.ts";
@@ -510,6 +510,12 @@ export function SpacePage({
                   actions.setLook({ ...look, view: v });
                 }}
               />
+              {who === null ? (
+                <a className="btn ar-sp-evs" href="/archive/events">
+                  <CalendarDays aria-hidden="true" />
+                  {t("全部活动")}
+                </a>
+              ) : null}
               {canNew ? (
                 <Button className="ar-new-t" onClick={onNew}>
                   <KindIcon k="plus" />

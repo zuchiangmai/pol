@@ -1,5 +1,6 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
+import type { EvSort, EvWhen } from "./lib/evlist.ts";
 import type { Layout, Sort } from "./lib/items.ts";
 import type { WallView } from "./lib/wall.ts";
 
@@ -17,6 +18,9 @@ interface ArchiveUiState {
   layout: Layout | "";
   sort: Sort;
   finds: Record<string, string>;
+  evWhen: EvWhen;
+  evSort: EvSort;
+  evPage: number;
 }
 
 /** Creates a per-registration dsh store for ArchivePage. */
@@ -29,6 +33,9 @@ export const archiveStore = () =>
       layout: "",
       sort: "new",
       finds: {},
+      evWhen: "all",
+      evSort: "start",
+      evPage: 0,
     }),
     actions: {
       setLook(state, look: SpaceLook) {
@@ -50,6 +57,17 @@ export const archiveStore = () =>
         if (text === "") delete state.finds[shelf];
         else state.finds[shelf] = text;
       },
+      setEvWhen(state, when: EvWhen) {
+        state.evWhen = when;
+        state.evPage = 0;
+      },
+      setEvSort(state, sort: EvSort) {
+        state.evSort = sort;
+        state.evPage = 0;
+      },
+      setEvPage(state, page: number) {
+        state.evPage = page;
+      },
     },
   });
 
@@ -63,5 +81,8 @@ export interface ArchiveStoreProps {
     readonly setLayout: (layout: Layout) => void;
     readonly setSort: (sort: Sort) => void;
     readonly setFind: (shelf: string, text: string) => void;
+    readonly setEvWhen: (when: EvWhen) => void;
+    readonly setEvSort: (sort: EvSort) => void;
+    readonly setEvPage: (page: number) => void;
   };
 }

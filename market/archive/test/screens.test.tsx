@@ -49,6 +49,11 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "home-search": async () => pageHtml(await page("", {}, (box) => type(box.querySelector(".ar-search input") as HTMLInputElement, "身份"))),
   "home-me": async () => pageHtml(await page("", { pref: { space: "me" } })),
   "home-blocks": async () => pageHtml(await page("", {}, blocksView)),
+  events: async () => pageHtml(await page("events")),
+  "events-wide": async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+    return pageHtml(await page("events"));
+  },
   event: async () => pageHtml(await page(ev)),
   "event-no-files": async () => {
     const none = new Set(["bafy-photo", "bafy-cover"]);

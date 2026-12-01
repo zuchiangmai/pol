@@ -10,6 +10,7 @@ import type { Archive, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
+import { EventsPage } from "./events.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./face.ts";
 import { Items, useShelf } from "./items.tsx";
 import { BlockLayer } from "./layer.tsx";
@@ -198,6 +199,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         t={t}
       />
     ) : null
+  ) : under === "events" ? (
+    <EventsPage key="events" w={w} wide={wide} useStore={useStore} actions={actions} names={names} useFile={useFile} t={t} />
   ) : (
     <SpacePage
       key={under === "u" ? `u/${id}` : "home"}
@@ -392,7 +395,15 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
           <div className="ar-shell">
             <Side
               w={w}
-              at={root ? { to: look.loose ? "loose" : "all" } : under === "u" || under === "c" ? { to: under, id: underId } : { to: "" }}
+              at={
+                root
+                  ? { to: look.loose ? "loose" : "all" }
+                  : under === "u" || under === "c"
+                    ? { to: under, id: underId }
+                    : under === "events"
+                      ? { to: "events" }
+                      : { to: "" }
+              }
               canNew={!closed && (!c || !!c.member)}
               onNew={onNew}
               actions={actions}

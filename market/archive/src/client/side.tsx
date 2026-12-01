@@ -1,15 +1,17 @@
 import { fmt } from "@pol/ui/helpers";
-import { Folder, FolderInput, LayoutGrid, Plus, UserRound } from "lucide-react";
+import { CalendarDays, ChevronRight, Folder, FolderInput, LayoutGrid, Plus, UserRound } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import type { Archive } from "../model.ts";
 import type { ArchiveProps, T } from "./face.ts";
-import { monLabel, wall } from "./lib/ev.ts";
+import { mdLabel, wall, weekday } from "./lib/ev.ts";
 import { eventOf } from "./lib/items.ts";
 import { cityBlocks, cityRows, personBlocks } from "./lib/shelf.ts";
 
-type SideAt = { readonly to: "all" | "loose" } | { readonly to: "u" | "c"; readonly id: string } | { readonly to: "" };
+type SideAt = { readonly to: "all" | "loose" | "events" } | { readonly to: "u" | "c"; readonly id: string } | { readonly to: "" };
 
-/** The archive's side list on a wide screen: all items, the person's own, those of no event, each event with items, and the topics. */
+const RECENT = 6;
+
+/** The archive's side list on a wide screen: all items, the person's own, those of no event, all events; the latest events with items (and the one open), and the topics. */
 export function Side({
   w,
   at,
@@ -41,6 +43,8 @@ export function Side({
     };
   }, [w, hereId, member]);
   const on = (to: string, id = ""): string => ("id" in at ? (at.to === to && at.id === id ? "on" : "") : at.to === to ? "on" : "");
+  const openId = at.to === "c" && "id" in at ? at.id : "";
+  const recent = events.filter((r, i) => i < RECENT || r.chan.id === openId);
   const show = (loose: boolean) => (): void => actions.setLook({ view: "blocks", kind: "all", loose });
   return (
     <nav className="ar-nav" aria-label={t("档案馆")}>
@@ -61,12 +65,16 @@ export function Side({
         <span>{t("未归入活动")}</span>
         <span className="n">{fmt.number(loose)}</span>
       </a>
-      <h3 className="ar-nav-h">
-        <span>{t("活动")}</span>
+      <a href="/archive/events" className={on("events")} aria-current={on("events") ? "page" : undefined}>
+        <CalendarDays aria-hidden="true" />
+        <span>{t("全部活动")}</span>
         <span className="n">{fmt.number(events.length)}</span>
+      </a>
+      <h3 className="ar-nav-h">
+        <span>{t("最近活动")}</span>
       </h3>
-      {events.length ? (
-        events.map((r) => {
+      {recent.length ? (
+        recent.map((r) => {
           const e = r.chan.ev;
           const day = e ? wall(e.start, e.tz) : null;
           return (
@@ -76,13 +84,10 @@ export function Side({
               className={`ev ${on("c", r.chan.id)}`}
               aria-current={on("c", r.chan.id) ? "page" : undefined}
             >
-              {day ? (
-                <span className="ar-nav-day" aria-hidden="true">
-                  <b>{day.d}</b>
-                  {monLabel(day)}
-                </span>
-              ) : null}
-              <span className="ar-nav-t">{r.chan.title || t("未命名")}</span>
+              <span className="ar-nav-ev">
+                <span className="ar-nav-t">{r.chan.title || t("未命名")}</span>
+                {day ? <small>{`${mdLabel(day)} ${weekday(day.wd)}`}</small> : null}
+              </span>
               <span className="n">{fmt.number(r.items.length)}</span>
             </a>
           );
@@ -90,6 +95,12 @@ export function Side({
       ) : (
         <p className="ar-nav-none">{t("还没有带资料的活动")}</p>
       )}
+      {events.length > recent.length ? (
+        <a href="/archive/events" className="ar-nav-all">
+          <span>{t("查看全部 {n} 场", { n: events.length })}</span>
+          <ChevronRight aria-hidden="true" />
+        </a>
+      ) : null}
       <h3 className="ar-nav-h">
         <span>{t("专题")}</span>
         {canNew ? (
