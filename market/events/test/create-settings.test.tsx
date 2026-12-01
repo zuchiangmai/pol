@@ -161,7 +161,7 @@ describe("the create page lists each capability on its own", () => {
     toggle(d.box, "archive")?.click();
     toggle(d.box, "checkin")?.click();
     await settle();
-    button(row(d.box, "checkin") as HTMLElement, "主办核验")?.click();
+    button(row(d.box, "checkin") as HTMLElement, "发起人核验")?.click();
     await settle();
     await publish(d.box);
     const [fields] = calls(d, "create")[0] as [EvFields];

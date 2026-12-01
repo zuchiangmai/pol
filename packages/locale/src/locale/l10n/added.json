@@ -1366,6 +1366,14 @@
    "s": "改动即时保存",
    "ctx": "议程小标题旁的灰字：议程的改动不用按保存，当场就记下",
    "en": "Changes save right away"
+  },
+  {
+   "s": "发起人核验",
+   "en": "Host scans"
+  },
+  {
+   "s": "你是共同发起人",
+   "en": "You’re a co-host"
   }
  ],
  "embassy": [

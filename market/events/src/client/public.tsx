@@ -343,7 +343,7 @@ function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly
     );
   return (
     <>
-      <span className="ev-banner-who">{view.role === "host" ? t("你是发起人") : t("你是共同主办")}</span>
+      <span className="ev-banner-who">{view.role === "host" ? t("你是发起人") : t("你是共同发起人")}</span>
       {view.phase === "after" ? null : <StatusBadge t={t} e={e} m={m} />}
       <span className="grow" />
       {shut ? (

@@ -2662,7 +2662,9 @@
   "151zypkno4a": "{m} 分鐘",
   "0tmdh0a4zw9": "{h} 小時",
   "20v2puc7unb": "{h} 小時 {m} 分",
-  "0fpc4tyoy1p": "改動即時保存"
+  "0fpc4tyoy1p": "改動即時保存",
+  "0xt96m6grkj": "發起人核驗",
+  "0f8syml2fh5": "你是共同發起人"
  },
  "files": {
   "2fms54jhcmz": "文件上傳失敗（{status}）",

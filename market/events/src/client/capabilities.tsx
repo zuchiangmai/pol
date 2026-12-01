@@ -214,7 +214,7 @@ function Checkin({
         on ? (
           <fieldset className="ev-scope-seg" aria-label={t("签到方式")}>
             {pick("self", t("自助扫码"))}
-            {pick("host", t("主办核验"))}
+            {pick("host", t("发起人核验"))}
           </fieldset>
         ) : null
       }

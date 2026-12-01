@@ -401,7 +401,7 @@ describe("the role banner", () => {
     const { box } = await open(ev("day"), COHOST);
     const banner = pub(box).querySelector(".ev-banner");
     expect(banner?.getAttribute("data-role")).toBe("steward");
-    expect(banner?.textContent).toContain("你是共同主办");
+    expect(banner?.textContent).toContain("你是共同发起人");
     expect(buttons(banner as Element)).toContain("现场签到码");
   });
 
