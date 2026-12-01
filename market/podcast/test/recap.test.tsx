@@ -123,7 +123,7 @@ test("shows a host how many recordings they may cut and opens 播客 on the even
   const { box } = await mount(EVENTS);
   await act(async () => owners.set(ownerOf("host", "after", "recap")));
   await settle();
-  const row = box.querySelector<HTMLAnchorElement>(".pc-ev-row");
+  const row = box.querySelector<HTMLAnchorElement>(".row-link");
   expect(row?.textContent).toContain("用本场录音剪辑播客");
   expect(row?.textContent).toContain("3 段录音");
   expect(row?.getAttribute("href")).toBe(withFrom(eventEpisodeAddress(TALK), `/events/${TALK}/manage`));
@@ -159,11 +159,11 @@ test("goes away with the app and leaves the recap empty", async () => {
   const { app, box } = await mount(EVENTS);
   await act(async () => owners.set(ownerOf("host", "after", "recap")));
   await settle();
-  expect(box.querySelector(".pc-ev-row")).not.toBeNull();
+  expect(box.querySelector(".row-link")).not.toBeNull();
   await app.dispose();
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.recap")).toEqual([]));
   await settle();
-  expect(box.querySelector(".pc-ev-row")).toBeNull();
+  expect(box.querySelector(".row-link")).toBeNull();
   expect(box.querySelector(".ev-recap")?.textContent).toBe("");
 });
 
@@ -185,7 +185,7 @@ test("in a closed city the row is not drawn", async () => {
       surface: "recap" as const,
     };
     await act(async () => reactRoot.render(createElement(() => PodcastRecap(props))));
-    expect(box.querySelectorAll(".pc-ev-row"), String(closed)).toHaveLength(closed ? 0 : 1);
+    expect(box.querySelectorAll(".row-link"), String(closed)).toHaveLength(closed ? 0 : 1);
     act(() => reactRoot.unmount());
   }
 });

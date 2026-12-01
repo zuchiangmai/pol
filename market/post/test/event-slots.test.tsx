@@ -214,12 +214,12 @@ describe("发布's rows in 活动", () => {
     const { app, box } = await mount(ON);
     await act(async () => owners.set(ownerOf("host", "before", "prepare")));
     await settle();
-    expect(box.querySelector(".ps-ev-row")).not.toBeNull();
+    expect(box.querySelector(".row-link")).not.toBeNull();
     await app.dispose();
     await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.promote")).toEqual([]));
     expect(root?.slots.entriesOfSlot("events.next")).toEqual([]);
     await settle();
-    expect(box.querySelector(".ps-ev-row")).toBeNull();
+    expect(box.querySelector(".row-link")).toBeNull();
     expect(box.querySelector(".ev-host")?.textContent).toBe("");
   });
 });
@@ -249,7 +249,7 @@ test("in a closed city neither row is drawn", async () => {
         ),
       ),
     );
-    expect(box.querySelectorAll(".ps-ev-row"), String(closed)).toHaveLength(closed ? 0 : 2);
+    expect(box.querySelectorAll(".row-link"), String(closed)).toHaveLength(closed ? 0 : 2);
     act(() => reactRoot.unmount());
   }
 });

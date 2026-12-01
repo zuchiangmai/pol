@@ -6,7 +6,7 @@ import { AudioLines, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PodcastEvents } from "../model.ts";
 import { stamp } from "./face.ts";
-import "./recap.css";
+import "@pol/ui-kit/kiln.css";
 
 /** What 播客 hands 活动's recap: the events it can cut an episode from. */
 export interface PodcastEventFace {
@@ -24,9 +24,9 @@ export function PodcastRecap({ sub, phase, surface, role, from, useEvents, useCi
   const closed = useCity((c) => c.closed !== undefined);
   if (surface !== "recap" || phase !== "after" || !hostsEvent(role) || !row || closed) return null;
   return (
-    <a className="pc-ev-row" href={withFrom(eventEpisodeAddress(sub), from)}>
+    <a className="row-link" href={withFrom(eventEpisodeAddress(sub), from)}>
       <AudioLines size={18} aria-hidden="true" />
-      <span className="pc-ev-t">
+      <span className="row-link-t">
         <b>{t("用本场录音剪辑播客")}</b>
         <span>{t("{n} 段录音 · {length}", { n: row.takes, length: stamp(row.durationMs) })}</span>
       </span>

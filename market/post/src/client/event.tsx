@@ -7,7 +7,7 @@ import { ChevronRight, Megaphone, NotebookPen } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PostEvents } from "../model.ts";
 import { eventDraftAddress } from "./route.ts";
-import "./event.css";
+import "@pol/ui-kit/kiln.css";
 
 /** What 发布 hands 活动's places: the events it can write about. */
 export interface PostEventFace {
@@ -22,9 +22,9 @@ export function PostPromote({ sub, phase, surface, role, from, useEvents, useCit
   const closed = useCity((c) => c.closed !== undefined);
   if (surface !== "prepare" || (phase !== "before" && phase !== "day") || !hostsEvent(role) || !row || row.cancelled || closed) return null;
   return (
-    <a className="ps-ev-row" href={withFrom(eventDraftAddress(sub, "promote"), from)}>
+    <a className="row-link" href={withFrom(eventDraftAddress(sub, "promote"), from)}>
       <Megaphone size={18} aria-hidden="true" />
-      <span className="ps-ev-t">
+      <span className="row-link-t">
         <b>{t("发预热帖")}</b>
         <span>{t("用活动的标题、时间和地点起一份草稿，确认后再发")}</span>
       </span>
@@ -40,9 +40,9 @@ export function PostNext({ sub, phase, surface, role, from, useEvents, useCity, 
   if (surface !== "recap" || phase !== "after" || !hostsEvent(role) || !row || closed) return null;
   const n = row.materials.length;
   return (
-    <a className="ps-ev-row" href={withFrom(eventDraftAddress(sub, "recap"), from)}>
+    <a className="row-link" href={withFrom(eventDraftAddress(sub, "recap"), from)}>
       <NotebookPen size={18} aria-hidden="true" />
-      <span className="ps-ev-t">
+      <span className="row-link-t">
         <b>{t("用本场资料写复盘连帖")}</b>
         <span>{n > 0 ? t("带入 {n} 件可公开的资料", { n: fmt.number(n) }) : t("本场还没有可公开的资料，先从标题和时间写起")}</span>
       </span>
