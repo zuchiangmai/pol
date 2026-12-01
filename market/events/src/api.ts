@@ -53,6 +53,7 @@ import {
   type CheckHow,
   type CheckinMode,
   CREW_MAX,
+  type Created,
   DRAFT_MAX,
   type Ev,
   type EvCity,
@@ -731,6 +732,13 @@ export function eventsOf(ctx: Ctx): EventsModel {
     void MarksTable.put(ctx.pod, { key, body: marks[key] }).catch(() => undefined);
   };
 
+  const finish = async (id: string, hosts: readonly string[] | null, on: readonly CapabilityId[]): Promise<Created> => {
+    const unfinished: ("hosts" | CapabilityId)[] = [];
+    if (hosts) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts } }).catch(() => unfinished.push("hosts"));
+    for (const capability of on) await writeCapability({ id, polis: to() }, capability, true).catch(() => unfinished.push(capability));
+    await load();
+    return { id, unfinished };
+  };
   const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
     const at = now();
     const file = await coverFile(fields.cover);
@@ -820,16 +828,10 @@ export function eventsOf(ctx: Ctx): EventsModel {
     async create(fields, capabilities = []) {
       const on = capabilityIds(capabilities);
       const { id } = await make(on.includes("live") ? { ...fields, live: true } : fields);
-      if (fields.hosts !== undefined) {
-        const clean = cleanHostEntries(fields.hosts);
-        const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
-        if (desired.length > 0 && (desired.length !== 1 || desired[0] !== me())) {
-          await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
-        }
-      }
-      for (const capability of on) await writeCapability({ id, polis: to() }, capability, true);
-      await load();
-      return id;
+      const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts);
+      const desired = clean.some(isAccountHost) ? clean : [me(), ...clean];
+      const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
+      return finish(id, hosts, on);
     },
     async copy(e, fields, capabilities = []) {
       const on = capabilityIds(capabilities);
@@ -854,10 +856,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       const raw =
         fields.hosts !== undefined ? cleanHostEntries(fields.hosts) : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())]);
       const desired = raw.some(isAccountHost) ? raw : [me(), ...raw];
-      if (desired.length !== 1 || desired[0] !== me()) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: desired } });
-      for (const capability of on) await writeCapability({ id, polis: to() }, capability, true);
-      await load();
-      return id;
+      return finish(id, desired.length !== 1 || desired[0] !== me() ? desired : null, on);
     },
     async edit(e, patch) {
       await change(e, patch);

@@ -1266,6 +1266,14 @@
   {
    "s": "只有不通过时可一并撤销签到",
    "en": "Only a decline can take back a check-in"
+  },
+  {
+   "s": "活动已建好，有 {n} 项没设成，请在设置里再开一次",
+   "en": "The event is made, but {n} setting(s) did not save. Turn them on again in settings."
+  },
+  {
+   "s": "已建好 {n} 场，后面的没建成：{why}",
+   "en": "{n} made; the rest were not: {why}"
   }
  ],
  "embassy": [

@@ -220,7 +220,7 @@ test("uninstalling each event app in turn leaves home, create, public and every 
     ["day", now - HOUR, now + HOUR],
     ["after", now - 4 * HOUR, now - 2 * HOUR],
   ] as const) {
-    const id = await model.create({ title: `读书会 ${phase}`, start, end, place: "天台" });
+    const { id } = await model.create({ title: `读书会 ${phase}`, start, end, place: "天台" });
     for (const capability of CAPABILITIES) await model.setCapability({ key: { city: CITY, event: id }, capability, enabled: true });
     ids[phase] = id;
   }

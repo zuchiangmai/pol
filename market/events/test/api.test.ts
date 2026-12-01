@@ -161,7 +161,7 @@ test("a sign-up while live counts, after it ended does not, a full event takes n
 test("self check-in by venue QR works offline without host confirmation and rejects wrong codes or unapproved guests", async () => {
   const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST], now: NOW });
   const api = await modelOn(device);
-  const id = await api.create({
+  const { id } = await api.create({
     title: "开放分享",
     place: "大厅",
     about: "",
@@ -185,7 +185,7 @@ test("self check-in by venue QR works offline without host confirmation and reje
   expect(one(api, id).here.get(GUEST)?.pending).toBe(false);
 
   device.as(HOST, ["coordinator"]);
-  const gatedId = await api.create({
+  const { id: gatedId } = await api.create({
     title: "闭门讨论",
     place: "小厅",
     about: "",
@@ -230,7 +230,7 @@ test("what waits for the kernel or has no service says so, and signs nothing", a
 test("making, editing and copying an event; resident and visitor events are listed by default", async () => {
   const device = start(events, { me: GUEST, residents: [HOST, GUEST], now: NOW });
   const api = await modelOn(device);
-  const id = await api.create({
+  const { id } = await api.create({
     title: "  读书会  ",
     place: "天台",
     about: "带一本书。",
@@ -260,7 +260,7 @@ test("making, editing and copying an event; resident and visitor events are list
 
   device.as(GUEST);
   device.tick(1000);
-  const copy = await api.copy(one(api, id), { title: "读书会", start: at(27, 19), end: at(27, 21), place: "图书室" });
+  const { id: copy } = await api.copy(one(api, id), { title: "读书会", start: at(27, 19), end: at(27, 21), place: "图书室" });
   expect(copy).not.toBe(id);
   expect(one(api, copy)).toMatchObject({
     start: at(27, 19),
@@ -275,7 +275,7 @@ test("creating an event with meeting link, all-day flag, series id, and co-hosts
   const COHOST = "did:zu:cohost";
   const device = start(events, { me: GUEST, residents: [HOST, GUEST, COHOST], now: NOW, offline: true });
   const api = await modelOn(device);
-  const id = await api.create({
+  const { id } = await api.create({
     title: "线上圆桌",
     place: "主厅",
     link: "https://meeting.tencent.com/dm/xyz",
@@ -375,7 +375,7 @@ test("review: a curator or coordinator can veto a listed event or restore it; vi
 
   device.as(VISITOR);
   device.online(false);
-  const visitorId = await api.create({
+  const { id: visitorId } = await api.create({
     title: "访客茶席",
     place: "院子",
     start: at(21, 15),
@@ -541,7 +541,7 @@ test("queries events in a start-time range offline via EventsTable on ctx.pod an
   const limited = await api.inRange(at(20, 0), at(22, 0), 1);
   expect(limited.map((e) => e.title)).toEqual(["午后工坊"]);
 
-  const createdId = await api.create({
+  const { id: createdId } = await api.create({
     title: "加场茶叙",
     place: "中庭",
     start: at(20, 10),
@@ -658,7 +658,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
     }),
   ).rejects.toThrow("该时段已被占用（14:00–16:00）");
 
-  const morningId = await api.create({
+  const { id: morningId } = await api.create({
     title: "头尾相接无结束时间",
     place: "讨论室",
     start: at(20, 13),
@@ -666,7 +666,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
   });
   expect(one(api, morningId)).toMatchObject({ space: "sp-meet", start: at(20, 13), end: at(20, 14), pending: true });
 
-  const afternoonId = await api.create({
+  const { id: afternoonId } = await api.create({
     title: "接档沙龙",
     place: "讨论室",
     start: at(20, 16),
@@ -688,7 +688,7 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
     "该时段已被占用（14:00–16:00）",
   );
 
-  const offSpaceId = await api.create({
+  const { id: offSpaceId } = await api.create({
     title: "已停用空间同名地点",
     place: "旧房间",
     start: at(20, 14),

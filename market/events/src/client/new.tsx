@@ -7,6 +7,7 @@ import { AlignLeft, Hash, Landmark } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type CheckinMode,
+  type Created,
   type Ev,
   type EvAgendaPart,
   type EvCity,
@@ -328,10 +329,22 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     going.current = true;
     setBusy(true);
     setErr({ msg: "", check: false });
+    const made: Created[] = [];
+    const arrive = (): void => {
+      const first = made[0]?.id ?? "";
+      const left = made.reduce((n, m) => n + m.unfinished.length, 0);
+      if (left > 0) {
+        k.toast(t("活动已建好，有 {n} 项没设成，请在设置里再开一次", { n: left }), true);
+        k.go(`/events/${first}/manage/settings`);
+        return;
+      }
+      if (made.length > 1) k.toast(t("已创建 {n} 场系列活动", { n: made.length }));
+      k.go(`/events/${first}`);
+    };
     try {
       if (activeDates.length <= 1) {
-        const id = like ? await a.copy(like, baseBody, file, switchOn) : await a.create(baseBody, file, switchOn);
-        k.go(`/events/${id}`);
+        made.push(like ? await a.copy(like, baseBody, file, switchOn) : await a.create(baseBody, file, switchOn));
+        arrive();
         return;
       }
       const seriesId = `s-${w.start.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -339,7 +352,6 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       const eDay = (d.end.split("T")[0] ?? "") || sDay;
       const eTime = d.end.split("T")[1] ?? "21:00";
       const spanDays = Math.max(0, Math.round((Date.parse(`${eDay}T00:00Z`) - Date.parse(`${sDay}T00:00Z`)) / (24 * HOUR)));
-      let firstId = "";
       for (const occDay of activeDates) {
         const occStart = d.allDay ? zoned(`${occDay}T00:00`, d.tz) : zoned(`${occDay}T${sTime}`, d.tz);
         const occEndDay = spanDays > 0 ? shiftDay(occDay, spanDays) : occDay;
@@ -353,12 +365,16 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ...(uploadedCover ? { cover: uploadedCover } : {}),
           ...(occAgenda.length > 0 ? { agenda: occAgenda } : {}),
         };
-        const createdId = like && !firstId ? await a.copy(like, occBody, null, switchOn) : await a.create(occBody, null, switchOn);
-        if (!firstId) firstId = createdId;
+        made.push(like && made.length === 0 ? await a.copy(like, occBody, null, switchOn) : await a.create(occBody, null, switchOn));
       }
-      k.toast(t("已创建 {n} 场系列活动", { n: activeDates.length }));
-      k.go(`/events/${firstId}`);
+      arrive();
     } catch (x) {
+      const first = made[0];
+      if (first) {
+        k.toast(t("已建好 {n} 场，后面的没建成：{why}", { n: made.length, why: (x as Error).message }), true);
+        k.go(`/events/${first.id}`);
+        return;
+      }
       going.current = false;
       setBusy(false);
       setErr({ msg: (x as Error).message, check: false });

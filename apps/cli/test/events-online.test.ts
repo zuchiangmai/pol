@@ -199,7 +199,7 @@ test("an event made with its capabilities while the host is out of reach is kept
 
   down = true;
   const now = Date.now();
-  const id = await model.create({ title: "断网时办的读书会", start: now + 2 * HOUR, end: now + 4 * HOUR, place: "天台" });
+  const { id } = await model.create({ title: "断网时办的读书会", start: now + 2 * HOUR, end: now + 4 * HOUR, place: "天台" });
   for (const capability of CAPABILITIES) {
     expect(await model.setCapability({ key: { city, event: id }, capability, enabled: true }), capability).toMatchObject({ ok: true });
   }

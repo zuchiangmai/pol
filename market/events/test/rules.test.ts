@@ -1,6 +1,6 @@
 import { CAPABILITY_IDS } from "@pol/app-kit";
 import { start, type TestDevice } from "@pol/app-kit/testing";
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import * as events from "../src/index.ts";
 import { DRAFT_MAX, type EventKey, type EventsModel, type SaveRulesInput } from "../src/model.ts";
 import { publicEventOf } from "../src/select.ts";
@@ -215,7 +215,7 @@ describe("creating with capabilities, and closing one (D5)", () => {
   test("offline: the event and its chosen capabilities land as pending; back online, one event and one record each", async () => {
     const device = start(events, { me: HOST, residents: [HOST, GUEST], now: NOW, offline: true });
     const api = await modelOn(device);
-    const id = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR }, ["live", "poap"]);
+    const { id } = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR }, ["live", "poap"]);
     expect(one(api, id)).toMatchObject({ pending: true, live: true, checkin: "off" });
     expect(one(api, id).capabilities.live).toMatchObject({ enabled: true, pending: true });
     expect(one(api, id).capabilities.poap).toMatchObject({ enabled: true, pending: true });
@@ -229,17 +229,55 @@ describe("creating with capabilities, and closing one (D5)", () => {
 
   test("a copy is made with its chosen capabilities in the same action", async () => {
     const { device, api } = await setup({ offline: true });
-    const id = await api.copy(one(api, ID), { title: "读书会", start: NOW + 72 * HOUR, end: NOW + 74 * HOUR }, ["archive"]);
+    const { id } = await api.copy(one(api, ID), { title: "读书会", start: NOW + 72 * HOUR, end: NOW + 74 * HOUR }, ["archive"]);
     expect(one(api, id).capabilities.archive).toMatchObject({ enabled: true, pending: true });
     device.online(true);
     await device.settle();
     expect(device.records("ev/capability").map((r) => r.body)).toEqual([{ event: id, capability: "archive", enabled: true }]);
   });
 
+  test("a capability write that fails leaves one event and says what is unfinished; finishing it on that id makes no second event", async () => {
+    const device = start(events, { me: HOST, residents: [HOST, COHOST], now: NOW });
+    const api = await modelOn(device);
+    const write = device.ctx.store.write.bind(device.ctx.store);
+    const fail = vi.spyOn(device.ctx.store, "write").mockImplementation(async (input) => {
+      if (input.type === "ev/capability" && input.key.endsWith("~poap")) throw new Error("write failed");
+      return write(input);
+    });
+    const fields = { title: "半途", place: "天台", start: NOW + 24 * HOUR };
+    const made = await api.create(fields, ["live", "poap"]);
+    expect(made.unfinished).toEqual(["poap"]);
+    expect([...snapOf(api).world.values()].filter((e) => e.title === "半途")).toHaveLength(1);
+    expect(one(api, made.id).capabilities.live.enabled).toBe(true);
+    fail.mockRestore();
+    device.tick(1000);
+    expect(await api.setCapability({ key: { city: CITY, event: made.id }, capability: "poap", enabled: true })).toEqual(OK);
+    await device.settle();
+    expect([...snapOf(api).world.values()].filter((e) => e.title === "半途")).toHaveLength(1);
+    expect(one(api, made.id).capabilities.poap.enabled).toBe(true);
+  });
+
+  test("a host list that fails to write is unfinished too, and the event stays one", async () => {
+    const device = start(events, { me: HOST, residents: [HOST, COHOST], now: NOW });
+    const api = await modelOn(device);
+    const write = device.ctx.store.write.bind(device.ctx.store);
+    vi.spyOn(device.ctx.store, "write").mockImplementation(async (input) => {
+      if (input.type === "ev/hosts") throw new Error("write failed");
+      return write(input);
+    });
+    const made = await api.copy(one(api, (await api.create({ title: "原场", start: NOW + HOUR })).id), {
+      title: "再办",
+      start: NOW + 48 * HOUR,
+      hosts: [HOST, COHOST],
+    });
+    expect(made.unfinished).toEqual(["hosts"]);
+    expect([...snapOf(api).world.values()].filter((e) => e.title === "再办")).toHaveLength(1);
+  });
+
   test("a capability that is not one refuses the whole create: no event, no switch", async () => {
     const device = start(events, { me: HOST, residents: [HOST], now: NOW });
     const api = await modelOn(device);
-    const create = api.create as (fields: object, capabilities: readonly string[]) => Promise<string>;
+    const create = api.create as (fields: object, capabilities: readonly string[]) => ReturnType<EventsModel["create"]>;
     await expect(create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR }, ["live", "nope"])).rejects.toThrow(
       "这个能力不在本场可选范围内",
     );
@@ -251,7 +289,7 @@ describe("creating with capabilities, and closing one (D5)", () => {
   test("every capability off: the event publishes with none of them on", async () => {
     const device = start(events, { me: HOST, residents: [HOST], now: NOW });
     const api = await modelOn(device);
-    const id = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR });
+    const { id } = await api.create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR, end: NOW + 26 * HOUR });
     const view = publicEventOf(snapOf(api), { city: CITY, event: id }, NOW);
     expect(view?.capabilities).toEqual([]);
     expect(one(api, id).checkin).toBe("off");

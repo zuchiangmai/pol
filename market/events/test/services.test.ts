@@ -64,10 +64,10 @@ test("a new event made with a cover picked on the form points at it, and a copy 
   const device = start(events, { me: HOST, residents: [HOST], now: NOW });
   const api = await modelOn(device);
   const cid = await api.uploadCover(null, { name: "n.jpg", type: "image/jpeg", bytes: JPEG });
-  const id = await api.create({ ...body("新活动"), cover: cid });
+  const { id } = await api.create({ ...body("新活动"), cover: cid });
   const made = one(api, id);
   expect([made.cover, made.coverType]).toEqual([cid, "image/jpeg"]);
-  const copy = await api.copy(made, { title: made.title, start: at(27, 19), end: at(27, 21), tz: "UTC", cover: made.cover });
+  const { id: copy } = await api.copy(made, { title: made.title, start: at(27, 19), end: at(27, 21), tz: "UTC", cover: made.cover });
   expect([one(api, copy).cover, one(api, copy).coverType]).toEqual([cid, "image/jpeg"]);
 });
 

@@ -182,6 +182,12 @@ export interface BatchGuestsOutcome {
   readonly items: readonly BatchPersonResult[];
 }
 
+/** What a create or copy wrote: the event's id, and the host list or capabilities that could not be written after it. */
+export interface Created {
+  readonly id: string;
+  readonly unfinished: readonly ("hosts" | CapabilityId)[];
+}
+
 /** Hosts let these people in, or not: a decline may carry a reason the person sees, and with `uncheck` takes back a check-in first. */
 export type DecideInput =
   | Readonly<{ key: EventKey; whos: readonly string[]; decision: "approve"; reason?: never; uncheck?: never }>
@@ -603,15 +609,16 @@ export interface EventsModel {
   /** The event the person is looking at: its review, and the decision on their sign-up, count as seen. */
   look(id: string): Promise<void>;
   /**
-   * Makes an event from the form with `capabilities` switched on in the same action; gives its id. A capability that
-   * is not one refuses the whole create before anything is written.
+   * Makes an event from the form with `capabilities` switched on in the same action. A capability that is not one
+   * refuses the whole create before anything is written; once the event is written the create no longer throws, and
+   * what could not be written is named in `unfinished`, to be done again on that id.
    */
-  create(fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<string>;
+  create(fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<Created>;
   /**
    * A new event like `e`, at the form's time, with its run sheet moved along, its other hosts and `capabilities`
-   * switched on; gives its id.
+   * switched on; answers as create does.
    */
-  copy(e: Ev, fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<string>;
+  copy(e: Ev, fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<Created>;
   edit(e: Ev, patch: EvFields): Promise<void>;
   /** Starts, ends, cancels or takes away an event (to: live, ended, cancelled, upcoming, removed). */
   state(e: Ev, to: string): Promise<void>;

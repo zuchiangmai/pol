@@ -83,6 +83,6 @@ test("with no way to the city, the page opens on what this device holds, and a s
 
   await model.join(one(model, `${HOST}~k1`));
   expect(one(model, `${HOST}~k1`).going.get(GUEST)?.pending).toBe(true);
-  const id = await model.create({ title: "夜跑", start: at(21, 19), end: at(21, 21) });
+  const { id } = await model.create({ title: "夜跑", start: at(21, 19), end: at(21, 21) });
   expect(one(model, id)).toMatchObject({ title: "夜跑", pending: true });
 });

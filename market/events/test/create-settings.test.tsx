@@ -4,7 +4,7 @@ import { CAPABILITIES_OFF } from "@pol/app-kit";
 import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type CreateDraft, decodeDraft, encodeDraft } from "../src/client/jit.ts";
-import type { ActionOutcome, Ev, EvCity, EventSlotOwner, EvFields } from "../src/model.ts";
+import type { ActionOutcome, Created, Ev, EvCity, EventSlotOwner, EvFields } from "../src/model.ts";
 import { type Drawn, draw, type Setting } from "./face.tsx";
 import * as data from "./screens/data.ts";
 
@@ -46,6 +46,8 @@ const toggle = (box: ParentNode, id: string): HTMLButtonElement | null => row(bo
 const getIt = (box: ParentNode, id: string): HTMLButtonElement | null => row(box, id)?.querySelector(".ev-cap-get") ?? null;
 const fromOf = (route: string): string => new URLSearchParams({ from: route }).toString();
 const calls = (d: Drawn, name: string): unknown[][] => d.asked.filter(([what]) => what === name).map(([, ...args]) => args);
+
+const MADE: Created = { id: NEW_ID, unfinished: [] };
 
 const KEPT: CreateDraft = {
   v: 1,
@@ -116,7 +118,7 @@ describe("the create page lists each capability on its own", () => {
   });
 
   test("with every capability off, the event is published without any switch, and without live or check-in", async () => {
-    const d = await open("new", [], { actions: { create: async () => NEW_ID } });
+    const d = await open("new", [], { actions: { create: async () => MADE } });
     await fill(d.box);
     await publish(d.box);
     const [made] = calls(d, "create")[0] as [EvFields];
@@ -131,7 +133,7 @@ describe("the create page lists each capability on its own", () => {
   test("turning on live alone turns on nothing else: no check-in, no 纪念章, one switch for live", async () => {
     const made = ev(NEW_ID, { live: true });
     const d = await open("new", [], {
-      actions: { create: async () => NEW_ID, setCapability: async () => OK },
+      actions: { create: async () => MADE, setCapability: async () => OK },
       device: { latest: (id) => (id === NEW_ID ? made : undefined) },
     });
     await fill(d.box);
@@ -152,7 +154,7 @@ describe("the create page lists each capability on its own", () => {
   test("a plugin switched on is written for the new event, and check-in goes with the rules", async () => {
     const made = ev(NEW_ID);
     const d = await open("new", [], {
-      actions: { create: async () => NEW_ID, setCapability: async () => OK },
+      actions: { create: async () => MADE, setCapability: async () => OK },
       device: { latest: (id) => (id === NEW_ID ? made : undefined) },
     });
     await fill(d.box);
@@ -167,6 +169,38 @@ describe("the create page lists each capability on its own", () => {
     expect(fields).not.toHaveProperty("live");
     expect(calls(d, "create")[0]?.[2]).toEqual(["archive"]);
     expect(calls(d, "setCapability")).toEqual([]);
+  });
+
+  test("an event made with a switch left unwritten goes to its own settings to finish, and is never made again", async () => {
+    const d = await open("new", [], { actions: { create: async () => ({ id: NEW_ID, unfinished: ["echo"] }) } });
+    await fill(d.box);
+    toggle(d.box, "echo")?.click();
+    await settle();
+    await publish(d.box);
+    expect(calls(d, "create")).toHaveLength(1);
+    expect(d.said).toEqual(["!活动已建好，有 1 项没设成，请在设置里再开一次"]);
+    expect(d.went).toEqual([`/events/${NEW_ID}/manage/settings`]);
+  });
+
+  test("a series that stops partway goes to the first event made, so publishing again cannot make it twice", async () => {
+    const draft: CreateDraft = { ...KEPT, repeat: { mode: "weekly", count: 3, skipped: [] }, selected: [] };
+    let n = 0;
+    const d = await open("new", [], {
+      actions: {
+        draft: async () => encodeDraft(draft),
+        create: async () => {
+          n += 1;
+          if (n === 2) throw new Error("没有网络");
+          return { id: `${ME}~s${n}`, unfinished: [] };
+        },
+      },
+    });
+    await shown(d.box, ".ev-caps");
+    await settle();
+    await publish(d.box);
+    expect(calls(d, "create")).toHaveLength(2);
+    expect(d.said).toEqual(["!已建好 1 场，后面的没建成：没有网络"]);
+    expect(d.went).toEqual([`/events/${ME}~s1`]);
   });
 
   test("a create the model refuses with its switches is said on the form, and nothing is left half made", async () => {

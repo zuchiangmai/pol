@@ -230,7 +230,7 @@ describe("offline: the home page reads this device and keeps its choices here", 
   ])("%s, an event written here is listed and list preferences are kept at once", async (_, how) => {
     const device = start(events, { me: ME, residents: [ME], now: AT, ...how });
     const api = await modelOn(device);
-    const id = await api.create({ title: "离线读书会", place: "天台", start: AT + DAY, end: AT + DAY + 2 * HOUR, tz: "UTC" });
+    const { id } = await api.create({ title: "离线读书会", place: "天台", start: AT + DAY, end: AT + DAY + 2 * HOUR, tz: "UTC" });
     await api.setPref("tab", "mine");
     await api.setPref("view", "compact");
     const snap = snapOf(api);
