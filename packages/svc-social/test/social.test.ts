@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Allowance, Running, SvcFailure, type Who } from "@pol/svc-kit";
+import { changeProblem, type Description } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
@@ -12,6 +13,7 @@ import {
   fbAdapter,
   fileAccountCreds,
   fileQueueStore,
+  fileSocialIdempotencyStore,
   fileSocialMedia,
   insAdapter,
   MISSED_WHILE_OFF,
@@ -795,4 +797,141 @@ test("Facebook OAuth stores every authorized Page, stages multi-photo feed posts
   await expect(
     fbProv.call("login", { kind: "oauth", code: "fb-code-empty", state: String(auth2.state) }, { asker: ADA, to: CITY }),
   ).rejects.toMatchObject({ word: "refused" });
+});
+
+test("publish and reply deduplicate concurrent, sequential, and restarted retries by idempotency key without double-charging allowance", async () => {
+  const prevX = JSON.parse(JSON.stringify(descriptions.x)) as Description & {
+    calls: {
+      publish: { args: { fields: Record<string, unknown> } };
+      reply: { args: { fields: Record<string, unknown> } };
+    };
+  };
+  expect("id" in prevX.calls.publish.args.fields).toBe(true);
+  expect("id" in prevX.calls.reply.args.fields).toBe(true);
+  delete prevX.calls.publish.args.fields.id;
+  delete prevX.calls.reply.args.fields.id;
+  expect(changeProblem(prevX, descriptions.x)).toBeUndefined();
+
+  const root = makeRoot();
+  let createCalls = 0;
+  let failUpstream = false;
+
+  const fakeFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/xrpc/com.atproto.server.createSession")) {
+      return jsonResponse({ accessJwt: "jwt-ada", refreshJwt: "ref-ada", did: "did:plc:ada", handle: "ada.bsky.social" });
+    }
+    if (url.includes("/xrpc/app.bsky.actor.getProfile")) {
+      return jsonResponse({ displayName: "Ada" });
+    }
+    if (url.endsWith("/xrpc/com.atproto.repo.createRecord")) {
+      await new Promise((r) => setTimeout(r, 25));
+      if (failUpstream) return jsonResponse({ error: "UpstreamDown", message: "PDS unavailable" }, 503);
+      createCalls += 1;
+      return jsonResponse({ uri: `at://did:plc:ada/app.bsky.feed.post/idem-${createCalls}`, cid: `bafyidem${createCalls}` });
+    }
+    if (url.includes("/xrpc/com.atproto.repo.getRecord")) {
+      return jsonResponse({ uri: "at://did:plc:bob/app.bsky.feed.post/r99", cid: "bafy99", value: { text: "Root" } });
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const clock = 1_764_000_000_000;
+  const env: AdapterEnv = {
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: () => undefined,
+    pending: new PendingAuthTable(),
+    now: () => clock,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+
+  const creds = fileAccountCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const allowance = new Allowance(24 * 60 * 60 * 1_000, () => clock);
+
+  const makeProvider = (perDay: number) =>
+    socialPlatformProvider({
+      city: CITY,
+      description: descriptions.bsky,
+      adapter: bskyAdapter(env),
+      creds,
+      queue,
+      idempotency: fileSocialIdempotencyStore(root, CITY),
+      allowance,
+      perDay,
+      cityPerDay: 100,
+      running: new Running(4),
+      is: (asker: string | undefined, w: Who) => w === "resident" && asker === ADA,
+      who: "resident",
+      now: () => clock,
+    });
+
+  const bsky = makeProvider(1);
+  await bsky.call("login", { kind: "password", handle: "ada.bsky.social", secret: "app-pw" }, { asker: ADA, to: CITY });
+
+  await expect(
+    bsky.call("publish", { id: "k".repeat(129), posts: [{ text: "Too long key" }] }, { asker: ADA, to: CITY }),
+  ).rejects.toMatchObject({ word: "bad" });
+
+  failUpstream = true;
+  await expect(
+    bsky.call("publish", { id: "pub-key-1", posts: [{ text: "Retry me safely" }] }, { asker: ADA, to: CITY }),
+  ).rejects.toBeInstanceOf(SvcFailure);
+  expect(createCalls).toBe(0);
+
+  failUpstream = false;
+  const [c1, c2] = await Promise.all([
+    bsky.call("publish", { id: "pub-key-1", posts: [{ text: "Retry me safely" }] }, { asker: ADA, to: CITY }),
+    bsky.call("publish", { id: "pub-key-1", posts: [{ text: "Retry me safely" }] }, { asker: ADA, to: CITY }),
+  ]);
+  expect(createCalls).toBe(1);
+  expect(c1).toEqual({
+    items: [{ id: "at://did:plc:ada/app.bsky.feed.post/idem-1|bafyidem1", url: "https://bsky.app/profile/ada.bsky.social/post/idem-1" }],
+  });
+  expect(c2).toEqual(c1);
+
+  const c3 = await bsky.call("publish", { id: "pub-key-1", posts: [{ text: "Retry me safely" }] }, { asker: ADA, to: CITY });
+  expect(c3).toEqual(c1);
+  expect(createCalls).toBe(1);
+
+  const restarted = makeProvider(1);
+  const c4 = await restarted.call("publish", { id: "pub-key-1", posts: [{ text: "Retry me safely" }] }, { asker: ADA, to: CITY });
+  expect(c4).toEqual(c1);
+  expect(createCalls).toBe(1);
+
+  await expect(
+    restarted.call("publish", { id: "pub-key-2", posts: [{ text: "Distinct second post" }] }, { asker: ADA, to: CITY }),
+  ).rejects.toMatchObject({ word: "full" });
+
+  const withReplyQuota = makeProvider(2);
+  const [r1, r2] = await Promise.all([
+    withReplyQuota.call(
+      "reply",
+      { id: "rep-key-1", replyToId: "at://did:plc:bob/app.bsky.feed.post/r99", text: "Idempotent reply" },
+      { asker: ADA, to: CITY },
+    ),
+    withReplyQuota.call(
+      "reply",
+      { id: "rep-key-1", replyToId: "at://did:plc:bob/app.bsky.feed.post/r99", text: "Idempotent reply" },
+      { asker: ADA, to: CITY },
+    ),
+  ]);
+  expect(createCalls).toBe(2);
+  expect(r1).toEqual({
+    id: "at://did:plc:ada/app.bsky.feed.post/idem-2|bafyidem2",
+    url: "https://bsky.app/profile/ada.bsky.social/post/idem-2",
+  });
+  expect(r2).toEqual(r1);
+
+  const restartedReply = makeProvider(2);
+  const r3 = await restartedReply.call(
+    "reply",
+    { id: "rep-key-1", replyToId: "at://did:plc:bob/app.bsky.feed.post/r99", text: "Idempotent reply" },
+    { asker: ADA, to: CITY },
+  );
+  expect(r3).toEqual(r1);
+  expect(createCalls).toBe(2);
 });

@@ -47,6 +47,45 @@ export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+function digestHex(raw: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
+function publishIdempotencyKey(
+  draftId: string,
+  target: DraftTarget,
+  skip: number,
+  replyToId: string | undefined,
+  extras: Record<string, string>,
+  posts: readonly { readonly text: string; readonly media?: readonly { readonly cid: string; readonly alt?: string }[] }[],
+): string {
+  const payload = JSON.stringify([draftId, targetKey(target), skip, replyToId ?? "", extras, posts]);
+  const safeDraft = draftId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 48);
+  return `pub-${digestHex(payload)}-${safeDraft}`.slice(0, 128);
+}
+
+function replyIdempotencyKey(entry: ReplyEntry, text: string): string {
+  const payload = JSON.stringify([
+    entry.platform,
+    entry.owner ?? "me",
+    entry.holder ?? "",
+    entry.account ?? "",
+    entry.id,
+    entry.postId ?? "",
+    entry.repliedAt ?? 0,
+    text,
+  ]);
+  const safeId = entry.id.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 48);
+  return `rep-${digestHex(payload)}-${safeId}`.slice(0, 128);
+}
+
 function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | undefined {
   switch (platform) {
     case "x":
@@ -1030,10 +1069,14 @@ export function postStudio(ctx: PostCtx): PostModel {
         }
         try {
           await stagePostsMedia(svc, target.platform, posts, staged);
+          const replyToId = prev?.state === "partial" && prev.lastId ? prev.lastId : undefined;
+          const extras = extrasFor(draft, target.platform);
+          const id = publishIdempotencyKey(draft.id, target, skip, replyToId, extras, posts);
           const res = await svc.call("publish", {
+            id,
             posts,
-            ...(prev?.state === "partial" && prev.lastId ? { replyToId: prev.lastId } : {}),
-            ...extrasFor(draft, target.platform),
+            ...(replyToId ? { replyToId } : {}),
+            ...extras,
             ...accountArgs(target, account),
           });
           const first = res.items[0];
@@ -1532,7 +1575,9 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (!trimmed) throw new Error("回复内容不能为空");
       const svc = socialBridge(ctx, entry.platform);
       if (!svc) throw new Error("此平台服务尚未连接");
+      const id = replyIdempotencyKey(entry, trimmed);
       await svc.call("reply", {
+        id,
         replyToId: entry.id,
         ...(entry.postId ? { postId: entry.postId } : {}),
         text: trimmed,
