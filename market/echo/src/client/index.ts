@@ -1,4 +1,4 @@
-import { readSafeFrom } from "@pol/contract/routes";
+import { backTo } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -72,7 +72,7 @@ export function apply(ctx: Context): void {
     print() {
       window.print();
     },
-    backTo: (fallback) => readSafeFrom(location.search, fallback),
+    backTo,
   };
 
   const store = echoStore();

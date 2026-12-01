@@ -1,5 +1,4 @@
-import { cell } from "@pol/app-kit";
-import { readSafeFrom } from "@pol/contract/routes";
+import { backTo, cell } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { LiveModel } from "../model.ts";
@@ -92,7 +91,7 @@ export function apply(ctx: Context): void {
     hooks: { live: model.sources.live, now },
     ...acts,
     follow: follower(model, held),
-    backTo: (fallback) => readSafeFrom(location.search, fallback),
+    backTo,
   };
   const store = liveStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "live", locale: "live", store, inject: () => face }, LivePage));

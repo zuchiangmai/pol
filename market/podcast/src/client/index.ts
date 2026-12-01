@@ -1,5 +1,4 @@
-import { cell } from "@pol/app-kit";
-import { readSafeFrom } from "@pol/contract/routes";
+import { backTo, cell } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { PodcastModel, PodcastPlaces } from "../model.ts";
@@ -55,7 +54,6 @@ export function apply(ctx: Context): void {
     "podcast.media",
   );
   void noise.fetchModel();
-  const backTo = (fallback: `/${string}`): `/${string}` => readSafeFrom(window.location.search, fallback);
   const face = createFace(model, actions, { recorder, player, inputs, work, noise, backTo });
   const said = withSaid(
     {

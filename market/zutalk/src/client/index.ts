@@ -1,4 +1,4 @@
-import { readSafeFrom } from "@pol/contract/routes";
+import { backTo } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { ZutalkModel } from "../model.ts";
@@ -15,7 +15,7 @@ export function apply(ctx: Context): void {
     hooks: model.sources,
     grant: actions.grant,
     revoke: actions.revoke,
-    backTo: (fallback) => readSafeFrom(location.search, fallback),
+    backTo,
   });
   const toolFace = (): ZutalkToolFace => ({ hooks: model.sources, onMac: () => /Mac/i.test(navigator.platform || navigator.userAgent) });
   const store = zutalkStore();

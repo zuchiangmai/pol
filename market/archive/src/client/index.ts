@@ -1,6 +1,5 @@
-import { cell } from "@pol/app-kit";
+import { backTo, cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
-import { readSafeFrom } from "@pol/contract/routes";
 import type { FileService } from "@pol/device";
 import { lang } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
@@ -362,7 +361,7 @@ export function apply(ctx: Context): void {
       const from = (history.state as { from?: unknown } | null)?.from;
       return typeof from === "string" && from.startsWith("/") ? from : undefined;
     },
-    backTo: (fallback) => readSafeFrom(location.search, fallback),
+    backTo,
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,

@@ -1,6 +1,5 @@
-import { cell } from "@pol/app-kit";
+import { backTo, cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
-import { readSafeFrom } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
@@ -200,7 +199,7 @@ export function apply(ctx: Context): void {
     createDraftFromRefs: raw.createDraftFromRefs,
     createEventDraft: (event, kind, refs) =>
       raw.createEventDraft({ event, kind, ...(refs.length > 0 ? { refs } : {}), ...(origin ? { link: `${origin}/events/${event}` } : {}) }),
-    backTo: (fallback) => readSafeFrom(window.location.search, fallback),
+    backTo,
     splitTextToSegments: raw.splitTextToSegments,
   });
 
