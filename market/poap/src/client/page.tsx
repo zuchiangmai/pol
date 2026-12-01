@@ -223,7 +223,7 @@ function Workbench({
   const tabs: readonly [PoapTab, string][] = [
     ["mine", t("我的徽章（{n}）", { n: mine.length })],
     ["all", t("城邦全部（{n}）", { n: snap.drops.length })],
-    ["studio", t("发行与调试")],
+    ["studio", t("发行")],
   ];
 
   return (
@@ -253,7 +253,6 @@ function Workbench({
           {t("新建纪念章")}
         </Button>
       </div>
-      <p className="poap-note">{t("独立 POAP 测试插件：目前与护照隔离，支持关联活动签到、口令/扫码及城邦独立章的发行与调试。")}</p>
       {tab === "studio" ? (
         <StudioView props={props} snap={snap} initialEvent={initialEvent} />
       ) : (
@@ -741,7 +740,7 @@ function StudioView({
       </section>
 
       <aside className="poap-panel">
-        <h3>{t("实时预览与调试")}</h3>
+        <h3>{t("实时预览")}</h3>
         <div className="poap-preview-stage">
           <DropVisual
             frame={frame}

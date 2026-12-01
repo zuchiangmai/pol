@@ -774,37 +774,76 @@ export function categoryBandOf(
   };
 }
 
+interface EchoHeadlineParts {
+  readonly started: boolean;
+  readonly registered: number;
+  readonly came: number;
+  readonly ratePct: number | null;
+  readonly liveQuestions: number;
+  readonly tapeTakes: number;
+  readonly archiveMaterials: number;
+  readonly gardenEssays: number;
+  readonly mentions: number;
+  readonly authors: number;
+  readonly peakDay: number | null;
+  readonly ownMentions: number;
+}
+
+/** Extracts pure numeric headline facts without formatting or locale dependencies. */
+export function headlinePartsOf(
+  started: boolean,
+  turnout: EchoTurnout,
+  city: EchoCityRipples,
+  outward: EchoOutwardSummary,
+): EchoHeadlineParts {
+  return {
+    started,
+    registered: turnout.registered,
+    came: turnout.came,
+    ratePct: turnout.rate !== null ? Math.round(turnout.rate * 100) : null,
+    liveQuestions: city.live.questions,
+    tapeTakes: city.tape.takes,
+    archiveMaterials: city.archive.materials,
+    gardenEssays: city.garden.essays.length,
+    mentions: outward.mentions,
+    authors: outward.authors,
+    peakDay: outward.peakDay,
+    ownMentions: outward.ownMentions,
+  };
+}
+
 /** Builds a factual one-sentence summary with zero fabricated scores or extrapolations. */
 export function headlineOf(started: boolean, turnout: EchoTurnout, city: EchoCityRipples, outward: EchoOutwardSummary): string {
-  if (!started) {
-    return `活动尚未开始：当前已报名 ${turnout.registered} 人${outward.mentions > 0 ? `，已有 ${outward.mentions} 条预热提及` : ""}。`;
+  const p = headlinePartsOf(started, turnout, city, outward);
+  if (!p.started) {
+    return `活动尚未开始：当前已报名 ${p.registered} 人${p.mentions > 0 ? `，已有 ${p.mentions} 条预热提及` : ""}。`;
   }
   const parts: string[] = [];
-  if (turnout.came > 0) {
-    const rateStr = turnout.rate !== null ? `（签到率 ${Math.round(turnout.rate * 100)}%）` : "";
-    parts.push(`到场 ${turnout.came} 人${rateStr}`);
-  } else if (turnout.registered > 0) {
-    parts.push(`报名 ${turnout.registered} 人`);
+  if (p.came > 0) {
+    const rateStr = p.ratePct !== null ? `（签到率 ${p.ratePct}%）` : "";
+    parts.push(`到场 ${p.came} 人${rateStr}`);
+  } else if (p.registered > 0) {
+    parts.push(`报名 ${p.registered} 人`);
   } else {
     parts.push("暂无签到记录");
   }
 
   const cityBits: string[] = [];
-  if (city.live.questions > 0) cityBits.push(`${city.live.questions} 条现场提问`);
-  if (city.tape.takes > 0) cityBits.push(`${city.tape.takes} 段录音`);
-  if (city.archive.materials > 0) cityBits.push(`${city.archive.materials} 件档案`);
-  if (city.garden.essays.length > 0) cityBits.push(`${city.garden.essays.length} 篇花园长文`);
+  if (p.liveQuestions > 0) cityBits.push(`${p.liveQuestions} 条现场提问`);
+  if (p.tapeTakes > 0) cityBits.push(`${p.tapeTakes} 段录音`);
+  if (p.archiveMaterials > 0) cityBits.push(`${p.archiveMaterials} 件档案`);
+  if (p.gardenEssays > 0) cityBits.push(`${p.gardenEssays} 篇花园长文`);
   if (cityBits.length > 0) {
     parts.push(`城内留下 ${cityBits.join("、")}`);
   } else {
     parts.push("城内暂无沉淀素材");
   }
 
-  if (outward.mentions > 0) {
-    const peakStr = outward.peakDay !== null ? `（峰值在第 +${outward.peakDay} 天）` : "";
-    parts.push(`城外确认 ${outward.mentions} 条独立提及、${outward.authors} 位作者${peakStr}`);
-  } else if (outward.ownMentions > 0) {
-    parts.push(`官方发出 ${outward.ownMentions} 条动态`);
+  if (p.mentions > 0) {
+    const peakStr = p.peakDay !== null ? `（峰值在第 +${p.peakDay} 天）` : "";
+    parts.push(`城外确认 ${p.mentions} 条独立提及、${p.authors} 位作者${peakStr}`);
+  } else if (p.ownMentions > 0) {
+    parts.push(`官方发出 ${p.ownMentions} 条动态`);
   } else {
     parts.push("可随时补充城外相关链接");
   }

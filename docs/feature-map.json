@@ -249,7 +249,7 @@
       "package": "@pol-market/poap",
       "route": "/poap",
       "title": "纪念章",
-      "summary": "活动与城邦 POAP 徽章发行、领取与调试",
+      "summary": "活动与城邦 POAP 徽章发行与领取",
       "category": "活动",
       "audience": ["resident"],
       "defaultInstalled": false,

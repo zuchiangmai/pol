@@ -79,14 +79,14 @@ export function EventPoapSlot({ sub, variant = "public", usePoap, useFile, claim
                 </p>
                 <div className="poap-actions">
                   <Button variant="ghost" onClick={() => go(`/poap/studio/${encodeURIComponent(drop.id)}`)}>
-                    {t("去 POAP 工作台调试")}
+                    {t("打开纪念章工作台")}
                   </Button>
                 </div>
               </div>
             </div>
           ))
         ) : (
-          <p className="poap-meta">{t("尚未为本场配置纪念章。独立 POAP 插件支持签到领取、现场扫码口令与手动空投。")}</p>
+          <p className="poap-meta">{t("尚未为本场配置纪念章，支持签到领取、现场扫码口令与手动空投。")}</p>
         )}
       </section>
     );

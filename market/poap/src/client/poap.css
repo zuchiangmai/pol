@@ -48,15 +48,6 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
-.poap-note {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--ui-accent, var(--accent)) 8%, transparent);
-  color: var(--ui-muted, var(--muted));
-  font-size: 13px;
-}
-
 .poap-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
