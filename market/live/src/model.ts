@@ -132,6 +132,12 @@ export interface Room {
   readonly off: readonly Thought[];
   /** The open thoughts the summary read that say something but fit no view, newest first. */
   readonly loose: readonly Thought[];
+  /**
+   * What the person reads before they first write here: the PRIMER most liked open thoughts, the newer first among
+   * equals. Empty once they have written or liked any thought in the room (its records say so on every device), when
+   * there is no one on this device, or when no thought is open.
+   */
+  readonly primer: readonly Thought[];
   /** How many people, hosts aside, said something with a stance; the room is summarised from MIN_VOICES on. */
   readonly voices: number;
   /** What the city's AI is doing for this room: off (no AI here, or the room is closed), idle, or busy. */

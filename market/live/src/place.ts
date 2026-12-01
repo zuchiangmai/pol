@@ -7,6 +7,15 @@ export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < 
 /** Oldest first. */
 export const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
+/** How many thoughts the person reads before they first write in a room. */
+export const PRIMER = 3;
+
+/** The room's primer for `me` (Room.primer): `thoughts` are all of the room's, hidden or not; `open` those not hidden. */
+export function primerOf(thoughts: readonly Thought[], open: readonly Thought[], me: string): Thought[] {
+  if (me === "" || thoughts.some((x) => x.by === me || x.likes.has(me))) return [];
+  return [...open].sort((a, b) => b.ups - a.ups || byNew(a, b)).slice(0, PRIMER);
+}
+
 /** The views from left to right on the seats: the first leftmost, the second rightmost, the rest between. */
 export function seatOrder<T extends { readonly id: number }>(views: readonly T[]): T[] {
   const v = [...views].sort((a, b) => a.id - b.id);

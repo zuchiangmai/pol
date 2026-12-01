@@ -9,7 +9,7 @@ const AFTER_END = 2 * 3_600_000;
 
 /** What 现场's model holds for `shape`. */
 export function liveOf(shape: data.Shape = {}): Live {
-  const me = shape.me ?? data.ME;
+  const me = shape.me ?? (shape.newcomer ? data.FAY : data.ME);
   const read = shape.read ?? true;
   const ai = shape.ai ?? true;
   const events = data.worldOf(shape);

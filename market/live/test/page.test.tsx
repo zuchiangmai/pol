@@ -424,6 +424,31 @@ test("those who may not write see why instead of the slip, and likes only counte
   expect(host.box.querySelector(".lv-tx")).not.toBeNull();
 });
 
+test("someone who may write but has neither written nor liked here reads the three most liked thoughts first, liking one or pressing 开始写 opens the box", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id, {}, { newcomer: true });
+  expect(box.querySelector(".lv-compose")).toBeNull();
+  expect(box.querySelector(".lv-flow > .lv-primer + .lv-shows")).not.toBeNull();
+  expect(box.querySelector(".lv-primer .lv-h")?.textContent).toBe("先看看大家在说什么");
+  expect(texts(box, ".lv-primer .lv-slip p")).toEqual(["欢迎大家，先说说你最关心的事", "先讲问题，再讲方案", "后半场留给提问"]);
+  await press(box.querySelector(".lv-primer button.lv-like"));
+  expect(asked).toContainEqual(["like", data.TALK.id, `${data.HOST}~t4dddddd`, true]);
+  await press([...box.querySelectorAll(".lv-primer button")].find((b) => b.textContent === "开始写"));
+  expect(box.querySelector(".lv-primer")).toBeNull();
+  expect(box.querySelector(".lv-flow > .lv-compose .lv-tx")).not.toBeNull();
+  expect(document.activeElement).toBe(box.querySelector(".lv-tx"));
+  act(() => mounted?.unmount());
+
+  for (const shape of [{}, { me: data.HOST }, { newcomer: true, quiet: true }]) {
+    const other = await draw(LivePage, data.TALK.id, {}, shape);
+    expect(other.box.querySelector(".lv-primer")).toBeNull();
+    expect(other.box.querySelector(".lv-compose .lv-tx")).not.toBeNull();
+    act(() => mounted?.unmount());
+  }
+  const visitor = await draw(LivePage, data.TALK.id, {}, { me: data.DAN });
+  expect(visitor.box.querySelector(".lv-primer")).toBeNull();
+  expect(visitor.box.querySelector(".lv-why")).not.toBeNull();
+});
+
 test("an event's room opens on everyone's 想法 with the box to write in at its head; 我发的 keeps the person's own; 已隐藏 is for those who moderate", async () => {
   const { box } = await draw(LivePage, data.TALK.id);
   expect(box.querySelector(".lv-tt b")?.textContent).toBe(data.TALK.title);

@@ -13,6 +13,8 @@ export const BOB = "did:zu:bobbobbobbobbobbobbo";
 export const CAROL = "did:zu:carolcarolcarolcaro";
 /** Checked in, never signed up: may read the room, not write in it. */
 export const DAN = "did:zu:dandandandandandandan";
+/** Not on the list of TALK until a screen lets her in (`newcomer`): then approved and checked in, she has neither written nor liked there. */
+export const FAY = "did:zu:fayfayfayfayfayfayfay";
 
 /** Names the device knows; anyone else is called by the end of their DID. */
 export const NAMES: Readonly<Record<string, string>> = { [HOST]: "主办方", [ADA]: "阿达", [BOB]: "鲍勃", [ME]: "我" };
@@ -162,6 +164,8 @@ export interface Shape {
   readonly syncing?: boolean;
   /** The tab 全场 opens on (its own: 动态). */
   readonly tab?: "flow" | "views";
+  /** FAY is on this device, let in to TALK and checked in, and has neither written nor liked there yet (false). */
+  readonly newcomer?: boolean;
 }
 
 /** One event's thoughts, hidden or not. */
@@ -173,9 +177,14 @@ export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {
   return e.id === TALK.id ? TALK_VIEW : e.id === PAST.id ? PAST_VIEW : null;
 }
 
+const letIn = (e: LiveEvent, shape: Shape): LiveEvent =>
+  shape.newcomer && e.id === TALK.id ? { ...e, approved: new Set([...e.approved, FAY]), here: new Set([...e.here, FAY]) } : e;
+
 /** The events of the city, by id. */
 export const worldOf = (shape: Shape = {}): ReadonlyMap<string, LiveEvent> =>
-  new Map(shape.none || shape.read === false ? [] : EVENTS.map((e) => [e.id, shape.off ? { ...e, live: false } : e]));
+  new Map(
+    shape.none || shape.read === false ? [] : EVENTS.map((e) => [e.id, shape.off ? { ...letIn(e, shape), live: false } : letIn(e, shape)]),
+  );
 
 /** The sealed report of `e`'s room, as `shape` says; null when unsealed. */
 export const reportOf = (e: LiveEvent, shape: Shape = {}): RoomReport | null =>

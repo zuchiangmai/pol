@@ -4,7 +4,7 @@ import { ArrowUp, Eye, MessagesSquare, PenLine, PenOff } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { LiveEvent, Thought } from "../model.ts";
 import { moderates, over } from "../phase.ts";
-import { Compose, useWhy } from "./compose.tsx";
+import { Compose, Primer, useWhy } from "./compose.tsx";
 import type { LiveProps, RoomProps, T } from "./face.ts";
 import { runner, Slip } from "./parts.tsx";
 import type { Show } from "./store.ts";
@@ -16,7 +16,8 @@ const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "
 
 /**
  * The room's timeline: everyone's thoughts newest first, or only the person's own, or (for those who moderate) the
- * hidden ones. Who may write writes at its head; who may not is told why there. While the person is at the head new
+ * hidden ones. Who may write writes at its head, once they have read the room's primer there if they have not yet
+ * written or liked in it; who may not is told why there. While the person is at the head new
  * thoughts arrive on top; once they have read down, others' new ones wait, counted on a pill that shows them and takes
  * the person back up, so what they read does not move. Twenty show at first, the earlier ones twenty at a time as the
  * person nears the foot, or presses the button there.
@@ -30,6 +31,13 @@ export function Flow(props: RoomProps): ReactNode {
   const why = useWhy(props);
   const mod = moderates(e, me);
   const asked = useStore((st) => st.shows[e.id] ?? "all");
+  const started = useStore((st) => st.started[e.id] ?? false);
+  const [opened, setOpened] = useState(false);
+  const primed = why === "" && !started && room.primer.length > 0;
+  const begin = (): void => {
+    actions.start(e.id);
+    setOpened(true);
+  };
   const show: Show = asked === "hidden" && !mod ? "all" : asked;
   const run = runner(toast);
   const [shown, setShown] = useState(PAGE);
@@ -58,7 +66,8 @@ export function Flow(props: RoomProps): ReactNode {
   };
   const write = (): void => {
     jump(head.current);
-    head.current?.parentElement?.querySelector<HTMLTextAreaElement>(".lv-tx")?.focus({ preventScroll: true });
+    if (primed) begin();
+    else head.current?.parentElement?.querySelector<HTMLTextAreaElement>(".lv-tx")?.focus({ preventScroll: true });
   };
 
   useEffect(() => {
@@ -103,8 +112,10 @@ export function Flow(props: RoomProps): ReactNode {
           <PenOff size={18} aria-hidden="true" />
           <span>{why}</span>
         </p>
+      ) : primed ? (
+        <Primer {...props} onStart={begin} />
       ) : (
-        <Compose {...props} />
+        <Compose {...props} focus={opened} />
       )}
       <fieldset className="lv-shows" aria-label={t("显示哪些想法")}>
         <button type="button" aria-pressed={show === "all"} onClick={() => actions.setShow(e.id, "all")}>

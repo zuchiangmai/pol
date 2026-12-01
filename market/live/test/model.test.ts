@@ -538,6 +538,32 @@ test("a thought from another device comes to the foot of the flow, and those alr
   expect(late[3]).toBe(after[2]);
 });
 
+test("offline, someone who has not yet written or liked in the room reads its most liked thoughts first, and no longer once they write or like", async () => {
+  for (const act of ["say", "like"] as const) {
+    const { device, model } = room(GUEST, [], { offline: true });
+    voices(device);
+    const [g2 = "", g3 = "", g4 = ""] = VOICES;
+    device.seed(HOST, say("a", NOW - 40_000, "开场"));
+    device.seed(g2, say("b", NOW - 30_000, "先讲问题"));
+    device.seed(g3, say("c", NOW - 20_000, "多留提问"));
+    device.seed(g4, say("d", NOW - 10_000, "被隐藏的"));
+    device.seed(g4, say("e", NOW - 5_000, "最新的"));
+    device.seed(g3, { type: "live/lean", key: ref(g2, "b"), to: CITY, body: {} });
+    device.seed(g4, { type: "live/lean", key: ref(g2, "b"), to: CITY, body: {} });
+    device.seed(g2, { type: "live/lean", key: ref(g3, "c"), to: CITY, body: {} });
+    device.seed(HOST, { type: "live/hide", key: ref(g4, "d"), to: CITY, body: {} });
+    await device.settle();
+    expect(roomOf(model).primer.map((x) => [x.text, x.ups])).toEqual([
+      ["先讲问题", 2],
+      ["多留提问", 1],
+      ["最新的", 0],
+    ]);
+    if (act === "say") await model.say(EVENT, "断网时第一次写");
+    else await model.like(EVENT, ref(HOST, "a"), true);
+    expect(roomOf(model).primer).toEqual([]);
+  }
+});
+
 test("offline, a thought is in the flow at once, not yet sent, and keeps its place once the city has it", async () => {
   const { device, model } = room(GUEST, [], { offline: true });
   device.seed(HOST, say("a", NOW - 30_000, "开场"));

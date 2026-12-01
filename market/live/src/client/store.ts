@@ -7,6 +7,7 @@ interface LiveUiState {
   openViews: Record<string, boolean>;
   tabs: Record<string, "flow" | "views">;
   shows: Record<string, Show>;
+  started: Record<string, boolean>;
 }
 
 /** Which thoughts the 想法 tab lists: everyone's, the person's own, or those hidden (for those who moderate). */
@@ -21,6 +22,7 @@ export const liveStore = () =>
       openViews: {},
       tabs: {},
       shows: {},
+      started: {},
     }),
     actions: {
       setDraft(state, eventId: string, text: string) {
@@ -39,6 +41,9 @@ export const liveStore = () =>
       setShow(state, eventId: string, show: Show) {
         state.shows[eventId] = show;
       },
+      start(state, eventId: string) {
+        state.started[eventId] = true;
+      },
     },
   });
 
@@ -51,5 +56,7 @@ export interface LiveStoreProps {
     readonly toggleView: (eventId: string, viewId: number) => void;
     readonly setTab: (eventId: string, tab: "flow" | "views") => void;
     readonly setShow: (eventId: string, show: Show) => void;
+    /** The person read the room's primer and pressed 开始写: the box to write in shows, until the page is reloaded. */
+    readonly start: (eventId: string) => void;
   };
 }

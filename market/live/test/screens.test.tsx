@@ -164,6 +164,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "all-flow-mine": page(data.TALK.id, {}, click(".lv-shows button:nth-child(2)")),
   "all-flow-hidden": page(data.TALK.id, { me: data.HOST }, click(".lv-shows button:last-child")),
   "all-flow-early": page(data.SEEDED.id),
+  "all-flow-primer": page(data.TALK.id, { newcomer: true }),
   "unknown-reading": page("did:zu:nobody~none", { read: false }),
   unknown: page("did:zu:nobody~none"),
   tools: tools(),

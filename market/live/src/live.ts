@@ -16,7 +16,20 @@ import {
 import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomReport, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
 import { isHost, moderates, stage, writes } from "./phase.ts";
-import { type Asked, agreed, byNew, byTime, type Heard, missingOf, nextAsk, pendingOf, place, seatOrder, thoughtsOf } from "./place.ts";
+import {
+  type Asked,
+  agreed,
+  byNew,
+  byTime,
+  type Heard,
+  missingOf,
+  nextAsk,
+  pendingOf,
+  place,
+  primerOf,
+  seatOrder,
+  thoughtsOf,
+} from "./place.ts";
 import { Hides, Leans, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
 import { aboutPrompt, buildLivePack, cleanAbout, reportBodyFromPack } from "./report.ts";
 import {
@@ -150,6 +163,7 @@ export function roomFrom(
     agree: agreed(open, view),
     off: view ? open.filter((x) => aside.has(tailOf(x))) : [],
     loose: view ? open.filter((x) => x.own && x.at <= view.t && !aside.has(tailOf(x)) && !named.has(tailOf(x))) : [],
+    primer: primerOf(thoughts, open, me),
     voices: voicesOf(outOf(open), view),
     heard,
     pending,

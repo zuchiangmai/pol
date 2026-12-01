@@ -1,8 +1,11 @@
+import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { PenLine } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SAY_MAX } from "../model.ts";
-import { stage, writes } from "../phase.ts";
+import { moderates, stage, writes } from "../phase.ts";
 import type { RoomProps } from "./face.ts";
+import { runner, Slip } from "./parts.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
@@ -19,13 +22,73 @@ export function useWhy({ e, useLive, useNow, useCity, t }: RoomProps): string {
 }
 
 /**
- * The box to write in, at the head of the room's timeline: the person's sigil beside a field that grows with what they
- * write between two and eight lines (then scrolls), the count once near the limit, and 发布.
+ * What stands where the box to write in goes until the person first writes or likes in the room: the room's most liked
+ * thoughts (Room.primer), each to like, and 开始写, which opens the box (`onStart`).
  */
-export function Compose({ e, say, toast, t, useStore, useLive, actions }: RoomProps): ReactNode {
+export function Primer({
+  e,
+  room,
+  like,
+  hide,
+  toast,
+  t,
+  useLive,
+  useName,
+  onStart,
+}: RoomProps & { readonly onStart: () => void }): ReactNode {
+  const me = useLive((l) => l.me);
+  const run = runner(toast);
+  return (
+    <section className="lv-primer" aria-label={t("先看看大家在说什么")}>
+      <h2 className="lv-h">{t("先看看大家在说什么")}</h2>
+      <ul className="lv-feed lv-stack">
+        {room.primer.map((a) => (
+          <Slip
+            key={a.id}
+            a={a}
+            me={me}
+            ended={false}
+            time={fmt.clock(a.at, e.tz)}
+            mod={moderates(e, me)}
+            onLike={(on) => run(() => like(e.id, a.id, on))}
+            onHide={run(() => hide(e.id, a.id))}
+            useName={useName}
+            t={t}
+          />
+        ))}
+      </ul>
+      <div className="lv-primer-go">
+        <button type="button" className="lv-btn solid" onClick={onStart}>
+          <PenLine size={16} aria-hidden="true" />
+          {t("开始写")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The box to write in, at the head of the room's timeline: the person's sigil beside a field that grows with what they
+ * write between two and eight lines (then scrolls), the count once near the limit, and 发布. With `focus` the field
+ * takes the focus as the box opens.
+ */
+export function Compose({
+  e,
+  say,
+  toast,
+  t,
+  useStore,
+  useLive,
+  actions,
+  focus = false,
+}: RoomProps & { readonly focus?: boolean }): ReactNode {
   const me = useLive((l) => l.me);
   const text = useStore((s) => s.drafts[e.id] ?? "");
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focus) field.current?.focus({ preventScroll: true });
+  }, [focus]);
   const send = async (ev: FormEvent): Promise<void> => {
     ev.preventDefault();
     if (!text.trim() || busy) return;
@@ -45,6 +108,7 @@ export function Compose({ e, say, toast, t, useStore, useLive, actions }: RoomPr
       </span>
       <div className="lv-write">
         <textarea
+          ref={field}
           className="lv-tx"
           dir="auto"
           rows={2}

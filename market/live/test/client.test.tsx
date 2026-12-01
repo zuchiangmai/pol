@@ -198,7 +198,7 @@ test("without the city's AI a room shown asks nothing", async () => {
   stop();
 });
 
-test("with no network, the page opens on the app's own model, shows what this device read, and writes", async () => {
+test("with no network, the page opens on the app's own model, shows what this device read first where the box goes, and writes", async () => {
   const NOW = data.NOW;
   const CITY = "did:zu:city";
   const HOST = "did:zu:host";
@@ -225,12 +225,17 @@ test("with no network, the page opens on the app's own model, shows what this de
   const { frame } = await up(model, "zh-Hans");
   const { box } = frame;
   frame.open("live", EVENT);
-  await vi.waitFor(() => expect([...box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toEqual(["上次的"]), {
+  await vi.waitFor(() => expect([...box.querySelectorAll(".lv-stream .lv-slip p")].map((p) => p.textContent)).toEqual(["上次的"]), {
     timeout: 5000,
   });
+  expect([...box.querySelectorAll(".lv-primer .lv-slip p")].map((p) => p.textContent)).toEqual(["上次的"]);
+  expect(box.querySelector(".lv-tx")).toBeNull();
   await model.say(EVENT, "这次的");
-  await vi.waitFor(() => expect([...box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toEqual(["这次的", "上次的"]));
-  expect(box.querySelector(".lv-feed .lv-slip .unsent")).not.toBeNull();
+  await vi.waitFor(() =>
+    expect([...box.querySelectorAll(".lv-stream .lv-slip p")].map((p) => p.textContent)).toEqual(["这次的", "上次的"]),
+  );
+  expect(box.querySelector(".lv-primer")).toBeNull();
+  expect(box.querySelector(".lv-stream .lv-slip .unsent")).not.toBeNull();
   const draft = box.querySelector(".lv-tx") as HTMLTextAreaElement;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(draft, "未发草稿");
   draft.dispatchEvent(new Event("input", { bubbles: true }));
