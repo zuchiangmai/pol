@@ -36,7 +36,7 @@ import {
   encodeDraft,
   installAddress,
 } from "./jit.ts";
-import { coverOf, hostCandidates, type Kit } from "./kit.ts";
+import { coverOf, errorText, hostCandidates, type Kit } from "./kit.ts";
 import {
   buildSeriesDates,
   cleanTags,
@@ -327,7 +327,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       for (const capability of caps) {
         const out = await a.setCapability({ key: { city: a.latest(id)?.polis ?? polis, event: id }, capability, enabled: true });
         if (!out.ok) {
-          if (done) k.toast(t(out.error.messageKey), true);
+          if (done) k.toast(errorText(out.error), true);
           done = false;
         }
       }

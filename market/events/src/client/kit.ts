@@ -1,12 +1,16 @@
 import { isAccountHost, isStandIn } from "@pol/app-kit";
+import { sentence } from "@pol/locale/said";
 import type { AppEntry, MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
-import type { Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
+import type { ActionError, Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";
 import { inCity, isHost, listed } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
 
 export { isAccountHost };
+
+/** What an action's error says to the person: its source sentence, in their language, through the domains that know it. */
+export const errorText = (error: ActionError): string => sentence("events", error.messageKey, error.messageValues);
 
 interface EventsUiState {
   calPast: boolean;

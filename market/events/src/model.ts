@@ -12,9 +12,10 @@ import {
   type SyncState,
   type Tile,
 } from "@pol/app-kit";
+import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol/contract/outcome";
 import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 
-export type { CapabilityId, CheckinMode, InternalRoute, OsRecord, SyncState };
+export type { ActionError, ActionErrorCode, ActionOutcome, CapabilityId, CheckinMode, InternalRoute, OsRecord, SyncState };
 
 declare module "cordis" {
   interface Context {
@@ -107,21 +108,6 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
 
 /** How far a write has got, and why it failed when it did. */
 export type SyncView = Readonly<{ state: SyncState; reason?: string }>;
-
-export type ActionErrorCode = "invalid" | "forbidden" | "not_found" | "conflict" | "offline" | "unavailable" | "external_failed";
-
-/** Why an action did not happen: `field` names the input at fault, `messageKey` the text to show. */
-export interface ActionError<C extends ActionErrorCode = ActionErrorCode> {
-  readonly code: C;
-  readonly field?: string;
-  readonly retryable: boolean;
-  readonly messageKey: string;
-}
-
-/** What an action gives back instead of throwing: its data, or the error. */
-export type ActionOutcome<T = void, E extends ActionError = ActionError> =
-  | Readonly<{ ok: true; data: T }>
-  | Readonly<{ ok: false; error: E }>;
 
 /** The home page's query for its calendar. */
 export interface CalendarQuery {

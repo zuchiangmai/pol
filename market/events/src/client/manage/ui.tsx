@@ -12,7 +12,7 @@ import {
   eventRole,
   slotOwnerOf,
 } from "../../model.ts";
-import type { Kit, T } from "../kit.ts";
+import { errorText, type Kit, type T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 
 export function Panel({
@@ -129,7 +129,7 @@ export function undone(k: Kit, out: BatchGuestsOutcome): string[] {
   for (const x of out.items) {
     if (x.status !== "failed") continue;
     left.push(x.who);
-    why ||= t(x.error.messageKey);
+    why ||= errorText(x.error);
   }
   if (left.length === 1 && out.items.length === 1) k.toast(why, true);
   else if (left.length)

@@ -18,7 +18,7 @@ import { CapabilityList } from "../capabilities.tsx";
 import type { PageProps } from "../event.tsx";
 import { HostList } from "../hosts.tsx";
 import { CAPABILITY_META, capabilityOn, capabilityStatuses, installAddress } from "../jit.ts";
-import type { Kit } from "../kit.ts";
+import { errorText, type Kit } from "../kit.ts";
 import { over } from "../lib/ev.ts";
 import { Options, type Opts } from "../options.tsx";
 import type { Run } from "../parts.tsx";
@@ -29,7 +29,7 @@ const WAIT = 800;
 type Patch = { -readonly [K in keyof SaveRulesInput["patch"]]: SaveRulesInput["patch"][K] };
 
 const said = (k: Kit, out: ActionOutcome): boolean => {
-  if (!out.ok) k.toast(k.t(out.error.messageKey), true);
+  if (!out.ok) k.toast(errorText(out.error), true);
   return out.ok;
 };
 

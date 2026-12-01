@@ -11,7 +11,7 @@ import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { type BatchGuestsOutcome, type Ev, type EventGuestOwner, eventKeyOf, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
-import type { Kit, T } from "../kit.ts";
+import { errorText, type Kit, type T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
@@ -147,7 +147,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const csv = (): void => {
     const out = exportGuests(t, snapOfKit(k), key, k.nameOf);
     if (!out.ok) {
-      k.toast(t(out.error.messageKey), true);
+      k.toast(errorText(out.error), true);
       return;
     }
     const dump = k.a.save(out.data.name, out.data.text, "text/csv");

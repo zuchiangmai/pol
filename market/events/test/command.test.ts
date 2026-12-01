@@ -381,3 +381,30 @@ function snapWith(e: Ev): EventsSnap {
     joinSeen: { since: 0, ids: {} },
   };
 }
+
+describe("batch guards", () => {
+  test("approving with a reason is refused as a whole, and nothing is written", async () => {
+    const { device, api } = await setup();
+    const raw = api.decide as (input: object) => ReturnType<EventsModel["decide"]>;
+    const before = device.records("ev/ok").length;
+    const out = await raw({ key: KEY, whos: [WAITS], decision: "approve", reason: "欢迎" });
+    expect(out.items).toEqual([
+      { who: WAITS, status: "failed", error: { code: "invalid", field: "reason", retryable: false, messageKey: "通过时不附原因" } },
+    ]);
+    expect(device.records("ev/ok").length).toBe(before);
+  });
+
+  test("a refusal for a person's write is forbidden and not retried, with no raw text", async () => {
+    const { device, api } = await setup();
+    const store = device.ctx.store;
+    const write = store.write;
+    store.write = async () => {
+      throw Object.assign(new Error("403 deny from host"), { word: "deny" });
+    };
+    const out = await api.checkInMany({ key: KEY, whos: [IN] });
+    store.write = write;
+    expect(out.items).toEqual([
+      { who: IN, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "本城不接受这一条。" } },
+    ]);
+  });
+});

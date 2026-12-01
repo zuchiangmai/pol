@@ -3,7 +3,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type CoverChoice, CREW_MAX, type Ev, eventKeyOf, GUESTS_MAX, MODS_MAX, venueQrOf } from "../model.ts";
 import { COPY, OUT } from "./icons.tsx";
-import { cityOf, coverOf, type Dump, type Kit, residents } from "./kit.ts";
+import { cityOf, coverOf, type Dump, errorText, type Kit, residents } from "./kit.ts";
 import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS } from "./lib/ev.ts";
 import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { snapOfKit } from "./manage/ui.tsx";
@@ -113,7 +113,7 @@ function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode 
   const venue = venueQrOf(snapOfKit(k), eventKeyOf(e));
   if (!venue.ok)
     return (
-      <Paper k={k} close={close} title={t("现场签到码")} err={t(venue.error.messageKey)}>
+      <Paper k={k} close={close} title={t("现场签到码")} err={errorText(venue.error)}>
         {null}
       </Paper>
     );

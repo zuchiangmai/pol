@@ -4,7 +4,7 @@ import { ClipboardList, CopyPlus, Download, Pencil, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { attendanceCounts, type Ev, eventKeyOf } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
-import type { Kit } from "../kit.ts";
+import { errorText, type Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { exportGuests } from "./csv.ts";
@@ -101,7 +101,7 @@ function After(props: PageProps): ReactNode {
   const dump = (): void => {
     const out = exportGuests(t, snapOfKit(k), eventKeyOf(e), k.nameOf);
     if (!out.ok) {
-      k.toast(t(out.error.messageKey), true);
+      k.toast(errorText(out.error), true);
       return;
     }
     const saved = k.a.save(out.data.name, out.data.text, "text/csv");

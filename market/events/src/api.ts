@@ -41,6 +41,7 @@ import {
   localReady as unitReady,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
+import { actionErrorOf } from "@pol/contract/outcome";
 import { base64urlEncode, encode, type Header } from "@pol/zu";
 import { endOf, type Folded } from "./fold.ts";
 import { notYet } from "./later.ts";
@@ -634,7 +635,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       try {
         items.push(await one(x, who));
       } catch (err) {
-        items.push(failed(who, { code: "unavailable", retryable: true, messageKey: said(err) }));
+        items.push(failed(who, actionErrorOf(err)));
       }
     }
     if (items.some((item) => item.status === "ok")) await load();
@@ -652,10 +653,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       to: x.polis,
       body: { event: x.id, capability, enabled },
     });
-  const unavailable = (err: unknown): ActionOutcome => ({
-    ok: false,
-    error: { code: "unavailable", retryable: true, messageKey: said(err) },
-  });
+  const unavailable = (err: unknown): ActionOutcome => ({ ok: false, error: actionErrorOf(err) });
   const write = async (e: Ev, body: EventBody): Promise<void> => {
     if (me() === e.host) await EventsTable.put(ctx.pod, { key: e.key, to: e.polis, body });
     else await Edits.put(ctx.store, { key: e.id, to: e.polis, body });
@@ -901,6 +899,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
       const decision = given.decision;
       if (decision !== "approve" && decision !== "decline")
         return everyone(given.whos, { code: "invalid", field: "decision", retryable: false, messageKey: "请选择通过或不通过" });
+      if (decision === "approve" && given.reason !== undefined)
+        return everyone(given.whos, { code: "invalid", field: "reason", retryable: false, messageKey: "通过时不附原因" });
       const why = decision === "decline" && typeof given.reason === "string" ? clip(withoutControls(given.reason).trim(), WHY_MAX) : "";
       return batch(given.key, given.whos, async (x, who) => {
         const p = x.people.get(who);
@@ -1085,7 +1085,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
     pushTo: async () => notYet("cities"),
 
     async setCapability(input) {
-      const { key, capability, enabled }: { key?: unknown; capability?: unknown; enabled?: unknown } = input;
+      const { key, capability, enabled }: { key?: unknown; capability?: unknown; enabled?: unknown } =
+        typeof input === "object" && input !== null ? input : {};
       if (!eventKeyOk(key)) return refused("invalid", "未找到活动", "key");
       if (typeof capability !== "string" || !isCapabilityId(capability))
         return refused("invalid", "这个能力不在本场可选范围内", "capability");

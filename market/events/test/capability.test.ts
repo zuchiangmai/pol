@@ -300,3 +300,38 @@ describe("selectors for the pages", () => {
     expect(spaceStatusOf(snapOf(api), `${HOST}~nope`)).toBeUndefined();
   });
 });
+
+describe("what a failed write reports", () => {
+  test("a sign-in or permission refusal under the switch is forbidden and not retried; raw text never becomes the key", async () => {
+    const { device, api } = await setup();
+    const store = device.ctx.store;
+    const write = store.write;
+    store.write = async () => {
+      throw Object.assign(new Error("401 from host: token expired"), { word: "auth" });
+    };
+    const out = await set(api, "poap", true);
+    store.write = write;
+    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "要先登录。" } });
+  });
+
+  test("an unknown failure is said in one sentence and may be tried again", async () => {
+    const { device, api } = await setup();
+    const store = device.ctx.store;
+    const write = store.write;
+    store.write = async () => {
+      throw new Error("SQLITE_BUSY: database is locked");
+    };
+    const out = await api.saveRules({ key: KEY, patch: { approve: true } });
+    store.write = write;
+    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "这里出了问题。" } });
+  });
+
+  test("a switch handed nothing, or not an object, is refused as invalid instead of throwing", async () => {
+    const { device, api } = await setup();
+    const raw = api.setCapability as (input: unknown) => ReturnType<EventsModel["setCapability"]>;
+    for (const input of [null, undefined, "poap", 7]) {
+      expect(await raw(input)).toMatchObject({ ok: false, error: { code: "invalid", field: "key", retryable: false } });
+    }
+    expect(device.records("ev/capability")).toEqual([]);
+  });
+});
