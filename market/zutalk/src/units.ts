@@ -5,6 +5,7 @@ import {
   EMPTY_PATHS,
   entriesOf,
   type HeldRecord,
+  heldInCidOrder,
   type Item,
   isReading,
   latest,
@@ -82,9 +83,7 @@ export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEv
     },
     retract: retractPath,
     view(state) {
-      const all = entriesOf(state)
-        .map((e) => e.value)
-        .sort((a, b) => (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
+      const all = heldInCidOrder(state);
       return { all, v02: v02FromHeld(all, city) };
     },
   };
