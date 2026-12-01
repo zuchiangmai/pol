@@ -1,6 +1,7 @@
 import type { CityView } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
+import { recordSlug, resolveRecordSlug } from "@pol/contract/routes";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, type RecordType, record } from "../record.ts";
@@ -197,6 +198,19 @@ export function parseRef(text: string): { by: string; key: string } | undefined 
   const at = text.indexOf("~");
   return at > 0 && at < text.length - 1 ? { by: text.slice(0, at), key: text.slice(at + 1) } : undefined;
 }
+
+/** Canonical human-readable URL segment (`[title-slug-]shortCode`) for an event. */
+export const eventSlug = (
+  ev: { readonly ref: string; readonly body: { readonly title: string } },
+  peers?: ReadonlyMap<string, string> | Iterable<string>,
+): string => recordSlug(ev.ref, ev.body.title, peers);
+
+/** Resolves a URL segment (`[title-slug-]shortCode` or legacy `<did>~<key>`) against `events`. */
+export const resolveEventSlug = <E extends { readonly ref: string; readonly body: { readonly title: string } }>(
+  param: string,
+  events: Iterable<E>,
+  codes?: ReadonlyMap<string, string>,
+): E | undefined => resolveRecordSlug(param, events, (e) => e.ref, (e) => e.body.title, codes);
 
 /** Where an event stands on the city's calendar. */
 export type Standing = "on" | "pending" | "declined" | "cancelled";
