@@ -295,7 +295,7 @@ test("the host's device summarises the room once four people have spoken, up to 
   ]);
   expect(roomOf(model).off.map((x) => x.text)).toEqual(["几点散场？"]);
   expect(roomOf(model).loose).toEqual([]);
-  expect(roomOf(model).agree?.text).toBe("问题和方案\n都要");
+  expect(roomOf(model).agree).toBeNull();
   expect(device.records("live/view")).toHaveLength(1);
   expect(roomOf(model).pending).toBe(0);
   device.tick(30_000);

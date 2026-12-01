@@ -237,6 +237,7 @@ test.each([
   [CURATOR, HOST],
 ])("tied summaries settle in the same order (%s first)", async (first, second) => {
   const { device, room } = crowd(() => TWO);
+  device.seed(PEOPLE[1] ?? HOST, { type: "live/lean", key: ref(PEOPLE[0] ?? HOST, "s1"), to: CITY, body: {} });
   for (const by of [first, second]) {
     device.seed(by, {
       type: "live/view",
@@ -265,6 +266,7 @@ test("a fresh summary from another moderator suppresses final regrouping for twe
 test("a later forged suffix cannot take the legacy agreement or view entry", async () => {
   const { device, model, room } = crowd(() => TWO);
   const forged = `fake-${tail(0)}`;
+  device.seed(PEOPLE[1] ?? HOST, { type: "live/lean", key: ref(PEOPLE[0] ?? HOST, "s1"), to: CITY, body: {} });
   device.seed(PEOPLE[1] ?? HOST, { type: "live/say", key: forged, to: CITY, at: NOW, body: { event: EVENT, text: "Forged" } });
   device.seed(HOST, { type: "live/view", key: EVENT, to: CITY, at: NOW, body: { ...VIEW, agree: tail(0) } });
   await device.settle();

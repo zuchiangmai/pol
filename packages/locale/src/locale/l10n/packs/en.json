@@ -5578,7 +5578,12 @@
   "1pe7bnrcxnt": "No one has written a thought yet",
   "1mq2xnbwqw8": "Write the first one",
   "27fovsixom5": "So far everyone sees it the same way · {n, plural, one {# person} other {# people}}",
-  "0cvw1o7b5rq": "{n, plural, one {# more person is} other {# more people are}} still thinking"
+  "0cvw1o7b5rq": "{n, plural, one {# more person is} other {# more people are}} still thinking",
+  "21twxw1oy7z": "AI reads every thought and groups those that argue the same thing into a view. It starts once {n} people have written something with a stance, and each view needs at least {k} writers.",
+  "23ad7w556s8": "Each person counts toward one view: where most of what they wrote falls, their likes breaking a tie. Those who only liked count by their likes.",
+  "1scmdr3plh3": "Questions, chat and the host's topic are not stances. Thoughts with a stance that fit no view yet wait under Unsorted until there are enough to form a new view.",
+  "0l7ljumxp2y": "What all agree on must be written or liked by people from at least two views.",
+  "11oice5jw41": "{m} checked in · {n} wrote or liked"
  },
  "local": {
   "0ujj8k9wtve": "Via server",

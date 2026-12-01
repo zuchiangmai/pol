@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { roomFrom } from "../src/live.ts";
 import type { Thought, ViewDoc } from "../src/model.ts";
-import { type Asked, nextAsk, place } from "../src/place.ts";
+import { type Asked, agreed, nextAsk, place } from "../src/place.ts";
 import { outOf } from "../src/summary.ts";
 import { TALK as EVENT } from "./screens/data.ts";
 
@@ -36,6 +36,58 @@ test("people sit with the view they liked most; a tie and the rest are undecided
   expect(placed).toMatchObject({ total: 6, people: 5, undecided: 3, mine: "u" });
   expect(placed.seats.map((b) => b.key)).toEqual([0, "u", 1]);
   expect(place(says, null, { me: "z" })).toMatchObject({ total: 5, undecided: 5, mine: null });
+});
+
+test("what a person wrote decides their view before what they liked; likes break a tie and seat those who wrote none", () => {
+  const view: ViewDoc = {
+    t: 1,
+    n: 4,
+    agree: "",
+    views: [
+      { id: 0, name: "先定场地", say: "", slot: 0, of: ["aaaaaaaa", "dddddddd"] },
+      { id: 1, name: "先搭组织", say: "", slot: 1, of: ["bbbbbbbb", "eeeeeeee"] },
+      { id: 2, name: "先理账目", say: "", slot: 2, of: ["cccccccc"] },
+    ],
+  };
+  const says = [
+    thought("x~aaaaaaaa", "a", ["d"]),
+    thought("x~bbbbbbbb", "b", ["a", "d"]),
+    thought("x~cccccccc", "c", ["a"]),
+    thought("x~dddddddd", "d", []),
+    thought("x~eeeeeeee", "e", ["f", "g"]),
+    thought("x~ffffffff", "e", []),
+  ];
+  const placed = place(says, view);
+  expect(placed.of.get("a")).toBe(0);
+  expect(placed.of.get("d")).toBe(0);
+  expect(placed.of.get("f")).toBe(1);
+  expect(Object.fromEntries(placed.views.map((v) => [v.id, v.n]))).toEqual({ 0: 2, 1: 4, 2: 1 });
+  const twoWays = place([...says, thought("x~gggggggg", "a", [])], {
+    ...view,
+    views: view.views.map((v) => (v.id === 1 ? { ...v, of: [...v.of, "gggggggg"] } : v)),
+  });
+  expect(twoWays.of.get("a")).toBe(1);
+  const even = place([thought("x~aaaaaaaa", "h", []), thought("x~bbbbbbbb", "h", [])], view);
+  expect(even.of.has("h")).toBe(false);
+});
+
+test("what all agree on is backed from two views at least, or from the one there is", () => {
+  const view: ViewDoc = {
+    t: 1,
+    n: 3,
+    agree: "cccccccc",
+    views: [
+      { id: 0, name: "先定场地", say: "", slot: 0, of: ["aaaaaaaa"] },
+      { id: 1, name: "先搭组织", say: "", slot: 1, of: ["bbbbbbbb", "cccccccc"] },
+    ],
+  };
+  const lone = [thought("x~aaaaaaaa", "a", []), thought("x~bbbbbbbb", "b", []), thought("x~cccccccc", "c", ["b"])];
+  expect(agreed(lone, view, place(lone, view).of)).toBeNull();
+  const across = [...lone.slice(0, 2), thought("x~cccccccc", "c", ["a", "b"])];
+  expect(agreed(across, view, place(across, view).of)?.text).toBe("x~cccccccc");
+  const one: ViewDoc = { ...view, views: [{ id: 0, name: "先定场地", say: "", slot: 0, of: ["aaaaaaaa", "cccccccc"] }] };
+  expect(agreed(lone, one, place(lone, one).of)?.text).toBe("x~cccccccc");
+  expect(agreed(lone, null, new Map())).toBeNull();
 });
 
 test("the city is poked when there is new work, else fetched at most once a minute", () => {

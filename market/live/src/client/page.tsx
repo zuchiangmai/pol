@@ -105,7 +105,7 @@ function All(props: RoomProps): ReactNode {
         <Back href={props.backTo(`/events/${e.id}`)} t={t} />
         <span className="lv-tt">
           <b dir="auto">{e.title || t("未命名")}</b>
-          <span>{t("{n} 人参与 · {m} 人签到", { n: room.placed.people, m: e.here })}</span>
+          <span>{t("{m} 人签到 · {n} 人发言或点赞", { n: room.placed.people, m: e.here })}</span>
         </span>
         <fieldset className="lv-tabs" aria-label={t("现场")}>
           <button type="button" aria-pressed={tab === "flow"} onClick={() => actions.setTab(e.id, "flow")}>

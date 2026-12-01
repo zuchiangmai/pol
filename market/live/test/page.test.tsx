@@ -381,7 +381,7 @@ test("全场 opens on 想法 even with no AI: the thoughts newest first, each wi
   expect(box.querySelector(".lv-stream .lv-slip:last-child .lv-chip")?.textContent).toBe("发起人");
   expect(box.querySelector(".lv-stream .lv-slip:first-child .lv-chip")).toBeNull();
   expect(box.querySelectorAll(".lv-stream .lv-slip .lv-av").length).toBe(4);
-  expect(box.querySelector(".lv-tt span")?.textContent).toBe("3 人参与 · 7 人签到");
+  expect(box.querySelector(".lv-tt span")?.textContent).toBe("7 人签到 · 3 人发言或点赞");
   expect(box.querySelector(".lv-arc")).toBeNull();
   expect(box.querySelector(".lv-compose .lv-tx")).not.toBeNull();
   expect([...box.querySelectorAll(".lv-side .lv-stats dd")].map((x) => x.textContent)).toEqual(["4", "3", "7"]);
@@ -873,10 +873,10 @@ test("观点 opens on bubbles: one a view sized by its people, the most liked wo
 });
 
 test("a view no one leans to is a chip under the bubbles, not a bubble", async () => {
-  const { box } = await draw(LivePage, `${data.TALK.id}/all`);
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`, faceOf(liveOf({ marked: true })));
   await toViews(box);
   expect(texts(box, "button.lv-bub b")).toEqual(["先定问题"]);
-  expect(texts(box, ".lv-rchip")).toEqual(["多留提问0 人"]);
+  expect(texts(box, ".lv-rchip")).toEqual(["多留提问0 人", "提问与闲聊1"]);
   await press(box.querySelector(".lv-rchip"));
   expect(texts(box, ".lv-hero h2")).toEqual(["多留提问"]);
 });
@@ -888,10 +888,15 @@ test("观点 has nothing that folds, no way to vote down or skip, and its 怎么
     expect(box.querySelector(".lv-vmain")?.textContent).not.toMatch(/踩|跳过|-\d/);
   };
   plain();
-  expect(box.querySelector(".lv-vmain")?.textContent).not.toContain("每人按自己写的和赞过的想法");
+  expect(box.querySelector(".lv-vmain")?.textContent).not.toContain("每人只算进一种观点");
   await press(box.querySelector(".lv-how"));
   const pop = document.querySelector(".lv-how-pop");
-  expect(pop?.textContent).toBe("每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场");
+  expect([...(pop?.querySelectorAll("p") ?? [])].map((p) => p.textContent)).toEqual([
+    "AI 读全场的想法，把主张相同的归成一种观点：至少 4 人写下有立场的想法才开始归纳，每种观点至少有 2 人写过",
+    "每人只算进一种观点：看你写的想法大多在哪一种，写得一样多再看你赞的；只赞没写的，按赞的算",
+    "提问、闲聊和发起人的话题不算立场；有立场但还归不进的放在「未归类」，攒够了会归纳出新的观点",
+    "「大家都认同」的那条，要有至少两种观点的人写过或赞过",
+  ]);
   expect(pop?.classList.contains("ui-tone-warm")).toBe(true);
   await press(box.querySelector(".lv-how"));
   await press(box.querySelector(".lv-seg button:last-child"));

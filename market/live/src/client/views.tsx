@@ -4,7 +4,7 @@ import { Bubbles, ChartPie, ChevronLeft, CircleHelp, Heart, Hourglass, LayoutDas
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { type LiveEvent, type Room, type RoomView, type Thought, UNDECIDED } from "../model.ts";
 import { moderates } from "../phase.ts";
-import { MIN_VOICES } from "../summary.ts";
+import { AUTHORS_MIN, MIN_VOICES } from "../summary.ts";
 import { Compose, useWhy } from "./compose.tsx";
 import type { LiveProps, RoomProps, T } from "./face.ts";
 import { type Bubble, cloud, NARROW, WIDE } from "./lib/bubbles.ts";
@@ -63,7 +63,15 @@ function How({ t }: { readonly t: T }): ReactNode {
         </button>
       </PopoverTrigger>
       <PopoverContent tone="warm" className="lv-how-pop">
-        <p>{t("每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场")}</p>
+        <p>
+          {t("AI 读全场的想法，把主张相同的归成一种观点：至少 {n} 人写下有立场的想法才开始归纳，每种观点至少有 {k} 人写过", {
+            n: MIN_VOICES,
+            k: AUTHORS_MIN,
+          })}
+        </p>
+        <p>{t("每人只算进一种观点：看你写的想法大多在哪一种，写得一样多再看你赞的；只赞没写的，按赞的算")}</p>
+        <p>{t("提问、闲聊和发起人的话题不算立场；有立场但还归不进的放在「未归类」，攒够了会归纳出新的观点")}</p>
+        <p>{t("「大家都认同」的那条，要有至少两种观点的人写过或赞过")}</p>
       </PopoverContent>
     </Popover>
   );

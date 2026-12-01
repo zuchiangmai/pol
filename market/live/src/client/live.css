@@ -238,6 +238,7 @@ button.lv-re:hover { color: var(--lv-ink); }
 .lv-how:hover, .lv-how[data-state="open"] { background: var(--lv-hover); color: var(--lv-ink); }
 .lv-how-pop { box-sizing: border-box; width: min(320px, calc(100vw - 32px)); padding: 12px 14px; font-size: 13.5px; line-height: 1.6; }
 .lv-how-pop p { margin: 0; }
+.lv-how-pop p + p { margin-top: 8px; }
 
 /* 气泡：一种观点一个，面积是人数；位置是算出来的（lib/bubbles.ts），窄屏一套、宽屏一套，这里只按宽度挑一套。字的大小跟着气泡自己的宽度 */
 .lv-cloud { position: relative; width: 100%; max-width: 520px; margin: 4px auto 0; aspect-ratio: var(--nr); }

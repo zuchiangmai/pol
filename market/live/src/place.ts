@@ -56,11 +56,21 @@ export function thoughtsOf(says: Iterable<Thought>, v: View): Thought[] {
     .sort((a, b) => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
-/** The thought the room agrees on; null when hidden, marked, missing, or there is no summary. */
-export function agreed(says: Iterable<Thought>, view: ViewDoc | null): Thought | null {
+/**
+ * The thought the room agrees on; null when hidden, marked, missing, there is no summary, or those who back it
+ * (backers) sit in fewer than two views (`of`, by person; in one view when the summary has one): what one view alone
+ * backs is not what all agree on.
+ */
+export function agreed(says: readonly Thought[], view: ViewDoc | null, of: ReadonlyMap<string, number>): Thought | null {
   if (!view?.agree) return null;
   const x = resolveThoughts(says)(view.agree);
-  return x && x.state !== "hide" && x.mark === undefined ? x : null;
+  if (!x || x.state === "hide" || x.mark !== undefined) return null;
+  const sides = new Set<number>();
+  for (const who of backers(says).get(x.id) ?? []) {
+    const side = of.get(who);
+    if (side !== undefined) sides.add(side);
+  }
+  return sides.size >= Math.min(2, view.views.length) ? x : null;
 }
 
 const POKE_MIN = 3;
@@ -139,9 +149,9 @@ export function backers(says: Iterable<Thought>): Map<string, Set<string>> {
 
 /**
  * Which view each person leans to, how many each has, and the blocks of seats
- * from left to right. A person counts by the thoughts they liked and those
- * they wrote that count as theirs (`own`); most wins; a tie, or none, is
- * undecided. One marked off the point leans nowhere; a repeat leans with the
+ * from left to right. A person leans by the thoughts they wrote that count as theirs (`own`): the view most of them
+ * are in, likes breaking a tie; one who wrote none in a view leans by the thoughts they liked, most wins. A tie left,
+ * or none, is undecided. One marked off the point leans nowhere; a repeat leans with the
  * thought it repeats, whatever the summary said of it, and one who backs a thought and its repeats counts once for
  * it (backers). The seats are as many as were there or as took part, whichever is more. `me`: whom the person's
  * likes are by.
@@ -161,33 +171,45 @@ export function place(
   }
   const aside = new Set<string>();
   for (const x of says) if (x.mark === "off") aside.add(x.id);
-  const counts = new Map<string, Map<number, number>>();
-  const count = (who: string, vid: number | undefined): void => {
+  const writers = new Map<string, Set<string>>();
+  for (const x of says) {
+    if (x.state === "hide" || !x.own) continue;
+    const root = x.mark === "dup" && x.dupOf ? x.dupOf : x.id;
+    const set = writers.get(root) ?? new Set<string>();
+    set.add(x.by);
+    writers.set(root, set);
+  }
+  const counts = new Map<string, Map<number, { wrote: number; liked: number }>>();
+  const count = (who: string, vid: number | undefined, wrote: boolean): void => {
     let c = counts.get(who);
     if (!c) {
       c = new Map();
       counts.set(who, c);
     }
-    if (vid !== undefined) c.set(vid, (c.get(vid) ?? 0) + 1);
+    if (vid === undefined) return;
+    const k = c.get(vid) ?? { wrote: 0, liked: 0 };
+    c.set(vid, wrote ? { ...k, wrote: k.wrote + 1 } : { ...k, liked: k.liked + 1 });
   };
   for (const [root, people] of backers(says)) {
     const vid = aside.has(root) ? undefined : viewAt.get(root);
-    for (const who of people) count(who, vid);
+    const wrote = writers.get(root);
+    for (const who of people) count(who, vid, wrote?.has(who) ?? false);
   }
   const of = new Map<string, number>();
   const size = new Map<number, number>();
   for (const [who, c] of counts) {
     let best = -1;
-    let most = 0;
+    let top = { wrote: 0, liked: 0 };
     let tie = false;
     for (const [vid, k] of c) {
-      if (k > most) {
+      const more = k.wrote - top.wrote || k.liked - top.liked;
+      if (more > 0) {
         best = vid;
-        most = k;
+        top = k;
         tie = false;
-      } else if (k === most) tie = true;
+      } else if (more === 0) tie = true;
     }
-    if (most > 0 && !tie) {
+    if (top.wrote + top.liked > 0 && !tie) {
       of.set(who, best);
       size.set(best, (size.get(best) ?? 0) + 1);
     }

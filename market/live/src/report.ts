@@ -24,7 +24,7 @@ export function buildLivePack(e: LiveEvent, thoughts: readonly Thought[], view: 
 
   const placed = place(thoughts, view, { here: e.here });
   const split = placed.total >= SMALL_ROOM_MIN && view !== null && view.views.length > 0;
-  const agree = split ? agreed(thoughts, view) : null;
+  const agree = split ? agreed(thoughts, view, placed.of) : null;
   const sizeById = new Map(placed.views.map((v) => [v.id, v.n]));
 
   const views: LivePackView[] = split

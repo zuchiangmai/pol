@@ -6001,8 +6001,20 @@
       "en": "Questions and chat"
     },
     {
-      "s": "每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场",
-      "en": "Each person counts toward the view most of their own and liked thoughts fall in; what hosts write are topics, not stances."
+      "s": "AI 读全场的想法，把主张相同的归成一种观点：至少 {n} 人写下有立场的想法才开始归纳，每种观点至少有 {k} 人写过",
+      "en": "AI reads every thought and groups those that argue the same thing into a view. It starts once {n} people have written something with a stance, and each view needs at least {k} writers."
+    },
+    {
+      "s": "每人只算进一种观点：看你写的想法大多在哪一种，写得一样多再看你赞的；只赞没写的，按赞的算",
+      "en": "Each person counts toward one view: where most of what they wrote falls, their likes breaking a tie. Those who only liked count by their likes."
+    },
+    {
+      "s": "提问、闲聊和发起人的话题不算立场；有立场但还归不进的放在「未归类」，攒够了会归纳出新的观点",
+      "en": "Questions, chat and the host's topic are not stances. Thoughts with a stance that fit no view yet wait under Unsorted until there are enough to form a new view."
+    },
+    {
+      "s": "「大家都认同」的那条，要有至少两种观点的人写过或赞过",
+      "en": "What all agree on must be written or liked by people from at least two views."
     },
     {
       "s": "观点",
@@ -6017,8 +6029,8 @@
       "en": "Show {n} Earlier"
     },
     {
-      "s": "{n} 人参与 · {m} 人签到",
-      "en": "{n} taking part · {m} checked in"
+      "s": "{m} 人签到 · {n} 人发言或点赞",
+      "en": "{m} checked in · {n} wrote or liked"
     },
     {
       "s": "说说你此刻的想法",
