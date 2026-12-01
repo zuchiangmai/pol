@@ -16,7 +16,7 @@ import {
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
-import { Hides, Leans, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
+import { Hides, Leans, type Mark, Marks, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
 
 interface LiveSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
@@ -24,6 +24,7 @@ interface LiveSlice {
   readonly says: readonly Item<Say>[];
   readonly leans: readonly Item<object>[];
   readonly hides: readonly Item<object>[];
+  readonly marks: readonly Item<Mark>[];
   readonly views: readonly Item<ViewBody>[];
   readonly reports: readonly LiveReport[];
 }
@@ -59,6 +60,7 @@ export function liveUnit(city: string): Unit<Paths<HeldRecord>, LiveSlice> {
         says: parseHeld(all, Says, city),
         leans: parseHeld(all, Leans, city),
         hides: parseHeld(all, Hides, city),
+        marks: parseHeld(all, Marks, city),
         views: parseHeld(all, Views, city),
         reports: parseHeld(all, Reports, city),
       };

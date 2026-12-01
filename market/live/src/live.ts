@@ -30,7 +30,7 @@ import {
   seatOrder,
   thoughtsOf,
 } from "./place.ts";
-import { Hides, Leans, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
+import { Hides, Leans, type Mark, Marks, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
 import { aboutPrompt, buildLivePack, cleanAbout, reportBodyFromPack } from "./report.ts";
 import {
   AFTER_END,
@@ -62,6 +62,8 @@ export const REFUSED = {
   lateLike: "活动已结束，不能再点赞",
   host: "仅发起人可执行此操作",
   mine: "此条由另一位发起人隐藏，仅隐藏者可恢复",
+  marked: "此条由另一位发起人标记，仅标记者可撤回",
+  dup: "重复要指向本场的另一条想法",
   off: "本场活动未开启现场",
   closed: "这座城已关闭，不能再收入档案馆。",
   empty: "暂无可封存的想法",
@@ -97,11 +99,17 @@ function eventOf(e: Happening, city: string, reviewers: readonly string[], on: b
   };
 }
 
+function unanswered(x: Thought): Thought {
+  const { re: _, ...rest } = x;
+  return rest;
+}
+
 function fold(
   e: LiveEvent,
   says: readonly Item<Say>[],
   leans: readonly Item<object>[],
   hides: readonly Item<object>[],
+  marks: readonly Item<Mark>[],
   residents: ReadonlySet<string>,
 ): Thought[] {
   const likes = new Map<string, Set<string>>();
@@ -112,6 +120,12 @@ function fold(
     likes.set(lean.key, set);
   }
   const hidden = new Set(hides.filter((h) => moderates(e, h.by)).map((h) => h.key));
+  const marked = new Map<string, Item<Mark>>();
+  for (const m of marks) {
+    if (!moderates(e, m.by)) continue;
+    const was = marked.get(m.key);
+    if (!was || m.at > was.at || (m.at === was.at && m.by > was.by)) marked.set(m.key, m);
+  }
   const out = new Map<string, Thought>();
   for (const say of says) {
     if (say.body.event !== e.id || !writes(e, say.by, residents)) continue;
@@ -132,10 +146,24 @@ function fold(
       ...(say.body.re === undefined ? {} : { re: say.body.re }),
     });
   }
-  return [...out.values()].map((x) => {
-    if (x.re === undefined || (x.re !== x.id && out.has(x.re))) return x;
-    const { re: _, ...rest } = x;
-    return rest;
+  const rootOf = (id: string): string | undefined => {
+    const seen = new Set([id]);
+    let at = id;
+    for (;;) {
+      const m = marked.get(at)?.body;
+      const next = m?.as === "dup" ? m.of : undefined;
+      if (next === undefined || !out.has(next)) return at === id ? undefined : at;
+      if (seen.has(next)) return undefined;
+      seen.add(next);
+      at = next;
+    }
+  };
+  return [...out.values()].map((said) => {
+    const x = said.re === undefined || (said.re !== said.id && out.has(said.re)) ? said : unanswered(said);
+    const as = marked.get(x.id)?.body.as;
+    if (as === "off") return { ...x, mark: "off" };
+    const root = as === "dup" ? rootOf(x.id) : undefined;
+    return root === undefined ? x : { ...x, mark: "dup", dupOf: root };
   });
 }
 
@@ -159,6 +187,7 @@ export function roomFrom(
   const aside = new Set(view?.off ?? []);
   const named = new Set(view?.views.flatMap((v) => v.of) ?? []);
   const tailOf = (x: Thought): string => x.id.slice(-8);
+  const free = (x: Thought): boolean => x.mark === undefined;
   return {
     open,
     flow: [...open].sort(byTime),
@@ -167,9 +196,9 @@ export function roomFrom(
     view,
     views,
     agree: agreed(open, view),
-    off: view ? open.filter((x) => aside.has(tailOf(x))) : [],
-    loose: view ? open.filter((x) => x.own && x.at <= view.t && !aside.has(tailOf(x)) && !named.has(tailOf(x))) : [],
-    primer: primerOf(thoughts, open, me),
+    off: open.filter((x) => x.mark === "off" || (view !== null && free(x) && aside.has(tailOf(x)))),
+    loose: view ? open.filter((x) => free(x) && x.own && x.at <= view.t && !aside.has(tailOf(x)) && !named.has(tailOf(x))) : [],
+    primer: primerOf(thoughts, open.filter(free), me),
     voices: voicesOf(outOf(open), view),
     heard,
     pending,
@@ -212,6 +241,7 @@ interface Read {
   readonly events: ReadonlyMap<string, LiveEvent>;
   readonly thoughts: ReadonlyMap<string, readonly Thought[]>;
   readonly hides: readonly Item<object>[];
+  readonly marks: readonly Item<Mark>[];
   readonly views: readonly Item<ViewBody>[];
   readonly reports: readonly LiveReport[];
 }
@@ -314,7 +344,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     };
     for (const [id, list] of byEvent) {
       const e = events.get(id);
-      if (e) thoughts.set(id, fold(e, list, data.leans, data.hides, residents).map(same));
+      if (e) thoughts.set(id, fold(e, list, data.leans, data.hides, data.marks, residents).map(same));
     }
     known = seen;
     read = {
@@ -323,6 +353,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       events,
       thoughts,
       hides: data.hides,
+      marks: data.marks,
       views: data.views,
       reports: data.reports,
     };
@@ -462,6 +493,28 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (holders.includes(by)) await Hides.remove(ctx.store, { key: thought, to: city() });
       await localReady(slice);
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.mine);
+    },
+    async mark(id, thought, as, of) {
+      const e = await eventAt(id);
+      if (!e) return;
+      host(e);
+      let body: Mark = { as: "off" };
+      if (as === "dup") {
+        if (of === undefined || of === thought || !thoughtsOfEvent(e).some((x) => x.id === of)) throw new Error(REFUSED.dup);
+        body = { as, of };
+      }
+      await Marks.put(ctx.store, { key: thought, to: city(), body });
+      await localReady(slice);
+    },
+    async unmark(id, thought) {
+      const e = await eventAt(id);
+      if (!e) return;
+      host(e);
+      const by = me();
+      const holders = (read?.marks ?? []).filter((m) => m.key === thought && moderates(e, m.by)).map((m) => m.by);
+      if (holders.includes(by)) await Marks.remove(ctx.store, { key: thought, to: city() });
+      await localReady(slice);
+      if (holders.some((who) => who !== by)) throw new Error(REFUSED.marked);
     },
     async seed(id, text) {
       const e = await eventAt(id);

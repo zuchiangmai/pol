@@ -66,6 +66,8 @@ export function apply(ctx: Context): void {
       like: model.like,
       hide: model.hide,
       restore: model.restore,
+      mark: model.mark,
+      unmark: model.unmark,
       seed: model.seed,
       seal: model.seal,
       draftAbout: model.draftAbout,

@@ -50,10 +50,34 @@ const line = (v: unknown, n: number): string =>
     .join(" ")
     .slice(0, n);
 
-/** The thoughts out in the room, in V0.2's order: by time, then id. */
+/**
+ * The thoughts out in the room, in V0.2's order: by time, then id. None marked: a repeat's writer and likers count
+ * as likes of the thought it repeats, each person once and its own writer not.
+ */
 export function outOf(open: readonly Thought[]): Sent[] {
+  const joined = new Map<string, Set<string>>();
+  for (const x of open) {
+    if (x.mark !== "dup" || !x.dupOf) continue;
+    const set = joined.get(x.dupOf) ?? new Set<string>();
+    set.add(x.by);
+    for (const who of x.likes) set.add(who);
+    joined.set(x.dupOf, set);
+  }
+  const likesOf = (x: Thought): number => {
+    const more = joined.get(x.id);
+    return more ? new Set([...x.likes, ...more].filter((who) => who !== x.by)).size : x.ups;
+  };
   return open
-    .map((x) => ({ id: x.id, by: x.by, host: !x.own, at: x.at, text: x.text, likes: x.ups, ...(x.re === undefined ? {} : { re: x.re }) }))
+    .filter((x) => x.mark === undefined)
+    .map((x) => ({
+      id: x.id,
+      by: x.by,
+      host: !x.own,
+      at: x.at,
+      text: x.text,
+      likes: likesOf(x),
+      ...(x.re === undefined ? {} : { re: x.re }),
+    }))
     .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 

@@ -1,7 +1,8 @@
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
+import { Menu, type MenuItem } from "@pol/ui-kit/menu";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { ChevronLeft, EyeOff, MessageSquareReply, Reply, ThumbsUp } from "lucide-react";
+import { ChevronLeft, CornerDownRight, Ellipsis, EyeOff, Link2, MessageSquareReply, Reply, ThumbsUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { type LiveCity, type LiveEvent, type Placed, type Thought, UNDECIDED, type ViewDoc } from "../model.ts";
 import type { LiveProps, T } from "./face.ts";
@@ -124,7 +125,9 @@ function Quote({
  * person's own), the time it was written when `time` is given, the thought it answers, the words, and a row of actions
  * under them. The like is the count; pressed again it is taken back. The person's own carries only the count, as does
  * every thought for one who may not like now (`still`); who may like has 我有不同看法 on others' thoughts, to answer
- * them; those who moderate it have 隐藏 until it is over (`ended`). `children` (the box to answer it) go under it all.
+ * them; those who moderate it have 隐藏 until it is over (`ended`), and the menu `marks`. A thought marked off the point
+ * or a repeat says so in a quiet tag, a repeat quoting the thought it repeats (`same`). While those who moderate pick
+ * what a repeat repeats, `onPick` chooses this one. `children` (the box to answer it) go under it all.
  */
 export function Slip({
   a,
@@ -142,6 +145,9 @@ export function Slip({
   onQuote,
   anchor,
   children,
+  marks = [],
+  same,
+  onPick,
   useName,
   t,
 }: Thread & {
@@ -157,6 +163,9 @@ export function Slip({
   readonly onHide: () => void;
   readonly anchor?: (node: HTMLLIElement | null) => void;
   readonly children?: ReactNode;
+  readonly marks?: readonly MenuItem[];
+  readonly same?: Thought | undefined;
+  readonly onPick?: (() => void) | undefined;
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
@@ -175,6 +184,13 @@ export function Slip({
           </span>
           {a.own ? null : <span className="lv-chip">{t("发起人", { $ctx: "小标记：这条想法是活动发起人写的" })}</span>}
           {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : null}
+          {a.mark ? (
+            <span className="lv-chip lv-mark">
+              {a.mark === "off"
+                ? t("无关", { $ctx: "小标记：发起人把这条想法标成和讨论无关" })
+                : t("重复", { $ctx: "小标记：发起人把这条想法标成和另一条重复" })}
+            </span>
+          ) : null}
           {time ? (
             <>
               <span className="lv-dotsep" aria-hidden="true">
@@ -187,6 +203,13 @@ export function Slip({
         </div>
         {quote === undefined ? null : <Quote of={quote} onGo={onQuote} useName={useName} t={t} />}
         <p dir="auto">{a.text}</p>
+        {same ? (
+          <blockquote className="lv-dup" dir="auto">
+            <CornerDownRight size={14} aria-hidden="true" />
+            <span className="visually-hidden">{t("与这条重复：")}</span>
+            {same.text}
+          </blockquote>
+        ) : null}
         <div className="lv-acts">
           {mine || still ? (
             <span className="lv-like st" role="img" aria-label={t("{n} 个赞", { n: a.ups })}>
@@ -216,6 +239,22 @@ export function Slip({
               <EyeOff size={16} aria-hidden="true" />
               {t("隐藏")}
             </button>
+          ) : null}
+          {onPick ? (
+            <button type="button" className="lv-act lv-pick" onClick={onPick}>
+              <Link2 size={16} aria-hidden="true" />
+              {t("选为原想法")}
+            </button>
+          ) : null}
+          {marks.length ? (
+            <Menu
+              items={[...marks]}
+              trigger={
+                <button type="button" className="lv-act lv-more-acts" aria-label={t("标记这条想法")}>
+                  <Ellipsis size={16} aria-hidden="true" />
+                </button>
+              }
+            />
           ) : null}
         </div>
         {children}

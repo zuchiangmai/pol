@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { ViewDoc } from "../src/model.ts";
+import type { Thought, ViewDoc } from "../src/model.ts";
 import { MIN_VOICES, merge, mostViews, outOf, stale, viewsPrompt, voicesOf } from "../src/summary.ts";
 
 const END = 1_000_000;
@@ -82,4 +82,29 @@ test("a reply is read as any thought, and the prompt says which one it answers b
       { ...thought, id: "x~cccccccc", at: 2 },
     ]).map((x) => x.re),
   ).toEqual(["x~aaaaaaaa", undefined]);
+});
+
+test("what goes out leaves the marked behind: a repeat's writer and likers count as likes of the one it repeats, each person once", () => {
+  const x = (id: string, by: string, likes: string[], at: number, more: Partial<Thought> = {}): Thought => ({
+    id,
+    by,
+    at,
+    text: id,
+    likes: new Set(likes),
+    ups: likes.length,
+    state: "open",
+    own: true,
+    pending: false,
+    ...more,
+  });
+  const out = outOf([
+    x("x~aaaaaaaa", "a", ["b"], 1),
+    x("x~bbbbbbbb", "b", ["a", "c"], 2, { mark: "dup", dupOf: "x~aaaaaaaa" }),
+    x("x~cccccccc", "c", ["d"], 3, { mark: "off" }),
+    x("x~dddddddd", "d", [], 4),
+  ]);
+  expect(out.map((s) => [s.id, s.likes])).toEqual([
+    ["x~aaaaaaaa", 2],
+    ["x~dddddddd", 0],
+  ]);
 });

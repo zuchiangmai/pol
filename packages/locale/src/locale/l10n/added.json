@@ -6094,6 +6094,52 @@
     {
       "s": "取消",
       "en": "Cancel"
+    },
+    {
+      "s": "标记这条想法",
+      "en": "Mark this thought"
+    },
+    {
+      "s": "标为无关",
+      "en": "Mark as off-topic"
+    },
+    {
+      "s": "标为重复…",
+      "en": "Mark as a repeat…"
+    },
+    {
+      "s": "取消标记",
+      "en": "Remove mark"
+    },
+    {
+      "s": "选出它重复的那条想法",
+      "en": "Pick the thought it repeats"
+    },
+    {
+      "s": "选为原想法",
+      "en": "Pick as the original"
+    },
+    {
+      "s": "无关",
+      "ctx": "小标记：发起人把这条想法标成和讨论无关",
+      "en": "Off-topic"
+    },
+    {
+      "s": "重复",
+      "ctx": "小标记：发起人把这条想法标成和另一条重复",
+      "en": "Repeat"
+    },
+    {
+      "s": "与这条重复：",
+      "en": "Repeats:"
+    },
+    {
+      "s": "此条由另一位发起人标记，仅标记者可撤回",
+      "en": "Another host marked this; only they can remove the mark"
+    },
+    {
+      "s": "重复要指向本场的另一条想法",
+      "en": "A repeat must point to another thought in this room"
     }
   ],
   "sola": [

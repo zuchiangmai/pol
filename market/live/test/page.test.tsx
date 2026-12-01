@@ -730,3 +730,55 @@ test("我有不同看法 on 观点 opens the box under that thought on 想法", 
   expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["想法"]);
   expect(slipOf(box, "欢迎大家，先说说你最关心的事")?.querySelector(".lv-reply .lv-tx")).not.toBeNull();
 });
+
+const openMenu = async (slip: Element | undefined): Promise<HTMLElement[]> => {
+  const more = slip?.querySelector(".lv-more-acts");
+  if (!more) throw new Error("no menu on this thought");
+  await act(async () => void more.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await settle();
+  return [...document.querySelectorAll<HTMLElement>(".ui-menu-item")];
+};
+const choose = async (items: readonly HTMLElement[], label: string): Promise<void> => {
+  const item = items.find((x) => x.textContent === label);
+  if (!item) throw new Error(`no item ${label}`);
+  await act(async () => item.click());
+  await settle();
+};
+
+test("those who moderate mark a thought off the point, or a repeat of another they pick, from its menu; others see no menu", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id, {}, { me: data.HOST });
+  const items = await openMenu(slipOf(box, "先讲问题，再讲方案"));
+  expect(items.map((x) => x.textContent)).toEqual(["标为无关", "标为重复…"]);
+  await choose(items, "标为无关");
+  expect(asked).toContainEqual(["mark", data.TALK.id, `${data.ADA}~t1aaaaaa`, "off"]);
+
+  await choose(await openMenu(slipOf(box, "后半场留给提问")), "标为重复…");
+  expect(box.querySelector(".lv-picking")?.textContent).toContain("选出它重复的那条想法");
+  expect(slipOf(box, "后半场留给提问")?.querySelector(".lv-pick")).toBeNull();
+  await press(slipOf(box, "先讲问题，再讲方案")?.querySelector(".lv-pick"));
+  expect(asked).toContainEqual(["mark", data.TALK.id, `${data.BOB}~t2bbbbbb`, "dup", `${data.ADA}~t1aaaaaa`]);
+  expect(box.querySelector(".lv-picking")).toBeNull();
+
+  await choose(await openMenu(slipOf(box, "后半场留给提问")), "标为重复…");
+  await press(box.querySelector(".lv-picking button"));
+  expect(box.querySelector(".lv-picking")).toBeNull();
+  expect(box.querySelector(".lv-pick")).toBeNull();
+
+  const guest = await draw(LivePage, data.TALK.id);
+  expect(guest.box.querySelector(".lv-more-acts")).toBeNull();
+});
+
+test("a marked thought stays on the timeline with a quiet tag, a repeat quoting the one it repeats; those who moderate take the mark back", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id, {}, { me: data.HOST, marked: true });
+  const repeat = slipOf(box, "后半场留给提问");
+  expect(repeat?.querySelector(".lv-mark")?.textContent).toBe("重复");
+  expect(repeat?.querySelector(".lv-dup")?.textContent).toContain("先讲问题，再讲方案");
+  expect(slipOf(box, "能不能把录音放进档案馆")?.querySelector(".lv-mark")?.textContent).toBe("无关");
+  const items = await openMenu(repeat);
+  expect(items.map((x) => x.textContent)).toEqual(["取消标记"]);
+  await choose(items, "取消标记");
+  expect(asked).toContainEqual(["unmark", data.TALK.id, `${data.BOB}~t2bbbbbb`]);
+
+  const guest = await draw(LivePage, data.TALK.id, {}, { marked: true });
+  expect(slipOf(guest.box, "后半场留给提问")?.querySelector(".lv-mark")?.textContent).toBe("重复");
+});

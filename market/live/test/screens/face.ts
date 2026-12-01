@@ -69,6 +69,8 @@ export function faceOf(live: Live, asked: unknown[][] = [], now = data.NOW) {
     like: note("like"),
     hide: note("hide"),
     restore: note("restore"),
+    mark: note("mark"),
+    unmark: note("unmark"),
     seed: note("seed"),
     seal: note("seal"),
     draftAbout: note("draftAbout", ""),

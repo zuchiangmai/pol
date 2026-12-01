@@ -5,6 +5,9 @@ export type Say = Infer<typeof SayBody>;
 export const Says = record("live/say", SayBody);
 export const Leans = record("live/lean", s.object({}));
 export const Hides = LiveHides;
+const MarkBody = s.object({ as: s.oneOf("off", "dup"), of: s.optional(s.string(600)) });
+export type Mark = Infer<typeof MarkBody>;
+export const Marks = record("live/mark", MarkBody);
 export const Reports = LiveReports;
 
 const ViewPart = s.object({ id: s.int(), name: s.text(16), say: s.string(80), slot: s.int(), of: s.array(s.string(8), 200) });

@@ -1,5 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
+import type { MenuItem } from "@pol/ui-kit/menu";
 import { ArrowUp, Eye, MessagesSquare, PenLine, PenOff } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, Thought } from "../model.ts";
@@ -21,10 +22,12 @@ const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "
  * thoughts arrive on top; once they have read down, others' new ones wait, counted on a pill that shows them and takes
  * the person back up, so what they read does not move. Twenty show at first, the earlier ones twenty at a time as the
  * person nears the foot, or presses the button there. A reply quotes the thought it answers; the quote (or 观点, by the
- * store's aim) brings that thought into view, loading down to it and back on everyone's thoughts where it must.
+ * store's aim) brings that thought into view, loading down to it and back on everyone's thoughts where it must. Those
+ * who moderate mark a thought off the point, or a repeat of another they then pick on the timeline, from its menu; a
+ * marked one keeps its place.
  */
 export function Flow(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
+  const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, mark, unmark, toast, t } = props;
   const me = useLive((l) => l.me);
   const syncing = useLive((l) => l.syncing);
   const closed = useCity((c) => c.closed !== undefined);
@@ -40,6 +43,7 @@ export function Flow(props: RoomProps): ReactNode {
     setOpened(true);
   };
   const show: Show = asked === "hidden" && !mod ? "all" : asked;
+  const picking = useStore((st) => st.picks[e.id] ?? "");
   const run = runner(toast);
   const [shown, setShown] = useState(PAGE);
   const [up, setUp] = useState(true);
@@ -66,6 +70,24 @@ export function Flow(props: RoomProps): ReactNode {
   const earlier = picked.length - list.length;
   const fresh = show === "all" ? waiting.length : 0;
   const more = show !== "hidden" && earlier > 0;
+  const marking = mod && !ended;
+  const pick = marking ? picking : "";
+  const marksOf = (a: Thought): MenuItem[] =>
+    !marking || pick
+      ? []
+      : a.mark
+        ? [{ label: t("取消标记"), onSelect: run(() => unmark(e.id, a.id)) }]
+        : [
+            { label: t("标为无关"), onSelect: run(() => mark(e.id, a.id, "off")) },
+            { label: t("标为重复…"), onSelect: () => actions.setPick(e.id, a.id) },
+          ];
+  const pickOf = (a: Thought): (() => void) | undefined =>
+    pick && a.id !== pick
+      ? run(async () => {
+          actions.setPick(e.id, "");
+          await mark(e.id, pick, "dup", a.id);
+        })
+      : undefined;
   const rise = (): void => {
     setSeen(new Set(flow.map((x) => x.id)));
     jump(head.current);
@@ -175,6 +197,14 @@ export function Flow(props: RoomProps): ReactNode {
           </button>
         </div>
       ) : null}
+      {pick ? (
+        <div className="lv-picking" role="status">
+          <span>{t("选出它重复的那条想法")}</span>
+          <button type="button" className="lv-btn quiet sm" onClick={() => actions.setPick(e.id, "")}>
+            {t("取消")}
+          </button>
+        </div>
+      ) : null}
       {show === "hidden" ? (
         hidden.length ? (
           <ul className="lv-feed lv-stack">
@@ -204,6 +234,9 @@ export function Flow(props: RoomProps): ReactNode {
               quote={quoteOf(byId, a)}
               onQuote={a.re === undefined ? undefined : () => actions.setAim(e.id, a.re ?? "")}
               anchor={anchor(a.id)}
+              marks={marksOf(a)}
+              same={a.dupOf ? byId.get(a.dupOf) : undefined}
+              onPick={pickOf(a)}
               useName={useName}
               t={t}
             >

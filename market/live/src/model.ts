@@ -64,6 +64,10 @@ export interface Thought {
   readonly pending: boolean;
   /** The thought this one answers (its id): a thought of the same room; undefined when it answers none. */
   readonly re?: string;
+  /** Someone who moderates the room marked it: off the point (with the chat), or a repeat (not summarised on its own). */
+  readonly mark?: "off" | "dup";
+  /** For a repeat: the thought it repeats, followed back to the first, in the same room. */
+  readonly dupOf?: string;
 }
 
 /** One view the city's AI summarised (V0.2's live-views View). */
@@ -128,11 +132,11 @@ export interface Room {
   readonly view: ViewDoc | null;
   /** The summary's views in their order on the seats, left to right. */
   readonly views: readonly RoomView[];
-  /** The thought the room agrees on; null when hidden, missing, or there is no summary. */
+  /** The thought the room agrees on; null when hidden, marked, missing, or there is no summary. */
   readonly agree: Thought | null;
-  /** The open thoughts the summary set aside as saying no stance, newest first. */
+  /** The open thoughts marked off the point, and those the summary set aside as saying no stance and no one marked, newest first. */
   readonly off: readonly Thought[];
-  /** The open thoughts the summary read that say something but fit no view, newest first. */
+  /** The open thoughts, unmarked, the summary read that say something but fit no view, newest first. */
   readonly loose: readonly Thought[];
   /**
    * What the person reads before they first write here: the PRIMER most liked open thoughts, the newer first among
@@ -192,6 +196,10 @@ export interface LiveModel {
   hide(event: string, thought: string): Promise<void>;
   /** They take their hide back; another's stays, and it says so. */
   restore(event: string, thought: string): Promise<void>;
+  /** Someone who moderates the event marks a thought off the point, or a repeat of another thought (`of`) in the same room; it stays on the timeline. */
+  mark(event: string, thought: string, as: "off" | "dup", of?: string): Promise<void>;
+  /** They take their mark back; another's stays, and it says so. */
+  unmark(event: string, thought: string): Promise<void>;
   /** A host writes a topic, before the event too (the event page's 预置话题). */
   seed(event: string, text: string): Promise<void>;
   /** Seals or updates the room's discussion report and CID pack in the Archive. */

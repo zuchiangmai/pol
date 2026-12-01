@@ -10,7 +10,17 @@ const V02_ID = /^[0-9a-f]{64}$/;
 const REFERRED = ["ev/event", "arc/item", "tape/take", "live/say", "arc/deck"] as const;
 const EVENT = "ev/event";
 const WHOLE_PATH = new Set(["site/card"]);
-const KEYED_BY_REF = new Set(["ev/join", "ev/review", "ev/hosts", "ev/edit", "ev/trash", "live/lean", "live/hide", "live/answer"]);
+const KEYED_BY_REF = new Set([
+  "ev/join",
+  "ev/review",
+  "ev/hosts",
+  "ev/edit",
+  "ev/trash",
+  "live/lean",
+  "live/hide",
+  "live/mark",
+  "live/answer",
+]);
 const REF_FIELDS = new Set(["event", "item", "take", "deck"]);
 const REF_LISTS = new Set(["from"]);
 

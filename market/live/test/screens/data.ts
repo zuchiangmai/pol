@@ -170,6 +170,8 @@ export interface Shape {
   readonly syncing?: boolean;
   /** TALK's room has REPLIES too (false). */
   readonly replies?: boolean;
+  /** In TALK's room a host marked 后半场留给提问 a repeat of 先讲问题，再讲方案, and the person's own off the point (false). */
+  readonly marked?: boolean;
   /** The tab 全场 opens on (its own: 动态). */
   readonly tab?: "flow" | "views";
   /** FAY is on this device, let in to TALK and checked in, and has neither written nor liked there yet (false). */
@@ -178,7 +180,20 @@ export interface Shape {
 
 /** One event's thoughts, hidden or not. */
 export const thoughtsOf = (e: LiveEvent, shape: Shape = {}): readonly Thought[] =>
-  shape.quiet ? [] : [...(SAYS.get(e.id) ?? []), ...(shape.replies && e.id === TALK.id ? REPLIES : [])];
+  shape.quiet
+    ? []
+    : [
+        ...(SAYS.get(e.id) ?? []).map((x) =>
+          !shape.marked
+            ? x
+            : x.id === T2.id
+              ? { ...x, mark: "dup" as const, dupOf: T1.id }
+              : x.id === T3.id
+                ? { ...x, mark: "off" as const }
+                : x,
+        ),
+        ...(shape.replies && e.id === TALK.id ? REPLIES : []),
+      ];
 
 /** The checked summary of the room; null when there is none. */
 export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {

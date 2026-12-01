@@ -35,6 +35,8 @@ test("liveUnit is order-invariant and ignores unrelated records", () => {
       rec(1, "ev/event", "e1", { title: "Session", start: 2000, end: 3000, place: "Hall", about: "" }),
       rec(2, "live/say", "s1", { event: `${ALICE}~e1`, text: "Great point" }),
       rec(3, "live/lean", `${ALICE}~s1`, {}),
+      rec(7, "live/mark", `${ALICE}~s1`, { as: "dup", of: `${ALICE}~s0` }),
+      rec(8, "live/mark", `${ALICE}~s9`, { as: "off" }),
       rec(6, "live/report", `${ALICE}~e1`, {
         event: `${ALICE}~e1`,
         title: "现场讨论",
@@ -48,5 +50,9 @@ test("liveUnit is order-invariant and ignores unrelated records", () => {
   );
   expect(res.says).toHaveLength(1);
   expect(res.leans).toHaveLength(1);
+  expect(res.marks.map((m) => [m.key, m.body]).sort()).toEqual([
+    [`${ALICE}~s1`, { as: "dup", of: `${ALICE}~s0` }],
+    [`${ALICE}~s9`, { as: "off" }],
+  ]);
   expect(res.reports).toHaveLength(1);
 });

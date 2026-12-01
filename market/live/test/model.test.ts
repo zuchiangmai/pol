@@ -805,3 +805,143 @@ test("offline, a reply is written, shown as not yet sent with what it answers, a
     ["断网时的不同看法", ref(HOST, "a"), false],
   ]);
 });
+
+test("those who moderate mark a thought as off the point or as a repeat of another in the room; it stays on the timeline; no one else can", async () => {
+  const { device, model } = room();
+  device.office("curator", ["did:zu:curator"]);
+  device.seed(GUEST, say("s1", NOW - 3000, "先讲问题"));
+  device.seed(GUEST, say("s2", NOW - 2000, "问题先讲清楚"));
+  device.seed(HOST, say("s3", NOW - 1000, "开场"));
+  device.seed("did:zu:mallory", { type: "live/mark", key: ref(GUEST, "s2"), to: CITY, body: { as: "off" } });
+  await device.settle();
+  const one = ref(GUEST, "s1");
+  const two = ref(GUEST, "s2");
+  const marks = () => device.records("live/mark").map((r) => [r.header.by, r.header.key, r.body]);
+  const of = (id: string) => roomOf(model).flow.find((x) => x.id === id);
+  expect(of(two)?.mark).toBeUndefined();
+
+  await model.mark(EVENT, one, "off");
+  expect(marks()).toEqual([
+    ["did:zu:mallory", two, { as: "off" }],
+    [HOST, one, { as: "off" }],
+  ]);
+  expect(of(one)?.mark).toBe("off");
+  expect(roomOf(model).flow.map((x) => x.text)).toEqual(["先讲问题", "问题先讲清楚", "开场"]);
+  expect(roomOf(model).off.map((x) => x.id)).toEqual([one]);
+
+  await expect(model.mark(EVENT, two, "dup")).rejects.toThrow(REFUSED.dup);
+  await expect(model.mark(EVENT, two, "dup", two)).rejects.toThrow(REFUSED.dup);
+  await expect(model.mark(EVENT, two, "dup", ref(GUEST, "elsewhere"))).rejects.toThrow(REFUSED.dup);
+  await model.mark(EVENT, two, "dup", one);
+  expect(of(two)).toMatchObject({ mark: "dup", dupOf: one });
+
+  await model.unmark(EVENT, one);
+  expect(of(one)?.mark).toBeUndefined();
+  expect(roomOf(model).off).toEqual([]);
+
+  device.seed("did:zu:curator", { type: "live/mark", key: two, to: CITY, body: { as: "dup", of: one } });
+  await arrive(device);
+  await expect(model.unmark(EVENT, two)).rejects.toThrow(REFUSED.marked);
+  expect(marks().filter(([by]) => by !== "did:zu:mallory")).toEqual([["did:zu:curator", two, { as: "dup", of: one }]]);
+  expect(of(two)).toMatchObject({ mark: "dup", dupOf: one });
+
+  device.as(GUEST, []);
+  await expect(model.mark(EVENT, one, "off")).rejects.toThrow(REFUSED.host);
+  await expect(model.unmark(EVENT, two)).rejects.toThrow(REFUSED.host);
+  expect(marks()).toHaveLength(2);
+});
+
+test("a repeat that would run in a ring, or names a thought not here, counts as no mark", async () => {
+  const { device, model } = room();
+  device.seed(GUEST, say("s1", NOW - 3000, "一"));
+  device.seed(GUEST, say("s2", NOW - 2000, "二"));
+  device.seed(GUEST, say("s3", NOW - 1000, "三"));
+  device.seed(HOST, { type: "live/mark", key: ref(GUEST, "s1"), to: CITY, body: { as: "dup", of: ref(GUEST, "s2") } });
+  device.seed(HOST, { type: "live/mark", key: ref(GUEST, "s2"), to: CITY, body: { as: "dup", of: ref(GUEST, "s1") } });
+  device.seed(HOST, { type: "live/mark", key: ref(GUEST, "s3"), to: CITY, body: { as: "dup", of: ref(GUEST, "gone") } });
+  await device.settle();
+  expect(roomOf(model).flow.map((x) => [x.text, x.mark])).toEqual([
+    ["一", undefined],
+    ["二", undefined],
+    ["三", undefined],
+  ]);
+});
+
+test("what is marked is not sent to the city's AI and is no stance toward the four voices; a repeat's writer and likes count with the one it repeats", async () => {
+  const G5 = "did:zu:g5";
+  const asked: { role: string; content: string }[][] = [];
+  const { device, model } = room(HOST, ["coordinator"], {
+    residents: [HOST, GUEST, ...VOICES, G5],
+    services: {
+      ai: async (_call, input) => {
+        asked.push(input.messages as { role: string; content: string }[]);
+        return {
+          text: JSON.stringify({
+            views: [
+              { name: "先问题", say: "", of: [1, 3] },
+              { name: "先方案", say: "", of: [2, 4] },
+            ],
+            skip: [],
+          }),
+          model: "m",
+          tokens: 10,
+          cut: false,
+        };
+      },
+    },
+  });
+  voices(device);
+  device.seed(G5, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+  checkIn(device, G5);
+  const [G2 = "", G3 = "", G4 = ""] = VOICES;
+  device.seed(GUEST, say("s1", NOW - 6000, "先讲问题"));
+  device.seed(G2, say("s2", NOW - 5000, "再讲方案"));
+  device.seed(G3, say("s3", NOW - 4000, "问题要先讲清"));
+  device.seed(G4, say("s4", NOW - 3000, "方案最重要"));
+  device.seed(G5, say("s5", NOW - 2000, "我也觉得先讲问题"));
+  device.seed(G2, say("s6", NOW - 1000, "今天天气不错"));
+  device.seed(G3, { type: "live/lean", key: ref(G5, "s5"), to: CITY, body: {} });
+  await device.settle();
+  expect(roomOf(model).voices).toBe(5);
+
+  await model.mark(EVENT, ref(G5, "s5"), "dup", ref(GUEST, "s1"));
+  await model.mark(EVENT, ref(G2, "s6"), "off");
+  await model.mark(EVENT, ref(G4, "s4"), "off");
+  expect(roomOf(model).voices).toBe(3);
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(asked).toHaveLength(0);
+
+  await model.unmark(EVENT, ref(G4, "s4"));
+  expect(roomOf(model).voices).toBe(4);
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]?.[1]?.content).toBe(
+    "这一场活动：圆桌\n想法（共 4 条）：\n1 | 2 | P1 | 先讲问题\n2 | 0 | P2 | 再讲方案\n3 | 0 | P3 | 问题要先讲清\n4 | 0 | P4 | 方案最重要",
+  );
+  const r = roomOf(model);
+  expect(r.views.map((v) => [v.name, v.n, v.says.map((x) => x.text)])).toEqual([
+    ["先问题", 3, ["先讲问题", "问题要先讲清"]],
+    ["先方案", 2, ["再讲方案", "方案最重要"]],
+  ]);
+  expect(r.placed.of.get(G5)).toBe(r.views[0]?.id);
+  expect(r.off.map((x) => x.text)).toEqual(["今天天气不错"]);
+  expect(r.loose).toEqual([]);
+  expect(r.flow).toHaveLength(6);
+});
+
+test("offline, a host marks a thought and unmarks it; the room shows it at once and the city has the mark once back", async () => {
+  const { device, model } = room(HOST, [], { offline: true });
+  device.seed(GUEST, say("s1", NOW - 2000, "先讲问题"));
+  device.seed(GUEST, say("s2", NOW - 1000, "问题先讲"));
+  await device.settle();
+  await model.mark(EVENT, ref(GUEST, "s2"), "dup", ref(GUEST, "s1"));
+  await model.mark(EVENT, ref(GUEST, "s1"), "off");
+  expect(roomOf(model).flow.map((x) => x.mark)).toEqual(["off", "dup"]);
+  await model.unmark(EVENT, ref(GUEST, "s1"));
+  expect(roomOf(model).flow.map((x) => x.mark)).toEqual([undefined, "dup"]);
+  await arrive(device);
+  expect(device.records("live/mark").map((r) => [r.header.key, r.body])).toEqual([[ref(GUEST, "s2"), { as: "dup", of: ref(GUEST, "s1") }]]);
+  expect(roomOf(model).flow.map((x) => x.mark)).toEqual([undefined, "dup"]);
+});

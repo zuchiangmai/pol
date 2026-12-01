@@ -48,6 +48,8 @@ function modelOf(shape: data.Shape = {}) {
     like: note("like"),
     hide: note("hide"),
     restore: note("restore"),
+    mark: note("mark"),
+    unmark: note("unmark"),
     seed: note("seed"),
     seal: note("seal"),
     draftAbout: async () => "",

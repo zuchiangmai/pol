@@ -86,6 +86,10 @@
 .lv-like:hover { background: var(--lv-like-wash); color: var(--lv-like); }
 .lv-act:hover { background: var(--lv-wash); color: var(--lv-ink); }
 .lv-acts .lv-act { margin-inline-start: auto; }
+.lv-acts .lv-act + .lv-act { margin-inline-start: 0; }
+.lv-by .lv-mark { border-color: var(--lv-rule); color: var(--lv-mut); font-weight: 600; }
+.lv-dup { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 0; padding: 4px 10px; border-inline-start: 2px solid var(--lv-rule); color: var(--lv-mut); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.lv-dup svg { flex: none; align-self: center; }
 .lv-like:focus-visible, .lv-act:focus-visible { outline: 2px solid var(--lv-ink); outline-offset: 1px; }
 .lv-like svg { transition: scale .25s cubic-bezier(.3, 1.6, .5, 1); }
 .lv-like:active svg { scale: 1.3; }
@@ -163,6 +167,7 @@ button.lv-re:focus-visible { outline: 2px solid var(--lv-ink); outline-offset: 1
 .lv-shows button[aria-pressed="true"] { color: var(--lv-ink); }
 .lv-shows button[aria-pressed="true"]::after { content: ""; position: absolute; inset-inline: 10px; bottom: -1px; height: 3px; border-radius: 2px; background: var(--lv-ink); }
 .lv-earlier { display: flex; justify-content: center; margin-top: 14px; }
+.lv-picking { position: sticky; top: calc(var(--lv-bar-h) + 10px); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--lv-wash); color: var(--lv-ink); font-size: 14px; font-weight: 600; box-shadow: 0 1px 0 var(--lv-rule); }
 .lv-newbar { position: sticky; top: calc(var(--lv-bar-h) + 10px); z-index: 3; height: 0; display: flex; justify-content: center; }
 .lv-new { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--lv-ink); color: var(--lv-on-ink);
   font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 14px rgb(0 0 0 / 20%); transition: opacity .25s, translate .25s; }

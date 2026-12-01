@@ -23,18 +23,18 @@ export function seatOrder<T extends { readonly id: number }>(views: readonly T[]
   return first === undefined || second === undefined ? v : [first, ...rest, second];
 }
 
-/** The open thoughts a view rests on, most liked first, then the earlier. */
+/** The open thoughts a view rests on, none marked, most liked first, then the earlier. */
 export function thoughtsOf(says: Iterable<Thought>, v: View): Thought[] {
   const mine = new Set(v.of);
   return [...says]
-    .filter((x) => x.state !== "hide" && mine.has(tailOf(x.id)))
+    .filter((x) => x.state !== "hide" && x.mark === undefined && mine.has(tailOf(x.id)))
     .sort((a, b) => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
-/** The thought the room agrees on; null when hidden, missing, or there is no summary. */
+/** The thought the room agrees on; null when hidden, marked, missing, or there is no summary. */
 export function agreed(says: Iterable<Thought>, view: ViewDoc | null): Thought | null {
   if (!view?.agree) return null;
-  for (const x of says) if (x.state !== "hide" && tailOf(x.id) === view.agree) return x;
+  for (const x of says) if (x.state !== "hide" && x.mark === undefined && tailOf(x.id) === view.agree) return x;
   return null;
 }
 
@@ -96,7 +96,8 @@ export function nextAsk(
  * Which view each person leans to, how many each has, and the blocks of seats
  * from left to right. A person counts by the thoughts they liked and those
  * they wrote that count as theirs (`own`); most wins; a tie, or none, is
- * undecided. The seats are as many as were there or as
+ * undecided. One marked off the point leans nowhere; a repeat leans with the
+ * thought it repeats, whatever the summary said of it. The seats are as many as were there or as
  * took part, whichever is more. `me`: whom the person's likes are by.
  */
 export function place(
@@ -117,7 +118,7 @@ export function place(
   };
   for (const x of says) {
     if (x.state === "hide") continue;
-    const vid = viewAt.get(tailOf(x.id));
+    const vid = x.mark === "off" ? undefined : viewAt.get(tailOf(x.mark === "dup" && x.dupOf ? x.dupOf : x.id));
     if (x.own) count(x.by, vid);
     for (const who of x.likes) count(who, vid);
   }

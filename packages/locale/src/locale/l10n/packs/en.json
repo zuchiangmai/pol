@@ -5530,7 +5530,18 @@
   "24no7us075p": "Share how you see it differently",
   "1g8plvk7bwr": "Replying to {name}",
   "0o6jtbxlyia": "The thought this replies to is no longer shown",
-  "13t3vgqexcc": "The thought you are replying to is no longer shown."
+  "13t3vgqexcc": "The thought you are replying to is no longer shown.",
+  "201tx1xkdac": "Mark this thought",
+  "14z3yh254i6": "Mark as off-topic",
+  "22skjolfc65": "Mark as a repeat…",
+  "2e60caueli5": "Remove mark",
+  "1zpc8f816ol": "Pick the thought it repeats",
+  "07wke6901uv": "Pick as the original",
+  "0to5zmb2j1q": "Off-topic",
+  "0k3xrqjixyr": "Repeat",
+  "1ibyvnzqf6q": "Repeats:",
+  "158g71geevh": "Another host marked this; only they can remove the mark",
+  "1n8ou37kbpz": "A repeat must point to another thought in this room"
  },
  "local": {
   "0ujj8k9wtve": "Via server",

@@ -10,6 +10,7 @@ interface LiveUiState {
   started: Record<string, boolean>;
   replies: Record<string, string>;
   aims: Record<string, string>;
+  picks: Record<string, string>;
 }
 
 /** Which thoughts the 想法 tab lists: everyone's, the person's own, or those hidden (for those who moderate). */
@@ -27,6 +28,7 @@ export const liveStore = () =>
       started: {},
       replies: {},
       aims: {},
+      picks: {},
     }),
     actions: {
       setDraft(state, eventId: string, text: string) {
@@ -54,6 +56,9 @@ export const liveStore = () =>
       setAim(state, eventId: string, thought: string) {
         state.aims[eventId] = thought;
       },
+      setPick(state, eventId: string, thought: string) {
+        state.picks[eventId] = thought;
+      },
     },
   });
 
@@ -72,5 +77,7 @@ export interface LiveStoreProps {
     readonly setReply: (eventId: string, thought: string) => void;
     /** Asks 想法 to bring `thought` into view ("" once it has). */
     readonly setAim: (eventId: string, thought: string) => void;
+    /** Those who moderate are picking the thought that `thought` repeats; "" when not. */
+    readonly setPick: (eventId: string, thought: string) => void;
   };
 }
