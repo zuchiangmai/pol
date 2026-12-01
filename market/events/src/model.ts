@@ -182,10 +182,10 @@ export interface BatchGuestsOutcome {
   readonly items: readonly BatchPersonResult[];
 }
 
-/** Hosts let these people in, or not: a decline may carry a reason the person sees. */
+/** Hosts let these people in, or not: a decline may carry a reason the person sees, and with `uncheck` takes back a check-in first. */
 export type DecideInput =
-  | Readonly<{ key: EventKey; whos: readonly string[]; decision: "approve"; reason?: never }>
-  | Readonly<{ key: EventKey; whos: readonly string[]; decision: "decline"; reason?: string }>;
+  | Readonly<{ key: EventKey; whos: readonly string[]; decision: "approve"; reason?: never; uncheck?: never }>
+  | Readonly<{ key: EventKey; whos: readonly string[]; decision: "decline"; reason?: string; uncheck?: boolean }>;
 
 /** Hosts check these people in, or undo it. */
 export interface GuestsInput {

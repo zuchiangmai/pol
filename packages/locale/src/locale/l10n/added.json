@@ -1237,6 +1237,10 @@
   {
    "s": "没能读回刚才的草稿，它还留在这台设备上，可刷新再试",
    "en": "Couldn’t read back your draft. It is still on this device; refresh to try again."
+  },
+  {
+   "s": "只有不通过时可一并撤销签到",
+   "en": "Only a decline can take back a check-in"
   }
  ],
  "embassy": [

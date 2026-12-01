@@ -907,19 +907,25 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await load();
     },
     async decide(input) {
-      const given: { key?: unknown; whos?: unknown; decision?: unknown; reason?: unknown } =
+      const given: { key?: unknown; whos?: unknown; decision?: unknown; reason?: unknown; uncheck?: unknown } =
         typeof input === "object" && input !== null ? input : {};
       const decision = given.decision;
       if (decision !== "approve" && decision !== "decline")
         return everyone(given.whos, { code: "invalid", field: "decision", retryable: false, messageKey: "请选择通过或不通过" });
       if (decision === "approve" && given.reason !== undefined)
         return everyone(given.whos, { code: "invalid", field: "reason", retryable: false, messageKey: "通过时不附原因" });
+      if (given.uncheck !== undefined && (decision === "approve" || typeof given.uncheck !== "boolean"))
+        return everyone(given.whos, { code: "invalid", field: "uncheck", retryable: false, messageKey: "只有不通过时可一并撤销签到" });
+      const uncheck = given.uncheck === true;
       const why = decision === "decline" && typeof given.reason === "string" ? clip(withoutControls(given.reason).trim(), WHY_MAX) : "";
       return batch(given.key, given.whos, async (x, who) => {
         const p = x.people.get(who);
         if (!p) return notOnList(who);
         if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(who);
-        if (decision === "decline" && p.status === "checked") return conflict(who, "已签到的人需先撤销签到");
+        if (decision === "decline" && p.status === "checked") {
+          if (!uncheck) return conflict(who, "已签到的人需先撤销签到");
+          await check(x, who, true);
+        }
         const ok = decision === "approve";
         await Decisions.put(ctx.store, {
           key: `${x.id}~${who}`,

@@ -539,6 +539,27 @@ describe("the guest list answers person by person", () => {
   });
 });
 
+describe("declining someone checked in", () => {
+  test("is one decline that takes back the check-in, and the page sequences nothing itself", async () => {
+    const now = Date.now();
+    const a = data.person("did:zu:aaa", "checked", now - HOUR, { checkAt: now - 60_000, kind: "manual" });
+    const page = await open(`${READING}/manage/guests`, [before({ ...listOf([a]), approve: true })], {
+      names: { [a.who]: "阿甲" },
+      actions: { decide: async () => ({ items: [{ who: a.who, status: "ok" }] }) },
+    });
+    await key(page.box.querySelector<HTMLElement>(".ev-roster-row .ev-pill"), "Enter");
+    const item = [...document.querySelectorAll(".ui-menu [role=menuitem]")].find((x) => x.textContent === "不通过");
+    await press(item);
+    const sheet = document.querySelector<HTMLElement>(".ui-sheet");
+    if (!sheet) throw new Error("no decline sheet");
+    await press(button(sheet, "不通过"));
+    expect(page.asked.filter(([name]) => name === "uncheckMany")).toEqual([]);
+    expect(page.asked.filter(([name]) => name === "decide").map(([, input]) => input)).toEqual([
+      { key: { city: CITY, event: READING }, whos: [a.who], decision: "decline", reason: "", uncheck: true },
+    ]);
+  });
+});
+
 describe("events' own overlays wear its warm theme", () => {
   test("the guest status menu, the decline sheet and the close dialog carry ev-sheet", async () => {
     const now = Date.now();

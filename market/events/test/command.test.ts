@@ -145,6 +145,32 @@ describe("batches answer person by person", () => {
     expect(statuses(api)[HERE]).toBe("checked");
   });
 
+  test("declining with uncheck: a check-in is taken back first, then the person declined, offline too, person by person", async () => {
+    const { device, api } = await setup({ offline: true });
+    const out = await api.decide({ key: KEY, whos: [HERE, LATE, NOBODY], decision: "decline", reason: "名额已满", uncheck: true });
+    expect(codes(out)).toEqual([
+      [HERE, "ok"],
+      [LATE, "ok"],
+      [NOBODY, "not_found"],
+    ]);
+    expect(one(api, ID).people.get(HERE)).toMatchObject({ status: "rejected", why: "名额已满", pending: true });
+    expect(statuses(api)[LATE]).toBe("rejected");
+    device.online(true);
+    await device.settle();
+    expect(one(api, ID).people.get(HERE)).toMatchObject({ status: "rejected" });
+    expect(one(api, ID).people.get(HERE)?.pending).toBeUndefined();
+  });
+
+  test("approving takes no uncheck", async () => {
+    const { device, api } = await setup();
+    const raw = api.decide as (input: object) => ReturnType<EventsModel["decide"]>;
+    const before = device.records("ev/seen").length;
+    const out = await raw({ key: KEY, whos: [HERE], decision: "approve", uncheck: true });
+    expect(codes(out)).toEqual([[HERE, "invalid"]]);
+    expect(device.records("ev/seen").length).toBe(before);
+    expect(statuses(api)[HERE]).toBe("checked");
+  });
+
   test("checking many in: the going are checked, the checked stay ok without a second record, the waiting and strangers fail", async () => {
     const { device, api } = await setup();
     const before = device.records("ev/seen").length;

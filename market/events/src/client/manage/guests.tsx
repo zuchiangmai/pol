@@ -143,11 +143,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
     run(async () => settle(await fn({ key, whos })));
   const reject = (why: string): void =>
     run(async () => {
-      const checked = no.filter((who) => e.people.get(who)?.status === "checked");
-      const off = checked.length ? await k.a.uncheckMany({ key, whos: checked }) : { items: [] };
-      const stuck = new Set(off.items.filter((x) => x.status === "failed").map((x) => x.who));
-      const out = await k.a.decide({ key, whos: no.filter((who) => !stuck.has(who)), decision: "decline", reason: why });
-      settle({ items: [...off.items.filter((x) => x.status === "failed"), ...out.items] });
+      settle(await k.a.decide({ key, whos: no, decision: "decline", reason: why, uncheck: true }));
       setNo([]);
     })();
   const act = (p: Person, what: string): void =>
