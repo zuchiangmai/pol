@@ -2,7 +2,7 @@ import { withFrom } from "@pol/contract/routes";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { QrCode, ScanLine } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { attendanceOf, eventKeyOf, venueQrOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
 import { clock, tally, wall } from "../lib/ev.ts";
@@ -20,10 +20,12 @@ export function Live(props: PageProps): ReactNode {
   const n = tally(e);
   const home = manageHome(e);
   const owner = useManageOwner(k, e, "live");
-  const snap = snapOfKit(k);
-  const key = eventKeyOf(e);
-  const venue = venueQrOf(snap, key);
-  const list = attendanceOf(snap, { key, filter: "checked", page: { limit: RECENT } }, (who) => k.nameOf(who));
+  const snap = useMemo(() => snapOfKit(k), [k]);
+  const venue = useMemo(() => venueQrOf(snap, eventKeyOf(e)), [snap, e]);
+  const list = useMemo(
+    () => attendanceOf(snap, { key: eventKeyOf(e), filter: "checked", page: { limit: RECENT } }, (who) => k.nameOf(who)),
+    [snap, e, k],
+  );
   const counts = list.ok ? list.data.counts : undefined;
   const recent = list.ok ? list.data.recent.items : [];
   const kind = KIND(t);
