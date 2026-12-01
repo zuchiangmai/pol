@@ -628,3 +628,45 @@ test("6. rogue Worker executing while(true){} during boot, reactive update, or z
     `[route-ab-bench] rogueBootKillMs=${rogueElapsedMs.toFixed(2)} rogueReactiveKillMs=${preemptiveUnmountMs.toFixed(2)} maxMainThreadLagMs=${maxTickGapMs.toFixed(2)} ticksDuringSpin=${ticks}`,
   );
 });
+
+test("7. Worker sandbox updates optional svc.* availability dynamically on services/changed", async () => {
+  const root = await createHostRig();
+  const workerBundle = `(require) => {
+    const { v } = require("@pol/view");
+    return {
+      name: "social-worker",
+      inject: { required: ["views"], optional: ["svc.x"] },
+      apply(ctx) {
+        const render = (label) => ctx.slots.fill("events.poap", v("span", { class: "tag" }, label));
+        render(ctx["svc.x"] ? "x:on" : "x:off");
+        ctx.on("services/changed", async (name) => {
+          if (name !== "x") return;
+          const svc = ctx["svc.x"];
+          if (!svc) {
+            render("x:off");
+            return;
+          }
+          const out = await svc.call("state", {});
+          render("x:on:" + String(out.ok));
+        });
+      },
+    };
+  }`;
+  const plugin = createWorkerPlugin("social-worker", workerBundle, { publisher: RESIDENT_PUB });
+  await root.intercept("slots", ["events.poap"]).plugin(plugin, {});
+  expect(JSON.stringify(root.views.draw("events.poap"))).toContain("x:off");
+
+  const xFiber = root.plugin({
+    name: "svc.x",
+    apply(ctx) {
+      ctx.provide("svc.x", { call: async () => ({ ok: true }) });
+    },
+  });
+  await xFiber;
+  root.emit("services/changed", "x");
+  await vi.waitFor(() => expect(JSON.stringify(root.views.draw("events.poap"))).toContain("x:on:true"));
+
+  await xFiber.dispose();
+  root.emit("services/changed", "x");
+  await vi.waitFor(() => expect(JSON.stringify(root.views.draw("events.poap"))).toContain("x:off"));
+});

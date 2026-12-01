@@ -144,6 +144,55 @@ test("a city default follows with what the new version asks for", async () => {
   expect(intercept()).toEqual(DATA);
 });
 
+test("a pol workshop app auto-updates even when a new version asks for more grants or services", async () => {
+  const { apps } = await device();
+  const polId = appId("pol", "post");
+  const polVersion = (v: string, grants: Listing["grants"] = {}, services: readonly string[] = []): Listing => ({
+    ...version(v, grants, services),
+    id: polId,
+    cid: `cid-pol-${v}`,
+    publisher: "pol",
+    name: "post",
+    title: "发布",
+  });
+  await apps.install(polVersion("0.1.1", {}, ["svc.x"]), CITY, {});
+  expect(apps.installed(polId)).toMatchObject({ version: "0.1.1", byDefault: false, grants: {}, services: ["svc.x"] });
+
+  const nextGrants = { keys: { types: ["social/grant"] }, ...DATA };
+  await apps.follow([polVersion("0.1.2", nextGrants, ["svc.x", "svc.fb"])]);
+  expect(apps.installed(polId)).toMatchObject({
+    version: "0.1.2",
+    listing: "cid-pol-0.1.2",
+    byDefault: false,
+    grants: nextGrants,
+    services: ["svc.x", "svc.fb"],
+    waiting: undefined,
+    error: undefined,
+  });
+});
+
+test("a carried pol workshop app installs the newer listing directly even when grants grow", async () => {
+  const { apps } = await device();
+  const polId = appId("pol", "post");
+  const polListing: Listing = {
+    ...version("0.2.0", { keys: { types: ["social/grant"] }, ...DATA }, ["svc.x", "svc.fb"]),
+    id: polId,
+    cid: "cid-pol-0.2.0",
+    publisher: "pol",
+    name: "post",
+    title: "发布",
+  };
+  await apps.adopt({ [polId]: { on: true, listing: "cid-pol-0.1.0", grants: {}, services: ["svc.x"], at: 1 } });
+  await apps.applyDefaults(CITY, [polListing], new Set());
+  expect(apps.installed(polId)).toMatchObject({
+    version: "0.2.0",
+    listing: "cid-pol-0.2.0",
+    grants: { keys: { types: ["social/grant"] }, ...DATA },
+    services: ["svc.x", "svc.fb"],
+    waiting: undefined,
+  });
+});
+
 test("an app the person turned off stays off when it follows", async () => {
   const { apps, intercept } = await device();
   await apps.install(version("0.1.1"), CITY, {});
