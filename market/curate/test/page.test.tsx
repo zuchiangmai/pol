@@ -439,8 +439,8 @@ test("the fills: on an event's role bar its review in place for a reviewer only,
   expect($(drawer.box, ".cu-ban").hasAttribute("data-compact")).toBe(true);
 
   const duty = await fill("duty", data.CITY, base);
-  expect($(duty.box, "a.ev-duty").textContent).toBe("3 场活动待审核");
-  expect($(duty.box, "a.ev-duty").getAttribute("href")).toBe(`/curate/${data.CITY}/inbox?from=%2Fevents`);
+  expect($(duty.box, "a.cu-duty").textContent).toBe("3 场活动待审核");
+  expect($(duty.box, "a.cu-duty").getAttribute("href")).toBe(`/curate/${data.CITY}/inbox?from=%2Fevents`);
   expect((await fill("duty", data.CITY, { ...base, office: "" })).box.innerHTML).toBe("");
 
   const today = await fill("today", data.CITY, base);

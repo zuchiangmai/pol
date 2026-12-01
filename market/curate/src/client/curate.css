@@ -311,3 +311,5 @@ span.cu-cover { height: 10px; aspect-ratio: auto; border-radius: 999px; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.cu-today-i, .cu-today .cu-b) { --cu: #B7A6E8; --cu-on: #0C1117; } :root:not([data-theme="light"]) .cu-today-i { color: #B7A6E8; } }
 :root[data-theme="dark"] :is(.cu-today-i, .cu-today .cu-b) { --cu: #B7A6E8; --cu-on: #0C1117; }
 :root[data-theme="dark"] .cu-today-i { color: #B7A6E8; }
+.cu-duty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 16px; border-radius: 14px; background: var(--soft); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.cu-duty:hover { background: var(--hover); }

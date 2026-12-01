@@ -143,7 +143,7 @@ export function CurateDuty({ useCurate, t }: DutyProps): ReactNode {
   const target = useCurate((s) => eventDutyOf(s)?.target ?? "");
   if (count === 0 || target === "") return null;
   return (
-    <a className="ev-duty cu-duty" href={target}>
+    <a className="cu-duty" href={target}>
       <b>{t("{n} 场活动待审核", { n: count })}</b>
     </a>
   );
