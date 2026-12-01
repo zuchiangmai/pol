@@ -171,7 +171,9 @@ describe("the proof unit (D4)", () => {
 
   test("asks the city only for the record types that can prove a capability", () => {
     const types = eventsProofUnit(CITY).reads.map((r) => [r.to, r.type]);
-    expect(types.sort()).toEqual(["arc/file", "arc/item", "live/report", "live/say", "poap/drop", "sola/pick"].map((type) => [CITY, type]));
+    expect(types.sort()).toEqual(
+      ["arc/file", "arc/item", "live/report", "live/say", "poap/drop", "sola/pick", "sola/sent"].map((type) => [CITY, type]),
+    );
   });
 
   test("folding tens of thousands of live thoughts stays linear-ish and keeps state for an unrelated record", () => {
