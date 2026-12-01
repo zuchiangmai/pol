@@ -236,6 +236,24 @@ test("fills that differ only in order or repetition are the same fills: kept onc
   expect(apps.installed(ID)?.fills).toBeUndefined();
 });
 
+test("fills that are not a list of app short names do not break following the catalogue, and keep only the names", async () => {
+  const { apps } = await device();
+  const listing = version("0.1.1", DATA);
+  await apps.install(listing, CITY, DATA);
+  for (const [fills, kept] of [
+    ["7", undefined],
+    ['{"events":true}', undefined],
+    ["null", undefined],
+    ['"events"', undefined],
+    ['[7,null,["events"],"events\\u0000","Events","events"]', ["events"]],
+  ] as const) {
+    await apps.follow([{ ...listing, fills: JSON.parse(fills) }]);
+    expect(apps.installed(ID)?.fills, fills).toEqual(kept);
+  }
+  await apps.follow([{ ...listing, fills: Array.from({ length: 500 }, (_, i) => `a${i}`) }]);
+  expect(apps.installed(ID)?.fills).toHaveLength(64);
+});
+
 test("an app built for an older pol does not run and says why, instead of waiting for a service that never comes", async () => {
   const { apps } = await device();
   const old = { ...version("0.1.0"), code: `(require) => ({ inject: ["slots"], apply(ctx) { ctx.slots.show("aide", {}); } })` };

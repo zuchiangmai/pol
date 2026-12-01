@@ -3,7 +3,7 @@ import { MARKET_SHARED } from "@pol/app-kit/platform";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
-import { type Audience, forPerson, type Listing, outdated, type Standing } from "@pol/contract/market";
+import { type Audience, forPerson, type Listing, outdated, SHORT_NAME, type Standing } from "@pol/contract/market";
 import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
@@ -242,8 +242,12 @@ const POL = "pol";
 const clientOf = (name: string): string => `@pol-market/${name}/client`;
 const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
 
-function fillsField(fills: readonly string[] | undefined): { readonly fills?: readonly string[] } {
-  const kept = [...new Set(fills ?? [])].sort();
+const FILLS_MAX = 64;
+
+function fillsField(fills: unknown): { readonly fills?: readonly string[] } {
+  if (!Array.isArray(fills)) return {};
+  const names = fills.filter((name): name is string => typeof name === "string" && SHORT_NAME.test(name));
+  const kept = [...new Set(names)].sort().slice(0, FILLS_MAX);
   return kept.length > 0 ? { fills: kept } : {};
 }
 
