@@ -307,10 +307,8 @@ test("event materials thumb, channel wall, and video block page render poster wi
   };
   const over = { useArchive: hookOf(cell(custom)), useFile: trackFile };
 
-  const matBox = await place(ArchiveRecap, owner({ phase: "after" }), {}, [], over);
-  expect(matBox.querySelector(".arm-t.vid")).not.toBeNull();
-  expect(matBox.querySelector(".arm-t.vid")?.textContent).toContain("0:42");
-  expect(requestedCids).toContain("bafy-vid-cover");
+  const matBox = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), {}, [], over);
+  expect(matBox.querySelector(".arc-mat-k")?.textContent).toContain("视频 1");
   expect(requestedCids).not.toContain("bafy-vid-50mb");
   await unmount();
 

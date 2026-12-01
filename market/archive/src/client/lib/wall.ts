@@ -57,3 +57,8 @@ export const viewOf = (chosen: WallView, counts: readonly WallCount[]): WallView
 /** The cells a view shows, in the order they stand. */
 export const shownOf = (cells: readonly WallCell[], view: WallView): readonly WallCell[] =>
   view === "all" ? cells : cells.filter((x) => x.kind === view);
+
+/** A wall laid out by kind: each kind there is, in the order 查看 lists them, with its cells in the order they stand. */
+export function groupsOf(cells: readonly WallCell[]): { readonly kind: WallKind; readonly cells: readonly WallCell[] }[] {
+  return countsOf(cells).map((x) => ({ kind: x.kind, cells: cells.filter((cell) => cell.kind === x.kind) }));
+}

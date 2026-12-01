@@ -15,7 +15,7 @@ import { ATTACH_MAX, type Card, type IntakeItem, mediaOf, videoType } from "./li
 import { linkParts } from "./lib/link.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
-import { ArchiveBanner, ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
+import { ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
 import { archiveStore } from "./store.ts";
 
@@ -383,7 +383,6 @@ export function apply(ctx: Context): void {
   };
   const places = [
     ["events.strip", ArchiveStrip],
-    ["events.banner", ArchiveBanner],
     ["events.recap", ArchiveRecap],
   ] as const;
   for (const [name, part] of places)

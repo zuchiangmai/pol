@@ -66,7 +66,7 @@ export function PublicPage(props: PageProps): ReactNode {
         strip={strip}
       />
       {hosting && (view.phase === "day" || view.phase === "after") && k.closed === undefined ? <Strip slot={strip} /> : null}
-      {view.phase === "after" || view.phase === "day" ? (
+      {view.phase === "after" ? (
         <div className="ev-after">
           <div className="ev-recap">{k.renderSlot("events.recap", slotOwner)}</div>
         </div>

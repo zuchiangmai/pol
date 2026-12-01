@@ -80,7 +80,7 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   },
   person: async () => pageHtml(await page(`u/${data.ME}`)),
   "person-blocks": async () => pageHtml(await page(`u/${data.ADA}`, {}, blocksView)),
-  recap: async () => pageHtml(await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA })),
+  recap: async () => pageHtml(await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), { me: data.ADA })),
   "strip-upload": async () => pageHtml(await place(ArchiveStrip, owner(), { me: data.ADA })),
   "strip-see": async () => pageHtml(await place(ArchiveStrip, owner({ role: "attendee" }))),
 };

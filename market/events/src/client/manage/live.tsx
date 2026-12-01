@@ -79,9 +79,6 @@ export function Live(props: PageProps): ReactNode {
         {k.renderSlot("events.strip", owner)}
         <MoreTools k={k} e={e} />
       </div>
-      <div className="ev-after">
-        <div className="ev-recap">{k.renderSlot("events.recap", owner)}</div>
-      </div>
       {showCheckin ? (
         <Panel title={recentTitle}>
           {recent.length ? (

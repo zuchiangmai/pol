@@ -1,8 +1,8 @@
 import { withFrom } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
-import { Button } from "@pol/ui-kit/button";
-import { Unsent } from "@pol/ui-kit/unsent";
+import { fmt } from "@pol/ui/helpers";
 import type { EventRole, EventSlotOwner } from "@pol-market/events";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { mayUpload } from "../fold.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
@@ -10,11 +10,10 @@ import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor } from "./ai.ts";
 import { named, sharerName } from "./block.tsx";
 import type { ArchiveFace, Names, T } from "./face.ts";
-import { linkParts } from "./lib/link.ts";
+import { KindIcon, kindsName } from "./home.tsx";
 import { viewOnly } from "./lib/shut.ts";
-import { clock } from "./lib/tape.ts";
+import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
-import { docLabel } from "./sections.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import "./archive.css";
 
@@ -41,113 +40,6 @@ const RECORDERS: ReadonlySet<EventRole> = new Set(["host", "steward", "crew"]);
 
 const chanOf = (w: Archive, sub: string): Chan | undefined =>
   w.chans.get(sub) ?? [...w.chans.values()].find((c) => c.kind === "event" && c.ref === sub);
-
-function Thumb({
-  c,
-  b,
-  from,
-  useFile,
-  t,
-}: {
-  readonly c: Chan;
-  readonly b: Block;
-  readonly from: MaterialsProps["from"];
-  readonly useFile: MaterialsProps["useFile"];
-  readonly t: T;
-}): ReactNode {
-  const href = withFrom(`/archive/c/${c.id}/b/${b.id}`, from);
-  const unsent = b.pending ? (
-    <span className="arm-unsent">
-      <Unsent pending />
-    </span>
-  ) : null;
-  if (b.kind === "image" && b.pic)
-    return (
-      <a className="arm-t" href={href}>
-        <Pic useFile={useFile} b={b} alt={b.title} loading="lazy" />
-        {unsent}
-      </a>
-    );
-  if (b.kind === "video")
-    return (
-      <a className="arm-t vid" href={href}>
-        <Pic
-          useFile={useFile}
-          b={b}
-          alt={b.title}
-          loading="lazy"
-          fallback={
-            <span className="arm-vid-ph">
-              <b>{b.title || t("视频")}</b>
-            </span>
-          }
-        />
-        <span className="arm-vid-b" aria-hidden="true">
-          <i />
-          {b.dur ? <b>{clock(b.dur)}</b> : null}
-        </span>
-        {unsent}
-      </a>
-    );
-  if (b.kind === "audio")
-    return (
-      <a className="arm-t aud" href={href}>
-        <span>
-          <i />
-          <b>{clock(b.dur)}</b>
-        </span>
-        {unsent}
-      </a>
-    );
-  if (b.kind === "report")
-    return (
-      <a className="arm-t txt" href={href}>
-        <span>
-          <b>{b.title || t("现场")}</b>
-          {b.body ? `\n${b.body}` : ""}
-        </span>
-        {unsent}
-      </a>
-    );
-  if (b.kind === "file") {
-    const n = [docLabel(b), t("{n} 页", { n: b.pages })].join(" · ");
-    return b.pic ? (
-      <a className="arm-t dk" href={href}>
-        <Pic useFile={useFile} b={b} alt={b.title} loading="lazy" />
-        <b>{n}</b>
-        {unsent}
-      </a>
-    ) : (
-      <a className="arm-t txt dk" href={href}>
-        <span>
-          {b.title}
-          <br />
-          <b>{n}</b>
-        </span>
-        {unsent}
-      </a>
-    );
-  }
-  return (
-    <a className="arm-t txt" href={href}>
-      <span>{b.body || b.title}</span>
-      {unsent}
-    </a>
-  );
-}
-
-function LinkLine({ c, b, from }: { readonly c: Chan; readonly b: Block; readonly from: MaterialsProps["from"] }): ReactNode {
-  const lp = linkParts(b);
-  return (
-    <a className="arm-lk" href={withFrom(`/archive/c/${c.id}/b/${b.id}`, from)}>
-      <div className="arm-lk-t">
-        <b>{lp.main}</b>
-        <Unsent pending={!!b.pending} />
-      </div>
-      <span>{b.site || lp.host}</span>
-    </a>
-  );
-}
 
 interface Here {
   readonly w: Archive;
@@ -249,100 +141,82 @@ function useAdding(p: MaterialsProps, here: Here): { readonly open: () => void; 
   return { open: () => setAdding((n) => n + 1), sheet };
 }
 
-/** The day's capsule on the event's pages: 传资料 in place for its hosts and crew; for others, the way to what was shared. */
-export function ArchiveStrip(p: MaterialsProps): ReactNode {
-  const here = useHere(p);
+function Peek({ items, useFile }: { readonly items: readonly Block[]; readonly useFile: MaterialsProps["useFile"] }): ReactNode {
+  const tiles = [...items.filter((b) => b.pic !== ""), ...items.filter((b) => b.pic === "")].slice(0, 3);
+  return (
+    <span className="arc-peek" aria-hidden="true">
+      {tiles.map((b) => {
+        const icon = <KindIcon k={b.kind} className="arc-peek-ic" />;
+        return (
+          <span key={b.id} className="arc-peek-t">
+            {b.pic ? <Pic useFile={useFile} b={b} alt="" loading="lazy" fallback={icon} /> : icon}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+const kindsLine = (items: readonly Block[], t: T): string =>
+  countsOf(items.map((b) => ({ b, role: "plain", kind: kindOf(b), wide: false })))
+    .map((x) => `${kindsName(x.kind, t)} ${fmt.number(x.n)}`)
+    .join(" · ");
+
+function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: Here; readonly wide: boolean }): ReactNode {
   const adding = useAdding(p, here);
-  const { phase, surface, from, t } = p;
+  const { from, useFile, t } = p;
   const { c, items, uploads } = here;
-  const day = phase === "day" && (surface === "public" || surface === "live");
-  const early = phase === "before" && surface === "prepare";
-  if (!c || !(day || early)) return null;
-  if (uploads)
-    return (
-      <>
-        <button type="button" className="arc-pill" data-upload="" onClick={adding.open}>
+  if (!c || (!items.length && !uploads)) return null;
+  const kinds = kindsLine(items, t);
+  return (
+    <div className={wide ? "arc-mat wide" : "arc-mat"}>
+      {items.length ? (
+        <a className="arc-mat-see" href={withFrom(`/archive/c/${c.id}`, from)} title={kinds}>
+          <Peek items={items} useFile={useFile} />
+          <span className="arc-mat-t">
+            <span className="arc-mat-n">
+              {t("资料")}
+              <span className="m">{t("{n} 件", { n: items.length })}</span>
+            </span>
+            {wide ? <span className="arc-mat-k">{kinds}</span> : null}
+          </span>
+          {wide ? <span className="arc-mat-go">{t("在档案馆查看")}</span> : null}
+          <ChevronRight className="arc-mat-chev" aria-hidden />
+        </a>
+      ) : wide ? (
+        <span className="arc-mat-none">{t("还没有资料")}</span>
+      ) : null}
+      {uploads ? (
+        <button type="button" className="arc-mat-up" data-upload="" onClick={adding.open}>
           <PlusIcon />
           <span>{t("传资料")}</span>
-          {items.length ? <span className="m">{t("{n} 件", { n: items.length })}</span> : null}
         </button>
-        {adding.sheet}
-      </>
-    );
-  if (!day || !items.length) return null;
-  return (
-    <a className="arc-pill" href={withFrom(`/archive/c/${c.id}`, from)}>
-      <span>{t("资料")}</span>
-      <span className="m">{t("{n} 件", { n: items.length })}</span>
-    </a>
+      ) : null}
+      {adding.sheet}
+    </div>
   );
 }
 
-/** For crew on the event's public page: 传资料 at the top, opening the add sheet in place. */
-export function ArchiveBanner(p: MaterialsProps): ReactNode {
-  const here = useHere(p);
-  const adding = useAdding(p, here);
-  const { phase, surface, role, t } = p;
-  if (role !== "crew" || surface !== "public" || (phase !== "day" && phase !== "after") || !here.uploads) return null;
-  return (
-    <>
-      <Button className="arc-up" data-upload="" onClick={adding.open}>
-        <PlusIcon />
-        <span>{t("传资料")}</span>
-      </Button>
-      {adding.sheet}
-    </>
-  );
-}
+const onStrip = ({ phase, surface }: MaterialsProps): boolean =>
+  (phase === "before" && surface === "prepare") ||
+  (phase === "day" && (surface === "public" || surface === "live")) ||
+  (phase === "after" && surface === "public");
 
 /**
- * The wall of what was shared at the event, as each may see it, opening into 档案馆: on the day on its public page and
- * the hosts' 活动中 (uploads stay in the capsule above it), and after on its public page and recap, where its hosts
- * and crew add to it in place.
+ * The event's way into what was shared there, in its strip: before it on the hosts' 准备, on the day on its public page
+ * and the hosts' 活动中, after on its public page. One capsule opens the event's channel in 档案馆, where materials are laid out by
+ * kind; its hosts and crew add to it in place with 传资料 beside it. Nothing for those who may not upload until
+ * something is shared.
  */
+export function ArchiveStrip(p: MaterialsProps): ReactNode {
+  const here = useHere(p);
+  if (!onStrip(p) || (p.phase === "before" && !here.uploads)) return null;
+  return <Entry p={p} here={here} wide={false} />;
+}
+
+/** After the event, on the hosts' 复盘 that has no strip: the same way in, with how many of each kind. */
 export function ArchiveRecap(p: MaterialsProps): ReactNode {
   const here = useHere(p);
-  const adding = useAdding(p, here);
-  const { phase, surface, from, useFile, t } = p;
-  const { c, items } = here;
-  const day = phase === "day" && (surface === "public" || surface === "live");
-  const after = phase === "after" && (surface === "public" || surface === "recap");
-  const uploads = here.uploads && after;
-  if (!(day || after) || !c || !items.length) return null;
-  const shown = items.slice(0, 6);
-  const thumbs = shown.filter((b) => b.kind !== "link");
-  const links = shown.filter((b) => b.kind === "link");
-  return (
-    <section className="arm" aria-label={t("资料墙")}>
-      <div className="arm-h">
-        <h4 className="arc-sec">{t("资料墙")}</h4>
-        <div className="arm-acts">
-          {uploads ? (
-            <button type="button" className="arm-add" data-upload="" onClick={adding.open}>
-              <PlusIcon />
-              <span>{t("传资料")}</span>
-            </button>
-          ) : null}
-          <a className="arm-all" href={withFrom(`/archive/c/${c.id}`, from)}>
-            {t("全部 {n}", { n: items.length })}
-          </a>
-        </div>
-      </div>
-      {thumbs.length ? (
-        <div className="arm-g">
-          {thumbs.map((b) => (
-            <Thumb key={b.id} c={c} b={b} from={from} useFile={useFile} t={t} />
-          ))}
-        </div>
-      ) : null}
-      {links.length ? (
-        <div className="arm-lks">
-          {links.map((b) => (
-            <LinkLine key={b.id} c={c} b={b} from={from} />
-          ))}
-        </div>
-      ) : null}
-      {adding.sheet}
-    </section>
-  );
+  if (p.phase !== "after" || p.surface !== "recap") return null;
+  return <Entry p={p} here={here} wide />;
 }

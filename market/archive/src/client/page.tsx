@@ -11,6 +11,7 @@ import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./face.ts";
+import { KindIcon, kindsName } from "./home.tsx";
 import { BlockLayer } from "./layer.tsx";
 import { withCityName } from "./lib/city-name.ts";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
@@ -18,7 +19,7 @@ import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
-import { countsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
+import { countsOf, groupsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
 import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
@@ -466,7 +467,9 @@ function Channel({
   const cells = useMemo(() => (c ? wallOf(w, c) : []), [w, c]);
   const counts = countsOf(cells);
   const view = viewOf(chosen, counts);
-  const shown = useMemo(() => shownOf(cells, view), [cells, view]);
+  const byKind = c?.kind === "event" && view === "all" && counts.length > 1;
+  const groups = useMemo(() => (byKind ? groupsOf(cells) : []), [byKind, cells]);
+  const shown = useMemo(() => (byKind ? groups.flatMap((g) => g.cells) : shownOf(cells, view)), [byKind, groups, cells, view]);
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
   const select = useSelecting(order, wide, setPicking);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
@@ -624,17 +627,43 @@ function Channel({
           ) : null}
         </div>
       </header>
-      <Wall
-        cells={shown}
-        c={c}
-        tapes={w.tapes}
-        reports={w.reports}
-        pick={sel ? select.pick : undefined}
-        sel={sel}
-        names={names}
-        useFile={useFile}
-        t={t}
-      />
+      {byKind ? (
+        groups.map((g) => (
+          <section key={g.kind} className="ar-kind" aria-label={kindsName(g.kind, t)}>
+            <h3 className="ar-kind-h">
+              <KindIcon k={g.kind} />
+              <span>{kindsName(g.kind, t)}</span>
+              <span className="n">{fmt.number(g.cells.length)}</span>
+              <button type="button" className="ar-kind-only" onClick={() => actions.setChanView(id, g.kind)}>
+                {t("只看这一类")}
+              </button>
+            </h3>
+            <Wall
+              cells={g.cells}
+              c={c}
+              tapes={w.tapes}
+              reports={w.reports}
+              pick={sel ? select.pick : undefined}
+              sel={sel}
+              names={names}
+              useFile={useFile}
+              t={t}
+            />
+          </section>
+        ))
+      ) : (
+        <Wall
+          cells={shown}
+          c={c}
+          tapes={w.tapes}
+          reports={w.reports}
+          pick={sel ? select.pick : undefined}
+          sel={sel}
+          names={names}
+          useFile={useFile}
+          t={t}
+        />
+      )}
       <SetPart w={w} c={c} wide={wide} names={names} useFile={useFile} t={t} />
       {has ? null : <p className="ar-none">{e ? t("本场活动暂无内容") : t("此专题暂无内容")}</p>}
       {sel ? (

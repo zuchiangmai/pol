@@ -143,8 +143,8 @@ test("an uploaded recording shows on the event's materials and wall without fetc
   asked.length = 0;
   const over = { useArchive: hookOf(cell(custom)), useFile: trackFile };
 
-  const mats = await place(ArchiveRecap, owner({ phase: "after" }), {}, [], over);
-  expect(mats.querySelector(".arm-t.aud")?.textContent).toContain("1:05");
+  const mats = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), {}, [], over);
+  expect(mats.querySelector(".arc-mat-k")?.textContent).toContain("录音 2");
   await unmount();
 
   const wall = await page(`c/${data.EVENT}`, {}, undefined, [], over);

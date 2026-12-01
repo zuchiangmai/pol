@@ -299,7 +299,7 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
-const PLACES = ["events.strip", "events.banner", "events.recap"] as const;
+const PLACES = ["events.strip", "events.recap"] as const;
 const TestArchiveEvent = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
   createElement(
     "div",
@@ -313,7 +313,7 @@ const TestArchiveEvent = ({ renderSlot }: { readonly renderSlot: (name: string, 
     ),
   );
 
-test("archive's parts go into the strip, banner and recap 活动 leaves, and go with the app", async () => {
+test("archive's parts go into the strip and recap 活动 leaves, and go with the app", async () => {
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;

@@ -364,7 +364,11 @@
   "0lzfvtgme1h": "Only images, videos, audio, PDF and PPTX are supported.",
   "0slbzpiwv6l": "Recordings",
   "0td7bqf30nq": "{n, plural, one {# recording} other {# recordings}}",
-  "04505zcarih": "Can’t play this recording. Download the file to listen."
+  "04505zcarih": "Can’t play this recording. Download the file to listen.",
+  "0chz3z04ivs": "Event materials",
+  "1lowe2d0iop": "Open in Archive",
+  "0p87ascla8z": "Nothing shared yet",
+  "1koz6cwar7y": "Show only these"
  },
  "beam": {
   "0g6lw8imbol": "Beam",

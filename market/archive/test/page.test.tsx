@@ -19,7 +19,7 @@ vi.hoisted(() => {
 });
 
 const { choose, click, labelOf, moveTo, openMenu, owner, page, place, settle, type, unmount } = await import("./screens/draw.tsx");
-const { ArchiveBanner, ArchiveRecap, ArchiveStrip } = await import("../src/client/materials.tsx");
+const { ArchiveRecap, ArchiveStrip } = await import("../src/client/materials.tsx");
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -193,23 +193,38 @@ test("someone else's page is their space, with 花园 and no choice of space", a
   expect(wallOf(box)).toEqual([data.LINK, data.PHOTO, data.AUDIO, data.HIDDEN]);
 });
 
-test("an event's page is one wall: recordings and minutes first and wide, each cell a link to the block in this page", async () => {
+test("an event's page lays its wall out by kind, in the order 查看 lists them, recordings and minutes wide, each cell a link to the block in this page", async () => {
   const box = await page(`c/${data.EVENT}`);
-  const cells = [...box.querySelectorAll(".ar-wall > .ar-wc")];
-  expect(cells.map((x) => x.getAttribute("data-block"))).toEqual([
-    data.AUDIO,
-    data.MINUTES,
-    data.TEXT,
-    data.LINK,
-    data.PHOTO,
-    data.DOC,
-    data.HIDDEN,
+  const groups = [...box.querySelectorAll(".ar-kind")].map((g) => [
+    g.querySelector(".ar-kind-h > span")?.textContent,
+    g.querySelector(".ar-kind-h .n")?.textContent,
+    [...g.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block")),
   ]);
+  expect(groups).toEqual([
+    ["纪要", "1", [data.MINUTES]],
+    ["录音", "1", [data.AUDIO]],
+    ["图片", "1", [data.PHOTO]],
+    ["文件", "1", [data.DOC]],
+    ["链接", "1", [data.LINK]],
+    ["文字", "2", [data.TEXT, data.HIDDEN]],
+  ]);
+  const cells = [...box.querySelectorAll(".ar-wall > .ar-wc")];
   expect(cells.map((x) => x.classList.contains("wide"))).toEqual([true, true, false, false, false, false, false]);
-  expect(cells[0]?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}/b/${data.AUDIO}`);
+  expect(cells[1]?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}/b/${data.AUDIO}`);
   expect(box.querySelector(".ar-sec")).toBeNull();
   expect(box.querySelector(`[data-block="${data.TEXT}"] .unsent`)).not.toBeNull();
   expect(box.querySelector(`[data-block="${data.HIDDEN}"] .ar-hid`)?.textContent).toBe("已隐藏");
+});
+
+test("只看这一类 on a kind's heading shows that kind alone, as 查看 does, and 全部 lays the wall out by kind again", async () => {
+  const box = await page(`c/${data.EVENT}`);
+  const links = [...box.querySelectorAll(".ar-kind")].find((g) => g.querySelector(".ar-kind-h > span")?.textContent === "链接");
+  await act(async () => links?.querySelector<HTMLButtonElement>(".ar-kind-only")?.click());
+  expect(box.querySelector(".ar-kind")).toBeNull();
+  expect([...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"))).toEqual([data.LINK]);
+  expect(box.querySelector('.ar-look button[aria-pressed="true"]')?.textContent).toBe("链接1");
+  await act(async () => box.querySelector<HTMLElement>(".ar-look button")?.click());
+  expect(box.querySelectorAll(".ar-kind").length).toBe(6);
 });
 
 test("a picture whose file is not to be had here shows the picture's icon and its name on its cell, a document its name, never an empty square", async () => {
@@ -341,8 +356,8 @@ const drawnIn = async (part: Parameters<typeof place>[0], who: ReturnType<typeof
   return html;
 };
 
-test("each place draws only where its owner says: 传资料 on the day for hosts and crew, the crew's banner, the wall after", async () => {
-  const where: Record<string, string[]> = { upload: [], see: [], banner: [], recap: [] };
+test("each place draws only where its owner says: 传资料 beside the way in for hosts and crew, the way in for others once something is shared", async () => {
+  const where: Record<string, string[]> = { upload: [], see: [], recap: [] };
   for (const phase of PHASES)
     for (const surface of SURFACES)
       for (const role of ROLES) {
@@ -351,27 +366,32 @@ test("each place draws only where its owner says: 传资料 on the day for hosts
         const strip = await drawnIn(ArchiveStrip, who, { crew: [data.ME] });
         if (strip.includes("data-upload")) where.upload?.push(at);
         else if (strip !== "") where.see?.push(at);
-        if ((await drawnIn(ArchiveBanner, who, { crew: [data.ME] })) !== "") where.banner?.push(at);
         if ((await drawnIn(ArchiveRecap, who)) !== "") where.recap?.push(at);
       }
   const RECORDERS: readonly EventRole[] = ["host", "steward", "crew"];
   const OTHERS = ROLES.filter((r) => !RECORDERS.includes(r));
+  const sorted = (xs: string[]) => xs.sort((a, b) => order(a) - order(b));
   expect(where.upload).toEqual(
-    [...each(["before"], ["prepare"], RECORDERS), ...each(["day"], ["public", "live"], RECORDERS)].sort((a, b) => order(a) - order(b)),
+    sorted([...each(["before"], ["prepare"], RECORDERS), ...each(["day"], ["public", "live"], RECORDERS), ...each(["after"], ["public"], RECORDERS)]),
   );
-  expect(where.see).toEqual(each(["day"], ["public", "live"], OTHERS).sort((a, b) => order(a) - order(b)));
-  expect(where.banner).toEqual(each(["day", "after"], ["public"], ["crew"]));
-  expect(where.recap).toEqual([...each(["day"], ["public", "live"], ROLES), ...each(["after"], ["public", "recap"], ROLES)]);
+  expect(where.see).toEqual(sorted([...each(["day"], ["public", "live"], OTHERS), ...each(["after"], ["public"], OTHERS)]));
+  expect(where.recap).toEqual(each(["after"], ["recap"], ROLES));
 }, 60_000);
 const order = (at: string): number => {
   const [p = "", s = "", r = ""] = at.split("/");
   return PHASES.indexOf(p as EventPhase) * 1000 + SURFACES.indexOf(s as EventSurface) * 10 + ROLES.indexOf(r as EventRole);
 };
 
-test("crew may upload in place and an attendee may not: the role is a hint, checked against who the event names", async () => {
+test("one capsule: 资料 N 件 opens the event in 档案馆 with how many of each kind, and 传资料 beside it adds in place for crew", async () => {
   const asked: unknown[][] = [];
   const box = await place(ArchiveStrip, owner({ role: "crew" }), { crew: [data.ME] }, asked);
-  expect(box.querySelector("[data-upload]")?.textContent).toBe("传资料6 件");
+  const see = box.querySelector("a.arc-mat-see");
+  expect(see?.textContent).toBe("资料6 件");
+  expect(hrefOf(see).path).toBe(`/archive/c/${data.EVENT}`);
+  expect(see?.getAttribute("title")).toMatch(/^(\S+ \d+)( · \S+ \d+)*$/);
+  expect(box.querySelectorAll(".arc-peek-t").length).toBe(3);
+  expect(box.querySelector("[data-upload]")?.textContent).toBe("传资料");
+  expect(box.querySelector(".arm, .arm-t")).toBeNull();
   await act(async () => click(box, "[data-upload]"));
   await settle();
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
@@ -383,18 +403,9 @@ test("crew may upload in place and an attendee may not: the role is a hint, chec
   expect(document.querySelector(".ui-sheet")).toBeNull();
   await unmount();
 
-  const banner = await place(ArchiveBanner, owner({ role: "crew" }), { crew: [data.ME] });
-  expect(banner.querySelector("[data-upload]")?.className).toBe("ui-button arc-up");
-  expect(banner.querySelector("[data-upload]")?.getAttribute("data-variant")).toBe("secondary");
-  await act(async () => click(banner, "[data-upload]"));
-  await settle();
-  expect(document.querySelector(".ui-sheet .aa-locked")).not.toBeNull();
-  await unmount();
-
-  expect(await drawnIn(ArchiveBanner, owner({ role: "crew" }))).toBe("");
   const said = await place(ArchiveStrip, owner({ role: "crew" }));
   expect(said.querySelector("[data-upload]")).toBeNull();
-  expect(said.querySelector("a.arc-pill")?.textContent).toBe("资料6 件");
+  expect(said.querySelector("a.arc-mat-see")?.textContent).toBe("资料6 件");
   await unmount();
   const attendee = await place(ArchiveStrip, owner({ role: "attendee" }), { crew: [data.ME] });
   expect(attendee.querySelector("[data-upload]")).toBeNull();
@@ -403,49 +414,48 @@ test("crew may upload in place and an attendee may not: the role is a hint, chec
   expect(host.querySelector("[data-upload]")).not.toBeNull();
 });
 
-test("on the day the wall shows what was shared to all who may see it, opening into 档案馆; its uploads stay in the capsule", async () => {
-  for (const role of ["host", "attendee", "visitor"] as const) {
-    const box = await place(ArchiveRecap, owner({ phase: "day", surface: role === "host" ? "live" : "public", role }), { me: data.ADA });
-    expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
-    expect(hrefOf(box.querySelector(".arm-all")).path).toBe(`/archive/c/${data.EVENT}`);
-    expect(box.querySelectorAll(".arm-t").length).toBeGreaterThan(0);
-    expect(box.querySelector("[data-upload]")).toBeNull();
-    await unmount();
-  }
-  expect(await drawnIn(ArchiveRecap, owner({ phase: "day", surface: "live" }), { empty: true, me: data.ADA })).toBe("");
-  const after = await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA });
-  expect(after.querySelector("[data-upload]")).not.toBeNull();
+test("after the event the hosts' 复盘 has the same way in, wide, naming how many of each kind; uploads stay open there", async () => {
+  const box = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), { me: data.ADA });
+  expect(box.querySelector(".arc-mat.wide")).not.toBeNull();
+  expect(box.querySelector(".arc-mat-n")?.textContent).toBe("资料6 件");
+  expect(box.querySelector(".arc-mat-k")?.textContent).toMatch(/^(\S+ \d+)( · \S+ \d+)+$/);
+  expect(hrefOf(box.querySelector("a.arc-mat-see")).path).toBe(`/archive/c/${data.EVENT}`);
+  expect(box.querySelector("[data-upload]")).not.toBeNull();
+  await unmount();
+  const empty = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), { empty: true, me: data.ADA });
+  expect(empty.querySelector(".arc-mat-none")?.textContent).toBe("还没有资料");
+  expect(empty.querySelector("[data-upload]")).not.toBeNull();
+  await unmount();
+  expect(await drawnIn(ArchiveRecap, owner({ phase: "after", surface: "recap", role: "attendee" }), { empty: true })).toBe("");
 });
 
-test("with 档案馆 off no way to upload is drawn, and the wall after still shows what was shared, as each may see it", async () => {
+test("with 档案馆 off no way to upload is drawn, and the way in still opens what was shared, as each may see it", async () => {
   const off = { off: true, me: data.ADA, crew: [data.ADA] } as const;
   expect(await drawnIn(ArchiveStrip, owner({ phase: "before", surface: "prepare" }), off)).toBe("");
-  expect(await drawnIn(ArchiveBanner, owner({ role: "crew" }), off)).toBe("");
   const day = await place(ArchiveStrip, owner(), off);
   expect(day.querySelector("[data-upload]")).toBeNull();
-  expect(day.querySelector("a.arc-pill")).not.toBeNull();
+  expect(day.querySelector("a.arc-mat-see")).not.toBeNull();
   await unmount();
-  const box = await place(ArchiveRecap, owner({ phase: "after" }), off);
+  const box = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), off);
   expect(box.querySelector("[data-upload]")).toBeNull();
-  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
-  expect(box.querySelectorAll(".arm-t").length).toBeGreaterThan(0);
+  expect(box.querySelector(".arc-mat-n")?.textContent).toBe("资料6 件");
 });
 
-test("nothing shared is no card: no wall after, no capsule for those who may not upload; private and hidden materials are not counted", async () => {
-  expect(await drawnIn(ArchiveRecap, owner({ phase: "after" }), { empty: true, me: data.ADA })).toBe("");
+test("nothing shared draws nothing for those who may not upload; private and hidden materials are not counted", async () => {
   expect(await drawnIn(ArchiveStrip, owner({ role: "attendee" }), { empty: true })).toBe("");
   const host = await place(ArchiveStrip, owner(), { empty: true, me: data.ADA });
   expect(host.querySelector("[data-upload]")?.textContent).toBe("传资料");
+  expect(host.querySelector("a.arc-mat-see")).toBeNull();
   await unmount();
   const a = archiveOf({});
   const ids = [...(a.chans.get(data.EVENT)?.list ?? [])].map((x) => x.block ?? "");
   const [first = "", second = ""] = ids;
   const hidden = withBlock(withBlock(a, first, { private: true }), second, { state: "hide" });
-  const box = await place(ArchiveRecap, owner({ phase: "after" }), {}, [], { useArchive: hookOf(cell(hidden)) });
-  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 4");
+  const box = await place(ArchiveStrip, owner({ role: "attendee" }), {}, [], { useArchive: hookOf(cell(hidden)) });
+  expect(box.querySelector(".arc-mat-see")?.textContent).toBe("资料4 件");
 });
 
-test("a cancelled event and a closed city take no uploads; the wall stays readable in a closed city", async () => {
+test("a cancelled event and a closed city take no uploads; the way in stays open in a closed city", async () => {
   const a = archiveOf({ me: data.ADA });
   const ev = a.chans.get(data.EVENT) as Chan;
   const cancelled: Archive = {
@@ -460,10 +470,11 @@ test("a cancelled event and a closed city take no uploads; the wall stays readab
   );
   const shut = await place(ArchiveStrip, owner(), { me: data.ADA }, [], { useCity });
   expect(shut.querySelector("[data-upload]")).toBeNull();
+  expect(shut.querySelector(".arc-mat-see")?.textContent).toBe("资料6 件");
   await unmount();
-  const wall = await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA }, [], { useCity });
-  expect(wall.querySelector("[data-upload]")).toBeNull();
-  expect(wall.querySelector(".arm-all")?.textContent).toBe("全部 6");
+  const recap = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), { me: data.ADA }, [], { useCity });
+  expect(recap.querySelector("[data-upload]")).toBeNull();
+  expect(recap.querySelector(".arc-mat-n")?.textContent).toBe("资料6 件");
 });
 
 const hrefOf = (a: Element | null): { readonly path: string; readonly from: string | null } => {
@@ -476,9 +487,8 @@ test("links out carry the event's page they came from, and an unsafe one is drop
   expect(hrefOf(day.querySelector("a"))).toEqual({ path: `/archive/c/${data.EVENT}`, from: "/events/e1" });
   await unmount();
   for (const from of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com"]) {
-    const bad = await place(ArchiveRecap, owner({ phase: "after", from: from as InternalRoute }));
-    expect(hrefOf(bad.querySelector(".arm-all"))).toEqual({ path: `/archive/c/${data.EVENT}`, from: null });
-    expect(hrefOf(bad.querySelector(".arm-t")).from).toBeNull();
+    const bad = await place(ArchiveStrip, owner({ phase: "after", role: "attendee", from: from as InternalRoute }));
+    expect(hrefOf(bad.querySelector("a.arc-mat-see"))).toEqual({ path: `/archive/c/${data.EVENT}`, from: null });
     await unmount();
   }
 });
@@ -895,18 +905,19 @@ test("on a wide screen a Shift-click selects from the cell clicked last to this 
     });
   await choosing(box, [data.TEXT]);
   await shift(data.PHOTO);
-  expect(selected(box)).toEqual([data.TEXT, data.LINK, data.PHOTO]);
-  expect(box.querySelector(".ui-bulk-label")?.textContent).toBe("已选 3");
-  await shift(data.MINUTES);
-  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO]);
+  expect(selected(box)).toEqual([data.PHOTO, data.DOC, data.LINK, data.TEXT]);
+  expect(box.querySelector(".ui-bulk-label")?.textContent).toBe("已选 4");
   await act(async () => click(box, `button.ar-pick[data-block="${data.LINK}"]`));
-  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.PHOTO]);
+  expect(selected(box)).toEqual([data.PHOTO, data.DOC, data.TEXT]);
+  await shift(data.MINUTES);
+  expect(selected(box)).toEqual([data.MINUTES, data.AUDIO, data.PHOTO, data.DOC, data.LINK, data.TEXT]);
+  await act(async () => click(box, `button.ar-pick[data-block="${data.LINK}"]`));
   const choices = () => [...box.querySelectorAll<HTMLElement>(".ar-look button")];
   await act(async () => choices()[6]?.click());
   await act(async () => click(box, ".ar-sel-b"));
   expect(selected(box)).toEqual([data.TEXT, data.HIDDEN]);
   await act(async () => choices()[0]?.click());
-  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.PHOTO, data.HIDDEN]);
+  expect(selected(box)).toEqual([data.MINUTES, data.AUDIO, data.PHOTO, data.DOC, data.TEXT, data.HIDDEN]);
   await unmount();
 
   vi.restoreAllMocks();
@@ -917,7 +928,7 @@ test("on a wide screen a Shift-click selects from the cell clicked last to this 
       .querySelector(`button.ar-pick[data-block="${data.PHOTO}"]`)
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
   });
-  expect(selected(narrow)).toEqual([data.TEXT, data.PHOTO]);
+  expect(selected(narrow)).toEqual([data.PHOTO, data.TEXT]);
 });
 
 test("添加到… for several: ticking adds those not there yet, unticking takes out those the person may, and leaves the others", async () => {
@@ -1098,8 +1109,8 @@ test("in a closed city the archive shows what it holds and nothing that adds or 
   expect(box.querySelector(".ar-new-t")).toBeNull();
   await unmount();
 
-  box = await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA }, [], { useCity });
-  expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
+  box = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), { me: data.ADA }, [], { useCity });
+  expect(box.querySelector(".arc-mat-n")?.textContent).toBe("资料6 件");
   expect(box.querySelector("[data-upload]")).toBeNull();
 });
 

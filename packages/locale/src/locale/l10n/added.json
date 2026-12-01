@@ -245,10 +245,6 @@
       "en": "Upload"
     },
     {
-      "s": "资料墙",
-      "en": "Materials wall"
-    },
-    {
       "s": "本场活动未开启档案馆",
       "en": "The Archive isn’t on for this event."
     },
@@ -268,6 +264,18 @@
     {
       "s": "录音尚未同步",
       "en": "This recording hasn’t synced yet."
+    },
+    {
+      "s": "在档案馆查看",
+      "en": "Open in Archive"
+    },
+    {
+      "s": "还没有资料",
+      "en": "Nothing shared yet"
+    },
+    {
+      "s": "只看这一类",
+      "en": "Show only these"
     }
   ],
   "bulletin": [
