@@ -1,6 +1,6 @@
 import { withFrom } from "@pol/contract/routes";
 import type { EntryProps, Source } from "@pol/ui";
-import { Button } from "@pol/ui-kit/button";
+import { Button, ButtonLink } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -246,9 +246,9 @@ export function PoapToolbox({ sub, surface, from, usePoap, createDrop, updateDro
                 {drop.active ? t("暂停领取") : t("恢复领取")}
               </Button>
             ) : null}
-            <a className="ui-button" data-variant="ghost" href={withFrom(`/poap/studio/${encodeURIComponent(drop.id)}`, from)}>
+            <ButtonLink variant="ghost" href={withFrom(`/poap/studio/${encodeURIComponent(drop.id)}`, from)}>
               {t("在纪念章里编辑")}
-            </a>
+            </ButtonLink>
           </div>
         </>
       ) : (
