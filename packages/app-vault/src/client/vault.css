@@ -449,6 +449,21 @@
   background: var(--vault-hover);
 }
 
+.vault-more-btn {
+  width: 100%;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.vault-more-btn:hover {
+  background: var(--vault-hover);
+}
+
 .vault-row-top {
   display: flex;
   align-items: baseline;

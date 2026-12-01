@@ -112,7 +112,7 @@
   aspect-ratio: 16 / 11;
   border-radius: 8px;
   border: 1px solid var(--ui-line, var(--line));
-  background: var(--ui-surface, #f7f6f3);
+  background: var(--ui-raised);
   overflow: hidden;
   transition: border-color 140ms ease;
 }
@@ -135,14 +135,14 @@
   justify-content: center;
   gap: 12px;
   border: 1.5px dashed color-mix(in srgb, var(--ui-ink, #1a1917) 22%, transparent);
-  background: color-mix(in srgb, var(--ui-surface, #f7f6f3) 72%, transparent);
+  background: color-mix(in srgb, var(--ui-raised) 72%, transparent);
   transition: border-color 140ms ease, background 140ms ease;
 }
 
 .gh-card:hover .gh-vitrine-add,
 .gh-card:focus-within .gh-vitrine-add {
   border-color: color-mix(in srgb, var(--ui-ink, #1a1917) 52%, transparent);
-  background: var(--ui-surface, #f7f6f3);
+  background: var(--ui-raised);
 }
 
 .gh-add-circle {
@@ -182,14 +182,14 @@
   justify-content: space-between;
   padding: 20px 22px;
   border: 1.5px dashed color-mix(in srgb, var(--ui-ink, #1a1917) 22%, transparent);
-  background: color-mix(in srgb, var(--ui-surface, #f7f6f3) 82%, transparent);
+  background: color-mix(in srgb, var(--ui-raised) 82%, transparent);
   transition: border-color 140ms ease, background 140ms ease;
 }
 
 .gh-card:hover .gh-vitrine-draft,
 .gh-card:focus-within .gh-vitrine-draft {
   border-color: color-mix(in srgb, var(--ui-ink, #1a1917) 48%, transparent);
-  background: var(--ui-surface, #f7f6f3);
+  background: var(--ui-raised);
 }
 
 .gh-draft-pill {
@@ -267,7 +267,7 @@
 .gh-stage-blank {
   width: 1040px;
   height: 715px;
-  background: var(--ui-surface, #f7f6f3);
+  background: var(--ui-raised);
 }
 
 .gh-hit {
