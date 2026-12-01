@@ -12,7 +12,7 @@ import {
   spaceConflict,
   type Tile,
 } from "@pol/app-kit";
-import type { ActionError, ActionErrorCode, ActionOutcome, ReviewHoldInput } from "@pol-market/events";
+import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol-market/events";
 import {
   HOLD_TITLE_MAX,
   REVIEW_WHY_MAX,
@@ -52,8 +52,11 @@ const refused = (code: ActionErrorCode, messageKey: string, field?: string): Rea
   return { ok: false, error };
 };
 
-function reviewOf(input: ReviewHoldInput): ActionOutcome<{ readonly ok: boolean; readonly why?: string }> {
-  const raw: Readonly<Record<string, unknown>> = input;
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
+
+function reviewOf(input: unknown): ActionOutcome<{ readonly ok: boolean; readonly why?: string }> {
+  if (!isRecord(input)) return refused("invalid", ERR_HOLD_MISSING, "holdId");
+  const raw = input;
   if (typeof raw.holdId !== "string" || raw.holdId === "") return refused("invalid", ERR_HOLD_MISSING, "holdId");
   if (raw.decision === "approve") {
     if (raw.reason !== undefined) return refused("invalid", ERR_NO_REASON_OK, "reason");

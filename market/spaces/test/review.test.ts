@@ -210,4 +210,43 @@ describe("the space duty on the events home", () => {
     const d = device(ADA, ["coordinator"]);
     expect(spaceDutyOf(modelOf(d).sources.board.getSnapshot())).toBeUndefined();
   });
+
+  test("a hold whose time is over is no longer a duty, whether it is an event's or a booking", async () => {
+    const d = device(ADA, ["coordinator"]);
+    d.seed(GUS, {
+      type: "ev/event",
+      key: "old",
+      to: CITY,
+      at: NOW - 50_000,
+      body: { title: "上周读书会", start: NOW - 3 * H, end: NOW - 2 * H, place: "会议室", space: "room", about: "" },
+    });
+    d.seed(BOB, {
+      type: "space/hold",
+      key: "gone",
+      to: CITY,
+      at: NOW - 5_000,
+      body: { space: "room", start: NOW - 5 * H, end: NOW - 4 * H, title: "录音" },
+    });
+    d.seed(BOB, {
+      type: "space/hold",
+      key: "now",
+      to: CITY,
+      at: NOW - 5_000,
+      body: { space: "room", start: NOW - H, end: NOW + H, title: "排练" },
+    });
+    await d.settle();
+    expect(spaceDutyOf(modelOf(d).sources.board.getSnapshot())).toMatchObject({ count: 2 });
+  });
+});
+
+describe("what reviewHold is handed", () => {
+  test.each<unknown>([null, undefined, "approve", 7])("%s is refused as invalid, writing nothing", async (input) => {
+    const d = device(ADA, ["coordinator"]);
+    await d.settle();
+    expect(await modelOf(d).reviewHold(input as ReviewHoldInput)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", retryable: false },
+    });
+    expect(d.records("space/review")).toEqual([]);
+  });
 });
