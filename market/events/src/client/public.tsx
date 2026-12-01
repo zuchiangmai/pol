@@ -178,7 +178,7 @@ function Card({ at, head, children }: { readonly at: string; readonly head: Reac
       <h4>
         <span>{head}</span>
       </h4>
-      <div className="in">{children}</div>
+      {children === null || children === undefined || children === false ? null : <div className="in">{children}</div>}
     </section>
   );
 }
@@ -207,7 +207,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip }: ActionCar
       </Card>
     );
   if (at === "after") {
-    if (!checked) return null;
+    if (!checked) return <Strip slot={strip} />;
     return (
       <Card at={at} head={t("到场")}>
         <div className="ev-line">

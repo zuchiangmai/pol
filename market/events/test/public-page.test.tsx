@@ -279,6 +279,37 @@ describe("the action card evolves with the phase", () => {
     expect(buttons(pub(missed.box))).not.toContain("申请报名");
   });
 
+  test("after: the strip is there for everyone, checked in or not, and its owner decides what to draw", async () => {
+    const caps = { capabilities: on("poap") };
+    for (const [who, e] of [
+      [GUEST, ev("after", caps)],
+      [STRANGER, ev("after", caps)],
+      ["", ev("after", caps)],
+      [STRANGER, withMe(ev("after", caps), STRANGER, person(STRANGER, "going"))],
+    ] as const) {
+      const page = await open(e, who);
+      const strips = pub(page.box).querySelectorAll(".ev-strip");
+      expect(strips, who || "nobody").toHaveLength(1);
+      expect(placed(strips[0] as Element, "events.strip")).toBe(true);
+      expect(page.slots.findLast(([x]) => x === "events.strip")?.[1]).toMatchObject({ phase: "after", surface: "public" });
+      expect(pub(page.box).querySelector(".ev-act")).toBeNull();
+    }
+  });
+
+  test("day: the strip is there for one not signed up and for nobody signed in, too", async () => {
+    for (const who of [STRANGER, ""]) {
+      const page = await open(ev("day", { capabilities: on("poap") }), who);
+      expect(pub(page.box).querySelectorAll(".ev-strip"), who || "nobody").toHaveLength(1);
+    }
+  });
+
+  test("cancelled: one who never signed up sees the heading alone, with no empty body under it", async () => {
+    const { box } = await open(ev("cancelled"), STRANGER);
+    const card = pub(box).querySelector(".ev-act");
+    expect(card?.textContent).toContain("活动已取消");
+    expect(card?.querySelector(".in")).toBeNull();
+  });
+
   test("cancelled: the card only says so; nothing to sign up for, no strip", async () => {
     const { box, slots } = await open(ev("cancelled", { capabilities: on("live", "poap", "archive") }), GUEST);
     const card = pub(box).querySelector(".ev-act");
