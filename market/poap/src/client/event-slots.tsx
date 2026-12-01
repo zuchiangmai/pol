@@ -87,9 +87,9 @@ function CodeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge } & 
   };
   return (
     <>
-      <button ref={opener} type="button" data-variant="primary" className="ui-button" onClick={() => setOpen(true)}>
+      <Button ref={opener} variant="primary" onClick={() => setOpen(true)}>
         {t("领取纪念章")}
-      </button>
+      </Button>
       <Sheet
         open={open}
         onOpenChange={setOpen}

@@ -384,6 +384,8 @@ test("crew may upload in place and an attendee may not: the role is a hint, chec
   await unmount();
 
   const banner = await place(ArchiveBanner, owner({ role: "crew" }), { crew: [data.ME] });
+  expect(banner.querySelector("[data-upload]")?.className).toBe("ui-button arc-up");
+  expect(banner.querySelector("[data-upload]")?.getAttribute("data-variant")).toBe("secondary");
   await act(async () => click(banner, "[data-upload]"));
   await settle();
   expect(document.querySelector(".ui-sheet .aa-locked")).not.toBeNull();

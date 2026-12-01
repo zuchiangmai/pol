@@ -1,5 +1,6 @@
 import { withFrom } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
+import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { EventRole, EventSlotOwner } from "@pol-market/events";
 import { type ReactNode, useMemo, useState } from "react";
@@ -285,10 +286,10 @@ export function ArchiveBanner(p: MaterialsProps): ReactNode {
   if (role !== "crew" || surface !== "public" || (phase !== "day" && phase !== "after") || !here.uploads) return null;
   return (
     <>
-      <button type="button" className="btn sm arc-up" data-upload="" onClick={adding.open}>
+      <Button className="arc-up" data-upload="" onClick={adding.open}>
         <PlusIcon />
         <span>{t("传资料")}</span>
-      </button>
+      </Button>
       {adding.sheet}
     </>
   );
