@@ -1,6 +1,7 @@
 import type { CityView } from "@pol/contract/city";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
+import { type InternalRoute, readSafeFrom } from "@pol/contract/routes";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, type RecordType, record } from "../record.ts";
@@ -299,6 +300,32 @@ export function capabilitiesOf(input: {
     out[id] = r ? { enabled: r.body.enabled, source: "record", by: r.by, at: r.at, pending: r.pending } : proven.has(id) ? PROVEN : OFF;
   }
   return { ...CAPABILITIES_OFF, ...out };
+}
+
+/** How long an event with no end runs. */
+export const EVENT_SPAN_MS = 3 * 3_600_000;
+
+/** How long a live event still counts as live after its end. */
+export const LIVE_GRACE_MS = 12 * 3_600_000;
+
+const RUNNERS: ReadonlySet<string> = new Set(["host", "steward"]);
+
+/** Whether a person's role on an event's pages runs it: its host or a co-host. */
+export const hostsEvent = (role: string): boolean => RUNNERS.has(role);
+
+/** Where a page opened from an event's pages goes back to: the safe route in its `?from=`, or `fallback`. */
+export const backTo = (fallback: InternalRoute): InternalRoute => readSafeFrom(location.search, fallback);
+
+/** A stable tag for an event's path, which an app's draft for that event is keyed by. */
+export function eventDraftTag(event: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < event.length; i++) {
+    const c = event.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
 }
 
 /** Whether an entry in `ev/hosts` names a Zu/web/stand-in DID rather than a plain display name. */
