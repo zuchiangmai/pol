@@ -9,15 +9,18 @@ import { TZDate } from "react-day-picker";
 import type { Archive, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
+import { Items, useShelf } from "./items.tsx";
 import { monLabel, wall, weekday } from "./lib/ev.ts";
+import { eventOf } from "./lib/items.ts";
 import { canSelect } from "./lib/pick.ts";
 import { cityBlocks, cityRows, personBlocks, personRows, previewOf, type Row, restCount, rowOf, subsOf } from "./lib/shelf.ts";
-import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell } from "./lib/wall.ts";
-import { ago, CityMark, Meta, PersonMark, Seg } from "./parts.tsx";
+import { kindOf, roleOf, type WallCell } from "./lib/wall.ts";
+import { when } from "./lib/when.ts";
+import { CityMark, Meta, PersonMark, Seg } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import type { Ask } from "./sheets.tsx";
 import type { SpaceLook } from "./store.ts";
-import { Face, Looks, Wall } from "./wall.tsx";
+import { Face } from "./wall.tsx";
 
 type UseFile = ArchiveProps["useFile"];
 type Space = "me" | "city";
@@ -58,7 +61,7 @@ function SpaceRow({
   const e = row.topic ? undefined : c.ev;
   const at = e ? wall(e.start, e.tz) : null;
   const who = row.topic ? whoAdds(c, t) : "";
-  const facts = [t("{n} 件", { n: row.items.length }), t("{when}更新", { when: ago(row.at) })];
+  const facts = [t("{n} 件", { n: row.items.length }), t("{when}更新", { when: when(row.at) })];
   const { cells, more } = previewOf(row.items, slots);
   return (
     <a className={`ar-row ${row.topic ? "topic" : "event"}`} href={`/archive/c/${c.id}`} data-chan={c.id}>
@@ -151,8 +154,7 @@ export interface SpaceTabs {
   readonly pick: (space: Space) => void;
 }
 
-/** 「〈城名〉 | 我的」, the city first: in the top bar on a wide screen (page.tsx), under it on a phone (SpacePage). */
-export function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t: T }): ReactNode {
+function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t: T }): ReactNode {
   return (
     <Seg
       className="ar-tabs"
@@ -281,11 +283,26 @@ export function SpacePage({
     });
   }, [blocks, tagFilter, dayFilter, blockEventMeta]);
 
-  const cells = useMemo(() => filteredBlocks.map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false })), [filteredBlocks]);
-  const counts = countsOf(cells);
-  const kind = viewOf(look.kind, counts);
-  const shown = useMemo(() => shownOf(cells, kind), [cells, kind]);
-  const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
+  const loose = who === null && !!look.loose;
+  const cells = useMemo(
+    () =>
+      (loose ? filteredBlocks.filter((b) => !eventOf(w, b)) : filteredBlocks).map(
+        (b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false }),
+      ),
+    [filteredBlocks, loose, w],
+  );
+  const shelf = useShelf({
+    w,
+    cells,
+    shelf: who !== null ? `u/${who}` : loose ? "loose" : "all",
+    chosen: look.kind,
+    wide,
+    c: undefined,
+    names,
+    useStore,
+    t,
+  });
+  const order = useMemo(() => shelf.shown.map((x) => x.b.id), [shelf.shown]);
   const select = useSelecting(order, wide, setPicking);
   const sel = select.sel;
   const query = useDeferredValue(q.trim());
@@ -315,8 +332,14 @@ export function SpacePage({
       />
     </label>
   );
+  const view = wide ? "blocks" : look.view;
+  const searching = !wide && look.view === "chans";
   const head =
-    who !== null ? (
+    wide && who === null ? (
+      <header className="ar-sp-head flat">
+        <h2>{look.loose ? t("未归入活动") : t("全部资料")}</h2>
+      </header>
+    ) : who !== null ? (
       <header className="ar-sp-head">
         <PersonMark did={who} size={48} />
         <div className="ar-sp-name">
@@ -328,7 +351,7 @@ export function SpacePage({
         <a className="btn" href={`/@${who}`}>
           {who === w.me ? t("你的花园") : t("花园", { $ctx: "按钮：去这个人的花园（个人主页）" })}
         </a>
-        {search}
+        {searching ? search : null}
       </header>
     ) : c ? (
       <header className="ar-sp-head">
@@ -339,10 +362,10 @@ export function SpacePage({
             <Meta items={[count("events", t("活动 {n} 场", { n: rows.length - topics })), ...counted]} />
           </p>
         </div>
-        {search}
+        {searching ? search : null}
       </header>
     ) : (
-      <header className="ar-sp-head">{search}</header>
+      <header className="ar-sp-head">{searching ? search : null}</header>
     );
   const chansView = (
     <>
@@ -433,26 +456,23 @@ export function SpacePage({
   const blocksView = blocks.length ? (
     <>
       {blocksFilterBar}
-      {cells.length ? (
-        <div className="ar-sp-blocks">
-          <div className="ar-sp-look">
-            <h3 className="ar-wh-l">{t("查看")}</h3>
-            <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
-          </div>
-          <Wall
-            cells={shown}
-            tapes={w.tapes}
-            reports={w.reports}
-            pick={sel ? select.pick : undefined}
-            sel={sel}
-            names={names}
-            useFile={useFile}
-            t={t}
-          />
-        </div>
-      ) : (
-        <p className="ar-none">{t("当前筛选下暂无素材")}</p>
-      )}
+      <Items
+        shelf={shelf}
+        w={w}
+        c={undefined}
+        wide={wide}
+        from
+        look={(k) => actions.setLook({ ...look, kind: k })}
+        pick={sel ? select.pick : undefined}
+        sel={sel}
+        tools={canSelect({ cells: cells.length, add: false, dests: w.dests.length }) ? <SelectButton s={select} t={t} /> : null}
+        empty={loose ? t("暂无未归入活动的资料") : t("当前筛选下暂无素材")}
+        {...(loadTapes ? { loadTapes } : {})}
+        actions={actions}
+        names={names}
+        useFile={useFile}
+        t={t}
+      />
     </>
   ) : (
     <p className="ar-none">{who === null ? t("暂无素材") : t("暂无内容")}</p>
@@ -472,34 +492,33 @@ export function SpacePage({
     <div className="ar-space">
       {tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null}
       {head}
-      {query ? (
+      {query && searching ? (
         <Results rows={rows} q={query} tapes={w.tapes} useFile={useFile} t={t} />
       ) : (
         <>
-          <div className="ar-sp-tools">
-            <Seg
-              label={t("查看")}
-              items={[
-                ["chans", who === null ? t("专题", { $ctx: "空间页的看法：本城的活动和专题，一行一个" }) : t("专题")],
-                ["blocks", t("素材")],
-              ]}
-              on={look.view}
-              pick={(v) => {
-                select.stop();
-                actions.setLook({ ...look, view: v });
-              }}
-            />
-            {look.view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length }) ? (
-              <SelectButton s={select} t={t} />
-            ) : null}
-            {canNew ? (
-              <Button className="ar-new-t" onClick={onNew}>
-                <KindIcon k="plus" />
-                {t("新建专题")}
-              </Button>
-            ) : null}
-          </div>
-          {look.view === "blocks" ? blocksView : chansView}
+          {wide ? null : (
+            <div className="ar-sp-tools">
+              <Seg
+                label={t("查看")}
+                items={[
+                  ["chans", who === null ? t("专题", { $ctx: "空间页的看法：本城的活动和专题，一行一个" }) : t("专题")],
+                  ["blocks", t("素材")],
+                ]}
+                on={look.view}
+                pick={(v) => {
+                  select.stop();
+                  actions.setLook({ ...look, view: v });
+                }}
+              />
+              {canNew ? (
+                <Button className="ar-new-t" onClick={onNew}>
+                  <KindIcon k="plus" />
+                  {t("新建专题")}
+                </Button>
+              ) : null}
+            </div>
+          )}
+          {view === "blocks" ? blocksView : chansView}
           {bar}
         </>
       )}

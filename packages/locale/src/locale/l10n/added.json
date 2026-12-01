@@ -276,6 +276,95 @@
     {
       "s": "只看这一类",
       "en": "Show only these"
+    },
+    {
+      "s": "最新上传",
+      "en": "Newest first"
+    },
+    {
+      "s": "最早上传",
+      "en": "Oldest first"
+    },
+    {
+      "s": "规格",
+      "en": "Details"
+    },
+    {
+      "s": "来自活动",
+      "en": "From event"
+    },
+    {
+      "s": "上传人",
+      "en": "Uploaded by"
+    },
+    {
+      "s": "上传时间",
+      "en": "Uploaded"
+    },
+    {
+      "s": "未归入活动",
+      "en": "Not in an event"
+    },
+    {
+      "s": "全部资料",
+      "en": "All materials"
+    },
+    {
+      "s": "我上传的",
+      "en": "My uploads"
+    },
+    {
+      "s": "搜索名称、上传人、活动",
+      "en": "Search names, uploaders, events"
+    },
+    {
+      "s": "找到 {n} 件",
+      "en": "{n, plural, one {# match} other {# matches}}"
+    },
+    {
+      "s": "没有找到「{q}」",
+      "en": "Nothing matches “{q}”"
+    },
+    {
+      "s": "列表",
+      "ctx": "切换：资料一件一行，带名称、类型、大小等列",
+      "en": "List"
+    },
+    {
+      "s": "还没有带资料的活动",
+      "en": "No events with materials yet"
+    },
+    {
+      "s": "还没有专题",
+      "en": "No collections yet"
+    },
+    {
+      "s": "暂无未归入活动的资料",
+      "en": "Everything here belongs to an event"
+    },
+    {
+      "s": "类型",
+      "en": "Type"
+    },
+    {
+      "s": "排序",
+      "en": "Sort"
+    },
+    {
+      "s": "视图",
+      "en": "View"
+    },
+    {
+      "s": "网格",
+      "en": "Grid"
+    },
+    {
+      "s": "大小",
+      "en": "Size"
+    },
+    {
+      "s": "位置",
+      "en": "Location"
     }
   ],
   "bulletin": [

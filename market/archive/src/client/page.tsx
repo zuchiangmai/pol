@@ -1,17 +1,17 @@
 import type { InternalRoute } from "@pol/contract/routes";
-import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
+import { CalendarDays, ExternalLink, MapPin } from "lucide-react";
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor, designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./face.ts";
-import { KindIcon, kindsName } from "./home.tsx";
+import { Items, useShelf } from "./items.tsx";
 import { BlockLayer } from "./layer.tsx";
 import { withCityName } from "./lib/city-name.ts";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
@@ -19,13 +19,13 @@ import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
-import { countsOf, groupsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
-import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
+import { wallOf } from "./lib/wall.ts";
+import { CityMark, Editable, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
-import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
+import { Side } from "./side.tsx";
+import { SetPart, SpacePage, type SpaceTabs } from "./space.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
-import { Looks, Wall } from "./wall.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./archive.css";
 
@@ -156,7 +156,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   };
   const tabs: SpaceTabs | null = c && w.me !== "" && space ? { on: space, city: c.name, label: title, pick: pickSpace } : null;
   const blockNow = kind !== "b" || measured !== null;
-  const who = under === "u" ? id : space === "me" ? w.me : null;
+  const who = under === "u" ? id : !wide && space === "me" ? w.me : null;
+  const look = useStore((s) => s.look);
   const coldSyncing = !w.read;
   const page = coldSyncing ? (
     <PageSkeleton />
@@ -174,6 +175,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       useStore={useStore}
       actions={actions}
       wide={wide}
+      {...(props.loadTapes ? { loadTapes: props.loadTapes } : {})}
       useFile={useFile}
       t={t}
     />
@@ -256,14 +258,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       for (const u of made) unpreview.current(u);
     };
   }, [adding]);
-  const barTabs = wide && tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null;
-  const homeActs =
-    wide && (barTabs || addButton) ? (
-      <>
-        {barTabs}
-        {addButton}
-      </>
-    ) : null;
+  const homeActs = wide && addButton ? addButton : null;
   const plain = (
     <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} {...(homeActs ? { actions: homeActs } : {})} />
   );
@@ -277,13 +272,11 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const cityLine = root ? renderFactorySlot("city.line", {}) : null;
   const bar = useRef<HTMLElement | null>(null);
   const hasAdd = !!add;
-  const hasTabs = !!barTabs;
   useLayoutEffect(() => {
     void c?.id;
     void c?.name;
     void root;
     void hasAdd;
-    void hasTabs;
     const b = bar.current;
     if (!b) return undefined;
     const fit = (): void => {
@@ -298,7 +291,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     const ro = new ResizeObserver(fit);
     ro.observe(b);
     return () => ro.disconnect();
-  }, [c?.id, c?.name, root, hasAdd, hasTabs]);
+  }, [c?.id, c?.name, root, hasAdd]);
 
   const addApi: AddApi = useMemo(
     () => ({
@@ -340,8 +333,21 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     toFrom(e);
   };
   const layerChan = layered ? w.chans.get(inChan) : undefined;
+  const layerCells = useMemo(() => (layerChan ? wallOf(w, layerChan) : []), [w, layerChan]);
+  const layerView = useStore((s) => s.chanViews[inChan] ?? "all");
+  const layerShelf = useShelf({ w, cells: layerCells, shelf: `c/${inChan}`, chosen: layerView, wide, c: layerChan, names, useStore, t });
+  const layerSeq = useMemo(() => layerShelf.shown.map((x) => x.b.id), [layerShelf.shown]);
   const layer = layerChan ? (
-    <BlockLayer w={w} chan={layerChan} id={id} close={back} replace={props.replace} onClick={toFrom} t={t}>
+    <BlockLayer
+      w={w}
+      chan={layerChan}
+      seq={layerSeq.includes(id) ? layerSeq : [id]}
+      id={id}
+      close={back}
+      replace={props.replace}
+      onClick={toFrom}
+      t={t}
+    >
       <BlockPage
         key={`b/${id}`}
         w={w}
@@ -379,21 +385,34 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
               </span>
             ) : null}
             <span className="grow" />
-            {barTabs}
             {addButton}
           </header>
         )}
-        <div className={add && !picking ? "ar has-fab" : "ar"}>
-          {page}
-          {add && !picking ? (
-            <div className="ar-fab">
-              <button type="button" className="btn primary" data-add={addHere || ""} onClick={add}>
-                <PlusIcon />
-                {t("添加素材")}
-              </button>
-            </div>
-          ) : null}
-        </div>
+        {wide ? (
+          <div className="ar-shell">
+            <Side
+              w={w}
+              at={root ? { to: look.loose ? "loose" : "all" } : under === "u" || under === "c" ? { to: under, id: underId } : { to: "" }}
+              canNew={!closed && (!c || !!c.member)}
+              onNew={onNew}
+              actions={actions}
+              t={t}
+            />
+            <div className="ar">{page}</div>
+          </div>
+        ) : (
+          <div className={add && !picking ? "ar has-fab" : "ar"}>
+            {page}
+            {add && !picking ? (
+              <div className="ar-fab">
+                <button type="button" className="btn primary" data-add={addHere || ""} onClick={add}>
+                  <PlusIcon />
+                  {t("添加素材")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )}
         {adding && !closed ? (
           <AddSheet
             key={adding.n}
@@ -445,6 +464,7 @@ function Channel({
   useStore,
   actions,
   wide,
+  loadTapes,
   useFile,
   t,
 }: {
@@ -459,18 +479,15 @@ function Channel({
   readonly useStore: ArchiveProps["useStore"];
   readonly actions: ArchiveProps["actions"];
   readonly wide: boolean;
+  readonly loadTapes?: ArchiveFace["loadTapes"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
   const chosen = useStore((s) => s.chanViews[id] ?? "all");
   const c = w.chans.get(id);
   const cells = useMemo(() => (c ? wallOf(w, c) : []), [w, c]);
-  const counts = countsOf(cells);
-  const view = viewOf(chosen, counts);
-  const byKind = c?.kind === "event" && view === "all" && counts.length > 1;
-  const groups = useMemo(() => (byKind ? groupsOf(cells) : []), [byKind, cells]);
-  const shown = useMemo(() => (byKind ? groups.flatMap((g) => g.cells) : shownOf(cells, view)), [byKind, groups, cells, view]);
-  const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
+  const shelf = useShelf({ w, cells, shelf: `c/${id}`, chosen, wide, c, names, useStore, t });
+  const order = useMemo(() => shelf.shown.map((x) => x.b.id), [shelf.shown]);
   const select = useSelecting(order, wide, setPicking);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
@@ -499,7 +516,6 @@ function Channel({
   const hidden = cells.filter((x) => x.b.state === "hide").length;
   const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
   const owner = <a href={`/archive/u/${c.by}`}>{names.of(c.by)}</a>;
-  const whose = e ? (w.cities.get(c.city)?.name ?? "") : owner;
   const title = mine ? (
     <Editable
       as="span"
@@ -521,20 +537,44 @@ function Channel({
       {t("已隐藏 {n}", { n: hidden })}
     </span>
   ) : null;
-  const meta = <Meta items={e ? [when, e.place || null, hiddenN] : [t("专题", { $ctx: "种类：这一个是专题" }), who, owner, hiddenN]} />;
-  const facts: (readonly [string, ReactNode] | null)[] = e
-    ? [[t("时间"), when], e.place ? [t("地点"), e.place] : null]
-    : [
-        [t("谁能添加"), who],
-        [t("创建者"), owner],
-        [t("素材"), t("{n} 件", { n: cells.length })],
-      ];
-  if (hidden) facts.push([t("已隐藏"), fmt.number(hidden)]);
-  const about = e ? (
-    c.about ? (
-      <p className="ar-about ev">{c.about}</p>
-    ) : null
-  ) : mine ? (
+  const host = e?.host ? <span key="host">{t("主办 {name}", { name: names.of(e.host) })}</span> : null;
+  const sets = inSets.length ? (
+    <span key="sets" className="ar-wh-in">
+      {t("收入于")}{" "}
+      {inSets.map((s, i) => (
+        <Fragment key={s.id}>
+          {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
+          <a href={`/archive/c/${s.id}`}>{s.title}</a>
+        </Fragment>
+      ))}
+    </span>
+  ) : null;
+  const meta = (
+    <Meta
+      items={
+        e
+          ? [
+              when ? (
+                <span key="when" className="ar-wh-f">
+                  <CalendarDays aria-hidden="true" />
+                  {when}
+                </span>
+              ) : null,
+              e.place ? (
+                <span key="place" className="ar-wh-f">
+                  <MapPin aria-hidden="true" />
+                  {e.place}
+                </span>
+              ) : null,
+              host,
+              sets,
+              hiddenN,
+            ]
+          : [t("专题", { $ctx: "种类：这一个是专题" }), who, owner, sets, hiddenN]
+      }
+    />
+  );
+  const about = e ? null : mine ? (
     <Editable
       as="p"
       className="ar-about"
@@ -550,24 +590,21 @@ function Channel({
     <p className="ar-about">{c.about}</p>
   ) : null;
   const has = cells.length || c.list.some((x) => x.sub);
+  const selectable = canSelect({ cells: cells.length, add, dests: w.dests.length });
   return (
     <>
       <header className="ar-wh">
+        <nav className="ar-crumb" aria-label={t("位置")}>
+          <a href="/archive">{t("档案馆")}</a>
+          <Chevron />
+          <span>{e ? t("活动") : t("专题", { $ctx: "种类：这一个是专题" })}</span>
+        </nav>
         <div className="ar-wh-top">
-          <h2 className="ar-title">
-            {whose ? (
-              <span className="ar-wh-own">
-                {whose}
-                <span className="ar-wh-sl" aria-hidden="true">
-                  /
-                </span>
-              </span>
-            ) : null}
-            {title}
-          </h2>
+          <h2 className="ar-title">{title}</h2>
           <div className="ar-wh-act">
             {e ? (
               <a className="btn" href={`/events/${c.id}`}>
+                <ExternalLink aria-hidden="true" />
                 {t("活动页面")}
               </a>
             ) : null}
@@ -583,87 +620,31 @@ function Channel({
                 {t("收入专题")}
               </button>
             ) : null}
-            {canSelect({ cells: cells.length, add, dests: w.dests.length }) ? <SelectButton s={select} t={t} /> : null}
             {closed && (own || w.here?.member) ? <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p> : null}
           </div>
         </div>
-        <div className="ar-wh-meta">
-          <div className="ar-wh-line">{meta}</div>
-          {inSets.length ? (
-            <div className="ar-wh-line">
-              {t("收入于")}{" "}
-              {inSets.map((s, i) => (
-                <Fragment key={s.id}>
-                  {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
-                  <a href={`/archive/c/${s.id}`}>{s.title}</a>
-                </Fragment>
-              ))}
-            </div>
-          ) : null}
-        </div>
-        <div className="ar-wh-cols">
-          <div className="ar-wh-col info">
-            <h3 className="ar-wh-l">{t("信息")}</h3>
-            {about}
-            <Kv rows={facts} />
-          </div>
-          {inSets.length ? (
-            <div className="ar-wh-col in">
-              <h3 className="ar-wh-l">{t("收入于")}</h3>
-              <ul className="ar-wh-in">
-                {inSets.map((s) => (
-                  <li key={s.id}>
-                    <a href={`/archive/c/${s.id}`}>{s.title}</a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {cells.length ? (
-            <div className="ar-wh-col view">
-              <h3 className="ar-wh-l">{t("查看")}</h3>
-              <Looks total={cells.length} counts={counts} on={view} look={(v) => actions.setChanView(id, v)} t={t} />
-            </div>
-          ) : null}
-        </div>
+        <div className="ar-wh-line">{meta}</div>
+        {about}
       </header>
-      {byKind ? (
-        groups.map((g) => (
-          <section key={g.kind} className="ar-kind" aria-label={kindsName(g.kind, t)}>
-            <h3 className="ar-kind-h">
-              <KindIcon k={g.kind} />
-              <span>{kindsName(g.kind, t)}</span>
-              <span className="n">{fmt.number(g.cells.length)}</span>
-              <button type="button" className="ar-kind-only" onClick={() => actions.setChanView(id, g.kind)}>
-                {t("只看这一类")}
-              </button>
-            </h3>
-            <Wall
-              cells={g.cells}
-              c={c}
-              tapes={w.tapes}
-              reports={w.reports}
-              pick={sel ? select.pick : undefined}
-              sel={sel}
-              names={names}
-              useFile={useFile}
-              t={t}
-            />
-          </section>
-        ))
-      ) : (
-        <Wall
-          cells={shown}
+      {cells.length ? (
+        <Items
+          shelf={shelf}
+          w={w}
           c={c}
-          tapes={w.tapes}
-          reports={w.reports}
+          wide={wide}
+          from={!e}
+          look={(v) => actions.setChanView(id, v)}
           pick={sel ? select.pick : undefined}
           sel={sel}
+          tools={selectable ? <SelectButton s={select} t={t} /> : null}
+          empty={t("当前筛选下暂无素材")}
+          {...(loadTapes ? { loadTapes } : {})}
+          actions={actions}
           names={names}
           useFile={useFile}
           t={t}
         />
-      )}
+      ) : null}
       <SetPart w={w} c={c} wide={wide} names={names} useFile={useFile} t={t} />
       {has ? null : <p className="ar-none">{e ? t("本场活动暂无内容") : t("此专题暂无内容")}</p>}
       {sel ? (

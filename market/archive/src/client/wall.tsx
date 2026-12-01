@@ -1,26 +1,15 @@
-import { fmt } from "@pol/ui/helpers";
-import { Unsent } from "@pol/ui-kit/unsent";
 import type { ReactNode } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
-import { sharerName } from "./block.tsx";
-import type { ArchiveProps, Names, T } from "./face.ts";
-import { blockHref, KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
+import type { ArchiveProps, T } from "./face.ts";
+import { KindIcon, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
-import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
+import type { WallCell } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";
-import { ago, Pic } from "./parts.tsx";
+import { Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 
 type UseFile = ArchiveProps["useFile"];
-type Pick = ((id: string, range: boolean) => void) | undefined;
-
-const LOCK = (
-  <svg className="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M4 11h16v10H4zM8 11V7a4 4 0 0 1 8 0v4" />
-  </svg>
-);
-
 const restOf = (b: Block): string => {
   const body = (b.body || "").trim();
   const title = (b.title || "").trim();
@@ -141,135 +130,4 @@ export function Face({
     default:
       return <span className="ar-wc-box tx">{b.body || b.title}</span>;
   }
-}
-
-function Cell({
-  cell,
-  c,
-  tapes,
-  reports,
-  pick,
-  sel,
-  names,
-  useFile,
-  t,
-}: {
-  readonly cell: WallCell;
-  readonly c: Chan | undefined;
-  readonly tapes: Archive["tapes"];
-  readonly reports?: Archive["reports"];
-  readonly pick: Pick;
-  readonly sel: ReadonlySet<string> | null;
-  readonly names: Names;
-  readonly useFile: UseFile;
-  readonly t: T;
-}): ReactNode {
-  const { b } = cell;
-  const on = !!sel?.has(b.id);
-  const cls = `ar-pick ar-wc k-${cell.kind}${cell.wide ? " wide" : ""}${pick ? " picking" : ""}${on ? " on" : ""}${b.state === "hide" ? " hid" : ""}${b.private ? " mine" : ""}`;
-  const by = [sharerName(b.sharer, names), ago(b.at)].filter(Boolean).join(" · ");
-  const inner = (
-    <>
-      <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} t={t} />
-      <span className="ar-wc-cap">
-        {cell.kind === "text" ? null : <b className="ar-wc-t">{nameOf(b, c, t)}</b>}
-        <span className="ar-wc-h">
-          <span className="ar-wc-by">{by}</span>
-          <Unsent pending={!!b.pending} />
-        </span>
-      </span>
-      {b.private ? (
-        <span className="ar-lock" title={t("不公开")}>
-          {LOCK}
-          <span className="sr">{t("不公开")}</span>
-        </span>
-      ) : null}
-      {b.state === "hide" ? <span className="ar-hid">{t("已隐藏")}</span> : null}
-      {pick ? <span className="ar-check" aria-hidden="true" /> : null}
-    </>
-  );
-  if (pick)
-    return (
-      <button type="button" className={cls} onClick={(e) => pick(b.id, e.shiftKey)} aria-pressed={on} data-block={b.id}>
-        {inner}
-      </button>
-    );
-  return (
-    <a className={cls} href={blockHref(b.id, c?.id)} data-block={b.id}>
-      {inner}
-    </a>
-  );
-}
-
-export function Wall({
-  cells,
-  c,
-  tapes,
-  reports,
-  pick,
-  sel,
-  names,
-  useFile,
-  t,
-}: {
-  readonly cells: readonly WallCell[];
-  readonly c?: Chan;
-  readonly tapes: Archive["tapes"];
-  readonly reports?: Archive["reports"];
-  readonly pick: Pick;
-  readonly sel: ReadonlySet<string> | null;
-  readonly names: Names;
-  readonly useFile: UseFile;
-  readonly t: T;
-}): ReactNode {
-  if (!cells.length) return null;
-  return (
-    <div className="ar-wall">
-      {cells.map((cell) => (
-        <Cell
-          key={cell.b.id}
-          cell={cell}
-          c={c}
-          tapes={tapes}
-          reports={reports}
-          pick={pick}
-          sel={sel}
-          names={names}
-          useFile={useFile}
-          t={t}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** 查看: everything, then each kind there is, with how many; the one shown is pressed. */
-export function Looks({
-  total,
-  counts,
-  on,
-  look,
-  t,
-}: {
-  readonly total: number;
-  readonly counts: readonly WallCount[];
-  readonly on: WallView;
-  readonly look: (view: WallView) => void;
-  readonly t: T;
-}): ReactNode {
-  const items: readonly (readonly [WallView, string, number])[] = [
-    ["all", t("全部"), total],
-    ...counts.map((x): readonly [WallView, string, number] => [x.kind, kindsName(x.kind, t), x.n]),
-  ];
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a set of choices, as parts.tsx's Seg; a fieldset would bring its own frame
-    <div className="ar-look" role="group" aria-label={t("查看")}>
-      {items.map(([k, name, n]) => (
-        <button type="button" key={k} className={k === on ? "on" : ""} aria-pressed={k === on} onClick={() => look(k)}>
-          <span>{name}</span>
-          <span className="n">{fmt.number(n)}</span>
-        </button>
-      ))}
-    </div>
-  );
 }

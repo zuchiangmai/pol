@@ -1,11 +1,13 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
+import type { Layout, Sort } from "./lib/items.ts";
 import type { WallView } from "./lib/wall.ts";
 
-/** What a space page shows: its topics/events (`chans`) or its materials (`blocks`), and the active kind filter. */
+/** What a space page shows: its topics/events (`chans`) or its materials (`blocks`), the active kind filter, and whether only materials of no event (`loose`). */
 export interface SpaceLook {
   readonly view: "chans" | "blocks";
   readonly kind: WallView;
+  readonly loose?: boolean;
 }
 
 interface ArchiveUiState {
@@ -13,6 +15,9 @@ interface ArchiveUiState {
   query: string;
   chanViews: Record<string, WallView>;
   unsaid: Record<string, string>;
+  layout: Layout | "";
+  sort: Sort;
+  finds: Record<string, string>;
 }
 
 /** Creates a per-registration dsh store for ArchivePage. */
@@ -23,6 +28,9 @@ export const archiveStore = () =>
       query: "",
       chanViews: {},
       unsaid: {},
+      layout: "",
+      sort: "new",
+      finds: {},
     }),
     actions: {
       setLook(state, look: SpaceLook) {
@@ -38,6 +46,16 @@ export const archiveStore = () =>
         if (text.trim() === "") delete state.unsaid[blockId];
         else state.unsaid[blockId] = text;
       },
+      setLayout(state, layout: Layout) {
+        state.layout = layout;
+      },
+      setSort(state, sort: Sort) {
+        state.sort = sort;
+      },
+      setFind(state, shelf: string, text: string) {
+        if (text === "") delete state.finds[shelf];
+        else state.finds[shelf] = text;
+      },
     },
   });
 
@@ -49,5 +67,8 @@ export interface ArchiveStoreProps {
     readonly setQuery: (query: string) => void;
     readonly setChanView: (chanId: string, view: WallView) => void;
     readonly setUnsaid: (blockId: string, text: string) => void;
+    readonly setLayout: (layout: Layout) => void;
+    readonly setSort: (sort: Sort) => void;
+    readonly setFind: (shelf: string, text: string) => void;
   };
 }

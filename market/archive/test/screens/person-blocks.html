@@ -99,20 +99,12 @@
 </p>
 </div>
 <a class="btn" href="/@did:zu:adaadaadaadaadaada">花园</a>
-<label class="ar-search">
-<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
-<path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3">
-</path>
-</svg>
-<input placeholder="搜索素材和转写稿" aria-label="搜索素材和转写稿" type="search" value="">
-</label>
 </header>
 <div class="ar-sp-tools">
 <div class="ar-seg" role="group" aria-label="查看">
 <button type="button" class="" aria-pressed="false">专题</button>
 <button type="button" class="on" aria-pressed="true">素材</button>
 </div>
-<button type="button" class="btn ar-sel-b">选择</button>
 </div>
 <div class="ar-wall-filters">
 <div class="ar-date-filter">
@@ -131,131 +123,162 @@
 </button>
 </div>
 </div>
-<div class="ar-sp-blocks">
-<div class="ar-sp-look">
-<h3 class="ar-wh-l">查看</h3>
-<div class="ar-look" role="group" aria-label="查看">
+<section class="ar-items" aria-label="资料">
+<div class="ar-tb">
+<span class="ar-tb-n">4 件</span>
+<div class="ar-tb-kinds" role="group" aria-label="类型">
 <button type="button" class="on" aria-pressed="true">
 <span>全部</span>
 <span class="n">4</span>
 </button>
 <button type="button" class="" aria-pressed="false">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4">
+</path>
+</svg>
 <span>录音</span>
 <span class="n">1</span>
 </button>
 <button type="button" class="" aria-pressed="false">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M3 3h18v18H3zM21 15l-4.5-4.5L6 21">
+</path>
+</svg>
 <span>图片</span>
 <span class="n">1</span>
 </button>
 <button type="button" class="" aria-pressed="false">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
 <span>链接</span>
 <span class="n">1</span>
 </button>
 <button type="button" class="" aria-pressed="false">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M4 6h16M4 12h16M4 18h10">
+</path>
+</svg>
 <span>文字</span>
 <span class="n">1</span>
 </button>
 </div>
+<span class="grow">
+</span>
+<label class="ar-tb-find">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3">
+</path>
+</svg>
+<input placeholder="搜索名称、上传人、活动" aria-label="搜索名称、上传人、活动" type="search" value="">
+</label>
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" class="ui-select ar-tb-sort" aria-label="排序">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-up" aria-hidden="true">
+<path d="m3 16 4 4 4-4">
+</path>
+<path d="M7 20V4">
+</path>
+<path d="m21 8-4-4-4 4">
+</path>
+<path d="M17 4v16">
+</path>
+</svg>
+<span style="pointer-events: none;">最新上传</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down ui-select-chevron" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
+<div class="ar-tb-lay" role="group" aria-label="视图">
+<button type="button" class="" aria-pressed="false" aria-label="网格" title="网格">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-grid" aria-hidden="true">
+<rect width="7" height="7" x="3" y="3" rx="1">
+</rect>
+<rect width="7" height="7" x="14" y="3" rx="1">
+</rect>
+<rect width="7" height="7" x="14" y="14" rx="1">
+</rect>
+<rect width="7" height="7" x="3" y="14" rx="1">
+</rect>
+</svg>
+</button>
+<button type="button" class="on" aria-pressed="true" aria-label="列表" title="列表">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true">
+<path d="M3 5h.01">
+</path>
+<path d="M3 12h.01">
+</path>
+<path d="M3 19h.01">
+</path>
+<path d="M8 5h13">
+</path>
+<path d="M8 12h13">
+</path>
+<path d="M8 19h13">
+</path>
+</svg>
+</button>
 </div>
-<div class="ar-wall">
-<a class="ar-pick ar-wc k-link" href="/archive/b/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" data-block="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">
-<span class="ar-wc-box lk">
-<span class="ar-wc-lkw">
-<small>
+<button type="button" class="btn ar-sel-b">选择</button>
+</div>
+<div class="ar-list from">
+<a class="ar-li k-link" href="/archive/b/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" data-block="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">
+<span class="ar-li-thumb">
 <svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
 <path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
 </path>
-</svg>Example</small>
-<b>开幕回顾</b>
+</svg>
 </span>
-</span>
-<span class="ar-wc-cap">
-<b class="ar-wc-t">开幕回顾</b>
-<span class="ar-wc-h">
-<span class="ar-wc-by">阿达 · 昨天</span>
+<span class="ar-li-main">
+<b title="开幕回顾">开幕回顾</b>
+<span class="ar-li-sub">
+<span class="tx">链接 · Example · 城邦夜谈：身份怎么带走 · 昨天 6:00</span>
 </span>
 </span>
 </a>
-<a class="ar-pick ar-wc k-image" href="/archive/b/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" data-block="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc">
-<span class="ar-wc-box im">
+<a class="ar-li k-image" href="/archive/b/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" data-block="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc">
+<span class="ar-li-thumb">
 <img alt="" loading="lazy" draggable="false" src="blob:bafy-photo">
 </span>
-<span class="ar-wc-cap">
-<b class="ar-wc-t">合影</b>
-<span class="ar-wc-h">
-<span class="ar-wc-by">阿达 · 昨天</span>
+<span class="ar-li-main">
+<b title="合影">合影</b>
+<span class="ar-li-sub">
+<span class="tx">图片 · 4 × 3 · 城邦夜谈：身份怎么带走 · 昨天 5:00</span>
 </span>
 </span>
 </a>
-<a class="ar-pick ar-wc k-audio" href="/archive/b/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" data-block="eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee">
-<span class="ar-wc-box au">
-<span class="ar-wc-play">
-<svg class="ar-ic fill" viewBox="0 0 24 24" aria-hidden="true">
-<path d="M8 5v14l11-7z">
+<a class="ar-li k-audio" href="/archive/b/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" data-block="eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee">
+<span class="ar-li-thumb">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4">
 </path>
 </svg>
 </span>
-<span class="ar-wc-wave">
-<span class="ar-wv">
-<i style="height: 71%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 81%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 71%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 90%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 81%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-<i style="height: 100%;">
-</i>
-</span>
-</span>
-<span class="ar-wc-bd">2:05</span>
-</span>
-<span class="ar-wc-cap">
-<b class="ar-wc-t">城邦夜谈：身份怎么带走</b>
-<span class="ar-wc-h">
-<span class="ar-wc-by">阿达 · 前天</span>
+<span class="ar-li-main">
+<b title="城邦夜谈：身份怎么带走">城邦夜谈：身份怎么带走</b>
+<span class="ar-li-sub">
+<span class="tx">录音 · 2:05 · 城邦夜谈：身份怎么带走 · 11月16日 20:00</span>
 </span>
 </span>
 </a>
-<a class="ar-pick ar-wc k-text hid" href="/archive/b/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" data-block="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff">
-<span class="ar-wc-box tx">草稿
-还没写完</span>
-<span class="ar-wc-cap">
-<span class="ar-wc-h">
-<span class="ar-wc-by">阿达 · 前天</span>
+<a class="ar-li k-text hid" href="/archive/b/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" data-block="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff">
+<span class="ar-li-thumb">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M4 6h16M4 12h16M4 18h10">
+</path>
+</svg>
+</span>
+<span class="ar-li-main">
+<b title="草稿">草稿</b>
+<span class="ar-li-sub">
+<span class="tx">文字 · 6 字 · 城邦夜谈：身份怎么带走 · 11月16日 19:00</span>
 </span>
 </span>
 <span class="ar-hid">已隐藏</span>
 </a>
 </div>
-</div>
+</section>
 </div>
 </div>
 </div>

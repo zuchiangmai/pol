@@ -314,15 +314,15 @@ test("event materials thumb, channel wall, and video block page render poster wi
 
   requestedCids.length = 0;
   const wallBox = await page(`c/${data.EVENT}`, {}, undefined, [], over);
-  expect(wallBox.querySelector(`.ar-wc.k-video[data-block="${VIDEO_ID}"]`)).not.toBeNull();
+  expect(wallBox.querySelector(`.k-video[data-block="${VIDEO_ID}"]`)).not.toBeNull();
   expect(requestedCids).toContain("bafy-vid-cover");
   expect(requestedCids).not.toContain("bafy-vid-50mb");
 
-  const lookButtons = [...wallBox.querySelectorAll<HTMLButtonElement>(".ar-look button")];
+  const lookButtons = [...wallBox.querySelectorAll<HTMLButtonElement>(".ar-tb-kinds button")];
   const videoIdx = lookButtons.findIndex((b) => b.textContent?.includes("视频"));
   expect(videoIdx).toBeGreaterThanOrEqual(0);
-  await act(async () => click(wallBox, `.ar-look button:nth-child(${videoIdx + 1})`));
-  expect([...wallBox.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"))).toEqual([VIDEO_ID]);
+  await act(async () => click(wallBox, `.ar-tb-kinds button:nth-child(${videoIdx + 1})`));
+  expect([...wallBox.querySelectorAll(".ar-items [data-block]")].map((x) => x.getAttribute("data-block"))).toEqual([VIDEO_ID]);
   await unmount();
 
   requestedCids.length = 0;

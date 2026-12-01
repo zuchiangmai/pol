@@ -10,11 +10,13 @@ import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { blockHref, KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
+import { sizeText, sortCells } from "./lib/items.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { bars, clock, locate, speaker } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
+import { when } from "./lib/when.ts";
 import { LiveReportView } from "./live-report.tsx";
-import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
+import { ArrowIcon, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
@@ -37,8 +39,8 @@ export function named(ids: readonly string[], me: string, names: Names): { id: s
     .sort((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name));
 }
 
-/** The blocks of a channel in the order its wall shows them (lib/wall.ts): what 上一件、下一件 and the arrows go through. */
-export const seqOf = (w: Archive, c: Chan | undefined): readonly string[] => (c ? wallOf(w, c).map((x) => x.b.id) : []);
+const seqOf = (w: Archive, c: Chan | undefined): readonly string[] =>
+  c ? sortCells(wallOf(w, c), "new", () => "").map((x) => x.b.id) : [];
 
 /** Where a block stands among a channel's (n / N) with 上一件 and 下一件; nothing when it is not there or alone. */
 export function Pager({
@@ -364,7 +366,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             [
               t("添加于"),
               <>
-                {ago(b.at)}
+                {when(b.at)}
                 <Unsent pending={!!b.pending} />
               </>,
             ],
@@ -419,7 +421,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <div>
               <div className="ar-comment-h">
                 <a href={`/archive/u/${r.by}`}>{names.of(r.by)}</a>
-                <span>{ago(r.at)}</span>
+                <span>{when(r.at)}</span>
               </div>
               <p>{r.body.text}</p>
               <Unsent pending={!!r.pending} />
@@ -727,9 +729,6 @@ function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number
   );
 }
 
-const sizeOf = (n: number): string =>
-  n >= 1048576 ? `${fmt.number(Math.round(n / 104857.6) / 10)} MB` : `${fmt.number(Math.max(1, Math.round(n / 1024)))} KB`;
-
 function VideoRead({
   b,
   face,
@@ -770,7 +769,7 @@ function VideoRead({
   return (
     <div className="ar-fread ar-vread">
       <div className="ar-ftop">
-        <span className="ar-fmeta">{[label, b.dur ? clock(b.dur) : "", sizeOf(f.size)].filter(Boolean).join(" · ")}</span>
+        <span className="ar-fmeta">{[label, b.dur ? clock(b.dur) : "", sizeText(f.size)].filter(Boolean).join(" · ")}</span>
         <a className="btn" download={f.name || b.title || label.toLowerCase()} href={href || undefined}>
           {t("下载", { $ctx: "按钮：下载原文件" })}
         </a>
@@ -833,7 +832,7 @@ function AudioRead({
   return (
     <div className="ar-fread ar-aread">
       <div className="ar-ftop">
-        <span className="ar-fmeta">{[ext, b.dur ? clock(b.dur) : "", sizeOf(f.size)].filter(Boolean).join(" · ")}</span>
+        <span className="ar-fmeta">{[ext, b.dur ? clock(b.dur) : "", sizeText(f.size)].filter(Boolean).join(" · ")}</span>
         <a className="btn" download={f.name || b.title} href={href || undefined}>
           {t("下载", { $ctx: "按钮：下载原文件" })}
         </a>
@@ -899,7 +898,7 @@ function FileRead({
     <div className="ar-fread">
       <div className="ar-ftop">
         <span className="ar-fmeta">
-          {[docLabel(b), sizeOf(f.size), n ? t("{n} 页", { n: fmt.number(n) }) : ""].filter(Boolean).join(" · ")}
+          {[docLabel(b), sizeText(f.size), n ? t("{n} 页", { n: fmt.number(n) }) : ""].filter(Boolean).join(" · ")}
         </span>
         <a className="btn" download={f.name || b.title || docLabel(b).toLowerCase()} href={href || undefined}>
           {t("下载", { $ctx: "按钮：下载原文件" })}

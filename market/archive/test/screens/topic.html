@@ -50,20 +50,24 @@
 </header>
 <div class="ar has-fab">
 <header class="ar-wh">
+<nav class="ar-crumb" aria-label="位置">
+<a href="/archive">档案馆</a>
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 6l-6 6 6 6">
+</path>
+</svg>
+</span>
+<span>专题</span>
+</nav>
 <div class="ar-wh-top">
 <h2 class="ar-title">
-<span class="ar-wh-own">
-<a href="/archive/u/did:zu:mememememememememe">小明</a>
-<span class="ar-wh-sl" aria-hidden="true">/</span>
-</span>
 <span class="ar-title-in" data-edit="title" data-ph="专题名称" data-max="80" contenteditable="plaintext-only">城史</span>
 </h2>
 <div class="ar-wh-act">
 <button class="btn">改为仅本人可添加</button>
-<button type="button" class="btn ar-sel-b">选择</button>
 </div>
 </div>
-<div class="ar-wh-meta">
 <div class="ar-wh-line">
 <span class="ar-mi">专题</span>
 <span class="ar-mi">
@@ -73,83 +77,123 @@
 <a href="/archive/u/did:zu:mememememememememe">小明</a>
 </span>
 </div>
-</div>
-<div class="ar-wh-cols">
-<div class="ar-wh-col info">
-<h3 class="ar-wh-l">信息</h3>
 <p class="ar-about" data-edit="about" data-ph="专题简介" data-max="400" data-multi="" contenteditable="plaintext-only">这座城的大事</p>
-<dl class="ar-kv">
-<div>
-<dt>谁能添加</dt>
-<dd>所有人可添加</dd>
-</div>
-<div>
-<dt>创建者</dt>
-<dd>
-<a href="/archive/u/did:zu:mememememememememe">小明</a>
-</dd>
-</div>
-<div>
-<dt>素材</dt>
-<dd>2 件</dd>
-</div>
-</dl>
-</div>
-<div class="ar-wh-col view">
-<h3 class="ar-wh-l">查看</h3>
-<div class="ar-look" role="group" aria-label="查看">
+</header>
+<section class="ar-items" aria-label="资料">
+<div class="ar-tb">
+<span class="ar-tb-n">2 件</span>
+<div class="ar-tb-kinds" role="group" aria-label="类型">
 <button type="button" class="on" aria-pressed="true">
 <span>全部</span>
 <span class="n">2</span>
 </button>
 <button type="button" class="" aria-pressed="false">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
 <span>链接</span>
 <span class="n">1</span>
 </button>
 <button type="button" class="" aria-pressed="false">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M4 6h16M4 12h16M4 18h10">
+</path>
+</svg>
 <span>文字</span>
 <span class="n">1</span>
 </button>
 </div>
-</div>
-</div>
-</header>
-<div class="ar-wall">
-<a class="ar-pick ar-wc k-text mine" href="/archive/c/3333333333333333333333333333333333333333333333333333333333333333/b/0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" data-block="0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a">
-<span class="ar-wc-box tx">城史
-第一年。</span>
-<span class="ar-wc-cap">
-<span class="ar-wc-h">
-<span class="ar-wc-by">小明 · 5 天前</span>
+<span class="grow">
 </span>
-</span>
-<span class="ar-lock" title="不公开">
+<label class="ar-tb-find">
 <svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
-<path d="M4 11h16v10H4zM8 11V7a4 4 0 0 1 8 0v4">
+<path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3">
 </path>
 </svg>
-<span class="sr">不公开</span>
+<input placeholder="搜索名称、上传人、活动" aria-label="搜索名称、上传人、活动" type="search" value="">
+</label>
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" class="ui-select ar-tb-sort" aria-label="排序">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-up" aria-hidden="true">
+<path d="m3 16 4 4 4-4">
+</path>
+<path d="M7 20V4">
+</path>
+<path d="m21 8-4-4-4 4">
+</path>
+<path d="M17 4v16">
+</path>
+</svg>
+<span style="pointer-events: none;">最新上传</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down ui-select-chevron" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
+<div class="ar-tb-lay" role="group" aria-label="视图">
+<button type="button" class="" aria-pressed="false" aria-label="网格" title="网格">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-grid" aria-hidden="true">
+<rect width="7" height="7" x="3" y="3" rx="1">
+</rect>
+<rect width="7" height="7" x="14" y="3" rx="1">
+</rect>
+<rect width="7" height="7" x="14" y="14" rx="1">
+</rect>
+<rect width="7" height="7" x="3" y="14" rx="1">
+</rect>
+</svg>
+</button>
+<button type="button" class="on" aria-pressed="true" aria-label="列表" title="列表">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true">
+<path d="M3 5h.01">
+</path>
+<path d="M3 12h.01">
+</path>
+<path d="M3 19h.01">
+</path>
+<path d="M8 5h13">
+</path>
+<path d="M8 12h13">
+</path>
+<path d="M8 19h13">
+</path>
+</svg>
+</button>
+</div>
+<button type="button" class="btn ar-sel-b">选择</button>
+</div>
+<div class="ar-list from">
+<a class="ar-li k-text" href="/archive/c/3333333333333333333333333333333333333333333333333333333333333333/b/0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" data-block="0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a">
+<span class="ar-li-thumb">
+<svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M4 6h16M4 12h16M4 18h10">
+</path>
+</svg>
 </span>
+<span class="ar-li-main">
+<b title="城史">城史</b>
+<span class="ar-li-sub">
+<span class="tx">文字 · 6 字 · 11月13日 12:00</span>
+</span>
+</span>
+<span class="ar-tag-lock">不公开</span>
 </a>
-<a class="ar-pick ar-wc k-link" href="/archive/c/3333333333333333333333333333333333333333333333333333333333333333/b/0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" data-block="0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b">
-<span class="ar-wc-box lk">
-<span class="ar-wc-lkw">
-<small>
+<a class="ar-li k-link" href="/archive/c/3333333333333333333333333333333333333333333333333333333333333333/b/0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" data-block="0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b">
+<span class="ar-li-thumb">
 <svg class="ar-ic" viewBox="0 0 24 24" aria-hidden="true">
 <path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
 </path>
-</svg>example.org</small>
-<b>旧版的链接</b>
+</svg>
 </span>
-</span>
-<span class="ar-wc-cap">
-<b class="ar-wc-t">旧版的链接</b>
-<span class="ar-wc-h">
-<span class="ar-wc-by">…777777 · 7 个月前</span>
+<span class="ar-li-main">
+<b title="旧版的链接">旧版的链接</b>
+<span class="ar-li-sub">
+<span class="tx">链接 · example.org · 5月2日 12:00</span>
 </span>
 </span>
 </a>
 </div>
+</section>
 <div class="ar-fab">
 <button type="button" class="btn primary" data-add="3333333333333333333333333333333333333333333333333333333333333333">
 <span style="display: contents;">

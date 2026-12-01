@@ -110,7 +110,7 @@ test("under the shell, a block's layer has the focus once it is open, and its ce
   const box = frame?.box as HTMLElement;
   frame?.open("archive", `c/${data.EVENT}`);
   const cell = await vi.waitFor(() => {
-    const got = box.querySelector<HTMLElement>(`a.ar-wc[data-block="${data.PHOTO}"]`);
+    const got = box.querySelector<HTMLElement>(`a[data-block="${data.PHOTO}"]`);
     if (!got) throw new Error("no wall yet");
     return got;
   });
@@ -131,7 +131,7 @@ test("under the shell, a block's layer has the focus once it is open, and its ce
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement).toBe(cell);
   frame?.open("archive", "");
-  await vi.waitFor(() => expect(box.querySelector(".ar-wall")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".ar-crumb")).toBeNull());
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement?.classList.contains("pol-page")).toBe(true);
 });
@@ -176,7 +176,7 @@ const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve
 
 test("on a wide screen, files dragged over an event's page show one quiet line, and dropped open 添加素材 there with them in its tray", async () => {
   const { app, box } = await wideAt(`c/${data.EVENT}`);
-  const cell = box.querySelector(".ar-wc") as HTMLElement;
+  const cell = box.querySelector(".ar-items") as HTMLElement;
   expect(send(cell, "dragenter", FILES)).toBe(false);
   expect(send(cell, "dragover", FILES)).toBe(true);
   await vi.waitFor(() => expect(document.querySelector(".ar-drop")?.textContent).toBe("Drop files here, or paste links and text"));

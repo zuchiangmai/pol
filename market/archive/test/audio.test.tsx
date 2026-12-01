@@ -148,9 +148,9 @@ test("an uploaded recording shows on the event's materials and wall without fetc
   await unmount();
 
   const wall = await page(`c/${data.EVENT}`, {}, undefined, [], over);
-  expect(wall.querySelector(`.ar-wc.k-audio[data-block="${AUDIO_ID}"]`)?.textContent).toContain("1:05");
+  expect(wall.querySelector(`.k-audio[data-block="${AUDIO_ID}"]`)?.textContent).toContain("1:05");
   expect(asked).not.toContain("bafy-aud");
-  await act(async () => click(wall, `.ar-wc.k-audio[data-block="${AUDIO_ID}"]`));
+  await act(async () => click(wall, `.k-audio[data-block="${AUDIO_ID}"]`));
   await unmount();
 
   const box = await page(`c/${data.EVENT}/b/${AUDIO_ID}`, {}, undefined, [], over);

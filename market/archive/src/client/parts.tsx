@@ -1,4 +1,3 @@
-import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import {
   type ClipboardEvent,
@@ -89,9 +88,6 @@ export function Pic({
   // biome-ignore lint/a11y/useAltText: the caller gives alt with the other attributes
   return <img {...rest} src={url} onError={() => setBad(url)} />;
 }
-
-/** When, a little while ago; someone's clock a little ahead does not say 「几分钟后」. */
-export const ago = (at: number): string => fmt.ago(Math.min(at, Date.now()));
 
 /** A few facts in a row, a dot between them. The dot goes with the fact after it: a wrapped line does not end with one. */
 export function Meta({ items }: { readonly items: readonly ReactNode[] }): ReactNode {

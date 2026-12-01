@@ -45,7 +45,7 @@ const tabsOf = (box: HTMLElement) =>
 const headOf = (box: HTMLElement) => [box.querySelector(".ar-sp-head h2")?.textContent, box.querySelector(".ar-sp-count")?.textContent];
 const rowsOf = (box: HTMLElement) => [...box.querySelectorAll(".ar-rows > .ar-row")].map((r) => r.getAttribute("href"));
 const blocksView = (box: HTMLElement): void => click(box, ".ar-sp-tools .ar-seg button:nth-child(2)");
-const wallOf = (box: HTMLElement) => [...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"));
+const wallOf = (box: HTMLElement) => [...box.querySelectorAll(".ar-items [data-block]")].map((x) => x.getAttribute("data-block"));
 
 test("the home is the city's space: its rows lead to their pages, the latest updated first, in no months", async () => {
   const box = await page("");
@@ -54,7 +54,7 @@ test("the home is the city's space: its rows lead to their pages, the latest upd
   expect(headOf(box)).toEqual(["测试城", "活动 1 场·专题 1 个·素材 10 件"]);
   const [event, topic] = [...box.querySelectorAll(".ar-row")];
   expect(event?.querySelector(".ar-row-day")?.textContent).toBe("1611月 周一");
-  expect(event?.querySelector(".ar-row-m")?.textContent).toBe("7 件·10 小时前更新");
+  expect(event?.querySelector(".ar-row-m")?.textContent).toBe("7 件·今天 2:00 更新");
   expect(topic?.querySelector(".ar-row-by")?.textContent).toBe("小明");
   expect(topic?.querySelector(".ar-row-who")?.textContent).toBe("所有人可添加");
   expect(box.querySelector(".ar-rest")?.textContent).toBe("另有 1 场活动暂无素材");
@@ -62,18 +62,10 @@ test("the home is the city's space: its rows lead to their pages, the latest upd
   expect(box.querySelector(".ar-sp-tools .ar-new-t")?.textContent).toBe("新建专题");
 });
 
-test("a row shows its latest materials: five cells on a wide screen, four on a phone, the last 「+N」 when there are more", async () => {
-  const cellsOf = (box: HTMLElement) => {
-    const row = box.querySelector(`.ar-row[data-chan="${data.EVENT}"]`) as HTMLElement;
-    return [row.querySelectorAll(".ar-row-cell").length, row.querySelector(".ar-row-more")?.textContent];
-  };
-  expect(cellsOf(await page(""))).toEqual([3, "+4"]);
-  await unmount();
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
-  const wide = await page("");
-  expect(cellsOf(wide)).toEqual([4, "+3"]);
-  expect(wide.querySelectorAll(`.ar-row[data-chan="${data.TOPIC}"] .ar-row-cell`)).toHaveLength(2);
-  expect(wide.querySelector(`.ar-row[data-chan="${data.TOPIC}"] .ar-row-more`)).toBeNull();
+test("a row shows its latest materials: four cells on a phone, the last 「+N」 when there are more", async () => {
+  const box = await page("");
+  const row = box.querySelector(`.ar-row[data-chan="${data.EVENT}"]`) as HTMLElement;
+  expect([row.querySelectorAll(".ar-row-cell").length, row.querySelector(".ar-row-more")?.textContent]).toEqual([3, "+4"]);
 });
 
 test("the home opens on the city's space with 我的 after it, and choosing a space is remembered on this device", async () => {
@@ -99,42 +91,50 @@ test("remembered, 我的 is the person's own space: their topics, the materials 
   expect(box.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe(`/@${data.ME}`);
   expect(rowsOf(box)).toEqual([`/archive/c/${data.TOPIC}`]);
   expect(box.querySelector(".ar-row-by")).toBeNull();
-  expect(box.querySelector(".ar-row-m")?.textContent).toBe("所有人可添加·2 件·5 天前更新");
+  expect(box.querySelector(".ar-row-m")?.textContent).toBe("所有人可添加·2 件·11月13日 12:00 更新");
   expect(box.querySelector(".ar-sp-tools .ar-new-t")).not.toBeNull();
   expect(box.querySelector(".ar-rest")).toBeNull();
   await act(async () => blocksView(box));
   expect(wallOf(box)).toEqual([data.LOOSE, data.MINUTES, data.TEXT, data.DOC, data.NOTE]);
 });
 
-test("on a wide screen the choice of space and 添加素材 are at the top bar's right, the city first; the search box is at the head's right", async () => {
+test("on a wide screen the side list takes the place of the choice of space and 专题 / 素材: the home is all the materials, 添加素材 at the top bar's right", async () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
   const bars: [string, object][] = [];
   const renderFactorySlot: ArchiveProps["renderFactorySlot"] = (name, props, options) => {
     bars.push([name, props]);
     return options?.fallback ?? null;
   };
-  const box = await page("", {}, undefined, [], { renderFactorySlot });
-  expect(bars.filter(([name]) => name === "city.bar").at(-1)?.[1]).toHaveProperty("actions");
+  const box = await page("", { pref: { space: "me" } }, undefined, [], { renderFactorySlot });
   const acts = box.querySelector(".ar-frame > .v2bar > .v2bar-acts") as HTMLElement;
-  expect([...acts.children].map((x) => x.className)).toEqual(["ar-seg ar-tabs", "ar-add-b"]);
-  expect([...acts.querySelectorAll(".ar-tabs button")].map((b) => b.textContent)).toEqual(["测试城", "我的"]);
-  expect(box.querySelector(".ar-space > .ar-tabs")).toBeNull();
-  expect(box.querySelector(".ar-bar")).toBeNull();
-  const head = box.querySelector(".ar-sp-head") as HTMLElement;
-  expect([...head.children].map((x) => x.className || x.firstElementChild?.getAttribute("class"))).toEqual([
-    "sigil",
-    "ar-sp-name",
-    "ar-search",
+  expect([...acts.children].map((x) => x.className)).toEqual(["ar-add-b"]);
+  expect(box.querySelector(".ar-tabs, .ar-sp-tools")).toBeNull();
+  expect(box.querySelector(".ar-sp-head h2")?.textContent).toBe("全部资料");
+  expect(wallOf(box)).toHaveLength(10);
+  const side = box.querySelector(".ar-nav") as HTMLElement;
+  expect([...side.querySelectorAll("a")].map((x) => [x.getAttribute("href"), x.textContent, x.getAttribute("aria-current")])).toEqual([
+    ["/archive", "全部资料10", "page"],
+    [`/archive/u/${data.ME}`, "我上传的5", null],
+    ["/archive", "未归入活动3", null],
+    [`/archive/c/${data.EVENT}`, "1611月城邦夜谈：身份怎么带走7", null],
+    [`/archive/c/${data.TOPIC}`, "城史2", null],
   ]);
+  expect([...side.querySelectorAll(".ar-nav-h")].map((x) => x.textContent)).toEqual(["活动1", "专题"]);
+  expect(side.querySelector(".ar-nav-new")?.getAttribute("aria-label")).toBe("新建专题");
+  await act(async () => click(side, "a:nth-of-type(3)"));
+  expect(box.querySelector(".ar-sp-head h2")?.textContent).toBe("未归入活动");
+  expect(side.querySelector('a[aria-current="page"]')?.textContent).toBe("未归入活动3");
+  expect(wallOf(box)).toHaveLength(3);
   await unmount();
 
   const mine = await page(`u/${data.ME}`);
   const bar = mine.querySelector(".ar-bar") as HTMLElement;
-  expect([...bar.children].slice(-2).map((x) => x.className)).toEqual(["ar-seg ar-tabs", "ar-add-b"]);
-  expect(mine.querySelector(".ar-space > .ar-tabs")).toBeNull();
+  expect([...bar.children].at(-1)?.className).toBe("ar-add-b");
+  expect(mine.querySelector(".ar-tabs, .ar-sp-tools")).toBeNull();
+  expect(mine.querySelector('.ar-nav a[aria-current="page"]')?.getAttribute("href")).toBe(`/archive/u/${data.ME}`);
   expect(
     [...(mine.querySelector(".ar-sp-head")?.children ?? [])].map((x) => x.className || x.firstElementChild?.getAttribute("class")),
-  ).toEqual(["sigil", "ar-sp-name", "btn", "ar-search"]);
+  ).toEqual(["sigil", "ar-sp-name", "btn"]);
 });
 
 test("remembered 我的 with no identity unlocked shows the city's space, and no choice of space", async () => {
@@ -157,9 +157,8 @@ test("the city's 素材 is one wall of every material, newest first, those in no
     data.NOTE,
     data.KEPT,
   ]);
-  expect(box.querySelector(".ar-wall > .wide")).toBeNull();
   expect(box.querySelector(`[data-block="${data.LOOSE}"]`)?.getAttribute("href")).toBe(`/archive/b/${data.LOOSE}`);
-  const choices = () => [...box.querySelectorAll(".ar-look button")];
+  const choices = () => [...box.querySelectorAll(".ar-tb-kinds button")];
   expect(choices().map((b) => b.textContent)).toEqual(["全部10", "纪要1", "录音1", "图片2", "文件1", "链接2", "文字3"]);
   await act(async () => (choices()[3] as HTMLElement).click());
   expect(wallOf(box)).toEqual([data.LOOSE, data.PHOTO]);
@@ -193,52 +192,74 @@ test("someone else's page is their space, with 花园 and no choice of space", a
   expect(wallOf(box)).toEqual([data.LINK, data.PHOTO, data.AUDIO, data.HIDDEN]);
 });
 
-test("an event's page lays its wall out by kind, in the order 查看 lists them, recordings and minutes wide, each cell a link to the block in this page", async () => {
+test("an event's page is one shelf of its materials, newest first, rows on a phone and tiles on a wide screen, each a link to the block in this page", async () => {
   const box = await page(`c/${data.EVENT}`);
-  const groups = [...box.querySelectorAll(".ar-kind")].map((g) => [
-    g.querySelector(".ar-kind-h > span")?.textContent,
-    g.querySelector(".ar-kind-h .n")?.textContent,
-    [...g.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block")),
-  ]);
-  expect(groups).toEqual([
-    ["纪要", "1", [data.MINUTES]],
-    ["录音", "1", [data.AUDIO]],
-    ["图片", "1", [data.PHOTO]],
-    ["文件", "1", [data.DOC]],
-    ["链接", "1", [data.LINK]],
-    ["文字", "2", [data.TEXT, data.HIDDEN]],
-  ]);
-  const cells = [...box.querySelectorAll(".ar-wall > .ar-wc")];
-  expect(cells.map((x) => x.classList.contains("wide"))).toEqual([true, true, false, false, false, false, false]);
-  expect(cells[1]?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}/b/${data.AUDIO}`);
-  expect(box.querySelector(".ar-sec")).toBeNull();
+  expect(box.querySelector(".ar-crumb")?.textContent).toBe("档案馆活动");
+  expect(box.querySelector(".ar-wh-line")?.textContent).toContain("主办");
+  expect(box.querySelector(".ar-wh-cols, .ar-kind, .ar-look")).toBeNull();
+  expect(box.querySelector(".ar-tb-n")?.textContent).toBe("7 件");
+  expect(wallOf(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO, data.DOC, data.AUDIO, data.HIDDEN]);
+  expect(box.querySelectorAll(".ar-list > a.ar-li")).toHaveLength(7);
+  expect(box.querySelector(".ar-lh")).toBeNull();
+  expect(box.querySelector(`[data-block="${data.AUDIO}"]`)?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}/b/${data.AUDIO}`);
   expect(box.querySelector(`[data-block="${data.TEXT}"] .unsent`)).not.toBeNull();
   expect(box.querySelector(`[data-block="${data.HIDDEN}"] .ar-hid`)?.textContent).toBe("已隐藏");
+  expect(box.querySelector(`[data-block="${data.PHOTO}"] .ar-li-sub`)?.textContent).toBe("图片 · 4 × 3 · 昨天 5:00");
+  await unmount();
+
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+  const wide = await page(`c/${data.EVENT}`);
+  expect(wide.querySelectorAll(".ar-grid > a.ar-tile")).toHaveLength(7);
+  expect(wide.querySelector(`[data-block="${data.DOC}"] .ar-tile-fmt`)?.textContent).toBe("PDF");
+  await act(async () => click(wide, ".ar-tb-lay button:last-child"));
+  expect([...wide.querySelectorAll(".ar-lh > span")].map((x) => x.textContent)).toEqual([
+    "名称",
+    "类型",
+    "规格",
+    "大小",
+    "上传人",
+    "上传时间",
+  ]);
+  expect([...(wide.querySelector(`[data-block="${data.PHOTO}"]`)?.children ?? [])].map((x) => x.textContent)).toEqual([
+    "合影",
+    "图片",
+    "4 × 3",
+    "—",
+    "阿达",
+    "昨天 5:00",
+  ]);
 });
 
-test("只看这一类 on a kind's heading shows that kind alone, as 查看 does, and 全部 lays the wall out by kind again", async () => {
+test("the toolbar finds by words in a name, who shared it or its event, orders by name or oldest first, and its tiles or rows are remembered", async () => {
   const box = await page(`c/${data.EVENT}`);
-  const links = [...box.querySelectorAll(".ar-kind")].find((g) => g.querySelector(".ar-kind-h > span")?.textContent === "链接");
-  await act(async () => links?.querySelector<HTMLButtonElement>(".ar-kind-only")?.click());
-  expect(box.querySelector(".ar-kind")).toBeNull();
-  expect([...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"))).toEqual([data.LINK]);
-  expect(box.querySelector('.ar-look button[aria-pressed="true"]')?.textContent).toBe("链接1");
-  await act(async () => box.querySelector<HTMLElement>(".ar-look button")?.click());
-  expect(box.querySelectorAll(".ar-kind").length).toBe(6);
+  await act(async () => type(box.querySelector(".ar-tb-find input") as HTMLInputElement, "合影"));
+  expect(wallOf(box)).toEqual([data.PHOTO]);
+  expect(box.querySelector(".ar-tb-n")?.textContent).toBe("找到 1 件");
+  await act(async () => type(box.querySelector(".ar-tb-find input") as HTMLInputElement, "没有这种东西"));
+  expect(box.querySelector(".ar-items .ar-none")?.textContent).toBe("没有找到「没有这种东西」");
+  await act(async () => type(box.querySelector(".ar-tb-find input") as HTMLInputElement, ""));
+  expect(wallOf(box)).toHaveLength(7);
+  await act(async () => click(box, ".ar-tb-lay button:first-child"));
+  expect(box.querySelectorAll(".ar-grid > a.ar-tile")).toHaveLength(7);
+  await moveTo(`c/${data.TOPIC}`);
+  expect(box.querySelector(".ar-grid")).not.toBeNull();
+  expect(box.querySelector<HTMLInputElement>(".ar-tb-find input")?.value).toBe("");
 });
 
-test("a picture whose file is not to be had here shows the picture's icon and its name on its cell, a document its name, never an empty square", async () => {
+test("a picture whose file is not to be had here shows the picture's icon on its row and tile, a document its format, never an empty square", async () => {
   const withoutPictures = {
     useFile: (cid: string): string | undefined => (cid === "bafy-photo" || cid === "bafy-cover" || !cid ? undefined : `blob:${cid}`),
   };
   const box = await page(`c/${data.EVENT}`, {}, undefined, [], withoutPictures);
-  const photo = box.querySelector(`[data-block="${data.PHOTO}"] .ar-wc-box.im`) as HTMLElement;
+  const photo = box.querySelector(`[data-block="${data.PHOTO}"]`) as HTMLElement;
   expect(photo.querySelector("img")).toBeNull();
-  expect(photo.querySelector(".ar-wc-none svg.ar-ic")).not.toBeNull();
-  expect(photo.querySelector(".ar-wc-none b")?.textContent).toBe("合影");
-  const doc = box.querySelector(`[data-block="${data.DOC}"] .ar-wc-box.dk`) as HTMLElement;
+  expect(photo.querySelector(".ar-li-thumb svg.ar-ic")).not.toBeNull();
+  expect(photo.querySelector(".ar-li-main b")?.textContent).toBe("合影");
+  const doc = box.querySelector(`[data-block="${data.DOC}"]`) as HTMLElement;
   expect(doc.querySelector("img")).toBeNull();
-  expect(doc.querySelector("b")?.textContent).toBe("讲稿");
+  expect(doc.querySelector(".ar-li-main b")?.textContent).toBe("讲稿");
+  await act(async () => click(box, ".ar-tb-lay button:first-child"));
+  expect(box.querySelector(`[data-block="${data.PHOTO}"] .ar-tile-face .ar-tile-ic svg`)).not.toBeNull();
   await unmount();
   const own = await page(`c/${data.EVENT}/b/${data.PHOTO}`, {}, undefined, [], withoutPictures);
   expect(own.querySelector(".ar-bview > img")).toBeNull();
@@ -248,9 +269,9 @@ test("a picture whose file is not to be had here shows the picture's icon and it
 
 test("查看 shows only the chosen kind on the wall, and 全部 everything again", async () => {
   const box = await page(`c/${data.EVENT}`);
-  const choices = () => [...box.querySelectorAll(".ar-look button")];
+  const choices = () => [...box.querySelectorAll(".ar-tb-kinds button")];
   expect(choices().map((b) => b.textContent)).toEqual(["全部7", "纪要1", "录音1", "图片1", "文件1", "链接1", "文字2"]);
-  const shown = () => [...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"));
+  const shown = () => [...box.querySelectorAll(".ar-items [data-block]")].map((x) => x.getAttribute("data-block"));
   await act(async () => (choices()[6] as HTMLElement).click());
   expect(shown()).toEqual([data.TEXT, data.HIDDEN]);
   expect(choices().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "false", "false", "false", "true"]);
@@ -372,7 +393,11 @@ test("each place draws only where its owner says: 传资料 beside the way in fo
   const OTHERS = ROLES.filter((r) => !RECORDERS.includes(r));
   const sorted = (xs: string[]) => xs.sort((a, b) => order(a) - order(b));
   expect(where.upload).toEqual(
-    sorted([...each(["before"], ["prepare"], RECORDERS), ...each(["day"], ["public", "live"], RECORDERS), ...each(["after"], ["public"], RECORDERS)]),
+    sorted([
+      ...each(["before"], ["prepare"], RECORDERS),
+      ...each(["day"], ["public", "live"], RECORDERS),
+      ...each(["after"], ["public"], RECORDERS),
+    ]),
   );
   expect(where.see).toEqual(sorted([...each(["day"], ["public", "live"], OTHERS), ...each(["after"], ["public"], OTHERS)]));
   expect(where.recap).toEqual(each(["after"], ["recap"], ROLES));
@@ -628,9 +653,9 @@ test("on a wide screen a block opened in an event is a modal layer over its wall
   const replaced = (): unknown[] => asked.filter((a) => a[0] === "replace").map((a) => a[1]);
   const box = await page(`c/${data.EVENT}`, {}, undefined, asked, { go: (to: string) => void went.push(to), keys });
   const frame = box.querySelector(".ar-frame") as HTMLElement;
-  const wall = box.querySelector(".ar-wall");
+  const wall = box.querySelector(".ar-items");
   frame.scrollTop = 120;
-  const opened = box.querySelector(`a.ar-wc[data-block="${data.PHOTO}"]`) as HTMLElement;
+  const opened = box.querySelector(`a[data-block="${data.PHOTO}"]`) as HTMLElement;
   box.addEventListener("click", (e) => e.preventDefault());
   await act(async () => opened.click());
   await moveTo(`c/${data.EVENT}/b/${data.PHOTO}`);
@@ -639,12 +664,12 @@ test("on a wide screen a block opened in an event is a modal layer over its wall
   expect(dialog.getAttribute("aria-modal")).toBe("true");
   expect(dialog.getAttribute("aria-label")).toBe("合影");
   expect(document.activeElement).toBe(dialog);
-  expect(box.querySelector(".ar-wall")).toBe(wall);
+  expect(box.querySelector(".ar-items")).toBe(wall);
   expect(frame.hasAttribute("inert")).toBe(true);
   expect(dialog.closest(".ar-frame")).toBeNull();
   const top = dialog.querySelector(".ar-lnav") as HTMLElement;
   expect(top.querySelector("a")?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}`);
-  expect(top.querySelector(".ar-pager-n")?.textContent).toBe("5 / 7");
+  expect(top.querySelector(".ar-pager-n")?.textContent).toBe("4 / 7");
   expect([...top.querySelectorAll("button")].map((x) => x.getAttribute("aria-label"))).toEqual(["上一件", "下一件", "关闭"]);
   expect(dialog.querySelector(".ar-bside .ar-bnav")).toBeNull();
 
@@ -661,7 +686,7 @@ test("on a wide screen a block opened in an event is a modal layer over its wall
   await moveTo(`c/${data.EVENT}`);
   expect(box.querySelector('[role="dialog"]')).toBeNull();
   expect(frame.hasAttribute("inert")).toBe(false);
-  expect(box.querySelector(".ar-wall")).toBe(wall);
+  expect(box.querySelector(".ar-items")).toBe(wall);
   expect(frame.scrollTop).toBe(120);
   expect(document.activeElement).toBe(opened);
 });
@@ -683,7 +708,7 @@ test("a layer opened from its page closes with one step back; on a narrow screen
   const narrow = await page(`c/${data.EVENT}/b/${data.PHOTO}`);
   expect(narrow.querySelector('[role="dialog"]')).toBeNull();
   expect(narrow.querySelector(".ar-frame")?.hasAttribute("inert")).toBe(false);
-  expect(narrow.querySelector(".ar-bside .ar-bnav .ar-pager-n")?.textContent).toBe("5 / 7");
+  expect(narrow.querySelector(".ar-bside .ar-bnav .ar-pager-n")?.textContent).toBe("4 / 7");
 });
 
 function historyAt(...entries: { at: string; from?: string }[]) {
@@ -905,19 +930,19 @@ test("on a wide screen a Shift-click selects from the cell clicked last to this 
     });
   await choosing(box, [data.TEXT]);
   await shift(data.PHOTO);
-  expect(selected(box)).toEqual([data.PHOTO, data.DOC, data.LINK, data.TEXT]);
-  expect(box.querySelector(".ui-bulk-label")?.textContent).toBe("已选 4");
+  expect(selected(box)).toEqual([data.TEXT, data.LINK, data.PHOTO]);
+  expect(box.querySelector(".ui-bulk-label")?.textContent).toBe("已选 3");
   await act(async () => click(box, `button.ar-pick[data-block="${data.LINK}"]`));
-  expect(selected(box)).toEqual([data.PHOTO, data.DOC, data.TEXT]);
+  expect(selected(box)).toEqual([data.TEXT, data.PHOTO]);
   await shift(data.MINUTES);
-  expect(selected(box)).toEqual([data.MINUTES, data.AUDIO, data.PHOTO, data.DOC, data.LINK, data.TEXT]);
+  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO]);
   await act(async () => click(box, `button.ar-pick[data-block="${data.LINK}"]`));
-  const choices = () => [...box.querySelectorAll<HTMLElement>(".ar-look button")];
+  const choices = () => [...box.querySelectorAll<HTMLElement>(".ar-tb-kinds button")];
   await act(async () => choices()[6]?.click());
   await act(async () => click(box, ".ar-sel-b"));
   expect(selected(box)).toEqual([data.TEXT, data.HIDDEN]);
   await act(async () => choices()[0]?.click());
-  expect(selected(box)).toEqual([data.MINUTES, data.AUDIO, data.PHOTO, data.DOC, data.TEXT, data.HIDDEN]);
+  expect(selected(box)).toEqual([data.MINUTES, data.TEXT, data.PHOTO, data.HIDDEN]);
   await unmount();
 
   vi.restoreAllMocks();
@@ -928,7 +953,7 @@ test("on a wide screen a Shift-click selects from the cell clicked last to this 
       .querySelector(`button.ar-pick[data-block="${data.PHOTO}"]`)
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
   });
-  expect(selected(narrow)).toEqual([data.PHOTO, data.TEXT]);
+  expect(selected(narrow)).toEqual([data.TEXT, data.PHOTO]);
 });
 
 test("添加到… for several: ticking adds those not there yet, unticking takes out those the person may, and leaves the others", async () => {
