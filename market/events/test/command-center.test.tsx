@@ -338,7 +338,7 @@ describe("the day", () => {
     expect(asked.filter(([name]) => name === "edit")).toEqual([]);
   });
 
-  test("wide: 更多工具 is a menu moved by the arrow keys; Escape closes it and gives focus back", async () => {
+  test("wide: 更多工具 is a popover of links; focus starts on the first, stays put when a record arrives, and the trigger or Escape closes it", async () => {
     const s = slots((name) =>
       name === "events.toolbox" ? (
         <>
@@ -347,38 +347,41 @@ describe("the day", () => {
         </>
       ) : null,
     );
-    const { box } = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
+    const page = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
       renderSlot: s.renderSlot,
       device: { wide: () => true },
     });
-    const trigger = button(box, "更多工具") as HTMLButtonElement;
-    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    const trigger = button(page.box, "更多工具") as HTMLButtonElement;
+    const pop = (): HTMLElement | null => document.querySelector('.ev-more-pop[role="dialog"]');
+    expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     await press(trigger);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    const menu = box.querySelector('[role="menu"]') as HTMLElement;
-    const items = [...menu.querySelectorAll('[role="menuitem"]')];
-    expect(items.map((x) => x.textContent?.trim())).toEqual(["名单", "本场能力设置", "编辑活动内容", "实时字幕", "录音"]);
-    expect(items.map((x) => (x.getAttribute("href") ?? "").split("?")[0])).toEqual([
+    expect(pop()?.classList.contains("ev-sheet")).toBe(true);
+    const links = [...(pop()?.querySelectorAll("a") ?? [])];
+    expect(links.map((x) => x.textContent?.trim())).toEqual(["名单", "本场能力设置", "编辑活动内容", "实时字幕", "录音"]);
+    expect(links.map((x) => (x.getAttribute("href") ?? "").split("?")[0])).toEqual([
       `${MANAGE}/guests`,
       `${MANAGE}/settings`,
       `/events/${READING}/edit`,
       "/zutalk/captions",
       "/zutalk/rec",
     ]);
-    expect(fromOf(items[2]?.getAttribute("href"))).toBe(MANAGE);
-    expect(document.activeElement).toBe(items[0]);
-    await key(document.activeElement, "ArrowDown");
-    expect(document.activeElement).toBe(items[1]);
-    await key(document.activeElement, "ArrowUp");
-    await key(document.activeElement, "ArrowUp");
-    expect(document.activeElement).toBe(items[items.length - 1]);
-    await key(document.activeElement, "Home");
-    expect(document.activeElement).toBe(items[0]);
-    await key(document.activeElement, "Escape");
-    expect(box.querySelector('[role="menu"]')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(fromOf(links[2]?.getAttribute("href"))).toBe(MANAGE);
+    expect(pop()?.querySelector("[role=menuitem]")).toBeNull();
+    expect(document.activeElement).toBe(links[0]);
+    await act(async () => links[3]?.focus());
+    page.put(day({ capabilities: on("zutalk"), plan: 30 }));
+    await settle();
+    expect(document.activeElement?.textContent).toBe("实时字幕");
+    await press(trigger);
+    expect(pop()).toBeNull();
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await press(trigger);
+    expect(pop()).not.toBeNull();
+    await key(pop(), "Escape");
+    expect(pop()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   test("narrow: 更多工具 opens a bottom sheet; Escape closes it and gives focus back", async () => {

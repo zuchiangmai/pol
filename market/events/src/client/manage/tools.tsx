@@ -1,21 +1,18 @@
 import { withFrom } from "@pol/contract/routes";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronDown, Pencil, Settings2, Users } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { Ev } from "../../model.ts";
 import type { Kit } from "../kit.ts";
 import { manageHome, Row, useManageOwner } from "./ui.tsx";
 
-const FOCUSABLE = "a[href], button:not([disabled])";
-
-/** 更多工具: the day's less used tools, a menu on a wide page and a bottom sheet on a narrow one. */
+/** 更多工具: the day's less used tools, a popover on a wide page and a bottom sheet on a narrow one. */
 export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactNode {
   const { t } = k;
   const owner = useManageOwner(k, e, "live");
-  const [open, setOpen] = useState<"" | "menu" | "sheet">("");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const was = useRef(open);
+  const [open, setOpen] = useState(false);
+  const first = useRef<HTMLAnchorElement>(null);
   const wide = k.a.wide();
   const home = manageHome(e);
   const tools: [ReactNode, string, string][] = [
@@ -24,93 +21,62 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
     [<Pencil key="i" aria-hidden />, t("编辑活动内容"), withFrom(`/events/${e.id}/edit`, home)],
   ];
   const toolbox = open ? k.renderSlot("events.toolbox", owner) : null;
-  const items = (): HTMLElement[] => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-  useLayoutEffect(() => {
-    if (open !== "menu" || !menu.current) return;
-    for (const x of menu.current.querySelectorAll<HTMLElement>(`.ev-more-slot ${FOCUSABLE}`)) {
-      x.setAttribute("role", "menuitem");
-      x.tabIndex = -1;
-    }
-    items()[0]?.focus();
-  });
-  useEffect(() => {
-    if (was.current && !open) trigger.current?.focus();
-    was.current = open;
-  }, [open]);
-  const move = (x: KeyboardEvent<HTMLDivElement>): void => {
-    const all = items();
-    const at = x.target instanceof HTMLElement ? all.indexOf(x.target) : -1;
-    const to =
-      x.key === "ArrowDown"
-        ? (at + 1) % all.length
-        : x.key === "ArrowUp"
-          ? (at - 1 + all.length) % all.length
-          : x.key === "Home"
-            ? 0
-            : x.key === "End"
-              ? all.length - 1
-              : -1;
-    if (x.key === "Escape" || x.key === "Tab") {
-      if (x.key === "Escape") x.preventDefault();
-      setOpen("");
-      return;
-    }
-    if (to < 0) return;
-    x.preventDefault();
-    all[to]?.focus();
-  };
+  const trigger = (
+    <button
+      type="button"
+      className="ev-pill ev-more-open"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={
+        wide
+          ? undefined
+          : (x) => {
+              x.currentTarget.focus();
+              setOpen(true);
+            }
+      }
+    >
+      {t("更多工具")}
+      <ChevronDown aria-hidden />
+    </button>
+  );
+  if (!wide)
+    return (
+      <div className="ev-more">
+        {trigger}
+        {open ? (
+          <Sheet open onOpenChange={setOpen} title={t("更多工具")} closeLabel={t("关闭")} className="ev-sheet ev-more-sheet">
+            {tools.map(([icon, label, href]) => (
+              <Row key={href} icon={icon} title={label} href={href} />
+            ))}
+            {toolbox}
+          </Sheet>
+        ) : null}
+      </div>
+    );
   return (
     <div className="ev-more">
-      <button
-        ref={trigger}
-        type="button"
-        className="ev-pill ev-more-open"
-        aria-haspopup={wide ? "menu" : "dialog"}
-        aria-expanded={open !== ""}
-        aria-controls={open === "menu" ? `ev-more-${e.key}` : undefined}
-        onClick={() => setOpen(open ? "" : wide ? "menu" : "sheet")}
-      >
-        {t("更多工具")}
-        <ChevronDown aria-hidden />
-      </button>
-      {open === "menu" ? (
-        <div
-          ref={menu}
-          id={`ev-more-${e.key}`}
-          className="ev-more-pop"
-          role="menu"
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+        <PopoverContent
+          className="ev-sheet ev-more-pop"
           aria-label={t("更多工具")}
-          tabIndex={-1}
-          onKeyDown={move}
-          onBlur={(x) => {
-            if (!(x.relatedTarget instanceof Node && x.currentTarget.contains(x.relatedTarget))) setOpen("");
+          onOpenAutoFocus={(x) => {
+            x.preventDefault();
+            first.current?.focus();
           }}
         >
-          {tools.map(([icon, label, href]) => (
-            <a key={href} role="menuitem" tabIndex={-1} className="ev-more-item" href={href} onClick={() => setOpen("")}>
-              {icon}
-              <span>{label}</span>
-            </a>
+          {tools.map(([icon, label, href], i) => (
+            <PopoverClose key={href} asChild>
+              <a ref={i === 0 ? first : undefined} className="ev-more-item" href={href}>
+                {icon}
+                <span>{label}</span>
+              </a>
+            </PopoverClose>
           ))}
-          <div className="ev-more-slot" role="none" onClick={() => setOpen("")} onKeyDown={() => undefined}>
-            {toolbox}
-          </div>
-        </div>
-      ) : null}
-      {open === "sheet" ? (
-        <Sheet
-          open
-          onOpenChange={(on) => (on ? undefined : setOpen(""))}
-          title={t("更多工具")}
-          closeLabel={t("关闭")}
-          className="ev-sheet ev-more-sheet"
-        >
-          {tools.map(([icon, label, href]) => (
-            <Row key={href} icon={icon} title={label} href={href} />
-          ))}
-          {toolbox}
-        </Sheet>
-      ) : null}
+          <div className="ev-more-slot">{toolbox}</div>
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
