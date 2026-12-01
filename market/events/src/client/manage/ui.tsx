@@ -2,18 +2,8 @@ import { ChevronRight } from "lucide-react";
 import { type AnchorHTMLAttributes, type ReactNode, useId, useMemo } from "react";
 import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
-import {
-  type BatchGuestsOutcome,
-  type Ev,
-  type EventGuestAt,
-  type EventGuestOwner,
-  type EventSlotOwner,
-  type EventSurface,
-  type EventsSnap,
-  eventPhase,
-  eventRole,
-  slotOwnerOf,
-} from "../../model.ts";
+import type { BatchGuestsOutcome, Ev, EventGuestAt, EventGuestOwner, EventSlotOwner, EventSurface, EventsSnap } from "../../model.ts";
+import { eventPhase, eventRole, slotOwnerOf } from "../../select.ts";
 import { errorText, type Kit, type T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 

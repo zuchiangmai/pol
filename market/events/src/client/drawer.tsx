@@ -1,7 +1,8 @@
 import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
-import { type Ev, eventPhase, eventRole, slotOwnerOf } from "../model.ts";
+import type { Ev } from "../model.ts";
+import { eventPhase, eventRole, slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { coverOf, type Kit } from "./kit.ts";
 import { moment, partOf, phase, unheld } from "./lib/ev.ts";

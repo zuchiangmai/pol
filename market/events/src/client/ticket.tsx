@@ -1,7 +1,7 @@
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { publicEventOf } from "../model.ts";
+import { publicEventOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { Raw } from "./icons.tsx";
 

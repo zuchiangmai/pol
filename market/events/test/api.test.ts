@@ -1,7 +1,8 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
-import { type EventsModel, eventKeyOf } from "../src/model.ts";
+import type { EventsModel } from "../src/model.ts";
+import { eventKeyOf } from "../src/select.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";

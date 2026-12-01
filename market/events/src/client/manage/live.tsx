@@ -3,7 +3,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { QrCode, ScanLine } from "lucide-react";
 import type { ReactNode } from "react";
-import { attendanceOf, eventKeyOf, venueQrOf } from "../../model.ts";
+import { attendanceOf, eventKeyOf, venueQrOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
 import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";

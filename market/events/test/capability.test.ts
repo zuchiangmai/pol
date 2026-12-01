@@ -2,17 +2,8 @@ import { CAPABILITY_IDS } from "@pol/app-kit";
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import * as events from "../src/index.ts";
-import {
-  type Ev,
-  type EventKey,
-  type EventsModel,
-  eventPhase,
-  eventRole,
-  publicEventOf,
-  type SetCapabilityInput,
-  slotOwnerOf,
-  spaceStatusOf,
-} from "../src/model.ts";
+import type { Ev, EventKey, EventsModel, SetCapabilityInput } from "../src/model.ts";
+import { eventPhase, eventRole, publicEventOf, slotOwnerOf, spaceStatusOf } from "../src/select.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";

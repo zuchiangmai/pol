@@ -1,4 +1,5 @@
-import { type ActionOutcome, type Ev, type EventKey, type EventsSnap, manageOf } from "../../model.ts";
+import type { ActionOutcome, Ev, EventKey, EventsSnap } from "../../model.ts";
+import { manageOf } from "../../select.ts";
 import type { T } from "../kit.ts";
 import { csvRows, gmt, inputValue } from "../lib/ev.ts";
 import { STATUS } from "../parts.tsx";

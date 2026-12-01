@@ -4,16 +4,8 @@ import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Ban, CopyPlus, PenLine, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import {
-  type ActionOutcome,
-  type CheckinMode,
-  type Ev,
-  type EventSlotOwner,
-  eventPhase,
-  eventRole,
-  type SaveRulesInput,
-  slotOwnerOf,
-} from "../../model.ts";
+import type { ActionOutcome, CheckinMode, Ev, EventSlotOwner, SaveRulesInput } from "../../model.ts";
+import { eventPhase, eventRole, slotOwnerOf } from "../../select.ts";
 import { CapabilityList } from "../capabilities.tsx";
 import type { PageProps } from "../event.tsx";
 import { HostList } from "../hosts.tsx";

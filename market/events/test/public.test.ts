@@ -2,7 +2,8 @@ import { CAPABILITIES_OFF } from "@pol/app-kit";
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import * as events from "../src/index.ts";
-import { type Ev, type EventKey, type EventsModel, type EventsSnap, type OsRecord, type Person, publicEventOf } from "../src/model.ts";
+import type { Ev, EventKey, EventsModel, EventsSnap, OsRecord, Person } from "../src/model.ts";
+import { publicEventOf } from "../src/select.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";

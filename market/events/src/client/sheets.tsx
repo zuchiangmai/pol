@@ -1,7 +1,8 @@
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type CoverChoice, CREW_MAX, type Ev, eventKeyOf, GUESTS_MAX, MODS_MAX, venueQrOf } from "../model.ts";
+import { type CoverChoice, CREW_MAX, type Ev, GUESTS_MAX, MODS_MAX } from "../model.ts";
+import { eventKeyOf, venueQrOf } from "../select.ts";
 import { COPY, OUT } from "./icons.tsx";
 import { cityOf, coverOf, type Dump, errorText, type Kit, residents } from "./kit.ts";
 import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS } from "./lib/ev.ts";

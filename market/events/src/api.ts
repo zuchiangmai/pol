@@ -61,7 +61,6 @@ import {
   type EventsSnap,
   type EvFields,
   GUESTS_MAX,
-  hasControls,
   MODS_MAX,
   PLAN_MAX,
   type SaveRulesInput,
@@ -69,8 +68,8 @@ import {
   type SpaceSlotConflict,
   TITLE_MAX,
   WHY_MAX,
-  withoutControls,
 } from "./model.ts";
+import { hasControls, withoutControls } from "./select.ts";
 import { eventsProofUnit, eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */

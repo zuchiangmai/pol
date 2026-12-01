@@ -6,17 +6,15 @@ import {
   ATTENDANCE_PAGE_MAX,
   ATTENDANCE_QUERY_MAX,
   type AttendanceQuery,
-  attendanceOf,
   type BatchGuestsOutcome,
   type Ev,
   type EventKey,
   type EventsModel,
   type EventsSnap,
-  manageOf,
   type Person,
-  venueQrOf,
   WHY_MAX,
 } from "../src/model.ts";
+import { attendanceOf, manageOf, venueQrOf } from "../src/select.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 import * as data from "./screens/data.ts";
 
