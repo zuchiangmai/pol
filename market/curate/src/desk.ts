@@ -15,6 +15,7 @@ import {
   Trash,
   VisitorPolicy,
 } from "@pol/app-kit";
+import { actionErrorOf } from "@pol/contract/outcome";
 import type { ActionError, ActionErrorCode, ActionOutcome, ReviewEventInput } from "@pol-market/events";
 import {
   type CurateCity,
@@ -55,6 +56,8 @@ type Verdict = Readonly<{ city: string; event: string; body: { readonly ok: bool
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
 
+const cleanWhy = (raw: string): string => raw.replace(CONTROL, "").trim();
+
 function verdictOf(input: unknown): Refusal | Readonly<{ ok: true; data: Verdict }> {
   if (!isRecord(input)) return refused("invalid", ERR_NO_EVENT, "key");
   const raw = input;
@@ -67,7 +70,7 @@ function verdictOf(input: unknown): Refusal | Readonly<{ ok: true; data: Verdict
     return { ok: true, data: { city, event, body: { ok: true } } };
   }
   if (raw.decision !== "decline") return refused("invalid", ERR_PICK_DECISION, "decision");
-  const why = typeof raw.reason === "string" ? raw.reason.replace(CONTROL, "").trim() : "";
+  const why = typeof raw.reason === "string" ? cleanWhy(raw.reason) : "";
   if (why === "") return refused("invalid", ERR_NEED_REASON, "reason");
   if (why.length > WHY_MAX) return refused("invalid", ERR_REASON_LONG, "reason");
   return { ok: true, data: { city, event, body: { ok: false, why } } };
@@ -295,12 +298,29 @@ export function deskOf(ctx: Ctx): CurateModel {
   const open = (e: CurateEvent): void => {
     if (e.archived === true || read?.world.get(e.id)?.archived === true) throw new Error(ARCHIVED);
   };
-  const judge = async (list: readonly CurateEvent[], body: { ok: boolean; why?: string }): Promise<boolean> => {
+  const decide = async (ids: readonly string[], body: Verdict["body"]): Promise<Refusal | undefined> => {
     await localReady(slice);
-    const to = office();
-    for (const e of list) open(e);
-    for (const e of list) await Reviews.put(ctx.store, { key: e.id, to, body });
+    snap.getSnapshot();
+    const view = ctx.city.source.getSnapshot();
+    const me = view.me ?? "";
+    if (me === "" || !read?.reviewers.has(me) || read.city?.id !== view.did) return refused("forbidden", ERR_OFFICE);
+    if (view.closed !== undefined) return refused("forbidden", ERR_CLOSED);
+    for (const id of ids) {
+      const e = read.world.get(id);
+      if (!e || e.trash !== null) return refused("not_found", ERR_NO_EVENT);
+      if (e.archived === true) return refused("forbidden", ARCHIVED);
+    }
+    for (const id of ids) await Reviews.put(ctx.store, { key: id, to: view.did, body });
     await localReady(slice);
+    return undefined;
+  };
+  const judge = async (list: readonly CurateEvent[], body: Verdict["body"]): Promise<boolean> => {
+    if (list.length === 0) return false;
+    const no = await decide(
+      list.map((e) => e.id),
+      body,
+    );
+    if (no) throw new Error(no.error.messageKey);
     return true;
   };
   const setPlaces = async (list: readonly string[]): Promise<boolean> => {
@@ -318,28 +338,22 @@ export function deskOf(ctx: Ctx): CurateModel {
     const said = verdictOf(input);
     if (!said.ok) return said;
     await localReady(slice);
-    snap.getSnapshot();
     const view = ctx.city.source.getSnapshot();
-    const me = view.me ?? "";
     if (view.did === "" || said.data.city !== view.did) return refused("not_found", ERR_NO_EVENT);
-    if (me === "" || !read?.reviewers.has(me) || read.city?.id !== view.did) return refused("forbidden", ERR_OFFICE);
-    if (view.closed !== undefined) return refused("forbidden", ERR_CLOSED);
-    const e = read.world.get(said.data.event);
-    if (!e || e.trash !== null) return refused("not_found", ERR_NO_EVENT);
-    if (e.archived === true) return refused("forbidden", ARCHIVED);
-    await Reviews.put(ctx.store, { key: e.id, to: view.did, body: said.data.body });
-    await localReady(slice);
-    return { ok: true, data: undefined };
+    try {
+      return (await decide([said.data.event], said.data.body)) ?? { ok: true, data: undefined };
+    } catch (err) {
+      return { ok: false, error: actionErrorOf(err) };
+    }
   };
 
   return {
     sources: { curate: snap },
     tile,
     reviewEvent,
-    pass: async (list) => (list.length === 0 ? false : judge(list, { ok: true })),
-    async decline(list, why) {
-      if (list.length === 0) return false;
-      const said = why.trim().slice(0, WHY_MAX);
+    pass: (list) => judge(list, { ok: true }),
+    decline(list, why) {
+      const said = cleanWhy(why).slice(0, WHY_MAX);
       return judge(list, said === "" ? { ok: false } : { ok: false, why: said });
     },
     async bin(e, on) {

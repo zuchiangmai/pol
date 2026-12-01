@@ -190,3 +190,72 @@ describe("the review duty on the events home", () => {
     expect(eventDutyOf(modelOf(device(CUR, ["curator"])).sources.curate.getSnapshot())).toBeUndefined();
   });
 });
+
+describe("the inbox's bulk pass and decline judge as reviewEvent does", () => {
+  test("a closed city takes no bulk review either", async () => {
+    const d = device(CUR, ["curator"]);
+    await d.settle();
+    const e = eventOf(d);
+    if (!e) throw new Error("no event");
+    Object.assign(d.ctx.city.source.getSnapshot(), { closed: NOW - H });
+    await expect(modelOf(d).pass([e])).rejects.toThrow("这座城已关闭，不能再审核活动。");
+    await expect(modelOf(d).decline([e], "不合适")).rejects.toThrow("这座城已关闭，不能再审核活动。");
+    expect(d.records("ev/review")).toEqual([]);
+  });
+
+  test("an event taken off is not reviewed in bulk, and nothing of the batch is written", async () => {
+    const d = device(CUR, ["curator"]);
+    d.seed(BOB, {
+      type: "ev/event",
+      key: "run",
+      to: CITY,
+      at: NOW - 60_000,
+      body: { title: "夜跑", start: NOW + 30 * H, end: NOW + 31 * H, place: "河边", about: "" },
+    });
+    await d.settle();
+    const tea = eventOf(d);
+    const run = eventOf(d, `${BOB}~run`);
+    if (!tea || !run) throw new Error("no events");
+    d.seed(CO, { type: "ev/trash", key: REF, to: CITY, at: NOW - 1_000, body: { on: true } });
+    await d.settle();
+    await expect(modelOf(d).pass([run, tea])).rejects.toThrow("找不到这场活动");
+    expect(d.records("ev/review")).toEqual([]);
+  });
+
+  test("a bulk decline keeps its reason as the role bar keeps one: control characters dropped, trimmed", async () => {
+    const d = device(CUR, ["curator"]);
+    await d.settle();
+    const e = eventOf(d);
+    if (!e) throw new Error("no event");
+    expect(await modelOf(d).decline([e], "  和市集\u0007撞了 ")).toBe(true);
+    expect(d.records("ev/review").map((r) => r.body)).toEqual([{ ok: false, why: "和市集撞了" }]);
+  });
+});
+
+describe("what a failed review write reports", () => {
+  test("a sign-in or permission refusal is forbidden and not retried; raw text never becomes the key", async () => {
+    const d = device(CUR, ["curator"]);
+    await d.settle();
+    const store = d.ctx.store;
+    const write = store.write;
+    store.write = async () => {
+      throw Object.assign(new Error("401 from host: token expired"), { word: "auth" });
+    };
+    const out = await modelOf(d).reviewEvent(approve());
+    store.write = write;
+    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "要先登录。" } });
+  });
+
+  test("an unknown failure is said in one sentence and may be tried again", async () => {
+    const d = device(CUR, ["curator"]);
+    await d.settle();
+    const store = d.ctx.store;
+    const write = store.write;
+    store.write = async () => {
+      throw new Error("SQLITE_BUSY: database is locked");
+    };
+    const out = await modelOf(d).reviewEvent(decline("和市集撞了"));
+    store.write = write;
+    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "这里出了问题。" } });
+  });
+});
