@@ -6,7 +6,7 @@ import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { Context } from "cordis";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode, useEffect } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 
@@ -68,4 +68,42 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
   await plugin.dispose();
   expect(layout.entriesAt(layout.panelInfo.getSnapshot())).toEqual([missing]);
   expect(layout.pages().some((p) => p.key === "garden.person")).toBe(false);
+});
+
+let countingMounts = 0;
+
+function CountingReader({ sub }: { readonly sub: string }): ReactNode {
+  useEffect(() => {
+    countingMounts += 1;
+  }, []);
+  return createElement("p", { className: "test-reader" }, `读 ${sub}`);
+}
+
+test("PersonPage does not unmount and remount the garden reader when locale/change fires", async () => {
+  await applyLanguages(["zh-Hans"]);
+  countingMounts = 0;
+  root = new Context();
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
+  await root.plugin(client);
+
+  await root.plugin({
+    name: "test.counting-reader",
+    inject: ["slots"],
+    apply: (ctx: Context) => {
+      ctx.slots.inject("garden.reader", () => ctx.slots.register({ name: "garden.reader", id: "counting" }, CountingReader));
+    },
+  });
+
+  root.layout.go("/@Ada");
+  await vi.waitFor(() => expect(frame.box.querySelector(".test-reader")?.textContent).toBe("读 Ada"));
+  expect(countingMounts).toBe(1);
+
+  await act(async () => {
+    root.emit("locale/change", 2);
+    await Promise.resolve();
+  });
+  expect(countingMounts).toBe(1);
+  expect(frame.box.querySelector(".test-reader")?.textContent).toBe("读 Ada");
 });

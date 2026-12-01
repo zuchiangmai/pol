@@ -340,8 +340,10 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
         return online ? "up" : "down";
       },
     });
+    let showCalls = 0;
     ctx.provide("files", {
       show: async (cid: string, type: string) => {
+        showCalls += 1;
         if (!online) return undefined;
         return {
           url: `blob:${cid}:${type}`,
@@ -364,11 +366,50 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
     ctx.emit("link/state", "up", "down", "https://polis.exe.xyz");
     await vi.waitFor(() => expect(src.getSnapshot()).toBe("blob:bafkreitestcid:image/jpeg"));
     expect(updates).toBe(1);
+    const callsBeforeUnsub = showCalls;
 
     off();
-    expect(released).toBe(1);
+    expect(released).toBe(0);
+    const reused = file("bafkreitestcid", "image/jpeg");
+    expect(reused.getSnapshot()).toBe("blob:bafkreitestcid:image/jpeg");
+    const offAgain = reused.subscribe(() => {});
+    expect(showCalls).toBe(callsBeforeUnsub);
+    offAgain();
   } finally {
     await ctx.fiber.dispose();
+  }
+});
+
+test("filesOf releases idle object URLs after the grace window expires", async () => {
+  vi.useFakeTimers();
+  const ctx = new Context();
+  try {
+    let released = 0;
+    ctx.provide("files", {
+      show: async (cid: string, type: string) => ({
+        url: `blob:${cid}:${type}`,
+        release: () => {
+          released += 1;
+        },
+      }),
+    });
+    const file = filesOf(ctx, 1_000);
+    const src = file("bafkreigrace", "image/png");
+    const off = src.subscribe(() => {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(src.getSnapshot()).toBe("blob:bafkreigrace:image/png");
+
+    off();
+    expect(released).toBe(0);
+    vi.advanceTimersByTime(999);
+    expect(released).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(released).toBe(1);
+    expect(src.getSnapshot()).toBeUndefined();
+  } finally {
+    await ctx.fiber.dispose();
+    vi.useRealTimers();
   }
 });
 
