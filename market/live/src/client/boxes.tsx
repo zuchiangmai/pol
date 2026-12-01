@@ -43,7 +43,7 @@ export function LiveTools({ sub, surface, role, useLive, useNow, useCity, seed, 
   return (
     <section className="lv-seeds lv-tool" aria-label={t("预置话题")}>
       <div className="lv-seeds-h">
-        <h4 className="ev-sec">{t("预置话题")}</h4>
+        <h4 className="lv-sec">{t("预置话题")}</h4>
         <span data-n="">{mine.length ? String(mine.length) : ""}</span>
       </div>
       <p className="lv-sheet-meta">{t("现场开场时先摆出的几个话题，参与者可以接着写。")}</p>
@@ -80,7 +80,7 @@ export function LiveStrip({ sub, phase, surface, from, useLive, t }: Slot): Reac
   const n = useLive((l) => l.rooms.get(sub)?.open.length ?? 0);
   if (phase !== "day" || (surface !== "public" && surface !== "live") || !e?.live || e.state === "cancelled") return null;
   return (
-    <a className="ev-pill lv-pill" href={withFrom(`/live/${e.id}`, from)}>
+    <a className="lv-pill" href={withFrom(`/live/${e.id}`, from)}>
       <span>{t("进入现场")}</span>
       {n ? <span className="lv-pill-n">{t("{n} 条想法", { n })}</span> : null}
     </a>
@@ -149,7 +149,7 @@ export function LiveRecap({ sub, phase, surface, from, useLive, t }: Slot): Reac
   );
   return (
     <section className="lv-recap lv-fill" aria-label={t("现场共识")}>
-      <h4 className="ev-sec">{t("现场共识")}</h4>
+      <h4 className="lv-sec">{t("现场共识")}</h4>
       {e.live ? (
         <a className="lv-recap-c" href={withFrom(`/live/${e.id}/all`, from)}>
           {head}
