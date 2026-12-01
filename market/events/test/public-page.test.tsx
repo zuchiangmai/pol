@@ -6,9 +6,47 @@ import { CAPABILITIES_OFF, type CapabilityId, type EventCapabilityMap } from "@p
 import { isSafeInternalRoute } from "@pol/contract/routes";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest";
+import type * as CheckinModule from "../src/client/checkin.tsx";
+import type { PageProps } from "../src/client/event.tsx";
+import type * as PublicModule from "../src/client/public.tsx";
 import type { ActionCard, RoleBanner } from "../src/client/public.tsx";
+import type * as TicketModule from "../src/client/ticket.tsx";
 import type { Ev, EvCity, EventSlotOwner, OsRecord, Person, PublicEventView } from "../src/model.ts";
+import { publicEvOf } from "../src/select.ts";
 import { anchored, type Drawn, draw, type Setting } from "./face.tsx";
+
+const handed = vi.hoisted(() => [] as [string, PageProps][]);
+
+vi.mock("../src/client/public.tsx", async (importOriginal) => {
+  const real = await importOriginal<typeof PublicModule>();
+  return {
+    ...real,
+    PublicPage: (p: PageProps) => {
+      handed.push(["public", p]);
+      return <real.PublicPage {...p} />;
+    },
+  };
+});
+vi.mock("../src/client/ticket.tsx", async (importOriginal) => {
+  const real = await importOriginal<typeof TicketModule>();
+  return {
+    ...real,
+    TicketSheet: (p: PageProps) => {
+      handed.push(["ticket", p]);
+      return <real.TicketSheet {...p} />;
+    },
+  };
+});
+vi.mock("../src/client/checkin.tsx", async (importOriginal) => {
+  const real = await importOriginal<typeof CheckinModule>();
+  return {
+    ...real,
+    SelfCheckinPage: (p: PageProps) => {
+      handed.push(["self", p]);
+      return <real.SelfCheckinPage {...p} />;
+    },
+  };
+});
 
 const HOST = "did:zu:host";
 const COHOST = "did:zu:cohost";
@@ -161,6 +199,7 @@ const withMe = (e: Ev, me: string, p: Person, pending = false): Ev => ({
 
 let drawn: Drawn | undefined;
 afterEach(() => {
+  handed.length = 0;
   drawn?.unmount();
   drawn = undefined;
   document.body.replaceChildren();
@@ -498,4 +537,67 @@ test("an empty slot leaves no chrome: the banner and strip hide when nothing in 
   const css = readFileSync(join(import.meta.dirname, "../src/client/events.css"), "utf8");
   expect(css).toMatch(/\.ev-banner:not\(:has\(/);
   expect(css).toMatch(/\.ev-strip:not\(:has\(/);
+});
+
+describe("what a page for someone who does not host is handed", () => {
+  test("their own entries only, no venue code unless they hold it, no review notes or host history", () => {
+    const e = withMe(ev("day", { atStart: new Set([GUEST, ADDED]), reviewRec: "rec:review" }), CREW, person(CREW, "going"));
+    const seen = publicEvOf(e, GUEST);
+    expect([...seen.people.keys()]).toEqual([GUEST]);
+    expect([...seen.going.keys()]).toEqual([GUEST]);
+    expect([...seen.atStart]).toEqual([GUEST]);
+    expect(seen.guests).toEqual([]);
+    expect(seen.crew).toEqual([]);
+    expect(seen.checkinCode).toBe("");
+    expect(seen.why).toBe("");
+    expect(seen.reviewBy).toBe("");
+    expect(seen.reviewRec).toBe("");
+    expect(seen.hostLog).toEqual([]);
+    expect(seen.hosts).toEqual(e.hosts);
+    expect(publicEvOf(e, CREW).crew).toEqual([CREW]);
+    expect(publicEvOf(e, ADDED).guests).toEqual([ADDED]);
+    expect(publicEvOf(e, GUEST, VENUE).checkinCode).toBe(VENUE);
+    expect(publicEvOf(e, GUEST, "guess").checkinCode).toBe("");
+    expect([...publicEvOf(e, "").people.keys()]).toEqual([]);
+  });
+
+  test("the public page and the ticket get that event alone, while the count still counts everyone", async () => {
+    const e = withMe(ev("day", { plan: null, checkin: "host" }), GUEST, person(GUEST, "going"));
+    const { box } = await open(e, GUEST);
+    const [, page] = handed.find(([x]) => x === "public") ?? [];
+    expect([...(page?.e.people.keys() ?? [])]).toEqual([GUEST]);
+    expect(page?.e.checkinCode).toBe("");
+    expect(page?.e.why).toBe("");
+    expect([...(page?.k.world.values() ?? [])]).toEqual([page?.e]);
+    expect(pub(box).querySelector(".ev-act")?.textContent).toContain("已报名 2 人");
+    handed.length = 0;
+    await open(e, GUEST, {}, `${ID}/ticket`);
+    for (const [, p] of handed) {
+      expect([...p.e.people.keys()]).toEqual([GUEST]);
+      expect([...p.k.world.keys()]).toEqual([ID]);
+    }
+    expect(handed.map(([x]) => x)).toEqual(expect.arrayContaining(["public", "ticket"]));
+  });
+
+  test("self check-in is handed the venue code only when the scanned code is it", async () => {
+    const e = withMe(ev("day"), GUEST, person(GUEST, "going"));
+    await open(e, GUEST, { device: { query: (q) => (q === "k" ? VENUE : "") } }, `${ID}/self-checkin`);
+    expect(handed.find(([x]) => x === "self")?.[1].e.checkinCode).toBe(VENUE);
+    expect(document.querySelector(".ev-self-checkin button:not([disabled])")).not.toBeNull();
+    handed.length = 0;
+    await open(e, GUEST, { device: { query: (q) => (q === "k" ? "wrong" : "") } }, `${ID}/self-checkin`);
+    const [, wrong] = handed.find(([x]) => x === "self") ?? [];
+    expect(wrong?.e.checkinCode).toBe("");
+    expect([...(wrong?.e.people.keys() ?? [])]).toEqual([GUEST]);
+  });
+
+  test("a host and a co-host still get the whole event", async () => {
+    for (const me of [HOST, COHOST]) {
+      handed.length = 0;
+      await open(ev("day"), me);
+      const [, page] = handed.find(([x]) => x === "public") ?? [];
+      expect(page?.e.checkinCode).toBe(VENUE);
+      expect(page?.e.people.has(OTHER)).toBe(true);
+    }
+  });
 });

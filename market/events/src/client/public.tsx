@@ -5,7 +5,7 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
-import { publicEventOf, slotOwnerOf } from "../select.ts";
+import { slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, Raw } from "./icons.tsx";
 import { cityOf, coverOf, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
@@ -14,9 +14,8 @@ import { StatusBadge } from "./manage/ui.tsx";
 import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Unheld, WhenWhere } from "./parts.tsx";
 
 export function PublicPage(props: PageProps): ReactNode {
-  const { k, e, m, now, run, owner } = props;
+  const { k, e, m, now, run, owner, view } = props;
   const { t } = k;
-  const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, now);
   const role = view?.role ?? "visitor";
   const at = view?.phase ?? "before";
   const slotOwner = useMemo(() => slotOwnerOf(e, "public", role, at, `/events/${e.id}`), [e, role, at]);

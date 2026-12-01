@@ -109,6 +109,37 @@ const summaryOf = (e: Ev): PublicEventSummary => ({
   going: e.going.size,
 });
 
+const ownOf = <V>(all: ReadonlyMap<string, V>, me: string): ReadonlyMap<string, V> => {
+  const mine = me === "" ? undefined : all.get(me);
+  return mine === undefined ? new Map() : new Map([[me, mine]]);
+};
+const ownIn = (all: readonly string[], me: string): readonly string[] => (me !== "" && all.includes(me) ? [me] : []);
+
+/**
+ * `e` as a page for someone who does not host it may hold: their own entries only, none of the list, no review notes
+ * or host history, and the venue code only when `shown` already is it.
+ */
+export function publicEvOf(e: Ev, me: string, shown = ""): Ev {
+  return {
+    ...e,
+    crew: ownIn(e.crew, me),
+    mods: ownIn(e.mods, me),
+    guests: ownIn(e.guests, me),
+    going: ownOf(e.going, me),
+    here: ownOf(e.here, me),
+    seen: ownOf(e.seen, me),
+    badges: ownOf(e.badges, me),
+    people: ownOf(e.people, me),
+    checked: ownOf(e.checked, me),
+    atStart: me !== "" && e.atStart.has(me) ? new Set([me]) : new Set(),
+    checkinCode: shown !== "" && shown === e.checkinCode ? e.checkinCode : "",
+    why: "",
+    reviewBy: "",
+    reviewRec: "",
+    hostLog: [],
+  };
+}
+
 /** The public page of the event at `key` for the person on this device; undefined when this device knows no such event. */
 export function publicEventOf(snap: Pick<EventsSnap, "world" | "me" | "city">, key: EventKey, now: number): PublicEventView | undefined {
   const e = snap.world.get(key.event);

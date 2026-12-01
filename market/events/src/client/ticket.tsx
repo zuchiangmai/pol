@@ -1,15 +1,13 @@
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { publicEventOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { Raw } from "./icons.tsx";
 
 const EVERY = 30;
 
-export function TicketSheet({ k, e, m }: PageProps): ReactNode {
+export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
   const { t } = k;
-  const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, k.now);
   const hosting = view?.role === "host" || view?.role === "steward";
   let title: string;
   let body: ReactNode;
