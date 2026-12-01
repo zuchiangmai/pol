@@ -3,7 +3,7 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { EmbassyInvite } from "../model.ts";
-import type { Desk, T } from "./face.ts";
+import { type Desk, personSegment, resolvePersonSegment, type T } from "./face.ts";
 import { pipeline } from "./lib/people.ts";
 import { linkLive, stewardsOf } from "./lib/polis.ts";
 import { acct, Face, Head, Ico, InviteButton, ScanButton, sinceText, toReview, viaLine, when } from "./parts.tsx";
@@ -117,7 +117,11 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
           </h2>
           {review.length ? (
             review.map((x) => (
-              <a key={x.id} className="em-k" href={`${base}/review/${x.id}`}>
+              <a
+                key={x.id}
+                className="em-k"
+                href={`${base}/review/${personSegment(c, names, x.who, review.map((r) => r.who))}`}
+              >
                 <span className="em-k-top">
                   <Face id={x.who} size={32} />
                   <span className="grow">
@@ -188,7 +192,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
           </h2>
           {flow.settle.length ? (
             flow.settle.slice(0, 12).map(({ p }) => (
-              <a key={p.id} className="em-k" href={`${base}/people/${p.id}`}>
+              <a key={p.id} className="em-k" href={`${base}/people/${personSegment(c, names, p.id)}`}>
                 <span className="em-k-top">
                   <Face id={p.id} size={32} />
                   <span className="grow">
@@ -218,14 +222,16 @@ const REASONS = (t: T): string[] => [t("资料不足"), t("与本城方向不符
 export function Review({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
   const { c, t, names, base, run, open, props, sheet, closed } = desk;
   const list = useMemo(() => [...c.pending].sort((a, b) => a.at - b.at), [c]);
+  const applicants = useMemo(() => list.map((j) => j.by), [list]);
   const pos = useRef(0);
-  let idx = list.findIndex((j) => j.id === item);
+  const resolvedWho = item ? resolvePersonSegment(item, applicants, names) : undefined;
+  let idx = list.findIndex((j) => j.id === item || (resolvedWho !== undefined && j.by === resolvedWho));
   if (idx < 0) idx = Math.min(pos.current, list.length - 1);
   pos.current = Math.max(0, idx);
   const j = list[idx] ?? null;
   const next = list[idx + 1] ?? list[0];
   const go = (x: typeof j | undefined): void => {
-    if (x && x.id !== j?.id) props.go(`/embassy/${c.id}/review/${x.id}`);
+    if (x && x.id !== j?.id) props.go(`${base}/review/${personSegment(c, names, x.by, applicants)}`);
   };
   const busy = useRef(false);
   const admit = run(async () => {

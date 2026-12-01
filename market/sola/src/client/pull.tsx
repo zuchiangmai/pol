@@ -1,3 +1,4 @@
+import { recordSlug } from "@pol/app-kit";
 import { dir } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
@@ -505,7 +506,7 @@ function Cal(
                         </a>
                         <span className="sl-do">
                           {s === "taken" && e ? (
-                            <a className="cu-tag ok" href={`/curate/${c.id}/calendar/${e.id}`}>
+                            <a className="cu-tag ok" href={`/curate/calendar/${recordSlug(e.id, e.title)}`}>
                               {t("已收入", { $ctx: "小标记：这一场已收进城的日历" })}
                             </a>
                           ) : null}

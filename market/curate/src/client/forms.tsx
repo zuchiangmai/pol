@@ -1,4 +1,11 @@
-import type { EventFeedbackSummary, FoldedFormEntry, FormReviewStatus } from "@pol/app-kit";
+import {
+  type EventFeedbackSummary,
+  type FoldedFormEntry,
+  type FormReviewStatus,
+  recordCodeMap,
+  recordSlug,
+  resolveRecordSlug,
+} from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +48,11 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
   );
 
   const list = useMemo(() => (filter === "all" ? searched : searched.filter((x) => x.status === filter)), [searched, filter]);
-  const picked = all.find((x) => x.id === item);
+  const appCodes = useMemo(() => recordCodeMap(all.map((x) => x.id)), [all]);
+  const appTitleOf = (entry: FoldedFormEntry): string =>
+    typeof entry.answers.topic === "string" ? entry.answers.topic : "";
+  const appSlug = (entry: FoldedFormEntry): string => recordSlug(entry.id, appTitleOf(entry), appCodes);
+  const picked = item ? resolveRecordSlug(item, all, (x) => x.id, appTitleOf, appCodes) : undefined;
   const pendingCount = all.filter((x) => x.status === "wait").length;
 
   const idx = picked ? list.findIndex((x) => x.id === picked.id) : -1;
@@ -97,7 +108,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
                   return (
                     <li key={entry.id}>
                       <a
-                        href={`${basePath}/${entry.id}`}
+                        href={`${basePath}/${appSlug(entry)}`}
                         className={`cu-rowlink${picked?.id === entry.id ? " on" : ""}`}
                         aria-current={picked?.id === entry.id ? "page" : undefined}
                       >
@@ -123,7 +134,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
             <p className="cu-empty">{needle ? t("未找到匹配的发起人") : t("暂无外部发起人，可复制申请链接分享给意向发起人")}</p>
           )}
         </div>
-        {picked ? <ApplicationDrawer k={k} entry={picked} cityName={c.name} close={basePath} prev={prev} next={next} /> : null}
+        {picked ? <ApplicationDrawer k={k} entry={picked} cityName={c.name} close={basePath} slugOf={appSlug} prev={prev} next={next} /> : null}
       </div>
     </>
   );
@@ -134,6 +145,7 @@ function ApplicationDrawer({
   entry,
   cityName,
   close,
+  slugOf,
   prev,
   next,
 }: {
@@ -141,6 +153,7 @@ function ApplicationDrawer({
   readonly entry: FoldedFormEntry;
   readonly cityName: string;
   readonly close: string;
+  readonly slugOf: (entry: FoldedFormEntry) => string;
   readonly prev: FoldedFormEntry | null;
   readonly next: FoldedFormEntry | null;
 }): ReactNode {
@@ -182,7 +195,7 @@ function ApplicationDrawer({
 
   const step = (x: FoldedFormEntry | null, label: string, icon: "up" | "down"): ReactNode =>
     x ? (
-      <a className="cu-ib" href={`${close}/${x.id}`} aria-label={label} title={label}>
+      <a className="cu-ib" href={`${close}/${slugOf(x)}`} aria-label={label} title={label}>
         <Ico name={icon} size={18} />
       </a>
     ) : (
@@ -241,7 +254,7 @@ function ApplicationDrawer({
               <dd dir="auto">
                 <a
                   className="link"
-                  href={`${k.base}/${linkedEv.review === "wait" ? "inbox" : linkedEv.review === "no" ? "returned" : "calendar"}/${linkedEv.id}`}
+                  href={`${k.base}/${linkedEv.review === "wait" ? "inbox" : linkedEv.review === "no" ? "returned" : "calendar"}/${recordSlug(linkedEv.id, linkedEv.title, recordCodeMap(k.evs.map((ev) => ev.id)))}`}
                 >
                   {titleOf(t, linkedEv)}
                 </a>
@@ -329,7 +342,20 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
     });
   }, [forms.feedback, needle, byId, k]);
 
-  const picked = forms.feedback.find((x) => x.target === item);
+  const fbCodes = useMemo(
+    () => recordCodeMap([...evs.map((e) => e.id), ...forms.feedback.map((x) => x.target)]),
+    [evs, forms.feedback],
+  );
+  const fbSlug = (target: string): string => recordSlug(target, byId.get(target)?.title ?? "", fbCodes);
+  const picked = item
+    ? resolveRecordSlug(
+        item,
+        forms.feedback,
+        (x) => x.target,
+        (x) => byId.get(x.target)?.title ?? "",
+        fbCodes,
+      )
+    : undefined;
   const basePath = `${k.base}/feedback`;
   const idx = picked ? summaries.findIndex((x) => x.target === picked.target) : -1;
   const prev = idx > 0 ? (summaries[idx - 1] ?? null) : null;
@@ -355,7 +381,7 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
                   return (
                     <li key={summary.target}>
                       <a
-                        href={`${basePath}/${summary.target}`}
+                        href={`${basePath}/${fbSlug(summary.target)}`}
                         className={`cu-rowlink${picked?.target === summary.target ? " on" : ""}`}
                         aria-current={picked?.target === summary.target ? "page" : undefined}
                       >
@@ -392,6 +418,7 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
             title={byId.get(picked.target)?.title ?? picked.target}
             hosts={(byId.get(picked.target)?.hosts ?? []).map((h) => k.nameOf(h)).join(" · ")}
             close={basePath}
+            slugOf={fbSlug}
             prev={prev}
             next={next}
           />
@@ -407,6 +434,7 @@ function FeedbackDrawer({
   title,
   hosts,
   close,
+  slugOf,
   prev,
   next,
 }: {
@@ -415,19 +443,20 @@ function FeedbackDrawer({
   readonly title: string;
   readonly hosts: string;
   readonly close: string;
+  readonly slugOf: (target: string) => string;
   readonly prev: EventFeedbackSummary | null;
   readonly next: EventFeedbackSummary | null;
 }): ReactNode {
   const { t } = k;
   const copyFeedback = k.run(async () => {
-    const url = k.a.publicUrl(`/events/${summary.target}/feedback`);
+    const url = k.a.publicUrl(`/events/${slugOf(summary.target)}/feedback`);
     if (await k.a.copyText(url)) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   });
 
   const step = (x: EventFeedbackSummary | null, label: string, icon: "up" | "down"): ReactNode =>
     x ? (
-      <a className="cu-ib" href={`${close}/${x.target}`} aria-label={label} title={label}>
+      <a className="cu-ib" href={`${close}/${slugOf(x.target)}`} aria-label={label} title={label}>
         <Ico name={icon} size={18} />
       </a>
     ) : (

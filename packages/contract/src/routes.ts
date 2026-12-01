@@ -341,11 +341,24 @@ const ASCII_WORDS = /[a-z0-9]+/g;
 const DEFAULT_SLUG_MAX = 36;
 const DEFAULT_HEX_CODE_LEN = 10;
 
-const cleanCodePart = (raw: string): string =>
-  raw
+function hashKey36(text: string): string {
+  let h = 2166136261;
+  for (const ch of text) {
+    h ^= ch.codePointAt(0) ?? 0;
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `k${h.toString(36)}`;
+}
+
+function cleanCodePart(raw: string): string {
+  const ascii = raw
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "item";
+    .replace(/^-+|-+$/g, "");
+  if (/^[a-z0-9_-]+$/i.test(raw) && ascii !== "") return ascii;
+  const hash = hashKey36(raw);
+  return ascii !== "" ? `${ascii}-${hash}` : hash;
+}
 
 const alnumTail = (did: string): string =>
   (did.split(":").pop() ?? did).toLowerCase().replace(/[^a-z0-9]/g, "");

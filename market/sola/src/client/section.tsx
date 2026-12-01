@@ -1,5 +1,6 @@
+import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { Sigil } from "@pol/ui-kit/figures";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { SolaAccount, SolaAccountRow, SolaEvent } from "../model.ts";
 import { bindOf, here, Mark, manages, Open, reviews, ruleOf, type Standing, statusAt, statusOf, useRun } from "./common.tsx";
 import type { SolaPageProps, SolaProps } from "./face.ts";
@@ -394,13 +395,14 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
     await retry(e);
     toast(t("已重新提交"));
   };
+  const evCodes = useMemo(() => recordCodeMap(rows.map(({ e }) => e.id)), [rows]);
   const list = (xs: readonly { e: SolaEvent; s: Standing }[]): ReactNode => (
     <div className="cu-card cu-flush">
       <ul className="cu-rows cu-pad">
         {xs.map(({ e, s }) => (
           <li key={e.id}>
             <DateTile ts={e.start} tz={e.tz} />
-            <a className="grow cu-plain" href={`/curate/${city}/calendar/${e.id}`}>
+            <a className="grow cu-plain" href={`/curate/calendar/${recordSlug(e.id, e.title, evCodes)}`}>
               <b>{e.title || t("未命名")}</b>
               <span className="m" dir="auto">
                 {startOf(e.start, e.tz)}

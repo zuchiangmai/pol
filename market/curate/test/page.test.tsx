@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, recordCodeMap, recordSlug } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -26,7 +26,9 @@ afterEach(() => {
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
 };
-const at = (...parts: string[]): string => [data.CITY, ...parts].join("/");
+const at = (...parts: string[]): string => parts.join("/");
+const allCodes = recordCodeMap(data.EVENTS.map((e) => e.id));
+const slug = (e: CurateEvent): string => recordSlug(e.id, e.title, allCodes);
 const texts = (box: ParentNode, selector: string): string[] => [...box.querySelectorAll(selector)].map((x) => x.textContent ?? "");
 const $ = <E extends Element = HTMLElement>(box: ParentNode, selector: string): E => {
   const found = box.querySelector<E>(selector);
@@ -156,7 +158,7 @@ test("approving in the drawer reaches the model and moves on to the next; 撤回
   expect(texts(box, ".cu-drawer .cu-actions button")).toEqual(["通过", "驳回", "删除"]);
   await press($(box, ".cu-drawer .cu-actions"), "通过");
   expect(asked).toEqual([["pass", ["读书会"]]]);
-  expect(went).toEqual([`/curate/${at("inbox", data.RUN.id)}`]);
+  expect(went).toEqual([`/curate/${at("inbox", slug(data.RUN))}`]);
 
   await drawn.at(at("calendar", data.READING.id));
   await settle();
@@ -173,7 +175,7 @@ test("approving in the drawer reaches the model and moves on to the next; 撤回
   await press(sheet(), "关闭活动");
   expect(asked.at(-1)).toEqual(["decline", ["读书会"], "和晚餐撞了"]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
-  expect(went.at(-1)).toBe(`/curate/${at("calendar", data.DINNER.id)}`);
+  expect(went.at(-1)).toBe(`/curate/${at("calendar", slug(data.DINNER))}`);
 });
 
 test("a sheet closed without signing signs nothing and does not move on", async () => {
@@ -218,7 +220,7 @@ test("an event taken off is put back from 已删除; deleting asks first and adv
   expect($(sheet(), ".ui-sheet-title").textContent).toBe("删除「读书会」？");
   await press(sheet(), "删除");
   expect(inbox.asked).toEqual([["bin", "读书会", true]]);
-  expect(inbox.went.at(-1)).toBe(`/curate/${at("inbox", data.RUN.id)}`);
+  expect(inbox.went.at(-1)).toBe(`/curate/${at("inbox", slug(data.RUN))}`);
 });
 
 test("calendar rows expose a subtle more-actions menu, bulk bar deletes multiple events (including archived), and archived events in 已删除 can be restored", async () => {
@@ -388,10 +390,10 @@ test("the drawer copies the event's public address, and its cover is the file th
   expect($(box, "img.cu-cover").getAttribute("src")).toBe("blob:cover");
   expect(asked[0]).toEqual(["bafkreicover", "image/jpeg"]);
   await press($(box, ".cu-dbar"), "复制链接");
-  expect(copied).toEqual([`https://city.example/events/${data.MARKET.id}`]);
+  expect(copied).toEqual([`https://city.example/events/${slug(data.MARKET)}`]);
   expect(said).toEqual(["已复制"]);
   expect($(box, ".cu-dbar a.cu-b").getAttribute("href")).toBe(
-    `/events/${data.MARKET.id}?from=${encodeURIComponent(`curate/${at("calendar", data.MARKET.id)}`)}`,
+    `/events/${slug(data.MARKET)}?from=${encodeURIComponent(`curate/${at("calendar", slug(data.MARKET))}`)}`,
   );
 });
 
@@ -417,8 +419,8 @@ test("the fills: on an event's page a line to review it or see it in 策展, for
   const links = (e: CurateEvent, over: Partial<Setting> = {}) => fill("links", e.id, { ...base, ...over });
   expect(
     [...(await links(data.READING)).box.querySelectorAll(".cu-evlinks a")].map((a) => [a.textContent, a.getAttribute("href")]),
-  ).toEqual([["审核", `/curate/${at("inbox", data.READING.id)}`]]);
-  expect($((await links(data.JOG)).box, ".cu-evlinks a").getAttribute("href")).toBe(`/curate/${at("returned", data.JOG.id)}`);
+  ).toEqual([["审核", `/curate/${at("inbox", slug(data.READING))}`]]);
+  expect($((await links(data.JOG)).box, ".cu-evlinks a").getAttribute("href")).toBe(`/curate/${at("returned", slug(data.JOG))}`);
   expect($((await links(data.MARKET)).box, ".cu-evlinks a").textContent).toBe("在策展中查看");
   expect((await links(data.MARKET, { office: "" })).box.innerHTML).toBe("");
   expect((await links(data.GONE)).box.innerHTML).toBe("");
@@ -426,6 +428,6 @@ test("the fills: on an event's page a line to review it or see it in 策展, for
 
   const today = await fill("today", data.CITY, base);
   expect($(today.box, ".cu-today b").textContent).toBe("3 场活动待审核");
-  expect($(today.box, ".cu-today a").getAttribute("href")).toBe(`/curate/${data.CITY}/inbox`);
+  expect($(today.box, ".cu-today a").getAttribute("href")).toBe("/curate/inbox");
   expect((await fill("today", "did:zu:elsewhere", base)).box.innerHTML).toBe("");
 });

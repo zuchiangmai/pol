@@ -343,7 +343,7 @@ export function TodayRows({ sub, useLayer, useNow, useCity, t }: SolaProps): Rea
   const now = useNow((n) => n);
   if (!b || !st) return null;
   const failed = Object.values(st.events).filter((x) => x.state === "failed");
-  const href = `/curate/${sub}/sola`;
+  const href = "/curate/sola";
   return (
     <>
       {st.broken && !closed ? (

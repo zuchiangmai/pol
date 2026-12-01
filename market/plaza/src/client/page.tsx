@@ -423,7 +423,7 @@ export function PlazaPage({
               {NEXT_ICON}
             </a>
             {city && coordinator ? (
-              <a className="pz-btn" href={`/embassy/${city.id}/people`}>
+              <a className="pz-btn" href="/embassy/people">
                 <span>{t("居民")}</span>
                 {NEXT_ICON}
               </a>

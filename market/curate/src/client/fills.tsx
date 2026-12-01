@@ -1,3 +1,4 @@
+import { recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import { FRAME } from "./icons.tsx";
@@ -6,11 +7,13 @@ import { over } from "./lib/ev.ts";
 import "./curate.css";
 
 export function EventLinks({ useCurate, useCity, sub, t }: LinksProps): ReactNode {
-  const e = useCurate((s) => s.world.get(sub));
+  const world = useCurate((s) => s.world);
+  const e = world.get(sub);
   const c = useCurate(reviewed);
   const closed = useCity((x) => x.closed !== undefined);
   if (!e || e.trash || !c || c.id !== e.polis || e.scope === "link") return null;
-  const href = `/curate/${c.id}/${e.review === "wait" ? "inbox" : e.review === "no" ? "returned" : "calendar"}/${e.id}`;
+  const slug = recordSlug(e.id, e.title, world.keys());
+  const href = `/curate/${e.review === "wait" ? "inbox" : e.review === "no" ? "returned" : "calendar"}/${slug}`;
   return (
     <p className="cu-evlinks">
       <a className="link" href={href}>
@@ -40,7 +43,7 @@ export function TodayRow({ useCurate, useClock, sub, t }: FillProps): ReactNode 
         <b>{t("{n} 场活动待审核", { n: list.length })}</b>
         {next ? <span className="m">{t("最近一场 {date}", { date: fmt.date(next) })}</span> : null}
       </span>
-      <a className="cu-b sm primary" href={`/curate/${c.id}/inbox`}>
+      <a className="cu-b sm primary" href="/curate/inbox">
         {t("前往策展", { $ctx: "按钮：去策展应用里审等着的活动" })}
       </a>
     </div>

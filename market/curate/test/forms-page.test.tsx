@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { type EventFeedbackSummary, type FoldedFormEntry, formDefKey } from "@pol/app-kit";
+import { type EventFeedbackSummary, type FoldedFormEntry, formDefKey, recordCodeMap, recordSlug } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -154,7 +154,12 @@ test("curate drawer offers 复制反馈链接 for active events and hides it on 
   expect(btn).toBeDefined();
   await act(async () => (btn as HTMLButtonElement).click());
   await settle();
-  expect(copied).toEqual([`https://city.example/events/${data.MARKET.id}/feedback`]);
+  const marketSlug = recordSlug(
+    data.MARKET.id,
+    data.MARKET.title,
+    recordCodeMap(data.EVENTS.map((e) => e.id)),
+  );
+  expect(copied).toEqual([`https://city.example/events/${marketSlug}/feedback`]);
   expect(said).toEqual(["已复制"]);
 
   const pendingWithVetting = data.ev("did:zu:ext_host", "新来茶席", data.AT + 86_400_000, {
@@ -307,5 +312,11 @@ test("反馈 view displays per-event rating averages, response counts, and detai
 
   const copyBtn = [...box.querySelectorAll(".cu-dbar button")].find((b) => b.textContent?.includes("复制反馈链接"));
   await act(async () => (copyBtn as HTMLButtonElement).click());
-  expect(copied).toEqual([`https://city.example/events/${data.MARKET.id}/feedback`]);
+  await settle();
+  const marketSlug = recordSlug(
+    data.MARKET.id,
+    data.MARKET.title,
+    recordCodeMap(data.EVENTS.map((e) => e.id)),
+  );
+  expect(copied).toEqual([`https://city.example/events/${marketSlug}/feedback`]);
 });

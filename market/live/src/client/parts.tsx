@@ -183,7 +183,7 @@ export function Off({
     what: t("观点归纳", { $ctx: "功能的名字：现场让大模型把大家写的想法归纳成几种观点" }),
     $note: "city 是城的名字，what 是功能的名字（设计助手、转写、画纪念章……）",
   });
-  const href = ai && city.manage ? `/embassy/${city.id}/foundations/keys` : "";
+  const href = ai && city.manage ? "/embassy/foundations/keys" : "";
   return (
     <p className="meta city-off lv-off">
       {text}

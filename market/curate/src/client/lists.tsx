@@ -1,9 +1,10 @@
+import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
 import { Menu } from "@pol/ui-kit/menu";
 import { Switch } from "@pol/ui-kit/switch";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Drawer } from "./drawer.tsx";
 import { Ico } from "./icons.tsx";
@@ -208,8 +209,9 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
   const returned = section === "returned";
   const passed = section === "passed";
   const list = returned ? back : passed ? ok : wait;
+  const codes = useMemo(() => recordCodeMap(evs.map((e) => e.id)), [evs]);
   const pick = usePick(list, `${section}\n${q}`);
-  const sel = evs.find((e) => e.id === item) || null;
+  const sel = (item ? resolveRecordSlug(item, evs, (e) => e.id, (e) => e.title, codes) : undefined) || null;
   const label: Readonly<Record<string, string>> = {
     inbox: t("待审核", { $ctx: "标题：交给城里审、还没通过的活动" }),
     returned: t("已驳回", { $ctx: "标题：审过、没让进城的日历的活动，和从日历上撤回的" }),
@@ -249,7 +251,7 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
                       k={k}
                       e={e}
                       pick={pick}
-                      href={`${base}/${section}/${e.id}`}
+                      href={`${base}/${section}/${recordSlug(e.id, e.title, codes)}`}
                       on={sel?.id === e.id}
                       tags={<Tags k={k} e={e} />}
                       plain={passed ? "pass" : ""}
@@ -272,7 +274,8 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
 export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, evs, base, now, c } = k;
   const allowId = useId();
-  const sel = evs.find((e) => e.id === item) || null;
+  const codes = useMemo(() => recordCodeMap(evs.map((e) => e.id)), [evs]);
+  const sel = (item ? resolveRecordSlug(item, evs, (e) => e.id, (e) => e.title, codes) : undefined) || null;
   const calendarTab = k.useStore((s) => s.calendarTab);
   const past = calendarTab === "auto" ? !!sel && over(sel, now) : calendarTab === "past";
   const setPast = (next: boolean): void => k.ui.setCalendarTab(next ? "past" : "upcoming");
@@ -337,7 +340,7 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
                           k={k}
                           e={e}
                           pick={pick}
-                          href={`${base}/calendar/${e.id}`}
+                          href={`${base}/calendar/${recordSlug(e.id, e.title, codes)}`}
                           on={sel?.id === e.id}
                           tags={<Tags k={k} e={e} ended={!past} />}
                           plain="pass"
@@ -361,7 +364,8 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
 
 export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string; readonly bin: readonly CurateEvent[] }): ReactNode {
   const { t, base } = k;
-  const sel = bin.find((e) => e.id === item) || null;
+  const codes = useMemo(() => recordCodeMap(bin.map((e) => e.id)), [bin]);
+  const sel = (item ? resolveRecordSlug(item, bin, (e) => e.id, (e) => e.title, codes) : undefined) || null;
   const pick = usePick(bin, "trash");
   const title = t("已删除", { $ctx: "策展的一区：删除了的活动，各个应用都不再显示，可以恢复" });
   return (
@@ -382,7 +386,7 @@ export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string
                       k={k}
                       e={e}
                       pick={pick}
-                      href={`${base}/trash/${e.id}`}
+                      href={`${base}/trash/${recordSlug(e.id, e.title, codes)}`}
                       on={sel?.id === e.id}
                       tags={<Tags k={k} e={e} />}
                     />

@@ -1,7 +1,7 @@
-import { latestHostApplyOf } from "@pol/app-kit";
+import { latestHostApplyOf, recordCodeMap, recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Hosts } from "./hosts.tsx";
 import { Ico, type IconName, Mark } from "./icons.tsx";
@@ -27,7 +27,10 @@ export function Drawer({
 }): ReactNode {
   const { t, c } = k;
   const close = `${k.base}/${section}`;
-  const href = (x: CurateEvent): string => `${close}/${x.id}`;
+  const codes = useMemo(() => recordCodeMap([...k.evs.map((x) => x.id), ...list.map((x) => x.id)]), [k.evs, list]);
+  const slugOf = (x: CurateEvent): string => recordSlug(x.id, x.title, codes);
+  const evSlug = slugOf(e);
+  const href = (x: CurateEvent): string => `${close}/${slugOf(x)}`;
   const at = list.findIndex((x) => x.id === e.id);
   const prev = at > 0 ? (list[at - 1] ?? null) : null;
   const next = at >= 0 ? list[at + 1] || null : null;
@@ -41,11 +44,11 @@ export function Drawer({
   const span = `${clock(w0)}${w1 ? ` – ${w1.key === w0.key ? "" : `${dayLabel(w1)} `}${clock(w1)}` : ""} ${gmt(e.start, e.tz)}`;
   const common = c.places.some((p) => placeKey(p) === placeKey(e.place));
   const copyLink = async (): Promise<void> => {
-    if (await k.a.copyText(k.a.publicUrl(`/events/${e.id}`))) k.toast(t("已复制"));
+    if (await k.a.copyText(k.a.publicUrl(`/events/${evSlug}`))) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
   const copyFeedbackLink = async (): Promise<void> => {
-    if (await k.a.copyText(k.a.publicUrl(`/events/${e.id}/feedback`))) k.toast(t("已复制"));
+    if (await k.a.copyText(k.a.publicUrl(`/events/${evSlug}/feedback`))) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
   const hostVetting = !e.src ? latestHostApplyOf(k.forms.vetting ?? k.forms.applications, e.host, e.id) : undefined;
@@ -113,7 +116,7 @@ export function Drawer({
                 {t("复制反馈链接")}
               </button>
             )}
-            <a className="cu-b sm ghost" href={`/events/${e.id}?from=${encodeURIComponent(`${close}/${e.id}`.slice(1))}`}>
+            <a className="cu-b sm ghost" href={`/events/${evSlug}?from=${encodeURIComponent(`${close}/${evSlug}`.slice(1))}`}>
               {t("活动页面")}
               <Ico name="open" size={16} />
             </a>

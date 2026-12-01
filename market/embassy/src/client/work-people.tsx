@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Desk } from "./face.ts";
+import { type Desk, personSegment, resolvePersonSegment } from "./face.ts";
 import { ancestors, branchSize, DAY, type Lineage, lineage, type Resident, residents, toCsv } from "./lib/people.ts";
 import { motionsOf } from "./lib/polis.ts";
 import { acct, Editable, Face, Head, Ico, RoleTags, roles, sinceText, viaLine, viaTag, when } from "./parts.tsx";
@@ -59,7 +59,8 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
     .sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.at - a.at);
   const body = useRef<HTMLDivElement>(null);
   const [from, to] = useWindow(body, desk.scroller, shown.length);
-  const sel = all.find((p) => p.id === item) ?? null;
+  const resolvedId = item ? resolvePersonSegment(item, all.map((p) => p.id), names) : undefined;
+  const sel = (resolvedId ? all.find((p) => p.id === resolvedId) : undefined) ?? null;
   const exportCsv = (): void => {
     const rows = [
       [t("名字"), t("账号"), t("身份"), t("入城时间"), t("入城方式")],
@@ -131,7 +132,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
               {shown.slice(from, to).map((p, k) => (
                 <a
                   key={p.id}
-                  href={`${base}/people/${p.id}`}
+                  href={`${base}/people/${personSegment(c, names, p.id)}`}
                   className={`em-tr${sel && sel.id === p.id ? " on" : ""}`}
                   style={{ top: (from + k) * ROW }}
                   aria-current={sel && sel.id === p.id ? "true" : undefined}
@@ -172,19 +173,21 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
 
 function LineageNode({
   base,
+  c,
   names,
   id,
   sub,
   on,
 }: {
   readonly base: string;
+  readonly c: Desk["c"];
   readonly names: Desk["names"];
   readonly id: string;
   readonly sub?: string;
   readonly on?: boolean;
 }): ReactNode {
   return (
-    <a className={`em-node${on ? " on" : ""}`} href={`${base}/people/${id}`}>
+    <a className={`em-node${on ? " on" : ""}`} href={`${base}/people/${personSegment(c, names, id)}`}>
       <Face id={id} size={24} />
       <span>{names.of(id)}</span>
       {sub ? <i>{sub}</i> : null}
@@ -276,16 +279,17 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           <div className="em-up">
             {up.map((id) => (
               <span key={id} className="em-up-step">
-                <LineageNode base={base} names={names} id={id} />
+                <LineageNode base={base} c={c} names={names} id={id} />
                 <Ico name="arrow" size={14} />
               </span>
             ))}
-            <LineageNode base={base} names={names} id={p.id} on />
+            <LineageNode base={base} c={c} names={names} id={p.id} on />
           </div>
         ) : (
           <div className="em-up">
             <LineageNode
               base={base}
+              c={c}
               names={names}
               id={p.id}
               on
@@ -297,7 +301,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           <div className="em-kids">
             {kids.slice(0, 8).map((k) => {
               const n = branchSize(tree, k.id);
-              return <LineageNode key={k.id} base={base} names={names} id={k.id} sub={n ? `+${n}` : sinceText(t, k.at, now)} />;
+              return <LineageNode key={k.id} base={base} c={c} names={names} id={k.id} sub={n ? `+${n}` : sinceText(t, k.at, now)} />;
             })}
             {kids.length > 8 ? <span className="em-more-n">{t("另 {n} 位", { n: kids.length - 8 })}</span> : null}
           </div>

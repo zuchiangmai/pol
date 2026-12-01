@@ -292,7 +292,7 @@ test("城志's filters are what pol logs, and a filter shows its lines only", as
 });
 
 test("an old address opens where its page is now", async () => {
-  expect((await draw({ sub: `${CITY}/events/abc` })).went).toEqual([`/curate/${CITY}/inbox/abc`]);
+  expect((await draw({ sub: `${CITY}/events/abc` })).went).toEqual(["/curate/inbox/abc"]);
   await unmount();
   expect((await draw({ sub: "did:zu:another" })).went).toEqual(["/embassy"]);
   await unmount();
@@ -546,4 +546,15 @@ test("the city closing and opening again shows and hides the write entries on th
   expect(texts(box, ".em-grant button")).toContain("任命邀请人");
   act(() => city.set({ ...open, closed: data.NOW }));
   expect(box.querySelector(".em-body button")).toBeNull();
+});
+
+test("embassy routes omit redundant city DID and address residents by @handle or u-<tail>", async () => {
+  const list = await draw({ sub: "people" });
+  const hrefs = [...list.box.querySelectorAll<HTMLAnchorElement>(".em-tbody a.em-tr")].map((a) => a.getAttribute("href"));
+  expect(hrefs.every((h) => h?.startsWith("/embassy/people/") && !h.includes("did:"))).toBe(true);
+  expect(hrefs).toContain("/embassy/people/@ada");
+  await unmount();
+
+  const byHandle = await draw({ sub: "people/@ada" });
+  expect(byHandle.box.querySelector(".em-detail .em-who-big")?.textContent).toContain("林安");
 });
