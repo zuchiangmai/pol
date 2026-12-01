@@ -57,7 +57,7 @@ export function NewLine({ sub, scope, review, useLayer, t }: SolaProps & NewOwne
       : review
         ? t("通过后同时发送至 Social Layer · {group}", { group: b.group.nickname, $key: true })
         : t("同时发送至 Social Layer · {group}", { group: b.group.nickname, $key: true });
-  return <p className="ev-lab-to sl-new">{text}</p>;
+  return <p className="sl-new">{text}</p>;
 }
 
 /** What 策展 hands the places it leaves in a city's pages: the city. */

@@ -185,7 +185,7 @@ test("in a closed city the page and the parts show the group, the rule and where
   const out = await draw(C(EventOut), faceOf({ status: SENT }), { sub: data.TALK, useCity });
   expect(out.querySelector(".sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
   const row = await draw(C(EventPromote), faceOf({ status: failed }), { sub: data.WALK, surface: "prepare", useCity });
-  expect(row.querySelector(".sl-state .ev-tag")?.textContent).toBe("发送失败");
+  expect(row.querySelector(".sl-state .sl-tag")?.textContent).toBe("发送失败");
   expect(row.querySelector(".sl-acts button")).toBeNull();
   const own = await draw(C(EventPromote), faceOf(), { sub: data.TALK, surface: "prepare", useCity });
   expect(own.querySelector('[role="switch"]')?.hasAttribute("disabled")).toBe(true);

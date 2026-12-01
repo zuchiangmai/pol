@@ -1,5 +1,5 @@
-/* Social Layer 插件自己的一点样子。放进活动页的用活动的 ev- 那一套，放进策展、大使馆的用策展的 cu- 那一套；
-   这里只有它们没有的：Social Layer 的小标记、开关、下拉、找组的列表。标记是深墨色的方块（不用那边的标志），颜色跟着字走 */
+/* Social Layer 插件自己的一点样子。放进活动页的那几行（状态标记、小字、发送说明）用这里自己的 sl- 那一套，放进策展、大使馆的用策展的 cu- 那一套；
+   这里还有 Social Layer 的小标记、开关、下拉、找组的列表。标记是深墨色的方块（不用那边的标志），颜色跟着字走 */
 .sl-out .sl-row, .sl-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sl-out .sl-row svg, .sl-also svg { color: #14202B; --sl-in: #F7F6F2; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sl-out .sl-row svg, .sl-also svg) { color: #DCE3EA; --sl-in: #0C1117; } }
@@ -11,7 +11,13 @@
 .sl-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: 13.5px; }
 .sl-quiet { color: var(--muted); }
 .sl-also { display: inline-flex; align-items: center; gap: 6px; }
-.sl-new { margin-top: 2px; }
+.sl-new { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.sl-who { font-weight: 500; }
+.sl-who .sigil { border-radius: 50%; }
+.sl-tag { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--soft); color: var(--soft-ink); font-size: 12.5px; font-weight: 600; }
+.sl-tag.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.sl-tag.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.sl-small { margin: 0; font-size: 14px; color: var(--muted); }
 
 /* 策展里：开关、下拉、小标记 */
 .cu-nav svg, .cu-tabs svg { --sl-in: var(--bg); }

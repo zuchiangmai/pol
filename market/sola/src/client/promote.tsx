@@ -40,7 +40,7 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
   const note = st?.broken ? t("连接已断开") : s.why ? s.why : s.sent && s.at ? fmt.ago(s.at, now) : "";
   return (
     <div className="sl-out sl-promote">
-      <div className="ev-who sl-row">
+      <div className="sl-row sl-who">
         <Mark size={28} />
         <span className="sl-name">
           <b>Social Layer</b>
@@ -57,15 +57,15 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
         ) : null}
       </div>
       <p className="sl-state">
-        <span className={`ev-tag ${s.cls}`}>{s.label}</span>
+        <span className={`sl-tag ${s.cls}`}>{s.label}</span>
         {note ? (
-          <span className="ev-small" dir="auto">
+          <span className="sl-small" dir="auto">
             {note}
           </span>
         ) : null}
-        {mine && p.pending ? <span className="ev-small sl-unsent">{t("待同步")}</span> : null}
+        {mine && p.pending ? <span className="sl-small sl-unsent">{t("待同步")}</span> : null}
       </p>
-      {mine && b.account ? <p className="ev-small sl-as">{t("以 {account} 的名义发送", { account: b.account.name })}</p> : null}
+      {mine && b.account ? <p className="sl-small sl-as">{t("以 {account} 的名义发送", { account: b.account.name })}</p> : null}
       {s.url || s.key === "failed" ? (
         <p className="sl-acts">
           {s.url ? (
@@ -79,7 +79,7 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
               {t("立即重试")}
             </button>
           ) : null}
-          {s.key === "failed" && !reviewer ? <span className="ev-small">{t("策展人或协调者会重新发送")}</span> : null}
+          {s.key === "failed" && !reviewer ? <span className="sl-small">{t("策展人或协调者会重新发送")}</span> : null}
         </p>
       ) : null}
     </div>

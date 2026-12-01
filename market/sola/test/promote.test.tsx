@@ -41,7 +41,7 @@ test("its host's row in 宣发与分享: the city's group, queued, the switch on
   const asked: unknown[][] = [];
   const box = await promote(data.TALK, {}, {}, asked);
   expect(box.querySelector(".sl-promote .sl-name span")?.textContent).toBe("Our City");
-  expect(box.querySelector(".sl-state .ev-tag")?.textContent).toBe("排队中");
+  expect(box.querySelector(".sl-state .sl-tag")?.textContent).toBe("排队中");
   expect(box.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
   expect(box.querySelector(".sl-as")?.textContent).toBe("以 city-account 的名义发送");
   await act(async () => (box.querySelector('[role="switch"]') as HTMLElement).click());
@@ -57,7 +57,7 @@ test("the row is the sheet's alone: on any other surface, or with no surface, it
 test("a switch the device has not synced says 待同步, and is not sent twice by being shown", async () => {
   const box = await promote(data.TALK, { picks: { host: false, pending: true } });
   expect(box.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
-  expect(box.querySelector(".sl-state .ev-tag")?.textContent).toBe("发起人不发送");
+  expect(box.querySelector(".sl-state .sl-tag")?.textContent).toBe("发起人不发送");
   expect(box.querySelector(".sl-unsent")?.textContent).toBe("待同步");
   await unmount();
   const synced = await promote(data.TALK, { picks: { host: false } });
@@ -66,8 +66,8 @@ test("a switch the device has not synced says 待同步, and is not sent twice b
 
 test("sent: 已发送, how long ago and the link; while Social Layer reviews it, it says so", async () => {
   const box = await promote(data.TALK, { status: SENT });
-  expect(box.querySelector(".sl-state .ev-tag")?.textContent).toBe("已发送");
-  expect(box.querySelector(".sl-state .ev-small")?.textContent).toBe("1 分钟前");
+  expect(box.querySelector(".sl-state .sl-tag")?.textContent).toBe("已发送");
+  expect(box.querySelector(".sl-state .sl-small")?.textContent).toBe("1 分钟前");
   expect(box.querySelector(".sl-acts a")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
   await unmount();
   const held: SolaStatus = {
@@ -75,7 +75,7 @@ test("sent: 已发送, how long ago and the link; while Social Layer reviews it,
     events: { [data.TALK]: { state: "pending", id: "6", url: "https://sola.day/event/detail/6" } },
   };
   const review = await promote(data.TALK, { status: held });
-  expect(review.querySelector(".sl-state .ev-tag")?.textContent).toBe("Social Layer 审核中");
+  expect(review.querySelector(".sl-state .sl-tag")?.textContent).toBe("Social Layer 审核中");
 });
 
 test("a failed send says why; a reviewer may retry it, the host who is not one is told who will", async () => {
@@ -84,8 +84,8 @@ test("a failed send says why; a reviewer may retry it, the host who is not one i
   const ada = await draw(C(EventPromote), faceOf({ me: data.ADA }, undefined, asked), { sub: data.WALK, surface: "prepare" }, (x) =>
     said.push(x),
   );
-  expect(ada.querySelector(".sl-state .ev-tag")?.textContent).toBe("发送失败");
-  expect(ada.querySelector(".sl-state .ev-small")?.textContent).toBe("venue is closed");
+  expect(ada.querySelector(".sl-state .sl-tag")?.textContent).toBe("发送失败");
+  expect(ada.querySelector(".sl-state .sl-small")?.textContent).toBe("venue is closed");
   expect(ada.querySelector('[role="switch"]')).toBeNull();
   const retry = [...ada.querySelectorAll<HTMLElement>(".sl-acts button")].find((x) => x.textContent === "立即重试");
   await act(async () => retry?.click());
@@ -94,32 +94,32 @@ test("a failed send says why; a reviewer may retry it, the host who is not one i
   expect(said).toEqual(["已重新提交"]);
   await unmount();
   const bob = await promote(data.WALK, { me: data.BOB });
-  expect(bob.querySelector(".sl-state .ev-small")?.textContent).toBe("venue is closed");
+  expect(bob.querySelector(".sl-state .sl-small")?.textContent).toBe("venue is closed");
   expect(texts(bob, ".sl-acts button")).toEqual([]);
-  expect(bob.querySelector(".sl-acts .ev-small")?.textContent).toBe("策展人或协调者会重新发送");
+  expect(bob.querySelector(".sl-acts .sl-small")?.textContent).toBe("策展人或协调者会重新发送");
 });
 
 test("D6: a managed space not yet approved holds it with the reason; a declined one says the officer's words", async () => {
   const waiting = await promote(data.TALK, { events: { [data.TALK]: { space: { name: "Hall A", standing: "wait", why: "" } } } });
-  expect(waiting.querySelector(".sl-state .ev-tag")?.textContent).toBe("待空间审批通过");
-  expect(waiting.querySelector(".sl-state .ev-small")?.textContent).toBe("等待「Hall A」的空间审批");
+  expect(waiting.querySelector(".sl-state .sl-tag")?.textContent).toBe("待空间审批通过");
+  expect(waiting.querySelector(".sl-state .sl-small")?.textContent).toBe("等待「Hall A」的空间审批");
   await unmount();
   const both = await promote(data.TALK, {
     events: { [data.TALK]: { review: "", space: { name: "Hall A", standing: "no", why: "那天在维修" } } },
   });
-  expect(both.querySelector(".sl-state .ev-tag")?.textContent).toBe("待审核通过");
-  expect(both.querySelector(".sl-state .ev-small")?.textContent).toBe("等待活动审核 · 「Hall A」的空间审批未通过：那天在维修");
+  expect(both.querySelector(".sl-state .sl-tag")?.textContent).toBe("待审核通过");
+  expect(both.querySelector(".sl-state .sl-small")?.textContent).toBe("等待活动审核 · 「Hall A」的空间审批未通过：那天在维修");
   await unmount();
   const declined = await promote(data.TALK, { events: { [data.TALK]: { review: "no" } } });
-  expect(declined.querySelector(".sl-state .ev-small")?.textContent).toBe("活动审核未通过");
+  expect(declined.querySelector(".sl-state .sl-small")?.textContent).toBe("活动审核未通过");
   await unmount();
   const ok = await promote(data.TALK, { events: { [data.TALK]: { space: { name: "Hall A", standing: "ok", why: "" } } } });
-  expect(ok.querySelector(".sl-state .ev-tag")?.textContent).toBe("排队中");
+  expect(ok.querySelector(".sl-state .sl-tag")?.textContent).toBe("排队中");
 });
 
 test("the city's account is its host's to see: a co-host and a curator read the row without it, a resident not hosting sees nothing", async () => {
   const cohost = await promote(data.TALK, { me: data.BOB, status: SENT }, { role: "host" });
-  expect(cohost.querySelector(".sl-state .ev-tag")?.textContent).toBe("已发送");
+  expect(cohost.querySelector(".sl-state .sl-tag")?.textContent).toBe("已发送");
   expect(cohost.querySelector('[role="switch"]')).toBeNull();
   expect(cohost.textContent).not.toContain("city-account");
   await unmount();
@@ -142,7 +142,7 @@ test("a broken login: a host who cannot mend it sees nothing; a reviewer reads �
   const broken: SolaStatus = { ...data.STATUS, broken: true };
   expect((await promote(data.WALK, { me: data.BOB, status: broken })).innerHTML).toBe("");
   const ada = await promote(data.WALK, { me: data.ADA, status: broken });
-  expect(ada.querySelector(".sl-state .ev-small")?.textContent).toBe("连接已断开");
+  expect(ada.querySelector(".sl-state .sl-small")?.textContent).toBe("连接已断开");
 });
 
 test("the public page's foot keeps only the read-only link, and only once it is on Social Layer; never the account", async () => {
