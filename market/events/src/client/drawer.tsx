@@ -2,7 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { Ev } from "../model.ts";
-import { eventPhase, eventRole, publicEventOf, slotOwnerOf } from "../select.ts";
+import { eventPhase, eventRole, publicEventOf, publicEvOf, slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { coverOf, type Kit } from "./kit.ts";
 import { moment, partOf, phase, unheld } from "./lib/ev.ts";
@@ -98,12 +98,16 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const now = k.now;
   const m = moment(e, now);
   const role = partOf(e, k.me);
+  const host = role === "host" || role === "steward";
   const owner = useMemo(() => ({ sub: e.id }), [e.id]);
+  const own = useMemo(() => (host ? undefined : publicEvOf(e, k.me)), [e, host, k.me]);
+  const ownWorld = useMemo(() => (own ? new Map([[own.id, own]]) : undefined), [own]);
   const access = eventRole(e, k.me, k.city);
   const when = eventPhase(e, now);
   const banner = useMemo(() => slotOwnerOf(e, "drawer", access, when, `/events/${PEEK}/${e.id}`), [e, access, when]);
   const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, now);
   const props: PageProps = { k, e, m, now, role, run, owner, view };
+  const seen: PageProps = own && ownWorld ? { ...props, k: { ...k, world: ownWorld }, e: own } : props;
   const p = phase(e, now);
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
@@ -163,7 +167,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
         </Box>
       ) : (
         <>
-          <Join {...props} />
+          <Join {...seen} />
           {role === "steward" ? <Steward k={k} e={e} m={m} /> : null}
         </>
       )}

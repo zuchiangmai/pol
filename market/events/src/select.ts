@@ -116,8 +116,8 @@ const ownOf = <V>(all: ReadonlyMap<string, V>, me: string): ReadonlyMap<string, 
 const ownIn = (all: readonly string[], me: string): readonly string[] => (me !== "" && all.includes(me) ? [me] : []);
 
 /**
- * `e` as a page for someone who does not host it may hold: their own entries only, none of the list, no review notes
- * or host history, and the venue code only when `shown` already is it.
+ * `e` as a page for someone who does not host it may hold: their own entries only, none of the list, no review or
+ * removal notes, no host history or who moved the agenda on, and the venue code only when `shown` already is it.
  */
 export function publicEvOf(e: Ev, me: string, shown = ""): Ev {
   return {
@@ -136,6 +136,10 @@ export function publicEvOf(e: Ev, me: string, shown = ""): Ev {
     why: "",
     reviewBy: "",
     reviewRec: "",
+    reviewAt: 0,
+    removedBy: "",
+    removedRec: "",
+    steps: e.steps.map(({ i, at }) => ({ i, at, by: "" })),
     hostLog: [],
   };
 }

@@ -25,6 +25,10 @@ vi.mock("../src/client/public.tsx", async (importOriginal) => {
       handed.push(["public", p]);
       return <real.PublicPage {...p} />;
     },
+    Join: (p: PageProps) => {
+      handed.push(["join", p]);
+      return <real.Join {...p} />;
+    },
   };
 });
 vi.mock("../src/client/ticket.tsx", async (importOriginal) => {
@@ -541,7 +545,18 @@ test("an empty slot leaves no chrome: the banner and strip hide when nothing in 
 
 describe("what a page for someone who does not host is handed", () => {
   test("their own entries only, no venue code unless they hold it, no review notes or host history", () => {
-    const e = withMe(ev("day", { atStart: new Set([GUEST, ADDED]), reviewRec: "rec:review" }), CREW, person(CREW, "going"));
+    const e = withMe(
+      ev("day", {
+        atStart: new Set([GUEST, ADDED]),
+        reviewRec: "rec:review",
+        reviewAt: NOW - HOUR,
+        removedBy: CURATOR,
+        removedRec: "rec:remove",
+        steps: [{ i: 0, at: NOW - HOUR, by: HOST }],
+      }),
+      CREW,
+      person(CREW, "going"),
+    );
     const seen = publicEvOf(e, GUEST);
     expect([...seen.people.keys()]).toEqual([GUEST]);
     expect([...seen.going.keys()]).toEqual([GUEST]);
@@ -553,6 +568,10 @@ describe("what a page for someone who does not host is handed", () => {
     expect(seen.reviewBy).toBe("");
     expect(seen.reviewRec).toBe("");
     expect(seen.hostLog).toEqual([]);
+    expect(seen.reviewAt).toBe(0);
+    expect(seen.removedBy).toBe("");
+    expect(seen.removedRec).toBe("");
+    expect(seen.steps).toEqual([{ i: 0, at: NOW - HOUR, by: "" }]);
     expect(seen.hosts).toEqual(e.hosts);
     expect(publicEvOf(e, CREW).crew).toEqual([CREW]);
     expect(publicEvOf(e, ADDED).guests).toEqual([ADDED]);
@@ -589,6 +608,19 @@ describe("what a page for someone who does not host is handed", () => {
     const [, wrong] = handed.find(([x]) => x === "self") ?? [];
     expect(wrong?.e.checkinCode).toBe("");
     expect([...(wrong?.e.people.keys() ?? [])]).toEqual([GUEST]);
+  });
+
+  test("the wide drawer hands someone who does not host that event alone, too", async () => {
+    const e = withMe(ev("before", { reviewRec: "rec:review" }), GUEST, person(GUEST, "going"));
+    await open(e, GUEST, { device: { wide: () => true } }, `peek/${ID}`);
+    const [, join] = handed.find(([x]) => x === "join") ?? [];
+    expect(join).toBeDefined();
+    expect([...(join?.e.people.keys() ?? [])]).toEqual([GUEST]);
+    expect(join?.e.checkinCode).toBe("");
+    expect(join?.e.why).toBe("");
+    expect(join?.e.reviewBy).toBe("");
+    expect([...(join?.k.world.keys() ?? [])]).toEqual([ID]);
+    expect([...(join?.k.world.values() ?? [])]).toEqual([join?.e]);
   });
 
   test("a host and a co-host still get the whole event", async () => {
