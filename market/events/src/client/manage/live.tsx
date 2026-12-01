@@ -10,7 +10,7 @@ import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { KIND } from "./csv.ts";
 import { MoreTools } from "./tools.tsx";
-import { GuestMark, manageHome, Panel, snapOfKit, useManageOwner } from "./ui.tsx";
+import { GuestMark, manageHome, Panel, useManageOwner, useSnap } from "./ui.tsx";
 
 const RECENT = 5;
 
@@ -21,11 +21,12 @@ export function Live(props: PageProps): ReactNode {
   const n = tally(e);
   const home = manageHome(e);
   const owner = useManageOwner(k, e, "live");
-  const snap = useMemo(() => snapOfKit(k), [k]);
+  const snap = useSnap(k);
+  const { nameOf } = k;
   const venue = useMemo(() => venueQrOf(snap, eventKeyOf(e)), [snap, e]);
   const list = useMemo(
-    () => attendanceOf(snap, { key: eventKeyOf(e), filter: "checked", page: { limit: RECENT } }, (who) => k.nameOf(who)),
-    [snap, e, k],
+    () => attendanceOf(snap, { key: eventKeyOf(e), filter: "checked", page: { limit: RECENT } }, nameOf),
+    [snap, e, nameOf],
   );
   const counts = list.ok ? list.data.counts : undefined;
   const recent = list.ok ? list.data.recent.items : [];

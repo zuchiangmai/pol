@@ -9,8 +9,22 @@ import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { exportGuests } from "../src/client/manage/csv.ts";
 import type { BatchGuestsOutcome, CapabilityId, Ev, EvCity, EventSlotOwner, OsRecord, Person } from "../src/model.ts";
+import type * as SelectModule from "../src/select.ts";
 import { anchored, DEFAULT_APPS, type Drawn, draw, type Setting, snapOf } from "./face.tsx";
 import * as data from "./screens/data.ts";
+
+const reads = vi.hoisted(() => ({ attendance: 0 }));
+
+vi.mock("../src/select.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof SelectModule>();
+  return {
+    ...real,
+    attendanceOf: (...args: Parameters<typeof real.attendanceOf>) => {
+      reads.attendance++;
+      return real.attendanceOf(...args);
+    },
+  };
+});
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -646,7 +660,9 @@ describe("events' own overlays wear its warm theme", () => {
     const bare: string[] = [];
     for (const file of files) {
       const text = readFileSync(join(dir, file), "utf8");
-      const opens = [...text.matchAll(/<(Sheet|AlertDialog|SelectContent|Menu|PopoverContent|DatePicker|TimePicker|ZonePicker|Combobox)\b/g)];
+      const opens = [
+        ...text.matchAll(/<(Sheet|AlertDialog|SelectContent|Menu|PopoverContent|DatePicker|TimePicker|ZonePicker|Combobox)\b/g),
+      ];
       opens.forEach((m, i) => {
         const tail = text.slice(m.index, opens[i + 1]?.index ?? text.length);
         const own = /^<(Sheet|AlertDialog|SelectContent|Menu|PopoverContent)\b/.test(m[0]);
@@ -725,6 +741,19 @@ describe("the guest detail's place for other apps", () => {
       from: `${MANAGE}/live`,
       at: "feed",
     });
+  });
+
+  test("the live tab reads the newest arrivals again only when what it reads changed, not each time the page draws", async () => {
+    const page = await open(`${READING}/manage/live`, [day({ checkin: "self", checkinCode: "venue", ...listOf(crowd()) })]);
+    const before = reads.attendance;
+    expect(before).toBeGreaterThan(0);
+    await press(button(page.box, "现场签到码"));
+    await settle();
+    expect(document.querySelector(".ev-sheet")).not.toBeNull();
+    expect(reads.attendance).toBe(before);
+    await act(async () => page.put(day({ checkin: "self", checkinCode: "venue", plan: 31, ...listOf(crowd()) })));
+    await settle();
+    expect(reads.attendance).toBeGreaterThan(before);
   });
 
   test("over 2,000 guests only the page's rows are drawn, and a change to one person leaves the other rows' owners as they were", async () => {

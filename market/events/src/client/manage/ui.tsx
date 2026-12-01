@@ -105,6 +105,15 @@ export const snapOfKit = (k: Kit): EventsSnap => ({
   joinSeen: k.joinSeen,
 });
 
+/** The model's read in `k`, the same object until one of the fields it holds changes. */
+export function useSnap(k: Kit): EventsSnap {
+  const { me, world, gone, city, pref, reviewSeen, joinSeen } = k;
+  return useMemo(
+    () => ({ loaded: true, me, world, gone, city, pref, reviewSeen, joinSeen }),
+    [me, world, gone, city, pref, reviewSeen, joinSeen],
+  );
+}
+
 /** One person a batch left undone, why, and whether trying again may go through. */
 export interface Undone {
   readonly who: string;
