@@ -67,7 +67,7 @@
 
 /* ---------- 零件 ---------- */
 .cu-head { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; }
-.cu-head h1 { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
+.cu-head :is(h1, h2) { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
 .cu-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cu-head .cu-find { flex: 0 1 300px; width: 300px; margin-bottom: 0; }
 @container cumain (max-width: 559px) {

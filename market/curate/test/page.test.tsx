@@ -63,7 +63,7 @@ test("the inbox draws the city's queue: the city and the office in the rail, 4 p
   expect($(box, ".cu-rail .cu-standing b").textContent).toBe(data.CITY_NAME);
   expect($(box, ".cu-rail .cu-standing span span").textContent).toBe("策展人");
   expect(texts(box, ".cu-tabs .cu-tl")).toEqual(["待审核", "日历", "地点", "更多"]);
-  expect($(box, ".cu-head h1").textContent).toBe("待审核");
+  expect($(box, ".cu-head h2").textContent).toBe("待审核");
   expect($(box, ".cu-nav .cu-badge").textContent).toBe("3");
   expect(texts(box, ".cu-rows .cu-what b")).toEqual(["读书会", "夜跑", "旧茶会"]);
   expect(texts(box, ".cu-seg a")).toEqual(["待审核3", "已驳回2", "已发布7"]);
@@ -90,7 +90,7 @@ test("a coordinator is named as one; a person in no office reads one line, once 
   expect(catching.box.querySelector(".ui-skel.ui-skel-workbench")).not.toBeNull();
 
   const direct = await page("places");
-  expect($(direct.box, ".cu-head h1").textContent).toBe("地点");
+  expect($(direct.box, ".cu-head h2").textContent).toBe("地点");
 });
 
 test("the calendar says each number once, exposes the visitor policy switch, and marks no row with the state every row has; 更多 lists secondary sections", async () => {

@@ -228,7 +228,7 @@ export function Head({
 }): ReactNode {
   return (
     <header className="em-head">
-      <h1 className={serif ? "em-serif" : undefined}>{title}</h1>
+      <h2 className={serif ? "em-serif" : undefined}>{title}</h2>
       {sub ? <span className="em-sub">{sub}</span> : null}
       <span className="grow" />
       {children}

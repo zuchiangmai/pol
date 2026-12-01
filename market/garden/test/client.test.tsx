@@ -116,6 +116,8 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   expect(frame.box.querySelector(".dr-read-page .dr-rhead")).toBeNull();
   expect(frame.box.querySelector(".dr-stroll")).toBeNull();
   expect(frame.box.querySelector('.dr-read-page a[href="/"]')).toBeNull();
+  expect(frame.box.querySelector('.dr-corner a[href="/"]')).not.toBeNull();
+  expect(frame.box.querySelector('.dr-corner a[href="/garden"]')).not.toBeNull();
 
   act(() => root?.layout.go("/@nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
@@ -125,6 +127,8 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   await vi.waitFor(() => expect(frame.box.querySelector(".gh-card-mine .gh-visit-btn")).not.toBeNull(), { timeout: 5000 });
   await act(async () => (frame.box.querySelector(".gh-card-mine .gh-visit-btn") as HTMLElement).click());
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-stroll")).not.toBeNull(), { timeout: 5000 });
+  expect(frame.box.querySelector(".dr-corner")).toBeNull();
+  expect(frame.box.querySelector('.dr-stroll a[href="/"]')).not.toBeNull();
 });
 
 test("a person's page by their DID (档案馆's 你的花园) leads to their garden by its name, in place of that address", async () => {

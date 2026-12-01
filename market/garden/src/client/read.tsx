@@ -144,9 +144,42 @@ export function ReadPage({
     [strolling, exhibits.length, prevEx?.handle, nextEx?.handle],
   );
 
+  const homeGlyph = (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5.5 9.5V20a1 1 0 0 0 1 1h4.2v-5.5h2.6V21h4.2a1 1 0 0 0 1-1V9.5" />
+    </svg>
+  );
+
   const strollPill =
     strolling && idx >= 0 && exhibits.length > 0 ? (
       <nav className="dr-stroll" aria-label={t("逛展导航")}>
+        {go ? (
+          <a
+            className="dr-stroll-desktop"
+            href="/"
+            aria-label={t("返回桌面")}
+            title={t("返回桌面")}
+            onClick={(e) => {
+              leaveStroll?.();
+              if (e.metaKey || e.ctrlKey) return;
+              e.preventDefault();
+              go("/");
+            }}
+          >
+            {homeGlyph}
+          </a>
+        ) : null}
         {prevEx ? (
           <a
             className="dr-stroll-btn"
@@ -192,6 +225,39 @@ export function ReadPage({
         ) : null}
       </nav>
     ) : null;
+
+  const cornerPill =
+    !strolling && go ? (
+      <nav className="dr-corner" aria-label={t("逛展导航")}>
+        <a
+          className="dr-corner-home"
+          href="/"
+          aria-label={t("返回桌面")}
+          title={t("返回桌面")}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            go("/");
+          }}
+        >
+          {homeGlyph}
+        </a>
+        <i className="dr-corner-sep" aria-hidden="true" />
+        <a
+          className="dr-corner-garden"
+          href="/garden"
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            go("/garden");
+          }}
+        >
+          <span>{t("花园", { $ctx: "应用名：花园，一个人的网站" })}</span>
+        </a>
+      </nav>
+    ) : null;
+
+  const floatingNav = strollPill ?? cornerPill;
 
   const fallback = (text: string): ReactNode => (
     <div className="dr-read-page dr-read-frame">
@@ -255,7 +321,7 @@ export function ReadPage({
           sandbox={PLOT_SANDBOX}
           referrerPolicy="no-referrer"
         />
-        {strollPill}
+        {floatingNav}
       </div>
     );
   }
@@ -265,7 +331,7 @@ export function ReadPage({
   return (
     <>
       <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} />
-      {strollPill}
+      {floatingNav}
     </>
   );
 }

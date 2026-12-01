@@ -119,7 +119,7 @@ function Door({ k, e, run }: PageProps): ReactNode {
   );
   return (
     <section className="ev-door">
-      <h1 className="ev-title">{e.title || t("未命名")}</h1>
+      <h2 className="ev-title">{e.title || t("未命名")}</h2>
       <div className="ev-door-top">
         <p className="ev-door-n">{t("{n} / {m} 已签到", { n: n.done, m: total })}</p>
         <button type="button" className="btn" aria-expanded={cam} onClick={fold}>
@@ -242,7 +242,7 @@ export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
   });
   return (
     <section className="ev-door ev-self-checkin">
-      <h1 className="ev-title">{e.title || t("未命名")}</h1>
+      <h2 className="ev-title">{e.title || t("未命名")}</h2>
       <Box head={t("现场自助签到")}>
         {checked ? (
           <>

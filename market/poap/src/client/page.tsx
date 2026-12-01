@@ -89,10 +89,6 @@ export function PoapPage(props: PoapProps): ReactNode {
   const tab = useStore((s) => s.tab);
   const ready = useCity((c) => c.loaded);
   const title = useApps((apps) => apps.find((a) => a.name === "poap")?.title ?? t("纪念章"));
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-seal", color: "clay" } } }, { fallback: plain });
-  const line = renderFactorySlot("city.line", {});
-
   const parts = sub.split("/").filter(Boolean);
   const routeKind = parts[0] ?? "";
   const routeArg = parts[1] ? decodeURIComponent(parts[1]) : "";
@@ -128,6 +124,21 @@ export function PoapPage(props: PoapProps): ReactNode {
         : "",
     [rawEvent, snap.events, evCodes],
   );
+  const isClaim = routeKind === "claim" && Boolean(routeArg);
+
+  const plain = (
+    <PageBar
+      title={title}
+      picture={null}
+      back={isClaim ? { label: t("返回桌面"), go: () => go("/poap") } : { label: t("返回桌面"), go: () => go("/") }}
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    { title, picture: { app: { icon: "p-seal", color: "clay" } }, ...(isClaim ? { goBack: () => go("/poap") } : {}) },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
 
   useEffect(() => {
     if (routeKind === "new") {

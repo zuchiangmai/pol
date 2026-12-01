@@ -26,10 +26,6 @@ export function EchoPage(props: EchoProps): ReactNode {
   const usage = useEcho((s) => s.service?.usage);
 
   const title = useApps((apps) => apps.find((a) => a.name === "echo")?.title ?? t("回声"));
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-echo", color: "ink" } } }, { fallback: plain });
-  const line = renderFactorySlot("city.line", {});
-
   const parts = (sub || "").split("/");
   const kind = parts[0] ?? "";
   const id = parts[1] ?? "";
@@ -43,6 +39,19 @@ export function EchoPage(props: EchoProps): ReactNode {
   }, [kind, id]);
 
   const isDirectReport = (kind === "e" || kind === "w") && Boolean(id);
+  const plain = (
+    <PageBar
+      title={title}
+      picture={null}
+      back={isDirectReport ? { label: t("返回桌面"), go: () => go("/echo") } : { label: t("返回桌面"), go: () => go("/") }}
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    { title, picture: { app: { icon: "p-echo", color: "ink" } }, ...(isDirectReport ? { goBack: () => go("/echo") } : {}) },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
 
   const body = !city ? (
     echoLoaded ? (

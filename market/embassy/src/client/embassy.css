@@ -57,7 +57,7 @@
 
 /* ---------- 零件 ---------- */
 .em-head { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; }
-.em-head h1 { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
+.em-head :is(h1, h2) { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
 .em-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* pol: narrow, the line under the title goes under it, whole, instead of being cut beside the buttons. */
 @container emmain (max-width: 559px) {
@@ -406,7 +406,7 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 /* ---------- 城规 ---------- */
 .em-charter { max-width: 780px; display: flex; flex-direction: column; }
 .em-charter header { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-bottom: 14px; }
-.em-charter h1 { margin: 0; font-size: 34px; letter-spacing: 1px; }
+.em-charter :is(h1, h2) { margin: 0; font-size: 34px; letter-spacing: 1px; }
 .em-art { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 16px; padding: 16px 0; border-top: 1px solid var(--line); }
 .em-art h3 { margin: 0; font-size: 15px; color: var(--muted); }
 .em-art b { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; }

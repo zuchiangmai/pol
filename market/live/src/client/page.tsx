@@ -7,15 +7,60 @@ import { type LiveEvent, type Room, type RoomView, SAY_MAX } from "../model.ts";
 import type { LivePageProps, LiveProps, T } from "./face.ts";
 import { going, isHost, listed, moderates, over } from "./lib/ev.ts";
 import { slotClass } from "./lib/seats.ts";
-import { Back, Mini, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
+import { Mini, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
+const LIVE_PICTURE = { app: { icon: "p-bema", color: "ink" } } as const;
 const hhmm = (e: LiveEvent, at: number): string => fmt.clock(at, e.tz);
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
+function LiveBar({
+  props,
+  title,
+  named = true,
+  backHref,
+  actions,
+}: {
+  readonly props: LiveProps;
+  readonly title: string;
+  readonly named?: boolean;
+  readonly backHref?: string;
+  readonly actions?: ReactNode;
+}): ReactNode {
+  const { renderFactorySlot, go, t } = props;
+  const plain = (
+    <PageBar
+      title={title}
+      named={named}
+      picture={null}
+      back={backHref ? { label: t("返回"), go: () => go(backHref) } : { label: t("返回桌面"), go: () => go("/") }}
+      {...(actions ? { actions } : {})}
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      named,
+      picture: LIVE_PICTURE,
+      ...(backHref ? { goBack: () => go(backHref) } : {}),
+      ...(actions ? { actions } : {}),
+    },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
+  return (
+    <>
+      {bar}
+      {line}
+    </>
+  );
+}
+
 export function LivePage(props: LivePageProps): ReactNode {
-  const { sub, useLive, follow, t } = props;
+  const { sub, useLive, useApps, follow, t } = props;
+  const title = useApps((apps) => apps.find((a) => a.name === "live")?.title ?? "live");
   const [head = "", rest] = (sub ?? "").split("/");
   const all = rest === "all" || rest === "where";
   const events = useLive((l) => l.events);
@@ -40,40 +85,33 @@ export function LivePage(props: LivePageProps): ReactNode {
   const slug = e ? recordSlug(e.id, e.title, codes) : head;
   useEffect(() => (shown ? follow(shown) : undefined), [shown, follow]);
   let body: ReactNode;
-  if (!head) body = <Picker {...props} />;
+  if (!head) body = <Picker {...props} title={title} />;
   else if (!e || !room)
     body = (
       <div className="lv">
-        <header className="lv-bar">
-          <Back href="/live" t={t} />
-        </header>
+        <LiveBar props={props} title={title} backHref="/live" />
         <p className="lv-empty">{read ? t("未找到活动") : t("正在查找活动…")}</p>
       </div>
     );
   else if (!e.live)
     body = (
       <div className="lv">
-        <header className="lv-bar">
-          <Back href={`/events/${slug}`} t={t} />
-        </header>
+        <LiveBar props={props} title={title} backHref={`/events/${slug}`} />
         <p className="lv-empty">{t("本场活动未开启现场")}</p>
       </div>
     );
-  else body = all ? <All {...props} e={e} room={room} slug={slug} /> : <Write {...props} e={e} room={room} slug={slug} />;
+  else body = all ? <All {...props} e={e} room={room} slug={slug} /> : <Write {...props} title={title} e={e} room={room} slug={slug} />;
   return <div className="frame lv-frame">{body}</div>;
 }
 
-function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProps): ReactNode {
+function Picker(props: LiveProps & { readonly title: string }): ReactNode {
+  const { useLive, useNow, t, title } = props;
   const now = useNow((n) => n);
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const events = useLive((l) => l.events);
   const codes = useMemo(() => recordCodeMap(events.keys()), [events]);
   const settled = useLive((l) => l.settled);
-  const title = useApps((apps) => apps.find((a) => a.name === "live")?.title ?? "live");
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-bema", color: "ink" } } }, { fallback: plain });
-  const line = renderFactorySlot("city.line", {});
   const list = [...events.values()]
     .filter(
       (e) =>
@@ -87,8 +125,7 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
     .sort((a, b) => a.start - b.start);
   return (
     <div className="lv">
-      {bar}
-      {line}
+      <LiveBar props={props} title={title} />
       <div className="lv-list">
         {list.length ? (
           list.map((e) => (
@@ -116,8 +153,8 @@ type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room; r
 
 const PAGE = 100;
 
-function Write(props: RoomProps): ReactNode {
-  const { e, room, slug, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
+function Write(props: RoomProps & { readonly title: string }): ReactNode {
+  const { e, room, slug, title, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
   const me = useLive((l) => l.me);
   const resident = useLive((l) => l.city.resident);
   const closed = useCity((c) => c.closed !== undefined);
@@ -128,17 +165,16 @@ function Write(props: RoomProps): ReactNode {
   const [shown, setShown] = useState(PAGE);
   const run = runner(toast);
   const hidden = mod ? room.hidden : [];
+  const allLink = (
+    <a className="lv-btn lv-all" href={`/live/${slug}/all`}>
+      {room.view ? <Mini placed={room.placed} /> : null}
+      {t("全场")}
+      <ChevronRight size={18} aria-hidden="true" />
+    </a>
+  );
   return (
     <div className="lv lv-p1">
-      <header className="lv-bar">
-        <Back href={`/events/${slug}`} t={t} />
-        <span className="lv-sp" />
-        <a className="lv-btn lv-all" href={`/live/${slug}/all`}>
-          {room.view ? <Mini placed={room.placed} /> : null}
-          {t("全场")}
-          <ChevronRight size={18} aria-hidden="true" />
-        </a>
-      </header>
+      <LiveBar props={props} title={title} named={false} backHref={`/events/${slug}`} actions={allLink} />
       <h1 className="lv-ev" dir="auto">
         {e.title || t("未命名")}
       </h1>
@@ -371,13 +407,12 @@ function All(props: RoomProps): ReactNode {
   const most = Math.max(0, ...placed.views.map((x) => x.n));
   return (
     <div className="lv lv-p2">
-      <header className="lv-bar">
-        <Back href={`/live/${slug}`} t={t} />
-        <span className="lv-tt">
-          <b>{t("全场")}</b>
-          <span>{t("{n} 人在场", { n: placed.total })}</span>
-        </span>
-      </header>
+      <LiveBar
+        props={props}
+        title={t("全场")}
+        backHref={`/live/${slug}`}
+        actions={<span className="lv-presence">{t("{n} 人在场", { n: placed.total })}</span>}
+      />
       <div className="lv-top">
         <div className="lv-hemibox">
           <Seats placed={placed} view={view} ring t={t} />

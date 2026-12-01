@@ -1,6 +1,5 @@
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
@@ -29,7 +28,7 @@ import {
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { countsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
-import { CityMark, Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
+import { Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
@@ -278,48 +277,32 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     };
   }, [adding]);
   const barTabs = wide && tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null;
-  const homeActs =
-    wide && (barTabs || addButton) ? (
+  const barActs =
+    (root ? wide : true) && (barTabs || addButton) ? (
       <>
         {barTabs}
         {addButton}
       </>
     ) : null;
   const plain = (
-    <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} {...(homeActs ? { actions: homeActs } : {})} />
+    <PageBar
+      title={title}
+      picture={null}
+      back={{ label: root ? t("返回桌面") : t("返回", { $ctx: "按钮：回到上一页" }), go: root ? () => go("/") : back }}
+      {...(barActs ? { actions: barActs } : {})}
+    />
   );
-  const cityBar = root
-    ? renderFactorySlot(
-        "city.bar",
-        { title, picture: { app: { icon: "p-shelves", color: "clay" } }, ...(homeActs ? { actions: homeActs } : {}) },
-        { fallback: plain },
-      )
-    : null;
-  const cityLine = root ? renderFactorySlot("city.line", {}) : null;
-  const bar = useRef<HTMLElement | null>(null);
-  const hasAdd = !!add;
-  const hasTabs = !!barTabs;
-  useLayoutEffect(() => {
-    void c?.id;
-    void c?.name;
-    void root;
-    void hasAdd;
-    void hasTabs;
-    const b = bar.current;
-    if (!b) return undefined;
-    const fit = (): void => {
-      b.classList.remove("tight");
-      b.classList.add("measure");
-      const tight = b.scrollWidth > b.clientWidth + 1;
-      b.classList.remove("measure");
-      b.classList.toggle("tight", tight);
-    };
-    fit();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(fit);
-    ro.observe(b);
-    return () => ro.disconnect();
-  }, [c?.id, c?.name, root, hasAdd, hasTabs]);
+  const cityBar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      picture: { app: { icon: "p-shelves", color: "clay" } },
+      ...(root ? {} : { goBack: back }),
+      ...(barActs ? { actions: barActs } : {}),
+    },
+    { fallback: plain },
+  );
+  const cityLine = renderFactorySlot("city.line", {});
 
   const addApi: AddApi = useMemo(
     () => ({
@@ -387,23 +370,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       <div className="frame ar-frame" ref={frame} onClick={onFrame} inert={layered}>
         {cityBar}
         {cityLine}
-        {root ? null : (
-          <header className="ar-bar" ref={bar}>
-            <button type="button" className="home ghost" aria-label={t("返回", { $ctx: "按钮：回到上一页" })} onClick={back}>
-              <Chevron />
-            </button>
-            <h1>{title}</h1>
-            {c ? (
-              <span className="ar-city">
-                <CityMark c={c} size={18} />
-                {c.name}
-              </span>
-            ) : null}
-            <span className="grow" />
-            {barTabs}
-            {addButton}
-          </header>
-        )}
         <div className={add && !picking ? "ar has-fab" : "ar"}>
           {page}
           {add && !picking ? (

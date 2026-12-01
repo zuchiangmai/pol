@@ -38,7 +38,7 @@ test("a coordinator's embassy opens on its overview: the shell's city bar, the r
     ["city.line", {}],
   ]);
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");
-  expect(box.querySelector(".em-head h1")?.textContent).toBe("概览");
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("概览");
   expect(box.querySelector(".em-standing b")?.textContent).toBe("祖城");
   expect(box.querySelector(".em-standing span span")?.textContent).toBe("协调者");
   expect(texts(box, ".em-stat span")).toEqual(["居民", "待审核"]);
@@ -142,7 +142,7 @@ test("nominating picks a resident, then asks before the vote", async () => {
 
 test("the charter says pol's rules, with the threshold for the coordinators in office", async () => {
   const { box } = await draw({ sub: `${CITY}/charter` });
-  expect(box.querySelector(".em-charter h1")?.textContent).toBe("祖城 · 城规");
+  expect(box.querySelector(".em-charter h2")?.textContent).toBe("祖城 · 城规");
   expect(box.querySelector(".em-art p")?.textContent).toContain("现有 2 位协调者，需 2 票");
 });
 
@@ -156,7 +156,7 @@ test("on the grants page a coordinator dismisses an inviter at once", async () =
 
 test("an inviter who is not a coordinator sees only the invitations and the charter", async () => {
   const { box } = await draw({ me: data.CAL });
-  expect(box.querySelector(".em-head h1")?.textContent).toBe("邀请");
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("邀请");
   expect(texts(box, ".em-nav a span.grow")).toEqual(["邀请", "城规"]);
   expect(texts(box, ".em-stat b")).toEqual(["1", "1"]);
   expect(box.querySelector(".em-rows .unsent")).not.toBeNull();
@@ -297,7 +297,7 @@ test("an old address opens where its page is now", async () => {
   expect((await draw({ sub: "did:zu:another" })).went).toEqual(["/embassy"]);
   await unmount();
   const { box } = await draw({ sub: `${CITY}/settings/keys` });
-  expect(box.querySelector(".em-head h1")?.textContent).toBe("服务与密钥");
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("服务与密钥");
   expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("服务与密钥");
 });
 
