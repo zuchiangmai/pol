@@ -17,6 +17,8 @@ import {
   Reviews,
   retractPath,
   Seen,
+  SpaceItems,
+  SpacePlaces,
   Trash,
   type Unit,
   v02FromHeld,
@@ -30,7 +32,7 @@ export interface SolaBoardSlice {
 }
 
 function isRelevant(type: string): boolean {
-  return type.startsWith("ev/") || type.startsWith("sola/") || type === "v02/link";
+  return type.startsWith("ev/") || type.startsWith("sola/") || type === "space/item" || type === "v02/link";
 }
 
 /** Pure order-invariant fold unit for Social Layer's board page. */
@@ -84,6 +86,12 @@ interface SolaLayerSlice {
     typeof parseHeld<typeof Reviews extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>
   >;
   readonly trash: ReturnType<typeof parseHeld<typeof Trash extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
+  readonly spaceItems: ReturnType<
+    typeof parseHeld<typeof SpaceItems extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>
+  >;
+  readonly spacePlaces: ReturnType<
+    typeof parseHeld<typeof SpacePlaces extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>
+  >;
 }
 
 /** Pure order-invariant fold unit for Social Layer's shared layer (calendar + all sola/* records). */
@@ -93,9 +101,10 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
     reads: [
       { to: city, type: "ev/*" },
       { to: city, type: "sola/*" },
+      { to: city, type: "space/*" },
       { to: city, by: city, type: "v02/link" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
@@ -127,6 +136,8 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
         hosts: parseHeld(all, HostState, city).filter((h) => h.by === city && h.key === "host"),
         reviewsSigned,
         trash,
+        spaceItems: parseHeld(all, SpaceItems, city),
+        spacePlaces: parseHeld(all, SpacePlaces, city),
       };
     },
   };

@@ -4,7 +4,7 @@ import type { SolaAccount, SolaAccountRow, SolaEvent } from "../model.ts";
 import { bindOf, here, Mark, manages, Open, reviews, ruleOf, type Standing, statusAt, statusOf, useRun } from "./common.tsx";
 import type { SolaPageProps, SolaProps } from "./face.ts";
 import { clock, dayLabel, over, wall, wallFmt } from "./lib/ev.ts";
-import { useGroup } from "./parts.tsx";
+import { PlaceVenue, useGroup } from "./parts.tsx";
 import { Pull } from "./pull.tsx";
 import { CodeSheet, ConnectSheet, GroupSheet, ResidentSheet, UnbindSheet } from "./sheets.tsx";
 
@@ -84,6 +84,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
   const st = useLayer((l) => statusAt(l, city));
   const r = useLayer((l) => ruleOf(l, city));
   const reviewer = useLayer((l) => reviews(l, city));
+  const spaces = useLayer((l) => (here(l, city) ? (l.spaces ?? []) : []));
   const img = useGroup(group, b)?.image || "";
   if (!c) return null;
   const close = (): void => setSheet(null);
@@ -271,7 +272,30 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           {t("发起人账号")}
         </button>
       </div>
-      {tab === "out" ? <Sent {...props} /> : tab === "in" ? <Pull {...props} c={c} /> : <Accounts {...props} c={c} />}
+      {tab === "out" ? (
+        <>
+          {spaces.length > 0 && reviewer ? (
+            <section className="cu-card">
+              <h3>{t("Social Layer 的场地")}</h3>
+              <ul className="cu-rows">
+                {spaces.map((sp) => (
+                  <li key={sp.id}>
+                    <span className="grow" dir="auto">
+                      <b>{sp.name}</b>
+                    </span>
+                    <PlaceVenue {...props} sub={sp.name} city={city} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          <Sent {...props} />
+        </>
+      ) : tab === "in" ? (
+        <Pull {...props} c={c} />
+      ) : (
+        <Accounts {...props} c={c} />
+      )}
       {sheets}
     </>
   );

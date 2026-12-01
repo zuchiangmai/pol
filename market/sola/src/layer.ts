@@ -5,6 +5,7 @@ import {
   derive,
   type EventBody,
   Events,
+  foldSpaces,
   type Happening,
   type Item,
   localReady,
@@ -45,6 +46,8 @@ const HOUR = 3_600_000;
 const SID = /^[\w.:-]{1,80}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HTTPS = /^https:\/\/[^\s]{1,500}$/;
+const HTTP = /^https?:\/\/[^\s]{1,500}$/;
+const IMAGE = /^https:\/\/datastore\.sola\.day\/[^\s\\"'<>]{1,470}$/;
 const SRC_HOSTS_MAX = 8;
 const REVIEWERS_ONLY = "仅协调者和策展人可执行此操作";
 const COORDINATORS_ONLY = "仅协调者可连接 Social Layer";
@@ -89,6 +92,7 @@ function sourceOf(v: unknown): SolaSource | null {
     seen: typeof x.seen === "number" ? x.seen : 0,
     gid: sid(x.gid),
     series: sid(x.series),
+    ...(sid(x.venueId) ? { venueId: sid(x.venueId) } : {}),
   };
 }
 
@@ -104,6 +108,13 @@ function eventOf(h: Happening, city: string, pending: boolean): SolaEvent {
     end: h.body.end,
     tz: str(extra.tz, 64),
     place: h.body.place,
+    ...(typeof extra.space === "string" && extra.space ? { space: extra.space } : {}),
+    ...(typeof extra.link === "string" && extra.link ? { link: extra.link } : {}),
+    ...(Array.isArray(extra.agenda) && extra.agenda.length > 0
+      ? {
+          agenda: extra.agenda.map((a) => ({ at: a.at, title: a.title, who: a.who })).sort((a, b) => a.at - b.at),
+        }
+      : {}),
     scope: (extra.scope ?? "public") satisfies SolaScope,
     review: h.standing === "pending" ? "" : h.standing === "declined" ? "no" : "ok",
     state: h.standing === "cancelled" || extra.cancelled === true || extra.state === "cancelled" ? "cancelled" : "upcoming",
@@ -117,14 +128,48 @@ function eventOf(h: Happening, city: string, pending: boolean): SolaEvent {
   };
 }
 
-function snapshot(x: SolaRemote, now: number): EventBody & Record<string, unknown> {
+function resolveRemoteSpace(
+  x: SolaRemote,
+  rule: SolaRule,
+  spaces: readonly { readonly id: string; readonly name: string }[],
+): { readonly space?: string; readonly place: string } {
+  const byId = new Map(spaces.map((sp) => [sp.id, sp]));
+  const byName = new Map<string, { readonly id: string; readonly name: string }>();
+  for (const sp of spaces) {
+    const k = placeKey(sp.name);
+    if (k && !byName.has(k)) byName.set(k, sp);
+  }
+  if (x.venueId) {
+    const entry = Object.entries(rule.venues).find(([, vid]) => vid === x.venueId);
+    if (entry) {
+      const mappedKey = placeKey(entry[0]);
+      const sp = byId.get(entry[0]) ?? byId.get(mappedKey) ?? byName.get(mappedKey);
+      if (sp) return { space: sp.id, place: sp.name };
+    }
+  }
+  const pk = placeKey(x.place);
+  if (pk) {
+    const sp = byName.get(pk);
+    if (sp) return { space: sp.id, place: sp.name };
+  }
+  return { place: x.place };
+}
+
+function snapshot(
+  x: SolaRemote,
+  now: number,
+  rule: SolaRule,
+  spaces: readonly { readonly id: string; readonly name: string }[],
+): EventBody & Record<string, unknown> {
   const start = x.start;
   const title = (x.title || FROM).trim().slice(0, 80) || FROM;
+  const resolved = resolveRemoteSpace(x, rule, spaces);
   return {
     title,
     start,
     end: x.end ?? start + 3 * HOUR,
-    place: x.place.slice(0, 120),
+    place: resolved.place.slice(0, 120),
+    ...(resolved.space ? { space: resolved.space } : {}),
     about: x.about.slice(0, 4000),
     ...(x.tz ? { tz: x.tz.slice(0, 64) } : {}),
     ...(x.plan != null ? { plan: x.plan } : {}),
@@ -139,6 +184,7 @@ function snapshot(x: SolaRemote, now: number): EventBody & Record<string, unknow
       seen: now,
       ...(x.group.id ? { gid: x.group.id } : {}),
       ...(x.series ? { series: x.series } : {}),
+      ...(x.venueId ? { venueId: x.venueId } : {}),
     },
   };
 }
@@ -155,15 +201,45 @@ function want(e: SolaEvent, rule: SolaRule, picks: SolaPicks): "publish" | "unli
 
 type Outgoing = CallInput<"svc.sola", "push">["event"];
 
-function outgoing(e: SolaEvent, kind: string, venue: string | undefined): Outgoing {
+function clockIn(ms: number, tz: string): string {
+  const zone = (() => {
+    if (!tz) return "UTC";
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: tz });
+      return tz;
+    } catch {
+      return "UTC";
+    }
+  })();
+  const parts = new Intl.DateTimeFormat("en", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(ms);
+  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${h}:${m}`;
+}
+
+function outgoing(e: SolaEvent, kind: string, venue: string | undefined, via = ""): Outgoing {
+  const lines: string[] = [];
+  const trimmedAbout = e.about.trim();
+  if (trimmedAbout) lines.push(trimmedAbout);
+  if (e.agenda && e.agenda.length > 0) {
+    lines.push(e.agenda.map((a) => `${clockIn(a.at, e.tz)} ${a.title}${a.who ? ` · ${a.who}` : ""}`).join("\n"));
+  }
+  const meetingLink = e.link && HTTP.test(e.link) ? e.link : "";
+  if (meetingLink && !trimmedAbout.includes(meetingLink)) lines.push(meetingLink);
+  const backlink = via && HTTPS.test(via) ? `${via.replace(/\/$/, "")}/events/${encodeURIComponent(e.id)}` : "";
+  if (backlink) lines.push(backlink);
+  const place = e.place.trim().slice(0, 120);
   return {
     title: e.title,
-    about: e.about,
+    about: lines.join("\n\n").slice(0, 4000),
     start: e.start,
     ...(e.end !== null && e.end > e.start ? { end: e.end } : {}),
     ...(e.tz ? { tz: e.tz } : {}),
     kind,
+    ...(place ? { place } : {}),
     ...(venue ? { venue } : {}),
+    ...(backlink ? { url: backlink } : {}),
+    ...(e.image && IMAGE.test(e.image) ? { image: e.image } : {}),
   };
 }
 
@@ -187,6 +263,7 @@ function remoteOf(x: Record<string, unknown>, group: string): SolaRemote | undef
     end: Number.isSafeInteger(end) && end > start ? end : null,
     tz: s(x.tz, 64),
     place: s(x.place, 200),
+    ...(typeof x.venueId === "string" && SID.test(x.venueId) ? { venueId: x.venueId } : {}),
     url: https(x.url),
     external: "",
     host: "",
@@ -217,6 +294,7 @@ interface Read {
   readonly sent: ReadonlyMap<string, SolaSent & { readonly mark?: string }>;
   readonly senders: ReadonlyMap<string, string>;
   readonly binned: readonly SolaEvent[];
+  readonly spaces: readonly { readonly id: string; readonly name: string }[];
 }
 
 interface Login {
@@ -256,6 +334,7 @@ const EMPTY_LAYER: SolaLayer = {
   autos: new Map(),
   accounts: [],
   status: null,
+  spaces: [],
 };
 
 const same = sameData;
@@ -291,6 +370,7 @@ function keptLayer(was: SolaLayer, next: SolaLayer): SolaLayer {
     autos: keptMap(was.autos, next.autos),
     accounts: keep(was.accounts, next.accounts),
     status: keep(was.status, next.status),
+    spaces: keep(was.spaces ?? [], next.spaces ?? []),
   };
   return (Object.keys(layer) as (keyof SolaLayer)[]).every((k) => layer[k] === was[k]) ? was : layer;
 }
@@ -373,6 +453,7 @@ export function layerOf(ctx: Ctx): LayerPart {
       autos: r.autos,
       accounts: accountsOf(r),
       status: r.status,
+      spaces: r.spaces,
     };
   };
 
@@ -415,7 +496,12 @@ export function layerOf(ctx: Ctx): LayerPart {
     const coordinators = new Set(city.holders.coordinator);
     const reviewers = new Set([...city.holders.coordinator, ...city.holders.curator]);
     const sola = ctx["svc.sola"];
-    const { held, binds, rules, picks, follows, skips, grants, accounts, sent, hosts, reviewsSigned, trash } = slice;
+    const { held, binds, rules, picks, follows, skips, grants, accounts, sent, hosts, reviewsSigned, trash, spaceItems, spacePlaces } =
+      slice;
+    const spaces = foldSpaces(city, { items: spaceItems, holds: [], reviews: [], places: spacePlaces }).spaces.map((sp) => ({
+      id: sp.id,
+      name: sp.name,
+    }));
     const calendar = slice.calendar(city);
     const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
     const world = new Map<string, SolaEvent>();
@@ -543,6 +629,7 @@ export function layerOf(ctx: Ctx): LayerPart {
       sent: standing,
       senders,
       binned,
+      spaces,
     };
     lastLayer = keptLayer(lastLayer, snapshotOf(read));
     return lastLayer;
@@ -597,9 +684,14 @@ export function layerOf(ctx: Ctx): LayerPart {
     if (by === "self" && was === undefined && r.bodies.get(e.id)?.v02 !== undefined) return false;
     const what = want(e, rule, picks);
     const kind = picks.kind || rule.kind || "other";
-    const venue = picks.venue === null ? rule.venues[placeKey(e.place)] || undefined : picks.venue || undefined;
-    const mark = markOf(outgoing(e, kind, venue));
-    const out = outgoing(e, kind, novenue ? undefined : venue);
+    const spaceName = e.space ? r.spaces.find((sp) => sp.id === e.space)?.name : undefined;
+    const matchedVenue =
+      rule.venues[placeKey(e.place)] ||
+      (e.space ? rule.venues[e.space] || (spaceName ? rule.venues[placeKey(spaceName)] : undefined) : undefined) ||
+      undefined;
+    const venue = picks.venue === null ? matchedVenue : picks.venue || undefined;
+    const mark = markOf(outgoing(e, kind, venue, b.via));
+    const out = outgoing(e, kind, novenue ? undefined : venue, b.via);
     const live = was?.id !== undefined && (was.state === "sent" || was.state === "pending");
     let next: (SolaSent & { mark?: string }) | undefined;
     if (what === "publish") {
@@ -742,9 +834,11 @@ export function layerOf(ctx: Ctx): LayerPart {
     },
     async take(c, list) {
       mustReview(c);
+      const rule = ruleOf(c.id);
+      const spaces = here(c.id) ? (read?.spaces ?? []) : [];
       for (const x of list) {
         if (!SID.test(x.id)) continue;
-        await Events.put(ctx.store, { key: takenKey(x.id), to: c.id, body: snapshot(x, ctx.clock.now()) });
+        await Events.put(ctx.store, { key: takenKey(x.id), to: c.id, body: snapshot(x, ctx.clock.now(), rule, spaces) });
       }
       await load();
       return true;

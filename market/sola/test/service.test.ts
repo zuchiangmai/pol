@@ -138,7 +138,16 @@ test("an approved event goes out from the device of the curator who approved it,
   expect(sl.pushed).toEqual([
     {
       group: "42",
-      event: { title: "夜谈", about: "", start: NOW + DAY, end: NOW + DAY + 3_600_000, tz: "Asia/Bangkok", kind: "meetup", venue: "v7" },
+      event: {
+        title: "夜谈",
+        about: "",
+        start: NOW + DAY,
+        end: NOW + DAY + 3_600_000,
+        tz: "Asia/Bangkok",
+        kind: "meetup",
+        place: "Hall A",
+        venue: "v7",
+      },
     },
   ]);
   const sent = device.records("sola/sent");
@@ -286,4 +295,104 @@ test("an event a curator took off every app is cancelled on Social Layer by the 
   expect(now(api).events.has(`${BOB}~talk`)).toBe(false);
   expect(sl.cancelled).toEqual(["5"]);
   expect(device.records("sola/sent").at(-1)?.body).toMatchObject({ state: "cancelled", id: "5" });
+});
+
+test("outgoing push preserves unmapped place, agenda, meeting link, backlink, and resolves venue via city space", async () => {
+  const sl = service();
+  const device = city(CY, ["curator"], sl.fake);
+  device.seed(ADA, {
+    type: "sola/bind",
+    key: "bind",
+    to: CITY,
+    at: NOW - 5000,
+    body: { group: "42", on: true, name: "4seas", nickname: "4Seas", via: "https://zuchiangmai.com" },
+  });
+  device.seed(ADA, {
+    type: "space/item",
+    key: "lounge",
+    to: CITY,
+    at: NOW - 4500,
+    body: { name: "一楼客厅", kind: "public", rule: "direct", order: 0 },
+  });
+  device.seed(CY, {
+    type: "sola/rule",
+    key: "rule",
+    to: CITY,
+    at: NOW - 4000,
+    body: { policy: "auto", kind: "meetup", venues: [{ place: "一楼客厅", id: "v9", name: "4Seas Lounge" }] },
+  });
+  device.seed(BOB, {
+    type: "ev/event",
+    key: "cafe",
+    to: CITY,
+    at: NOW - 3000,
+    body: {
+      title: "咖啡共学",
+      start: NOW + DAY,
+      end: NOW + DAY + 3_600_000,
+      place: "Nimman Cafe",
+      about: "一起写代码",
+      tz: "Asia/Bangkok",
+      link: "https://meet.example/room",
+      agenda: [{ at: NOW + DAY + 1_800_000, title: "Demo", who: "Bob" }],
+    },
+  });
+  device.seed(CY, { type: "ev/review", key: `${BOB}~cafe`, to: CITY, at: NOW - 2000, body: { ok: true } });
+  device.seed(BOB, {
+    type: "ev/event",
+    key: "lounge-talk",
+    to: CITY,
+    at: NOW - 2500,
+    body: {
+      title: "客厅夜话",
+      start: NOW + 2 * DAY,
+      end: NOW + 2 * DAY + 3_600_000,
+      place: "旧名字",
+      space: "lounge",
+      about: "",
+      tz: "Asia/Bangkok",
+    },
+  });
+  device.seed(CY, { type: "ev/review", key: `${BOB}~lounge-talk`, to: CITY, at: NOW - 1500, body: { ok: true } });
+
+  const api = await layerOn(device);
+  const cafePush = sl.pushed.find((p) => (p.event as ValueMap).title === "咖啡共学")?.event as ValueMap;
+  expect(cafePush).toMatchObject({
+    title: "咖啡共学",
+    place: "Nimman Cafe",
+    url: `https://zuchiangmai.com/events/${encodeURIComponent(`${BOB}~cafe`)}`,
+  });
+  expect(cafePush.venue).toBeUndefined();
+  expect(String(cafePush.about)).toContain("一起写代码");
+  expect(String(cafePush.about)).toContain("Demo · Bob");
+  expect(String(cafePush.about)).toContain("https://meet.example/room");
+  expect(String(cafePush.about)).toContain(`https://zuchiangmai.com/events/${encodeURIComponent(`${BOB}~cafe`)}`);
+
+  const loungePush = sl.pushed.find((p) => (p.event as ValueMap).title === "客厅夜话")?.event as ValueMap;
+  expect(loungePush).toMatchObject({ title: "客厅夜话", venue: "v9", place: "旧名字" });
+
+  await api.take({ id: CITY }, [
+    {
+      id: "888",
+      title: "4Seas Sync",
+      about: "From SoLa",
+      start: NOW + 3 * DAY,
+      end: NOW + 3 * DAY + 3_600_000,
+      tz: "Asia/Bangkok",
+      place: "4Seas Lounge",
+      venueId: "v9",
+      url: "https://sola.day/event/detail/888",
+      external: "",
+      host: "Alice",
+      group: { id: "42", name: "4seas", nickname: "4Seas" },
+      series: "",
+      cancelled: false,
+      image: "",
+      plan: null,
+      hosts: [],
+      full: true,
+    },
+  ]);
+  const taken = device.records("ev/event").find((r) => r.header.key === "sola-888")?.body as ValueMap;
+  expect(taken).toMatchObject({ space: "lounge", place: "一楼客厅", src: { venueId: "v9" } });
 });

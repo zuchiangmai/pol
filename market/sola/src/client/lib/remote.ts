@@ -215,6 +215,7 @@ function eventOf(raw: unknown): SolaRemote | null {
     end: Number.isFinite(end) && end > start ? end : null,
     tz: typeof x.timezone === "string" && x.timezone ? x.timezone : "UTC",
     place: str(venue?.name || venue?.title || place?.name).slice(0, 200),
+    ...(SID.test(str(venue?.id)) ? { venueId: str(venue?.id) } : {}),
     url: `${WEB}/event/detail/${encodeURIComponent(str(x.id))}`,
     external: typeof x.external_url === "string" ? x.external_url : "",
     host: str(host).slice(0, 120),

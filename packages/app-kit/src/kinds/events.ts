@@ -58,6 +58,7 @@ const EventSource = s.object({
   seen: s.optional(s.int()),
   gid: s.optional(s.string(80)),
   series: s.optional(s.string(80)),
+  venueId: s.optional(s.string(80)),
 });
 export type EventSource = Infer<typeof EventSource>;
 

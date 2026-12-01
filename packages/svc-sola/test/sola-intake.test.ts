@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { calendar, type Item, sameSource } from "@pol/app-kit";
+import { calendar, foldSpaces, type Item, SpaceItems, sameSource } from "@pol/app-kit";
 import type { CityView } from "@pol/device";
 import { ProviderError } from "@pol/svc-kit";
 import { heldAt, type OfficeTerm, type Role, type ValueMap } from "@pol/zu";
@@ -200,6 +200,7 @@ test("a grant that holds: the group's events are signed by the city, listed, and
       host: "Maker",
       seen: s.now(),
       gid: "77",
+      venueId: "v1",
     },
   });
   expect(body(s, "102")).not.toHaveProperty("image");
@@ -216,6 +217,74 @@ test("a grant that holds: the group's events are signed by the city, listed, and
   s.tick();
   expect(await s.job.round()).toMatchObject({ took: 0, fixed: 0, ok: true });
   expect(s.db.signed).toBe(signed);
+});
+
+test("intake maps Social Layer venues to city spaces via sola/rule and direct name match, creating space holds", async () => {
+  const s = setup();
+  s.sign(ADA, "space/item", "lounge", { name: "一楼客厅", kind: "public", rule: "direct", order: 0 });
+  s.sign(ADA, "space/item", "hall", { name: "Hall", kind: "room", rule: "review", order: 1 });
+  s.sign(CY, "sola/rule", "rule", {
+    policy: "auto",
+    kind: "meetup",
+    venues: [{ place: "一楼客厅", id: "v-4seas-1", name: "4Seas Main Lounge" }],
+  });
+  s.sola.add("201", 2, { venue: { id: "v-4seas-1", name: "4Seas Main Lounge" } });
+  s.sola.add("202", 3, { venue: { id: "v-other", name: "hall" } });
+  s.follow();
+  s.grant();
+
+  expect(await s.job.round()).toMatchObject({ took: 2, fixed: 0, ok: true });
+  expect(body(s, "201")).toMatchObject({ space: "lounge", place: "一楼客厅", src: { venueId: "v-4seas-1" } });
+  expect(body(s, "202")).toMatchObject({ space: "hall", place: "Hall", src: { venueId: "v-other" } });
+
+  const cityView: CityView = {
+    did: CITY,
+    label: "ZuChiangmai",
+    me: undefined,
+    resident: false,
+    roles: [],
+    residents: [ADA, CY, BOB],
+    holders: { coordinator: [ADA], curator: [CY], inviter: [] },
+    terms: [
+      { who: ADA, role: "coordinator", from: 0 },
+      { who: CY, role: "curator", from: 0 },
+    ],
+    loaded: true,
+  };
+  const spaceItems = s.db
+    .of(SpaceItems.type)
+    .map((r) => ({ cid: r.cid, by: r.by, key: r.key, at: r.at, to: CITY, body: r.body as never, pending: false }));
+  const folded = foldSpaces(cityView, {
+    items: spaceItems,
+    holds: [],
+    reviews: [],
+    events: [...s.listed().values()],
+  });
+  expect(folded.holds.map((h) => [h.space, h.title, h.standing, h.eventHold])).toEqual([
+    ["lounge", "Event 201", "ok", true],
+    ["hall", "Event 202", "ok", true],
+  ]);
+});
+
+test("adding a sola/rule venue mapping retroactively links an already-imported event to the city space", async () => {
+  const s = setup();
+  s.sign(ADA, "space/item", "room-b", { name: "二楼会议室", kind: "room", rule: "direct", order: 0 });
+  s.sola.add("301", 2, { venue: { id: "v-room-b", name: "4Seas Room B" } });
+  s.follow();
+  s.grant();
+
+  expect(await s.job.round()).toMatchObject({ took: 1, fixed: 0, ok: true });
+  expect(body(s, "301")).not.toHaveProperty("space");
+  expect(body(s, "301")).toMatchObject({ place: "4Seas Room B", src: { venueId: "v-room-b" } });
+
+  s.sign(CY, "sola/rule", "rule", {
+    policy: "auto",
+    kind: "meetup",
+    venues: [{ place: "二楼会议室", id: "v-room-b", name: "4Seas Room B" }],
+  });
+  s.tick();
+  expect(await s.job.round()).toMatchObject({ took: 0, fixed: 1, ok: true });
+  expect(body(s, "301")).toMatchObject({ space: "room-b", place: "二楼会议室" });
 });
 
 test("a change over there is followed; a change made here that Social Layer did not change again stays", async () => {
