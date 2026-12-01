@@ -44,28 +44,6 @@
   margin-inline-start: auto;
 }
 
-.sp-ban-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.sp-ban-field > span {
-  font-size: 0.78rem;
-  color: var(--ui-muted);
-}
-
-.sp-ban-field textarea {
-  padding: 8px 11px;
-  border-radius: 9px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-bg);
-  color: var(--ui-ink);
-  font: inherit;
-  font-size: 0.88rem;
-  resize: vertical;
-}
-
 .sp-duty {
   display: flex;
   align-items: center;

@@ -1,9 +1,9 @@
 import { eventSpaceStatus, hostsEvent, type Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
-import { Sheet } from "@pol/ui-kit/sheet";
+import { ReasonSheet } from "@pol/ui-kit/reason-sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type {} from "@pol-market/events";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { spaceDutyOf } from "../duty.ts";
 import { REVIEW_WHY_MAX, type SpacesBoard, type SpacesModel } from "../model.ts";
 import "./fills.css";
@@ -65,10 +65,15 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
         </span>
       ) : null}
       {declining ? (
-        <DeclineSheet
-          t={t}
+        <ReasonSheet
+          title={t("驳回空间预订")}
+          label={t("驳回理由")}
+          placeholder={t("简短说明原因")}
+          submitLabel={t("确认驳回")}
+          closeLabel={t("关闭")}
+          maxLength={REVIEW_WHY_MAX}
           onClose={() => setDeclining(false)}
-          onDecline={async (reason) => {
+          onSubmit={async (reason) => {
             try {
               const out = await reviewHold({ city, holdId: status.holdId, decision: "decline", reason });
               if (!out.ok) return t(out.error.messageKey);
@@ -81,61 +86,6 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
         />
       ) : null}
     </div>
-  );
-}
-
-function DeclineSheet({
-  t,
-  onClose,
-  onDecline,
-}: {
-  readonly t: BannerProps["t"];
-  readonly onClose: () => void;
-  readonly onDecline: (reason: string) => Promise<string>;
-}): ReactNode {
-  const id = useId();
-  const [why, setWhy] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const send = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const said = await onDecline(why);
-      if (said === "") onClose();
-      else setError(said);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={t("驳回空间预订")}
-      closeLabel={t("关闭")}
-      {...(error ? { error } : {})}
-      actions={
-        <button type="button" className="btn primary" disabled={busy || why.trim() === ""} onClick={() => void send()}>
-          {t("确认驳回")}
-        </button>
-      }
-    >
-      <label className="sp-ban-field" htmlFor={id}>
-        <span>{t("驳回理由")}</span>
-        <textarea
-          id={id}
-          required
-          rows={3}
-          value={why}
-          maxLength={REVIEW_WHY_MAX}
-          dir="auto"
-          placeholder={t("简短说明原因")}
-          onChange={(e) => setWhy(e.target.value)}
-        />
-      </label>
-    </Sheet>
   );
 }
 
