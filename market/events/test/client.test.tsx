@@ -79,7 +79,6 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
     undoCheck: no,
     uncheck: no,
     uncheckMany: no,
-    review: no,
     ticket: no,
     readTicket: no,
     uploadCover: no,

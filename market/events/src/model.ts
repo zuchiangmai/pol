@@ -625,8 +625,6 @@ export interface EventsModel {
   uncheck(e: Ev, who: string): Promise<void>;
   /** Hosts undo the check-in of people checked in; each person gets their own result. */
   uncheckMany(input: GuestsInput): Promise<BatchGuestsOutcome>;
-  /** A curator or coordinator lets the event onto the city's calendar, or not. */
-  review(e: Ev, ok: boolean, why?: string): Promise<void>;
   /** A ticket for the door, signed now by the person's key and never written, as text for a QR code (`os:ticket:…`, good for 60 s). */
   ticket(e: Ev): Promise<string>;
   /**

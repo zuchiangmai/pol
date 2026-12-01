@@ -237,7 +237,6 @@ describe("selectors for the pages", () => {
     device.as(HOST);
     await api.decide({ key: KEY, whos: [OTHER], decision: "decline", reason: "名额已满-私密理由" });
     await api.decide({ key: KEY, whos: [GUEST], decision: "decline", reason: "请补充资料" });
-    await api.review(one(api, ID), true).catch(() => undefined);
     device.as(GUEST);
     await device.settle();
     const view = publicEventOf(snapOf(api), KEY, NOW);

@@ -361,19 +361,16 @@ test("review: a curator or coordinator can veto a listed event or restore it; vi
   const api = await modelOn(device);
   const id = `${GUEST}~k1`;
   expect(one(api, id).review).toBe("ok");
-  await expect(api.review(one(api, id), false)).rejects.toThrow("仅本城策展人和协调者可审核活动");
 
-  device.as("did:zu:curator", ["curator"]);
-  await api.review(one(api, id), false, "地点不清楚");
+  device.seed("did:zu:curator", { type: "ev/review", key: id, to: CITY, at: NOW, body: { ok: false, why: "地点不清楚" } });
+  await device.settle();
   expect(one(api, id)).toMatchObject({ review: "no", why: "地点不清楚", reviewBy: "did:zu:curator", everListed: true });
-  device.as(GUEST);
   expect(snapOf(api).reviewSeen.ids[id]).toBeUndefined();
   await api.look(id);
   expect(snapOf(api).reviewSeen.ids[id]).toBe(one(api, id).reviewRec);
 
-  device.as("did:zu:curator", ["curator"]);
-  device.tick(1000);
-  await api.review(one(api, id), true);
+  device.seed("did:zu:curator", { type: "ev/review", key: id, to: CITY, at: NOW + 1000, body: { ok: true } });
+  await device.settle();
   expect(one(api, id)).toMatchObject({ review: "ok", why: "", everListed: true });
 
   device.as(VISITOR);

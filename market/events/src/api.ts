@@ -29,7 +29,6 @@ import {
   matchCitySpace,
   newKey,
   type PAGE_SERVICES,
-  Reviews,
   ref,
   refusal,
   reviewersOf,
@@ -979,14 +978,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
         return done(who);
       });
     },
-    async review(e, ok, why = "") {
-      if (!reviewer()) throw new Error("仅本城策展人和协调者可审核活动");
-      open(e);
-      const said = ok ? "" : clip(why.trim(), 400);
-      await Reviews.put(ctx.store, { key: e.id, to: e.polis, body: { ok, ...(said === "" ? {} : { why: said }) } });
-      await load();
-    },
-
     async ticket(e) {
       fresh(e);
       return mintTicket((input, body) => ctx.keys.sign(input, body), me(), e.polis, e.id, now());

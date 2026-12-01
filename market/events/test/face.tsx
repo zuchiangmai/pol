@@ -125,7 +125,6 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     undoCheck: wrote("undoCheck", never),
     uncheck: wrote("uncheck", never),
     uncheckMany: wrote("uncheckMany", never),
-    review: wrote("review", never),
     ticket: async (e) => `os:ticket:${e.id}`,
     readTicket: wrote("readTicket", never),
     uploadCover: wrote("uploadCover", never),

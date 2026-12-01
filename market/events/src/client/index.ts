@@ -200,7 +200,6 @@ export function apply(ctx: Context): void {
     undoCheck: said.undoCheck,
     uncheck: said.uncheck,
     uncheckMany: said.uncheckMany,
-    review: said.review,
     ticket: said.ticket,
     readTicket: said.readTicket,
     uploadCover: said.uploadCover,

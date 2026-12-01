@@ -1,5 +1,4 @@
-import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
-import type { CalendarQuery, DutyItem, Ev, EvCity, EventRole, Page } from "../../model.ts";
+import type { CalendarQuery, Ev, EvCity, EventRole } from "../../model.ts";
 import { ofCity, shownAlone } from "../kit.ts";
 import { findEvents, namedHost, over, tally } from "./ev.ts";
 
@@ -16,10 +15,6 @@ export interface HomeScope {
 
 /** Every start time a date can hold: the range of a calendar that is bounded only by its phase. */
 export const ALL_TIME: CalendarQuery["range"] = { from: -8.64e15, until: 8.64e15 };
-/** A page's size when none, or no usable one, is asked for. */
-export const CALENDAR_LIMIT = 50;
-/** The largest page a calendar gives. */
-export const CALENDAR_LIMIT_MAX = 200;
 /** The longest search kept, in characters; the rest is cut. */
 export const QUERY_MAX = 200;
 
@@ -91,57 +86,6 @@ export function calendarMatches(scope: HomeScope, query: CalendarQuery): readonl
   return p ? matchesOf(scope, p) : [];
 }
 
-const limitOf = (n: number | undefined): number => {
-  const whole = n === undefined || !Number.isFinite(n) ? 0 : Math.floor(n);
-  return whole < 1 ? CALENDAR_LIMIT : Math.min(whole, CALENDAR_LIMIT_MAX);
-};
-
-const hash = (s: string): string => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
-  return h.toString(36);
-};
-const boundOf = (p: Plain, me: string): string => hash(JSON.stringify([me, p.tab, p.city, p.from, p.until, p.query, p.tags, p.when]));
-
-function afterCursor(cursor: string | undefined, bound: string): Pick<Ev, "start" | "id"> | null {
-  if (!cursor) return null;
-  try {
-    const read: unknown = JSON.parse(cursor);
-    if (!Array.isArray(read) || read.length !== 3) return null;
-    const [b, start, id] = read;
-    return b === bound && typeof start === "number" && Number.isFinite(start) && typeof id === "string" ? { start, id } : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * One page of the calendar: searched and filtered first, ordered by date then the event's reference, then cut. The
- * cursor holds where the page ended and is bound to the query: a cursor from another query starts at the beginning.
- */
-export function calendarOf(scope: HomeScope, query: CalendarQuery): Page<Ev> {
-  const p = plainOf(query);
-  if (!p) return { items: [] };
-  const list = matchesOf(scope, p);
-  const limit = limitOf(query.page?.limit);
-  const bound = boundOf(p, scope.me);
-  const last = afterCursor(query.page?.cursor, bound);
-  const order = orderOf(p.when);
-  let at = 0;
-  if (last) {
-    let hi = list.length;
-    while (at < hi) {
-      const mid = (at + hi) >>> 1;
-      const item = list[mid];
-      if (item && order(item, last) <= 0) at = mid + 1;
-      else hi = mid;
-    }
-  }
-  const items = list.slice(at, at + limit);
-  const end = items[items.length - 1];
-  return at + limit < list.length && end ? { items, nextCursor: JSON.stringify([bound, end.start, end.id]) } : { items };
-}
-
 /** One event the person runs, and how many sign-ups in it wait for them. */
 export interface SignupDuty {
   readonly e: Ev;
@@ -161,19 +105,6 @@ export function signupDuties(scope: HomeScope, city: string): readonly SignupDut
     if (n > 0) out.push({ e, n });
   }
   return out.sort((a, b) => a.e.start - b.e.start || byRef(a.e, b.e));
-}
-
-const pendingAt = (id: string): InternalRoute => {
-  const to = `/events/${id}/manage/guests/pending`;
-  return isSafeInternalRoute(to) ? to : "/events";
-};
-
-/** The work 活动 itself has for the person on the home page: the sign-ups waiting in the events they run. */
-export function dutiesOf(scope: HomeScope, query: Readonly<{ city: string }>): readonly DutyItem[] {
-  const list = signupDuties(scope, query.city);
-  const first = list[0];
-  if (!first) return [];
-  return [{ kind: "signup", count: list.reduce((sum, x) => sum + x.n, 0), target: pendingAt(first.e.id) }];
 }
 
 /** What the person is to the city on the home page, the strongest first: what `events.duties` contributors are told. */
