@@ -12,6 +12,9 @@
   display: grid;
   gap: 12px;
   min-width: 0;
+  width: 100%;
+  max-width: 460px;
+  margin-inline: auto;
 }
 .jr > * {
   min-width: 0;
@@ -58,6 +61,9 @@
 .jr-stages {
   display: grid;
   gap: 6px;
+  width: 100%;
+  max-width: 460px;
+  margin-inline: auto;
   margin-block-end: 6px;
 }
 .jr-segs,

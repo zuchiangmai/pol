@@ -4,21 +4,21 @@
    realistic X timeline preview, radial 280-weight counter, and mobile drawer. */
 
 .ps-shell {
-  --ps-bg: #ffffff;
-  --ps-rail: #ffffff;
-  --ps-pane: #fbfcfd;
-  --ps-line: #eaecf0;
-  --ps-soft: #f2f4f7;
-  --ps-hover: #f9fafb;
-  --ps-ink: #101828;
-  --ps-body: #344054;
-  --ps-muted: #667085;
-  --ps-faint: #98a2b3;
-  --ps-blue: #1570ef;
-  --ps-blue-soft: #eff8ff;
-  --ps-amber: #dc6803;
-  --ps-amber-soft: #fffaeb;
-  --ps-danger: #d92d20;
+  --ps-bg: var(--ui-raised);
+  --ps-rail: var(--ui-bg);
+  --ps-pane: var(--ui-bg);
+  --ps-line: var(--ui-line);
+  --ps-soft: var(--ui-soft);
+  --ps-hover: var(--ui-hover);
+  --ps-ink: var(--ui-ink);
+  --ps-body: var(--ui-ink);
+  --ps-muted: var(--ui-muted);
+  --ps-faint: var(--ui-muted);
+  --ps-blue: var(--ui-accent);
+  --ps-blue-soft: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  --ps-amber: var(--ui-clay);
+  --ps-amber-soft: color-mix(in srgb, var(--ui-clay) 14%, transparent);
+  --ps-danger: var(--ui-danger);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -26,7 +26,7 @@
   overflow: hidden;
   background: var(--ps-bg);
   color: var(--ps-ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Noto Sans SC", sans-serif;
+  font-family: var(--ui-font);
   letter-spacing: -0.008em;
 }
 
@@ -43,21 +43,21 @@
 }
 
 [data-theme="dark"] .ps-shell {
-  --ps-bg: #0c111d;
-  --ps-rail: #0c111d;
-  --ps-pane: #101624;
-  --ps-line: #1f242f;
-  --ps-soft: #161b26;
-  --ps-hover: #161b26;
-  --ps-ink: #f5f5f6;
-  --ps-body: #cecfd2;
-  --ps-muted: #94969c;
-  --ps-faint: #61646c;
-  --ps-blue: #2e90fa;
-  --ps-blue-soft: rgba(46, 144, 250, 0.14);
-  --ps-amber: #f79009;
-  --ps-amber-soft: rgba(247, 144, 9, 0.14);
-  --ps-danger: #f04438;
+  --ps-bg: var(--ui-bg);
+  --ps-rail: var(--ui-bg);
+  --ps-pane: var(--ui-raised);
+  --ps-line: var(--ui-line);
+  --ps-soft: var(--ui-soft);
+  --ps-hover: var(--ui-hover);
+  --ps-ink: var(--ui-ink);
+  --ps-body: var(--ui-ink);
+  --ps-muted: var(--ui-muted);
+  --ps-faint: var(--ui-muted);
+  --ps-blue: var(--ui-accent);
+  --ps-blue-soft: color-mix(in srgb, var(--ui-accent) 16%, transparent);
+  --ps-amber: var(--ui-clay);
+  --ps-amber-soft: color-mix(in srgb, var(--ui-clay) 16%, transparent);
+  --ps-danger: var(--ui-danger);
 }
 
 /* The sheets this app opens are portaled to the page's layer on body (ui-kit's `.ui-portals`), outside `.ps-shell`, and
@@ -368,7 +368,7 @@
 }
 
 .ps-draft-text.empty {
-  color: var(--ps-faint);
+  color: var(--ps-muted);
 }
 
 .ps-draft-meta {
@@ -2481,6 +2481,29 @@ textarea.ps-caption-editor {
 }
 
 @media (max-width: 760px) {
+  .ps-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 52px;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .ps-topbar-start {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .ps-compact-tabs {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .ps-pub-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
   .ps-shell .ps-hide-mobile {
     display: none;
   }

@@ -94,7 +94,7 @@
 .ppf *::after {
   box-sizing: border-box;
 }
-.ppf button:not(.v2bar *) {
+:where(.ppf button:not(.v2bar *)) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -103,7 +103,7 @@
   padding: 0;
   text-align: inherit;
 }
-.ppf a:not(.v2bar *) {
+:where(.ppf a:not(.v2bar *)) {
   color: inherit;
   text-decoration: none;
 }
@@ -359,23 +359,15 @@
 }
 .pf-wide .pf-ribbon.pf-ahead,
 .pf-wide .pf-ribbon.pf-behind {
-  clip-path: polygon(
-    0 calc(var(--pf-H) + calc(9 * var(--pf-u))),
-    100% calc(var(--pf-H) + calc(9 * var(--pf-u))),
-    100% 100%,
-    50% calc(100% - calc(5 * var(--pf-u))),
-    0 100%
-  );
+  top: calc(var(--pf-H) + calc(3 * var(--pf-u)));
+  height: calc(27 * var(--pf-u));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - calc(5 * var(--pf-u))), 0 100%);
 }
 .pf-ribbon.pf-ahead,
 .pf-ribbon.pf-behind {
-  clip-path: polygon(
-    0 calc(var(--pf-H) + calc(9 * var(--pf-u))),
-    100% calc(var(--pf-H) + calc(9 * var(--pf-u))),
-    100% 100%,
-    50% calc(100% - calc(7 * var(--pf-u))),
-    0 100%
-  );
+  top: calc(var(--pf-H) + calc(3 * var(--pf-u)));
+  height: calc(37 * var(--pf-u));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - calc(7 * var(--pf-u))), 0 100%);
 }
 .pf-ribbon.pf-ahead {
   left: calc(var(--pf-sx) + calc(44 * var(--pf-u)));

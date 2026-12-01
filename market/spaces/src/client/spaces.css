@@ -246,7 +246,8 @@
 
 .sp-track {
   position: relative;
-  height: 58px;
+  min-height: 58px;
+  height: 100%;
   background-size: calc(100% / 13) 100%;
   background-image: linear-gradient(to right, var(--ui-line) 1px, transparent 1px);
 }

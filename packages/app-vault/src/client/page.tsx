@@ -36,6 +36,8 @@ import "./vault.css";
 
 type T = VaultProps["t"];
 
+const VAULT_PAGE_SIZE = 40;
+
 export interface VaultNavFace {
   readonly hooks: { readonly vault: Source<VaultSnapshot> };
 }
@@ -189,6 +191,10 @@ export function VaultPage(props: VaultProps): ReactNode {
   const [inspectDetail, setInspectDetail] = useState<VaultEntryDetail | null>(null);
   const [busyPin, setBusyPin] = useState(false);
   const [busyClearCity, setBusyClearCity] = useState<string | null>(null);
+  const [pageState, setPageState] = useState<{ readonly nav: string; readonly count: number }>({
+    nav: "",
+    count: VAULT_PAGE_SIZE,
+  });
 
   useEffect(() => {
     void readHostSpace();
@@ -248,6 +254,10 @@ export function VaultPage(props: VaultProps): ReactNode {
     }
     return snap.entries.filter((e) => e.groupId === activeNav);
   }, [activeNav, snap.entries]);
+
+  const visibleCount = pageState.nav === activeNav ? pageState.count : VAULT_PAGE_SIZE;
+  const visibleEntries = useMemo(() => filteredEntries.slice(0, visibleCount), [filteredEntries, visibleCount]);
+  const hiddenEntryCount = Math.max(0, filteredEntries.length - visibleEntries.length);
 
   const sampleTypePath = useMemo(() => {
     const firstRecord = snap.domains.find((d) => d.reach === "public" && d.type.includes("/"));
@@ -492,7 +502,7 @@ export function VaultPage(props: VaultProps): ReactNode {
                 />
               ) : filteredEntries.length > 0 ? (
                 <div className="vault-list-box">
-                  {filteredEntries.map((item) => {
+                  {visibleEntries.map((item) => {
                     const tag = entryBadgeLabel(item, t);
                     const date = shortDate(item.at);
                     return (
@@ -509,6 +519,20 @@ export function VaultPage(props: VaultProps): ReactNode {
                       </button>
                     );
                   })}
+                  {hiddenEntryCount > 0 ? (
+                    <button
+                      type="button"
+                      className="vault-more-btn"
+                      onClick={() =>
+                        setPageState((prev) => ({
+                          nav: activeNav,
+                          count: (prev.nav === activeNav ? prev.count : VAULT_PAGE_SIZE) + VAULT_PAGE_SIZE,
+                        }))
+                      }
+                    >
+                      {`+ ${t("{n} 项", { n: hiddenEntryCount })}`}
+                    </button>
+                  ) : null}
                 </div>
               ) : (
                 <div className="vault-pane-empty">{t("暂无数据")}</div>

@@ -477,8 +477,8 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 
 
 @container app (max-width: 560px) {
-  .ev-poster.thumb { width: 72px; height: 72px; }
-  .ev-poster.thumb b { font-size: 11px; -webkit-line-clamp: 3; }
+  .ev-poster.thumb { width: 72px; height: 72px; padding: 7px; gap: 2px; }
+  .ev-poster.thumb b { font-size: 11px; line-height: 1.2; -webkit-line-clamp: 2; overflow-wrap: break-word; }
   .ev-card { padding: 12px; gap: 12px; }
   .ev-card strong { font-size: 17px; }
 }

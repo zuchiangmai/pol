@@ -225,6 +225,31 @@
   padding: var(--ui-space-6) 48px;
 }
 
+@media (max-width: 720px) {
+  .pc-home {
+    flex-direction: column;
+    gap: var(--ui-space-6);
+    padding: var(--ui-space-5) var(--ui-space-4);
+  }
+  .pc-show {
+    width: 100%;
+  }
+  .pc-list-head {
+    flex-wrap: wrap;
+    gap: var(--ui-space-2);
+  }
+  .pc-row {
+    gap: var(--ui-space-3);
+    padding: var(--ui-space-3) var(--ui-space-3);
+  }
+  .pc-row-when {
+    display: none;
+  }
+  .pc-bin {
+    padding: var(--ui-space-4);
+  }
+}
+
 /* ------------------------------------------------------------------ editor */
 
 .pc-editor {
