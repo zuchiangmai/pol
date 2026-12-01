@@ -37,14 +37,21 @@ import {
   answerOf,
   BACKOFF_MS,
   CALLS_MAX,
+  freshOf,
   GAP_MS,
   goneOf,
+  learnIn,
+  learnOf,
+  learnPrompt,
   merge,
   mostViews,
   OUT_TOKENS,
   outOf,
   pick,
-  stale,
+  type Step,
+  sortIn,
+  sortPrompt,
+  stepOf,
   viewsPrompt,
   voicesOf,
 } from "./summary.ts";
@@ -186,8 +193,10 @@ export function roomFrom(
   const views: RoomView[] = seatOrder(view?.views ?? []).map((v) => ({ ...v, n: size.get(v.id) ?? 0, says: thoughtsOf(open, v) }));
   const aside = new Set(view?.off ?? []);
   const named = new Set(view?.views.flatMap((v) => v.of) ?? []);
+  const left = view?.loose === undefined ? undefined : new Set(view.loose);
   const tailOf = (x: Thought): string => x.id.slice(-8);
   const free = (x: Thought): boolean => x.mark === undefined;
+  const fits = (x: Thought, at: number): boolean => (left ? left.has(tailOf(x)) : x.at <= at);
   return {
     open,
     flow: [...open].sort(byTime),
@@ -197,7 +206,7 @@ export function roomFrom(
     views,
     agree: agreed(open, view),
     off: open.filter((x) => x.mark === "off" || (view !== null && free(x) && aside.has(tailOf(x)))),
-    loose: view ? open.filter((x) => free(x) && x.own && x.at <= view.t && !aside.has(tailOf(x)) && !named.has(tailOf(x))) : [],
+    loose: view ? open.filter((x) => free(x) && x.own && fits(x, view.t) && !aside.has(tailOf(x)) && !named.has(tailOf(x))) : [],
     primer: primerOf(thoughts, open.filter(free), me),
     voices: voicesOf(outOf(open), view),
     heard,
@@ -252,6 +261,8 @@ interface Asking {
   calls: number;
   wait: number;
   asked: Asked;
+  redo: boolean;
+  learnt: string;
 }
 
 const NO_CITY: LiveCity = { id: "", name: "", resident: false, manage: false };
@@ -275,7 +286,7 @@ export function liveOf(ctx: Ctx): LiveModel {
   const askingOf = (id: string): Asking => {
     let a = asking.get(id);
     if (!a) {
-      a = { busy: false, tried: Number.NEGATIVE_INFINITY, calls: 0, wait: 0, asked: NEVER };
+      a = { busy: false, tried: Number.NEGATIVE_INFINITY, calls: 0, wait: 0, asked: NEVER, redo: false, learnt: "" };
       asking.set(id, a);
     }
     return a;
@@ -285,7 +296,18 @@ export function liveOf(ctx: Ctx): LiveModel {
   const viewOf = (e: LiveEvent): ViewDoc | null => {
     const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by));
     const best = mine.sort((a, b) => b.body.t - a.body.t || b.at - a.at)[0];
-    return best ? { t: best.body.t, n: best.body.n, views: best.body.views, agree: best.body.agree ?? "", off: best.body.off ?? [] } : null;
+    if (!best) return null;
+    const { t, n, views, agree, off, loose, full, most } = best.body;
+    return {
+      t,
+      n,
+      views,
+      agree: agree ?? "",
+      off: off ?? [],
+      ...(loose === undefined ? {} : { loose }),
+      ...(full === undefined ? {} : { full }),
+      ...(most === undefined ? {} : { most }),
+    };
   };
   const reportOf = (e: LiveEvent): RoomReport | null => {
     const mine = (read?.reports ?? []).filter((r) => r.body.event === e.id && moderates(e, r.by));
@@ -417,31 +439,66 @@ export function liveOf(ctx: Ctx): LiveModel {
       return;
     const out = outOf(open);
     const prev = viewOf(e);
-    if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait || !stale(prev, out, now, e.end)) return;
+    if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait) return;
+    const most = mostViews(voicesOf(out, prev));
+    const due = stepOf(prev, out, now, e.end);
+    const step: Step = due === "sort" && a.redo ? "whole" : due;
+    const locked = prev !== null && prev.t > e.end;
+    const learnable = (v: ViewDoc | null): string => {
+      const left = locked ? [] : learnOf(v, out, most);
+      const key = left.map((x) => x.id).join(",");
+      return key === a.learnt ? "" : key;
+    };
+    if (step === "" && learnable(prev) === "") return;
     const service = ai();
     if (!service) return;
     a.busy = true;
     a.tried = now;
-    a.calls += 1;
     bump();
     let made = false;
+    const chat = async (messages: { role: string; content: string }[]): Promise<Record<string, unknown> | undefined> => {
+      a.calls += 1;
+      const got = await service.call("chat", { messages, json: true, max: OUT_TOKENS, think: false });
+      return answerOf(got.text);
+    };
     try {
-      const sent = pick(out);
-      const most = mostViews(voicesOf(out, prev));
-      const got = await service.call("chat", {
-        messages: viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : [], most),
-        json: true,
-        max: OUT_TOKENS,
-        think: false,
-      });
-      const answer = answerOf(got.text);
-      const body = answer ? merge(viewOf(e), answer, sent, out.length, ctx.clock.now(), most) : undefined;
+      let body: ViewDoc | undefined;
+      if (step === "whole") {
+        const sent = pick(out);
+        const answer = await chat(viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : [], most));
+        body = answer ? merge(prev, answer, sent, out.length, ctx.clock.now(), most) : undefined;
+        if (body) a.redo = false;
+      } else if (step === "sort" && prev) {
+        const fresh = pick(freshOf(prev, out));
+        const answer = await chat(sortPrompt(e.title, prev, out, fresh));
+        body = answer ? sortIn(prev, answer, fresh, out.length, ctx.clock.now()) : undefined;
+        if (!body) a.redo = true;
+      }
+      const base = step === "whole" ? undefined : (body ?? prev);
+      const key = base ? learnable(base) : "";
+      if (base && key !== "" && a.calls < CALLS_MAX) {
+        const left = learnOf(base, out, most);
+        try {
+          const answer = await chat(learnPrompt(e.title, base, left, most - base.views.length));
+          a.learnt = key;
+          if (answer) {
+            body = learnIn(base, answer, left, out.length, ctx.clock.now(), most) ?? body;
+            if (step === "") made = true;
+          }
+        } catch {}
+      }
       if (body) {
-        const { agree, off, ...rest } = body;
+        const { agree, off, loose, ...rest } = body;
         await Views.put(ctx.store, {
           key: e.id,
           to: city(),
-          body: { event: e.id, ...rest, ...(agree ? { agree } : {}), ...(off?.length ? { off: [...off] } : {}) },
+          body: {
+            event: e.id,
+            ...rest,
+            ...(agree ? { agree } : {}),
+            ...(off?.length ? { off: [...off] } : {}),
+            ...(loose === undefined ? {} : { loose: [...loose] }),
+          },
         });
         made = true;
       }
@@ -572,7 +629,8 @@ export function liveOf(ctx: Ctx): LiveModel {
         askingOf(id).asked,
         ctx.clock.now(),
       );
-      if (step) await ask(id, step === "post");
+      const whole = moderates(e, me()) && stepOf(viewOf(e), outOf(open), ctx.clock.now(), e.end) === "whole";
+      if (step || whole) await ask(id, step === "post" || whole);
     },
   };
 }

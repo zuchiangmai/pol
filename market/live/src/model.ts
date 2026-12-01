@@ -88,6 +88,12 @@ export interface ViewDoc {
   readonly agree: string;
   /** The thoughts the AI set aside as saying no stance (questions, chat, the off topic): the last 8 characters of each id. */
   readonly off?: readonly string[];
+  /** The thoughts the AI read that say something but fit no view: the last 8 characters of each id. */
+  readonly loose?: readonly string[];
+  /** When the views were last regrouped from the whole room (a `t`); later summaries only sorted new thoughts in or added views. */
+  readonly full?: number;
+  /** How many views the room allowed at that regrouping. */
+  readonly most?: number;
 }
 
 /** Who sits where (V0.2's Placed). */

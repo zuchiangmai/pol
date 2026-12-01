@@ -945,3 +945,258 @@ test("offline, a host marks a thought and unmarks it; the room shows it at once 
   expect(device.records("live/mark").map((r) => [r.header.key, r.body])).toEqual([[ref(GUEST, "s2"), { as: "dup", of: ref(GUEST, "s1") }]]);
   expect(roomOf(model).flow.map((x) => x.mark)).toEqual([undefined, "dup"]);
 });
+
+type Said = { role: string; content: string }[];
+const told = (o: unknown) => ({ text: JSON.stringify(o), model: "m", tokens: 10, cut: false });
+const kindOf = (m: Said): string => {
+  const head = m[0]?.content ?? "";
+  return head.startsWith("你归纳") ? "whole" : head.startsWith("你把") ? "sort" : head.startsWith("你从") ? "learn" : "";
+};
+const MORE = ["did:zu:g5", "did:zu:g6"];
+
+function crowd(answers: Record<string, () => unknown>, options: Parameters<typeof start>[1] = {}) {
+  const asked: Said[] = [];
+  const { device, model } = room(HOST, ["coordinator"], {
+    residents: [HOST, GUEST, ...VOICES, ...MORE],
+    services: {
+      ai: async (_call, input) => {
+        const m = input.messages as Said;
+        asked.push(m);
+        return told(answers[kindOf(m)]?.());
+      },
+    },
+    ...options,
+  });
+  voices(device);
+  for (const who of MORE) {
+    device.seed(who, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+    checkIn(device, who);
+  }
+  const [G2 = "", G3 = "", G4 = ""] = VOICES;
+  device.seed(GUEST, say("s1", NOW - 6000, "先讲问题"));
+  device.seed(G2, say("s2", NOW - 5000, "再讲方案"));
+  device.seed(G3, say("s3", NOW - 4000, "问题要先讲清"));
+  device.seed(G4, say("s4", NOW - 3000, "方案最重要"));
+  return { device, model, asked, kinds: () => asked.map(kindOf) };
+}
+
+const ONE_VIEW = { views: [{ name: "先问题", say: "先把问题讲清楚", of: [1, 3] }], skip: [] };
+const TWO_VIEWS = {
+  views: [
+    { name: "先问题", say: "先把问题讲清楚", of: [1, 3] },
+    { name: "先方案", say: "直接给方案", of: [2, 4] },
+  ],
+  skip: [],
+};
+const tailOf = (who: string, key: string): string => ref(who, key).slice(-8);
+
+test("after the first summary new thoughts are only sorted into its views, the old staying where they were; enough left fitting none teach the room a new view", async () => {
+  const [G5 = "", G6 = ""] = MORE;
+  const [G2 = "", G3 = "", G4 = ""] = VOICES;
+  const { device, model, asked, kinds } = crowd({
+    whole: () => ONE_VIEW,
+    sort: () => ({ views: [{ id: 0, of: [1] }], skip: [3] }),
+    learn: () => ({
+      views: [
+        { name: "先问题", say: "", of: [1, 2] },
+        { name: "先方案", say: "直接给方案", of: [1, 2, 3] },
+      ],
+    }),
+  });
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole"]);
+  expect(roomOf(model).view).toMatchObject({
+    views: [{ id: 0, name: "先问题", slot: 0, of: [tailOf(GUEST, "s1"), tailOf(G3, "s3")] }],
+    loose: [tailOf(G2, "s2"), tailOf(G4, "s4")],
+    full: NOW + 20_000,
+    most: 2,
+  });
+
+  device.seed(G5, say("s5", NOW + 21_000, "问题没讲清就别谈方案"));
+  device.seed(G6, say("s6", NOW + 22_000, "方案要先拿出来"));
+  device.seed(G2, say("s7", NOW + 23_000, "几点散场？"));
+  device.seed(G6, { ...say("s8", NOW + 24_000, "不同意，先讲清"), body: { event: EVENT, text: "不同意，先讲清", re: ref(G5, "s5") } });
+  device.seed(G4, say("s9", NOW + 25_000, "广告"));
+  await device.settle();
+  await model.mark(EVENT, ref(G4, "s9"), "off");
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "sort", "learn"]);
+  expect(asked[1]?.[1]?.content).toBe(
+    [
+      "这一场活动：圆桌",
+      "已有的观点：",
+      "0 | 先问题 | 先把问题讲清楚",
+      "  · 先讲问题",
+      "  · 问题要先讲清",
+      "新想法（共 4 条）：",
+      "1 | 0 | P1 | 问题没讲清就别谈方案",
+      "2 | 0 | P2 | 方案要先拿出来",
+      "3 | 0 | P3 | 几点散场？",
+      "4 | 0 | P2 | （回应第 1 条）不同意，先讲清",
+    ].join("\n"),
+  );
+  expect(asked[2]?.[0]?.content).toContain("最多 1 种");
+  expect(asked[2]?.[1]?.content).toBe(
+    "这一场活动：圆桌\n已有的观点：\n先问题 | 先把问题讲清楚\n还没归类的想法（共 4 条）：\n1 | 0 | P1 | 再讲方案\n2 | 0 | P2 | 方案最重要\n3 | 0 | P3 | 方案要先拿出来\n4 | 0 | P3 | 不同意，先讲清",
+  );
+  const view = roomOf(model).view;
+  expect(view).toMatchObject({
+    views: [
+      { id: 0, name: "先问题", slot: 0, of: [tailOf(GUEST, "s1"), tailOf(G3, "s3"), tailOf(G5, "s5")] },
+      { id: 1, name: "先方案", say: "直接给方案", slot: 1, of: [tailOf(G2, "s2"), tailOf(G4, "s4"), tailOf(G6, "s6")] },
+    ],
+    off: [tailOf(G2, "s7")],
+    loose: [tailOf(G6, "s8")],
+    full: NOW + 20_000,
+    most: 2,
+  });
+  expect(device.records("live/view")).toHaveLength(1);
+  expect(roomOf(model).loose.map((x) => x.text)).toEqual(["不同意，先讲清"]);
+  expect(roomOf(model).off.map((x) => x.text)).toEqual(["广告", "几点散场？"]);
+});
+
+test("too few thoughts fitting none teach nothing; a room taught nothing is not asked again until more fit none", async () => {
+  const [G5 = "", G6 = ""] = MORE;
+  const { device, model, kinds } = crowd({
+    whole: () => ({ ...ONE_VIEW, skip: [2, 4] }),
+    sort: () => ({ views: [], skip: [] }),
+    learn: () => ({ views: [] }),
+  });
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  device.seed(G5, say("s5", NOW + 21_000, "我想先试点"));
+  device.seed(G6, say("s6", NOW + 22_000, "试点也行"));
+  await device.settle();
+  device.tick(60_000);
+  await model.ask(EVENT, true);
+  expect(kinds()).toEqual(["whole", "sort"]);
+  expect(roomOf(model).view?.loose).toHaveLength(2);
+  device.seed(G5, say("s7", NOW + 81_000, "小范围先做"));
+  await device.settle();
+  device.tick(60_000);
+  await model.ask(EVENT, true);
+  expect(kinds()).toEqual(["whole", "sort", "sort", "learn"]);
+  expect(roomOf(model).view?.views.map((v) => [v.id, v.slot, v.of.length])).toEqual([[0, 0, 2]]);
+  device.tick(60_000);
+  await model.ask(EVENT, true);
+  expect(kinds()).toHaveLength(4);
+  device.seed(G6, say("s8", NOW + 201_000, "先找一个班试"));
+  await device.settle();
+  device.tick(60_000);
+  await model.ask(EVENT, true);
+  expect(kinds()).toEqual(["whole", "sort", "sort", "learn", "sort", "learn"]);
+});
+
+test("the whole room is regrouped when the views allowed grow and ten minutes after the last regrouping; at the event's end once more, and then it is settled", async () => {
+  const [G5 = "", G6 = ""] = MORE;
+  const { device, model, kinds } = crowd({ whole: () => TWO_VIEWS, sort: () => ({ views: [{ id: 1, of: [1, 2, 3] }], skip: [] }) });
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  device.seed(GUEST, say("s5", NOW + 21_000, "方案一"));
+  device.seed(G5, say("s6", NOW + 22_000, "方案二"));
+  device.seed(G6, say("s7", NOW + 23_000, "方案三"));
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "sort"]);
+  device.seed(GUEST, say("s8", NOW + 45_000, "方案四"));
+  device.seed(G5, say("s9", NOW + 46_000, "方案五"));
+  device.seed(G6, say("sa", NOW + 47_000, "方案六"));
+  await device.settle();
+  device.tick(10 * 60_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "sort", "whole"]);
+  expect(roomOf(model).view?.full).toBe(roomOf(model).view?.t);
+
+  device.seed(GUEST, say("sb", NOW + 700_000, "再补一句"));
+  device.seed(G5, say("sc", NOW + 701_000, "再补两句"));
+  device.seed(G6, say("sd", NOW + 702_000, "再补三句"));
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "sort", "whole", "sort"]);
+
+  device.tick(HOUR);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "sort", "whole", "sort", "whole"]);
+  const view = roomOf(model).view;
+  expect(view?.t).toBeGreaterThan(NOW + HOUR);
+  device.seed(G5, say("se", NOW + HOUR - 1000, "断网时写、散场后才到"));
+  await device.settle();
+  device.tick(60_000);
+  await model.poll(EVENT);
+  await model.ask(EVENT, true);
+  expect(kinds()).toHaveLength(5);
+  expect(roomOf(model).view).toEqual(view);
+});
+
+test("the views allowed growing regroups the whole room rather than sorting", async () => {
+  const people = ["did:zu:g7", "did:zu:g8", "did:zu:g9", "did:zu:ga"];
+  const { device, model, kinds } = crowd(
+    { whole: () => TWO_VIEWS, sort: () => ({ views: [], skip: [] }) },
+    { residents: [HOST, GUEST, ...VOICES, ...MORE, ...people] },
+  );
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(roomOf(model).view?.most).toBe(2);
+  for (const [i, who] of people.entries()) {
+    device.seed(who, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+    checkIn(device, who);
+    device.seed(who, say(`p${i}`, NOW + 21_000 + i, `第 ${i} 位的看法`));
+  }
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "whole"]);
+  expect(roomOf(model).view?.most).toBe(3);
+});
+
+test("offline the city's AI sorts nothing and the room stays as it was; back on line the new thoughts are sorted", async () => {
+  const [G5 = "", G6 = ""] = MORE;
+  const { device, model, kinds } = crowd({ whole: () => TWO_VIEWS, sort: () => ({ views: [{ id: 0, of: [1, 2, 3] }], skip: [] }) });
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  const before = roomOf(model).view;
+  device.online(false);
+  device.seed(GUEST, say("s5", NOW + 21_000, "一"));
+  device.seed(G5, say("s6", NOW + 22_000, "二"));
+  device.seed(G6, say("s7", NOW + 23_000, "三"));
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole"]);
+  expect(roomOf(model).view).toEqual(before);
+  expect(roomOf(model).views.map((v) => v.says.length)).toEqual([2, 2]);
+  await arrive(device);
+  device.tick(60_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "sort"]);
+  expect(roomOf(model).views.map((v) => v.says.length)).toEqual([5, 2]);
+});
+
+test("a sorting answer that cannot be read keeps the room as it was and has it regrouped whole next time", async () => {
+  const [G5 = "", G6 = ""] = MORE;
+  const { device, model, kinds } = crowd({ whole: () => TWO_VIEWS, sort: () => "不是 json" });
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  const before = roomOf(model).view;
+  device.seed(GUEST, say("s5", NOW + 21_000, "一"));
+  device.seed(G5, say("s6", NOW + 22_000, "二"));
+  device.seed(G6, say("s7", NOW + 23_000, "三"));
+  await device.settle();
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(kinds()).toEqual(["whole", "sort"]);
+  expect(roomOf(model).view).toEqual(before);
+  device.tick(60_000);
+  await model.ask(EVENT, true);
+  expect(kinds()).toEqual(["whole", "sort", "whole"]);
+});

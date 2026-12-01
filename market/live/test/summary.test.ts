@@ -1,28 +1,193 @@
 import { expect, test } from "vitest";
 import type { Thought, ViewDoc } from "../src/model.ts";
-import { MIN_VOICES, merge, mostViews, outOf, stale, viewsPrompt, voicesOf } from "../src/summary.ts";
+import {
+  FULL_MS,
+  freshOf,
+  learnIn,
+  learnOf,
+  learnPrompt,
+  MIN_VOICES,
+  merge,
+  mostViews,
+  outOf,
+  sortIn,
+  sortPrompt,
+  stepOf,
+  viewsPrompt,
+  voicesOf,
+} from "../src/summary.ts";
 
 const END = 1_000_000;
-const sent = (id: string, by: string, host = false) => ({ id: `x~${id}`, by, host, at: 0, text: id, likes: 0 });
+const sent = (id: string, by: string, host = false, at = 0) => ({ id: `x~${id}`, by, host, at, text: id, likes: 0 });
 
 test("the room waits for four people, hosts aside and what was set aside as chat, before it is summarised", () => {
   const three = [sent("aaaaaaaa", "a"), sent("bbbbbbbb", "b"), sent("cccccccc", "c"), sent("dddddddd", "a"), sent("hhhhhhhh", "h", true)];
   expect(MIN_VOICES).toBe(4);
   expect(voicesOf(three, null)).toBe(3);
-  expect(stale(null, three, 0, END)).toBe(false);
+  expect(stepOf(null, three, 0, END)).toBe("");
   const four = [...three, sent("eeeeeeee", "e")];
-  expect(stale(null, four, 0, END)).toBe(true);
+  expect(stepOf(null, four, 0, END)).toBe("whole");
   const chat: ViewDoc = { t: 1, n: 5, views: [], agree: "", off: ["eeeeeeee"] };
   expect(voicesOf(four, chat)).toBe(3);
-  expect(stale(chat, four, 120_000, END)).toBe(false);
+  expect(stepOf(chat, four, 120_000, END)).toBe("");
 });
 
 test("a summary made after the event's end settles the room: no more are asked for", () => {
   const says = ["a", "b", "c", "d", "e", "f", "g"].map((k) => sent(k.repeat(8), k));
   const before: ViewDoc = { t: END - 1, n: 4, views: [], agree: "" };
   const after: ViewDoc = { ...before, t: END + 1 };
-  expect(stale(before, says, END + 120_000, END)).toBe(true);
-  expect(stale(after, says, END + 120_000, END)).toBe(false);
+  expect(stepOf(before, says, END + 120_000, END)).toBe("whole");
+  expect(stepOf(after, says, END + 120_000, END)).toBe("");
+});
+
+const MENU: ViewDoc = {
+  t: 100,
+  n: 5,
+  agree: "aaaaaaaa",
+  off: ["ffffffff"],
+  loose: [],
+  full: 100,
+  most: 2,
+  views: [
+    { id: 0, name: "先问题", say: "先把问题讲清楚", slot: 0, of: ["aaaaaaaa", "cccccccc"] },
+    { id: 3, name: "先方案", say: "直接给方案", slot: 1, of: ["bbbbbbbb", "dddddddd"] },
+  ],
+};
+const READ = [sent("aaaaaaaa", "a"), sent("bbbbbbbb", "b"), sent("cccccccc", "c"), sent("dddddddd", "d"), sent("ffffffff", "a")];
+
+test("once there are views, new thoughts are sorted into them; the whole room is regrouped when the views allowed grow, ten minutes after the last regrouping, at the end, or for a summary from before", () => {
+  const three = [...READ, sent("gggggggg", "e"), sent("hhhhhhhh", "a"), sent("iiiiiiii", "b")];
+  expect(freshOf(MENU, three).map((x) => x.id)).toEqual(["x~gggggggg", "x~hhhhhhhh", "x~iiiiiiii"]);
+  expect(stepOf(MENU, three, 200, END)).toBe("sort");
+  expect(stepOf(MENU, READ, 200, END)).toBe("");
+  const one = [...READ, sent("gggggggg", "e")];
+  expect(stepOf(MENU, one, 200, END)).toBe("");
+  expect(stepOf(MENU, one, 100 + 60_000, END)).toBe("sort");
+  expect(stepOf({ ...MENU, loose: ["gggggggg"] }, one, 100 + 60_000, END)).toBe("");
+  expect(FULL_MS).toBe(10 * 60_000);
+  expect(stepOf(MENU, three, 100 + FULL_MS, END)).toBe("whole");
+  expect(stepOf({ ...MENU, t: 5000 }, three, 100 + FULL_MS - 1, END)).toBe("sort");
+  expect(stepOf({ ...MENU, most: 1 }, three, 200, END)).toBe("whole");
+  const { full: _f, most: _m, ...before } = MENU;
+  expect(stepOf(before, three, 200, END)).toBe("whole");
+  expect(stepOf({ ...MENU, views: [] }, three, 200, END)).toBe("whole");
+  expect(stepOf(MENU, READ, END + 1, END)).toBe("");
+  expect(stepOf({ ...MENU, t: 300 }, READ, END + 1, END)).toBe("whole");
+  expect(stepOf({ ...MENU, t: END + 1 }, three, END + 120_000, END)).toBe("");
+  expect(stepOf(MENU, [...three.slice(1)], 200, END)).toBe("whole");
+});
+
+test("the prompt for sorting lists the views there are, with a few of their thoughts, and numbers the new thoughts alone", () => {
+  const says = [
+    sent("aaaaaaaa", "a"),
+    sent("bbbbbbbb", "b"),
+    { ...sent("cccccccc", "c"), likes: 3 },
+    sent("dddddddd", "d"),
+    sent("ffffffff", "a"),
+    sent("gggggggg", "e", false, 1),
+    { ...sent("hhhhhhhh", "a", false, 2), re: "x~gggggggg" },
+    { ...sent("iiiiiiii", "f", false, 3), re: "x~aaaaaaaa" },
+  ];
+  const fresh = freshOf(MENU, says);
+  const [system, user] = sortPrompt("圆桌", MENU, says, fresh);
+  expect(system?.content.startsWith("你把一场活动里新写下的想法分进已有的观点。")).toBe(true);
+  expect(system?.content).toContain('{"views":[{"id":0,"of":[1,2]}],"skip":[3]}');
+  expect(system?.content).toContain("（回应第 k 条）");
+  expect(user?.content).toBe(
+    [
+      "这一场活动：圆桌",
+      "已有的观点：",
+      "0 | 先问题 | 先把问题讲清楚",
+      "  · cccccccc",
+      "  · aaaaaaaa",
+      "3 | 先方案 | 直接给方案",
+      "  · bbbbbbbb",
+      "  · dddddddd",
+      "新想法（共 3 条）：",
+      "1 | 0 | P1 | gggggggg",
+      "2 | 0 | P2 | （回应第 1 条）hhhhhhhh",
+      "3 | 0 | P3 | iiiiiiii",
+    ].join("\n"),
+  );
+});
+
+test("a sorting answer puts new thoughts into the views there are and leaves the old where they were; a view not listed or a number not sent is passed over", () => {
+  const fresh = [sent("gggggggg", "e"), sent("hhhhhhhh", "a"), sent("iiiiiiii", "b"), sent("jjjjjjjj", "f")];
+  const answer = {
+    views: [
+      { id: 0, of: [1, 9] },
+      { id: 9, of: [2] },
+      { id: "3", of: [3, 1] },
+    ],
+    skip: [4, 1, 0],
+  };
+  const got = sortIn(MENU, answer, fresh, 9, 50);
+  expect(got).toEqual({
+    t: 101,
+    n: 9,
+    agree: "aaaaaaaa",
+    off: ["ffffffff", "jjjjjjjj"],
+    loose: ["hhhhhhhh"],
+    full: 100,
+    most: 2,
+    views: [
+      { id: 0, name: "先问题", say: "先把问题讲清楚", slot: 0, of: ["aaaaaaaa", "cccccccc", "gggggggg"] },
+      { id: 3, name: "先方案", say: "直接给方案", slot: 1, of: ["bbbbbbbb", "dddddddd", "iiiiiiii"] },
+    ],
+  });
+  expect(sortIn(MENU, { views: [], skip: [] }, fresh, 9, 200)?.loose).toEqual(["gggggggg", "hhhhhhhh", "iiiiiiii", "jjjjjjjj"]);
+  expect(sortIn(MENU, {}, fresh, 9, 200)).toBeUndefined();
+  expect(sortIn(MENU, { views: "0" }, fresh, 9, 200)).toBeUndefined();
+});
+
+test("new views are learnt from the thoughts fitting none once they are three or a quarter of those with a stance, whichever is more, by two people, while the room may take one more view", () => {
+  const one: ViewDoc = { ...MENU, views: MENU.views.slice(0, 1) };
+  const says = [...READ, sent("gggggggg", "e"), sent("hhhhhhhh", "e"), sent("iiiiiiii", "f"), sent("kkkkkkkk", "h", true)];
+  const three: ViewDoc = { ...one, loose: ["gggggggg", "hhhhhhhh", "iiiiiiii", "kkkkkkkk"] };
+  expect(learnOf(three, says, 2).map((x) => x.id)).toEqual(["x~gggggggg", "x~hhhhhhhh", "x~iiiiiiii"]);
+  expect(learnOf(three, says, 1)).toEqual([]);
+  expect(learnOf({ ...one, loose: ["gggggggg", "hhhhhhhh"] }, says, 2)).toEqual([]);
+  const lone = [...READ, sent("gggggggg", "e"), sent("hhhhhhhh", "e"), sent("iiiiiiii", "e")];
+  expect(learnOf(three, lone, 2)).toEqual([]);
+  expect(learnOf(null, says, 2)).toEqual([]);
+  const named = (k: number): string[] => Array.from({ length: k }, (_, i) => `n${String(i).padStart(7, "0")}`);
+  const four = [...says, sent("jjjjjjjj", "f")];
+  const crowd = (k: number): ViewDoc => ({
+    ...three,
+    loose: ["gggggggg", "hhhhhhhh", "iiiiiiii", "jjjjjjjj"],
+    views: [{ id: 0, name: "先问题", say: "", slot: 0, of: named(k) }],
+  });
+  const room = (k: number) => [...four, ...named(k).map((t, i) => sent(t, `w${i}`))];
+  expect(learnOf(crowd(12), room(12), 2)).toHaveLength(4);
+  expect(learnOf(crowd(16), room(16), 2)).toEqual([]);
+});
+
+test("the prompt for learning holds the views there are as given and numbers only the thoughts fitting none", () => {
+  const [system, user] = learnPrompt("圆桌", MENU, [sent("gggggggg", "e"), sent("hhhhhhhh", "f")], 1);
+  expect(system?.content.startsWith("你从一场活动里还没归进任何观点的想法中找出新的观点。")).toBe(true);
+  expect(system?.content).toContain("最多 1 种");
+  expect(system?.content).toContain("不得重复或改写已有的观点");
+  expect(user?.content).toBe(
+    "这一场活动：圆桌\n已有的观点：\n先问题 | 先把问题讲清楚\n先方案 | 直接给方案\n还没归类的想法（共 2 条）：\n1 | 0 | P1 | gggggggg\n2 | 0 | P2 | hhhhhhhh",
+  );
+});
+
+test("learnt views are added after the views there are, which keep their ids, names, colours and thoughts; a view by one writer, or named as one there is, is not", () => {
+  const left = [sent("gggggggg", "e"), sent("hhhhhhhh", "e"), sent("iiiiiiii", "f")];
+  const prev: ViewDoc = { ...MENU, loose: ["gggggggg", "hhhhhhhh", "iiiiiiii"] };
+  const answer = {
+    views: [
+      { name: "先问题", say: "", of: [1, 3] },
+      { name: "一个人", say: "", of: [1, 2] },
+      { name: "先试点", say: "小范围先试", of: [1, 3, 7] },
+      { name: "再一个", say: "", of: [2, 3] },
+    ],
+  };
+  const got = learnIn(prev, answer, left, 8, 50, 3);
+  expect(got?.views).toEqual([...MENU.views, { id: 4, name: "先试点", say: "小范围先试", slot: 2, of: ["gggggggg", "iiiiiiii"] }]);
+  expect(got).toMatchObject({ t: 101, n: 8, loose: ["hhhhhhhh"], full: 100, most: 2, agree: "aaaaaaaa" });
+  expect(learnIn(prev, { views: [] }, left, 8, 50, 3)).toBeUndefined();
+  expect(learnIn(prev, answer, left, 8, 50, 2)).toBeUndefined();
 });
 
 test("one view more for every four people, up to five; the prompt says so and gives each writer a code, hosts by name", () => {
@@ -54,8 +219,13 @@ test("a view resting on one writer is dropped, its thoughts left unsorted; no mo
   ]);
   expect(got?.off).toEqual(["eeeeeeee"]);
   expect(got?.agree).toBe("");
+  expect(got).toMatchObject({ loose: [], full: 10, most: 2 });
   expect(merge(null, { views: [{ name: "一个人", of: [1, 2] }] }, says, 5, 10, 2)).toBeUndefined();
-  expect(merge(null, { views: [], skip: [1] }, says, 5, 10, 2)).toMatchObject({ views: [], off: ["aaaaaaaa"] });
+  expect(merge(null, { views: [], skip: [1] }, says, 5, 10, 2)).toMatchObject({
+    views: [],
+    off: ["aaaaaaaa"],
+    loose: ["bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee"],
+  });
 });
 
 test("a reply is read as any thought, and the prompt says which one it answers by its number there", () => {
