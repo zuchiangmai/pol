@@ -1,15 +1,10 @@
-import type { MainProps } from "@pol/ui";
-import { type ReactNode, useState } from "react";
+import type { EntryProps } from "@pol/ui";
+import type {} from "@pol-market/events";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Plaza, ShowcaseEvent } from "../model.ts";
 import type { PlazaFace } from "./page.tsx";
 import "./plaza.css";
 import { rulesOf } from "./rules.ts";
-
-/** What 活动's 宣发与分享 sheet hands its `events.promote` place, as far as 广场 reads it. */
-export interface ShowcaseOwner {
-  readonly surface?: string;
-  readonly role?: string;
-}
 
 /** Where one event stands on the city's plaza, as the sheet tells its host. */
 export type Exposure =
@@ -21,7 +16,10 @@ export type Exposure =
   | { readonly key: "none" };
 
 /** Where event `id` stands on `p`: pinned, shown and why, hidden by a curator, a candidate not picked, coming soon, or not there. */
-export function exposureOf(p: Plaza, id: string): Exposure {
+export function exposureOf(
+  p: Pick<Plaza, "events" | "coming" | "config"> & { readonly hidden?: Plaza["hidden"] | undefined },
+  id: string,
+): Exposure {
   const event = p.events.find((e) => e.id === id);
   if (event?.pinned) return { key: "pinned", event };
   const hid = p.hidden?.find((h) => h.id === id);
@@ -37,27 +35,35 @@ export function exposureOf(p: Plaza, id: string): Exposure {
   return { key: "none" };
 }
 
-type Props = MainProps<PlazaFace, "plaza"> & ShowcaseOwner;
+/** What 广场's line in 活动's 宣发与分享 sheet is given. */
+export type ShowcaseProps = EntryProps<"events.promote", PlazaFace, never, "plaza">;
 
 /** The event's line on the city's plaza in its 宣发与分享 sheet: shown or pinned and why, with a curator's usual actions. */
-export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, t }: Props): ReactNode {
-  const p = usePlaza((x) => x);
+export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, toast, t }: ShowcaseProps): ReactNode {
+  const loaded = usePlaza((x) => x.loaded);
+  const city = usePlaza((x) => x.city?.id ?? "");
+  const mine = usePlaza((x) => x.mine);
+  const events = usePlaza((x) => x.events);
+  const hidden = usePlaza((x) => x.hidden);
+  const coming = usePlaza((x) => x.coming);
+  const config = usePlaza((x) => x.config);
   const did = useCity((c) => c.did);
   const closed = useCity((c) => c.closed !== undefined);
   const [busy, setBusy] = useState(false);
-  if (surface !== "prepare" || !p.loaded || !p.city || p.city.id !== did) return null;
-  const x = exposureOf(p, sub);
+  const x = useMemo(() => exposureOf({ events, hidden, coming, config }, sub), [events, hidden, coming, config, sub]);
+  if (surface !== "prepare" || !loaded || city === "" || city !== did) return null;
+  const run = async (fn: () => Promise<boolean>): Promise<void> => {
+    setBusy(true);
+    try {
+      if (!(await fn())) toast(t("没有保存，请再试一次"), true);
+    } catch {
+      toast(t("没有保存，请再试一次"), true);
+    } finally {
+      setBusy(false);
+    }
+  };
   const act = (label: string, fn: () => Promise<boolean>): ReactNode => (
-    <button
-      key={label}
-      type="button"
-      className="link"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void fn().finally(() => setBusy(false));
-      }}
-    >
+    <button key={label} type="button" className="link" disabled={busy} onClick={() => void run(fn)}>
       {label}
     </button>
   );
@@ -88,13 +94,13 @@ export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, t }:
             ? {
                 tag: t("未展示"),
                 cls: "",
-                why: p.config.mode === "manual" ? t("广场为手动挑选，等策展人选中") : t("这次自动挑选没有选中"),
+                why: config.mode === "manual" ? t("广场为手动挑选，等策展人选中") : t("这次自动挑选没有选中"),
                 acts: [act(t("在广场展示"), () => show(sub, true))],
               }
             : x.key === "coming"
               ? { tag: t("近期日程"), cls: "soft", why: t("出现在广场的近期日程"), acts: [] }
               : { tag: t("未展示"), cls: "", why: t("公开且通过审核的活动会出现在广场的近期日程"), acts: [] };
-  const acts = p.mine && !closed ? line.acts : [];
+  const acts = mine && !closed ? line.acts : [];
   return (
     <div className="pz-promote">
       <p className="pz-promote-head">

@@ -68,12 +68,21 @@ const plazaOf = (over: Partial<Plaza> = {}): Plaza => ({
 interface Drawn {
   readonly shows: [string, boolean][];
   readonly pins: [string, boolean][];
+  readonly toasts: [string, boolean][];
 }
 
-function draw(plaza: Plaza, owner: { surface?: string; city?: string; closed?: boolean } = {}): Drawn {
-  const drawn: Drawn = { shows: [], pins: [] };
+function draw(
+  plaza: Plaza,
+  owner: { surface?: "prepare" | "recap"; city?: string; closed?: boolean; write?: "throw" | "refuse" } = {},
+): Drawn {
+  const drawn: Drawn = { shows: [], pins: [], toasts: [] };
+  const answer = async (): Promise<boolean> => {
+    if (owner.write === "throw") throw new Error("store down");
+    return owner.write !== "refuse";
+  };
   const source = cell(plaza);
   const kit = standardKit({
+    toast: (text, bad) => void drawn.toasts.push([text, bad === true]),
     useCity: hookOf({
       did: owner.city ?? CITY,
       name: "ZuChiangMai",
@@ -90,17 +99,21 @@ function draw(plaza: Plaza, owner: { surface?: string; city?: string; closed?: b
     root?.render(
       <EventShowcase
         {...kit}
+        event={{ city: CITY, event: ID }}
         sub={ID}
+        phase="after"
+        role="curator"
+        from={`/events/${ID}`}
         surface={owner.surface ?? "prepare"}
         usePlaza={hookOf(source)}
         useNow={hookOf(cell(NOW))}
         show={async (id, on) => {
           drawn.shows.push([id, on]);
-          return true;
+          return answer();
         }}
         pin={async (id, on) => {
           drawn.pins.push([id, on]);
-          return true;
+          return answer();
         }}
         movePin={async () => true}
         configure={async () => true}
@@ -164,6 +177,21 @@ describe("城邦广场 in the 宣发与分享 sheet", () => {
     expect(row()?.textContent).toContain("策展人从广场隐藏了这一场");
     await press("恢复展示");
     expect(drawn.shows).toEqual([[ID, true]]);
+  });
+
+  test("a curator's write that fails or is refused says so and gives the buttons back", async () => {
+    const thrown = draw(plazaOf({ mine: true, events: [shown()] }), { write: "throw" });
+    await press("置顶");
+    expect(thrown.pins).toEqual([[ID, true]]);
+    expect(thrown.toasts).toEqual([["没有保存，请再试一次", true]]);
+    expect([...box.querySelectorAll("button")].every((b) => !b.disabled)).toBe(true);
+    act(() => root?.unmount());
+    root = undefined;
+    const refused = draw(plazaOf({ mine: true, events: [shown()] }), { write: "refuse" });
+    await press("从广场隐藏");
+    expect(refused.shows).toEqual([[ID, false]]);
+    expect(refused.toasts).toEqual([["没有保存，请再试一次", true]]);
+    expect([...box.querySelectorAll("button")].every((b) => !b.disabled)).toBe(true);
   });
 
   test("with pictures but not picked, in manual mode, coming soon, or not there at all", () => {
