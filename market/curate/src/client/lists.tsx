@@ -9,21 +9,7 @@ import { Drawer } from "./drawer.tsx";
 import { Ico } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
 import { dayLabel, findEvents, monthLabel, over, type Wall, wall } from "./lib/ev.ts";
-import {
-  CopyApplyLinkButton,
-  DateTile,
-  Find,
-  Head,
-  hostName,
-  ORDER,
-  type Step,
-  startOf,
-  stateOf,
-  stepsOf,
-  Tags,
-  titleOf,
-  trashStep,
-} from "./parts.tsx";
+import { DateTile, Find, Head, hostName, ORDER, type Step, startOf, stateOf, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
 const RECENT = 14 * 864e5;
 
@@ -240,9 +226,6 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
   return (
     <>
       <Head title={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })}>
-        <div className="cu-form-headacts">
-          <CopyApplyLinkButton k={k} />
-        </div>
         <Find t={t} q={q} setQ={setQ} />
       </Head>
       <nav className="cu-seg" aria-label={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })}>
@@ -317,8 +300,8 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
       </Head>
       <div className="cu-card cu-policy">
         <div className="cu-policy-t">
-          <label htmlFor={allowId}>{t("允许访客发布日历活动")}</label>
-          <span className="m">{t("发布的活动直接进入日历")}</span>
+          <label htmlFor={allowId}>{t("已通过的访客免审发布")}</label>
+          <span className="m">{t("首次发起仍需审核，通过后新活动直接进日历")}</span>
         </div>
         <Switch
           id={allowId}

@@ -106,7 +106,7 @@ test("the calendar says each number once, exposes the visitor policy switch, and
   expect(texts(box, ".cu-month")).toEqual(["2026年11月", "2026年10月"]);
 
   const more = await page(at("more"));
-  expect(texts(more.box, ".cu-more-list a .grow")).toEqual(["主办方申请", "反馈汇总", "记录", "已删除"]);
+  expect(texts(more.box, ".cu-more-list a .grow")).toEqual(["发起人", "反馈", "记录", "已删除"]);
   expect($(more.box, ".cu-more-list .cu-cnt").textContent).toBe("1");
 });
 

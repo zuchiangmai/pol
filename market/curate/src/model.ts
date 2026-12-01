@@ -169,6 +169,7 @@ export interface CurateFormsSnap {
   readonly defs: ReadonlyMap<string, ResolvedFormDef>;
   readonly feedback: readonly EventFeedbackSummary[];
   readonly applications: readonly FoldedFormEntry[];
+  readonly vetting?: readonly FoldedFormEntry[];
 }
 
 export interface CurateModel {
@@ -176,9 +177,9 @@ export interface CurateModel {
   /** The tile's count: the city's events waiting for review, for those who review them. */
   readonly tile: Source<Tile>;
   /** Lets these events onto the calendar, one review each. True once kept on this device; false for none. */
-  pass(list: readonly CurateEvent[]): Promise<boolean>;
+  pass(list: readonly CurateEvent[], note?: string): Promise<boolean>;
   /** Sends these back (or off the calendar), with one reason for all; "" for none. False for none. */
-  decline(list: readonly CurateEvent[], why: string): Promise<boolean>;
+  decline(list: readonly CurateEvent[], why: string, note?: string): Promise<boolean>;
   /** Takes an event off every app (on) or puts it back (off). */
   bin(e: CurateEvent, on: boolean): Promise<boolean>;
   /** Writes the whole host list of one event; false for a list with nobody on it. */
