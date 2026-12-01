@@ -2,7 +2,7 @@
   {
     "file": "packages/client/ui-city/src/client/city.css",
     "rule": "raw-css-color",
-    "max": 13
+    "max": 7
   },
   {
     "file": "packages/client/ui-desk/src/client/desk.css",

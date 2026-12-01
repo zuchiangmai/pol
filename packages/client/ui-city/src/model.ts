@@ -186,6 +186,10 @@ export interface CityMarkFace {
   readonly back: () => void;
   /** Prewarms an app's client chunk on hover or focus inside the switcher before the click lands. */
   readonly preload?: (appName: string) => void;
+  /** Opens the cross-platform keyboard command palette (`⌘K` / `Ctrl+K`). */
+  readonly openCommand?: () => void;
+  /** Platform-specific keyboard shortcut label (`⌘K` on Apple devices, `Ctrl+K` elsewhere). */
+  readonly shortcut?: string;
 }
 
 /** The picture at the start of a page's bar: one of the city's pictures, or an installed app's own mark. */
@@ -201,11 +205,15 @@ export interface CityBarProps {
   /** False for a page that says its own name under the bar: the picture stands for the name, which is not said twice. */
   readonly named?: boolean;
   /**
-   * True for step-by-step flow or sub-route pages (such as ui-identity's sign-in, QR scan, recovery, and registration
-   * screens): draws PageBar's back arrow instead of the app switcher popover, while keeping the word at the end.
-   * When a callback is passed, presses invoke that step-back handler instead of the shell's default `back`.
+   * True or a callback on sub-route pages: morphs the split capsule's left chamber into a step-back arrow while keeping
+   * the compact app switcher beside it (or draws PageBar alone when `flow` is true).
    */
   readonly goBack?: boolean | (() => void);
+  /**
+   * True for focused step-by-step onboarding, sign-in, recovery, and upgrade flows: draws PageBar's step arrow without
+   * the app switcher capsule so mid-step flows stay distraction-free.
+   */
+  readonly flow?: boolean;
   /**
    * What the page does most, drawn at the bar's right before the city's word (the parts library's PageBar `actions`):
    * the page's own nodes, in either form of the bar. None when the page gives none.
@@ -214,7 +222,7 @@ export interface CityBarProps {
 }
 
 /** What a custom-header app gives the factory city.switcher. */
-export interface CitySwitcherProps extends Omit<CityBarProps, "actions"> {
+export interface CitySwitcherProps extends Omit<CityBarProps, "actions" | "flow"> {
   /** True in narrow side rails to show icon + chevron without title text. */
   readonly compact?: boolean;
 }
@@ -229,4 +237,22 @@ export interface CitySheetFace extends Omit<CityModel, "sources" | "open"> {
 export interface CitySheetUi {
   typed: string;
   joinNote?: string;
+}
+
+/** What the command palette's registration in `shell.overlay` hands it. */
+export interface CommandPaletteFace {
+  readonly hooks: {
+    readonly commandOpen: Source<boolean>;
+    readonly switchApps: Source<readonly SwitchApp[]>;
+  };
+  readonly words: CityWords;
+  readonly close: () => void;
+  readonly shortcut: string;
+  readonly preload?: (appName: string) => void;
+}
+
+/** Ephemeral search and highlight state inside the command palette's per-registration store. */
+export interface CommandPaletteUi {
+  query: string;
+  active: number;
 }

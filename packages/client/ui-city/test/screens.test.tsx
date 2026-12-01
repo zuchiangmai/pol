@@ -74,9 +74,10 @@ function bar(
   status: SyncStatus = data.UP,
   goBack?: boolean,
   closed?: number,
+  flow?: boolean,
 ): Promise<string> {
   const m = settled(status);
-  const props = { ...kit("up", closed), ...markProps(m), title, picture, named, goBack } as unknown as Parameters<typeof CityBar>[0];
+  const props = { ...kit("up", closed), ...markProps(m), title, picture, named, goBack, flow } as unknown as Parameters<typeof CityBar>[0];
   return html(<CityBar {...props} />);
 }
 
@@ -125,9 +126,10 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   bar: () => bar("便条", { art: "tholos" }, true),
   "bar-unnamed": () => bar("工坊", { art: "stoa", ground: "kiln" }, false, data.DOWN),
   "bar-app": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false),
-  "bar-back": () => bar("登录", { art: "seal" }, true, data.UP, true),
+  "bar-sub": () => bar("清迈影像志", { app: { icon: "p-shelves", color: "clay" } }, true, data.UP, true),
+  "bar-back": () => bar("登录", { art: "seal" }, true, data.UP, true, undefined, true),
   "bar-closed": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false, data.UP, undefined, data.CLOSED_AT),
-  "bar-back-closed": () => bar("城", { art: "seal" }, true, data.UP, true, data.CLOSED_AT),
+  "bar-back-closed": () => bar("城", { art: "seal" }, true, data.UP, true, data.CLOSED_AT, true),
   "desk-visitor": () => desk(false),
   "desk-waiting": () => desk(true),
   "sheet-visitor": () => sheet(model().model),

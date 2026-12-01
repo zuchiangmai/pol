@@ -9544,6 +9544,46 @@
     {
       "s": "「{plugin}」要以你的身份签一条 {type} 记录。",
       "en": "“{plugin}” wants to sign a {type} record as you."
+    },
+    {
+      "s": "数据舱",
+      "en": "Vault"
+    },
+    {
+      "s": "签名记录",
+      "en": "Signed Records"
+    },
+    {
+      "s": "快速跳转",
+      "en": "Quick Jump"
+    },
+    {
+      "s": "搜索或快速跳转…",
+      "en": "Search or jump to…"
+    },
+    {
+      "s": "搜索应用或前往页面…",
+      "en": "Search apps or pages…"
+    },
+    {
+      "s": "没有匹配的应用或页面",
+      "en": "No matching apps or pages"
+    },
+    {
+      "s": "当前",
+      "en": "Current"
+    },
+    {
+      "s": "↑↓ 选择 · ↵ 前往 · Esc 关闭",
+      "en": "↑↓ Navigate · ↵ Open · Esc Close"
+    },
+    {
+      "s": "未找到花园",
+      "en": "Garden Not Found"
+    },
+    {
+      "s": "此个人花园尚未安装阅读器或不存在。",
+      "en": "This personal garden does not exist or its reader is unavailable."
     }
   ],
   "pol-passport": [
