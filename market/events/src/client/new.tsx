@@ -4,7 +4,7 @@ import { Button } from "@pol/ui-kit/button";
 import { TagInput } from "@pol/ui-kit/tag-input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { AlignLeft, Hash, Landmark } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type CheckinMode,
   type Ev,
@@ -77,6 +77,42 @@ function initialDraft(like?: Ev): Draft {
   return { title: "", about: "", place: "", link: "", tags: [], tz, start: `${day}T19:00`, end: `${day}T21:00` };
 }
 
+function firstOf(like: Ev | undefined, me: string) {
+  const base = like ? like.hosts.filter((x) => !isStandIn(x)) : [];
+  return {
+    d: initialDraft(like),
+    repeat: { mode: "none", count: 4, skipped: [] } satisfies RepeatState,
+    agenda: initialAgenda(like),
+    hosts: me ? [...new Set([me, ...base])] : base,
+    rules: { approve: !!like?.approve, plan: like?.plan ?? null } satisfies Opts,
+    checkin: like?.checkin ?? "off",
+    selected: new Set(like ? CAPABILITY_IDS.filter((id) => capabilityOn(like, id)) : []),
+    cover: like && coverOf(like) ? like.cover : "",
+    style: like ? { tint: like.tint || "", motif: motifOf(like) } : randomStyle(),
+  };
+}
+
+const untouched = <T,>(now: T, was: T, kept: T): T => (now === was ? kept : now);
+
+function formAfter(now: Draft, was: Draft, kept: Draft): Draft {
+  const pick = <K extends keyof Draft>(key: K): Draft[K] => untouched(now[key], was[key], kept[key]);
+  const allDay = pick("allDay");
+  const link = pick("link");
+  const space = pick("space");
+  return {
+    title: pick("title"),
+    start: pick("start"),
+    end: pick("end"),
+    tz: pick("tz"),
+    place: pick("place"),
+    about: pick("about"),
+    tags: pick("tags"),
+    ...(allDay === undefined ? {} : { allDay }),
+    ...(link === undefined ? {} : { link }),
+    ...(space === undefined ? {} : { space }),
+  };
+}
+
 function initialAgenda(like?: Ev): DraftAgendaRow[] {
   if (!like || like.agenda.length === 0) return [];
   const start = like.start > Date.now() ? like.start : weekOn(like);
@@ -118,22 +154,17 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   const restricted = restrictedStandingOf(c, resident);
   const canPublishCalendar = !!c && (resident || c.allowVisitors !== false);
   const polis = c?.id ?? "";
-  const [d, setD] = useState<Draft>(() => initialDraft(like));
-  const [repeat, setRepeat] = useState<RepeatState>({ mode: "none", count: 4, skipped: [] });
-  const [agenda, setAgenda] = useState<readonly DraftAgendaRow[]>(() => initialAgenda(like));
+  const [first] = useState(() => firstOf(like, me));
+  const [d, setD] = useState<Draft>(first.d);
+  const [repeat, setRepeat] = useState<RepeatState>(first.repeat);
+  const [agenda, setAgenda] = useState<readonly DraftAgendaRow[]>(first.agenda);
   const [scopePick, setScope] = useState<string | null>(null);
   const defaultScope: Scope = canPublishCalendar ? (like?.scope === "polis" && !resident ? "public" : (like?.scope ?? "public")) : "link";
   const scope = scopePick ? scopeOf(scopePick) : defaultScope;
-  const [hosts, setHosts] = useState<readonly string[]>(() => {
-    const base = like ? like.hosts.filter((x) => !isStandIn(x)) : [];
-    const merged = me ? [...new Set([me, ...base])] : base;
-    return merged;
-  });
-  const [rules, setRules] = useState<Opts>({ approve: !!like?.approve, plan: like?.plan ?? null });
-  const [checkin, setCheckin] = useState<CheckinMode>(like?.checkin ?? "off");
-  const [selected, setSelected] = useState<ReadonlySet<CapabilityId>>(
-    () => new Set(like ? CAPABILITY_IDS.filter((id) => capabilityOn(like, id)) : []),
-  );
+  const [hosts, setHosts] = useState<readonly string[]>(first.hosts);
+  const [rules, setRules] = useState<Opts>(first.rules);
+  const [checkin, setCheckin] = useState<CheckinMode>(first.checkin);
+  const [selected, setSelected] = useState<ReadonlySet<CapabilityId>>(first.selected);
   const [focus, setFocus] = useState<CapabilityId | undefined>(undefined);
   const [keptCover, setKeptCover] = useState<CreateDraft["cover"]>(null);
   const [err, setErr] = useState<{ readonly msg: string; readonly check: boolean; readonly field?: "title" | "place" }>({
@@ -141,9 +172,9 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     check: false,
   });
   const [busy, setBusy] = useState(false);
-  const [cover, setCover] = useState(() => (like && coverOf(like) ? like.cover : ""));
+  const [cover, setCover] = useState(first.cover);
   const [file, setFile] = useState<File | null>(null);
-  const [style, setStyle] = useState(() => (like ? { tint: like.tint || "", motif: motifOf(like) } : randomStyle()));
+  const [style, setStyle] = useState(first.style);
 
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const placeRef = useRef<HTMLInputElement>(null);
@@ -164,6 +195,21 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     () => ({ event: { city: polis, event: draftKey }, sub: draftKey, phase: "before", surface: "create", role: "host", from: here }),
     [polis, draftKey, here],
   );
+  const edited = useRef(false);
+  useLayoutEffect(() => {
+    edited.current =
+      d !== first.d ||
+      agenda !== first.agenda ||
+      repeat !== first.repeat ||
+      scopePick !== null ||
+      hosts !== first.hosts ||
+      rules !== first.rules ||
+      checkin !== first.checkin ||
+      selected !== first.selected ||
+      style !== first.style ||
+      cover !== first.cover ||
+      file !== null;
+  });
   const restored = useRef(false);
   useEffect(() => {
     if (restored.current) return;
@@ -171,27 +217,29 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     void a.draft(draftKey).then(
       (text) => {
         if (text === "") return;
-        void a.keepDraft(draftKey, "").catch(() => undefined);
         const back = decodeDraft(text);
-        if (!back) return;
-        setD(back.form);
-        setAgenda(back.agenda);
-        setRepeat(back.repeat);
-        if (back.scope) setScope(back.scope);
-        setHosts(back.hosts);
-        setRules(back.rules);
-        setCheckin(back.checkin);
-        setSelected(new Set(back.selected));
-        setStyle(back.style);
-        if (back.cover) {
-          setKeptCover(back.cover);
-          setCover(back.cover.cid);
+        if (back) {
+          const { scope: keptScope, cover: keptCoverRef } = back;
+          setD((now) => formAfter(now, first.d, back.form));
+          setAgenda((now) => untouched(now, first.agenda, back.agenda));
+          setRepeat((now) => untouched(now, first.repeat, back.repeat));
+          if (keptScope) setScope((now) => now ?? keptScope);
+          setHosts((now) => untouched(now, first.hosts, back.hosts));
+          setRules((now) => untouched(now, first.rules, back.rules));
+          setCheckin((now) => untouched(now, first.checkin, back.checkin));
+          setSelected((now) => untouched(now, first.selected, new Set(back.selected)));
+          setStyle((now) => untouched(now, first.style, back.style));
+          if (keptCoverRef) {
+            setKeptCover(keptCoverRef);
+            setCover((now) => untouched(now, first.cover, keptCoverRef.cid));
+          }
+          if (!edited.current) setFocus(back.focus);
         }
-        setFocus(back.focus);
+        void a.keepDraft(draftKey, "").catch(() => undefined);
       },
-      () => undefined,
+      () => k.toast(t("没能读回刚才的草稿，它还留在这台设备上，可刷新再试"), true),
     );
-  }, [a, draftKey]);
+  }, [a, draftKey, first, k, t]);
   const review = !!c && scope !== "link" && !resident && c.allowVisitors === false && !c.reviewer;
   const all = k.world;
   const spacesOn = k.apps.some((x) => x.name === "spaces" && x.enabled);

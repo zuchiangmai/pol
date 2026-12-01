@@ -1118,7 +1118,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     },
     async draft(key) {
       if (typeof key !== "string" || !DRAFT_KEY.test(key)) return "";
-      const row = await DraftTable.get(ctx.pod, key).catch(() => undefined);
+      const row = await DraftTable.get(ctx.pod, key);
       return row?.body.text ?? "";
     },
   };

@@ -659,7 +659,7 @@ export interface EventsModel {
   saveRules(input: SaveRulesInput): Promise<ActionOutcome>;
   /** Keeps a form's draft on this device only (the trip to the workshop and back); "" lets it go. */
   keepDraft(key: string, text: string): Promise<void>;
-  /** The draft kept under `key` on this device; "" for none. */
+  /** The draft kept under `key` on this device; "" for none. Rejects when this device cannot read it, so a draft is never taken for absent. */
   draft(key: string): Promise<string>;
 }
 

@@ -1233,6 +1233,10 @@
   {
    "s": "{n} 人未完成，仍为选中，可再试一次",
    "en": "{n} not done. They are still picked so you can try again."
+  },
+  {
+   "s": "没能读回刚才的草稿，它还留在这台设备上，可刷新再试",
+   "en": "Couldn’t read back your draft. It is still on this device; refresh to try again."
   }
  ],
  "embassy": [

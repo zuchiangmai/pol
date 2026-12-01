@@ -47,6 +47,29 @@ const getIt = (box: ParentNode, id: string): HTMLButtonElement | null => row(box
 const fromOf = (route: string): string => new URLSearchParams({ from: route }).toString();
 const calls = (d: Drawn, name: string): unknown[][] => d.asked.filter(([what]) => what === name).map(([, ...args]) => args);
 
+const KEPT: CreateDraft = {
+  v: 1,
+  form: {
+    title: "旧书市",
+    start: "2026-12-20T19:00",
+    end: "2026-12-20T21:00",
+    tz: "UTC",
+    place: "广场",
+    about: "带书来",
+    tags: ["书"],
+  },
+  agenda: [],
+  repeat: { mode: "none", count: 4, skipped: [] },
+  scope: "public",
+  hosts: [ME],
+  rules: { approve: true, plan: 30 },
+  checkin: "self",
+  selected: ["live"],
+  style: { tint: "ocean", motif: "dots" },
+  cover: null,
+  focus: "poap",
+};
+
 function ev(id: string, over: Partial<Ev> = {}): Ev {
   return data.ev(id, ME, "读书会", Math.ceil(Date.now() / HOUR + 48) * HOUR, { place: "天台", ...over });
 }
@@ -223,28 +246,7 @@ describe("going to the workshop for an app keeps the form", () => {
   });
 
   test("coming back, the draft is restored whole, the app's capability is left off and focused, and the draft let go", async () => {
-    const draft: CreateDraft = {
-      v: 1,
-      form: {
-        title: "旧书市",
-        start: "2026-12-20T19:00",
-        end: "2026-12-20T21:00",
-        tz: "UTC",
-        place: "广场",
-        about: "带书来",
-        tags: ["书"],
-      },
-      agenda: [],
-      repeat: { mode: "none", count: 4, skipped: [] },
-      scope: "public",
-      hosts: [ME],
-      rules: { approve: true, plan: 30 },
-      checkin: "self",
-      selected: ["live"],
-      style: { tint: "ocean", motif: "dots" },
-      cover: null,
-      focus: "poap",
-    };
+    const draft = KEPT;
     const d = await open("new", [], { actions: { draft: async () => encodeDraft(draft) }, apps: ["live", "archive", "echo", "poap"] });
     await shown(d.box, ".ev-caps");
     await settle();
@@ -256,6 +258,43 @@ describe("going to the workshop for an app keeps the form", () => {
     expect(document.activeElement).toBe(toggle(d.box, "poap"));
     expect(d.box.querySelector(".ev-create-poster")?.getAttribute("data-motif")).toBe("dots");
     expect(calls(d, "keepDraft")).toEqual([["new", ""]]);
+  });
+
+  test("a draft that comes back late fills only what was not typed meanwhile, takes no focus, and is let go", async () => {
+    let answer: (text: string) => void = () => {};
+    const late = (): Promise<string> =>
+      new Promise<string>((done) => {
+        answer = done;
+      });
+    const d = await open("new", [], { actions: { draft: late }, apps: ["live", "archive", "echo", "poap"] });
+    await shown(d.box, ".ev-caps");
+    const title = d.box.querySelector<HTMLTextAreaElement>(".ev-title-in");
+    if (!title) throw new Error("no title");
+    title.focus();
+    await act(async () => type(title, "新写的标题"));
+    expect(calls(d, "keepDraft")).toEqual([]);
+    await act(async () => answer(encodeDraft(KEPT)));
+    await settle();
+    expect(title.value).toBe("新写的标题");
+    expect((d.box.querySelector("textarea.ev-about-inline") as HTMLTextAreaElement).value).toBe("带书来");
+    expect(toggle(d.box, "live")?.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(title);
+    expect(calls(d, "keepDraft")).toEqual([["new", ""]]);
+  });
+
+  test("a draft that cannot be read is kept for another try, and the page says so", async () => {
+    const d = await open("new", [], {
+      actions: {
+        draft: async () => {
+          throw new Error("disk");
+        },
+      },
+    });
+    await shown(d.box, ".ev-caps");
+    await settle();
+    expect((d.box.querySelector(".ev-title-in") as HTMLTextAreaElement).value).toBe("");
+    expect(calls(d, "keepDraft")).toEqual([]);
+    expect(d.said).toEqual(["!没能读回刚才的草稿，它还留在这台设备上，可刷新再试"]);
   });
 
   test("a draft not of the form's shape is let go and the form starts empty", async () => {

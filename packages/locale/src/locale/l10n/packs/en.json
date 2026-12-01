@@ -2905,7 +2905,8 @@
   "16noia2z20i": "{space}: booking confirmed",
   "16r6gaqu0cq": "{space}: booking awaits approval",
   "1er5hv16ft0": "{space}: booking declined",
-  "03j5t3cki4c": "{n} not done. They are still picked so you can try again."
+  "03j5t3cki4c": "{n} not done. They are still picked so you can try again.",
+  "258548m73o5": "Couldn’t read back your draft. It is still on this device; refresh to try again."
  },
  "files": {
   "15ujpl1z57y": "Files",
