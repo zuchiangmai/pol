@@ -12,6 +12,7 @@ import {
   spaceConflict,
   type Tile,
 } from "@pol/app-kit";
+import { actionErrorOf } from "@pol/contract/outcome";
 import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol-market/events";
 import {
   HOLD_TITLE_MAX,
@@ -261,11 +262,15 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
       if (said.data.ok && spaceConflict(snap.holds, hold.space, hold.start, hold.end, { holdId: hold.id })) {
         return refused("conflict", ERR_SLOT_TAKEN);
       }
-      await SpaceReviews.put(ctx.store, {
-        key: hold.id,
-        to: view.did,
-        body: { ...said.data, space: hold.space, start: hold.start, end: hold.end },
-      });
+      try {
+        await SpaceReviews.put(ctx.store, {
+          key: hold.id,
+          to: view.did,
+          body: { ...said.data, space: hold.space, start: hold.start, end: hold.end },
+        });
+      } catch (err) {
+        return { ok: false, error: actionErrorOf(err) };
+      }
       return { ok: true, data: undefined };
     },
   };

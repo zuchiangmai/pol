@@ -250,3 +250,31 @@ describe("what reviewHold is handed", () => {
     expect(d.records("space/review")).toEqual([]);
   });
 });
+
+describe("what a failed review write reports", () => {
+  test("a sign-in or permission refusal is forbidden and not retried; raw text never becomes the key", async () => {
+    const d = device(ADA, ["coordinator"]);
+    await d.settle();
+    const store = d.ctx.store;
+    const write = store.write;
+    store.write = async () => {
+      throw Object.assign(new Error("401 from host: token expired"), { word: "auth" });
+    };
+    const out = await modelOf(d).reviewHold(approve());
+    store.write = write;
+    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "要先登录。" } });
+  });
+
+  test("an unknown failure is said in one sentence and may be tried again", async () => {
+    const d = device(ADA, ["coordinator"]);
+    await d.settle();
+    const store = d.ctx.store;
+    const write = store.write;
+    store.write = async () => {
+      throw new Error("SQLITE_BUSY: database is locked");
+    };
+    const out = await modelOf(d).reviewHold(decline("维修中"));
+    store.write = write;
+    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "这里出了问题。" } });
+  });
+});
