@@ -165,7 +165,17 @@ const isEvents = (x: unknown): x is Events => typeof x === "object" && x !== nul
 
 const ROWS_OF: Readonly<Partial<Record<(typeof APPS)[number], string>>> = { archive: " arc-", live: " lv-", poap: " poap-" };
 
-const HIDDEN_WHEN_EMPTY = ["ev-banner", "ev-strip", "ev-recap", "ev-duties", "ev-promote-slot", "ev-more-slot", "ev-new-slot"];
+const HIDDEN_WHEN_EMPTY = [
+  "ev-banner",
+  "ev-strip",
+  "ev-recap",
+  "ev-duties",
+  "ev-promote-slot",
+  "ev-more-slot",
+  "ev-new-slot",
+  "ev-cap-tools",
+  "ev-more-probe",
+];
 
 const anchor = (el: Element): boolean => el.hasAttribute("data-slot") && el.childElementCount === 0;
 
