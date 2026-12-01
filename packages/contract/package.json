@@ -14,6 +14,7 @@
     "./market": "./src/market.ts",
     "./names": "./src/names.ts",
     "./near": "./src/near.ts",
+    "./outcome": "./src/outcome.ts",
     "./places": "./src/places.ts",
     "./pod": "./src/pod.ts",
     "./projection": "./src/projection.ts",
