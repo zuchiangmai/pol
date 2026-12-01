@@ -1,5 +1,5 @@
 import type { EventSpaceStatus } from "@pol/app-kit";
-import { Button } from "@pol/ui-kit/button";
+import { Button, ButtonLink } from "@pol/ui-kit/button";
 import { ExternalLink, Megaphone } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { spaceStatusOf } from "../../select.ts";
@@ -12,7 +12,7 @@ import { Live } from "./live.tsx";
 import { Overview } from "./overview.tsx";
 import { PromoteSheet } from "./promote.tsx";
 import { Settings } from "./settings.tsx";
-import { LinkButton, StatusBadge } from "./ui.tsx";
+import { StatusBadge } from "./ui.tsx";
 
 const SPACE_TONE = { ok: "ok", wait: "wait", no: "bad" } as const;
 
@@ -81,10 +81,10 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
                 {t("宣发与分享")}
               </Button>
             ) : null}
-            <LinkButton href={`/events/${e.id}`} variant="secondary">
+            <ButtonLink href={`/events/${e.id}`} variant="secondary">
               <ExternalLink aria-hidden />
               {t("公开页")}
-            </LinkButton>
+            </ButtonLink>
           </div>
         </div>
       </div>

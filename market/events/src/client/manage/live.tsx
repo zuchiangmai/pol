@@ -1,4 +1,5 @@
 import { withFrom } from "@pol/contract/routes";
+import { ButtonLink } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { QrCode, ScanLine } from "lucide-react";
@@ -9,7 +10,7 @@ import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { KIND } from "./csv.ts";
 import { MoreTools } from "./tools.tsx";
-import { GuestMark, LinkButton, manageHome, Panel, snapOfKit, useManageOwner } from "./ui.tsx";
+import { GuestMark, manageHome, Panel, snapOfKit, useManageOwner } from "./ui.tsx";
 
 const RECENT = 5;
 
@@ -45,9 +46,9 @@ export function Live(props: PageProps): ReactNode {
             </p>
             <div className="ev-mbar">
               {n.pending ? (
-                <LinkButton href={`${home}/guests/pending`}>
+                <ButtonLink href={`${home}/guests/pending`}>
                   {t("待审批")} <Count n={n.pending} due />
-                </LinkButton>
+                </ButtonLink>
               ) : null}
               {venue.ok ? (
                 <button type="button" className="btn primary" onClick={() => k.open({ kind: "checkin-qr", e })}>
@@ -55,10 +56,10 @@ export function Live(props: PageProps): ReactNode {
                   {t("现场签到码")}
                 </button>
               ) : (
-                <LinkButton variant="primary" href={withFrom(`/events/${e.id}/checkin`, home)}>
+                <ButtonLink variant="primary" href={withFrom(`/events/${e.id}/checkin`, home)}>
                   <ScanLine aria-hidden />
                   {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
-                </LinkButton>
+                </ButtonLink>
               )}
             </div>
           </div>

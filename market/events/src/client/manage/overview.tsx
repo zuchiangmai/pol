@@ -1,5 +1,6 @@
 import { withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
+import { ButtonLink } from "@pol/ui-kit/button";
 import { ClipboardList, CopyPlus, Download, Pencil, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Ev } from "../../model.ts";
@@ -11,7 +12,7 @@ import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { exportGuests } from "./csv.ts";
 import { PostHint } from "./redistribute.tsx";
 import { Remove, Restore, removable, States } from "./settings.tsx";
-import { LinkButton, manageHome, Panel, Row, snapOfKit, useManageOwner } from "./ui.tsx";
+import { manageHome, Panel, Row, snapOfKit, useManageOwner } from "./ui.tsx";
 
 export function Overview(props: PageProps): ReactNode {
   if (rejected(props.e)) return <Rejected {...props} />;
@@ -56,14 +57,14 @@ function Before(props: PageProps): ReactNode {
             {e.plan ? <span className="meta">{t("计划 {n} 人", { n: e.plan })}</span> : null}
           </p>
           {n.pending ? (
-            <LinkButton href={`${home}/guests/pending`}>
+            <ButtonLink href={`${home}/guests/pending`}>
               {t("待审批")} <Count n={n.pending} due />
-            </LinkButton>
+            </ButtonLink>
           ) : (
-            <LinkButton href={`${home}/guests`}>
+            <ButtonLink href={`${home}/guests`}>
               <Users aria-hidden />
               {t("名单", { $ctx: "管理页的标签：报名的人" })}
-            </LinkButton>
+            </ButtonLink>
           )}
         </div>
       </Panel>
@@ -160,10 +161,10 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
         title={e.why ? t("驳回原因") : REVIEW(t).no}
         sub={e.why ? <span dir="auto">{e.why}</span> : undefined}
         action={
-          <LinkButton href={`/events/new/copy/${e.id}`}>
+          <ButtonLink href={`/events/new/copy/${e.id}`}>
             <CopyPlus aria-hidden />
             {t("复制活动", { $ctx: "按钮：照这一场新建一场活动" })}
-          </LinkButton>
+          </ButtonLink>
         }
       />
     </Panel>

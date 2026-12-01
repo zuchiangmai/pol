@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { type AnchorHTMLAttributes, type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
 import type { BatchGuestsOutcome, Ev, EventGuestAt, EventGuestOwner, EventSlotOwner, EventSurface, EventsSnap } from "../../model.ts";
@@ -73,14 +73,6 @@ export function Row({ icon, title, sub, action, href, onClick, tone }: RowProps)
       {action ? <span className="ev-row-a">{action}</span> : null}
     </div>
   );
-}
-
-export function LinkButton({
-  variant = "secondary",
-  className,
-  ...rest
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { readonly variant?: "primary" | "secondary" | "ghost" }): ReactNode {
-  return <a data-variant={variant} className={`ui-button ev-lbtn${className ? ` ${className}` : ""}`} {...rest} />;
 }
 
 export function statusOf(t: T, e: Ev, m: string): [string, string] {

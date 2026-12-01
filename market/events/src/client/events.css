@@ -151,7 +151,6 @@
 .ev-row-b > span { color: var(--muted); font-size: 13px; line-height: 1.45; }
 .ev-row-a { flex: none; }
 .ev-row-go { width: 18px; height: 18px; flex: none; color: var(--muted); }
-.ev-lbtn { text-decoration: none; }
 .ev-mbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ev-panel .ev-opts { border-radius: 0; background: transparent; }
 .ev-panel > .ev-ov-sum { padding: 14px 16px 16px; }
