@@ -385,7 +385,13 @@ export function foldSpaces(
     if (rev) {
       baseStanding = rev.body.ok ? "ok" : "no";
       priority = 0;
-    } else if (officers.has(ev.host) || (ev.host === city.did && ev.body.src !== undefined && ev.standing === "on")) {
+    } else if (ev.host === city.did && ev.body.src !== undefined && ev.standing === "on") {
+      baseStanding = "ok";
+      priority = 1;
+    } else if (sp.screenForm) {
+      baseStanding = "wait";
+      priority = 3;
+    } else if (officers.has(ev.host)) {
       baseStanding = "ok";
       priority = 1;
     } else if (sp.rule === "direct") {

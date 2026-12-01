@@ -454,3 +454,31 @@ test("an event the city took in from Social Layer and listed holds a review spac
   const { src: _, ...bare } = taken.body;
   expect(standingOf([{ ...taken, standing: "on", body: bare }])).toEqual([["导入的", "wait"]]);
 });
+
+test("an event on a space with a screening form waits for review like a booking does, even an officer's; one the city took in from Social Layer still holds it at once", () => {
+  const pod = item<SpaceItemBody>(COORD, "sp-pod", BASE - HOUR, {
+    name: "二楼静音室",
+    kind: "room",
+    rule: "direct",
+    screenForm: "space-screen:podcast",
+  });
+  const src = { from: "sola", id: "202", gid: "77" };
+  const [own, coord, taken] = calendar(
+    city,
+    [
+      item<EventBody>(ALICE, "e-alice", BASE - HOUR, eventBody("成员办的", BASE, BASE + HOUR, { space: "sp-pod" })),
+      item<EventBody>(COORD, "e-coord", BASE - HOUR, eventBody("管理员办的", BASE + 2 * HOUR, BASE + 3 * HOUR, { space: "sp-pod" })),
+      item<EventBody>(CITY, "sola-202", BASE - HOUR, eventBody("导入的", BASE + 4 * HOUR, BASE + 5 * HOUR, { space: "sp-pod", src })),
+    ],
+    [],
+    [],
+    [],
+  ).sort((a, b) => a.body.start - b.body.start);
+  if (!own || !coord || !taken) throw new Error("all three events should be on the calendar");
+  const events = [own, coord, taken].map((e) => ({ ...e, standing: "on" as const }));
+  expect(foldSpaces(city, { items: [pod], holds: [], reviews: [], events }).holds.map((h) => [h.title, h.standing])).toEqual([
+    ["成员办的", "wait"],
+    ["管理员办的", "wait"],
+    ["导入的", "ok"],
+  ]);
+});
