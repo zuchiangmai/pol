@@ -5,11 +5,11 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Ico, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
 import { dayLabel, wall } from "./lib/ev.ts";
-import { CopyApplyLinkButton, contactLine, Find, Head, reviewStatusBadge } from "./parts.tsx";
+import { CopyApplyLinkButton, contactLine, Find, Head, reviewStatusBadge, titleOf } from "./parts.tsx";
 
 const fmtScore = (val: number | null): string => (val === null ? "—" : val.toFixed(1));
 
-/** Coordinator/curator queue for organizer background vetting and outreach notes (`/curate/<city>/applications`) (#5). */
+/** Coordinator and curator directory for external hosts and standalone inquiries (`/curate/<city>/hosts`). */
 export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, c, forms } = k;
   const filter = k.useStore((s) => s.appFilter);
@@ -47,15 +47,15 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
   const idx = picked ? list.findIndex((x) => x.id === picked.id) : -1;
   const prev = idx > 0 ? (list[idx - 1] ?? null) : null;
   const next = idx >= 0 && idx + 1 < list.length ? (list[idx + 1] ?? null) : null;
-  const basePath = `${k.base}/applications`;
+  const basePath = `${k.base}/hosts`;
 
-  const main = (
-    <div className="cu-pane">
-      <Head title={t("主办方申请")} sub={pendingCount ? t("{n} 份待核验", { n: pendingCount }) : null}>
+  return (
+    <>
+      <Head title={t("发起人")} sub={pendingCount ? t("{n} 人待审核", { n: pendingCount }) : null}>
         <div className="cu-form-headacts">
           <CopyApplyLinkButton k={k} />
         </div>
-        {all.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索申请人、主题或联系方式")} /> : null}
+        {all.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索发起人或联系方式")} /> : null}
       </Head>
 
       {all.length > 0 ? (
@@ -63,9 +63,9 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
           {(
             [
               ["all", t("全部"), counts.all],
-              ["wait", t("待核验"), counts.wait],
+              ["wait", t("待审核", { $ctx: "状态：等待审核" }), counts.wait],
               ["ok", t("已通过"), counts.ok],
-              ["no", t("未通过"), counts.no],
+              ["no", t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" }), counts.no],
             ] as const
           ).map(([key, label, n]) => (
             <button
@@ -82,52 +82,50 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
         </div>
       ) : null}
 
-      {list.length > 0 ? (
-        <div className="cu-card cu-flush">
-          <ul className="cu-rows cu-pad">
-            {list.map((entry) => {
-              const name = (typeof entry.answers.name === "string" && entry.answers.name) || k.nameOf(entry.by);
-              const topic = typeof entry.answers.topic === "string" ? entry.answers.topic : t("未填写拟办主题");
-              const contact = contactLine(entry.answers.contact).label;
-              const badge = reviewStatusBadge(t, entry.status);
-              return (
-                <li key={entry.id}>
-                  <a
-                    href={`${basePath}/${entry.id}`}
-                    className={`cu-rowlink${picked?.id === entry.id ? " on" : ""}`}
-                    aria-current={picked?.id === entry.id ? "page" : undefined}
-                  >
-                    <Mark id={entry.by} size={32} />
-                    <span className="grow">
-                      <b dir="auto">{name}</b>
-                      <span className="m cu-wrap" dir="auto">
-                        {[topic, contact].filter(Boolean).join(" · ")}
-                      </span>
-                    </span>
-                    <span className="cu-form-tags">
-                      <i className={`cu-tag cu-st-${badge.cls}`}>{badge.text}</i>
-                      {entry.pending ? <i className="cu-tag">{t("未发送")}</i> : null}
-                    </span>
-                    <Ico name="go" size={16} />
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
+      <div className="cu-split" data-item={picked ? "1" : ""}>
+        <div className="cu-listcol">
+          {list.length > 0 ? (
+            <div className="cu-card cu-flush">
+              <ul className="cu-rows cu-pad">
+                {list.map((entry) => {
+                  const name = (typeof entry.answers.name === "string" && entry.answers.name) || k.nameOf(entry.by);
+                  const topic = typeof entry.answers.topic === "string" ? entry.answers.topic : "";
+                  const background = typeof entry.answers.background === "string" ? entry.answers.background : "";
+                  const contact = contactLine(entry.answers.contact).label;
+                  const detail = !entry.ref && topic ? topic : background;
+                  const badge = reviewStatusBadge(t, entry.status);
+                  return (
+                    <li key={entry.id}>
+                      <a
+                        href={`${basePath}/${entry.id}`}
+                        className={`cu-rowlink${picked?.id === entry.id ? " on" : ""}`}
+                        aria-current={picked?.id === entry.id ? "page" : undefined}
+                      >
+                        <Mark id={entry.by} size={32} />
+                        <span className="grow">
+                          <b dir="auto">{name}</b>
+                          <span className="m cu-wrap" dir="auto">
+                            {[contact, detail].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        <span className="cu-form-tags">
+                          <i className={`cu-tag cu-st-${badge.cls}`}>{badge.text}</i>
+                          {entry.pending ? <i className="cu-tag">{t("未发送")}</i> : null}
+                        </span>
+                        <Ico name="go" size={16} />
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : (
+            <p className="cu-empty">{needle ? t("未找到匹配的发起人") : t("暂无外部发起人，可复制申请链接分享给意向发起人")}</p>
+          )}
         </div>
-      ) : (
-        <p className="cu-empty">{needle ? t("未找到匹配的主办方申请") : t("暂无主办方申请，可复制公开申请链接分享给拟办方")}</p>
-      )}
-    </div>
-  );
-
-  if (!picked) return main;
-
-  return (
-    <div className="cu-split open">
-      {main}
-      <ApplicationDrawer k={k} entry={picked} cityName={c.name} close={basePath} prev={prev} next={next} />
-    </div>
+        {picked ? <ApplicationDrawer k={k} entry={picked} cityName={c.name} close={basePath} prev={prev} next={next} /> : null}
+      </div>
+    </>
   );
 }
 
@@ -158,18 +156,25 @@ function ApplicationDrawer({
   }, [entry.id, entry.note]);
 
   const name = (typeof entry.answers.name === "string" && entry.answers.name) || k.nameOf(entry.by);
-  const contact = contactLine(entry.answers.contact).label;
+  const contactInfo = contactLine(entry.answers.contact);
   const background = typeof entry.answers.background === "string" ? entry.answers.background : "";
   const topic = typeof entry.answers.topic === "string" ? entry.answers.topic : "";
   const link = typeof entry.answers.link === "string" ? entry.answers.link : "";
+  const linkedEv = entry.ref ? k.evs.find((ev) => ev.id === entry.ref) : undefined;
   const badge = reviewStatusBadge(t, entry.status);
 
-  const decide = (status: FormReviewStatus) =>
+  const copyContact = async (): Promise<void> => {
+    if (!contactInfo.copyValue) return;
+    if (await k.a.copyText(contactInfo.copyValue)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  };
+
+  const decide = (status: FormReviewStatus, noteOnly = false) =>
     k.run(async () => {
       setBusy(true);
       try {
         await k.a.reviewApplication(entry.id, status, note);
-        k.toast(status === "ok" ? t("已通过并记录备注") : status === "no" ? t("已标记未通过") : t("已保存核验备注"));
+        k.toast(noteOnly ? t("已保存") : status === "ok" ? t("已通过") : t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" }));
       } finally {
         setBusy(false);
       }
@@ -197,8 +202,8 @@ function ApplicationDrawer({
           <Ico name="x" size={18} />
         </a>
         <span className="grow" />
-        {step(prev, t("上一份"), "up")}
-        {step(next, t("下一份"), "down")}
+        {step(prev, t("上一位"), "up")}
+        {step(next, t("下一位"), "down")}
       </div>
       <div className="cu-dbody">
         <div className="cu-form-applicant">
@@ -220,19 +225,41 @@ function ApplicationDrawer({
         <dl className="cu-form-dl">
           <div>
             <dt>{t("联系方式")}</dt>
-            <dd dir="auto">{contact || "—"}</dd>
+            <dd className="cu-vetting-contact" dir="auto">
+              <span>{contactInfo.label || "—"}</span>
+              {contactInfo.copyValue ? (
+                <button type="button" className="cu-b ghost cu-vetting-copy" onClick={() => void copyContact()}>
+                  <Ico name="link" size={14} />
+                  {t("复制")}
+                </button>
+              ) : null}
+            </dd>
           </div>
+          {linkedEv ? (
+            <div>
+              <dt>{t("活动", { $ctx: "标题：关联的那一场活动" })}</dt>
+              <dd dir="auto">
+                <a
+                  className="link"
+                  href={`${k.base}/${linkedEv.review === "wait" ? "inbox" : linkedEv.review === "no" ? "returned" : "calendar"}/${linkedEv.id}`}
+                >
+                  {titleOf(t, linkedEv)}
+                </a>
+              </dd>
+            </div>
+          ) : topic ? (
+            <div>
+              <dt>{t("活动设想")}</dt>
+              <dd dir="auto">{topic}</dd>
+            </div>
+          ) : null}
           <div>
-            <dt>{t("拟办主题")}</dt>
-            <dd dir="auto">{topic || "—"}</dd>
-          </div>
-          <div>
-            <dt>{t("过往办活动背景")}</dt>
+            <dt>{t("简介")}</dt>
             <dd dir="auto">{background || "—"}</dd>
           </div>
           {link ? (
             <div>
-              <dt>{t("相关链接")}</dt>
+              <dt>{t("链接")}</dt>
               <dd>
                 <a className="link" href={link} target="_blank" rel="noopener noreferrer">
                   {link}
@@ -242,7 +269,7 @@ function ApplicationDrawer({
           ) : null}
           {entry.reviewBy ? (
             <div>
-              <dt>{t("最近核验")}</dt>
+              <dt>{t("最近审核")}</dt>
               <dd>
                 {k.nameOf(entry.reviewBy)} · {fmt.dateTime(entry.reviewAt)}
               </dd>
@@ -251,30 +278,30 @@ function ApplicationDrawer({
         </dl>
 
         {k.closed ? (
-          <p className="cu-closed">{t("这座城已关闭，不能再更新申请核验状态。")}</p>
+          <p className="cu-closed">{t("这座城已关闭，不能再修改发起人状态。")}</p>
         ) : (
           <div className="cu-form-vet">
             <label className="cu-form-lbl">
-              <span>{t("对接与核验备注")}</span>
+              <span>{t("备注")}</span>
               <textarea
                 data-note="1"
                 className="cu-sheet-in"
                 rows={3}
                 disabled={busy}
-                placeholder={t("记录 WhatsApp / Telegram 沟通情况或核验说明")}
+                placeholder={t("沟通情况或备注")}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
             <div className="cu-actions">
               <button type="button" className="cu-b primary" disabled={busy} onClick={decide("ok")}>
-                {t("通过")}
+                {t("通过", { $ctx: "按钮：让这一场进城的日历" })}
               </button>
-              <button type="button" className="cu-b ghost" disabled={busy} onClick={decide("wait")}>
-                {t("保存备注")}
+              <button type="button" className="cu-b ghost" disabled={busy} onClick={decide(entry.status, true)}>
+                {t("保存")}
               </button>
-              <button type="button" className="cu-b bad" disabled={busy} onClick={decide("no")}>
-                {t("未通过")}
+              <button type="button" className="cu-b danger" disabled={busy} onClick={decide("no")}>
+                {t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
               </button>
             </div>
           </div>
@@ -308,71 +335,69 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
   const prev = idx > 0 ? (summaries[idx - 1] ?? null) : null;
   const next = idx >= 0 && idx + 1 < summaries.length ? (summaries[idx + 1] ?? null) : null;
 
-  const main = (
-    <div className="cu-pane">
-      <Head title={t("反馈汇总")} sub={forms.feedback.length ? t("已有 {n} 场收到反馈", { n: forms.feedback.length }) : null}>
+  return (
+    <>
+      <Head title={t("反馈")} sub={forms.feedback.length ? t("已有 {n} 场收到反馈", { n: forms.feedback.length }) : null}>
         {forms.feedback.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索活动或发起人")} /> : null}
       </Head>
 
-      {summaries.length > 0 ? (
-        <div className="cu-card cu-flush">
-          <ul className="cu-rows cu-pad">
-            {summaries.map((summary) => {
-              const ev = byId.get(summary.target);
-              const title = ev?.title ?? summary.target;
-              const meta = ev
-                ? `${dayLabel(wall(ev.start, ev.tz))} · ${(ev.hosts.length ? ev.hosts : [ev.host]).map((h) => k.nameOf(h)).join(" · ")}`
-                : "";
-              return (
-                <li key={summary.target}>
-                  <a
-                    href={`${basePath}/${summary.target}`}
-                    className={`cu-rowlink${picked?.target === summary.target ? " on" : ""}`}
-                    aria-current={picked?.target === summary.target ? "page" : undefined}
-                  >
-                    <span className="cu-ico">
-                      <Ico name="star" size={19} />
-                    </span>
-                    <span className="grow">
-                      <b dir="auto">{title}</b>
-                      <span className="m cu-wrap">
-                        {meta ? `${meta} · ` : ""}
-                        {t("整体 {overall} · 沟通 {comm} · 支持 {support}", {
-                          overall: fmtScore(summary.averages.overall),
-                          comm: fmtScore(summary.averages.communication),
-                          support: fmtScore(summary.averages.support),
-                        })}
-                      </span>
-                    </span>
-                    <span className="cu-tag">{t("{n} 份反馈", { n: summary.count })}</span>
-                    <Ico name="go" size={16} />
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
+      <div className="cu-split" data-item={picked ? "1" : ""}>
+        <div className="cu-listcol">
+          {summaries.length > 0 ? (
+            <div className="cu-card cu-flush">
+              <ul className="cu-rows cu-pad">
+                {summaries.map((summary) => {
+                  const ev = byId.get(summary.target);
+                  const title = ev?.title ?? summary.target;
+                  const meta = ev
+                    ? `${dayLabel(wall(ev.start, ev.tz))} · ${(ev.hosts.length ? ev.hosts : [ev.host]).map((h) => k.nameOf(h)).join(" · ")}`
+                    : "";
+                  return (
+                    <li key={summary.target}>
+                      <a
+                        href={`${basePath}/${summary.target}`}
+                        className={`cu-rowlink${picked?.target === summary.target ? " on" : ""}`}
+                        aria-current={picked?.target === summary.target ? "page" : undefined}
+                      >
+                        <span className="cu-ico">
+                          <Ico name="star" size={19} />
+                        </span>
+                        <span className="grow">
+                          <b dir="auto">{title}</b>
+                          <span className="m cu-wrap">
+                            {meta ? `${meta} · ` : ""}
+                            {t("整体 {overall} · 沟通 {comm} · 支持 {support}", {
+                              overall: fmtScore(summary.averages.overall),
+                              comm: fmtScore(summary.averages.communication),
+                              support: fmtScore(summary.averages.support),
+                            })}
+                          </span>
+                        </span>
+                        <span className="cu-tag">{t("{n} 份反馈", { n: summary.count })}</span>
+                        <Ico name="go" size={16} />
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : (
+            <p className="cu-empty">{needle ? t("未找到匹配的活动反馈") : t("暂无活动后反馈，可在活动详情或管理页复制反馈表链接收集")}</p>
+          )}
         </div>
-      ) : (
-        <p className="cu-empty">{needle ? t("未找到匹配的活动反馈") : t("暂无活动后反馈，可在活动详情或管理页复制反馈表链接收集")}</p>
-      )}
-    </div>
-  );
-
-  if (!picked) return main;
-
-  return (
-    <div className="cu-split open">
-      {main}
-      <FeedbackDrawer
-        k={k}
-        summary={picked}
-        title={byId.get(picked.target)?.title ?? picked.target}
-        hosts={(byId.get(picked.target)?.hosts ?? []).map((h) => k.nameOf(h)).join(" · ")}
-        close={basePath}
-        prev={prev}
-        next={next}
-      />
-    </div>
+        {picked ? (
+          <FeedbackDrawer
+            k={k}
+            summary={picked}
+            title={byId.get(picked.target)?.title ?? picked.target}
+            hosts={(byId.get(picked.target)?.hosts ?? []).map((h) => k.nameOf(h)).join(" · ")}
+            close={basePath}
+            prev={prev}
+            next={next}
+          />
+        ) : null}
+      </div>
+    </>
   );
 }
 

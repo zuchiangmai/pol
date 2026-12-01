@@ -24,8 +24,8 @@ const SECTIONS = (t: T): readonly SectionItem[] => [
   { key: "inbox", icon: "inbox", label: t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" }), tab: true },
   { key: "calendar", icon: "calendar", label: t("日历", { $ctx: "策展的一区：进了城的日历的活动" }), tab: true },
   { key: "places", icon: "pin", label: t("地点", { $ctx: "策展的一区：这座城的常用地点" }), tab: true },
-  { key: "applications", icon: "users", label: t("主办方申请") },
-  { key: "feedback", icon: "star", label: t("反馈汇总") },
+  { key: "hosts", icon: "users", label: t("发起人") },
+  { key: "feedback", icon: "star", label: t("反馈") },
   { key: "log", icon: "log", label: t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" }) },
   { key: "trash", icon: "trash", label: t("已删除", { $ctx: "策展的一区：删除了的活动，各个应用都不再显示，可以恢复" }) },
 ];
@@ -96,10 +96,11 @@ export function CuratePage(props: CurateProps): ReactNode {
 
   const wait = evs.filter((e) => e.review === "wait");
   const pendingApps = forms.applications.filter((a) => a.status === "wait").length;
-  const section = section0 || (wait.length ? "inbox" : "calendar");
+  const rawSection = section0 === "applications" ? "hosts" : section0;
+  const section = rawSection || (wait.length ? "inbox" : pendingApps ? "hosts" : "calendar");
   const base = `/curate/${c.id}`;
   const nav = section === "returned" || section === "passed" ? "inbox" : section;
-  const badge = (key: string): number => (key === "inbox" ? wait.length : key === "applications" ? pendingApps : 0);
+  const badge = (key: string): number => (key === "inbox" ? wait.length : key === "hosts" ? pendingApps : 0);
   const owner = <O extends object>(key: string, make: () => O): O => {
     let held = owners.current.get(key);
     if (!held) {
@@ -143,7 +144,13 @@ export function CuratePage(props: CurateProps): ReactNode {
   const tabs = sections.filter((s) => s.tab);
   const rest = sections.filter((s) => !s.tab);
   const countOf = (key: string): number =>
-    key === "applications" ? pendingApps : key === "feedback" ? forms.feedback.length : key === "trash" && nav !== "trash" ? bin.length : 0;
+    key === "hosts"
+      ? forms.applications.length
+      : key === "feedback"
+        ? forms.feedback.length
+        : key === "trash" && nav !== "trash"
+          ? bin.length
+          : 0;
   const fromMore = nav !== MORE && !tabs.some((s) => s.key === nav);
   const body =
     nav === "inbox" ? (
@@ -152,7 +159,7 @@ export function CuratePage(props: CurateProps): ReactNode {
       <Calendar k={k} item={item} />
     ) : nav === "places" ? (
       <Places k={k} />
-    ) : nav === "applications" ? (
+    ) : nav === "hosts" ? (
       <ApplicationsView k={k} item={item} />
     ) : nav === "feedback" ? (
       <FeedbackView k={k} item={item} />
@@ -161,7 +168,7 @@ export function CuratePage(props: CurateProps): ReactNode {
     ) : nav === "trash" ? (
       <Trash k={k} item={item} bin={bin} />
     ) : nav === MORE ? (
-      <MoreSections t={t} sections={rest} countOf={countOf} base={base} navOwner={navOwner} renderSlot={renderSlot} />
+      <MoreSections t={t} sections={rest} badge={badge} countOf={countOf} base={base} navOwner={navOwner} renderSlot={renderSlot} />
     ) : (
       renderSlot("curate.section", paneOwner)
     );
@@ -242,6 +249,7 @@ export function CuratePage(props: CurateProps): ReactNode {
 function MoreSections({
   t,
   sections,
+  badge,
   countOf,
   base,
   navOwner,
@@ -249,6 +257,7 @@ function MoreSections({
 }: {
   readonly t: T;
   readonly sections: readonly SectionItem[];
+  readonly badge: (key: string) => number;
   readonly countOf: (key: string) => number;
   readonly base: string;
   readonly navOwner: { readonly sub: string; readonly place: "nav"; readonly city: string; readonly base: string };
@@ -263,7 +272,11 @@ function MoreSections({
             <a key={s.key} href={`${base}/${s.key}`}>
               <Ico name={s.icon} />
               <span className="grow">{s.label}</span>
-              {countOf(s.key) ? <span className="cu-cnt">{fmt.number(countOf(s.key))}</span> : null}
+              {badge(s.key) ? (
+                <i className="cu-badge">{badge(s.key)}</i>
+              ) : countOf(s.key) ? (
+                <span className="cu-cnt">{fmt.number(countOf(s.key))}</span>
+              ) : null}
               <Ico name="go" size={16} />
             </a>
           ))}

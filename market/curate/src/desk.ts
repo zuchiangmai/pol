@@ -1,10 +1,11 @@
 import {
   type AppContext,
-  approvedHostsFromReviews,
+  approvedHostSinceFromReviews,
   cleanLine,
   compareCid,
   derive,
   type EventBody,
+  type FoldedFormEntry,
   FormDefs,
   FormReviews,
   fileCid,
@@ -23,7 +24,8 @@ import {
   type Tile,
   Trash,
   VisitorPolicy,
-  verifiedHostsOf,
+  verifiedEventSignalsOf,
+  verifiedHostSinceOf,
 } from "@pol/app-kit";
 import type { ActionError, ActionOutcome } from "@pol/contract/outcome";
 import { actionErrorOf } from "@pol/contract/outcome";
@@ -140,7 +142,7 @@ interface Read {
 }
 
 const EMPTY: CurateSnap = { loaded: false, me: "", city: null, office: "", world: new Map(), log: [], online: true };
-const EMPTY_FORMS: CurateFormsSnap = { loaded: false, online: true, defs: new Map(), feedback: [], applications: [] };
+const EMPTY_FORMS: CurateFormsSnap = { loaded: false, online: true, defs: new Map(), feedback: [], applications: [], vetting: [] };
 
 function tileOf(s: CurateSnap): Tile {
   if (s.office === "" || s.city === null) return {};
@@ -192,13 +194,18 @@ export function deskOf(ctx: Ctx): CurateModel {
           members: new Set(view.residents),
           allowVisitors: data.allowVisitors(view),
         };
-        const formVerified = formStatus.ready ? verifiedHostsOf(formData.fold(view).entries) : undefined;
-        const eventVerified = approvedHostsFromReviews(reviews, reviewers);
-        const defaultListed = (host: string): boolean =>
-          reviewers.has(host) ||
-          (host !== to &&
-            (city.members.has(host) || (city.allowVisitors && ((formVerified?.has(host) ?? false) || eventVerified.has(host)))));
-        const standing = new Map(data.calendar(view, formVerified).map((h) => [h.ref, h]));
+        const verifiedSince = formStatus.ready
+          ? verifiedHostSinceOf(formData.fold(view).entries, verifiedEventSignalsOf(reviews, reviewers))
+          : approvedHostSinceFromReviews(reviews, reviewers);
+        const defaultListed = (host: string, at: number): boolean => {
+          if (reviewers.has(host)) return true;
+          if (host === to) return false;
+          if (city.members.has(host)) return true;
+          if (!city.allowVisitors) return false;
+          const since = verifiedSince.get(host);
+          return since !== undefined && at >= since;
+        };
+        const standing = new Map(data.calendar(view, verifiedSince).map((h) => [h.ref, h]));
         const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
         for (const rev of counted(reviews).sort(newest)) if (!lastReview.has(rev.key)) lastReview.set(rev.key, rev);
         const everOk = new Set(
@@ -235,7 +242,7 @@ export function deskOf(ctx: Ctx): CurateModel {
             why: state === "no" ? (h.why ?? "") : "",
             reviewBy: review?.by ?? "",
             reviewAt: review?.at ?? 0,
-            everListed: state === "ok" || defaultListed(h.host) || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
+            everListed: state === "ok" || defaultListed(h.host, h.at) || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
             trash: h.binned ?? null,
             src: sourceOf(body),
             autoBy: "",
@@ -249,7 +256,8 @@ export function deskOf(ctx: Ctx): CurateModel {
         const log: CurateLog[] = [];
         for (const rev of counted(reviewLog)) {
           const host = parseRef(rev.key)?.by ?? "";
-          const before = defaultListed(host) || counted(reviewLog).some((o) => o.key === rev.key && o.body.ok && o.at < rev.at);
+          const evAt = world.get(rev.key)?.at ?? rev.at;
+          const before = defaultListed(host, evAt) || counted(reviewLog).some((o) => o.key === rev.key && o.body.ok && o.at < rev.at);
           log.push({
             kind: "review",
             id: rev.cid,
@@ -303,11 +311,26 @@ export function deskOf(ctx: Ctx): CurateModel {
       const to = view.did;
       let next: CurateFormsSnap;
       if (to === "") {
-        next = { loaded: true, online: true, defs: new Map(), feedback: [], applications: [] };
+        next = { loaded: true, online: true, defs: new Map(), feedback: [], applications: [], vetting: [] };
       } else {
+        const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
+        const baseFold = formData.fold(view);
         const hostByEvent = new Map<string, ReadonlySet<string>>();
+        const evById = new Map<string, ReturnType<typeof evData.calendar>[number]>();
+        const lastEvReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
+        const waitingHosts = new Set<string>();
         if (evStatus.ready) {
-          for (const h of evData.calendar(view)) hostByEvent.set(h.ref, new Set(h.hosts));
+          const verifiedSince = verifiedHostSinceOf(baseFold.entries, verifiedEventSignalsOf(evData.reviews, reviewers));
+          for (const rev of evData.reviews.filter((r) => reviewers.has(r.by)).sort(newest)) {
+            if (!lastEvReview.has(rev.key)) lastEvReview.set(rev.key, rev);
+          }
+          for (const h of evData.calendar(view, verifiedSince)) {
+            evById.set(h.ref, h);
+            if (!h.binned) {
+              hostByEvent.set(h.ref, new Set(h.hosts));
+              if (h.standing === "pending" && (h.body.scope ?? "public") !== "link") waitingHosts.add(h.host);
+            }
+          }
         }
         const folded = formData.fold(view, {
           allowDef: (def) => def.body.scope === "event-feedback" && (hostByEvent.get(def.body.target)?.has(def.by) ?? false),
@@ -316,7 +339,34 @@ export function deskOf(ctx: Ctx): CurateModel {
         const feedback = targetIds
           .map((id) => summarizeEventFeedback(folded.entries, id))
           .sort((a, b) => (b.entries[0]?.at ?? 0) - (a.entries[0]?.at ?? 0) || a.target.localeCompare(b.target));
-        const applications = folded.entries.filter((x) => x.scope === "host-apply");
+        const vetting = folded.entries
+          .filter((x) => x.scope === "host-apply")
+          .map((e): FoldedFormEntry => {
+            if (e.status !== "wait" || e.ref === undefined) return e;
+            const linked = evById.get(e.ref);
+            const evRev = lastEvReview.get(e.ref);
+            if (!linked || linked.binned || !evRev) return e;
+            return {
+              ...e,
+              status: evRev.body.ok ? "ok" : "no",
+              reviewBy: evRev.by,
+              reviewAt: evRev.at,
+              reviewRec: evRev.cid,
+              ...(e.note === "" && !evRev.body.ok && evRev.body.why ? { note: evRev.body.why } : {}),
+            };
+          });
+        const seenHost = new Set<string>();
+        const applications: FoldedFormEntry[] = [];
+        for (const e of vetting) {
+          const linked = e.ref !== undefined ? evById.get(e.ref) : undefined;
+          if (e.status !== "ok" && linked?.binned) continue;
+          if (e.status === "wait" && (e.ref !== undefined ? !linked || linked.standing === "pending" : waitingHosts.has(e.by))) {
+            continue;
+          }
+          if (seenHost.has(e.by)) continue;
+          seenHost.add(e.by);
+          applications.push(e);
+        }
         const waiting =
           formData.records.defs.some((d) => d.by === me && d.pending) || formData.records.reviews.some((r) => r.by === me && r.pending);
         const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
@@ -326,6 +376,7 @@ export function deskOf(ctx: Ctx): CurateModel {
           defs: keep(lastForms.defs, folded.defs),
           feedback: keep(lastForms.feedback, feedback),
           applications: keep(lastForms.applications, applications),
+          vetting: keep(lastForms.vetting ?? [], vetting),
         };
       }
       const changed = (Object.keys(next) as (keyof CurateFormsSnap)[]).some((k) => next[k] !== lastForms[k]);
@@ -397,31 +448,55 @@ export function deskOf(ctx: Ctx): CurateModel {
     sources: { curate: snap, forms: formsSnap },
     tile,
     reviewEvent,
-    async pass(list) {
+    async pass(list, note = "") {
       if (list.length === 0) return false;
+      await Promise.all([localReady(slice), localReady(formSlice)]);
+      const snapForms = formsSnap.getSnapshot();
+      const vetting = snapForms.vetting ?? snapForms.applications;
       const ok = await judge(list, { ok: true });
       if (!ok) return false;
-      await localReady(formSlice);
       const to = office();
-      const applications = formsSnap.getSnapshot().applications;
+      const cleanNote = note.trim().slice(0, 1000);
       const reviewed = new Set<string>();
       for (const e of list) {
-        const match = latestHostApplyOf(applications, e.host, e.id);
-        if (!match || match.status === "ok" || reviewed.has(match.id)) continue;
+        const match = latestHostApplyOf(vetting, e.host, e.id);
+        if (!match || reviewed.has(match.id)) continue;
+        const nextNote = cleanNote !== "" ? cleanNote : match.note;
+        if (match.status === "ok" && nextNote === match.note) continue;
         reviewed.add(match.id);
         await FormReviews.put(ctx.store, {
           key: match.id,
           to,
-          body: { entry: match.id, status: "ok", ...(match.note === "" ? {} : { note: match.note }) },
+          body: { entry: match.id, status: "ok", ...(nextNote === "" ? {} : { note: nextNote }) },
         });
       }
       if (reviewed.size > 0) await localReady(formSlice);
       return true;
     },
-    async decline(list, why) {
+    async decline(list, why, note = "") {
       if (list.length === 0) return false;
+      await Promise.all([localReady(slice), localReady(formSlice)]);
+      const snapForms = formsSnap.getSnapshot();
+      const vetting = snapForms.vetting ?? snapForms.applications;
       const said = cleanLine(why).slice(0, WHY_MAX);
-      return judge(list, said === "" ? { ok: false } : { ok: false, why: said });
+      const ok = await judge(list, said === "" ? { ok: false } : { ok: false, why: said });
+      if (!ok) return false;
+      const to = office();
+      const cleanNote = note.trim().slice(0, 1000);
+      const reviewed = new Set<string>();
+      for (const e of list) {
+        const match = latestHostApplyOf(vetting, e.host, e.id);
+        if (match?.status !== "wait" || reviewed.has(match.id)) continue;
+        reviewed.add(match.id);
+        const nextNote = cleanNote !== "" ? cleanNote : match.note !== "" ? match.note : said;
+        await FormReviews.put(ctx.store, {
+          key: match.id,
+          to,
+          body: { entry: match.id, status: "no", ...(nextNote === "" ? {} : { note: nextNote }) },
+        });
+      }
+      if (reviewed.size > 0) await localReady(formSlice);
+      return true;
     },
     async bin(e, on) {
       await localReady(slice);

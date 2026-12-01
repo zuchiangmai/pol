@@ -13,6 +13,7 @@ import {
   formsUnit,
   type HeldRecord,
   heldByType,
+  type Item,
   latest,
   type Paths,
   PROOF_TYPES,
@@ -31,7 +32,12 @@ import {
 import { type Folded, fold } from "./fold.ts";
 
 interface EventsSlice {
-  readonly fold: (city: CityView, proofs?: ReadonlyMap<string, readonly CapabilityProof[]>, verifiedHosts?: ReadonlySet<string>) => Folded;
+  readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
+  readonly fold: (
+    city: CityView,
+    proofs?: ReadonlyMap<string, readonly CapabilityProof[]>,
+    verifiedHostSince?: ReadonlyMap<string, number>,
+  ) => Folded;
   readonly spaces: (city: CityView) => FoldedSpaces;
   readonly allowVisitors: (city: CityView) => boolean;
 }
@@ -71,8 +77,9 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       const spacePlaces = v02.with(SpacePlaces, of(SpacePlaces)).filter((p) => p.key === "list");
       const capabilities = of(EventCapabilities);
       return {
+        reviews: r.reviews,
         allowVisitors: (view) => visitorsAllowed(view, r.policies),
-        fold: (view, proofs, verifiedHosts) =>
+        fold: (view, proofs, verifiedHostSince) =>
           fold(view, {
             events: r.events,
             edits: r.edits,
@@ -87,7 +94,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             listedBefore: (event) => v02.listedBefore(event),
             grants: r.grants,
             allowVisitors: visitorsAllowed(view, r.policies),
-            ...(verifiedHosts ? { verifiedHosts } : {}),
+            ...(verifiedHostSince ? { verifiedHostSince } : {}),
             was: (at) => v02.was(at),
             capabilities,
             ...(proofs === undefined ? {} : { proofs }),

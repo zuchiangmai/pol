@@ -466,6 +466,28 @@ export interface EchoPref {
   readonly intro: boolean;
 }
 
+/** A calendar event in this city that has not yet had Echo research triggered. */
+export interface EchoUntrackedEvent {
+  readonly id: string;
+  readonly title: string;
+  readonly start: number;
+  readonly end: number | null;
+  readonly tz: string | undefined;
+  readonly place: string;
+  readonly about: string;
+  readonly scope: "" | "link";
+  readonly speakers: readonly string[];
+  readonly canManage: boolean;
+  readonly came: number;
+  readonly registered: number;
+}
+
+/** A city resident option for binding a `creator` watch to a `did:zu` identity. */
+export interface EchoResidentOption {
+  readonly did: string;
+  readonly handle?: string;
+}
+
 export interface Echo {
   /** False while the local projection has not completed its first fold. */
   readonly loaded?: boolean;
@@ -475,10 +497,14 @@ export interface Echo {
   readonly steward: boolean;
   readonly aiAvailable: boolean;
   readonly echoServiceAvailable: boolean;
-  /** Started calendar events (newest first). */
+  /** Started calendar events that have triggered Echo research (newest first). */
   readonly events: readonly EchoEvent[];
-  /** Events hosted or joined by `me` (newest first, for non-coordinator `/echo` view). */
+  /** Triggered events hosted or joined by `me` (newest first). */
   readonly myEvents: readonly EchoEvent[];
+  /** Calendar events that have not yet triggered Echo research, available for one-step import. */
+  readonly untrackedEvents: readonly EchoUntrackedEvent[];
+  /** Current city residents with optional Garden handles for binding creator watches. */
+  readonly residents: readonly EchoResidentOption[];
   /** Full per-event report map keyed by event ref (`<hostDid>~<key>`), including upcoming events for host seed setup. */
   readonly reports: ReadonlyMap<string, EchoEventReport>;
   /** Unified flat watch summaries tagged as `event` or `creator`, sorted by recent activity. */

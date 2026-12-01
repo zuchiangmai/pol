@@ -6,7 +6,7 @@ import { WatchReportView, watchRouteOf } from "./event.tsx";
 import type { EchoProps } from "./face.ts";
 import { mdLabel, wall, watchSubLabel } from "./lib/ev.ts";
 import { CreatorSigil, MiniTrendSvg } from "./parts.tsx";
-import { NewWatchSheet } from "./sheets.tsx";
+import { NewWatchSheet, RulesSheet } from "./sheets.tsx";
 import { SettingsSheet } from "./sheets-admin.tsx";
 import type { EchoRailFilter } from "./store.ts";
 import { EchoTable, PeriodPulseBar } from "./table.tsx";
@@ -79,6 +79,9 @@ export function EchoPage(props: EchoProps): ReactNode {
           {steward && usage?.month ? (
             <span className="ec-muted">{t("{m} 已调 {n} 次", { m: usage.month, n: fmt.number(usage.calls) })}</span>
           ) : null}
+          <a className="ec-btn small" href="/echo/rules">
+            {t("追踪规则")}
+          </a>
           {!closed && viewerRole !== "visitor" ? (
             <a className="ec-btn small primary" href="/echo/new">
               {t("+ 新建追踪")}
@@ -93,6 +96,7 @@ export function EchoPage(props: EchoProps): ReactNode {
       ) : null}
       <div className="ec">{body}</div>
       {kind === "new" && !closed && viewerRole !== "visitor" ? <NewWatchSheet {...props} /> : null}
+      {kind === "rules" ? <RulesSheet {...props} /> : null}
       {steward && kind === "settings" && !closed ? <SettingsSheet {...props} /> : null}
     </div>
   );
@@ -101,9 +105,12 @@ export function EchoPage(props: EchoProps): ReactNode {
 function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactNode {
   const { useEcho, useStore, actions, closed, t } = props;
   const watches = useEcho((s) => s.watches);
+  const untrackedEvents = useEcho((s) => s.untrackedEvents);
+  const steward = useEcho((s) => s.steward);
   const reportsMap = useEcho((s) => s.reports);
   const watchReportsMap = useEcho((s) => s.watchReports);
   const viewerRole = useEcho((s) => s.viewerRole);
+  const importableCount = steward ? untrackedEvents.length : untrackedEvents.filter((e) => e.canManage).length;
 
   const railFilter = useStore((s) => s.railFilter);
   const railQuery = useStore((s) => s.railQuery);
@@ -160,7 +167,7 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
 
         {filteredWatches.length === 0 ? (
           <div className="ec-empty">
-            <p>{watches.length === 0 ? t("暂无事件或创作者追踪单。") : t("没有匹配的追踪单。")}</p>
+            <p>{watches.length === 0 ? t("暂无已触发调研的追踪单。") : t("没有匹配的追踪单。")}</p>
             {!closed && viewerRole !== "visitor" && watches.length === 0 ? (
               <a className="ec-btn small primary" href="/echo/new">
                 {t("+ 新建追踪")}
@@ -201,6 +208,15 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
             })}
           </div>
         )}
+
+        {!closed && viewerRole !== "visitor" && importableCount > 0 ? (
+          <div className="ec-rail-foot">
+            <span className="ec-muted">{t("另有 {n} 场活动未开启调研", { n: importableCount })}</span>
+            <a className="ec-link-subtle" href="/echo/new">
+              {t("导入活动 ›")}
+            </a>
+          </div>
+        ) : null}
       </aside>
 
       <main className="ec-stage">

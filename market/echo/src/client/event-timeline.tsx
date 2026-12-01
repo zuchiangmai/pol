@@ -17,148 +17,155 @@ export function TurnoutAndCitySection({
 }): ReactNode {
   const maxReg = Math.max(1, turnout.registered);
   const encodedId = encodeURIComponent(eventId);
+  const showTurnout = turnout.came > 0 || turnout.registered > 0;
+  const showCity = city.total > 0;
+  if (!showTurnout && !showCity) return null;
 
   return (
-    <div className="ec-two-col">
-      <section className="ec-panel">
-        <div className="ec-panel-head">
-          <h3>{t("报名节奏与到场结构")}</h3>
-          <span className="ec-muted">
-            {turnout.rate !== null ? t("签到率 {rate}", { rate: pctText(turnout.rate) }) : t("暂无预报名基数")}
-          </span>
-        </div>
+    <div className={showTurnout && showCity ? "ec-two-col" : "ec-single-col"}>
+      {showTurnout ? (
+        <section className="ec-panel">
+          <div className="ec-panel-head">
+            <h3>{t("报名节奏与到场结构")}</h3>
+            <span className="ec-muted">
+              {turnout.rate !== null ? t("签到率 {rate}", { rate: pctText(turnout.rate) }) : t("暂无预报名基数")}
+            </span>
+          </div>
 
-        <div className="ec-turnout-stats">
-          <div>
-            <span>{t("预报名")}</span>
-            <b>{fmt.number(turnout.registered)}</b>
+          <div className="ec-turnout-stats">
+            <div>
+              <span>{t("预报名")}</span>
+              <b>{fmt.number(turnout.registered)}</b>
+            </div>
+            <div>
+              <span>{t("实到签到")}</span>
+              <b>{fmt.number(turnout.came)}</b>
+            </div>
+            <div>
+              <span>{t("现场空降")}</span>
+              <b>{fmt.number(turnout.walk)}</b>
+            </div>
+            <div>
+              <span>{t("扫码 / 手动")}</span>
+              <b>
+                {fmt.number(turnout.scan)} / {fmt.number(turnout.manual)}
+              </b>
+            </div>
           </div>
-          <div>
-            <span>{t("实到签到")}</span>
-            <b>{fmt.number(turnout.came)}</b>
-          </div>
-          <div>
-            <span>{t("现场空降")}</span>
-            <b>{fmt.number(turnout.walk)}</b>
-          </div>
-          <div>
-            <span>{t("扫码 / 手动")}</span>
-            <b>
-              {fmt.number(turnout.scan)} / {fmt.number(turnout.manual)}
-            </b>
-          </div>
-        </div>
 
-        {turnout.registered > 0 ? (
-          <div className="ec-reg-curve">
-            {turnout.regBins.map((b) => {
-              const hPct = Math.max(6, Math.round((b.total / maxReg) * 100));
-              return (
-                <div key={`reg-${b.day}`} className="ec-reg-col" title={`${b.day === 0 ? "D0" : `${b.day}d`}: ${b.total}`}>
-                  <div className="ec-reg-bar-wrap">
-                    <div className="ec-reg-bar" style={{ height: `${hPct}%` }} />
+          {turnout.registered > 0 ? (
+            <div className="ec-reg-curve">
+              {turnout.regBins.map((b) => {
+                const hPct = Math.max(6, Math.round((b.total / maxReg) * 100));
+                return (
+                  <div key={`reg-${b.day}`} className="ec-reg-col" title={`${b.day === 0 ? "D0" : `${b.day}d`}: ${b.total}`}>
+                    <div className="ec-reg-bar-wrap">
+                      <div className="ec-reg-bar" style={{ height: `${hPct}%` }} />
+                    </div>
+                    {b.day === -14 || b.day === -7 || b.day === 0 ? (
+                      <span className="ec-reg-lbl">{b.day === 0 ? "D0" : `${b.day}d`}</span>
+                    ) : null}
                   </div>
-                  {b.day === -14 || b.day === -7 || b.day === 0 ? (
-                    <span className="ec-reg-lbl">{b.day === 0 ? "D0" : `${b.day}d`}</span>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-      </section>
-
-      <section className="ec-panel">
-        <div className="ec-panel-head">
-          <h3>{t("城内反链与沉淀")}</h3>
-          <span className="ec-muted">{t("共 {n} 项关联记录", { n: fmt.number(city.total) })}</span>
-        </div>
-
-        <div className="ec-backlinks">
-          <a className="ec-backlink-card" href={`/live/${encodedId}`}>
-            <div className="ec-backlink-top">
-              <strong>{t("现场互动")}</strong>
-              <span>
-                {t("{q} 问 · {l} 赞同", {
-                  q: fmt.number(city.live.questions),
-                  l: fmt.number(city.live.leans),
-                })}
-              </span>
-            </div>
-            {city.live.topQuestion ? (
-              <p className="ec-backlink-sub">“{city.live.topQuestion.text}”</p>
-            ) : (
-              <p className="ec-backlink-empty">{t("暂无现场提问")}</p>
-            )}
-          </a>
-
-          <a className="ec-backlink-card" href={`/events/${encodedId}`}>
-            <div className="ec-backlink-top">
-              <strong>{t("录音与转写")}</strong>
-              <span>
-                {t("{n} 段 · {m} 分钟", {
-                  n: fmt.number(city.tape.takes),
-                  m: fmt.number(city.tape.minutes),
-                })}
-              </span>
-            </div>
-            <p className="ec-backlink-sub">
-              {city.tape.takes > 0
-                ? t("已转写 {tr} 段 · 多语翻译 {tl} 段", {
-                    tr: city.tape.transcribed,
-                    tl: city.tape.translated,
-                  })
-                : t("尚未上传现场录音")}
-            </p>
-          </a>
-
-          <a className="ec-backlink-card" href="/archive">
-            <div className="ec-backlink-top">
-              <strong>{t("档案素材与讨论")}</strong>
-              <span>
-                {t("{m} 件素材 · {c} 条讨论", {
-                  m: fmt.number(city.archive.materials),
-                  c: fmt.number(city.archive.comments),
-                })}
-              </span>
-            </div>
-            <p className="ec-backlink-sub">
-              {t("手记 {n1} · 外链 {n2} · 文件 {n3} · 跨专题串联 {n4}", {
-                n1: city.archive.notes,
-                n2: city.archive.links,
-                n3: city.archive.files,
-                n4: city.archive.connects,
+                );
               })}
-            </p>
-          </a>
-
-          {city.garden.essays.length > 0 ? (
-            <div className="ec-backlink-card">
-              <div className="ec-backlink-top">
-                <strong>{t("居民花园长文")}</strong>
-                <span>{t("{n} 篇", { n: city.garden.essays.length })}</span>
-              </div>
-              <div className="ec-essay-links">
-                {city.garden.essays.slice(0, 3).map((es) => (
-                  <a key={es.ref} href={es.handle ? `/@${es.handle}/${es.slug}` : `/events/${encodedId}`} className="ec-essay-link">
-                    {es.title || es.slug}
-                  </a>
-                ))}
-              </div>
             </div>
           ) : null}
+        </section>
+      ) : null}
 
-          {city.post.notes.length > 0 ? (
-            <a className="ec-backlink-card" href="/post">
+      {showCity ? (
+        <section className="ec-panel">
+          <div className="ec-panel-head">
+            <h3>{t("城内反链与沉淀")}</h3>
+            <span className="ec-muted">{t("共 {n} 项关联记录", { n: fmt.number(city.total) })}</span>
+          </div>
+
+          <div className="ec-backlinks">
+            <a className="ec-backlink-card" href={`/live/${encodedId}`}>
               <div className="ec-backlink-top">
-                <strong>{t("发布台分发")}</strong>
-                <span>{t("{n} 条跨平台动态", { n: city.post.notes.length })}</span>
+                <strong>{t("现场互动")}</strong>
+                <span>
+                  {t("{q} 问 · {l} 赞同", {
+                    q: fmt.number(city.live.questions),
+                    l: fmt.number(city.live.leans),
+                  })}
+                </span>
               </div>
-              <p className="ec-backlink-sub">“{city.post.notes[0]?.text ?? ""}”</p>
+              {city.live.topQuestion ? (
+                <p className="ec-backlink-sub">“{city.live.topQuestion.text}”</p>
+              ) : (
+                <p className="ec-backlink-empty">{t("暂无现场提问")}</p>
+              )}
             </a>
-          ) : null}
-        </div>
-      </section>
+
+            <a className="ec-backlink-card" href={`/events/${encodedId}`}>
+              <div className="ec-backlink-top">
+                <strong>{t("录音与转写")}</strong>
+                <span>
+                  {t("{n} 段 · {m} 分钟", {
+                    n: fmt.number(city.tape.takes),
+                    m: fmt.number(city.tape.minutes),
+                  })}
+                </span>
+              </div>
+              <p className="ec-backlink-sub">
+                {city.tape.takes > 0
+                  ? t("已转写 {tr} 段 · 多语翻译 {tl} 段", {
+                      tr: city.tape.transcribed,
+                      tl: city.tape.translated,
+                    })
+                  : t("尚未上传现场录音")}
+              </p>
+            </a>
+
+            <a className="ec-backlink-card" href="/archive">
+              <div className="ec-backlink-top">
+                <strong>{t("档案素材与讨论")}</strong>
+                <span>
+                  {t("{m} 件素材 · {c} 条讨论", {
+                    m: fmt.number(city.archive.materials),
+                    c: fmt.number(city.archive.comments),
+                  })}
+                </span>
+              </div>
+              <p className="ec-backlink-sub">
+                {t("手记 {n1} · 外链 {n2} · 文件 {n3} · 跨专题串联 {n4}", {
+                  n1: city.archive.notes,
+                  n2: city.archive.links,
+                  n3: city.archive.files,
+                  n4: city.archive.connects,
+                })}
+              </p>
+            </a>
+
+            {city.garden.essays.length > 0 ? (
+              <div className="ec-backlink-card">
+                <div className="ec-backlink-top">
+                  <strong>{t("居民花园长文")}</strong>
+                  <span>{t("{n} 篇", { n: city.garden.essays.length })}</span>
+                </div>
+                <div className="ec-essay-links">
+                  {city.garden.essays.slice(0, 3).map((es) => (
+                    <a key={es.ref} href={es.handle ? `/@${es.handle}/${es.slug}` : `/events/${encodedId}`} className="ec-essay-link">
+                      {es.title || es.slug}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {city.post.notes.length > 0 ? (
+              <a className="ec-backlink-card" href="/post">
+                <div className="ec-backlink-top">
+                  <strong>{t("发布台分发")}</strong>
+                  <span>{t("{n} 条跨平台动态", { n: city.post.notes.length })}</span>
+                </div>
+                <p className="ec-backlink-sub">“{city.post.notes[0]?.text ?? ""}”</p>
+              </a>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

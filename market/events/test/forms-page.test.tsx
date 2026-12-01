@@ -208,7 +208,7 @@ test("/events/host-apply submits host application and shows live office review s
   });
   await settle();
   const pageText = box.textContent ?? "";
-  expect(pageText).toContain("主办方办活动申请");
+  expect(pageText).toContain("申请发起活动");
   expect(pageText).toContain("已通过");
   expect(pageText).toContain("已加 WhatsApp 对接场地时间");
 
@@ -255,7 +255,7 @@ test("/events/host-apply submits host application and shows live office review s
     },
   });
   await settle();
-  const copyFeedbackBtn = [...pastHost.box.querySelectorAll("button")].find((b) => b.textContent?.includes("一键复制反馈表链接"));
+  const copyFeedbackBtn = [...pastHost.box.querySelectorAll(".ev-banner button")].find((b) => b.textContent?.includes("复制反馈链接"));
   expect(copyFeedbackBtn).toBeDefined();
   await act(async () => (copyFeedbackBtn as HTMLButtonElement).click());
   await settle();
@@ -264,7 +264,7 @@ test("/events/host-apply submits host application and shows live office review s
 
   const pastGuest = await open(EV_ID, { me: VISITOR, now: pastNow });
   await settle();
-  expect(pastGuest.box.textContent).not.toContain("一键复制反馈表链接");
+  expect(pastGuest.box.textContent).not.toContain("复制反馈链接");
 });
 
 test("new event page gates unverified external hosts with inline vetting once and skips it once verified or for residents", async () => {
@@ -300,7 +300,7 @@ test("new event page gates unverified external hosts with inline vetting once an
     },
   });
   await settle();
-  expect(newVisitor.box.textContent).toContain("首次办活动 · 主办方联系方式与背景核验");
+  expect(newVisitor.box.textContent).toContain("发起人信息");
 
   const publicBtn = [...newVisitor.box.querySelectorAll<HTMLButtonElement>(".ev-scope-seg button")].find((b) => b.textContent === "公开");
   expect(publicBtn?.disabled).toBe(false);
@@ -372,11 +372,11 @@ test("new event page gates unverified external hosts with inline vetting once an
     },
   });
   await settle();
-  expect(approvedVisitor.box.textContent).not.toContain("首次办活动 · 主办方联系方式与背景核验");
+  expect(approvedVisitor.box.textContent).not.toContain("发起人信息");
 
   const residentPage = await open("new", { me: ME, city });
   await settle();
-  expect(residentPage.box.textContent).not.toContain("首次办活动 · 主办方联系方式与背景核验");
+  expect(residentPage.box.textContent).not.toContain("发起人信息");
 
   const peekFeedback = await open(`peek/${EV_ID}/feedback`, { me: VISITOR, city: { ...city, member: false } });
   await settle();

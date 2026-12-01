@@ -15,6 +15,7 @@ const EMPTY_FORMS: Source<CurateFormsSnap> = cell<CurateFormsSnap>({
   defs: new Map(),
   feedback: [],
   applications: [],
+  vetting: [],
 });
 
 export const inject = ["slots", "model.curate"];

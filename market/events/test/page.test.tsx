@@ -306,9 +306,7 @@ test("the new page has no 「不属于任何城」 to choose: the city is writte
     ["仅本城居民", true, "false"],
     ["不公开 · 凭链接", false, "false"],
   ]);
-  expect(away.box.querySelector(".ev-pub-why")?.textContent).toBe(
-    "首次在 本城 办活动：提交后连同主办方核验信息一并送策展审阅，通过后发布到社区日历",
-  );
+  expect(away.box.querySelector(".ev-pub-why")?.textContent).toBe("首次在 本城 发起活动，提交后经策展审核进入日历");
   expect(away.box.querySelector('.ev-pub-why a[href="/passport"]')).toBeNull();
   expect(away.box.querySelector(".ev-go")?.textContent).toBe("提交审核");
 

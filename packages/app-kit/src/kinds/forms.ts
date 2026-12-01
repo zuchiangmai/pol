@@ -128,7 +128,7 @@ export function defaultEventFeedbackDef(eventId: string, title = "活动反馈")
 }
 
 /** Default city-wide host application template for public organizer screening (#5). */
-export function defaultHostApplyDef(cityDid: string, title = "主办方办活动申请"): ResolvedFormDef {
+export function defaultHostApplyDef(cityDid: string, title = "申请发起活动"): ResolvedFormDef {
   return {
     id: formDefKey("host-apply", cityDid),
     scope: "host-apply",
@@ -139,7 +139,7 @@ export function defaultHostApplyDef(cityDid: string, title = "主办方办活动
     by: "",
     at: 0,
     fields: [
-      { id: "name", kind: "text", label: "姓名/昵称", required: true, placeholder: "希望如何称呼你" },
+      { id: "name", kind: "text", label: "称呼", required: true, placeholder: "怎么称呼你" },
       {
         id: "contact",
         kind: "contact",
@@ -151,18 +151,18 @@ export function defaultHostApplyDef(cityDid: string, title = "主办方办活动
       {
         id: "background",
         kind: "textarea",
-        label: "过往办活动背景",
+        label: "简介",
         required: true,
-        placeholder: "曾经组织或参与协办过哪些活动、规模与方式",
+        placeholder: "做过哪些活动或你在做什么",
       },
       {
         id: "topic",
         kind: "textarea",
-        label: "拟办主题",
+        label: "活动设想",
         required: true,
-        placeholder: "想在城里发起什么活动、目标群体与大致形式",
+        placeholder: "想办什么活动、面向谁",
       },
-      { id: "link", kind: "url", label: "相关链接", required: false, placeholder: "https://..." },
+      { id: "link", kind: "url", label: "链接", required: false, placeholder: "https://..." },
     ],
   };
 }
@@ -483,6 +483,28 @@ export interface VerifiedEventSignal {
   readonly at?: number;
 }
 
+/** Extracts active reviewer-approved event signals (`ev/review { ok: true }`) for `verifiedHostSinceOf`. */
+export function verifiedEventSignalsOf(
+  reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[],
+  reviewers: ReadonlySet<string>,
+): VerifiedEventSignal[] {
+  const latestByEvent = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
+  for (const rev of reviews) {
+    if (!reviewers.has(rev.by)) continue;
+    const prev = latestByEvent.get(rev.key);
+    if (!prev || rev.at > prev.at || (rev.at === prev.at && compareCid(rev.cid, prev.cid) > 0)) {
+      latestByEvent.set(rev.key, rev);
+    }
+  }
+  const out: VerifiedEventSignal[] = [];
+  for (const [eventId, rev] of latestByEvent) {
+    if (!rev.body.ok) continue;
+    const sep = eventId.indexOf("~");
+    if (sep > 0) out.push({ by: eventId.slice(0, sep), approved: true, at: rev.at });
+  }
+  return out;
+}
+
 const byEntryNewest = (a: FoldedFormEntry, b: FoldedFormEntry): number => b.at - a.at || b.id.localeCompare(a.id);
 
 /** Returns the newest `host-apply` entry for `hostDid`, preferring entries explicitly linked to `eventId`. */
@@ -497,45 +519,67 @@ export function latestHostApplyOf(entries: readonly FoldedFormEntry[], hostDid: 
   return mine[0];
 }
 
-/** Resolves the set of external host DIDs verified via approved `host-apply` forms or reviewer-approved events. */
-export function verifiedHostsOf(
+/** Resolves each verified external host DID to the earliest timestamp at which their active verification holds. */
+export function verifiedHostSinceOf(
   entries: readonly FoldedFormEntry[],
   reviewedEvents: readonly VerifiedEventSignal[] = [],
-): ReadonlySet<string> {
+): ReadonlyMap<string, number> {
   const latestFormDecision = new Map<
     string,
     { readonly status: "ok" | "no"; readonly reviewAt: number; readonly at: number; readonly id: string }
   >();
+  const formApprovals = new Map<string, number[]>();
   for (const e of entries) {
     if (e.scope !== "host-apply" || (e.status !== "ok" && e.status !== "no")) continue;
+    const decidedAt = e.reviewAt > 0 ? e.reviewAt : e.at;
     const prev = latestFormDecision.get(e.by);
-    if (!prev || e.reviewAt > prev.reviewAt || (e.reviewAt === prev.reviewAt && (e.at > prev.at || (e.at === prev.at && e.id > prev.id)))) {
-      latestFormDecision.set(e.by, { status: e.status, reviewAt: e.reviewAt, at: e.at, id: e.id });
+    if (!prev || decidedAt > prev.reviewAt || (decidedAt === prev.reviewAt && (e.at > prev.at || (e.at === prev.at && e.id > prev.id)))) {
+      latestFormDecision.set(e.by, { status: e.status, reviewAt: decidedAt, at: e.at, id: e.id });
+    }
+    if (e.status === "ok") {
+      const list = formApprovals.get(e.by);
+      if (list) list.push(decidedAt);
+      else formApprovals.set(e.by, [decidedAt]);
     }
   }
 
+  const eventApprovals = new Map<string, number[]>();
   const latestEventOkAt = new Map<string, number>();
   for (const sig of reviewedEvents) {
     if (!sig.approved || sig.by === "") continue;
     const at = sig.at ?? 0;
     const prev = latestEventOkAt.get(sig.by);
     if (prev === undefined || at > prev) latestEventOkAt.set(sig.by, at);
+    const list = eventApprovals.get(sig.by);
+    if (list) list.push(at);
+    else eventApprovals.set(sig.by, [at]);
   }
 
-  const out = new Set<string>();
+  const out = new Map<string, number>();
   const candidates = new Set<string>([...latestFormDecision.keys(), ...latestEventOkAt.keys()]);
   for (const did of candidates) {
     const formRev = latestFormDecision.get(did);
     const evOkAt = latestEventOkAt.get(did);
-    if (formRev?.status === "ok") {
-      out.add(did);
-      continue;
+    if (formRev?.status === "no" && (evOkAt === undefined || evOkAt < formRev.reviewAt)) continue;
+    const floor = formRev?.status === "no" ? formRev.reviewAt : Number.NEGATIVE_INFINITY;
+    let since = Number.POSITIVE_INFINITY;
+    for (const at of formApprovals.get(did) ?? []) {
+      if (at >= floor && at < since) since = at;
     }
-    if (evOkAt !== undefined && (!formRev || evOkAt >= formRev.reviewAt)) {
-      out.add(did);
+    for (const at of eventApprovals.get(did) ?? []) {
+      if (at >= floor && at < since) since = at;
     }
+    if (Number.isFinite(since)) out.set(did, since);
   }
   return out;
+}
+
+/** Resolves the set of external host DIDs verified via approved `host-apply` forms or reviewer-approved events. */
+export function verifiedHostsOf(
+  entries: readonly FoldedFormEntry[],
+  reviewedEvents: readonly VerifiedEventSignal[] = [],
+): ReadonlySet<string> {
+  return new Set(verifiedHostSinceOf(entries, reviewedEvents).keys());
 }
 
 /** View object produced by `formsUnit` once resolved against a `CityView`. */

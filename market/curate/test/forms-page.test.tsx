@@ -157,7 +157,7 @@ test("curate drawer offers 复制反馈链接 for active events and hides it on 
   expect(copied).toEqual([`https://city.example/events/${data.MARKET.id}/feedback`]);
   expect(said).toEqual(["已复制"]);
 
-  const pendingWithVetting = data.ev("did:zu:ext_host", "新来主办方茶席", data.AT + 86_400_000, {
+  const pendingWithVetting = data.ev("did:zu:ext_host", "新来茶席", data.AT + 86_400_000, {
     review: "wait",
     everListed: false,
   });
@@ -170,7 +170,11 @@ test("curate drawer offers 复制反馈链接 for active events and hides it on 
   };
   const drawnWithVetting = await open(at("inbox", pendingWithVetting.id), {
     events: [pendingWithVetting],
-    forms: { loaded: true, online: true, defs: new Map(), feedback: [], applications: [extApp] },
+    forms: { loaded: true, online: true, defs: new Map(), feedback: [], applications: [], vetting: [extApp] },
+    actions: {
+      pass: async () => true,
+      reviewApplication: async () => true,
+    },
     device: {
       copyText: async (text) => {
         copied.push(text);
@@ -179,31 +183,33 @@ test("curate drawer offers 复制反馈链接 for active events and hides it on 
       publicUrl: (path) => `https://city.example${path}`,
     },
   });
+  expect(drawnWithVetting.box.querySelector(".cu-inbox")?.textContent).toContain("新发起人");
+  expect([...drawnWithVetting.box.querySelectorAll(".cu-head button")].find((b) => b.textContent?.includes("申请链接"))).toBeUndefined();
   const drawerText = drawnWithVetting.box.querySelector(".cu-drawer")?.textContent ?? "";
-  expect(drawerText).toContain("主办方联系方式与背景核验");
+  expect(drawerText).toContain("发起人信息");
   expect(drawerText).toContain("林小远");
   expect(drawerText).toContain("WhatsApp · +66819998888");
   expect(drawerText).toContain("带过 6 场社区漫步");
 
-  const copyContactBtn = [...drawnWithVetting.box.querySelectorAll(".cu-drawer button")].find((b) =>
-    b.textContent?.includes("复制联系方式"),
-  );
+  const copyContactBtn = [...drawnWithVetting.box.querySelectorAll(".cu-vetting button")].find((b) => b.textContent?.includes("复制"));
   expect(copyContactBtn).toBeDefined();
   await act(async () => (copyContactBtn as HTMLButtonElement).click());
   expect(copied).toContain("+66819998888");
 
-  const inboxInviteBtn = [...drawnWithVetting.box.querySelectorAll(".cu-head button")].find((b) =>
-    b.textContent?.includes("复制主办方预申请链接"),
+  const inlineNote = drawnWithVetting.box.querySelector('.cu-vetting textarea[data-note="1"]') as HTMLTextAreaElement;
+  await act(async () => setText(inlineNote, "已加 WhatsApp 确认场地"));
+  const approveEvBtn = [...drawnWithVetting.box.querySelectorAll(".cu-drawer .cu-actions button")].find(
+    (b) => b.textContent?.trim() === "通过",
   );
-  expect(inboxInviteBtn).toBeDefined();
-  await act(async () => (inboxInviteBtn as HTMLButtonElement).click());
-  expect(copied).toContain("https://city.example/events/host-apply");
+  await act(async () => (approveEvBtn as HTMLButtonElement).click());
+  await settle();
+  expect(drawnWithVetting.asked).toContainEqual(["pass", ["新来茶席"], "已加 WhatsApp 确认场地"]);
 
   const archived = await open(at("calendar", data.ARCHIVED.id));
   expect([...archived.box.querySelectorAll(".cu-dbar button")].find((b) => b.textContent?.includes("复制反馈链接"))).toBeUndefined();
 });
 
-test("主办方申请 queue displays applications, copies public apply URL, filters, and saves status + note", async () => {
+test("发起人 view displays external hosts, copies apply link, preserves status on note save, and supports legacy applications route", async () => {
   const copied: string[] = [];
   const forms: CurateFormsSnap = {
     loaded: true,
@@ -211,8 +217,9 @@ test("主办方申请 queue displays applications, copies public apply URL, filt
     defs: new Map(),
     feedback: [],
     applications: [APP_1, APP_2],
+    vetting: [APP_1, APP_2],
   };
-  const { box, asked, said } = await open(at("applications", APP_1.id), {
+  const { box, asked, said } = await open(at("hosts", APP_1.id), {
     forms,
     actions: { reviewApplication: async () => true },
     device: {
@@ -225,12 +232,13 @@ test("主办方申请 queue displays applications, copies public apply URL, filt
   });
 
   const text = box.textContent ?? "";
+  expect(text).toContain("发起人");
   expect(text).toContain("林小远");
   expect(text).toContain("WhatsApp · +66819998888");
   expect(text).toContain("带过 6 场社区漫步");
   expect(text).toContain("清迈自然声音共学");
 
-  const copyBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("复制主办方预申请链接"));
+  const copyBtn = [...box.querySelectorAll(".cu-head button")].find((b) => b.textContent?.includes("申请链接"));
   await act(async () => (copyBtn as HTMLButtonElement).click());
   expect(copied).toEqual(["https://city.example/events/host-apply"]);
   expect(said).toContain("已复制");
@@ -243,6 +251,17 @@ test("主办方申请 queue displays applications, copies public apply URL, filt
 
   expect(asked).toContainEqual(["reviewApplication", APP_1.id, "ok", "WhatsApp 已语音沟通，确认时间"]);
 
+  const approvedDrawer = await open(at("applications", APP_2.id), {
+    forms,
+    actions: { reviewApplication: async () => true },
+  });
+  const approvedNote = approvedDrawer.box.querySelector('textarea[data-note="1"]') as HTMLTextAreaElement;
+  await act(async () => setText(approvedNote, "更新沟通记录"));
+  const saveBtn = [...approvedDrawer.box.querySelectorAll(".cu-actions button")].find((b) => b.textContent?.trim() === "保存");
+  await act(async () => (saveBtn as HTMLButtonElement).click());
+  await settle();
+  expect(approvedDrawer.asked).toContainEqual(["reviewApplication", APP_2.id, "ok", "更新沟通记录"]);
+
   const shutCity = hookOf<CityNow>({
     did: data.CITY,
     name: data.CITY_NAME,
@@ -251,12 +270,12 @@ test("主办方申请 queue displays applications, copies public apply URL, filt
     roles: ["curator"],
     closed: data.AT,
   });
-  const closedView = await open(at("applications", APP_1.id), { forms, useCity: shutCity });
+  const closedView = await open(at("hosts", APP_1.id), { forms, useCity: shutCity });
   expect(closedView.box.querySelectorAll(".cu-drawer .cu-actions button")).toHaveLength(0);
   expect(closedView.box.textContent).toContain("这座城已关闭");
 });
 
-test("反馈汇总 view displays per-event rating averages, response counts, and detailed entries", async () => {
+test("反馈 view displays per-event rating averages, response counts, and detailed entries", async () => {
   const copied: string[] = [];
   const forms: CurateFormsSnap = {
     loaded: true,

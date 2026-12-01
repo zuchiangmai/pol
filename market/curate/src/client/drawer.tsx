@@ -2,7 +2,7 @@ import { latestHostApplyOf } from "@pol/app-kit";
 import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Hosts } from "./hosts.tsx";
 import { Ico, type IconName, Mark } from "./icons.tsx";
@@ -55,7 +55,17 @@ export function Drawer({
     if (await k.a.copyText(k.a.publicUrl(`/events/${e.id}/feedback`))) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
-  const hostVetting = !e.src ? latestHostApplyOf(k.forms.applications, e.host, e.id) : undefined;
+  const hostVetting = !e.src ? latestHostApplyOf(k.forms.vetting ?? k.forms.applications, e.host, e.id) : undefined;
+  const [note, setNote] = useState(hostVetting?.note ?? "");
+  const [savingNote, setSavingNote] = useState(false);
+  const lastNoteKey = useRef(`${e.id}:${hostVetting?.id ?? ""}:${hostVetting?.note ?? ""}`);
+  useEffect(() => {
+    const nextKey = `${e.id}:${hostVetting?.id ?? ""}:${hostVetting?.note ?? ""}`;
+    if (lastNoteKey.current !== nextKey) {
+      lastNoteKey.current = nextKey;
+      setNote(hostVetting?.note ?? "");
+    }
+  }, [e.id, hostVetting?.id, hostVetting?.note]);
   const vettingBadge = hostVetting ? reviewStatusBadge(t, hostVetting.status) : null;
   const vettingContact = hostVetting ? contactLine(hostVetting.answers.contact) : { label: "", copyValue: "" };
   const vettingName = hostVetting && typeof hostVetting.answers.name === "string" ? hostVetting.answers.name : "";
@@ -66,6 +76,18 @@ export function Drawer({
     if (await k.a.copyText(vettingContact.copyValue)) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
+  const saveVettingNote = hostVetting
+    ? k.run(async () => {
+        setSavingNote(true);
+        try {
+          await k.a.reviewApplication(hostVetting.id, hostVetting.status, note);
+          k.toast(t("已保存"));
+        } finally {
+          setSavingNote(false);
+        }
+      })
+    : undefined;
+  const noteArg = hostVetting && note.trim() !== hostVetting.note ? note : "";
   const step = (x: CurateEvent | null, label: string, icon: IconName): ReactNode =>
     x ? (
       <a className="cu-ib" href={href(x)} aria-label={label} title={label}>
@@ -171,6 +193,81 @@ export function Drawer({
             </dd>
           )}
         </dl>
+        {hostVetting && vettingBadge ? (
+          <section className="cu-about cu-vetting">
+            <div className="cu-vetting-head">
+              <h3>{t("发起人信息")}</h3>
+              <i className={`cu-tag cu-st-${vettingBadge.cls}`}>{vettingBadge.text}</i>
+            </div>
+            <dl className="cu-form-dl">
+              <div>
+                <dt>{t("称呼")}</dt>
+                <dd dir="auto">{vettingName || k.nameOf(e.host)}</dd>
+              </div>
+              {vettingContact.label ? (
+                <div>
+                  <dt>{t("联系方式")}</dt>
+                  <dd className="cu-vetting-contact" dir="auto">
+                    <span>{vettingContact.label}</span>
+                    <button type="button" className="cu-b ghost cu-vetting-copy" onClick={copyVettingContact}>
+                      <Ico name="link" size={14} />
+                      {t("复制")}
+                    </button>
+                  </dd>
+                </div>
+              ) : null}
+              {vettingBackground ? (
+                <div>
+                  <dt>{t("简介")}</dt>
+                  <dd dir="auto">{vettingBackground}</dd>
+                </div>
+              ) : null}
+              {vettingLink ? (
+                <div>
+                  <dt>{t("链接")}</dt>
+                  <dd>
+                    {/^https?:\/\//i.test(vettingLink) ? (
+                      <a href={vettingLink} target="_blank" rel="noopener">
+                        {vettingLink}
+                      </a>
+                    ) : (
+                      vettingLink
+                    )}
+                  </dd>
+                </div>
+              ) : null}
+              {k.closed && hostVetting.note ? (
+                <div>
+                  <dt>{t("备注")}</dt>
+                  <dd dir="auto">{hostVetting.note}</dd>
+                </div>
+              ) : null}
+            </dl>
+            {k.closed ? null : (
+              <div className="cu-form-vet">
+                <label className="cu-form-lbl">
+                  <span>{t("备注")}</span>
+                  <textarea
+                    data-note="1"
+                    className="cu-sheet-in"
+                    rows={2}
+                    disabled={savingNote}
+                    placeholder={t("沟通情况或备注")}
+                    value={note}
+                    onChange={(ev) => setNote(ev.target.value)}
+                  />
+                </label>
+                {note.trim() !== hostVetting.note ? (
+                  <div>
+                    <button type="button" className="cu-b sm ghost" disabled={savingNote} onClick={saveVettingNote}>
+                      {t("保存")}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </section>
+        ) : null}
         <dl className="cu-dl">
           {e.src ? (
             <>
@@ -211,55 +308,6 @@ export function Drawer({
             <p dir="auto">{e.why}</p>
           </div>
         ) : null}
-        {hostVetting && vettingBadge ? (
-          <section className="cu-about cu-vetting">
-            <div className="cu-vetting-head">
-              <h3>{t("主办方联系方式与背景核验")}</h3>
-              <i className={`cu-tag cu-st-${vettingBadge.cls}`}>{vettingBadge.text}</i>
-            </div>
-            <dl className="cu-form-dl">
-              <div>
-                <dt>{t("姓名/昵称")}</dt>
-                <dd dir="auto">{vettingName || k.nameOf(e.host)}</dd>
-              </div>
-              {vettingContact.label ? (
-                <div>
-                  <dt>{t("联系方式")}</dt>
-                  <dd className="cu-vetting-contact" dir="auto">
-                    <span>{vettingContact.label}</span>
-                    <button type="button" className="cu-b ghost cu-vetting-copy" onClick={copyVettingContact}>
-                      <Ico name="link" size={14} />
-                      {t("复制联系方式")}
-                    </button>
-                  </dd>
-                </div>
-              ) : null}
-              {vettingBackground ? (
-                <div>
-                  <dt>{t("过往办活动背景")}</dt>
-                  <dd dir="auto">{vettingBackground}</dd>
-                </div>
-              ) : null}
-              {vettingLink ? (
-                <div>
-                  <dt>{t("相关链接")}</dt>
-                  <dd>
-                    {/^https?:\/\//i.test(vettingLink) ? (
-                      <a href={vettingLink} target="_blank" rel="noopener">
-                        {vettingLink}
-                      </a>
-                    ) : (
-                      vettingLink
-                    )}
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-            <a className="cu-host-link" href={`${k.base}/applications/${hostVetting.id}`}>
-              {t("在申请队列中查看完整记录")}
-            </a>
-          </section>
-        ) : null}
         {slots ? (
           <div className="cu-slot">
             {k.renderSlot(
@@ -280,7 +328,7 @@ export function Drawer({
           <p className="cu-actions cu-closed">{t("这座城已关闭，不能再审核活动。")}</p>
         ) : (
           <div className="cu-actions">
-            {stepsOf(k, e).map((s) => (
+            {stepsOf(k, e, noteArg).map((s) => (
               <button key={s.key} type="button" className={`cu-b ${s.main ? "primary" : "ghost"}`} onClick={act(() => s.run([e]))}>
                 {s.icon ? <Ico name="check" size={18} /> : null}
                 {s.label}

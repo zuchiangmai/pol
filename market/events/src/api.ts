@@ -44,7 +44,8 @@ import {
   submitFormEntry,
   type Tile,
   localReady as unitReady,
-  type VerifiedEventSignal,
+  verifiedEventSignalsOf,
+  verifiedHostSinceOf,
   verifiedHostsOf,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
@@ -565,8 +566,10 @@ export function eventsOf(ctx: Ctx): EventsModel {
     (data, status, proofs, formData, formStatus, view): EventsSnap => {
       const foldedSpaces = status.ready ? data.spaces(view) : undefined;
       if (status.ready) {
-        const formVerified = formStatus.ready ? verifiedHostsOf(formData.fold(view).entries) : undefined;
-        read = data.fold(view, proofs, formVerified);
+        const formVerifiedSince = formStatus.ready
+          ? verifiedHostSinceOf(formData.fold(view).entries, verifiedEventSignalsOf(data.reviews, reviewersOf(view)))
+          : undefined;
+        read = data.fold(view, proofs, formVerifiedSince);
         for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
         if (keptFrom !== read) {
           world = keptWorld(world, read.world);
@@ -630,14 +633,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
         allowDef: (def) => def.body.scope === "event-feedback" && hostAt(evFold?.turns.get(def.body.target) ?? [], def.by),
       });
       foldedForms = nextFold;
-      const signals: VerifiedEventSignal[] = [];
-      if (evFold) {
-        for (const ev of evFold.world.values()) {
-          if (!ev.src && ev.review === "ok" && ev.reviewBy !== "") {
-            signals.push({ by: ev.host, approved: true, at: ev.reviewAt });
-          }
-        }
-      }
+      const signals = evStatus.ready ? verifiedEventSignalsOf(evData.reviews, reviewersOf(view)) : [];
       const prevVerified = lastFormsSnap.verifiedHosts ?? new Set<string>();
       const nextVerified = verifiedHostsOf(nextFold.entries, signals);
       const next: EventsFormsSnap = {

@@ -1592,6 +1592,197 @@ a.ec-backlink-card:hover {
   gap: 14px;
 }
 
+.ec-rail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line);
+  min-width: 0;
+}
+
+.ec-kind-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-space-3);
+}
+
+.ec-kind-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-lg);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.ec-kind-card:hover {
+  border-color: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-line));
+}
+
+.ec-kind-card.on {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 7%, var(--ui-bg));
+  box-shadow: var(--ui-shadow-1);
+}
+
+.ec-import-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: var(--ui-space-1);
+}
+
+.ec-import-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.ec-import-card:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+}
+
+.ec-import-card.on {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 7%, var(--ui-bg));
+}
+
+.ec-import-card.off {
+  opacity: 0.55;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.ec-import-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ec-import-main strong {
+  font-size: var(--ui-text-sm);
+}
+
+.ec-tag.primary {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+
+.ec-rule-box,
+.ec-rule-callout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-lg);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  min-width: 0;
+}
+
+.ec-rule-callout {
+  border-color: color-mix(in srgb, var(--ui-clay) 42%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-clay) 9%, var(--ui-raised));
+}
+
+.ec-field-title {
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+
+.ec-handle-adder {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+.ec-handle-adder .ec-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.ec-full-select {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: var(--ui-text-sm);
+}
+
+.ec-term-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: 3px 10px;
+  border-radius: var(--ui-radius-full);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ec-term-pill.warn {
+  border-color: color-mix(in srgb, var(--ui-clay) 42%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-clay) 12%, var(--ui-raised));
+  color: var(--ui-clay);
+}
+
+.ec-term-pill button {
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.ec-rules-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+.ec-rule-sec {
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+}
+
+.ec-rule-sec h4 {
+  margin: 0;
+  font-size: var(--ui-text-sm);
+}
+
 /* ---------- Mobile responsive ---------- */
 
 @media (max-width: 920px) {
@@ -1614,7 +1805,8 @@ a.ec-backlink-card:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ec-two-col,
-  .ec-form-row {
+  .ec-form-row,
+  .ec-kind-cards {
     grid-template-columns: 1fr;
   }
   .ec-turnout-stats {

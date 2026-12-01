@@ -502,9 +502,9 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       : scope === "link" || !c
         ? t("不进入任何日历、无需审核，收到链接的人可打开和报名")
         : needsVetting
-          ? t("首次在 {city} 办活动：提交后连同主办方核验信息一并送策展审阅，通过后发布到社区日历", { city: c.name })
+          ? t("首次在 {city} 发起活动，提交后经策展审核进入日历", { city: c.name })
           : review
-            ? t("已核验主办方，{city} 当前开启了活动逐场审核；提交后送策展通过即公开", { city: c.name })
+            ? t("{city} 当前逐场审核访客活动，通过后进入日历", { city: c.name })
             : scope === "polis"
               ? t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
               : t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name });
@@ -687,10 +687,10 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         </section>
 
         {needsVetting && vettingDef ? (
-          <section ref={vettingRef} className="ev-fbox ev-vetting-box" aria-label={t("首次办活动 · 主办方联系方式与背景核验")}>
+          <section ref={vettingRef} className="ev-fbox ev-vetting-box" aria-label={t("发起人信息")}>
             <header className="ev-vetting-head">
-              <h4 className="ev-vetting-title">{t("首次办活动 · 主办方联系方式与背景核验")}</h4>
-              <p className="ev-vetting-sub">{t("请留下便于场地对接的联系方式与过往活动背景；首次审核通过后后续办活动无需重复填写。")}</p>
+              <h4 className="ev-vetting-title">{t("发起人信息")}</h4>
+              <p className="ev-vetting-sub">{t("首次发起请留联系方式，通过后无需再填。")}</p>
             </header>
             <FormRenderer
               def={vettingDef}

@@ -573,11 +573,11 @@ export function checkedIn(
   return out;
 }
 
-/** Collects host DIDs whose event has an active reviewer approval (`ev/review { ok: true }`). */
-export function approvedHostsFromReviews(
+/** Collects each host DID's earliest active reviewer approval timestamp (`ev/review { ok: true }`). */
+export function approvedHostSinceFromReviews(
   reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[],
   reviewers: ReadonlySet<string>,
-): ReadonlySet<string> {
+): ReadonlyMap<string, number> {
   const latestByEvent = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
   for (const rev of reviews) {
     if (!reviewers.has(rev.by)) continue;
@@ -586,13 +586,24 @@ export function approvedHostsFromReviews(
       latestByEvent.set(rev.key, rev);
     }
   }
-  const hosts = new Set<string>();
+  const hosts = new Map<string, number>();
   for (const [eventId, rev] of latestByEvent) {
     if (!rev.body.ok) continue;
     const sep = eventId.indexOf("~");
-    if (sep > 0) hosts.add(eventId.slice(0, sep));
+    if (sep <= 0) continue;
+    const host = eventId.slice(0, sep);
+    const prev = hosts.get(host);
+    if (prev === undefined || rev.at < prev) hosts.set(host, rev.at);
   }
   return hosts;
+}
+
+/** Collects host DIDs whose event has an active reviewer approval (`ev/review { ok: true }`). */
+export function approvedHostsFromReviews(
+  reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[],
+  reviewers: ReadonlySet<string>,
+): ReadonlySet<string> {
+  return new Set(approvedHostSinceFromReviews(reviews, reviewers).keys());
 }
 
 /**
@@ -618,10 +629,11 @@ export function calendar(
     readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
     readonly allowVisitors?: boolean;
     readonly verifiedHosts?: ReadonlySet<string>;
+    readonly verifiedHostSince?: ReadonlyMap<string, number>;
   } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
-  const approvedHosts = approvedHostsFromReviews(reviews, mayReview);
+  const approvedHostSince = approvedHostSinceFromReviews(reviews, mayReview);
   const residents = new Set(city.residents);
   const bin = binnedOf(more.trash ?? [], mayReview);
   const links = more.links ?? NO_LINKS;
@@ -646,7 +658,8 @@ export function calendar(
       const review = archived
         ? undefined
         : (reviewsBy.get(id) ?? NONE).filter((r) => mayReview.has(r.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid))[0];
-      const hostVerified = approvedHosts.has(event.by) || more.verifiedHosts?.has(event.by) === true;
+      const since = more.verifiedHostSince !== undefined ? more.verifiedHostSince.get(event.by) : approvedHostSince.get(event.by);
+      const hostVerified = more.verifiedHosts?.has(event.by) === true || (since !== undefined && event.at >= since);
       const needsNone =
         archived ||
         mayReview.has(event.by) ||
@@ -760,7 +773,11 @@ export function eventRecordsOf(
 export function calendarOf(
   city: CityView,
   r: EventRecords,
-  options?: { readonly keepBinned?: boolean; readonly verifiedHosts?: ReadonlySet<string> },
+  options?: {
+    readonly keepBinned?: boolean;
+    readonly verifiedHosts?: ReadonlySet<string>;
+    readonly verifiedHostSince?: ReadonlyMap<string, number>;
+  },
 ): Happening[] {
   return calendar(city, r.events, r.joins, r.seen, r.reviews, {
     edits: r.edits,
@@ -774,6 +791,7 @@ export function calendarOf(
     allowVisitors: visitorsAllowed(city, r.policies),
     ...(options?.keepBinned ? { keepBinned: true } : {}),
     ...(options?.verifiedHosts ? { verifiedHosts: options.verifiedHosts } : {}),
+    ...(options?.verifiedHostSince ? { verifiedHostSince: options.verifiedHostSince } : {}),
   });
 }
 

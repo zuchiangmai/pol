@@ -364,7 +364,7 @@ function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly
           {view.phase === "after" && view.role === "host" && !e.archived ? (
             <button type="button" className="btn sm" onClick={() => void copyFeedbackLink(k, e)}>
               <Link2 aria-hidden />
-              {t("一键复制反馈表链接")}
+              {t("复制反馈链接")}
             </button>
           ) : null}
           <a className="btn sm primary" href={`/events/${e.id}/manage`}>

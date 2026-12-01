@@ -396,6 +396,7 @@ test("review: a curator or coordinator can veto a listed event or restore it; vi
   expect(one(api, visitorId)).toMatchObject({ review: "ok", everListed: true });
 
   device.as(VISITOR);
+  device.tick(3000);
   const { id: verifiedNextId } = await api.create({
     title: "访客二场",
     place: "院子",
