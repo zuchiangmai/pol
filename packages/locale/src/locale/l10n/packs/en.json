@@ -360,7 +360,9 @@
   "0x2it9r14kg": "{n, plural, one {# video} other {# videos}}",
   "0h9yfvpbecb": "Only images, videos, PDF and PPTX are supported.",
   "0exov4o9vu1": "This video hasn’t synced yet.",
-  "1jelr15vu5k": "Can’t play this video. Download the file to watch it."
+  "1jelr15vu5k": "Can’t play this video. Download the file to watch it.",
+  "18vtxeh547d": "Upload photos, slides, links, or short videos up to 50MB. They also show on the public page.",
+  "12awaujnq4s": "Upload photos, slides, links, or short videos up to 50MB"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -686,7 +688,12 @@
   "1dw4m7zd3k1": "Application review is unavailable.",
   "0a73bfmgiq1": "Updating form status is unavailable.",
   "1i966psv7hr": "Approved",
-  "1w6509ramd8": "Approve"
+  "1w6509ramd8": "Approve",
+  "0kfp3tgo6tg": "Name / Nickname",
+  "08zw7bwa79l": "Host contact & background check",
+  "0kddj9mw927": "Copy contact",
+  "2fquegt8hkj": "View full record in applications",
+  "101o9avfc00": "Copy host pre-apply link"
  },
  "door": {},
  "echo": {
@@ -2573,7 +2580,7 @@
   "1p5gln3asqd": "Checked in",
   "04uizorx1c5": "No ticket yet",
   "1ezhcaojp54": "Your sign-up wasn’t approved, so there’s no ticket. You can sign up again on the event page.",
-  "28anycwdn8f": "This event has ended.",
+  "28anycwdn8f": "Event ended",
   "1ilmhuq92zx": "Waiting for approval. You get a ticket when a host approves you.",
   "1t5upsgrdx5": "Show this to a host to check in. The code changes every 30 seconds, so screenshots won’t work",
   "0gpydk34wea": "Ticket",
@@ -2899,7 +2906,13 @@
   "21quumo9t4z": "Proposed Topic",
   "28h6cfpexo4": "What you want to host in this city, target audience, and format",
   "0ond6o53tom": "Related Link",
-  "0hfnjmpnd4s": "Declined"
+  "0hfnjmpnd4s": "Declined",
+  "1a9n3gzmupm": "First event · Host contact & background check",
+  "0r0umszk7po": "Share your contact details and hosting background so the venue team can follow up. Once approved, future events skip this step.",
+  "1mqbgnif3bg": "First time hosting in {city}: submitted with your background check for curation and listed once approved.",
+  "1ai65xxupzq": "Verified host — {city} curates each event before listing it publicly.",
+  "257msjkv688": "See linked event",
+  "1ka8rfvu2bb": "Copy feedback form link"
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -6952,7 +6965,9 @@
   "1i966psv7hr": "Approved",
   "0hfnjmpnd4s": "Declined",
   "01mqepb8wbw": "Rejection reason: ",
-  "0wi18j9yesf": "Cancel booking"
+  "0wi18j9yesf": "Cancel booking",
+  "14l56fys7jz": "Duration {duration} · Expand to read transcript",
+  "13hlsnpnyth": "Expand to read transcript & highlights"
  },
  "pol-hall": {
   "01cy5umeace": "Default in {city}",
@@ -8517,7 +8532,10 @@
   "05tiybvqcdp": "Team sharing updated.",
   "01jlxaqgjof": "Team sharing disabled.",
   "1mueozrhx8h": "All delegated access revoked.",
-  "19uc1r0yyvi": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing."
+  "19uc1r0yyvi": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing.",
+  "1ct3dh9pvyz": "Live recording",
+  "14l56fys7jz": "Duration {duration} · Expand to read transcript",
+  "13hlsnpnyth": "Expand to read transcript & highlights"
  },
  "spaces": {
   "13ifropim7h": "Spaces",

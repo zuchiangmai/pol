@@ -46,7 +46,7 @@ function precompiledTypes(value: unknown): Listing["types"] {
 export async function readShipped(address: string): Promise<Shipped> {
   if (!address) return { listings: [], defaults: new Set() };
   const index = new URL(address, globalThis.location?.href);
-  const res = await fetch(index);
+  const res = await fetch(index, { cache: "no-store" });
   const entries: unknown = res.ok ? await res.json() : [];
   if (!Array.isArray(entries)) return { listings: [], defaults: new Set() };
   const catalogued = res.ok

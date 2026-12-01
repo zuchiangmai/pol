@@ -387,6 +387,28 @@ export function checkedIn(
   return out;
 }
 
+/** Collects host DIDs whose event has an active reviewer approval (`ev/review { ok: true }`). */
+export function approvedHostsFromReviews(
+  reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[],
+  reviewers: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const latestByEvent = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
+  for (const rev of reviews) {
+    if (!reviewers.has(rev.by)) continue;
+    const prev = latestByEvent.get(rev.key);
+    if (!prev || rev.at > prev.at || (rev.at === prev.at && compareCid(rev.cid, prev.cid) > 0)) {
+      latestByEvent.set(rev.key, rev);
+    }
+  }
+  const hosts = new Set<string>();
+  for (const [eventId, rev] of latestByEvent) {
+    if (!rev.body.ok) continue;
+    const sep = eventId.indexOf("~");
+    if (sep > 0) hosts.add(eventId.slice(0, sep));
+  }
+  return hosts;
+}
+
 /**
  * Folds the record types into the calendar. Pure: the same records and offices give the same calendar. The records
  * about events are grouped by the event they are about first, so each event reads only its own: the work grows with
@@ -409,9 +431,11 @@ export function calendar(
     readonly listedBefore?: (event: Item<EventBody>) => boolean;
     readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
     readonly allowVisitors?: boolean;
+    readonly verifiedHosts?: ReadonlySet<string>;
   } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
+  const approvedHosts = approvedHostsFromReviews(reviews, mayReview);
   const residents = new Set(city.residents);
   const bin = binnedOf(more.trash ?? [], mayReview);
   const links = more.links ?? NO_LINKS;
@@ -433,14 +457,17 @@ export function calendar(
       if (body.state === "removed") return undefined;
       const binned = bin.get(id);
       if (binned && !more.keepBinned) return undefined;
-      const review = archived ? undefined : (reviewsBy.get(id) ?? NONE).filter((r) => mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
+      const review = archived
+        ? undefined
+        : (reviewsBy.get(id) ?? NONE).filter((r) => mayReview.has(r.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid))[0];
+      const hostVerified = approvedHosts.has(event.by) || more.verifiedHosts?.has(event.by) === true;
       const needsNone =
         archived ||
         mayReview.has(event.by) ||
         more.listedBefore?.(event) === true ||
         (event.by === city.did
           ? takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE)
-          : residents.has(event.by) || more.allowVisitors !== false);
+          : residents.has(event.by) || (more.allowVisitors !== false && hostVerified));
       const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
@@ -544,7 +571,11 @@ export function eventRecordsOf(
 }
 
 /** The city's calendar from its event records (calendar), as every app that shows it folds it. */
-export function calendarOf(city: CityView, r: EventRecords, options?: { readonly keepBinned?: boolean }): Happening[] {
+export function calendarOf(
+  city: CityView,
+  r: EventRecords,
+  options?: { readonly keepBinned?: boolean; readonly verifiedHosts?: ReadonlySet<string> },
+): Happening[] {
   return calendar(city, r.events, r.joins, r.seen, r.reviews, {
     edits: r.edits,
     hosts: r.hosts,
@@ -556,6 +587,7 @@ export function calendarOf(city: CityView, r: EventRecords, options?: { readonly
     grants: r.grants,
     allowVisitors: visitorsAllowed(city, r.policies),
     ...(options?.keepBinned ? { keepBinned: true } : {}),
+    ...(options?.verifiedHosts ? { verifiedHosts: options.verifiedHosts } : {}),
   });
 }
 

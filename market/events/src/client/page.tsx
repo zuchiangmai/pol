@@ -71,16 +71,19 @@ export function EventsPage(props: EventsProps): ReactNode {
     a: props,
     open: setSheet,
   };
-  const [id = "", sid = ""] = (sub || "").split("/");
+  const [id = "", sid = "", spage = ""] = (sub || "").split("/");
   const old = (OLD_ID.test(id) || ID.test(id)) && !world.has(id);
   const moved = old ? [...world.values()].find((e) => e.was === id || e.also?.includes(id)) : undefined;
   const movedId = moved?.id;
   const tail = (sub || "").slice(id.length);
+  const peekSub = id === PEEK && ID.test(sid) && spage !== "";
+  const resolvedSub = peekSub ? (sub || "").slice(PEEK.length + 1) : sub || "";
   useLayoutEffect(() => {
     if (movedId) go(`/events/${movedId}${tail}`);
-  }, [movedId, tail, go]);
-  const looking = ID.test(id) ? id : "";
-  const peek = id === PEEK && ID.test(sid) ? sid : "";
+    else if (peekSub) go(`/events/${resolvedSub}`);
+  }, [movedId, tail, peekSub, resolvedSub, go]);
+  const looking = peekSub ? sid : ID.test(id) ? id : "";
+  const peek = !peekSub && id === PEEK && ID.test(sid) ? sid : "";
   const hostApply = id === "host-apply";
   const one = looking || hostApply || (id === "new" && closed === undefined);
   const back = backOf(k, world.get(looking), sid, props.query("from"), id);
@@ -171,7 +174,7 @@ export function EventsPage(props: EventsProps): ReactNode {
           <section className="ev-listcol">
             <Home k={k} looking={looking || peek} peek={peek} run={run} />
           </section>
-          <section className="ev-onecol">{one ? <EventPage k={k} sub={sub || ""} run={run} /> : null}</section>
+          <section className="ev-onecol">{one ? <EventPage k={k} sub={resolvedSub} run={run} /> : null}</section>
         </div>
       </div>
       <Sheets k={k} spec={sheet} close={() => setSheet(null)} />

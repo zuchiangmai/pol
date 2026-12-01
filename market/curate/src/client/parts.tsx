@@ -1,8 +1,37 @@
+import type { ContactAnswer, FormReviewStatus } from "@pol/app-kit";
 import type { ReactNode } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Ico } from "./icons.tsx";
 import { handleOf, type Kit, type T } from "./kit.ts";
 import { clock, dayLabel, over, phase, wall, wallFmt } from "./lib/ev.ts";
+
+export function contactLine(val: unknown): { readonly label: string; readonly copyValue: string } {
+  if (typeof val !== "object" || val === null) return { label: "", copyValue: "" };
+  const item = val as Partial<ContactAnswer>;
+  if (!item.value) return { label: "", copyValue: "" };
+  return { label: item.channel ? `${item.channel} · ${item.value}` : item.value, copyValue: item.value };
+}
+
+export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: string; cls: string } {
+  if (status === "ok") return { text: t("已通过"), cls: "ok" };
+  if (status === "no") return { text: t("未通过"), cls: "no" };
+  return { text: t("待核验"), cls: "wait" };
+}
+
+export function CopyApplyLinkButton({ k }: { readonly k: Kit }): ReactNode {
+  const { t } = k;
+  const copy = k.run(async () => {
+    const url = k.a.publicUrl("/events/host-apply");
+    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  });
+  return (
+    <button type="button" className="cu-b sm ghost" onClick={copy}>
+      <Ico name="link" size={16} />
+      {t("复制主办方预申请链接")}
+    </button>
+  );
+}
 
 export const titleOf = (t: T, e: CurateEvent): string => e.title || t("未命名");
 export const hostName = (k: Kit, e: CurateEvent): string => {

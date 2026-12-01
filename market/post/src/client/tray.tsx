@@ -244,6 +244,9 @@ export function MaterialTray(props: MaterialTrayProps): ReactNode {
           loadingQuotes: t("正在读取转写时间轴…"),
           emptyArchive: t("当前筛选下暂无城内档案素材"),
           emptyPrivate: t("暂无你在档案馆设为「仅自己可见」的私人素材"),
+          audioFallbackTitle: t("现场录音"),
+          audioDurationSubtitle: (duration) => t("时长 {duration} · 可展开读取逐句转写", { duration }),
+          audioExpandSubtitle: t("可展开读取逐句转写与重点标记"),
           selectItemAria: (title) => t("选择素材 {title}", { title }),
         }}
       />

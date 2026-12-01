@@ -113,7 +113,16 @@ async function runKeepRelease(pageFresh) {
   }
   const held = new Set((await cache.keys()).map((request) => request.url));
   const here = (path) => new URL(path, self.location.origin).href;
-  const eager = files.filter((path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path) && !held.has(here(path)));
+  const hasNewRelease = !pageFresh || files.some((path) => HASHED.test(path) && !held.has(here(path)));
+  if (hasNewRelease) {
+    for (const request of await cache.keys()) {
+      const { pathname } = new URL(request.url, self.location.origin);
+      if (/^\/market\/.+\.js$/.test(pathname)) await cache.delete(request);
+    }
+  }
+  const eager = files.filter(
+    (path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path) && (!held.has(here(path)) || (hasNewRelease && !HASHED.test(path))),
+  );
   await addInBatches(cache, eager, PRECACHE_CONCURRENCY);
   if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
   const wanted = new Set(["/", ...files].map(here));
@@ -273,7 +282,9 @@ async function page(event) {
 
 async function fresh(event) {
   const cache = await caches.open(KEPT);
-  const kept = await cache.match(event.request, ANY);
+  const url = new URL(event.request.url);
+  const bypass = event.request.cache === "no-store" || event.request.cache === "reload" || url.searchParams.has("cid");
+  const kept = bypass ? undefined : await cache.match(event.request, ANY);
   if (kept) {
     event.waitUntil(
       within(3000, fetch(event.request))
@@ -288,7 +299,8 @@ async function fresh(event) {
   try {
     const res = await within(3000, fetch(event.request));
     if (res.ok) {
-      event.waitUntil(cache.put(event.request, res.clone()));
+      const cacheKey = url.searchParams.has("cid") ? new Request(url.origin + url.pathname) : event.request;
+      event.waitUntil(cache.put(cacheKey, res.clone()));
       return res;
     }
     return (await cache.match(event.request, ANY)) ?? res;

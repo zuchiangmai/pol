@@ -1,6 +1,7 @@
 import { isStandIn } from "@pol/app-kit";
 import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
+import { Link2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
@@ -41,8 +42,23 @@ export function PublicPage(props: PageProps): ReactNode {
         : [];
   const bottomAfter =
     m === "after" ? [] : m === "day" ? placesOf(["events.live"]) : placesOf(["events.live", "events.poap", "events.materials"]);
+  const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;
+  const copyFeedbackLink = run(async () => {
+    const url = k.a.publicUrl(`/events/${e.id}/feedback`);
+    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  });
   return (
     <div className="ev-pub">
+      {showPastFeedbackBar ? (
+        <div className="ev-past-feedback-bar">
+          <span className="ev-past-feedback-txt">{t("活动已结束")}</span>
+          <button type="button" className="ev-past-feedback-btn" onClick={copyFeedbackLink}>
+            <Link2 aria-hidden />
+            <span>{t("一键复制反馈表链接")}</span>
+          </button>
+        </div>
+      ) : null}
       <div className="ev-cover">
         <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       </div>

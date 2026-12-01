@@ -158,4 +158,43 @@ test("post interface plugin registers into main when model arrives and unregiste
 
   await app.dispose();
   await vi.waitFor(() => expect(root.ui.has("post")).toBe(false));
+
+  const modelWithAudio: PostModel = {
+    ...model,
+    sources: {
+      ...model.sources,
+      studio: cell({
+        ...SNAP,
+        archiveMaterials: [
+          {
+            id: "arc:tape-en",
+            ref: "did:zu:ada~tape-en",
+            source: "archive",
+            kind: "audio",
+            title: "",
+            excerpt: "",
+            tags: [],
+            at: NOW,
+            tapeKey: "tape-en",
+            tapeDurationMs: 125_000,
+          },
+        ],
+        privateMaterials: [],
+      }),
+    },
+  };
+  const appAudio = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("post", modelWithAudio) }, "post"));
+  await appAudio;
+  await vi.waitFor(() => expect(root.ui.has("post")).toBe(true));
+  frame.open("post");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-comp-tab")).not.toBeNull());
+  const itemsTab = [...frame.box.querySelectorAll(".ps-comp-tab")].find((b) => b.textContent === "Items") as HTMLButtonElement;
+  itemsTab.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ui-mp-card")).not.toBeNull());
+  const cardText = frame.box.querySelector(".ui-mp-card")?.textContent ?? "";
+  expect(cardText).not.toContain("现场录音");
+  expect(cardText).not.toContain("时长");
+  expect(cardText).not.toContain("可展开读取逐句转写");
+  expect(cardText).toContain("02:05");
+  await appAudio.dispose();
 });

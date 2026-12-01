@@ -1,3 +1,4 @@
+import { formatMaterialClock } from "@pol/app-kit";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useState } from "react";
 import { TZDate } from "react-day-picker";
@@ -53,6 +54,7 @@ export interface PickerMaterialItem {
   readonly eventTz?: string;
   readonly tags?: readonly string[];
   readonly at: number;
+  readonly tapeDurationMs?: number;
   readonly tapeWave?: string;
   readonly inlineQuotes?: readonly PickerTapeQuote[];
 }
@@ -82,6 +84,9 @@ export interface MaterialPickerLabels {
   readonly loadingQuotes: string;
   readonly emptyArchive: string;
   readonly emptyPrivate: string;
+  readonly audioFallbackTitle?: string;
+  readonly audioDurationSubtitle?: (duration: string) => string;
+  readonly audioExpandSubtitle?: string;
   readonly selectItemAria?: (title: string) => string;
 }
 
@@ -488,6 +493,15 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                 const author = authorOf ? authorOf(item) : (item.authorNameOverride ?? "");
                 const quotes = tapeQuotes?.[item.id] ?? localQuotes[item.id] ?? item.inlineQuotes ?? [];
                 const isExpanded = expandedAudioId === item.id;
+                const displayTitle = item.title || (item.kind === "audio" ? (labels.audioFallbackTitle ?? "") : "");
+                const fallbackAudioExcerpt =
+                  item.kind === "audio"
+                    ? item.tapeDurationMs !== undefined && item.tapeDurationMs > 0
+                      ? (labels.audioDurationSubtitle?.(formatMaterialClock(item.tapeDurationMs)) ??
+                        formatMaterialClock(item.tapeDurationMs))
+                      : labels.audioExpandSubtitle
+                    : undefined;
+                const displayExcerpt = item.excerpt && item.excerpt !== displayTitle ? item.excerpt : (fallbackAudioExcerpt ?? "");
                 return (
                   <article key={item.id} className={`ui-mp-card${checked ? " selected" : ""}`}>
                     <div className="ui-mp-head">
@@ -496,7 +510,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                           type="checkbox"
                           className="ui-mp-check"
                           checked={checked}
-                          aria-label={labels.selectItemAria ? labels.selectItemAria(item.title) : item.title}
+                          aria-label={labels.selectItemAria ? labels.selectItemAria(displayTitle) : displayTitle}
                           onChange={() => toggleSelect(item.id)}
                         />
                       ) : null}
@@ -517,15 +531,15 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                         <PickerThumb
                           cid={item.cid}
                           mime={item.mime ?? "image/jpeg"}
-                          alt={item.title}
+                          alt={displayTitle}
                           fallback={kindLabel(item.kind)}
                           useFile={useFile}
                           {...(onRememberMediaUrl ? { onRememberMediaUrl } : {})}
                         />
                       ) : null}
                       <div className="ui-mp-copy">
-                        <h4 className="ui-mp-title">{item.title}</h4>
-                        {item.excerpt && item.excerpt !== item.title ? <p className="ui-mp-excerpt">{item.excerpt}</p> : null}
+                        <h4 className="ui-mp-title">{displayTitle}</h4>
+                        {displayExcerpt && displayExcerpt !== displayTitle ? <p className="ui-mp-excerpt">{displayExcerpt}</p> : null}
                       </div>
                     </div>
 

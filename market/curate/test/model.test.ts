@@ -1,4 +1,4 @@
-import { readCalendar } from "@pol/app-kit";
+import { defaultHostApplyDef, formDefKey, readCalendar } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { cleanPlaces } from "../src/desk.ts";
@@ -51,11 +51,11 @@ test("before anything is read nothing is known; then the city, the office and th
   expect([...(snap.city?.members ?? [])]).toEqual([CURATOR, HOST]);
   expect(listed(device).map((e) => [e.title, e.review, e.everListed])).toEqual([
     ["读书会", "ok", true],
-    ["访客茶席", "ok", true],
+    ["访客茶席", "wait", false],
     ["晚餐", "ok", true],
   ]);
   expect(first(device)).toMatchObject({ id: `${HOST}~读书会`, host: HOST, hosts: [HOST], place: "一楼客厅", trash: null, src: null });
-  expect(modelOf(device).tile.getSnapshot()).toEqual({});
+  expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 场待审核" });
 
   expect(await model.setAllowVisitors(false)).toBe(true);
   expect(snapOf(device).city?.allowVisitors).toBe(false);
@@ -65,6 +65,50 @@ test("before anything is read nothing is known; then the city, the office and th
     ["晚餐", "ok", true],
   ]);
   expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 场待审核" });
+});
+
+test("approving a visitor event marks any linked host-apply entry verified so future visitor events respect allowVisitors", async () => {
+  const VISITOR = "did:zu:visitor";
+  const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
+  device.seed(VISITOR, event("访客首场", NOW + 24 * HOUR));
+  const applyDef = defaultHostApplyDef(CITY);
+  device.seed(VISITOR, {
+    type: "form/entry",
+    key: "app-v1",
+    to: CITY,
+    at: NOW - 1000,
+    body: {
+      form: applyDef.id,
+      target: CITY,
+      ref: `${VISITOR}~访客首场`,
+      at: NOW - 1000,
+      answers: {
+        name: "小远",
+        contact: { channel: "WhatsApp", value: "+66810002222" },
+        background: "办过读书会",
+        topic: "访客首场",
+      },
+    },
+  });
+  await device.settle();
+
+  const model = modelOf(device);
+  const ev1 = listed(device)[0];
+  expect(ev1?.review).toBe("wait");
+  if (!ev1) throw new Error("missing ev1");
+  expect(model.sources.forms?.getSnapshot().applications[0]?.status).toBe("wait");
+
+  expect(await model.pass([ev1])).toBe(true);
+  expect(listed(device)[0]?.review).toBe("ok");
+  expect(model.sources.forms?.getSnapshot().applications[0]?.status).toBe("ok");
+
+  device.seed(VISITOR, event("访客二场", NOW + 48 * HOUR));
+  await device.settle();
+  expect(listed(device).find((e) => e.title === "访客二场")?.review).toBe("ok");
+
+  await model.setAllowVisitors(false);
+  expect(listed(device).find((e) => e.title === "访客二场")?.review).toBe("wait");
+  expect(formDefKey("host-apply", CITY)).toBe(applyDef.id);
 });
 
 test("a coordinator reviews as a coordinator; someone with no office reviews nothing and the tile says nothing", async () => {

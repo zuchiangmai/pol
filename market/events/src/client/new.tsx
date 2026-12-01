@@ -1,10 +1,12 @@
-import { isStandIn } from "@pol/app-kit";
+import { CONTACT_CHANNELS, defaultHostApplyDef, isStandIn, validateFormAnswers, verifiedHostsOf } from "@pol/app-kit";
+import { shortName } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
+import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import { TagInput } from "@pol/ui-kit/tag-input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { AlignLeft, Hash, Landmark } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type Ev, type EvAgendaPart, type EvCity, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
+import { type Ev, type EvAgendaPart, type EvFields, type Scope, TITLE_MAX } from "../model.ts";
 import {
   CreateWhen,
   type DraftAgendaRow,
@@ -38,13 +40,6 @@ import { Options, type Opts } from "./options.tsx";
 
 const SCOPE_KEYS: readonly Scope[] = ["public", "polis", "link"];
 const scopeOf = (s: string): Scope => SCOPE_KEYS.find((x) => x === s) ?? "public";
-
-type RestrictedStanding = "none" | "loading" | "visitor";
-
-function restrictedStandingOf(city: EvCity | null, resident: boolean): RestrictedStanding {
-  if (city?.allowVisitors !== false || resident) return "none";
-  return city.loaded ? "visitor" : "loading";
-}
 
 function initialDraft(like?: Ev): Draft {
   if (like) {
@@ -94,8 +89,16 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   const { t, me, a } = k;
   const c = k.city;
   const resident = !!c && c.loaded && (c.member || (me !== "" && c.members.has(me)));
-  const restricted = restrictedStandingOf(c, resident);
-  const canPublishCalendar = !!c && (resident || c.allowVisitors !== false);
+  const loadingCity = !!c && !c.loaded;
+  const canPublishCalendar = !!c && c.loaded;
+  const verifiedHost = useMemo(() => {
+    if (me === "" || !c) return false;
+    if (k.forms.verifiedHosts) return k.forms.verifiedHosts.has(me);
+    const signals = [...k.world.values()]
+      .filter((e) => !e.src && e.review === "ok" && e.reviewBy !== "")
+      .map((e) => ({ by: e.host, approved: true, at: e.reviewAt }));
+    return verifiedHostsOf(k.forms.entries, signals).has(me);
+  }, [me, c, k.forms.verifiedHosts, k.forms.entries, k.world]);
   const polis = c?.id ?? "";
   const [d, setD] = useState<Draft>(() => initialDraft(like));
   const [repeat, setRepeat] = useState<RepeatState>({ mode: "none", count: 4, skipped: [] });
@@ -103,6 +106,27 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
   const [scopePick, setScope] = useState<string | null>(null);
   const defaultScope: Scope = canPublishCalendar ? (like?.scope === "polis" && !resident ? "public" : (like?.scope ?? "public")) : "link";
   const scope = scopePick ? scopeOf(scopePick) : defaultScope;
+  const applyDef = useMemo(() => (polis ? defaultHostApplyDef(polis) : null), [polis]);
+  const vettingDef = useMemo(
+    () => (applyDef ? { ...applyDef, fields: applyDef.fields.filter((f) => f.id !== "topic") } : null),
+    [applyDef],
+  );
+  const existingVetting = useMemo(
+    () => (me ? k.forms.entries.find((x) => x.scope === "host-apply" && x.by === me && x.status !== "ok") : undefined),
+    [k.forms.entries, me],
+  );
+  const [vettingValues, setVettingValues] = useState<Readonly<Record<string, unknown>>>(() => {
+    const prev = existingVetting?.answers;
+    const rawName = me ? k.nameOf(me) : "";
+    const seedName = typeof prev?.name === "string" ? prev.name : rawName && rawName !== shortName(me) ? rawName : "";
+    return {
+      name: seedName,
+      contact: prev?.contact ?? { channel: CONTACT_CHANNELS[0], value: "" },
+      background: typeof prev?.background === "string" ? prev.background : "",
+      link: typeof prev?.link === "string" ? prev.link : "",
+    };
+  });
+  const [vettingCheck, setVettingCheck] = useState(false);
   const [hosts, setHosts] = useState<readonly string[]>(() => {
     const base = like ? like.hosts.filter((x) => !isStandIn(x)) : [];
     const merged = me ? [...new Set([me, ...base])] : base;
@@ -125,6 +149,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
 
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const placeRef = useRef<HTMLInputElement>(null);
+  const vettingRef = useRef<HTMLElement>(null);
   const going = useRef(false);
 
   const local = useMemo(() => (file ? a.preview(file) : ""), [file, a]);
@@ -135,7 +160,15 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     [local, a],
   );
   const kept = !local && like && cover ? coverOf(like) : null;
-  const review = !!c && scope !== "link" && !resident && c.allowVisitors === false && !c.reviewer;
+  const needsVetting = !!c && c.loaded && scope !== "link" && !resident && !c.reviewer && !verifiedHost;
+  const review = !!c && scope !== "link" && !resident && !c.reviewer && (!verifiedHost || c.allowVisitors === false);
+  const vettingErrors = useMemo(() => {
+    if (!needsVetting || !vettingCheck || !vettingDef) return undefined;
+    const raw = validateFormAnswers(vettingDef.fields, vettingValues);
+    const out: Record<string, string> = {};
+    for (const [kField, msg] of Object.entries(raw)) out[kField] = t(msg);
+    return out;
+  }, [needsVetting, vettingCheck, vettingDef, vettingValues, t]);
   const all = k.world;
   const hints = useMemo(() => hintsOf([...all.values()], me, c, a.places), [all, me, c, a.places]);
   const owner = useMemo(() => ({ sub: polis, scope, review }), [polis, scope, review]);
@@ -192,6 +225,16 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       placeRef.current?.focus();
       return;
     }
+    if (needsVetting && vettingDef) {
+      const rawVettingErrors = validateFormAnswers(vettingDef.fields, vettingValues);
+      const firstVettingErr = Object.values(rawVettingErrors)[0];
+      if (firstVettingErr !== undefined) {
+        setVettingCheck(true);
+        setErr({ msg: t(firstVettingErr), check: true });
+        vettingRef.current?.scrollIntoView({ block: "center" });
+        return;
+      }
+    }
 
     const hostList = [...new Set(hosts.filter((x) => x.trim() !== ""))];
     const hasCustomHosts = like ? true : hostList.length > 1 || (hostList[0] !== undefined && hostList[0] !== me);
@@ -226,8 +269,18 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     setBusy(true);
     setErr({ msg: "", check: false });
     try {
+      const saveVetting = async (createdEventId: string): Promise<void> => {
+        if (!needsVetting || !applyDef) return;
+        const topicText = baseBody.title?.trim() || baseBody.about?.trim() || t("见关联活动");
+        await a.submitForm({
+          def: applyDef,
+          answers: { ...vettingValues, topic: topicText },
+          ref: createdEventId,
+        });
+      };
       if (activeDates.length <= 1) {
         const id = like ? await a.copy(like, baseBody, file) : await a.create(baseBody, file);
+        await saveVetting(id);
         k.go(`/events/${id}`);
         return;
       }
@@ -253,6 +306,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         const createdId = like && !firstId ? await a.copy(like, occBody, null) : await a.create(occBody, null);
         if (!firstId) firstId = createdId;
       }
+      await saveVetting(firstId);
       k.toast(t("已创建 {n} 场系列活动", { n: activeDates.length }));
       k.go(`/events/${firstId}`);
     } catch (x) {
@@ -278,24 +332,17 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
 
   const scopes = SCOPES(t);
   const consequence: ReactNode =
-    restricted === "loading" && c ? (
-      t("正在读取你在 {city} 的居民身份…", { city: c.name })
-    ) : restricted === "visitor" && c ? (
-      <>
-        {t("你还不是 {city} 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。", { city: c.name })}{" "}
-        <a className="link" href="/passport">
-          {t("去护照入城")}
-        </a>
-      </>
-    ) : scope === "link" || !c ? (
-      t("不进入任何日历、无需审核，收到链接的人可打开和报名")
-    ) : review ? (
-      t("提交后可立即分享链接；经 {city} 策展通过后进入社区日历", { city: c.name })
-    ) : scope === "polis" ? (
-      t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
-    ) : (
-      t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name })
-    );
+    loadingCity && c
+      ? t("正在读取你在 {city} 的居民身份…", { city: c.name })
+      : scope === "link" || !c
+        ? t("不进入任何日历、无需审核，收到链接的人可打开和报名")
+        : needsVetting
+          ? t("首次在 {city} 办活动：提交后连同主办方核验信息一并送策展审阅，通过后发布到社区日历", { city: c.name })
+          : review
+            ? t("已核验主办方，{city} 当前开启了活动逐场审核；提交后送策展通过即公开", { city: c.name })
+            : scope === "polis"
+              ? t("发布后进入 {city} 社区日历，仅本城居民可见", { city: c.name })
+              : t("发布后直接进入 {city} 社区日历，所有人可见", { city: c.name });
 
   const posterId = polis || "8c00";
   const hostLine = hosts
@@ -452,15 +499,26 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
             </fieldset>
           </div>
           <p className="ev-pub-why">{consequence}</p>
-          {restricted === "visitor" && c ? (
-            <p className="ev-pub-why-sub">
-              <a className="link" href="/events/host-apply">
-                {t("申请主办活动")}
-              </a>
-            </p>
-          ) : null}
           <div className="ev-new-slot">{k.renderSlot("events.new", owner)}</div>
         </section>
+
+        {needsVetting && vettingDef ? (
+          <section ref={vettingRef} className="ev-fbox ev-vetting-box" aria-label={t("首次办活动 · 主办方联系方式与背景核验")}>
+            <header className="ev-vetting-head">
+              <h4 className="ev-vetting-title">{t("首次办活动 · 主办方联系方式与背景核验")}</h4>
+              <p className="ev-vetting-sub">{t("请留下便于场地对接的联系方式与过往活动背景；首次审核通过后后续办活动无需重复填写。")}</p>
+            </header>
+            <FormRenderer
+              def={vettingDef}
+              values={vettingValues}
+              onValuesChange={(next) => setVettingValues(next)}
+              {...(vettingErrors === undefined ? {} : { errors: vettingErrors })}
+              hideHeader
+              hideSubmit
+              t={t}
+            />
+          </section>
+        ) : null}
 
         <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(t, d) || !!spaceIssue} onClick={() => void submit()}>
           {submitLabel}

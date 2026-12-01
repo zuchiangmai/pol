@@ -538,7 +538,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
   if (config.followAfterMs > 0) {
     const hasDefaults = ctx.apps.list().some((a) => a.byDefault === true);
-    const delay = hasDefaults ? config.followAfterMs : 0;
+    const layout = ctx.get("layout") as { readonly panelInfo?: { getSnapshot(): { readonly app: string | null } } } | undefined;
+    const onAppRoute = (layout?.panelInfo?.getSnapshot().app ?? null) !== null;
+    const delay = hasDefaults && !onAppRoute ? config.followAfterMs : 0;
     const first = setTimeout(() => {
       if (!hasDefaults) {
         void seedLocalDefaults()
@@ -611,7 +613,8 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         if (builtIn && !market.getSnapshot().takenDown.has(builtIn.id)) {
           const missing = await missingServicesOf(builtIn);
           if (missing.length === 0) {
-            await ctx.apps.install(builtIn, home, builtIn.grants);
+            const isDefault = Boolean(cat?.defaults.has(builtIn.id) && !market.getSnapshot().takenDown.has(builtIn.id));
+            await ctx.apps.install(builtIn, home, builtIn.grants, isDefault);
             looked();
             return { status: "installed" };
           }

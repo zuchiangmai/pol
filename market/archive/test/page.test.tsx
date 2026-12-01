@@ -345,6 +345,13 @@ test("on an event's materials block (public and manage): 添加素材 stays visi
   expect(document.querySelector(".ui-sheet")).toBeNull();
 
   await unmount();
+  const emptyRef = data.EVENTS[1]?.ref ?? "";
+  const manageEmptyBox = await materials(emptyRef, { variant: "manage" });
+  expect(manageEmptyBox.querySelector(".arm-hint")?.textContent).toBe("上传现场照片、讲义、链接或 50MB 内短视频，公开页同步可见");
+  await unmount();
+  const publicEmptyBox = await materials(emptyRef, { variant: "public" });
+  expect(publicEmptyBox.querySelector(".arm-empty")?.textContent).toBe("上传现场照片、讲义、链接或 50MB 内短视频");
+  await unmount();
   const manageBox = await materials(ref, { variant: "manage" });
   expect(manageBox.querySelector(".arm-panel .arm-mbtn")?.textContent).toContain("添加素材");
   expect(manageBox.querySelector(".arm-panel .arm-all")?.textContent).toBe("全部 6");

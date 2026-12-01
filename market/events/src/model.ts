@@ -350,6 +350,7 @@ export interface EventsFormsSnap {
   readonly loaded: boolean;
   readonly defs: ReadonlyMap<string, ResolvedFormDef>;
   readonly entries: readonly FoldedFormEntry[];
+  readonly verifiedHosts?: ReadonlySet<string>;
 }
 
 /** Submission payload accepted by `EventsModel.submitForm` (`#4`, `#5`, and reusable `#9` hooks). */
