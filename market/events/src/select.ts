@@ -198,7 +198,12 @@ const FILTERS: Readonly<Record<NonNullable<AttendanceQuery["filter"]>, (p: Perso
 };
 const ROW_STATUS = new Set(["checked", "going", "pending", "rejected"]);
 const METHOD: Readonly<Record<string, AttendanceRow["method"]>> = { scan: "scan", self: "self", manual: "manual", seen: "manual" };
-const CURSOR = /^(-1|\d{1,16})\.(\S{1,512})$/;
+const CURSOR = /^([0-9a-z]{1,7})\.(-1|\d{1,16})\.(\S{1,512})$/;
+const fnv = (s: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(36);
+};
 
 const isControl = (c: string): boolean => {
   const n = c.codePointAt(0) ?? 0;
@@ -226,7 +231,8 @@ function rowOf(p: Person, nameOf: (who: string) => string): AttendanceRow {
 
 /**
  * The attendance list of the event at `q.key`, for its hosts: checked first by time, then by reference; filtered and
- * searched before it is paged. A bad filter, search, limit or cursor is refused by field.
+ * searched before it is paged. A bad filter, search, limit or cursor is refused by field; a cursor is bound to the
+ * event, filter and search that made it, and one carried to another query is a bad cursor.
  */
 export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who: string) => string): ActionOutcome<AttendanceView> {
   const got = manageOf(snap, q.key);
@@ -238,15 +244,16 @@ export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who:
   if (q.query !== undefined && (typeof q.query !== "string" || q.query.length > ATTENDANCE_QUERY_MAX)) return badQuery("query");
   const limit = q.page?.limit ?? ATTENDANCE_PAGE;
   if (!Number.isInteger(limit) || limit < 1 || limit > ATTENDANCE_PAGE_MAX) return badQuery("page.limit");
-  let after: { readonly at: number; readonly who: string } | undefined;
-  if (q.page?.cursor !== undefined) {
-    const m = CURSOR.exec(q.page.cursor);
-    if (!m?.[1] || !m[2]) return badQuery("page.cursor");
-    after = { at: Number(m[1]), who: m[2] };
-  }
   const want = withoutControls(q.query ?? "")
     .trim()
     .toLowerCase();
+  const bound = fnv(JSON.stringify([e.polis, e.id, filter, want]));
+  let after: { readonly at: number; readonly who: string } | undefined;
+  if (q.page?.cursor !== undefined) {
+    const m = CURSOR.exec(q.page.cursor);
+    if (!m?.[2] || !m[3] || m[1] !== bound) return badQuery("page.cursor");
+    after = { at: Number(m[2]), who: m[3] };
+  }
   const found: Person[] = [];
   for (const p of e.people.values()) {
     if (!ROW_STATUS.has(p.status) || !keep(p)) continue;
@@ -262,7 +269,7 @@ export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who:
     ok: true,
     data: {
       counts: attendanceCounts(e),
-      recent: { items: page.map((p) => rowOf(p, nameOf)), ...(more ? { nextCursor: `${timeOf(last)}.${last.who}` } : {}) },
+      recent: { items: page.map((p) => rowOf(p, nameOf)), ...(more ? { nextCursor: `${bound}.${timeOf(last)}.${last.who}` } : {}) },
     },
   };
 }

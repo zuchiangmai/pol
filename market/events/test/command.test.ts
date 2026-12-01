@@ -316,6 +316,34 @@ describe("the attendance list, the venue code and the export are the hosts' alon
     expect(plenty.ok && plenty.data.recent.items.length).toBeLessThanOrEqual(ATTENDANCE_PAGE);
   });
 
+  test("a cursor is bound to its event, filter and search: one carried to another query is refused, not followed", async () => {
+    const { device, api } = await setup();
+    device.seed(HOST, {
+      type: "ev/event",
+      key: "k3",
+      to: CITY,
+      at: NOW - 60 * 60_000,
+      body: { title: "茶会", start: NOW - 20 * 60_000, end: NOW + 2 * HOUR, place: "天台", about: "" },
+    });
+    for (const who of [WAITS, LATE, IN])
+      device.seed(who, { type: "ev/join", key: `${HOST}~k3`, to: CITY, at: NOW - 30 * 60_000, body: {} });
+    await device.settle();
+    const ask = (q: Omit<AttendanceQuery, "key">, key: EventKey = KEY) => attendanceOf(snapOf(api), { key, ...q }, (who) => who);
+    const first = ask({ page: { limit: 1 } });
+    const cursor = first.ok ? first.data.recent.nextCursor : undefined;
+    expect(typeof cursor).toBe("string");
+    const page = { limit: 1, ...(cursor ? { cursor } : {}) };
+    expect(ask({ page }).ok).toBe(true);
+    const refused = (q: Omit<AttendanceQuery, "key">, key?: EventKey): string | undefined => {
+      const out = ask(q, key);
+      return out.ok ? undefined : `${out.error.code}:${out.error.field ?? ""}`;
+    };
+    expect(refused({ page }, { city: CITY, event: `${HOST}~k3` })).toBe("invalid:page.cursor");
+    expect(refused({ filter: "pending", page })).toBe("invalid:page.cursor");
+    expect(refused({ query: "did:zu", page })).toBe("invalid:page.cursor");
+    expect(refused({ query: "  ", page })).toBeUndefined();
+  });
+
   test("anyone but the host and co-hosts is refused the list, the venue code and the export", async () => {
     for (const who of [WAITS, IN, CREW, CURATOR, COORD, STRANGER, ""]) {
       const { device, api } = await setup();
