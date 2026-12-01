@@ -14,11 +14,21 @@ import type {
   ShowInput,
   SoundKit,
   StoredAsset,
+  SttChunkInput,
   TapeQuote,
 } from "../model.ts";
-import { type AudioInputInfo, alignOffsetMs, type createRecorder, type DecodedSound, type LiveRecorderState, listInputs } from "./audio.ts";
-import { copyText, readFileBytes, saveFile } from "./browser.ts";
-import { decodeSound } from "./media.ts";
+import { exportTranscriptSrt, exportTranscriptTxt, exportTranscriptVtt } from "../transcript.ts";
+import {
+  type AudioInputInfo,
+  alignOffsetMs,
+  type createRecorder,
+  type DecodedSound,
+  type LiveRecorderState,
+  listInputs,
+  resampleMono,
+} from "./audio.ts";
+import { copyText, readFileBytes, saveFile, saveTextFile } from "./browser.ts";
+import { compressForStt, decodeSound, importSoundFile, isVideoFile } from "./media.ts";
 import type { Noise, NoiseState } from "./noise.ts";
 import type { Player, PlayerState, Waves } from "./player.ts";
 import { fileOf, renderEpisode } from "./render.ts";
@@ -26,7 +36,7 @@ import type { PodcastStoreProps } from "./store.ts";
 
 /** Long work the page shows progress for. */
 export interface Work {
-  readonly kind: "" | "import" | "export";
+  readonly kind: "" | "import" | "extract" | "transcribe" | "export";
   /** 0 to 1. */
   readonly share: number;
 }
@@ -70,6 +80,10 @@ interface PodcastFace {
   readonly loadTapeQuotes?: (itemId: string) => Promise<readonly TapeQuote[]>;
   readonly saveShow: (input: ShowInput) => Promise<void>;
   readonly setKit: (slot: "intro" | "outro", file: File | null, kit: SoundKit) => Promise<void>;
+  readonly transcribeEpisode: (draft: EpisodeDraft, lang?: string) => Promise<void>;
+  readonly resumeTranscript: (draftId: string) => Promise<void>;
+  readonly cancelTranscript: (draftId: string) => Promise<void>;
+  readonly exportTranscript: (draft: EpisodeDraft, format: "txt" | "srt" | "vtt", fallbackSpeaker: (id: string) => string) => Promise<void>;
 }
 
 export type PodcastProps = EntryProps<"main", PodcastFace, keyof PodcastPlaces, "podcast"> & PodcastStoreProps;
@@ -112,6 +126,9 @@ export function createFace(
   > & {
     readonly pickArchiveCover?: PodcastModel["pickArchiveCover"];
     readonly loadTapeQuotes?: PodcastModel["loadTapeQuotes"];
+    readonly startTranscript?: PodcastModel["startTranscript"];
+    readonly resumeTranscript?: PodcastModel["resumeTranscript"];
+    readonly cancelTranscript?: PodcastModel["cancelTranscript"];
   },
   page: {
     readonly recorder: ReturnType<typeof createRecorder>;
@@ -172,29 +189,39 @@ export function createFace(
 
     async addFiles(draftId, files, as) {
       if (files.length === 0) return;
-      work.set({ kind: "import", share: 0 });
+      const firstIsVideo = isVideoFile(files[0] as File);
+      work.set({ kind: firstIsVideo ? "extract" : "import", share: 0 });
       try {
         const sounds: AddedSound[] = [];
         let first: DecodedSound | undefined;
         for (const [i, file] of files.entries()) {
-          const { bytes, mime, name } = await readFileBytes(file);
-          const decoded = await decodeSound(bytes);
+          const video = isVideoFile(file);
+          const imported = await importSoundFile(file, (p) =>
+            work.set({ kind: video ? "extract" : "import", share: (i + p) / (files.length + 1) }),
+          );
+          const alignShape: DecodedSound = {
+            sampleRate: imported.sampleRate,
+            samples: imported.alignSamples,
+            durationMs: imported.durationMs,
+            peaks: imported.peaks,
+            cues: imported.cues,
+          };
           let offsetMs = 0;
           if (as === "session") {
-            if (first) offsetMs = alignOffsetMs(first, decoded);
-            else first = decoded;
+            if (first) offsetMs = alignOffsetMs(first, alignShape);
+            else first = alignShape;
           }
           sounds.push({
-            name,
+            name: imported.name,
             source: "file",
-            bytes,
-            mime: mime.startsWith("audio/") ? mime : "audio/wav",
-            durationMs: decoded.durationMs,
-            peaks: decoded.peaks,
+            bytes: imported.bytes,
+            mime: imported.mime,
+            durationMs: imported.durationMs,
+            peaks: imported.peaks,
             offsetMs,
-            cues: decoded.cues,
+            cues: imported.cues,
           });
-          work.set({ kind: "import", share: (i + 1) / (files.length + 1) });
+          work.set({ kind: video ? "extract" : "import", share: (i + 1) / (files.length + 1) });
         }
         await actions.addSounds(draftId, sounds, as);
       } finally {
@@ -346,6 +373,64 @@ export function createFace(
           durationMs: decoded.durationMs,
         },
       });
+    },
+
+    async transcribeEpisode(draft, lang) {
+      if (!actions.startTranscript) throw new Error("本城没有语音转写服务");
+      work.set({ kind: "transcribe", share: 0 });
+      try {
+        const sttRate = 16_000;
+        const activeSessions = draft.sessions.filter((s) => draft.assets.some((a) => a.kind === "voice" && a.session === s.id && !a.muted));
+        if (activeSessions.length === 0) throw new Error("这一期还没有可用于转写的人声音轨");
+        const readSound = soundOf(draft);
+        const chunks: SttChunkInput[] = [];
+        for (const [si, session] of activeSessions.entries()) {
+          const tracks = draft.assets.filter((a) => a.kind === "voice" && a.session === session.id && !a.muted);
+          const mix = new Float32Array(Math.max(1, Math.ceil((session.durationMs / 1000) * sttRate)));
+          for (const [ti, asset] of tracks.entries()) {
+            const bytes = await readSound(asset.cid);
+            if (!bytes) throw new Error("这台设备上找不到这一期的一部分声音");
+            const decoded = await decodeSound(bytes);
+            const pcm16 = resampleMono(decoded.samples, decoded.sampleRate, sttRate);
+            const off = Math.round((asset.offsetMs / 1000) * sttRate);
+            for (let k = 0; k < pcm16.length; k++) {
+              const at = off + k;
+              if (at >= 0 && at < mix.length) mix[at] = (mix[at] ?? 0) + (pcm16[k] ?? 0);
+            }
+            const baseShare = si / activeSessions.length;
+            work.set({ kind: "transcribe", share: baseShare + ((ti + 1) / tracks.length) * (0.45 / activeSessions.length) });
+          }
+          const sessionChunks = await compressForStt(mix, sttRate, session.id, {}, (p) => {
+            const baseShare = si / activeSessions.length;
+            work.set({ kind: "transcribe", share: baseShare + (0.45 + p * 0.5) / activeSessions.length });
+          });
+          chunks.push(...sessionChunks);
+        }
+        work.set({ kind: "transcribe", share: 0.98 });
+        await actions.startTranscript(draft.id, chunks, lang);
+      } finally {
+        work.set({ kind: "", share: 0 });
+      }
+    },
+
+    async resumeTranscript(draftId) {
+      await actions.resumeTranscript?.(draftId);
+    },
+
+    async cancelTranscript(draftId) {
+      await actions.cancelTranscript?.(draftId);
+    },
+
+    async exportTranscript(draft, format, fallbackSpeaker) {
+      const content =
+        format === "txt"
+          ? exportTranscriptTxt(draft, fallbackSpeaker)
+          : format === "srt"
+            ? exportTranscriptSrt(draft, fallbackSpeaker)
+            : exportTranscriptVtt(draft, fallbackSpeaker);
+      const mime =
+        format === "vtt" ? "text/vtt;charset=utf-8" : format === "srt" ? "application/x-subrip;charset=utf-8" : "text/plain;charset=utf-8";
+      await saveTextFile(fileName(draft, format), content, mime);
     },
   };
 }

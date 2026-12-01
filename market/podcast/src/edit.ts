@@ -173,6 +173,72 @@ export function sessionRanges(clips: readonly Clip[], fromMs: number, toMs: numb
   return out;
 }
 
+function cutSessionSpan(clips: readonly Clip[], session: string, fromMs: number, toMs: number, newId: () => string): Clip[] {
+  const from = Math.max(0, Math.min(fromMs, toMs));
+  const to = Math.max(fromMs, toMs);
+  if (to - from < MIN_CLIP_MS) return [...clips];
+  const out: Clip[] = [];
+  for (const clip of clips) {
+    if (clip.session !== session || clip.toMs <= from || clip.fromMs >= to) {
+      out.push(clip);
+      continue;
+    }
+    if (clip.fromMs < from && from - clip.fromMs >= MIN_CLIP_MS) {
+      out.push({ ...clip, toMs: from });
+    }
+    if (clip.toMs > to && clip.toMs - to >= MIN_CLIP_MS) {
+      out.push({ id: newId(), session, fromMs: to, toMs: clip.toMs });
+    }
+  }
+  return out;
+}
+
+function restoreSessionSpan(clips: readonly Clip[], session: string, fromMs: number, toMs: number, newId: () => string): Clip[] {
+  const from = Math.max(0, Math.min(fromMs, toMs));
+  const to = Math.max(fromMs, toMs);
+  if (to - from < MIN_CLIP_MS) return [...clips];
+  const covered = clips
+    .filter((c) => c.session === session && c.toMs > from && c.fromMs < to)
+    .map((c) => [Math.max(from, c.fromMs), Math.min(to, c.toMs)] as const)
+    .sort((a, b) => a[0] - b[0]);
+  const gaps: [number, number][] = [];
+  let cursor = from;
+  for (const [a, b] of covered) {
+    if (a - cursor >= MIN_CLIP_MS) gaps.push([cursor, a]);
+    cursor = Math.max(cursor, b);
+  }
+  if (to - cursor >= MIN_CLIP_MS) gaps.push([cursor, to]);
+  if (gaps.length === 0) return [...clips];
+
+  const out = [...clips];
+  for (const [gFrom, gTo] of gaps) {
+    const beforeIdx = out.findIndex((c) => c.session === session && c.toMs === gFrom);
+    const afterIdx = out.findIndex((c) => c.session === session && c.fromMs === gTo);
+    if (beforeIdx >= 0 && afterIdx === beforeIdx + 1) {
+      const before = out[beforeIdx] as Clip;
+      const after = out[afterIdx] as Clip;
+      out.splice(beforeIdx, 2, { ...before, toMs: after.toMs });
+    } else if (beforeIdx >= 0) {
+      const before = out[beforeIdx] as Clip;
+      out[beforeIdx] = { ...before, toMs: gTo };
+    } else if (afterIdx >= 0) {
+      const after = out[afterIdx] as Clip;
+      out[afterIdx] = { ...after, fromMs: gFrom };
+    } else {
+      const clip: Clip = { id: newId(), session, fromMs: gFrom, toMs: gTo };
+      const afterPos = out.findIndex((c) => c.session === session && c.fromMs >= gTo);
+      if (afterPos >= 0) {
+        out.splice(afterPos, 0, clip);
+      } else {
+        let lastSession = -1;
+        for (let i = 0; i < out.length; i++) if (out[i]?.session === session) lastSession = i;
+        out.splice(lastSession >= 0 ? lastSession + 1 : out.length, 0, clip);
+      }
+    }
+  }
+  return out;
+}
+
 /** Applies one edit. `newId` makes ids for new pieces; `now` is the edit's time. */
 export function applyEdit(draft: EpisodeDraft, edit: Edit, newId: () => string, now: number): EpisodeDraft {
   const touched = (next: Partial<EpisodeDraft>): EpisodeDraft => ({ ...draft, ...next, editedAt: now, updatedAt: now });
@@ -180,20 +246,30 @@ export function applyEdit(draft: EpisodeDraft, edit: Edit, newId: () => string, 
     case "cut":
       return touched({ clips: cut(draft.clips, edit.fromMs, edit.toMs, newId) });
     case "shorten": {
-      const placed = edit.spans
-        .map((s) => ({ from: episodeTimeOf(draft.clips, s.session, s.fromMs), to: episodeTimeOf(draft.clips, s.session, s.toMs) }))
-        .filter((p): p is { from: number; to: number } => p.from !== undefined && p.to !== undefined && p.to > p.from)
-        .sort((a, b) => b.from - a.from);
       let clips: readonly Clip[] = draft.clips;
-      for (const p of placed) clips = cut(clips, p.from, p.to, newId);
+      for (const s of edit.spans) clips = cutSessionSpan(clips, s.session, s.fromMs, s.toMs, newId);
       return touched({ clips });
     }
     case "skipPauses":
       return { ...draft, skippedPauses: [...new Set([...(draft.skippedPauses ?? []), ...edit.keys])], updatedAt: now };
     case "split":
       return touched({ clips: split(draft.clips, edit.atMs, newId) });
-    case "restore":
-      return touched({ clips: restore(draft.clips, edit.atMs) });
+    case "restore": {
+      const clips = restore(draft.clips, edit.atMs);
+      if (clips.length === draft.clips.length) return draft;
+      const point = cutPoints(draft.clips)
+        .filter((p) => Math.abs(p.atMs - edit.atMs) <= 250)
+        .sort((a, b) => Math.abs(a.atMs - edit.atMs) - Math.abs(b.atMs - edit.atMs))[0];
+      if (!point || !draft.ignoredSegs?.length || !draft.transcript) return touched({ clips });
+      const before = draft.clips[point.index - 1] as Clip;
+      const after = draft.clips[point.index] as Clip;
+      const segs = new Map(draft.transcript.segs.map((s) => [s.id, s]));
+      const ignoredSegs = draft.ignoredSegs.filter((id) => {
+        const seg = segs.get(id);
+        return !seg || seg.session !== before.session || seg.toMs <= before.toMs || seg.fromMs >= after.fromMs;
+      });
+      return touched({ clips, ignoredSegs });
+    }
     case "move":
       return touched({ clips: move(draft.clips, edit.clip, edit.to) });
     case "mute": {
@@ -252,12 +328,74 @@ export function applyEdit(draft: EpisodeDraft, edit: Edit, newId: () => string, 
         assets: draft.assets.map((a) => (a.id === edit.asset ? { ...a, speaker: edit.speaker.trim() } : a)),
         updatedAt: now,
       };
-    case "removeAsset":
-      return touched(removeAsset(draft, edit.asset));
+    case "removeAsset": {
+      const { clearJob, ...rest } = removeAsset(draft, edit.asset);
+      const next = touched(rest);
+      if (!clearJob) return next;
+      const { transcriptJob: _gone, ...withoutJob } = next;
+      return withoutJob;
+    }
+    case "correctTranscript": {
+      if (!draft.transcript) return draft;
+      const clean = edit.text.trim();
+      if (!clean) return draft;
+      let changed = false;
+      const segs = draft.transcript.segs.map((s) => {
+        if (s.id !== edit.segId || s.text === clean) return s;
+        changed = true;
+        return { ...s, text: clean.slice(0, 500) };
+      });
+      if (!changed) return draft;
+      return { ...draft, transcript: { ...draft.transcript, segs }, updatedAt: now };
+    }
+    case "ignoreTranscript": {
+      if (!draft.transcript || edit.segIds.length === 0) return draft;
+      const wanted = new Set(edit.segIds);
+      let clips: readonly Clip[] = draft.clips;
+      const nextIgnored = new Set(draft.ignoredSegs ?? []);
+      for (const seg of draft.transcript.segs) {
+        if (!wanted.has(seg.id)) continue;
+        clips = cutSessionSpan(clips, seg.session, seg.fromMs, seg.toMs, newId);
+        nextIgnored.add(seg.id);
+      }
+      return touched({ clips, ignoredSegs: [...nextIgnored] });
+    }
+    case "deleteTranscript": {
+      if (!draft.transcript || edit.segIds.length === 0) return draft;
+      const wanted = new Set(edit.segIds);
+      let clips: readonly Clip[] = draft.clips;
+      for (const seg of draft.transcript.segs) {
+        if (!wanted.has(seg.id)) continue;
+        clips = cutSessionSpan(clips, seg.session, seg.fromMs, seg.toMs, newId);
+      }
+      const ignoredSegs = (draft.ignoredSegs ?? []).filter((id) => !wanted.has(id));
+      return touched({ clips, ignoredSegs });
+    }
+    case "restoreTranscript": {
+      if (!draft.transcript || edit.segIds.length === 0) return draft;
+      const wanted = new Set(edit.segIds);
+      let clips: readonly Clip[] = draft.clips;
+      for (const seg of draft.transcript.segs) {
+        if (!wanted.has(seg.id)) continue;
+        clips = restoreSessionSpan(clips, seg.session, seg.fromMs, seg.toMs, newId);
+      }
+      const ignoredSegs = (draft.ignoredSegs ?? []).filter((id) => !wanted.has(id));
+      return touched({ clips, ignoredSegs });
+    }
+    case "renameSpeaker": {
+      if (!draft.transcript) return draft;
+      const id = edit.speakerId.trim();
+      if (!id) return draft;
+      const name = edit.name.trim().slice(0, 60);
+      const speakers = { ...draft.transcript.speakers };
+      if (name) speakers[id] = name;
+      else delete speakers[id];
+      return { ...draft, transcript: { ...draft.transcript, speakers }, updatedAt: now };
+    }
   }
 }
 
-function removeAsset(draft: EpisodeDraft, assetId: string): Partial<EpisodeDraft> {
+function removeAsset(draft: EpisodeDraft, assetId: string): Partial<EpisodeDraft> & { readonly clearJob?: boolean } {
   const asset = draft.assets.find((a) => a.id === assetId);
   if (!asset) return {};
   const assets = draft.assets.filter((a) => a.id !== assetId);
@@ -266,6 +404,9 @@ function removeAsset(draft: EpisodeDraft, assetId: string): Partial<EpisodeDraft
   if (asset.kind === "music" || assets.some((a) => a.session === asset.session && a.kind === "voice")) {
     return { assets, mutes, music };
   }
+  const keptSegs = draft.transcript?.segs.filter((s) => s.session !== asset.session);
+  const keptIds = new Set((keptSegs ?? []).map((s) => s.id));
+  const ignoredSegs = draft.ignoredSegs?.filter((id) => keptIds.has(id));
   return {
     assets,
     mutes,
@@ -273,6 +414,9 @@ function removeAsset(draft: EpisodeDraft, assetId: string): Partial<EpisodeDraft
     sessions: draft.sessions.filter((s: Session) => s.id !== asset.session),
     clips: draft.clips.filter((c) => c.session !== asset.session),
     chapters: draft.chapters.filter((c) => c.session !== asset.session),
+    ...(draft.transcript ? { transcript: { ...draft.transcript, segs: keptSegs ?? [] } } : {}),
+    ...(ignoredSegs ? { ignoredSegs } : {}),
+    clearJob: draft.transcriptJob?.session === asset.session,
   };
 }
 

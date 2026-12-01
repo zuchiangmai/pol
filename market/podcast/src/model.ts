@@ -143,6 +143,63 @@ export interface SessionSpan {
   readonly toMs: number;
 }
 
+/** One phrase or clause in a session's transcript, anchored in session time. */
+export interface TranscriptSeg {
+  readonly id: string;
+  readonly session: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly speaker: string;
+  readonly text: string;
+}
+
+/** Persistent transcript attached to an episode draft. */
+export interface Transcript {
+  readonly segs: readonly TranscriptSeg[];
+  readonly speakers: Readonly<Record<string, string>>;
+  readonly lang?: string;
+}
+
+/** Queued compressed audio chunk waiting to be sent to `svc.stt`. */
+export interface TranscriptChunk {
+  readonly session: string;
+  readonly startMs: number;
+  readonly cid: string;
+  readonly mime: string;
+}
+
+/** Resumable background STT job state persisted on `EpisodeDraft`. */
+export interface TranscriptJob {
+  readonly status: "pending" | "failed";
+  readonly session: string;
+  readonly jobId: string;
+  readonly chunkIndex: number;
+  readonly totalChunks: number;
+  readonly chunkStartMs: number;
+  readonly chunkCid?: string;
+  readonly chunkMime?: string;
+  readonly chunksLeft?: readonly TranscriptChunk[];
+  readonly lang?: string;
+  readonly startedAt: number;
+  readonly error?: string;
+}
+
+/** One timed piece returned by `svc.stt`. */
+export interface SttToken {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+  readonly speaker?: string;
+}
+
+/** Compressed audio chunk handed to the object layer for transcription. */
+export interface SttChunkInput {
+  readonly session: string;
+  readonly startMs: number;
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+}
+
 export interface EpisodeDraft {
   readonly v: 2;
   readonly id: string;
@@ -166,6 +223,12 @@ export interface EpisodeDraft {
   readonly pauseRule?: PauseRule;
   /** The long pauses the person skipped, by `pauseKey`. */
   readonly skippedPauses?: readonly string[];
+  /** Transcribed speech anchored in session time; unset until transcribed. */
+  readonly transcript?: Transcript;
+  /** Segment IDs ignored by the person: shown with strikethrough and cut from playback. */
+  readonly ignoredSegs?: readonly string[];
+  /** Active or failed background STT job state for resume across navigation and reloads. */
+  readonly transcriptJob?: TranscriptJob;
   /** When the cut last changed (what the export is compared with). */
   readonly editedAt: number;
   readonly updatedAt: number;
@@ -246,6 +309,7 @@ export interface ImportedTapeTake {
   readonly eventTz?: string;
   readonly tags?: readonly string[];
   readonly transcriptCid?: string;
+  readonly speakers?: Readonly<Record<string, string>>;
 }
 
 export interface ShowInput {
@@ -316,7 +380,12 @@ export type Edit =
   | { readonly op: "fadeMusic"; readonly music: string; readonly fadeInMs: number; readonly fadeOutMs: number }
   | { readonly op: "removeMusic"; readonly music: string }
   | { readonly op: "renameAsset"; readonly asset: string; readonly speaker: string }
-  | { readonly op: "removeAsset"; readonly asset: string };
+  | { readonly op: "removeAsset"; readonly asset: string }
+  | { readonly op: "correctTranscript"; readonly segId: string; readonly text: string }
+  | { readonly op: "ignoreTranscript"; readonly segIds: readonly string[] }
+  | { readonly op: "deleteTranscript"; readonly segIds: readonly string[] }
+  | { readonly op: "restoreTranscript"; readonly segIds: readonly string[] }
+  | { readonly op: "renameSpeaker"; readonly speakerId: string; readonly name: string };
 
 export interface DraftFields {
   readonly title?: string;
@@ -350,6 +419,9 @@ export interface PodcastModel {
   readAsset(cid: string): Promise<Uint8Array | undefined>;
   pickArchiveCover?(cid: string, mime: string): Promise<StoredAsset>;
   loadTapeQuotes?(itemId: string): Promise<readonly TapeQuote[]>;
+  startTranscript?(draftId: string, chunks: readonly SttChunkInput[], lang?: string): Promise<void>;
+  resumeTranscript?(draftId: string): Promise<void>;
+  cancelTranscript?(draftId: string): Promise<void>;
 }
 
 /**

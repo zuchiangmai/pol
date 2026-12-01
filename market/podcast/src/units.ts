@@ -211,6 +211,13 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
         const parts = parsed.body.parts ?? [];
         const durationMs = parts.reduce((sum, p) => sum + p.dur, 0);
         const evRef = parsed.body.event.trim();
+        const speakerRows = parsed.body.speakers ?? [];
+        const speakers: Record<string, string> = {};
+        for (const s of speakerRows) {
+          const sp = s.sp.trim();
+          const name = s.name.trim();
+          if (sp && name) speakers[sp] = name;
+        }
         takes.push({
           key: parsed.key,
           by: parsed.by,
@@ -221,6 +228,7 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
           marks: (parsed.body.marks ?? []).map((m) => ({ atMs: m.at, text: m.text ?? "" })),
           ...(evRef ? { eventRef: evRef } : {}),
           ...(parsed.body.text ? { transcriptCid: parsed.body.text.file } : {}),
+          ...(Object.keys(speakers).length > 0 ? { speakers } : {}),
         });
       }
       return takes.sort((a, b) => b.start - a.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));

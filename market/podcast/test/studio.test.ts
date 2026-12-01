@@ -1,5 +1,5 @@
 import { checkUnit } from "@pol/app-kit";
-import { start } from "@pol/app-kit/testing";
+import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as podcastApp from "../src/index.ts";
@@ -397,4 +397,327 @@ test("enriches own tapeTakes with event title and tags, and resolves Archive cov
     speaker: "Ada",
     marked: true,
   });
+});
+
+function mp3Sound(name = "talk.mp3", durationMs = 20_000): AddedSound {
+  return {
+    name,
+    source: "file",
+    bytes: utf8("MP3DATA"),
+    mime: "audio/mpeg",
+    durationMs,
+    peaks: [10, 40, 20],
+    offsetMs: 0,
+    cues: [],
+  };
+}
+
+test("startTranscript polls svc.stt >30 rounds without timing out, merges chunk offsets, and reacts to services/changed", async () => {
+  let polls = 0;
+  const stt: FakeService = async (call, input) => {
+    if (call === "start") {
+      const n = String((input.audio as Uint8Array).byteLength);
+      return { job: `job-${n}` };
+    }
+    if (call === "get") {
+      polls += 1;
+      const id = String(input.job);
+      if (id === "job-6" && polls <= 35) return { done: false };
+      if (id === "job-6") {
+        return {
+          done: true,
+          text: "大家好。",
+          tokens: [
+            { text: "大", start: 100, end: 400, speaker: "1" },
+            { text: "家", start: 400, end: 700, speaker: "1" },
+            { text: "好", start: 700, end: 1000, speaker: "1" },
+            { text: "。", start: 1000, end: 1100, speaker: "1" },
+          ],
+        };
+      }
+      return {
+        done: true,
+        text: "第二段。",
+        tokens: [
+          { text: "第", start: 200, end: 500, speaker: "2" },
+          { text: "二", start: 500, end: 800, speaker: "2" },
+          { text: "段", start: 800, end: 1100, speaker: "2" },
+          { text: "。", start: 1100, end: 1200, speaker: "2" },
+        ],
+      };
+    }
+    return {};
+  };
+
+  const dev = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW });
+  const model = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  expect(model.sources.studio.getSnapshot().sttAvailable).toBe(false);
+
+  dev.serve("stt", stt);
+  await dev.settle();
+  expect(model.sources.studio.getSnapshot().sttAvailable).toBe(true);
+
+  const id = await model.createDraft();
+  await model.addSounds(id, [mp3Sound()], "session");
+  const session = model.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.sessions[0]?.id ?? "";
+
+  await model.startTranscript?.(
+    id,
+    [
+      { session, startMs: 0, bytes: utf8("chunk1"), mime: "audio/mpeg" },
+      { session, startMs: 600_000, bytes: utf8("chunk22"), mime: "audio/mpeg" },
+    ],
+    "zh",
+  );
+  for (let i = 0; i < 45; i++) await dev.settle();
+
+  const draft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
+  expect(polls).toBeGreaterThan(30);
+  expect(draft?.transcriptJob).toBeUndefined();
+  expect(draft?.transcript?.lang).toBe("zh");
+  expect(draft?.transcript?.segs.map((s) => [s.speaker, s.fromMs, s.toMs, s.text])).toEqual([
+    ["1", 100, 1100, "大家好。"],
+    ["2", 600_200, 601_200, "第二段。"],
+  ]);
+
+  dev.dispose();
+});
+
+test("pending svc.stt job resumes seamlessly across page reload without restarting", async () => {
+  let polls = 0;
+  const started: string[] = [];
+  const makeStt =
+    (finishAfter: number): FakeService =>
+    async (call, _input) => {
+      if (call === "start") {
+        started.push(`chunk-${started.length + 1}`);
+        return { job: "persisted-job-1" };
+      }
+      if (call === "get") {
+        polls += 1;
+        if (polls < finishAfter) return { done: false };
+        return {
+          done: true,
+          text: "恢复成功。",
+          tokens: [
+            { text: "恢", start: 0, end: 300, speaker: "1" },
+            { text: "复", start: 300, end: 600, speaker: "1" },
+            { text: "。", start: 600, end: 700, speaker: "1" },
+          ],
+        };
+      }
+      return {};
+    };
+
+  const dev1 = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW, services: { stt: makeStt(999) } });
+  const m1 = dev1.model<PodcastModel>("podcast");
+  await dev1.settle();
+  const id = await m1.createDraft();
+  await m1.addSounds(id, [mp3Sound()], "session");
+  const session = m1.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.sessions[0]?.id ?? "";
+
+  await m1.startTranscript?.(id, [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }]);
+  await dev1.settle();
+  expect(m1.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.transcriptJob?.jobId).toBe("persisted-job-1");
+  dev1.dispose();
+
+  let capturedCtx: Parameters<typeof podcastApp.apply>[0] | undefined;
+  const dev2 = start(
+    {
+      inject: podcastApp.inject,
+      grants: podcastApp.grants,
+      apply(ctx: Parameters<typeof podcastApp.apply>[0]) {
+        capturedCtx = ctx;
+      },
+    },
+    { city: CITY, me: "did:zu:ada", now: NOW + 15_000, services: { stt: makeStt(polls + 2) } },
+  );
+  for (const [k, value] of dev1.kept.entries()) {
+    const sep = k.indexOf("\u0000");
+    await dev2.ctx.data.write(k.slice(0, sep), k.slice(sep + 1), value);
+  }
+  for (const [cid, file] of dev1.files.entries()) dev2.files.set(cid, { ...file });
+  if (capturedCtx) podcastApp.apply(capturedCtx);
+  const m2 = dev2.model<PodcastModel>("podcast");
+  for (let i = 0; i < 12; i++) await dev2.settle();
+
+  expect(started).toEqual(["chunk-1"]);
+  const recovered = m2.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
+  expect(recovered?.transcriptJob).toBeUndefined();
+  expect(recovered?.transcript?.segs.map((s) => s.text)).toEqual(["恢复。"]);
+  dev2.dispose();
+});
+
+test("svc.stt handles offline retries preserving jobId, gone errors, cancelTranscript, and hangHost readiness", async () => {
+  let online = false;
+  const sttOfflineThenOk: FakeService = async (call) => {
+    if (call === "start") return { job: "j-offline" };
+    if (call === "get") {
+      if (!online) throw failure("offline", "offline", "svc.stt", "get");
+      return { done: true, text: "恢复连接。", tokens: [{ text: "在线。", start: 0, end: 500, speaker: "1" }] };
+    }
+    return {};
+  };
+
+  const dev = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW, services: { stt: sttOfflineThenOk } });
+  const m = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  const id = await m.createDraft();
+  await m.addSounds(id, [mp3Sound()], "session");
+  const session = m.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.sessions[0]?.id ?? "";
+
+  await m.startTranscript?.(id, [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }]);
+  for (let i = 0; i < 8; i++) await dev.settle();
+
+  const failedDraft = m.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
+  expect(failedDraft?.transcriptJob?.status).toBe("failed");
+  expect(failedDraft?.transcriptJob?.jobId).toBe("j-offline");
+
+  online = true;
+  await m.resumeTranscript?.(id);
+  for (let i = 0; i < 6; i++) await dev.settle();
+  expect(
+    m.sources.studio
+      .getSnapshot()
+      .drafts.find((d) => d.id === id)
+      ?.transcript?.segs.map((s) => s.text),
+  ).toEqual(["在线。"]);
+
+  dev.serve("stt", async (call) => {
+    if (call === "start") return { job: "j-gone" };
+    throw failure("gone", "gone", "svc.stt", "get");
+  });
+  await m.startTranscript?.(id, [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }]);
+  for (let i = 0; i < 6; i++) await dev.settle();
+  expect(m.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.transcriptJob?.status).toBe("failed");
+
+  await m.cancelTranscript?.(id);
+  expect(m.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.transcriptJob).toBeUndefined();
+  dev.dispose();
+
+  let hungCtx: Parameters<typeof podcastApp.apply>[0] | undefined;
+  const hung = start(
+    {
+      inject: podcastApp.inject,
+      grants: podcastApp.grants,
+      apply(ctx: Parameters<typeof podcastApp.apply>[0]) {
+        hungCtx = ctx;
+      },
+    },
+    { city: CITY, me: "did:zu:ada", now: NOW, offline: true, hangHost: true },
+  );
+  const pendingDraft: ValueMap = {
+    v: 2,
+    id: "d-pending",
+    title: "Pending",
+    about: "",
+    episodeNumber: 0,
+    assets: [],
+    sessions: [{ id: session, at: NOW, durationMs: 20_000 }],
+    clips: [{ id: "c1", session, fromMs: 0, toMs: 20_000 }],
+    music: [],
+    mutes: [],
+    chapters: [],
+    export: { format: "mp3", stereo: false, lufs: -16, chapters: true, tags: true },
+    transcriptJob: {
+      status: "pending",
+      session,
+      jobId: "j-hung",
+      chunkIndex: 0,
+      totalChunks: 1,
+      chunkStartMs: 0,
+      startedAt: NOW,
+    },
+    editedAt: NOW,
+    updatedAt: NOW,
+  };
+  await hung.ctx.data.write("pod/draft", "d-pending", pendingDraft);
+  if (hungCtx) podcastApp.apply(hungCtx);
+  await hung.settle();
+  expect(hung.model<PodcastModel>("podcast").sources.studio.getSnapshot().loaded).toBe(true);
+  hung.dispose();
+
+  let lateCtx: Parameters<typeof podcastApp.apply>[0] | undefined;
+  const late = start(
+    {
+      inject: podcastApp.inject,
+      grants: podcastApp.grants,
+      apply(ctx: Parameters<typeof podcastApp.apply>[0]) {
+        lateCtx = ctx;
+      },
+    },
+    { city: CITY, me: "did:zu:ada", now: NOW },
+  );
+  await late.ctx.data.write("pod/draft", "d-pending", pendingDraft);
+  if (lateCtx) podcastApp.apply(lateCtx);
+  await late.settle();
+  expect(
+    late
+      .model<PodcastModel>("podcast")
+      .sources.studio.getSnapshot()
+      .drafts.find((d) => d.id === "d-pending")?.transcriptJob?.status,
+  ).toBe("pending");
+
+  late.serve("stt", async (call) => {
+    if (call === "get") return { done: true, text: "服务上线恢复。", tokens: [{ text: "上线恢复。", start: 0, end: 500, speaker: "1" }] };
+    return {};
+  });
+  for (let i = 0; i < 6; i++) await late.settle();
+  expect(
+    late
+      .model<PodcastModel>("podcast")
+      .sources.studio.getSnapshot()
+      .drafts.find((d) => d.id === "d-pending")
+      ?.transcript?.segs.map((s) => s.text),
+  ).toEqual(["上线恢复。"]);
+  late.dispose();
+});
+
+test("importTapeTake automatically populates draft transcript and speaker names from ZuTalk take", async () => {
+  const dev = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW });
+  const trCid = "bafkreitapetext001";
+  dev.files.set(trCid, {
+    bytes: utf8(
+      JSON.stringify({
+        segs: [
+          { t: 1000, d: 2000, sp: "S1", text: "今天录制第一期。" },
+          { t: 4000, d: 2500, sp: "S2", text: "声音听起来很清楚。" },
+        ],
+      }),
+    ),
+    type: "application/json",
+    state: "sent",
+  });
+  dev.seed("did:zu:ada", {
+    type: "tape/take",
+    key: "take-tr",
+    to: CITY,
+    at: NOW - 10_000,
+    body: {
+      event: "",
+      title: "双人访谈",
+      start: NOW - 30_000,
+      parts: [{ n: 0, file: "bafkreitapeaud01", mime: "audio/webm", size: 2000, t0: 0, dur: 12_000, lv: "" }],
+      marks: [],
+      speakers: [
+        { sp: "S1", name: "阿泽" },
+        { sp: "S2", name: "林溪" },
+      ],
+      text: { file: trCid, size: 120 },
+    },
+  });
+
+  const m = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  const id = await m.createDraft();
+  await m.importTapeTake(id, "take-tr");
+
+  const draft = m.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
+  expect(draft?.transcript?.speakers).toEqual({ S1: "阿泽", S2: "林溪" });
+  expect(draft?.transcript?.segs.map((s) => [s.speaker, s.fromMs, s.toMs, s.text])).toEqual([
+    ["S1", 1000, 3000, "今天录制第一期。"],
+    ["S2", 4000, 6500, "声音听起来很清楚。"],
+  ]);
+  dev.dispose();
 });

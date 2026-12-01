@@ -14,6 +14,7 @@ import { draftTitle } from "./page.tsx";
 import { WAVE_RATE } from "./player.ts";
 import { AddSheets, type Ask, ExportSheet, podcastPickerLabels } from "./sheets.tsx";
 import { Suggest } from "./suggest.tsx";
+import { TranscriptPanel } from "./transcript.tsx";
 
 type EditorProps = PodcastProps & { readonly draft: EpisodeDraft; readonly snap: PodcastSnapshot };
 
@@ -73,6 +74,7 @@ export function Editor(props: EditorProps): ReactNode {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const pane = useStore((s) => s.pane);
+  const centerTab = useStore((s) => s.centerTab);
   const side = useStore((s) => s.side);
   const [focus, setFocus] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -269,6 +271,7 @@ export function Editor(props: EditorProps): ReactNode {
         {(
           [
             ["edit", t("剪辑")],
+            ["transcript", t("文稿")],
             ["assets", t("素材")],
             ["suggest", t("建议")],
             ["info", t("单集资料")],
@@ -468,7 +471,40 @@ export function Editor(props: EditorProps): ReactNode {
               </div>
             </section>
           )}
-          {hasSound ? <Marks {...props} draft={draft} musicSel={musicSel} onMusicSel={setMusicSel} /> : null}
+          {hasSound ? (
+            <>
+              <div className="pc-center-tabs" role="tablist" aria-label={t("剪辑辅助视图")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={centerTab === "marks"}
+                  className={centerTab === "marks" ? "on" : ""}
+                  onClick={() => actions.setCenterTab("marks")}
+                >
+                  {t("章节与切点")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={centerTab === "transcript"}
+                  className={centerTab === "transcript" ? "on" : ""}
+                  onClick={() => actions.setCenterTab("transcript")}
+                >
+                  <span>{t("文稿")}</span>
+                  {(draft.transcript?.segs.length ?? 0) > 0 ? (
+                    <span className="pc-tab-count">{draft.transcript?.segs.length}</span>
+                  ) : draft.transcriptJob?.status === "pending" ? (
+                    <span className="pc-tab-count">…</span>
+                  ) : null}
+                </button>
+              </div>
+              {centerTab === "transcript" ? (
+                <TranscriptPanel {...props} draft={draft} snap={snap} />
+              ) : (
+                <Marks {...props} draft={draft} musicSel={musicSel} onMusicSel={setMusicSel} />
+              )}
+            </>
+          ) : null}
         </main>
         <aside className="pc-info" aria-label={side === "suggest" ? t("建议") : t("单集资料")}>
           <div className="pc-side-tabs" role="tablist">
@@ -508,9 +544,18 @@ export function Editor(props: EditorProps): ReactNode {
       </div>
       <AddSheets {...props} draft={draft} snap={snap} ask={ask} onAsk={setAsk} />
       <ExportSheet {...props} draft={draft} open={exportOpen} onOpenChange={setExportOpen} />
-      {work.kind === "import" ? (
+      {work.kind === "extract" || work.kind === "import" || work.kind === "transcribe" ? (
         <div className="pc-work" role="status">
-          {t("正在导入… {p}%", { p: Math.round(work.share * 100) })}
+          <span>
+            {work.kind === "extract"
+              ? t("正在提取音轨… {p}%", { p: Math.round(work.share * 100) })
+              : work.kind === "transcribe"
+                ? t("正在准备转写… {p}%", { p: Math.round(work.share * 100) })
+                : t("正在导入… {p}%", { p: Math.round(work.share * 100) })}
+          </span>
+          <span className="pc-work-bar" aria-hidden="true">
+            <span className="pc-work-fill" style={{ width: `${Math.max(4, Math.round(work.share * 100))}%` }} />
+          </span>
         </div>
       ) : null}
     </div>

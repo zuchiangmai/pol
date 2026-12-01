@@ -10,6 +10,12 @@ export type {
   PodcastShow,
   PodcastSnapshot,
   PublishedEpisode,
+  SttChunkInput,
+  SttToken,
+  Transcript,
+  TranscriptChunk,
+  TranscriptJob,
+  TranscriptSeg,
 } from "./model.ts";
 export { types } from "./types.ts";
 

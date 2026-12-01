@@ -15,6 +15,7 @@ import type { AddAs, Asset, EpisodeDraft, ExportSettings, PodcastSnapshot } from
 import { APPLE_CATEGORIES } from "../model.ts";
 import { bitrateOf } from "./audio.ts";
 import { type PodcastProps, stamp, type T } from "./face.ts";
+import { isVideoFile } from "./media.ts";
 import { RATE } from "./render.ts";
 
 export type Ask =
@@ -128,7 +129,7 @@ export function AddSheets(props: SheetProps): ReactNode {
       <input
         ref={fileRef}
         type="file"
-        accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm"
+        accept="audio/*,video/mp4,video/quicktime,video/x-matroska,video/webm,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm,.mp4,.mov,.mkv"
         multiple
         hidden
         onChange={(e) => {
@@ -358,6 +359,7 @@ function FilesSheet(
 ): ReactNode {
   const { files, onDone, add, t, draft, toast } = props;
   const many = files.length > 1;
+  const hasVideo = files.some((f) => isVideoFile(f));
   const sizes = files.map((f) => f.size);
   const alike = many && Math.min(...sizes) / Math.max(1, Math.max(...sizes)) > 0.95;
   const [as, setAs] = useState<AddAs>(alike ? "session" : "pieces");
@@ -396,10 +398,16 @@ function FilesSheet(
         {files.map((f) => (
           <li key={`${f.name}-${f.size}`}>
             <span className="pc-ellipsis">{f.name}</span>
-            <span className="pc-muted pc-small">{`${Math.max(1, Math.round(f.size / 1024 / 1024))} MB`}</span>
+            <span className="pc-muted pc-small">
+              {isVideoFile(f) ? `${t("视频 · 自动提取音轨")} · ` : ""}
+              {`${Math.max(1, Math.round(f.size / 1024 / 1024))} MB`}
+            </span>
           </li>
         ))}
       </ul>
+      {hasVideo ? (
+        <p className="pc-muted pc-small pc-video-note">{t("视频文件会自动提取主音轨并保存为轻量音频，原视频不会留在设备上。")}</p>
+      ) : null}
       <div className="pc-choices" role="radiogroup" aria-label={t("怎么添加")}>
         {options.map(([v, title, note]) => (
           // biome-ignore lint/a11y/useSemanticElements: a card that is a choice
