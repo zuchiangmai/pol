@@ -2,7 +2,7 @@ import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
 import type { EventsModel } from "../src/model.ts";
-import { eventKeyOf } from "../src/select.ts";
+import { eventKeyOf, eventPhase } from "../src/select.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";
@@ -696,4 +696,26 @@ test("space conflict guard: 60m fallback when end omitted, auto-binds matching s
     tz: "UTC",
   });
   expect(one(api, offSpaceId).space).toBeUndefined();
+});
+
+test("a host starts an event before its day and ends it early, offline: the phase follows at once and the ended event takes no more sign-ups", async () => {
+  const device = start(events, { me: HOST, residents: [HOST, GUEST], now: NOW, offline: true });
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
+  const api = await modelOn(device);
+  const id = `${HOST}~k1`;
+  expect(eventPhase(one(api, id), NOW)).toBe("before");
+
+  device.tick(1000);
+  await api.state(one(api, id), "live");
+  expect(one(api, id).state).toBe("live");
+  expect(eventPhase(one(api, id), NOW + 1000)).toBe("day");
+  expect(eventPhase(one(api, id), at(20, 20))).toBe("day");
+
+  device.tick(1000);
+  await api.state(one(api, id), "ended");
+  expect(one(api, id).state).toBe("ended");
+  expect(eventPhase(one(api, id), NOW + 2000)).toBe("after");
+
+  device.as(GUEST);
+  await expect(api.join(one(api, id))).rejects.toThrow("活动已结束");
 });

@@ -11,7 +11,7 @@ import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { exportGuests } from "./csv.ts";
 import { PostHint } from "./redistribute.tsx";
-import { Remove, Restore, removable, States } from "./settings.tsx";
+import { EndEvent, Remove, Restore, removable, StartEarly, States } from "./settings.tsx";
 import { manageHome, Panel, Row, snapOfKit, useManageOwner } from "./ui.tsx";
 
 export function Overview(props: PageProps): ReactNode {
@@ -80,6 +80,8 @@ function Before(props: PageProps): ReactNode {
       </Panel>
       {live ? (
         <Panel>
+          <StartEarly {...props} />
+          <EndEvent {...props} />
           <States {...props} />
         </Panel>
       ) : null}

@@ -9,14 +9,18 @@ import type { PageProps } from "../event.tsx";
 import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { KIND } from "./csv.ts";
+import { EndEvent, StartEarly } from "./settings.tsx";
 import { MoreTools } from "./tools.tsx";
 import { GuestMark, manageHome, Panel, useManageOwner, useSnap } from "./ui.tsx";
 
 const RECENT = 5;
 
-/** The day of the event: check-in progress, the venue code, the strip of what is switched on, more tools and the newest arrivals. */
+/**
+ * The day of the event: check-in progress, the venue code, the strip of what is switched on, more tools and the newest
+ * arrivals; before the day it offers to start now, and on the day to end it.
+ */
 export function Live(props: PageProps): ReactNode {
-  const { k, e } = props;
+  const { k, e, m } = props;
   const { t } = k;
   const n = tally(e);
   const home = manageHome(e);
@@ -35,6 +39,11 @@ export function Live(props: PageProps): ReactNode {
   const recentTitle = t("刚签到", { $ctx: "管理页概览：最近签到的几个人" });
   return (
     <section className="ev-overview ev-live-tab" data-phase="day">
+      {m === "before" ? (
+        <Panel>
+          <StartEarly {...props} />
+        </Panel>
+      ) : null}
       {showCheckin ? (
         <Panel>
           <div className="ev-ov-sum">
@@ -88,6 +97,11 @@ export function Live(props: PageProps): ReactNode {
           ) : (
             <p className="ev-panel-empty">{t("暂无签到", { $ctx: "管理页概览：当天还没有一个人签到" })}</p>
           )}
+        </Panel>
+      ) : null}
+      {m === "day" ? (
+        <Panel>
+          <EndEvent {...props} />
         </Panel>
       ) : null}
     </section>

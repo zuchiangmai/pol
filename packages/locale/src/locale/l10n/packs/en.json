@@ -2918,7 +2918,18 @@
   "0uqz9st4kwr": "{n} made; the rest were not: {why}",
   "102o1c08y9v": "{n} not done",
   "0vwmsj24w49": "{n} not done; {m} of them are still selected to try again",
-  "011df8chxu9": "Event created. Choose how its POAP is issued in Settings."
+  "011df8chxu9": "Event created. Choose how its POAP is issued in Settings.",
+  "1uiq1lvlxex": "Start early",
+  "26743dx0ycw": "Scheduled for {time}. Once started, check-in and live tools are available right away.",
+  "0nf7zruwff5": "Starting…",
+  "0dcg4xg9cid": "Start “{title}” now?",
+  "1nbq3jxqgzk": "The event goes live right away. Its end time stays the same.",
+  "1l4ul5kgnkv": "Start event",
+  "1pja0alv4yt": "End event",
+  "1usmkjycfcx": "Sign-up and check-in close, and the manage page turns to the recap.",
+  "0laqkn5huw1": "Ending…",
+  "0x5k3b9av0t": "After it ends, no one can sign up or check in.",
+  "1afit5ea7qf": "End event and view recap"
  },
  "files": {
   "15ujpl1z57y": "Files",

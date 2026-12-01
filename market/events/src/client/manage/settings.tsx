@@ -2,7 +2,8 @@ import { CAPABILITY_IDS, type CapabilityId } from "@pol/app-kit";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { Ban, CopyPlus, PenLine, RotateCcw, Trash2 } from "lucide-react";
+import { zoneSuffix } from "@pol/ui-kit/zone-picker";
+import { Ban, CopyPlus, Flag, PenLine, Play, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ActionOutcome, CheckinMode, Ev, EventSlotOwner, SaveRulesInput } from "../../model.ts";
 import { eventPhase, eventRole, slotOwnerOf } from "../../select.ts";
@@ -11,10 +12,10 @@ import type { PageProps } from "../event.tsx";
 import { HostList } from "../hosts.tsx";
 import { CAPABILITY_META, capabilityOn, capabilityStatuses, installAddress } from "../jit.ts";
 import { errorText, type Kit } from "../kit.ts";
-import { over } from "../lib/ev.ts";
+import { clock, dayLabel, over, wall } from "../lib/ev.ts";
 import { Options, type Opts } from "../options.tsx";
 import type { Run } from "../parts.tsx";
-import { Panel, Row } from "./ui.tsx";
+import { manageHome, Panel, Row } from "./ui.tsx";
 
 const WAIT = 800;
 
@@ -201,6 +202,71 @@ export function Restore({ k, e, now, run }: PageProps): ReactNode {
         <Button variant="primary" disabled={busy} onClick={go(() => k.a.state(e, "upcoming"))}>
           {busy ? t("正在恢复…", { $ctx: "按钮：正在恢复这一场，按不了" }) : t("恢复活动")}
         </Button>
+      }
+    />
+  );
+}
+
+/** Before the day, the host may open it now: the event turns live at once and keeps its end. */
+export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
+  const { t } = k;
+  const [busy, go] = useBusy(run);
+  if (m !== "before") return null;
+  const title = e.title || t("未命名");
+  const at = wall(e.start, e.tz);
+  return (
+    <Row
+      icon={<Play aria-hidden />}
+      title={t("提前开始")}
+      sub={t("原定 {time} 开始；开始后签到和现场工具马上可用", { time: `${dayLabel(at)} ${clock(at)}${zoneSuffix(e.tz, e.start)}` })}
+      action={
+        <AlertDialog
+          tone="warm"
+          trigger={
+            <Button variant="primary" disabled={busy}>
+              {busy ? t("正在开始…", { $ctx: "按钮：正在把这一场提前开始，按不了" }) : t("提前开始")}
+            </Button>
+          }
+          title={t("现在开始「{title}」？", { title })}
+          description={t("活动马上进入「活动中」，结束时间不变。")}
+          cancelLabel={t("返回")}
+          actionLabel={t("开始活动")}
+          className="ev-sheet"
+          onAction={go(async () => {
+            await k.a.state(e, "live");
+            k.go(manageHome(e));
+          })}
+        />
+      }
+    />
+  );
+}
+
+/** On the day, the host may close it now: sign-up and check-in stop and the manage page turns to the recap. */
+export function EndEvent({ k, e, m, run }: PageProps): ReactNode {
+  const { t } = k;
+  const [busy, go] = useBusy(run);
+  if (m !== "day") return null;
+  const title = e.title || t("未命名");
+  return (
+    <Row
+      icon={<Flag aria-hidden />}
+      title={t("结束活动")}
+      sub={t("报名和签到随之关闭，管理页转入复盘")}
+      action={
+        <AlertDialog
+          tone="warm"
+          trigger={<Button disabled={busy}>{busy ? t("正在结束…", { $ctx: "按钮：正在结束这一场，按不了" }) : t("结束活动")}</Button>}
+          title={t("结束「{title}」？", { title })}
+          description={t("结束后不能再报名和签到。")}
+          cancelLabel={t("返回")}
+          actionLabel={t("结束活动，查看复盘")}
+          className="ev-sheet"
+          onAction={go(async () => {
+            await k.a.state(e, "ended");
+            k.go(manageHome(e));
+          })}
+        />
       }
     />
   );

@@ -1286,6 +1286,56 @@
   {
    "s": "活动已建好，在设置里选好纪念章怎么发放",
    "en": "Event created. Choose how its POAP is issued in Settings."
+  },
+  {
+   "s": "提前开始",
+   "en": "Start early"
+  },
+  {
+   "s": "原定 {time} 开始；开始后签到和现场工具马上可用",
+   "en": "Scheduled for {time}. Once started, check-in and live tools are available right away."
+  },
+  {
+   "s": "正在开始…",
+   "ctx": "按钮：正在把这一场提前开始，按不了",
+   "en": "Starting…"
+  },
+  {
+   "s": "现在开始「{title}」？",
+   "en": "Start “{title}” now?"
+  },
+  {
+   "s": "活动马上进入「活动中」，结束时间不变。",
+   "en": "The event goes live right away. Its end time stays the same."
+  },
+  {
+   "s": "开始活动",
+   "en": "Start event"
+  },
+  {
+   "s": "结束活动",
+   "en": "End event"
+  },
+  {
+   "s": "报名和签到随之关闭，管理页转入复盘",
+   "en": "Sign-up and check-in close, and the manage page turns to the recap."
+  },
+  {
+   "s": "正在结束…",
+   "ctx": "按钮：正在结束这一场，按不了",
+   "en": "Ending…"
+  },
+  {
+   "s": "结束「{title}」？",
+   "en": "End “{title}”?"
+  },
+  {
+   "s": "结束后不能再报名和签到。",
+   "en": "After it ends, no one can sign up or check in."
+  },
+  {
+   "s": "结束活动，查看复盘",
+   "en": "End event and view recap"
   }
  ],
  "embassy": [

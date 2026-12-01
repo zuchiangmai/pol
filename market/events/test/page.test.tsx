@@ -648,6 +648,64 @@ test("closing and restoring: the row says once what it does, the dialog only ask
   expect(button(tab(), "关闭活动")?.disabled).toBe(false);
 }, 30_000);
 
+test("a host starts the event before its time and ends it: each asks once, writes the state and goes back to manage", async () => {
+  const targets: string[] = [];
+  let land = (): void => {};
+  const state = (e: Ev, target: string): Promise<void> =>
+    new Promise<void>((resolve) => {
+      targets.push(target);
+      land = () => {
+        drawn?.put({ ...e, state: target === "live" || target === "ended" ? target : "", stateAt: Date.now() });
+        resolve();
+      };
+    });
+  const { box, went, at: go } = await open(`${READING}/manage`, [ev(READING, ME, "读书会")], { actions: { state } });
+  await shown(box, '.ev-overview[data-phase="before"]');
+  expect(button(box, "结束活动")).toBeUndefined();
+
+  button(box, "提前开始")?.click();
+  const asked = await vi.waitFor(() => {
+    const found = document.querySelector('[role="alertdialog"]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  expect(asked.textContent).toContain("现在开始「读书会」？");
+  button(asked, "开始活动")?.click();
+  await settle();
+  expect(targets).toEqual(["live"]);
+  expect(button(box, "正在开始…")?.disabled).toBe(true);
+  land();
+  await settle();
+  expect(went).toContain(`/events/${READING}/manage`);
+
+  await go(`${READING}/manage`);
+  await shown(box, ".ev-live-tab");
+  expect(button(box, "提前开始")).toBeUndefined();
+  button(box, "结束活动")?.click();
+  const ending = await vi.waitFor(() => {
+    const found = document.querySelector('[role="alertdialog"]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  expect(ending.textContent).toContain("结束「读书会」？");
+  button(ending, "结束活动，查看复盘")?.click();
+  await settle();
+  expect(targets).toEqual(["live", "ended"]);
+  land();
+  await settle();
+  await go(`${READING}/manage`);
+  await shown(box, '.ev-overview[data-phase="after"]');
+  expect(button(box, "结束活动")).toBeUndefined();
+  expect(button(box, "提前开始")).toBeUndefined();
+}, 30_000);
+
+test("the 活动中 tab, opened before the day, offers to start now", async () => {
+  const { box } = await open(`${READING}/manage/live`, [ev(READING, ME, "读书会")]);
+  await shown(box, ".ev-live-tab");
+  expect(button(box, "提前开始")?.disabled).toBe(false);
+  expect(button(box, "结束活动")).toBeUndefined();
+}, 30_000);
+
 test("the overview says no 「0 人已报名」 and the hosts card, in settings, keeps 添加发起人 in its header without redundant curator-removal copy", async () => {
   const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
   const { box, at: go } = await open(`${READING}/manage`, [waiting]);
