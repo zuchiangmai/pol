@@ -1,11 +1,12 @@
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
 import type { ArchiveProps, Names, T } from "./face.ts";
-import { blockHref, KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
+import { KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";
@@ -144,6 +145,9 @@ export function Face({
 }
 
 function Cell({
+  w,
+  chanCodes,
+  blockCodes,
   cell,
   c,
   tapes,
@@ -154,6 +158,9 @@ function Cell({
   useFile,
   t,
 }: {
+  readonly w: Archive;
+  readonly chanCodes: ReadonlyMap<string, string>;
+  readonly blockCodes: ReadonlyMap<string, string>;
   readonly cell: WallCell;
   readonly c: Chan | undefined;
   readonly tapes: Archive["tapes"];
@@ -195,13 +202,14 @@ function Cell({
       </button>
     );
   return (
-    <a className={cls} href={blockHref(b.id, c?.id)} data-block={b.id}>
+    <a className={cls} href={blockHrefOf(w, b.id, c?.id, chanCodes, blockCodes)} data-block={b.id}>
       {inner}
     </a>
   );
 }
 
 export function Wall({
+  w,
   cells,
   c,
   tapes,
@@ -212,6 +220,7 @@ export function Wall({
   useFile,
   t,
 }: {
+  readonly w: Archive;
   readonly cells: readonly WallCell[];
   readonly c?: Chan;
   readonly tapes: Archive["tapes"];
@@ -222,12 +231,17 @@ export function Wall({
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   if (!cells.length) return null;
   return (
     <div className="ar-wall">
       {cells.map((cell) => (
         <Cell
           key={cell.b.id}
+          w={w}
+          chanCodes={chanCodes}
+          blockCodes={blockCodes}
           cell={cell}
           c={c}
           tapes={tapes}

@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import type { Archive, ArcLiveReport, Block, Chan } from "../model.ts";
 import type { Names, T } from "./face.ts";
 import { nameOf } from "./home.tsx";
+import { blockHrefOf } from "./lib/routes.ts";
 import { clock } from "./lib/tape.ts";
 
 interface SeatBlock {
@@ -117,7 +118,7 @@ function audioJumpFor(w: Archive, eventRef: string, inChan: string, at: number):
     if (at < tp.at - 300_000 || at > tp.at + dur + 300_000) continue;
     const offsetMs = Math.max(0, Math.min(dur, at - tp.at));
     const chanId = inChan || b.in[0]?.chan || "";
-    const base = chanId ? `/archive/c/${chanId}/b/${b.id}` : `/archive/b/${b.id}`;
+    const base = blockHrefOf(w, b.id, chanId || undefined);
     return { href: `${base}?t=${Math.floor(offsetMs / 1000)}`, label: clock(offsetMs) };
   }
   return null;

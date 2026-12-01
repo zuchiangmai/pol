@@ -1,6 +1,6 @@
 import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { Sigil } from "@pol/ui-kit/figures";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { SolaAccount, SolaAccountRow, SolaEvent } from "../model.ts";
 import { bindOf, here, Mark, manages, Open, reviews, ruleOf, type Standing, statusAt, statusOf, useRun } from "./common.tsx";
 import type { SolaPageProps, SolaProps } from "./face.ts";

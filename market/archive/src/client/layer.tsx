@@ -4,7 +4,8 @@ import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import type { Archive, Chan } from "../model.ts";
 import { Pager, seqOf, visOf } from "./block.tsx";
 import type { ArchiveFace, T } from "./face.ts";
-import { blockHref, nameOf } from "./home.tsx";
+import { nameOf } from "./home.tsx";
+import { blockHrefOf, chanHref } from "./lib/routes.ts";
 
 export function BlockLayer({
   w,
@@ -30,7 +31,7 @@ export function BlockLayer({
   const at = seq.indexOf(id);
   const step = (d: number): void => {
     const n = seq[at + d];
-    if (at >= 0 && n) replace(blockHref(n, chan.id));
+    if (at >= 0 && n) replace(blockHrefOf(w, n, chan.id));
   };
   useEffect(() => {
     void id;
@@ -49,7 +50,7 @@ export function BlockLayer({
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a click on a link inside the layer, heard on its way up */}
       <div ref={box} className="ar ar-layer" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onClick={onClick}>
         <nav className="ar-lnav">
-          <a href={`/archive/c/${chan.id}`} className={`vis-${visOf(chan)}`}>
+          <a href={chanHref(w, chan)} className={`vis-${visOf(chan)}`}>
             <Chevron />
             <span>{chan.title || t("未命名")}</span>
           </a>

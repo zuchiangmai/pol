@@ -8,6 +8,8 @@ import type { ArchiveStoreProps } from "./store.ts";
 /** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
 export interface Names {
   of(did: string): string;
+  handle?(did: string): string | undefined;
+  didOfHandle?(handle: string): string | undefined;
 }
 
 /** What was dropped onto the page or pasted on it: its files, or, with none, its text (links and words). */
