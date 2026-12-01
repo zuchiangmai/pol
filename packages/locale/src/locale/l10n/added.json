@@ -1336,6 +1336,11 @@
   {
    "s": "结束活动，查看复盘",
    "en": "End event and view recap"
+  },
+  {
+   "s": "活动详情",
+   "ctx": "首页右边抽屉里活动介绍那一段的小标题",
+   "en": "About the event"
   }
  ],
  "embassy": [

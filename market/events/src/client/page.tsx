@@ -2,7 +2,7 @@ import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { PEEK } from "./drawer.tsx";
+import { besidePeek, PEEK } from "./drawer.tsx";
 import { EventPage } from "./event.tsx";
 import { Home } from "./home.tsx";
 import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
@@ -153,7 +153,8 @@ export function EventsPage(props: EventsProps): ReactNode {
       <div className={`ev ev-app ${toneClass("warm")}`} data-at={one ? "one" : ""} data-peek={peek ? "" : undefined}>
         {bar}
         {line}
-        <div className="ev-cols">
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on the list's empty space puts the drawer away; the keyboard does it with Escape and the close button */}
+        <div className="ev-cols" onClick={peek ? (x) => besidePeek(k, x) : undefined}>
           <section className="ev-listcol">
             <Home k={k} looking={looking || peek} peek={peek} run={run} />
           </section>

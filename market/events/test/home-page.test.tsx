@@ -55,6 +55,12 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
 };
 
+const click = (a: Element | null | undefined): MouseEvent => {
+  const x = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  a?.dispatchEvent(x);
+  return x;
+};
+
 interface Slots {
   readonly duties: unknown[];
   readonly banners: unknown[];
@@ -152,12 +158,6 @@ describe("duties on the home page", () => {
 });
 
 describe("browsing: wide shows a preview beside the list, narrow opens the event's page", () => {
-  const click = (a: Element | null | undefined): MouseEvent => {
-    const x = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
-    a?.dispatchEvent(x);
-    return x;
-  };
-
   test("at 1280px a click on a card opens the preview in place of following the link", async () => {
     const page = await home("", { device: { wide: () => true } });
     const card = page.box.querySelector<HTMLAnchorElement>(`a.ev-card[href="/events/${TEA}"]`);
@@ -262,8 +262,43 @@ describe("layout at 390px and 1280px", () => {
 
   test("the preview is a column beside the list from 1024px, and over the page below it", () => {
     expect(css).toMatch(/\.ev-drawer \{[^}]*width: 100%/);
-    expect(css).toMatch(/@container app \(min-width: 1024px\) \{\s*\.ev-drawer \{ width: min\(520px, 44cqw\); \}/);
-    expect(css).toContain(".ev-app[data-peek] .ev-cols { padding-inline-end: calc(min(520px, 44cqw) + 16px); }");
+    const wide = css.match(/@container app \(min-width: 1024px\) \{\s*\.ev-drawer \{[^}]*\}[^@]*?\n\}/)?.[0] ?? "";
+    expect(wide).toMatch(
+      /\.ev-drawer \{[^}]*inset-block: 12px; inset-inline-end: 12px; width: min\(520px, 44cqw\);[^}]*border-radius: 18px/,
+    );
+    expect(wide).toContain(".ev-app[data-peek] .ev-cols { padding-inline-end: calc(min(520px, 44cqw) + 28px); }");
+    expect(wide).toMatch(/\.ev-app\[data-peek\] \.ev-cols::before \{[^}]*position: fixed;[^}]*pointer-events: none;/);
+  });
+
+  test("a click on the list's empty space puts the preview away, while a card swaps it and the preview itself keeps it", async () => {
+    const page = await home(`peek/${READ}`, { device: { wide: () => true } });
+    await act(async () => {
+      click(page.box.querySelector(".ev-drawer-b"));
+      click(page.box.querySelector(".ev-drawer-t"));
+    });
+    expect(page.went).toEqual([]);
+    await act(async () => {
+      click(page.box.querySelector(`a.ev-card[href="/events/${TEA}"]`));
+    });
+    expect(page.went).toEqual([`/events/peek/${TEA}`]);
+    await act(async () => {
+      click(page.box.querySelector(".ev-listcol"));
+    });
+    expect(page.went).toEqual([`/events/peek/${TEA}`, "/events"]);
+  });
+
+  test("with no preview open, a click on the list's empty space goes nowhere", async () => {
+    const page = await home("", { device: { wide: () => true } });
+    await act(async () => {
+      click(page.box.querySelector(".ev-listcol"));
+    });
+    expect(page.went).toEqual([]);
+  });
+
+  test("a long description on the edit page stays in its two-line row instead of spilling over the rows below", () => {
+    expect(css).toMatch(/\.ev-srow-about \{[^}]*height: 72px;[^}]*overflow: hidden;/);
+    expect(css).toMatch(/\.ev-srow > \.ev-srow-clamp \{[^}]*-webkit-line-clamp: 2;[^}]*overflow: hidden;/);
+    expect(css).toMatch(/\.ev-bulkadd textarea \{[^}]*max-height: 200px;[^}]*overflow: auto;/);
   });
 });
 

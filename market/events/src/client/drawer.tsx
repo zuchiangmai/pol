@@ -1,7 +1,7 @@
 import { hostsEvent } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useMemo } from "react";
 import type { Ev } from "../model.ts";
 import { eventPhase, eventRole, publicEventOf, publicEvOf, slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
@@ -26,6 +26,18 @@ import { Join, Steward } from "./public.tsx";
 
 export const PEEK = "peek";
 
+const QUIET = "a, button, input, select, textarea, label, summary, [role], [contenteditable], .ev-drawer";
+
+export function shutPeek(k: Kit): void {
+  if (!k.a.leavePeek()) k.go("/events");
+}
+
+export function besidePeek(k: Kit, x: MouseEvent<HTMLElement>): void {
+  const el = x.target;
+  if (x.button !== 0 || !(el instanceof Element) || !x.currentTarget.contains(el) || el.closest(QUIET)) return;
+  shutPeek(k);
+}
+
 interface DrawerProps {
   readonly k: Kit;
   readonly e: Ev | undefined;
@@ -39,9 +51,7 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
   const i = ids.indexOf(id);
   const prev = i > 0 ? (ids[i - 1] ?? "") : "";
   const next = i >= 0 && i < ids.length - 1 ? (ids[i + 1] ?? "") : "";
-  const close = (): void => {
-    if (!k.a.leavePeek()) k.go("/events");
-  };
+  const close = (): void => shutPeek(k);
   const to = (x: string) => () => k.go(`/events/${PEEK}/${x}`);
   useEffect(() => k.a.onEscape(close));
   const copy = async (): Promise<void> => {
@@ -174,7 +184,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       )}
       {e.about ? (
         <>
-          <h4 className="ev-sec">{t("关于")}</h4>
+          <h4 className="ev-sec">{t("活动详情", { $ctx: "首页右边抽屉里活动介绍那一段的小标题" })}</h4>
           <div className="ev-about" dir="auto">
             {e.about}
           </div>

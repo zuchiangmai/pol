@@ -216,7 +216,7 @@ ul.plain.ev-crew li.ev-more { justify-content: center; }
 .ev-shown { display: flex; justify-content: center; padding: 4px 16px 16px; }
 /* 直接加人那张纸：批量贴名字、加完的结果 */
 .ev-bulkadd { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
-.ev-bulkadd textarea { flex: 1; resize: vertical; min-height: 44px; font-family: inherit; }
+.ev-bulkadd textarea { flex: 1; resize: vertical; min-height: 44px; max-height: 200px; overflow: auto; font-family: inherit; }
 .ev-bulkadd-res { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 14px; }
 .ev-bulkadd-res p { margin: 0 0 4px; }
 .ev-bulkadd-res li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
@@ -286,7 +286,7 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-card.compact strong { font-size: 16px; }
 .ev-card.compact .ev-tags { margin: 0; }
 .ev-tl.compact .ev-item { margin-bottom: 6px; }
-/* 首页右边的抽屉（drawer.tsx）：宽屏上点卡拉出来，列表往左让出地方；窄屏（直接打开这个地址）铺满 */
+/* 首页右边的抽屉（drawer.tsx）：宽屏上点卡拉出来，浮在右边一块圆角面板，列表往左让出地方、蒙一层灰，点列表空白处收回；窄屏（直接打开这个地址）铺满 */
 .ev-drawer { position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 6; width: 100%; overflow: auto; overscroll-behavior: contain; background: var(--bg); border-inline-start: 1px solid var(--line); box-shadow: -12px 0 32px rgba(8, 16, 28, .12); }
 .ev-drawer-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--ev-line); }
 .ev-dbtn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 10px; background: var(--soft); color: var(--soft-ink); font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; }
@@ -301,8 +301,13 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-drawer-acts { display: flex; gap: 8px; }
 .ev-drawer-acts .btn { flex: 1; text-align: center; text-decoration: none; }
 @container app (min-width: 1024px) {
-  .ev-drawer { width: min(520px, 44cqw); }
-  .ev-app[data-peek] .ev-cols { padding-inline-end: calc(min(520px, 44cqw) + 16px); }
+  .ev-drawer {
+    inset-block: 12px; inset-inline-end: 12px; width: min(520px, 44cqw); border: 1px solid var(--line); border-radius: 18px;
+    box-shadow: 0 2px 6px rgba(8, 16, 28, .06), 0 18px 56px rgba(8, 16, 28, .22);
+  }
+  .ev-drawer-bar { padding-top: 10px; }
+  .ev-app[data-peek] .ev-cols { padding-inline-end: calc(min(520px, 44cqw) + 28px); }
+  .ev-app[data-peek] .ev-cols::before { content: ""; position: fixed; inset: 0; z-index: 5; pointer-events: none; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 }
 .ev-edit > .link { align-self: flex-start; }
 /* 活动选项（options.tsx）：照 Luma 一行一样，图标、名字在左，值在右；行高写死，值变了不跳。底下一句灰字 */
@@ -453,8 +458,8 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ev-srow > .grow { min-width: 0; overflow-wrap: anywhere; }
 .ev-srow-v { font-weight: 600; }
 .ev-srow-ph { color: var(--muted); }
-.ev-srow-about { height: 72px; }
-.ev-srow > .ev-srow-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-line; line-height: 1.45; }
+.ev-srow-about { height: 72px; overflow: hidden; }
+.ev-srow > .ev-srow-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-height: 2.9em; white-space: pre-line; line-height: 1.45; }
 .ev-about-in.ui-field-box { height: min(320px, 46dvh); min-height: 0; resize: none; overflow: auto; }
 .ev-about-n { margin: 6px 2px 0; text-align: end; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* 标签框（src/ui 的 TagInput）穿成和地点、介绍一样的一行：浅底、没有边，最矮 52，标签多了长了才折到第二行 */
