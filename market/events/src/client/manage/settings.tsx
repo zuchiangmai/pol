@@ -230,6 +230,7 @@ export function States(props: PageProps): ReactNode {
           cancelLabel={t("返回")}
           actionLabel={t("关闭活动")}
           danger
+          className="ev-sheet"
           onAction={go(() => k.a.state(e, "cancelled"))}
         />
       }
@@ -257,6 +258,7 @@ export function Remove({ k, e, run }: PageProps): ReactNode {
           cancelLabel={t("取消")}
           actionLabel={t("删除", { $ctx: "按钮：删除这一场，不能恢复" })}
           danger
+          className="ev-sheet"
           onAction={run(async () => {
             await k.a.state(e, "removed");
             k.go("/events");

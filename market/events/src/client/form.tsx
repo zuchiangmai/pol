@@ -141,7 +141,7 @@ export function Pills({
             <CalendarRange aria-hidden />
             <SelectValue />
           </SelectTrigger>
-          <SelectContent align="end">
+          <SelectContent align="end" className="ev-sheet">
             {Object.entries(scopes).map(([k, name]) => (
               <SelectItem key={k} value={k} disabled={k === "polis" && !city} hint={hints[k]}>
                 {name}
@@ -504,6 +504,7 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
         onOpenChange={setOpen}
         title={t("介绍")}
         closeLabel={t("关闭")}
+        className="ev-sheet"
         actions={
           <Button variant="primary" onClick={() => setOpen(false)}>
             {t("完成")}

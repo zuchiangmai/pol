@@ -285,6 +285,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                           <ChevronDown aria-hidden />
                         </button>
                       }
+                      className="ev-sheet"
                       items={(next[p.status] ?? []).map(([key, label]) => ({ label, danger: key === "no", onSelect: () => act(p, key) }))}
                     />
                     <span className="m ev-at">{ts !== null ? when(e, ts, k.now) : ""}</span>
@@ -368,6 +369,7 @@ function NoSheet({
       onOpenChange={(on) => (on ? null : close())}
       title={title}
       closeLabel={t("关闭")}
+      className="ev-sheet"
       actions={
         <>
           <Button variant="ghost" onClick={close}>
@@ -447,7 +449,7 @@ function Guest({
         <SelectTrigger className="ev-guest-st" aria-label={t("状态")}>
           <SelectValue placeholder={state[p.status]} />
         </SelectTrigger>
-        <SelectContent align="start">
+        <SelectContent align="start" className="ev-sheet">
           {(NEXT(t)[p.status] ?? []).map(([key, label]) => (
             <SelectItem key={key} value={key}>
               {label}

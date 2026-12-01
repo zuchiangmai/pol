@@ -213,7 +213,7 @@ export function CreateWhen({
               <Repeat aria-hidden />
               <SelectValue />
             </SelectTrigger>
-            <SelectContent align="end">
+            <SelectContent align="end" className="ev-sheet">
               <SelectItem value="none">{t("不重复")}</SelectItem>
               <SelectItem value="daily">{t("每天")}</SelectItem>
               <SelectItem value="weekly">{t("每周")}</SelectItem>

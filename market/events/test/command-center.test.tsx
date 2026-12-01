@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITIES_OFF, type CityHold, type CitySpace } from "@pol/app-kit";
@@ -536,6 +536,41 @@ describe("the guest list answers person by person", () => {
       [...box.querySelectorAll('[data-testid="guest"]')].find((li) => li.textContent?.includes(name ?? "?"));
     expect(row(data.NAMES[WALK])?.querySelector(".unsent")?.textContent).toContain("未发送");
     expect(row(data.NAMES[ANN])?.querySelector(".unsent")).toBeNull();
+  });
+});
+
+describe("events' own overlays wear its warm theme", () => {
+  test("the guest status menu, the decline sheet and the close dialog carry ev-sheet", async () => {
+    const now = Date.now();
+    const a = data.person("did:zu:aaa", "pending", now - HOUR);
+    const page = await open(`${READING}/manage/guests`, [before({ ...listOf([a]), approve: true })], { names: { [a.who]: "阿甲" } });
+    const pill = page.box.querySelector<HTMLElement>(".ev-roster-row .ev-pill");
+    await key(pill, "Enter");
+    expect(document.querySelector(".ui-menu")?.classList.contains("ev-sheet")).toBe(true);
+    await key(document.querySelector(".ui-menu"), "Escape");
+    await press(page.box.querySelector('input[type="checkbox"][aria-label="阿甲"]'));
+    await press(button(page.box, "不通过（1）"));
+    expect(document.querySelector(".ui-sheet")?.classList.contains("ev-sheet")).toBe(true);
+
+    const settings = await open(`${READING}/manage/settings`, [before()]);
+    await press(button(settings.box, "关闭活动"));
+    expect(document.querySelector('[role="alertdialog"]')?.classList.contains("ev-sheet")).toBe(true);
+  });
+
+  test("every sheet, dialog, menu and select list events draws names the theme", () => {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), "../src/client");
+    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
+    const bare: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(join(dir, file), "utf8");
+      const opens = [...text.matchAll(/<(Sheet|AlertDialog|SelectContent|Menu)\b/g)];
+      opens.forEach((m, i) => {
+        const tail = text.slice(m.index, opens[i + 1]?.index ?? text.length);
+        if (!/className=(?:"[^"]*\bev-sheet\b|\{`[^`]*\bev-sheet\b)/.test(tail))
+          bare.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
+      });
+    }
+    expect(bare).toEqual([]);
   });
 });
 

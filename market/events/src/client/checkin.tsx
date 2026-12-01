@@ -212,6 +212,7 @@ function Door({ k, e, run }: PageProps): ReactNode {
         title={t("撤销「{name}」的签到？", { name: undo ? k.nameOf(undo) : "" })}
         cancelLabel={t("取消")}
         actionLabel={t("撤销签到")}
+        className="ev-sheet"
         onAction={run(() => k.a.undoCheck(e, undo))}
       />
     </section>
