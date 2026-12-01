@@ -279,12 +279,41 @@ export function roomFrom(
 const json = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) => (x instanceof Set ? [...x].sort() : x instanceof Map ? [...x.entries()] : x));
 
+const sameThought = (a: Thought, b: Thought): boolean =>
+  a.id === b.id &&
+  a.by === b.by &&
+  a.at === b.at &&
+  a.text === b.text &&
+  a.ups === b.ups &&
+  a.state === b.state &&
+  a.own === b.own &&
+  a.pending === b.pending &&
+  a.re === b.re &&
+  a.mark === b.mark &&
+  a.dupOf === b.dupOf &&
+  a.likes.size === b.likes.size &&
+  [...a.likes].every((who) => b.likes.has(who));
+
+const sameList = <T>(a: readonly T[] | undefined, b: readonly T[]): boolean =>
+  a !== undefined && a.length === b.length && a.every((x, i) => x === b[i]);
+
+interface Made {
+  readonly e: LiveEvent;
+  readonly thoughts: readonly Thought[];
+  readonly view: string;
+  readonly report: string;
+  readonly me: string;
+  readonly heard: Room["heard"];
+  readonly pending: number;
+  readonly room: Room;
+}
+
 function keptMap<T>(was: ReadonlyMap<string, T>, next: ReadonlyMap<string, T>): ReadonlyMap<string, T> {
   const out = new Map<string, T>();
   let same = was.size === next.size;
   for (const [id, v] of next) {
     const before = was.get(id);
-    const keep = before !== undefined && json(before) === json(v);
+    const keep = before !== undefined && (before === v || json(before) === json(v));
     out.set(id, keep ? before : v);
     if (!keep) same = false;
   }
@@ -300,7 +329,7 @@ function kept(was: Live, next: Live): Live {
     city: json(was.city) === json(next.city) ? was.city : next.city,
     ai: next.ai,
     events: keptMap(was.events, next.events),
-    rooms: keptMap(was.rooms, next.rooms),
+    rooms: next.rooms.size === was.rooms.size && [...next.rooms].every(([id, r]) => was.rooms.get(id) === r) ? was.rooms : next.rooms,
   };
   return (Object.keys(live) as (keyof Live)[]).every((k) => live[k] === was[k]) ? was : live;
 }
@@ -342,6 +371,7 @@ export function liveOf(ctx: Ctx): LiveModel {
   let read: Read | undefined;
   let last: Live = EMPTY;
   let known: ReadonlyMap<string, Thought> = new Map();
+  let made: ReadonlyMap<string, Made> = new Map();
   const asking = new Map<string, Asking>();
   const askingOf = (id: string): Asking => {
     let a = asking.get(id);
@@ -409,7 +439,10 @@ export function liveOf(ctx: Ctx): LiveModel {
     const caps = data.capabilities(view);
     const mods = [...reviewersOf(view)];
     const who = view.me ?? "";
-    const events = new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true)]));
+    const events = keptMap(
+      last.events,
+      new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true)])),
+    );
     const residents = new Set(view.residents);
     const byEvent = new Map<string, Item<Say>[]>();
     for (const say of data.says) {
@@ -421,14 +454,17 @@ export function liveOf(ctx: Ctx): LiveModel {
     const seen = new Map<string, Thought>();
     const same = (x: Thought): Thought => {
       const was = known.get(x.id);
-      const out = was !== undefined && json(was) === json(x) ? was : x;
+      const out = was !== undefined && sameThought(was, x) ? was : x;
       seen.set(x.id, out);
       return out;
     };
     const index: Index = { leans: byKey(data.leans), hides: byKey(data.hides), marks: byKey(data.marks) };
     for (const [id, list] of byEvent) {
       const e = events.get(id);
-      if (e) thoughts.set(id, fold(e, list, index, residents).map(same));
+      if (!e) continue;
+      const folded = fold(e, list, index, residents).map(same);
+      const before = read?.thoughts.get(id);
+      thoughts.set(id, before && sameList(before, folded) ? before : folded);
     }
     known = seen;
     read = {
@@ -441,10 +477,30 @@ export function liveOf(ctx: Ctx): LiveModel {
       reports: data.reports,
     };
     const rooms = new Map<string, Room>();
+    const making = new Map<string, Made>();
     for (const e of read.events.values()) {
       const heard = heardOf(e);
-      rooms.set(e.id, roomFrom(e, thoughtsOfEvent(e), viewOf(e), read.me, heard.state as Room["heard"], pendingOf(heard), reportOf(e)));
+      const state = heard.state as Room["heard"];
+      const pending = pendingOf(heard);
+      const said = thoughtsOfEvent(e);
+      const doc = viewOf(e);
+      const report = reportOf(e);
+      const key = { view: json(doc), report: json(report) };
+      const was = made.get(e.id);
+      const same =
+        was !== undefined &&
+        was.e === e &&
+        was.thoughts === said &&
+        was.me === read.me &&
+        was.heard === state &&
+        was.pending === pending &&
+        was.view === key.view &&
+        was.report === key.report;
+      const room = same ? was.room : roomFrom(e, said, doc, read.me, state, pending, report);
+      making.set(e.id, { e, thoughts: said, ...key, me: read.me, heard: state, pending, room });
+      rooms.set(e.id, room);
     }
+    made = making;
     last = kept(last, {
       read: true,
       settled: true,
