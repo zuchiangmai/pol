@@ -22,22 +22,31 @@ const HOSTS: ReadonlySet<string> = new Set(["host", "steward"]);
 
 /** The space line of an event's role bar: its approval for hosts and officers, and the officer's approve or decline. */
 export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, reviewHold, toast, t }: BannerProps): ReactNode {
-  const board = useBoard((b) => b);
+  const loaded = useBoard((b) => b.loaded);
+  const spaces = useBoard((b) => b.spaces);
+  const holds = useBoard((b) => b.holds);
+  const city = useBoard((b) => b.city?.id ?? null);
+  const canManage = useBoard((b) => b.canManage);
   const closed = useCity((c) => c.closed !== undefined);
-  const status = useMemo(() => (board.loaded ? eventSpaceStatus(board, sub) : undefined), [board, sub]);
+  const status = useMemo(() => (loaded ? eventSpaceStatus({ spaces, holds }, sub) : undefined), [loaded, spaces, holds, sub]);
   const [declining, setDeclining] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!status || board.city === null) return null;
-  if (!board.canManage && !HOSTS.has(role)) return null;
+  if (!status || city === null) return null;
+  if (!canManage && !HOSTS.has(role)) return null;
   if (status.rule === "direct" && status.standing === "ok") return null;
   const word = status.standing === "ok" ? t("已确认") : status.standing === "no" ? t("未通过") : t("待审批");
-  const acts = board.canManage && status.standing === "wait" && !closed && phase !== "cancelled";
+  const acts = canManage && status.standing === "wait" && !closed && phase !== "cancelled";
   const approve = async (): Promise<void> => {
     setBusy(true);
-    const out = await reviewHold({ city: board.city?.id ?? "", holdId: status.holdId, decision: "approve" });
-    setBusy(false);
-    if (out.ok) toast(t("已通过"));
-    else toast(t(out.error.messageKey), true);
+    try {
+      const out = await reviewHold({ city, holdId: status.holdId, decision: "approve" });
+      if (out.ok) toast(t("已通过"));
+      else toast(t(out.error.messageKey), true);
+    } catch {
+      toast(t("没有保存，请再试一次"), true);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="sp-ban" data-standing={status.standing} data-compact={surface === "drawer" ? "" : undefined}>
@@ -62,8 +71,12 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
           t={t}
           onClose={() => setDeclining(false)}
           onDecline={async (reason) => {
-            const out = await reviewHold({ city: board.city?.id ?? "", holdId: status.holdId, decision: "decline", reason });
-            if (!out.ok) return t(out.error.messageKey);
+            try {
+              const out = await reviewHold({ city, holdId: status.holdId, decision: "decline", reason });
+              if (!out.ok) return t(out.error.messageKey);
+            } catch {
+              return t("没有保存，请再试一次");
+            }
             toast(t("已驳回"));
             return "";
           }}
@@ -88,10 +101,13 @@ function DeclineSheet({
   const [busy, setBusy] = useState(false);
   const send = async (): Promise<void> => {
     setBusy(true);
-    const said = await onDecline(why);
-    setBusy(false);
-    if (said === "") onClose();
-    else setError(said);
+    try {
+      const said = await onDecline(why);
+      if (said === "") onClose();
+      else setError(said);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Sheet

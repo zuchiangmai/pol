@@ -98,7 +98,7 @@ interface Drawn {
 async function banner(
   b: SpacesBoard,
   o: EventSlotOwner,
-  answer: ActionOutcome = { ok: true, data: undefined },
+  answer: ActionOutcome | Error = { ok: true, data: undefined },
   closed = false,
 ): Promise<Drawn> {
   const box = document.createElement("div");
@@ -116,6 +116,7 @@ async function banner(
         useBoard={hookOf(b)}
         reviewHold={async (input) => {
           said.push(input);
+          if (answer instanceof Error) throw answer;
           return answer;
         }}
         t={domain("spaces")}
@@ -192,6 +193,26 @@ test("a refused decline stays in the sheet and says why", async () => {
   });
   await press([...(document.querySelector(".ui-sheet")?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "确认驳回"));
   expect(document.querySelector(".ui-sheet")?.textContent).toContain("仅协调者或策展人可审核");
+});
+
+test("a write that fails says so, gives the buttons back and keeps the reason written in the sheet", async () => {
+  const { box, said, toasts } = await banner(board(true), owner("space-admin"), new Error("store down"));
+  await press([...box.querySelectorAll("button")].find((b) => b.textContent === "通过"));
+  expect(said).toHaveLength(1);
+  expect(toasts).toEqual(["没有保存，请再试一次"]);
+  expect([...box.querySelectorAll("button")].every((b) => !b.disabled)).toBe(true);
+  await press([...box.querySelectorAll("button")].find((b) => b.textContent === "驳回"));
+  const area = document.querySelector(".ui-sheet textarea");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "那天已借给市集");
+    area?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const confirm = [...(document.querySelector(".ui-sheet")?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "确认驳回");
+  await press(confirm);
+  expect(said).toHaveLength(2);
+  expect(document.querySelector(".ui-sheet")?.textContent).toContain("没有保存，请再试一次");
+  expect(document.querySelector<HTMLTextAreaElement>(".ui-sheet textarea")?.value).toBe("那天已借给市集");
+  expect(confirm?.disabled).toBe(false);
 });
 
 test("a declined hold shows its reason; one still on this device says so; a closed city or a settled hold offers no buttons", async () => {
