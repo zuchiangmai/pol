@@ -398,7 +398,7 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 28px 0 8px; padding-top: 14px; border-top: 1px solid var(--ev-line); font-size: 13.5px; color: var(--muted); }
 .ev-foot-c { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; font-weight: 600; }
 .ev-foot .ev-sec { display: none; }
-.ev-foot .ev-who, .ev-foot .sl-out, .ev-foot .ev-small { font-size: 13.5px; margin: 0; }
+.ev-foot .ev-who, .ev-foot .sl-out { font-size: 13.5px; margin: 0; }
 /* 议程一段：谁讲那一行 */
 .ev-ag-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .ev-sec:has(> span) { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -411,7 +411,6 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 /* 收进来的一场、那边的主办的头像（#456）：和印记一样是个圆 */
 .ev-face { border-radius: 50%; object-fit: cover; flex: none; background: var(--soft); }
 a.ev-who:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.ev .ev-small { font-size: 14px; color: var(--muted); margin: 0; }
 .ev .ev-kicker { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .ev .ev-kicker.live, .ev .ev-kicker.due { color: var(--accent); }
 .ev .ev-kicker.cancelled { color: var(--danger); }
@@ -438,8 +437,6 @@ button.ev-row:hover .ev-row-t > b { text-decoration: underline; text-underline-o
 .ev-about { font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.6em; }
 
 /* 建一场：别的应用放在表单里的一行小字（如 Social Layer 的发送说明） */
-.ev-lab-to { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-.ev-lab-to[hidden] { display: none; }
 /* 新建、编辑页（form.tsx，照原型 B1、B2）：最宽 980，左边 330 的方形封面，右边一张表；窄的时候封面在上。
    表上一块一块浅底的框（时间、地点、介绍、标签），时间框右边一块时区；底下一个通栏按钮，按钮下居中一句灰字 */
 .ev-page.wide { max-width: 980px; }
@@ -932,8 +929,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-duties { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 16px 0 0; }
 .ev-duties:not(:has(> :not(:empty))) { display: none; }
 .ev-duties > .ev-due { margin: 0; }
-.ev-duty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 16px; border-radius: 14px; background: var(--soft); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
-.ev-duty:hover { background: var(--ev-hover); }
 
 /* ---------- 公开页（public.tsx）：角色顶栏、单一行动主卡、能力胶囊条 ---------- */
 /* dsh 的插槽总会留一个 display:contents 的锚点 div；里面什么都没画时，顶栏、胶囊条与内容流整块不占地方 */

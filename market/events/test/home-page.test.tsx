@@ -248,12 +248,11 @@ describe("offline: the list is this device's, and so are its preferences", () =>
 describe("layout at 390px and 1280px", () => {
   const css = readFileSync(join(import.meta.dirname, "../src/client/events.css"), "utf8");
 
-  test("the duties area takes no room when empty and wraps instead of overflowing", () => {
+  test("the duties area takes no room when empty and lets its rows shrink instead of overflowing", () => {
     expect(css).toContain(`${ZERO} { display: none; }`);
     const rule = css.match(/\n\.ev-duties \{[^}]*\}/)?.[0] ?? "";
     expect(rule).toContain("min-width: 0");
     expect(rule).not.toMatch(/[\s;{]width:\s*\d/);
-    expect(css).toMatch(/\.ev-duty \{[^}]*overflow-wrap: anywhere/);
   });
 
   test("the preview is a column beside the list from 1024px, and over the page below it", () => {
