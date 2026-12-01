@@ -5,6 +5,7 @@ import { PortalHost } from "./popover.tsx";
 import "@pol/ui-theme/tokens.css";
 import "./sheet.css";
 import { scopeHost } from "./host.ts";
+import { surfaceClass, type Tone } from "./tone.ts";
 
 export type SheetProps = {
   open: boolean;
@@ -17,6 +18,8 @@ export type SheetProps = {
   children?: ReactNode;
   container?: HTMLElement | null;
   className?: string;
+  /** A palette laid over the sheet and what it portals. */
+  tone?: Tone | undefined;
   dismissOutside?: boolean;
   closable?: boolean;
   onOpenAutoFocus?: (event: Event) => void;
@@ -33,6 +36,7 @@ export function Sheet({
   children,
   container,
   className,
+  tone,
   dismissOutside = true,
   closable = true,
   onOpenAutoFocus,
@@ -45,7 +49,7 @@ export function Sheet({
         <Dialog.Overlay className="ui-sheet-overlay" />
         <Dialog.Content
           ref={setBox}
-          className={className ? `ui-sheet ${className}` : "ui-sheet"}
+          className={surfaceClass("ui-sheet", tone, className)}
           onEscapeKeyDown={(e) => {
             if ((e.target as Element | null)?.closest?.("[data-radix-popper-content-wrapper]")) e.preventDefault();
           }}

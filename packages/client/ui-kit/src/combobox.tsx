@@ -1,6 +1,7 @@
 import { Command } from "cmdk";
 import { type ReactNode, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover.tsx";
+import type { Tone } from "./tone.ts";
 import "@pol/ui-theme/tokens.css";
 import "./combobox.css";
 
@@ -25,6 +26,8 @@ export type ComboboxProps = {
   panel?: ReactNode;
   align?: "start" | "center" | "end";
   className?: string;
+  /** A palette laid over the open list. */
+  tone?: Tone | undefined;
 };
 
 export function Combobox({
@@ -43,6 +46,7 @@ export function Combobox({
   panel,
   align = "start",
   className,
+  tone,
 }: ComboboxProps) {
   const [lit, setLit] = useState("");
   const [nav, setNav] = useState(false);
@@ -60,7 +64,13 @@ export function Combobox({
       <PopoverTrigger asChild ref={anchor}>
         {trigger}
       </PopoverTrigger>
-      <PopoverContent className={className ? `ui-combo ${className}` : "ui-combo"} side="bottom" align={align} aria-label={label}>
+      <PopoverContent
+        tone={tone}
+        className={className ? `ui-combo ${className}` : "ui-combo"}
+        side="bottom"
+        align={align}
+        aria-label={label}
+      >
         {panel ?? (
           <Command shouldFilter={false} loop value={lit} onValueChange={setLit} label={label} data-nav={nav}>
             <Command.Input

@@ -29,6 +29,7 @@
     "./tag-input": "./src/tag-input.tsx",
     "./textarea": "./src/textarea.tsx",
     "./time-picker": "./src/time-picker.tsx",
+    "./tone": "./src/tone.ts",
     "./tree": "./src/tree/index.ts",
     "./unsent": "./src/unsent.tsx",
     "./zone-country": "./src/zone-country.ts",

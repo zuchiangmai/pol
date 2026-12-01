@@ -1,0 +1,47 @@
+/* 暖色（活动的暖米色、陶土色，Decision D3）：只在戴了 .ui-tone-warm 的盒子里把城的（--ui-*）和工坊的（--bg、--ink……）变量指向暖色，不上 :root。 */
+.ui-tone-warm {
+  --ui-bg: oklch(0.9818 0.0054 95.0986);
+  --ui-raised: var(--ui-bg);
+  --ui-ink: oklch(0.2671 0.0196 98.939);
+  --ui-muted: oklch(0.48 0.0177 98.6048);
+  --ui-line: oklch(0.8847 0.0069 97.3627);
+  --ui-soft: oklch(0.9341 0.0153 90.239);
+  --ui-soft-ink: oklch(0.3438 0.0269 95.7226);
+  --ui-accent: oklch(0.565 0.1375 39.0427);
+  --ui-on-accent: #ffffff;
+  --ui-focus: var(--ui-accent);
+  --ui-hover: color-mix(in srgb, var(--ui-ink) 6%, transparent);
+  --bg: var(--ui-bg);
+  --raised: var(--ui-raised);
+  --ink: var(--ui-ink);
+  --muted: var(--ui-muted);
+  --line: var(--ui-line);
+  --soft: var(--ui-soft);
+  --soft-ink: var(--ui-soft-ink);
+  --accent: var(--ui-accent);
+  --on-accent: var(--ui-on-accent);
+}
+:root[data-theme="dark"] .ui-tone-warm {
+  --ui-bg: oklch(0.2679 0.0036 106.6427);
+  --ui-ink: oklch(0.9818 0.0054 95.0986);
+  --ui-muted: oklch(0.7713 0.0169 99.0657);
+  --ui-line: oklch(0.3618 0.0101 106.8928);
+  --ui-soft: oklch(0.2213 0.0038 106.707);
+  --ui-soft-ink: oklch(0.9211 0.004 106.4781);
+  --ui-accent: oklch(0.6724 0.1308 38.7559);
+  --ui-on-accent: oklch(0.19 0.002 106.5859);
+  --ui-hover: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ui-tone-warm {
+    --ui-bg: oklch(0.2679 0.0036 106.6427);
+    --ui-ink: oklch(0.9818 0.0054 95.0986);
+    --ui-muted: oklch(0.7713 0.0169 99.0657);
+    --ui-line: oklch(0.3618 0.0101 106.8928);
+    --ui-soft: oklch(0.2213 0.0038 106.707);
+    --ui-soft-ink: oklch(0.9211 0.004 106.4781);
+    --ui-accent: oklch(0.6724 0.1308 38.7559);
+    --ui-on-accent: oklch(0.19 0.002 106.5859);
+    --ui-hover: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  }
+}

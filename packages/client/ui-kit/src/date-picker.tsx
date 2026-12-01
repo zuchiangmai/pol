@@ -3,6 +3,7 @@ import { TZDate } from "react-day-picker";
 import { Calendar } from "./calendar.tsx";
 import { given } from "./given.ts";
 import { Popover, PopoverAnchor, PopoverContent } from "./popover.tsx";
+import type { Tone } from "./tone.ts";
 import "@pol/ui-theme/tokens.css";
 import "./date-picker.css";
 
@@ -65,9 +66,11 @@ export type DatePickerProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value
   timeZone?: string;
   from?: string;
   invalid?: boolean;
+  /** A palette laid over the open calendar. */
+  tone?: Tone | undefined;
 };
 
-export function DatePicker({ value, onChange, lang = "zh-Hans", timeZone, from, invalid, className, ...rest }: DatePickerProps) {
+export function DatePicker({ value, onChange, lang = "zh-Hans", timeZone, from, invalid, className, tone, ...rest }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLInputElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -127,6 +130,7 @@ export function DatePicker({ value, onChange, lang = "zh-Hans", timeZone, from, 
       <PopoverContent
         ref={pop}
         className="ui-datepop"
+        tone={tone}
         aria-label={rest["aria-label"]}
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={(e) => {
