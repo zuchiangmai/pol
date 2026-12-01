@@ -27,7 +27,7 @@ market/<短名>/
 - `desk` 写 `false` 的应用不上桌面，从别的应用的页面打开，或者出现在别的应用的页面里（现场、录制、Social Layer）。不写就有磁贴。
 - `for`、`desk` 只管显示，不拦任何事：应用签的记录照城的规则判，不是协调者签的任命不算数（`specs/city.md`）。
 - `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（`views`、`store`、`city`、`clock`、`projections`）；要本机数据再加 `"data"`。把界面交给页面的服务叫 `views`（`ctx.views.show`、`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。
-- `fills` 不手写：打包时（`scripts/build-market.ts` 的 `readClientFills`）从 `src/client/index.ts` 里读出它填了哪些应用的位置，认两种写法：`slots.inject("<应用>.<位置>", …)`，和表里的 `["<应用>.<位置>", 组件]`。别的写法读不出来，那个应用开着时不会顺带装上它的界面。
+- `fills` 不手写：打包时从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 读出它填了哪些应用的位置，读不出就报错（写法见 [packages/ui/README.md](../packages/ui/README.md)）。
 - `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。`near.topics` 是它经同网（`ctx.near`，可选的服务）和附近的设备收发的话题。
 
 工具在 `packages/app-kit/src/`（可按子路径引入），先读完再动手：
