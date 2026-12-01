@@ -175,7 +175,10 @@ export function CreateWhen({
         </div>
         <div className="ev-when-row ev-create-when-row" data-allday={d.allDay ? "" : undefined} data-bad={bad ? "" : undefined}>
           <span className="ev-dot end" aria-hidden />
-          <span className="grow">{t("结束", { $ctx: "表单：结束时间" })}</span>
+          <span className="grow">
+            {t("结束", { $ctx: "表单：结束时间" })}
+            {duration ? <span className="ev-dur-in">{duration}</span> : null}
+          </span>
           <DatePicker
             tone="warm"
             aria-label={t("结束日期")}
@@ -621,7 +624,7 @@ export function InlineAgenda({
         </div>
         <Button variant="ghost" className="ev-create-ag-add" onClick={add}>
           <Plus aria-hidden />
-          {t("添加议程环节")}
+          {t("添加环节")}
         </Button>
       </div>
       {rows.length > 0 ? (
@@ -825,7 +828,7 @@ export function HostsPicker({
                 onClick={() => add(customName)}
               >
                 <Mark who={customName} size={22} />
-                <span className="ev-place-opt-t">＋ {t("添加“{name}”", { name: customName })}</span>
+                <span className="ev-place-opt-t">＋ {t("添加「{name}」", { name: customName })}</span>
               </div>
             ) : null}
           </div>

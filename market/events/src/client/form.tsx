@@ -496,7 +496,7 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
       <button
         type="button"
         className="ev-fbox ev-srow ev-srow-about"
-        aria-label={t("介绍")}
+        aria-label={t("活动介绍")}
         aria-describedby={id}
         onClick={() => setOpen(true)}
       >
@@ -509,7 +509,7 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
         tone="warm"
         open={open}
         onOpenChange={setOpen}
-        title={t("介绍")}
+        title={t("活动介绍")}
         closeLabel={t("关闭")}
         className="ev-sheet"
         actions={
@@ -518,7 +518,7 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
           </Button>
         }
       >
-        <Textarea className="ev-about-in" aria-label={t("介绍")} maxLength={4000} value={value} onChange={(x) => set(x.target.value)} />
+        <Textarea className="ev-about-in" aria-label={t("活动介绍")} maxLength={4000} value={value} onChange={(x) => set(x.target.value)} />
         <p className="ev-about-n">{value.length}/4000</p>
       </Sheet>
     </>

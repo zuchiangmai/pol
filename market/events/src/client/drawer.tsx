@@ -67,7 +67,7 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
           {t("复制链接")}
         </button>
         <a className="ev-dbtn" href={`/events/${id}`}>
-          {t("活动页面", { $ctx: "按钮：从首页的抽屉去这一场完整的活动页" })}
+          {t("公开页")}
           <ExternalLink aria-hidden />
         </a>
         <span className="grow" />
@@ -184,7 +184,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       )}
       {e.about ? (
         <>
-          <h4 className="ev-sec">{t("活动详情", { $ctx: "首页右边抽屉里活动介绍那一段的小标题" })}</h4>
+          <h4 className="ev-sec">{t("活动详情", { $ctx: "小标题：活动介绍那一段，抽屉和公开页上都用" })}</h4>
           <div className="ev-about" dir="auto">
             {e.about}
           </div>

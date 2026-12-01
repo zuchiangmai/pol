@@ -2655,7 +2655,14 @@
   "0laqkn5huw1": "正在結束…",
   "0x5k3b9av0t": "結束後不能再報名和簽到。",
   "1afit5ea7qf": "結束活動，查看復盤",
-  "2asuyeyhy1k": "活動詳情"
+  "2asuyeyhy1k": "活動詳情",
+  "1lmawrlhhwu": "活動詳情",
+  "08lez6nur4o": "活動介紹",
+  "092j8kmp7n4": "添加「{name}」",
+  "151zypkno4a": "{m} 分鐘",
+  "0tmdh0a4zw9": "{h} 小時",
+  "20v2puc7unb": "{h} 小時 {m} 分",
+  "0fpc4tyoy1p": "改動即時保存"
  },
  "files": {
   "2fms54jhcmz": "文件上傳失敗（{status}）",

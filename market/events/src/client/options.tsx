@@ -1,6 +1,6 @@
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
-import { Check, Minus, Plus, Users } from "lucide-react";
+import { Minus, Plus, UserCheck, Users } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { T } from "./kit.ts";
 
@@ -27,7 +27,7 @@ export function Options({
   return (
     <div className="ev-opts">
       <div className="ev-opt">
-        <Check className="ev-opt-i" aria-hidden />
+        <UserCheck className="ev-opt-i" aria-hidden />
         <label className="grow" htmlFor={approve}>
           {t("需要审批")}
         </label>

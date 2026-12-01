@@ -532,12 +532,12 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         <div className="ev-fbox ev-about-card">
           <div className="ev-about-card-h">
             <AlignLeft className="ev-opt-i" aria-hidden />
-            <span>{t("介绍")}</span>
+            <span>{t("活动介绍")}</span>
             <span className="ev-about-count">{d.about.length}/4000</span>
           </div>
           <Textarea
             className="ev-about-inline"
-            aria-label={t("介绍")}
+            aria-label={t("活动介绍")}
             placeholder={t("添加活动介绍（选填）")}
             maxLength={4000}
             rows={3}

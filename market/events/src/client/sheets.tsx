@@ -451,7 +451,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
   const crew = which === "crew";
   const going = which === "guests";
   const max = crew ? CREW_MAX : going ? GUESTS_MAX : MODS_MAX;
-  const head = crew ? t("记录员") : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" });
+  const head = crew ? t("记录员") : t("直接加人");
   const [q, setQ] = useState("");
   const [names, setNames] = useState("");
   const [adding, setAdding] = useState(false);

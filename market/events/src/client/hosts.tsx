@@ -136,7 +136,7 @@ function AddHosts({
           <li>
             <span className="ev-crew-who">
               <Mark who={customCandidate} size={24} />
-              {t("添加“{name}”", { name: customCandidate })}
+              {t("添加「{name}」", { name: customCandidate })}
             </span>
             <Button variant="secondary" onClick={addCustom}>
               {t("添加", { $ctx: "按钮：把这个人加成这一场的主办" })}

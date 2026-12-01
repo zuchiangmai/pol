@@ -244,7 +244,7 @@ test("making an event through the form reaches the model with what was written",
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(box.querySelector(".ev-about-count")?.textContent).toBe("7/4000");
 
-  button(box, "添加议程环节")?.click();
+  button(box, "添加环节")?.click();
   await settle();
   type(box.querySelector('input[aria-label="环节主题"]') as HTMLInputElement, "开场分享");
   await settle();
@@ -1080,6 +1080,21 @@ test("a long calendar draws its first fifty events and fifty more on asking; pas
   await act(async () => button(again.box, "再显示 10 场")?.click());
   expect(again.box.querySelectorAll(".ev-list .ev-item").length).toBe(60);
 }, 60_000);
+
+test("Escape leaves only the event's own page, never an edit or manage page with work on it", async () => {
+  const reading = at(NOW + 2 * HOUR, ev(READING, ME, "读书会", { about: "详细介绍" }));
+  const asked: string[] = [];
+  const onEscape = (): (() => void) => {
+    asked.push("esc");
+    return () => {};
+  };
+  for (const sub of [`${READING}/edit`, `${READING}/manage`, `${READING}/manage/settings`]) {
+    await open(sub, [reading], { device: { onEscape } });
+    expect(asked, sub).toEqual([]);
+  }
+  await open(READING, [reading], { device: { onEscape } });
+  expect(asked).toEqual(["esc"]);
+});
 
 test("the home right-side peek drawer leaves its banner to other apps and asks for no old materials place", async () => {
   const reading = at(NOW + 2 * HOUR, ev(READING, ME, "读书会", { about: "详细介绍" }));

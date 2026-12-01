@@ -74,7 +74,8 @@ export function EventsPage(props: EventsProps): ReactNode {
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);
   }, [looking, peek, props.look]);
-  useEffect(() => (looking ? props.onEscape(() => go(back)) : undefined), [looking, back, go, props.onEscape]);
+  const leaves = !!looking && !tail.replace(/^\/+/, "");
+  useEffect(() => (leaves ? props.onEscape(() => go(back)) : undefined), [leaves, back, go, props.onEscape]);
   const frame = useRef<HTMLDivElement>(null);
   const kept = useRef(0);
   const at = (sub || "").split("/").slice(0, 3).join("/");

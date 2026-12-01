@@ -73,7 +73,7 @@ export function PublicPage(props: PageProps): ReactNode {
       ) : null}
       {e.about ? (
         <>
-          <h4 className="ev-sec">{t("关于")}</h4>
+          <h4 className="ev-sec">{t("活动详情", { $ctx: "小标题：活动介绍那一段，抽屉和公开页上都用" })}</h4>
           <div className="ev-about">{e.about}</div>
         </>
       ) : null}

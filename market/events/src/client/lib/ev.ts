@@ -489,8 +489,8 @@ export function formatDuration(t: Say, startMs: number, endMs: number, allDay = 
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   if (h >= 24 && m === 0 && h % 24 === 0) return t("{n} 天", { n: h / 24 });
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  if (h === 0) return t("{m} 分钟", { m });
+  return m === 0 ? t("{h} 小时", { h }) : t("{h} 小时 {m} 分", { h, m });
 }
 
 /** Shifts a YYYY-MM-DD date string by `days` calendar days in UTC. */
