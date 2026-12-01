@@ -295,13 +295,20 @@ export function ArchiveBanner(p: MaterialsProps): ReactNode {
   );
 }
 
-/** After the event: the wall of what was shared there, as each may see it; its hosts and crew add to it in place. */
+/**
+ * The wall of what was shared at the event, as each may see it, opening into 档案馆: on the day on its public page and
+ * the hosts' 活动中 (uploads stay in the capsule above it), and after on its public page and recap, where its hosts
+ * and crew add to it in place.
+ */
 export function ArchiveRecap(p: MaterialsProps): ReactNode {
   const here = useHere(p);
   const adding = useAdding(p, here);
   const { phase, surface, from, useFile, t } = p;
-  const { c, items, uploads } = here;
-  if (phase !== "after" || (surface !== "public" && surface !== "recap") || !c || !items.length) return null;
+  const { c, items } = here;
+  const day = phase === "day" && (surface === "public" || surface === "live");
+  const after = phase === "after" && (surface === "public" || surface === "recap");
+  const uploads = here.uploads && after;
+  if (!(day || after) || !c || !items.length) return null;
   const shown = items.slice(0, 6);
   const thumbs = shown.filter((b) => b.kind !== "link");
   const links = shown.filter((b) => b.kind === "link");

@@ -361,7 +361,7 @@ test("each place draws only where its owner says: 传资料 on the day for hosts
   );
   expect(where.see).toEqual(each(["day"], ["public", "live"], OTHERS).sort((a, b) => order(a) - order(b)));
   expect(where.banner).toEqual(each(["day", "after"], ["public"], ["crew"]));
-  expect(where.recap).toEqual(each(["after"], ["public", "recap"], ROLES));
+  expect(where.recap).toEqual([...each(["day"], ["public", "live"], ROLES), ...each(["after"], ["public", "recap"], ROLES)]);
 }, 60_000);
 const order = (at: string): number => {
   const [p = "", s = "", r = ""] = at.split("/");
@@ -401,6 +401,20 @@ test("crew may upload in place and an attendee may not: the role is a hint, chec
   await unmount();
   const host = await place(ArchiveStrip, owner({ role: "host" }), { me: data.ADA });
   expect(host.querySelector("[data-upload]")).not.toBeNull();
+});
+
+test("on the day the wall shows what was shared to all who may see it, opening into 档案馆; its uploads stay in the capsule", async () => {
+  for (const role of ["host", "attendee", "visitor"] as const) {
+    const box = await place(ArchiveRecap, owner({ phase: "day", surface: role === "host" ? "live" : "public", role }), { me: data.ADA });
+    expect(box.querySelector(".arm-all")?.textContent).toBe("全部 6");
+    expect(hrefOf(box.querySelector(".arm-all")).path).toBe(`/archive/c/${data.EVENT}`);
+    expect(box.querySelectorAll(".arm-t").length).toBeGreaterThan(0);
+    expect(box.querySelector("[data-upload]")).toBeNull();
+    await unmount();
+  }
+  expect(await drawnIn(ArchiveRecap, owner({ phase: "day", surface: "live" }), { empty: true, me: data.ADA })).toBe("");
+  const after = await place(ArchiveRecap, owner({ phase: "after" }), { me: data.ADA });
+  expect(after.querySelector("[data-upload]")).not.toBeNull();
 });
 
 test("with 档案馆 off no way to upload is drawn, and the wall after still shows what was shared, as each may see it", async () => {

@@ -866,7 +866,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   expect(legacy.went).toEqual(["/events"]);
 }, 30_000);
 
-test("the public page lifts only the recap above the description once over, and draws no old live or materials place", async () => {
+test("the public page lifts only the recap above the description on the day and once over, and draws no old live or materials place", async () => {
   const now = Date.now();
   const renderSlot = (name: string) => <div data-place={name}>{name}</div>;
 
@@ -888,7 +888,7 @@ test("the public page lifts only the recap above the description once over, and 
   expect(during.box.querySelector('a[href^="/tape/"]')).toBeNull();
   expect(during.box.textContent).not.toContain("录制");
   expect(during.box.querySelector('[data-place="events.echo"]')).toBeNull();
-  expect(during.box.querySelector(".ev-after")).toBeNull();
+  expect(during.box.querySelector('.ev-after [data-place="events.recap"]')).not.toBeNull();
   expect(during.box.querySelector('[data-place="events.materials"], [data-place="events.live"]')).toBeNull();
 
   const endedEv = ev(TEA, OTHER, "往期讨论会", { start: now - 4 * HOUR, end: now - 2 * HOUR, about: "长介绍正文", crew: [ME], live: true });
