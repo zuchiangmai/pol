@@ -260,8 +260,8 @@ async function duty(b: SpacesBoard, role: EventRole): Promise<HTMLElement> {
 
 test("the events home counts the holds waiting for a space officer, and nothing for anyone else", async () => {
   const officer = await duty(board(true), "space-admin");
-  expect(officer.querySelector("a.ev-duty")?.textContent).toBe("1 条空间预订待审批");
-  expect(officer.querySelector("a.ev-duty")?.getAttribute("href")).toBe("/spaces/review?from=%2Fevents");
+  expect(officer.querySelector("a.sp-duty")?.textContent).toBe("1 条空间预订待审批");
+  expect(officer.querySelector("a.sp-duty")?.getAttribute("href")).toBe("/spaces/review?from=%2Fevents");
   drop();
   const member = await duty(board(false), "host");
   expect(member.innerHTML).toBe("");

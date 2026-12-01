@@ -147,7 +147,7 @@ export function SpaceDuty({ useBoard, t }: DutyProps): ReactNode {
   const target = useBoard((b) => spaceDutyOf(b)?.target ?? "");
   if (count === 0 || target === "") return null;
   return (
-    <a className="ev-duty sp-duty" href={target}>
+    <a className="sp-duty" href={target}>
       <b>{t("{n} 条空间预订待审批", { n: count })}</b>
     </a>
   );
