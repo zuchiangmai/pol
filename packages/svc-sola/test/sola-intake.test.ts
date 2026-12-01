@@ -262,7 +262,7 @@ test("intake maps Social Layer venues to city spaces via sola/rule and direct na
   });
   expect(folded.holds.map((h) => [h.space, h.title, h.standing, h.eventHold])).toEqual([
     ["lounge", "Event 201", "ok", true],
-    ["hall", "Event 202", "wait", true],
+    ["hall", "Event 202", "ok", true],
   ]);
 });
 

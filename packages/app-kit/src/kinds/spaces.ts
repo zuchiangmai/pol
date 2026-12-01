@@ -385,7 +385,7 @@ export function foldSpaces(
     if (rev) {
       baseStanding = rev.body.ok ? "ok" : "no";
       priority = 0;
-    } else if (officers.has(ev.host)) {
+    } else if (officers.has(ev.host) || (ev.host === city.did && ev.body.src !== undefined && ev.standing === "on")) {
       baseStanding = "ok";
       priority = 1;
     } else if (sp.rule === "direct") {
@@ -499,7 +499,8 @@ export type EventSpaceStatus = Readonly<{
  * The space status of the event at `eventRef`, from folded spaces (foldSpaces): the newest explicit `space/hold` that a
  * host of the event signed for its current space and time (time, then id), else the hold the event makes itself
  * (`ev:<ref>`); its standing already carries the newest review by a space officer, and an approved event does not
- * approve its space. Undefined when the event holds no managed space.
+ * approve its space, save one the city took in from Social Layer and listed, which holds it at once. Undefined when
+ * the event holds no managed space.
  */
 export function eventSpaceStatus(folded: Pick<FoldedSpaces, "spaces" | "holds">, eventRef: string): EventSpaceStatus | undefined {
   let hold: CityHold | undefined;
