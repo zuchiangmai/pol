@@ -278,3 +278,23 @@ describe("what a failed review write reports", () => {
     expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "这里出了问题。" } });
   });
 });
+
+describe("an officer's cancel of an event's hold", () => {
+  test("names the slot it judged, so it does not stick to the event after it moves", async () => {
+    const d = device(ADA, ["coordinator"]);
+    await d.settle();
+    await modelOf(d).cancelHold(HOLD);
+    await d.settle();
+    expect(d.records("space/review").map((r) => r.body)).toEqual([{ ok: false, space: "room", start: NOW + 2 * H, end: NOW + 3 * H }]);
+    expect(holdOf(d)?.standing).toBe("no");
+    d.seed(GUS, {
+      type: "ev/event",
+      key: "e1",
+      to: CITY,
+      at: NOW + 1000,
+      body: { title: "读书会", start: NOW + 5 * H, end: NOW + 6 * H, place: "会议室", space: "room", about: "" },
+    });
+    await d.settle();
+    expect(holdOf(d)?.standing).toBe("wait");
+  });
+});

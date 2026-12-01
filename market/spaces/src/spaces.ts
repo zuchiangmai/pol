@@ -225,7 +225,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
         await SpaceReviews.put(ctx.store, {
           key: hold.id,
           to: ctx.city.now().did,
-          body: { ok: false },
+          body: { ok: false, space: hold.space, start: hold.start, end: hold.end },
         });
         return;
       }
