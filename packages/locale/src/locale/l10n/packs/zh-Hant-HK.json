@@ -5,7 +5,8 @@
   "0tw3lw8tt4z": "説話人名稱",
   "26g13ln8mwi": "説明",
   "17ed6i8hg1v": "{people} 人蔘與 · {says} 條想法",
-  "0g1t61c6usj": "原話內容正在同步到這台設備…"
+  "0g1t61c6usj": "原話內容正在同步到這台設備…",
+  "00ud1pqmwj3": "本場活動未開啓檔案館"
  },
  "beam": {
   "22xr3gkaiqu": "兩台設備當面直連，無法直連時改用中轉"
@@ -358,7 +359,8 @@
   "0wo2d73c9ee": "已訂閲的組",
   "1ryeavciivm": "暫無訂閲的組",
   "1iar3jmvi6i": "訂閲",
-  "2aotpm2j9cp": "Social Layer 羣組鏈接不正確"
+  "2aotpm2j9cp": "Social Layer 羣組鏈接不正確",
+  "1efj3ulhth2": "本場未開啓 Social Layer"
  },
  "stt": {
   "0b5iuyssh92": "轉寫未啓用（{status}）"

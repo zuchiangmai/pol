@@ -247,6 +247,10 @@
   {
    "s": "资料墙",
    "en": "Materials wall"
+  },
+  {
+   "s": "本场活动未开启档案馆",
+   "en": "The Archive isn’t on for this event."
   }
  ],
  "bulletin": [
@@ -5366,6 +5370,14 @@
   {
    "s": "空间审批通过后才能发送到 Social Layer",
    "en": "This event can’t go to Social Layer until its space booking is approved."
+  },
+  {
+   "s": "本场未开启 Social Layer",
+   "en": "Social Layer is off for this event."
+  },
+  {
+   "s": "找不到这场活动",
+   "en": "Can’t find this event."
   }
  ],
  "garden": [

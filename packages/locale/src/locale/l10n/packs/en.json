@@ -360,7 +360,8 @@
   "0exov4o9vu1": "This video hasn’t synced yet.",
   "1jelr15vu5k": "Can’t play this video. Download the file to watch it.",
   "2f5agd06kxo": "Upload",
-  "0c18noadi80": "Materials wall"
+  "0c18noadi80": "Materials wall",
+  "00ud1pqmwj3": "The Archive isn’t on for this event."
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -7965,7 +7966,9 @@
   "214dq165btj": "Not synced yet",
   "0hkh508qpnr": "Posted as {account}",
   "25v4g9c9ni8": "A curator or coordinator will send it again.",
-  "08jh6ph2q4t": "This event can’t go to Social Layer until its space booking is approved."
+  "08jh6ph2q4t": "This event can’t go to Social Layer until its space booking is approved.",
+  "1efj3ulhth2": "Social Layer is off for this event.",
+  "0o8sdnwg0jr": "Can’t find this event."
  },
  "solaout": {
   "26x6fp2ty96": "The server couldn’t do it ({status})",

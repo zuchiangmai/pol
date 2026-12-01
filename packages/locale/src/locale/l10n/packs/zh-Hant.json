@@ -333,7 +333,8 @@
   "0exov4o9vu1": "視頻尚未同步",
   "1jelr15vu5k": "無法預覽此視頻，可下載原文件查看",
   "2f5agd06kxo": "傳資料",
-  "0c18noadi80": "資料牆"
+  "0c18noadi80": "資料牆",
+  "00ud1pqmwj3": "本場活動未開啟檔案館"
  },
  "beam": {
   "22xr3gkaiqu": "兩臺設備當面直連，無法直連時改用中轉",
@@ -6453,7 +6454,9 @@
   "214dq165btj": "待同步",
   "0hkh508qpnr": "以 {account} 的名義發送",
   "25v4g9c9ni8": "策展人或協調者會重新發送",
-  "08jh6ph2q4t": "空間審批通過後才能發送到 Social Layer"
+  "08jh6ph2q4t": "空間審批通過後才能發送到 Social Layer",
+  "1efj3ulhth2": "本場未開啟 Social Layer",
+  "0o8sdnwg0jr": "找不到這場活動"
  },
  "solaout": {
   "0s10r4f3apu": "服務器處理失敗（{status}）",
