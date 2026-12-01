@@ -508,20 +508,19 @@
 .poap-tb {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 0;
-  border-top: 1px solid var(--ui-line, var(--line));
+  align-items: flex-start;
+  gap: 12px;
 }
 
 .poap-tb-h {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .poap-tb-modes {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
   margin: 0;
   padding: 0;
@@ -530,9 +529,40 @@
 }
 
 .poap-tb-modes > legend {
+  float: left;
   width: 100%;
   padding: 0;
   margin-bottom: 6px;
+  font-size: 12.5px;
+}
+
+.poap-tb-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ui-soft, var(--soft));
+}
+
+.poap-tb-seg > button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: var(--ui-muted, var(--muted));
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.poap-tb-seg > button.on {
+  background: var(--ui-bg, var(--bg));
+  color: var(--ui-ink, var(--ink));
+  box-shadow: 0 1px 2px rgba(8, 16, 28, 0.1);
+}
+
+.poap-tb-seg > button:focus-visible {
+  outline: 2px solid var(--ui-accent, var(--accent));
+  outline-offset: 2px;
 }
 
 .poap-tb > .ui-button {

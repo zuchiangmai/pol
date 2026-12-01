@@ -190,11 +190,13 @@ function Issue({
     <>
       <fieldset className="poap-tb-modes">
         <legend className="poap-meta">{t("领取方式")}</legend>
-        {MODES(t).map(([id, label]) => (
-          <Button key={id} variant={mode === id ? "primary" : "secondary"} aria-pressed={mode === id} onClick={() => setMode(id)}>
-            {label}
-          </Button>
-        ))}
+        <div className="poap-tb-seg">
+          {MODES(t).map(([id, label]) => (
+            <button key={id} type="button" className={mode === id ? "on" : ""} aria-pressed={mode === id} onClick={() => setMode(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </fieldset>
       {mode === "secret" ? (
         <Input aria-label={t("领取口令")} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
