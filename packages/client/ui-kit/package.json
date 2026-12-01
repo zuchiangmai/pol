@@ -23,6 +23,7 @@
     "./page-bar": "./src/page-bar.tsx",
     "./page-state": "./src/page-state.tsx",
     "./popover": "./src/popover.tsx",
+    "./reason-sheet": "./src/reason-sheet.tsx",
     "./select": "./src/select.tsx",
     "./sheet": "./src/sheet.tsx",
     "./switch": "./src/switch.tsx",

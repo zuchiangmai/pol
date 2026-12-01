@@ -136,6 +136,7 @@ export function apply(ctx: Context): void {
 - **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
 - **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。
 - **看起来像按钮的链接**：换页仍是 `<a>`（能在新标签打开、读作链接），样子用 `@pol/ui-kit/button` 的 `<ButtonLink href={…} variant="primary">`，不手写 `className="ui-button"`。
+- **必须写理由的驳回**：用 `@pol/ui-kit/reason-sheet` 的 `<ReasonSheet>`，`onSubmit` 回 `""` 即关闭，否则当错误显示。
 - **要等主机回答的按钮**（入城申请、管城的写入）：组件读 `useLink((link) => link === "down")`，离线时 `disabled`，字后面接「 · 要联网」（样子见 `ui-city` 的城的面板）。不用类名 `net`。
 - **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
 
