@@ -104,6 +104,30 @@ export function apply(ctx: Context): void {
 - 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（返回、页的图和名字，末尾是城的标记，按它开城的面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
 - 返回桌面的按钮：`<button type="button" className="home" data-home aria-label={t("返回桌面")}><Chevron /></button>`（`Chevron` 从 `@pol/ui-kit/chevron`），根接住 `data-home`。页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`。
 
+## 别的应用的位置：活动的 `events.*`
+
+活动给别的应用留了一组列表位置（`market/events/src/model.ts` 的 `EventsPlaces`，登记在 `market/events/src/client/index.ts` 的 `PLACES`）。填的应用在自己的 `src/client/index.ts` 里 `ctx.slots.register({ name: "events.strip", … }, 组件)`，组件从 props 的 `owner` 拿到下面这些，只 `import type` 活动的类型：
+
+| 位置 | 画在哪里 | `owner` |
+|---|---|---|
+| `events.strip` | 一个应用一个小标：管理页，和公开页的当天与之后（不论这个人签没签到） | `EventSlotOwner` |
+| `events.next` | 这一阶段的下一步（准备或回顾） | `EventSlotOwner` |
+| `events.promote` | 宣发与分享里的一行渠道 | `EventSlotOwner` |
+| `events.recap` | 活动留下了什么：之后，和公开页 | `EventSlotOwner` |
+| `events.toolbox` | 创建页、设置页里一个能力一行开关或设置 | `EventSlotOwner` |
+| `events.banner` | 顶上的角色提示（待审、空间审批、协办备注） | `EventSlotOwner` |
+| `events.duties` | 首页里这个角色等着办的数 | `{ city, role }` |
+| `events.guest` | 名单上的一个人，只在主办和协办的管理页 | `EventGuestOwner` |
+| `events.out`、`events.new` | 活动首页的外链与新建入口 | `{ sub }`、`{ sub, scope, review }` |
+
+- `EventSlotOwner` 是 `{ event: { city, event }, sub, phase, surface, role, from }`：`event` 是活动的键（创建页上是本机草稿的键），`sub` 等于 `event.event`，`from` 是回来的安全地址。键叫 `event` 不叫 `key`，因为 React 自己留着 `key`。
+- `events.guest` 的 `owner.at` 说画在哪：`"detail"` 是打开的那个人的详情，只有这里可以放动作；`"row"` 是名单的每一行，`"feed"` 是现场「刚签到」的每一行，这两处每人至多一个只读的小标，或者 `null`，不放按钮、弹层，不为一行扫整张表（选择器按键取值或按活动记住）。旧的 owner 没有 `at`，当作 `"detail"`。
+- 一个位置谁都没填（或填的组件出错，只剩 `[data-slot-error]`），活动就不留那块地方。
+
+### 去别处再回来：`?from=`
+
+带人去别的页面再回来，用 `@pol/contract/routes`：`withFrom(目标, 回来的地址)` 给目标加上 `?from=`，保留它原来的查询和 `#`；回来的地址不安全、或加上后超过 `INTERNAL_ROUTE_MAX`，就不加（原有的 `from` 也拿掉）；目标本身不安全是调用方写错了，抛 `RangeError`。到了那一页用 `readSafeFrom(location.search, 默认地址)` 读回来，只认站内安全地址。工坊的「去启用」、未入城的人报名去护照登录，都走这一条。
+
 ## 弹层、文字、文件
 
 - **弹层**用部件库 `@pol/ui-kit`（`packages/client/ui-kit`）的 React 部件，开关是状态：`@pol/ui-kit/sheet` 的 `Sheet`（`open`、`onOpenChange`、`title`、`actions`）。水钟的「清空本机记录？」和导出的复制纸都是它（`market/clock/src/client/page.tsx` 的 `Clear`、`Copy`）。不写 `os.sheet(html)`。
