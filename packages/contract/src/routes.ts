@@ -130,8 +130,9 @@ export function isSafeInternalRoute(value: string | null | undefined): value is 
 }
 
 /**
- * `target` with `?from=` set to `from`, the rest of its query and its hash kept. An unsafe `from` is left off (and an
- * old one taken away); an unsafe `target` throws a RangeError, as it is the caller's mistake.
+ * `target` with `?from=` set to `from`, the rest of its query and its hash kept. An unsafe `from`, or one that would make
+ * the address longer than INTERNAL_ROUTE_MAX, is left off (and an old one taken away); an unsafe `target` throws a
+ * RangeError, as it is the caller's mistake.
  */
 export function withFrom(target: InternalRoute, from: InternalRoute): InternalRoute {
   if (!isSafeInternalRoute(target)) throw new RangeError("withFrom: the target is not a safe internal route");
@@ -141,10 +142,18 @@ export function withFrom(target: InternalRoute, from: InternalRoute): InternalRo
   const queryAt = head.indexOf("?");
   const path = queryAt < 0 ? head : head.slice(0, queryAt);
   const params = new URLSearchParams(queryAt < 0 ? "" : head.slice(queryAt + 1));
+  const build = (): string => {
+    const query = params.toString();
+    return `${path}${query === "" ? "" : `?${query}`}${hash}`;
+  };
   if (isSafeInternalRoute(from)) params.set("from", from);
   else params.delete("from");
-  const query = params.toString();
-  return `${path}${query === "" ? "" : `?${query}`}${hash}` as InternalRoute;
+  const out = build();
+  if (isSafeInternalRoute(out)) return out;
+  params.delete("from");
+  const bare = build();
+  if (isSafeInternalRoute(bare)) return bare;
+  return isSafeInternalRoute(path) ? path : "/";
 }
 
 /** The first `from` in a query (`?from=…` or `from=…`) when it is a safe internal route; `fallback` otherwise. */

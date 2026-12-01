@@ -96,3 +96,25 @@ describe("safe internal return routes", () => {
     expect(readSafeFrom("?from=//evil.com&from=/a", "/events")).toBe("/events");
   });
 });
+
+describe("withFrom stays within the route limit", () => {
+  test("a return point that would push the address past the limit is left off, so the address is still safe", () => {
+    const from = `/events/${"a".repeat(2040)}` as const;
+    expect(isSafeInternalRoute(from)).toBe(true);
+    const nested = withFrom("/archive", from);
+    expect(isSafeInternalRoute(nested)).toBe(true);
+    expect(nested).toBe("/archive");
+    expect(withFrom("/archive?from=%2Fold#top", from)).toBe("/archive#top");
+  });
+
+  test("a return point just under the limit is kept and read back whole", () => {
+    const from = `/events/${"a".repeat(2000)}` as const;
+    const nested = withFrom("/a", from);
+    expect(nested.length).toBeLessThanOrEqual(2048);
+    expect(readSafeFrom(nested.slice(nested.indexOf("?")), "/")).toBe(from);
+  });
+
+  test("a return point with a line or paragraph separator is left off", () => {
+    for (const bad of ["/events/x\u2028y", "/events/x\u2029y", "/events/%E2%80%A8"] as const) expect(withFrom("/live", bad)).toBe("/live");
+  });
+});
