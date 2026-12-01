@@ -22,7 +22,7 @@ export interface PoapEventFace {
 
 type StripProps = EntryProps<"events.strip", PoapEventFace, never, "poap">;
 type ToolboxProps = EntryProps<"events.toolbox", PoapEventFace, never, "poap">;
-type GuestProps = EntryProps<"events.guest", PoapEventFace, never, "poap"> & { readonly at?: "detail" | "row" | "feed" };
+type GuestProps = EntryProps<"events.guest", PoapEventFace, never, "poap">;
 type T = StripProps["t"];
 
 function useBack(open: boolean): RefObject<HTMLButtonElement | null> {
