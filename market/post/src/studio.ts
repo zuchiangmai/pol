@@ -226,23 +226,28 @@ function eventDraftId(kind: EventDraftInput["kind"], event: string): string {
   return `ev-${kind}-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
 }
 
-function stampOf(ms: number, tz: string | undefined, zoneMinutes: number): string {
-  if (tz) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: tz,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).formatToParts(ms);
-      const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
-      return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
-    } catch {}
+function zonedStamp(ms: number, tz: string): string | undefined {
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  } catch {
+    return undefined;
   }
-  return new Date(ms + zoneMinutes * 60_000).toISOString().slice(0, 16).replace("T", " ");
+  const parts = format.formatToParts(ms);
+  const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
+}
+
+function stampOf(ms: number, tz: string | undefined, zoneMinutes: number): string {
+  return (tz ? zonedStamp(ms, tz) : undefined) ?? new Date(ms + zoneMinutes * 60_000).toISOString().slice(0, 16).replace("T", " ");
 }
 
 function sameEventRow(a: PostEventRow, b: PostEventRow): boolean {
