@@ -281,9 +281,7 @@ test("a new version is published once; a device that has the app follows it", as
   );
 
   await device.ctx.get("apps")?.follow(await listings());
-  expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.2.0", waiting: { version: "1.3.0" } });
-  await device.ctx.get("apps")?.update(id);
-  expect(device.ctx.get("apps")?.installed(id)?.version).toBe("1.3.0");
+  expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.3.0", waiting: undefined });
 
   const [now] = await listings();
   let heard = 0;
