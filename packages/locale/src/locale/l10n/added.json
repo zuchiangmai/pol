@@ -3099,6 +3099,11 @@
     {
       "s": "同步失败",
       "en": "Couldn’t change Sync."
+    },
+    {
+      "s": "设置",
+      "ctx": "manifest.name",
+      "en": "Settings"
     }
   ],
   "log": [
@@ -5259,6 +5264,78 @@
     {
       "s": "无",
       "en": "None"
+    },
+    {
+      "s": "活动尚未开始：当前已报名 {registered} 人，已有 {mentions} 条预热提及。",
+      "en": "Event has not started yet: {registered} registered, {mentions} early mentions."
+    },
+    {
+      "s": "活动尚未开始：当前已报名 {registered} 人。",
+      "en": "Event has not started yet: {registered} registered."
+    },
+    {
+      "s": "到场 {came} 人（签到率 {rate}%）",
+      "en": "{came} checked in ({rate}% check-in rate)"
+    },
+    {
+      "s": "到场 {came} 人",
+      "en": "{came} checked in"
+    },
+    {
+      "s": "报名 {registered} 人",
+      "en": "{registered} registered"
+    },
+    {
+      "s": "暂无签到记录",
+      "en": "No check-ins yet"
+    },
+    {
+      "s": "{n} 条现场提问",
+      "en": "{n} live questions"
+    },
+    {
+      "s": "{n} 段录音",
+      "en": "{n} recordings"
+    },
+    {
+      "s": "{n} 件档案",
+      "en": "{n} archive items"
+    },
+    {
+      "s": "{n} 篇花园长文",
+      "en": "{n} Garden essays"
+    },
+    {
+      "s": "、",
+      "en": ", "
+    },
+    {
+      "s": "城内留下 {items}",
+      "en": "In-city artifacts: {items}"
+    },
+    {
+      "s": "城内暂无沉淀素材",
+      "en": "No in-city artifacts yet"
+    },
+    {
+      "s": "城外确认 {mentions} 条独立提及、{authors} 位作者（峰值在第 +{peak} 天）",
+      "en": "{mentions} external mentions from {authors} authors (peaked on day +{peak})"
+    },
+    {
+      "s": "城外确认 {mentions} 条独立提及、{authors} 位作者",
+      "en": "{mentions} external mentions from {authors} authors"
+    },
+    {
+      "s": "官方发出 {n} 条动态",
+      "en": "{n} official posts"
+    },
+    {
+      "s": "可随时补充城外相关链接",
+      "en": "Add external links anytime"
+    },
+    {
+      "s": "{turnout}；{city}；{outward}。",
+      "en": "{turnout}; {city}; {outward}."
     }
   ],
   "health-desk": [
@@ -10826,10 +10903,6 @@
       "en": "POAP"
     },
     {
-      "s": "活动与城邦 POAP 徽章发行、领取与调试",
-      "en": "Issue, claim, and debug event and city POAP keepsakes"
-    },
-    {
       "s": "返回桌面",
       "en": "Back to Desk"
     },
@@ -10894,20 +10967,12 @@
       "en": "All in City ({n})"
     },
     {
-      "s": "发行与调试",
-      "en": "Studio & Debug"
-    },
-    {
       "s": "纪念章视图",
       "en": "POAP views"
     },
     {
       "s": "新建纪念章",
       "en": "New POAP"
-    },
-    {
-      "s": "独立 POAP 测试插件：目前与护照隔离，支持关联活动签到、口令/扫码及城邦独立章的发行与调试。",
-      "en": "Standalone POAP plugin (isolated from Passport for now): supports event check-in, secret/QR claim, and standalone city drops."
     },
     {
       "s": "暂未领取任何纪念章",
@@ -10992,14 +11057,6 @@
     {
       "s": "口令 / 扫码领取",
       "en": "Claim by secret / QR"
-    },
-    {
-      "s": "去 POAP 工作台调试",
-      "en": "Debug in POAP Studio"
-    },
-    {
-      "s": "尚未为本场配置纪念章。独立 POAP 插件支持签到领取、现场扫码口令与手动空投。",
-      "en": "No POAP configured for this event yet. The standalone POAP plugin supports check-in, venue QR secret, and manual airdrops."
     },
     {
       "s": "打开 POAP",
@@ -11140,10 +11197,6 @@
     {
       "s": "删除配置",
       "en": "Delete drop"
-    },
-    {
-      "s": "实时预览与调试",
-      "en": "Live preview & debug"
     },
     {
       "s": "未命名纪念章",
@@ -11319,9 +11372,29 @@
       "en": "POAP"
     },
     {
-      "s": "活动与城邦 POAP 徽章发行、领取与调试",
+      "s": "活动与城邦 POAP 徽章发行与领取",
       "ctx": "manifest.about",
-      "en": "Issue, claim, and debug event and city POAPs."
+      "en": "Issue and claim event and city POAP keepsakes"
+    },
+    {
+      "s": "活动与城邦 POAP 徽章发行与领取",
+      "en": "Issue and claim event and city POAP keepsakes"
+    },
+    {
+      "s": "发行",
+      "en": "Issue"
+    },
+    {
+      "s": "实时预览",
+      "en": "Live Preview"
+    },
+    {
+      "s": "打开纪念章工作台",
+      "en": "Open POAP Studio"
+    },
+    {
+      "s": "尚未为本场配置纪念章，支持签到领取、现场扫码口令与手动空投。",
+      "en": "No keepsake configured for this event yet. Supports check-in claims, QR / secret codes, and manual airdrops."
     }
   ],
   "pol-vault": [
@@ -11536,6 +11609,22 @@
     {
       "s": "{n} 项",
       "en": "{n, plural, one {# item} other {# items}}"
+    },
+    {
+      "s": "工坊",
+      "en": "Workshop"
+    },
+    {
+      "s": "城",
+      "en": "City"
+    },
+    {
+      "s": "设置",
+      "en": "Settings"
+    },
+    {
+      "s": "服务",
+      "en": "Services"
     }
   ],
   "pol-perm": [
@@ -11550,6 +11639,34 @@
     {
       "s": "个人名片",
       "en": "Profile Card"
+    }
+  ],
+  "workshop": [
+    {
+      "s": "工坊",
+      "ctx": "manifest.name",
+      "en": "Workshop"
+    }
+  ],
+  "services": [
+    {
+      "s": "服务",
+      "ctx": "manifest.name",
+      "en": "Services"
+    }
+  ],
+  "push": [
+    {
+      "s": "出品",
+      "ctx": "manifest.name",
+      "en": "Publish"
+    }
+  ],
+  "vault": [
+    {
+      "s": "数据舱",
+      "ctx": "manifest.name",
+      "en": "Vault"
     }
   ]
 }

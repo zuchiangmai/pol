@@ -1519,7 +1519,25 @@
   "15dnsc86ymg": "Zhipu Open Platform",
   "2bmnb59awdh": "Bocha",
   "0zju073508f": "AI Verification Key",
-  "0d1t3q8hjeg": "None"
+  "0d1t3q8hjeg": "None",
+  "1vline4vlmp": "Event has not started yet: {registered} registered, {mentions} early mentions.",
+  "06mibxeamo0": "Event has not started yet: {registered} registered.",
+  "201z6c8b3zm": "{came} checked in ({rate}% check-in rate)",
+  "12c6ucprom7": "{came} checked in",
+  "2gfs1506wqz": "{registered} registered",
+  "1r7b9w4aei4": "No check-ins yet",
+  "29vs03ysqva": "{n} live questions",
+  "0td7bqf30nq": "{n} recordings",
+  "1eijii7d808": "{n} archive items",
+  "1ie4d6jr6o9": "{n} Garden essays",
+  "19j2xvem5kl": ", ",
+  "2de164yoj75": "In-city artifacts: {items}",
+  "078hr00kw22": "No in-city artifacts yet",
+  "0xcka3yl1bo": "{mentions} external mentions from {authors} authors (peaked on day +{peak})",
+  "146ogg2luhs": "{mentions} external mentions from {authors} authors",
+  "1176trsplza": "{n} official posts",
+  "0i4knururik": "Add external links anytime",
+  "1i3ut4jze0a": "{turnout}; {city}; {outward}."
  },
  "embassy": {
   "0sgnsdoknay": "Opinion summaries, machine-translated fill-ins and Echo’s judgments",
@@ -3579,7 +3597,8 @@
   "0ou7xcnck1v": "{city} (Closed)",
   "1azdm5a85gv": "Closed · Change",
   "2d486l1ys0v": "Your personal data — installed apps, desktop layout, and cities — is encrypted and synced across your devices through this city. Only open cities where you’re a resident can be used.",
-  "1i2dkfeib8f": "Couldn’t change Sync."
+  "1i2dkfeib8f": "Couldn’t change Sync.",
+  "2b5i22d2jnq": "Settings"
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -8798,7 +8817,11 @@
   "130j2pjow9k": "Garden Page",
   "1yym7f37as3": "Garden Site",
   "0bxdlgjvmtm": "Garden Draft",
-  "0phm8u735wq": "Garden Preferences"
+  "0phm8u735wq": "Garden Preferences",
+  "1am25dh4tc0": "Workshop",
+  "1jx20agr56o": "City",
+  "0qw3lwbu3sf": "Settings",
+  "0fc5zb5r0ll": "Services"
  },
  "zutalk": {
   "22204j5vag3": "ZuTalk",
@@ -8963,11 +8986,29 @@
   "0ct0mdkqvim": "Enter an artwork prompt first.",
   "08vr0gaolp5": "Artwork generation timed out. Please try again.",
   "08qepvclak8": "POAP",
-  "0n71vkr4thd": "Issue, claim, and debug event and city POAPs."
+  "0n71vkr4thd": "Issue, claim, and debug event and city POAPs.",
+  "1mdfaf9r163": "Issue and claim event and city POAP keepsakes",
+  "0vbtlwpa57e": "Issue and claim event and city POAP keepsakes",
+  "2f58odjnulm": "Issue",
+  "1ws6gixtoiq": "Live Preview",
+  "1ua8oua48p1": "Open POAP Studio",
+  "08ez2pnoa07": "No keepsake configured for this event yet. Supports check-in claims, QR / secret codes, and manual airdrops."
  },
  "pol-perm": {
   "2avknhmgkvp": "Garden",
   "1p66n92w1zh": "Handle",
   "1upu7g6o3ub": "Profile Card"
+ },
+ "workshop": {
+  "184lvgryrpm": "Workshop"
+ },
+ "services": {
+  "0vmm83pwh1f": "Services"
+ },
+ "push": {
+  "27ihjlg41rl": "Publish"
+ },
+ "vault": {
+  "19c7d59l2ox": "Vault"
  }
 }

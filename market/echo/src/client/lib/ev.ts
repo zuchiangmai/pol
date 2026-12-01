@@ -1,7 +1,8 @@
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
-import type { EchoEvent } from "../../model.ts";
+import { headlinePartsOf } from "../../metrics.ts";
+import type { EchoCityRipples, EchoEvent, EchoOutwardSummary, EchoTurnout } from "../../model.ts";
 
 const tEcho = domain("echo");
 type EchoSay = (key: string, params?: Record<string, unknown>) => string;
@@ -194,6 +195,60 @@ export function watchHeadlineLabel(headline: string, t: EchoSay = tEcho): string
     });
   }
   return headline;
+}
+
+/** Localized factual one-sentence headline for a city event Echo report. */
+export function eventHeadlineText(
+  started: boolean,
+  turnout: EchoTurnout,
+  city: EchoCityRipples,
+  outward: EchoOutwardSummary,
+  t: EchoSay = tEcho,
+): string {
+  const p = headlinePartsOf(started, turnout, city, outward);
+  if (!p.started) {
+    return p.mentions > 0
+      ? t("活动尚未开始：当前已报名 {registered} 人，已有 {mentions} 条预热提及。", {
+          registered: p.registered,
+          mentions: p.mentions,
+        })
+      : t("活动尚未开始：当前已报名 {registered} 人。", { registered: p.registered });
+  }
+
+  const turnoutText =
+    p.came > 0
+      ? p.ratePct !== null
+        ? t("到场 {came} 人（签到率 {rate}%）", { came: p.came, rate: p.ratePct })
+        : t("到场 {came} 人", { came: p.came })
+      : p.registered > 0
+        ? t("报名 {registered} 人", { registered: p.registered })
+        : t("暂无签到记录");
+
+  const cityBits: string[] = [];
+  if (p.liveQuestions > 0) cityBits.push(t("{n} 条现场提问", { n: p.liveQuestions }));
+  if (p.tapeTakes > 0) cityBits.push(t("{n} 段录音", { n: p.tapeTakes }));
+  if (p.archiveMaterials > 0) cityBits.push(t("{n} 件档案", { n: p.archiveMaterials }));
+  if (p.gardenEssays > 0) cityBits.push(t("{n} 篇花园长文", { n: p.gardenEssays }));
+  const cityText = cityBits.length > 0 ? t("城内留下 {items}", { items: cityBits.join(t("、")) }) : t("城内暂无沉淀素材");
+
+  const outwardText =
+    p.mentions > 0
+      ? p.peakDay !== null
+        ? t("城外确认 {mentions} 条独立提及、{authors} 位作者（峰值在第 +{peak} 天）", {
+            mentions: p.mentions,
+            authors: p.authors,
+            peak: p.peakDay,
+          })
+        : t("城外确认 {mentions} 条独立提及、{authors} 位作者", { mentions: p.mentions, authors: p.authors })
+      : p.ownMentions > 0
+        ? t("官方发出 {n} 条动态", { n: p.ownMentions })
+        : t("可随时补充城外相关链接");
+
+  return t("{turnout}；{city}；{outward}。", {
+    turnout: turnoutText,
+    city: cityText,
+    outward: outwardText,
+  });
 }
 
 /** Localized creator role label when falling back to the default role. */

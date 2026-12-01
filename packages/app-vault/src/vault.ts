@@ -53,6 +53,11 @@ function wordLabel(raw: string): string {
   return perm !== raw ? perm : tOs(raw);
 }
 
+function translateAppName(short: string, raw: string): string {
+  const named = appTitle(short, raw);
+  return named !== raw ? named : wordLabel(raw);
+}
+
 function kvOfBody(body: ValueMap | undefined): number | undefined {
   const raw = body?.kv;
   if (typeof raw === "bigint") {
@@ -554,7 +559,7 @@ export function vaultModel(ctx: Context): VaultModel {
       ...rosterApps.map((app) => ({
         id: app.id,
         groupId: app.publisher === "pol" ? `app:${app.name}` : `app:${app.id}`,
-        title: app.publisher === "pol" ? appTitle(app.name, app.title) : app.title,
+        title: app.publisher === "pol" ? translateAppName(app.name, app.title) : app.title,
         ...(app.publisher === "pol" ? { name: app.name } : {}),
         icon: app.icon,
         enabled: app.enabled !== false,
@@ -569,7 +574,7 @@ export function vaultModel(ctx: Context): VaultModel {
         return {
           id: row.id,
           groupId: `app:${short}`,
-          title: appTitle(short, row.title),
+          title: translateAppName(short, row.title),
           name: short,
           enabled: true,
           types: [
@@ -856,7 +861,7 @@ export function vaultModel(ctx: Context): VaultModel {
         extraListingApps.push({
           id: parsed.id,
           groupId: parsed.publisher === "pol" ? `app:${parsed.name}` : `app:${parsed.id}`,
-          title: parsed.publisher === "pol" ? appTitle(parsed.name, parsed.title) : parsed.title,
+          title: parsed.publisher === "pol" ? translateAppName(parsed.name, parsed.title) : parsed.title,
           ...(parsed.publisher === "pol" ? { name: parsed.name } : {}),
           category: parsed.category,
           icon: parsed.icon,

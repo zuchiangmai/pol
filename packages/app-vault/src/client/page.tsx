@@ -130,7 +130,18 @@ function translateGroupName(g: VaultGroup, t: T): string {
   if (g.id === "sys:notes") return t("笔记");
   if (g.id === "space:personal") return t("本地数据");
   if (g.id === "self:box") return t("账号与偏好");
+  if (g.id === "app:workshop" || g.name === "工坊") return t("工坊");
+  if (g.id === "app:push" || g.name === "出品") return t("出品");
+  if (g.id === "app:hall") return t("设置");
+  if (g.id === "app:services") return t("服务");
+  if (g.id === "app:vault") return t("数据舱");
   return g.name;
+}
+
+function translateEntrySub(sub: string, t: T): string {
+  if (sub === "城") return t("城");
+  if (sub.startsWith("城 · ")) return `${t("城")}${sub.slice(1)}`;
+  return sub;
 }
 
 function groupBadgeLabel(badge: VaultGroup["badge"], t: T): string {
@@ -515,7 +526,7 @@ export function VaultPage(props: VaultProps): ReactNode {
                           </div>
                           {date ? <span className="vault-row-date vault-num">{date}</span> : null}
                         </div>
-                        <div className="vault-row-sub">{item.sub}</div>
+                        <div className="vault-row-sub">{translateEntrySub(item.sub, t)}</div>
                       </button>
                     );
                   })}

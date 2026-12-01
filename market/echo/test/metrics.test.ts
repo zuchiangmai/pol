@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import type { Item } from "@pol/app-kit";
+import { applyLanguages, domain } from "@pol/locale/words";
 import { expect, test } from "vitest";
+import { eventHeadlineText } from "../src/client/lib/ev.ts";
 import {
   categoryBandOf,
   cityRipplesOf,
   dayOf,
   foldMentionsForEvent,
+  headlineOf,
+  headlinePartsOf,
   outwardSummaryOf,
   periodSummaryOf,
   timelineAndSpikes,
@@ -215,4 +219,51 @@ test("foldMentionsForEvent freezes T+7d snapshots, tracks deltaEng, and enforces
 
   expect(dayOf(START + DAY, START, 0)).toBe(1);
   expect(periodSummaryOf("30d", START + 5 * DAY, []).eventsCount).toBe(0);
+});
+
+test("headlinePartsOf and eventHeadlineText localize cleanly across zh-Hans, en, and zh-Hant", async () => {
+  const emptyTurnout = turnoutOf(START, [], [], 0);
+  const emptyCity = cityRipplesOf(EVENT, {
+    residents: new Set(),
+    moderators: new Set(),
+    gardenHandleByDid: new Map(),
+    liveSays: [],
+    liveLeans: [],
+    liveHides: [],
+    takes: [],
+    archiveNotes: [],
+    archiveFiles: [],
+    arcComments: [],
+    arcConnects: [],
+    sitePages: [],
+    postNotes: [],
+  }).ripples;
+  const emptyOutward = outwardSummaryOf([]);
+
+  expect(headlinePartsOf(true, emptyTurnout, emptyCity, emptyOutward)).toMatchObject({
+    started: true,
+    came: 0,
+    registered: 0,
+    mentions: 0,
+  });
+  expect(headlineOf(true, emptyTurnout, emptyCity, emptyOutward)).toBe("暂无签到记录；城内暂无沉淀素材；可随时补充城外相关链接。");
+
+  const tEcho = domain("echo");
+  await applyLanguages(["en"]);
+  const enEmpty = eventHeadlineText(true, emptyTurnout, emptyCity, emptyOutward, tEcho);
+  expect(enEmpty).toBe("No check-ins yet; No in-city artifacts yet; Add external links anytime.");
+  expect(enEmpty).not.toMatch(/[㐀-鿿]/);
+
+  const enPre = eventHeadlineText(false, { ...emptyTurnout, registered: 12 }, emptyCity, { ...emptyOutward, mentions: 3 }, tEcho);
+  expect(enPre).toBe("Event has not started yet: 12 registered, 3 early mentions.");
+  expect(enPre).not.toMatch(/[㐀-鿿]/);
+
+  await applyLanguages(["zh-Hant"]);
+  const hantEmpty = eventHeadlineText(true, emptyTurnout, emptyCity, emptyOutward, tEcho);
+  expect(hantEmpty).toContain("暫無簽到記錄");
+
+  await applyLanguages(["zh-Hans"]);
+  expect(eventHeadlineText(true, emptyTurnout, emptyCity, emptyOutward, tEcho)).toBe(
+    "暂无签到记录；城内暂无沉淀素材；可随时补充城外相关链接。",
+  );
 });

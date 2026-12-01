@@ -104,6 +104,9 @@ test("mounts poap page in main and fills events.poap slot, then cleans up when a
 
   frame.open("poap");
   await vi.waitFor(() => expect(frame.box.querySelector(".poap-main")?.textContent).toContain("夜谈纪念章"));
+  expect(frame.box.querySelector(".poap-note")).toBeNull();
+  expect(frame.box.querySelector(".poap-main")?.textContent).not.toContain("调试");
+  expect(frame.box.querySelector(".poap-main")?.textContent).toContain("发行");
 
   root.slots.register(
     { name: "main", key: "events", children: { "events.poap": { kind: "list", scope: "root" } }, inject: () => ({}) },
@@ -113,6 +116,12 @@ test("mounts poap page in main and fills events.poap slot, then cleans up when a
 
   frame.open("events");
   await vi.waitFor(() => expect(frame.box.querySelector(".poap-slot-card")?.textContent).toContain("夜谈纪念章"));
+
+  await applyLanguages(["en"]);
+  frame.open("poap");
+  await vi.waitFor(() => expect(frame.box.querySelector(".poap-main")?.textContent).toContain("Issue"));
+  expect(frame.box.querySelector(".poap-main")?.textContent).not.toContain("debug");
+  await applyLanguages(["zh-Hans"]);
 
   await app.dispose();
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.poap")).toEqual([]));
