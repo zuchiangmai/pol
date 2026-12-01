@@ -3252,6 +3252,102 @@
     {
       "s": "未发送",
       "en": "Not sent yet"
+    },
+    {
+      "s": "与《{title}》（{time}）时间冲突",
+      "en": "Conflicts with “{title}” ({time})."
+    },
+    {
+      "s": "{date} 与《{title}》（{time}）时间冲突",
+      "en": "{date}: conflicts with “{title}” ({time})."
+    },
+    {
+      "s": "当日 {n} 条占用",
+      "en": "{n, plural, one {# booking today} other {# bookings today}}"
+    },
+    {
+      "s": "当日空闲",
+      "en": "Open all day"
+    },
+    {
+      "s": "当日暂无其他占用",
+      "en": "No other bookings today."
+    },
+    {
+      "s": "时间冲突",
+      "en": "Conflict"
+    },
+    {
+      "s": "待审核",
+      "en": "Pending review"
+    },
+    {
+      "s": "已占用",
+      "en": "Booked"
+    },
+    {
+      "s": "请填写用途",
+      "en": "Enter a purpose."
+    },
+    {
+      "s": "结束时间须晚于开始时间",
+      "en": "Choose an end time after the start time."
+    },
+    {
+      "s": "预约内容格式不对",
+      "en": "The reservation details aren’t in the expected format."
+    },
+    {
+      "s": "播客室预约合规筛查",
+      "en": "Podcast room compliance screening"
+    },
+    {
+      "s": "节目主题",
+      "en": "Episode topic"
+    },
+    {
+      "s": "本期录制主题或节目方向",
+      "en": "Episode topic or recording direction"
+    },
+    {
+      "s": "嘉宾与团队背景",
+      "en": "Guests & team background"
+    },
+    {
+      "s": "主理人、嘉宾简介或团队背景",
+      "en": "Host, guest bios, or team background"
+    },
+    {
+      "s": "稿件或大纲链接",
+      "en": "Script or outline link"
+    },
+    {
+      "s": "特殊设备需求",
+      "en": "Special equipment needs"
+    },
+    {
+      "s": "话筒数量、外接设备、机位或其他需求（选填）",
+      "en": "Mics, external gear, cameras, or other needs (optional)"
+    },
+    {
+      "s": "联系方式",
+      "en": "Contact"
+    },
+    {
+      "s": "方便空间管理员沟通设备或开门安排",
+      "en": "So space coordinators can confirm gear or access"
+    },
+    {
+      "s": "查看筛查表",
+      "en": "View screening form"
+    },
+    {
+      "s": "收起筛查表",
+      "en": "Hide screening form"
+    },
+    {
+      "s": "合规筛查表",
+      "en": "Compliance screening"
     }
   ],
   "echo": [
@@ -8368,6 +8464,18 @@
     {
       "s": "城已关闭，未举行",
       "en": "Not held: the city closed"
+    },
+    {
+      "s": "确认驳回",
+      "en": "Confirm Decline"
+    },
+    {
+      "s": "不启用",
+      "en": "None"
+    },
+    {
+      "s": "播客室合规筛查（默认）",
+      "en": "Podcast compliance screening (default)"
     }
   ],
   "plaza": [
@@ -10043,6 +10151,118 @@
     {
       "s": "同时删掉文字和这段声音",
       "en": "Cut text and audio together"
+    },
+    {
+      "s": "请选择播客室",
+      "en": "Choose a podcast room."
+    },
+    {
+      "s": "找不到这条预约记录",
+      "en": "Reservation not found."
+    },
+    {
+      "s": "只能取消自己的预订",
+      "en": "You can only cancel your own bookings."
+    },
+    {
+      "s": "预约播客室",
+      "en": "Book Podcast Room"
+    },
+    {
+      "s": "约 {n} 人",
+      "en": "{n, plural, one {~# person} other {~# people}}"
+    },
+    {
+      "s": "今天",
+      "en": "Today"
+    },
+    {
+      "s": "明天",
+      "en": "Tomorrow"
+    },
+    {
+      "s": "预约申请已提交，等待空间管理员审核",
+      "en": "Reservation submitted for coordinator review."
+    },
+    {
+      "s": "已取消预约",
+      "en": "Reservation cancelled."
+    },
+    {
+      "s": "我的预约",
+      "en": "My Bookings"
+    },
+    {
+      "s": "提交预约",
+      "en": "Submit Reservation"
+    },
+    {
+      "s": "新建预约",
+      "en": "New Booking"
+    },
+    {
+      "s": "这座城已关闭，不能再提交或取消预约。",
+      "en": "This city has closed. You can no longer submit or cancel bookings."
+    },
+    {
+      "s": "本城尚未配置可预约的播客室",
+      "en": "No bookable podcast rooms yet"
+    },
+    {
+      "s": "请联系城邦管理员在「空间」中添加播客室或启用合规筛查表。",
+      "en": "Ask a coordinator to add a podcast room or enable compliance screening in Spaces."
+    },
+    {
+      "s": "播客室",
+      "en": "Podcast Room"
+    },
+    {
+      "s": "提交预约需经空间管理员审核后正式生效",
+      "en": "Bookings take effect once approved by a space coordinator."
+    },
+    {
+      "s": "日期",
+      "en": "Date"
+    },
+    {
+      "s": "开始时间",
+      "en": "Start time"
+    },
+    {
+      "s": "结束时间",
+      "en": "End time"
+    },
+    {
+      "s": "录制主题",
+      "en": "Recording topic"
+    },
+    {
+      "s": "例如：第 13 期嘉宾现场录音",
+      "en": "e.g. Ep. 13 live guest session"
+    },
+    {
+      "s": "还没有播客室预约",
+      "en": "No room bookings yet"
+    },
+    {
+      "s": "在「新建预约」中选择播客室与时段并填写合规筛查表。",
+      "en": "Choose a podcast room and time slot under New Booking and fill in the screening form."
+    },
+    {
+      "s": "已通过",
+      "en": "Approved"
+    },
+    {
+      "s": "未通过",
+      "en": "Declined"
+    },
+    {
+      "s": "驳回原因：",
+      "en": "Rejection reason: "
+    },
+    {
+      "s": "取消预约",
+      "en": "Cancel booking"
     }
   ],
   "podcast-r2": [

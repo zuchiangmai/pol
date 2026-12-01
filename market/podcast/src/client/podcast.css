@@ -50,10 +50,14 @@
 .pc-text {
   height: 32px;
   padding: 0 var(--ui-space-2);
+  border: 0;
   border-radius: var(--ui-radius-sm);
+  background: transparent;
   color: var(--ui-muted);
+  font: inherit;
   font-size: var(--ui-text-sm);
   white-space: nowrap;
+  cursor: pointer;
 }
 .pc-text:hover {
   background: var(--ui-hover);
@@ -807,10 +811,14 @@
 .pc-seg button {
   height: 30px;
   padding: 0 12px;
+  border: 0;
   border-radius: 7px;
+  background: transparent;
   color: var(--ui-muted);
+  font: inherit;
   font-size: var(--ui-text-sm);
   white-space: nowrap;
+  cursor: pointer;
 }
 .pc-seg button.on {
   background: var(--ui-raised);
@@ -1469,3 +1477,180 @@
   color: var(--ui-danger);
   border-color: var(--ui-danger);
 }
+.pc-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-accent) 16%, transparent);
+  color: var(--ui-accent);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pc-room-tabs {
+  margin-bottom: var(--ui-space-3);
+}
+.pc-room-form {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+.pc-room-form > * {
+  min-width: 0;
+}
+.pc-room-row2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-space-3);
+}
+@media (max-width: 480px) {
+  .pc-room-row2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .pc-home {
+    flex-direction: column;
+    gap: var(--ui-space-5);
+    padding: var(--ui-space-4);
+  }
+  .pc-show {
+    width: 100%;
+  }
+  .pc-list-head {
+    flex-wrap: wrap;
+    gap: var(--ui-space-2);
+  }
+  .pc-row {
+    flex-wrap: wrap;
+    gap: var(--ui-space-2);
+    padding: var(--ui-space-3);
+    min-width: 0;
+  }
+  .pc-row-main {
+    flex: 1 1 100%;
+  }
+  .pc-row-len,
+  .pc-row-when {
+    width: auto;
+  }
+  .pc-bin {
+    padding: var(--ui-space-4);
+  }
+}
+.pc-room-conflict {
+  margin: 0;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+  color: var(--ui-danger);
+  font-size: var(--ui-text-sm);
+  font-weight: 500;
+}
+.pc-room-screen {
+  display: grid;
+  gap: var(--ui-space-3);
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line);
+}
+.pc-room-screen-head {
+  display: grid;
+  gap: 2px;
+}
+.pc-room-screen-head h3 {
+  margin: 0;
+  font-size: var(--ui-text-md);
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+.pc-room-mine {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--ui-space-3);
+}
+.pc-room-item {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-raised);
+}
+.pc-room-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+.pc-room-item-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pc-room-item-title {
+  font-weight: 600;
+  color: var(--ui-ink);
+  overflow-wrap: anywhere;
+}
+.pc-room-status {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--ui-radius-full);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pc-room-status.ok {
+  background: color-mix(in srgb, var(--ui-ok) 15%, transparent);
+  color: var(--ui-ok);
+}
+.pc-room-status.wait {
+  background: color-mix(in srgb, var(--ui-clay) 16%, transparent);
+  color: var(--ui-clay);
+}
+.pc-room-status.bad {
+  background: color-mix(in srgb, var(--ui-danger) 15%, transparent);
+  color: var(--ui-danger);
+}
+.pc-room-why {
+  margin: 0;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-danger) 10%, transparent);
+  color: var(--ui-danger);
+  font-size: var(--ui-text-sm);
+}
+.pc-room-item-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+.pc-room-dl {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg);
+}
+.pc-room-dl-row {
+  display: grid;
+  gap: 2px;
+}
+.pc-room-dl-row dt {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+}
+.pc-room-dl-row dd {
+  margin: 0;
+  font-size: var(--ui-text-sm);
+  color: var(--ui-ink);
+  overflow-wrap: anywhere;
+}
+

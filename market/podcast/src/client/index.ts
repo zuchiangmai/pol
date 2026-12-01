@@ -38,6 +38,8 @@ export function apply(ctx: Context): void {
       ...(model.startTranscript ? { startTranscript: model.startTranscript } : {}),
       ...(model.resumeTranscript ? { resumeTranscript: model.resumeTranscript } : {}),
       ...(model.cancelTranscript ? { cancelTranscript: model.cancelTranscript } : {}),
+      ...(model.bookRoom ? { bookRoom: model.bookRoom } : {}),
+      ...(model.cancelRoomBooking ? { cancelRoomBooking: model.cancelRoomBooking } : {}),
     },
     "podcast",
   );
@@ -70,6 +72,8 @@ export function apply(ctx: Context): void {
       transcribeEpisode: face.transcribeEpisode,
       resumeTranscript: face.resumeTranscript,
       cancelTranscript: face.cancelTranscript,
+      ...(face.bookRoom ? { bookRoom: face.bookRoom } : {}),
+      ...(face.cancelRoomBooking ? { cancelRoomBooking: face.cancelRoomBooking } : {}),
       exportTranscript: face.exportTranscript,
     },
     "podcast",

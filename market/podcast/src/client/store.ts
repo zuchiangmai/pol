@@ -7,6 +7,7 @@ type PodcastSide = "suggest" | "info";
 
 interface PodcastUiState {
   showOpen: boolean;
+  roomOpen: boolean;
   pane: PodcastPane;
   centerTab: PodcastCenterTab;
   side: PodcastSide;
@@ -18,6 +19,7 @@ export const podcastStore = () =>
   defineStore({
     init: (): PodcastUiState => ({
       showOpen: false,
+      roomOpen: false,
       pane: "edit",
       centerTab: "marks",
       side: "suggest",
@@ -26,6 +28,9 @@ export const podcastStore = () =>
     actions: {
       setShowOpen(state, open: boolean) {
         state.showOpen = open;
+      },
+      setRoomOpen(state, open: boolean) {
+        state.roomOpen = open;
       },
       setPane(state, pane: PodcastPane) {
         state.pane = pane;
@@ -52,6 +57,7 @@ export interface PodcastStoreProps {
   readonly useStore: SourceHook<PodcastUiState>;
   readonly actions: {
     readonly setShowOpen: (open: boolean) => void;
+    readonly setRoomOpen: (open: boolean) => void;
     readonly setPane: (pane: PodcastPane) => void;
     readonly setCenterTab: (tab: PodcastCenterTab) => void;
     readonly setSide: (side: PodcastSide) => void;

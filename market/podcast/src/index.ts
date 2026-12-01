@@ -27,7 +27,7 @@ export const inject = {
 } as const;
 
 export const grants: Grants = {
-  keys: { types: ["pod/show", "pod/episode"] },
+  keys: { types: ["pod/show", "pod/episode", "space/hold", "form/entry"] },
   data: { read: ["pod/draft", "pod/kit"], write: ["pod/draft", "pod/kit"] },
   files: { write: ["audio/*", "image/*"] },
 };

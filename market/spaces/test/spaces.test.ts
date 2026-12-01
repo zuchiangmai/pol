@@ -6,7 +6,7 @@ import * as eventsApp from "../../events/src/index.ts";
 import type { EventsModel } from "../../events/src/model.ts";
 import * as spacesApp from "../src/index.ts";
 import type { SpacesModel } from "../src/model.ts";
-import { spacesUnit } from "../src/units.ts";
+import { spaceFormsUnit, spacesUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 6, 20);
 const H = 3_600_000;
@@ -330,4 +330,175 @@ test("city usual places (ev/places) lift into spaces and upgrade or hide cleanly
   await dev.settle();
 
   expect(model.sources.board.getSnapshot().spaces.map((s) => [s.id, s.name, s.rule, s.cap])).toEqual([[podId, "播客室", "review", 4]]);
+});
+
+test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening forms, approves or rejects with reason, and releases slots", async () => {
+  const city = "did:zu:city";
+  const cityView = {
+    did: city,
+    label: "本城",
+    me: "did:zu:ada",
+    resident: true,
+    roles: ["coordinator"] as const,
+    residents: ["did:zu:ada", "did:zu:bob"],
+    holders: { coordinator: ["did:zu:ada"], curator: [], inviter: [] },
+    loaded: true,
+  };
+  const mk = (by: string, type: string, key: string, at: number, body?: ValueMap) => {
+    const header: Header = {
+      $type: "record",
+      v: 1,
+      by,
+      to: city,
+      type,
+      key,
+      at,
+      prev: [],
+      body: body === undefined ? null : bodyCid(body),
+      pub: "zpub",
+      sig: new Uint8Array(64),
+    };
+    return { cid: recordCid(header), header, body };
+  };
+
+  const formSlice = checkUnit(
+    spaceFormsUnit(city),
+    [
+      mk("did:zu:bob", "form/entry", "en-1", NOW - 10_000, {
+        form: "space-screen:podcast",
+        target: "did:zu:bob~h1",
+        ref: "did:zu:bob~h1",
+        at: NOW - 10_000,
+        answers: { topic: "对谈一期" },
+      }),
+    ],
+    [mk("did:zu:ada", "other/kind", "x", NOW, { ok: true })],
+  );
+  expect(formSlice.fold(cityView).entries).toHaveLength(1);
+
+  const reviewer = start(spacesApp, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    hangHost: true,
+    offline: true,
+  });
+  const model = reviewer.model<SpacesModel>("spaces");
+  await reviewer.settle();
+
+  const podId = await model.saveSpace({
+    name: "隔音播客室",
+    kind: "room",
+    rule: "direct",
+    screenForm: "space-screen:podcast",
+  });
+  await reviewer.settle();
+  expect(model.sources.board.getSnapshot().spaces[0]?.screenForm).toBe("space-screen:podcast");
+
+  await expect(
+    model.book({
+      space: podId,
+      start: NOW + H,
+      end: NOW + 2 * H,
+      title: "缺筛查表单",
+    }),
+  ).rejects.toThrow();
+
+  await model.book({
+    space: podId,
+    start: NOW + H,
+    end: NOW + 2 * H,
+    title: "测试对谈",
+    answers: { topic: "开源硬件", background: "主播与两位工程参与者" },
+  });
+  await reviewer.settle();
+  expect(model.sources.board.getSnapshot().holds[0]).toMatchObject({ standing: "wait", screen: true });
+
+  const bobHoldKey = "h-bob-pod";
+  const bobHoldId = `did:zu:bob~${bobHoldKey}`;
+  reviewer.seed("did:zu:bob", {
+    type: "space/hold",
+    key: bobHoldKey,
+    to: city,
+    at: NOW - 5_000,
+    body: {
+      space: podId,
+      start: NOW + 3 * H,
+      end: NOW + 4 * H,
+      title: "Bob 的播客录制",
+      from: "podcast",
+      screen: true,
+    },
+  });
+  reviewer.seed("did:zu:bob", {
+    type: "form/entry",
+    key: "en-bob-pod",
+    to: city,
+    at: NOW - 5_000,
+    body: {
+      form: "space-screen:podcast",
+      target: bobHoldId,
+      ref: bobHoldId,
+      at: NOW - 5_000,
+      answers: {
+        topic: "田野录音实战",
+        background: "两位驻地创作者",
+        outline: "https://example.org/ep-outline",
+      },
+    },
+  });
+  await reviewer.settle();
+
+  const boardBefore = model.sources.board.getSnapshot();
+  expect(boardBefore.screenEntries?.get(bobHoldId)?.answers).toMatchObject({
+    topic: "田野录音实战",
+    outline: "https://example.org/ep-outline",
+  });
+
+  await model.reviewHold(bobHoldId, true);
+  await reviewer.settle();
+  let boardMid = model.sources.board.getSnapshot();
+  expect(boardMid.holds.find((h) => h.id === bobHoldId)?.standing).toBe("ok");
+  expect(boardMid.screenEntries?.get(bobHoldId)?.status).toBe("ok");
+
+  await expect(
+    model.book({
+      space: podId,
+      start: NOW + 3 * H,
+      end: NOW + 4 * H,
+      title: "冲突预订",
+      answers: { topic: "X", background: "Y" },
+    }),
+  ).rejects.toThrow("该时段已有安排");
+
+  await model.reviewHold(bobHoldId, false, "补充嘉宾授权说明后再试");
+  await reviewer.settle();
+  boardMid = model.sources.board.getSnapshot();
+  expect(boardMid.holds.find((h) => h.id === bobHoldId)).toMatchObject({
+    standing: "no",
+    why: "补充嘉宾授权说明后再试",
+  });
+  expect(boardMid.screenEntries?.get(bobHoldId)).toMatchObject({
+    status: "no",
+    note: "补充嘉宾授权说明后再试",
+  });
+
+  const rebooked = await model.book({
+    space: podId,
+    start: NOW + 3 * H,
+    end: NOW + 4 * H,
+    title: "释放后重新预约",
+    answers: { topic: "新话题", background: "团队已确认" },
+  });
+  expect(rebooked).toBeTruthy();
+
+  const member = start(spacesApp, {
+    me: "did:zu:bob",
+    residents: ["did:zu:bob"],
+    now: NOW,
+  });
+  const memberModel = member.model<SpacesModel>("spaces");
+  await member.settle();
+  await expect(memberModel.reviewHold(bobHoldId, true)).rejects.toThrow("仅协调者或策展人可审核");
 });

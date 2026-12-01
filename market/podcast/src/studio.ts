@@ -3,13 +3,21 @@ import {
   cell,
   derive,
   extractTapeQuotes,
+  type FoldedFormEntry,
+  isPodcastSpace,
   keepSame,
   local,
+  localReady,
   newKey,
   type PAGE_SERVICES,
+  podcastSpacesOf,
+  type ResolvedFormDef,
   readTranscript,
   refusal,
+  resolveSpaceScreenDef,
+  SpaceHolds,
   s,
+  submitScreenedSpaceHold,
   type TapeQuote,
 } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
@@ -26,6 +34,9 @@ import type {
   EpisodeDraft,
   ExportResult,
   PodcastModel,
+  PodcastRoomBooking,
+  PodcastRoomBookingInput,
+  PodcastRoomSnapshot,
   PodcastSnapshot,
   Session,
   ShowInput,
@@ -38,7 +49,7 @@ import type {
 } from "./model.ts";
 import { pauseRuleOk } from "./pauses.ts";
 import { buildTranscriptSegs } from "./transcript.ts";
-import { podEpisodesUnit, podMaterialsUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
+import { podEpisodesUnit, podFormsUnit, podMaterialsUnit, podShowsUnit, podSpacesUnit, podTapeUnit, Shows } from "./units.ts";
 
 type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
 type PodcastOptional = "svc.stt";
@@ -237,6 +248,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const episodesSlice = ctx.projections.register(podEpisodesUnit(initialCity));
   const tapesSlice = ctx.projections.register(podTapeUnit(initialCity));
   const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity));
+  const spacesSlice = ctx.projections.register(podSpacesUnit(initialCity));
+  const formsSlice = ctx.projections.register(podFormsUnit(initialCity));
 
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>({});
@@ -601,9 +614,41 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
   let last: PodcastSnapshot | undefined;
   const studio = derive(
-    [showsSlice, episodesSlice, tapesSlice, materialsSlice, ctx.city.source, draftsCell, kitCell, localLoaded, historyCell, sttCell],
-    (shows, episodes, tapes, matFold, city, drafts, soundKit, loaded, history, sttAvailable): PodcastSnapshot => {
+    [
+      showsSlice,
+      episodesSlice,
+      tapesSlice,
+      materialsSlice,
+      spacesSlice,
+      spacesSlice.status,
+      formsSlice,
+      formsSlice.status,
+      ctx.city.source,
+      draftsCell,
+      kitCell,
+      localLoaded,
+      historyCell,
+      sttCell,
+    ],
+    (
+      shows,
+      episodes,
+      tapes,
+      matFold,
+      spFold,
+      spStatus,
+      fmFold,
+      fmStatus,
+      city,
+      drafts,
+      soundKit,
+      loaded,
+      history,
+      sttAvailable,
+    ): PodcastSnapshot => {
       const me = city.me ?? "";
+      const now = ctx.clock.now();
+      const zone = ctx.clock.zone(now);
       const resolved = matFold.resolve(city);
       const chanById = new Map(resolved.channels.map((c) => [c.id, c]));
       const visibleTapes = me
@@ -621,12 +666,57 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
               };
             })
         : [];
+      const foldedSpaces = spStatus.ready ? spFold.fold(city) : undefined;
+      const foldedForms = fmStatus.ready ? fmFold.fold(city) : undefined;
+      const allSpaces = foldedSpaces?.spaces ?? [];
+      const podSpaces = podcastSpacesOf(allSpaces);
+      const podSpaceIds = new Set(podSpaces.map((sp) => sp.id));
+      const allSpaceById = new Map(allSpaces.map((sp) => [sp.id, sp]));
+      const podHolds = (foldedSpaces?.holds ?? []).filter((h) => podSpaceIds.has(h.space));
+      const usedForms = new Set(podSpaces.map((sp) => sp.screenForm ?? "").filter(Boolean));
+      const screenDefs = new Map<string, ResolvedFormDef>();
+      if (foldedForms) {
+        for (const [defId, def] of foldedForms.defs) {
+          if (def.scope === "space-screen" || usedForms.has(defId)) screenDefs.set(defId, def);
+        }
+      }
+      const entryByHold = new Map<string, FoldedFormEntry>();
+      if (foldedForms) {
+        for (const entry of foldedForms.entries) {
+          if (entry.scope !== "space-screen") continue;
+          const prevTarget = entryByHold.get(entry.target);
+          if (!prevTarget || entry.at >= prevTarget.at) entryByHold.set(entry.target, entry);
+          if (entry.ref && entry.ref !== entry.target) {
+            const prevRef = entryByHold.get(entry.ref);
+            if (!prevRef || entry.at >= prevRef.at) entryByHold.set(entry.ref, entry);
+          }
+        }
+      }
+      const mine: PodcastRoomBooking[] = (foldedSpaces?.holds ?? [])
+        .filter((h) => Boolean(me) && h.by === me && !h.eventHold && (h.from === "podcast" || podSpaceIds.has(h.space)))
+        .sort((a, b) => b.at - a.at || b.start - a.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map((hold) => {
+          const sp = allSpaceById.get(hold.space);
+          const entry = entryByHold.get(hold.id);
+          return {
+            hold,
+            ...(sp ? { space: sp } : {}),
+            ...(entry ? { entry } : {}),
+          };
+        });
+      const room: PodcastRoomSnapshot = {
+        spaces: podSpaces,
+        holds: podHolds,
+        defs: screenDefs,
+        mine,
+      };
       const next: PodcastSnapshot = {
         loaded,
         cityDid: city.did,
         me,
         sttAvailable,
-        now: ctx.clock.now(),
+        now,
+        zone,
         show: shows.find((x) => x.by === me && x.key === "podcast") ?? shows.find((x) => x.by === me) ?? null,
         soundKit,
         drafts: drafts.filter((d) => d.binnedAt === undefined),
@@ -636,6 +726,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         channels: resolved.channels,
         archiveMaterials: resolved.archiveMaterials,
         privateMaterials: resolved.ownPrivateMaterials,
+        room,
         history,
       };
       last = last ? keepSame(last, next) : next;
@@ -1009,6 +1100,43 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         const { transcriptJob: _gone, ...rest } = d;
         return { ...rest, updatedAt: ctx.clock.now() };
       });
+    },
+
+    async bookRoom(input: PodcastRoomBookingInput): Promise<{ readonly holdId: string; readonly entryId: string }> {
+      await Promise.all([localReady(spacesSlice), localReady(formsSlice)]);
+      const view = ctx.city.now();
+      const foldedSpaces = spacesSlice.getSnapshot().fold(view);
+      const foldedForms = formsSlice.getSnapshot().fold(view);
+      const space = foldedSpaces.spaces.find((sp) => sp.id === input.spaceId);
+      if (!space || !isPodcastSpace(space)) throw refusal("请选择播客室");
+      const def = resolveSpaceScreenDef(space, foldedForms.defs);
+      const now = ctx.clock.now();
+      const res = await submitScreenedSpaceHold(ctx.store, {
+        city: view.did,
+        space,
+        holds: foldedSpaces.holds,
+        start: input.start,
+        end: input.end,
+        zoneOffset: ctx.clock.zone(now),
+        title: input.title,
+        from: "podcast",
+        now,
+        def,
+        answers: input.answers,
+      });
+      return { holdId: res.holdId, entryId: res.entryId };
+    },
+
+    async cancelRoomBooking(holdId: string): Promise<void> {
+      await localReady(spacesSlice);
+      const view = ctx.city.now();
+      const hold = spacesSlice
+        .getSnapshot()
+        .fold(view)
+        .holds.find((h) => h.id === holdId);
+      if (!hold) throw refusal("找不到这条预约记录");
+      if (!view.me || hold.by !== view.me || hold.eventHold) throw refusal("只能取消自己的预订");
+      await SpaceHolds.remove(ctx.store, { key: hold.key, to: view.did });
     },
   };
 }

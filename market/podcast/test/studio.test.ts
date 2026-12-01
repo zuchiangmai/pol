@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import * as podcastApp from "../src/index.ts";
 import { fromLegacy } from "../src/legacy.ts";
 import type { AddedSound, PodcastModel } from "../src/model.ts";
-import { podEpisodesUnit, podMaterialsUnit, podShowsUnit, podTapeUnit } from "../src/units.ts";
+import { podEpisodesUnit, podFormsUnit, podMaterialsUnit, podShowsUnit, podSpacesUnit, podTapeUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 8, 0, 0);
 const CITY = "did:zu:city";
@@ -720,4 +720,211 @@ test("importTapeTake automatically populates draft transcript and speaker names 
     ["S2", 4000, 6500, "声音听起来很清楚。"],
   ]);
   dev.dispose();
+});
+
+test("podSpacesUnit and podFormsUnit are order-invariant and studio bookRoom / cancelRoomBooking work offline, under hangHost, and reject conflicts", async () => {
+  const cityView = {
+    did: CITY,
+    label: "本城",
+    me: "did:zu:ada",
+    resident: true,
+    roles: ["coordinator"] as const,
+    residents: ["did:zu:ada", CITY],
+    holders: { coordinator: [CITY], curator: [], inviter: [] },
+    loaded: true,
+  };
+  const checkedSpaces = checkUnit(
+    podSpacesUnit(CITY),
+    [
+      makeRecord(CITY, "space/item", "sp-pod", NOW - 10_000, {
+        name: "101 播客间",
+        kind: "room",
+        rule: "direct",
+        screenForm: "space-screen:podcast",
+      }),
+    ],
+    [makeRecord("did:zu:ada", "other/kind", "x", NOW, { ok: true })],
+  );
+  expect(checkedSpaces.fold(cityView).spaces.map((s) => s.id)).toEqual(["sp-pod"]);
+
+  const checkedForms = checkUnit(
+    podFormsUnit(CITY),
+    [
+      makeRecord("did:zu:ada", "form/entry", "en1", NOW - 5_000, {
+        form: "space-screen:podcast",
+        target: "did:zu:ada~h1",
+        at: NOW - 5_000,
+        answers: { topic: "对谈" },
+      }),
+    ],
+    [makeRecord("did:zu:ada", "other/kind", "x", NOW, { ok: true })],
+  );
+  expect(checkedForms.fold(cityView).entries).toHaveLength(1);
+
+  const HOUR = 3_600_000;
+  const dev = start(podcastApp, {
+    city: CITY,
+    me: "did:zu:ada",
+    residents: ["did:zu:ada", "did:zu:coord"],
+    now: NOW,
+    hangHost: true,
+    offline: true,
+  });
+  dev.office("coordinator", ["did:zu:coord"]);
+  dev.seed("did:zu:coord", {
+    type: "space/item",
+    key: "sp-pod",
+    to: CITY,
+    at: NOW - 4 * HOUR,
+    body: {
+      name: "101 播客间",
+      kind: "room",
+      rule: "direct",
+      screenForm: "space-screen:podcast",
+      order: 0,
+    },
+  });
+  dev.seed("did:zu:coord", {
+    type: "space/item",
+    key: "sp-hall",
+    to: CITY,
+    at: NOW - 4 * HOUR,
+    body: {
+      name: "大客厅",
+      kind: "hall",
+      rule: "direct",
+      order: 1,
+    },
+  });
+  dev.seed("did:zu:coord", {
+    type: "space/hold",
+    key: "h-busy",
+    to: CITY,
+    at: NOW - 3 * HOUR,
+    body: {
+      space: "sp-pod",
+      start: NOW + HOUR,
+      end: NOW + 2 * HOUR,
+      title: "已有排期",
+    },
+  });
+  dev.seed("did:zu:coord", {
+    type: "space/review",
+    key: "did:zu:coord~h-busy",
+    to: CITY,
+    at: NOW - 3 * HOUR + 10_000,
+    body: { ok: true },
+  });
+  dev.seed("did:zu:bob", {
+    type: "space/hold",
+    key: "h-bob",
+    to: CITY,
+    at: NOW - 2 * HOUR,
+    body: {
+      space: "sp-pod",
+      start: NOW + 5 * HOUR,
+      end: NOW + 6 * HOUR,
+      title: "他人预约",
+      from: "podcast",
+      screen: true,
+    },
+  });
+
+  const m = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  const initialSnap = m.sources.studio.getSnapshot();
+  expect(initialSnap.room?.spaces.map((s) => s.id)).toEqual(["sp-pod"]);
+
+  await expect(
+    m.bookRoom?.({
+      spaceId: "sp-pod",
+      start: NOW + HOUR,
+      end: NOW + 2 * HOUR,
+      title: "冲突时段",
+      answers: { topic: "主题", background: "背景" },
+    }),
+  ).rejects.toThrow("时间冲突");
+
+  await expect(
+    m.bookRoom?.({
+      spaceId: "sp-pod",
+      start: NOW + 3 * HOUR,
+      end: NOW + 4 * HOUR,
+      title: "缺项",
+      answers: { topic: "主题", background: "" },
+    }),
+  ).rejects.toThrow();
+
+  const booked = await m.bookRoom?.({
+    spaceId: "sp-pod",
+    start: NOW + 3 * HOUR,
+    end: NOW + 4 * HOUR,
+    title: "第 13 期现场录音",
+    answers: {
+      topic: "本地优先协议",
+      background: "主播阿泽与嘉宾林溪",
+      outline: "https://example.org/outline",
+      equipment: "双动圈话筒",
+      contact: { channel: "Telegram", value: "@ada_pod" },
+    },
+  });
+  expect(booked?.holdId).toContain("did:zu:ada~");
+
+  await dev.settle();
+  const snapAfterBook = m.sources.studio.getSnapshot();
+  expect(snapAfterBook.room?.mine).toHaveLength(1);
+  expect(snapAfterBook.room?.mine[0]?.hold).toMatchObject({
+    id: booked?.holdId,
+    standing: "wait",
+    screen: true,
+    from: "podcast",
+    pending: true,
+  });
+  expect(snapAfterBook.room?.mine[0]?.entry?.answers).toEqual({
+    topic: "本地优先协议",
+    background: "主播阿泽与嘉宾林溪",
+    outline: "https://example.org/outline",
+    equipment: "双动圈话筒",
+    contact: { channel: "Telegram", value: "@ada_pod" },
+  });
+
+  await expect(m.cancelRoomBooking?.("did:zu:bob~h-bob")).rejects.toThrow("只能取消自己的预订");
+
+  await m.cancelRoomBooking?.(booked?.holdId ?? "");
+  await dev.settle();
+  expect(m.sources.studio.getSnapshot().room?.mine).toHaveLength(0);
+  dev.dispose();
+
+  const anon = start(podcastApp, {
+    city: CITY,
+    me: "",
+    residents: ["did:zu:coord"],
+    now: NOW,
+  });
+  anon.office("coordinator", ["did:zu:coord"]);
+  anon.seed("did:zu:coord", {
+    type: "space/item",
+    key: "sp-pod",
+    to: CITY,
+    at: NOW - 4 * HOUR,
+    body: {
+      name: "101 播客间",
+      kind: "room",
+      rule: "direct",
+      screenForm: "space-screen:podcast",
+    },
+  });
+  const anonModel = anon.model<PodcastModel>("podcast");
+  await anon.settle();
+  await expect(
+    anonModel.bookRoom?.({
+      spaceId: "sp-pod",
+      start: NOW + HOUR,
+      end: NOW + 2 * HOUR,
+      title: "访客提交",
+      answers: { topic: "主题", background: "背景" },
+    }),
+  ).rejects.toThrow();
+  expect(anon.askedForIdentity).toBeGreaterThan(0);
+  anon.dispose();
 });

@@ -1093,25 +1093,25 @@ test("new and edit pages show day schedule for selected fixed space, flag overla
     type(placeInput, "  主厅  ");
     await settle();
 
-    const panelText = createPage.box.querySelector(".ev-space-panel")?.textContent ?? "";
+    const panelText = createPage.box.querySelector(".ui-space-panel")?.textContent ?? "";
     expect(panelText).toContain(`主厅 · ${tomorrow}`);
     expect(panelText).toContain("现有工作坊");
     expect(panelText).toContain("19:00–21:00");
     expect(panelText).toContain("14:00–16:00");
-    expect(createPage.box.querySelector(".ev-space-bar")).not.toBeNull();
+    expect(createPage.box.querySelector(".ui-space-bar")).not.toBeNull();
     expect(createPage.box.textContent).toContain("与《现有工作坊》（19:00–21:00）时间冲突");
     const submitBtn = createPage.box.querySelector(".ev-go") as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(true);
 
     type(placeInput, "街角咖啡馆");
     await settle();
-    expect(createPage.box.querySelector(".ev-space-panel")).toBeNull();
+    expect(createPage.box.querySelector(".ui-space-panel")).toBeNull();
     expect(createPage.box.textContent).not.toContain("时间冲突");
     expect(submitBtn.disabled).toBe(false);
 
     const editPage = await open(`${READING}/edit`, [existing, editable], { city: spaceCity, now: baseDay });
     await shown(editPage.box, ".ev-title-in");
-    const editPanel = editPage.box.querySelector(".ev-space-panel")?.textContent ?? "";
+    const editPanel = editPage.box.querySelector(".ui-space-panel")?.textContent ?? "";
     expect(editPanel).toContain("现有工作坊");
     expect(editPanel).not.toContain("可编辑分享");
     expect(editPage.box.textContent).not.toContain("时间冲突");

@@ -1,4 +1,4 @@
-import type { CityHold, CitySpace, Source, SpaceKind, SpaceRule, Tile } from "@pol/app-kit";
+import type { CityHold, CitySpace, FoldedFormEntry, ResolvedFormDef, Source, SpaceKind, SpaceRule, Tile } from "@pol/app-kit";
 
 export type { CityHold, CitySpace, SpaceKind, SpaceRule };
 
@@ -6,6 +6,7 @@ export const SPACE_NAME_MAX = 80;
 export const SPACE_PLACE_MAX = 120;
 export const SPACE_HOURS_MAX = 60;
 export const SPACE_ABOUT_MAX = 400;
+export const SPACE_SCREEN_FORM_MAX = 200;
 export const HOLD_TITLE_MAX = 120;
 export const REVIEW_WHY_MAX = 400;
 
@@ -31,6 +32,8 @@ export interface SpacesBoard {
   readonly todayTo: number;
   readonly spaces: readonly CitySpace[];
   readonly holds: readonly CityHold[];
+  readonly screenDefs?: ReadonlyMap<string, ResolvedFormDef> | undefined;
+  readonly screenEntries?: ReadonlyMap<string, FoldedFormEntry> | undefined;
 }
 
 interface SpaceInput {
@@ -42,6 +45,7 @@ interface SpaceInput {
   readonly hours?: string;
   readonly rule: SpaceRule;
   readonly about?: string;
+  readonly screenForm?: string | undefined;
 }
 
 interface HoldInput {
@@ -52,6 +56,7 @@ interface HoldInput {
   readonly title: string;
   readonly from?: string;
   readonly ref?: string;
+  readonly answers?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export interface SpacesModel {

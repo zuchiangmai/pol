@@ -8,6 +8,7 @@ import {
   checkUnit,
   defaultEventFeedbackDef,
   defaultHostApplyDef,
+  defaultSpaceScreenDef,
   FormDefs,
   FormEntries,
   type FormField,
@@ -19,6 +20,7 @@ import {
   normalizeFormAnswers,
   PAGE_SERVICES,
   POL_TYPES,
+  resolveSpaceScreenDef,
   submitFormEntry,
   summarizeEventFeedback,
   typeTable,
@@ -186,6 +188,36 @@ describe("default form templates and answer validation", () => {
       ["topic", "textarea"],
       ["link", "url"],
     ]);
+  });
+
+  test("defaultSpaceScreenDef and resolveSpaceScreenDef support default podcast screening and custom form/def overrides", () => {
+    const def = defaultSpaceScreenDef();
+    expect(def.scope).toBe("space-screen");
+    expect(def.id).toBe("space-screen:podcast");
+    expect(def.open).toBe(true);
+    expect(def.fields.map((f) => [f.id, f.kind, f.required ?? false])).toEqual([
+      ["topic", "text", true],
+      ["background", "textarea", true],
+      ["outline", "url", false],
+      ["equipment", "textarea", false],
+      ["contact", "contact", false],
+    ]);
+
+    const customDef = {
+      id: "space-screen:sp-pod",
+      scope: "space-screen" as const,
+      target: "sp-pod",
+      title: "Studio Custom Check",
+      open: true,
+      custom: true,
+      by: COORD,
+      at: NOW,
+      fields: [{ id: "topic", kind: "text" as const, label: "Topic", required: true }],
+    };
+    const defs = new Map([[customDef.id, customDef]]);
+    expect(resolveSpaceScreenDef({ id: "sp-pod", name: "播客室", screenForm: "space-screen:sp-pod" }, defs)).toEqual(customDef);
+    expect(resolveSpaceScreenDef({ id: "sp-pod", name: "播客室" }, defs)).toEqual(customDef);
+    expect(resolveSpaceScreenDef({ id: "sp-other", name: "播客室" }, defs)).toEqual(def);
   });
 
   test("validateFormAnswers and normalizeFormAnswers enforce bounds and drop blank optional answers", () => {
@@ -418,6 +450,7 @@ describe("submitFormEntry helper", () => {
       def: podcastDef,
       city: CITY,
       at: NOW + 10,
+      target: holdRef,
       ref: holdRef,
       by: VISITOR,
       answers: { topic: "Episode 12" },
@@ -425,7 +458,7 @@ describe("submitFormEntry helper", () => {
     expect(device.records("form/entry")).toHaveLength(2);
     expect(device.records("form/entry")[1]?.body).toMatchObject({
       form: formDefKey("space-screen", "podcast"),
-      target: "podcast",
+      target: holdRef,
       ref: holdRef,
       answers: { topic: "Episode 12" },
       at: NOW + 10,

@@ -2,8 +2,11 @@ import {
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
   blobSchema,
+  citySpacesUnit,
   EMPTY_PATHS,
   entriesOf,
+  type FormsUnitView,
+  formsUnit,
   type HeldRecord,
   type Infer,
   type Item,
@@ -12,6 +15,7 @@ import {
   type Paths,
   record,
   retractPath,
+  type SpaceSlice,
   s,
   Takes,
   type Unit,
@@ -239,4 +243,14 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
 /** Pure order-invariant fold over visible City Archive and own private Archive materials for `@pol-market/podcast`. */
 export function podMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
   return archiveMaterialsUnit(city, "podcast.materials");
+}
+
+/** Pure order-invariant fold over city space items, holds, reviews and place lists for `@pol-market/podcast`. */
+export function podSpacesUnit(city: string): Unit<Paths<HeldRecord>, SpaceSlice> {
+  return citySpacesUnit(city, "podcast.spaces");
+}
+
+/** Pure order-invariant fold over screening form definitions, entries and reviews for `@pol-market/podcast`. */
+export function podFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {
+  return formsUnit(city, "podcast.forms");
 }

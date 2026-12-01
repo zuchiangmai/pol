@@ -174,3 +174,165 @@ test("in a closed city the bookings stay and nothing writes: no booking, cancell
   expect(buttons()).toContain(t("预订时段"));
   act(() => root.unmount());
 });
+
+test("review list expands screening details, supports rejection reason, detail sheet shows answers, and SpaceEditSheet / BookSheet support screenForm", async () => {
+  const t = domain("spaces");
+  const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: ["coordinator"] };
+  const city = cell<CityNow>(open);
+  const reviewed: Array<{ id: string; ok: boolean; why?: string | undefined }> = [];
+  const savedSpaces: Array<{ name: string; screenForm?: string | undefined }> = [];
+  const booked: Array<{ space: string; title: string; answers?: Readonly<Record<string, unknown>> | undefined }> = [];
+
+  const podHold: CityHold = {
+    id: "did:zu:bob~pod1",
+    key: "pod1",
+    space: "sp-podcast",
+    start: data.FROM + 15 * 3_600_000,
+    end: data.FROM + 16 * 3_600_000,
+    tz: "UTC",
+    title: "播客录音申请",
+    by: "did:zu:bob",
+    at: data.NOW - 10_000,
+    standing: "wait",
+    why: "",
+    reviewBy: "",
+    reviewAt: 0,
+    from: "podcast",
+    ref: "",
+    screen: true,
+    eventHold: false,
+    pending: false,
+  };
+
+  const base = makeBoard({ canManage: true });
+  const board: SpacesBoard = {
+    ...base,
+    spaces: base.spaces.map((sp) => (sp.id === "sp-podcast" ? { ...sp, screenForm: "space-screen:podcast" } : sp)),
+    holds: [podHold, ...base.holds],
+    screenDefs: new Map(),
+    screenEntries: new Map([
+      [
+        podHold.id,
+        {
+          id: "did:zu:bob~en1",
+          by: "did:zu:bob",
+          key: "en1",
+          at: data.NOW - 10_000,
+          form: "space-screen:podcast",
+          target: podHold.id,
+          scope: "space-screen",
+          ref: podHold.id,
+          answers: {
+            topic: "城市声音档案",
+            background: "主播阿泽与嘉宾林溪",
+            outline: "https://example.org/ep13",
+            equipment: "外接便携录机",
+          },
+          pending: false,
+          status: "wait",
+          note: "",
+          reviewBy: "",
+          reviewAt: 0,
+          reviewRec: "",
+        },
+      ],
+    ]),
+  };
+
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const kit = standardKit({
+    useCity: hookOf(city),
+    useName: ((did: string) => data.NAMES[did] ?? did) as ReturnType<typeof standardKit>["useName"],
+  });
+  const store = spacesStore().create();
+  const renderAt = async (at: string): Promise<void> => {
+    await act(async () =>
+      root.render(
+        <SpacesPage
+          {...kit}
+          sub={at}
+          useBoard={hookOf(board)}
+          useStore={hookOf(store)}
+          actions={store.actions}
+          saveSpace={async (input) => {
+            savedSpaces.push({ name: input.name, screenForm: input.screenForm });
+            return input.id ?? "sp-new";
+          }}
+          removeSpace={async () => {}}
+          book={async (input) => {
+            booked.push({ space: input.space, title: input.title, answers: input.answers });
+            return "h-new";
+          }}
+          cancelHold={async () => {}}
+          reviewHold={async (id, ok, why) => {
+            reviewed.push({ id, ok, why });
+          }}
+          t={t}
+        />,
+      ),
+    );
+  };
+
+  await renderAt("review");
+  const toggleBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("查看筛查表")) as HTMLButtonElement;
+  expect(toggleBtn).toBeDefined();
+  await act(async () => toggleBtn.click());
+  expect(box.textContent).toContain("城市声音档案");
+  expect(box.textContent).toContain("主播阿泽与嘉宾林溪");
+  expect(box.querySelector('a[href="https://example.org/ep13"]')).not.toBeNull();
+
+  const rejectBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("驳回")) as HTMLButtonElement;
+  await act(async () => rejectBtn.click());
+  const reasonInput = box.querySelector(`input[aria-label="${t("驳回说明（选填）")}"]`) as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(reasonInput, "请附录音大纲");
+    reasonInput.dispatchEvent(new Event("input", { bubbles: true }));
+    reasonInput.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const confirmReject = [...box.querySelectorAll("button")].find((b) => b.textContent === t("确认驳回")) as HTMLButtonElement;
+  await act(async () => confirmReject.click());
+  expect(reviewed).toEqual([{ id: podHold.id, ok: false, why: "请附录音大纲" }]);
+
+  await renderAt("list");
+  const addSpaceBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("添加空间")) as HTMLButtonElement;
+  await act(async () => addSpaceBtn.click());
+  const editDialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+  const selects = [...editDialog.querySelectorAll("select")];
+  const screenSel = selects[selects.length - 1] as HTMLSelectElement;
+  const nameIn = editDialog.querySelector('input[type="text"]') as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(nameIn, "二楼播客室");
+    nameIn.dispatchEvent(new Event("input", { bubbles: true }));
+    screenSel.value = "space-screen:podcast";
+    screenSel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const saveSpaceBtn = [...editDialog.querySelectorAll("button")].find((b) => b.textContent === t("保存")) as HTMLButtonElement;
+  await act(async () => saveSpaceBtn.click());
+  expect(savedSpaces).toEqual([{ name: "二楼播客室", screenForm: "space-screen:podcast" }]);
+
+  await renderAt("");
+  const holdBar = [...box.querySelectorAll<HTMLElement>(".sp-hold")].find((el) => el.textContent?.includes("播客录音申请"));
+  expect(holdBar).toBeDefined();
+  await act(async () => holdBar?.click());
+  const detailDialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+  expect(detailDialog.textContent).toContain("城市声音档案");
+  expect(detailDialog.querySelector('a[href="https://example.org/ep13"]')).not.toBeNull();
+  const closeDetailBtn = detailDialog.querySelector('button[aria-label="关闭"]') as HTMLButtonElement | null;
+  await act(async () => closeDetailBtn?.click());
+
+  const bookBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("预订时段")) as HTMLButtonElement;
+  await act(async () => bookBtn.click());
+  const bookDialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+  const bookSpaceSel = bookDialog.querySelector("select") as HTMLSelectElement;
+  await act(async () => {
+    bookSpaceSel.value = "sp-podcast";
+    bookSpaceSel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(bookDialog.querySelector(".ui-space-panel")).not.toBeNull();
+  expect(bookDialog.querySelector('[data-field="topic"]')).not.toBeNull();
+  expect(bookDialog.querySelector('[data-field="background"]')).not.toBeNull();
+
+  act(() => root.unmount());
+});
