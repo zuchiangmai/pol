@@ -242,7 +242,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub === "profile" ||
     sub === "sources" ||
     sub === "sync" ||
-    sub.startsWith("sources/");
+    sub.startsWith("sources/") ||
+    device !== null ||
+    secaDevice !== null;
   if (needsDb && view !== "opening" && view !== "ready") {
     if (sub === "add" || sub === "more") at = sub;
     if (sub === "more")
@@ -265,7 +267,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           {...(at ? { title: at === "add" ? t("记录") : t("更多") } : { back: onWhoopPage ? leaveWhoop : up })}
         />
       );
-  } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
+  } else if ((device || secaDevice) && !ready)
+    page = (
+      <div className="h-page">
+        <TopBar title={t("PhysiMind")} back="page" onBack={up} />
+        <p className="h-note">{t("正在打开…")}</p>
+      </div>
+    );
+  else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
   else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
   else if (sub === "link") page = <LinkHub deps={deps} back={toMore} />;
   else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} />;

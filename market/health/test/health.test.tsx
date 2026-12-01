@@ -761,6 +761,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   let devState = "available";
   const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
   const ingested: string[] = [];
+  let shut = false;
   deps.fd = createFdSelf({
     scratch: (() => {
       const m = new Map<string, unknown>();
@@ -796,6 +797,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
       },
     },
     ingest: async (doc) => {
+      if (shut) throw new Error("closed");
       ingested.push(String(doc.id));
       return "saved";
     },
@@ -809,6 +811,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   expect(posts[0]).not.toHaveProperty("ethnicity");
   expect(page.textContent).toContain("VALD ForceDecks 自助检测");
   expect(page.textContent).toContain("可以开始检测了");
+  expect(deps.db.working()).toBe(false);
   devState = "in_use";
   const press = (label: string) => act(() => [...page.querySelectorAll("button")].find((b) => b.textContent === label)?.click());
   press("开始检测");
@@ -822,6 +825,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   expect(posts[1]).not.toHaveProperty("testType");
   expect(page.textContent).toContain("请确认屏幕上方的名字是 20261124200002 K7Q2");
   expect(page.textContent).toContain("点 Stop Recording，再点 Analyse & Save");
+  expect(deps.db.working()).toBe(true);
   const wait = () =>
     act(async () => {
       await new Promise((r) => setTimeout(r, 3_300));
@@ -835,11 +839,21 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   const payload = { v: 1, id: "r-1", device: DEV, at: Date.now(), tz: 480, obs: [{ code: "x:fd/cmj/jump_height", v: 31.2, u: "cm" }] };
   const { enc, ct } = await hpkeSeal(x25519.getPublicKey(sk), new TextEncoder().encode(JSON.stringify(payload)), { info: FD_INFO });
   items = [{ seq: 5, ct: Buffer.from([...enc, ...ct]).toString("base64url") }];
+  shut = true;
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 3_300));
+  });
+  await settle(3);
+  expect(ingested).toEqual([]);
+  expect(page.textContent).toContain("数据已收到，还没存入本机，正在重试…");
+  expect(page.textContent).not.toContain("已收到这次检测的结果");
+  shut = false;
   await act(async () => {
     await new Promise((r) => setTimeout(r, 3_300));
   });
   await settle(3);
   expect(ingested).toEqual(["r-1"]);
+  expect(page.textContent).not.toContain("还没存入本机");
   expect(page.textContent).toContain("已收到这次检测的结果");
   press("查看测试结果");
   expect(went).toContain("health/fd");
@@ -867,6 +881,34 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   expect(third.textContent).toContain("已收到之前检测的结果");
   expect(third.textContent).not.toContain("已收到这次检测的结果");
 }, 45_000);
+
+test("pol: held in another tab, the self-service pages (seca mBCA Pro, ForceDecks, power bike, the QR device page) say so and offer 在这里使用 before any test can start", async () => {
+  const { api } = standInApi();
+  const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
+  const deps = await wired(shell, api, quietBackend());
+  deps.db = createDbClient({
+    os: deps.shell,
+    spawn: () => loopback({ fail: { evt: "fail", code: "busy" } }).w,
+    storage: {},
+    hold: () => () => {},
+  });
+  let asked = 0;
+  deps.fd = {
+    ...deps.fd,
+    kind: async () => {
+      asked++;
+      return { ok: true, kind: "bike", name: "KICKR BIKE SHIFT" };
+    },
+  };
+  for (const sub of ["s/seca-mbca-01", "s/forcedecks-01", "s/kickr-01", "d/kickr-01"]) {
+    const page = mount(<App deps={deps} sub={sub} />);
+    await settle(5);
+    expect(page.textContent).toContain("已在另一个标签页打开");
+    expect([...page.querySelectorAll("button")].map((b) => b.textContent)).toContain("在这里使用");
+    expect(page.textContent).not.toContain("开始");
+  }
+  expect(asked).toBe(0);
+});
 
 test("pol: the self-service address says what it can't do: not a self-service device, not found, can't reach the server", async () => {
   const { deps } = await openDeps();

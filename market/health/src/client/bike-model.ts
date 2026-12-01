@@ -39,7 +39,7 @@ export const cardRow = (code: string): boolean => !code.startsWith("x:bike/") ||
 /** A test of this person's is shown as ended for this long after it ends; after that the page is ready for the next one */
 export const ENDED_SHOWN_MS = 30 * 60_000;
 
-type BikePhase = "idle" | "riding" | "sorting" | "saved" | "empty";
+type BikePhase = "idle" | "riding" | "sorting" | "unsaved" | "saved" | "empty";
 
 interface BikePageIn {
   readiness: "ready" | "no_hr" | "no_bike" | "down" | "waiting";
@@ -52,6 +52,7 @@ interface BikePageIn {
   } | null;
   lastHr: number | null;
   refused: boolean;
+  unsaved: boolean;
   now: number;
 }
 
@@ -68,20 +69,23 @@ export function bikePage(p: BikePageIn, hrWarnMs: number): BikePage {
   const m = p.mine;
   const ended = m && m.state === "closed" ? (m.to ?? m.from) : null;
   const shown = m && (m.state === "open" || (ended !== null && p.now - ended < ENDED_SHOWN_MS)) ? m : null;
-  const phase: BikePhase = !shown
-    ? "idle"
-    : shown.state === "open"
-      ? "riding"
-      : shown.result === "ready"
-        ? "saved"
-        : shown.result === "empty"
-          ? "empty"
-          : "sorting";
+  const phase: BikePhase =
+    m?.state === "closed" && p.unsaved
+      ? "unsaved"
+      : !shown
+        ? "idle"
+        : shown.state === "open"
+          ? "riding"
+          : shown.result === "ready"
+            ? "saved"
+            : shown.result === "empty"
+              ? "empty"
+              : "sorting";
   const before = phase !== "riding";
   const hint = before && p.readiness !== "ready" ? p.readiness : before && p.refused ? "not_ready" : null;
   return {
     phase,
-    canStart: before && p.readiness === "ready",
+    canStart: before && phase !== "unsaved" && p.readiness === "ready",
     hint,
     hrWarn: phase === "riding" && p.now - Math.max(p.lastHr ?? 0, shown?.from ?? 0) >= hrWarnMs,
     elapsed: shown ? Math.max(0, (shown.state === "open" ? p.now : (shown.to ?? p.now)) - shown.from) : 0,

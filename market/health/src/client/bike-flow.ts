@@ -183,7 +183,7 @@ interface BikeDeps {
 }
 
 export type BikeCheck =
-  | { ok: true; session: BikeSession; taken: number; bad: number }
+  | { ok: true; session: BikeSession; taken: number; bad: number; unsaved: boolean }
   | { ok: false; code: "none" | "network" | "server" | "slow" | "gone" | "unknown" };
 
 interface BikeFollow {
@@ -203,7 +203,7 @@ export interface BikeSelf {
   check(device: string): Promise<BikeCheck>;
   /** Whether to keep asking: the test is open, or closed with its result still being put together */
   following(s: BikeSession): boolean;
-  /** Asks every POLL_MS while the page is visible and following(), backing off after errors; returns the stop */
+  /** Asks every POLL_MS while the page is visible and following(), backing off after errors and while a result couldn't be stored; returns the stop */
   follow(device: string, o: BikeFollow): () => void;
   /** Asks once for each bike with a test in the last KEEP_MS: on opening the app */
   catchUp(): Promise<number>;
@@ -339,7 +339,7 @@ export function createBikeSelf(d: BikeDeps): BikeSelf {
           if (!e || e.feed !== h.feed) return;
           if (next > e.cursor) e.cursor = next;
         });
-        if (stuck || r.body.more !== true) return { ok: true, session, taken, bad };
+        if (stuck || r.body.more !== true) return { ok: true, session, taken, bad, unsaved: stuck };
       }
       return { ok: false, code: "server" };
     },
@@ -372,6 +372,11 @@ export function createBikeSelf(d: BikeDeps): BikeSelf {
         o.onResult(r);
         if (!r.ok) {
           if (r.code === "none") return;
+          const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
+          errors++;
+          return schedule(ms);
+        }
+        if (r.unsaved) {
           const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
           errors++;
           return schedule(ms);

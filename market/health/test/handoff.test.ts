@@ -111,6 +111,24 @@ describe("letting the database go to another tab", () => {
     expect(b.db.status().state).toBe("ready");
   });
 
+  it("a self-service test in progress is not cut short either: the asker waits until it is released, and releasing twice is harmless", async () => {
+    const { a, b } = tabs();
+    await a.db.open();
+    await b.db.open();
+    const release = a.db.pin();
+    expect(a.db.working()).toBe(true);
+    await b.h.take();
+    await settle();
+    expect(b.h.state()).toBe("waiting");
+    expect(a.db.status().state).toBe("ready");
+    release();
+    release();
+    await settle();
+    expect(a.db.working()).toBe(false);
+    expect(a.db.status().state).toBe("away");
+    expect(b.db.status().state).toBe("ready");
+  });
+
   it("with no answer (the other tab frozen in the background) the asker says so", async () => {
     const { a, b } = tabs({ answers: false });
     await a.db.open();
