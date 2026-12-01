@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 
 const CSS = readFileSync(join(import.meta.dirname, "../src/client/events.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-const EMPTY_ANCHOR = [":not(:has(> :not([data-slot]), > [data-slot] > *))", ":not(:has(> :not(:empty)))"];
+const EMPTY_ANCHOR = [":not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error])))", ":not(:has(> :not(:empty)))"];
 
 const HIDES_EMPTY_PLACE_HOSTS: Readonly<Record<string, string>> = {
   "ev-banner": ".ev-banner",
@@ -17,9 +17,25 @@ const HIDES_EMPTY_PLACE_HOSTS: Readonly<Record<string, string>> = {
 
 const HOSTS = [...Object.keys(HIDES_EMPTY_PLACE_HOSTS), "ev-more-slot"];
 
+function topLevel(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (c === "," && depth === 0) {
+      out.push(list.slice(from, i));
+      from = i + 1;
+    }
+  }
+  return [...out, list.slice(from)];
+}
+
 const rules = (): { selector: string; body: string }[] =>
   [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) =>
-    (m[1] ?? "").split(/,(?![^()]*\))/).map((selector) => ({ selector: selector.trim(), body: m[2] ?? "" })),
+    topLevel(m[1] ?? "").map((selector) => ({ selector: selector.trim(), body: m[2] ?? "" })),
   );
 
 test("a box around another app's place is taken away when the place holds only dsh's empty anchor", () => {

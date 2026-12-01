@@ -157,7 +157,7 @@ describe("the manage page follows the event's phase", () => {
       expect(emptyCards(box)).toEqual([]);
     }
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/client/events.css"), "utf8");
-    expect(css).toContain(".ev-strip:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }");
+    expect(css).toContain(".ev-strip:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }");
   });
 
   test("the old plugin places are never asked for, even with their capability on", async () => {

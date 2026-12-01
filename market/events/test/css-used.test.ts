@@ -27,3 +27,27 @@ test("every class events.css styles is still drawn by some page", () => {
   const dead = [...classesOf(CSS)].filter((name) => !new RegExp(`(?<![\\w-])${name.replaceAll("-", "\\-")}(?![\\w-])`).test(text));
   expect(dead).toEqual([]);
 });
+
+function cssUnder(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    if (name === "node_modules" || name === "dist") return [];
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return cssUnder(path);
+    return name.endsWith(".css") ? [path] : [];
+  });
+}
+
+test("every variable events.css reads is set somewhere: here, by the shell and theme, or inline by events", () => {
+  const shell = cssUnder(join(ROOT, "packages/client")).map((file) => readFileSync(file, "utf8"));
+  const inline = sourcesUnder(join(ROOT, "market/events/src")).map((file) => readFileSync(file, "utf8"));
+  const set = new Set(
+    [...[CSS, ...shell].join("\n").matchAll(/(--[\w-]+)\s*:/g), ...inline.join("\n").matchAll(/"(--[\w-]+)"/g)].map((m) => m[1]),
+  );
+  const read = [...CSS.matchAll(/var\((--[\w-]+)\s*\)/g)].map((m) => m[1] ?? "");
+  expect([...new Set(read.filter((name) => !set.has(name)))]).toEqual([]);
+});
+
+test("a slot whose contributor crashed counts as empty: no hide rule takes the error cell for content", () => {
+  expect(CSS).not.toMatch(/\[data-slot\] > \*/);
+  expect(CSS.match(/\[data-slot\] > :not\(\[data-slot-error\]\)/g)?.length).toBeGreaterThanOrEqual(8);
+});

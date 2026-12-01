@@ -662,7 +662,7 @@ ul.ev-picks li { padding: 0; }
 @media (pointer: coarse) { .ev-map { height: 40px; } }
 
 /* 新建页里别的应用放的一格（events.new）：空着就不占地方 */
-.ev-new-slot:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
+.ev-new-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
 .ev-new-slot { margin-top: 4px; }
 
 /* 管理 · 名单（manage/guests.tsx）：筛选一排，窄屏折行；全部后面一道竖线；已通过底下的未签到、已签到小一号；名字是按钮，点开右边的侧栏（这个人的时间线和状态下拉） */
@@ -933,14 +933,14 @@ span.ev-sheet-meta { margin: 0; }
 .ev-duties:not(:has(> :not(:empty))) { display: none; }
 .ev-duties > .ev-due { margin: 0; }
 .ev-duty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 16px; border-radius: 14px; background: var(--soft); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
-.ev-duty:hover { background: var(--hover); }
+.ev-duty:hover { background: var(--ev-hover); }
 
 /* ---------- 公开页（public.tsx）：角色顶栏、单一行动主卡、能力胶囊条 ---------- */
 /* dsh 的插槽总会留一个 display:contents 的锚点 div；里面什么都没画时，顶栏、胶囊条与内容流整块不占地方 */
-.ev-banner:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
-.ev-strip:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
-.ev-after:not(:has(> * > :not([data-slot]), > * > [data-slot] > *)) { display: none; }
-.ev-after > :not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
+.ev-banner:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
+.ev-strip:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
+.ev-after:not(:has(> * > :not([data-slot]), > * > [data-slot] > :not([data-slot-error]))) { display: none; }
+.ev-after > :not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
 .ev-banner { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; padding: 8px 14px; border: 1px solid var(--ev-line); border-radius: 14px; background: var(--ev-soft); font-size: 14px; }
 .ev-banner-me { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 32px; }
 .ev-banner-me .grow { flex: 1; }
@@ -958,13 +958,13 @@ span.ev-sheet-meta { margin: 0; }
 .ev-handoff .m { color: var(--muted); }
 .ev-more { position: relative; }
 .ev-sheet.ev-more-pop { display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--ev-line); background: var(--ev-popover); }
-.ev-more-item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: var(--ui-radius); color: var(--ui-ink); text-decoration: none; }
+.ev-more-item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: var(--ui-radius-sm); color: var(--ui-ink); text-decoration: none; }
 .ev-more-item svg { width: 16px; height: 16px; color: var(--ui-muted); }
 .ev-more-item:focus-visible, .ev-more-item:hover { background: var(--ui-hover); outline: none; }
-.ev-more-slot:has(> :not([data-slot]), > [data-slot] > *) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
+.ev-more-slot:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error])) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ev-line); }
 .ev-promote .ev-qr-box { margin-inline: auto; }
 .ev-promote-slot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > *)) { display: none; }
+.ev-promote-slot:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]))) { display: none; }
 .ev-promote .ev-post-hint { margin-top: 12px; }
 .ev-manage-title .ev-mbar { flex-wrap: wrap; justify-content: flex-end; }
 .ev-space-rule { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
