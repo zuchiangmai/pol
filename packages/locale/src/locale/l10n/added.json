@@ -317,12 +317,12 @@
       "en": "This city has closed. You can no longer review events."
     },
     {
-      "s": "允许访客发布日历活动",
-      "en": "Allow visitors to publish calendar events"
+      "s": "已通过的访客免审发布",
+      "en": "Auto-publish approved visitors"
     },
     {
-      "s": "发布的活动直接进入日历",
-      "en": "Published events appear on the calendar right away."
+      "s": "首次发起仍需审核，通过后新活动直接进日历",
+      "en": "First events need review. Later events go straight onto the calendar."
     },
     {
       "s": "关闭活动",
@@ -374,104 +374,90 @@
       "en": "Sent to this city and the hosts"
     },
     {
-      "s": "未通过",
-      "en": "Declined"
-    },
-    {
-      "s": "待核验",
-      "en": "Pending Check"
-    },
-    {
-      "s": "主办方申请",
-      "en": "Host Applications"
-    },
-    {
-      "s": "{n} 份待核验",
-      "en": "{n} awaiting verification"
-    },
-    {
-      "s": "复制申请链接",
-      "en": "Copy Application Link"
-    },
-    {
-      "s": "搜索申请人、主题或联系方式",
-      "en": "Search applicant, topic, or contact"
-    },
-    {
-      "s": "未填写拟办主题",
-      "en": "No topic entered"
-    },
-    {
       "s": "未发送",
       "en": "Not sent yet"
-    },
-    {
-      "s": "未找到匹配的主办方申请",
-      "en": "No matching host applications"
-    },
-    {
-      "s": "暂无主办方申请，可复制公开申请链接分享给拟办方",
-      "en": "No host applications yet. Copy the public application link to share with prospective hosts."
-    },
-    {
-      "s": "已通过并记录备注",
-      "en": "Approved and note saved."
-    },
-    {
-      "s": "已标记未通过",
-      "en": "Marked as declined."
-    },
-    {
-      "s": "已保存核验备注",
-      "en": "Verification note saved."
-    },
-    {
-      "s": "上一份",
-      "en": "Previous application"
-    },
-    {
-      "s": "下一份",
-      "en": "Next application"
     },
     {
       "s": "联系方式",
       "en": "Contact"
     },
     {
-      "s": "拟办主题",
-      "en": "Proposed Topic"
+      "s": "反馈",
+      "en": "Feedback"
     },
     {
-      "s": "过往办活动背景",
-      "en": "Hosting Background"
+      "s": "新发起人",
+      "en": "New Host"
     },
     {
-      "s": "相关链接",
-      "en": "Related Link"
+      "s": "待审核",
+      "ctx": "状态：等待审核",
+      "en": "Pending"
     },
     {
-      "s": "最近核验",
-      "en": "Last Checked"
+      "s": "申请链接",
+      "en": "Apply Link"
     },
     {
-      "s": "这座城已关闭，不能再更新申请核验状态。",
-      "en": "This city has closed; application statuses can no longer be updated."
+      "s": "发起人信息",
+      "en": "Host Info"
     },
     {
-      "s": "对接与核验备注",
-      "en": "Outreach & Verification Note"
+      "s": "称呼",
+      "en": "Name"
     },
     {
-      "s": "记录 WhatsApp / Telegram 沟通情况或核验说明",
-      "en": "Record WhatsApp / Telegram outreach details or verification notes"
+      "s": "简介",
+      "en": "About"
     },
     {
-      "s": "保存备注",
-      "en": "Save Note"
+      "s": "活动",
+      "ctx": "标题：关联的那一场活动",
+      "en": "Event"
     },
     {
-      "s": "反馈汇总",
-      "en": "Feedback Summary"
+      "s": "活动设想",
+      "en": "Event Idea"
+    },
+    {
+      "s": "最近审核",
+      "en": "Last Reviewed"
+    },
+    {
+      "s": "备注",
+      "en": "Note"
+    },
+    {
+      "s": "沟通情况或备注",
+      "en": "Notes from chat"
+    },
+    {
+      "s": "{n} 人待审核",
+      "en": "{n} pending"
+    },
+    {
+      "s": "搜索发起人或联系方式",
+      "en": "Search hosts or contacts"
+    },
+    {
+      "s": "未找到匹配的发起人",
+      "en": "No matching hosts"
+    },
+    {
+      "s": "暂无外部发起人，可复制申请链接分享给意向发起人",
+      "en": "No external hosts yet. Copy the apply link to invite prospective hosts."
+    },
+    {
+      "s": "上一位",
+      "en": "Previous host"
+    },
+    {
+      "s": "下一位",
+      "en": "Next host"
+    },
+    {
+      "s": "这座城已关闭，不能再修改发起人状态。",
+      "en": "This city has closed. Host statuses can no longer be changed."
     },
     {
       "s": "已有 {n} 场收到反馈",
@@ -540,26 +526,6 @@
     {
       "s": "通过",
       "en": "Approve"
-    },
-    {
-      "s": "姓名/昵称",
-      "en": "Name / Nickname"
-    },
-    {
-      "s": "主办方联系方式与背景核验",
-      "en": "Host contact & background check"
-    },
-    {
-      "s": "复制联系方式",
-      "en": "Copy contact"
-    },
-    {
-      "s": "在申请队列中查看完整记录",
-      "en": "View full record in applications"
-    },
-    {
-      "s": "复制主办方预申请链接",
-      "en": "Copy host pre-apply link"
     }
   ],
   "events": [
@@ -1123,16 +1089,16 @@
       "en": "Community Events"
     },
     {
-      "s": "主办方办活动申请",
-      "en": "Host Application"
+      "s": "申请发起活动",
+      "en": "Host an Event"
     },
     {
-      "s": "留下你的联系方式与拟办活动想法，策展团队核验后会在本城日历与你对接。",
-      "en": "Share your background and event idea. The curation team will reach out after reviewing your contact details."
+      "s": "留下联系方式与活动设想，策展人审核后会与你联系。",
+      "en": "Share your contact details and event idea. A curator will get in touch after reviewing it."
     },
     {
-      "s": "这座城已关闭，暂不接受新的主办方申请。",
-      "en": "This city has closed and is not accepting new host applications."
+      "s": "这座城已关闭，不再接受新申请。",
+      "en": "This city has closed and is no longer accepting applications."
     },
     {
       "s": "提交申请",
@@ -1143,16 +1109,12 @@
       "en": "Application submitted. The curation team will contact you soon."
     },
     {
-      "s": "我的申请记录",
+      "s": "我的申请",
       "en": "My Applications"
     },
     {
-      "s": "主办方申请",
-      "en": "Host Application"
-    },
-    {
-      "s": "核验备注",
-      "en": "Review Note"
+      "s": "备注",
+      "en": "Note"
     },
     {
       "s": "复制反馈链接",
@@ -1165,10 +1127,6 @@
     {
       "s": "反馈链接",
       "en": "Feedback Link"
-    },
-    {
-      "s": "申请主办活动",
-      "en": "Apply to Host"
     },
     {
       "s": "暂不支持提交表单",
@@ -1203,12 +1161,12 @@
       "en": "Anything to improve or fix"
     },
     {
-      "s": "姓名/昵称",
-      "en": "Name / Alias"
+      "s": "称呼",
+      "en": "Name"
     },
     {
-      "s": "希望如何称呼你",
-      "en": "How should we address you?"
+      "s": "怎么称呼你",
+      "en": "What to call you"
     },
     {
       "s": "联系方式",
@@ -1219,52 +1177,44 @@
       "en": "Handle, number, or email"
     },
     {
-      "s": "过往办活动背景",
-      "en": "Hosting Background"
+      "s": "简介",
+      "en": "About"
     },
     {
-      "s": "曾经组织或参与协办过哪些活动、规模与方式",
-      "en": "Past events you hosted or co-organized, scale, and format"
+      "s": "做过哪些活动或你在做什么",
+      "en": "Past events or what you do"
     },
     {
-      "s": "拟办主题",
-      "en": "Proposed Topic"
+      "s": "活动设想",
+      "en": "Event Idea"
     },
     {
-      "s": "想在城里发起什么活动、目标群体与大致形式",
-      "en": "What you want to host in this city, target audience, and format"
+      "s": "想办什么活动、面向谁",
+      "en": "What you’d like to host and who it’s for"
     },
     {
-      "s": "相关链接",
-      "en": "Related Link"
-    },
-    {
-      "s": "未通过",
+      "s": "已驳回",
       "en": "Declined"
     },
     {
-      "s": "首次办活动 · 主办方联系方式与背景核验",
-      "en": "First event · Host contact & background check"
+      "s": "发起人信息",
+      "en": "Host Info"
     },
     {
-      "s": "请留下便于场地对接的联系方式与过往活动背景；首次审核通过后后续办活动无需重复填写。",
-      "en": "Share your contact details and hosting background so the venue team can follow up. Once approved, future events skip this step."
+      "s": "首次发起请留联系方式，通过后无需再填。",
+      "en": "Add your contact details for your first event. You won’t need to enter this again."
     },
     {
-      "s": "首次在 {city} 办活动：提交后连同主办方核验信息一并送策展审阅，通过后发布到社区日历",
-      "en": "First time hosting in {city}: submitted with your background check for curation and listed once approved."
+      "s": "首次在 {city} 发起活动，提交后经策展审核进入日历",
+      "en": "First event in {city}. Goes on the calendar once approved."
     },
     {
-      "s": "已核验主办方，{city} 当前开启了活动逐场审核；提交后送策展通过即公开",
-      "en": "Verified host — {city} curates each event before listing it publicly."
+      "s": "{city} 当前逐场审核访客活动，通过后进入日历",
+      "en": "{city} reviews each visitor event before adding it to the calendar."
     },
     {
       "s": "见关联活动",
       "en": "See linked event"
-    },
-    {
-      "s": "一键复制反馈表链接",
-      "en": "Copy feedback form link"
     },
     {
       "s": "活动已结束",

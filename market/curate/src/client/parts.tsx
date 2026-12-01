@@ -1,4 +1,4 @@
-import type { ContactAnswer, FormReviewStatus } from "@pol/app-kit";
+import { type ContactAnswer, type FormReviewStatus, latestHostApplyOf } from "@pol/app-kit";
 import type { ReactNode } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Ico } from "./icons.tsx";
@@ -14,8 +14,8 @@ export function contactLine(val: unknown): { readonly label: string; readonly co
 
 export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: string; cls: string } {
   if (status === "ok") return { text: t("已通过"), cls: "ok" };
-  if (status === "no") return { text: t("未通过"), cls: "no" };
-  return { text: t("待核验"), cls: "wait" };
+  if (status === "no") return { text: t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" }), cls: "no" };
+  return { text: t("待审核", { $ctx: "状态：等待审核" }), cls: "wait" };
 }
 
 export function CopyApplyLinkButton({ k }: { readonly k: Kit }): ReactNode {
@@ -28,7 +28,7 @@ export function CopyApplyLinkButton({ k }: { readonly k: Kit }): ReactNode {
   return (
     <button type="button" className="cu-b sm ghost" onClick={copy}>
       <Ico name="link" size={16} />
-      {t("复制主办方预申请链接")}
+      {t("申请链接")}
     </button>
   );
 }
@@ -114,7 +114,7 @@ export function trashStep(k: Kit): Step {
     run: (list) => new Promise<boolean>((done) => k.open({ kind: "trash", list, done })),
   };
 }
-export function stepsOf(k: Kit, e: CurateEvent): Step[] {
+export function stepsOf(k: Kit, e: CurateEvent, note = ""): Step[] {
   const { t } = k;
   if (k.closed) return [];
   if (e.trash)
@@ -129,8 +129,10 @@ export function stepsOf(k: Kit, e: CurateEvent): Step[] {
       },
     ];
   if (e.archived) return [];
-  const pass = (l: readonly CurateEvent[]): Promise<boolean> => k.a.pass(l);
-  const back = (l: readonly CurateEvent[]): Promise<boolean> => new Promise((done) => k.open({ kind: "back", list: l, done }));
+  const cleanNote = note.trim();
+  const pass = (l: readonly CurateEvent[]): Promise<boolean> => (cleanNote === "" ? k.a.pass(l) : k.a.pass(l, cleanNote));
+  const back = (l: readonly CurateEvent[]): Promise<boolean> =>
+    new Promise((done) => k.open({ kind: "back", list: l, ...(cleanNote === "" ? {} : { note: cleanNote }), done }));
   if (e.review === "wait")
     return [
       { key: "pass", main: true, icon: true, label: t("通过", { $ctx: "按钮：让这一场进城的日历" }), run: pass },
@@ -172,8 +174,12 @@ export function Tags({
   const { t } = k;
   const p = phase(e, k.now);
   const st = e.review ? stateOf(t, { ...e, trash: null }) : null;
+  const vetting = k.forms.vetting ?? k.forms.applications;
+  const newHost =
+    e.review === "wait" && !e.src && !e.archived && !k.c.members.has(e.host) && latestHostApplyOf(vetting, e.host, e.id)?.status !== "ok";
   return (
     <>
+      {newHost ? <i className="cu-tag on">{t("新发起人")}</i> : null}
       {review && st ? <i className={`cu-tag cu-st ${st[0]}`}>{st[1]}</i> : null}
       {p === "cancelled" ? (
         <i className="cu-tag">{t("已取消", { $ctx: "活动的状态" })}</i>

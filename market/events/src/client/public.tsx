@@ -55,7 +55,7 @@ export function PublicPage(props: PageProps): ReactNode {
           <span className="ev-past-feedback-txt">{t("活动已结束")}</span>
           <button type="button" className="ev-past-feedback-btn" onClick={copyFeedbackLink}>
             <Link2 aria-hidden />
-            <span>{t("一键复制反馈表链接")}</span>
+            <span>{t("复制反馈链接")}</span>
           </button>
         </div>
       ) : null}

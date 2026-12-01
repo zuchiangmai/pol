@@ -67,8 +67,9 @@ test("before anything is read nothing is known; then the city, the office and th
   expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} 场待审核" });
 });
 
-test("approving a visitor event marks any linked host-apply entry verified so future visitor events respect allowVisitors", async () => {
+test("approving a visitor event marks any linked host-apply entry verified without duplicating pending queues, and declining closes it", async () => {
   const VISITOR = "did:zu:visitor";
+  const VISITOR_2 = "did:zu:visitor2";
   const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
   device.seed(VISITOR, event("访客首场", NOW + 24 * HOUR));
   const applyDef = defaultHostApplyDef(CITY);
@@ -96,11 +97,17 @@ test("approving a visitor event marks any linked host-apply entry verified so fu
   const ev1 = listed(device)[0];
   expect(ev1?.review).toBe("wait");
   if (!ev1) throw new Error("missing ev1");
-  expect(model.sources.forms?.getSnapshot().applications[0]?.status).toBe("wait");
+  expect(model.sources.forms?.getSnapshot().applications).toEqual([]);
+  expect(model.sources.forms?.getSnapshot().vetting?.[0]?.status).toBe("wait");
 
-  expect(await model.pass([ev1])).toBe(true);
+  expect(await model.pass([ev1], "WhatsApp 已确认")).toBe(true);
   expect(listed(device)[0]?.review).toBe("ok");
-  expect(model.sources.forms?.getSnapshot().applications[0]?.status).toBe("ok");
+  expect(model.sources.forms?.getSnapshot().applications).toHaveLength(1);
+  expect(model.sources.forms?.getSnapshot().applications[0]).toMatchObject({
+    by: VISITOR,
+    status: "ok",
+    note: "WhatsApp 已确认",
+  });
 
   device.seed(VISITOR, event("访客二场", NOW + 48 * HOUR));
   await device.settle();
@@ -108,6 +115,40 @@ test("approving a visitor event marks any linked host-apply entry verified so fu
 
   await model.setAllowVisitors(false);
   expect(listed(device).find((e) => e.title === "访客二场")?.review).toBe("wait");
+  const ev2 = listed(device).find((e) => e.title === "访客二场");
+  if (!ev2) throw new Error("missing ev2");
+  await model.decline([ev2], "场地维修");
+  expect(model.sources.forms?.getSnapshot().applications[0]?.status).toBe("ok");
+
+  device.seed(VISITOR_2, event("新人被拒场", NOW + 72 * HOUR));
+  device.seed(VISITOR_2, {
+    type: "form/entry",
+    key: "app-v2",
+    to: CITY,
+    at: NOW - 500,
+    body: {
+      form: applyDef.id,
+      target: CITY,
+      ref: `${VISITOR_2}~新人被拒场`,
+      at: NOW - 500,
+      answers: {
+        name: "阿哲",
+        contact: { channel: "Telegram", value: "@azhe" },
+        background: "测试",
+        topic: "新人被拒场",
+      },
+    },
+  });
+  await device.settle();
+  expect(model.sources.forms?.getSnapshot().applications.filter((a) => a.status === "wait")).toEqual([]);
+  const evDecline = listed(device).find((e) => e.title === "新人被拒场");
+  if (!evDecline) throw new Error("missing evDecline");
+  expect(await model.decline([evDecline], "主题不符", "已私聊说明")).toBe(true);
+  expect(model.sources.forms?.getSnapshot().applications.filter((a) => a.status === "wait")).toEqual([]);
+  expect(model.sources.forms?.getSnapshot().applications.find((a) => a.by === VISITOR_2)).toMatchObject({
+    status: "no",
+    note: "已私聊说明",
+  });
   expect(formDefKey("host-apply", CITY)).toBe(applyDef.id);
 });
 

@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { expect, test } from "vitest";
 import {
   calendar,
+  defaultHostApplyDef,
   type EventBody,
   type FoldedFormEntry,
   formDefKey,
@@ -11,6 +12,7 @@ import {
   type Item,
   isAccountHost,
   latestHostApplyOf,
+  verifiedHostSinceOf,
   verifiedHostsOf,
   visitorsAllowed,
 } from "../src/index.ts";
@@ -137,6 +139,38 @@ test("verifiedHostsOf and latestHostApplyOf track host-apply status and event-li
   const bRevoked = entry(hostB, "b2", 400, "no", { reviewAt: 500 });
   const afterRevoked = verifiedHostsOf([bRevoked, aLinked], [{ by: hostB, approved: true, at: 350 }]);
   expect(afterRevoked.has(hostB)).toBe(false);
+
+  const sinceMap = verifiedHostSinceOf([aLinked, aOld], []);
+  expect(sinceMap.get(hostA)).toBe(250);
+
+  const beforeEv = item(hostA, "early", 180, eventBody("核验前已提待审活动"));
+  const afterEv = item(hostA, "later", 300, eventBody("核验后新发活动"));
+  const timedCal = calendar(city, [beforeEv, afterEv], [], [], [], { verifiedHostSince: sinceMap });
+  expect(timedCal.map((h) => [h.ref, h.standing])).toEqual([
+    [`${hostA}~early`, "pending"],
+    [`${hostA}~later`, "on"],
+  ]);
+
+  const bEvApproved = item(hostB, "ok1", 300, eventBody("首场通过"));
+  const bEvAfterRevoke = item(hostB, "after-revoke", 600, eventBody("被取消免审后新发"));
+  const revokedSince = verifiedHostSinceOf([bRevoked], [{ by: hostB, approved: true, at: 350 }]);
+  const revokedCal = calendar(city, [bEvApproved, bEvAfterRevoke], [], [], [item(CURATOR, `${hostB}~ok1`, 350, { ok: true })], {
+    verifiedHostSince: revokedSince,
+  });
+  expect(revokedCal.map((h) => [h.ref, h.standing])).toEqual([
+    [`${hostB}~ok1`, "on"],
+    [`${hostB}~after-revoke`, "pending"],
+  ]);
+
+  const def = defaultHostApplyDef(CITY);
+  expect(def.title).toBe("申请发起活动");
+  expect(def.fields.map((f) => [f.id, f.label])).toEqual([
+    ["name", "称呼"],
+    ["contact", "联系方式"],
+    ["background", "简介"],
+    ["topic", "活动设想"],
+    ["link", "链接"],
+  ]);
 });
 
 test("any account host on the list has equal permission to update hosts and include custom display names", () => {

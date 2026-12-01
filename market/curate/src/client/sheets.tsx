@@ -7,7 +7,7 @@ import { mapLinks } from "./lib/ev.ts";
 
 /** Which sheet is open, with what it is about. */
 export type SheetSpec =
-  | { readonly kind: "back"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
+  | { readonly kind: "back"; readonly list: readonly CurateEvent[]; readonly note?: string; readonly done: (signed: boolean) => void }
   | { readonly kind: "trash"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
   | { readonly kind: "map"; readonly place: string };
 
@@ -17,7 +17,7 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
   const p = { k, close };
   switch (spec.kind) {
     case "back":
-      return <SendBack {...p} list={spec.list} done={spec.done} />;
+      return <SendBack {...p} list={spec.list} {...(spec.note === undefined ? {} : { note: spec.note })} done={spec.done} />;
     case "trash":
       return <TrashSheet {...p} list={spec.list} done={spec.done} />;
     case "map":
@@ -50,7 +50,7 @@ function Paper({
   );
 }
 
-function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { kind: "back" }>, "list" | "done">): ReactNode {
+function SendBack({ k, close, list, note, done }: Props & Pick<Extract<SheetSpec, { kind: "back" }>, "list" | "note" | "done">): ReactNode {
   const { t } = k;
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,7 +75,8 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
     if (busy) return;
     setBusy(true);
     try {
-      await k.a.decline(list, why.trim().slice(0, WHY_MAX));
+      const cleanWhy = why.trim().slice(0, WHY_MAX);
+      await (note ? k.a.decline(list, cleanWhy, note) : k.a.decline(list, cleanWhy));
       done(true);
       close();
     } catch (x) {
