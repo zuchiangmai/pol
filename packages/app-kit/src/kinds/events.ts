@@ -798,6 +798,14 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
 
 const isEventHeldType = (type: string): boolean => type.startsWith("ev/") || type === "v02/link";
 
+/** The held records of a `latest()` table, in the text order of their CIDs, each CID encoded once already at fold time. */
+export function heldInCidOrder(state: Paths<HeldRecord>): HeldRecord[] {
+  return entriesOf(state)
+    .slice()
+    .sort((a, b) => (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0))
+    .map((e) => e.value);
+}
+
 /**
  * Pure order-invariant fold of the city's event records (`ev/*`) and its V0.2 links, as held records sorted by CID:
  * an app that only needs an event's capabilities registers this under its own `key` and reads them with
@@ -817,10 +825,7 @@ export function eventHeldUnit(city: string, key: string): Unit<Paths<HeldRecord>
       return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
-    view: (state) =>
-      entriesOf(state)
-        .map((e) => e.value)
-        .sort((a, b) => (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0)),
+    view: heldInCidOrder,
   };
 }
 

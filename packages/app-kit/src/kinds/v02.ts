@@ -431,14 +431,14 @@ export function v02ArchiveOf(
  * Sorted deterministically newest-first by `(at, cid)`.
  */
 export function parseHeld<T>(held: readonly HeldRecord[], kind: RecordType<T>, city?: string): Item<T>[] {
-  const out: Item<T>[] = [];
+  const out: { readonly item: Item<T>; readonly cid: HeldRecord["cid"] }[] = [];
   for (const h of held) {
     if (h.header.type !== kind.type) continue;
     if (city !== undefined && isReading({ by: h.header.by, body: h.body }, city)) continue;
     const item = kind.parse(h);
-    if (item) out.push(item);
+    if (item) out.push({ item, cid: h.cid });
   }
-  return out.sort((a, b) => b.at - a.at || compareCid(a.cid, b.cid));
+  return out.sort((a, b) => b.item.at - a.item.at || a.cid.compare(b.cid)).map((x) => x.item);
 }
 
 /** Build a `V02Archive` synchronously from a held record slice (pure, no store queries). */

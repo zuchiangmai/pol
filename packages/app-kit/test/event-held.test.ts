@@ -2,7 +2,7 @@ import type { CityView } from "@pol/contract/city";
 import { checkUnit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { type Header, recordCid, type ValueMap } from "@pol/zu";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { eventCapabilitiesOf, eventHeldUnit } from "../src/index.ts";
 
 const CITY = "did:zu:city";
@@ -39,6 +39,25 @@ describe("eventHeldUnit", () => {
     ];
     const view = checkUnit(eventHeldUnit(CITY, "test.events"), records, unrelated);
     expect(view.map((r) => r.cid)).toEqual(records.map((r) => r.cid).sort());
+  });
+
+  test("its view keeps the CIDs' text order, the same for any arrival order, without encoding a CID again", () => {
+    const records = Array.from({ length: 60 }, (_, i) => cap(HOST, 1000 + i, `app${i}`, i % 2 === 0));
+    const expected = records.map((r) => r.cid.toString()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const unit = eventHeldUnit(CITY, "test.events");
+    const fold = (list: readonly HeldRecord[]) => list.reduce((state, r) => unit.apply(state, r), unit.init());
+    const forward = fold(records);
+    const backward = fold([...records].reverse());
+    const encode = vi.spyOn(Object.getPrototypeOf(records[0]?.cid), "toString");
+    try {
+      const a = unit.view(forward);
+      const b = unit.view(backward);
+      expect(encode).not.toHaveBeenCalled();
+      expect(a).toEqual(b);
+      expect(a.map((r) => r.cid.toString())).toEqual(expected);
+    } finally {
+      encode.mockRestore();
+    }
   });
 
   test("its view reads each event's capabilities as 活动 folds them: a host's switch counts, a guest's does not", () => {
