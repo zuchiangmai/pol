@@ -1,50 +1,38 @@
+import type { EntryProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
+import type {} from "@pol-market/events";
 import type { ReactNode } from "react";
-import type { SolaEvent, SolaLayer } from "../model.ts";
-import { bindOf, Mark, Open, picksOf, reviews, ruleOf, statusAt, statusOf, useRun } from "./common.tsx";
-import type { SolaProps } from "./face.ts";
+import { Mark, Open, reviews, standingOf, standingParts, statusOf, useRun } from "./common.tsx";
+import type { SolaFace, SolaProps } from "./face.ts";
 import "./sola.css";
 
-/** What 活动's 宣发与分享 sheet hands its `events.promote` place, as far as Social Layer reads it. */
-export interface PromoteOwner {
-  readonly surface?: string;
-  readonly role?: string;
-}
+/** What 活动's 宣发与分享 sheet hands Social Layer's row in its `events.promote` place. */
+export type PromoteProps = EntryProps<"events.promote", SolaFace, never, "sola">;
 
 const HOSTS: ReadonlySet<string> = new Set(["host", "steward"]);
 
-const enabled = (l: SolaLayer, e: SolaEvent): boolean => bindOf(l, e.polis) !== null && (l.served || statusAt(l, e.polis) !== null);
-
 /** The event's line on Social Layer in its host's 宣发与分享 sheet: the switch, where it stands and why, and a retry for reviewers. */
-export function EventPromote({
-  sub,
-  surface,
-  role,
-  useLayer,
-  useNow,
-  useCity,
-  pick,
-  retry,
-  toast,
-  t,
-}: SolaProps & PromoteOwner): ReactNode {
-  const l = useLayer((x) => x);
+export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pick, retry, toast, t }: PromoteProps): ReactNode {
+  const e = useLayer((l) => l.events.get(sub));
+  const me = useLayer((l) => l.me);
+  const served = useLayer((l) => l.served);
+  const reviewer = useLayer((l) => reviews(l, l.events.get(sub)?.polis));
+  const b = useLayer((l) => standingParts.bind(l, sub));
+  const st = useLayer((l) => standingParts.status(l, sub));
+  const rule = useLayer((l) => standingParts.rule(l, sub));
+  const p = useLayer((l) => standingParts.picks(l, sub));
   const now = useNow((n) => n);
   const closed = useCity((c) => c.closed !== undefined);
   const [run, busy] = useRun(toast);
-  const e = l.events.get(sub);
-  if (surface !== "prepare" || !e || l.me === "" || e.src || e.scope !== "public" || !enabled(l, e)) return null;
-  const mine = l.me === e.host;
-  const reviewer = reviews(l, e.polis);
-  if (!mine && !reviewer && !HOSTS.has(role ?? "")) return null;
-  const st = statusAt(l, e.polis);
+  if (surface !== "prepare" || !e || me === "" || e.src || e.scope !== "public" || !e.enabled || !b || !(served || st !== null))
+    return null;
+  const mine = me === e.host;
+  if (!mine && !reviewer && !HOSTS.has(role)) return null;
   if (st?.broken && !reviewer) return null;
-  const b = bindOf(l, e.polis);
-  const s = statusOf(l, e, t);
-  if (!b || !s) return null;
-  const p = picksOf(l, e);
-  const off = ruleOf(l, e.polis).policy === "off";
+  const s = standingOf({ bind: b, status: st, rule, picks: p }, e, t);
+  if (!s) return null;
+  const off = rule.policy === "off";
   const again = async (): Promise<void> => {
     await retry(e);
     toast(t("已重新提交"));
@@ -100,13 +88,14 @@ export function EventPromote({
 
 /** The public page's foot: only the link to the event on Social Layer, once it is there. */
 export function EventOut({ sub, useLayer, t }: SolaProps): ReactNode {
-  const l = useLayer((x) => x);
-  const e = l.events.get(sub);
-  const s = statusOf(l, e, t);
-  if (!s?.sent || !s.url) return null;
+  const url = useLayer((l) => {
+    const s = statusOf(l, l.events.get(sub), t);
+    return s?.sent && s.url ? s.url : "";
+  });
+  if (url === "") return null;
   return (
     <span className="m">
-      <a className="link sl-also" href={s.url} target="_blank" rel="noopener">
+      <a className="link sl-also" href={url} target="_blank" rel="noopener">
         <Mark size={14} />
         {t("同时发布于 Social Layer")}
         <Open />

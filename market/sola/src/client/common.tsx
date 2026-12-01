@@ -79,10 +79,34 @@ export interface Standing {
  * (waiting for review, the host or the city keeps it, queued). Null for one that does not go there at all.
  */
 export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing | null {
-  if (!e?.polis || e.src || e.scope !== "public" || !bindOf(l, e.polis)) return null;
-  const x = statusAt(l, e.polis)?.events[e.id];
-  const r = ruleOf(l, e.polis);
-  const p = picksOf(l, e);
+  return standingOf(
+    { bind: bindOf(l, e?.polis), status: statusAt(l, e?.polis), rule: ruleOf(l, e?.polis), picks: e ? picksOf(l, e) : NO_PICKS },
+    e,
+    t,
+  );
+}
+
+interface StandingParts {
+  readonly bind: SolaBind | null;
+  readonly status: SolaStatus | null;
+  readonly rule: SolaRule;
+  readonly picks: SolaPicks;
+}
+
+/** The parts statusOf reads for event `sub` in layer `l`, as selectors; each returns a reference the layer keeps while it does not change. */
+export const standingParts = {
+  bind: (l: SolaLayer, sub: string): SolaBind | null => bindOf(l, l.events.get(sub)?.polis),
+  status: (l: SolaLayer, sub: string): SolaStatus | null => statusAt(l, l.events.get(sub)?.polis),
+  rule: (l: SolaLayer, sub: string): SolaRule => ruleOf(l, l.events.get(sub)?.polis),
+  picks: (l: SolaLayer, sub: string): SolaPicks => l.picks.get(sub) ?? NO_PICKS,
+} as const;
+
+/** statusOf over parts picked one by one (standingParts). */
+export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T): Standing | null {
+  if (!e?.polis || e.src || e.scope !== "public" || !parts.bind) return null;
+  const x = parts.status?.events[e.id];
+  const r = parts.rule;
+  const p = parts.picks;
   const LABEL: Readonly<Record<string, readonly [string, string]>> = {
     sent: [t("已发送"), "ok"],
     queued: [t("排队中"), "soft"],
@@ -108,6 +132,7 @@ export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing
   if (p.host === false) return { key: "hostoff", label: t("发起人不发送"), cls: "" };
   if (r.policy === "off" || !(p.city ?? r.policy === "auto"))
     return { key: "cityoff", label: t("不发送", { $ctx: "小标记：这一场不发到 Social Layer" }), cls: "" };
+  if (!e.enabled) return { key: "capoff", label: t("本场未开启 Social Layer"), cls: "" };
   const held = blockedBy(e, t);
   if (e.review !== "ok") return { key: "wait", label: t("待审核通过"), cls: "", why: held.join(" · ") };
   if (held.length) return { key: "space", label: t("待空间审批通过"), cls: "warn", why: held.join(" · ") };
