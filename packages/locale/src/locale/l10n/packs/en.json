@@ -663,7 +663,8 @@
   "020b67wbao6": "Choose approve or decline.",
   "0l5ra1wwkw9": "Approving takes no reason.",
   "0ylb0ey4lat": "Give a reason for declining.",
-  "2aizcxjiaod": "The reason is too long."
+  "2aizcxjiaod": "The reason is too long.",
+  "2bky49l6stf": "Not saved. Please try again."
  },
  "door": {},
  "echo": {
@@ -6398,7 +6399,8 @@
   "1kcr4vo5ffw": "Not picked this time.",
   "2gmhl5tyagu": "Show on plaza",
   "1fmfq8z16sb": "Listed in the plaza’s upcoming events.",
-  "1860cqbnidf": "Public, approved events are listed in the plaza’s upcoming events."
+  "1860cqbnidf": "Public, approved events are listed in the plaza’s upcoming events.",
+  "2bky49l6stf": "Not saved. Please try again."
  },
  "podcast": {
   "27cd41253p9": "Couldn’t upload {n, plural, one {# file} other {# files}}.",
@@ -8566,7 +8568,8 @@
   "020b67wbao6": "Choose approve or decline.",
   "0l5ra1wwkw9": "Approving takes no reason.",
   "0ylb0ey4lat": "Give a reason for declining.",
-  "2aizcxjiaod": "The reason is too long."
+  "2aizcxjiaod": "The reason is too long.",
+  "2bky49l6stf": "Not saved. Please try again."
  },
  "podcast-r2": {
   "0lnsj12lpqy": "Podcast Hosting",

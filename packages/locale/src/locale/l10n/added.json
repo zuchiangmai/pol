@@ -449,6 +449,10 @@
   {
    "s": "理由太长了",
    "en": "The reason is too long."
+  },
+  {
+   "s": "没有保存，请再试一次",
+   "en": "Not saved. Please try again."
   }
  ],
  "events": [
@@ -8549,6 +8553,10 @@
   {
    "s": "理由太长了",
    "en": "The reason is too long."
+  },
+  {
+   "s": "没有保存，请再试一次",
+   "en": "Not saved. Please try again."
   }
  ],
  "plaza": [
@@ -8928,6 +8936,10 @@
   {
    "s": "公开且通过审核的活动会出现在广场的近期日程",
    "en": "Public, approved events are listed in the plaza’s upcoming events."
+  },
+  {
+   "s": "没有保存，请再试一次",
+   "en": "Not saved. Please try again."
   }
  ],
  "pol-shell": [
