@@ -2,22 +2,23 @@ import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Menu, type MenuItem } from "@pol/ui-kit/menu";
+import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { Check, Ellipsis } from "lucide-react";
+import { Check, Copy, Download, Ellipsis, Link2, Maximize2 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { blockHref, KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
-import { sizeText, sortCells } from "./lib/items.ts";
+import { bytesOf, sizeText, sortCells, specOf } from "./lib/items.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { bars, clock, locate, speaker } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { when } from "./lib/when.ts";
 import { LiveReportView } from "./live-report.tsx";
-import { ArrowIcon, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
-import { docLabel, videoLabel } from "./sections.tsx";
+import { ArrowIcon, Editable, Kv, LinkIcon, Mine, Pic } from "./parts.tsx";
+import { videoLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
 
@@ -101,7 +102,7 @@ interface BlockProps {
   readonly closed: boolean;
   readonly face: Pick<
     ArchiveFace,
-    "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "loadReports" | "keys" | "missing" | "openDeck" | "at" | "replace"
+    "edit" | "copy" | "address" | "mark" | "fillCard" | "loadTapes" | "loadReports" | "keys" | "missing" | "openDeck" | "at" | "replace"
   > &
     Pick<ArchiveProps, "useStore" | "actions">;
   readonly toast: ArchiveProps["toast"];
@@ -124,9 +125,32 @@ function minuteSourcesOf(w: Archive, chanId: string, current: Block): string[] {
   return out;
 }
 
+const EXT: Readonly<Record<string, string>> = {
+  "image/jpeg": "jpg",
+  "image/svg+xml": "svg",
+  "audio/mpeg": "mp3",
+  "video/quicktime": "mov",
+};
+
+function saveName(title: string, type: string): string {
+  const ext = EXT[type] ?? type.split("/")[1] ?? "";
+  if (!ext || /\.[a-z0-9]{2,5}$/i.test(title)) return title;
+  return `${title}.${ext}`;
+}
+
+function fileOf(b: Block | undefined): { readonly cid: string; readonly type: string; readonly name: string } | null {
+  if (!b) return null;
+  if (b.kind === "image")
+    return b.pic ? { cid: b.pic, type: b.picType || "application/octet-stream", name: saveName(b.title || "image", b.picType) } : null;
+  const f = b.files?.[0];
+  if (!f || (b.kind !== "file" && b.kind !== "video" && b.kind !== "audio")) return null;
+  const fallback = b.kind === "video" ? "video/mp4" : b.kind === "audio" ? "audio/mpeg" : "application/octet-stream";
+  return { cid: f.file, type: f.type || fallback, name: f.name || saveName(b.title || b.kind, f.type) };
+}
+
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
-  const unsaidText = face.useStore((s) => s.unsaid[id] ?? "");
+  const [zoomed, setZoomed] = useState("");
   const ctx = inChan ? w.chans.get(inChan) : undefined;
   const seq = seqOf(w, ctx);
   const at = seq.indexOf(id);
@@ -156,12 +180,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     if (takeId) void face.loadTapes?.([takeId]);
     if (reportId) void face.loadReports?.([reportId]);
   }, [fillId, takeId, reportId, face]);
+  const file = fileOf(b);
+  const fileUrl = useFile(file?.cid ?? "", file?.type ?? "application/octet-stream");
   if (!b) return <p className="ar-none">{t("素材不存在")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("此素材已删除")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("素材不存在")}</p>;
   const author = b.by === w.me;
   const mine = author && !closed;
-  const talk = w.comments.get(b.id) || [];
   const save =
     (key: string) =>
     async (v: string): Promise<boolean | string> => {
@@ -172,14 +197,11 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         return said(x);
       }
     };
-  const say = async (text: string): Promise<boolean | string> => {
-    if (!text) return t("请先输入内容");
-    try {
-      await face.comment(b.id, text);
-      return true;
-    } catch (x) {
-      return said(x);
-    }
+  const copy = (text: string): void => {
+    face.copy(text).then(
+      (ok) => toast(ok ? t("已复制") : t("复制失败"), !ok),
+      () => toast(t("复制失败"), true),
+    );
   };
   const sharer = (
     <span className="ar-sharer-v">
@@ -203,6 +225,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     </span>
   );
   const lp = b.kind === "link" ? linkParts(b) : null;
+  const zoomable = (b.kind === "image" && !!b.pic) || (b.kind === "file" && !!b.files?.length);
   const content =
     b.kind === "image" ? (
       <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
@@ -213,7 +236,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           <LinkIcon />
           {b.site ? `${b.site} · ${lp.host}` : lp.host}
         </span>
-        <span className="ar-link-t">{lp.main}</span>
         {b.desc ? <span className="ar-link-d">{b.desc}</span> : null}
         <span className="ar-link-u">{b.url}</span>
         <a className="btn primary" href={b.url} target="_blank" rel="noopener noreferrer">
@@ -229,7 +251,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "video" ? (
       <VideoRead b={b} face={face} useFile={useFile} t={t} />
     ) : b.kind === "file" ? (
-      <FileRead b={b} face={face} useFile={useFile} t={t} />
+      <FileRead b={b} face={face} cover t={t} />
     ) : mine ? (
       <Editable
         as="div"
@@ -255,13 +277,15 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       if (what !== now) face.mark(b.id, what).catch((x: unknown) => toast(said(x), true));
     },
   });
-  const marks: MenuItem[] = [];
-  if (b.may.open) {
-    if (!b.private || mine) marks.push(markItem("open", t("公开")));
-    if (!b.private && b.may.hide) marks.push(markItem("hide", t("隐藏")));
-    if (b.may.mine && ["text", "link", "image", "video", "file"].includes(b.kind)) marks.push(markItem("mine", t("不公开")));
+  const more: MenuItem[] = [];
+  if (!closed && (b.kind === "audio" || b.kind === "report") && minutesIn && minutesOk(minutesIn))
+    more.push({ label: t("生成纪要"), onSelect: () => ask({ kind: "minutes", chan: minutesIn, ids: minuteSourcesOf(w, minutesIn, b) }) });
+  if (!closed && b.may.open) {
+    if (!b.private || mine) more.push(markItem("open", t("公开")));
+    if (!b.private && b.may.hide) more.push(markItem("hide", t("隐藏")));
+    if (b.may.mine && ["text", "link", "image", "video", "file"].includes(b.kind)) more.push(markItem("mine", t("不公开")));
     if (b.may.drop)
-      marks.push({
+      more.push({
         label: t("删除…"),
         icon: <Tick on={false} t={t} />,
         danger: true,
@@ -270,9 +294,23 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   }
   const events = eventsOf(w, b);
   const topics = topicsOf(w, b);
+  const format =
+    b.kind === "video" ? videoLabel(b) : b.kind === "audio" ? (b.files?.[0]?.name.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase() : "";
+  const spec = b.kind === "link" ? "" : [format, specOf(b, t), bytesOf(b) ? sizeText(bytesOf(b)) : ""].filter(Boolean).join(" · ");
+  const page = face.address(`/archive/b/${b.id}`);
   return (
     <div className={`ar-bpage k-${b.kind}`}>
-      <div className="ar-bview">{content}</div>
+      <div className={zoomable ? "ar-bview zoomable" : "ar-bview"}>
+        {content}
+        {zoomable ? (
+          <button type="button" className="ar-zoom-in" onClick={() => setZoomed(b.id)}>
+            <span>
+              <Maximize2 aria-hidden="true" />
+              {t("放大查看")}
+            </span>
+          </button>
+        ) : null}
+      </div>
       <aside className="ar-bside">
         {!layered && home ? (
           <nav className="ar-up ar-bnav">
@@ -294,9 +332,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             max={120}
             t={t}
           />
-        ) : b.title ? (
+        ) : (
           <h2 className="ar-btitle">{lp ? lp.main : nameOf(b, home, t)}</h2>
-        ) : null}
+        )}
         {b.kind === "text" || b.kind === "audio" ? null : mine ? (
           <Editable
             as="p"
@@ -318,37 +356,49 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             {author ? t("仅本人和协调者可见") : t("仅作者和协调者可见")}
           </p>
         ) : null}
-        {closed ? (
-          author || w.here?.member ? (
-            <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p>
-          ) : null
-        ) : (
-          <div className="ar-btns">
-            {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more */}
-            <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
+        <div className="ar-btns">
+          {file ? (
+            <a className="btn" download={file.name} href={fileUrl || undefined} aria-disabled={fileUrl ? undefined : true}>
+              <Download aria-hidden="true" />
+              {t("下载", { $ctx: "按钮：下载原文件" })}
+            </a>
+          ) : null}
+          {b.kind === "link" && b.url ? (
+            <button type="button" className="btn" onClick={() => copy(b.url)}>
+              <Copy aria-hidden="true" />
+              {t("复制网址")}
+            </button>
+          ) : b.kind === "text" && b.body ? (
+            <button type="button" className="btn" onClick={() => copy(b.body)}>
+              <Copy aria-hidden="true" />
+              {t("复制文字")}
+            </button>
+          ) : null}
+          <button type="button" className="btn" onClick={() => copy(page)}>
+            <Link2 aria-hidden="true" />
+            {t("复制链接", { $ctx: "按钮：复制这件资料在档案馆里的地址" })}
+          </button>
+          {closed ? null : (
+            // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more
+            <button className="btn ar-addto" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
               {t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}
             </button>
-            {(b.kind === "audio" || b.kind === "report") && minutesIn && minutesOk(minutesIn) ? (
-              // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
-              <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: minuteSourcesOf(w, minutesIn, b) })}>
-                {t("生成纪要")}
-              </button>
-            ) : null}
-            {marks.length ? (
-              <Menu
-                trigger={
-                  <button type="button" className="btn ar-bmore" aria-label={t("更多")}>
-                    <Ellipsis />
-                  </button>
-                }
-                items={marks}
-              />
-            ) : null}
-          </div>
-        )}
+          )}
+          {more.length ? (
+            <Menu
+              trigger={
+                <button type="button" className="btn ar-bmore" aria-label={t("更多")}>
+                  <Ellipsis />
+                </button>
+              }
+              items={more}
+            />
+          ) : null}
+        </div>
+        {closed && (author || w.here?.member) ? <p className="ar-none-s ar-shut">{t("这座城已关闭，不能再添加或更改内容。")}</p> : null}
         <Kv
           rows={[
-            [t("分享者"), sharer],
+            [t("上传人"), sharer],
             events.length
               ? [
                   t("活动", { $ctx: "频道的种类标记" }),
@@ -363,18 +413,32 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                   </span>,
                 ]
               : null,
+            topics.length
+              ? [
+                  t("专题", { $ctx: "种类：这一个是专题" }),
+                  <span key="tp" className="ar-evs">
+                    {topics.map((c, i) => (
+                      <Fragment key={c.id}>
+                        {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
+                        <a href={`/archive/c/${c.id}`}>{c.title || t("未命名")}</a>
+                      </Fragment>
+                    ))}
+                  </span>,
+                ]
+              : null,
+            spec ? [t("规格"), spec] : null,
             [
-              t("添加于"),
+              t("上传时间"),
               <>
                 {when(b.at)}
                 <Unsent pending={!!b.pending} />
               </>,
             ],
-            b.url
+            b.url && b.kind !== "link"
               ? [
                   t("来源"),
                   <a key="src" href={b.url} target="_blank" rel="noopener noreferrer">
-                    {lp ? lp.host : hostOf(b.url)}
+                    {hostOf(b.url)}
                   </a>,
                 ]
               : null,
@@ -395,41 +459,30 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             </div>
           </>
         ) : null}
-        <h3 className="ar-side-h">
-          {t("所在专题")}
-          <span className="ar-sec-n">{topics.length ? fmt.number(topics.length) : ""}</span>
-        </h3>
-        {topics.length ? (
-          <div className="ar-ins">
-            {topics.map((c) => (
-              <a key={c.id} className={`ar-in vis-${visOf(c)}`} href={`/archive/c/${c.id}`}>
-                <b>{c.title || t("未命名")}</b>
-                <span>{c.byName || names.of(c.by)}</span>
-              </a>
-            ))}
-          </div>
-        ) : (
-          <p className="ar-none-s">{t("未添加到专题")}</p>
-        )}
-        <h3 className="ar-side-h">
-          {t("评论")}
-          <span className="ar-sec-n">{talk.length ? fmt.number(talk.length) : ""}</span>
-        </h3>
-        {talk.map((r) => (
-          <div key={r.id} className="ar-comment">
-            <PersonMark did={r.by} size={28} />
-            <div>
-              <div className="ar-comment-h">
-                <a href={`/archive/u/${r.by}`}>{names.of(r.by)}</a>
-                <span>{when(r.at)}</span>
-              </div>
-              <p>{r.body.text}</p>
-              <Unsent pending={!!r.pending} />
-            </div>
-          </div>
-        ))}
-        {b.may.talk ? <Say onSay={say} unsaid={{ text: unsaidText, keep: (text) => face.actions.setUnsaid(b.id, text) }} t={t} /> : null}
       </aside>
+      {zoomable ? (
+        <Sheet
+          open={zoomed === b.id}
+          onOpenChange={(on) => setZoomed(on ? b.id : "")}
+          title={lp ? lp.main : nameOf(b, home, t)}
+          closeLabel={t("关闭")}
+          className="ar-zoom"
+        >
+          {file ? (
+            <a className="btn ar-zoom-dl" download={file.name} href={fileUrl || undefined} aria-disabled={fileUrl ? undefined : true}>
+              <Download aria-hidden="true" />
+              {t("下载", { $ctx: "按钮：下载原文件" })}
+            </a>
+          ) : null}
+          <div className="ar-zoom-body">
+            {b.kind === "image" ? (
+              <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
+            ) : (
+              <FileRead b={b} face={face} cover={false} t={t} />
+            )}
+          </div>
+        </Sheet>
+      ) : null}
     </div>
   );
 }
@@ -765,15 +818,8 @@ function VideoRead({
   const href = useFile(fileId, fileType);
   const poster = useFile(b.pic, b.picType || "application/octet-stream");
   if (!f) return null;
-  const label = videoLabel(b);
   return (
     <div className="ar-fread ar-vread">
-      <div className="ar-ftop">
-        <span className="ar-fmeta">{[label, b.dur ? clock(b.dur) : "", sizeText(f.size)].filter(Boolean).join(" · ")}</span>
-        <a className="btn" download={f.name || b.title || label.toLowerCase()} href={href || undefined}>
-          {t("下载", { $ctx: "按钮：下载原文件" })}
-        </a>
-      </div>
       {missing && !href ? (
         <p className="ar-fill-why">{t("视频尚未同步")}</p>
       ) : (
@@ -828,15 +874,8 @@ function AudioRead({
   }, [face, fileId, fileType]);
   const href = useFile(fileId, fileType);
   if (!f) return null;
-  const ext = (f.name.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase();
   return (
     <div className="ar-fread ar-aread">
-      <div className="ar-ftop">
-        <span className="ar-fmeta">{[ext, b.dur ? clock(b.dur) : "", sizeText(f.size)].filter(Boolean).join(" · ")}</span>
-        <a className="btn" download={f.name || b.title} href={href || undefined}>
-          {t("下载", { $ctx: "按钮：下载原文件" })}
-        </a>
-      </div>
       {missing && !href ? (
         <p className="ar-fill-why">{t("录音尚未同步")}</p>
       ) : (
@@ -852,12 +891,12 @@ function AudioRead({
 function FileRead({
   b,
   face,
-  useFile,
+  cover,
   t,
 }: {
   readonly b: Block;
   readonly face: BlockProps["face"];
-  readonly useFile: ArchiveProps["useFile"];
+  readonly cover: boolean;
   readonly t: T;
 }): ReactNode {
   const f = b.files?.[0];
@@ -890,25 +929,27 @@ function FileRead({
       opened?.close();
     };
   }, [fileId, face]);
-  const href = useFile(f?.file ?? "", f?.type || "application/octet-stream");
   if (!f) return null;
   const n = d ? d.count : b.pages;
+  if (bad)
+    return (
+      <div className="ar-fread">
+        <p className="ar-fill-why">{t("无法预览此文件")}</p>
+      </div>
+    );
+  if (cover)
+    return (
+      <div className="ar-fread cover">
+        <Slide d={d} i={0} label={pageName(1, t)} t={t} />
+        {n && n > 1 ? <span className="ar-fpages">{t("共 {n} 页", { n: fmt.number(n) })}</span> : null}
+      </div>
+    );
   const slideNums = Array.from({ length: Math.max(1, n || 1) }, (_, idx) => idx);
   return (
     <div className="ar-fread">
-      <div className="ar-ftop">
-        <span className="ar-fmeta">
-          {[docLabel(b), sizeText(f.size), n ? t("{n} 页", { n: fmt.number(n) }) : ""].filter(Boolean).join(" · ")}
-        </span>
-        <a className="btn" download={f.name || b.title || docLabel(b).toLowerCase()} href={href || undefined}>
-          {t("下载", { $ctx: "按钮：下载原文件" })}
-        </a>
-      </div>
-      {bad ? (
-        <p className="ar-fill-why">{t("无法预览此文件")}</p>
-      ) : (
-        slideNums.map((num) => <Slide key={num} d={d} i={num} label={pageName(num + 1, t)} t={t} />)
-      )}
+      {slideNums.map((num) => (
+        <Slide key={num} d={d} i={num} label={pageName(num + 1, t)} t={t} />
+      ))}
     </div>
   );
 }

@@ -157,8 +157,11 @@ test("an uploaded recording shows on the event's materials and wall without fetc
   const el = box.querySelector("audio");
   expect(el?.getAttribute("src")).toBe("blob:bafy-aud");
   expect(el?.hasAttribute("controls")).toBe(true);
-  expect(box.querySelector(".ar-fmeta")?.textContent).toContain("MP3");
-  expect(box.querySelector(".ar-fmeta")?.textContent).toContain("1:05");
+  const spec = [...box.querySelectorAll(".ar-kv > div")]
+    .find((r) => r.querySelector("dt")?.textContent === "规格")
+    ?.querySelector("dd")?.textContent;
+  expect(spec).toContain("MP3");
+  expect(spec).toContain("1:05");
   expect(box.textContent).not.toContain("录音尚未同步");
   expect(asked).toContain("bafy-aud");
 });

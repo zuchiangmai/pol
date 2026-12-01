@@ -31,6 +31,31 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 const carries = (dt: DataTransfer | null): boolean =>
   !!dt && Array.from(dt.types).some((x) => x === "Files" || x === "text/uri-list" || x === "text/plain");
 
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  ta.setAttribute("aria-hidden", "true");
+  ta.style.cssText = "position:fixed;inset:0 auto auto 0;width:1px;height:1px;opacity:0;font-size:16px";
+  const was = document.activeElement;
+  document.body.append(ta);
+  let ok = false;
+  try {
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  if (was instanceof HTMLElement) was.focus({ preventScroll: true });
+  return ok;
+}
+
 function drops(heard: DropHeard): () => void {
   let inner = false;
   let depth = 0;
@@ -286,7 +311,6 @@ export function apply(ctx: Context): void {
       connect: model.connect,
       edit: model.edit,
       setStatus: model.setStatus,
-      comment: model.comment,
       mark: model.mark,
       design: model.design,
       add,
@@ -365,6 +389,8 @@ export function apply(ctx: Context): void {
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
+    copy: copyText,
+    address: (path) => new URL(path, location.origin).href,
   };
   const store = archiveStore();
   ctx.slots.inject("main", () =>

@@ -311,7 +311,7 @@ test("不公开 is a switch, off by default: items are added public unless it is
   expect(added(asked).at(-1)?.slice(0, 4)).toMatchObject(["add", data.TOPIC, { kind: "text", body: "只给协调者看" }, true]);
 });
 
-test("on a block of her own: hide it, comment on it, delete it after asking, and go back to where it was", async () => {
+test("on a block of her own: hide it, copy its address, delete it after asking, and go back to where it was", async () => {
   const asked: unknown[][] = [];
   const box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, asked);
   expect(box.querySelector(".ar-btns > :last-child")?.getAttribute("aria-label")).toBe("更多");
@@ -325,10 +325,11 @@ test("on a block of her own: hide it, comment on it, delete it after asking, and
   await choose(items, "隐藏");
   expect(asked.at(-1)).toEqual(["mark", data.TEXT, "hide"]);
 
-  const say = box.querySelector(".ar-say") as HTMLElement;
-  say.textContent = "写得好";
-  await act(async () => say.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-  expect(asked.at(-1)).toEqual(["comment", data.TEXT, "写得好"]);
+  expect([...box.querySelectorAll(".ar-btns > .btn")].map((x) => x.textContent)).toEqual(["复制文字", "复制链接", "添加到…", ""]);
+  await act(async () => click(box, ".ar-btns > .btn:nth-child(2)"));
+  await settle();
+  expect(asked.at(-1)).toEqual(["copy", `https://city.test/archive/b/${data.TEXT}`]);
+  expect(box.querySelector(".ar-comment, .ar-say")).toBeNull();
 
   await choose(await openMenu(box), "删除…");
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
@@ -547,25 +548,24 @@ const drawWith = (sub: string, id: string, more: Partial<Block>, asked: unknown[
   page(sub, {}, undefined, asked, { useArchive: hookOf(cell(withBlock(archiveOf({}), id, more))), ...over });
 const rowOf = (box: HTMLElement, name: string): Element | undefined =>
   [...box.querySelectorAll(".ar-kv > div")].find((r) => r.querySelector("dt")?.textContent === name);
-const topicsOn = (box: HTMLElement) => [...box.querySelectorAll(".ar-ins .ar-in")].map((x) => x.getAttribute("href"));
 const headings = (box: HTMLElement) => [...box.querySelectorAll(".ar-bside .ar-side-h")].map((x) => x.textContent);
+const topicsOn = (box: HTMLElement) => [...(rowOf(box, "专题")?.querySelectorAll("a") ?? [])].map((x) => x.getAttribute("href"));
 
 test("活动 names the event a block came from first, then the events it was placed into later, each a link to its page with its day", async () => {
   const box = await drawWith(`b/${data.TEXT}`, data.TEXT, {
     in: [placed(data.QUIET, data.TEXT), placed(data.EVENT, data.TEXT), placed(data.TOPIC, data.TEXT)],
   });
-  expect([...box.querySelectorAll(".ar-kv dt")].map((x) => x.textContent)).toEqual(["分享者", "活动", "添加于"]);
+  expect([...box.querySelectorAll(".ar-kv dt")].map((x) => x.textContent)).toEqual(["上传人", "活动", "专题", "规格", "上传时间"]);
   const row = rowOf(box, "活动");
   expect(row?.querySelector("dd")?.textContent).toBe("城邦夜谈：身份怎么带走 · 11月16日、读书会 · 11月13日");
   expect([...(row?.querySelectorAll("a") ?? [])].map((x) => x.getAttribute("href"))).toEqual([
     `/archive/c/${data.EVENT}`,
     `/archive/c/${data.QUIET}`,
   ]);
-  expect(headings(box)).toContain("所在专题1");
   expect(topicsOn(box)).toEqual([`/archive/c/${data.TOPIC}`]);
 });
 
-test("a block of no event has no 活动, one placed into an event later lists that event, and 所在专题 says when there is none", async () => {
+test("a block of no event has no 活动, one placed into an event later lists that event, and one in no topic has no 专题", async () => {
   const note = await page(`c/${data.TOPIC}/b/${data.NOTE}`);
   expect(rowOf(note, "活动")).toBeUndefined();
   expect(topicsOn(note)).toEqual([`/archive/c/${data.TOPIC}`]);
@@ -579,9 +579,7 @@ test("a block of no event has no 活动, one placed into an event later lists th
   await unmount();
 
   const text = await page(`c/${data.EVENT}/b/${data.TEXT}`);
-  expect(headings(text)).toContain("所在专题");
-  expect(topicsOn(text)).toEqual([]);
-  expect(text.querySelector(".ar-bside .ar-none-s")?.textContent).toBe("未添加到专题");
+  expect(rowOf(text, "专题")).toBeUndefined();
 });
 
 test("the 「…」 menu offers what the person may do with the block, as the visibility control did, and is not there when she may do none", async () => {
@@ -617,7 +615,7 @@ test("the 「…」 menu offers what the person may do with the block, as the vi
   expect(box.querySelector(".ar-bside .ar-who")?.textContent).toBe("不公开仅本人和协调者可见");
   await unmount();
   const own = may({ share: true, open: true, hide: true, drop: true, mine: true });
-  expect(await offered(`${inEvent}${data.AUDIO}`, data.AUDIO, { by: data.ME, may: own })).toEqual(["公开", "隐藏", "删除…"]);
+  expect(await offered(`${inEvent}${data.AUDIO}`, data.AUDIO, { by: data.ME, may: own })).toEqual(["生成纪要", "公开", "隐藏", "删除…"]);
   const hidden = await drawWith(`${inEvent}${data.TEXT}`, data.TEXT, { state: "hide" });
   expect((await openMenu(hidden)).filter((x) => x.querySelector("svg.ar-tick")).map(labelOf)).toEqual(["隐藏"]);
 });
@@ -793,7 +791,7 @@ function resizing() {
   };
 }
 
-test("a block opened at its address on a wide screen is drawn once, in its layer; across the frame's breakpoint what was typed stays", async () => {
+test("a block opened at its address on a wide screen is drawn once, in its layer; across the frame's breakpoint a title being typed is kept", async () => {
   const at = `c/${data.EVENT}/b/${data.DOC}`;
   const widen = resizing();
   await widen(1280);
@@ -807,18 +805,14 @@ test("a block opened at its address on a wide screen is drawn once, in its layer
   expect(box.querySelector('[role="dialog"] .ar-bpage')).not.toBeNull();
   expect(opened).toBe(1);
 
-  const say = box.querySelector(".ar-say") as HTMLElement;
-  say.textContent = "写到一半";
-  say.dispatchEvent(new Event("input", { bubbles: true }));
   const title = box.querySelector('.ar-btitle[data-edit="title"]') as HTMLElement;
   title.textContent = "新的名字";
   title.dispatchEvent(new Event("input", { bubbles: true }));
   await widen(390);
   expect(box.querySelector('[role="dialog"]')).toBeNull();
-  expect(box.querySelector(".ar-say")?.textContent).toBe("写到一半");
   expect(asked.filter((a) => a[0] === "edit")).toEqual([["edit", "b", data.DOC, "title", "新的名字"]]);
   await widen(1280);
-  expect(box.querySelector('[role="dialog"] .ar-say')?.textContent).toBe("写到一半");
+  expect(box.querySelector('[role="dialog"] .ar-bpage')).not.toBeNull();
 });
 
 test("a set's 「活动和专题」 after its wall are the space page's rows, each leading to its page", async () => {
@@ -1031,7 +1025,7 @@ test("新建并添加 makes the topic and adds every block to it", async () => {
 test("a block's 添加到… opens the same sheet with its one block: its event stays ticked, ↑ ↓ go from row to row", async () => {
   const asked: unknown[][] = [];
   const box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, asked);
-  await act(async () => click(box, ".ar-btns .btn"));
+  await act(async () => click(box, ".ar-addto"));
   await settle();
   const sheet = toSheet();
   expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("添加到…");
@@ -1125,8 +1119,7 @@ test("in a closed city the archive shows what it holds and nothing that adds or 
   box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, [], { useCity });
   expect(box.querySelector(".ar-text")?.textContent).not.toBe("");
   expect(box.querySelector("[data-edit]")).toBeNull();
-  expect(box.querySelector(".ar-btns")).toBeNull();
-  expect(box.querySelector(".ar-say")).toBeNull();
+  expect([...box.querySelectorAll(".ar-btns > .btn")].map((x) => x.textContent)).toEqual(["复制文字", "复制链接"]);
   expect(box.querySelector(".ar-bside .ar-shut")?.textContent).toBe(shut);
   await unmount();
 

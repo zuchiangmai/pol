@@ -73,13 +73,11 @@
 .ar-link { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px 16px 16px; text-align: left; }
 .ar-link-h { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--soft-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ar-link-h svg { width: 14px; height: 14px; flex: none; }
-.ar-link-t { font-size: 19px; line-height: 1.3; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .ar-link-u { font-size: 14px; color: var(--muted); word-break: break-all; }
 /* 带着那一页卡片的链接：预览图在上，网站名和标题在下 */
 .ar-link.pic { justify-content: flex-end; gap: 6px; padding: 0 0 14px; }
 .ar-link.pic .ar-link-i { width: 100%; flex: 1 1 auto; min-height: 0; object-fit: cover; display: block; border-bottom: 1px solid var(--rule, rgba(0, 0, 0, .08)); }
-.ar-link.pic .ar-link-h, .ar-link.pic .ar-link-t { padding: 0 16px; flex: none; }
-.ar-link.pic .ar-link-t { font-size: 15.5px; -webkit-line-clamp: 2; }
+.ar-link.pic .ar-link-h { padding: 0 16px; flex: none; }
 .ar-link-d { font-size: 15px; line-height: 1.55; color: var(--soft-ink); overflow-wrap: anywhere; }
 
 
@@ -104,12 +102,10 @@
 .ar-text.big::after { display: none; }
 .ar-link.big { position: static; width: min(560px, 100%); justify-content: center; align-items: flex-start; gap: 14px; padding: 0; }
 .ar-link.big .ar-link-h { font-size: 14px; }
-.ar-link.big .ar-link-t { font-size: 30px; line-height: 1.25; -webkit-line-clamp: unset; }
 .ar-link.big .btn { margin-top: 8px; }
 .ar-link.big.pic { padding: 0; justify-content: center; }
 .ar-link.big.pic .ar-link-i { flex: none; width: 100%; height: auto; max-height: 360px; border: 1px solid var(--rule, rgba(0, 0, 0, .08)); border-radius: 12px; }
-.ar-link.big.pic .ar-link-h, .ar-link.big.pic .ar-link-t { padding: 0; }
-.ar-link.big.pic .ar-link-t { font-size: 26px; -webkit-line-clamp: unset; }
+.ar-link.big.pic .ar-link-h { padding: 0; }
 .ar-bside { min-width: 0; padding-top: 4px; }
 .ar-bside .ar-up { margin-bottom: 10px; }
 .ar-btitle { margin: 0 0 6px; font-size: 24px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
@@ -117,6 +113,29 @@
 .ar-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 18px; }
 /* 「…」 at the end of the row: square, and as far right as the row goes */
 .ar-btns .ar-bmore { margin-left: auto; padding: 0; aspect-ratio: 1; }
+.ar-btns .btn { gap: 6px; }
+.ar-btns .btn svg { width: 15px; height: 15px; flex: none; }
+.ar-btns .btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+/* 图片和文档：整块预览可点，点了全屏看；右下角一个「放大查看」小牌 */
+.ar-bpage .ar-bview.zoomable { position: relative; top: auto; }
+.ar-zoom-in { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-end; padding: 12px; border: 0; border-radius: inherit; background: transparent; cursor: zoom-in; }
+.ar-zoom-in > span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgb(8 16 28 / 66%); color: #fff; font-size: 13px; font-weight: 500; opacity: .85; transition: opacity .15s; }
+.ar-zoom-in svg { width: 14px; height: 14px; }
+.ar-zoom-in:hover > span, .ar-zoom-in:focus-visible > span { opacity: 1; }
+.ar-zoom-in:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+/* 放大：铺满整屏的深色底，顶上标题、下载和关闭，下面能滚 */
+.ui-sheet.ar-zoom.ar-zoom { inset: 0; width: 100%; height: 100dvh; max-height: none; margin: 0; padding: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 0; background: #0E1116; color: #F2F4F7; }
+.ar-zoom .ui-sheet-title { flex: none; margin: 0; padding: 16px 120px 14px 20px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid rgb(255 255 255 / 10%); }
+.ar-zoom .ui-sheet-close { top: 8px; right: 10px; color: #C9CED6; }
+.ar-zoom .ui-sheet-close:hover { background: rgb(255 255 255 / 10%); color: #fff; }
+.ar-zoom .ar-zoom-dl { position: absolute; top: 9px; right: 54px; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-color: rgb(255 255 255 / 18%); background: transparent; color: #F2F4F7; font-size: 13px; }
+.ar-zoom .ar-zoom-dl:hover { background: rgb(255 255 255 / 10%); }
+.ar-zoom .ar-zoom-dl svg { width: 15px; height: 15px; }
+.ar-zoom .ar-zoom-dl[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+.ar-zoom-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; justify-content: center; padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.ar-zoom-body > img { align-self: center; max-width: 100%; max-height: 100%; object-fit: contain; }
+.ar-zoom-body > .ar-fread { width: min(900px, 100%); height: fit-content; }
+@media (max-width: 719px) { .ar-zoom .ui-sheet-title { padding-right: 104px; } .ar-zoom-body { padding: 12px 8px; } }
 /* Its items (in the parts library's menu, on the body): a check before the way the block stands, as much room before the rest */
 .ar-tick { flex: none; width: 16px; height: 16px; }
 .ui-menu-item .ar-tick { color: var(--ui-ink); }
@@ -142,21 +161,6 @@
 .ar-sharer-form { display: flex; flex-direction: column; gap: 12px; padding: 8px; }
 .ar-sharer-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .ar-side-h { display: flex; align-items: baseline; gap: 8px; margin: 28px 0 10px; }
-.ar-ins { display: grid; gap: 8px; }
-.ar-in { display: block; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); text-decoration: none; transition: border-color .15s; }
-.ar-in:hover { border-color: color-mix(in srgb, var(--vc) 55%, transparent); }
-.ar-in b { display: block; font-size: 15px; font-weight: 600; color: var(--vc); overflow-wrap: anywhere; }
-.ar-in span { font-size: 13px; color: var(--muted); }
-.ar-comment { display: flex; gap: 10px; padding: 10px 0; }
-.ar-comment .sigil { flex: none; border-radius: 50%; }
-.ar-comment-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; }
-.ar-comment-h a { font-weight: 600; color: var(--ink); text-decoration: none; }
-.ar-comment-h span { font-size: 13px; color: var(--muted); }
-.ar-comment p { margin: 2px 0 0; font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* 写一句：一个输入框的样子（行内编辑的底样式在 style.css） */
-.ar .ar-say { display: block; margin: 12px 0 0; padding: 10px 14px; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 15px; line-height: 1.5; }
-.ar .ar-say:hover { background: var(--bg); border-color: color-mix(in srgb, var(--ink) 22%, transparent); }
-.ar .ar-say:focus { background: var(--bg); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 /* 所用素材: the blocks it was made of, one a line */
 .ar-from { display: grid; gap: 4px; margin-top: 8px; }
@@ -324,22 +328,23 @@ span.ar-sheet-meta { margin: 0; }
   .ar-bpage { grid-template-columns: 1fr; gap: 20px; }
   .ar-bview { position: static; min-height: 46vh; padding: 16px; border-radius: 16px; }
   .ar-bview > img { max-height: 70vh; }
-  /* 链接、文字在手机上不占半屏：一张卡就够；链接的大标题侧栏下面紧接着就有，卡里不再写一遍 */
+  /* 链接、文字在手机上不占半屏：一张卡就够 */
   .k-link .ar-bview, .k-text .ar-bview { min-height: 0; padding: 24px 20px; }
-  .k-link .ar-link.big .ar-link-t { display: none; }
   .k-text .ar-bview { padding: 12px; }
   .ar-text.big { padding: 24px 20px; max-height: none; font-size: 16px; }
-  .ar-link.big .ar-link-t { font-size: 24px; }
   .k-audio .ar-bview, .k-file .ar-bview { padding: 16px; }
+  .ar-btns { gap: 6px; }
+  .ar-btns .btn:not(.ar-bmore) { padding: 0 11px; }
+  .ar-btns .btn:not(.ar-bmore) svg { display: none; }
   .ar-wave { height: 90px; }
   .ar-script li { grid-template-columns: auto 1fr; gap: 2px 10px; }
   .ar-script .ar-line { grid-column: 1 / -1; }
   .ar .ui-bulk { margin-top: 16px; }
 }
 /* 泰文、缅甸文、天城文上下有附加符号：紧的标题行高放宽，正文跟 style.css 里这几门语言的行高 */
-:lang(th) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t), :lang(my) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t), :lang(hi) :is(.ar-title, .ar-btitle, .ar-row-n, .ar-link-t) { line-height: 1.5; }
-:lang(th) :is(.ar-text, .ar-about, .ar-comment p, .ar-script), :lang(hi) :is(.ar-text, .ar-about, .ar-comment p, .ar-script) { line-height: 1.75; }
-:lang(my) :is(.ar-text, .ar-about, .ar-comment p, .ar-script) { line-height: 1.9; }
+:lang(th) :is(.ar-title, .ar-btitle, .ar-row-n), :lang(my) :is(.ar-title, .ar-btitle, .ar-row-n), :lang(hi) :is(.ar-title, .ar-btitle, .ar-row-n) { line-height: 1.5; }
+:lang(th) :is(.ar-text, .ar-about, .ar-script), :lang(hi) :is(.ar-text, .ar-about, .ar-script) { line-height: 1.75; }
+:lang(my) :is(.ar-text, .ar-about, .ar-script) { line-height: 1.9; }
 /* 手指点：按钮、分段放到手指点得准的大小 */
 @media (pointer: coarse) {
   .ar .btn, .ar-search input { min-height: 44px; }
@@ -409,12 +414,13 @@ span.ar-sheet-meta { margin: 0; }
 
 /* ---------- Documents (PDF, PPTX): a document's own page ---------- */
 .ar-dslide.wait { background: var(--soft); }
-/* 文件素材（block.tsx 的 FileRead）：顶上一行格式、大小和「下载」，下面一页一屏 */
+/* 文件素材（block.tsx 的 FileRead）：抽屉里只出第一页并标总页数，放大后一页一屏 */
 .ar-fread { display: grid; gap: 20px; width: 100%; }
+.ar-fread.cover { display: block; }
+.ar-fpages { position: absolute; z-index: 1; left: 12px; bottom: 12px; pointer-events: none; padding: 3px 9px; border-radius: 999px; background: rgb(8 16 28 / 62%); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
 .ar-vbox { display: grid; gap: 10px; width: 100%; }
 .ar-vbox video { display: block; width: 100%; max-height: min(76vh, 720px); border-radius: 12px; background: #0B0F14; box-shadow: 0 8px 28px rgb(8 16 28 / 14%); }
 .ar-aread audio { display: block; width: 100%; }
-.ar-ftop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ar-dslide { position: relative; display: block; width: 100%; padding: 0; overflow: hidden; border-radius: 10px; background: var(--soft); box-shadow: 0 8px 28px rgba(8, 16, 28, .14); }
 .ar-dslide canvas, .ar-dslide iframe { display: block; border: 0; pointer-events: none; }
 .ar-dbad { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
@@ -1016,6 +1022,6 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 .ar-layer .ar-bview { margin: 16px 18px 0; min-height: 0; height: 280px; padding: 14px; overflow: hidden; border-radius: 12px; }
 .ar-layer .ar-bview > img, .ar-layer .ar-text.big { max-height: 100%; }
 .ar-layer .k-audio .ar-bview, .ar-layer .k-text .ar-bview, .ar-layer .k-link .ar-bview, .ar-layer .k-minutes .ar-bview, .ar-layer .k-report .ar-bview { height: auto; max-height: none; overflow: visible; }
-.ar-layer .k-file .ar-bview { height: auto; max-height: 420px; overflow: auto; }
+.ar-layer .k-file .ar-bview { height: auto; max-height: 420px; overflow: hidden; }
 .ar-layer .ar-bside { padding: 18px 18px 28px; border-left: 0; overflow: visible; }
 @media (prefers-reduced-motion: reduce) { .ar.ar-layer { animation: none; } }

@@ -136,7 +136,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await page(`u/${data.ME}`, {}, (box) => click(box, ".ar-new-t"));
   },
   "connect-sheet": async () => {
-    await page(`${ev}/b/${data.LINK}`, {}, (box) => click(box, ".ar-btns .btn"));
+    await page(`${ev}/b/${data.LINK}`, {}, (box) => click(box, ".ar-addto"));
   },
   "drop-sheet": async () => {
     await page(`${ev}/b/${data.TEXT}`, {}, async (box) => choose(await openMenu(box), "删除…"));

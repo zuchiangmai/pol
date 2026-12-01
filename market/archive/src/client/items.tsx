@@ -7,7 +7,7 @@ import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { blockHref, KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
-import { bytesOf, eventOf, findIn, type Layout, type Sort, sizeText, sortCells } from "./lib/items.ts";
+import { bytesOf, eventOf, findIn, type Layout, type Sort, sizeText, sortCells, specOf } from "./lib/items.ts";
 import { linkParts } from "./lib/link.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import { countsOf, shownOf, viewOf, type WallCell, type WallCount, type WallView } from "./lib/wall.ts";
@@ -31,24 +31,6 @@ interface Shelf {
 }
 
 const kindText = (cell: WallCell, t: T): string => (cell.kind === "minutes" ? t("纪要") : kindName(cell.b.kind, t));
-
-function specOf(b: Block, t: T): string {
-  switch (b.kind) {
-    case "image":
-      return b.w && b.h ? `${fmt.number(b.w)} × ${fmt.number(b.h)}` : "";
-    case "video":
-    case "audio":
-      return b.dur ? lengthOf(b.dur) : "";
-    case "file":
-      return [docLabel(b), b.pages ? t("{n} 页", { n: b.pages }) : ""].filter(Boolean).join(" · ");
-    case "link":
-      return b.site || linkParts(b).host;
-    case "text":
-      return t("{n} 字", { n: [...(b.body || "").replace(/\s+/g, "")].length });
-    default:
-      return "";
-  }
-}
 
 /** Narrows, searches and orders a shelf's cells as its toolbar says; `shelf` keys what is typed into its search. */
 export function useShelf({

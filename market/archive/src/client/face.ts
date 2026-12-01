@@ -41,9 +41,12 @@ export interface ArchiveFace {
   readonly connect: ArchiveModel["connect"];
   readonly edit: ArchiveModel["edit"];
   readonly setStatus: ArchiveModel["setStatus"];
-  readonly comment: ArchiveModel["comment"];
   readonly mark: ArchiveModel["mark"];
   readonly design: ArchiveModel["design"];
+  /** Puts words on the clipboard; whether it took them. */
+  copy(text: string): Promise<boolean>;
+  /** A page of this site, as a full address to share. */
+  address(path: string): string;
   /** A link of the person's own with no card yet: asks for its card once; says nothing when there is none. */
   fillCard(id: string): Promise<void>;
   /** Loads remote transcript and translation files on demand when opening a recording or searching transcripts. */

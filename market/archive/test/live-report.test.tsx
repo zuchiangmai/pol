@@ -20,7 +20,7 @@ import { ArchivePage } from "../src/client/page.tsx";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { ArchiveModel } from "../src/model.ts";
-import { faceOf, kit, settle } from "./screens/draw.tsx";
+import { choose, faceOf, kit, openMenu, settle } from "./screens/draw.tsx";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -374,10 +374,7 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
   await act(async () => mounted?.render(createElement(ArchivePage, props)));
   await settle();
 
-  const genBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "生成纪要");
-  expect(genBtn).toBeDefined();
-  await act(async () => genBtn?.click());
-  await settle();
+  await choose(await openMenu(box), "生成纪要");
 
   expect(designPayloads).toHaveLength(1);
   const mats = designPayloads[0]?.materials as { name: string; text: string }[];

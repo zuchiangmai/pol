@@ -1,5 +1,9 @@
 import { fmt } from "@pol/locale/words";
 import type { Block, Chan } from "../../model.ts";
+import type { T } from "../face.ts";
+import { docLabel } from "../sections.tsx";
+import { linkParts } from "./link.ts";
+import { clock } from "./tape.ts";
 import type { WallCell } from "./wall.ts";
 
 /** How a shelf of items is laid out: tiles, or a table of rows. */
@@ -13,6 +17,25 @@ export const bytesOf = (b: Block): number => (b.files ?? []).reduce((n, f) => n 
 /** Bytes as a list says them: KB under a megabyte, MB with one decimal from there. */
 export const sizeText = (n: number): string =>
   n >= 1048576 ? `${fmt.number(Math.round(n / 104857.6) / 10)} MB` : `${fmt.number(Math.max(1, Math.round(n / 1024)))} KB`;
+
+/** What a block is, in a few words: a picture's size, a recording's length, a document's pages, a link's site, a text's length. */
+export function specOf(b: Block, t: T): string {
+  switch (b.kind) {
+    case "image":
+      return b.w && b.h ? `${fmt.number(b.w)} × ${fmt.number(b.h)}` : "";
+    case "video":
+    case "audio":
+      return b.dur ? clock(b.dur) : "";
+    case "file":
+      return [docLabel(b), b.pages ? t("{n} 页", { n: b.pages }) : ""].filter(Boolean).join(" · ");
+    case "link":
+      return b.site || linkParts(b).host;
+    case "text":
+      return t("{n} 字", { n: [...(b.body || "").replace(/\s+/g, "")].length });
+    default:
+      return "";
+  }
+}
 
 /** The event a block came from: the one it names, else the first event it was placed into. */
 export function eventOf(w: { readonly chans: ReadonlyMap<string, Chan> }, b: Block): Chan | undefined {

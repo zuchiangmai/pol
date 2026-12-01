@@ -49,14 +49,6 @@
       "en": "More"
     },
     {
-      "s": "所在专题",
-      "en": "In collections"
-    },
-    {
-      "s": "未添加到专题",
-      "en": "Not in any collection"
-    },
-    {
       "s": "我的",
       "ctx": "页签：本人的专题和分享的素材",
       "en": "Mine"
@@ -365,6 +357,35 @@
     {
       "s": "位置",
       "en": "Location"
+    },
+    {
+      "s": "放大查看",
+      "en": "View larger"
+    },
+    {
+      "s": "复制链接",
+      "ctx": "按钮：复制这件资料在档案馆里的地址",
+      "en": "Copy link"
+    },
+    {
+      "s": "复制网址",
+      "en": "Copy URL"
+    },
+    {
+      "s": "复制文字",
+      "en": "Copy text"
+    },
+    {
+      "s": "已复制",
+      "en": "Copied"
+    },
+    {
+      "s": "复制失败",
+      "en": "Could not copy"
+    },
+    {
+      "s": "共 {n} 页",
+      "en": "{n} pages"
     }
   ],
   "bulletin": [

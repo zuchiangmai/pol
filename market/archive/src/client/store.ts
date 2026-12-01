@@ -14,7 +14,6 @@ interface ArchiveUiState {
   look: SpaceLook;
   query: string;
   chanViews: Record<string, WallView>;
-  unsaid: Record<string, string>;
   layout: Layout | "";
   sort: Sort;
   finds: Record<string, string>;
@@ -27,7 +26,6 @@ export const archiveStore = () =>
       look: { view: "chans", kind: "all" },
       query: "",
       chanViews: {},
-      unsaid: {},
       layout: "",
       sort: "new",
       finds: {},
@@ -41,10 +39,6 @@ export const archiveStore = () =>
       },
       setChanView(state, chanId: string, view: WallView) {
         state.chanViews[chanId] = view;
-      },
-      setUnsaid(state, blockId: string, text: string) {
-        if (text.trim() === "") delete state.unsaid[blockId];
-        else state.unsaid[blockId] = text;
       },
       setLayout(state, layout: Layout) {
         state.layout = layout;
@@ -66,7 +60,6 @@ export interface ArchiveStoreProps {
     readonly setLook: (look: SpaceLook) => void;
     readonly setQuery: (query: string) => void;
     readonly setChanView: (chanId: string, view: WallView) => void;
-    readonly setUnsaid: (blockId: string, text: string) => void;
     readonly setLayout: (layout: Layout) => void;
     readonly setSort: (sort: Sort) => void;
     readonly setFind: (shelf: string, text: string) => void;

@@ -331,7 +331,10 @@ test("event materials thumb, channel wall, and video block page render poster wi
   expect(videoEl).not.toBeNull();
   expect(videoEl?.getAttribute("src")).toBe("blob:bafy-vid-50mb");
   expect(videoEl?.getAttribute("poster")).toBe("blob:bafy-vid-cover");
-  expect(blockBox.querySelector(".ar-fmeta")?.textContent).toContain("MP4");
-  expect(blockBox.querySelector(".ar-fmeta")?.textContent).toContain("0:42");
+  const spec = [...blockBox.querySelectorAll(".ar-kv > div")]
+    .find((r) => r.querySelector("dt")?.textContent === "规格")
+    ?.querySelector("dd")?.textContent;
+  expect(spec).toContain("MP4");
+  expect(spec).toContain("0:42");
   expect(requestedCids).toContain("bafy-vid-50mb");
 });
