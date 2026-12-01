@@ -30,7 +30,7 @@ export function watchRouteOf(
   return `/echo/${prefix}/${recordSlug(watch.id, watch.title ?? "", codes)}`;
 }
 
-export function resolveWatchId(s: Echo, rawId: string): string {
+function resolveWatchId(s: Echo, rawId: string): string {
   const decodedId = decodeURIComponent(rawId);
   if (s.watchReports.has(decodedId) || s.reports.has(decodedId)) return decodedId;
   if (s.watchReports.has(rawId) || s.reports.has(rawId)) return rawId;

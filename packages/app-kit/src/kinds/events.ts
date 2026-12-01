@@ -210,7 +210,14 @@ export const resolveEventSlug = <E extends { readonly ref: string; readonly body
   param: string,
   events: Iterable<E>,
   codes?: ReadonlyMap<string, string>,
-): E | undefined => resolveRecordSlug(param, events, (e) => e.ref, (e) => e.body.title, codes);
+): E | undefined =>
+  resolveRecordSlug(
+    param,
+    events,
+    (e) => e.ref,
+    (e) => e.body.title,
+    codes,
+  );
 
 /** Where an event stands on the city's calendar. */
 export type Standing = "on" | "pending" | "declined" | "cancelled";

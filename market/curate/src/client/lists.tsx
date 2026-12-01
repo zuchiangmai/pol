@@ -211,7 +211,16 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
   const list = returned ? back : passed ? ok : wait;
   const codes = useMemo(() => recordCodeMap(evs.map((e) => e.id)), [evs]);
   const pick = usePick(list, `${section}\n${q}`);
-  const sel = (item ? resolveRecordSlug(item, evs, (e) => e.id, (e) => e.title, codes) : undefined) || null;
+  const sel =
+    (item
+      ? resolveRecordSlug(
+          item,
+          evs,
+          (e) => e.id,
+          (e) => e.title,
+          codes,
+        )
+      : undefined) || null;
   const label: Readonly<Record<string, string>> = {
     inbox: t("待审核", { $ctx: "标题：交给城里审、还没通过的活动" }),
     returned: t("已驳回", { $ctx: "标题：审过、没让进城的日历的活动，和从日历上撤回的" }),
@@ -275,7 +284,16 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
   const { t, evs, base, now, c } = k;
   const allowId = useId();
   const codes = useMemo(() => recordCodeMap(evs.map((e) => e.id)), [evs]);
-  const sel = (item ? resolveRecordSlug(item, evs, (e) => e.id, (e) => e.title, codes) : undefined) || null;
+  const sel =
+    (item
+      ? resolveRecordSlug(
+          item,
+          evs,
+          (e) => e.id,
+          (e) => e.title,
+          codes,
+        )
+      : undefined) || null;
   const calendarTab = k.useStore((s) => s.calendarTab);
   const past = calendarTab === "auto" ? !!sel && over(sel, now) : calendarTab === "past";
   const setPast = (next: boolean): void => k.ui.setCalendarTab(next ? "past" : "upcoming");
@@ -365,7 +383,16 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
 export function Trash({ k, item, bin }: { readonly k: Kit; readonly item: string; readonly bin: readonly CurateEvent[] }): ReactNode {
   const { t, base } = k;
   const codes = useMemo(() => recordCodeMap(bin.map((e) => e.id)), [bin]);
-  const sel = (item ? resolveRecordSlug(item, bin, (e) => e.id, (e) => e.title, codes) : undefined) || null;
+  const sel =
+    (item
+      ? resolveRecordSlug(
+          item,
+          bin,
+          (e) => e.id,
+          (e) => e.title,
+          codes,
+        )
+      : undefined) || null;
   const pick = usePick(bin, "trash");
   const title = t("已删除", { $ctx: "策展的一区：删除了的活动，各个应用都不再显示，可以恢复" });
   return (

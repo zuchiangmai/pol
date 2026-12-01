@@ -6,7 +6,7 @@ export const chanCodesOf = (w: Pick<Archive, "chans">): ReadonlyMap<string, stri
 
 export const blockCodesOf = (w: Pick<Archive, "blocks">): ReadonlyMap<string, string> => recordCodeMap(w.blocks.keys());
 
-export const chanSlug = (w: Pick<Archive, "chans">, c: Pick<Chan, "id" | "title">, codes?: ReadonlyMap<string, string>): string =>
+const chanSlug = (w: Pick<Archive, "chans">, c: Pick<Chan, "id" | "title">, codes?: ReadonlyMap<string, string>): string =>
   recordSlug(c.id, c.title, codes ?? chanCodesOf(w));
 
 export const chanHref = (w: Pick<Archive, "chans">, c: Pick<Chan, "id" | "title">, codes?: ReadonlyMap<string, string>): string =>
@@ -17,7 +17,7 @@ export function chanHrefById(w: Pick<Archive, "chans">, chanId: string, codes?: 
   return c ? chanHref(w, c, codes) : `/archive/c/${recordSlug(chanId, "", codes ?? chanCodesOf(w))}`;
 }
 
-export const blockSlug = (w: Pick<Archive, "blocks">, b: Pick<Block, "id" | "title">, codes?: ReadonlyMap<string, string>): string =>
+const blockSlug = (w: Pick<Archive, "blocks">, b: Pick<Block, "id" | "title">, codes?: ReadonlyMap<string, string>): string =>
   recordSlug(b.id, b.title, codes ?? blockCodesOf(w));
 
 export function blockHrefOf(
@@ -69,7 +69,7 @@ export function resolveBlockId(w: Pick<Archive, "blocks">, param: string, codes?
   );
 }
 
-export function archivePeopleOf(w: Archive): string[] {
+function archivePeopleOf(w: Archive): string[] {
   const seen = new Set<string>();
   const add = (did: string): void => {
     if (did.startsWith("did:")) seen.add(did);

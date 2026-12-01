@@ -59,7 +59,13 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
     .sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.at - a.at);
   const body = useRef<HTMLDivElement>(null);
   const [from, to] = useWindow(body, desk.scroller, shown.length);
-  const resolvedId = item ? resolvePersonSegment(item, all.map((p) => p.id), names) : undefined;
+  const resolvedId = item
+    ? resolvePersonSegment(
+        item,
+        all.map((p) => p.id),
+        names,
+      )
+    : undefined;
   const sel = (resolvedId ? all.find((p) => p.id === resolvedId) : undefined) ?? null;
   const exportCsv = (): void => {
     const rows = [

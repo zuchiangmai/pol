@@ -49,8 +49,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
 
   const list = useMemo(() => (filter === "all" ? searched : searched.filter((x) => x.status === filter)), [searched, filter]);
   const appCodes = useMemo(() => recordCodeMap(all.map((x) => x.id)), [all]);
-  const appTitleOf = (entry: FoldedFormEntry): string =>
-    typeof entry.answers.topic === "string" ? entry.answers.topic : "";
+  const appTitleOf = (entry: FoldedFormEntry): string => (typeof entry.answers.topic === "string" ? entry.answers.topic : "");
   const appSlug = (entry: FoldedFormEntry): string => recordSlug(entry.id, appTitleOf(entry), appCodes);
   const picked = item ? resolveRecordSlug(item, all, (x) => x.id, appTitleOf, appCodes) : undefined;
   const pendingCount = all.filter((x) => x.status === "wait").length;
@@ -134,7 +133,9 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
             <p className="cu-empty">{needle ? t("未找到匹配的发起人") : t("暂无外部发起人，可复制申请链接分享给意向发起人")}</p>
           )}
         </div>
-        {picked ? <ApplicationDrawer k={k} entry={picked} cityName={c.name} close={basePath} slugOf={appSlug} prev={prev} next={next} /> : null}
+        {picked ? (
+          <ApplicationDrawer k={k} entry={picked} cityName={c.name} close={basePath} slugOf={appSlug} prev={prev} next={next} />
+        ) : null}
       </div>
     </>
   );
@@ -342,10 +343,7 @@ export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: stri
     });
   }, [forms.feedback, needle, byId, k]);
 
-  const fbCodes = useMemo(
-    () => recordCodeMap([...evs.map((e) => e.id), ...forms.feedback.map((x) => x.target)]),
-    [evs, forms.feedback],
-  );
+  const fbCodes = useMemo(() => recordCodeMap([...evs.map((e) => e.id), ...forms.feedback.map((x) => x.target)]), [evs, forms.feedback]);
   const fbSlug = (target: string): string => recordSlug(target, byId.get(target)?.title ?? "", fbCodes);
   const picked = item
     ? resolveRecordSlug(

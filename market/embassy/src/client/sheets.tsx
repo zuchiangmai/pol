@@ -77,10 +77,7 @@ export async function openInvite(
 }
 
 /** An invitation's link again: only on the device that opened it, where its secret is kept. */
-export async function showInvite(
-  s: Pick<SheetProps, "props" | "c" | "cityHandle" | "t" | "open">,
-  inv: EmbassyInvite,
-): Promise<void> {
+export async function showInvite(s: Pick<SheetProps, "props" | "c" | "cityHandle" | "t" | "open">, inv: EmbassyInvite): Promise<void> {
   const code = await s.props.codeOf(inv);
   if (!code) return s.props.toast(s.t("链接未保存在本机"), true);
   s.open({ kind: "link", title: s.t("邀请链接"), url: inviteLink(s.props.origin(), s.c.id, code, s.cityHandle), key: inv.key });

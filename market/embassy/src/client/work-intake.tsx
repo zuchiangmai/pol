@@ -120,7 +120,12 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
               <a
                 key={x.id}
                 className="em-k"
-                href={`${base}/review/${personSegment(c, names, x.who, review.map((r) => r.who))}`}
+                href={`${base}/review/${personSegment(
+                  c,
+                  names,
+                  x.who,
+                  review.map((r) => r.who),
+                )}`}
               >
                 <span className="em-k-top">
                   <Face id={x.who} size={32} />
