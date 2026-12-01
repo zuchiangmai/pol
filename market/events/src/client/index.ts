@@ -3,9 +3,11 @@ import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { Ev, EventsModel, Picture } from "../model.ts";
+import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
+
+const EMPTY_FORMS: Source<EventsFormsSnap> = cell<EventsFormsSnap>({ loaded: true, defs: new Map(), entries: [] });
 
 export const inject = ["slots", "model.events"];
 
@@ -207,6 +209,7 @@ export function apply(ctx: Context): void {
     places: said.places,
     importFrom: said.importFrom,
     pushTo: said.pushTo,
+    submitForm: (opts) => (said.submitForm ? said.submitForm(opts) : Promise.reject(new Error("暂不支持提交表单"))),
   };
   const device: EventsDevice = {
     wide: () => typeof matchMedia === "function" && matchMedia("(min-width: 1024px)").matches,
@@ -232,7 +235,16 @@ export function apply(ctx: Context): void {
     query: (name) => new URLSearchParams(location.search).get(name) ?? "",
     latest: (id): Ev | undefined => model.sources.events.getSnapshot().world.get(id),
   };
-  const face: EventsFace = { hooks: { events: model.sources.events, names: namesOf(ctx), clock: minute(ctx) }, ...actions, ...device };
+  const face: EventsFace = {
+    hooks: {
+      events: model.sources.events,
+      forms: model.sources.forms ?? EMPTY_FORMS,
+      names: namesOf(ctx),
+      clock: minute(ctx),
+    },
+    ...actions,
+    ...device,
+  };
   const store = eventsUiStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "events", locale: "events", store, children: PLACES, inject: () => face }, EventsPage),

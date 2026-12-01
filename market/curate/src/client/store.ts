@@ -1,9 +1,11 @@
+import type { FormReviewStatus } from "@pol/app-kit";
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type { CurateLog } from "../model.ts";
 
 type CurateCalendarTab = "auto" | "upcoming" | "past";
 type CurateLogFilter = CurateLog["kind"] | "all";
+type CurateAppFilter = "all" | FormReviewStatus;
 
 interface CurateUiState {
   inboxQuery: string;
@@ -12,6 +14,9 @@ interface CurateUiState {
   placeDraft: string;
   logFilter: CurateLogFilter;
   logQuery: string;
+  appFilter: CurateAppFilter;
+  appQuery: string;
+  feedbackQuery: string;
 }
 
 /** Creates a per-registration dsh store for CuratePage. */
@@ -24,6 +29,9 @@ export const curateStore = () =>
       placeDraft: "",
       logFilter: "all",
       logQuery: "",
+      appFilter: "all",
+      appQuery: "",
+      feedbackQuery: "",
     }),
     actions: {
       setInboxQuery(state, query: string) {
@@ -44,6 +52,15 @@ export const curateStore = () =>
       setLogQuery(state, query: string) {
         state.logQuery = query;
       },
+      setAppFilter(state, filter: CurateAppFilter) {
+        state.appFilter = filter;
+      },
+      setAppQuery(state, query: string) {
+        state.appQuery = query;
+      },
+      setFeedbackQuery(state, query: string) {
+        state.feedbackQuery = query;
+      },
     },
   });
 
@@ -57,5 +74,8 @@ export interface CurateStoreProps {
     readonly setPlaceDraft: (text: string) => void;
     readonly setLogFilter: (filter: CurateLogFilter) => void;
     readonly setLogQuery: (query: string) => void;
+    readonly setAppFilter: (filter: CurateAppFilter) => void;
+    readonly setAppQuery: (query: string) => void;
+    readonly setFeedbackQuery: (query: string) => void;
   };
 }

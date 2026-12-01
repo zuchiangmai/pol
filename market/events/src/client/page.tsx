@@ -9,6 +9,7 @@ import { cityOf, curates, type EventsProps, type Kit, useEventsUi } from "./kit.
 import { partOf } from "./lib/ev.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
+import "@pol/ui-kit/form-renderer.css";
 import "./events.css";
 
 const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
@@ -16,7 +17,15 @@ const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 const ID = /^[^/~\s]+~[^/\s]+$/;
 const OLD_ID = /^[0-9a-f]{64}$/;
 
-function backOf(k: Kit, e: Ev | undefined, page: string, from: string): string {
+function backOf(k: Kit, e: Ev | undefined, page: string, from: string, id: string): string {
+  if (id === "host-apply") return "events";
+  if (e && page === "feedback") {
+    if (from === "manage") {
+      const role = partOf(e, k.me);
+      if (role === "host" || role === "steward") return `events/${e.id}/manage`;
+    }
+    return `events/${e.id}`;
+  }
   if (from === "manage" && e && ["checkin", "edit"].includes(page)) {
     const role = partOf(e, k.me);
     if (role === "host" || role === "steward") return `events/${e.id}/manage`;
@@ -25,8 +34,9 @@ function backOf(k: Kit, e: Ev | undefined, page: string, from: string): string {
 }
 
 export function EventsPage(props: EventsProps): ReactNode {
-  const { useEvents, useNames, useClock, useApps, useCity, useFile, go, toast, renderSlot, sub, t } = props;
+  const { useEvents, useForms, useNames, useClock, useApps, useCity, useFile, go, toast, renderSlot, sub, t } = props;
   const world = useEvents((s) => s.world);
+  const forms = useForms((s) => s);
   const me = useEvents((s) => s.me);
   const city = useEvents((s) => s.city);
   const gone = useEvents((s) => s.gone);
@@ -44,6 +54,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     me,
     city,
     world,
+    forms,
     gone,
     pref,
     ui,
@@ -70,8 +81,9 @@ export function EventsPage(props: EventsProps): ReactNode {
   }, [movedId, tail, go]);
   const looking = ID.test(id) ? id : "";
   const peek = id === PEEK && ID.test(sid) ? sid : "";
-  const one = looking || (id === "new" && closed === undefined);
-  const back = backOf(k, world.get(looking), sid, props.query("from"));
+  const hostApply = id === "host-apply";
+  const one = looking || hostApply || (id === "new" && closed === undefined);
+  const back = backOf(k, world.get(looking), sid, props.query("from"), id);
 
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);
@@ -99,7 +111,13 @@ export function EventsPage(props: EventsProps): ReactNode {
   };
   const newLabel = t("新建活动");
   const open = looking ? world.get(looking) : undefined;
-  const backLabel = one ? (back.endsWith("/manage") ? t("返回管理") : back === "events" ? t("返回活动") : t("返回策展")) : t("返回桌面");
+  const backLabel = one
+    ? back.endsWith("/manage")
+      ? t("返回管理")
+      : back === "events" || back.startsWith("events/")
+        ? t("返回活动")
+        : t("返回策展")
+    : t("返回桌面");
   const onBack = one ? () => go(`/${back}`) : () => go("/");
   const barActions = (
     <>

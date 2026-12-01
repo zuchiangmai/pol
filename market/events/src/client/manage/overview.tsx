@@ -1,5 +1,5 @@
 import { fmt } from "@pol/ui/helpers";
-import { ClipboardList, CopyPlus, Download, Pencil, Share2, UserPlus, Users } from "lucide-react";
+import { ClipboardList, CopyPlus, Download, Link2, Pencil, Share2, UserPlus, Users } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import type { PageProps } from "../event.tsx";
 import { HostList } from "../hosts.tsx";
@@ -45,6 +45,12 @@ function Before(props: PageProps): ReactNode {
       <Panel>
         <Row icon={<UserPlus aria-hidden />} title={t("邀请")} sub={t("二维码和链接")} onClick={() => k.open({ kind: "invite", e })} />
         <Row icon={<Share2 aria-hidden />} title={t("分享")} sub={t("发给别的应用")} onClick={run(() => share(k, e))} />
+        <Row
+          icon={<Link2 aria-hidden />}
+          title={t("复制反馈链接")}
+          sub={t("复制活动后反馈表地址")}
+          onClick={run(() => copyFeedbackLink(k, e))}
+        />
       </Panel>
       <Panel title={t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" })}>
         <div className="ev-ov-sum">
@@ -84,7 +90,7 @@ function Before(props: PageProps): ReactNode {
 }
 
 function After(props: PageProps): ReactNode {
-  const { k, e } = props;
+  const { k, e, run } = props;
   const { t } = k;
   const n = tally(e);
   const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
@@ -113,6 +119,12 @@ function After(props: PageProps): ReactNode {
       {poap}
       {materials}
       <Panel>
+        <Row
+          icon={<Link2 aria-hidden />}
+          title={t("复制反馈链接")}
+          sub={t("复制活动后反馈表地址")}
+          onClick={run(() => copyFeedbackLink(k, e))}
+        />
         <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("在名单里导出 CSV")} href={`/events/${e.id}/manage/guests`} />
         <CopyEvent {...props} />
       </Panel>
@@ -167,4 +179,10 @@ function Footer({ k, e }: PageProps): ReactNode {
 function share(k: Kit, e: PageProps["e"]): Promise<void> | void {
   if (!k.a.canShare()) return k.open({ kind: "invite", e });
   return k.a.share(e.title, k.a.publicUrl(`/events/${e.id}`));
+}
+
+async function copyFeedbackLink(k: Kit, e: PageProps["e"]): Promise<void> {
+  const url = k.a.publicUrl(`/events/${e.id}/feedback`);
+  if (await k.a.copyText(url)) k.toast(k.t("已复制"));
+  else k.open({ kind: "dump", dump: { name: k.t("反馈链接"), text: url } });
 }

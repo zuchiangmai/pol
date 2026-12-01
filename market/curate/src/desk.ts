@@ -3,7 +3,10 @@ import {
   compareCid,
   derive,
   type EventBody,
+  FormDefs,
+  FormReviews,
   fileCid,
+  formDefKey,
   HostLists,
   type Item,
   localReady,
@@ -11,6 +14,7 @@ import {
   parseRef,
   Reviews,
   refusal,
+  summarizeEventFeedback,
   type Tile,
   Trash,
   VisitorPolicy,
@@ -18,6 +22,7 @@ import {
 import {
   type CurateCity,
   type CurateEvent,
+  type CurateFormsSnap,
   type CurateLog,
   type CurateModel,
   type CurateOffice,
@@ -28,7 +33,7 @@ import {
   WHY_MAX,
 } from "./model.ts";
 import { Places } from "./records.ts";
-import { curateUnit } from "./units.ts";
+import { curateFormsUnit, curateUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -105,6 +110,7 @@ interface Read {
 }
 
 const EMPTY: CurateSnap = { loaded: false, me: "", city: null, office: "", world: new Map(), log: [], online: true };
+const EMPTY_FORMS: CurateFormsSnap = { loaded: false, online: true, defs: new Map(), feedback: [], applications: [] };
 
 function tileOf(s: CurateSnap): Tile {
   if (s.office === "" || s.city === null) return {};
@@ -116,10 +122,12 @@ function tileOf(s: CurateSnap): Tile {
 export function deskOf(ctx: Ctx): CurateModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(curateUnit(cityDid));
+  const formSlice = ctx.projections.register(curateFormsUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
   let read: Read | undefined;
   let lastSnap: CurateSnap = EMPTY;
+  let lastForms: CurateFormsSnap = EMPTY_FORMS;
   let lastTile: Tile = {};
 
   const snap = derive([slice, slice.status, ctx.city.source], (data, status, view): CurateSnap => {
@@ -246,6 +254,45 @@ export function deskOf(ctx: Ctx): CurateModel {
     return lastTile;
   });
 
+  const formsSnap = derive(
+    [formSlice, formSlice.status, slice, slice.status, ctx.city.source],
+    (formData, formStatus, evData, evStatus, view): CurateFormsSnap => {
+      if (!formStatus.ready) return lastForms;
+      const me = view.me ?? "";
+      const to = view.did;
+      let next: CurateFormsSnap;
+      if (to === "") {
+        next = { loaded: true, online: true, defs: new Map(), feedback: [], applications: [] };
+      } else {
+        const hostByEvent = new Map<string, ReadonlySet<string>>();
+        if (evStatus.ready) {
+          for (const h of evData.calendar(view)) hostByEvent.set(h.ref, new Set(h.hosts));
+        }
+        const folded = formData.fold(view, {
+          allowDef: (def) => def.body.scope === "event-feedback" && (hostByEvent.get(def.body.target)?.has(def.by) ?? false),
+        });
+        const targetIds = [...new Set(folded.entries.filter((x) => x.scope === "event-feedback").map((x) => x.target))];
+        const feedback = targetIds
+          .map((id) => summarizeEventFeedback(folded.entries, id))
+          .sort((a, b) => (b.entries[0]?.at ?? 0) - (a.entries[0]?.at ?? 0) || a.target.localeCompare(b.target));
+        const applications = folded.entries.filter((x) => x.scope === "host-apply");
+        const waiting =
+          formData.records.defs.some((d) => d.by === me && d.pending) || formData.records.reviews.some((r) => r.by === me && r.pending);
+        const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+        next = {
+          loaded: true,
+          online: !waiting,
+          defs: keep(lastForms.defs, folded.defs),
+          feedback: keep(lastForms.feedback, feedback),
+          applications: keep(lastForms.applications, applications),
+        };
+      }
+      const changed = (Object.keys(next) as (keyof CurateFormsSnap)[]).some((k) => next[k] !== lastForms[k]);
+      if (changed) lastForms = next;
+      return lastForms;
+    },
+  );
+
   const office = (): string => {
     snap.getSnapshot();
     const now = ctx.city.source.getSnapshot();
@@ -277,7 +324,7 @@ export function deskOf(ctx: Ctx): CurateModel {
   };
 
   return {
-    sources: { curate: snap },
+    sources: { curate: snap, forms: formsSnap },
     tile,
     pass: async (list) => (list.length === 0 ? false : judge(list, { ok: true })),
     async decline(list, why) {
@@ -318,6 +365,29 @@ export function deskOf(ctx: Ctx): CurateModel {
       const to = office();
       await VisitorPolicy.put(ctx.store, { key: "policy", to, body: { allowVisitors: on } });
       await localReady(slice);
+      return true;
+    },
+    async reviewApplication(entryId, status, note = "") {
+      await Promise.all([localReady(slice), localReady(formSlice)]);
+      const to = office();
+      const cleanNote = note.trim().slice(0, 1000);
+      await FormReviews.put(ctx.store, {
+        key: entryId,
+        to,
+        body: { entry: entryId, status, ...(cleanNote === "" ? {} : { note: cleanNote }) },
+      });
+      await localReady(formSlice);
+      return true;
+    },
+    async setFormOpen(def, openFlag) {
+      await Promise.all([localReady(slice), localReady(formSlice)]);
+      const to = office();
+      await FormDefs.put(ctx.store, {
+        key: formDefKey(def.scope, def.target),
+        to,
+        body: { scope: def.scope, target: def.target, title: def.title, open: openFlag, fields: [...def.fields] },
+      });
+      await localReady(formSlice);
       return true;
     },
   };

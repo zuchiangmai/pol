@@ -8,6 +8,8 @@ import {
   entriesOf,
   eventRecordsOf,
   type FoldDraft,
+  type FormsUnitView,
+  formsUnit,
   type Happening,
   type HeldRecord,
   heldByType,
@@ -127,4 +129,9 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
       };
     },
   };
+}
+
+/** Pure order-invariant fold unit over city `form/*` records reviewed in `curate`. */
+export function curateFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {
+  return formsUnit(city, "curate.forms");
 }

@@ -2,6 +2,7 @@ import { type ReactNode, useMemo } from "react";
 import type { Ev } from "../model.ts";
 import { CheckinPage, SelfCheckinPage } from "./checkin.tsx";
 import { EditPage } from "./edit.tsx";
+import { FeedbackPage, HostApplyPage } from "./forms.tsx";
 import type { Kit } from "./kit.ts";
 import { moment, partOf } from "./lib/ev.ts";
 import { Manage } from "./manage/index.tsx";
@@ -33,6 +34,13 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
       </div>
     );
   }
+  if (id === "host-apply") {
+    return (
+      <div className="ev-page">
+        <HostApplyPage k={k} run={run} />
+      </div>
+    );
+  }
   if (!e) return <Missing k={k} id={id} />;
   const now = k.now;
   const m = moment(e, now);
@@ -56,7 +64,8 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
       }
     : seen;
   let body: ReactNode;
-  if (k.closed !== undefined) body = <PublicPage {...seen} />;
+  if (page === "feedback") body = <FeedbackPage {...seen} />;
+  else if (k.closed !== undefined) body = <PublicPage {...seen} />;
   else if (page === "manage" && host) body = <Manage {...props} tab={tab} part={part} />;
   else if (page === "edit" && host) body = <EditPage {...props} />;
   else if (page === "checkin" && host) body = <CheckinPage {...props} />;

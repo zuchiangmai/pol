@@ -16,6 +16,7 @@
     "./date-picker": "./src/date-picker.tsx",
     "./field": "./src/field.tsx",
     "./figures": "./src/figures.tsx",
+    "./form-renderer": "./src/form-renderer.tsx",
     "./host": "./src/host.ts",
     "./input": "./src/input.tsx",
     "./material-picker": "./src/material-picker.tsx",
@@ -37,6 +38,7 @@
   },
   "dependencies": {
     "@dicebear/core": "10.7.0",
+    "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/locale": "*",
     "@pol/ui-theme": "*",

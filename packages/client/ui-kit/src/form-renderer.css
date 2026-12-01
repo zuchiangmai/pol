@@ -1,0 +1,100 @@
+@layer tokens, base, parts;
+
+@layer parts {
+  .ui-form {
+    display: grid;
+    gap: var(--ui-space-4);
+  }
+
+  .ui-form-head {
+    display: grid;
+    gap: var(--ui-space-2);
+  }
+
+  .ui-form-title {
+    margin: 0;
+    font-size: var(--ui-t-h2, 1.125rem);
+    line-height: 1.3;
+    font-weight: 600;
+    color: var(--ui-ink);
+  }
+
+  .ui-form-closed {
+    margin: 0;
+    padding: var(--ui-space-3);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-r-md);
+    background: var(--ui-soft);
+    color: var(--ui-muted);
+    font-size: var(--ui-t-sm);
+  }
+
+  .ui-form-fields {
+    display: grid;
+    gap: var(--ui-space-3);
+  }
+
+  .ui-form-rating {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--ui-space-2);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .ui-form-star {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-1);
+    min-height: 44px;
+    padding: 0 var(--ui-space-2);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-r-md);
+    background: var(--ui-paper);
+    color: var(--ui-ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .ui-form-star:hover:not(:disabled) {
+    background: var(--ui-hover);
+  }
+
+  .ui-form-star[data-active="1"] {
+    background: var(--ui-accent);
+    border-color: var(--ui-accent);
+    color: var(--ui-on-accent);
+  }
+
+  .ui-form-star:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .ui-form-contact {
+    display: grid;
+    grid-template-columns: minmax(112px, auto) minmax(0, 1fr);
+    gap: var(--ui-space-2);
+  }
+
+  .ui-form-channel {
+    min-width: 112px;
+  }
+
+  .ui-form-err {
+    margin: 0;
+    color: var(--ui-danger);
+    font-size: var(--ui-t-sm);
+  }
+
+  .ui-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-2);
+    align-items: center;
+  }
+}

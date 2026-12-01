@@ -1,4 +1,4 @@
-import type { CheckinMode, CityHold, CitySpace, OsRecord, Source, Tile } from "@pol/app-kit";
+import type { CheckinMode, CityHold, CitySpace, FoldedFormEntry, OsRecord, ResolvedFormDef, Source, Tile } from "@pol/app-kit";
 
 export type { CheckinMode, OsRecord };
 
@@ -345,8 +345,23 @@ export interface CoverChoice {
   readonly title: string;
 }
 
+/** Reactive snapshot of folded `form/def`, `form/entry`, and `form/review` records for `events`. */
+export interface EventsFormsSnap {
+  readonly loaded: boolean;
+  readonly defs: ReadonlyMap<string, ResolvedFormDef>;
+  readonly entries: readonly FoldedFormEntry[];
+}
+
+/** Submission payload accepted by `EventsModel.submitForm` (`#4`, `#5`, and reusable `#9` hooks). */
+export interface SubmitEventFormOptions {
+  readonly def: Pick<ResolvedFormDef, "id" | "scope" | "target" | "open" | "fields">;
+  readonly answers: Readonly<Record<string, unknown>>;
+  readonly key?: string;
+  readonly ref?: string;
+}
+
 export interface EventsModel {
-  readonly sources: { readonly events: Source<EventsSnap> };
+  readonly sources: { readonly events: Source<EventsSnap>; readonly forms?: Source<EventsFormsSnap> };
   /** The tile's count: the sign-ups waiting for the person to let them in, in the events they host that are not over; its dot: a review or a decision not seen. */
   readonly tile: Source<Tile>;
 
@@ -404,6 +419,8 @@ export interface EventsModel {
   importFrom(source: "sola" | "luma", url: string): Promise<readonly string[]>;
   /** Puts the event on other cities' calendars too. Waits for cities to talk to one another. */
   pushTo(e: Ev, cities: readonly string[]): Promise<void>;
+  /** Validates and submits a `form/entry` (`#4` feedback, `#5` host application, or embedded screening). */
+  submitForm?(options: SubmitEventFormOptions): Promise<{ readonly id: string; readonly key: string }>;
 }
 
 /** V0.2's limits. */
