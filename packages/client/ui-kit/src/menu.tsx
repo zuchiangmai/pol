@@ -19,9 +19,10 @@ export type MenuProps = {
   align?: "start" | "center" | "end";
   defaultOpen?: boolean;
   modal?: boolean;
+  className?: string;
 };
 
-export function Menu({ trigger, items, align = "end", defaultOpen, modal }: MenuProps) {
+export function Menu({ trigger, items, align = "end", defaultOpen, modal, className }: MenuProps) {
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <DropdownMenu.Root {...given({ defaultOpen, modal })}>
@@ -29,7 +30,7 @@ export function Menu({ trigger, items, align = "end", defaultOpen, modal }: Menu
         {trigger}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={scopeHost()}>
-        <DropdownMenu.Content className="ui-menu" align={align} sideOffset={6}>
+        <DropdownMenu.Content className={className ? `ui-menu ${className}` : "ui-menu"} align={align} sideOffset={6}>
           {items.map((item) => (
             <DropdownMenu.Item
               key={item.label}
