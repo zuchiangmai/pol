@@ -17,9 +17,10 @@ const HIDES_EMPTY_PLACE_HOSTS: Readonly<Record<string, string>> = {
   "ev-recap": ".ev-after > ",
   "ev-roster-x": ".ev-roster-x",
   "ev-recent-x": ".ev-recent-x",
+  "ev-cap-tools": ".ev-cap-tools",
 };
 
-const HOSTS = [...Object.keys(HIDES_EMPTY_PLACE_HOSTS), "ev-more-slot"];
+const HOSTS = [...Object.keys(HIDES_EMPTY_PLACE_HOSTS), "ev-more-slot", "ev-more-tools"];
 
 function topLevel(list: string): string[] {
   const out: string[] = [];

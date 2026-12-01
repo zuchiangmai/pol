@@ -115,7 +115,7 @@ export function CapabilityList({
       <section className="ev-cap-group" aria-label={t("插件功能")}>
         <h5 className="ev-cap-group-h">{t("插件功能")}</h5>
         {listed.filter((r) => CAPABILITY_META[r.id].group === "plugin").map(line)}
-        {toolbox}
+        {toolbox ? <div className="ev-cap-tools">{toolbox}</div> : null}
       </section>
       <Sheet
         tone="warm"

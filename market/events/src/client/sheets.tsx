@@ -92,7 +92,6 @@ function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
         <Qr value={url} className="ev-qr" />
       </div>
       <p className="ev-sheet-meta center">{t("居民请使用应用内的「扫码」，无需重新登录")}</p>
-      <p className="ev-sheet-mono center">{url}</p>
       <div className="ev-sheet-acts center">
         <button type="button" className="ev-sbtn primary" onClick={copy}>
           {t("复制链接")}
@@ -130,7 +129,6 @@ function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode 
         <Qr value={url} className="ev-qr" />
       </div>
       <p className="ev-sheet-meta center">{t("在现场投屏或打印展示，来宾扫码即可自助签到")}</p>
-      <p className="ev-sheet-mono center">{url}</p>
       <div className="ev-sheet-acts center">
         <button type="button" className="ev-sbtn primary" onClick={copy}>
           {t("复制链接")}

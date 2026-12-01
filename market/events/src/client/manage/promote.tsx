@@ -28,7 +28,6 @@ export function PromoteSheet({ k, e, close }: { readonly k: Kit; readonly e: Ev;
         <Qr value={url} className="ev-qr" />
       </div>
       <p className="ev-sheet-meta center">{t("海报二维码：居民用应用内的「扫码」即可打开")}</p>
-      <p className="ev-sheet-mono center">{url}</p>
       <div className="ev-sheet-acts center">
         <button type="button" className="ev-sbtn primary" onClick={() => void copy()}>
           {t("复制链接")}

@@ -109,9 +109,6 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
   const said = err.check ? (typeof still === "string" && still === err.msg ? err.msg : "") : err.msg;
   return (
     <div className="ev-edit">
-      <a className="link" href={`/events/${e.id}/manage`}>
-        {t("管理", { $ctx: "链接：去这一场的管理页" })}
-      </a>
       <Layout cover={cover}>
         <Pills t={t} city={city} scope={e.scope} />
         <Fields t={t} d={d} set={(p) => setD((x) => ({ ...x, ...p }))} hints={hints} was={was} eventId={e.id} />

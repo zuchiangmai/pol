@@ -337,12 +337,18 @@ describe("the day", () => {
     expect(rows[1]?.querySelector(".ev-tag")?.textContent).toBe("扫码");
   });
 
-  test("the venue code sheet carries the self check-in address, and is refused while self check-in is off", async () => {
-    const page = await open(`${READING}/manage`, [day()]);
+  test("the venue code sheet copies the self check-in address without printing it, and is refused while self check-in is off", async () => {
+    const copied: string[] = [];
+    const copyText = async (text: string): Promise<boolean> => {
+      copied.push(text);
+      return true;
+    };
+    const page = await open(`${READING}/manage`, [day()], { device: { copyText } });
     await press(button(page.box, "现场签到码"));
-    expect(document.querySelector(".ev-sheet .ev-sheet-mono")?.textContent).toBe(
-      `http://localhost:3000/events/${READING}/self-checkin?k=venue-code`,
-    );
+    const venue = `http://localhost:3000/events/${READING}/self-checkin?k=venue-code`;
+    expect(document.querySelector(".ev-sheet")?.textContent).not.toContain(venue);
+    await press(button(document.querySelector(".ev-sheet") as HTMLElement, "复制链接"));
+    expect(copied).toEqual([venue]);
     const host = await open(`${READING}/manage`, [day({ checkin: "host" })]);
     expect(button(host.box, "现场签到码")).toBeUndefined();
     expect(fromOf(hrefTo(host.box, `/events/${READING}/checkin`)?.getAttribute("href"))).toBe(MANAGE);
@@ -354,7 +360,7 @@ describe("the day", () => {
     expect(asked.filter(([name]) => name === "edit")).toEqual([]);
   });
 
-  test("wide: 更多工具 is a popover of links; focus starts on the first, stays put when a record arrives, and the trigger or Escape closes it", async () => {
+  test("wide: 更多工具 is a popover of the tools other apps add, none the tabs already lead to; focus stays put when a record arrives, and the trigger or Escape closes it", async () => {
     const s = slots((name) =>
       name === "events.toolbox" ? (
         <>
@@ -375,18 +381,12 @@ describe("the day", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(pop()?.classList.contains("ev-sheet")).toBe(true);
     const links = [...(pop()?.querySelectorAll("a") ?? [])];
-    expect(links.map((x) => x.textContent?.trim())).toEqual(["名单", "本场能力设置", "编辑活动内容", "实时字幕", "录音"]);
-    expect(links.map((x) => (x.getAttribute("href") ?? "").split("?")[0])).toEqual([
-      `${MANAGE}/guests`,
-      `${MANAGE}/settings`,
-      `/events/${READING}/edit`,
-      "/zutalk/captions",
-      "/zutalk/rec",
-    ]);
-    expect(fromOf(links[2]?.getAttribute("href"))).toBe(MANAGE);
+    expect(links.map((x) => x.textContent?.trim())).toEqual(["实时字幕", "录音"]);
+    expect(
+      pop()?.querySelector(`a[href^="${MANAGE}/guests"], a[href^="${MANAGE}/settings"], a[href^="/events/${READING}/edit"]`),
+    ).toBeNull();
     expect(pop()?.querySelector("[role=menuitem]")).toBeNull();
-    expect(document.activeElement).toBe(links[0]);
-    await act(async () => links[3]?.focus());
+    await act(async () => links[0]?.focus());
     page.put(day({ capabilities: on("zutalk"), plan: 30 }));
     await settle();
     expect(document.activeElement?.textContent).toBe("实时字幕");
@@ -400,18 +400,35 @@ describe("the day", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  test("narrow: 更多工具 opens a bottom sheet; Escape closes it and gives focus back", async () => {
-    const { box } = await open(`${READING}/manage`, [day()], { device: { wide: () => false } });
+  test("更多工具 keeps a hidden copy of the toolbox, which the page's styles read to leave it out when no app adds a tool", async () => {
+    const none = await open(`${READING}/manage`, [day()], { device: { wide: () => true } });
+    const probe = none.box.querySelector(".ev-more-tools > .ev-more-probe") as HTMLElement;
+    expect(probe.hidden).toBe(true);
+    expect(probe.querySelector("[data-slot] > *")).toBeNull();
+    const css = readFileSync(join(import.meta.dirname, "../src/client/events.css"), "utf8");
+    expect(css).toContain(
+      ".ev-more-tools:not(:has(> .ev-more-probe > :not([data-slot]), > .ev-more-probe > [data-slot] > :not([data-slot-error])",
+    );
+    const s = slots((name) => (name === "events.toolbox" ? <a href="/zutalk/captions">实时字幕</a> : null));
+    const some = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
+      renderSlot: s.renderSlot,
+      device: { wide: () => true },
+    });
+    expect(some.box.querySelector(".ev-more-tools > .ev-more-probe a")?.textContent).toBe("实时字幕");
+  });
+
+  test("narrow: 更多工具 opens a bottom sheet of the added tools; Escape closes it and gives focus back", async () => {
+    const s = slots((name) => (name === "events.toolbox" ? <a href="/zutalk/captions">实时字幕</a> : null));
+    const { box } = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
+      renderSlot: s.renderSlot,
+      device: { wide: () => false },
+    });
     const trigger = button(box, "更多工具") as HTMLButtonElement;
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     await press(trigger);
     const sheet = document.querySelector('.ev-sheet[role="dialog"]') as HTMLElement;
     expect(sheet.textContent).toContain("更多工具");
-    expect([...sheet.querySelectorAll("a")].map((a) => (a.getAttribute("href") ?? "").split("?")[0])).toEqual([
-      `${MANAGE}/guests`,
-      `${MANAGE}/settings`,
-      `/events/${READING}/edit`,
-    ]);
+    expect([...sheet.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/zutalk/captions"]);
     await key(sheet, "Escape");
     expect(document.querySelector('.ev-sheet[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);

@@ -42,18 +42,24 @@ async function sheet(over: Partial<Setting>): Promise<{ readonly box: HTMLElemen
   return { box: document.querySelector('.ev-sheet[role="dialog"]') as HTMLElement, said: drawn.said };
 }
 
-test("with Social Layer and 广场 gone, the 宣发与分享 sheet keeps its link, poster QR and copy, and no empty rows", async () => {
+test("with Social Layer and 广场 gone, the 宣发与分享 sheet keeps its poster QR and copy link without printing the address, and no empty rows", async () => {
   const asked: string[] = [];
   const renderSlot = anchored((name) => {
     asked.push(name);
     return null;
   });
-  const { box, said } = await sheet({ renderSlot });
+  const copied: string[] = [];
+  const copyText = async (text: string): Promise<boolean> => {
+    copied.push(text);
+    return true;
+  };
+  const { box, said } = await sheet({ renderSlot, device: { copyText } });
   expect(asked).toContain("events.promote");
   expect(box.querySelector(".ev-qr")).not.toBeNull();
-  expect(box.querySelector(".ev-sheet-mono")?.textContent).toContain(`/events/${READING}`);
+  expect(box.textContent).not.toContain(`/events/${READING}`);
   await press(button(box, "复制链接"));
   expect(said).toContain("已复制");
+  expect(copied).toEqual([`http://localhost:3000/events/${READING}`]);
   const slot = box.querySelector(".ev-promote-slot");
   expect(slot && [...slot.children].every((c) => c.matches("[data-slot]") && c.childElementCount === 0)).toBe(true);
   expect(box.querySelector(".sl-promote, .pz-promote")).toBeNull();

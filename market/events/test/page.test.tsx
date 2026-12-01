@@ -514,14 +514,21 @@ test("someone with no identity sees the city's calendar and an event's public pa
   expect(home.box.querySelector(".ev-tabs")).toBeNull();
   expect(home.box.querySelector(".ev-list")?.textContent).toContain("茶会");
 
-  const page = await open(TEA, [tea], { me: "" });
+  const copied: string[] = [];
+  const copyText = async (text: string): Promise<boolean> => {
+    copied.push(text);
+    return true;
+  };
+  const page = await open(TEA, [tea], { me: "", device: { copyText } });
   await shown(page.box, ".ev-page");
   expect(page.box.querySelector(".ev-page")?.textContent).toContain("茶会");
   (page.box.querySelector('.v2bar [aria-label="邀请"]') as HTMLButtonElement).click();
   await shown(document, ".ui-sheet");
-  const sheet = document.querySelector(".ui-sheet")?.textContent ?? "";
-  expect(sheet).toContain(`http://localhost:3000/events/${TEA}`);
-  expect(sheet).toContain("复制链接");
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.textContent).not.toContain(`http://localhost:3000/events/${TEA}`);
+  const copy = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "复制链接") as HTMLButtonElement;
+  await act(async () => copy.click());
+  expect(copied).toEqual([`http://localhost:3000/events/${TEA}`]);
 
   const file = ics(tea, `https://city.example/events/${TEA}`, Date.UTC(2026, 10, 18));
   expect(file).toContain(`UID:${TEA}`);
