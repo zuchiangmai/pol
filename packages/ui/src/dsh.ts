@@ -66,6 +66,8 @@ export interface Me {
 export interface CityNow {
   readonly did: string;
   readonly name: string;
+  /** Confirmed domain handle of the city when known on this device. */
+  readonly handle?: string;
   /**
    * What follows the name on the home page's title, as the city signed it (zumind 0180): "" when it has none;
    * undefined until the city's signed card is read here.
