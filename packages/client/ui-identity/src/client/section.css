@@ -65,7 +65,18 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  min-height: 44px;
+}
+.me-profile-line > .link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  min-height: 44px;
+}
+.me-edit-handle {
+  display: grid;
+  gap: 4px;
 }
 .me-profile-line + .me-profile-line,
 .me-profile-line + .me-edit-handle,
@@ -81,8 +92,11 @@
   color: var(--muted);
 }
 .me-inline-val {
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
+  min-height: 44px;
   padding: 4px 0;
   border: 0;
   background: none;
@@ -128,10 +142,6 @@
   font-size: 14px;
   flex: none;
 }
-.me-edit-handle {
-  display: grid;
-  gap: 4px;
-}
 .me-handle-box {
   display: flex;
   align-items: center;
@@ -171,11 +181,22 @@
 }
 @media (max-width: 520px) {
   .me-edit-row {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(44px, max-content) max-content max-content 1fr;
+    gap: 8px 10px;
   }
   .me-inline-in,
   .me-handle-box {
-    flex-basis: calc(100% - 58px);
+    grid-column: 2 / -1;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .me-edit-row > .me-inline-btn:first-of-type {
+    grid-column: 2;
+  }
+  .me-inline-btn {
+    min-height: 44px;
+    min-width: 56px;
   }
 }
 .me-row {
@@ -202,7 +223,7 @@
 }
 .me-key {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 12px;
   align-items: center;
   padding-block: 10px;
