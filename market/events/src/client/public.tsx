@@ -1,4 +1,4 @@
-import { isStandIn } from "@pol/app-kit";
+import { hostsEvent, isStandIn } from "@pol/app-kit";
 import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
@@ -35,7 +35,7 @@ export function PublicPage(props: PageProps): ReactNode {
     speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
   }
   const strip = (): ReactNode => k.renderSlot("events.strip", slotOwner);
-  const hosting = view.role === "host" || view.role === "steward";
+  const hosting = hostsEvent(view.role);
   return (
     <div className="ev-pub">
       <RoleBanner
@@ -189,7 +189,7 @@ function Strip({ slot }: { readonly slot: () => ReactNode }): ReactNode {
 
 export function ActionCard({ t, view, signedIn, closed, acts, strip }: ActionCardProps): ReactNode {
   const { role, phase: at, event } = view;
-  if (role === "host" || role === "steward") return null;
+  if (hostsEvent(role)) return null;
   const from: InternalRoute = `/events/${event.key.event}`;
   const checked = view.myCheckedIn === true;
   const going = checked || view.mySignup === "going";

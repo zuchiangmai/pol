@@ -5,12 +5,14 @@ import {
   type CitySpace,
   capabilityKey,
   cell,
+  cleanLine,
   clock,
   DEFAULT_SPACE_HOLD_MS,
   Decisions,
   defineTable,
   derive,
   Edits,
+  EVENT_SPAN_MS,
   type EventBody,
   EventCapabilities,
   type EventSource,
@@ -26,11 +28,13 @@ import {
   isCapabilityId,
   isStandIn,
   Joins,
+  LIVE_GRACE_MS,
   matchCitySpace,
   newKey,
   type PAGE_SERVICES,
   ref,
   refusal,
+  refused,
   reviewersOf,
   Seen,
   SelfCheckins,
@@ -70,7 +74,7 @@ import {
   TITLE_MAX,
   WHY_MAX,
 } from "./model.ts";
-import { hasControls, withoutControls } from "./select.ts";
+import { hasControls } from "./select.ts";
 import { eventsProofUnit, eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
@@ -118,8 +122,6 @@ const DraftTable = defineTable({
 });
 const DRAFT_KEY = /^[\w:~.-]{1,200}$/;
 
-const HOUR = 3_600_000;
-const LIVE_GRACE = 12 * HOUR;
 const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list", f: "all" };
 const SOLA = "Social Layer";
 const GEO_LANGS = new Set(["en", "de", "fr"]);
@@ -128,7 +130,7 @@ const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启�
 
 function phase(e: Ev, now: number): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
   if (e.state === "cancelled" || e.state === "ended") return e.state;
-  if (e.state === "live") return now > Math.max(endOf(e), e.stateAt) + LIVE_GRACE ? "past" : "live";
+  if (e.state === "live") return now > Math.max(endOf(e), e.stateAt) + LIVE_GRACE_MS ? "past" : "live";
   if (now > endOf(e)) return "past";
   return now >= e.start ? "due" : "upcoming";
 }
@@ -327,7 +329,7 @@ function takenBody(x: Record<string, unknown>, group: string, now: number): Even
   const id = text(x.id, 80);
   const start = Number(x.start);
   if (id === "" || !Number.isSafeInteger(start)) return undefined;
-  const end = Number.isSafeInteger(Number(x.end)) && Number(x.end) > start ? Number(x.end) : start + 3 * HOUR;
+  const end = Number.isSafeInteger(Number(x.end)) && Number(x.end) > start ? Number(x.end) : start + EVENT_SPAN_MS;
   const src: EventSource = { from: SOLA, id, url: https(x.url), group, seen: now };
   const image = https(x.image);
   const tz = text(x.tz, 64);
@@ -425,10 +427,6 @@ function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>):
 
 const NOTHING_SEEN: SeenMarks = { since: 0, ids: {} };
 
-const refused = (code: ActionError["code"], messageKey: string, field?: string): ActionOutcome => ({
-  ok: false,
-  error: { code, ...(field === undefined ? {} : { field }), retryable: false, messageKey },
-});
 const FORBIDDEN = refused("forbidden", "仅发起人可执行此操作");
 const NOT_FOUND = refused("not_found", "未找到活动");
 
@@ -926,7 +924,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if (given.uncheck !== undefined && (decision === "approve" || typeof given.uncheck !== "boolean"))
         return everyone(given.whos, { code: "invalid", field: "uncheck", retryable: false, messageKey: "只有不通过时可一并撤销签到" });
       const uncheck = given.uncheck === true;
-      const why = decision === "decline" && typeof given.reason === "string" ? clip(withoutControls(given.reason).trim(), WHY_MAX) : "";
+      const why = decision === "decline" && typeof given.reason === "string" ? clip(cleanLine(given.reason), WHY_MAX) : "";
       return batch(given.key, given.whos, async (x, who) => {
         const p = x.people.get(who);
         if (!p) return notOnList(who);

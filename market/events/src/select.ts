@@ -1,4 +1,4 @@
-import { CAPABILITY_IDS, type CapabilityId, type EventSpaceStatus, eventSpaceStatus } from "@pol/app-kit";
+import { CAPABILITY_IDS, type CapabilityId, EVENT_SPAN_MS, type EventSpaceStatus, eventSpaceStatus, LIVE_GRACE_MS } from "@pol/app-kit";
 import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 import {
   type ActionOutcome,
@@ -23,9 +23,6 @@ import {
   type PublicEventView,
 } from "./model.ts";
 
-const HOUR = 3_600_000;
-const LIVE_GRACE = 12 * HOUR;
-
 const dayIn = (at: number, zone: string): string => {
   const format = (timeZone: string): string =>
     new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
@@ -40,8 +37,8 @@ const dayIn = (at: number, zone: string): string => {
 export function eventPhase(e: Ev, now: number): EventPhase {
   if (e.state === "cancelled") return "cancelled";
   if (e.state === "ended") return "after";
-  const end = e.end ?? e.start + 3 * HOUR;
-  if (e.state === "live") return now > Math.max(end, e.stateAt) + LIVE_GRACE ? "after" : "day";
+  const end = e.end ?? e.start + EVENT_SPAN_MS;
+  if (e.state === "live") return now > Math.max(end, e.stateAt) + LIVE_GRACE_MS ? "after" : "day";
   if (now >= end) return "after";
   if (now >= e.start || dayIn(now, e.tz) === dayIn(e.start, e.tz)) return "day";
   return "before";

@@ -6,6 +6,7 @@ import {
   capabilitiesOf,
   compareCid,
   type DecisionBody,
+  EVENT_SPAN_MS,
   type EventBody,
   type EventCapabilityBody,
   fileCid,
@@ -69,8 +70,7 @@ export interface Folded {
   readonly bodies: Map<string, EventBody>;
 }
 
-const HOUR = 3_600_000;
-export const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + 3 * HOUR;
+export const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + EVENT_SPAN_MS;
 
 interface Act {
   readonly kind: "join" | "add" | "ok" | "no";

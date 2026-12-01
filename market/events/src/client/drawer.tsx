@@ -1,3 +1,4 @@
+import { hostsEvent } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
@@ -98,7 +99,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const now = k.now;
   const m = moment(e, now);
   const role = partOf(e, k.me);
-  const host = role === "host" || role === "steward";
+  const host = hostsEvent(role);
   const owner = useMemo(() => ({ sub: e.id }), [e.id]);
   const own = useMemo(() => (host ? undefined : publicEvOf(e, k.me)), [e, host, k.me]);
   const ownWorld = useMemo(() => (own ? new Map([[own.id, own]]) : undefined), [own]);

@@ -1,3 +1,4 @@
+import { EVENT_SPAN_MS, LIVE_GRACE_MS } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import type { Ev, EvCity, Person } from "../../model.ts";
@@ -220,8 +221,7 @@ const hostedIn = (c: EvCity, e: Ev): boolean =>
   !!e.src || !!e.archived || c.members.has(e.host) || c.allowVisitors !== false || e.review === "ok";
 /** It belongs to this city and is on its calendar. */
 export const inCity = (e: Ev, c: EvCity | null): boolean => !!c && e.polis === c.id && hostedIn(c, e) && listed(e);
-const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + 3 * HOUR;
-const LIVE_GRACE = 12 * HOUR;
+const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + EVENT_SPAN_MS;
 const lastStep = (e: Ev, now: number): Ev["steps"][number] | null => {
   let cur: Ev["steps"][number] | null = null;
   for (const x of e.steps) if (x.at <= now && (!cur || x.at > cur.at)) cur = x;
@@ -233,9 +233,9 @@ export function phase(e: Ev, now = Date.now()): "cancelled" | "ended" | "past" |
   const st = lastStep(e, now);
   if (st && st.at >= (e.stateAt || 0)) {
     if (st.i >= e.agenda.length) return "ended";
-    return now > Math.max(endOf(e), st.at) + LIVE_GRACE ? "past" : "live";
+    return now > Math.max(endOf(e), st.at) + LIVE_GRACE_MS ? "past" : "live";
   }
-  if (e.state === "live" && now > Math.max(endOf(e), e.stateAt || 0) + LIVE_GRACE) return "past";
+  if (e.state === "live" && now > Math.max(endOf(e), e.stateAt || 0) + LIVE_GRACE_MS) return "past";
   if (e.state === "live") return e.state;
   if (now > endOf(e)) return "past";
   if (now >= e.start) return "due";

@@ -1,3 +1,4 @@
+import { hostsEvent } from "@pol/app-kit";
 import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, useMemo } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
@@ -29,7 +30,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   const e = k.world.get(id);
   const owner = useMemo(() => ({ sub: id }), [id]);
   const mine = e ? partOf(e, k.me) : "";
-  const host = mine === "host" || mine === "steward";
+  const host = hostsEvent(mine);
   const shown = page === "self-checkin" ? k.a.query("k") : "";
   const own = useMemo(() => (e && !host ? publicEvOf(e, k.me, shown) : undefined), [e, host, k.me, shown]);
   const ownWorld = useMemo(() => (own ? new Map([[own.id, own]]) : undefined), [own]);

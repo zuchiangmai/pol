@@ -1,11 +1,10 @@
+import { hostsEvent } from "@pol/app-kit";
 import { Send } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Ev, EventRole, EventSlotOwner } from "../../model.ts";
+import type { Ev, EventSlotOwner } from "../../model.ts";
 import { capabilityOn, hasApp, installAddress } from "../jit.ts";
 import type { Kit } from "../kit.ts";
 import { manageHome, Panel, Row } from "./ui.tsx";
-
-const HOSTS: ReadonlySet<EventRole> = new Set(["host", "steward"]);
 
 /**
  * For a host while 发布 is not on this device: what it would write for the event (a warm-up post before, a recap thread
@@ -15,7 +14,7 @@ export function PostHint({ k, e, owner }: { readonly k: Kit; readonly e: Ev; rea
   const { t } = k;
   const recap = owner.surface === "recap";
   const due = recap ? owner.phase === "after" : owner.phase === "before" || owner.phase === "day";
-  if (!due || k.closed !== undefined || !HOSTS.has(owner.role) || hasApp(k.apps, "post")) return null;
+  if (!due || k.closed !== undefined || !hostsEvent(owner.role) || hasApp(k.apps, "post")) return null;
   const on = capabilityOn(e, "post");
   const back = on ? manageHome(e) : `/events/${e.id}/manage/settings`;
   return (

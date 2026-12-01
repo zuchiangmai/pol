@@ -1,3 +1,4 @@
+import { hostsEvent } from "@pol/app-kit";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -8,7 +9,7 @@ const EVERY = 30;
 
 export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
   const { t } = k;
-  const hosting = view?.role === "host" || view?.role === "steward";
+  const hosting = hostsEvent(view?.role ?? "");
   let title: string;
   let body: ReactNode;
   if (view?.myCheckedIn) {
