@@ -1,4 +1,4 @@
-import { start } from "@pol/app-kit/testing";
+import { start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
@@ -15,11 +15,26 @@ const residents = [HOST, ADA, BOB, COORD];
 const now = Date.UTC(2026, 10, 18, 12, 0);
 const event = { title: "开幕夜", start: now - 86_400_000, end: now - 80_000_000, place: "广场", about: "" };
 
-function open(me: string, roles: ("coordinator" | "curator")[] = [], options: { offline?: boolean; resident?: boolean } = {}) {
-  const device = start(archive, { me, roles, residents, now, ...options });
+const archiveOn = (device: TestDevice, key: string) =>
+  device.seed(HOST, {
+    type: "ev/capability",
+    key: `${HOST}~${key}~archive`,
+    to: CITY,
+    at: now - 98_500_000,
+    body: { event: `${HOST}~${key}`, capability: "archive", enabled: true },
+  });
+
+function open(
+  me: string,
+  roles: ("coordinator" | "curator")[] = [],
+  options: { offline?: boolean; resident?: boolean; archive?: boolean } = {},
+) {
+  const { archive: on = true, ...rest } = options;
+  const device = start(archive, { me, roles, residents, now, ...rest });
   device.office("coordinator", [COORD]);
   device.seed(HOST, { type: "ev/event", key: "e1", to: CITY, at: now - 100_000_000, body: event });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
+  if (on) archiveOn(device, "e1");
   const model = device.model<ArchiveModel>("archive");
   const world = (): Archive => model.sources.archive.getSnapshot();
   const read = async (): Promise<Archive> => {
@@ -104,6 +119,7 @@ test("a block's event is the one its own record names; placed into another event
   const { device, model, world, read } = open(ADA);
   device.seed(HOST, { type: "ev/event", key: "e2", to: CITY, at: now - 100_000_000, body: { ...event, title: "读书会" } });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e2`, to: CITY, at: now - 99_000_000, body: { ok: true } });
+  archiveOn(device, "e2");
   const E2 = idOf(`${HOST}~e2`);
   await read();
   const note = await model.addItem(EVENT, { kind: "text", body: "会议笔记" });
@@ -408,6 +424,13 @@ test("any resident may add to an event, offline too, though its host lives elsew
   const OUTSIDER = "did:zu:outsider";
   const { device, model, world } = open(ADA, [], { offline: true });
   device.seed(OUTSIDER, { type: "ev/event", key: "e9", to: CITY, at: now - 100_000_000, body: { ...event, title: "外城来的一场" } });
+  device.seed(OUTSIDER, {
+    type: "ev/capability",
+    key: `${OUTSIDER}~e9~archive`,
+    to: CITY,
+    at: now - 99_000_000,
+    body: { event: `${OUTSIDER}~e9`, capability: "archive", enabled: true },
+  });
   await device.settle();
   const away = idOf(`${OUTSIDER}~e9`);
   expect(world().chans.get(away)?.ev?.review).toBe("ok");
@@ -480,6 +503,8 @@ test("approved going visitors and self-checked-in visitors may add materials and
     at: now - 100_000_000,
     body: { ...event, title: "需审批场", approve: true, approveSince: now - 99_000_000 },
   });
+  archiveOn(device, "e-self");
+  archiveOn(device, "e-approve");
   device.seed(GOING, { type: "ev/join", key: `${HOST}~e1`, to: CITY, at: now - 90_000_000, body: {} });
   device.seed(SELF, { type: "ev/checkin", key: `${HOST}~e-self`, to: CITY, at: now - 85_000_000, body: { code: "venue-123" } });
   device.seed(PENDING, { type: "ev/join", key: `${HOST}~e-approve`, to: CITY, at: now - 90_000_000, body: {} });
@@ -502,7 +527,7 @@ test("approved going visitors and self-checked-in visitors may add materials and
 });
 
 test("an event's channel knows its crew and whether 档案馆 is switched on for it: a host's switch, its history, an explicit off", async () => {
-  const { device, world, read } = open(ADA);
+  const { device, world, read } = open(ADA, [], { archive: false });
   device.seed(HOST, { type: "ev/edit", key: `${HOST}~e1`, to: CITY, at: now - 98_000_000, body: { ...event, crew: [BOB] } });
   let w = await read();
   expect(w.chans.get(EVENT)?.ev).toMatchObject({ crew: [BOB] });
@@ -559,4 +584,37 @@ test("crew its hosts named may add to the event's channel even as a visitor who 
   device.as("did:zu:other-visitor");
   await device.settle();
   expect(world().chans.get(EVENT)?.may.add).toBe(false);
+});
+
+test("with 档案馆 switched off for the event, nothing new goes in, on line or off, while what is already there stays readable", async () => {
+  const { device, model, world, read } = open(ADA, [], { archive: false });
+  const cap = (at: number, enabled: boolean) =>
+    device.seed(HOST, {
+      type: "ev/capability",
+      key: `${HOST}~e1~archive`,
+      to: CITY,
+      at,
+      body: { event: `${HOST}~e1`, capability: "archive", enabled },
+    });
+  cap(now - 40_000, true);
+  await read();
+  const note = await model.addItem(EVENT, { kind: "text", body: "开着时写的" });
+  const topic = await model.newChannel("城史");
+  const loose = await model.addItem(topic, { kind: "text", body: "专题里的" });
+
+  cap(now - 30_000, false);
+  const w = await read();
+  expect(w.chans.get(EVENT)?.may).toEqual({ add: false, file: false });
+  expect(w.dests.find((d) => d.id === EVENT)?.open ?? false).toBe(false);
+  expect(w.blocks.get(note)).toMatchObject({ kind: "text", body: "开着时写的", may: { see: true } });
+  expect(w.chans.get(EVENT)?.list.map((x) => x.block)).toContain(note);
+
+  const items = device.records("arc/item").length;
+  await expect(model.addItem(EVENT, { kind: "text", body: "关了以后" })).rejects.toThrow("本场活动未开启档案馆");
+  await expect(model.connect(EVENT, loose, true)).rejects.toThrow("本场活动未开启档案馆");
+  device.online(false);
+  await expect(model.addItem(EVENT, { kind: "link", url: "https://example.org/x" })).rejects.toThrow("本场活动未开启档案馆");
+  expect(device.records("arc/item")).toHaveLength(items);
+  expect(device.records("arc/connect").filter((r) => r.body?.chan === `${HOST}~e1`)).toHaveLength(0);
+  expect(world().blocks.get(note)?.may.see).toBe(true);
 });

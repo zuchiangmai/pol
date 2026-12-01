@@ -26,6 +26,13 @@ function open(options: { offline?: boolean; services?: Record<string, FakeServic
     body: { title: "开幕夜", start: now - 86_400_000, end: now - 80_000_000, place: "广场", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
+  device.seed(HOST, {
+    type: "ev/capability",
+    key: `${HOST}~e1~archive`,
+    to: CITY,
+    at: now - 98_500_000,
+    body: { event: `${HOST}~e1`, capability: "archive", enabled: true },
+  });
   const api = device.model<ArchiveModel>("archive");
   const read = async (): Promise<Archive> => {
     device.online(true);

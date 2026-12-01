@@ -62,6 +62,13 @@ function openDevice(options: { offline?: boolean; me?: string } = {}) {
     body: { title: "开幕夜", start: NOW - 86_400_000, end: NOW + 86_400_000, place: "广场", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: NOW - 99_000_000, body: { ok: true } });
+  device.seed(HOST, {
+    type: "ev/capability",
+    key: `${HOST}~e1~archive`,
+    to: CITY,
+    at: NOW - 98_500_000,
+    body: { event: `${HOST}~e1`, capability: "archive", enabled: true },
+  });
   device.seed(GUEST, { type: "ev/join", key: `${HOST}~e1`, to: CITY, at: NOW - 50_000_000, body: { ok: true } });
   const api = device.model<ArchiveModel>("archive");
   const read = async (): Promise<Archive> => {

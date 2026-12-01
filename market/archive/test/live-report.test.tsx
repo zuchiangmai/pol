@@ -100,6 +100,13 @@ test("a standalone live/report folds onto its event without remote pack reads un
     body: { title: "周三夜话", start: EV_START, end: EV_END, place: "客厅", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: EVENT_REF, to: CITY, at: EV_START - 50_000, body: { ok: true } });
+  device.seed(HOST, {
+    type: "ev/capability",
+    key: `${EVENT_REF}~archive`,
+    to: CITY,
+    at: EV_START - 40_000,
+    body: { event: EVENT_REF, capability: "archive", enabled: true },
+  });
 
   const packBytes = livePackBytes(PACK);
   const packBlob = blobRef(packBytes, LIVE_PACK_TYPE);
@@ -256,6 +263,13 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
     body: { title: "周三夜话", start: EV_START, end: EV_END, place: "客厅", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: EVENT_REF, to: CITY, at: EV_START - 50_000, body: { ok: true } });
+  device.seed(HOST, {
+    type: "ev/capability",
+    key: `${EVENT_REF}~archive`,
+    to: CITY,
+    at: EV_START - 40_000,
+    body: { event: EVENT_REF, capability: "archive", enabled: true },
+  });
 
   const trBytes = transcriptBytes({
     segs: [

@@ -106,6 +106,7 @@ const NO = {
   talk: "此处不可评论",
   empty: "请先输入内容",
   gone: "素材不存在",
+  off: "本场活动未开启档案馆",
 } as const;
 
 type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
@@ -415,6 +416,7 @@ export function archiveOf(
     return b;
   };
   const resident = (who: string): boolean => currentWorld().city.residents.includes(who);
+  const shut = (c: ArcChan): boolean => c.kind === "event" && !c.ev?.enabled;
   const fileOk = (chanId: string): boolean => {
     const w = currentWorld();
     const c = w.chans.get(chanId);
@@ -473,7 +475,7 @@ export function archiveOf(
 
     async addItem(chanId, it, priv = false, sharer = null) {
       const c = chanOf(chanId);
-      if (!canAdd(world, c, me())) throw new Error(NO.add);
+      if (!canAdd(world, c, me())) throw new Error(shut(c) ? NO.off : NO.add);
       const now = ctx.clock.now();
       const event = c.kind === "event" ? c.ref : undefined;
       const from = (it.from ?? []).map((id) => world.blocks.get(id)?.ref).filter((ref): ref is string => ref !== undefined);
@@ -563,7 +565,7 @@ export function archiveOf(
       const target = world.blocks.get(targetId) ?? world.chans.get(targetId);
       if (!target) throw new Error(NO.gone);
       if (on) {
-        if (!canAdd(world, c, me())) throw new Error(NO.add);
+        if (!canAdd(world, c, me())) throw new Error(shut(c) ? NO.off : NO.add);
         if (!world.blocks.has(targetId) && c.kind !== "set") throw new Error(NO.add);
         await place(c, target.ref);
       } else {

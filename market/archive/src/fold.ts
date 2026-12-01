@@ -737,9 +737,10 @@ const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: Reado
   return { residents: c?.members ?? new Set(), coordinators: c?.coordinators ?? new Set() };
 };
 
+/** Whether someone may put something new into a channel now: an event's only while 档案馆 is switched on for it. */
 export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
   const { residents, coordinators } = cityOf(w);
-  return mayPut(c, who, residents, coordinators);
+  return (c.kind !== "event" || !!c.ev?.enabled) && mayPut(c, who, residents, coordinators);
 };
 
 /** The channels a block belongs to: those its author placed it in, and those of the city its author lives in. */
@@ -778,11 +779,11 @@ export const visible = (w: World, b: ArcBlock, who: string): boolean =>
 
 /** Who may comment on a block: the residents, and anyone who may add to a channel it is in. */
 export function mayTalk(w: World, b: ArcBlock, who: string): boolean {
-  const { residents } = cityOf(w);
+  const { residents, coordinators } = cityOf(w);
   if (who === "") return false;
   if (residents.has(who)) return true;
   return b.in.some((x) => {
     const c = w.chans.get(x.chan);
-    return !!c && canAdd(w, c, who);
+    return !!c && mayPut(c, who, residents, coordinators);
   });
 }
