@@ -526,7 +526,7 @@ test("想法 takes new thoughts on top while the person is at its head; once the
     const c = one(`${data.ADA}~n3cccccc`, data.ADA, data.NOW - 45 * 60_000, "晚到的早想法");
     await act(async () => live.set(roomWith([a, b, c])));
     expect(scrolled).toHaveBeenCalledTimes(0);
-    expect(box.querySelector(".lv-new")?.textContent).toBe("2 条新想法");
+    expect(box.querySelector("[role=status] .lv-new")?.textContent).toBe("2 条新想法");
     expect(texts(box, ".lv-stream .lv-slip p")).toEqual([
       "新来的一条",
       "能不能把录音放进档案馆",
@@ -806,4 +806,24 @@ test("a summary that kept only the chat, with too few people left with a stance,
   await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
   expect(texts(box, ".lv-p2 .lv-empty")).toEqual(["已有 3 人发表看法，再有 1 人就开始归纳观点"]);
   expect(box.textContent).not.toContain("目前大家看法一致");
+});
+
+test("a moderator sees hiding and marking controls after the event ends", async () => {
+  const { box, asked } = await draw(LivePage, data.PAST.id, {}, { me: data.HOST });
+  const hide = [...box.querySelectorAll(".lv-stream button")].find((b) => b.textContent === "隐藏");
+  expect(hide).toBeDefined();
+  await press(hide);
+  expect(asked).toContainEqual(["hide", data.PAST.id, data.thoughtsOf(data.PAST).at(-1)?.id]);
+  expect(box.querySelector(".lv-stream button.lv-more-acts")).not.toBeNull();
+});
+
+test("a visitor with enough voices in an unsummarised room sees who can start the summary", async () => {
+  const base = liveOf({ bare: true, me: data.DAN });
+  const room = base.rooms.get(data.TALK.id);
+  if (!room) throw new Error("Missing room");
+  const rooms = new Map(base.rooms);
+  rooms.set(data.TALK.id, { ...room, voices: 4 });
+  const { box } = await draw(LivePage, data.TALK.id, { useLive: hookOf(cell<Live>({ ...base, rooms })) }, { tab: "views" });
+  await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
+  expect(box.querySelector(".lv-p2 .lv-empty")?.textContent).toBe("等发起人或审核人打开现场后开始归纳");
 });

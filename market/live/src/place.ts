@@ -1,11 +1,37 @@
 import { type Placed, type SeatKey, type Thought, UNDECIDED, type View, type ViewDoc } from "./model.ts";
 
-const tailOf = (id: string): string => id.slice(-8);
+export const tailOf = (id: string): string => id.slice(-8);
 
 /** Newest first. */
 export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < b.id ? 1 : -1);
 /** Oldest first. */
 export const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
+
+/** Resolves full ids and legacy aliases, using signing time and id to break collisions. */
+export function resolveThoughts<T extends { readonly id: string; readonly at: number }>(
+  says: Iterable<T>,
+  alias: (x: T) => string = (x) => tailOf(x.id),
+): (ref: string) => T | undefined {
+  const full = new Map<string, T>();
+  const tails = new Map<string, T>();
+  for (const x of says) {
+    full.set(x.id, x);
+    const key = alias(x);
+    if (key === "") continue;
+    const prev = tails.get(key);
+    if (!prev || x.at < prev.at || (x.at === prev.at && x.id < prev.id)) tails.set(key, x);
+  }
+  return (ref) => full.get(ref) ?? tails.get(ref);
+}
+
+export function thoughtIds(resolve: (ref: string) => { readonly id: string } | undefined, refs: readonly string[]): Set<string> {
+  const ids = new Set<string>();
+  for (const ref of refs) {
+    const thought = resolve(ref);
+    if (thought) ids.add(thought.id);
+  }
+  return ids;
+}
 
 const PRIMER = 3;
 
@@ -24,17 +50,17 @@ export function seatOrder<T extends { readonly id: number }>(views: readonly T[]
 
 /** The open thoughts a view rests on, none marked, most liked first, then the earlier. */
 export function thoughtsOf(says: Iterable<Thought>, v: View): Thought[] {
-  const mine = new Set(v.of);
-  return [...says]
-    .filter((x) => x.state !== "hide" && x.mark === undefined && mine.has(tailOf(x.id)))
+  const resolve = resolveThoughts(says);
+  return [...new Set(v.of.map(resolve))]
+    .filter((x): x is Thought => x !== undefined && x.state !== "hide" && x.mark === undefined)
     .sort((a, b) => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
 /** The thought the room agrees on; null when hidden, marked, missing, or there is no summary. */
 export function agreed(says: Iterable<Thought>, view: ViewDoc | null): Thought | null {
   if (!view?.agree) return null;
-  for (const x of says) if (x.state !== "hide" && x.mark === undefined && tailOf(x.id) === view.agree) return x;
-  return null;
+  const x = resolveThoughts(says)(view.agree);
+  return x && x.state !== "hide" && x.mark === undefined ? x : null;
 }
 
 const POKE_MIN = 3;
@@ -67,11 +93,10 @@ export function pendingOf(heard: Heard, n: number | null = heard.n): number {
 /** The thoughts a summary rests on that this device does not see, sorted. */
 export function missingOf(view: ViewDoc | null, says: Iterable<Thought>): string[] {
   if (!view) return [];
-  const have = new Set<string>();
-  for (const x of says) if (x.state !== "hide") have.add(tailOf(x.id));
+  const resolve = resolveThoughts(says);
   const named = new Set(view.views.flatMap((v) => v.of));
   if (view.agree) named.add(view.agree);
-  return [...named].filter((k) => !have.has(k)).sort();
+  return [...named].filter((k) => resolve(k)?.state !== "open").sort();
 }
 
 /** Whether to poke the city's AI ("post"), only fetch ("get"), or neither (""), now. */
@@ -127,7 +152,13 @@ export function place(
   { here = 0, me = "" }: { readonly here?: number; readonly me?: string } = {},
 ): Placed {
   const viewAt = new Map<string, number>();
-  for (const v of view ? view.views : []) for (const k of v.of) viewAt.set(k, v.id);
+  const resolve = resolveThoughts(says);
+  for (const v of view?.views ?? []) {
+    for (const key of v.of) {
+      const thought = resolve(key);
+      if (thought?.state === "open" && thought.mark === undefined) viewAt.set(thought.id, v.id);
+    }
+  }
   const aside = new Set<string>();
   for (const x of says) if (x.mark === "off") aside.add(x.id);
   const counts = new Map<string, Map<number, number>>();
@@ -140,7 +171,7 @@ export function place(
     if (vid !== undefined) c.set(vid, (c.get(vid) ?? 0) + 1);
   };
   for (const [root, people] of backers(says)) {
-    const vid = aside.has(root) ? undefined : viewAt.get(tailOf(root));
+    const vid = aside.has(root) ? undefined : viewAt.get(root);
     for (const who of people) count(who, vid);
   }
   const of = new Map<string, number>();

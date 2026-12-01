@@ -17,7 +17,7 @@ const MINE = ref(GUEST, "a1");
 const THEIRS = ref(OTHER, "b1");
 
 function rooms(me = HOST) {
-  const device = start(live, { me, roles: [], residents: [HOST, OTHER, GUEST], now: NOW });
+  const device = start(live, { me, roles: [], residents: [HOST, OTHER, GUEST], now: NOW, offline: true });
   const event = { start: NOW - HOUR, end: NOW + HOUR, place: "", about: "", live: true, checkin: "host" };
   device.seed(HOST, { type: "ev/event", key: "talk", to: CITY, body: { title: "圆桌", ...event } });
   device.seed(OTHER, { type: "ev/event", key: "tea", to: CITY, body: { title: "茶会", ...event } });
@@ -56,6 +56,7 @@ test("a host likes, hides, restores, marks and unmarks a thought of the room the
   await model.like(A, MINE, true);
   await model.hide(A, MINE);
   expect(roomOf(A).hidden.map((x) => [x.text, x.ups])).toEqual([["甲场的想法", 1]]);
+  await expect(model.like(A, MINE, true)).rejects.toThrow("不能给已隐藏的想法点赞");
   await model.restore(A, MINE);
   await model.mark(A, MINE, "dup", ref(GUEST, "a2"));
   expect(roomOf(A).flow.find((x) => x.id === MINE)).toMatchObject({ state: "open", mark: "dup", dupOf: ref(GUEST, "a2") });
@@ -74,8 +75,8 @@ test("a guest who may like in one room cannot like a thought of another room by 
   await expect(model.like(A, THEIRS, true)).rejects.toThrow(REFUSED.elsewhere);
   await expect(model.like(B, THEIRS, true)).rejects.toThrow(REFUSED.liker);
   expect(written(device)).toEqual([0, 0, 0]);
-  await model.like(A, ref(GUEST, "a2"), true);
-  expect(device.records("live/lean").map((r) => r.header.key)).toEqual([ref(GUEST, "a2")]);
+  await expect(model.like(A, ref(GUEST, "a2"), true)).rejects.toThrow("不能给自己的想法点赞");
+  expect(written(device)).toEqual([0, 0, 0]);
   expect(roomOf(B).open[0]?.ups).toBe(0);
 });
 
@@ -155,4 +156,19 @@ test("a long run of repeats all lean to its first thought; branches join it, and
   expect(new Set(chain.slice(1).map((x) => x.dupOf))).toEqual(new Set([id(0)]));
   expect(flow.find((x) => x.text === "分支")?.dupOf).toBe(id(0));
   expect(flow.filter((x) => ["x", "y", "z"].includes(x.text)).map((x) => x.mark)).toEqual([undefined, undefined, undefined]);
+});
+
+test("a curator can hide, restore, mark and unmark offline after the event ends", async () => {
+  const { device, model, roomOf } = rooms(OTHER);
+  device.office("curator", [OTHER]);
+  device.tick(2 * HOUR);
+  await device.settle();
+  await model.hide(A, MINE);
+  expect(roomOf(A).hidden[0]?.id).toBe(MINE);
+  await model.restore(A, MINE);
+  expect(roomOf(A).hidden).toEqual([]);
+  await model.mark(A, MINE, "off");
+  expect(roomOf(A).off[0]?.id).toBe(MINE);
+  await model.unmark(A, MINE);
+  expect(roomOf(A).off).toEqual([]);
 });

@@ -68,7 +68,7 @@ test("a person's mark beats the city's AI: one marked off leans nowhere and sits
     ["e", 0],
     ["f", 1],
   ]);
-  const e = { ...EVENT, here: new Set<string>() };
+  const e = { ...EVENT, here: 0 };
   const r = roomFrom(e, says, view, "", "off", 0);
   expect(r.views.map((v) => [v.name, v.n, v.says.map((x) => x.id)])).toEqual([
     ["先讲问题", 3, ["x~aaaaaaaa"]],

@@ -5,7 +5,7 @@ import * as data from "./screens/data.ts";
 
 const MIN = 60_000;
 const FAY = "did:zu:fayfayfayfayfayfayfay";
-const TALK = { ...data.TALK, approved: new Set([...data.TALK.approved, FAY]), here: new Set([...data.TALK.here, FAY]) };
+const TALK = { ...data.TALK, approved: data.TALK.approved + 1, here: data.TALK.here + 1, amApproved: true, amHere: true, canWrite: true };
 
 const say = (id: string, by: string, at: number, likes: readonly string[] = [], over: Partial<Thought> = {}): Thought => ({
   id: `${by}~${id}`,

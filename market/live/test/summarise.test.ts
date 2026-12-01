@@ -3,6 +3,7 @@ import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as live from "../src/index.ts";
 import type { LiveModel, Room } from "../src/model.ts";
+import { freshOf, outOf } from "../src/summary.ts";
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0);
 const HOUR = 3_600_000;
@@ -168,4 +169,109 @@ test("with fewer than four people left with a stance once the chat is set aside,
   device.tick(5 * 60_000);
   await model.poll(EVENT);
   expect(asked).toEqual(["whole"]);
+});
+
+test("an unreadable answer is not retried for the same thoughts", async () => {
+  const { device, model, asked } = crowd(() => "unreadable");
+  await device.settle();
+  for (let i = 0; i < 5; i++) {
+    await model.poll(EVENT);
+    device.tick(60_000);
+  }
+  expect(asked).toEqual(["whole"]);
+});
+
+test("new inputs wait longer after consecutive unreadable answers", async () => {
+  const { device, model, asked } = crowd(() => "unreadable");
+  const add = (key: string, at: number): void => {
+    device.seed(PEOPLE[0] ?? HOST, { type: "live/say", key, to: CITY, at, body: { event: EVENT, text: "A new thought" } });
+  };
+  await device.settle();
+  await model.poll(EVENT);
+  device.tick(60_000);
+  add("new-one", NOW + 60_000);
+  await device.settle();
+  await model.poll(EVENT);
+  expect(asked).toEqual(["whole", "whole"]);
+  device.tick(60_000);
+  add("new-two", NOW + 120_000);
+  await device.settle();
+  await model.poll(EVENT);
+  expect(asked).toHaveLength(2);
+  device.tick(60_000);
+  await model.poll(EVENT);
+  expect(asked).toHaveLength(3);
+});
+
+test("a crowded room finishes reading overflow without repeating batches", async () => {
+  let sorts = 0;
+  const all = Array.from({ length: 200 }, (_, i) => i + 1);
+  const { device, model, asked, room } = crowd((kind) => {
+    if (kind === "whole") return { views: [{ name: "共同看法", of: all }], skip: [] };
+    if (kind === "learn") return { views: [] };
+    sorts += 1;
+    return sorts === 1 ? { views: [], skip: all } : { views: [{ id: 0, of: all }], skip: [] };
+  });
+  for (let i = 0; i < 696; i++) {
+    device.seed(PEOPLE[i % 4] ?? HOST, {
+      type: "live/say",
+      key: `crowd-${i}`,
+      to: CITY,
+      at: NOW - 5000 + i,
+      body: { event: EVENT, text: "A stance" },
+    });
+  }
+  await device.settle();
+  for (let i = 0; i < 10; i++) {
+    await model.poll(EVENT);
+    device.tick(60_000);
+  }
+  expect(asked).toEqual(["whole", "sort", "sort", "learn", "sort"]);
+  expect(room().view?.views[0]?.of).toHaveLength(200);
+  expect(room().view?.off).toHaveLength(200);
+  expect(room().view?.loose).toHaveLength(200);
+});
+
+test.each([
+  [HOST, CURATOR],
+  [CURATOR, HOST],
+])("tied summaries settle in the same order (%s first)", async (first, second) => {
+  const { device, room } = crowd(() => TWO);
+  for (const by of [first, second]) {
+    device.seed(by, {
+      type: "live/view",
+      key: EVENT,
+      to: CITY,
+      at: NOW,
+      body: { ...VIEW, t: NOW, agree: by === CURATOR ? tail(0) : tail(1) },
+    });
+  }
+  await device.settle();
+  expect(room().agree?.by).toBe(PEOPLE[0]);
+});
+
+test("a fresh summary from another moderator suppresses final regrouping for twenty seconds", async () => {
+  const { device, model, asked } = crowd(() => TWO, { state: "ended" });
+  device.seed(HOST, { type: "live/view", key: EVENT, to: CITY, at: NOW, body: { ...VIEW, t: NOW } });
+  device.seed(CURATOR, { type: "live/view", key: EVENT, to: CITY, at: NOW, body: VIEW });
+  await device.settle();
+  await model.poll(EVENT);
+  expect(asked).toEqual([]);
+  device.tick(20_000);
+  await model.poll(EVENT);
+  expect(asked).toEqual(["whole"]);
+});
+
+test("a later forged suffix cannot take the legacy agreement or view entry", async () => {
+  const { device, model, room } = crowd(() => TWO);
+  const forged = `fake-${tail(0)}`;
+  device.seed(PEOPLE[1] ?? HOST, { type: "live/say", key: forged, to: CITY, at: NOW, body: { event: EVENT, text: "Forged" } });
+  device.seed(HOST, { type: "live/view", key: EVENT, to: CITY, at: NOW, body: { ...VIEW, agree: tail(0) } });
+  await device.settle();
+  expect(room().agree?.text).toBe("看法1");
+  expect(room().views[0]?.says.map((x) => x.text)).toEqual(["看法1", "看法3"]);
+  expect(freshOf(room().view, outOf(room().open)).map((x) => x.text)).toEqual(["Forged"]);
+  await model.hide(EVENT, ref(PEOPLE[0] ?? HOST, "s1"));
+  expect(room().agree).toBeNull();
+  expect(room().views[0]?.says.map((x) => x.text)).toEqual(["看法3"]);
 });

@@ -125,7 +125,7 @@ function Quote({
  * person's own), the time it was written when `time` is given, the thought it answers, the words, and a row of actions
  * under them. The like is the count; pressed again it is taken back. The person's own carries only the count, as does
  * every thought for one who may not like now (`still`); who may like has 我有不同看法 on others' thoughts, to answer
- * them; those who moderate it have 隐藏 until it is over (`ended`), and the menu `marks`. A thought marked off the point
+ * them; those who moderate it have 隐藏 and the menu `marks`. A thought marked off the point
  * or a repeat says so in a quiet tag, a repeat quoting the thought it repeats (`same`). While those who moderate pick
  * what a repeat repeats, `onPick` chooses this one. `children` (the box to answer it) go under it all.
  */
@@ -234,7 +234,7 @@ export function Slip({
               {t("我有不同看法")}
             </button>
           ) : null}
-          {mod && !ended ? (
+          {mod ? (
             <button type="button" className="lv-act" onClick={onHide}>
               <EyeOff size={16} aria-hidden="true" />
               {t("隐藏")}

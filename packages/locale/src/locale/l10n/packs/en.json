@@ -5455,7 +5455,7 @@
   "0mvifvepxf2": "Publish a thought to “{title}”?",
   "0h4wt0zqgaa": "Only residents of this city can write thoughts.",
   "0y9r6k0tody": "Only hosts can do this.",
-  "07q4xb5t5pa": "Another host hid this. Only they can restore it.",
+  "07q4xb5t5pa": "Another moderator hid this. Only they can restore it.",
   "02lczyo82im": "Anonymous posts aren’t available yet.",
   "012pjqf93pt": "Loading…",
   "18emj8n18qd": "Live isn’t turned on for this event.",
@@ -5545,7 +5545,12 @@
   "1m7u54w7f8o": "This thought is not in this event's room",
   "0qepvewjxbm": "A thought can only be marked off-topic or a repeat",
   "1g2pu9xwu4k": "This mark would make repeats point back to each other",
-  "0k4am1uelmg": "Summarized from {n} thoughts"
+  "0k4am1uelmg": "Summarized from {n} thoughts",
+  "1ydwosgmqri": "You cannot like your own thought.",
+  "0er10lukvg9": "You cannot like a hidden thought.",
+  "2db9blfwvo3": "Summarising starts when a host or reviewer opens the room.",
+  "26unzx2r3ki": "Another moderator hid this. Only they can restore it.",
+  "17qhdbfbr7a": "Another moderator marked this; only they can remove the mark"
  },
  "local": {
   "0ujj8k9wtve": "Via server",

@@ -70,7 +70,7 @@ export function Flow(props: RoomProps): ReactNode {
   const earlier = picked.length - list.length;
   const fresh = show === "all" ? waiting.length : 0;
   const more = show !== "hidden" && earlier > 0;
-  const marking = mod && !ended;
+  const marking = mod && !closed;
   const pick = marking ? picking : "";
   const marksOf = (a: Thought): MenuItem[] =>
     !marking || pick
@@ -190,7 +190,7 @@ export function Flow(props: RoomProps): ReactNode {
         ) : null}
       </fieldset>
       {fresh > 0 ? (
-        <div className="lv-newbar">
+        <div className="lv-newbar" role="status">
           <button type="button" className="lv-new" onClick={rise}>
             <ArrowUp size={16} aria-hidden="true" />
             {t("{n} 条新想法", { n: fresh })}
@@ -227,7 +227,7 @@ export function Flow(props: RoomProps): ReactNode {
               time={fmt.clock(a.at, e.tz)}
               arrive={first !== null && !first.has(a.id)}
               hit={hit === a.id}
-              mod={mod}
+              mod={mod && !closed}
               onLike={(on) => run(() => like(e.id, a.id, on))}
               onHide={run(() => hide(e.id, a.id))}
               onDiffer={() => actions.setReply(e.id, replying === a.id ? "" : a.id)}

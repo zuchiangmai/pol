@@ -66,8 +66,8 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, backTo, t }: 
         !!e.live &&
         going(e, now) &&
         (moderates(e, me) ||
-          e.going.has(me) ||
-          e.here.has(me) ||
+          e.amGoing ||
+          e.amHere ||
           (city.id !== "" && e.polis === city.id && listed(e) && (e.scope === "public" || (e.scope === "polis" && city.resident)))),
     )
     .sort((a, b) => a.start - b.start);
@@ -193,7 +193,7 @@ function All(props: RoomProps): ReactNode {
         <Back href={props.backTo(`/events/${e.id}`)} t={t} />
         <span className="lv-tt">
           <b dir="auto">{e.title || t("未命名")}</b>
-          <span>{t("{n} 人参与 · {m} 人签到", { n: room.placed.people, m: e.here.size })}</span>
+          <span>{t("{n} 人参与 · {m} 人签到", { n: room.placed.people, m: e.here })}</span>
         </span>
         <fieldset className="lv-tabs" aria-label={t("现场")}>
           <button type="button" aria-pressed={tab === "flow"} onClick={() => actions.setTab(e.id, "flow")}>
@@ -242,7 +242,7 @@ function Side(props: RoomProps): ReactNode {
           </div>
           <div>
             <dt>{t("签到", { $ctx: "统计：活动有几个人签到" })}</dt>
-            <dd>{e.here.size}</dd>
+            <dd>{e.here}</dd>
           </div>
         </dl>
       </section>
@@ -320,7 +320,9 @@ function Views(props: RoomProps): ReactNode {
             <p className="lv-empty">
               {ai && room.heard !== "off" && room.voices < MIN_VOICES
                 ? t("已有 {n} 人发表看法，再有 {m} 人就开始归纳观点", { n: room.voices, m: MIN_VOICES - room.voices })
-                : t("暂无观点")}
+                : !view && ai && room.heard === "idle" && !moderates(e, me)
+                  ? t("等发起人或审核人打开现场后开始归纳")
+                  : t("暂无观点")}
             </p>
           )}
           {view || (ai && room.heard !== "off") ? null : <Off e={e} city={city} ai={ai} t={t} />}

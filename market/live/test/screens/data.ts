@@ -30,9 +30,13 @@ const ev = (over: Partial<LiveEvent> & Pick<LiveEvent, "id" | "title" | "start">
   state: "",
   hosts: [HOST],
   mods: [],
-  going: new Set(),
-  approved: new Set(),
-  here: new Set(),
+  going: 0,
+  approved: 0,
+  here: 0,
+  amGoing: false,
+  amApproved: false,
+  amHere: false,
+  canWrite: false,
   checkin: true,
   live: true,
   ...over,
@@ -46,9 +50,13 @@ export const TALK = ev({
   end: NOW + HOUR,
   tz: "Asia/Bangkok",
   place: "大厅",
-  going: new Set([ME, ADA]),
-  approved: new Set([ME, ADA, BOB, CAROL]),
-  here: new Set([ME, ADA, BOB, CAROL, HOST, DAN, "did:zu:eveeveeveeveeveeveev"]),
+  going: 2,
+  approved: 4,
+  here: 7,
+  amGoing: true,
+  amApproved: true,
+  amHere: true,
+  canWrite: true,
 });
 /** The person's own, an hour from now: for residents only. */
 export const MINE = ev({ id: `${ME}~read`, title: "晚间读书会", start: NOW + HOUR, hosts: [ME], scope: "polis", place: "图书室" });
@@ -63,7 +71,7 @@ export const PAST = ev({
   start: NOW - 5 * HOUR,
   end: NOW - 3 * HOUR,
   place: "广场",
-  here: new Set([ADA, BOB]),
+  here: 2,
 });
 /** Not started, hosted by the person: the thoughts they write before it. */
 export const SEEDED = ev({ id: `${ME}~seed`, title: "城的预算怎么定", start: NOW + 6 * HOUR, hosts: [ME] });
@@ -201,8 +209,14 @@ export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {
   return e.id === TALK.id ? TALK_VIEW : e.id === PAST.id ? PAST_VIEW : null;
 }
 
-const letIn = (e: LiveEvent, shape: Shape): LiveEvent =>
-  shape.newcomer && e.id === TALK.id ? { ...e, approved: new Set([...e.approved, FAY]), here: new Set([...e.here, FAY]) } : e;
+const letIn = (e: LiveEvent, shape: Shape): LiveEvent => {
+  const me = shape.me ?? (shape.newcomer ? FAY : ME);
+  if (e.id === TALK.id && shape.newcomer) {
+    return { ...e, approved: e.approved + 1, here: e.here + 1, amGoing: false, amApproved: true, amHere: true, canWrite: true };
+  }
+  if (me === ME) return e;
+  return { ...e, amGoing: false, amApproved: false, amHere: me === HOST || me === DAN, canWrite: e.hosts.includes(me) };
+};
 
 /** The events of the city, by id. */
 export const worldOf = (shape: Shape = {}): ReadonlyMap<string, LiveEvent> =>

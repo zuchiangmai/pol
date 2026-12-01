@@ -72,8 +72,8 @@ test("the room is read from the records here: the event, residents' thoughts, li
   expect(snapshot.city).toEqual({ id: CITY, name: "本城", resident: true, manage: true });
   const e = snapshot.events.get(EVENT);
   expect(e).toMatchObject({ title: "圆桌", polis: CITY, review: "ok", hosts: [HOST] });
-  expect([...(e?.going ?? [])]).toEqual([HOST, GUEST]);
-  expect([...(e?.here ?? [])]).toEqual([GUEST]);
+  expect(e).toMatchObject({ going: 2, approved: 2, here: 1, amGoing: true, amApproved: true, amHere: false, canWrite: true });
+
   const r = roomOf(model);
   expect(r.open.map((x) => [x.text, x.ups])).toEqual([["先讲问题", 1]]);
   expect(r.hidden.map((x) => x.text)).toEqual(["再讲方案"]);
@@ -1204,4 +1204,12 @@ test("a sorting answer that cannot be read keeps the room as it was and has it r
   device.tick(60_000);
   await model.ask(EVENT, true);
   expect(kinds()).toEqual(["whole", "sort", "whole"]);
+});
+
+test("the offline projection collapses runs of line breaks in a thought", async () => {
+  const { device, model } = room();
+  device.online(false);
+  device.seed(GUEST, say("lines", NOW - 1000, "第一段\r\n\r\n\r\n第二段\n\n\n\n第三段"));
+  await device.settle();
+  expect(roomOf(model).open[0]?.text).toBe("第一段\n\n第二段\n\n第三段");
 });

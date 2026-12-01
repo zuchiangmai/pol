@@ -3,22 +3,20 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { PenLine } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SAY_MAX, type Thought } from "../model.ts";
-import { moderates, stage, writes } from "../phase.ts";
+import { moderates, stage } from "../phase.ts";
 import type { RoomProps } from "./face.ts";
 import { runner, Slip } from "./parts.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 /** Why the person may not write in the room now, in their words; "" when they may. */
-export function useWhy({ e, useLive, useNow, useCity, t }: RoomProps): string {
-  const me = useLive((l) => l.me);
-  const resident = useLive((l) => l.city.resident);
+export function useWhy({ e, useNow, useCity, t }: RoomProps): string {
   const at = useNow((n) => stage(e, n));
   const closed = useCity((c) => c.closed !== undefined);
   if (closed) return t("这座城已关闭，不能再写想法。");
   if (at === "over") return t("活动已结束，不能再写想法");
   if (at === "early") return t("活动开始后可以写想法");
-  return writes(e, me, resident ? new Set([me]) : undefined) ? "" : t("签到后可以写想法");
+  return e.canWrite ? "" : t("签到后可以写想法");
 }
 
 /**

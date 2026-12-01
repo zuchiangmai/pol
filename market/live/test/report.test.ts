@@ -1,7 +1,7 @@
-import { livePackBytes, readLivePack } from "@pol/app-kit";
+import { readLivePack } from "@pol/app-kit";
 import { expect, test } from "vitest";
 import type { LiveEvent, Thought, ViewDoc } from "../src/model.ts";
-import { aboutPrompt, buildLivePack, cleanAbout } from "../src/report.ts";
+import { aboutPrompt, buildLivePack, cleanAbout, livePackBytes } from "../src/report.ts";
 
 const EVENT: LiveEvent = {
   id: "did:zu:host~talk",
@@ -16,9 +16,13 @@ const EVENT: LiveEvent = {
   state: "ended",
   hosts: ["did:zu:host"],
   mods: [],
-  going: new Set(),
-  approved: new Set(),
-  here: new Set(),
+  going: 0,
+  approved: 0,
+  here: 0,
+  amGoing: false,
+  amApproved: false,
+  amHere: false,
+  canWrite: false,
   checkin: true,
   live: true,
 };
@@ -88,4 +92,24 @@ test("buildLivePack omits artificial stance splits when fewer than 8 people part
   const messages = aboutPrompt(EVENT.title, pack);
   expect(messages).toHaveLength(2);
   expect(cleanAbout('  "围绕空间续租与周三共学的现场讨论。" \n第二行 ')).toBe("围绕空间续租与周三共学的现场讨论。");
+});
+
+test("the stored pack carries replies and marks, and its loose list excludes sidelined thoughts", () => {
+  const root = thought("did:zu:a~root0000", "did:zu:a", "Main thought", [], 1000);
+  const reply = {
+    ...thought("did:zu:b~reply000", "did:zu:b", "Same thought", [], 2000),
+    re: root.id,
+    mark: "dup" as const,
+    dupOf: root.id,
+  };
+  const off = thought("did:zu:b~chat0000", "did:zu:b", "Chatter", [], 3000);
+  const marked = { ...thought("did:zu:b~marked00", "did:zu:b", "Off topic", [], 4000), mark: "off" as const };
+  const pack = buildLivePack(EVENT, [marked, off, reply, root], { t: 5000, n: 4, agree: "", views: [], off: ["chat0000"] }, 6000);
+  expect(pack.looseIds).toEqual([root.id]);
+  expect(JSON.parse(new TextDecoder().decode(livePackBytes(pack))).quotes).toMatchObject([
+    { id: root.id },
+    { id: reply.id, re: root.id, mark: "dup", dupOf: root.id },
+    { id: off.id },
+    { id: marked.id, mark: "off" },
+  ]);
 });

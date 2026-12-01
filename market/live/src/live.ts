@@ -6,7 +6,6 @@ import {
   type Item,
   LIVE_PACK_TYPE,
   type LiveReport,
-  livePackBytes,
   localReady,
   newKey,
   type PAGE_SERVICES,
@@ -15,7 +14,7 @@ import {
 } from "@pol/app-kit";
 import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomReport, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
-import { finished, isHost, moderates, stage, writes } from "./phase.ts";
+import { finished, isHost, moderates, RULES_FROM, stage } from "./phase.ts";
 import {
   type Asked,
   agreed,
@@ -27,11 +26,13 @@ import {
   pendingOf,
   place,
   primerOf,
+  resolveThoughts,
   seatOrder,
+  thoughtIds,
   thoughtsOf,
 } from "./place.ts";
 import { Hides, Leans, type Mark, Marks, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
-import { aboutPrompt, buildLivePack, cleanAbout, reportBodyFromPack } from "./report.ts";
+import { aboutPrompt, buildLivePack, cleanAbout, livePackBytes, reportBodyFromPack } from "./report.ts";
 import {
   AFTER_END,
   answerOf,
@@ -48,6 +49,7 @@ import {
   OUT_TOKENS,
   outOf,
   pick,
+  SENT_MAX,
   type Step,
   settled,
   sortIn,
@@ -70,8 +72,10 @@ export const REFUSED = {
   earlyLike: "活动开始后才能点赞",
   lateLike: "活动已结束，不能再点赞",
   host: "仅发起人可执行此操作",
-  mine: "此条由另一位发起人隐藏，仅隐藏者可恢复",
-  marked: "此条由另一位发起人标记，仅标记者可撤回",
+  mine: "此条由其他管理者隐藏，仅隐藏者可恢复",
+  selfLike: "不能给自己的想法点赞",
+  hiddenLike: "不能给已隐藏的想法点赞",
+  marked: "此条由其他管理者标记，仅标记者可撤回",
   dup: "重复要指向本场的另一条想法",
   off: "本场活动未开启现场",
   closed: "这座城已关闭，不能再收入档案馆。",
@@ -88,9 +92,29 @@ function hostState(e: Happening): LiveEvent["state"] {
   return e.body.state === "live" || e.body.state === "ended" ? e.body.state : "";
 }
 
-function eventOf(e: Happening, city: string, reviewers: readonly string[], on: boolean): LiveEvent {
+interface RoomEvent extends LiveEvent {
+  readonly admitted: ReadonlySet<string>;
+  readonly checkedIn: ReadonlySet<string>;
+}
+
+const writes = (e: RoomEvent, who: string, residents: ReadonlySet<string>): boolean => {
+  if (who === "") return false;
+  if (isHost(e, who)) return true;
+  if (e.start < RULES_FROM && residents.has(who)) return true;
+  return e.admitted.has(who) && (!e.checkin || e.checkedIn.has(who));
+};
+
+function eventOf(
+  e: Happening,
+  city: string,
+  reviewers: readonly string[],
+  on: boolean,
+  who: string,
+  residents: ReadonlySet<string>,
+): RoomEvent {
   const review = e.standing === "on" || e.standing === "cancelled" ? "ok" : e.standing === "pending" ? "pending" : "no";
-  return {
+  const approved = e.approved ?? e.joined;
+  const room: RoomEvent = {
     id: e.ref,
     title: e.body.title,
     start: e.body.start,
@@ -103,12 +127,19 @@ function eventOf(e: Happening, city: string, reviewers: readonly string[], on: b
     state: hostState(e),
     hosts: e.hosts ?? [e.host],
     mods: [...new Set([...(e.body.mods ?? []), ...reviewers])],
-    going: new Set(e.joined),
-    approved: new Set(e.approved ?? e.joined),
-    here: new Set(e.seen),
+    going: e.joined.length,
+    approved: approved.length,
+    here: e.seen.length,
+    amGoing: e.joined.includes(who),
+    amApproved: approved.includes(who),
+    amHere: e.seen.includes(who),
+    admitted: new Set(approved),
+    checkedIn: new Set(e.seen),
+    canWrite: false,
     checkin: e.body.checkin === "self" || e.body.checkin === "host",
     ...(on ? { live: true } : {}),
   };
+  return { ...room, canWrite: writes(room, who, residents) };
 }
 
 function unanswered(x: Thought): Thought {
@@ -191,13 +222,16 @@ function ringsOf(ids: Iterable<string>, next: (id: string) => string | undefined
   return rings;
 }
 
-function fold(e: LiveEvent, says: readonly Item<Say>[], index: Index, residents: ReadonlySet<string>): Thought[] {
+function fold(e: RoomEvent, says: readonly Item<Say>[], index: Index, residents: ReadonlySet<string>): Thought[] {
   const out = new Map<string, Thought>();
   const marked = new Map<string, Mark>();
   for (const say of says) {
     if (say.body.event !== e.id || !writes(e, say.by, residents)) continue;
     const id = ref(say.by, say.key);
-    const text = say.body.text.trim().slice(0, SAY_MAX);
+    const text = say.body.text
+      .trim()
+      .slice(0, SAY_MAX)
+      .replace(/(?:\r?\n){3,}/g, "\n\n");
     if (text === "") continue;
     const liked = new Set<string>();
     for (const lean of index.leans.get(id) ?? []) if (writes(e, lean.by, residents)) liked.add(lean.by);
@@ -249,15 +283,15 @@ export function roomFrom(
   report: RoomReport | null = null,
 ): Room {
   const open = thoughts.filter((x) => x.state === "open").sort(byNew);
-  const placed = place(open, view, { here: e.here.size, me });
+  const placed = place(thoughts, view, { here: e.here, me });
   const size = new Map(placed.views.map((v) => [v.id, v.n]));
-  const views: RoomView[] = seatOrder(view?.views ?? []).map((v) => ({ ...v, n: size.get(v.id) ?? 0, says: thoughtsOf(open, v) }));
-  const aside = new Set(view?.off ?? []);
-  const named = new Set(view?.views.flatMap((v) => v.of) ?? []);
-  const left = view?.loose === undefined ? undefined : new Set(view.loose);
-  const tailOf = (x: Thought): string => x.id.slice(-8);
+  const views: RoomView[] = seatOrder(view?.views ?? []).map((v) => ({ ...v, n: size.get(v.id) ?? 0, says: thoughtsOf(thoughts, v) }));
+  const resolve = resolveThoughts(thoughts);
+  const aside = thoughtIds(resolve, view?.off ?? []);
+  const named = thoughtIds(resolve, view?.views.flatMap((v) => v.of) ?? []);
+  const left = view?.loose === undefined ? undefined : thoughtIds(resolve, view.loose);
   const free = (x: Thought): boolean => x.mark === undefined;
-  const fits = (x: Thought, at: number): boolean => (left ? left.has(tailOf(x)) : x.at <= at);
+  const fits = (x: Thought, at: number): boolean => (left ? left.has(x.id) : x.at <= at);
   return {
     open,
     flow: [...open].sort(byTime),
@@ -265,11 +299,11 @@ export function roomFrom(
     placed,
     view,
     views,
-    agree: agreed(open, view),
-    off: open.filter((x) => x.mark === "off" || (view !== null && free(x) && aside.has(tailOf(x)))),
-    loose: view ? open.filter((x) => free(x) && x.own && fits(x, view.t) && !aside.has(tailOf(x)) && !named.has(tailOf(x))) : [],
+    agree: agreed(thoughts, view),
+    off: open.filter((x) => x.mark === "off" || (view !== null && free(x) && aside.has(x.id))),
+    loose: view ? open.filter((x) => free(x) && x.own && fits(x, view.t) && !aside.has(x.id) && !named.has(x.id)) : [],
     primer: primerOf(thoughts, open.filter(free), me),
-    voices: voicesOf(outOf(open), view),
+    voices: voicesOf(outOf(thoughts), view),
     heard,
     pending,
     report,
@@ -337,7 +371,7 @@ function kept(was: Live, next: Live): Live {
 interface Read {
   readonly city: LiveCity;
   readonly me: string;
-  readonly events: ReadonlyMap<string, LiveEvent>;
+  readonly events: ReadonlyMap<string, RoomEvent>;
   readonly thoughts: ReadonlyMap<string, readonly Thought[]>;
   readonly index: Index;
   readonly views: readonly Item<ViewBody>[];
@@ -350,8 +384,9 @@ interface Asking {
   calls: number;
   wait: number;
   asked: Asked;
+  failures: number;
   redo: boolean;
-  learnt: string;
+  inputs: Map<string, string>;
 }
 
 const NO_CITY: LiveCity = { id: "", name: "", resident: false, manage: false };
@@ -376,18 +411,20 @@ export function liveOf(ctx: Ctx): LiveModel {
   const askingOf = (id: string): Asking => {
     let a = asking.get(id);
     if (!a) {
-      a = { busy: false, tried: Number.NEGATIVE_INFINITY, calls: 0, wait: 0, asked: NEVER, redo: false, learnt: "" };
+      a = { busy: false, tried: Number.NEGATIVE_INFINITY, calls: 0, wait: 0, asked: NEVER, failures: 0, redo: false, inputs: new Map() };
       asking.set(id, a);
     }
     return a;
   };
   const ai = () => ctx["svc.ai"];
 
+  const viewsOf = (e: LiveEvent): Item<ViewBody>[] =>
+    (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by) && sound(v.body, v.at));
+  const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   const viewOf = (e: LiveEvent): ViewDoc | null => {
-    const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by) && sound(v.body, v.at));
-    const best = mine.sort((a, b) => b.body.t - a.body.t || b.at - a.at)[0];
+    const best = viewsOf(e).sort((a, b) => b.body.t - a.body.t || b.at - a.at || compare(a.by, b.by) || compare(a.key, b.key))[0];
     if (!best) return null;
-    const { t, n, views, agree, off, loose, full, most, last } = best.body;
+    const { t, n, views, agree, off, loose, full, most, last, readThrough } = best.body;
     return {
       t,
       n,
@@ -397,6 +434,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       ...(loose === undefined ? {} : { loose }),
       ...(full === undefined ? {} : { full }),
       ...(most === undefined ? {} : { most }),
+      ...(readThrough === undefined ? {} : { readThrough }),
       ...(last === true ? { last } : {}),
     };
   };
@@ -418,7 +456,7 @@ export function liveOf(ctx: Ctx): LiveModel {
   const openOf = (e: LiveEvent): Thought[] => thoughtsOfEvent(e).filter((x) => x.state === "open");
   const heardOf = (e: LiveEvent): Heard => {
     const view = viewOf(e);
-    const out = outOf(openOf(e));
+    const out = outOf(thoughtsOfEvent(e));
     const base = { seen: out.length, n: view?.n ?? null, gone: goneOf(view, out).length };
     const a = asking.get(e.id);
     const open = e.state !== "cancelled" && ctx.clock.now() <= e.end + AFTER_END && (a?.calls ?? 0) < CALLS_MAX;
@@ -439,11 +477,11 @@ export function liveOf(ctx: Ctx): LiveModel {
     const caps = data.capabilities(view);
     const mods = [...reviewersOf(view)];
     const who = view.me ?? "";
-    const events = keptMap(
-      last.events,
-      new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true)])),
-    );
     const residents = new Set(view.residents);
+    const events = keptMap(
+      read?.events ?? new Map(),
+      new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true, who, residents)])),
+    );
     const byEvent = new Map<string, Item<Say>[]>();
     for (const say of data.says) {
       const list = byEvent.get(say.body.event);
@@ -508,7 +546,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       me: read.me,
       city: read.city,
       ai: ai() !== undefined,
-      events: read.events,
+      events: new Map([...events].map(([id, { admitted: _admitted, checkedIn: _checkedIn, ...event }]) => [id, event])),
       rooms,
     });
     return last;
@@ -526,15 +564,17 @@ export function liveOf(ctx: Ctx): LiveModel {
   };
   const writer = (e: LiveEvent, refused: string): void => {
     const who = me();
-    if (who !== "" && !writes(e, who, new Set(ctx.city.source.getSnapshot().residents))) throw new Error(refused);
+    if (who !== "" && !e.canWrite) throw new Error(refused);
   };
   const when = (e: LiveEvent, early: string, late: string): void => {
     const at = stage(e, ctx.clock.now());
     if (at === "early") throw new Error(early);
     if (at === "over") throw new Error(late);
   };
-  const inRoom = (e: LiveEvent, thought: string): void => {
-    if (!thoughtsOfEvent(e).some((x) => x.id === thought)) throw new Error(REFUSED.elsewhere);
+  const inRoom = (e: LiveEvent, thought: string): Thought => {
+    const target = thoughtsOfEvent(e).find((x) => x.id === thought);
+    if (!target) throw new Error(REFUSED.elsewhere);
+    return target;
   };
   const ringsBack = (e: LiveEvent, thought: string, of: string): boolean => {
     const seen = new Set<string>();
@@ -564,59 +604,71 @@ export function liveOf(ctx: Ctx): LiveModel {
     const a = askingOf(id);
     const now = ctx.clock.now();
     const open = openOf(e);
-    a.asked = poke ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), open).join(",") } : { ...a.asked, ask: now };
+    a.asked = poke
+      ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), thoughtsOfEvent(e)).join(",") }
+      : { ...a.asked, ask: now };
     bump();
     if (!poke || !e.live || !moderates(e, me()) || heardOf(e).state !== "idle" || ctx.city.source.getSnapshot().closed !== undefined)
       return;
-    const out = outOf(open);
+    const out = outOf(thoughtsOfEvent(e));
     const prev = viewOf(e);
     if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait) return;
     const most = mostViews(voicesOf(out, prev));
     const done = finished(e, now);
-    const due = stepOf(prev, out, now, e.end, done);
-    const step: Step = due === "sort" && a.redo ? "whole" : due;
+    const wanted = stepOf(prev, out, now, e.end, done);
+    const step: Step = wanted === "sort" && a.redo ? "whole" : wanted;
     const locked = settled(prev, e.end, done);
-    const learnable = (v: ViewDoc | null): string => {
-      const left = locked ? [] : learnOf(v, out, most);
-      const key = left.map((x) => x.id).join(",");
-      return key === a.learnt ? "" : key;
-    };
-    if (step === "" && learnable(prev) === "") return;
+    const batch = step === "whole" ? pick(out) : step === "sort" ? freshOf(prev, out).slice(0, SENT_MAX) : [];
+    const phase = step === "whole" && done ? "final" : step;
+    const fingerprint = (items: readonly { readonly id: string }[]): string => JSON.stringify(items.map((x) => x.id));
+    const input = fingerprint(batch);
+    const due = step !== "" && a.inputs.get(phase) !== input;
+    const learnable = (v: ViewDoc | null) => (locked ? [] : learnOf(v, out, most));
+    const left = learnable(prev);
+    if (!due && (left.length === 0 || a.inputs.get("learn") === fingerprint(left))) return;
     const service = ai();
     if (!service) return;
     a.busy = true;
     a.tried = now;
     bump();
     let made = false;
-    const chat = async (messages: { role: string; content: string }[]): Promise<Record<string, unknown> | undefined> => {
+    let attempted = false;
+    const chat = async (
+      step: string,
+      input: string,
+      messages: { role: string; content: string }[],
+    ): Promise<Record<string, unknown> | undefined> => {
+      attempted = true;
       a.calls += 1;
       const got = await service.call("chat", { messages, json: true, max: OUT_TOKENS, think: false });
+      a.inputs.set(step, input);
       return answerOf(got.text);
     };
     try {
       let body: ViewDoc | undefined;
-      if (step === "whole") {
-        const sent = pick(out);
-        const answer = await chat(viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : [], most, out));
+      if (due && step === "whole") {
+        const sent = batch;
+        const answer = await chat(phase, input, viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : [], most, out));
         body = answer ? merge(prev, answer, sent, out.length, ctx.clock.now(), most) : undefined;
         if (body) a.redo = false;
+        if (body && prev?.readThrough) body = { ...body, readThrough: prev.readThrough };
         if (body && done) body = { ...body, last: true };
-      } else if (step === "sort" && prev) {
-        const fresh = pick(freshOf(prev, out));
-        const answer = await chat(sortPrompt(e.title, prev, out, fresh));
+      } else if (due && step === "sort" && prev) {
+        const fresh = batch;
+        const answer = await chat(phase, input, sortPrompt(e.title, prev, out, fresh));
         body = answer ? sortIn(prev, answer, fresh, out.length, ctx.clock.now()) : undefined;
         if (!body) a.redo = true;
+        const through = fresh.at(-1);
+        if (body && through && out.length > SENT_MAX) body = { ...body, readThrough: { at: through.at, id: through.id } };
       }
       const base = step === "whole" ? undefined : (body ?? prev);
-      const key = base ? learnable(base) : "";
-      if (base && key !== "" && a.calls < CALLS_MAX) {
-        const left = learnOf(base, out, most);
+      const loose = learnable(base ?? null);
+      if (base && loose.length > 0 && a.inputs.get("learn") !== fingerprint(loose) && a.calls < CALLS_MAX) {
         try {
-          const answer = await chat(learnPrompt(e.title, base, left, most - base.views.length, out));
-          a.learnt = key;
+          const answer = await chat("learn", fingerprint(loose), learnPrompt(e.title, base, loose, most - base.views.length, out));
           if (answer) {
-            body = learnIn(base, answer, left, out.length, ctx.clock.now(), most) ?? body;
-            if (step === "") made = true;
+            body = learnIn(base, answer, loose, out.length, ctx.clock.now(), most) ?? body;
+            made = Array.isArray(answer.views);
           }
         } catch {}
       }
@@ -638,7 +690,13 @@ export function liveOf(ctx: Ctx): LiveModel {
     } catch {
     } finally {
       a.busy = false;
-      if (!made) a.wait = ctx.clock.now() + BACKOFF_MS;
+      if (made) {
+        a.failures = 0;
+        a.wait = 0;
+      } else if (attempted) {
+        a.failures += 1;
+        a.wait = ctx.clock.now() + BACKOFF_MS * 2 ** Math.min(a.failures - 1, 4);
+      }
       await localReady(slice);
       bump();
     }
@@ -659,10 +717,12 @@ export function liveOf(ctx: Ctx): LiveModel {
     async like(id, thought, on) {
       const e = await eventAt(id);
       if (!e) return;
-      inRoom(e, thought);
+      const target = inRoom(e, thought);
       if (!e.live) throw new Error(REFUSED.off);
       when(e, REFUSED.earlyLike, REFUSED.lateLike);
       writer(e, REFUSED.liker);
+      if (target.by === me()) throw new Error(REFUSED.selfLike);
+      if (target.state === "hide") throw new Error(REFUSED.hiddenLike);
       const to = city();
       if (on) await Leans.put(ctx.store, { key: thought, to, body: {} });
       else await Leans.remove(ctx.store, { key: thought, to });
@@ -729,7 +789,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (!e.live) throw new Error(REFUSED.off);
       const open = openOf(e);
       if (open.length === 0) throw new Error(REFUSED.empty);
-      const pack = buildLivePack(e, open, viewOf(e), ctx.clock.now());
+      const pack = buildLivePack(e, thoughtsOfEvent(e), viewOf(e), ctx.clock.now());
       const stored = await ctx.files.put(livePackBytes(pack), LIVE_PACK_TYPE);
       const prev = reportOf(e);
       const title = input?.title ?? prev?.title ?? "现场讨论";
@@ -749,7 +809,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (!e.live) throw new Error(REFUSED.off);
       const service = ai();
       if (!service) throw new Error(REFUSED.noAi);
-      const pack = buildLivePack(e, openOf(e), viewOf(e), ctx.clock.now());
+      const pack = buildLivePack(e, thoughtsOfEvent(e), viewOf(e), ctx.clock.now());
       const got = await service.call("chat", {
         messages: aboutPrompt(e.title, pack),
         json: false,
@@ -765,13 +825,14 @@ export function liveOf(ctx: Ctx): LiveModel {
       const open = openOf(e);
       const step = nextAsk(
         heardOf(e),
-        { count: open.length, miss: missingOf(viewOf(e), open).join(",") },
+        { count: open.length, miss: missingOf(viewOf(e), thoughtsOfEvent(e)).join(",") },
         askingOf(id).asked,
         ctx.clock.now(),
       );
       const now = ctx.clock.now();
-      const whole = moderates(e, me()) && stepOf(viewOf(e), outOf(open), now, e.end, finished(e, now)) === "whole";
-      if (step || whole) await ask(id, step === "post" || whole);
+      if (viewsOf(e).some((v) => v.by !== me() && Math.abs(now - v.at) < GAP_MS)) return;
+      const due = moderates(e, me()) && stepOf(viewOf(e), outOf(thoughtsOfEvent(e)), now, e.end, finished(e, now)) !== "";
+      if (step || due) await ask(id, step === "post" || due);
     },
   };
 }

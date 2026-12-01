@@ -35,12 +35,13 @@ export interface LiveEvent {
   readonly hosts: readonly string[];
   /** Who else may hide thoughts in it: the moderators its hosts named, and the curators and coordinators in office now. */
   readonly mods: readonly string[];
-  /** Who said they are coming. */
-  readonly going: ReadonlySet<string>;
-  /** Whose sign-up stands: everyone who said they are coming, less those a host has not approved where it asks for approval. */
-  readonly approved: ReadonlySet<string>;
-  /** Who the host saw there. */
-  readonly here: ReadonlySet<string>;
+  readonly going: number;
+  readonly approved: number;
+  readonly here: number;
+  readonly amGoing: boolean;
+  readonly amApproved: boolean;
+  readonly amHere: boolean;
+  readonly canWrite: boolean;
   /** Whether the event checks people in (by the host or at the door); where it does not, an approved sign-up is enough to write. */
   readonly checkin: boolean;
   /** Whether the event's live capability is on (capabilitiesFromHeld): its switch, or a room it already had; off by default. */
@@ -76,7 +77,7 @@ export interface View {
   readonly name: string;
   readonly say: string;
   readonly slot: number;
-  /** The thoughts it rests on: the last 8 characters of each id. */
+  /** The thoughts it rests on: thought ids or legacy suffixes. */
   readonly of: readonly string[];
 }
 
@@ -86,9 +87,9 @@ export interface ViewDoc {
   readonly n: number;
   readonly views: readonly View[];
   readonly agree: string;
-  /** The thoughts the AI set aside as saying no stance (questions, chat, the off topic): the last 8 characters of each id. */
+  /** The thoughts the AI set aside as saying no stance (questions, chat, the off topic): thought ids or legacy suffixes. */
   readonly off?: readonly string[];
-  /** The thoughts the AI read that say something but fit no view: the last 8 characters of each id. */
+  /** The thoughts the AI read that say something but fit no view: thought ids or legacy suffixes. */
   readonly loose?: readonly string[];
   /** When the views were last regrouped from the whole room (a `t`); later summaries only sorted new thoughts in or added views. */
   readonly full?: number;
@@ -96,6 +97,8 @@ export interface ViewDoc {
   readonly most?: number;
   /** Made once the event was over: the room's last summary while it stays over. */
   readonly last?: boolean;
+  /** Last thought in a chronologically processed batch. */
+  readonly readThrough?: { readonly at: number; readonly id: string };
 }
 
 /** Who sits where (V0.2's Placed). */

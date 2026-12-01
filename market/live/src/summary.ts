@@ -1,11 +1,11 @@
 import { SAY_MAX, type Thought, type View, type ViewDoc } from "./model.ts";
-import { backers } from "./place.ts";
+import { backers, resolveThoughts, tailOf, thoughtIds } from "./place.ts";
 
 const NAME_MAX = 16;
 const QUOTE_MAX = 30;
 const VIEW_SAY_MAX = 80;
 const VIEWS_MAX = 5;
-const SENT_MAX = 200;
+export const SENT_MAX = 200;
 const PREV_MAX = 8;
 export const OUT_TOKENS = 2500;
 /** How many people, hosts aside, must have said something with a stance before the room is summarised. */
@@ -22,6 +22,7 @@ export const AFTER_END = 2 * 3_600_000;
 /** How long the views stay as they are, new thoughts only sorted into them, before the whole room is regrouped. */
 export const FULL_MS = 10 * 60_000;
 const LIST_MAX = 200;
+const LARGE_ROOM = 2 * LIST_MAX;
 const SHOWN = 2;
 const LOOSE_MIN = 3;
 const LOOSE_SHARE = 0.25;
@@ -72,6 +73,7 @@ interface Sent {
   readonly text: string;
   readonly likes: number;
   readonly re?: string;
+  readonly ref?: string;
 }
 
 const line = (v: unknown, n: number): string =>
@@ -85,16 +87,18 @@ const line = (v: unknown, n: number): string =>
  * The thoughts out in the room, in V0.2's order: by time, then id. None marked. Its likes are those who back it
  * (backers), its own writer not: a repeat's writer and likers count as likes of the thought it repeats, each person once.
  */
-export function outOf(open: readonly Thought[]): Sent[] {
-  const backed = backers(open);
+export function outOf(thoughts: readonly Thought[]): Sent[] {
+  const backed = backers(thoughts);
+  const resolve = resolveThoughts(thoughts);
   const likesOf = (x: Thought): number => {
     const who = backed.get(x.id);
     return who ? who.size - (who.has(x.by) ? 1 : 0) : 0;
   };
-  return open
-    .filter((x) => x.mark === undefined)
+  return thoughts
+    .filter((x) => x.state === "open" && x.mark === undefined)
     .map((x) => ({
       id: x.id,
+      ref: resolve(tailOf(x.id))?.id === x.id ? tailOf(x.id) : x.id,
       by: x.by,
       host: !x.own,
       at: x.at,
@@ -120,8 +124,8 @@ export function pick(says: readonly Sent[]): Sent[] {
 
 /** How many people, hosts aside, said something with a stance: the writers of the thoughts out, less those the summary set aside. */
 export function voicesOf(says: readonly Sent[], view: ViewDoc | null): number {
-  const off = new Set(view?.off ?? []);
-  return new Set(says.filter((x) => !x.host && !off.has(tail(x.id))).map((x) => x.by)).size;
+  const off = thoughtIds(resolveSent(says), view?.off ?? []);
+  return new Set(says.filter((x) => !x.host && !off.has(x.id)).map((x) => x.by)).size;
 }
 
 /** The most views a room may have: one more for every four voices, up to five. */
@@ -189,11 +193,12 @@ export function sortPrompt(
 ): { role: string; content: string }[] {
   const lines = titled(title);
   lines.push("已有的观点：");
+  const resolve = resolveSent(says);
   for (const v of view.views) {
     lines.push(`${v.id} | ${line(v.name, NAME_MAX)} | ${line(v.say, VIEW_SAY_MAX)}`);
-    const mine = new Set(v.of);
+    const mine = thoughtIds(resolve, v.of);
     const shown = says
-      .filter((x) => mine.has(tail(x.id)))
+      .filter((x) => mine.has(x.id))
       .sort((a, b) => b.likes - a.likes || a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .slice(0, SHOWN);
     for (const x of shown) lines.push(`  · ${line(x.text, VIEW_SAY_MAX)}`);
@@ -250,7 +255,8 @@ export function answerOf(text: string): Record<string, unknown> | undefined {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 }
 
-const tail = (id: string): string => id.slice(-8);
+const refOf = (x: Sent): string => x.ref ?? tailOf(x.id);
+const resolveSent = (says: readonly Sent[]) => resolveThoughts(says, (x) => (x.ref === x.id ? "" : tailOf(x.id)));
 
 const VIEW_AHEAD_MS = 5 * 60_000;
 const DATE_MAX = 8_640_000_000_000_000;
@@ -277,15 +283,16 @@ export function goneOf(view: ViewDoc | null, says: readonly Sent[]): string[] {
   if (!view) return [];
   const named = new Set(view.views.flatMap((v) => v.of));
   if (view.agree) named.add(view.agree);
-  const out = new Set(says.map((x) => tail(x.id)));
-  return [...named].filter((k) => !out.has(k));
+  const resolve = resolveSent(says);
+  return [...named].filter((k) => resolve(k) === undefined);
 }
 
 /** The thoughts out that the summary has not read: in none of its views, not set aside, not left fitting none. All of them when there is no summary. */
 export function freshOf(view: ViewDoc | null, says: readonly Sent[]): Sent[] {
   if (!view) return [...says];
-  const read = new Set([...view.views.flatMap((v) => v.of), ...(view.off ?? []), ...(view.loose ?? [])]);
-  return says.filter((x) => !read.has(tail(x.id)));
+  const read = thoughtIds(resolveSent(says), [...view.views.flatMap((v) => v.of), ...(view.off ?? []), ...(view.loose ?? [])]);
+  const through = view.readThrough;
+  return says.filter((x) => !read.has(x.id) && (!through || x.at > through.at || (x.at === through.at && x.id > through.id)));
 }
 
 /** What the summary needs now: nothing, the new thoughts sorted into its views, or the whole room regrouped. */
@@ -304,7 +311,8 @@ export const settled = (view: ViewDoc | null, end: number, done: boolean): boole
  * first summary, when a thought it rests on is gone, once the event is over (the last summary, even with nothing new),
  * and, once there are new thoughts to read, when it has no views, comes from before regroupings were kept, the views
  * allowed grew, a view rests on as many thoughts as it may hold, or FULL_MS passed since the last regrouping; else the
- * new thoughts are only sorted into its views.
+ * new thoughts are only sorted into its views. Large rooms keep sorting until their final regroup or a referenced
+ * thought disappears, so an earlier sample cannot displace new batches.
  */
 export function stepOf(view: ViewDoc | null, says: readonly Sent[], now: number, end: number, done = now > end): Step {
   if (settled(view, end, done)) return "";
@@ -313,6 +321,7 @@ export function stepOf(view: ViewDoc | null, says: readonly Sent[], now: number,
   if (!view || goneOf(view, says).length > 0 || done) return "whole";
   const fresh = freshOf(view, says).length;
   if (!(fresh >= NEW_SAYS || (fresh > 0 && now - view.t >= WAIT_MS))) return "";
+  if (says.length > LARGE_ROOM) return "sort";
   const whole =
     view.views.length === 0 ||
     view.full === undefined ||
@@ -330,11 +339,15 @@ export function stepOf(view: ViewDoc | null, says: readonly Sent[], now: number,
  */
 export function learnOf(view: ViewDoc | null, says: readonly Sent[], most: number): Sent[] {
   if (!view || view.views.length >= most) return [];
-  const loose = new Set(view.loose ?? []);
-  const named = new Set(view.views.flatMap((v) => v.of));
+  const resolve = resolveSent(says);
+  const loose = thoughtIds(resolve, view.loose ?? []);
+  const named = thoughtIds(
+    resolve,
+    view.views.flatMap((v) => v.of),
+  );
   const voiced = says.filter((x) => !x.host);
-  const left = voiced.filter((x) => loose.has(tail(x.id)));
-  const stance = left.length + voiced.filter((x) => named.has(tail(x.id))).length;
+  const left = voiced.filter((x) => loose.has(x.id));
+  const stance = left.length + voiced.filter((x) => named.has(x.id)).length;
   if (left.length < Math.max(LOOSE_MIN, stance * LOOSE_SHARE)) return [];
   return new Set(left.map((x) => x.by)).size < AUTHORS_MIN ? [] : left;
 }
@@ -349,7 +362,7 @@ const idOf = (v: unknown): number | undefined => {
  * aside as saying no stance, or else left fitting none; the views keep their ids, names, colours and thoughts, and the
  * agreed thought stays. A view not in the summary, a number not sent, or a thought named twice after the first is passed
  * over. Undefined when the answer has neither `views` nor `skip` to read, or puts a thought into a view already resting
- * on as many as it may hold: the room is then regrouped whole, and no thought sorted into a view is left fitting none.
+ * on as many as it may hold in a small room. Large rooms keep processing batches after a list fills.
  */
 export function sortIn(
   prev: ViewDoc,
@@ -359,7 +372,7 @@ export function sortIn(
   now: number,
 ): ViewDoc | undefined {
   if (!Array.isArray(answer.views) && !Array.isArray(answer.skip)) return undefined;
-  const tails = fresh.map((x) => tail(x.id));
+  const tails = fresh.map((x) => refOf(x));
   const of = new Map(prev.views.map((v) => [v.id, [...v.of]]));
   const into = new Map<string, number>();
   for (const x of Array.isArray(answer.views) ? answer.views : []) {
@@ -383,8 +396,8 @@ export function sortIn(
   for (const k of tails) {
     const id = into.get(k);
     const list = id === undefined ? undefined : of.get(id);
-    if (list) {
-      if (list.length >= LIST_MAX) return undefined;
+    if (list && list.length >= LIST_MAX && n <= LARGE_ROOM) return undefined;
+    if (list && list.length < LIST_MAX) {
       list.push(k);
     } else if (!off.includes(k) && !loose.includes(k) && loose.length < LIST_MAX) loose.push(k);
   }
@@ -412,8 +425,8 @@ export function learnIn(
   now: number,
   most: number,
 ): ViewDoc | undefined {
-  const tails = loose.map((x) => tail(x.id));
-  const writer = new Map(loose.map((x) => [tail(x.id), x.by]));
+  const tails = loose.map((x) => refOf(x));
+  const writer = new Map(loose.map((x) => [refOf(x), x.by]));
   const names = new Set(prev.views.map((v) => v.name));
   const slots = new Set(prev.views.map((v) => v.slot));
   let next = Math.max(0, ...prev.views.map((v) => v.id + 1));
@@ -466,8 +479,8 @@ export function merge(
   now: number,
   most: number = VIEWS_MAX,
 ): ViewDoc | undefined {
-  const tails = sent.map((x) => tail(x.id));
-  const writer = new Map(sent.map((x) => [tail(x.id), x.by]));
+  const tails = sent.map((x) => refOf(x));
+  const writer = new Map(sent.map((x) => [refOf(x), x.by]));
   const taken = new Set<string>();
   const fresh: { name: string; say: string; of: string[] }[] = [];
   for (const x of Array.isArray(answer.views) ? answer.views : []) {
@@ -495,7 +508,7 @@ export function merge(
   if (fresh.length === 0 && off.length === 0) return undefined;
   const t = prev ? Math.max(now, prev.t + 1) : now;
   const aside = new Set(off);
-  const voices = new Set(sent.filter((x) => !x.host && !aside.has(tail(x.id))).map((x) => x.by)).size;
+  const voices = new Set(sent.filter((x) => !x.host && !aside.has(refOf(x))).map((x) => x.by)).size;
   if (voices < MIN_VOICES) return { t, n, views: [], agree: "", off, loose: [], full: t, most };
   const was = prev?.views ?? [];
   const pairs: [number, number, number, number][] = [];

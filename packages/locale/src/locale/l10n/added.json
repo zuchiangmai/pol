@@ -5794,6 +5794,18 @@
   ],
   "live": [
     {
+      "s": "不能给自己的想法点赞",
+      "en": "You cannot like your own thought."
+    },
+    {
+      "s": "不能给已隐藏的想法点赞",
+      "en": "You cannot like a hidden thought."
+    },
+    {
+      "s": "等发起人或审核人打开现场后开始归纳",
+      "en": "Summarising starts when a host or reviewer opens the room."
+    },
+    {
       "s": "显示哪些想法",
       "en": "Which thoughts to show"
     },
@@ -5824,7 +5836,7 @@
     },
     {
       "s": "此条由另一位主办隐藏，仅隐藏者可恢复",
-      "en": "Another host hid this. Only they can restore it."
+      "en": "Another moderator hid this. Only they can restore it."
     },
     {
       "s": "正在载入…",
@@ -5851,8 +5863,8 @@
       "en": "Only hosts can do this."
     },
     {
-      "s": "此条由另一位发起人隐藏，仅隐藏者可恢复",
-      "en": "Another host hid this. Only they can restore it."
+      "s": "此条由其他管理者隐藏，仅隐藏者可恢复",
+      "en": "Another moderator hid this. Only they can restore it."
     },
     {
       "s": "现场讨论",
@@ -6134,8 +6146,8 @@
       "en": "Repeats:"
     },
     {
-      "s": "此条由另一位发起人标记，仅标记者可撤回",
-      "en": "Another host marked this; only they can remove the mark"
+      "s": "此条由其他管理者标记，仅标记者可撤回",
+      "en": "Another moderator marked this; only they can remove the mark"
     },
     {
       "s": "重复要指向本场的另一条想法",
