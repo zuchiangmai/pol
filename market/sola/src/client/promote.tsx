@@ -1,3 +1,4 @@
+import { hostsEvent } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
@@ -9,8 +10,6 @@ import "./sola.css";
 
 /** What 活动's 宣发与分享 sheet hands Social Layer's row in its `events.promote` place. */
 export type PromoteProps = EntryProps<"events.promote", SolaFace, never, "sola">;
-
-const HOSTS: ReadonlySet<string> = new Set(["host", "steward"]);
 
 /** The event's line on Social Layer in its host's 宣发与分享 sheet: the switch, where it stands and why, and a retry for reviewers. */
 export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pick, retry, toast, t }: PromoteProps): ReactNode {
@@ -28,7 +27,7 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
   if (surface !== "prepare" || !e || me === "" || e.src || e.scope !== "public" || !e.enabled || !b || !(served || st !== null))
     return null;
   const mine = me === e.host;
-  if (!mine && !reviewer && !HOSTS.has(role)) return null;
+  if (!mine && !reviewer && !hostsEvent(role)) return null;
   if (st?.broken && !reviewer) return null;
   const s = standingOf({ bind: b, status: st, rule, picks: p }, e, t);
   if (!s) return null;

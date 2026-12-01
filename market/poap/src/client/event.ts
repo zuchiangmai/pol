@@ -1,4 +1,5 @@
-import type { EventRole, EventSlotOwner } from "@pol-market/events";
+import { hostsEvent } from "@pol/app-kit";
+import type { EventSlotOwner } from "@pol-market/events";
 import type { PoapDrop, PoapEventOption, PoapMode, PoapOrigin, PoapSnap } from "../model.ts";
 
 /**
@@ -28,10 +29,8 @@ export interface EventIssuing {
   readonly author: boolean;
 }
 
-const HOSTS: ReadonlySet<EventRole> = new Set(["host", "steward"]);
-
 /** Whether a slot owner's role runs the event. */
-export const runsEvent = (owner: Pick<EventSlotOwner, "role">): boolean => HOSTS.has(owner.role);
+export const runsEvent = (owner: Pick<EventSlotOwner, "role">): boolean => hostsEvent(owner.role);
 
 function dropOf(snap: PoapSnap, eventRef: string): PoapDrop | undefined {
   let first: PoapDrop | undefined;

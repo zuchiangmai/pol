@@ -1,7 +1,8 @@
+import { hostsEvent } from "@pol/app-kit";
 import { withFrom } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import type { EventRole, EventSlotOwner } from "@pol-market/events";
+import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight, Megaphone, NotebookPen } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PostEvents } from "../model.ts";
@@ -15,13 +16,11 @@ export interface PostEventFace {
 
 type PostEventProps = MainProps<PostEventFace, "post"> & EventSlotOwner;
 
-const HOSTS: ReadonlySet<EventRole> = new Set(["host", "steward"]);
-
 /** In 活动's 宣发与分享 sheet before and on the day, for its hosts: write a warm-up post from the event. */
 export function PostPromote({ sub, phase, surface, role, from, useEvents, useCity, t }: PostEventProps): ReactNode {
   const row = useEvents((x) => (x.loaded ? x.rows.get(sub) : undefined));
   const closed = useCity((c) => c.closed !== undefined);
-  if (surface !== "prepare" || (phase !== "before" && phase !== "day") || !HOSTS.has(role) || !row || row.cancelled || closed) return null;
+  if (surface !== "prepare" || (phase !== "before" && phase !== "day") || !hostsEvent(role) || !row || row.cancelled || closed) return null;
   return (
     <a className="ps-ev-row" href={withFrom(eventDraftAddress(sub, "promote"), from)}>
       <Megaphone size={18} aria-hidden="true" />
@@ -38,7 +37,7 @@ export function PostPromote({ sub, phase, surface, role, from, useEvents, useCit
 export function PostNext({ sub, phase, surface, role, from, useEvents, useCity, t }: PostEventProps): ReactNode {
   const row = useEvents((x) => (x.loaded ? x.rows.get(sub) : undefined));
   const closed = useCity((c) => c.closed !== undefined);
-  if (surface !== "recap" || phase !== "after" || !HOSTS.has(role) || !row || closed) return null;
+  if (surface !== "recap" || phase !== "after" || !hostsEvent(role) || !row || closed) return null;
   const n = row.materials.length;
   return (
     <a className="ps-ev-row" href={withFrom(eventDraftAddress(sub, "recap"), from)}>

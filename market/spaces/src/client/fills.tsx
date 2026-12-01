@@ -1,4 +1,4 @@
-import { eventSpaceStatus, type Source } from "@pol/app-kit";
+import { eventSpaceStatus, hostsEvent, type Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -18,8 +18,6 @@ export interface FillFace {
 export type BannerProps = EntryProps<"events.banner", FillFace, never, "spaces">;
 export type DutyProps = EntryProps<"events.duties", FillFace, never, "spaces">;
 
-const HOSTS: ReadonlySet<string> = new Set(["host", "steward"]);
-
 /** The space line of an event's role bar: its approval for hosts and officers, and the officer's approve or decline. */
 export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, reviewHold, toast, t }: BannerProps): ReactNode {
   const loaded = useBoard((b) => b.loaded);
@@ -32,7 +30,7 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
   const [declining, setDeclining] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!status || city === null) return null;
-  if (!canManage && !HOSTS.has(role)) return null;
+  if (!canManage && !hostsEvent(role)) return null;
   if (status.rule === "direct" && status.standing === "ok") return null;
   const word = status.standing === "ok" ? t("已确认") : status.standing === "no" ? t("未通过") : t("待审批");
   const acts = canManage && status.standing === "wait" && !closed && phase !== "cancelled";

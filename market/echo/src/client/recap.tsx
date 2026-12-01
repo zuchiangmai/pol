@@ -1,7 +1,8 @@
+import { hostsEvent } from "@pol/app-kit";
 import { withFrom } from "@pol/contract/routes";
 import type { MainProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import type { EventRole, EventSlotOwner } from "@pol-market/events";
+import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { EchoFace } from "./face.ts";
@@ -9,12 +10,10 @@ import "./recap.css";
 
 type EchoRecapProps = MainProps<EchoFace, "echo"> & EventSlotOwner;
 
-const HOSTS: ReadonlySet<EventRole> = new Set(["host", "steward"]);
-
 /** On the event's recap, for its hosts: one line of what the event set going in and out of the city, and the way to the full report. */
 export function EchoRecapLine({ sub, phase, surface, role, from, useRecap, t }: EchoRecapProps): ReactNode {
   const row = useRecap((r) => (r.loaded ? r.rows.get(sub) : undefined));
-  if (phase !== "after" || surface !== "recap" || !HOSTS.has(role) || !row) return null;
+  if (phase !== "after" || surface !== "recap" || !hostsEvent(role) || !row) return null;
   return (
     <div className="ec-recap">
       <b className="ec-recap-h">{t("传播回声")}</b>
