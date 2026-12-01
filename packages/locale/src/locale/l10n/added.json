@@ -6140,6 +6140,22 @@
     {
       "s": "重复要指向本场的另一条想法",
       "en": "A repeat must point to another thought in this room"
+    },
+    {
+      "s": "这条想法不在本场活动里",
+      "en": "This thought is not in this event's room"
+    },
+    {
+      "s": "只能标为无关或重复",
+      "en": "A thought can only be marked off-topic or a repeat"
+    },
+    {
+      "s": "这样标记会让重复绕成一圈",
+      "en": "This mark would make repeats point back to each other"
+    },
+    {
+      "s": "依据 {n} 条想法归纳",
+      "en": "Summarized from {n} thoughts"
     }
   ],
   "sola": [

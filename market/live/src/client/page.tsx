@@ -15,7 +15,7 @@ import "./live.css";
 
 const ID = /^[^/~]+~[^/]+$/;
 const BEST_FROM = 8;
-const hhmm = (e: LiveEvent, at: number): string => fmt.clock(at, e.tz);
+const hhmm = (e: LiveEvent, at: number): string => (Number.isNaN(new Date(at).getTime()) ? "" : fmt.clock(at, e.tz));
 
 export function LivePage(props: LivePageProps): ReactNode {
   const { sub, useLive, follow, t } = props;
@@ -107,7 +107,9 @@ function Status({ e, room, t }: { readonly e: LiveEvent; readonly room: Room; re
         ? ""
         : k > 0
           ? t("{k} 条新想法待归纳", { k })
-          : t("依据 {n} 条想法归纳，{time} 更新", { n: view.n, time: hhmm(e, view.t) });
+          : hhmm(e, view.t)
+            ? t("依据 {n} 条想法归纳，{time} 更新", { n: view.n, time: hhmm(e, view.t) })
+            : t("依据 {n} 条想法归纳", { n: view.n });
   return text ? (
     <p className="lv-ainote" aria-live="polite">
       <span className="lv-ai" aria-hidden="true">
@@ -314,7 +316,7 @@ function Views(props: RoomProps): ReactNode {
           {view ? (
             <p className="lv-ainote lv-how">{t("每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场")}</p>
           ) : null}
-          {view ? null : (
+          {views.length > 0 ? null : (
             <p className="lv-empty">
               {ai && room.heard !== "off" && room.voices < MIN_VOICES
                 ? t("已有 {n} 人发表看法，再有 {m} 人就开始归纳观点", { n: room.voices, m: MIN_VOICES - room.voices })

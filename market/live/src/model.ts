@@ -94,6 +94,8 @@ export interface ViewDoc {
   readonly full?: number;
   /** How many views the room allowed at that regrouping. */
   readonly most?: number;
+  /** Made once the event was over: the room's last summary while it stays over. */
+  readonly last?: boolean;
 }
 
 /** Who sits where (V0.2's Placed). */

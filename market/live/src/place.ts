@@ -93,12 +93,34 @@ export function nextAsk(
 }
 
 /**
+ * Who backs each thought, by its id: those who liked it or a repeat of it, and the writers of it and of its repeats
+ * whose thoughts count as their own (`own`), each person once. Hidden thoughts back nothing; a repeat backs the
+ * thought it repeats, not itself.
+ */
+export function backers(says: Iterable<Thought>): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const x of says) {
+    if (x.state === "hide") continue;
+    const root = x.mark === "dup" && x.dupOf ? x.dupOf : x.id;
+    let set = out.get(root);
+    if (!set) {
+      set = new Set();
+      out.set(root, set);
+    }
+    if (x.own) set.add(x.by);
+    for (const who of x.likes) set.add(who);
+  }
+  return out;
+}
+
+/**
  * Which view each person leans to, how many each has, and the blocks of seats
  * from left to right. A person counts by the thoughts they liked and those
  * they wrote that count as theirs (`own`); most wins; a tie, or none, is
  * undecided. One marked off the point leans nowhere; a repeat leans with the
- * thought it repeats, whatever the summary said of it. The seats are as many as were there or as
- * took part, whichever is more. `me`: whom the person's likes are by.
+ * thought it repeats, whatever the summary said of it, and one who backs a thought and its repeats counts once for
+ * it (backers). The seats are as many as were there or as took part, whichever is more. `me`: whom the person's
+ * likes are by.
  */
 export function place(
   says: Iterable<Thought>,
@@ -107,6 +129,8 @@ export function place(
 ): Placed {
   const viewAt = new Map<string, number>();
   for (const v of view ? view.views : []) for (const k of v.of) viewAt.set(k, v.id);
+  const aside = new Set<string>();
+  for (const x of says) if (x.mark === "off") aside.add(x.id);
   const counts = new Map<string, Map<number, number>>();
   const count = (who: string, vid: number | undefined): void => {
     let c = counts.get(who);
@@ -116,11 +140,9 @@ export function place(
     }
     if (vid !== undefined) c.set(vid, (c.get(vid) ?? 0) + 1);
   };
-  for (const x of says) {
-    if (x.state === "hide") continue;
-    const vid = x.mark === "off" ? undefined : viewAt.get(tailOf(x.mark === "dup" && x.dupOf ? x.dupOf : x.id));
-    if (x.own) count(x.by, vid);
-    for (const who of x.likes) count(who, vid);
+  for (const [root, people] of backers(says)) {
+    const vid = aside.has(root) ? undefined : viewAt.get(tailOf(root));
+    for (const who of people) count(who, vid);
   }
   const of = new Map<string, number>();
   const size = new Map<number, number>();

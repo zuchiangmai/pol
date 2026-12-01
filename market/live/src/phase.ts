@@ -20,6 +20,9 @@ export const over = (e: LiveEvent, now: number): boolean => {
   return p === "ended" || p === "past" || (e.state === "cancelled" && now > e.end);
 };
 
+/** Over for its summary at `now`: over (by its host or the clock), or past its planned end while a host has not ended it. */
+export const finished = (e: LiveEvent, now: number): boolean => over(e, now) || now > e.end;
+
 /** The day of it: under way, or from two hours before it starts. */
 export const going = (e: LiveEvent, now: number): boolean => {
   const p = phase(e, now);

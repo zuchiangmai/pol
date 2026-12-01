@@ -15,7 +15,7 @@ import {
 } from "@pol/app-kit";
 import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomReport, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
-import { isHost, moderates, stage, writes } from "./phase.ts";
+import { finished, isHost, moderates, stage, writes } from "./phase.ts";
 import {
   type Asked,
   agreed,
@@ -49,8 +49,10 @@ import {
   outOf,
   pick,
   type Step,
+  settled,
   sortIn,
   sortPrompt,
+  sound,
   stepOf,
   viewsPrompt,
   voicesOf,
@@ -76,6 +78,9 @@ export const REFUSED = {
   empty: "暂无可封存的想法",
   noAi: "尚未启用观点归纳",
   re: "要回应的想法已不可见",
+  elsewhere: "这条想法不在本场活动里",
+  kind: "只能标为无关或重复",
+  ring: "这样标记会让重复绕成一圈",
 } as const;
 
 function hostState(e: Happening): LiveEvent["state"] {
@@ -111,35 +116,94 @@ function unanswered(x: Thought): Thought {
   return rest;
 }
 
-function fold(
-  e: LiveEvent,
-  says: readonly Item<Say>[],
-  leans: readonly Item<object>[],
-  hides: readonly Item<object>[],
-  marks: readonly Item<Mark>[],
-  residents: ReadonlySet<string>,
-): Thought[] {
-  const likes = new Map<string, Set<string>>();
-  for (const lean of leans) {
-    if (!writes(e, lean.by, residents)) continue;
-    const set = likes.get(lean.key) ?? new Set<string>();
-    set.add(lean.by);
-    likes.set(lean.key, set);
+interface Index {
+  readonly leans: ReadonlyMap<string, readonly Item<object>[]>;
+  readonly hides: ReadonlyMap<string, readonly Item<object>[]>;
+  readonly marks: ReadonlyMap<string, readonly Item<Mark>[]>;
+}
+
+function byKey<T>(items: readonly Item<T>[]): Map<string, Item<T>[]> {
+  const out = new Map<string, Item<T>[]>();
+  for (const item of items) {
+    const list = out.get(item.key);
+    if (list) list.push(item);
+    else out.set(item.key, [item]);
   }
-  const hidden = new Set(hides.filter((h) => moderates(e, h.by)).map((h) => h.key));
-  const marked = new Map<string, Item<Mark>>();
-  for (const m of marks) {
+  return out;
+}
+
+function markOf(e: LiveEvent, marks: readonly Item<Mark>[] | undefined): Item<Mark> | undefined {
+  let best: Item<Mark> | undefined;
+  for (const m of marks ?? []) {
     if (!moderates(e, m.by)) continue;
-    const was = marked.get(m.key);
-    if (!was || m.at > was.at || (m.at === was.at && m.by > was.by)) marked.set(m.key, m);
+    if (!best || m.at > best.at || (m.at === best.at && m.by > best.by)) best = m;
   }
+  return best;
+}
+
+function endsOf(next: (id: string) => string | undefined): (id: string) => string | null {
+  const memo = new Map<string, string | null>();
+  return (id) => {
+    const path: string[] = [];
+    const on = new Set<string>();
+    let at = id;
+    let end: string | null;
+    for (;;) {
+      const known = memo.get(at);
+      if (known !== undefined) {
+        end = known;
+        break;
+      }
+      if (on.has(at)) {
+        end = null;
+        break;
+      }
+      path.push(at);
+      on.add(at);
+      const to = next(at);
+      if (to === undefined) {
+        end = at;
+        break;
+      }
+      at = to;
+    }
+    for (const k of path) memo.set(k, end);
+    return end;
+  };
+}
+
+function ringsOf(ids: Iterable<string>, next: (id: string) => string | undefined): Set<string> {
+  const rings = new Set<string>();
+  const done = new Set<string>();
+  for (const id of ids) {
+    const path: string[] = [];
+    const at = new Map<string, number>();
+    let x: string | undefined = id;
+    while (x !== undefined && !done.has(x) && !at.has(x)) {
+      at.set(x, path.length);
+      path.push(x);
+      x = next(x);
+    }
+    const from = x === undefined ? undefined : at.get(x);
+    if (from !== undefined) for (const k of path.slice(from)) rings.add(k);
+    for (const k of path) done.add(k);
+  }
+  return rings;
+}
+
+function fold(e: LiveEvent, says: readonly Item<Say>[], index: Index, residents: ReadonlySet<string>): Thought[] {
   const out = new Map<string, Thought>();
+  const marked = new Map<string, Mark>();
   for (const say of says) {
     if (say.body.event !== e.id || !writes(e, say.by, residents)) continue;
     const id = ref(say.by, say.key);
     const text = say.body.text.trim().slice(0, SAY_MAX);
     if (text === "") continue;
-    const liked = likes.get(id) ?? new Set<string>();
+    const liked = new Set<string>();
+    for (const lean of index.leans.get(id) ?? []) if (writes(e, lean.by, residents)) liked.add(lean.by);
+    const hidden = (index.hides.get(id) ?? []).some((h) => moderates(e, h.by));
+    const mark = markOf(e, index.marks.get(id));
+    if (mark) marked.set(id, mark.body);
     out.set(id, {
       id,
       by: say.by,
@@ -147,30 +211,27 @@ function fold(
       text,
       likes: liked,
       ups: liked.size,
-      state: hidden.has(id) ? "hide" : "open",
+      state: hidden ? "hide" : "open",
       own: !isHost(e, say.by),
       pending: say.pending,
       ...(say.body.re === undefined ? {} : { re: say.body.re }),
     });
   }
-  const rootOf = (id: string): string | undefined => {
-    const seen = new Set([id]);
-    let at = id;
-    for (;;) {
-      const m = marked.get(at)?.body;
-      const next = m?.as === "dup" ? m.of : undefined;
-      if (next === undefined || !out.has(next)) return at === id ? undefined : at;
-      if (seen.has(next)) return undefined;
-      seen.add(next);
-      at = next;
-    }
-  };
+  const endOf = endsOf((id) => {
+    const m = marked.get(id);
+    return m?.as === "dup" && m.of !== undefined && out.has(m.of) ? m.of : undefined;
+  });
+  const rings = ringsOf(out.keys(), (id) => {
+    const re = out.get(id)?.re;
+    return re !== undefined && out.has(re) ? re : undefined;
+  });
   return [...out.values()].map((said) => {
-    const x = said.re === undefined || (said.re !== said.id && out.has(said.re)) ? said : unanswered(said);
-    const as = marked.get(x.id)?.body.as;
+    const x = said.re === undefined || (out.has(said.re) && !rings.has(said.id)) ? said : unanswered(said);
+    const as = marked.get(x.id)?.as;
     if (as === "off") return { ...x, mark: "off" };
-    const root = as === "dup" ? rootOf(x.id) : undefined;
-    return root === undefined ? x : { ...x, mark: "dup", dupOf: root };
+    if (as !== "dup") return x;
+    const end = endOf(x.id);
+    return end === null || end === x.id ? x : { ...x, mark: "dup", dupOf: end };
   });
 }
 
@@ -249,8 +310,7 @@ interface Read {
   readonly me: string;
   readonly events: ReadonlyMap<string, LiveEvent>;
   readonly thoughts: ReadonlyMap<string, readonly Thought[]>;
-  readonly hides: readonly Item<object>[];
-  readonly marks: readonly Item<Mark>[];
+  readonly index: Index;
   readonly views: readonly Item<ViewBody>[];
   readonly reports: readonly LiveReport[];
 }
@@ -294,10 +354,10 @@ export function liveOf(ctx: Ctx): LiveModel {
   const ai = () => ctx["svc.ai"];
 
   const viewOf = (e: LiveEvent): ViewDoc | null => {
-    const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by));
+    const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by) && sound(v.body, v.at));
     const best = mine.sort((a, b) => b.body.t - a.body.t || b.at - a.at)[0];
     if (!best) return null;
-    const { t, n, views, agree, off, loose, full, most } = best.body;
+    const { t, n, views, agree, off, loose, full, most, last } = best.body;
     return {
       t,
       n,
@@ -307,6 +367,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       ...(loose === undefined ? {} : { loose }),
       ...(full === undefined ? {} : { full }),
       ...(most === undefined ? {} : { most }),
+      ...(last === true ? { last } : {}),
     };
   };
   const reportOf = (e: LiveEvent): RoomReport | null => {
@@ -364,9 +425,10 @@ export function liveOf(ctx: Ctx): LiveModel {
       seen.set(x.id, out);
       return out;
     };
+    const index: Index = { leans: byKey(data.leans), hides: byKey(data.hides), marks: byKey(data.marks) };
     for (const [id, list] of byEvent) {
       const e = events.get(id);
-      if (e) thoughts.set(id, fold(e, list, data.leans, data.hides, data.marks, residents).map(same));
+      if (e) thoughts.set(id, fold(e, list, index, residents).map(same));
     }
     known = seen;
     read = {
@@ -374,8 +436,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       me: who,
       events,
       thoughts,
-      hides: data.hides,
-      marks: data.marks,
+      index,
       views: data.views,
       reports: data.reports,
     };
@@ -416,6 +477,20 @@ export function liveOf(ctx: Ctx): LiveModel {
     if (at === "early") throw new Error(early);
     if (at === "over") throw new Error(late);
   };
+  const inRoom = (e: LiveEvent, thought: string): void => {
+    if (!thoughtsOfEvent(e).some((x) => x.id === thought)) throw new Error(REFUSED.elsewhere);
+  };
+  const ringsBack = (e: LiveEvent, thought: string, of: string): boolean => {
+    const seen = new Set<string>();
+    let at: string | undefined = of;
+    while (at !== undefined && !seen.has(at)) {
+      if (at === thought) return true;
+      seen.add(at);
+      const m: Mark | undefined = markOf(e, read?.index.marks.get(at))?.body;
+      at = m?.as === "dup" ? m.of : undefined;
+    }
+    return false;
+  };
   const notClosed = (): void => {
     if (ctx.city.source.getSnapshot().closed !== undefined) throw new Error(REFUSED.closed);
   };
@@ -441,9 +516,10 @@ export function liveOf(ctx: Ctx): LiveModel {
     const prev = viewOf(e);
     if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait) return;
     const most = mostViews(voicesOf(out, prev));
-    const due = stepOf(prev, out, now, e.end);
+    const done = finished(e, now);
+    const due = stepOf(prev, out, now, e.end, done);
     const step: Step = due === "sort" && a.redo ? "whole" : due;
-    const locked = prev !== null && prev.t > e.end;
+    const locked = settled(prev, e.end, done);
     const learnable = (v: ViewDoc | null): string => {
       const left = locked ? [] : learnOf(v, out, most);
       const key = left.map((x) => x.id).join(",");
@@ -465,9 +541,10 @@ export function liveOf(ctx: Ctx): LiveModel {
       let body: ViewDoc | undefined;
       if (step === "whole") {
         const sent = pick(out);
-        const answer = await chat(viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : [], most));
+        const answer = await chat(viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : [], most, out));
         body = answer ? merge(prev, answer, sent, out.length, ctx.clock.now(), most) : undefined;
         if (body) a.redo = false;
+        if (body && done) body = { ...body, last: true };
       } else if (step === "sort" && prev) {
         const fresh = pick(freshOf(prev, out));
         const answer = await chat(sortPrompt(e.title, prev, out, fresh));
@@ -479,7 +556,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (base && key !== "" && a.calls < CALLS_MAX) {
         const left = learnOf(base, out, most);
         try {
-          const answer = await chat(learnPrompt(e.title, base, left, most - base.views.length));
+          const answer = await chat(learnPrompt(e.title, base, left, most - base.views.length, out));
           a.learnt = key;
           if (answer) {
             body = learnIn(base, answer, left, out.length, ctx.clock.now(), most) ?? body;
@@ -526,6 +603,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     async like(id, thought, on) {
       const e = await eventAt(id);
       if (!e) return;
+      inRoom(e, thought);
       if (!e.live) throw new Error(REFUSED.off);
       when(e, REFUSED.earlyLike, REFUSED.lateLike);
       writer(e, REFUSED.liker);
@@ -537,6 +615,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     async hide(id, thought) {
       const e = await eventAt(id);
       if (!e) return;
+      inRoom(e, thought);
       host(e);
       await Hides.put(ctx.store, { key: thought, to: city(), body: {} });
       await localReady(slice);
@@ -544,9 +623,10 @@ export function liveOf(ctx: Ctx): LiveModel {
     async restore(id, thought) {
       const e = await eventAt(id);
       if (!e) return;
+      inRoom(e, thought);
       host(e);
       const by = me();
-      const holders = (read?.hides ?? []).filter((h) => h.key === thought && moderates(e, h.by)).map((h) => h.by);
+      const holders = (read?.index.hides.get(thought) ?? []).filter((h) => moderates(e, h.by)).map((h) => h.by);
       if (holders.includes(by)) await Hides.remove(ctx.store, { key: thought, to: city() });
       await localReady(slice);
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.mine);
@@ -554,10 +634,13 @@ export function liveOf(ctx: Ctx): LiveModel {
     async mark(id, thought, as, of) {
       const e = await eventAt(id);
       if (!e) return;
+      if (as !== "off" && as !== "dup") throw new Error(REFUSED.kind);
+      inRoom(e, thought);
       host(e);
       let body: Mark = { as: "off" };
       if (as === "dup") {
         if (of === undefined || of === thought || !thoughtsOfEvent(e).some((x) => x.id === of)) throw new Error(REFUSED.dup);
+        if (ringsBack(e, thought, of)) throw new Error(REFUSED.ring);
         body = { as, of };
       }
       await Marks.put(ctx.store, { key: thought, to: city(), body });
@@ -566,9 +649,10 @@ export function liveOf(ctx: Ctx): LiveModel {
     async unmark(id, thought) {
       const e = await eventAt(id);
       if (!e) return;
+      inRoom(e, thought);
       host(e);
       const by = me();
-      const holders = (read?.marks ?? []).filter((m) => m.key === thought && moderates(e, m.by)).map((m) => m.by);
+      const holders = (read?.index.marks.get(thought) ?? []).filter((m) => moderates(e, m.by)).map((m) => m.by);
       if (holders.includes(by)) await Marks.remove(ctx.store, { key: thought, to: city() });
       await localReady(slice);
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.marked);
@@ -629,7 +713,8 @@ export function liveOf(ctx: Ctx): LiveModel {
         askingOf(id).asked,
         ctx.clock.now(),
       );
-      const whole = moderates(e, me()) && stepOf(viewOf(e), outOf(open), ctx.clock.now(), e.end) === "whole";
+      const now = ctx.clock.now();
+      const whole = moderates(e, me()) && stepOf(viewOf(e), outOf(open), now, e.end, finished(e, now)) === "whole";
       if (step || whole) await ask(id, step === "post" || whole);
     },
   };

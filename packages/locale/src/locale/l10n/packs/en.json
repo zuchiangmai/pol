@@ -5541,7 +5541,11 @@
   "0k3xrqjixyr": "Repeat",
   "1ibyvnzqf6q": "Repeats:",
   "158g71geevh": "Another host marked this; only they can remove the mark",
-  "1n8ou37kbpz": "A repeat must point to another thought in this room"
+  "1n8ou37kbpz": "A repeat must point to another thought in this room",
+  "1m7u54w7f8o": "This thought is not in this event's room",
+  "0qepvewjxbm": "A thought can only be marked off-topic or a repeat",
+  "1g2pu9xwu4k": "This mark would make repeats point back to each other",
+  "0k4am1uelmg": "Summarized from {n} thoughts"
  },
  "local": {
   "0ujj8k9wtve": "Via server",

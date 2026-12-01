@@ -21,6 +21,7 @@ const ViewBody = s.object({
   loose: s.optional(s.array(s.string(8), 200)),
   full: s.optional(s.int()),
   most: s.optional(s.int()),
+  last: s.optional(s.boolean()),
 });
 export type ViewBody = Infer<typeof ViewBody>;
 export const Views = record("live/view", ViewBody);

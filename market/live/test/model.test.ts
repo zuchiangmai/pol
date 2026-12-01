@@ -127,7 +127,7 @@ test("someone checked in with a sign-up that stands writes under their name and 
   await arrive(device);
   const closedId = ref(HOST, "closed");
   await expect(model.say(closedId, "想说一句")).rejects.toThrow(REFUSED.off);
-  await expect(model.like(closedId, "x", true)).rejects.toThrow(REFUSED.off);
+  await expect(model.like(closedId, "x", true)).rejects.toThrow(REFUSED.elsewhere);
 
   device.seed(HOST, { type: "live/say", key: "h1", to: CITY, body: { event: EVENT, text: "主办的一句" } });
   await arrive(device);
@@ -614,9 +614,11 @@ test("a thought is written only once the event has started, or a host started it
   expect(roomOf(model, SOON).flow.map((x) => x.text)).toEqual(["预置的话题", "提前开始了"]);
 
   await model.say(EVENT, "正在进行");
+  const going = roomOf(model).flow.find((x) => x.text === "正在进行");
+  if (!going) throw new Error("the thought is not there");
   device.tick(2 * HOUR);
   await expect(model.say(EVENT, "散场以后")).rejects.toThrow(REFUSED.late);
-  await expect(model.like(EVENT, topic.id, true)).rejects.toThrow(REFUSED.lateLike);
+  await expect(model.like(EVENT, going.id, true)).rejects.toThrow(REFUSED.lateLike);
   expect(
     device
       .records("live/say")
@@ -1040,7 +1042,7 @@ test("after the first summary new thoughts are only sorted into its views, the o
   );
   expect(asked[2]?.[0]?.content).toContain("最多 1 种");
   expect(asked[2]?.[1]?.content).toBe(
-    "这一场活动：圆桌\n已有的观点：\n先问题 | 先把问题讲清楚\n还没归类的想法（共 4 条）：\n1 | 0 | P1 | 再讲方案\n2 | 0 | P2 | 方案最重要\n3 | 0 | P3 | 方案要先拿出来\n4 | 0 | P3 | 不同意，先讲清",
+    "这一场活动：圆桌\n已有的观点：\n先问题 | 先把问题讲清楚\n还没归类的想法（共 4 条）：\n1 | 0 | P1 | 再讲方案\n2 | 0 | P2 | 方案最重要\n3 | 0 | P3 | 方案要先拿出来\n4 | 0 | P3 | （回应：问题没讲清就别谈方案）不同意，先讲清",
   );
   const view = roomOf(model).view;
   expect(view).toMatchObject({
@@ -1060,11 +1062,14 @@ test("after the first summary new thoughts are only sorted into its views, the o
 
 test("too few thoughts fitting none teach nothing; a room taught nothing is not asked again until more fit none", async () => {
   const [G5 = "", G6 = ""] = MORE;
+  const [G2 = "", , G4 = ""] = VOICES;
   const { device, model, kinds } = crowd({
-    whole: () => ({ ...ONE_VIEW, skip: [2, 4] }),
+    whole: () => ({ views: [{ name: "先问题", say: "先把问题讲清楚", of: [1, 2, 3, 5] }], skip: [4, 6] }),
     sort: () => ({ views: [], skip: [] }),
     learn: () => ({ views: [] }),
   });
+  device.seed(G2, say("s0", NOW - 8000, "问题要先摆出来"));
+  device.seed(G4, say("s00", NOW - 7000, "先把问题列清楚"));
   await device.settle();
   device.tick(20_000);
   await model.poll(EVENT);
@@ -1080,7 +1085,7 @@ test("too few thoughts fitting none teach nothing; a room taught nothing is not 
   device.tick(60_000);
   await model.ask(EVENT, true);
   expect(kinds()).toEqual(["whole", "sort", "sort", "learn"]);
-  expect(roomOf(model).view?.views.map((v) => [v.id, v.slot, v.of.length])).toEqual([[0, 0, 2]]);
+  expect(roomOf(model).view?.views.map((v) => [v.id, v.slot, v.of.length])).toEqual([[0, 0, 4]]);
   device.tick(60_000);
   await model.ask(EVENT, true);
   expect(kinds()).toHaveLength(4);

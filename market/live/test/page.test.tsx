@@ -8,7 +8,7 @@ import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { roomFrom } from "../src/live.ts";
-import type { Live, Thought } from "../src/model.ts";
+import type { Live, Thought, ViewDoc } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { faceOf, kit, liveOf } from "./screens/face.ts";
 
@@ -781,4 +781,29 @@ test("a marked thought stays on the timeline with a quiet tag, a repeat quoting 
 
   const guest = await draw(LivePage, data.TALK.id, {}, { marked: true });
   expect(slipOf(guest.box, "后半场留给提问")?.querySelector(".lv-mark")?.textContent).toBe("重复");
+});
+
+const viewing = (view: ViewDoc): Live => {
+  const state = liveOf();
+  const e = state.events.get(data.TALK.id);
+  if (!e) throw new Error("no such event");
+  const rooms = new Map(state.rooms);
+  rooms.set(e.id, roomFrom(e, data.thoughtsOf(e), view, data.ME, "idle", 0));
+  return { ...state, rooms };
+};
+
+test("观点 still draws when a summary's time cannot be shown: the note leaves the time out", async () => {
+  const live = cell<Live>(viewing({ ...data.TALK_VIEW, t: 8_640_000_000_000_001 }));
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(live) });
+  await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
+  expect(box.querySelector(".lv-arc")).not.toBeNull();
+  expect(box.querySelector(".lv-ainote")?.textContent).toBe("AI依据 4 条想法归纳");
+});
+
+test("a summary that kept only the chat, with too few people left with a stance, says how many more are needed", async () => {
+  const live = cell<Live>(viewing({ ...data.TALK_VIEW, views: [], agree: "" }));
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(live) });
+  await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
+  expect(texts(box, ".lv-p2 .lv-empty")).toEqual(["已有 3 人发表看法，再有 1 人就开始归纳观点"]);
+  expect(box.textContent).not.toContain("目前大家看法一致");
 });

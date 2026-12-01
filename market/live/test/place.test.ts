@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { roomFrom } from "../src/live.ts";
 import type { Thought, ViewDoc } from "../src/model.ts";
 import { type Asked, nextAsk, place } from "../src/place.ts";
+import { outOf } from "../src/summary.ts";
 import { TALK as EVENT } from "./screens/data.ts";
 
 const thought = (id: string, by: string, likes: string[], own = true): Thought => ({
@@ -76,4 +77,31 @@ test("a person's mark beats the city's AI: one marked off leans nowhere and sits
   expect(r.off.map((x) => x.id)).toEqual(["x~bbbbbbbb"]);
   expect(r.loose).toEqual([]);
   expect(r.agree).toBeNull();
+});
+
+test("a person who liked a thought and its repeat leans to it once, as the summary counts them; liking another view as well leaves them undecided", () => {
+  const voter = "v";
+  const root = thought("x~aaaaaaaa", "a", [voter]);
+  const repeat: Thought = { ...thought("x~bbbbbbbb", "b", [voter, "a"]), mark: "dup", dupOf: "x~aaaaaaaa" };
+  const other = thought("x~cccccccc", "c", [voter]);
+  const view: ViewDoc = {
+    t: 1,
+    n: 3,
+    agree: "",
+    views: [
+      { id: 0, name: "一", say: "", slot: 0, of: ["aaaaaaaa"] },
+      { id: 1, name: "二", say: "", slot: 1, of: ["cccccccc"] },
+    ],
+  };
+  const placed = place([root, repeat, other], view, { me: voter });
+  expect(placed.mine).toBe("u");
+  expect([...placed.of.entries()].sort()).toEqual([
+    ["a", 0],
+    ["b", 0],
+    ["c", 1],
+  ]);
+  expect(outOf([root, repeat, other]).map((x) => [x.id, x.likes])).toEqual([
+    ["x~aaaaaaaa", 2],
+    ["x~cccccccc", 1],
+  ]);
 });
