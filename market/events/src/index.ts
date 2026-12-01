@@ -17,6 +17,7 @@ export type {
   DecideInput,
   DutyItem,
   EventAccess,
+  EventGuestAt,
   EventGuestOwner,
   EventKey,
   EventPhase,

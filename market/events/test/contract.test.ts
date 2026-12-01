@@ -9,6 +9,7 @@ import type {
   BatchPersonResult,
   CapabilityId,
   CapabilityStatus,
+  EventGuestAt,
   EventGuestOwner,
   EventKey,
   EventPhase,
@@ -94,6 +95,11 @@ describe("L1 frozen contracts", () => {
     }
     expectTypeOf<Extract<keyof SlotMap["events.guest"]["owner"], Reserved>>().toEqualTypeOf<never>();
     expectTypeOf<EventGuestOwner["event"]>().toEqualTypeOf<EventKey>();
+  });
+
+  test("a guest line tells its contributors where it is drawn: the detail, a roster row or a live feed row", () => {
+    expectTypeOf<EventGuestAt>().toEqualTypeOf<"detail" | "row" | "feed">();
+    expectTypeOf<SlotMap["events.guest"]["owner"]["at"]>().toEqualTypeOf<EventGuestAt | undefined>();
   });
 
   test("results and errors are a closed union", () => {

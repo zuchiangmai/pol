@@ -47,12 +47,22 @@ export interface EventSlotOwner {
   readonly from: InternalRoute;
 }
 
-/** What the guest detail on the manage page hands its contributors: the event, the person shown, and the route back. */
+/**
+ * Where a guest line is drawn on the manage page: the open guest detail (which may hold actions), a roster row or a
+ * row of the live check-in feed (one compact read-only mark each, or nothing).
+ */
+export type EventGuestAt = "detail" | "row" | "feed";
+
+/**
+ * What a guest line on the manage page hands its contributors: the event, the person shown, the route back, and where
+ * it is drawn (`at`; absent from an owner made before rows took contributions, and then read as "detail").
+ */
 export interface EventGuestOwner {
   readonly event: EventKey;
   readonly sub: string;
   readonly who: string;
   readonly from: InternalRoute;
+  readonly at?: EventGuestAt;
 }
 
 /** The places 活动 leaves for other apps, and what each hands them. */
@@ -73,7 +83,7 @@ export interface EventsPlaces {
   readonly "events.duties": Readonly<{ city: string; role: EventRole }>;
   readonly "events.out": { readonly sub: string };
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
-  /** One status line per app about the person in the guest detail (a host's view only). */
+  /** One status line per app about a person on the guest list, in their detail, roster row or live feed row (a host's view only). */
   readonly "events.guest": EventGuestOwner;
 }
 
