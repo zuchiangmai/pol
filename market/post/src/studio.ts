@@ -4,6 +4,7 @@ import {
   cell,
   derive,
   eventCapabilitiesOf,
+  eventDraftTag,
   localReady,
   newKey,
   type PAGE_SERVICES,
@@ -215,16 +216,7 @@ function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDr
 
 const EVENT_MATERIALS_MAX = 8;
 
-function eventDraftId(kind: EventDraftInput["kind"], event: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < event.length; i++) {
-    const c = event.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
-  }
-  return `ev-${kind}-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
-}
+const eventDraftId = (kind: EventDraftInput["kind"], event: string): string => `ev-${kind}-${eventDraftTag(event)}`;
 
 function zonedStamp(ms: number, tz: string): string | undefined {
   let format: Intl.DateTimeFormat;

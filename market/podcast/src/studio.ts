@@ -4,6 +4,7 @@ import {
   cell,
   derive,
   eventCapabilitiesOf,
+  eventDraftTag,
   extractTapeQuotes,
   keepSame,
   local,
@@ -127,16 +128,7 @@ const KitStore = local("pod/kit", KitSchema);
 
 const LOUDNESS = new Set([-16, -14, -23]);
 
-function eventDraftId(event: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < event.length; i++) {
-    const c = event.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
-  }
-  return `ev-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
-}
+const eventDraftId = (event: string): string => `ev-${eventDraftTag(event)}`;
 
 function readableTakes(tapes: readonly ImportedTapeTake[], shown: ReadonlyMap<string, Take>, me: string): Map<string, ImportedTapeTake[]> {
   const out = new Map<string, ImportedTapeTake[]>();
