@@ -1,6 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { ChevronDown, ChevronRight, ChevronUp, ThumbsUp } from "lucide-react";
+import { ChartPie, ChevronDown, ChevronRight, ChevronUp, MessagesSquare, ThumbsUp } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import type { LiveEvent, Room, RoomView, Thought } from "../model.ts";
 import { going, isHost, listed, moderates, over } from "../phase.ts";
@@ -147,7 +147,7 @@ function ViewCard({
         <span className="lv-nm" dir="auto">
           {v.name}
         </span>
-        <span className="lv-ct">{t("{n} 人", { n: v.n })}</span>
+        <span className="lv-ct">{t("{n} 条想法 · {k} 人", { n: v.says.length, k: v.n })}</span>
         {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：我算在这一种观点" })}</span> : null}
         <span className="lv-chev">{open ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}</span>
       </button>
@@ -191,9 +191,11 @@ function All(props: RoomProps): ReactNode {
         </span>
         <fieldset className="lv-tabs" aria-label={t("现场")}>
           <button type="button" aria-pressed={tab === "flow"} onClick={() => actions.setTab(e.id, "flow")}>
-            {t("动态")}
+            <MessagesSquare size={16} aria-hidden="true" />
+            {t("想法", { $ctx: "现场页签：全场的想法时间线" })}
           </button>
           <button type="button" aria-pressed={tab === "views"} onClick={() => actions.setTab(e.id, "views")}>
+            <ChartPie size={16} aria-hidden="true" />
             {t("观点")}
           </button>
         </fieldset>
@@ -293,6 +295,9 @@ function Views(props: RoomProps): ReactNode {
             </>
           ) : null}
           <Status e={e} room={room} t={t} />
+          {view ? (
+            <p className="lv-ainote lv-how">{t("每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场")}</p>
+          ) : null}
           {view ? null : <p className="lv-empty">{t("暂无观点")}</p>}
           {view || (ai && room.heard !== "off") ? null : <Off e={e} city={city} ai={ai} t={t} />}
         </div>

@@ -367,9 +367,9 @@ test("sealing works with no AI here: the sheet offers no draft, and the host's o
 
 const texts = (box: Element, selector: string): (string | null)[] => [...box.querySelectorAll(selector)].map((x) => x.textContent);
 
-test("全场 opens on 动态 even with no AI: the thoughts newest first, each with its time in the event's zone, its writer and its likes", async () => {
+test("全场 opens on 想法 even with no AI: the thoughts newest first, each with its time in the event's zone, its writer and its likes", async () => {
   const { box } = await draw(LivePage, `${data.TALK.id}/all`, {}, { ai: false, bare: true });
-  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["动态"]);
+  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["想法"]);
   expect(texts(box, ".lv-stream .lv-slip p")).toEqual([
     "能不能把录音放进档案馆",
     "后半场留给提问",
@@ -424,10 +424,10 @@ test("those who may not write see why instead of the slip, and likes only counte
   expect(host.box.querySelector(".lv-tx")).not.toBeNull();
 });
 
-test("an event's room opens on everyone's 动态 with the box to write in at its head; 我发的 keeps the person's own; 已隐藏 is for those who moderate", async () => {
+test("an event's room opens on everyone's 想法 with the box to write in at its head; 我发的 keeps the person's own; 已隐藏 is for those who moderate", async () => {
   const { box } = await draw(LivePage, data.TALK.id);
   expect(box.querySelector(".lv-tt b")?.textContent).toBe(data.TALK.title);
-  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["动态"]);
+  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["想法"]);
   expect(texts(box, ".lv-stream .lv-time")).toEqual(["18:55", "18:20", "18:10", "18:02"]);
   expect(box.querySelector(".lv-flow > .lv-compose + .lv-shows")).not.toBeNull();
   expect(texts(box, ".lv-shows button")).toEqual(["全部4", "我发的1"]);
@@ -449,7 +449,7 @@ test("an event's room opens on everyone's 动态 with the box to write in at its
   expect(texts(host.box, ".lv-shows button")).toEqual(["全部4", "我发的1", "已隐藏1"]);
 });
 
-test("动态 takes new thoughts on top while the person is at its head; once they read down, others' new ones wait on a pill that shows them and takes them up", async () => {
+test("想法 takes new thoughts on top while the person is at its head; once they read down, others' new ones wait on a pill that shows them and takes them up", async () => {
   const seen: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
   vi.stubGlobal(
     "IntersectionObserver",
@@ -541,9 +541,9 @@ test("动态 takes new thoughts on top while the person is at its head; once the
   }
 });
 
-test("a long flow shows its newest hundred on top, and earlier ones a hundred at a time from the foot", async () => {
+const longRoom = (k: number): Live => {
   const base = liveOf();
-  const many: Thought[] = Array.from({ length: 230 }, (_, i) => ({
+  const many: Thought[] = Array.from({ length: k }, (_, i) => ({
     id: `${data.ADA}~m${String(i).padStart(6, "0")}`,
     by: data.ADA,
     at: data.NOW - (i + 1) * 1000,
@@ -556,18 +556,59 @@ test("a long flow shows its newest hundred on top, and earlier ones a hundred at
   }));
   const rooms = new Map(base.rooms);
   rooms.set(data.TALK.id, roomFrom(data.TALK, many, null, data.ME, "off", 0));
-  const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(cell<Live>({ ...base, rooms })) });
+  return { ...base, rooms };
+};
+
+test("a long flow shows its newest twenty on top, and earlier ones twenty at a time from the foot", async () => {
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(cell<Live>(longRoom(50))) });
   const slips = (): number => box.querySelectorAll(".lv-stream > .lv-slip").length;
-  expect(slips()).toBe(100);
+  expect(slips()).toBe(20);
   expect(box.querySelector(".lv-stream > .lv-slip p")?.textContent).toBe("想法 0");
   expect(box.querySelector(".lv-stream + .lv-earlier")).not.toBeNull();
   const more = (): HTMLButtonElement | null => box.querySelector<HTMLButtonElement>(".lv-earlier button");
-  expect(more()?.textContent).toBe("显示更早的 100 条");
+  expect(more()?.textContent).toBe("显示更早的 20 条");
   await press(more());
-  expect(slips()).toBe(200);
-  expect(more()?.textContent).toBe("显示更早的 30 条");
+  expect(slips()).toBe(40);
+  expect(more()?.textContent).toBe("显示更早的 10 条");
   await press(more());
-  expect(slips()).toBe(230);
-  expect(box.querySelector(".lv-stream > .lv-slip:last-child p")?.textContent).toBe("想法 229");
+  expect(slips()).toBe(50);
+  expect(box.querySelector(".lv-stream > .lv-slip:last-child p")?.textContent).toBe("想法 49");
   expect(more()).toBeNull();
+});
+
+test("the next twenty load on their own as the person nears the foot of the flow", async () => {
+  const watched: { node: Element; callback: (entries: { isIntersecting: boolean }[]) => void }[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      readonly callback: (entries: { isIntersecting: boolean }[]) => void;
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        this.callback = callback;
+      }
+      observe(node: Element): void {
+        watched.push({ node, callback: this.callback });
+      }
+      disconnect(): void {
+        const at = watched.findIndex((w) => w.callback === this.callback);
+        if (at >= 0) watched.splice(at, 1);
+      }
+    },
+  );
+  try {
+    const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(cell<Live>(longRoom(50))) });
+    const slips = (): number => box.querySelectorAll(".lv-stream > .lv-slip").length;
+    const reach = async (): Promise<void> => {
+      const foot = watched.find((w) => w.node.classList.contains("lv-earlier"));
+      expect(foot).toBeDefined();
+      await act(async () => foot?.callback([{ isIntersecting: true }]));
+    };
+    expect(slips()).toBe(20);
+    await reach();
+    expect(slips()).toBe(40);
+    await reach();
+    expect(slips()).toBe(50);
+    expect(watched.some((w) => w.node.classList.contains("lv-earlier"))).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

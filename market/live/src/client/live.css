@@ -113,6 +113,7 @@
 .lv-tx::placeholder { color: var(--lv-mut); }
 .lv-line { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 10px; border-top: 1px solid var(--lv-rule); }
 .lv-r { margin-inline-end: auto; font-size: 12.5px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
+.lv-r.near { color: var(--lv-like); font-weight: 600; }
 /* 不能写的时候，写的那块换成一句为什么 */
 .lv-why { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 16px; border: 1px dashed var(--lv-faint); border-radius: 14px; color: var(--lv-mut); font-size: 14px; }
 .lv-why svg { flex: none; }
@@ -134,7 +135,7 @@
 /* ---------- 第二页：全场 ---------- */
 /* 动态和观点两个标签 */
 .lv-tabs { flex: none; display: inline-flex; min-inline-size: 0; margin: 0; padding: 3px; border-radius: 20px; border: 1px solid var(--lv-rule); }
-.lv-tabs button { height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: none; color: var(--lv-mut); font-size: 13px; font-weight: 600; }
+.lv-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: none; color: var(--lv-mut); font-size: 13px; font-weight: 600; }
 .lv-tabs button[aria-pressed="true"] { background: var(--lv-ink); color: var(--lv-on-ink); }
 /* 动态：新的在上；写的那块在最上面，下面一排下划线标签，「新想法」的胶囊贴在顶栏下面 */
 .lv-flow { position: relative; padding: 12px 12px calc(96px + env(safe-area-inset-bottom, 0px)); }
@@ -197,6 +198,7 @@
 .lv-hemi circle.me { fill: none; stroke: var(--lv-ink); stroke-width: 2.2; }
 .lv-ai { display: inline-block; font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: .03em; border: 1.2px solid currentColor; border-radius: 3px; padding: 2px 3.5px; margin-inline-end: 6px; vertical-align: 1.5px; }
 .lv-ainote { margin: 0; padding: 8px 0 0; font-size: 12.5px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
+.lv-how { max-width: 340px; padding-top: 4px; line-height: 1.5; }
 .lv-hemibox .lv-empty { margin: 16px 0 0; }
 .lv-off { margin: 6px 0 0; text-align: center; font-size: 12.5px; color: var(--lv-mut); }
 .lv-off a { color: var(--lv-ink); }

@@ -5467,8 +5467,17 @@
    "en": "Reading…"
   },
   {
-   "s": "动态",
-   "en": "Feed"
+   "s": "想法",
+   "ctx": "现场页签：全场的想法时间线",
+   "en": "Thoughts"
+  },
+  {
+   "s": "{n} 条想法 · {k} 人",
+   "en": "{n, plural, one {# thought} other {# thoughts}} · {k, plural, one {# person} other {# people}}"
+  },
+  {
+   "s": "每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场",
+   "en": "Each person counts toward the view most of their own and liked thoughts fall in; what hosts write are topics, not stances."
   },
   {
    "s": "观点",

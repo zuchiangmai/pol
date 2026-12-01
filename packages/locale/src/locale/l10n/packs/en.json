@@ -5430,7 +5430,10 @@
   "02ybk8ej0i3": "Most liked",
   "25rs7go074d": "Host",
   "05oimuwdvs8": "people",
-  "1i56y2vzste": "Undecided"
+  "1i56y2vzste": "Undecided",
+  "1sykhzbiqb2": "Thoughts",
+  "25drxk5f5au": "{n, plural, one {# thought} other {# thoughts}} · {k, plural, one {# person} other {# people}}",
+  "1b3c3re0pap": "Each person counts toward the view most of their own and liked thoughts fall in; what hosts write are topics, not stances."
  },
  "local": {
   "0ujj8k9wtve": "Via server",

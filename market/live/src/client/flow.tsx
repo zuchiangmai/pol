@@ -9,7 +9,8 @@ import type { LiveProps, RoomProps, T } from "./face.ts";
 import { runner, Slip } from "./parts.tsx";
 import type { Show } from "./store.ts";
 
-const PAGE = 100;
+const PAGE = 20;
+const AHEAD = "0px 0px 600px 0px";
 const calm = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" });
 
@@ -17,8 +18,8 @@ const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "
  * The room's timeline: everyone's thoughts newest first, or only the person's own, or (for those who moderate) the
  * hidden ones. Who may write writes at its head; who may not is told why there. While the person is at the head new
  * thoughts arrive on top; once they have read down, others' new ones wait, counted on a pill that shows them and takes
- * the person back up, so what they read does not move. A hundred show at first, the earlier ones a hundred at a time
- * from the foot.
+ * the person back up, so what they read does not move. Twenty show at first, the earlier ones twenty at a time as the
+ * person nears the foot, or presses the button there.
  */
 export function Flow(props: RoomProps): ReactNode {
   const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
@@ -35,6 +36,7 @@ export function Flow(props: RoomProps): ReactNode {
   const [up, setUp] = useState(true);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(room.flow.map((x) => x.id)));
   const head = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
   const known = useRef<ReadonlySet<string> | null>(null);
   const born = useRef<ReadonlySet<string> | null>(null);
   const { flow } = room;
@@ -49,6 +51,7 @@ export function Flow(props: RoomProps): ReactNode {
   const list = picked.slice(Math.max(0, picked.length - shown)).reverse();
   const earlier = picked.length - list.length;
   const fresh = show === "all" ? waiting.length : 0;
+  const more = show !== "hidden" && earlier > 0;
   const rise = (): void => {
     setSeen(new Set(flow.map((x) => x.id)));
     jump(head.current);
@@ -69,6 +72,19 @@ export function Flow(props: RoomProps): ReactNode {
   useEffect(() => {
     if (up) setSeen(new Set(flow.map((x) => x.id)));
   }, [up, flow]);
+
+  useEffect(() => {
+    const node = foot.current;
+    if (!more || !node || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (xs) => {
+        if (xs.some((x) => x.isIntersecting)) setShown((n) => (n === shown ? n + PAGE : n));
+      },
+      { rootMargin: AHEAD },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [more, shown]);
 
   useEffect(() => {
     const was = known.current;
@@ -148,8 +164,8 @@ export function Flow(props: RoomProps): ReactNode {
       ) : (
         <Empty text={syncing ? t("正在读取…") : show === "mine" ? t("你还没有发过想法") : t("暂无想法")} />
       )}
-      {show !== "hidden" && earlier > 0 ? (
-        <div className="lv-earlier">
+      {more ? (
+        <div ref={foot} className="lv-earlier">
           <button type="button" className="lv-btn quiet sm" onClick={() => setShown(shown + PAGE)}>
             {t("显示更早的 {n} 条", { n: Math.min(PAGE, earlier) })}
           </button>

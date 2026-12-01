@@ -55,11 +55,9 @@ export function Compose({ e, say, toast, t, useStore, useLive, actions }: RoomPr
           onChange={(ev) => actions.setDraft(e.id, ev.target.value)}
         />
         <div className="lv-line">
-          {text.length >= SAY_MAX - 40 ? (
-            <span className="lv-r">
-              {text.length}/{SAY_MAX}
-            </span>
-          ) : null}
+          <span className={`lv-r${text.length >= SAY_MAX - 20 ? " near" : ""}`}>
+            {text.length}/{SAY_MAX}
+          </span>
           <button type="submit" className="lv-btn solid lv-go" disabled={busy || !text.trim()}>
             {t("发布")}
           </button>

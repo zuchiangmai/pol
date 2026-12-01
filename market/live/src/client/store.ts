@@ -9,7 +9,7 @@ interface LiveUiState {
   shows: Record<string, Show>;
 }
 
-/** Which thoughts 动态 lists: everyone's, the person's own, or those hidden (for those who moderate). */
+/** Which thoughts the 想法 tab lists: everyone's, the person's own, or those hidden (for those who moderate). */
 export type Show = "all" | "mine" | "hidden";
 
 /** Creates a per-registration dsh store for LivePage. */
