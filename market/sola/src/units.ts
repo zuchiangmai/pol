@@ -35,7 +35,7 @@ export interface SolaBoardSlice {
 }
 
 function isRelevant(type: string): boolean {
-  return type.startsWith("ev/") || type.startsWith("sola/") || type === "v02/link";
+  return type.startsWith("ev/") || type.startsWith("sola/") || type === "space/item" || type === "v02/link";
 }
 
 function isLayerRelevant(type: string): boolean {
@@ -107,7 +107,7 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
       { to: city, type: "space/*" },
       { to: city, by: city, type: "v02/link" },
     ],
-    version: 2,
+    version: 3,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isLayerRelevant(record.header.type)) return state;

@@ -2,19 +2,28 @@ import type { CityView } from "@pol/contract/city";
 import fc from "fast-check";
 import { expect, test } from "vitest";
 import {
+  type AppContext,
+  buildDaySchedule,
   type CityHold,
   calendar,
   DEFAULT_SPACE_HOLD_MS,
+  defaultSpaceScreenDef,
   type EventBody,
+  findSpaceConflict,
   foldSpaces,
   type Item,
+  isPodcastSpace,
   matchCitySpace,
+  PAGE_SERVICES,
+  podcastSpacesOf,
   type SpaceHoldBody,
   type SpaceItemBody,
   type SpaceReviewBody,
   spaceConflict,
+  submitScreenedSpaceHold,
   type TrashBody,
 } from "../src/index.ts";
+import { start } from "../src/testing.ts";
 
 const CITY = "did:zu:city";
 const COORD = "did:zu:coord";
@@ -245,4 +254,173 @@ test("property: spaceConflict respects head-to-tail adjacency, self-exclusion, a
       }
     }),
   );
+});
+
+test("screenForm and screened holds enter wait even for officers, release slot on rejection, and filter podcast spaces", () => {
+  const pod = item<SpaceItemBody>(COORD, "sp-pod", BASE - 3 * HOUR, {
+    name: "二楼静音室",
+    kind: "room",
+    rule: "direct",
+    screenForm: "space-screen:podcast",
+  });
+  const namedPod = item<SpaceItemBody>(COORD, "sp-name", BASE - 3 * HOUR, {
+    name: "播客室",
+    kind: "room",
+    rule: "review",
+  });
+  const booth = item<SpaceItemBody>(COORD, "sp-booth", BASE - 3 * HOUR, {
+    name: "电话亭",
+    kind: "room",
+    rule: "direct",
+  });
+
+  const holdByOfficer = item<SpaceHoldBody>(COORD, "h-coord", BASE - 2 * HOUR, {
+    space: "sp-pod",
+    start: BASE,
+    end: BASE + HOUR,
+    title: "E01 对谈",
+    from: "podcast",
+    screen: true,
+  });
+  const holdByMember = item<SpaceHoldBody>(ALICE, "h-alice", BASE - 2 * HOUR, {
+    space: "sp-name",
+    start: BASE + 2 * HOUR,
+    end: BASE + 3 * HOUR,
+    title: "E02 对谈",
+    from: "podcast",
+    screen: true,
+  });
+
+  const initial = foldSpaces(city, {
+    items: [pod, namedPod, booth],
+    holds: [holdByOfficer, holdByMember],
+    reviews: [],
+  });
+  const podSpace = initial.spaces.find((s) => s.id === "sp-pod");
+  expect(podSpace && isPodcastSpace(podSpace)).toBe(true);
+  expect(podcastSpacesOf(initial.spaces).map((s) => s.id)).toEqual(["sp-name", "sp-pod"]);
+  expect(initial.holds.map((h) => [h.id, h.standing, h.screen])).toEqual([
+    [`${COORD}~h-coord`, "wait", true],
+    [`${ALICE}~h-alice`, "wait", true],
+  ]);
+  expect(spaceConflict(initial.holds, "sp-pod", BASE, BASE + HOUR)).toBeUndefined();
+
+  const approved = foldSpaces(city, {
+    items: [pod, namedPod, booth],
+    holds: [holdByOfficer, holdByMember],
+    reviews: [item<SpaceReviewBody>(COORD, `${COORD}~h-coord`, BASE - HOUR, { ok: true })],
+  });
+  expect(approved.holds.find((h) => h.id === `${COORD}~h-coord`)?.standing).toBe("ok");
+  expect(spaceConflict(approved.holds, "sp-pod", BASE + 15 * MINUTE, BASE + 45 * MINUTE)?.id).toBe(`${COORD}~h-coord`);
+
+  const rejected = foldSpaces(city, {
+    items: [pod, namedPod, booth],
+    holds: [holdByOfficer, holdByMember],
+    reviews: [item<SpaceReviewBody>(COORD, `${COORD}~h-coord`, BASE - HOUR, { ok: false, why: "嘉宾信息不全" })],
+  });
+  expect(rejected.holds.find((h) => h.id === `${COORD}~h-coord`)).toMatchObject({
+    standing: "no",
+    why: "嘉宾信息不全",
+  });
+  expect(spaceConflict(rejected.holds, "sp-pod", BASE, BASE + HOUR)).toBeUndefined();
+
+  const sched = buildDaySchedule(podSpace, approved.holds, BASE, BASE + HOUR, 420);
+  expect(sched?.items).toHaveLength(1);
+  expect(findSpaceConflict((s) => s, approved.holds, podSpace, [{ start: BASE, end: BASE + HOUR }], 420)?.hold.id).toBe(`${COORD}~h-coord`);
+});
+
+test("submitScreenedSpaceHold validates before writing, rolls back SpaceHolds if form/entry fails, and writes atomically offline", async () => {
+  const noEntryGrantApp = {
+    name: "probe-no-form-grant",
+    inject: { required: [...PAGE_SERVICES] } as const,
+    grants: { keys: { types: ["space/hold"] } },
+    apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {
+      ctx.views.show("probe-no-form-grant", { store: ctx.store });
+    },
+  };
+  const badDev = start(noEntryGrantApp, { me: ALICE, city: CITY, now: BASE, offline: true });
+  const { store: badStore } = badDev.model<{ store: AppContext<(typeof PAGE_SERVICES)[number]>["store"] }>("probe-no-form-grant");
+  const sp = foldSpaces(city, {
+    items: [item<SpaceItemBody>(COORD, "sp-pod", BASE - HOUR, { name: "播客室", kind: "room", rule: "review" })],
+    holds: [],
+    reviews: [],
+  }).spaces[0];
+  if (!sp) throw new Error("missing space");
+
+  await expect(
+    submitScreenedSpaceHold(badStore, {
+      city: CITY,
+      space: sp,
+      holds: [],
+      start: BASE + HOUR,
+      end: BASE + 2 * HOUR,
+      title: "试录",
+      from: "podcast",
+      now: BASE,
+      def: defaultSpaceScreenDef(),
+      answers: { topic: "主题", background: "背景" },
+    }),
+  ).rejects.toThrow();
+  expect(badDev.records("space/hold")).toHaveLength(0);
+  expect(badDev.records("form/entry")).toHaveLength(0);
+  badDev.dispose();
+
+  const fullApp = {
+    name: "probe-full",
+    inject: { required: [...PAGE_SERVICES] } as const,
+    grants: { keys: { types: ["space/hold", "form/entry"] } },
+    apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {
+      ctx.views.show("probe-full", { store: ctx.store });
+    },
+  };
+  const okDev = start(fullApp, { me: ALICE, city: CITY, now: BASE, offline: true, hangHost: true });
+  const { store: okStore } = okDev.model<{ store: AppContext<(typeof PAGE_SERVICES)[number]>["store"] }>("probe-full");
+
+  await expect(
+    submitScreenedSpaceHold(okStore, {
+      city: CITY,
+      space: sp,
+      holds: [],
+      start: BASE + HOUR,
+      end: BASE + 2 * HOUR,
+      title: "缺项",
+      from: "podcast",
+      now: BASE,
+      def: defaultSpaceScreenDef(),
+      answers: { topic: "只有主题" },
+    }),
+  ).rejects.toThrow();
+  expect(okDev.records("space/hold")).toHaveLength(0);
+
+  const res = await submitScreenedSpaceHold(okStore, {
+    city: CITY,
+    space: sp,
+    holds: [],
+    start: BASE + HOUR,
+    end: BASE + 2 * HOUR,
+    title: "E13 对谈录制",
+    from: "podcast",
+    now: BASE,
+    def: defaultSpaceScreenDef(),
+    answers: {
+      topic: "去中心化播客工具",
+      background: "两位主理人与一名声学工程师",
+      outline: "https://example.org/outline",
+      equipment: "3 支动圈麦",
+    },
+  });
+
+  const holds = okDev.records("space/hold");
+  const entries = okDev.records("form/entry");
+  expect(holds).toHaveLength(1);
+  expect(entries).toHaveLength(1);
+  expect(holds[0]?.pending).toBe(true);
+  expect(entries[0]?.pending).toBe(true);
+  expect(holds[0]?.body).toMatchObject({ space: "sp-pod", title: "E13 对谈录制", from: "podcast", screen: true });
+  expect(entries[0]?.body).toMatchObject({
+    form: "space-screen:podcast",
+    target: res.holdId,
+    ref: res.holdId,
+  });
+  okDev.dispose();
 });

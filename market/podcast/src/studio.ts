@@ -6,16 +6,24 @@ import {
   eventCapabilitiesOf,
   eventDraftTag,
   extractTapeQuotes,
+  type FoldedFormEntry,
+  isPodcastSpace,
   keepSame,
   local,
   localReady,
   newKey,
   type PAGE_SERVICES,
+  podcastSpacesOf,
+  type ResolvedFormDef,
   readTranscript,
   refusal,
+  resolveSpaceScreenDef,
+  SpaceHolds,
   s,
+  submitScreenedSpaceHold,
   type Take,
   type TapeQuote,
+  type TranscriptFile,
   v02FromHeld,
 } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
@@ -35,20 +43,57 @@ import type {
   PodcastEventRow,
   PodcastEvents,
   PodcastModel,
+  PodcastRoomBooking,
+  PodcastRoomBookingInput,
+  PodcastRoomSnapshot,
   PodcastSnapshot,
   Session,
   ShowInput,
   SoundKit,
   StoredAsset,
+  SttChunkInput,
+  Transcript,
+  TranscriptChunk,
+  TranscriptSeg,
 } from "./model.ts";
 import { pauseRuleOk } from "./pauses.ts";
-import { podEpisodesUnit, podEventsUnit, podMaterialsUnit, podShowsUnit, podTapeUnit, Shows } from "./units.ts";
+import { buildTranscriptSegs } from "./transcript.ts";
+import {
+  podEpisodesUnit,
+  podEventsUnit,
+  podFormsUnit,
+  podMaterialsUnit,
+  podShowsUnit,
+  podSpacesUnit,
+  podTapeUnit,
+  Shows,
+} from "./units.ts";
 
 type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
 type PodcastOptional = "svc.stt";
 export type PodcastCtx = AppContext<PodcastRequired, PodcastOptional>;
 
 const HISTORY = 100;
+const MAX_STT_WAIT_MS = 40 * 60_000;
+const MAX_TRANSIENT_RETRIES = 3;
+const TRANSIENT_WORDS = new Set(["offline", "timeout", "busy"]);
+
+const FailureShape = s.object({
+  word: s.optional(s.string(80)),
+  step: s.optional(s.string(40)),
+  message: s.optional(s.string(400)),
+});
+
+function failureInfo(err: unknown): { readonly transient: boolean; readonly word: string; readonly text: string } {
+  if (FailureShape.is(err)) {
+    const word = err.word ?? "";
+    const step = err.step ?? "";
+    const msg = err.message || (err instanceof Error ? err.message : "");
+    return { transient: TRANSIENT_WORDS.has(word) || step === "wait", word, text: (msg || "转写失败，请点击重试").slice(0, 400) };
+  }
+  const msg = err instanceof Error ? err.message : "转写失败，请点击重试";
+  return { transient: false, word: "", text: msg.slice(0, 400) };
+}
 
 const Stored = s.object({ cid: s.string(200), hash: s.string(64), mime: s.string(80), size: s.int(), path: s.string(300) });
 
@@ -66,6 +111,43 @@ const AssetSchema = s.object({
   durationMs: s.int(),
   peaks: s.array(s.int(), 240),
   muted: s.boolean(),
+});
+
+const TranscriptSegSchema = s.object({
+  id: s.string(64),
+  session: s.string(64),
+  fromMs: s.int(),
+  toMs: s.int(),
+  speaker: s.string(60),
+  text: s.string(500),
+});
+
+const TranscriptSchema = s.object({
+  segs: s.array(TranscriptSegSchema, 20_000),
+  speakers: s.record(s.string(60)),
+  lang: s.optional(s.string(35)),
+});
+
+const TranscriptChunkSchema = s.object({
+  session: s.string(64),
+  startMs: s.int(),
+  cid: s.string(200),
+  mime: s.string(80),
+});
+
+const TranscriptJobSchema = s.object({
+  status: s.oneOf("pending", "failed"),
+  session: s.string(64),
+  jobId: s.string(120),
+  chunkIndex: s.int(),
+  totalChunks: s.int(),
+  chunkStartMs: s.int(),
+  chunkCid: s.optional(s.string(200)),
+  chunkMime: s.optional(s.string(80)),
+  chunksLeft: s.optional(s.array(TranscriptChunkSchema, 100)),
+  lang: s.optional(s.string(35)),
+  startedAt: s.int(),
+  error: s.optional(s.string(400)),
 });
 
 const DraftSchema = s.object({
@@ -115,6 +197,9 @@ const DraftSchema = s.object({
   sound: s.optional(s.object({ denoise: s.oneOf("off", "light", "standard") })),
   pauseRule: s.optional(s.object({ minMs: s.int(), keepMs: s.int() })),
   skippedPauses: s.optional(s.array(s.string(80), 4000)),
+  transcript: s.optional(TranscriptSchema),
+  ignoredSegs: s.optional(s.array(s.string(64), 20_000)),
+  transcriptJob: s.optional(TranscriptJobSchema),
   editedAt: s.int(),
   updatedAt: s.int(),
   binnedAt: s.optional(s.int()),
@@ -200,13 +285,19 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const tapesSlice = ctx.projections.register(podTapeUnit(initialCity));
   const materialsSlice = ctx.projections.register(podMaterialsUnit(initialCity));
   const eventsSlice = ctx.projections.register(podEventsUnit(initialCity));
+  const spacesSlice = ctx.projections.register(podSpacesUnit(initialCity));
+  const formsSlice = ctx.projections.register(podFormsUnit(initialCity));
 
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>({});
   const localLoaded = cell(false);
+  const sttCell = cell(Boolean(ctx["svc.stt"]));
   const past = new Map<string, EpisodeDraft[]>();
   const future = new Map<string, EpisodeDraft[]>();
   const historyCell = cell<Readonly<Record<string, { readonly undo: number; readonly redo: number }>>>({});
+  const runs = new Map<string, { cancelled: boolean }>();
+  const writeQueues = new Map<string, Promise<unknown>>();
+  let disposed = false;
   let counter = 0;
   const newId = (salt = "x"): string => {
     counter += 1;
@@ -221,7 +312,14 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     historyCell.set(out);
   };
 
-  const put = async (draft: EpisodeDraft): Promise<EpisodeDraft> => {
+  const enqueue = <T>(id: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = writeQueues.get(id) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    writeQueues.set(id, run);
+    return run;
+  };
+
+  const putDirect = async (draft: EpisodeDraft): Promise<EpisodeDraft> => {
     const clean = tidy(draft);
     await DraftStore.put(ctx.data, clean.id, clean);
     const list = draftsCell.getSnapshot().filter((d) => d.id !== clean.id);
@@ -229,21 +327,284 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     return clean;
   };
 
+  const put = (draft: EpisodeDraft): Promise<EpisodeDraft> => enqueue(draft.id, () => putDirect(draft));
+
   const find = (id: string): EpisodeDraft => {
     const draft = draftsCell.getSnapshot().find((d) => d.id === id);
     if (!draft) throw refusal("未找到这一期");
     return draft;
   };
 
-  const change = async (id: string, next: (draft: EpisodeDraft) => EpisodeDraft): Promise<void> => {
-    const was = find(id);
-    const now = next(was);
-    if (now === was) return;
-    await put(now);
-    past.set(id, [...(past.get(id) ?? []), was].slice(-HISTORY));
-    future.delete(id);
-    publishHistory();
+  const change = (id: string, next: (draft: EpisodeDraft) => EpisodeDraft): Promise<void> =>
+    enqueue(id, async () => {
+      const was = find(id);
+      const now = next(was);
+      if (now === was) return;
+      await putDirect(now);
+      past.set(id, [...(past.get(id) ?? []), was].slice(-HISTORY));
+      future.delete(id);
+      publishHistory();
+    });
+
+  const patchDraft = (id: string, next: (draft: EpisodeDraft) => EpisodeDraft): Promise<EpisodeDraft | undefined> =>
+    enqueue(id, async () => {
+      const was = draftsCell.getSnapshot().find((d) => d.id === id);
+      if (!was) return undefined;
+      const updated = next(was);
+      if (updated === was) return was;
+      return putDirect(updated);
+    });
+
+  const submitChunk = async (
+    draftId: string,
+    chunk: TranscriptChunk,
+    chunkIndex: number,
+    totalChunks: number,
+    chunksLeft: readonly TranscriptChunk[],
+    lang?: string,
+  ): Promise<boolean> => {
+    const stt = ctx["svc.stt"];
+    if (!stt) return false;
+    const bytes = await ctx.files.read(chunk.cid);
+    const now = ctx.clock.now();
+    if (!bytes) {
+      await patchDraft(draftId, (d) => ({
+        ...d,
+        transcriptJob: {
+          status: "failed",
+          session: chunk.session,
+          jobId: "",
+          chunkIndex,
+          totalChunks,
+          chunkStartMs: chunk.startMs,
+          chunkCid: chunk.cid,
+          chunkMime: chunk.mime,
+          ...(chunksLeft.length > 0 ? { chunksLeft: [...chunksLeft] } : {}),
+          ...(lang ? { lang } : {}),
+          startedAt: now,
+          error: "转写音频分片已丢失，请重新转写",
+        },
+        updatedAt: now,
+      }));
+      return false;
+    }
+    try {
+      const { job } = await stt.call("start", {
+        audio: bytes,
+        mime: chunk.mime,
+        ...(lang ? { lang } : {}),
+      });
+      await patchDraft(draftId, (d) => ({
+        ...d,
+        transcriptJob: {
+          status: "pending",
+          session: chunk.session,
+          jobId: job,
+          chunkIndex,
+          totalChunks,
+          chunkStartMs: chunk.startMs,
+          chunkCid: chunk.cid,
+          chunkMime: chunk.mime,
+          ...(chunksLeft.length > 0 ? { chunksLeft: [...chunksLeft] } : {}),
+          ...(lang ? { lang } : {}),
+          startedAt: ctx.clock.now(),
+        },
+        updatedAt: ctx.clock.now(),
+      }));
+      return true;
+    } catch (err) {
+      const info = failureInfo(err);
+      await patchDraft(draftId, (d) => ({
+        ...d,
+        transcriptJob: {
+          status: "failed",
+          session: chunk.session,
+          jobId: "",
+          chunkIndex,
+          totalChunks,
+          chunkStartMs: chunk.startMs,
+          chunkCid: chunk.cid,
+          chunkMime: chunk.mime,
+          ...(chunksLeft.length > 0 ? { chunksLeft: [...chunksLeft] } : {}),
+          ...(lang ? { lang } : {}),
+          startedAt: now,
+          error: info.text,
+        },
+        updatedAt: now,
+      }));
+      return false;
+    }
   };
+
+  const waitPoll = async (run: { cancelled: boolean }): Promise<boolean> => {
+    if (ctx.clock.pause) {
+      for (let i = 0; i < 3; i++) {
+        if (disposed || run.cancelled) return false;
+        await ctx.clock.pause(1000);
+      }
+      return !disposed && !run.cancelled;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    return !disposed && !run.cancelled;
+  };
+
+  const pollDraftJob = async (draftId: string): Promise<void> => {
+    const prevRun = runs.get(draftId);
+    if (prevRun) prevRun.cancelled = true;
+    const run = { cancelled: false };
+    runs.set(draftId, run);
+    let transientFails = 0;
+    let pollCount = 0;
+
+    try {
+      while (!disposed && !run.cancelled) {
+        const draft = draftsCell.getSnapshot().find((d) => d.id === draftId);
+        const job = draft?.transcriptJob;
+        if (!draft || !job || job.status !== "pending") break;
+
+        if (!job.jobId) {
+          if (!job.chunkCid) {
+            await patchDraft(draftId, (d) =>
+              d.transcriptJob
+                ? { ...d, transcriptJob: { ...d.transcriptJob, status: "failed", error: "缺少音频分片" }, updatedAt: ctx.clock.now() }
+                : d,
+            );
+            break;
+          }
+          const ok = await submitChunk(
+            draftId,
+            { session: job.session, startMs: job.chunkStartMs, cid: job.chunkCid, mime: job.chunkMime ?? "audio/mpeg" },
+            job.chunkIndex,
+            job.totalChunks,
+            job.chunksLeft ?? [],
+            job.lang,
+          );
+          if (!ok) break;
+          continue;
+        }
+
+        const stt = ctx["svc.stt"];
+        if (!stt) break;
+
+        if (ctx.clock.now() - job.startedAt > MAX_STT_WAIT_MS || pollCount >= 1000) {
+          await patchDraft(draftId, (d) =>
+            d.transcriptJob
+              ? {
+                  ...d,
+                  transcriptJob: { ...d.transcriptJob, status: "failed", error: "转写等待超时，请点击重试" },
+                  updatedAt: ctx.clock.now(),
+                }
+              : d,
+          );
+          break;
+        }
+
+        pollCount += 1;
+        try {
+          const res = await stt.call("get", { job: job.jobId });
+          transientFails = 0;
+          if (!res.done) {
+            if (!(await waitPoll(run))) break;
+            continue;
+          }
+          if (res.failed) {
+            const msg = res.failed.slice(0, 400);
+            await patchDraft(draftId, (d) =>
+              d.transcriptJob
+                ? { ...d, transcriptJob: { ...d.transcriptJob, status: "failed", error: msg }, updatedAt: ctx.clock.now() }
+                : d,
+            );
+            break;
+          }
+
+          const sessDur = draft.sessions.find((s) => s.id === job.session)?.durationMs ?? 10_000;
+          const chunkDur = Math.max(500, sessDur - job.chunkStartMs);
+          const tokens = (res.tokens ?? []).map((tok) => ({
+            text: tok.text,
+            start: Number(tok.start),
+            end: Number(tok.end),
+            ...(tok.speaker !== undefined ? { speaker: tok.speaker } : {}),
+          }));
+          const built: TranscriptSeg[] = buildTranscriptSegs(job.session, job.chunkStartMs, tokens, res.text, chunkDur, () => newId("t"));
+          const left = job.chunksLeft ?? [];
+
+          await patchDraft(draftId, (cur) => {
+            const kept = (cur.transcript?.segs ?? []).filter((s) => s.session !== job.session || s.fromMs < job.chunkStartMs);
+            const segs = [...kept, ...built].sort((a, b) =>
+              a.session === b.session ? a.fromMs - b.fromMs : a.session < b.session ? -1 : 1,
+            );
+            const transcript: Transcript = {
+              segs,
+              speakers: cur.transcript?.speakers ?? {},
+              ...(job.lang ? { lang: job.lang } : cur.transcript?.lang ? { lang: cur.transcript.lang } : {}),
+            };
+            if (left.length === 0) {
+              const { transcriptJob: _done, ...rest } = cur;
+              return { ...rest, transcript, updatedAt: ctx.clock.now() };
+            }
+            return { ...cur, transcript, updatedAt: ctx.clock.now() };
+          });
+
+          if (left.length === 0) break;
+          const nextChunk = left[0] as TranscriptChunk;
+          pollCount = 0;
+          const ok = await submitChunk(draftId, nextChunk, job.chunkIndex + 1, job.totalChunks, left.slice(1), job.lang);
+          if (!ok) break;
+        } catch (err) {
+          const info = failureInfo(err);
+          if (info.word === "gone") {
+            await patchDraft(draftId, (d) =>
+              d.transcriptJob
+                ? {
+                    ...d,
+                    transcriptJob: { ...d.transcriptJob, status: "failed", jobId: "", error: info.text || "转写任务已过期，请点击重试" },
+                    updatedAt: ctx.clock.now(),
+                  }
+                : d,
+            );
+            break;
+          }
+          if (info.transient && transientFails < MAX_TRANSIENT_RETRIES) {
+            transientFails += 1;
+            if (!(await waitPoll(run))) break;
+            continue;
+          }
+          await patchDraft(draftId, (d) =>
+            d.transcriptJob
+              ? { ...d, transcriptJob: { ...d.transcriptJob, status: "failed", error: info.text }, updatedAt: ctx.clock.now() }
+              : d,
+          );
+          break;
+        }
+      }
+    } finally {
+      if (runs.get(draftId) === run) runs.delete(draftId);
+    }
+  };
+
+  const resumePendingJobs = (): void => {
+    if (disposed || !ctx["svc.stt"]) return;
+    for (const d of draftsCell.getSnapshot()) {
+      if (d.binnedAt === undefined && d.transcriptJob?.status === "pending" && !runs.has(d.id)) {
+        void pollDraftJob(d.id);
+      }
+    }
+  };
+
+  ctx.effect(() => {
+    const off = ctx.on?.("services/changed", (name) => {
+      if (name !== "stt") return;
+      const has = Boolean(ctx["svc.stt"]);
+      sttCell.set(has);
+      if (has) resumePendingJobs();
+    });
+    return () => {
+      disposed = true;
+      off?.();
+      for (const r of runs.values()) r.cancelled = true;
+      runs.clear();
+    };
+  }, "podcast-stt");
 
   const loadLocal = async (): Promise<void> => {
     try {
@@ -251,7 +612,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       const drafts: EpisodeDraft[] = [];
       for (const { key, value } of raw) {
         if (DraftSchema.is(value) && value.v === 2) {
-          const { cover, lastExport, binnedAt, sound, pauseRule, skippedPauses, ...rest } = value;
+          const { cover, lastExport, binnedAt, sound, pauseRule, skippedPauses, transcript, ignoredSegs, transcriptJob, ...rest } = value;
           drafts.push({
             ...rest,
             v: 2,
@@ -260,6 +621,9 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
             ...(sound ? { sound } : {}),
             ...(pauseRule ? { pauseRule } : {}),
             ...(skippedPauses ? { skippedPauses } : {}),
+            ...(transcript ? { transcript } : {}),
+            ...(ignoredSegs ? { ignoredSegs } : {}),
+            ...(transcriptJob ? { transcriptJob } : {}),
             ...(binnedAt !== undefined ? { binnedAt } : {}),
           });
           continue;
@@ -278,6 +642,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       if (kit) kitCell.set({ ...(kit.intro ? { intro: kit.intro } : {}), ...(kit.outro ? { outro: kit.outro } : {}) });
     } finally {
       localLoaded.set(true);
+      resumePendingJobs();
     }
   };
 
@@ -286,9 +651,41 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
   let last: PodcastSnapshot | undefined;
   const studio = derive(
-    [showsSlice, episodesSlice, tapesSlice, materialsSlice, ctx.city.source, draftsCell, kitCell, localLoaded, historyCell],
-    (shows, episodes, tapes, matFold, city, drafts, soundKit, loaded, history): PodcastSnapshot => {
+    [
+      showsSlice,
+      episodesSlice,
+      tapesSlice,
+      materialsSlice,
+      spacesSlice,
+      spacesSlice.status,
+      formsSlice,
+      formsSlice.status,
+      ctx.city.source,
+      draftsCell,
+      kitCell,
+      localLoaded,
+      historyCell,
+      sttCell,
+    ],
+    (
+      shows,
+      episodes,
+      tapes,
+      matFold,
+      spFold,
+      spStatus,
+      fmFold,
+      fmStatus,
+      city,
+      drafts,
+      soundKit,
+      loaded,
+      history,
+      sttAvailable,
+    ): PodcastSnapshot => {
       const me = city.me ?? "";
+      const now = ctx.clock.now();
+      const zone = ctx.clock.zone(now);
       const resolved = matFold.resolve(city);
       const chanById = new Map(resolved.channels.map((c) => [c.id, c]));
       const visibleTapes = me
@@ -306,12 +703,57 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
               };
             })
         : [];
+      const foldedSpaces = spStatus.ready ? spFold.fold(city) : undefined;
+      const foldedForms = fmStatus.ready ? fmFold.fold(city) : undefined;
+      const allSpaces = foldedSpaces?.spaces ?? [];
+      const podSpaces = podcastSpacesOf(allSpaces);
+      const podSpaceIds = new Set(podSpaces.map((sp) => sp.id));
+      const allSpaceById = new Map(allSpaces.map((sp) => [sp.id, sp]));
+      const podHolds = (foldedSpaces?.holds ?? []).filter((h) => podSpaceIds.has(h.space));
+      const usedForms = new Set(podSpaces.map((sp) => sp.screenForm ?? "").filter(Boolean));
+      const screenDefs = new Map<string, ResolvedFormDef>();
+      if (foldedForms) {
+        for (const [defId, def] of foldedForms.defs) {
+          if (def.scope === "space-screen" || usedForms.has(defId)) screenDefs.set(defId, def);
+        }
+      }
+      const entryByHold = new Map<string, FoldedFormEntry>();
+      if (foldedForms) {
+        for (const entry of foldedForms.entries) {
+          if (entry.scope !== "space-screen") continue;
+          const prevTarget = entryByHold.get(entry.target);
+          if (!prevTarget || entry.at >= prevTarget.at) entryByHold.set(entry.target, entry);
+          if (entry.ref && entry.ref !== entry.target) {
+            const prevRef = entryByHold.get(entry.ref);
+            if (!prevRef || entry.at >= prevRef.at) entryByHold.set(entry.ref, entry);
+          }
+        }
+      }
+      const mine: PodcastRoomBooking[] = (foldedSpaces?.holds ?? [])
+        .filter((h) => Boolean(me) && h.by === me && !h.eventHold && (h.from === "podcast" || podSpaceIds.has(h.space)))
+        .sort((a, b) => b.at - a.at || b.start - a.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map((hold) => {
+          const sp = allSpaceById.get(hold.space);
+          const entry = entryByHold.get(hold.id);
+          return {
+            hold,
+            ...(sp ? { space: sp } : {}),
+            ...(entry ? { entry } : {}),
+          };
+        });
+      const room: PodcastRoomSnapshot = {
+        spaces: podSpaces,
+        holds: podHolds,
+        defs: screenDefs,
+        mine,
+      };
       const next: PodcastSnapshot = {
         loaded,
         cityDid: city.did,
         me,
-        sttAvailable: Boolean(ctx["svc.stt"]),
-        now: ctx.clock.now(),
+        sttAvailable,
+        now,
+        zone,
         show: shows.find((x) => x.by === me && x.key === "podcast") ?? shows.find((x) => x.by === me) ?? null,
         soundKit,
         drafts: drafts.filter((d) => d.binnedAt === undefined),
@@ -321,6 +763,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         channels: resolved.channels,
         archiveMaterials: resolved.archiveMaterials,
         privateMaterials: resolved.ownPrivateMaterials,
+        room,
         history,
       };
       last = last ? keepSame(last, next) : next;
@@ -362,7 +805,13 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
   );
 
-  const withTake = (d: EpisodeDraft, take: ImportedTapeTake, now: number): EpisodeDraft => {
+  const takeText = async (take: ImportedTapeTake): Promise<TranscriptFile | undefined> => {
+    if (!take.transcriptCid) return undefined;
+    const bytes = await ctx.files.read(take.transcriptCid);
+    return bytes ? readTranscript(bytes) : undefined;
+  };
+
+  const withTake = (d: EpisodeDraft, take: ImportedTapeTake, now: number, text: TranscriptFile | undefined): EpisodeDraft => {
     const session = newId("s");
     let at = 0;
     const assets: Asset[] = take.partCids.map((p, i) => {
@@ -384,6 +833,28 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       at += p.durMs;
       return asset;
     });
+    const importedSegs: TranscriptSeg[] = (text?.segs ?? [])
+      .map((x) => {
+        const fromMs = Math.max(0, Math.round(x.t));
+        const dur = x.d > 0 ? Math.round(x.d) : 1500;
+        return {
+          id: newId("t"),
+          session,
+          fromMs,
+          toMs: Math.min(at, Math.max(fromMs + 400, fromMs + dur)),
+          speaker: x.sp.trim() || "1",
+          text: x.text.trim().slice(0, 500),
+        };
+      })
+      .filter((x) => x.text);
+    const hasText = importedSegs.length > 0 || (take.speakers && Object.keys(take.speakers).length > 0);
+    const nextTranscript: Transcript | undefined = hasText
+      ? {
+          segs: [...(d.transcript?.segs ?? []), ...importedSegs],
+          speakers: { ...(take.speakers ?? {}), ...(d.transcript?.speakers ?? {}) },
+          ...(d.transcript?.lang ? { lang: d.transcript.lang } : {}),
+        }
+      : d.transcript;
     return {
       ...d,
       assets: [...d.assets, ...assets],
@@ -393,6 +864,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         ...d.chapters,
         ...take.marks.map((m) => ({ id: newId("m"), session, atMs: Math.max(0, Math.min(at, m.atMs)), title: m.text.slice(0, 160) })),
       ],
+      ...(nextTranscript ? { transcript: nextTranscript } : {}),
       title: d.title || take.title.slice(0, 120),
       editedAt: now,
       updatedAt: now,
@@ -504,18 +976,20 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async setFields(draftId: string, fields: DraftFields): Promise<void> {
-      const was = find(draftId);
-      const now = ctx.clock.now();
       if (fields.export && !LOUDNESS.has(fields.export.lufs)) throw refusal("响度只能选 -16、-14 或 -23 LUFS");
       if (fields.pauseRule && !pauseRuleOk(fields.pauseRule)) throw refusal("长停顿的设置不对");
-      const { cover, ...rest } = fields;
-      const next: EpisodeDraft = { ...was, ...rest, updatedAt: now };
-      if (cover === null) {
-        const { cover: _gone, ...without } = next;
-        await put(without);
-      } else {
-        await put(cover ? { ...next, cover } : next);
-      }
+      await enqueue(draftId, async () => {
+        const was = find(draftId);
+        const now = ctx.clock.now();
+        const { cover, ...rest } = fields;
+        const next: EpisodeDraft = { ...was, ...rest, updatedAt: now };
+        if (cover === null) {
+          const { cover: _gone, ...without } = next;
+          await putDirect(without);
+        } else {
+          await putDirect(cover ? { ...next, cover } : next);
+        }
+      });
     },
 
     async edit(draftId: string, edit: Edit): Promise<void> {
@@ -523,25 +997,29 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async undo(draftId: string): Promise<void> {
-      const stack = past.get(draftId) ?? [];
-      const prev = stack.at(-1);
-      if (!prev) return;
-      const now = find(draftId);
-      past.set(draftId, stack.slice(0, -1));
-      future.set(draftId, [...(future.get(draftId) ?? []), now]);
-      await put({ ...prev, editedAt: ctx.clock.now(), updatedAt: ctx.clock.now() });
-      publishHistory();
+      await enqueue(draftId, async () => {
+        const stack = past.get(draftId) ?? [];
+        const prev = stack.at(-1);
+        if (!prev) return;
+        const now = find(draftId);
+        past.set(draftId, stack.slice(0, -1));
+        future.set(draftId, [...(future.get(draftId) ?? []), now]);
+        await putDirect({ ...prev, editedAt: ctx.clock.now(), updatedAt: ctx.clock.now() });
+        publishHistory();
+      });
     },
 
     async redo(draftId: string): Promise<void> {
-      const stack = future.get(draftId) ?? [];
-      const next = stack.at(-1);
-      if (!next) return;
-      const now = find(draftId);
-      future.set(draftId, stack.slice(0, -1));
-      past.set(draftId, [...(past.get(draftId) ?? []), now]);
-      await put({ ...next, editedAt: ctx.clock.now(), updatedAt: ctx.clock.now() });
-      publishHistory();
+      await enqueue(draftId, async () => {
+        const stack = future.get(draftId) ?? [];
+        const next = stack.at(-1);
+        if (!next) return;
+        const now = find(draftId);
+        future.set(draftId, stack.slice(0, -1));
+        past.set(draftId, [...(past.get(draftId) ?? []), now]);
+        await putDirect({ ...next, editedAt: ctx.clock.now(), updatedAt: ctx.clock.now() });
+        publishHistory();
+      });
     },
 
     addSounds,
@@ -551,7 +1029,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       if (!take) throw refusal("未找到这场录音");
       if (take.partCids.length === 0) throw refusal("这场录音没有声音");
       const now = ctx.clock.now();
-      await change(draftId, (d) => withTake(d, take, now));
+      const text = await takeText(take);
+      await change(draftId, (d) => withTake(d, take, now, text));
     },
 
     async createEventDraft(event: string): Promise<string> {
@@ -564,24 +1043,36 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       const city = ctx.city.now();
       const takes =
         readableTakes(tapesSlice.getSnapshot(), materialsSlice.getSnapshot().resolve(city).takesByItemId, city.me ?? "").get(event) ?? [];
-      const now = ctx.clock.now();
       const ordered = [...takes].sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-      const draft = ordered.reduce((d, take) => withTake(d, take, now), { ...blankDraft(id, now), title: row.title.slice(0, 120) });
+      const texts = await Promise.all(ordered.map(takeText));
+      if (draftsCell.getSnapshot().some((d) => d.id === id)) return id;
+      const now = ctx.clock.now();
+      const draft = ordered.reduce((d, take, i) => withTake(d, take, now, texts[i]), {
+        ...blankDraft(id, now),
+        title: row.title.slice(0, 120),
+      });
       await put(draft);
       return id;
     },
 
     async bin(draftId: string): Promise<void> {
       const now = ctx.clock.now();
-      await put({ ...find(draftId), binnedAt: now, updatedAt: now });
+      await enqueue(draftId, () => putDirect({ ...find(draftId), binnedAt: now, updatedAt: now }));
     },
 
     async unbin(draftId: string): Promise<void> {
-      const { binnedAt: _gone, ...rest } = find(draftId);
-      await put({ ...rest, updatedAt: ctx.clock.now() });
+      await enqueue(draftId, async () => {
+        const { binnedAt: _gone, ...rest } = find(draftId);
+        await putDirect({ ...rest, updatedAt: ctx.clock.now() });
+      });
     },
 
     async deleteDraft(draftId: string): Promise<void> {
+      const run = runs.get(draftId);
+      if (run) {
+        run.cancelled = true;
+        runs.delete(draftId);
+      }
       await ctx.data.remove("pod/draft", draftId);
       draftsCell.set(draftsCell.getSnapshot().filter((d) => d.id !== draftId));
       past.delete(draftId);
@@ -596,7 +1087,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       } catch {
         cid = "";
       }
-      await put({ ...find(draftId), lastExport: { ...result, cid }, updatedAt: ctx.clock.now() });
+      await enqueue(draftId, () => putDirect({ ...find(draftId), lastExport: { ...result, cid }, updatedAt: ctx.clock.now() }));
     },
 
     storeAsset,
@@ -636,6 +1127,103 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         if (bytes) transcript = readTranscript(bytes);
       }
       return extractTapeQuotes(take, transcript);
+    },
+
+    async startTranscript(draftId: string, chunks: readonly SttChunkInput[], lang?: string): Promise<void> {
+      if (!ctx["svc.stt"]) throw refusal("本城没有语音转写服务");
+      if (chunks.length === 0) return;
+      find(draftId);
+      const prevRun = runs.get(draftId);
+      if (prevRun) {
+        prevRun.cancelled = true;
+        runs.delete(draftId);
+      }
+      const stored: TranscriptChunk[] = [];
+      for (const c of chunks) {
+        const kept = await ctx.files.put(c.bytes, c.mime);
+        stored.push({ session: c.session, startMs: Math.max(0, Math.round(c.startMs)), cid: kept.cid, mime: c.mime });
+      }
+      const first = stored[0] as TranscriptChunk;
+      const ok = await submitChunk(draftId, first, 0, stored.length, stored.slice(1), lang);
+      if (ok) void pollDraftJob(draftId);
+    },
+
+    async resumeTranscript(draftId: string): Promise<void> {
+      if (!ctx["svc.stt"]) throw refusal("本城没有语音转写服务");
+      const draft = find(draftId);
+      if (!draft.transcriptJob) return;
+      await patchDraft(draftId, (d) =>
+        d.transcriptJob
+          ? {
+              ...d,
+              transcriptJob: {
+                status: "pending",
+                session: d.transcriptJob.session,
+                jobId: d.transcriptJob.jobId,
+                chunkIndex: d.transcriptJob.chunkIndex,
+                totalChunks: d.transcriptJob.totalChunks,
+                chunkStartMs: d.transcriptJob.chunkStartMs,
+                ...(d.transcriptJob.chunkCid ? { chunkCid: d.transcriptJob.chunkCid } : {}),
+                ...(d.transcriptJob.chunkMime ? { chunkMime: d.transcriptJob.chunkMime } : {}),
+                ...(d.transcriptJob.chunksLeft ? { chunksLeft: d.transcriptJob.chunksLeft } : {}),
+                ...(d.transcriptJob.lang ? { lang: d.transcriptJob.lang } : {}),
+                startedAt: ctx.clock.now(),
+              },
+              updatedAt: ctx.clock.now(),
+            }
+          : d,
+      );
+      void pollDraftJob(draftId);
+    },
+
+    async cancelTranscript(draftId: string): Promise<void> {
+      const run = runs.get(draftId);
+      if (run) {
+        run.cancelled = true;
+        runs.delete(draftId);
+      }
+      await patchDraft(draftId, (d) => {
+        if (!d.transcriptJob) return d;
+        const { transcriptJob: _gone, ...rest } = d;
+        return { ...rest, updatedAt: ctx.clock.now() };
+      });
+    },
+
+    async bookRoom(input: PodcastRoomBookingInput): Promise<{ readonly holdId: string; readonly entryId: string }> {
+      await Promise.all([localReady(spacesSlice), localReady(formsSlice)]);
+      const view = ctx.city.now();
+      const foldedSpaces = spacesSlice.getSnapshot().fold(view);
+      const foldedForms = formsSlice.getSnapshot().fold(view);
+      const space = foldedSpaces.spaces.find((sp) => sp.id === input.spaceId);
+      if (!space || !isPodcastSpace(space)) throw refusal("请选择播客室");
+      const def = resolveSpaceScreenDef(space, foldedForms.defs);
+      const now = ctx.clock.now();
+      const res = await submitScreenedSpaceHold(ctx.store, {
+        city: view.did,
+        space,
+        holds: foldedSpaces.holds,
+        start: input.start,
+        end: input.end,
+        zoneOffset: ctx.clock.zone(now),
+        title: input.title,
+        from: "podcast",
+        now,
+        def,
+        answers: input.answers,
+      });
+      return { holdId: res.holdId, entryId: res.entryId };
+    },
+
+    async cancelRoomBooking(holdId: string): Promise<void> {
+      await localReady(spacesSlice);
+      const view = ctx.city.now();
+      const hold = spacesSlice
+        .getSnapshot()
+        .fold(view)
+        .holds.find((h) => h.id === holdId);
+      if (!hold) throw refusal("找不到这条预约记录");
+      if (!view.me || hold.by !== view.me || hold.eventHold) throw refusal("只能取消自己的预订");
+      await SpaceHolds.remove(ctx.store, { key: hold.key, to: view.did });
     },
   };
 }

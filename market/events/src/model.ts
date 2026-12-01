@@ -1,4 +1,16 @@
-import type { CapabilityId, CheckinMode, CityHold, CitySpace, EventCapabilityMap, OsRecord, Source, SyncState, Tile } from "@pol/app-kit";
+import type {
+  CapabilityId,
+  CheckinMode,
+  CityHold,
+  CitySpace,
+  EventCapabilityMap,
+  FoldedFormEntry,
+  OsRecord,
+  ResolvedFormDef,
+  Source,
+  SyncState,
+  Tile,
+} from "@pol/app-kit";
 import type { DutyItem } from "@pol/contract/duty";
 import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol/contract/outcome";
 import type { InternalRoute } from "@pol/contract/routes";
@@ -591,8 +603,23 @@ export interface CoverChoice {
   readonly title: string;
 }
 
+/** Reactive snapshot of folded `form/def`, `form/entry`, and `form/review` records for `events`. */
+export interface EventsFormsSnap {
+  readonly loaded: boolean;
+  readonly defs: ReadonlyMap<string, ResolvedFormDef>;
+  readonly entries: readonly FoldedFormEntry[];
+}
+
+/** Submission payload accepted by `EventsModel.submitForm` (`#4`, `#5`, and reusable `#9` hooks). */
+export interface SubmitEventFormOptions {
+  readonly def: Pick<ResolvedFormDef, "id" | "scope" | "target" | "open" | "fields">;
+  readonly answers: Readonly<Record<string, unknown>>;
+  readonly key?: string;
+  readonly ref?: string;
+}
+
 export interface EventsModel {
-  readonly sources: { readonly events: Source<EventsSnap> };
+  readonly sources: { readonly events: Source<EventsSnap>; readonly forms?: Source<EventsFormsSnap> };
   /** The tile's count: the sign-ups waiting for the person to let them in, in the events they host that are not over; its dot: a review or a decision not seen. */
   readonly tile: Source<Tile>;
 
@@ -668,6 +695,8 @@ export interface EventsModel {
   keepDraft(key: string, text: string): Promise<void>;
   /** The draft kept under `key` on this device; "" for none. Rejects when this device cannot read it, so a draft is never taken for absent. */
   draft(key: string): Promise<string>;
+  /** Validates and submits a `form/entry` (`#4` feedback, `#5` host application, or embedded screening). */
+  submitForm?(options: SubmitEventFormOptions): Promise<{ readonly id: string; readonly key: string }>;
 }
 
 /** V0.2's limits. */

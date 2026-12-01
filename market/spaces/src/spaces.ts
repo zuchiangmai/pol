@@ -2,16 +2,23 @@ import {
   type AppContext,
   canManageSpaces,
   cell,
+  DAY_MS,
   derive,
+  type FoldedFormEntry,
+  FormReviews,
   localReady,
   newKey,
   type PAGE_SERVICES,
+  type ResolvedFormDef,
   refused,
+  resolveSpaceScreenDef,
   reviewDecisionOf,
   SpaceHolds,
   SpaceItems,
   SpaceReviews,
+  sameData,
   spaceConflict,
+  submitScreenedSpaceHold,
   type Tile,
 } from "@pol/app-kit";
 import { actionErrorOf } from "@pol/contract/outcome";
@@ -23,14 +30,13 @@ import {
   SPACE_HOURS_MAX,
   SPACE_NAME_MAX,
   SPACE_PLACE_MAX,
+  SPACE_SCREEN_FORM_MAX,
   type SpacesBoard,
   type SpacesModel,
 } from "./model.ts";
-import { spacesUnit } from "./units.ts";
+import { spaceFormsUnit, spacesUnit } from "./units.ts";
 
 export type SpacesCtx = AppContext<(typeof PAGE_SERVICES)[number]>;
-
-const DAY_MS = 86_400_000;
 
 const ERR_OFFICE_MANAGE = "仅协调者或策展人可管理空间";
 const ERR_OFFICE_REVIEW = "仅协调者或策展人可审核";
@@ -74,10 +80,8 @@ const EMPTY_BOARD: SpacesBoard = {
 
 const EMPTY_TILE: Tile = {};
 
-const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
 function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
-  const keep = <T>(a: T, b: T): T => (sameJson(a, b) ? a : b);
+  const keep = <T>(a: T, b: T): T => (sameData(a, b) ? a : b);
   const out: SpacesBoard = {
     loaded: next.loaded,
     city: keep(was.city, next.city),
@@ -89,6 +93,8 @@ function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
     todayTo: next.todayTo,
     spaces: keep(was.spaces, next.spaces),
     holds: keep(was.holds, next.holds),
+    screenDefs: keep(was.screenDefs, next.screenDefs),
+    screenEntries: keep(was.screenEntries, next.screenEntries),
   };
   return (Object.keys(out) as (keyof SpacesBoard)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -96,30 +102,53 @@ function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
 export function spacesOf(ctx: SpacesCtx): SpacesModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(spacesUnit(cityDid));
+  const formsSlice = ctx.projections.register(spaceFormsUnit(cityDid));
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
   void ctx.city.refresh().catch(() => undefined);
 
   let lastBoard: SpacesBoard = EMPTY_BOARD;
-  const board = derive([slice, slice.status, ctx.city.source, day], (data, status, view, [from, to]): SpacesBoard => {
-    if (!status.ready) return lastBoard;
-    const now = ctx.clock.now();
-    const zone = ctx.clock.zone(now);
-    const folded = data.fold(view);
-    const next: SpacesBoard = {
-      loaded: true,
-      city: view.did ? { id: view.did, name: view.label } : null,
-      me: view.me ?? "",
-      canManage: canManageSpaces(view, view.me),
-      now,
-      zone,
-      todayFrom: from,
-      todayTo: to,
-      spaces: folded.spaces,
-      holds: folded.holds,
-    };
-    lastBoard = keptBoard(lastBoard, next);
-    return lastBoard;
-  });
+  const board = derive(
+    [slice, slice.status, formsSlice, formsSlice.status, ctx.city.source, day],
+    (data, status, formsData, formsStatus, view, [from, to]): SpacesBoard => {
+      if (!status.ready) return lastBoard;
+      const now = ctx.clock.now();
+      const zone = ctx.clock.zone(now);
+      const folded = data.fold(view);
+      const screenDefs = new Map<string, ResolvedFormDef>();
+      const screenEntries = new Map<string, FoldedFormEntry>();
+      if (formsStatus.ready) {
+        const formsFolded = formsData.fold(view);
+        const usedForms = new Set(folded.spaces.map((sp) => sp.screenForm ?? "").filter(Boolean));
+        for (const [id, def] of formsFolded.defs) {
+          if (def.scope === "space-screen" || usedForms.has(id)) screenDefs.set(id, def);
+        }
+        const holdIds = new Set(folded.holds.map((h) => h.id));
+        for (const entry of formsFolded.entries) {
+          if (entry.scope !== "space-screen") continue;
+          const holdId = holdIds.has(entry.target) ? entry.target : entry.ref && holdIds.has(entry.ref) ? entry.ref : "";
+          if (!holdId) continue;
+          const prev = screenEntries.get(holdId);
+          if (!prev || entry.at >= prev.at) screenEntries.set(holdId, entry);
+        }
+      }
+      const next: SpacesBoard = {
+        loaded: true,
+        city: view.did ? { id: view.did, name: view.label } : null,
+        me: view.me ?? "",
+        canManage: canManageSpaces(view, view.me),
+        now,
+        zone,
+        todayFrom: from,
+        todayTo: to,
+        spaces: folded.spaces,
+        holds: folded.holds,
+        screenDefs,
+        screenEntries,
+      };
+      lastBoard = keptBoard(lastBoard, next);
+      return lastBoard;
+    },
+  );
 
   let lastTile: Tile = EMPTY_TILE;
   const tile = derive([board], (snap): Tile => {
@@ -148,6 +177,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
       const place = (input.place ?? "").trim().slice(0, SPACE_PLACE_MAX);
       const hours = (input.hours ?? "").trim().slice(0, SPACE_HOURS_MAX);
       const about = (input.about ?? "").trim().slice(0, SPACE_ABOUT_MAX);
+      const screenForm = (input.screenForm ?? "").trim().slice(0, SPACE_SCREEN_FORM_MAX);
       const cap = input.cap !== undefined && Number.isFinite(input.cap) && input.cap > 0 ? Math.floor(input.cap) : undefined;
       const order = existing ? existing.order : snap.spaces.length;
       await SpaceItems.put(ctx.store, {
@@ -162,6 +192,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
           ...(cap !== undefined ? { cap } : {}),
           ...(hours ? { hours } : {}),
           ...(about ? { about } : {}),
+          ...(screenForm ? { screenForm } : {}),
         },
       });
       return key;
@@ -195,6 +226,26 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
       }
       if (spaceConflict(snap.holds, sp.id, input.start, input.end)) {
         throw new Error(ERR_SLOT_TAKEN);
+      }
+      if (sp.screenForm || input.answers) {
+        await localReady(formsSlice);
+        const view = ctx.city.now();
+        const def = resolveSpaceScreenDef(sp, formsSlice.getSnapshot().fold(view).defs);
+        const res = await submitScreenedSpaceHold(ctx.store, {
+          city: view.did,
+          space: sp,
+          holds: snap.holds,
+          start: input.start,
+          end: input.end,
+          zoneOffset: snap.zone,
+          ...(input.tz ? { tz: input.tz } : {}),
+          title,
+          from: input.from ?? "spaces",
+          now: ctx.clock.now(),
+          def,
+          answers: input.answers ?? {},
+        });
+        return res.holdKey;
       }
       const key = newKey(ctx.clock.now(), `${sp.id}:${title}`);
       await SpaceHolds.put(ctx.store, {
@@ -251,6 +302,18 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
           to: view.did,
           body: { ...said.data, space: hold.space, start: hold.start, end: hold.end },
         });
+        const entry = snap.screenEntries?.get(hold.id);
+        if (entry) {
+          await FormReviews.put(ctx.store, {
+            key: entry.id,
+            to: view.did,
+            body: {
+              entry: entry.id,
+              status: said.data.ok ? "ok" : "no",
+              ...(said.data.why ? { note: said.data.why } : {}),
+            },
+          });
+        }
       } catch (err) {
         return { ok: false, error: actionErrorOf(err) };
       }

@@ -44,7 +44,19 @@ export const name = "events";
 export const inject = { required: [...PAGE_SERVICES, "pod", "data", "files", "keys"], optional: OPTIONAL } as const;
 export const grants: Grants = {
   keys: {
-    types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/checkin", "ev/review", "ev/capability", "ev/ticket"],
+    types: [
+      "ev/event",
+      "ev/edit",
+      "ev/hosts",
+      "ev/join",
+      "ev/ok",
+      "ev/seen",
+      "ev/checkin",
+      "ev/review",
+      "ev/capability",
+      "ev/ticket",
+      "form/entry",
+    ],
   },
   data: { read: [PREF, MARKS, DRAFT], write: [PREF, MARKS, DRAFT] },
   files: { write: ["image/*"] },

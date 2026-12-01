@@ -40,7 +40,7 @@ export type HealthShell = HealthOs & {
 
 export interface Deps {
   shell: HealthShell;
-  db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "working" | "yieldTo">;
+  db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "pin" | "working" | "yieldTo">;
   /** 和同一网址别的标签页说话（db/handoff.ts 让库用）；没有 BroadcastChannel 时 null */
   channel(): Channel | null;
   keys: Pick<KeyStore, "registeredPk" | "register" | "post" | "identityCode" | "drops">;

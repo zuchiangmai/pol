@@ -1,5 +1,5 @@
 import { x25519 } from "@noble/curves/ed25519.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BIKE_INFO,
   type BikeCheck,
@@ -49,6 +49,7 @@ function rig() {
   const gets: string[] = [];
   const answers = new Map<string, Response[]>();
   const ingested: Record<string, unknown>[] = [];
+  const db = { shut: false };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const bike = createBikeSelf({
@@ -73,6 +74,7 @@ function rig() {
       },
     },
     ingest: async (doc) => {
+      if (db.shut) throw new Error("closed");
       const seen = ingested.some((d) => d.id === doc.id);
       ingested.push(doc);
       return seen ? "seen" : "saved";
@@ -89,6 +91,7 @@ function rig() {
     replies,
     gets,
     ingested,
+    db,
     json,
     feed,
     answer: (path: string, ...rs: Response[]) => answers.set(path, rs),
@@ -170,6 +173,50 @@ describe("power bike test, against the backend", () => {
     expect(bike.following(s({ result: "pending", reason: "idle" }))).toBe(true);
     expect(bike.following(s({ result: "ready", reason: "user" }))).toBe(false);
     expect(bike.following(s({ result: "empty", reason: "no_hr" }))).toBe(false);
+  });
+
+  it("a result the database can't take (held in another tab) is reported unsaved, keeps its place, and is taken once it can", async () => {
+    const r = rig();
+    await started(r);
+    r.answer(
+      `/h/1/bike/${FEED}`,
+      r.feed({ state: "closed", to: T0 + 60_000, reason: "user", result: "ready" }, [{ seq: 4, ct: await sealed(ride(S1)) }]),
+    );
+    r.db.shut = true;
+    expect(await r.bike.check(DEV)).toMatchObject({ ok: true, taken: 0, unsaved: true, session: { result: "ready" } });
+    expect(r.ingested).toEqual([]);
+    r.db.shut = false;
+    expect(await r.bike.check(DEV)).toMatchObject({ ok: true, taken: 1, unsaved: false });
+    expect(r.gets).toEqual([`/h/1/bike/${FEED}?after=0`, `/h/1/bike/${FEED}?after=0`]);
+    expect(r.ingested).toHaveLength(1);
+  });
+
+  it("keeps asking, backing off, while a ready result is unsaved, even though the test has ended", async () => {
+    const r = rig();
+    await started(r);
+    r.answer(
+      `/h/1/bike/${FEED}`,
+      r.feed({ state: "closed", to: T0 + 60_000, reason: "user", result: "ready" }, [{ seq: 4, ct: await sealed(ride(S1)) }]),
+    );
+    r.db.shut = true;
+    const timers: { fn: () => void; ms: number }[] = [];
+    const seen: BikeCheck[] = [];
+    r.bike.follow(DEV, {
+      visible: () => true,
+      onVisible: () => () => {},
+      onResult: (x) => seen.push(x),
+      setTimer: (fn, ms) => timers.push({ fn, ms }),
+      clearTimer: () => {},
+    });
+    await vi.waitFor(() => expect(timers.map((x) => x.ms)).toEqual([3000]));
+    timers.shift()?.fn();
+    await vi.waitFor(() => expect(timers.map((x) => x.ms)).toEqual([6000]));
+    r.db.shut = false;
+    timers.shift()?.fn();
+    await vi.waitFor(() => expect(seen).toHaveLength(3));
+    expect(seen.map((x) => (x.ok ? x.unsaved : x.code))).toEqual([true, true, false]);
+    expect(r.ingested).toHaveLength(1);
+    expect(timers).toHaveLength(0);
   });
 
   it("asks every 3 s while following, waits while the page is hidden, and stops on an ended test", async () => {
@@ -291,7 +338,7 @@ describe("the bike's public stream", () => {
 describe("power bike page", () => {
   const open = { state: "open" as const, from: T0, to: null, reason: null, result: null };
   const at = (o: Partial<Parameters<typeof bikePage>[0]>) =>
-    bikePage({ readiness: "ready", mine: null, lastHr: null, refused: false, now: T0, ...o }, HR_WARN_MS);
+    bikePage({ readiness: "ready", mine: null, lastHr: null, refused: false, unsaved: false, now: T0, ...o }, HR_WARN_MS);
 
   it("lets a test start only when both are ready, and says why not otherwise", () => {
     expect(at({})).toMatchObject({ phase: "idle", canStart: true, hint: null });
@@ -324,6 +371,13 @@ describe("power bike page", () => {
       phase: "idle",
       reason: null,
     });
+  });
+
+  it("never says saved while the result isn't stored here, and lets no new test start over it", () => {
+    const closed = { ...open, state: "closed" as const, to: T0 + 90_000, reason: "user", result: "ready" as const };
+    expect(at({ mine: closed, unsaved: true, now: T0 + 100_000 })).toMatchObject({ phase: "unsaved", canStart: false });
+    expect(at({ mine: closed, unsaved: true, now: T0 + 90_000 + ENDED_SHOWN_MS })).toMatchObject({ phase: "unsaved", canStart: false });
+    expect(at({ mine: closed, unsaved: false, now: T0 + 100_000 })).toMatchObject({ phase: "saved", canStart: true });
   });
 });
 

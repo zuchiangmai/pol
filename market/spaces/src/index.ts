@@ -8,7 +8,7 @@ export const name = "spaces";
 export const inject = [...PAGE_SERVICES] as const;
 
 export const grants: Grants = {
-  keys: { types: ["space/item", "space/hold", "space/review"] },
+  keys: { types: ["space/item", "space/hold", "space/review", "form/def", "form/entry", "form/review"] },
 };
 
 export function apply(ctx: SpacesCtx): void {

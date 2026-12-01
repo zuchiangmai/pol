@@ -3,6 +3,7 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ApplicationsView, FeedbackView } from "./forms.tsx";
 import { Ico, type IconName, Mark } from "./icons.tsx";
 import { binned, type CurateProps, cityEvents, type Kit, reviewed, type T } from "./kit.ts";
 import { Calendar, Inbox, Trash } from "./lists.tsx";
@@ -23,14 +24,17 @@ const SECTIONS = (t: T): readonly SectionItem[] => [
   { key: "inbox", icon: "inbox", label: t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" }), tab: true },
   { key: "calendar", icon: "calendar", label: t("日历", { $ctx: "策展的一区：进了城的日历的活动" }), tab: true },
   { key: "places", icon: "pin", label: t("地点", { $ctx: "策展的一区：这座城的常用地点" }), tab: true },
+  { key: "applications", icon: "users", label: t("主办方申请") },
+  { key: "feedback", icon: "star", label: t("反馈汇总") },
   { key: "log", icon: "log", label: t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" }) },
   { key: "trash", icon: "trash", label: t("已删除", { $ctx: "策展的一区：删除了的活动，各个应用都不再显示，可以恢复" }) },
 ];
 const MORE = "more";
 
 export function CuratePage(props: CurateProps): ReactNode {
-  const { useCurate, useNames, useClock, useCity, useApps, useFile, go, toast, renderSlot, renderFactorySlot, sub, t } = props;
+  const { useCurate, useForms, useNames, useClock, useCity, useApps, useFile, go, toast, renderSlot, renderFactorySlot, sub, t } = props;
   const loaded = useCurate((s) => s.loaded);
+  const forms = useForms((s) => s);
   const c = useCurate(reviewed);
   const office = useCurate((s) => s.office);
   const me = useCurate((s) => s.me);
@@ -91,10 +95,11 @@ export function CuratePage(props: CurateProps): ReactNode {
     );
 
   const wait = evs.filter((e) => e.review === "wait");
+  const pendingApps = forms.applications.filter((a) => a.status === "wait").length;
   const section = section0 || (wait.length ? "inbox" : "calendar");
   const base = `/curate/${c.id}`;
   const nav = section === "returned" || section === "passed" ? "inbox" : section;
-  const badge = (key: string): number => (key === "inbox" ? wait.length : 0);
+  const badge = (key: string): number => (key === "inbox" ? wait.length : key === "applications" ? pendingApps : 0);
   const owner = <O extends object>(key: string, make: () => O): O => {
     let held = owners.current.get(key);
     if (!held) {
@@ -117,6 +122,7 @@ export function CuratePage(props: CurateProps): ReactNode {
     closed,
     base,
     evs,
+    forms,
     now,
     nameOf,
     useFile,
@@ -136,7 +142,8 @@ export function CuratePage(props: CurateProps): ReactNode {
   const sections = SECTIONS(t).filter((s) => s.key !== "trash" || bin.length || nav === "trash");
   const tabs = sections.filter((s) => s.tab);
   const rest = sections.filter((s) => !s.tab);
-  const countOf = (key: string): number => (key === "trash" && nav !== "trash" ? bin.length : 0);
+  const countOf = (key: string): number =>
+    key === "applications" ? pendingApps : key === "feedback" ? forms.feedback.length : key === "trash" && nav !== "trash" ? bin.length : 0;
   const fromMore = nav !== MORE && !tabs.some((s) => s.key === nav);
   const body =
     nav === "inbox" ? (
@@ -145,6 +152,10 @@ export function CuratePage(props: CurateProps): ReactNode {
       <Calendar k={k} item={item} />
     ) : nav === "places" ? (
       <Places k={k} />
+    ) : nav === "applications" ? (
+      <ApplicationsView k={k} item={item} />
+    ) : nav === "feedback" ? (
+      <FeedbackView k={k} item={item} />
     ) : nav === "log" ? (
       <Log k={k} log={log} />
     ) : nav === "trash" ? (

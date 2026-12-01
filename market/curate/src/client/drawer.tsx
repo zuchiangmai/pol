@@ -50,6 +50,10 @@ export function Drawer({
     if (await k.a.copyText(k.a.publicUrl(`/events/${e.id}`))) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
+  const copyFeedbackLink = async (): Promise<void> => {
+    if (await k.a.copyText(k.a.publicUrl(`/events/${e.id}/feedback`))) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  };
   const step = (x: CurateEvent | null, label: string, icon: IconName): ReactNode =>
     x ? (
       <a className="cu-ib" href={href(x)} aria-label={label} title={label}>
@@ -76,6 +80,12 @@ export function Drawer({
               <Ico name="link" size={16} />
               {t("复制链接")}
             </button>
+            {e.archived ? null : (
+              <button type="button" className="cu-b sm ghost" onClick={() => void copyFeedbackLink()}>
+                <Ico name="star" size={16} />
+                {t("复制反馈链接")}
+              </button>
+            )}
             <a className="cu-b sm ghost" href={eventPage(e.id, href(e))}>
               {t("活动页面")}
               <Ico name="open" size={16} />

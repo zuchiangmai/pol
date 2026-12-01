@@ -1,4 +1,4 @@
-import type { Source, Tile } from "@pol/app-kit";
+import type { EventFeedbackSummary, FoldedFormEntry, FormReviewStatus, ResolvedFormDef, Source, Tile } from "@pol/app-kit";
 import type { ActionOutcome } from "@pol/contract/outcome";
 import type { ReviewEventInput } from "@pol-market/events";
 
@@ -164,8 +164,17 @@ export interface CurateSnap {
   readonly online: boolean;
 }
 
+/** Reactive snapshot of post-event feedback summaries and host applications for `curate`. */
+export interface CurateFormsSnap {
+  readonly loaded: boolean;
+  readonly online: boolean;
+  readonly defs: ReadonlyMap<string, ResolvedFormDef>;
+  readonly feedback: readonly EventFeedbackSummary[];
+  readonly applications: readonly FoldedFormEntry[];
+}
+
 export interface CurateModel {
-  readonly sources: { readonly curate: Source<CurateSnap> };
+  readonly sources: { readonly curate: Source<CurateSnap>; readonly forms?: Source<CurateFormsSnap> };
   /** The tile's count: the city's events waiting for review, for those who review them. */
   readonly tile: Source<Tile>;
   /** Lets these events onto the calendar, one review each. True once kept on this device; false for none. */
@@ -187,6 +196,10 @@ export interface CurateModel {
    * city, an event kept from V0.2).
    */
   reviewEvent(input: ReviewEventInput): Promise<ActionOutcome>;
+  /** Records an office review status (`wait` | `ok` | `no`) and outreach note for a host application. */
+  reviewApplication?(entryId: string, status: FormReviewStatus, note?: string): Promise<boolean>;
+  /** Opens or closes a form definition (`form/def`) under city coordinator or curator authority. */
+  setFormOpen?(def: Pick<ResolvedFormDef, "scope" | "target" | "title" | "fields">, open: boolean): Promise<boolean>;
 }
 
 /** The longest place name, and how many places a city keeps (V0.2's PLACE_MAX, PLACES_MAX). */

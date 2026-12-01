@@ -92,6 +92,27 @@ test("Post image cropping sheet strings resolve English translations", () => {
   ]);
 });
 
+test("Podcast video extraction and transcript editor labels resolve English translations", () => {
+  const t = domain("podcast");
+  expect([
+    t("文稿"),
+    t("生成文稿"),
+    t("只改错字，不动声音"),
+    t("保留删除线并跳过这段声音"),
+    t("正在提取音轨… {p}%", { p: 42 }),
+    t("视频文件会自动提取主音轨并保存为轻量音频，原视频不会留在设备上。"),
+    t("这个视频里没有音轨"),
+  ]).toEqual([
+    "Transcript",
+    "Transcribe",
+    "Fix text only without changing audio",
+    "Cross out and skip audio while keeping text visible",
+    "Extracting audio… 42%",
+    "Audio will be extracted automatically as a lightweight track. The original video isn’t kept on this device.",
+    "This video has no audio track.",
+  ]);
+});
+
 test("Delegated social account sharing and X account-switch hint resolve English translations", () => {
   const tp = domain("post");
   expect([

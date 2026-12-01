@@ -1,3 +1,5 @@
+import { utf8 } from "@pol/zu";
+
 export async function readFileBytes(file: File): Promise<{ readonly bytes: Uint8Array; readonly mime: string; readonly name: string }> {
   return { bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type || "application/octet-stream", name: file.name };
 }
@@ -26,6 +28,11 @@ export async function saveFile(name: string, bytes: Uint8Array, mime: string): P
   const link = Object.assign(document.createElement("a"), { href: url, download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Saves plain text or caption markup as a UTF-8 file download/share sheet. */
+export async function saveTextFile(name: string, text: string, mime = "text/plain;charset=utf-8"): Promise<void> {
+  await saveFile(name, utf8(text), mime);
 }
 
 export async function copyText(text: string): Promise<boolean> {

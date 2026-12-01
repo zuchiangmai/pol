@@ -1,4 +1,13 @@
-import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import type {
+  ArchiveMaterialItem,
+  CityHold,
+  CitySpace,
+  FoldedFormEntry,
+  MaterialChannel,
+  ResolvedFormDef,
+  Source,
+  TapeQuote,
+} from "@pol/app-kit";
 
 export type { ArchiveMaterialItem, TapeQuote };
 
@@ -143,6 +152,63 @@ export interface SessionSpan {
   readonly toMs: number;
 }
 
+/** One phrase or clause in a session's transcript, anchored in session time. */
+export interface TranscriptSeg {
+  readonly id: string;
+  readonly session: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly speaker: string;
+  readonly text: string;
+}
+
+/** Persistent transcript attached to an episode draft. */
+export interface Transcript {
+  readonly segs: readonly TranscriptSeg[];
+  readonly speakers: Readonly<Record<string, string>>;
+  readonly lang?: string;
+}
+
+/** Queued compressed audio chunk waiting to be sent to `svc.stt`. */
+export interface TranscriptChunk {
+  readonly session: string;
+  readonly startMs: number;
+  readonly cid: string;
+  readonly mime: string;
+}
+
+/** Resumable background STT job state persisted on `EpisodeDraft`. */
+export interface TranscriptJob {
+  readonly status: "pending" | "failed";
+  readonly session: string;
+  readonly jobId: string;
+  readonly chunkIndex: number;
+  readonly totalChunks: number;
+  readonly chunkStartMs: number;
+  readonly chunkCid?: string;
+  readonly chunkMime?: string;
+  readonly chunksLeft?: readonly TranscriptChunk[];
+  readonly lang?: string;
+  readonly startedAt: number;
+  readonly error?: string;
+}
+
+/** One timed piece returned by `svc.stt`. */
+export interface SttToken {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+  readonly speaker?: string;
+}
+
+/** Compressed audio chunk handed to the object layer for transcription. */
+export interface SttChunkInput {
+  readonly session: string;
+  readonly startMs: number;
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+}
+
 export interface EpisodeDraft {
   readonly v: 2;
   readonly id: string;
@@ -166,6 +232,12 @@ export interface EpisodeDraft {
   readonly pauseRule?: PauseRule;
   /** The long pauses the person skipped, by `pauseKey`. */
   readonly skippedPauses?: readonly string[];
+  /** Transcribed speech anchored in session time; unset until transcribed. */
+  readonly transcript?: Transcript;
+  /** Segment IDs ignored by the person: shown with strikethrough and cut from playback. */
+  readonly ignoredSegs?: readonly string[];
+  /** Active or failed background STT job state for resume across navigation and reloads. */
+  readonly transcriptJob?: TranscriptJob;
   /** When the cut last changed (what the export is compared with). */
   readonly editedAt: number;
   readonly updatedAt: number;
@@ -246,6 +318,7 @@ export interface ImportedTapeTake {
   readonly eventTz?: string;
   readonly tags?: readonly string[];
   readonly transcriptCid?: string;
+  readonly speakers?: Readonly<Record<string, string>>;
 }
 
 export interface ShowInput {
@@ -278,12 +351,37 @@ export interface AddedSound {
 /** How several added files relate: tracks of one session, or pieces one after another. */
 export type AddAs = "session" | "pieces" | "music";
 
+/** Submitted room booking paired with its optional compliance screening entry. */
+export interface PodcastRoomBooking {
+  readonly hold: CityHold;
+  readonly space?: CitySpace;
+  readonly entry?: FoldedFormEntry;
+}
+
+/** Input payload for reserving a podcast studio with its compliance screening answers. */
+export interface PodcastRoomBookingInput {
+  readonly spaceId: string;
+  readonly start: number;
+  readonly end: number;
+  readonly title: string;
+  readonly answers: Readonly<Record<string, unknown>>;
+}
+
+/** City podcast studio schedule and user's own room reservations. */
+export interface PodcastRoomSnapshot {
+  readonly spaces: readonly CitySpace[];
+  readonly holds: readonly CityHold[];
+  readonly defs: ReadonlyMap<string, ResolvedFormDef>;
+  readonly mine: readonly PodcastRoomBooking[];
+}
+
 export interface PodcastSnapshot {
   readonly loaded: boolean;
   readonly cityDid: string;
   readonly me: string;
   readonly sttAvailable: boolean;
   readonly now: number;
+  readonly zone?: number;
   readonly show: PodcastShow | null;
   readonly soundKit: SoundKit;
   /** Drafts not in the bin, newest edit first. */
@@ -294,6 +392,7 @@ export interface PodcastSnapshot {
   readonly channels?: readonly MaterialChannel[];
   readonly archiveMaterials?: readonly ArchiveMaterialItem[];
   readonly privateMaterials?: readonly ArchiveMaterialItem[];
+  readonly room?: PodcastRoomSnapshot;
   /** How many steps each draft can undo and redo in this session. */
   readonly history: Readonly<Record<string, { readonly undo: number; readonly redo: number }>>;
 }
@@ -316,7 +415,12 @@ export type Edit =
   | { readonly op: "fadeMusic"; readonly music: string; readonly fadeInMs: number; readonly fadeOutMs: number }
   | { readonly op: "removeMusic"; readonly music: string }
   | { readonly op: "renameAsset"; readonly asset: string; readonly speaker: string }
-  | { readonly op: "removeAsset"; readonly asset: string };
+  | { readonly op: "removeAsset"; readonly asset: string }
+  | { readonly op: "correctTranscript"; readonly segId: string; readonly text: string }
+  | { readonly op: "ignoreTranscript"; readonly segIds: readonly string[] }
+  | { readonly op: "deleteTranscript"; readonly segIds: readonly string[] }
+  | { readonly op: "restoreTranscript"; readonly segIds: readonly string[] }
+  | { readonly op: "renameSpeaker"; readonly speakerId: string; readonly name: string };
 
 export interface DraftFields {
   readonly title?: string;
@@ -370,6 +474,11 @@ export interface PodcastModel {
   readAsset(cid: string): Promise<Uint8Array | undefined>;
   pickArchiveCover?(cid: string, mime: string): Promise<StoredAsset>;
   loadTapeQuotes?(itemId: string): Promise<readonly TapeQuote[]>;
+  startTranscript?(draftId: string, chunks: readonly SttChunkInput[], lang?: string): Promise<void>;
+  resumeTranscript?(draftId: string): Promise<void>;
+  cancelTranscript?(draftId: string): Promise<void>;
+  bookRoom?(input: PodcastRoomBookingInput): Promise<{ readonly holdId: string; readonly entryId: string }>;
+  cancelRoomBooking?(holdId: string): Promise<void>;
 }
 
 /**

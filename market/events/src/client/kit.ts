@@ -9,12 +9,14 @@ import type {
   Created,
   Ev,
   EvCity,
+  EventsFormsSnap,
   EventsModel,
   EventsPlace,
   EventsSnap,
   Picture,
   PictureRef,
   Seen,
+  SubmitEventFormOptions,
 } from "../model.ts";
 import { inCity, isHost, listed } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
@@ -158,15 +160,17 @@ export interface EventsDevice {
 }
 
 /** The model's actions, each saying what it throws in the person's words; with the cover's file kept on the way. */
-export interface EventsActions extends Omit<EventsModel, "sources" | "tile" | "create" | "copy"> {
+export interface EventsActions extends Omit<EventsModel, "sources" | "tile" | "create" | "copy" | "submitForm"> {
   create(fields: Parameters<EventsModel["create"]>[0], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
   copy(e: Ev, fields: Parameters<EventsModel["copy"]>[1], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
+  submitForm(options: SubmitEventFormOptions): Promise<{ readonly id: string; readonly key: string }>;
 }
 
 /** What 活动's registration hands its page (index.ts). */
 export interface EventsFace extends EventsActions, EventsDevice {
   readonly hooks: {
     readonly events: Source<EventsSnap>;
+    readonly forms: Source<EventsFormsSnap>;
     /** Names of people, all at once: the page sorts and searches by them. */
     readonly names: Source<NameOf>;
     /** The time, once a minute: what is under way, today, over. */
@@ -184,6 +188,7 @@ export interface Kit {
   readonly me: string;
   readonly city: EvCity | null;
   readonly world: ReadonlyMap<string, Ev>;
+  readonly forms: EventsFormsSnap;
   readonly gone: ReadonlySet<string>;
   readonly pref: Readonly<Record<string, string>>;
   readonly ui: EventsUiState;

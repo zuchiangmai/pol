@@ -6,13 +6,14 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/client/kit.ts";
 import { EventsPage } from "../src/client/page.tsx";
-import type { Ev, EvCity, EventsSnap } from "../src/model.ts";
+import type { Ev, EvCity, EventsFormsSnap, EventsSnap } from "../src/model.ts";
 
 /** What a test sets about the person, the city and the device. */
 export interface Setting {
   /** The person on this device; "" for nobody. */
   readonly me: string;
   readonly events: readonly Ev[];
+  readonly forms?: EventsFormsSnap;
   readonly city?: EvCity | null;
   readonly pref?: Readonly<Record<string, string>>;
   /** What people are called; the others by the name written with them, or the end of their DID. */
@@ -100,6 +101,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
   document.body.append(box);
   const root: Root = createRoot(box);
   const snap = cell<EventsSnap>(snapOf(s));
+  const formsSnap = cell<EventsFormsSnap>(s.forms ?? { loaded: true, defs: new Map(), entries: [] });
   const asked: [string, ...unknown[]][] = [];
   const went: string[] = [];
   const said: string[] = [];
@@ -147,6 +149,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     saveRules: wrote("saveRules", never),
     keepDraft: wrote("keepDraft", async () => {}),
     draft: async () => "",
+    submitForm: wrote("submitForm", never),
   };
   for (const [name, fn] of Object.entries(s.actions ?? {})) {
     (actions as unknown as Record<string, unknown>)[name] = wrote(name, fn as (...args: unknown[]) => Promise<unknown>);
@@ -184,6 +187,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       {...device}
       sub={at}
       useEvents={hookOf(snap)}
+      useForms={hookOf(formsSnap)}
       useNames={hookOf(nameOf)}
       useClock={hookOf(s.now ?? Date.now())}
       renderSlot={s.renderSlot ?? (() => null)}

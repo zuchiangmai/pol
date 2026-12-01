@@ -628,6 +628,13 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
             </fieldset>
           </div>
           <p className="ev-pub-why">{consequence}</p>
+          {restricted === "visitor" && c ? (
+            <p className="ev-pub-why-sub">
+              <a className="link" href="/events/host-apply">
+                {t("申请主办活动")}
+              </a>
+            </p>
+          ) : null}
           <div className="ev-new-slot">{k.renderSlot("events.new", owner)}</div>
         </section>
 

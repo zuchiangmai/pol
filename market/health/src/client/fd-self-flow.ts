@@ -66,7 +66,7 @@ export interface FdSelfDeps {
 }
 
 export type FetchResult =
-  | { ok: true; view: FdView; taken: number; bad: number }
+  | { ok: true; view: FdView; taken: number; bad: number; unsaved: boolean }
   | { ok: false; code: "noprofile" | "network" | "server" | "slow" | "gone" | "unknown" };
 
 export interface FollowOptions {
@@ -100,7 +100,7 @@ export interface FdSelf {
   check(device: string): Promise<FetchResult>;
   /** Whether to keep asking: a profile being made, a lease opening or open, or seen ended here less than GRACE_MS ago */
   following(device: string, view: FdView): boolean;
-  /** Asks every POLL_MS while the page is visible and following(), backing off after errors; returns the stop */
+  /** Asks every POLL_MS while the page is visible and following(), backing off after errors and while a result couldn't be stored; returns the stop */
   follow(device: string, o: FollowOptions): () => void;
   /** Asks the device's state every DEVICE_POLL_MS while the page is visible, backing off after errors; returns the stop */
   followDevice(device: string, o: DeviceFollowOptions): () => void;
@@ -337,7 +337,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
           if (next > e.cursor) e.cursor = next;
           if (view.lease) e.lastLease = Math.max(e.lastLease ?? 0, view.lease.since);
         });
-        if (stuck || r.body.more !== true) return { ok: true, view, taken, bad };
+        if (stuck || r.body.more !== true) return { ok: true, view, taken, bad, unsaved: stuck };
       }
       return { ok: false, code: "server" };
     },
@@ -376,6 +376,11 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         o.onResult(r);
         if (!r.ok) {
           if (r.code === "noprofile") return;
+          const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
+          errors++;
+          return schedule(ms);
+        }
+        if (r.unsaved) {
           const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
           errors++;
           return schedule(ms);

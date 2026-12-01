@@ -66,6 +66,7 @@ export function FdSelf({
   const [st, setSt] = useState<State>({ s: "loading" });
   const [got, setGot] = useState(0);
   const [earlier, setEarlier] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
   const mine = useRef(false);
   const [watch, setWatch] = useState(0);
   const [year, setYear] = useState("");
@@ -82,6 +83,7 @@ export function FdSelf({
         if (r.code === "network") return;
         return setSt({ s: "error", code: r.code });
       }
+      setUnsaved(r.unsaved);
       if (r.taken > 0) {
         if (mine.current) setGot((n) => n + r.taken);
         else setEarlier((n) => n + r.taken);
@@ -114,7 +116,7 @@ export function FdSelf({
       if (await deps.fd.saved(device)) {
         const r = await deps.fd.check(device);
         if (!live) return;
-        if (r.ok && deps.fd.following(device, r.view)) setWatch((n) => n + 1);
+        if (r.ok && (r.unsaved || deps.fd.following(device, r.view))) setWatch((n) => n + 1);
         if (!r.ok && r.code === "network") return setSt({ s: "error", code: "network" });
         return onResult(r);
       }
@@ -157,6 +159,8 @@ export function FdSelf({
 
   const working = useRef(false);
   const [pending, setPending] = useState(false);
+  const testing = pending || unsaved || st.s === "opening" || st.s === "open";
+  useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
   const once = useCallback(
     <A extends unknown[]>(f: (...a: A) => Promise<void>) =>
       async (...a: A) => {
@@ -307,6 +311,13 @@ export function FdSelf({
           <p className="h-note">{t("做哪种测试由你决定：可以在设备屏幕上选，也可以保持 Auto Detect，让设备自己识别。")}</p>
           <p className="h-note">{t("保存后，结果会自动出现在这里")}</p>
         </section>
+      ) : null}
+      {unsaved ? (
+        <div className="h-notice h-wait" role="status">
+          <span className="h-spin" aria-hidden="true" />
+          <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
+          <p className="h-note">{t("请先不要关掉这个页面")}</p>
+        </div>
       ) : null}
       {earlier > 0 && got === 0 ? (
         <div className="h-notice" role="status">

@@ -10,6 +10,7 @@ import { episodeLength } from "../edit.ts";
 import type { EpisodeDraft, PodcastSnapshot } from "../model.ts";
 import { Editor } from "./editor.tsx";
 import { type PodcastProps, stamp, type T } from "./face.ts";
+import { RoomBookingSheet } from "./room-sheet.tsx";
 import { ShowSheet } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./podcast.css";
@@ -74,8 +75,13 @@ export function draftTitle(d: EpisodeDraft, t: T): string {
 }
 
 function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNode {
-  const { snap, t, go, createDraft, bin, toast, useStore, actions } = props;
+  const { snap, t, go, createDraft, bin, toast, useStore, actions, bookRoom, useCity } = props;
   const showOpen = useStore((s) => s.showOpen);
+  const roomOpen = useStore((s) => s.roomOpen);
+  const closed = useCity((c) => c.closed !== undefined);
+  const room = snap.room;
+  const pendingRooms = room?.mine.filter((b) => b.hold.standing === "wait").length ?? 0;
+  const showRoomEntry = Boolean(bookRoom) && (!closed || (room?.mine.length ?? 0) > 0 || (room?.spaces.length ?? 0) > 0);
   const show = snap.show;
   const open = async (): Promise<void> => {
     try {
@@ -106,9 +112,17 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
       <section className="pc-list-wrap" aria-label={t("单集")}>
         <div className="pc-list-head">
           <h2>{t("单集")}</h2>
-          <Button variant="primary" onClick={() => void open()}>
-            {t("新建单集")}
-          </Button>
+          <div className="pc-actions">
+            {showRoomEntry ? (
+              <Button onClick={() => actions.setRoomOpen(true)}>
+                {t("预约播客室")}
+                {pendingRooms > 0 ? <span className="pc-badge">{pendingRooms}</span> : null}
+              </Button>
+            ) : null}
+            <Button variant="primary" onClick={() => void open()}>
+              {t("新建单集")}
+            </Button>
+          </div>
         </div>
         {snap.drafts.length === 0 ? (
           <EmptyState
@@ -148,6 +162,7 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
         )}
       </section>
       <ShowSheet {...props} open={showOpen} onOpenChange={actions.setShowOpen} />
+      {showRoomEntry && roomOpen ? <RoomBookingSheet {...props} snap={snap} open onOpenChange={actions.setRoomOpen} /> : null}
     </main>
   );
 }

@@ -52,8 +52,8 @@ function memory(): CredentialStore & { value: Credentials | undefined } {
   return store;
 }
 
-function fakeApi(): SolaApi & { sent: unknown[]; refuse?: number | undefined } {
-  const api: SolaApi & { sent: unknown[]; refuse?: number | undefined } = {
+function fakeApi(): SolaApi & { sent: unknown[]; refuse?: number | undefined; placeId?: string } {
+  const api: SolaApi & { sent: unknown[]; refuse?: number | undefined; placeId?: string } = {
     sent: [],
     async requestCode(email) {
       api.sent.push(["code", email]);
@@ -62,9 +62,9 @@ function fakeApi(): SolaApi & { sent: unknown[]; refuse?: number | undefined } {
       if (code !== "123456") throw new ProviderError("Social Layer", 401, "wrong code");
       return { token: "sl-token-secret", account: { id: "77", name: email } };
     },
-    async create(token, event) {
+    async create(token, event, roles) {
       if (api.refuse) throw new ProviderError("Social Layer", api.refuse, "no");
-      api.sent.push(["create", token, event]);
+      api.sent.push(roles ? ["create", token, event, roles] : ["create", token, event]);
       return { id: "901", status: "pending" };
     },
     async update(token, id, event) {
@@ -73,6 +73,10 @@ function fakeApi(): SolaApi & { sent: unknown[]; refuse?: number | undefined } {
     },
     async cancel(token, id) {
       api.sent.push(["cancel", token, id]);
+    },
+    async place(token, name) {
+      api.sent.push(["place", token, name]);
+      return api.placeId ?? "";
     },
     async list() {
       return [
@@ -241,4 +245,68 @@ test("Social Layer's HTTP API as V0.2 called it", async () => {
   });
   expect(seen[2]?.url).toBe("https://api.sola.day/api/v1/events?group_id=3579&limit=200&page=1&collection=upcoming");
   expect(seen[3]?.url).toContain("page=2");
+});
+
+test("push syncs location via place_id, falls back to content prefix, and sends custom_host role on create", async () => {
+  const api = fakeApi();
+  api.placeId = "pl-42";
+  const credentials = memory();
+  credentials.write({ token: "tok", account: { id: "1", name: "c" }, at: 0, broken: false });
+  const p = provider({ api, credentials });
+
+  await p.call("push", { group: "3579", event: { ...event, place: "4Seas Garden", host: "Alice" } }, { asker: CURATOR, to: CITY });
+  expect(api.sent).toEqual([
+    ["place", "tok", "4Seas Garden"],
+    [
+      "create",
+      "tok",
+      {
+        title: "Demo day",
+        content: "Come.",
+        start_time: "2026-12-01T10:00:00Z",
+        end_time: "2026-12-01T13:00:00Z",
+        timezone: "Asia/Bangkok",
+        kind: "demoday",
+        status: "published",
+        external_url: "https://city.example/e/1",
+        place_id: "pl-42",
+        group_id: "3579",
+        visibility: "normal",
+      },
+      [{ role: "custom_host", item_type: "User", display_name: "Alice" }],
+    ],
+  ]);
+
+  api.sent.length = 0;
+  await p.call("push", { group: "3579", id: "901", event: { ...event, place: "4seas   garden" } }, { asker: CURATOR, to: CITY });
+  expect(api.sent).toHaveLength(1);
+  expect(api.sent[0]).toMatchObject(["update", "tok", "901", { place_id: "pl-42", content: "Come." }]);
+
+  api.sent.length = 0;
+  api.placeId = "";
+  await p.call("push", { group: "3579", event: { ...event, place: "Nimman Cafe" } }, { asker: CURATOR, to: CITY });
+  expect(api.sent[1]).toMatchObject(["create", "tok", { content: "📍 Nimman Cafe\n\nCome." }]);
+  expect((api.sent[1] as unknown[])[2]).not.toHaveProperty("place_id");
+
+  api.sent.length = 0;
+  await p.call("push", { group: "3579", event: { ...event, venue: "v7", place: "4Seas Hall" } }, { asker: CURATOR, to: CITY });
+  expect(api.sent).toHaveLength(1);
+  expect(api.sent[0]).toMatchObject(["create", "tok", { venue_id: "v7", content: "Come." }]);
+});
+
+test("solaApi.place calls POST /places and eventOf captures venueId", async () => {
+  const seen: { method: string; url: string; body: unknown }[] = [];
+  const answers: unknown[] = [
+    { data: { id: 88 } },
+    { data: [{ id: 5, title: "Hike", start_time: "2026-12-01T03:00:00Z", venue: { id: 12, title: "4Seas Lounge" } }], meta: {} },
+  ];
+  const fetcher = (async (url: string, init: RequestInit = {}) => {
+    seen.push({ method: init.method ?? "GET", url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response(JSON.stringify(answers.shift() ?? {}));
+  }) as typeof fetch;
+  const api = solaApi("https://api.sola.day/api/v1", "https://sola.day", 1000, fetcher);
+  expect(await api.place?.("tok", "Rooftop")).toBe("88");
+  expect(seen[0]).toEqual({ method: "POST", url: "https://api.sola.day/api/v1/places", body: { place: { name: "Rooftop" } } });
+  const list = await api.list({ group: "3579" });
+  expect(list[0]).toMatchObject({ id: "5", place: "4Seas Lounge", venueId: "12" });
 });

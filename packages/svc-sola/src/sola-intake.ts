@@ -70,6 +70,7 @@ interface Remote {
   end: number | null;
   tz: string;
   place: string;
+  venueId: string;
   url: string;
   host: string;
   group: { id: string; name: string; nickname: string };
@@ -181,6 +182,7 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
     end: end !== undefined && end > start ? end : null,
     tz,
     place: (str(venue.name) || str(venue.title) || str(place.name)).slice(0, 200),
+    venueId: account(venue.id),
     url: `${web.replace(/\/$/, "")}/event/detail/${encodeURIComponent(id)}`,
     host: host.slice(0, 120),
     group: { id: ident(g.id), name: str(g.name), nickname: str(g.nickname) || str(g.name) },
@@ -227,14 +229,77 @@ const same = (k: Field, a: unknown, b: unknown): boolean => (k === "place" ? pla
 const seenOf = (x: Remote | "gone", was: Seen | undefined): Seen =>
   x === "gone" ? { ...(was as Seen), cancelled: true } : { ...formOf(x), owner: x.owner, cancelled: x.cancelled };
 
-function snapshot(x: Remote, group: { id: string; name: string }, now: number): ValueMap {
+interface SpaceMatch {
+  readonly space?: string;
+  readonly place: string;
+}
+
+interface SpaceIndex {
+  readonly byId: ReadonlyMap<string, { readonly id: string; readonly name: string }>;
+  readonly byName: ReadonlyMap<string, { readonly id: string; readonly name: string }>;
+  readonly usual: ReadonlyMap<string, string>;
+  readonly venueToPlace: ReadonlyMap<string, string>;
+}
+
+function buildSpaceIndex(o: Pick<IntakeOptions, "records">, office: ReadonlySet<string>): SpaceIndex {
+  const byId = new Map<string, { readonly id: string; readonly name: string }>();
+  const byName = new Map<string, { readonly id: string; readonly name: string }>();
+  for (const [id, rec] of newestBy(o.records("space/item"), inOffice(office))) {
+    const name = str(rec.body.name).trim();
+    if (rec.body.off === true || name === "") continue;
+    const entry = { id, name };
+    byId.set(id, entry);
+    const k = placeKey(name);
+    if (k !== "" && !byName.has(k)) byName.set(k, entry);
+  }
+  const usual = new Map<string, string>();
+  const placesRec = newestBy(o.records("ev/places"), inOffice(office)).get("list");
+  if (placesRec && Array.isArray(placesRec.body.places)) {
+    for (const raw of placesRec.body.places) {
+      const name = str(raw).trim();
+      const k = placeKey(name);
+      if (k !== "" && !usual.has(k)) usual.set(k, name);
+    }
+  }
+  const venueToPlace = new Map<string, string>();
+  const ruleRec = newestBy(o.records("sola/rule"), inOffice(office)).get("rule");
+  if (ruleRec && Array.isArray(ruleRec.body.venues)) {
+    for (const raw of ruleRec.body.venues) {
+      const v = asObject(raw);
+      if (!v) continue;
+      const vid = account(v.id);
+      const pk = placeKey(v.place);
+      if (vid && pk && !venueToPlace.has(vid)) venueToPlace.set(vid, pk);
+    }
+  }
+  return { byId, byName, usual, venueToPlace };
+}
+
+function resolveSpace(venueId: string, rawPlace: string, index: SpaceIndex): SpaceMatch {
+  const mappedKey = venueId ? index.venueToPlace.get(venueId) : undefined;
+  if (mappedKey) {
+    const sp = index.byId.get(mappedKey) ?? index.byName.get(mappedKey);
+    if (sp) return { space: sp.id, place: sp.name };
+    const usual = index.usual.get(mappedKey);
+    if (usual) return { place: usual };
+  }
+  const pk = placeKey(rawPlace);
+  if (pk) {
+    const sp = index.byName.get(pk);
+    if (sp) return { space: sp.id, place: sp.name };
+  }
+  return { place: rawPlace };
+}
+
+function snapshot(x: Remote, group: { id: string; name: string }, now: number, resolved: SpaceMatch): ValueMap {
   const f = formOf(x);
   const hosts = cleanHosts(x.hosts);
   return {
     title: f.title,
     start: f.start,
     end: f.end,
-    place: f.place,
+    place: resolved.place.slice(0, 120),
+    ...(resolved.space ? { space: resolved.space } : {}),
     about: x.about,
     tz: f.tz,
     scope: "public",
@@ -262,6 +327,7 @@ function snapshot(x: Remote, group: { id: string; name: string }, now: number): 
       seen: now,
       gid: group.id,
       ...(x.series ? { series: x.series } : {}),
+      ...(x.venueId ? { venueId: x.venueId } : {}),
     },
   };
 }
@@ -445,6 +511,7 @@ export function intake(o: IntakeOptions) {
     let said = "";
     try {
       const budget = { hosts: HOSTS_MAX };
+      const spaces = buildSpaceIndex(o, office);
       for (const g of groups) {
         const pool = await fetchPool(g);
         const events = o.records("ev/event");
@@ -487,7 +554,8 @@ export function intake(o: IntakeOptions) {
         for (const x of todo.slice(0, Math.max(0, o.maxNew - took))) {
           const full = await whole(x.id);
           if (full === "gone" || full.cancelled || (full.group.id !== "" && full.group.id !== g.id)) continue;
-          const word = await o.sign("ev/event", takenKey(full.id), snapshot(full, g, now()));
+          const resolved = resolveSpace(full.venueId, full.place, spaces);
+          const word = await o.sign("ev/event", takenKey(full.id), snapshot(full, g, now(), resolved));
           if (word !== "ok") {
             log(`the city did not keep the event taken in from ${full.id}: ${word}`);
             continue;
@@ -519,11 +587,29 @@ export function intake(o: IntakeOptions) {
           if (saw.cancelled && !was.cancelled && !cancelledHere) cancel = true;
           else {
             if (!saw.cancelled && was.cancelled && cancelledHere && body.stateFrom === FROM) restore = true;
-            if (!saw.cancelled)
+            if (!saw.cancelled) {
+              const prevVenueId = account(src.venueId);
+              const nextVenueId = x !== "gone" ? x.venueId : prevVenueId;
+              const resolved = resolveSpace(nextVenueId, saw.place, spaces);
+              const prevResolved = resolveSpace(prevVenueId, was.place, spaces);
               for (const k of FIELDS) {
-                const v = saw[k];
-                if ((k !== "title" || v) && !same(k, v, was[k]) && !same(k, v, here[k])) change[k] = v;
+                const v = k === "place" ? resolved.place.slice(0, 120) : saw[k];
+                const prev = k === "place" ? prevResolved.place.slice(0, 120) : was[k];
+                if ((k !== "title" || v) && !same(k, v, prev) && !same(k, v, here[k])) change[k] = v;
               }
+              const curSpace = str(body.space);
+              const nextSpace = resolved.space ?? "";
+              if (nextSpace !== curSpace && (nextSpace !== "" || prevVenueId !== nextVenueId)) {
+                change.space = nextSpace;
+                if (
+                  nextSpace !== "" &&
+                  !same("place", resolved.place, here.place) &&
+                  (same("place", here.place, was.place) || same("place", here.place, prevResolved.place))
+                ) {
+                  change.place = resolved.place.slice(0, 120);
+                }
+              }
+            }
           }
           if (x !== "gone" && saw.owner !== was.owner) {
             let hosts: SourceHost[] | undefined;
@@ -544,7 +630,9 @@ export function intake(o: IntakeOptions) {
             seen[sid] = saw;
             continue;
           }
-          const next: Record<string, unknown> = { ...body, src: body.src ?? e.body.src };
+          const baseSrc = asObject(body.src ?? e.body.src) ?? {};
+          const nextSrc = x !== "gone" && x.venueId ? { ...baseSrc, venueId: x.venueId } : baseSrc;
+          const next: Record<string, unknown> = { ...body, src: nextSrc };
           if (cancel) Object.assign(next, { cancelled: true, state: "cancelled", stateFrom: FROM });
           else {
             if (restore) {

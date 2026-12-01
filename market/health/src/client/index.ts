@@ -6,7 +6,7 @@ import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { envOf } from "./env.ts";
 import type { HealthFace, HealthProps, Wiring } from "./face.ts";
-import { appPageOf, sentToApp } from "./get-app.ts";
+import { appPageOf, sentToApp, staysOnWeb } from "./get-app.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
@@ -102,7 +102,7 @@ export function apply(ctx: Context): void {
 
   if (typeof location !== "undefined" && isHealthPath(location.pathname)) {
     const sub = location.pathname.replace(/^\/health\/?/, "");
-    const toApp = sentToApp(sub, location.search);
+    const toApp = sentToApp(sub, location.search, navigator.userAgent, staysOnWeb());
     void loadHealthPage().catch(() => undefined);
     if (toApp) location.replace(appPageOf(location.pathname, toApp));
     else if (canPrewarmHealth() && !/^(?:app|room\/[^/]+)\/?$/.test(sub)) wire();

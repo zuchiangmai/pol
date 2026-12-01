@@ -9,6 +9,7 @@ import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
 import { type EventsProps, type Kit, useEventsUi } from "./kit.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
+import "@pol/ui-kit/form-renderer.css";
 import "./events.css";
 
 const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
@@ -16,13 +17,15 @@ const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 const ID = /^[^/~\s]+~[^/\s]+$/;
 const OLD_ID = /^[0-9a-f]{64}$/;
 
-function backOf(from: string): InternalRoute {
-  return isSafeInternalRoute(from) ? from : "/events";
+function backOf(from: string, id: string, page: string): InternalRoute {
+  if (isSafeInternalRoute(from)) return from;
+  return ID.test(id) && page === "feedback" ? `/events/${id}` : "/events";
 }
 
 export function EventsPage(props: EventsProps): ReactNode {
-  const { useEvents, useNames, useClock, useApps, useCity, useFile, go, toast, renderSlot, sub, t } = props;
+  const { useEvents, useForms, useNames, useClock, useApps, useCity, useFile, go, toast, renderSlot, sub, t } = props;
   const world = useEvents((s) => s.world);
+  const forms = useForms((s) => s);
   const me = useEvents((s) => s.me);
   const city = useEvents((s) => s.city);
   const gone = useEvents((s) => s.gone);
@@ -41,6 +44,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     me,
     city,
     world,
+    forms,
     gone,
     pref,
     ui,
@@ -68,8 +72,9 @@ export function EventsPage(props: EventsProps): ReactNode {
   }, [movedId, tail, go]);
   const looking = ID.test(id) ? id : "";
   const peek = id === PEEK && ID.test(sid) ? sid : "";
-  const one = looking || (id === "new" && closed === undefined);
-  const back = backOf(props.query("from"));
+  const hostApply = id === "host-apply";
+  const one = looking || hostApply || (id === "new" && closed === undefined);
+  const back = backOf(props.query("from"), looking, sid);
 
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);

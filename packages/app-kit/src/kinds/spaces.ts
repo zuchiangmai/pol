@@ -1,8 +1,13 @@
 import type { CityView } from "@pol/contract/city";
-import { compareCid } from "@pol/contract/projection";
-import { type Item, record } from "../record.ts";
+import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
+import type { AppServices } from "../context.ts";
+import { type Item, newKey, type RecordType, record } from "../record.ts";
+import { refusal } from "../refusal.ts";
 import { type Infer, s } from "../schema.ts";
-import type { Happening, SyncState } from "./events.ts";
+import { calendarOf, eventRecordsOf, type Happening, heldByType, type SyncState } from "./events.ts";
+import { type ResolvedFormDef, submitFormEntry, validateFormAnswers } from "./forms.ts";
+import { parseHeld, v02FromHeld } from "./v02.ts";
 
 export type SpaceRule = "direct" | "review" | "open";
 export type SpaceKind = "public" | "room";
@@ -16,6 +21,7 @@ const SpaceItemBody = s.object({
   hours: s.optional(s.string(60)),
   rule: s.oneOf("direct", "review", "open"),
   about: s.optional(s.string(400)),
+  screenForm: s.optional(s.string(200)),
   order: s.optional(s.int()),
   off: s.optional(s.boolean()),
 });
@@ -29,6 +35,7 @@ const SpaceHoldBody = s.object({
   title: s.text(120),
   from: s.optional(s.string(40)),
   ref: s.optional(s.string(600)),
+  screen: s.optional(s.boolean()),
 });
 export type SpaceHoldBody = Infer<typeof SpaceHoldBody>;
 
@@ -61,6 +68,7 @@ export interface CitySpace {
   readonly hours: string;
   readonly rule: SpaceRule;
   readonly about: string;
+  readonly screenForm?: string;
   readonly order: number;
   readonly by: string;
   readonly at: number;
@@ -84,6 +92,7 @@ export interface CityHold {
   readonly reviewAt: number;
   readonly from: string;
   readonly ref: string;
+  readonly screen?: boolean;
   readonly eventHold: boolean;
   readonly pending: boolean;
 }
@@ -183,6 +192,7 @@ export function foldSpaces(
     const norm = normPlace(name);
     if (norm !== "") knownItemNames.add(norm);
     if (item.body.off === true || name === "") continue;
+    const screenForm = (item.body.screenForm ?? "").trim();
     spaces.push({
       id: key,
       name,
@@ -192,6 +202,7 @@ export function foldSpaces(
       hours: (item.body.hours ?? "").trim(),
       rule: item.body.rule,
       about: (item.body.about ?? "").trim(),
+      ...(screenForm ? { screenForm } : {}),
       order: item.body.order ?? 0,
       by: item.by,
       at: item.at,
@@ -278,6 +289,7 @@ export function foldSpaces(
     readonly reviewAt: number;
     readonly from: string;
     readonly ref: string;
+    readonly screen: boolean;
     readonly eventHold: boolean;
     readonly pending: boolean;
   }
@@ -317,11 +329,15 @@ export function foldSpaces(
     if (ref !== "") linkedEventRefs.add(ref);
     const rev = judged(latestReview.get(id), sp.id, h.body.start, h.body.end);
     const byOfficer = officers.has(h.by);
+    const needsReview = h.body.screen === true || Boolean(sp.screenForm);
     let baseStanding: HoldStanding;
     let priority = 2;
     if (rev) {
       baseStanding = rev.body.ok ? "ok" : "no";
       priority = 0;
+    } else if (needsReview) {
+      baseStanding = "wait";
+      priority = 3;
     } else if (byOfficer) {
       baseStanding = "ok";
       priority = 1;
@@ -350,6 +366,7 @@ export function foldSpaces(
       reviewAt: rev?.at ?? 0,
       from: h.body.from ?? "",
       ref,
+      screen: h.body.screen === true,
       eventHold: false,
       pending: h.pending || rev?.pending === true,
     });
@@ -396,6 +413,7 @@ export function foldSpaces(
       reviewAt: rev?.at ?? 0,
       from: "events",
       ref: ev.ref,
+      screen: false,
       eventHold: true,
       pending: rev?.pending === true,
     });
@@ -444,6 +462,7 @@ export function foldSpaces(
         reviewAt: c.reviewAt,
         from: c.from,
         ref: c.ref,
+        ...(c.screen ? { screen: true } : {}),
         eventHold: c.eventHold,
         pending: c.pending,
       };
@@ -526,4 +545,397 @@ export function spaceConflict(
       start < h.end &&
       effectiveEnd > h.start,
   );
+}
+
+/** Whether a city space is marked as a podcast room or configured with a screening form. */
+export function isPodcastSpace(space: Pick<CitySpace, "id" | "name" | "about" | "screenForm">): boolean {
+  return Boolean(space.screenForm?.trim()) || /播客|podcast/i.test(`${space.id} ${space.name} ${space.about}`);
+}
+
+/** Filters `spaces` down to rooms configured for podcast booking or compliance screening. */
+export function podcastSpacesOf(spaces: readonly CitySpace[]): readonly CitySpace[] {
+  return spaces.filter(isPodcastSpace);
+}
+
+export type SpaceTranslate = (s: string, values?: Record<string, string | number>) => string;
+
+export interface SpaceSlot {
+  readonly day?: string;
+  readonly start: number;
+  readonly end?: number | null;
+}
+
+export interface DayHoldBar {
+  readonly hold: CityHold;
+  readonly leftPct: number;
+  readonly widthPct: number;
+  readonly timeText: string;
+  readonly pending: boolean;
+  readonly conflicting: boolean;
+}
+
+export interface DaySchedule {
+  readonly day: string;
+  readonly dayStartMs: number;
+  readonly dayEndMs: number;
+  readonly zone: string;
+  readonly items: readonly DayHoldBar[];
+  readonly pick: { readonly leftPct: number; readonly widthPct: number } | null;
+}
+
+export interface SpaceConflictInfo {
+  readonly hold: CityHold;
+  readonly timeText: string;
+  readonly message: string;
+  readonly day?: string;
+}
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function safeZone(zone: string | undefined): string {
+  const candidate = zone?.trim() || "UTC";
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return "UTC";
+  }
+}
+
+function zoneWall(ms: number, zone: string): { y: number; mo: number; d: number; h: number; mi: number; day: string } {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const out: Record<string, string> = {};
+  for (const part of fmt.formatToParts(ms)) {
+    if (part.type !== "literal") out[part.type] = part.value;
+  }
+  const y = Number(out.year);
+  const mo = Number(out.month);
+  const d = Number(out.day);
+  const h = Number(out.hour) % 24;
+  const mi = Number(out.minute);
+  return { y, mo, d, h, mi, day: `${out.year}-${out.month}-${out.day}` };
+}
+
+function zoneOffsetMs(ms: number, zone: string): number {
+  const w = zoneWall(ms, zone);
+  return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) - Math.floor(ms / 60_000) * 60_000;
+}
+
+function shiftYmd(day: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return day;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days)).toISOString().slice(0, 10);
+}
+
+function zonedMidnight(day: string, zone: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return Number.NaN;
+  const guess = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0);
+  const before = zoneOffsetMs(guess - 36 * HOUR_MS, zone);
+  const after = zoneOffsetMs(guess + 36 * HOUR_MS, zone);
+  const fits = [...new Set([guess - before, guess - after])].filter((ts) => {
+    const w = zoneWall(ts, zone);
+    return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) === guess;
+  });
+  return fits.length > 0 ? Math.min(...fits) : guess - before;
+}
+
+function offsetDay(ms: number, offsetMin: number): string {
+  const d = new Date(ms + offsetMin * 60_000);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+
+function offsetClock(ms: number, offsetMin: number): string {
+  const d = new Date(ms + offsetMin * 60_000);
+  return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+}
+
+function clockInTz(ms: number, tz: string | number): string {
+  if (typeof tz === "number") return offsetClock(ms, tz);
+  const w = zoneWall(ms, safeZone(tz));
+  return `${pad2(w.h)}:${pad2(w.mi)}`;
+}
+
+function formatOffsetLabel(offsetMin: number): string {
+  if (offsetMin === 0) return "UTC";
+  const sign = offsetMin > 0 ? "+" : "-";
+  const abs = Math.abs(Math.trunc(offsetMin));
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return m === 0 ? `UTC${sign}${h}` : `UTC${sign}${h}:${pad2(m)}`;
+}
+
+/** Formats a `[start, end]` span as `HH:MM–HH:MM` in an IANA timezone or numeric minute offset. */
+export function formatHoldSpan(start: number, end: number, tz: string | number): string {
+  return `${clockInTz(start, tz)}–${clockInTz(end, tz)}`;
+}
+
+/** Resolves an optional hold end timestamp using `DEFAULT_SPACE_HOLD_MS` when omitted. */
+export function effectiveSpaceEnd(startMs: number, endMs?: number | null): number {
+  if (!Number.isFinite(startMs)) return Number.NaN;
+  if (endMs !== undefined && endMs !== null && Number.isFinite(endMs)) return endMs;
+  return startMs + DEFAULT_SPACE_HOLD_MS;
+}
+
+function ignoreOpt(
+  ignore?: string | { readonly holdId?: string; readonly eventRef?: string },
+): { readonly holdId?: string; readonly eventRef?: string } | undefined {
+  if (ignore === undefined) return undefined;
+  return typeof ignore === "string" ? { eventRef: ignore } : ignore;
+}
+
+/**
+ * Finds the first conflicting accepted hold across one or more candidate time slots. With `anonymous` the message says
+ * only when the space is taken, never the title of what holds it.
+ */
+export function findSpaceConflict(
+  t: SpaceTranslate,
+  holds: readonly CityHold[],
+  space: CitySpace | undefined,
+  slots: readonly SpaceSlot[],
+  tz: string | number,
+  ignore?: string | { readonly holdId?: string; readonly eventRef?: string },
+  options?: { readonly anonymous?: boolean },
+): SpaceConflictInfo | undefined {
+  if (!space || holds.length === 0) return undefined;
+  const ignoreArg = ignoreOpt(ignore);
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    if (!slot || !Number.isFinite(slot.start)) continue;
+    const hit = spaceConflict(holds, space.id, slot.start, slot.end, ignoreArg);
+    if (!hit) continue;
+    const effectiveTz = typeof tz === "number" ? tz : safeZone(tz || hit.tz);
+    const timeText = formatHoldSpan(hit.start, hit.end, effectiveTz);
+    const dated = i > 0 && slot.day !== undefined && slot.day !== "";
+    const message = options?.anonymous
+      ? dated
+        ? t("{date} 该时段已被占用（{time}）", { date: slot.day ?? "", time: timeText })
+        : t("该时段已被占用（{time}）", { time: timeText })
+      : dated
+        ? t("{date} 与《{title}》（{time}）时间冲突", { date: slot.day ?? "", title: hit.title, time: timeText })
+        : t("与《{title}》（{time}）时间冲突", { title: hit.title, time: timeText });
+    return {
+      hold: hit,
+      timeText,
+      message,
+      ...(slot.day === undefined ? {} : { day: slot.day }),
+    };
+  }
+  return undefined;
+}
+
+/** Builds a 24-hour day occupancy bar model for `<SpaceSchedulePanel />` around `[startMs, endMs)`. */
+export function buildDaySchedule(
+  space: CitySpace | undefined,
+  holds: readonly CityHold[],
+  startMs: number,
+  endMs: number | null | undefined,
+  tz: string | number,
+  ignore?: string | { readonly holdId?: string; readonly eventRef?: string },
+): DaySchedule | null {
+  if (!space || !Number.isFinite(startMs)) return null;
+  let day: string;
+  let dayStartMs: number;
+  let dayEndMs: number;
+  let zoneLabel: string;
+  if (typeof tz === "number") {
+    day = offsetDay(startMs, tz);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+    dayStartMs = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - tz * 60_000 : startMs;
+    dayEndMs = dayStartMs + DAY_MS;
+    zoneLabel = formatOffsetLabel(tz);
+  } else {
+    zoneLabel = safeZone(tz);
+    day = zoneWall(startMs, zoneLabel).day;
+    const nextDay = shiftYmd(day, 1);
+    const rawStart = zonedMidnight(day, zoneLabel);
+    const rawEnd = zonedMidnight(nextDay, zoneLabel);
+    dayStartMs = Number.isFinite(rawStart) ? rawStart : startMs;
+    dayEndMs = Number.isFinite(rawEnd) && rawEnd > dayStartMs ? rawEnd : dayStartMs + DAY_MS;
+  }
+
+  const span = dayEndMs - dayStartMs;
+  const slotEnd = effectiveSpaceEnd(startMs, endMs);
+  const hasSlot = Number.isFinite(slotEnd) && slotEnd > startMs;
+  const ignoreArg = ignoreOpt(ignore);
+
+  const dayHolds = holds
+    .filter(
+      (h) =>
+        h.space === space.id &&
+        h.standing !== "no" &&
+        h.end > h.start &&
+        h.id !== ignoreArg?.holdId &&
+        (ignoreArg?.eventRef === undefined || (h.ref !== ignoreArg.eventRef && h.id !== `ev:${ignoreArg.eventRef}`)) &&
+        h.end > dayStartMs &&
+        h.start < dayEndMs,
+    )
+    .sort((a, b) => a.start - b.start || a.end - b.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const items: DayHoldBar[] = dayHolds.map((hold) => {
+    const s = Math.max(hold.start, dayStartMs);
+    const e = Math.min(hold.end, dayEndMs);
+    const leftPct = ((s - dayStartMs) / span) * 100;
+    const widthPct = Math.max(1.5, ((e - s) / span) * 100);
+    const conflicting = hold.standing === "ok" && hasSlot && startMs < hold.end && slotEnd > hold.start;
+    return {
+      hold,
+      leftPct,
+      widthPct,
+      timeText: formatHoldSpan(hold.start, hold.end, tz),
+      pending: hold.standing === "wait",
+      conflicting,
+    };
+  });
+
+  let pick: { readonly leftPct: number; readonly widthPct: number } | null = null;
+  if (hasSlot && slotEnd > dayStartMs && startMs < dayEndMs) {
+    const ps = Math.max(startMs, dayStartMs);
+    const pe = Math.min(slotEnd, dayEndMs);
+    pick = {
+      leftPct: ((ps - dayStartMs) / span) * 100,
+      widthPct: Math.max(1.5, ((pe - ps) / span) * 100),
+    };
+  }
+
+  return { day, dayStartMs, dayEndMs, zone: zoneLabel, items, pick };
+}
+
+/** View object returned by `citySpacesUnit` once resolved against a `CityView`. */
+export interface SpaceSlice {
+  readonly fold: (city: CityView) => FoldedSpaces;
+}
+
+function isSpaceRelevant(type: string): boolean {
+  return type.startsWith("space/") || type.startsWith("ev/") || type === "sola/auto" || type === "v02/link";
+}
+
+/** Pure order-invariant fold unit for a city's spaces, holds, reviews, usual places, and space-linked events. */
+export function citySpacesUnit(city: string, key = "spaces.records"): Unit<Paths<HeldRecord>, SpaceSlice> {
+  return {
+    key,
+    reads: [
+      { to: city, type: "space/*" },
+      { to: city, type: "ev/*" },
+      { to: city, type: "sola/auto" },
+      { to: city, by: city, type: "v02/link" },
+      { to: city, by: city, type: "ev/*" },
+    ],
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, rec, draft) {
+      if (rec.header.to !== city || !isSpaceRelevant(rec.header.type)) return state;
+      return latest(state, rec, (r) => r, draft);
+    },
+    retract: retractPath,
+    view(state): SpaceSlice {
+      const all = entriesOf(state).map((e) => e.value);
+      const byType = heldByType(all);
+      const of = <T>(kind: RecordType<T>) => parseHeld(byType.get(kind.type) ?? [], kind, city);
+      const items = of(SpaceItems);
+      const holds = of(SpaceHolds);
+      const spaceReviews = of(SpaceReviews);
+      const v02 = v02FromHeld(all, city);
+      const placesList = v02.with(SpacePlaces, of(SpacePlaces)).filter((p) => p.key === "list");
+      const events = eventRecordsOf(all, city, v02, byType);
+      return {
+        fold: (view: CityView) =>
+          foldSpaces(view, {
+            items,
+            holds,
+            reviews: spaceReviews,
+            events: calendarOf(view, events),
+            places: placesList,
+          }),
+      };
+    },
+  };
+}
+
+/** Options accepted by `submitScreenedSpaceHold`. */
+export interface ScreenedSpaceHoldInput {
+  readonly city: string;
+  readonly space: Pick<CitySpace, "id">;
+  readonly holds: readonly CityHold[];
+  readonly start: number;
+  readonly end: number;
+  readonly tz?: string;
+  readonly zoneOffset?: number;
+  readonly title: string;
+  readonly from?: string;
+  readonly now: number;
+  readonly def: Pick<ResolvedFormDef, "id" | "scope" | "target" | "open" | "fields">;
+  readonly answers: Readonly<Record<string, unknown>>;
+}
+
+/** Validates time-slot conflict and screening answers, then writes `SpaceHolds` + `FormEntries` atomically with rollback on error. */
+export async function submitScreenedSpaceHold(
+  store: AppServices["store"],
+  input: ScreenedSpaceHoldInput,
+): Promise<{ readonly holdId: string; readonly holdKey: string; readonly entryId: string; readonly entryKey: string }> {
+  const cleanTitle = input.title.trim().slice(0, 120);
+  if (cleanTitle === "") throw refusal("请填写用途");
+  if (!Number.isFinite(input.start) || !Number.isFinite(input.end) || !(input.end > input.start)) {
+    throw refusal("结束时间须晚于开始时间");
+  }
+  const hit = spaceConflict(input.holds, input.space.id, input.start, input.end);
+  if (hit) {
+    const tzArg = input.tz?.trim() || input.zoneOffset || hit.tz || 0;
+    throw refusal("与《{title}》（{time}）时间冲突", {
+      title: hit.title,
+      time: formatHoldSpan(hit.start, hit.end, tzArg),
+    });
+  }
+  if (!input.def.open) throw refusal("表单已关闭");
+  const errors = validateFormAnswers(input.def.fields, input.answers);
+  const firstError = Object.values(errors)[0];
+  if (firstError !== undefined) throw new Error(firstError);
+
+  const holdBody: SpaceHoldBody = {
+    space: input.space.id,
+    start: Math.floor(input.start),
+    end: Math.floor(input.end),
+    title: cleanTitle,
+    screen: true,
+    ...(input.tz?.trim() ? { tz: input.tz.trim().slice(0, 64) } : {}),
+    ...(input.from?.trim() ? { from: input.from.trim().slice(0, 40) } : {}),
+  };
+  if (!SpaceHolds.fits(holdBody)) throw refusal("预约内容格式不对");
+
+  const holdKey = newKey(input.now, `${input.space.id}:${cleanTitle}`);
+  const holdHeader = await store.write({
+    type: SpaceHolds.type,
+    key: holdKey,
+    to: input.city,
+    body: holdBody,
+  });
+  const holdId = `${holdHeader.by}~${holdHeader.key}`;
+  try {
+    const entry = await submitFormEntry(store, {
+      def: input.def,
+      city: input.city,
+      answers: input.answers,
+      at: input.now,
+      target: holdId,
+      ref: holdId,
+      by: holdHeader.by,
+    });
+    return { holdId, holdKey: holdHeader.key, entryId: entry.id, entryKey: entry.key };
+  } catch (err) {
+    await SpaceHolds.remove(store, { key: holdHeader.key, to: input.city }).catch(() => undefined);
+    throw err;
+  }
 }

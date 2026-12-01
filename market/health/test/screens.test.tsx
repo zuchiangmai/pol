@@ -142,7 +142,7 @@ function fdAs(lease: FdView["lease"] | null) {
       ...deps.fd,
       kind: async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 }),
       saved: async () => (lease ? { ext: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", feed: "F".repeat(43), label: "K7Q2" } : null),
-      check: async () => ({ ok: true, view, taken: 0, bad: 0 }),
+      check: async () => ({ ok: true, view, taken: 0, bad: 0, unsaved: false }),
       follow: () => () => {},
     };
   };

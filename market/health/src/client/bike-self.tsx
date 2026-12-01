@@ -119,6 +119,7 @@ export function BikeSelf({
   const [mine, setMine] = useState<BikeSession | null>(null);
   const [lastHr, setLastHr] = useState<number | null>(null);
   const [refused, setRefused] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [watch, setWatch] = useState(0);
   const [now, setNow] = useState(() => deps.now());
@@ -145,6 +146,7 @@ export function BikeSelf({
     (r: BikeCheck) => {
       if (!alive.current || !r.ok) return;
       setMine(r.session);
+      setUnsaved(r.unsaved);
       if (r.taken > 0) changed();
     },
     [changed],
@@ -156,7 +158,7 @@ export function BikeSelf({
       if (!(await deps.bike.saved(device))) return;
       const r = await deps.bike.check(device);
       onResult(r);
-      if (r.ok && deps.bike.following(r.session)) setWatch((n) => n + 1);
+      if (r.ok && (r.unsaved || deps.bike.following(r.session))) setWatch((n) => n + 1);
     })();
     return () => {
       alive.current = false;
@@ -176,9 +178,11 @@ export function BikeSelf({
   }, [riding, deps]);
 
   const page = bikePage(
-    { readiness: connected ? readinessOf(state, sample) : "waiting", mine, lastHr, refused, now: riding ? now : deps.now() },
+    { readiness: connected ? readinessOf(state, sample) : "waiting", mine, lastHr, refused, unsaved, now: riding ? now : deps.now() },
     HR_WARN_MS,
   );
+  const testing = pending || page.phase === "riding" || page.phase === "sorting" || page.phase === "unsaved";
+  useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
 
   const act = async (f: () => Promise<void>) => {
     if (pending) return;
@@ -241,6 +245,13 @@ export function BikeSelf({
               <span className="h-spin" aria-hidden="true" />
               <p className="h-notice-t">{t("正在整理数据…")}</p>
               <p className="h-note">{reasonText(page.reason)}</p>
+            </div>
+          ) : null}
+          {page.phase === "unsaved" ? (
+            <div className="h-notice h-wait" role="status">
+              <span className="h-spin" aria-hidden="true" />
+              <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
+              <p className="h-note">{t("请先不要关掉这个页面")}</p>
             </div>
           ) : null}
           {page.phase === "saved" ? (

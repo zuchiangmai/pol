@@ -1,5 +1,5 @@
 import { x25519 } from "@noble/curves/ed25519.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createFdSelf, FD_INFO, type FetchResult, GRACE_MS, KEEP_MS } from "../src/client/fd-self-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 import type { Failure } from "../src/client/lib/health/proto/request.ts";
@@ -208,10 +208,10 @@ describe("starting and results", () => {
       }),
     );
     r.failIngest(true);
-    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 4 });
+    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 4, unsaved: true });
     expect(r.gets.length).toBe(1);
     r.failIngest(false);
-    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 1, bad: 0 });
+    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 1, bad: 0, unsaved: false });
     expect(r.gets.at(-1)?.path).toBe(`/h/1/fd/${FEED}?after=4`);
     expect(r.ingested.map((d) => d.id)).toEqual(["e"]);
   });
@@ -312,6 +312,27 @@ describe("following", () => {
     await c.next();
     expect(c.timers).toEqual([]);
     expect(seen.map((x) => (x.ok ? x.view.profile.state : x.code))).toEqual(["creating", "slow", "slow", "ready"]);
+    stop();
+  });
+
+  it("keeps asking, backing off, while a result can't be stored (the database is held in another tab), then stops once it is", async () => {
+    const r = rig();
+    r.replies.push(PROFILE_OK(EXT, FEED, "ready"));
+    await r.fd.register(DEV, { birth: "1990-05", gender: "Male" });
+    const c = clock();
+    const seen: FetchResult[] = [];
+    r.answer(`/h/1/fd/${FEED}`, r.view({ items: [{ seq: 1, ct: await sealed(result("a")) }] }));
+    r.failIngest(true);
+    const stop = r.fd.follow(DEV, { visible: () => true, onVisible: () => () => {}, onResult: (x) => seen.push(x), ...c });
+    await vi.waitFor(() => expect(c.timers.map((t) => t.ms)).toEqual([3_000]));
+    await c.next();
+    await vi.waitFor(() => expect(c.timers.map((t) => t.ms)).toEqual([6_000]));
+    r.failIngest(false);
+    await c.next();
+    await vi.waitFor(() => expect(seen).toHaveLength(3));
+    expect(c.timers.map((t) => t.ms)).toEqual([]);
+    expect(seen.map((x) => (x.ok ? x.unsaved : x.code))).toEqual([true, true, false]);
+    expect(r.ingested.map((d) => d.id)).toEqual(["a"]);
     stop();
   });
 

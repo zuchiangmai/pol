@@ -1,8 +1,8 @@
-import { isAccountHost, isStandIn } from "@pol/app-kit";
+import { type FormReviewStatus, isAccountHost, isStandIn, type ResolvedFormDef } from "@pol/app-kit";
 import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type {} from "@pol-market/events";
-import type { CurateCity, CurateEvent, CurateModel, CuratePlace, CurateSnap } from "../model.ts";
+import type { CurateCity, CurateEvent, CurateFormsSnap, CurateModel, CuratePlace, CurateSnap } from "../model.ts";
 import type { SheetSpec } from "./sheets.tsx";
 import type { CurateStoreProps } from "./store.ts";
 
@@ -35,12 +35,16 @@ export interface CurateDevice {
 }
 
 /** The model's actions, each saying what it throws in the person's words. */
-export type CurateActions = Omit<CurateModel, "sources" | "tile">;
+export interface CurateActions extends Omit<CurateModel, "sources" | "tile" | "reviewApplication" | "setFormOpen"> {
+  reviewApplication(entryId: string, status: FormReviewStatus, note?: string): Promise<boolean>;
+  setFormOpen(def: Pick<ResolvedFormDef, "scope" | "target" | "title" | "fields">, open: boolean): Promise<boolean>;
+}
 
 /** What 策展's registration in `main` hands its page (index.ts). */
 export interface CurateFace extends CurateActions, CurateDevice {
   readonly hooks: {
     readonly curate: Source<CurateSnap>;
+    readonly forms: Source<CurateFormsSnap>;
     /** Names of people, all at once: the page sorts and searches by them. */
     readonly names: Source<NameOf>;
     /** The time, once a minute: what is over. */
@@ -80,6 +84,7 @@ export interface Kit {
   readonly base: string;
   /** The city's events, not those taken off. */
   readonly evs: readonly CurateEvent[];
+  readonly forms: CurateFormsSnap;
   readonly now: number;
   readonly nameOf: NameOf;
   readonly useFile: CurateProps["useFile"];

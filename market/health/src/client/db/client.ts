@@ -40,6 +40,8 @@ export interface DbClient {
   close(o?: { now?: boolean }): Promise<void>;
   /** 长事务：期间挡住新版自动重载，也不让出库 */
   longOp<T>(fn: () => Promise<T>): Promise<T>;
+  /** 自助检测进行中：从开始到结果存进库，和长事务一样不让出库、挡住自动重载；返回放开（可重复调用） */
+  pin(): () => void;
   /** 有长事务在跑 */
   working(): boolean;
   /** 让给另一个标签页：等长事务都跑完，收掉 worker（锁和文件随之放开），状态记成 away */
@@ -197,7 +199,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     });
   };
 
-  return {
+  const client: DbClient = {
     rpc: clientOf<Handlers>(caller),
     status: () => status,
     subscribe(fn) {
@@ -229,6 +231,19 @@ export function createDbClient(deps: DbDeps): DbClient {
         release();
       }
     },
+    pin() {
+      let done: (() => void) | null = null;
+      void client.longOp(
+        () =>
+          new Promise<void>((r) => {
+            done = r;
+          }),
+      );
+      return () => {
+        done?.();
+        done = null;
+      };
+    },
     working: () => running > 0,
     async yieldTo() {
       while (running) await new Promise<void>((done) => idle.push(done));
@@ -237,4 +252,5 @@ export function createDbClient(deps: DbDeps): DbClient {
       await p;
     },
   };
+  return client;
 }

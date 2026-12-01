@@ -1114,7 +1114,7 @@ test("the home right-side peek drawer leaves its banner to other apps and asks f
 });
 
 const hintText = (box: ParentNode): string =>
-  [...box.querySelectorAll(".ev-when-why, .ev-space-panel")].map((x) => x.textContent ?? "").join(" ");
+  [...box.querySelectorAll(".ev-when-why, .ui-space-panel")].map((x) => x.textContent ?? "").join(" ");
 
 test("new and edit pages show day schedule for selected fixed space, flag overlaps by time alone, re-check a moved event, disable submit, and say nothing without 空间", async () => {
   const tz = localTz();
@@ -1216,28 +1216,28 @@ test("new and edit pages show day schedule for selected fixed space, flag overla
     type(placeInput, "  主厅  ");
     await settle();
 
-    const panelText = createPage.box.querySelector(".ev-space-panel")?.textContent ?? "";
+    const panelText = createPage.box.querySelector(".ui-space-panel")?.textContent ?? "";
     expect(panelText).toContain(`主厅 · ${tomorrow}`);
     expect(panelText).not.toContain("现有工作坊");
     expect(panelText).toContain("19:00–21:00");
     expect(panelText).toContain("14:00–16:00");
-    expect(createPage.box.querySelector(".ev-space-bar")).not.toBeNull();
+    expect(createPage.box.querySelector(".ui-space-bar")).not.toBeNull();
     expect(createPage.box.textContent).toContain("该时段已被占用（19:00–21:00）");
     expect(hintText(createPage.box)).toContain("19:00–21:00");
     expect(hintText(createPage.box)).not.toContain("现有工作坊");
-    expect(createPage.box.querySelector(".ev-space-rule")).toBeNull();
+    expect(createPage.box.querySelector(".ui-space-note")).toBeNull();
     const submitBtn = createPage.box.querySelector(".ev-go") as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(true);
 
     type(placeInput, "街角咖啡馆");
     await settle();
-    expect(createPage.box.querySelector(".ev-space-panel")).toBeNull();
+    expect(createPage.box.querySelector(".ui-space-panel")).toBeNull();
     expect(createPage.box.textContent).not.toContain("已被占用");
     expect(submitBtn.disabled).toBe(false);
 
     const editPage = await open(`${READING}/edit`, [existing, editable], { city: spaceCity, now: baseDay, apps: withSpaces });
     await shown(editPage.box, ".ev-title-in");
-    const editPanel = editPage.box.querySelector(".ev-space-panel")?.textContent ?? "";
+    const editPanel = editPage.box.querySelector(".ui-space-panel")?.textContent ?? "";
     expect(editPanel).toContain("19:00–21:00");
     expect(editPanel).not.toContain("现有工作坊");
     expect(editPanel).not.toContain("可编辑分享");
@@ -1270,13 +1270,13 @@ test("new and edit pages show day schedule for selected fixed space, flag overla
     await shown(ruled.box, ".ev-title-in");
     type(ruled.box.querySelector('input[aria-label="地点"]') as HTMLInputElement, "主厅");
     await settle();
-    expect(ruled.box.querySelector(".ev-space-rule")?.textContent).toBe("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
+    expect(ruled.box.querySelector(".ui-space-note")?.textContent).toBe("该空间需空间管理员审批，审批前活动仍可保存并在城内分享");
 
     const without = await open("new", [existing, editable], { city: spaceCity, now: baseDay });
     await shown(without.box, ".ev-title-in");
     type(without.box.querySelector('input[aria-label="地点"]') as HTMLInputElement, "主厅");
     await settle();
-    expect(without.box.querySelector(".ev-space-panel")).toBeNull();
+    expect(without.box.querySelector(".ui-space-panel")).toBeNull();
     expect(without.box.textContent).not.toContain("已被占用");
   } finally {
     vi.useRealTimers();

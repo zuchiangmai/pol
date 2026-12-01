@@ -1,7 +1,7 @@
 import { type CityView, checkUnit, eventSpaceStatus, foldDraft, type HeldRecord, type Unit } from "@pol/app-kit";
 import { Cid, type ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
-import { eventsProofUnit, eventsUnit } from "../src/units.ts";
+import { eventFormsUnit, eventsProofUnit, eventsUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const ALICE = "did:zu:alice";
@@ -237,4 +237,34 @@ describe("space status through the events unit", () => {
     ]);
     expect(pending).toMatchObject({ holdId: `${HOST}~h1`, sync: "pending", standing: "wait" });
   });
+});
+
+test("eventFormsUnit is order-invariant and ignores unrelated records", () => {
+  const unit = eventFormsUnit(CITY);
+  const res = checkUnit(
+    unit,
+    [
+      rec(1, "form/entry", `event-feedback:${ALICE}~e1`, {
+        form: `event-feedback:${ALICE}~e1`,
+        target: `${ALICE}~e1`,
+        answers: { overall: 5, communication: 5, support: 4 },
+        at: 1001,
+      }),
+    ],
+    [
+      rec(2, "other/type", "x", { ok: true }),
+      rec(3, "form/entry", "other", { form: "x", target: "y", answers: {}, at: 1003 }, "did:zu:other"),
+    ],
+  );
+  const folded = res.fold({
+    did: CITY,
+    label: "City",
+    me: ALICE,
+    resident: true,
+    roles: ["coordinator"],
+    residents: [ALICE],
+    holders: { coordinator: [ALICE], curator: [], inviter: [] },
+    loaded: true,
+  });
+  expect(folded.entries).toHaveLength(1);
 });

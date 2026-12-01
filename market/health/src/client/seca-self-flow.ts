@@ -37,7 +37,9 @@ interface SecaSelfDeps {
   now(): number;
 }
 
-type PollState = { state: "none" | "waiting" | "timeout" | "replaced" | "cancelled" | "failed" | "error" } | { state: "ready"; at: number };
+type PollState =
+  | { state: "none" | "waiting" | "timeout" | "replaced" | "cancelled" | "failed" | "error" | "unsaved" }
+  | { state: "ready"; at: number };
 
 export interface SecaSelf {
   /** 存在本機的 IDP；沒填過資料是 null */
@@ -52,7 +54,7 @@ export interface SecaSelf {
   cancel(): Promise<void>;
   /** 有沒有還沒取到結果的票 */
   pending(): Promise<boolean>;
-  /** 用存著的票問一次結果 */
+  /** 用存著的票問一次結果；取到了但存不進本機（unsaved）時票留著，下次再取 */
   poll(): Promise<PollState>;
   /** 這次測量的 PDF 地址（沒過期才給） */
   pdfFor(device: string, at: number): Promise<string | null>;
@@ -172,7 +174,12 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
       if (!r || typeof r.state !== "string") return { state: "error" };
       if (r.state === "waiting") return { state: "waiting" };
       if (r.state === "ready" && typeof r.ct === "string") {
-        const at = await take(t, r.ct);
+        let at: number | null;
+        try {
+          at = await take(t, r.ct);
+        } catch {
+          return { state: "unsaved" };
+        }
         await clear();
         return at === null ? { state: "failed" } : { state: "ready", at };
       }

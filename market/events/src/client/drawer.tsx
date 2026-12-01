@@ -28,7 +28,7 @@ export const PEEK = "peek";
 
 const QUIET = "a, button, input, select, textarea, label, summary, [role], [contenteditable], .ev-drawer";
 
-export function shutPeek(k: Kit): void {
+function shutPeek(k: Kit): void {
   if (!k.a.leavePeek()) k.go("/events");
 }
 

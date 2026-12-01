@@ -1,7 +1,7 @@
 import { withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { ButtonLink } from "@pol/ui-kit/button";
-import { ClipboardList, CopyPlus, Download, Pencil, Users } from "lucide-react";
+import { ClipboardList, CopyPlus, Download, Link2, Pencil, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Ev } from "../../model.ts";
 import { attendanceCounts, eventKeyOf } from "../../select.ts";
@@ -10,6 +10,7 @@ import { errorText, type Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { exportGuests } from "./csv.ts";
+import { copyFeedbackLink } from "./promote.tsx";
 import { PostHint } from "./redistribute.tsx";
 import { EndEvent, Remove, Restore, removable, StartEarly, States } from "./settings.tsx";
 import { manageHome, Panel, Row, snapOfKit, useManageOwner } from "./ui.tsx";
@@ -132,6 +133,12 @@ function After(props: PageProps): ReactNode {
           title={t("复制办下一期")}
           sub={t("沿用主题与地点，不带名单")}
           href={`/events/new/copy/${e.id}`}
+        />
+        <Row
+          icon={<Link2 aria-hidden />}
+          title={t("复制反馈链接")}
+          sub={t("复制活动后反馈表地址")}
+          onClick={run(() => copyFeedbackLink(k, e))}
         />
       </Panel>
     </section>

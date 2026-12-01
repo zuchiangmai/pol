@@ -1,11 +1,21 @@
+import {
+  type FoldedFormEntry,
+  findSpaceConflict,
+  formatFormAnswer,
+  isHttpUrl,
+  resolveSpaceScreenDef,
+  validateFormAnswers,
+} from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
+import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
+import { SpaceSchedulePanel } from "@pol/ui-kit/space-schedule";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { ActionOutcome } from "@pol-market/events";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useMemo, useState } from "react";
 import {
   type CityHold,
   type CitySpace,
@@ -15,6 +25,7 @@ import {
   SPACE_HOURS_MAX,
   SPACE_NAME_MAX,
   SPACE_PLACE_MAX,
+  SPACE_SCREEN_FORM_MAX,
   type SpaceKind,
   type SpaceRule,
   type SpacesBoard,
@@ -23,6 +34,7 @@ import {
 import type { KindFilter, SpacesStoreProps } from "./store.ts";
 import { boundsOfYmd, DAY_MS, epochOf, HOUR_END, HOUR_START, halfHourOptions, hmOf, ymdOf } from "./time.ts";
 import "@pol/ui-kit/kiln.css";
+import "@pol/ui-kit/form-renderer.css";
 import "./spaces.css";
 
 export interface SpacesFace {
@@ -266,16 +278,7 @@ export function SpacesPage({
         ) : tab === "mine" ? (
           <MineSection board={board} closed={closed} cut={cut} cancelHold={cancelHold} toast={toast} t={t} />
         ) : (
-          <ReviewSection
-            board={board}
-            closed={closed}
-            cut={cut}
-            useName={useName}
-            reviewHold={reviewHold}
-            onDecline={(holdId) => setModal({ kind: "hold", holdId })}
-            toast={toast}
-            t={t}
-          />
+          <ReviewSection board={board} closed={closed} cut={cut} useName={useName} reviewHold={reviewHold} toast={toast} t={t} />
         )}
       </main>
 
@@ -302,6 +305,7 @@ export function SpacesPage({
       {modal?.kind === "space" && !closed ? (
         <SpaceEditSheet
           {...(modal.edit ? { edit: modal.edit } : {})}
+          screenDefs={board.screenDefs}
           onClose={() => setModal(null)}
           saveSpace={saveSpace}
           removeSpace={removeSpace}
@@ -623,9 +627,45 @@ function MineSection({
   );
 }
 
+function ScreenDetails({
+  entry,
+  space,
+  defs,
+  t,
+}: {
+  readonly entry: FoldedFormEntry;
+  readonly space?: CitySpace | undefined;
+  readonly defs?: SpacesBoard["screenDefs"] | undefined;
+  readonly t: T;
+}): ReactNode {
+  const def = resolveSpaceScreenDef(space ?? { id: "", screenForm: entry.form }, defs);
+  const rows = def.fields.map((f) => ({ field: f, text: formatFormAnswer(entry.answers[f.id]) })).filter((r) => r.text !== "");
+  if (rows.length === 0) return null;
+  return (
+    <dl className="sp-screen-dl">
+      {rows.map(({ field, text }) => (
+        <div key={field.id} className="sp-screen-row">
+          <dt>{t(field.label)}</dt>
+          <dd>
+            {field.kind === "url" && isHttpUrl(text) ? (
+              <a className="sp-link" href={text} target="_blank" rel="noreferrer noopener">
+                {text}
+              </a>
+            ) : (
+              text
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function HolderRow({
   h,
-  spaceName,
+  space,
+  screenEntry,
+  screenDefs,
   zone,
   closed,
   cut,
@@ -635,17 +675,23 @@ function HolderRow({
   t,
 }: {
   readonly h: CityHold;
-  readonly spaceName: string;
+  readonly space?: CitySpace | undefined;
+  readonly screenEntry?: FoldedFormEntry | undefined;
+  readonly screenDefs?: SpacesBoard["screenDefs"] | undefined;
   readonly zone: number;
   readonly closed: boolean;
   readonly cut: number;
   readonly useName: SpacesProps["useName"];
   readonly busyId: string;
-  readonly onDecision: (id: string, ok: boolean) => void;
+  readonly onDecision: (id: string, ok: boolean, why?: string) => void;
   readonly t: T;
 }): ReactNode {
   const who = useName(h.by);
   const fromTag = sourceLabel(h.from, t);
+  const [screenOpen, setScreenOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectWhy, setRejectWhy] = useState("");
+  const busy = busyId === h.id;
   return (
     <article className="sp-item">
       <div className="sp-item-main">
@@ -657,20 +703,55 @@ function HolderRow({
         </div>
         <p>
           {[
-            spaceName,
+            space?.name ?? "",
             `${fmt.dateTime(h.start, { month: "short", day: "numeric" })} ${hmOf(h.start, zone)}–${hmOf(h.end, zone)}`,
             `${t("申请人")}：${who}`,
           ]
             .filter(Boolean)
             .join(" · ")}
         </p>
+        {screenEntry ? (
+          <div className="sp-screen-box">
+            <button type="button" className="sp-link-btn" aria-expanded={screenOpen} onClick={() => setScreenOpen((v) => !v)}>
+              {screenOpen ? t("收起筛查表") : t("查看筛查表")}
+            </button>
+            {screenOpen ? <ScreenDetails entry={screenEntry} space={space} defs={screenDefs} t={t} /> : null}
+          </div>
+        ) : null}
+        {!closed && rejectOpen ? (
+          <div className="sp-reject-box">
+            <input
+              type="text"
+              value={rejectWhy}
+              maxLength={REVIEW_WHY_MAX}
+              dir="auto"
+              required
+              aria-label={t("驳回理由")}
+              placeholder={t("简短说明原因")}
+              onChange={(e) => setRejectWhy(e.target.value)}
+            />
+            <div className="sp-reject-acts">
+              <button type="button" className="btn" disabled={busy} onClick={() => setRejectOpen(false)}>
+                {t("取消")}
+              </button>
+              <button
+                type="button"
+                className="btn sp-danger"
+                disabled={busy || rejectWhy.trim() === ""}
+                onClick={() => onDecision(h.id, false, rejectWhy)}
+              >
+                {t("确认驳回")}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
       {closed ? null : (
         <div className="acts">
-          <button type="button" className="btn accent" disabled={busyId === h.id} onClick={() => onDecision(h.id, true)}>
+          <button type="button" className="btn accent" disabled={busy} onClick={() => onDecision(h.id, true)}>
             {t("通过")}
           </button>
-          <button type="button" className="btn" disabled={busyId === h.id} onClick={() => onDecision(h.id, false)}>
+          <button type="button" className="btn" disabled={busy} onClick={() => setRejectOpen((v) => !v)}>
             {t("驳回")}
           </button>
         </div>
@@ -685,7 +766,6 @@ function ReviewSection({
   cut,
   useName,
   reviewHold,
-  onDecline,
   toast,
   t,
 }: {
@@ -694,26 +774,25 @@ function ReviewSection({
   readonly cut: number;
   readonly useName: SpacesProps["useName"];
   readonly reviewHold: SpacesModel["reviewHold"];
-  readonly onDecline: (holdId: string) => void;
   readonly toast: SpacesProps["toast"];
   readonly t: T;
 }): ReactNode {
   const [busyId, setBusyId] = useState("");
-  const spaceMap = new Map(board.spaces.map((s) => [s.id, s.name]));
+  const spaceMap = new Map(board.spaces.map((s) => [s.id, s]));
   const waiting = board.holds.filter((h) => h.standing === "wait");
 
   if (waiting.length === 0) {
     return <p className="empty">{t("暂无待审核申请")}</p>;
   }
 
-  const onDecision = async (id: string, ok: boolean): Promise<void> => {
-    if (!ok) {
-      onDecline(id);
-      return;
-    }
+  const onDecision = async (id: string, ok: boolean, why?: string): Promise<void> => {
     setBusyId(id);
+    const city = board.city?.id ?? "";
     try {
-      await decided(t, reviewHold({ city: board.city?.id ?? "", holdId: id, decision: "approve" }));
+      await decided(
+        t,
+        reviewHold(ok ? { city, holdId: id, decision: "approve" } : { city, holdId: id, decision: "decline", reason: (why ?? "").trim() }),
+      );
     } catch (err) {
       toast(errMsg(err), true);
     }
@@ -726,7 +805,9 @@ function ReviewSection({
         <HolderRow
           key={h.id}
           h={h}
-          spaceName={spaceMap.get(h.space) ?? ""}
+          space={spaceMap.get(h.space)}
+          screenEntry={board.screenEntries?.get(h.id)}
+          screenDefs={board.screenDefs}
           zone={board.zone}
           closed={closed}
           cut={cut}
@@ -761,29 +842,63 @@ function BookSheet({
   const [startHm, setStartHm] = useState(initial.startHm);
   const [endHm, setEndHm] = useState(initial.endHm);
   const [purpose, setPurpose] = useState("");
+  const [answers, setAnswers] = useState<Readonly<Record<string, unknown>>>({});
+  const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const picked = board.spaces.find((s) => s.id === spaceId) ?? board.spaces[0];
-  const isDirect = picked ? picked.rule === "direct" || board.canManage : false;
+  const needsScreen = Boolean(picked?.screenForm);
+  const screenDef = useMemo(
+    () => (picked && needsScreen ? resolveSpaceScreenDef(picked, board.screenDefs) : undefined),
+    [picked, needsScreen, board.screenDefs],
+  );
+  const isDirect = picked ? (picked.rule === "direct" || board.canManage) && !needsScreen : false;
+  const startMs = epochOf(dayYmd, startHm, board.zone);
+  const endMs = epochOf(dayYmd, endHm, board.zone);
+  const conflict = useMemo(
+    () =>
+      picked && Number.isFinite(startMs)
+        ? findSpaceConflict(t, board.holds, picked, [{ day: dayYmd, start: startMs, end: endMs }], board.zone)
+        : undefined,
+    [t, board.holds, picked, dayYmd, startMs, endMs, board.zone],
+  );
 
-  const submit = async (e: FormEvent): Promise<void> => {
-    e.preventDefault();
+  const submit = async (e?: FormEvent): Promise<void> => {
+    e?.preventDefault();
     if (!picked || busy) return;
-    const start = epochOf(dayYmd, startHm, board.zone);
-    const end = epochOf(dayYmd, endHm, board.zone);
     if (!purpose.trim()) {
       setError(t("请填写用途"));
       return;
     }
-    if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start)) {
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !(endMs > startMs)) {
       setError(t("结束时间须晚于开始时间"));
       return;
     }
+    if (conflict) {
+      setError(conflict.message);
+      return;
+    }
+    if (screenDef) {
+      const found = validateFormAnswers(screenDef.fields, answers);
+      if (Object.keys(found).length > 0) {
+        setFieldErrors(found);
+        const firstErr = Object.values(found)[0];
+        setError(firstErr ? t(firstErr) : "");
+        return;
+      }
+    }
     setBusy(true);
+    setFieldErrors({});
     setError("");
     try {
-      await book({ space: picked.id, start, end, title: purpose });
+      await book({
+        space: picked.id,
+        start: startMs,
+        end: endMs,
+        title: purpose,
+        ...(screenDef ? { answers } : {}),
+      });
       onClose();
       toast(isDirect ? t("已预订") : t("已提交申请"));
     } catch (err) {
@@ -814,13 +929,13 @@ function BookSheet({
           <button type="button" className="btn" onClick={onClose}>
             {t("取消")}
           </button>
-          <button type="submit" form={`${idPrefix}-form`} className="btn accent" disabled={busy}>
+          <button type="button" className="btn accent" disabled={busy || Boolean(conflict)} onClick={() => void submit()}>
             {isDirect ? t("预订") : t("提交申请")}
           </button>
         </>
       }
     >
-      <form id={`${idPrefix}-form`} className="sp-form" onSubmit={submit}>
+      <div className="sp-form">
         <label className="sp-field" htmlFor={`${idPrefix}-space`}>
           <span>{t("空间")}</span>
           <select id={`${idPrefix}-space`} value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
@@ -867,6 +982,14 @@ function BookSheet({
           </label>
         </div>
 
+        <SpaceSchedulePanel t={t} space={picked} holds={board.holds} startMs={startMs} endMs={endMs} tz={board.zone} conflict={conflict} />
+
+        {conflict ? (
+          <p className="sp-conflict" role="alert">
+            {conflict.message}
+          </p>
+        ) : null}
+
         <label className="sp-field" htmlFor={`${idPrefix}-purpose`}>
           <span>{t("用途")}</span>
           <input
@@ -879,7 +1002,28 @@ function BookSheet({
             onChange={(e) => setPurpose(e.target.value)}
           />
         </label>
-      </form>
+
+        {screenDef ? (
+          <div className="sp-screen-section">
+            <h3 className="sp-screen-heading">{t(screenDef.title) || t("合规筛查表")}</h3>
+            <FormRenderer
+              def={screenDef}
+              hideHeader
+              hideSubmit
+              disabled={busy}
+              values={answers}
+              errors={fieldErrors}
+              t={t}
+              onValuesChange={(next) => {
+                setAnswers(next);
+                setFieldErrors({});
+                if (error) setError("");
+              }}
+              onSubmit={() => submit()}
+            />
+          </div>
+        ) : null}
+      </div>
     </Sheet>
   );
 }
@@ -917,6 +1061,7 @@ function HoldDetailSheet({
 
   if (!hold) return null;
   const sp = board.spaces.find((s) => s.id === hold.space);
+  const screenEntry = board.screenEntries?.get(hold.id);
   const isMine = board.me !== "" && hold.by === board.me;
   const mayCancel = (isMine && !hold.eventHold) || board.canManage;
   const mayReview = hold.standing === "wait" && board.canManage;
@@ -1010,11 +1155,24 @@ function HoldDetailSheet({
         <div>
           <span>{t("状态")}</span>
           <b>
-            {notHeld(hold, cut) ? t("城已关闭，未举行") : hold.standing === "ok" ? t("已排期") : t("待审核")}
+            {notHeld(hold, cut)
+              ? t("城已关闭，未举行")
+              : hold.standing === "ok"
+                ? t("已排期")
+                : hold.standing === "no"
+                  ? t("已驳回")
+                  : t("待审核")}
             {fromTag ? ` · ${fromTag}` : ""}
           </b>
         </div>
       </div>
+
+      {screenEntry ? (
+        <div className="sp-screen-box sp-mt">
+          <h3 className="sp-screen-heading">{t("合规筛查表")}</h3>
+          <ScreenDetails entry={screenEntry} space={sp} defs={board.screenDefs} t={t} />
+        </div>
+      ) : null}
 
       {closed && (mayCancel || mayReview) ? <p className="muted sp-mt">{t("这座城已关闭，不能再更改预订。")}</p> : null}
 
@@ -1037,6 +1195,7 @@ function HoldDetailSheet({
 
 function SpaceEditSheet({
   edit,
+  screenDefs,
   onClose,
   saveSpace,
   removeSpace,
@@ -1044,6 +1203,7 @@ function SpaceEditSheet({
   t,
 }: {
   readonly edit?: CitySpace;
+  readonly screenDefs?: SpacesBoard["screenDefs"] | undefined;
   readonly onClose: () => void;
   readonly saveSpace: SpacesModel["saveSpace"];
   readonly removeSpace: SpacesModel["removeSpace"];
@@ -1058,9 +1218,30 @@ function SpaceEditSheet({
   const [hours, setHours] = useState(edit?.hours || "09:00–22:00");
   const [rule, setRule] = useState<SpaceRule>(edit?.rule ?? "review");
   const [about, setAbout] = useState(edit?.about ?? "");
+  const [screenForm, setScreenForm] = useState(edit?.screenForm ?? "");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const screenOptions = useMemo(() => {
+    const out: Array<{ readonly id: string; readonly label: string }> = [
+      { id: "", label: t("不启用") },
+      { id: "space-screen:podcast", label: t("播客室合规筛查（默认）") },
+    ];
+    const seen = new Set(out.map((o) => o.id));
+    if (screenDefs) {
+      for (const def of screenDefs.values()) {
+        if (def.scope === "space-screen" && !seen.has(def.id)) {
+          seen.add(def.id);
+          out.push({ id: def.id, label: t(def.title) || def.id });
+        }
+      }
+    }
+    if (screenForm && !seen.has(screenForm)) {
+      out.push({ id: screenForm, label: screenForm });
+    }
+    return out;
+  }, [screenDefs, screenForm, t]);
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
@@ -1072,6 +1253,7 @@ function SpaceEditSheet({
     setBusy(true);
     setError("");
     const parsedCap = Number.parseInt(cap, 10);
+    const cleanScreen = screenForm.trim().slice(0, SPACE_SCREEN_FORM_MAX);
     try {
       await saveSpace({
         ...(edit ? { id: edit.id } : {}),
@@ -1082,6 +1264,7 @@ function SpaceEditSheet({
         hours,
         rule,
         about,
+        screenForm: cleanScreen,
       });
       onClose();
       toast(t("已保存"));
@@ -1222,6 +1405,17 @@ function SpaceEditSheet({
             placeholder={t("设备与使用说明")}
             onChange={(e) => setAbout(e.target.value)}
           />
+        </label>
+
+        <label className="sp-field" htmlFor={`${idPrefix}-screen`}>
+          <span>{t("合规筛查表")}</span>
+          <select id={`${idPrefix}-screen`} value={screenForm} onChange={(e) => setScreenForm(e.target.value)}>
+            {screenOptions.map((opt) => (
+              <option key={opt.id || "_none"} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </label>
       </form>
     </Sheet>

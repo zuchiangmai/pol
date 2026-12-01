@@ -150,6 +150,8 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "manage-guests": async () => (await screen(`${data.READING}/manage/guests`)).page,
   "manage-guests-pending": async () => (await screen(`${data.READING}/manage/guests/pending`)).page,
   "manage-settings": async () => (await screen(`${data.READING}/manage/settings`)).page,
+  feedback: async () => (await screen(`${data.MARKET}/feedback`)).page,
+  "host-apply": async () => (await screen("host-apply")).page,
   checkin: async () => (await screen(`${data.OPEN}/checkin`, { pref: { cam: "off" } })).page,
   ticket: async () => (await screen(`${data.TEA}/ticket`)).page,
   "detail-closed": async () => (await screen(data.TEA, { closed: data.AT - 24 * 3_600_000 })).page,

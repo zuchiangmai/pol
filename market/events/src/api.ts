@@ -19,6 +19,7 @@ import {
   EventsTable,
   FileMaterials,
   type FileRef,
+  type FoldedForms,
   fileCid,
   type Guest,
   Hidden,
@@ -40,6 +41,7 @@ import {
   SelfCheckins,
   s,
   spaceConflict,
+  submitFormEntry,
   type Tile,
   localReady as unitReady,
 } from "@pol/app-kit";
@@ -61,6 +63,7 @@ import {
   DRAFT_MAX,
   type Ev,
   type EvCity,
+  type EventsFormsSnap,
   type EventsModel,
   type EventsSnap,
   type EvFields,
@@ -75,7 +78,7 @@ import {
   WHY_MAX,
 } from "./model.ts";
 import { hasControls } from "./select.ts";
-import { eventsProofUnit, eventsUnit } from "./units.ts";
+import { eventFormsUnit, eventsProofUnit, eventsUnit } from "./units.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
@@ -487,6 +490,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   const cityDid = initialCity.did;
   const slice = ctx.projections.register(eventsUnit(cityDid));
   const proofSlice = ctx.projections.register(eventsProofUnit(cityDid));
+  const formSlice = ctx.projections.register(eventFormsUnit(cityDid));
   if (!initialCity.loaded) void ctx.city.refresh().catch(() => undefined);
 
   let read: Folded | undefined;
@@ -603,9 +607,38 @@ export function eventsOf(ctx: Ctx): EventsModel {
     return lastTile;
   });
 
+  let lastFormsSnap: EventsFormsSnap = {
+    loaded: false,
+    defs: new Map(),
+    entries: [],
+  };
+  let foldedForms: FoldedForms | undefined;
+
+  const formsSnap = derive(
+    [formSlice, formSlice.status, slice, slice.status, ctx.city.source],
+    (formData, formStatus, evData, evStatus, view): EventsFormsSnap => {
+      if (!formStatus.ready) return lastFormsSnap;
+      const evFold = evStatus.ready ? evData.fold(view) : read;
+      const nextFold = formData.fold(view, {
+        allowDef: (def) => def.body.scope === "event-feedback" && hostAt(evFold?.turns.get(def.body.target) ?? [], def.by),
+      });
+      foldedForms = nextFold;
+      const next: EventsFormsSnap = {
+        loaded: true,
+        defs: same(lastFormsSnap.defs, nextFold.defs) ? lastFormsSnap.defs : nextFold.defs,
+        entries: same(lastFormsSnap.entries, nextFold.entries) ? lastFormsSnap.entries : nextFold.entries,
+      };
+      if (!lastFormsSnap.loaded || next.defs !== lastFormsSnap.defs || next.entries !== lastFormsSnap.entries) {
+        lastFormsSnap = next;
+      }
+      return lastFormsSnap;
+    },
+  );
+
   const load = async (): Promise<void> => {
-    await Promise.all([unitReady(slice), unitReady(proofSlice), localReady]);
+    await Promise.all([unitReady(slice), unitReady(proofSlice), unitReady(formSlice), localReady]);
     snap.getSnapshot();
+    formsSnap.getSnapshot();
   };
 
   const fresh = (e: Ev): Ev => {
@@ -769,7 +802,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
 
   return {
-    sources: { events: snap },
+    sources: { events: snap, forms: formsSnap },
     tile,
 
     async inRange(from, until, limit) {
@@ -1147,6 +1180,22 @@ export function eventsOf(ctx: Ctx): EventsModel {
       if (typeof key !== "string" || !DRAFT_KEY.test(key)) return "";
       const row = await DraftTable.get(ctx.pod, key);
       return row?.body.text ?? "";
+    },
+
+    async submitForm(options) {
+      await load();
+      const activeDef = foldedForms?.defs.get(options.def.id) ?? options.def;
+      const written = await submitFormEntry(ctx.store, {
+        def: activeDef,
+        city: to(),
+        answers: options.answers,
+        at: now(),
+        by: me(),
+        ...(options.key !== undefined ? { key: options.key } : {}),
+        ...(options.ref !== undefined ? { ref: options.ref } : {}),
+      });
+      await load();
+      return written;
     },
   };
 }

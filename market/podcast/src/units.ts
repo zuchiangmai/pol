@@ -2,9 +2,12 @@ import {
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
   blobSchema,
+  citySpacesUnit,
   EMPTY_PATHS,
   entriesOf,
   eventHeldUnit,
+  type FormsUnitView,
+  formsUnit,
   type HeldRecord,
   type Infer,
   type Item,
@@ -13,6 +16,7 @@ import {
   type Paths,
   record,
   retractPath,
+  type SpaceSlice,
   s,
   Takes,
   type Unit,
@@ -212,6 +216,13 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
         const parts = parsed.body.parts ?? [];
         const durationMs = parts.reduce((sum, p) => sum + p.dur, 0);
         const evRef = parsed.body.event.trim();
+        const speakerRows = parsed.body.speakers ?? [];
+        const speakers: Record<string, string> = {};
+        for (const s of speakerRows) {
+          const sp = s.sp.trim();
+          const name = s.name.trim();
+          if (sp && name) speakers[sp] = name;
+        }
         takes.push({
           key: parsed.key,
           by: parsed.by,
@@ -222,6 +233,7 @@ export function podTapeUnit(city: string): Unit<Paths<HeldRecord>, readonly Impo
           marks: (parsed.body.marks ?? []).map((m) => ({ atMs: m.at, text: m.text ?? "" })),
           ...(evRef ? { eventRef: evRef } : {}),
           ...(parsed.body.text ? { transcriptCid: parsed.body.text.file } : {}),
+          ...(Object.keys(speakers).length > 0 ? { speakers } : {}),
         });
       }
       return takes.sort((a, b) => b.start - a.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -237,4 +249,14 @@ export function podMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveM
 /** The city's event records 播客 reads each event's capabilities from (eventCapabilitiesOf), under its own key. */
 export function podEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "podcast.events");
+}
+
+/** Pure order-invariant fold over city space items, holds, reviews and place lists for `@pol-market/podcast`. */
+export function podSpacesUnit(city: string): Unit<Paths<HeldRecord>, SpaceSlice> {
+  return citySpacesUnit(city, "podcast.spaces");
+}
+
+/** Pure order-invariant fold over screening form definitions, entries and reviews for `@pol-market/podcast`. */
+export function podFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {
+  return formsUnit(city, "podcast.forms");
 }
