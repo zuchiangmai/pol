@@ -511,3 +511,53 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
     error: { code: "forbidden" },
   });
 });
+
+test("a space review that took hold is not reported as failed when the screening write fails, and the screening follows it", async () => {
+  const city = "did:zu:city";
+  const reviewer = start(spacesApp, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    offline: true,
+  });
+  const model = reviewer.model<SpacesModel>("spaces");
+  await reviewer.settle();
+  const podId = await model.saveSpace({ name: "隔音播客室", kind: "room", rule: "review", screenForm: "space-screen:podcast" });
+  const holdId = "did:zu:bob~h-pod";
+  reviewer.seed("did:zu:bob", {
+    type: "space/hold",
+    key: "h-pod",
+    to: city,
+    at: NOW - 5_000,
+    body: { space: podId, start: NOW + H, end: NOW + 2 * H, title: "对谈", from: "podcast", screen: true },
+  });
+  reviewer.seed("did:zu:bob", {
+    type: "form/entry",
+    key: "en-pod",
+    to: city,
+    at: NOW - 5_000,
+    body: {
+      form: "space-screen:podcast",
+      target: holdId,
+      ref: holdId,
+      at: NOW - 5_000,
+      answers: { topic: "田野录音", background: "两位" },
+    },
+  });
+  await reviewer.settle();
+  expect(model.sources.board.getSnapshot().screenEntries?.get(holdId)?.status).toBe("wait");
+
+  const write = reviewer.ctx.store.write.bind(reviewer.ctx.store);
+  vi.spyOn(reviewer.ctx.store, "write").mockImplementation(async (input) => {
+    if (input.type === "form/review") throw new Error("screening write failed");
+    return write(input);
+  });
+  expect(await model.reviewHold({ city, holdId, decision: "decline", reason: "补充大纲" })).toEqual({ ok: true, data: undefined });
+  await reviewer.settle();
+  const board = model.sources.board.getSnapshot();
+  expect(reviewer.records("form/review")).toHaveLength(0);
+  expect(board.holds.find((h) => h.id === holdId)).toMatchObject({ standing: "no", why: "补充大纲" });
+  expect(board.screenEntries?.get(holdId)).toMatchObject({ status: "no", note: "补充大纲" });
+  vi.restoreAllMocks();
+});

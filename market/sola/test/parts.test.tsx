@@ -229,3 +229,14 @@ test("in a closed city the page and the parts show the group, the rule and where
   expect(texts(pane, ".cu-card h3 button")).toEqual(["订阅"]);
   expect(texts(today, ".cu-today b")).toEqual(["Social Layer 连接已断开"]);
 });
+
+test("the public link to Social Layer is drawn only for an https address, whatever a reviewer wrote", async () => {
+  for (const url of ["not a URL", "javascript:alert(1)", "http://sola.day/event/detail/6", "//evil.example/x"]) {
+    const status: SolaStatus = { ...SENT, events: { [data.TALK]: { state: "sent", id: "6", url, at: data.NOW - 60_000 } } };
+    const out = await draw(C(EventOut), faceOf({ status }), { sub: data.TALK });
+    expect(out.querySelector(".sl-also")).toBeNull();
+    await unmount();
+  }
+  const out = await draw(C(EventOut), faceOf({ status: SENT }), { sub: data.TALK });
+  expect(out.querySelector(".sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
+});

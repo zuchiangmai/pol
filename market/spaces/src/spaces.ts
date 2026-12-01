@@ -1,5 +1,6 @@
 import {
   type AppContext,
+  type CityHold,
   canManageSpaces,
   cell,
   DAY_MS,
@@ -51,6 +52,13 @@ const ERR_CANCEL_OWN = "只能取消自己的预订";
 const ERR_CITY_CLOSED = "这座城已关闭，不能再更改预订。";
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
+
+function screenedBy(entry: FoldedFormEntry, hold: CityHold): FoldedFormEntry {
+  if (hold.reviewBy === "" || hold.reviewAt < entry.reviewAt) return entry;
+  if (hold.standing !== "ok" && hold.standing !== "no") return entry;
+  if (entry.status === hold.standing && entry.reviewAt >= hold.reviewAt) return entry;
+  return { ...entry, status: hold.standing, note: hold.why, reviewBy: hold.reviewBy, reviewAt: hold.reviewAt };
+}
 
 function reviewOf(input: unknown): ActionOutcome<{ readonly ok: boolean; readonly why?: string }> {
   if (!isRecord(input)) return refused("invalid", ERR_HOLD_MISSING, "holdId");
@@ -129,6 +137,10 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
           if (!holdId) continue;
           const prev = screenEntries.get(holdId);
           if (!prev || entry.at >= prev.at) screenEntries.set(holdId, entry);
+        }
+        for (const hold of folded.holds) {
+          const entry = screenEntries.get(hold.id);
+          if (entry) screenEntries.set(hold.id, screenedBy(entry, hold));
         }
       }
       const next: SpacesBoard = {
@@ -302,20 +314,20 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
           to: view.did,
           body: { ...said.data, space: hold.space, start: hold.start, end: hold.end },
         });
-        const entry = snap.screenEntries?.get(hold.id);
-        if (entry) {
-          await FormReviews.put(ctx.store, {
-            key: entry.id,
-            to: view.did,
-            body: {
-              entry: entry.id,
-              status: said.data.ok ? "ok" : "no",
-              ...(said.data.why ? { note: said.data.why } : {}),
-            },
-          });
-        }
       } catch (err) {
         return { ok: false, error: actionErrorOf(err) };
+      }
+      const entry = snap.screenEntries?.get(hold.id);
+      if (entry) {
+        await FormReviews.put(ctx.store, {
+          key: entry.id,
+          to: view.did,
+          body: {
+            entry: entry.id,
+            status: said.data.ok ? "ok" : "no",
+            ...(said.data.why ? { note: said.data.why } : {}),
+          },
+        }).catch(() => undefined);
       }
       return { ok: true, data: undefined };
     },

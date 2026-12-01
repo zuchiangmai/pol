@@ -49,6 +49,15 @@ export const picksOf = (l: SolaLayer, e: SolaEvent): SolaPicks => l.picks.get(e.
 export const reviews = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.reviewer;
 /** Whether the person is a coordinator of `cid`. */
 export const manages = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.coordinator;
+function httpsOnly(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).protocol === "https:" ? url : "";
+  } catch {
+    return "";
+  }
+}
+
 function blockedBy(e: SolaEvent, t: T): readonly string[] {
   const out: string[] = [];
   if (e.review === "no") out.push(t("活动审核未通过"));
@@ -122,7 +131,7 @@ export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T)
       key: x.state,
       label: shown[0],
       cls: shown[1],
-      url: x.url || "",
+      url: httpsOnly(x.url),
       at: x.at || 0,
       why: x.state === "failed" || x.why === "later" ? why : "",
       sent: x.state === "sent" || x.state === "pending",
