@@ -4,8 +4,7 @@ import { backers } from "./place.ts";
 const NAME_MAX = 16;
 const QUOTE_MAX = 30;
 const VIEW_SAY_MAX = 80;
-/** The most views a summary may hold. */
-export const VIEWS_MAX = 5;
+const VIEWS_MAX = 5;
 const SENT_MAX = 200;
 const PREV_MAX = 8;
 export const OUT_TOKENS = 2500;
@@ -253,8 +252,7 @@ export function answerOf(text: string): Record<string, unknown> | undefined {
 
 const tail = (id: string): string => id.slice(-8);
 
-/** How far ahead of its signing a summary's own time may run: the clocks of two devices may differ by this much. */
-export const VIEW_AHEAD_MS = 5 * 60_000;
+const VIEW_AHEAD_MS = 5 * 60_000;
 const DATE_MAX = 8_640_000_000_000_000;
 
 /**

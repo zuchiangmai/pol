@@ -7,7 +7,6 @@ export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < 
 /** Oldest first. */
 export const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
-/** How many thoughts the person reads before they first write in a room. */
 const PRIMER = 3;
 
 /** The room's primer for `me` (Room.primer): `thoughts` are all of the room's, hidden or not; `open` those not hidden. */
