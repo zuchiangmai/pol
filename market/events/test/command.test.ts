@@ -380,6 +380,47 @@ describe("the attendance list, the venue code and the export are the hosts' alon
     expect(refused({ query: "  ", page })).toBeUndefined();
   });
 
+  test("a list whose people include added names with spaces pages to its end", async () => {
+    const added = ["Lee Chen", "did:zu:plain", "王 小明"];
+    const { api } = await setup({ extra: { guests: added.map((who) => ({ who, at: NOW - 30 * 60_000 })) } });
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 20; i++) {
+      const out = attendanceOf(snapOf(api), { key: KEY, page: { limit: 1, ...(cursor ? { cursor } : {}) } }, (who) => who);
+      expect([i, out.ok]).toEqual([i, true]);
+      if (!out.ok) return;
+      seen.push(...out.data.recent.items.map((r) => r.who));
+      cursor = out.data.recent.nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen).toEqual(expect.arrayContaining(added));
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  test("a cursor that is not a string, or carries a control character or a raw name, is refused by field", async () => {
+    const { api } = await setup();
+    const first = attendanceOf(snapOf(api), { key: KEY, page: { limit: 1 } }, (who) => who);
+    const made = first.ok ? first.data.recent.nextCursor : undefined;
+    expect(typeof made).toBe("string");
+    const [bound] = (made ?? "").split(".");
+    const forged: readonly unknown[] = [
+      `${bound}.1.did:zu:a b`,
+      `${bound}.1.did:zu:a\u0000`,
+      `${bound}.1.did%3Azu%3Aa%00`,
+      `${bound}.1.${"x".repeat(513)}`,
+      `${bound}.1.%E0%A4%A`,
+      7,
+      null,
+      {},
+      [made],
+    ];
+    const taken = forged.filter((cursor) => {
+      const page: NonNullable<AttendanceQuery["page"]> = JSON.parse(JSON.stringify({ limit: 1, cursor }));
+      return attendanceOf(snapOf(api), { key: KEY, page }, (who) => who).ok;
+    });
+    expect(taken).toEqual([]);
+  });
+
   test("anyone but the host and co-hosts is refused the list, the venue code and the export", async () => {
     for (const who of [WAITS, IN, CREW, CURATOR, COORD, STRANGER, ""]) {
       const { device, api } = await setup();

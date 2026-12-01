@@ -228,7 +228,8 @@ const FILTERS: Readonly<Record<NonNullable<AttendanceQuery["filter"]>, (p: Perso
 };
 const ROW_STATUS = new Set(["checked", "going", "pending", "rejected"]);
 const METHOD: Readonly<Record<string, AttendanceRow["method"]>> = { scan: "scan", self: "self", manual: "manual", seen: "manual" };
-const CURSOR = /^([0-9a-z]{1,7})\.(-1|\d{1,16})\.(\S{1,512})$/;
+const CURSOR = /^([0-9a-z]{1,7})\.(-1|\d{1,16})\.([\w.!~*'()%-]{1,1536})$/;
+const WHO_MAX = 512;
 const fnv = (s: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
@@ -274,6 +275,16 @@ function rowOf(p: Person, nameOf: (who: string) => string): AttendanceRow {
   };
 }
 
+function decodedWho(text: string): string | undefined {
+  let who: string;
+  try {
+    who = decodeURIComponent(text);
+  } catch {
+    return undefined;
+  }
+  return who !== "" && who.length <= WHO_MAX && !hasControls(who) && encodeURIComponent(who) === text ? who : undefined;
+}
+
 /**
  * The attendance list of the event at `q.key`, for its hosts: checked first by time, then by reference; filtered and
  * searched before it is paged. A bad filter, search, limit or cursor is refused by field; a cursor is bound to the
@@ -295,9 +306,11 @@ export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who:
   const bound = fnv(JSON.stringify([e.polis, e.id, filter, want]));
   let after: { readonly at: number; readonly who: string } | undefined;
   if (q.page?.cursor !== undefined) {
-    const m = CURSOR.exec(q.page.cursor);
-    if (!m?.[2] || !m[3] || m[1] !== bound) return badQuery("page.cursor");
-    after = { at: Number(m[2]), who: m[3] };
+    const cursor: unknown = q.page.cursor;
+    const m = typeof cursor === "string" ? CURSOR.exec(cursor) : null;
+    const who = m?.[3] ? decodedWho(m[3]) : undefined;
+    if (!m?.[2] || who === undefined || m[1] !== bound) return badQuery("page.cursor");
+    after = { at: Number(m[2]), who };
   }
   const found: Person[] = [];
   for (const p of e.people.values()) {
@@ -313,7 +326,10 @@ export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who:
     ok: true,
     data: {
       counts: attendanceCounts(e),
-      recent: { items: page.map((p) => rowOf(p, nameOf)), ...(more ? { nextCursor: `${bound}.${timeOf(last)}.${last.who}` } : {}) },
+      recent: {
+        items: page.map((p) => rowOf(p, nameOf)),
+        ...(more ? { nextCursor: `${bound}.${timeOf(last)}.${encodeURIComponent(last.who)}` } : {}),
+      },
     },
   };
 }
