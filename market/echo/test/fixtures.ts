@@ -284,6 +284,8 @@ export function makeEchoState(overrides: Partial<Echo> = {}): Echo {
     echoServiceAvailable: true,
     events: [TALK],
     myEvents: [TALK],
+    untrackedEvents: [],
+    residents: [],
     reports: new Map([[TALK.id, REPORT]]),
     watches: [
       {

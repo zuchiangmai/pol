@@ -28,8 +28,9 @@ export function ExpandableKpiGrid({ watch, t }: { readonly watch: EchoEventWatch
   const [openKey, setOpenKey] = useState<string | null>(null);
   const { turnout, city, outward, confirmed, viewpoints, platformStats } = watch;
 
+  const hasCityActivity = Boolean(turnout && city && (turnout.came > 0 || city.total > 0));
   const cards =
-    turnout && city
+    turnout && city && hasCityActivity
       ? [
           {
             id: "turnout",

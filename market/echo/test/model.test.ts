@@ -467,3 +467,61 @@ test("event watch folds host auto-drafted process & viewpoints with manager over
   expect(bobModel.sources.echo.getSnapshot().watchReports.get(crWatchId)?.canAddLink).toBe(false);
   await expect(bobModel.addLink(crWatchId, "https://x.com/random/status/1899999999999999999")).rejects.toThrow(REFUSED.creatorOrCoord);
 });
+
+test("untriggered calendar events stay out of watches and period pulse, surface in untrackedEvents, and promote offline when imported", async () => {
+  const dev = start(echo, {
+    me: COORD,
+    roles: ["coordinator"],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  dev.office("coordinator", [COORD]);
+  plant(dev);
+
+  for (const idx of [1, 2, 3]) {
+    const key = `lang-exchange-${idx}`;
+    const refKey = `${HOST}~${key}`;
+    dev.seed(HOST, {
+      type: "ev/event",
+      key,
+      to: CITY,
+      body: {
+        title: "Language & Culture Exchange",
+        start: START + idx * 3_600_000,
+        end: START + (idx + 1) * 3_600_000,
+        place: "Event Space - 1st Floor 4Seas Nimman",
+        about: "Weekly meetup",
+      },
+    });
+    dev.seed(COORD, {
+      type: "ev/review",
+      key: refKey,
+      to: CITY,
+      body: { ok: true },
+    });
+  }
+
+  const model = dev.model<EchoModel>("echo");
+  await dev.settle();
+
+  const snap0 = model.sources.echo.getSnapshot();
+  expect(snap0.watches.map((w) => w.id)).toEqual([TALK]);
+  expect(snap0.periods["30d"].eventsCount).toBe(1);
+  expect(snap0.untrackedEvents.map((e) => e.id)).toEqual([`${HOST}~lang-exchange-3`, `${HOST}~lang-exchange-2`, `${HOST}~lang-exchange-1`]);
+  expect(snap0.residents.find((r) => r.did === RES)?.handle).toBe("ada");
+
+  const importedId = await model.saveWatch({
+    kind: "event",
+    title: "Language & Culture Exchange",
+    start: START + 3 * 3_600_000,
+    eventRef: `${HOST}~lang-exchange-3`,
+    place: "Event Space - 1st Floor 4Seas Nimman",
+    terms: ["4Seas Language Exchange"],
+    exclude: [],
+  });
+  const snap1 = model.sources.echo.getSnapshot();
+  expect(snap1.watches.map((w) => w.id)).toContain(importedId);
+  expect(snap1.untrackedEvents.map((e) => e.id)).toEqual([`${HOST}~lang-exchange-2`, `${HOST}~lang-exchange-1`]);
+});
