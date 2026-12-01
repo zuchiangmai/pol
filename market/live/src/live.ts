@@ -328,7 +328,8 @@ export function liveOf(ctx: Ctx): LiveModel {
     const open = openOf(e);
     a.asked = poke ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), open).join(",") } : { ...a.asked, ask: now };
     bump();
-    if (!poke || !moderates(e, me()) || heardOf(e).state !== "idle" || ctx.city.source.getSnapshot().closed !== undefined) return;
+    if (!poke || !e.live || !moderates(e, me()) || heardOf(e).state !== "idle" || ctx.city.source.getSnapshot().closed !== undefined)
+      return;
     const out = outOf(open);
     const prev = viewOf(e);
     if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait || !stale(prev, out, now)) return;
@@ -410,6 +411,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       const e = await eventAt(id);
       if (!e) return;
       host(e);
+      if (!e.live) throw new Error(REFUSED.off);
       const open = openOf(e);
       if (open.length === 0) throw new Error(REFUSED.empty);
       const pack = buildLivePack(e, open, viewOf(e), ctx.clock.now());
@@ -429,6 +431,7 @@ export function liveOf(ctx: Ctx): LiveModel {
       const e = await eventAt(id);
       if (!e) return "";
       host(e);
+      if (!e.live) throw new Error(REFUSED.off);
       const service = ai();
       if (!service) throw new Error(REFUSED.noAi);
       const pack = buildLivePack(e, openOf(e), viewOf(e), ctx.clock.now());

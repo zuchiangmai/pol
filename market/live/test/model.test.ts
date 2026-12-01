@@ -420,3 +420,36 @@ test("a seal written offline shows as not yet sent and is kept once, without the
   await arrive(device);
   expect(device.records("live/report")).toHaveLength(1);
 });
+
+test("with 现场 switched off the host seals nothing new and asks the city's AI for nothing, on line or off; a report sealed before stays", async () => {
+  const asked: unknown[] = [];
+  const { device, model } = room(HOST, ["coordinator"], {
+    services: {
+      ai: async (_call, input) => {
+        asked.push(input);
+        return { text: JSON.stringify(ANSWER), model: "m", tokens: 10, cut: false };
+      },
+    },
+  });
+  device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 3000, body: { event: EVENT, text: "先讲问题" } });
+  await device.settle();
+  await model.seal(EVENT, { title: "现场讨论", about: "开着时封存的" });
+  await arrive(device);
+  expect(device.records("live/report")).toHaveLength(1);
+
+  device.seed(HOST, capability(NOW - 1000, false));
+  await arrive(device);
+  expect(now(model).events.get(EVENT)?.live).toBeUndefined();
+  expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "开着时封存的" });
+
+  await model.poll(EVENT);
+  await model.ask(EVENT, true);
+  await expect(model.seal(EVENT, { title: "关了以后", about: "" })).rejects.toThrow(REFUSED.off);
+  await expect(model.draftAbout(EVENT)).rejects.toThrow(REFUSED.off);
+  device.online(false);
+  await expect(model.seal(EVENT, { title: "断网也不行", about: "" })).rejects.toThrow(REFUSED.off);
+  expect(asked).toEqual([]);
+  expect(device.records("live/view")).toEqual([]);
+  expect(device.records("live/report")).toHaveLength(1);
+  expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "开着时封存的" });
+});
