@@ -135,7 +135,7 @@ const press = async (text: string): Promise<void> => {
 describe("城邦广场 in the 宣发与分享 sheet", () => {
   test("pinned: says so and why; a curator may take the pin off", async () => {
     const drawn = draw(plazaOf({ mine: true, events: [shown({ pinned: true, pinOrder: 1, explicit: "shown" })] }));
-    expect(row()?.querySelector(".ev-tag")?.textContent).toBe("已置顶");
+    expect(row()?.querySelector(".pz-tag")?.textContent).toBe("已置顶");
     expect(row()?.textContent).toContain("策展人置顶在广场头条");
     expect(labels()).toEqual(["取消置顶"]);
     await press("取消置顶");
@@ -169,7 +169,7 @@ describe("城邦广场 in the 宣发与分享 sheet", () => {
 
   test("hidden by itself or by its series, and a curator may bring it back", async () => {
     draw(plazaOf({ hidden: [{ id: ID, series: true }] }));
-    expect(row()?.querySelector(".ev-tag")?.textContent).toBe("已隐藏");
+    expect(row()?.querySelector(".pz-tag")?.textContent).toBe("已隐藏");
     expect(row()?.textContent).toContain("策展人隐藏了这个系列");
     act(() => root?.unmount());
     root = undefined;
@@ -204,11 +204,11 @@ describe("城邦广场 in the 宣发与分享 sheet", () => {
     act(() => root?.unmount());
     root = undefined;
     draw(plazaOf({ coming: [{ ...base, start: NOW + 24 * HOUR, end: NOW + 26 * HOUR }] }));
-    expect(row()?.querySelector(".ev-tag")?.textContent).toBe("近期日程");
+    expect(row()?.querySelector(".pz-tag")?.textContent).toBe("近期日程");
     act(() => root?.unmount());
     root = undefined;
     draw(plazaOf());
-    expect(row()?.querySelector(".ev-tag")?.textContent).toBe("未展示");
+    expect(row()?.querySelector(".pz-tag")?.textContent).toBe("未展示");
     expect(row()?.textContent).toContain("公开且通过审核的活动会出现在广场的近期日程");
   });
 

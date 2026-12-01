@@ -105,9 +105,9 @@ export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, toas
     <div className="pz-promote">
       <p className="pz-promote-head">
         <b>{t("广场")}</b>
-        <span className={`ev-tag ${line.cls}`}>{line.tag}</span>
+        <span className={`pz-tag ${line.cls}`}>{line.tag}</span>
       </p>
-      <p className="ev-small">{line.why}</p>
+      <p className="pz-small">{line.why}</p>
       {acts.length > 0 ? <p className="pz-promote-acts">{acts}</p> : null}
     </div>
   );
