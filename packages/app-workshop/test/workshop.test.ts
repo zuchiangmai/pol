@@ -429,3 +429,31 @@ describe("on a device whose page has the workshop follow from the start", () => 
     await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(appId("pol", "events"))?.byDefault).toBe(true), { timeout: 4000 });
   });
 });
+
+test("openForLink preserves byDefault on city default apps so subsequent updates auto-follow", async () => {
+  served = [
+    {
+      name: "events",
+      title: "活动",
+      summary: "城里的活动",
+      version: "1.0.0",
+      category: "活动",
+      icon: "a-cal",
+      color: "blue",
+      default: true,
+    },
+  ];
+  const stopOffline = device.ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  try {
+    const res = await model().openForLink({ name: "events" });
+    expect(res).toEqual({ status: "installed" });
+    expect(device.ctx.get("apps")?.installed(appId("pol", "events"))).toMatchObject({
+      name: "events",
+      publisher: "pol",
+      byDefault: true,
+      error: undefined,
+    });
+  } finally {
+    stopOffline();
+  }
+});
