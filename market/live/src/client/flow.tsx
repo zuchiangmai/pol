@@ -1,7 +1,8 @@
 import { fmt } from "@pol/ui/helpers";
-import { ArrowDown } from "lucide-react";
+import { Sigil } from "@pol/ui-kit/figures";
+import { ArrowUp, Eye, MessagesSquare, PenLine, PenOff } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Thought } from "../model.ts";
+import type { LiveEvent, Thought } from "../model.ts";
 import { moderates, over } from "../phase.ts";
 import { Compose, useWhy } from "./compose.tsx";
 import type { LiveProps, RoomProps, T } from "./face.ts";
@@ -9,12 +10,15 @@ import { runner, Slip } from "./parts.tsx";
 import type { Show } from "./store.ts";
 
 const PAGE = 100;
+const calm = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" });
 
 /**
- * The room's flow: everyone's thoughts oldest first, the newest at the foot, or only the person's own, or (for those
- * who moderate) the hidden ones. Opened, it shows the foot; while the person is at the foot a new thought brings it
- * along, and once they have read up the new ones are counted on a pill that takes them down. The earlier ones come a
- * hundred at a time; who may write writes at the foot.
+ * The room's timeline: everyone's thoughts newest first, or only the person's own, or (for those who moderate) the
+ * hidden ones. Who may write writes at its head; who may not is told why there. While the person is at the head new
+ * thoughts arrive on top; once they have read down, others' new ones wait, counted on a pill that shows them and takes
+ * the person back up, so what they read does not move. A hundred show at first, the earlier ones a hundred at a time
+ * from the foot.
  */
 export function Flow(props: RoomProps): ReactNode {
   const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
@@ -28,133 +32,156 @@ export function Flow(props: RoomProps): ReactNode {
   const show: Show = asked === "hidden" && !mod ? "all" : asked;
   const run = runner(toast);
   const [shown, setShown] = useState(PAGE);
-  const [fresh, setFresh] = useState(0);
-  const end = useRef<HTMLDivElement>(null);
-  const foot = useRef(true);
+  const [up, setUp] = useState(true);
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(room.flow.map((x) => x.id)));
+  const head = useRef<HTMLDivElement>(null);
   const known = useRef<ReadonlySet<string> | null>(null);
+  const born = useRef<ReadonlySet<string> | null>(null);
   const { flow } = room;
+  if (born.current === null && !syncing) born.current = new Set(flow.map((x) => x.id));
+  const first = born.current;
+  const waiting = up ? [] : flow.filter((x) => !seen.has(x.id) && x.by !== me);
+  const held = new Set(waiting.map((x) => x.id));
+  const open = held.size ? flow.filter((x) => !held.has(x.id)) : flow;
   const mine = me === "" ? [] : flow.filter((x) => x.by === me);
   const hidden = mod ? room.hidden : [];
-  const picked = show === "mine" ? mine : flow;
-  const list = picked.slice(Math.max(0, picked.length - shown));
+  const picked = show === "mine" ? mine : open;
+  const list = picked.slice(Math.max(0, picked.length - shown)).reverse();
   const earlier = picked.length - list.length;
-  const down = (): void => {
-    end.current?.scrollIntoView({ block: "end" });
-    setFresh(0);
+  const fresh = show === "all" ? waiting.length : 0;
+  const rise = (): void => {
+    setSeen(new Set(flow.map((x) => x.id)));
+    jump(head.current);
+  };
+  const write = (): void => {
+    jump(head.current);
+    head.current?.parentElement?.querySelector<HTMLTextAreaElement>(".lv-tx")?.focus({ preventScroll: true });
   };
 
   useEffect(() => {
-    const node = end.current;
+    const node = head.current;
     if (!node || typeof IntersectionObserver === "undefined") return undefined;
-    const io = new IntersectionObserver((xs) => {
-      const at = xs.some((x) => x.isIntersecting);
-      foot.current = at;
-      if (at) setFresh(0);
-    });
+    const io = new IntersectionObserver((xs) => setUp(xs.some((x) => x.isIntersecting)));
     io.observe(node);
     return () => io.disconnect();
   }, []);
 
   useEffect(() => {
+    if (up) setSeen(new Set(flow.map((x) => x.id)));
+  }, [up, flow]);
+
+  useEffect(() => {
     const was = known.current;
     known.current = new Set(flow.map((x) => x.id));
-    if (was === null) {
-      if (flow.length) end.current?.scrollIntoView({ block: "end" });
-      return;
-    }
-    const added = flow.filter((x) => !was.has(x.id));
-    if (!added.length || show === "hidden") return;
-    if (foot.current || added.some((x) => x.by === me && x.pending)) {
-      end.current?.scrollIntoView({ block: "end" });
-      setFresh(0);
-    } else setFresh((n) => n + added.length);
-  }, [flow, me, show]);
+    if (was === null) return;
+    if (up || show === "hidden" || !flow.some((x) => !was.has(x.id) && x.by === me && x.pending)) return;
+    setSeen(new Set(flow.map((x) => x.id)));
+    jump(head.current);
+  }, [flow, me, show, up]);
 
   return (
-    <>
-      <main className="lv-flow">
-        <fieldset className="lv-shows" aria-label={t("显示哪些想法")}>
-          <button type="button" aria-pressed={show === "all"} onClick={() => actions.setShow(e.id, "all")}>
-            {t("全部", { $ctx: "筛选：全场所有人的想法" })}
-            <span>{flow.length}</span>
-          </button>
-          {me ? (
-            <button type="button" aria-pressed={show === "mine"} onClick={() => actions.setShow(e.id, "mine")}>
-              {t("我发的")}
-              <span>{mine.length}</span>
-            </button>
-          ) : null}
-          {hidden.length ? (
-            <button type="button" aria-pressed={show === "hidden"} onClick={() => actions.setShow(e.id, "hidden")}>
-              {t("已隐藏")}
-              <span>{hidden.length}</span>
-            </button>
-          ) : null}
-        </fieldset>
-        {show === "hidden" ? (
-          hidden.length ? (
-            <ul className="lv-feed">
-              {hidden.map((a) => (
-                <Hidden key={a.id} a={a} onRestore={closed ? undefined : run(() => restore(e.id, a.id))} useName={useName} t={t} />
-              ))}
-            </ul>
-          ) : (
-            <p className="lv-empty">{t("没有隐藏的想法")}</p>
-          )
-        ) : (
-          <>
-            {earlier > 0 ? (
-              <div className="lv-shown lv-earlier">
-                <button type="button" className="lv-btn quiet sm" onClick={() => setShown(shown + PAGE)}>
-                  {t("显示更早的 {n} 条", { n: Math.min(PAGE, earlier) })}
-                </button>
-              </div>
-            ) : null}
-            {list.length ? (
-              <ol className="lv-feed lv-stream">
-                {list.map((a) => (
-                  <Slip
-                    key={a.id}
-                    a={a}
-                    me={me}
-                    ended={ended}
-                    still={why !== ""}
-                    time={fmt.clock(a.at, e.tz)}
-                    mod={mod}
-                    onLike={(on) => run(() => like(e.id, a.id, on))}
-                    onHide={run(() => hide(e.id, a.id))}
-                    useName={useName}
-                    t={t}
-                  />
-                ))}
-              </ol>
-            ) : (
-              <p className="lv-empty">{syncing ? t("正在读取…") : show === "mine" ? t("你还没有发过想法") : t("暂无想法")}</p>
-            )}
-          </>
-        )}
-        <div ref={end} className="lv-end" aria-hidden="true" />
-      </main>
-      <div className="lv-foot">
-        {fresh > 0 ? (
-          <button type="button" className="lv-new" onClick={down}>
-            <ArrowDown size={16} aria-hidden="true" />
-            {t("{n} 条新想法", { n: fresh })}
+    <main className="lv-flow">
+      <div ref={head} className="lv-head" aria-hidden="true" />
+      {why ? (
+        <p className="lv-why">
+          <PenOff size={18} aria-hidden="true" />
+          <span>{why}</span>
+        </p>
+      ) : (
+        <Compose {...props} />
+      )}
+      <fieldset className="lv-shows" aria-label={t("显示哪些想法")}>
+        <button type="button" aria-pressed={show === "all"} onClick={() => actions.setShow(e.id, "all")}>
+          {t("全部", { $ctx: "筛选：全场所有人的想法" })}
+          <span>{flow.length}</span>
+        </button>
+        {me && (!why || mine.length) ? (
+          <button type="button" aria-pressed={show === "mine"} onClick={() => actions.setShow(e.id, "mine")}>
+            {t("我发的")}
+            <span>{mine.length}</span>
           </button>
         ) : null}
-        {why ? <p className="lv-why">{why}</p> : <Compose {...props} />}
-      </div>
-    </>
+        {hidden.length ? (
+          <button type="button" aria-pressed={show === "hidden"} onClick={() => actions.setShow(e.id, "hidden")}>
+            {t("已隐藏")}
+            <span>{hidden.length}</span>
+          </button>
+        ) : null}
+      </fieldset>
+      {fresh > 0 ? (
+        <div className="lv-newbar">
+          <button type="button" className="lv-new" onClick={rise}>
+            <ArrowUp size={16} aria-hidden="true" />
+            {t("{n} 条新想法", { n: fresh })}
+          </button>
+        </div>
+      ) : null}
+      {show === "hidden" ? (
+        hidden.length ? (
+          <ul className="lv-feed lv-stack">
+            {hidden.map((a) => (
+              <Hidden key={a.id} a={a} e={e} onRestore={closed ? undefined : run(() => restore(e.id, a.id))} useName={useName} t={t} />
+            ))}
+          </ul>
+        ) : (
+          <Empty text={t("没有隐藏的想法")} />
+        )
+      ) : list.length ? (
+        <ol className="lv-feed lv-stack lv-stream">
+          {list.map((a) => (
+            <Slip
+              key={a.id}
+              a={a}
+              me={me}
+              ended={ended}
+              still={why !== ""}
+              time={fmt.clock(a.at, e.tz)}
+              arrive={first !== null && !first.has(a.id)}
+              mod={mod}
+              onLike={(on) => run(() => like(e.id, a.id, on))}
+              onHide={run(() => hide(e.id, a.id))}
+              useName={useName}
+              t={t}
+            />
+          ))}
+        </ol>
+      ) : (
+        <Empty text={syncing ? t("正在读取…") : show === "mine" ? t("你还没有发过想法") : t("暂无想法")} />
+      )}
+      {show !== "hidden" && earlier > 0 ? (
+        <div className="lv-earlier">
+          <button type="button" className="lv-btn quiet sm" onClick={() => setShown(shown + PAGE)}>
+            {t("显示更早的 {n} 条", { n: Math.min(PAGE, earlier) })}
+          </button>
+        </div>
+      ) : null}
+      {why || up ? null : (
+        <button type="button" className="lv-fab" aria-label={t("写想法")} onClick={write}>
+          <PenLine size={20} aria-hidden="true" />
+        </button>
+      )}
+    </main>
+  );
+}
+
+function Empty({ text }: { readonly text: string }): ReactNode {
+  return (
+    <div className="lv-empty lv-nothing">
+      <MessagesSquare size={28} aria-hidden="true" />
+      <p>{text}</p>
+    </div>
   );
 }
 
 function Hidden({
   a,
+  e,
   onRestore,
   useName,
   t,
 }: {
   readonly a: Thought;
+  readonly e: LiveEvent;
   readonly onRestore: (() => void) | undefined;
   readonly useName: LiveProps["useName"];
   readonly t: T;
@@ -162,15 +189,27 @@ function Hidden({
   const name = useName(a.by);
   return (
     <li className="lv-slip dim">
-      <p dir="auto">{a.text}</p>
-      <div className="lv-by">
-        <span>{name}</span>
+      <span className="lv-av" aria-hidden="true">
+        <Sigil value={a.by} size={40} />
+      </span>
+      <div className="lv-post">
+        <div className="lv-by">
+          <span className="lv-who" dir="auto">
+            {name}
+          </span>
+          <span className="lv-dotsep" aria-hidden="true">
+            ·
+          </span>
+          <time className="lv-time">{fmt.clock(a.at, e.tz)}</time>
+        </div>
+        <p dir="auto">{a.text}</p>
         {onRestore ? (
-          <span className="lv-rt">
-            <button type="button" className="lv-btn quiet sm" onClick={onRestore}>
+          <div className="lv-acts">
+            <button type="button" className="lv-act" onClick={onRestore}>
+              <Eye size={16} aria-hidden="true" />
               {t("恢复")}
             </button>
-          </span>
+          </div>
         ) : null}
       </div>
     </li>

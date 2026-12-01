@@ -1,3 +1,4 @@
+import { Sigil } from "@pol/ui-kit/figures";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { SAY_MAX } from "../model.ts";
 import { stage, writes } from "../phase.ts";
@@ -17,10 +18,13 @@ export function useWhy({ e, useLive, useNow, useCity, t }: RoomProps): string {
   return writes(e, me, resident ? new Set([me]) : undefined) ? "" : t("签到后可以写想法");
 }
 
-/** The slip to write on, at the foot of the room's flow. */
-export function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode {
+/**
+ * The box to write in, at the head of the room's timeline: the person's sigil beside a field that grows with what they
+ * write between two and eight lines (then scrolls), the count once near the limit, and 发布.
+ */
+export function Compose({ e, say, toast, t, useStore, useLive, actions }: RoomProps): ReactNode {
+  const me = useLive((l) => l.me);
   const text = useStore((s) => s.drafts[e.id] ?? "");
-  const [focus, setFocus] = useState(false);
   const [busy, setBusy] = useState(false);
   const send = async (ev: FormEvent): Promise<void> => {
     ev.preventDefault();
@@ -35,23 +39,19 @@ export function Compose({ e, say, toast, t, useStore, actions }: RoomProps): Rea
     setBusy(false);
   };
   return (
-    <form
-      className={`lv-dock${focus || text ? " open" : ""}`}
-      onSubmit={send}
-      onFocus={() => setFocus(true)}
-      onBlur={(ev) => {
-        if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setFocus(false);
-      }}
-    >
+    <form className="lv-compose" onSubmit={send}>
+      <span className="lv-av" aria-hidden="true">
+        {me ? <Sigil value={me} size={40} /> : null}
+      </span>
       <div className="lv-write">
         <textarea
           className="lv-tx"
           dir="auto"
-          rows={1}
+          rows={2}
           value={text}
           maxLength={SAY_MAX}
-          placeholder={t("添加想法")}
-          aria-label={t("添加想法")}
+          placeholder={t("说说你此刻的想法")}
+          aria-label={t("说说你此刻的想法")}
           onChange={(ev) => actions.setDraft(e.id, ev.target.value)}
         />
         <div className="lv-line">
@@ -60,10 +60,10 @@ export function Compose({ e, say, toast, t, useStore, actions }: RoomProps): Rea
               {text.length}/{SAY_MAX}
             </span>
           ) : null}
+          <button type="submit" className="lv-btn solid lv-go" disabled={busy || !text.trim()}>
+            {t("发布")}
+          </button>
         </div>
-        <button type="submit" className="lv-btn solid lv-go" disabled={busy} onMouseDown={(ev) => ev.preventDefault()}>
-          {t("发布")}
-        </button>
       </div>
     </form>
   );

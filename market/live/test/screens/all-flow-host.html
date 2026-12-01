@@ -11,12 +11,60 @@
 <b dir="auto">圆桌：城的下一年</b>
 <span>3 人参与 · 7 人签到</span>
 </span>
-<div class="lv-tabs">
+<fieldset aria-label="现场" class="lv-tabs">
 <button aria-pressed="true" type="button">动态</button>
 <button aria-pressed="false" type="button">观点</button>
-</div>
+</fieldset>
 </header>
+<div class="lv-room">
 <main class="lv-flow">
+<div aria-hidden="true" class="lv-head">
+</div>
+<form class="lv-compose">
+<span aria-hidden="true" class="lv-av">
+<svg aria-hidden="true" class="sigil" height="40" viewBox="-1 -1 7 7" width="40">
+<rect fill="hsl(180 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
+</rect>
+<g fill="hsl(180 50% 30%)" shape-rendering="crispEdges">
+<rect height="1" width="1" x="0" y="0">
+</rect>
+<rect height="1" width="1" x="4" y="0">
+</rect>
+<rect height="1" width="1" x="1" y="0">
+</rect>
+<rect height="1" width="1" x="3" y="0">
+</rect>
+<rect height="1" width="1" x="1" y="1">
+</rect>
+<rect height="1" width="1" x="3" y="1">
+</rect>
+<rect height="1" width="1" x="2" y="2">
+</rect>
+<rect height="1" width="1" x="0" y="3">
+</rect>
+<rect height="1" width="1" x="4" y="3">
+</rect>
+<rect height="1" width="1" x="0" y="4">
+</rect>
+<rect height="1" width="1" x="4" y="4">
+</rect>
+<rect height="1" width="1" x="1" y="4">
+</rect>
+<rect height="1" width="1" x="3" y="4">
+</rect>
+<rect height="1" width="1" x="2" y="4">
+</rect>
+</g>
+</svg>
+</span>
+<div class="lv-write">
+<textarea aria-label="说说你此刻的想法" class="lv-tx" dir="auto" maxlength="280" placeholder="说说你此刻的想法" rows="2">
+</textarea>
+<div class="lv-line">
+<button class="lv-btn solid lv-go" disabled="" type="submit">发布</button>
+</div>
+</div>
+</form>
 <fieldset aria-label="显示哪些想法" class="lv-shows">
 <button aria-pressed="true" type="button">全部<span>4</span>
 </button>
@@ -25,95 +73,342 @@
 <button aria-pressed="false" type="button">已隐藏<span>1</span>
 </button>
 </fieldset>
-<ol class="lv-feed lv-stream">
+<ol class="lv-feed lv-stack lv-stream">
 <li class="lv-slip">
-<p dir="auto">欢迎大家，先说说你最关心的事</p>
-<div class="lv-by">
-<time class="lv-time">18:02</time>
-<span class="lv-tag">你</span>
-<span class="lv-rt">
-<button class="lv-btn quiet sm" type="button">隐藏</button>
-<span aria-label="3 个赞" class="lv-like st">
-<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
-<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
-</path>
-<path d="M7 10v12">
-</path>
-</svg>3</span>
+<span aria-hidden="true" class="lv-av">
+<svg aria-hidden="true" class="sigil" height="40" viewBox="-1 -1 7 7" width="40">
+<rect fill="hsl(142 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
+</rect>
+<g fill="hsl(142 50% 30%)" shape-rendering="crispEdges">
+<rect height="1" width="1" x="1" y="0">
+</rect>
+<rect height="1" width="1" x="3" y="0">
+</rect>
+<rect height="1" width="1" x="0" y="1">
+</rect>
+<rect height="1" width="1" x="4" y="1">
+</rect>
+<rect height="1" width="1" x="0" y="2">
+</rect>
+<rect height="1" width="1" x="4" y="2">
+</rect>
+<rect height="1" width="1" x="1" y="2">
+</rect>
+<rect height="1" width="1" x="3" y="2">
+</rect>
+<rect height="1" width="1" x="2" y="2">
+</rect>
+<rect height="1" width="1" x="0" y="3">
+</rect>
+<rect height="1" width="1" x="4" y="3">
+</rect>
+<rect height="1" width="1" x="2" y="3">
+</rect>
+<rect height="1" width="1" x="1" y="4">
+</rect>
+<rect height="1" width="1" x="3" y="4">
+</rect>
+</g>
+</svg>
 </span>
-</div>
-</li>
-<li class="lv-slip">
-<p dir="auto">先讲问题，再讲方案</p>
+<div class="lv-post">
 <div class="lv-by">
-<time class="lv-time">18:10</time>
-<span>阿达</span>
-<span class="lv-rt">
-<button class="lv-btn quiet sm" type="button">隐藏</button>
-<button aria-label="点赞" aria-pressed="false" class="lv-like" type="button">
-<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
-<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
-</path>
-<path d="M7 10v12">
-</path>
-</svg>2</button>
-</span>
-</div>
-</li>
-<li class="lv-slip">
-<p dir="auto">后半场留给提问</p>
-<div class="lv-by">
-<time class="lv-time">18:20</time>
-<span>鲍勃</span>
-<span class="lv-rt">
-<button class="lv-btn quiet sm" type="button">隐藏</button>
-<button aria-label="点赞" aria-pressed="false" class="lv-like" type="button">
-<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
-<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
-</path>
-<path d="M7 10v12">
-</path>
-</svg>1</button>
-</span>
-</div>
-</li>
-<li class="lv-slip">
-<p dir="auto">能不能把录音放进档案馆</p>
-<div class="lv-by">
+<span class="lv-who" dir="auto">我</span>
+<span aria-hidden="true" class="lv-dotsep">·</span>
 <time class="lv-time">18:55</time>
-<span>我</span>
 <span class="unsent">
 <i aria-hidden="true" class="city-way">
 </i>
 <span class="off">未发送</span>
 <span class="on">正在发送</span>
 </span>
-<span class="lv-rt">
-<button class="lv-btn quiet sm" type="button">隐藏</button>
-<button aria-label="点赞" aria-pressed="false" class="lv-like" type="button">
-<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+</div>
+<p dir="auto">能不能把录音放进档案馆</p>
+<div class="lv-acts">
+<button aria-label="0 个赞" aria-pressed="false" class="lv-like" type="button">
+<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="17" xmlns="http://www.w3.org/2000/svg">
 <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
 </path>
 <path d="M7 10v12">
 </path>
 </svg>0</button>
+<button class="lv-act" type="button">
+<svg aria-hidden="true" class="lucide lucide-eye-off" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49">
+</path>
+<path d="M14.084 14.158a3 3 0 0 1-4.242-4.242">
+</path>
+<path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143">
+</path>
+<path d="m2 2 20 20">
+</path>
+</svg>隐藏</button>
+</div>
+</div>
+</li>
+<li class="lv-slip">
+<span aria-hidden="true" class="lv-av">
+<svg aria-hidden="true" class="sigil" height="40" viewBox="-1 -1 7 7" width="40">
+<rect fill="hsl(141 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
+</rect>
+<g fill="hsl(141 50% 30%)" shape-rendering="crispEdges">
+<rect height="1" width="1" x="0" y="0">
+</rect>
+<rect height="1" width="1" x="4" y="0">
+</rect>
+<rect height="1" width="1" x="0" y="1">
+</rect>
+<rect height="1" width="1" x="4" y="1">
+</rect>
+<rect height="1" width="1" x="1" y="1">
+</rect>
+<rect height="1" width="1" x="3" y="1">
+</rect>
+<rect height="1" width="1" x="0" y="3">
+</rect>
+<rect height="1" width="1" x="4" y="3">
+</rect>
+<rect height="1" width="1" x="1" y="4">
+</rect>
+<rect height="1" width="1" x="3" y="4">
+</rect>
+</g>
+</svg>
 </span>
+<div class="lv-post">
+<div class="lv-by">
+<span class="lv-who" dir="auto">鲍勃</span>
+<span aria-hidden="true" class="lv-dotsep">·</span>
+<time class="lv-time">18:20</time>
+</div>
+<p dir="auto">后半场留给提问</p>
+<div class="lv-acts">
+<button aria-label="1 个赞" aria-pressed="false" class="lv-like" type="button">
+<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="17" xmlns="http://www.w3.org/2000/svg">
+<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
+</path>
+<path d="M7 10v12">
+</path>
+</svg>1</button>
+<button class="lv-act" type="button">
+<svg aria-hidden="true" class="lucide lucide-eye-off" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49">
+</path>
+<path d="M14.084 14.158a3 3 0 0 1-4.242-4.242">
+</path>
+<path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143">
+</path>
+<path d="m2 2 20 20">
+</path>
+</svg>隐藏</button>
+</div>
+</div>
+</li>
+<li class="lv-slip">
+<span aria-hidden="true" class="lv-av">
+<svg aria-hidden="true" class="sigil" height="40" viewBox="-1 -1 7 7" width="40">
+<rect fill="hsl(276 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
+</rect>
+<g fill="hsl(276 50% 30%)" shape-rendering="crispEdges">
+<rect height="1" width="1" x="2" y="0">
+</rect>
+<rect height="1" width="1" x="0" y="1">
+</rect>
+<rect height="1" width="1" x="4" y="1">
+</rect>
+<rect height="1" width="1" x="1" y="1">
+</rect>
+<rect height="1" width="1" x="3" y="1">
+</rect>
+<rect height="1" width="1" x="2" y="1">
+</rect>
+<rect height="1" width="1" x="1" y="2">
+</rect>
+<rect height="1" width="1" x="3" y="2">
+</rect>
+<rect height="1" width="1" x="2" y="2">
+</rect>
+<rect height="1" width="1" x="0" y="3">
+</rect>
+<rect height="1" width="1" x="4" y="3">
+</rect>
+<rect height="1" width="1" x="1" y="3">
+</rect>
+<rect height="1" width="1" x="3" y="3">
+</rect>
+<rect height="1" width="1" x="0" y="4">
+</rect>
+<rect height="1" width="1" x="4" y="4">
+</rect>
+<rect height="1" width="1" x="1" y="4">
+</rect>
+<rect height="1" width="1" x="3" y="4">
+</rect>
+<rect height="1" width="1" x="2" y="4">
+</rect>
+</g>
+</svg>
+</span>
+<div class="lv-post">
+<div class="lv-by">
+<span class="lv-who" dir="auto">阿达</span>
+<span aria-hidden="true" class="lv-dotsep">·</span>
+<time class="lv-time">18:10</time>
+</div>
+<p dir="auto">先讲问题，再讲方案</p>
+<div class="lv-acts">
+<button aria-label="2 个赞" aria-pressed="false" class="lv-like" type="button">
+<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="17" xmlns="http://www.w3.org/2000/svg">
+<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
+</path>
+<path d="M7 10v12">
+</path>
+</svg>2</button>
+<button class="lv-act" type="button">
+<svg aria-hidden="true" class="lucide lucide-eye-off" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49">
+</path>
+<path d="M14.084 14.158a3 3 0 0 1-4.242-4.242">
+</path>
+<path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143">
+</path>
+<path d="m2 2 20 20">
+</path>
+</svg>隐藏</button>
+</div>
+</div>
+</li>
+<li class="lv-slip mine">
+<span aria-hidden="true" class="lv-av">
+<svg aria-hidden="true" class="sigil" height="40" viewBox="-1 -1 7 7" width="40">
+<rect fill="hsl(180 40% 88%)" height="7" rx="1.2" width="7" x="-1" y="-1">
+</rect>
+<g fill="hsl(180 50% 30%)" shape-rendering="crispEdges">
+<rect height="1" width="1" x="0" y="0">
+</rect>
+<rect height="1" width="1" x="4" y="0">
+</rect>
+<rect height="1" width="1" x="1" y="0">
+</rect>
+<rect height="1" width="1" x="3" y="0">
+</rect>
+<rect height="1" width="1" x="1" y="1">
+</rect>
+<rect height="1" width="1" x="3" y="1">
+</rect>
+<rect height="1" width="1" x="2" y="2">
+</rect>
+<rect height="1" width="1" x="0" y="3">
+</rect>
+<rect height="1" width="1" x="4" y="3">
+</rect>
+<rect height="1" width="1" x="0" y="4">
+</rect>
+<rect height="1" width="1" x="4" y="4">
+</rect>
+<rect height="1" width="1" x="1" y="4">
+</rect>
+<rect height="1" width="1" x="3" y="4">
+</rect>
+<rect height="1" width="1" x="2" y="4">
+</rect>
+</g>
+</svg>
+</span>
+<div class="lv-post">
+<div class="lv-by">
+<span class="lv-who" dir="auto">主办方</span>
+<span class="lv-chip">发起人</span>
+<span class="lv-tag">你</span>
+<span aria-hidden="true" class="lv-dotsep">·</span>
+<time class="lv-time">18:02</time>
+</div>
+<p dir="auto">欢迎大家，先说说你最关心的事</p>
+<div class="lv-acts">
+<span aria-label="3 个赞" class="lv-like st" role="img">
+<svg aria-hidden="true" class="lucide lucide-thumbs-up" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="17" xmlns="http://www.w3.org/2000/svg">
+<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
+</path>
+<path d="M7 10v12">
+</path>
+</svg>3</span>
+<button class="lv-act" type="button">
+<svg aria-hidden="true" class="lucide lucide-eye-off" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49">
+</path>
+<path d="M14.084 14.158a3 3 0 0 1-4.242-4.242">
+</path>
+<path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143">
+</path>
+<path d="m2 2 20 20">
+</path>
+</svg>隐藏</button>
+</div>
 </div>
 </li>
 </ol>
-<div aria-hidden="true" class="lv-end">
-</div>
 </main>
-<div class="lv-foot">
-<form class="lv-dock">
-<div class="lv-write">
-<textarea aria-label="添加想法" class="lv-tx" dir="auto" maxlength="280" placeholder="添加想法" rows="1">
-</textarea>
-<div class="lv-line">
+<aside aria-label="现场" class="lv-side">
+<section class="lv-card2">
+<h2 class="lv-h">现场</h2>
+<dl class="lv-stats">
+<div>
+<dt>想法</dt>
+<dd>4</dd>
 </div>
-<button class="lv-btn solid lv-go" type="submit">发布</button>
+<div>
+<dt>参与</dt>
+<dd>3</dd>
 </div>
-</form>
+<div>
+<dt>签到</dt>
+<dd>7</dd>
+</div>
+</dl>
+</section>
+<section class="lv-card2">
+<h2 class="lv-h">观点</h2>
+<div class="lv-arc">
+<svg aria-label="先定问题 3 人和未定 4 人" role="img" viewBox="0 0 200 108">
+<path class="lv-arc-bed" d="M 16.00 100.00 A 84 84 0 0 1 184.00 100.00">
+</path>
+<path class="lv-arc-band s0" d="M 16.00 100.00 A 84 84 0 0 1 79.27 18.60">
+</path>
+<path class="lv-arc-band u" d="M 83.36 17.66 A 84 84 0 0 1 184.00 100.00">
+</path>
+</svg>
+<span aria-hidden="true" class="lv-arc-n">
+<b>7</b>
+<span>人</span>
+</span>
+</div>
+<ul class="lv-legend">
+<li class="s0">
+<i aria-hidden="true">
+</i>
+<span dir="auto">先定问题</span>
+<b>3</b>
+</li>
+<li class="s1">
+<i aria-hidden="true">
+</i>
+<span dir="auto">多留提问</span>
+<b>0</b>
+</li>
+<li class="u">
+<i aria-hidden="true">
+</i>
+<span dir="auto">未定</span>
+<b>4</b>
+</li>
+</ul>
+<button class="lv-more" type="button">查看观点<svg aria-hidden="true" class="lucide lucide-chevron-right" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="m9 18 6-6-6-6">
+</path>
+</svg>
+</button>
+</section>
+</aside>
 </div>
 </div>
 </div>

@@ -1,6 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
+import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { ChevronLeft, ThumbsUp } from "lucide-react";
+import { ChevronLeft, EyeOff, ThumbsUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { type LiveCity, type LiveEvent, type Placed, type Thought, UNDECIDED, type ViewDoc } from "../model.ts";
 import type { LiveProps, T } from "./face.ts";
@@ -59,32 +60,6 @@ export function SeatsSvg({
   );
 }
 
-/** The seats of the whole room, named for a screen reader by how many sit with each view. */
-export function Seats({
-  placed,
-  view,
-  ring,
-  t,
-}: {
-  readonly placed: Placed;
-  readonly view: ViewDoc | null;
-  readonly ring: boolean;
-  readonly t: T;
-}): ReactNode {
-  if (!placed.total) return null;
-  const name = new Map((view ? view.views : []).map((v) => [v.id, v.name]));
-  const label = fmt.list(
-    placed.seats
-      .filter((b) => b.n > 0)
-      .map((b) => (b.key === UNDECIDED ? t("未定 {n} 人", { n: b.n }) : t("{name} {n} 人", { name: name.get(b.key) || "", n: b.n }))),
-  );
-  return (
-    <span style={{ display: "contents" }}>
-      <SeatsSvg placed={placed} ring={ring} label={label} />
-    </span>
-  );
-}
-
 /** The small strip: how many lean to each view, and how many to none, now. */
 export function Mini({ placed }: { readonly placed: Placed }): ReactNode {
   return (
@@ -101,9 +76,10 @@ export function Mini({ placed }: { readonly placed: Placed }): ReactNode {
 }
 
 /**
- * One thought on its slip, with the time it was written when `time` is given. The like is the count; pressed again it
- * is taken back. The person's own carries 你 and only the count, as does every thought for one who may not like now
- * (`still`); those who moderate it have 隐藏 until it is over (`ended`).
+ * One thought as a post on the room's timeline: the writer's sigil, their name (with 发起人 for a host and 你 for the
+ * person's own), the time it was written when `time` is given, the words, and a row of actions under them. The like is
+ * the count; pressed again it is taken back. The person's own carries only the count, as does every thought for one
+ * who may not like now (`still`); those who moderate it have 隐藏 until it is over (`ended`).
  */
 export function Slip({
   a,
@@ -111,6 +87,7 @@ export function Slip({
   ended,
   still = ended,
   time,
+  arrive = false,
   mod,
   onLike,
   onHide,
@@ -122,6 +99,7 @@ export function Slip({
   readonly ended: boolean;
   readonly still?: boolean;
   readonly time?: string;
+  readonly arrive?: boolean;
   readonly mod: boolean;
   readonly onLike: (on: boolean) => () => void;
   readonly onHide: () => void;
@@ -132,22 +110,32 @@ export function Slip({
   const mine = me !== "" && a.by === me;
   const liked = me !== "" && a.likes.has(me);
   return (
-    <li className="lv-slip">
-      <p dir="auto">{a.text}</p>
-      <div className="lv-by">
-        {time ? <time className="lv-time">{time}</time> : null}
-        {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : <span>{name}</span>}
-        <Unsent pending={a.pending} />
-        <span className="lv-rt">
-          {mod && !ended ? (
-            <button type="button" className="lv-btn quiet sm" onClick={onHide}>
-              {t("隐藏")}
-            </button>
+    <li className={`lv-slip${mine ? " mine" : ""}${arrive ? " arrive" : ""}`}>
+      <span className="lv-av" aria-hidden="true">
+        <Sigil value={a.by} size={40} />
+      </span>
+      <div className="lv-post">
+        <div className="lv-by">
+          <span className="lv-who" dir="auto">
+            {name}
+          </span>
+          {a.own ? null : <span className="lv-chip">{t("发起人", { $ctx: "小标记：这条想法是活动发起人写的" })}</span>}
+          {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : null}
+          {time ? (
+            <>
+              <span className="lv-dotsep" aria-hidden="true">
+                ·
+              </span>
+              <time className="lv-time">{time}</time>
+            </>
           ) : null}
+          <Unsent pending={a.pending} />
+        </div>
+        <p dir="auto">{a.text}</p>
+        <div className="lv-acts">
           {mine || still ? (
-            // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the count is read out as how many liked it, as V0.2's page read it
-            <span className="lv-like st" aria-label={t("{n} 个赞", { n: a.ups })}>
-              <ThumbsUp size={16} aria-hidden="true" />
+            <span className="lv-like st" role="img" aria-label={t("{n} 个赞", { n: a.ups })}>
+              <ThumbsUp size={17} aria-hidden="true" />
               {a.ups}
             </span>
           ) : (
@@ -155,16 +143,94 @@ export function Slip({
               type="button"
               className={`lv-like${liked ? " on" : ""}`}
               aria-pressed={liked}
-              aria-label={t("点赞")}
+              aria-label={t("{n} 个赞", { n: a.ups })}
               onClick={onLike(!liked)}
             >
-              <ThumbsUp size={16} aria-hidden="true" />
+              <ThumbsUp size={17} aria-hidden="true" />
               {a.ups}
             </button>
           )}
-        </span>
+          {mod && !ended ? (
+            <button type="button" className="lv-act" onClick={onHide}>
+              <EyeOff size={16} aria-hidden="true" />
+              {t("隐藏")}
+            </button>
+          ) : null}
+        </div>
       </div>
     </li>
+  );
+}
+
+const ARC_R = 84;
+const ARC_X = 100;
+const ARC_Y = 100;
+const arcX = (angle: number, r = ARC_R): string => (ARC_X + r * Math.cos(angle)).toFixed(2);
+const arcY = (angle: number, r = ARC_R): string => (ARC_Y - r * Math.sin(angle)).toFixed(2);
+const arcPath = (from: number, to: number): string => `M ${arcX(from)} ${arcY(from)} A ${ARC_R} ${ARC_R} 0 0 1 ${arcX(to)} ${arcY(to)}`;
+
+const nameOf = (view: ViewDoc | null): Map<number, string> => new Map((view ? view.views : []).map((v) => [v.id, v.name]));
+
+/**
+ * The room as a half ring: one band a view, as wide as the people who lean to it, the undecided in grey at the end, the
+ * person's own band marked by a dot on its rim, and in the middle how many are placed.
+ */
+export function Arc({ placed, view, t }: { readonly placed: Placed; readonly view: ViewDoc | null; readonly t: T }): ReactNode {
+  const total = placed.total;
+  if (!total) return null;
+  const blocks = placed.seats.filter((b) => b.n > 0);
+  const gap = blocks.length > 1 ? 0.05 : 0;
+  const name = nameOf(view);
+  const label = fmt.list(
+    blocks.map((b) => (b.key === UNDECIDED ? t("未定 {n} 人", { n: b.n }) : t("{name} {n} 人", { name: name.get(b.key) || "", n: b.n }))),
+  );
+  let from = Math.PI;
+  const bands = blocks.map((b, i) => {
+    const span = (Math.PI * b.n) / total;
+    const half = Math.min(gap / 2, span / 4);
+    const start = from - (i === 0 ? 0 : half);
+    const end = from - span + (i === blocks.length - 1 ? 0 : half);
+    from -= span;
+    return { b, d: arcPath(start, end), mid: (start + end) / 2 };
+  });
+  const mine = bands.find((x) => placed.mine !== null && x.b.key === placed.mine);
+  return (
+    <div className="lv-arc">
+      <svg viewBox="0 0 200 108" role="img" aria-label={label}>
+        <path className="lv-arc-bed" d={arcPath(Math.PI, 0)} />
+        {bands.map((x) => (
+          <path key={String(x.b.key)} className={`lv-arc-band ${x.b.key === UNDECIDED ? "u" : slotClass(x.b.slot)}`} d={x.d} />
+        ))}
+        {mine ? <circle className="lv-arc-me" cx={arcX(mine.mid)} cy={arcY(mine.mid)} r={4.5} /> : null}
+      </svg>
+      <span className="lv-arc-n" aria-hidden="true">
+        <b>{total}</b>
+        <span>{t("人", { $ctx: "半圆图正中：有几个人表了态" })}</span>
+      </span>
+    </div>
+  );
+}
+
+/** The key under the half ring: each view's colour, name and how many lean to it (none too), the undecided last, the person's own marked 你. */
+export function Legend({ placed, view, t }: { readonly placed: Placed; readonly view: ViewDoc | null; readonly t: T }): ReactNode {
+  const name = nameOf(view);
+  const shown = placed.seats.filter((b) => b.n > 0 && b.key !== UNDECIDED);
+  const empty = placed.views.filter((v) => v.n === 0 && !shown.some((b) => b.key === v.id)).map((v) => ({ key: v.id, slot: v.slot, n: 0 }));
+  const blocks = [...shown, ...empty, ...placed.seats.filter((b) => b.n > 0 && b.key === UNDECIDED)];
+  if (!blocks.length) return null;
+  return (
+    <ul className="lv-legend">
+      {blocks.map((b) => (
+        <li key={String(b.key)} className={b.key === UNDECIDED ? "u" : slotClass(b.slot)}>
+          <i aria-hidden="true" />
+          <span dir="auto">{b.key === UNDECIDED ? t("未定", { $ctx: "图例：还没有归到哪种观点的人" }) : name.get(b.key) || ""}</span>
+          {placed.mine !== null && b.key === placed.mine ? (
+            <span className="lv-tag">{t("你", { $ctx: "小标记：我算在这一种观点" })}</span>
+          ) : null}
+          <b>{b.n}</b>
+        </li>
+      ))}
+    </ul>
   );
 }
 

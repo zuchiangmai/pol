@@ -1,18 +1,19 @@
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, ThumbsUp } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
-import type { LiveEvent, Room, RoomView } from "../model.ts";
+import type { LiveEvent, Room, RoomView, Thought } from "../model.ts";
 import { going, isHost, listed, moderates, over } from "../phase.ts";
 import { useWhy } from "./compose.tsx";
 import type { LivePageProps, LiveProps, RoomProps, T } from "./face.ts";
 import { Flow } from "./flow.tsx";
 import { slotClass } from "./lib/seats.ts";
-import { Back, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
+import { Arc, Back, Legend, Off, type Run, runner, Slip } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
 const ID = /^[^/~]+~[^/]+$/;
+const BEST_FROM = 8;
 const hhmm = (e: LiveEvent, at: number): string => fmt.clock(at, e.tz);
 
 export function LivePage(props: LivePageProps): ReactNode {
@@ -156,7 +157,7 @@ function ViewCard({
         </p>
       ) : null}
       {v.says.length ? (
-        <ul className="lv-feed lv-of">
+        <ul className="lv-feed lv-stack lv-of">
           {v.says.map((a) => (
             <Slip
               key={a.id}
@@ -188,17 +189,85 @@ function All(props: RoomProps): ReactNode {
           <b dir="auto">{e.title || t("未命名")}</b>
           <span>{t("{n} 人参与 · {m} 人签到", { n: room.placed.people, m: e.here.size })}</span>
         </span>
-        <div className="lv-tabs">
+        <fieldset className="lv-tabs" aria-label={t("现场")}>
           <button type="button" aria-pressed={tab === "flow"} onClick={() => actions.setTab(e.id, "flow")}>
             {t("动态")}
           </button>
           <button type="button" aria-pressed={tab === "views"} onClick={() => actions.setTab(e.id, "views")}>
             {t("观点")}
           </button>
-        </div>
+        </fieldset>
       </header>
-      {tab === "flow" ? <Flow {...props} /> : <Views {...props} />}
+      {tab === "flow" ? (
+        <div className="lv-room">
+          <Flow {...props} />
+          <Side {...props} />
+        </div>
+      ) : (
+        <Views {...props} />
+      )}
     </div>
+  );
+}
+
+const liked = (flow: readonly Thought[]): Thought | undefined =>
+  flow.length < BEST_FROM
+    ? undefined
+    : flow.reduce<Thought | undefined>((best, x) => (x.ups > 0 && (!best || x.ups > best.ups) ? x : best), undefined);
+
+function Side(props: RoomProps): ReactNode {
+  const { e, room, useName, actions, t } = props;
+  const { placed, view, flow } = room;
+  const top = liked(flow);
+  return (
+    <aside className="lv-side" aria-label={t("现场")}>
+      <section className="lv-card2">
+        <h2 className="lv-h">{t("现场")}</h2>
+        <dl className="lv-stats">
+          <div>
+            <dt>{t("想法", { $ctx: "统计：现场一共写了几条想法" })}</dt>
+            <dd>{flow.length}</dd>
+          </div>
+          <div>
+            <dt>{t("参与", { $ctx: "统计：现场有几个人写过或赞过" })}</dt>
+            <dd>{placed.people}</dd>
+          </div>
+          <div>
+            <dt>{t("签到", { $ctx: "统计：活动有几个人签到" })}</dt>
+            <dd>{e.here.size}</dd>
+          </div>
+        </dl>
+      </section>
+      {view && placed.total ? (
+        <section className="lv-card2">
+          <h2 className="lv-h">{t("观点")}</h2>
+          <Arc placed={placed} view={view} t={t} />
+          <Legend placed={placed} view={view} t={t} />
+          <button type="button" className="lv-more" onClick={() => actions.setTab(e.id, "views")}>
+            {t("查看观点")}
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </section>
+      ) : null}
+      {top ? <Top a={top} useName={useName} t={t} /> : null}
+    </aside>
+  );
+}
+
+function Top({ a, useName, t }: { readonly a: Thought; readonly useName: LiveProps["useName"]; readonly t: T }): ReactNode {
+  const name = useName(a.by);
+  return (
+    <section className="lv-card2 lv-best">
+      <h2 className="lv-h">{t("最多赞", { $ctx: "现场侧栏：赞最多的一条想法" })}</h2>
+      <blockquote dir="auto">{a.text}</blockquote>
+      <p className="lv-best-by">
+        <span dir="auto">{name}</span>
+        <span className="lv-best-n">
+          <ThumbsUp size={14} aria-hidden="true" />
+          {a.ups}
+        </span>
+      </p>
+    </section>
   );
 }
 
@@ -217,7 +286,12 @@ function Views(props: RoomProps): ReactNode {
     <>
       <div className="lv-top">
         <div className="lv-hemibox">
-          <Seats placed={placed} view={view} ring t={t} />
+          {placed.total ? (
+            <>
+              <Arc placed={placed} view={view} t={t} />
+              {view ? <Legend placed={placed} view={view} t={t} /> : null}
+            </>
+          ) : null}
           <Status e={e} room={room} t={t} />
           {view ? null : <p className="lv-empty">{t("暂无观点")}</p>}
           {view || (ai && room.heard !== "off") ? null : <Off e={e} city={city} ai={ai} t={t} />}
@@ -225,7 +299,7 @@ function Views(props: RoomProps): ReactNode {
         {agree ? (
           <section className="lv-blk">
             <span className="lv-lab">{t("共识")}</span>
-            <ul className="lv-feed">
+            <ul className="lv-feed lv-stack">
               <Slip
                 a={agree}
                 me={me}
@@ -258,12 +332,6 @@ function Views(props: RoomProps): ReactNode {
             />
           ))}
         </div>
-      ) : null}
-      {view ? (
-        <p className="lv-und">
-          <i className="lv-dot u" />
-          {t("未定 {n} 人", { n: placed.undecided })}
-        </p>
       ) : null}
     </>
   );

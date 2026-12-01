@@ -107,7 +107,7 @@ test("an event with Live disabled is omitted from /live and shows a disabled mes
   expect(direct.box.querySelector(".lv-empty")?.textContent).toBe("本场活动未开启现场");
 });
 
-test("an event's thoughts: liking one and writing one reach the model by the event's ref, and the slip is cleared", async () => {
+test("an event's thoughts: liking one and writing one reach the model by the event's ref, and the box is cleared", async () => {
   const { box, asked } = await draw(LivePage, data.TALK.id);
   const bob = [...box.querySelectorAll(".lv-slip")].find((s) => s.querySelector("p")?.textContent === "后半场留给提问");
   await press(bob?.querySelector(".lv-like"));
@@ -117,9 +117,10 @@ test("an event's thoughts: liking one and writing one reach the model by the eve
   expect(asked).toContainEqual(["like", data.TALK.id, `${data.ADA}~t1aaaaaa`, false]);
 
   const field = box.querySelector(".lv-tx") as HTMLTextAreaElement;
+  expect(box.querySelector<HTMLButtonElement>(".lv-compose .lv-go")?.disabled).toBe(true);
   await type(field, "后半场留给提问");
-  expect(box.querySelector(".lv-dock")?.classList.contains("open")).toBe(true);
-  await submit(box.querySelector(".lv-dock"));
+  expect(box.querySelector<HTMLButtonElement>(".lv-compose .lv-go")?.disabled).toBe(false);
+  await submit(box.querySelector(".lv-compose"));
   expect(asked).toContainEqual(["say", data.TALK.id, "后半场留给提问"]);
   expect((box.querySelector(".lv-tx") as HTMLTextAreaElement).value).toBe("");
 });
@@ -130,7 +131,7 @@ test("what writing throws is said at the foot of the page, and what was written 
   };
   const { box, toasts } = await draw(LivePage, data.TALK.id, { say });
   await type(box.querySelector(".lv-tx") as HTMLTextAreaElement, "我也说一句");
-  await submit(box.querySelector(".lv-dock"));
+  await submit(box.querySelector(".lv-compose"));
   expect(toasts).toEqual([["签到后才能写想法", true]]);
   expect((box.querySelector(".lv-tx") as HTMLTextAreaElement).value).toBe("我也说一句");
 });
@@ -229,12 +230,12 @@ test("in a closed city a room is read as one that is over: no slip to write on, 
 
   const page = await draw(LivePage, data.TALK.id, { useCity });
   expect([...page.box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toContain("后半场留给提问");
-  expect(page.box.querySelector(".lv-dock")).toBeNull();
+  expect(page.box.querySelector(".lv-compose")).toBeNull();
   expect(page.box.querySelector(".lv-why")?.textContent).toBe(t("这座城已关闭，不能再写想法。"));
   expect(page.box.querySelector("button.lv-like")).toBeNull();
   expect(page.box.querySelector(".lv-like.st")).not.toBeNull();
   await act(async () => city.set(open));
-  expect(page.box.querySelector(".lv-dock")).not.toBeNull();
+  expect(page.box.querySelector(".lv-compose")).not.toBeNull();
   expect(page.box.querySelector("button.lv-like")).not.toBeNull();
   act(() => mounted?.unmount());
 
@@ -366,24 +367,28 @@ test("sealing works with no AI here: the sheet offers no draft, and the host's o
 
 const texts = (box: Element, selector: string): (string | null)[] => [...box.querySelectorAll(selector)].map((x) => x.textContent);
 
-test("全场 opens on 动态 even with no AI: the thoughts oldest first, each with its time in the event's zone, its writer and its likes", async () => {
+test("全场 opens on 动态 even with no AI: the thoughts newest first, each with its time in the event's zone, its writer and its likes", async () => {
   const { box } = await draw(LivePage, `${data.TALK.id}/all`, {}, { ai: false, bare: true });
   expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["动态"]);
   expect(texts(box, ".lv-stream .lv-slip p")).toEqual([
-    "欢迎大家，先说说你最关心的事",
-    "先讲问题，再讲方案",
-    "后半场留给提问",
     "能不能把录音放进档案馆",
+    "后半场留给提问",
+    "先讲问题，再讲方案",
+    "欢迎大家，先说说你最关心的事",
   ]);
-  expect(texts(box, ".lv-stream .lv-time")).toEqual(["18:02", "18:10", "18:20", "18:55"]);
-  expect(box.querySelector(".lv-stream .lv-slip .lv-by")?.textContent).toContain("主办方");
+  expect(texts(box, ".lv-stream .lv-time")).toEqual(["18:55", "18:20", "18:10", "18:02"]);
+  expect(box.querySelector(".lv-stream .lv-slip:last-child .lv-by")?.textContent).toContain("主办方");
+  expect(box.querySelector(".lv-stream .lv-slip:last-child .lv-chip")?.textContent).toBe("发起人");
+  expect(box.querySelector(".lv-stream .lv-slip:first-child .lv-chip")).toBeNull();
+  expect(box.querySelectorAll(".lv-stream .lv-slip .lv-av").length).toBe(4);
   expect(box.querySelector(".lv-tt span")?.textContent).toBe("3 人参与 · 7 人签到");
-  expect(box.querySelector(".lv-hemi")).toBeNull();
-  expect(box.querySelector(".lv-foot .lv-tx")).not.toBeNull();
+  expect(box.querySelector(".lv-arc")).toBeNull();
+  expect(box.querySelector(".lv-compose .lv-tx")).not.toBeNull();
+  expect([...box.querySelectorAll(".lv-side .lv-stats dd")].map((x) => x.textContent)).toEqual(["4", "3", "7"]);
 
   await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
   expect(box.querySelector(".lv-stream")).toBeNull();
-  expect(box.querySelector(".lv-hemi")).not.toBeNull();
+  expect(box.querySelector(".lv-arc")).not.toBeNull();
   expect(box.querySelector(".lv-p2 .lv-empty")?.textContent).toBe("暂无观点");
 });
 
@@ -398,7 +403,7 @@ test("a room with no thoughts says it is still reading until the first reading i
 test("those who may not write see why instead of the slip, and likes only counted: not checked in, before it starts, after it ends", async () => {
   const visitor = await draw(LivePage, `${data.TALK.id}/all`, {}, { me: data.DAN });
   expect(visitor.box.querySelector(".lv-tx")).toBeNull();
-  expect(visitor.box.querySelector(".lv-foot .lv-why")?.textContent).toBe("签到后可以写想法");
+  expect(visitor.box.querySelector(".lv-flow .lv-why")?.textContent).toBe("签到后可以写想法");
   expect(visitor.box.querySelector("button.lv-like")).toBeNull();
   expect(visitor.box.querySelectorAll(".lv-like.st").length).toBe(4);
   act(() => mounted?.unmount());
@@ -419,28 +424,32 @@ test("those who may not write see why instead of the slip, and likes only counte
   expect(host.box.querySelector(".lv-tx")).not.toBeNull();
 });
 
-test("an event's room opens on everyone's 动态 with the slip at its foot; 我发的 keeps the person's own; 已隐藏 is for those who moderate", async () => {
+test("an event's room opens on everyone's 动态 with the box to write in at its head; 我发的 keeps the person's own; 已隐藏 is for those who moderate", async () => {
   const { box } = await draw(LivePage, data.TALK.id);
   expect(box.querySelector(".lv-tt b")?.textContent).toBe(data.TALK.title);
   expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["动态"]);
-  expect(texts(box, ".lv-stream .lv-time")).toEqual(["18:02", "18:10", "18:20", "18:55"]);
-  expect(box.querySelector(".lv-foot .lv-tx")).not.toBeNull();
+  expect(texts(box, ".lv-stream .lv-time")).toEqual(["18:55", "18:20", "18:10", "18:02"]);
+  expect(box.querySelector(".lv-flow > .lv-compose + .lv-shows")).not.toBeNull();
   expect(texts(box, ".lv-shows button")).toEqual(["全部4", "我发的1"]);
   await press(box.querySelector(".lv-shows button:nth-child(2)"));
   expect(texts(box, ".lv-stream .lv-slip p")).toEqual(["能不能把录音放进档案馆"]);
-  expect(box.querySelector(".lv-foot .lv-tx")).not.toBeNull();
+  expect(box.querySelector(".lv-compose .lv-tx")).not.toBeNull();
   act(() => mounted?.unmount());
 
   const none = await draw(LivePage, data.TALK.id, {}, { me: data.DAN });
-  await press(none.box.querySelector(".lv-shows button:nth-child(2)"));
-  expect(none.box.querySelector(".lv-flow .lv-empty")?.textContent).toBe("你还没有发过想法");
+  expect(texts(none.box, ".lv-shows button")).toEqual(["全部4"]);
+  act(() => mounted?.unmount());
+
+  const fresh = await draw(LivePage, data.TALK.id, {}, { me: data.HOST, quiet: true });
+  await press([...fresh.box.querySelectorAll(".lv-shows button")].find((b) => b.textContent?.startsWith("我发的")));
+  expect(fresh.box.querySelector(".lv-flow .lv-empty")?.textContent).toBe("你还没有发过想法");
   act(() => mounted?.unmount());
 
   const host = await draw(LivePage, data.TALK.id, {}, { me: data.HOST });
   expect(texts(host.box, ".lv-shows button")).toEqual(["全部4", "我发的1", "已隐藏1"]);
 });
 
-test("动态 keeps up while the person is at its foot; once they read up, new thoughts wait on a pill that takes them down", async () => {
+test("动态 takes new thoughts on top while the person is at its head; once they read down, others' new ones wait on a pill that shows them and takes them up", async () => {
   const seen: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
   vi.stubGlobal(
     "IntersectionObserver",
@@ -465,7 +474,7 @@ test("动态 keeps up while the person is at its foot; once they read up, new th
     };
     const live = cell<Live>(roomWith([]));
     const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(live) });
-    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledTimes(0);
     const one = (id: string, by: string, at: number, text: string, pending = false): Thought => ({
       id,
       by,
@@ -479,39 +488,52 @@ test("动态 keeps up while the person is at its foot; once they read up, new th
     });
     const a = one(`${data.ADA}~n1aaaaaa`, data.ADA, data.NOW - 60_000, "新来的一条");
     await act(async () => live.set(roomWith([a])));
-    expect(scrolled).toHaveBeenCalledTimes(2);
+    expect(scrolled).toHaveBeenCalledTimes(0);
     expect(box.querySelector(".lv-new")).toBeNull();
+    expect(texts(box, ".lv-stream .lv-slip p")[0]).toBe("新来的一条");
+    expect(box.querySelector(".lv-fab")).toBeNull();
 
     await act(async () => {
       for (const f of seen) f([{ isIntersecting: false }]);
     });
+    expect(box.querySelector(".lv-fab")).not.toBeNull();
     const b = one(`${data.BOB}~n2bbbbbb`, data.BOB, data.NOW - 30_000, "又一条");
     const c = one(`${data.ADA}~n3cccccc`, data.ADA, data.NOW - 45 * 60_000, "晚到的早想法");
     await act(async () => live.set(roomWith([a, b, c])));
-    expect(scrolled).toHaveBeenCalledTimes(2);
+    expect(scrolled).toHaveBeenCalledTimes(0);
     expect(box.querySelector(".lv-new")?.textContent).toBe("2 条新想法");
     expect(texts(box, ".lv-stream .lv-slip p")).toEqual([
-      "欢迎大家，先说说你最关心的事",
-      "先讲问题，再讲方案",
-      "晚到的早想法",
-      "后半场留给提问",
-      "能不能把录音放进档案馆",
       "新来的一条",
-      "又一条",
+      "能不能把录音放进档案馆",
+      "后半场留给提问",
+      "先讲问题，再讲方案",
+      "欢迎大家，先说说你最关心的事",
     ]);
     await press(box.querySelector(".lv-new"));
-    expect(scrolled).toHaveBeenCalledTimes(3);
+    expect(scrolled).toHaveBeenCalledTimes(1);
     expect(box.querySelector(".lv-new")).toBeNull();
+    expect(texts(box, ".lv-stream .lv-slip p")).toEqual([
+      "又一条",
+      "新来的一条",
+      "能不能把录音放进档案馆",
+      "后半场留给提问",
+      "晚到的早想法",
+      "先讲问题，再讲方案",
+      "欢迎大家，先说说你最关心的事",
+    ]);
+    expect(box.querySelectorAll(".lv-stream .lv-slip.arrive").length).toBe(3);
 
     const mine = one(`${data.ME}~n4dddddd`, data.ME, data.NOW, "我刚写的", true);
     await act(async () => live.set(roomWith([a, b, c, mine])));
-    expect(scrolled).toHaveBeenCalledTimes(4);
+    expect(scrolled).toHaveBeenCalledTimes(2);
     expect(box.querySelector(".lv-new")).toBeNull();
+    expect(texts(box, ".lv-stream .lv-slip p")[0]).toBe("我刚写的");
 
     await act(async () => {
       for (const f of seen) f([{ isIntersecting: true }]);
     });
     expect(box.querySelector(".lv-new")).toBeNull();
+    expect(box.querySelector(".lv-fab")).toBeNull();
   } finally {
     vi.unstubAllGlobals();
     if (was) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", was);
@@ -519,7 +541,7 @@ test("动态 keeps up while the person is at its foot; once they read up, new th
   }
 });
 
-test("a long flow shows its newest hundred, and earlier ones a hundred at a time from the top", async () => {
+test("a long flow shows its newest hundred on top, and earlier ones a hundred at a time from the foot", async () => {
   const base = liveOf();
   const many: Thought[] = Array.from({ length: 230 }, (_, i) => ({
     id: `${data.ADA}~m${String(i).padStart(6, "0")}`,
@@ -537,7 +559,8 @@ test("a long flow shows its newest hundred, and earlier ones a hundred at a time
   const { box } = await draw(LivePage, `${data.TALK.id}/all`, { useLive: hookOf(cell<Live>({ ...base, rooms })) });
   const slips = (): number => box.querySelectorAll(".lv-stream > .lv-slip").length;
   expect(slips()).toBe(100);
-  expect(box.querySelector(".lv-stream > .lv-slip:last-child p")?.textContent).toBe("想法 0");
+  expect(box.querySelector(".lv-stream > .lv-slip p")?.textContent).toBe("想法 0");
+  expect(box.querySelector(".lv-stream + .lv-earlier")).not.toBeNull();
   const more = (): HTMLButtonElement | null => box.querySelector<HTMLButtonElement>(".lv-earlier button");
   expect(more()?.textContent).toBe("显示更早的 100 条");
   await press(more());
@@ -545,6 +568,6 @@ test("a long flow shows its newest hundred, and earlier ones a hundred at a time
   expect(more()?.textContent).toBe("显示更早的 30 条");
   await press(more());
   expect(slips()).toBe(230);
-  expect(box.querySelector(".lv-stream > .lv-slip p")?.textContent).toBe("想法 229");
+  expect(box.querySelector(".lv-stream > .lv-slip:last-child p")?.textContent).toBe("想法 229");
   expect(more()).toBeNull();
 });
