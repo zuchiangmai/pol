@@ -1274,6 +1274,14 @@
   {
    "s": "已建好 {n} 场，后面的没建成：{why}",
    "en": "{n} made; the rest were not: {why}"
+  },
+  {
+   "s": "{n} 人未完成",
+   "en": "{n} not done"
+  },
+  {
+   "s": "{n} 人未完成，其中 {m} 人仍为选中，可再试一次",
+   "en": "{n} not done; {m} of them are still selected to try again"
   }
  ],
  "embassy": [

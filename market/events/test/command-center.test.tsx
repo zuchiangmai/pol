@@ -477,7 +477,7 @@ describe("the guest list answers person by person", () => {
     const outcome: BatchGuestsOutcome = {
       items: [
         { who: a.who, status: "ok" },
-        { who: b.who, status: "failed", error: { code: "conflict", retryable: false, messageKey: "需要主办审批通过后才能签到" } },
+        { who: b.who, status: "failed", error: { code: "offline", retryable: true, messageKey: "连不上本城。" } },
       ],
     };
     const page = await open(`${READING}/manage/guests`, [before({ ...listOf([a, b]), approve: true })], {
@@ -505,8 +505,8 @@ describe("the guest list answers person by person", () => {
     let outcome: BatchGuestsOutcome = {
       items: [
         { who: a.who, status: "ok" },
-        { who: b.who, status: "failed", error: { code: "conflict", retryable: false, messageKey: "需要主办审批通过后才能签到" } },
-        { who: c.who, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } },
+        { who: b.who, status: "failed", error: { code: "offline", retryable: true, messageKey: "连不上本城。" } },
+        { who: c.who, status: "failed", error: { code: "unavailable", retryable: true, messageKey: "这里出了问题。" } },
       ],
     };
     const page = await open(`${READING}/manage/guests`, [before({ ...listOf([a, b, c]), approve: true })], {
@@ -517,7 +517,7 @@ describe("the guest list answers person by person", () => {
     for (const name of ["阿甲", "阿乙", "阿丙"]) await press(pick(name));
     await press(button(page.box, "通过（3）"));
     const rows = [...page.box.querySelectorAll(".ev-undone li")].map((li) => li.textContent);
-    expect(rows).toEqual(["阿乙需要主办审批通过后才能签到", "阿丙仅发起人可执行此操作"]);
+    expect(rows).toEqual(["阿乙连不上本城。", "阿丙这里出了问题。"]);
     expect(page.box.querySelector(".ev-undone")?.getAttribute("role")).toBe("status");
     expect(page.said).toEqual([]);
     outcome = {
@@ -557,6 +557,55 @@ describe("declining someone checked in", () => {
     expect(page.asked.filter(([name]) => name === "decide").map(([, input]) => input)).toEqual([
       { key: { city: CITY, event: READING }, whos: [a.who], decision: "decline", reason: "", uncheck: true },
     ]);
+  });
+});
+
+describe("retry advice follows each failure", () => {
+  const people = (): Person[] => ["did:zu:aaa", "did:zu:bbb", "did:zu:ccc"].map((who) => data.person(who, "pending", Date.now() - HOUR));
+  const names = { "did:zu:aaa": "阿甲", "did:zu:bbb": "阿乙", "did:zu:ccc": "阿丙" };
+  const batch = async (outcome: BatchGuestsOutcome): Promise<Drawn> => {
+    const page = await open(`${READING}/manage/guests`, [before({ ...listOf(people()), approve: true })], {
+      names,
+      actions: { decide: async () => outcome },
+    });
+    for (const name of ["阿甲", "阿乙", "阿丙"]) await press(page.box.querySelector(`input[type="checkbox"][aria-label="${name}"]`));
+    await press(button(page.box, "通过（3）"));
+    return page;
+  };
+  const picked = (page: Drawn, name: string): boolean | undefined =>
+    page.box.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label="${name}"]`)?.checked;
+
+  test("a refusal that will not change gives no advice to try again and is not kept picked", async () => {
+    const page = await batch({
+      items: [
+        { who: "did:zu:aaa", status: "ok" },
+        { who: "did:zu:bbb", status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } },
+        {
+          who: "did:zu:ccc",
+          status: "failed",
+          error: { code: "invalid", field: "whos", retryable: false, messageKey: "这个人不在名单上" },
+        },
+      ],
+    });
+    expect(page.box.querySelector(".ev-undone-h")?.textContent).toBe("2 人未完成");
+    expect(page.box.querySelector(".ev-undone")?.textContent).not.toContain("再试");
+    expect(picked(page, "阿乙")).toBe(false);
+    expect(picked(page, "阿丙")).toBe(false);
+  });
+
+  test("with both kinds, only the ones that may go through later are kept picked, and the advice counts them", async () => {
+    const page = await batch({
+      items: [
+        { who: "did:zu:aaa", status: "ok" },
+        { who: "did:zu:bbb", status: "failed", error: { code: "offline", retryable: true, messageKey: "连不上本城。" } },
+        { who: "did:zu:ccc", status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } },
+      ],
+    });
+    expect(page.box.querySelector(".ev-undone-h")?.textContent).toBe("2 人未完成，其中 1 人仍为选中，可再试一次");
+    const rows = [...page.box.querySelectorAll(".ev-undone li")].map((li) => li.textContent);
+    expect(rows).toEqual(["阿乙连不上本城。", "阿丙仅发起人可执行此操作"]);
+    expect(picked(page, "阿乙")).toBe(true);
+    expect(picked(page, "阿丙")).toBe(false);
   });
 });
 

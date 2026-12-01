@@ -113,15 +113,18 @@ export const snapOfKit = (k: Kit): EventsSnap => ({
   joinSeen: k.joinSeen,
 });
 
-/** One person a batch left undone, and why. */
+/** One person a batch left undone, why, and whether trying again may go through. */
 export interface Undone {
   readonly who: string;
   readonly why: string;
+  readonly retryable: boolean;
 }
 
 /** Who a batch left undone and each reason, so they can be tried again; a change about one person is told at once. */
 export function undone(k: Kit, out: BatchGuestsOutcome): Undone[] {
-  const left = out.items.flatMap((x) => (x.status === "failed" ? [{ who: x.who, why: errorText(x.error) }] : []));
+  const left = out.items.flatMap((x) =>
+    x.status === "failed" ? [{ who: x.who, why: errorText(x.error), retryable: x.error.retryable }] : [],
+  );
   const [only] = left;
   if (only && out.items.length === 1) k.toast(only.why, true);
   return left;

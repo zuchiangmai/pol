@@ -2915,7 +2915,9 @@
   "258548m73o5": "Couldn’t read back your draft. It is still on this device; refresh to try again.",
   "06jiq24v1g4": "Only a decline can take back a check-in",
   "13gjqkmj5nk": "The event is made, but {n} setting(s) did not save. Turn them on again in settings.",
-  "0uqz9st4kwr": "{n} made; the rest were not: {why}"
+  "0uqz9st4kwr": "{n} made; the rest were not: {why}",
+  "102o1c08y9v": "{n} not done",
+  "0vwmsj24w49": "{n} not done; {m} of them are still selected to try again"
  },
  "files": {
   "15ujpl1z57y": "Files",

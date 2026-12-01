@@ -39,6 +39,13 @@ const OK = (t: T) => t("通过", { $ctx: "按钮：通过报名" });
 const NO = (t: T) => t("不通过", { $ctx: "按钮：不通过报名" });
 const CHECK = (t: T) => t("签到", { $ctx: "按钮：给这个人手动签到" });
 const UNCHECK = (t: T) => t("撤销签到");
+const undoneHead = (t: T, left: readonly Undone[]): string => {
+  const again = left.filter((x) => x.retryable).length;
+  if (again === left.length) return t("{n} 人未完成，仍为选中，可再试一次", { n: left.length });
+  if (again === 0) return t("{n} 人未完成", { n: left.length });
+  return t("{n} 人未完成，其中 {m} 人仍为选中，可再试一次", { n: left.length, m: again });
+};
+
 const NEXT = (t: T): Record<string, [string, string][]> => ({
   pending: [
     ["ok", OK(t)],
@@ -137,7 +144,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const settle = (out: BatchGuestsOutcome): void => {
     const still = undone(k, out);
     setLeft(out.items.length > 1 ? still : []);
-    setSel(new Set(still.map((x) => x.who)));
+    setSel(new Set(still.filter((x) => x.retryable).map((x) => x.who)));
   };
   const bulk = (fn: (input: GuestsInput) => Promise<BatchGuestsOutcome>, whos: readonly string[]): (() => void) =>
     run(async () => settle(await fn({ key, whos })));
@@ -198,7 +205,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
       </div>
       {left.length ? (
         <div className="ev-undone" role="status">
-          <p className="ev-undone-h">{t("{n} 人未完成，仍为选中，可再试一次", { n: left.length })}</p>
+          <p className="ev-undone-h">{undoneHead(t, left)}</p>
           <ul className="plain">
             {left.map((x) => (
               <li key={x.who}>
