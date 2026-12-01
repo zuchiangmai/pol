@@ -560,7 +560,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return {
       me: me(),
       short: me(),
-      read: read !== undefined,
+      read: read !== undefined && opened,
       handle: handle(),
       hosted: hosted(),
       space: lastSpace,

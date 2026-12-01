@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Editor } from "./editor.tsx";
 import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGardenUi } from "./face.ts";
@@ -93,6 +94,15 @@ function View({
   const [a = "", b = ""] = (sub || "").split("/");
   if (!a) return <Hall env={env} />;
   if (a === "upload") return <Upload env={env} openCard={openCard} />;
+  if (!env.g.read && d.rev === 0) {
+    return (
+      <div className="dr-read-page dr-read-frame">
+        <div className="dr-read">
+          <PageSkeleton variant="reader" label={env.appTitle} />
+        </div>
+      </div>
+    );
+  }
   const pageId = a === "p" && pageOf(d, b) ? b : d.root;
   return <Editor env={env} pageId={pageId} openCard={openCard} />;
 }

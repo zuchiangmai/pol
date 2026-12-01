@@ -242,11 +242,16 @@
 }
 
 .dr-mh-avatar img,
-.dr-mh-avatar .sigil {
+.dr-mh-avatar .sigil,
+.dr-mh-avatar-loading {
   width: 56px;
   height: 56px;
   object-fit: cover;
   display: block;
+}
+
+.dr-mh-avatar-loading {
+  background: var(--dr-soft);
 }
 
 .dr-mh-id {

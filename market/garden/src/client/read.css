@@ -101,6 +101,8 @@ body.dr-read-frame { margin: 0; }
 .dr-toggle > :not(summary) { margin-left: 1.3em; }
 .dr-cover { margin: 0 -22px 28px; }
 .dr-cover img { display: block; width: 100%; max-height: calc(42 * var(--dr-vh, 1vh)); object-fit: cover; }
+.dr-cover-loading { width: auto; max-height: calc(42 * var(--dr-vh, 1vh)); min-height: 160px; background: var(--dr-soft); }
+.dr-img-loading { width: 100%; min-height: 120px; border-radius: 4px; background: var(--dr-soft); }
 /* 证明和链接卡片一个样子：细实线框、6px 圆角，一行一条 */
 .dr-proof { list-style: none; padding: 0 14px !important; margin: .5em 0; border: 1px solid var(--dr-rule); border-radius: 6px; }
 .dr-proof li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 9px 0; border-bottom: 1px solid var(--dr-rule); margin: 0 !important; }
