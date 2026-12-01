@@ -474,6 +474,22 @@ describe("visitors", () => {
     }
   });
 
+  test("in the wide drawer too, nobody signed in is offered signing in, never a sign-up that writes", async () => {
+    for (const e of [ev("before", { approve: false }), ev("before")]) {
+      const { box, asked } = await open(e, "", { device: { wide: () => true } }, `peek/${ID}`);
+      const drawer = box.querySelector(".ev-drawer");
+      expect(drawer).not.toBeNull();
+      expect(buttons(drawer as Element)).not.toContain("报名");
+      expect(buttons(drawer as Element)).not.toContain("申请报名");
+      const login = [...(drawer?.querySelectorAll<HTMLAnchorElement>("a.btn.primary") ?? [])].find((a) => a.textContent === "登录后报名");
+      const href = login?.getAttribute("href") ?? "";
+      expect(isSafeInternalRoute(href)).toBe(true);
+      expect(href.startsWith("/receive?from=")).toBe(true);
+      expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+      expect(asked.some(([name]) => name === "join")).toBe(false);
+    }
+  });
+
   test("one not living in the city is sent to join it, and back, for an event only residents may join", async () => {
     const { box } = await open(ev("before", { scope: "polis" }), STRANGER);
     const card = pub(box).querySelector(".ev-act");

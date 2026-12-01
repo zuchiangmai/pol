@@ -470,6 +470,12 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
         {join(t("再次报名", { $ctx: "按钮：报名没通过，再报一次（回到待审批）" }))}
       </>
     );
+  else if (k.me === "")
+    body = (
+      <a className="btn primary wide" href={withFrom("/receive", `/events/${e.id}`)}>
+        {t("登录后报名")}
+      </a>
+    );
   else body = join(e.approve ? t("申请报名", { $ctx: "按钮：报名需要主办审批的一场" }) : t("报名", { $ctx: "按钮：报名这一场" }));
   return <Box head={head}>{body}</Box>;
 }
