@@ -28,10 +28,15 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
   const key = { city: c.id, event: e.id };
   const approve = async (): Promise<void> => {
     setBusy(true);
-    const out = await reviewEvent({ key, decision: "approve" });
-    setBusy(false);
-    if (out.ok) toast(t("已通过"));
-    else toast(t(out.error.messageKey), true);
+    try {
+      const out = await reviewEvent({ key, decision: "approve" });
+      if (out.ok) toast(t("已通过"));
+      else toast(t(out.error.messageKey), true);
+    } catch {
+      toast(t("没有保存，请再试一次"), true);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="cu-ban" data-review={e.review} data-compact={surface === "drawer" ? "" : undefined}>
@@ -61,8 +66,12 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
           t={t}
           onClose={() => setDeclining(false)}
           onDecline={async (reason) => {
-            const out = await reviewEvent({ key, decision: "decline", reason });
-            if (!out.ok) return t(out.error.messageKey);
+            try {
+              const out = await reviewEvent({ key, decision: "decline", reason });
+              if (!out.ok) return t(out.error.messageKey);
+            } catch {
+              return t("没有保存，请再试一次");
+            }
             toast(t("已驳回"));
             return "";
           }}
@@ -87,10 +96,13 @@ function DeclineSheet({
   const [busy, setBusy] = useState(false);
   const send = async (): Promise<void> => {
     setBusy(true);
-    const said = await onDecline(why);
-    setBusy(false);
-    if (said === "") onClose();
-    else setError(said);
+    try {
+      const said = await onDecline(why);
+      if (said === "") onClose();
+      else setError(said);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Sheet

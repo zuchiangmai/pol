@@ -495,3 +495,39 @@ test("on the role bar a reviewer approves in place, and declines only with a rea
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
   expect(outcomes).toHaveLength(2);
 });
+
+test("on the role bar a write that fails says so, gives the buttons back and keeps the reason written in the sheet", async () => {
+  const shown = await fill("banner", data.READING.id, {
+    me: data.ME,
+    events: data.EVENTS,
+    city: data.CITY_OF,
+    office: "curator",
+    now: data.AT,
+    actions: {
+      reviewEvent: async () => {
+        throw new Error("store down");
+      },
+    },
+  });
+  const button = (text: string): HTMLButtonElement => {
+    const found = [...document.querySelectorAll("button")].find((b) => b.textContent === text);
+    if (!found) throw new Error(`no button says ${text}`);
+    return found;
+  };
+  await act(async () => button("通过").click());
+  expect(shown.said).toEqual(["!没有保存，请再试一次"]);
+  expect(button("通过").disabled).toBe(false);
+  expect(button("驳回").disabled).toBe(false);
+
+  await act(async () => button("驳回").click());
+  const area = $<HTMLTextAreaElement>(document, ".ui-sheet textarea");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "和市集撞了");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("确认驳回").click());
+  expect(shown.asked).toHaveLength(2);
+  expect($(document, ".ui-sheet").textContent).toContain("没有保存，请再试一次");
+  expect($<HTMLTextAreaElement>(document, ".ui-sheet textarea").value).toBe("和市集撞了");
+  expect(button("确认驳回").disabled).toBe(false);
+});
