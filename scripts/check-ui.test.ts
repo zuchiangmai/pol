@@ -506,3 +506,58 @@ test("check-ui-css-exempt.json ratchets legacy CSS token violations monotonicall
     expect.stringContaining("1 entries, origin/main's has 0; the list only shrinks"),
   ]);
 });
+
+test("page-shell catches route-conditional null suppression of city.bar or city.line while allowing renderFactorySlot prop guards", () => {
+  const regMain = `export function apply(ctx) { ctx.slots.register({ name: "main", key: "board", store: s }, Page); }`;
+  const storeDef = `import { defineStore } from "@pol/ui"; export const s = defineStore(() => ({ x: 0 }), () => ({}));`;
+  const suppressedBar = `export function Page({ sub, renderFactorySlot }) { const bar = !sub ? renderFactorySlot("city.bar", { title: "B" }) : null; return <>{bar}{renderFactorySlot("city.line", {})}</>; }`;
+  const guardedBar = `export function Page({ env }) { const bar = env.renderFactorySlot ? env.renderFactorySlot("city.bar", { title: "B" }) : null; const line = env.renderFactorySlot ? env.renderFactorySlot("city.line", {}) : null; return <>{bar}{line}</>; }`;
+
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": regMain,
+          "market/board/src/client/store.ts": storeDef,
+          [PAGE]: suppressedBar,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([expect.stringMatching(/^market\/board\/src\/client\/index\.ts: page-shell \(standard 16\)/)]);
+  rmSync(root, { recursive: true, force: true });
+
+  expect(
+    check(
+      repo(
+        {
+          "market/board/src/client/index.ts": regMain,
+          "market/board/src/client/store.ts": storeDef,
+          [PAGE]: guardedBar,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([]);
+});
+
+test("no-suspense-null and no-data-home reject blank Suspense fallbacks and legacy data-home buttons outside exempt prefixes", () => {
+  expect(
+    check(
+      repo(
+        {
+          "packages/app-x/src/client/index.ts": `import { createElement, Suspense } from "react"; export const X = (p) => createElement(Suspense, { fallback: null }, p.children);`,
+          "market/board/src/client/bar.tsx": `export const Home = () => <button type="button" data-home="">H</button>;`,
+          "market/health/src/client/index.ts": `import { createElement, Suspense } from "react"; export const H = (p) => createElement(Suspense, { fallback: null }, p.children);`,
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([
+    expect.stringMatching(/^packages\/app-x\/src\/client\/index\.ts: no-suspense-null \(standard 16\)/),
+    expect.stringMatching(/^market\/board\/src\/client\/bar\.tsx: no-data-home \(standard 20\)/),
+  ]);
+});

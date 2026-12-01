@@ -100,8 +100,8 @@ export function apply(ctx: Context): void {
 - 钩子按要读的东西分：一条记录变了，只有读它的组件重画。不要在组件里 `useEffect` 订阅、`watch`、`onBatch`，也不要用 `useSyncExternalStore`（只在 `@pol/ui` 里）。
 - 组件里不出现 `ctx`、服务对象、`os`；不查页面（要一个节点用 `ref`）；不拼 HTML。
 - 子组件照样只拿 props：父组件把钩子、动作、`t` 往下传（`market/bulletin/src/client/page.tsx` 的 `BoardPart`、`Note`）。
-- 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（返回、页的图和名字，末尾是城的标记，按它开城的面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
-- 返回桌面的按钮：`<button type="button" className="home" data-home aria-label={t("返回桌面")}><Chevron /></button>`（`Chevron` 从 `@pol/ui-kit/chevron`），根接住 `data-home`。页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`。
+- 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（根页面画灵动双舱胶囊 `[⌂ 返回桌面 | 应用图标+标题 ▾]`，子页面传 `goBack` 自动收拢为 `[← 返回 | 应用图标 ▾] + 子页标题`，入城/登录/升级向导传 `flow: true` 画专注步进栏，末尾是城的标记；全站支持 `⌘K` / `Ctrl+K` 唤出快速跳转命令面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
+- 换页：页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`，不写旧版 `[data-home]` 按钮。
 
 ## 弹层、文字、文件
 

@@ -171,7 +171,6 @@ export function VaultPage(props: VaultProps): ReactNode {
     usePanelInfo,
     useStore,
     actions,
-    back,
     go,
     readHostSpace,
     pinMissingFiles,
@@ -342,17 +341,18 @@ export function VaultPage(props: VaultProps): ReactNode {
       {renderFactorySlot("city.bar", {
         title: t("数据舱"),
         picture: { art: "seal" },
-        goBack: () => {
-          if (mobileIn && !isEmpty && typeof window !== "undefined" && window.matchMedia?.("(max-width: 759px)").matches) {
-            actions.backToIndex();
-            return;
-          }
-          if (fromAddress !== undefined) {
-            back();
-            return;
-          }
-          go("/settings");
-        },
+        goBack:
+          mobileIn && !isEmpty
+            ? () => {
+                if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 759px)").matches) {
+                  actions.backToIndex();
+                  return;
+                }
+                go(fromAddress ?? "/settings");
+              }
+            : fromAddress !== undefined
+              ? true
+              : () => go("/settings"),
       })}
       {renderFactorySlot("city.line", {})}
 
