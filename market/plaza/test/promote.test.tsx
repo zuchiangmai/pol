@@ -65,6 +65,8 @@ const plazaOf = (over: Partial<Plaza> = {}): Plaza => ({
   ...over,
 });
 
+const slotOwner = { event: { city: CITY, event: ID }, sub: ID, phase: "after", role: "curator", from: `/events/${ID}` } as const;
+
 interface Drawn {
   readonly shows: [string, boolean][];
   readonly pins: [string, boolean][];
@@ -99,11 +101,7 @@ function draw(
     root?.render(
       <EventShowcase
         {...kit}
-        event={{ city: CITY, event: ID }}
-        sub={ID}
-        phase="after"
-        role="curator"
-        from={`/events/${ID}`}
+        {...slotOwner}
         surface={owner.surface ?? "prepare"}
         usePlaza={hookOf(source)}
         useNow={hookOf(cell(NOW))}
