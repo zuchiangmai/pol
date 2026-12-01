@@ -51,12 +51,12 @@ function HostCode({ badge, t }: { readonly badge: EventBadge; readonly t: T }): 
   const opener = useBack(open);
   return (
     <>
-      <button ref={opener} type="button" className="ev-pill poap-code-open" onClick={() => setOpen(true)}>
+      <button ref={opener} type="button" className="poap-chip poap-code-open" onClick={() => setOpen(true)}>
         <Medal aria-hidden />
         {badge.code ? t("纪念章口令") : t("纪念章")}
         <span className="m">{badge.count}</span>
       </button>
-      <Sheet open={open} onOpenChange={setOpen} title={badge.title} closeLabel={t("关闭")} className="ev-sheet poap-code-sheet">
+      <Sheet open={open} onOpenChange={setOpen} title={badge.title} closeLabel={t("关闭")} className="poap-sheet poap-code-sheet">
         {badge.code ? (
           <>
             <p className="poap-meta">{t("领取口令")}</p>
@@ -96,7 +96,7 @@ function CodeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge } & 
         title={badge.title}
         description={t("输入现场公布的口令")}
         closeLabel={t("关闭")}
-        className="ev-sheet poap-claim-sheet"
+        className="poap-sheet poap-claim-sheet"
         actions={
           <Button variant="primary" disabled={busy || code.trim() === ""} onClick={() => void send()}>
             {t("领取")}
@@ -113,7 +113,7 @@ function AttendeeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge 
   const [busy, setBusy] = useState(false);
   if (badge.claimed) {
     return (
-      <span className="ev-pill poap-held">
+      <span className="poap-chip poap-held">
         <Medal aria-hidden />
         {t("已领纪念章")}
         <Unsent pending={badge.pending} />

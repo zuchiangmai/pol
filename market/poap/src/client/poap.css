@@ -549,6 +549,36 @@
   user-select: all;
 }
 
+.poap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-ink, var(--ink)) 3.5%, transparent);
+  color: var(--ui-ink, var(--ink));
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.poap-chip svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ui-muted, var(--muted));
+}
+
+.poap-chip .m {
+  color: var(--ui-muted, var(--muted));
+  font-weight: 400;
+}
+
+.poap-sheet .ui-sheet-title {
+  overflow-wrap: anywhere;
+}
+
 .poap-code-open,
 .poap-held {
   border: 0;

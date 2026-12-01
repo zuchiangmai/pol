@@ -373,7 +373,7 @@ describe("attendee claim on the public page", () => {
     const m = await mount(GUEST_SNAP, { strip: ownerOf("attendee", "after", "public") });
     const open = buttonOf(m.box, "领取纪念章");
     await press(open);
-    const sheet = document.body.querySelector(".ev-sheet.poap-claim-sheet");
+    const sheet = document.body.querySelector(".poap-sheet.poap-claim-sheet");
     expect(sheet).not.toBeNull();
     await typeInto(sheet?.querySelector("input") ?? null, "  lantern-42 ");
     await press(buttonOf(sheet ?? document.body, "领取"));
@@ -390,10 +390,10 @@ describe("attendee claim on the public page", () => {
 describe("host on the day", () => {
   test("the code sheet shows the code and the claimed count; Escape gives focus back to the chip", async () => {
     const m = await mount(HOST_SNAP, { strip: ownerOf("steward", "day", "live") });
-    const chip = m.box.querySelector<HTMLButtonElement>(".ev-pill.poap-code-open");
+    const chip = m.box.querySelector<HTMLButtonElement>(".poap-chip.poap-code-open");
     expect(chip?.textContent).toContain("1");
     await press(chip);
-    const sheet = document.body.querySelector(".ev-sheet.poap-code-sheet");
+    const sheet = document.body.querySelector(".poap-sheet.poap-code-sheet");
     expect(sheet?.textContent).toContain(CODE);
     expect(sheet?.textContent).toContain("已领 1 枚");
     await pressEscape();
