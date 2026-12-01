@@ -18,8 +18,9 @@ import {
   Trash,
   VisitorPolicy,
 } from "@pol/app-kit";
+import type { ActionError, ActionOutcome } from "@pol/contract/outcome";
 import { actionErrorOf } from "@pol/contract/outcome";
-import type { ActionError, ActionOutcome, ReviewEventInput } from "@pol-market/events";
+import type { ReviewEventInput } from "@pol-market/events";
 import {
   type CurateCity,
   type CurateEvent,

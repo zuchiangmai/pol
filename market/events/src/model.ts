@@ -1,8 +1,9 @@
 import type { CapabilityId, CheckinMode, CityHold, CitySpace, EventCapabilityMap, OsRecord, Source, SyncState, Tile } from "@pol/app-kit";
+import type { DutyItem } from "@pol/contract/duty";
 import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol/contract/outcome";
 import type { InternalRoute } from "@pol/contract/routes";
 
-export type { ActionError, ActionErrorCode, ActionOutcome, CapabilityId, CheckinMode, InternalRoute, OsRecord, SyncState };
+export type { ActionError, ActionErrorCode, ActionOutcome, CapabilityId, CheckinMode, DutyItem, InternalRoute, OsRecord, SyncState };
 
 declare module "cordis" {
   interface Context {
@@ -109,13 +110,6 @@ export interface CalendarQuery {
 export interface Page<T> {
   readonly items: readonly T[];
   readonly nextCursor?: string;
-}
-
-/** One kind of work waiting for the person on the home page. */
-export interface DutyItem {
-  readonly kind: "signup" | "event-review" | "space-review";
-  readonly count: number;
-  readonly target: InternalRoute;
 }
 
 /** The rules a host may change on their own: omitted keeps, `plan: null` clears the plan. */

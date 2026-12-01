@@ -1,3 +1,4 @@
+import type { DutyItem as ContractDuty } from "@pol/contract/duty";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { SlotMap } from "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js";
 import type {
@@ -9,6 +10,7 @@ import type {
   BatchPersonResult,
   CapabilityId,
   CapabilityStatus,
+  DutyItem,
   EventGuestAt,
   EventGuestOwner,
   EventKey,
@@ -100,6 +102,10 @@ describe("L1 frozen contracts", () => {
   test("a guest line tells its contributors where it is drawn: the detail, a roster row or a live feed row", () => {
     expectTypeOf<EventGuestAt>().toEqualTypeOf<"detail" | "row" | "feed">();
     expectTypeOf<SlotMap["events.guest"]["owner"]["at"]>().toEqualTypeOf<EventGuestAt | undefined>();
+  });
+
+  test("a duty is the contract's own, handed on unchanged", () => {
+    expectTypeOf<DutyItem>().toEqualTypeOf<ContractDuty>();
   });
 
   test("results and errors are a closed union", () => {

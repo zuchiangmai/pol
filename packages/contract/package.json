@@ -7,6 +7,7 @@
   "exports": {
     "./app": "./src/app.ts",
     "./city": "./src/city.ts",
+    "./duty": "./src/duty.ts",
     "./files": "./src/files.ts",
     "./identity": "./src/identity.ts",
     "./link": "./src/link.ts",

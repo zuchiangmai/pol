@@ -1,5 +1,5 @@
+import type { DutyItem } from "@pol/contract/duty";
 import { withFrom } from "@pol/contract/routes";
-import type { DutyItem } from "@pol-market/events";
 import type { CurateSnap } from "./model.ts";
 
 /** The events waiting for a reviewer, as one duty on the events home; undefined for anyone else or none waiting. */

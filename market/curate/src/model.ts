@@ -1,5 +1,6 @@
 import type { Source, Tile } from "@pol/app-kit";
-import type { ActionOutcome, ReviewEventInput } from "@pol-market/events";
+import type { ActionOutcome } from "@pol/contract/outcome";
+import type { ReviewEventInput } from "@pol-market/events";
 
 declare module "cordis" {
   interface Context {
