@@ -1,5 +1,5 @@
 import { start, type TestDevice } from "@pol/app-kit/testing";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as events from "../src/index.ts";
 import {
   ATTENDANCE_PAGE,
@@ -392,6 +392,42 @@ describe("the attendance list, the venue code and the export are the hosts' alon
     const big = time(20_000);
     expect(big).toBeLessThan(Math.max(small, 5) * 25);
     expect(big).toBeLessThan(2000);
+  });
+
+  test("a page keeps only the rows it shows: the same rows and cursors as ordering everyone, without sorting the whole list", () => {
+    const people = new Map<string, Person>();
+    const statuses = ["checked", "going", "pending", "rejected", "checked"];
+    for (let i = 0; i < 300; i++) {
+      const who = `did:zu:q${((i * 7919) % 300).toString().padStart(3, "0")}`;
+      const status = statuses[i % statuses.length] ?? "going";
+      people.set(who, data.person(who, status, data.AT, status === "checked" ? { checkAt: data.AT + ((i * 31) % 17), kind: "scan" } : {}));
+    }
+    const snap = snapWith(data.ev(data.READING, data.ME, "读书会", data.AT, { people }));
+    const key = { city: data.CITY, event: data.READING };
+    const at = (p: Person): number => (p.status === "checked" && p.checkAt !== null ? p.checkAt : -1);
+    const ordered = [...people.values()]
+      .sort((a, b) => at(b) - at(a) || (a.who < b.who ? -1 : 1))
+      .map((p) => p.who);
+    const sort = vi.spyOn(Array.prototype, "sort");
+    try {
+      for (const limit of [1, 5, 7]) {
+        const walked: string[] = [];
+        let cursor: string | undefined;
+        for (let n = 0; n < 400; n++) {
+          const out = attendanceOf(snap, { key, page: { limit, ...(cursor ? { cursor } : {}) } }, (who) => who);
+          if (!out.ok) throw new Error(out.error.code);
+          expect(out.data.recent.items.length).toBeLessThanOrEqual(limit);
+          walked.push(...out.data.recent.items.map((r) => r.who));
+          cursor = out.data.recent.nextCursor;
+          if (!cursor) break;
+        }
+        expect(walked).toEqual(ordered);
+      }
+      const longest = Math.max(0, ...sort.mock.contexts.map((list) => (Array.isArray(list) ? list.length : 0)));
+      expect(longest).toBeLessThanOrEqual(8);
+    } finally {
+      sort.mockRestore();
+    }
   });
 });
 

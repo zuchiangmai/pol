@@ -247,6 +247,21 @@ export const hasControls = (text: string): boolean => [...text].some(isControl);
 const timeOf = (p: Person): number => (p.status === "checked" && p.checkAt !== null ? p.checkAt : -1);
 const before = (a: Person, b: Person): number => timeOf(b) - timeOf(a) || (a.who < b.who ? -1 : a.who > b.who ? 1 : 0);
 
+function keepFirst(top: Person[], p: Person, size: number): void {
+  const tail = top[top.length - 1];
+  if (top.length === size && tail !== undefined && before(p, tail) >= 0) return;
+  let lo = 0;
+  let hi = top.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const there = top[mid];
+    if (there !== undefined && before(there, p) <= 0) lo = mid + 1;
+    else hi = mid;
+  }
+  top.splice(lo, 0, p);
+  if (top.length > size) top.pop();
+}
+
 function rowOf(p: Person, nameOf: (who: string) => string): AttendanceRow {
   const method = p.status === "checked" ? METHOD[p.kind] : undefined;
   return {
@@ -289,9 +304,8 @@ export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who:
     if (!ROW_STATUS.has(p.status) || !keep(p)) continue;
     if (want && !p.who.toLowerCase().startsWith(want) && !nameOf(p.who).toLowerCase().includes(want)) continue;
     if (after && (timeOf(p) > after.at || (timeOf(p) === after.at && p.who <= after.who))) continue;
-    found.push(p);
+    keepFirst(found, p, limit + 1);
   }
-  found.sort(before);
   const page = found.slice(0, limit);
   const last = page[page.length - 1];
   const more = found.length > limit && last !== undefined;
