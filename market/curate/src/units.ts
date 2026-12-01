@@ -45,7 +45,7 @@ interface CurateSlice {
   readonly places: readonly Item<{ readonly places: readonly string[] }>[];
   readonly v02: V02Archive;
   readonly allowVisitors: (city: CityView) => boolean;
-  readonly calendar: (city: CityView) => readonly Happening[];
+  readonly calendar: (city: CityView, verifiedHosts?: ReadonlySet<string>) => readonly Happening[];
 }
 
 const EMPTY_STATE: CurateState = {
@@ -125,7 +125,7 @@ export function curateUnit(city: string): Unit<CurateState, CurateSlice> {
         places,
         v02,
         allowVisitors: (view) => visitorsAllowed(view, r.policies),
-        calendar: (view) => calendarOf(view, r, { keepBinned: true }),
+        calendar: (view, verifiedHosts) => calendarOf(view, r, { keepBinned: true, ...(verifiedHosts ? { verifiedHosts } : {}) }),
       };
     },
   };

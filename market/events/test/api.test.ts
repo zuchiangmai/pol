@@ -385,11 +385,26 @@ test("review: a curator or coordinator can veto a listed event or restore it; vi
   });
   expect(one(api, visitorId)).toMatchObject({
     host: VISITOR,
-    review: "ok",
-    everListed: true,
+    review: "wait",
+    everListed: false,
     hosts: [VISITOR, HOST, "清迈茶社"],
     pending: true,
   });
+
+  device.as("did:zu:curator", ["curator"]);
+  device.tick(1000);
+  await api.review(one(api, visitorId), true);
+  expect(one(api, visitorId)).toMatchObject({ review: "ok", everListed: true });
+
+  device.as(VISITOR);
+  const verifiedNextId = await api.create({
+    title: "访客二场",
+    place: "院子",
+    start: at(22, 15),
+    end: at(22, 17),
+    scope: "public",
+  });
+  expect(one(api, verifiedNextId)).toMatchObject({ host: VISITOR, review: "ok", everListed: true });
 
   device.seed("did:zu:curator", {
     type: "ev/places",
@@ -401,7 +416,8 @@ test("review: a curator or coordinator can veto a listed event or restore it; vi
   device.online(true);
   await device.settle();
   expect(snapOf(api).city?.allowVisitors).toBe(false);
-  expect(one(api, visitorId)).toMatchObject({ review: "wait", everListed: false });
+  expect(one(api, verifiedNextId)).toMatchObject({ review: "wait", everListed: false });
+  expect(one(api, visitorId).review).toBe("ok");
   expect(one(api, id).review).toBe("ok");
 });
 

@@ -329,3 +329,9 @@ span.cu-cover { height: 10px; aspect-ratio: auto; border-radius: 999px; }
 .cu-fb-scores { margin: 0; font-size: 13px; font-weight: 600; color: var(--cu); }
 .cu-fb-txt { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
 .cu-fb-txt > span:first-child { color: var(--muted); font-weight: 600; }
+
+.cu-vetting { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--cu) 24%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--cu) 4%, transparent); }
+.cu-vetting-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cu-vetting-head h3 { margin: 0; }
+.cu-vetting-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cu-vetting-copy { min-height: 28px; padding: 2px 10px; font-size: 12.5px; }

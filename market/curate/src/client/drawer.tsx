@@ -1,3 +1,4 @@
+import { latestHostApplyOf } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import type { CSSProperties, ReactNode } from "react";
@@ -6,7 +7,7 @@ import { Hosts } from "./hosts.tsx";
 import { Ico, type IconName, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
 import { clock, dayLabel, gmt, hueOf, placeKey, SCOPES, wall } from "./lib/ev.ts";
-import { DateTile, hostName, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
+import { contactLine, DateTile, hostName, reviewStatusBadge, stepsOf, Tags, titleOf, trashStep } from "./parts.tsx";
 
 const when = (at: number): string => (at ? fmt.date(at) : "");
 
@@ -45,6 +46,17 @@ export function Drawer({
   };
   const copyFeedbackLink = async (): Promise<void> => {
     if (await k.a.copyText(k.a.publicUrl(`/events/${e.id}/feedback`))) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  };
+  const hostVetting = !e.src ? latestHostApplyOf(k.forms.applications, e.host, e.id) : undefined;
+  const vettingBadge = hostVetting ? reviewStatusBadge(t, hostVetting.status) : null;
+  const vettingContact = hostVetting ? contactLine(hostVetting.answers.contact) : { label: "", copyValue: "" };
+  const vettingName = hostVetting && typeof hostVetting.answers.name === "string" ? hostVetting.answers.name : "";
+  const vettingBackground = hostVetting && typeof hostVetting.answers.background === "string" ? hostVetting.answers.background : "";
+  const vettingLink = hostVetting && typeof hostVetting.answers.link === "string" ? hostVetting.answers.link : "";
+  const copyVettingContact = async (): Promise<void> => {
+    if (!vettingContact.copyValue) return;
+    if (await k.a.copyText(vettingContact.copyValue)) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
   const step = (x: CurateEvent | null, label: string, icon: IconName): ReactNode =>
@@ -191,6 +203,55 @@ export function Drawer({
             <span className="cu-why-k">{t("理由")}</span>
             <p dir="auto">{e.why}</p>
           </div>
+        ) : null}
+        {hostVetting && vettingBadge ? (
+          <section className="cu-about cu-vetting">
+            <div className="cu-vetting-head">
+              <h3>{t("主办方联系方式与背景核验")}</h3>
+              <i className={`cu-tag cu-st-${vettingBadge.cls}`}>{vettingBadge.text}</i>
+            </div>
+            <dl className="cu-form-dl">
+              <div>
+                <dt>{t("姓名/昵称")}</dt>
+                <dd dir="auto">{vettingName || k.nameOf(e.host)}</dd>
+              </div>
+              {vettingContact.label ? (
+                <div>
+                  <dt>{t("联系方式")}</dt>
+                  <dd className="cu-vetting-contact" dir="auto">
+                    <span>{vettingContact.label}</span>
+                    <button type="button" className="cu-b ghost cu-vetting-copy" onClick={copyVettingContact}>
+                      <Ico name="link" size={14} />
+                      {t("复制联系方式")}
+                    </button>
+                  </dd>
+                </div>
+              ) : null}
+              {vettingBackground ? (
+                <div>
+                  <dt>{t("过往办活动背景")}</dt>
+                  <dd dir="auto">{vettingBackground}</dd>
+                </div>
+              ) : null}
+              {vettingLink ? (
+                <div>
+                  <dt>{t("相关链接")}</dt>
+                  <dd>
+                    {/^https?:\/\//i.test(vettingLink) ? (
+                      <a href={vettingLink} target="_blank" rel="noopener">
+                        {vettingLink}
+                      </a>
+                    ) : (
+                      vettingLink
+                    )}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+            <a className="cu-host-link" href={`${k.base}/applications/${hostVetting.id}`}>
+              {t("在申请队列中查看完整记录")}
+            </a>
+          </section>
         ) : null}
         {slots ? (
           <div className="cu-slot">

@@ -410,14 +410,7 @@ function Calendar(props: ListProps): ReactNode {
   return (
     <>
       <header className="ev-calh">
-        <div className="ev-calh-top">
-          {c ? <h2>{c.name}</h2> : null}
-          {k.closed === undefined && c ? (
-            <a className="ev-apply-link" href="/events/host-apply">
-              {t("申请主办活动")}
-            </a>
-          ) : null}
-        </div>
+        <div className="ev-calh-top">{c ? <h2>{c.name}</h2> : null}</div>
         {offsetText(ianaOf(zone), now) === offsetText(ianaOf(tz), now) ? null : (
           <p className="ev-calh-z">{t("时间按 {zone} 显示", { zone: offsetText(ianaOf(zone), now) })}</p>
         )}
