@@ -322,6 +322,20 @@ describe("going to the workshop for an app keeps the form", () => {
     expect(calls(d, "keepDraft")).toEqual([["new", ""]]);
   });
 
+  test("a page left before its draft comes back lets the draft be, to come back next time", async () => {
+    let answer: (text: string) => void = () => {};
+    const late = (): Promise<string> =>
+      new Promise<string>((done) => {
+        answer = done;
+      });
+    const d = await open("new", [], { actions: { draft: late } });
+    await d.at("");
+    await settle();
+    await act(async () => answer(encodeDraft(KEPT)));
+    await settle();
+    expect(calls(d, "keepDraft")).toEqual([]);
+  });
+
   test("a draft that cannot be read is kept for another try, and the page says so", async () => {
     const d = await open("new", [], {
       actions: {

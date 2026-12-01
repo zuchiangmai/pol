@@ -212,12 +212,19 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       file !== null;
   });
   const restored = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
     void a.draft(draftKey).then(
       (text) => {
-        if (text === "") return;
+        if (text === "" || !mounted.current) return;
         const back = decodeDraft(text);
         if (back) {
           const { scope: keptScope, cover: keptCoverRef } = back;
@@ -238,7 +245,9 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         }
         void a.keepDraft(draftKey, "").catch(() => undefined);
       },
-      () => k.toast(t("没能读回刚才的草稿，它还留在这台设备上，可刷新再试"), true),
+      () => {
+        if (mounted.current) k.toast(t("没能读回刚才的草稿，它还留在这台设备上，可刷新再试"), true);
+      },
     );
   }, [a, draftKey, first, k, t]);
   const review = !!c && scope !== "link" && !resident && c.allowVisitors === false && !c.reviewer;
