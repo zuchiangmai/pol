@@ -756,8 +756,8 @@ export class AppsService extends Service {
   }
 
   private async next(app: Installed, listing: Listing): Promise<void> {
-    if (app.byDefault) {
-      await this.put(listing, app.city, listing.grants, listing.services, true, app.enabled);
+    if (app.byDefault || (app.publisher === POL && listing.publisher === POL)) {
+      await this.put(listing, app.city, listing.grants, listing.services, app.byDefault, app.enabled);
       return;
     }
     const grants = grantsBeyond(app.grants, listing.grants);
@@ -815,8 +815,8 @@ export class AppsService extends Service {
   }
 
   private async take(listing: Listing, city: string, choice: Choice, byDefault: boolean): Promise<void> {
-    if (byDefault) {
-      await this.put(listing, city, listing.grants, listing.services, true, choice.enabled !== false);
+    if (byDefault || listing.publisher === POL) {
+      await this.put(listing, city, listing.grants, listing.services, byDefault, choice.enabled !== false);
       return;
     }
     const grants = choice.grants ?? listing.grants;

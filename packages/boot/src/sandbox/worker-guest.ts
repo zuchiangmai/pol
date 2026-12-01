@@ -208,6 +208,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
   });
   let pluginName = "app", plugin, rpcSeq = 1, cbSeq = 1, currentRoutePath = "";
   const pending = new Map(), domainEntries = new Map(), slotCbs = new Map(), registeredFns = new Map(), pendingSlots = [], liveUnits = new Set(), cleanups = [], serviceListeners = new Set(), fileListeners = new Set();
+  let availableSvc = new Set();
   let cityCell = cell(EMPTY_CITY), clockOffsetMs = 0, zoneOffsetMin = 0, dayCell = cell([0, 86400000]);
   const CB_PROPS = new Set(["onClick", "onInput", "onToggle", "onFile"]);
   const encodeNode = (table, node) => {
@@ -364,6 +365,9 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
       const hdrs = fromWire(msg.headers);
       for (const u of liveUnits) u.onBatch(hdrs);
     } else if (msg.kind === "services/changed") {
+      const svcName = "svc." + String(msg.service);
+      if (msg.available === true) availableSvc.add(svcName);
+      else if (msg.available === false) availableSvc.delete(svcName);
       for (const fn of [...serviceListeners]) fn(String(msg.service));
     } else if (msg.kind === "files/changed") {
       for (const fn of [...fileListeners]) fn(String(msg.cid));
@@ -406,7 +410,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
         }
         const declaredSvc = new Set(Array.isArray(msg.declaredServices) ? msg.declaredServices : []);
         const optionalSvc = new Set(Array.isArray(msg.optionalServices) ? msg.optionalServices : []);
-        const availableSvc = new Set(Array.isArray(msg.availableServices) ? msg.availableServices : []);
+        availableSvc = new Set(Array.isArray(msg.availableServices) ? msg.availableServices : []);
         const services = {
           data: Object.freeze({ read: (type) => rpc("data.read", { type }), write: (type, key, value) => rpc("data.write", { type, key, value }), remove: (type, key) => rpc("data.remove", { type, key }) }),
           keys: Object.freeze({ sign: (input, body) => rpc("keys.sign", { input, body }) }),

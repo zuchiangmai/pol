@@ -9,7 +9,6 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
-import { domain } from "@pol/locale/words";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -160,9 +159,6 @@ const older = (now: Listing, grants: Listing["grants"]): Listing => ({
   grants,
 });
 
-const tOs = domain("os");
-const tWorkshop = domain("pol-workshop");
-
 test("an app's older package beside its new interface: no error, the interface waits, the page says it is opening; the newer package draws the new page", async () => {
   const { ctx, loader } = await start();
   const apps = ctx.get("apps");
@@ -193,7 +189,7 @@ test("an app's older package beside its new interface: no error, the interface w
   expect(box.querySelector(".pol-page .kit")).toBeNull();
 }, 30_000);
 
-test("a newer package that asks for more than the person agreed to waits for them: the page says so, with the way to its card in the workshop", async () => {
+test("a newer pol package that asks for more grants auto-updates immediately and draws the page without waiting", async () => {
   const { ctx, loader } = await start();
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
@@ -201,19 +197,18 @@ test("a newer package that asks for more than the person agreed to waits for the
   await apps?.install(older(bulletin, {}), CITY, {});
   await loader.await();
   await apps?.follow([bulletin]);
-  expect(apps?.installed(bulletin.id)?.waiting).toMatchObject({ version: bulletin.version });
+  await loader.await();
+  expect(apps?.installed(bulletin.id)).toMatchObject({
+    version: bulletin.version,
+    grants: bulletin.grants,
+    waiting: undefined,
+    error: undefined,
+  });
 
   const box = mounted(ctx);
   ctx.layout.go("/bulletin");
-  const said = tWorkshop("{version} 多要了授权，等你同意", { version: bulletin.version });
-  await vi.waitFor(() => expect(box.querySelector(".pol-page .kit p")?.textContent).toBe(`${tWorkshop("新版本")} ${said}`), {
-    timeout: 5000,
-  });
-  expect(ctx.get("model.bulletin")).toBeUndefined();
-  const way = box.querySelector(".pol-page .kit .acts button") as HTMLButtonElement;
-  expect(way.textContent).toBe(tOs("前往工坊"));
-  way.click();
-  expect(ctx.layout.panelInfo.getSnapshot().path).toBe(`/workshop/app/${bulletin.id}`);
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .bb-compose")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector(".pol-page .kit")).toBeNull();
 }, 30_000);
 
 test("an app that follows a newer version while its page is open: no error, the newer model drawn, the older one's service and showing gone", async () => {

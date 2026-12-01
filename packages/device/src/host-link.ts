@@ -1,10 +1,12 @@
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
-import { type Cid, callService, type Description, listServices, SvcError, type ValueMap } from "@pol/zu";
+import { type Cid, callService, type Description, listServices, ROLE_TYPE, SvcError, type ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import { LinkError } from "./link.ts";
 import { reconcile } from "./reconcile.ts";
 import { ServiceError, type SvcBridge } from "./services.ts";
 import { VERSION } from "./version.ts";
+
+const DEFAULT_RETRY_MS: readonly number[] = [2_000, 5_000, 15_000];
 
 declare module "cordis" {
   interface Context {
@@ -21,6 +23,8 @@ export interface HostLinkConfig {
   label?: string;
   /** For tests and for hosts reached another way; defaults to the global fetch. */
   fetch?: typeof fetch;
+  /** Backoff delays in ms when background refresh fails; empty disables retry. */
+  retryMs?: readonly number[];
 }
 
 export class HostLink extends Service {
@@ -31,14 +35,18 @@ export class HostLink extends Service {
   private readonly config: HostLinkConfig;
   private readonly home: Context;
   private readonly offered = new Map<string, { spec: Cid; fiber: Fiber }>();
-  private readonly s: { reading: Promise<void>; stopped: boolean };
+  private readonly s: { reading: Promise<void>; stopped: boolean; retries: number; timer: ReturnType<typeof setTimeout> | undefined };
 
   constructor(ctx: Context, config: HostLinkConfig) {
     super(ctx, "host");
     this.home = ctx;
     this.config = config;
-    this.s = { reading: Promise.resolve(), stopped: false };
-    const again = (): void => void this.refresh().catch((err: unknown) => this.home.logger("host").debug(err));
+    this.s = { reading: Promise.resolve(), stopped: false, retries: 0, timer: undefined };
+    const again = (): void => {
+      this.clearRetry();
+      this.s.retries = 0;
+      void this.refreshWithRetry();
+    };
     ctx.on("keys/loaded", again);
     ctx.on("link/state", (state, _was, origin) => {
       if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
@@ -46,14 +54,44 @@ export class HostLink extends Service {
     });
     ctx.on("store/batch", (headers) => {
       const city = this.config.city;
-      if (headers.some((h) => h.type === SWITCH_TYPE && h.by === h.to && (city === undefined || h.by === city))) again();
+      if (headers.some((h) => (h.type === SWITCH_TYPE || h.type === ROLE_TYPE) && h.by === h.to && (city === undefined || h.by === city))) {
+        again();
+      }
     });
     ctx.effect(() => {
       again();
       return () => {
         this.s.stopped = true;
+        this.clearRetry();
       };
     }, "host.refresh");
+  }
+
+  private clearRetry(): void {
+    if (this.s.timer !== undefined) {
+      clearTimeout(this.s.timer);
+      this.s.timer = undefined;
+    }
+  }
+
+  private async refreshWithRetry(): Promise<void> {
+    try {
+      await this.refresh();
+      this.s.retries = 0;
+      this.clearRetry();
+    } catch (err: unknown) {
+      this.home.logger("host").debug(err);
+      if (this.s.stopped) return;
+      const schedule = this.config.retryMs ?? DEFAULT_RETRY_MS;
+      const delay = schedule[this.s.retries];
+      if (delay === undefined) return;
+      this.s.retries += 1;
+      this.clearRetry();
+      this.s.timer = setTimeout(() => {
+        this.s.timer = undefined;
+        if (!this.s.stopped) void this.refreshWithRetry();
+      }, delay);
+    }
   }
 
   /**
@@ -113,11 +151,13 @@ export class HostLink extends Service {
     if (link?.state === "down") throw new ServiceError(name, call, "offline", 0, `${name}/${call}: the host cannot be reached now`);
     try {
       const authorization = await this.statement();
-      return await callService(origin, name, call, input, {
+      const out = await callService(origin, name, call, input, {
         ...(city ? { to: city } : {}),
         ...(authorization ? { authorization } : {}),
         ...this.via(),
       });
+      if (name === "switch" && call === "set") void this.refreshWithRetry();
+      return out;
     } catch (err) {
       const failure = failureOf(name, call, err);
       if (failure.word === "none") void this.refresh().catch(() => undefined);
