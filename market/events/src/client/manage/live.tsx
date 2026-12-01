@@ -9,7 +9,7 @@ import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { KIND } from "./csv.ts";
 import { MoreTools } from "./tools.tsx";
-import { LinkButton, manageHome, Panel, snapOfKit, useManageOwner } from "./ui.tsx";
+import { GuestMark, LinkButton, manageHome, Panel, snapOfKit, useManageOwner } from "./ui.tsx";
 
 const RECENT = 5;
 
@@ -74,6 +74,7 @@ export function Live(props: PageProps): ReactNode {
                 <li key={p.who}>
                   <Mark who={p.who} size={28} />
                   <span className="ev-recent-n">{p.displayName}</span>
+                  <GuestMark k={k} e={e} who={p.who} at="feed" from={`${home}/live`} className="ev-recent-x" />
                   <span className="ev-tag">{kind[p.method ?? "manual"]}</span>
                   <Unsent pending={p.sync.state === "pending"} />
                   <span className="meta">{p.checkedAt ? clock(wall(p.checkedAt, e.tz)) + zoneSuffix(e.tz, p.checkedAt) : ""}</span>

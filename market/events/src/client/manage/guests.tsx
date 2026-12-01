@@ -9,14 +9,14 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { offsetText } from "@pol/ui-kit/zone-picker";
 import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
-import { type BatchGuestsOutcome, type Ev, type EventGuestOwner, eventKeyOf, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
+import { type BatchGuestsOutcome, type Ev, eventKeyOf, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
 import { errorText, type Kit, type T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
 import { exportGuests, KIND } from "./csv.ts";
-import { manageHome, Panel, snapOfKit, undone } from "./ui.tsx";
+import { GuestMark, manageHome, Panel, snapOfKit, undone } from "./ui.tsx";
 
 type Filter = { readonly k: string; readonly name: string; readonly has: (p: Person) => boolean; readonly sub?: boolean };
 const FILTERS = (t: T): Filter[] => [
@@ -86,11 +86,15 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const [sel, setSel] = useState<Set<string>>(() => new Set());
   const [open, setOpen] = useState("");
   const [no, setNo] = useState<string[]>([]);
-  const all = [...e.people.values()];
-  const keep = (filters.find((f) => f.k === on) ?? filters[0])?.has ?? (() => true);
+  const all = useMemo(() => [...e.people.values()], [e.people]);
+  const tally = useMemo(() => new Map(FILTERS(t).map((f) => [f.k, all.filter(f.has).length])), [all, t]);
   const [q, setQ] = useState("");
   const want = q.trim().toLowerCase();
-  const people = all.filter(keep).filter((p) => !want || k.nameOf(p.who).toLowerCase().includes(want) || p.who.startsWith(want));
+  const { nameOf } = k;
+  const people = useMemo(() => {
+    const keep = (FILTERS(t).find((f) => f.k === on) ?? FILTERS(t)[0])?.has ?? (() => true);
+    return all.filter((p) => keep(p) && (!want || nameOf(p.who).toLowerCase().includes(want) || p.who.startsWith(want)));
+  }, [all, on, want, nameOf, t]);
   const [page0, setPage] = useState(0);
   useEffect(() => {
     void on;
@@ -100,11 +104,15 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const pages = Math.max(1, Math.ceil(people.length / PAGE)),
     page = Math.min(page0, pages - 1),
     shown = people.slice(page * PAGE, (page + 1) * PAGE);
-  const same = twins(
-    people.map((p) => p.who),
-    (who) => k.nameOf(who),
+  const same = useMemo(
+    () =>
+      twins(
+        people.map((p) => p.who),
+        (who) => nameOf(who),
+      ),
+    [people, nameOf],
   );
-  const picked = people.filter((p) => sel.has(p.who));
+  const picked = useMemo(() => people.filter((p) => sel.has(p.who)), [people, sel]);
   const pageOn = shown.length > 0 && shown.every((p) => sel.has(p.who));
   const pageSome = !pageOn && shown.some((p) => sel.has(p.who));
   const flip = (whos: readonly string[], add: boolean): void =>
@@ -167,8 +175,8 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
       </div>
       <div className="ev-filters">
         <fieldset className="ev-seg" aria-label={t("按状态筛选", { $ctx: "名单上的一排筛选" })}>
-          {filters.map(({ k: key, name, has, sub }) => {
-            const n = all.filter(has).length;
+          {filters.map(({ k: key, name, sub }) => {
+            const n = tally.get(key) ?? 0;
             return (
               <Fragment key={key}>
                 <button
@@ -237,12 +245,15 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                       aria-label={k.nameOf(p.who)}
                       onChange={() => flip([p.who], !sel.has(p.who))}
                     />
-                    <button type="button" className="ev-who ev-who-b" onClick={() => setOpen(p.who)}>
-                      <Mark who={p.who} size={28} />
-                      <span className="ev-name">{k.nameOf(p.who)}</span>
-                      {same.has(p.who) ? <span className="mono ev-id">{p.who.slice(0, SHORT_ID)}</span> : null}
-                      <Unsent pending={!!p.pending} />
-                    </button>
+                    <span className="ev-roster-name">
+                      <button type="button" className="ev-who ev-who-b" onClick={() => setOpen(p.who)}>
+                        <Mark who={p.who} size={28} />
+                        <span className="ev-name">{k.nameOf(p.who)}</span>
+                        {same.has(p.who) ? <span className="mono ev-id">{p.who.slice(0, SHORT_ID)}</span> : null}
+                        <Unsent pending={!!p.pending} />
+                      </button>
+                      <GuestMark k={k} e={e} who={p.who} at="row" from={`${manageHome(e)}/guests`} className="ev-roster-x" />
+                    </span>
                     <Menu
                       trigger={
                         <button
@@ -384,10 +395,6 @@ function Guest({
   const name = k.nameOf(p.who);
   const state = STATE(t);
   const how = [from ? SOURCE(t)[from] : "", p.kind ? kind[p.kind] : ""].filter(Boolean);
-  const owner = useMemo(
-    (): EventGuestOwner => ({ event: eventKeyOf(e), sub: e.id, who: p.who, from: `${manageHome(e)}/guests` }),
-    [e, p.who],
-  );
   return (
     <aside className="ev-guest" aria-label={name}>
       <div className="row ev-who">
@@ -415,7 +422,7 @@ function Guest({
           </li>
         ))}
       </ul>
-      {k.renderSlot("events.guest", owner)}
+      <GuestMark k={k} e={e} who={p.who} at="detail" from={`${manageHome(e)}/guests`} />
       <Select value="" onValueChange={act}>
         <SelectTrigger className="ev-guest-st" aria-label={t("状态")}>
           <SelectValue placeholder={state[p.status]} />

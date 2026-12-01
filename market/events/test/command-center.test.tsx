@@ -442,10 +442,86 @@ describe("the guest detail's place for other apps", () => {
         return null;
       }),
     });
-    expect(page.box.querySelector('[data-slot="events.guest"]')).toBeNull();
+    expect(page.box.querySelector(".ev-guest")).toBeNull();
     await press([...page.box.querySelectorAll(".ev-who-b")].find((b) => b.textContent?.includes(data.NAMES[ANN] ?? "?")));
     const detail = page.box.querySelector(".ev-guest");
     expect(detail?.querySelector('[data-slot="events.guest"]')?.childElementCount).toBe(0);
-    expect(owners.at(-1)).toEqual({ event: { city: CITY, event: READING }, sub: READING, who: ANN, from: `${MANAGE}/guests` });
+    expect(owners.at(-1)).toEqual({
+      event: { city: CITY, event: READING },
+      sub: READING,
+      who: ANN,
+      from: `${MANAGE}/guests`,
+      at: "detail",
+    });
+  });
+
+  test("each roster row on the page takes one compact mark per app, told it is a row, and an empty one takes no room", async () => {
+    const owners: Record<string, unknown>[] = [];
+    const page = await open(`${READING}/manage/guests`, [day({ ...listOf(crowd()) })], {
+      renderSlot: anchored((name, owner) => {
+        if (name !== "events.guest") return null;
+        const o = owner as Record<string, unknown>;
+        owners.push(o);
+        return o.who === ANN ? <span className="mark">已领章</span> : null;
+      }),
+    });
+    const rows = [...page.box.querySelectorAll('[data-testid="guest"]')];
+    expect(rows).toHaveLength(crowd().length);
+    const ann = rows.find((li) => li.textContent?.includes(data.NAMES[ANN] ?? "?"));
+    expect(ann?.querySelector(".ev-roster-x .mark")?.textContent).toBe("已领章");
+    const ben = rows.find((li) => li.textContent?.includes(data.NAMES[BEN] ?? "?"));
+    expect(ben?.querySelector(".ev-roster-x")?.textContent).toBe("");
+    expect(owners.find((o) => o.who === BEN)).toEqual({
+      event: { city: CITY, event: READING },
+      sub: READING,
+      who: BEN,
+      from: `${MANAGE}/guests`,
+      at: "row",
+    });
+  });
+
+  test("each row of the live check-in feed takes the same place, told it is a feed row", async () => {
+    const owners: Record<string, unknown>[] = [];
+    const page = await open(`${READING}/manage/live`, [day({ ...listOf(crowd()) })], {
+      renderSlot: anchored((name, owner) => {
+        if (name !== "events.guest") return null;
+        owners.push(owner as Record<string, unknown>);
+        return <span className="mark">章</span>;
+      }),
+    });
+    const feed = [...page.box.querySelectorAll(".ev-recent li")];
+    expect(feed).toHaveLength(3);
+    expect(feed.every((li) => li.querySelector(".ev-recent-x .mark"))).toBe(true);
+    expect(owners.find((o) => o.who === WALK)).toEqual({
+      event: { city: CITY, event: READING },
+      sub: READING,
+      who: WALK,
+      from: `${MANAGE}/live`,
+      at: "feed",
+    });
+  });
+
+  test("over 2,000 guests only the page's rows are drawn, and a change to one person leaves the other rows' owners as they were", async () => {
+    const now = Date.now();
+    const many = Array.from({ length: 2000 }, (_, i) => data.person(`did:zu:g${String(i).padStart(4, "0")}`, "going", now - HOUR - i));
+    const owners = new Map<string, unknown[]>();
+    const page = await open(`${READING}/manage/guests`, [day({ ...listOf(many) })], {
+      renderSlot: anchored((name, owner) => {
+        if (name !== "events.guest") return null;
+        const who = (owner as { who: string }).who;
+        owners.set(who, [...(owners.get(who) ?? []), owner]);
+        return null;
+      }),
+    });
+    expect(page.box.querySelectorAll('[data-testid="guest"]')).toHaveLength(20);
+    expect(owners.size).toBe(20);
+    const first = many[0] as Person;
+    const changed = many.map((p) => (p.who === first.who ? { ...p, pending: true } : p));
+    await act(async () => page.put(day({ ...listOf(changed) })));
+    await settle();
+    for (const [who, list] of owners) {
+      if (who === first.who) continue;
+      expect(new Set(list).size, who).toBe(1);
+    }
   });
 });

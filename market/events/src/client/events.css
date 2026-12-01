@@ -205,6 +205,9 @@
 .ev-recent li + li { border-top: 1px solid var(--ev-line); }
 .ev-recent .sigil { border-radius: 50%; }
 .ev-recent-n { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.ev-roster-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.ev-roster-x, .ev-recent-x { display: inline-flex; align-items: center; gap: 6px; }
+.ev-roster-x:not(:has(> [data-slot] > :not([data-slot-error]))), .ev-recent-x:not(:has(> [data-slot] > :not([data-slot-error])))  { display: none; }
 /* 管理 · 名单（manage/guests.tsx）：一张表，表头和每一行用同一套列（subgrid），上下对齐：勾选 | 头像和名字 | 状态（本身是下拉） | 时刻 */
 .ev-roster .ev-roster-table { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 16px; padding: 12px 16px 0; }
 .ev-roster .ev-roster-th, .ev-roster ul.plain.ev-roster-rows, .ev-roster ul.plain.ev-roster-rows > li.ev-roster-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
@@ -223,7 +226,7 @@
   .ev-roster .ev-roster-th, .ev-roster ul.plain.ev-roster-rows > li.ev-roster-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "pick who st" ". at at"; gap: 4px 10px; }
   .ev-roster .ev-roster-th { grid-template-areas: "pick who who"; }
   .ev-roster .ev-roster-th > :nth-child(1), .ev-roster .ev-roster-row > input { grid-area: pick; }
-  .ev-roster .ev-roster-th > :nth-child(2), .ev-roster .ev-roster-row > .ev-who-b { grid-area: who; }
+  .ev-roster .ev-roster-th > :nth-child(2), .ev-roster .ev-roster-row > .ev-roster-name { grid-area: who; }
   .ev-roster .ev-roster-th .ev-roster-thx, .ev-roster .ev-roster-th > :last-child { display: none; }
   .ev-roster .ev-roster-row > .ev-pill { grid-area: st; }
   .ev-roster .ev-roster-row > .ev-at { grid-area: at; margin-inline-start: 38px; }

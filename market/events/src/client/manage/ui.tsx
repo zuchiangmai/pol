@@ -5,6 +5,8 @@ import "@pol/ui-theme/tokens.css";
 import {
   type BatchGuestsOutcome,
   type Ev,
+  type EventGuestAt,
+  type EventGuestOwner,
   type EventSlotOwner,
   type EventSurface,
   type EventsSnap,
@@ -145,4 +147,21 @@ export function useManageOwner(k: Kit, e: Ev, surface: EventSurface): EventSlotO
   const role = eventRole(e, k.me, k.city);
   const phase = eventPhase(e, k.now);
   return useMemo(() => slotOwnerOf(e, surface, role, phase, manageHome(e)), [e, surface, role, phase]);
+}
+
+interface GuestMarkProps {
+  readonly k: Kit;
+  readonly e: Pick<Ev, "polis" | "id">;
+  readonly who: string;
+  readonly at: EventGuestAt;
+  readonly from: `/${string}`;
+  readonly className?: string;
+}
+
+/** Other apps' line about one person on the manage page: one compact mark on a row or feed row, more in the detail. */
+export function GuestMark({ k, e, who, at, from, className }: GuestMarkProps): ReactNode {
+  const { polis: city, id } = e;
+  const owner = useMemo((): EventGuestOwner => ({ event: { city, event: id }, sub: id, who, from, at }), [city, id, who, from, at]);
+  const slot = k.renderSlot("events.guest", owner);
+  return className ? <span className={className}>{slot}</span> : slot;
 }
