@@ -14,8 +14,12 @@ const GARDEN_PICTURE = { app: { icon: "p-garden", color: "green" } } as const;
 function ExhibitAvatar({ ex, useFile }: { readonly ex: Exhibit; readonly useFile: Env["useFile"] }): ReactNode {
   const file = ex.avatar && "file" in ex.avatar ? ex.avatar.file : null;
   const src = useFile(file?.hash ?? "", file?.mime ?? "image/png");
-  if (file && src) {
-    return <img className="gh-av" src={src} alt="" width={20} height={20} />;
+  if (file) {
+    return src ? (
+      <img className="gh-av" src={src} alt="" width={20} height={20} />
+    ) : (
+      <span className="gh-av gh-av-loading" aria-hidden="true" />
+    );
   }
   return <Sigil id={ex.owner} size={20} />;
 }
@@ -24,8 +28,12 @@ function DraftAvatar({ env }: { readonly env: Env }): ReactNode {
   const { g, draft, useFile } = env;
   const file = draft.card.avatar && "file" in draft.card.avatar ? draft.card.avatar.file : null;
   const src = useFile(file?.hash ?? "", file?.mime ?? "image/png");
-  if (file && src) {
-    return <img className="gh-av" src={src} alt="" width={20} height={20} />;
+  if (file) {
+    return src ? (
+      <img className="gh-av" src={src} alt="" width={20} height={20} />
+    ) : (
+      <span className="gh-av gh-av-loading" aria-hidden="true" />
+    );
   }
   return <Sigil id={g.me || "draft"} size={20} />;
 }

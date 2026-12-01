@@ -2,6 +2,7 @@
 
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import { createPodFolderController } from "@pol/pod";
 import { UiService } from "@pol/ui";
@@ -354,6 +355,17 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(frame.box.querySelector(".hl-pane")?.textContent).toBe("");
     });
 
+    root.layout.go("/vault");
+    await vi.waitFor(() => {
+      expect(root?.layout.panelInfo.getSnapshot().path).toBe(VAULT_HOME);
+      expect(frame.box.textContent).toContain("4 项");
+    });
+
+    root.layout.go("/vault/entries");
+    await vi.waitFor(() => {
+      expect(root?.layout.panelInfo.getSnapshot().path).toBe(`${VAULT_HOME}/entries`);
+    });
+
     root.layout.go(VAULT_HOME);
     await vi.waitFor(() => {
       expect(frame.box.textContent).toContain("4 项");
@@ -431,5 +443,106 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     await clientFiber.dispose();
     expect(root.layout.pages().some((p) => p.key === "app-vault")).toBe(false);
     expect(root.slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(false);
+  });
+
+  it("translates Workshop sidebar group and City entry subtitle in English mode", async () => {
+    await applyLanguages(["en"]);
+    root = new Context();
+    await root.plugin(ViewService, { open: [] });
+    await root.plugin(renderer);
+    await root.plugin(locale);
+    await root.plugin(UiService);
+    const frame = await framed(root, { city: SNAPSHOT.cityDid, label: SNAPSHOT.cityName });
+
+    const enSnap: VaultSnapshot = {
+      ...SNAPSHOT,
+      groups: [
+        { id: "app:workshop", name: "工坊", icon: "layers", count: 1, bytes: 200, badge: "" },
+        { id: "sys:city", name: "城邦治理", icon: "layers", count: 2, bytes: 340, badge: "" },
+      ],
+      entries: [
+        {
+          id: "rec:city-1",
+          groupId: "sys:city",
+          cityDid: "did:zu:city1",
+          title: "Zuzalu Chiangmai",
+          sub: "城",
+          at: Date.UTC(2026, 10, 20, 8, 0),
+          bytes: 180,
+          pending: false,
+          badge: "",
+        },
+        {
+          id: "rec:city-2",
+          groupId: "sys:city",
+          cityDid: "did:zu:city1",
+          title: "Joined city",
+          sub: "城 · did:zu:alice",
+          at: Date.UTC(2026, 10, 20, 7, 0),
+          bytes: 160,
+          pending: false,
+          badge: "",
+        },
+      ],
+    };
+
+    const model: VaultModel = {
+      sources: { vault: cell(enSnap) },
+      readHostSpace: async () => {},
+      recoverFromHost: async () => ({ before: 0, after: 0 }),
+      pinMissingFiles: async () => ({ fetched: 0, stillMissing: 0 }),
+      clearCityCache: async () => 0,
+      exportCar: async () => [],
+      exportReadable: async () => "{}",
+      buildMirrorFiles: async () => [],
+      previewArchive: async () => ({ totalItems: 0, syncCount: 0, localOnlyCount: 0, cityName: "", needsPassphrase: false }),
+      importArchive: async () => ({
+        format: "car",
+        recordsKept: 0,
+        recordsHeld: 0,
+        blobsKept: 0,
+        blobsHeld: 0,
+        localItemsRestored: 0,
+        syncedRecords: 0,
+        localOnlyRecords: 0,
+        needsPassphrase: false,
+        refused: [],
+      }),
+      importDiskBlocks: async () => ({
+        format: "disk",
+        recordsKept: 0,
+        recordsHeld: 0,
+        blobsKept: 0,
+        blobsHeld: 0,
+        localItemsRestored: 0,
+        syncedRecords: 0,
+        localOnlyRecords: 0,
+        needsPassphrase: false,
+        refused: [],
+      }),
+      syncPortableToCity: async () => ({ queuedRecords: 0, queuedFiles: 0 }),
+      clearLocalType: async () => 0,
+      inspectRecord: async () => undefined,
+      inspectEntry: async () => undefined,
+      verifyAll: async () => ({ passed: 0, unchecked: 0, failed: [] }),
+    };
+
+    root.provide("model.vault", model);
+    root.provide("pod", { createFolderController: createPodFolderController });
+    await root.plugin(vaultClient);
+    root.layout.go(VAULT_HOME);
+
+    await vi.waitFor(() => {
+      const sideText = frame.box.querySelector(".vault-side")?.textContent ?? "";
+      expect(sideText).toContain("Workshop");
+      expect(sideText).toContain("City Governance");
+      expect(sideText).not.toContain("工坊");
+      const subs = [...frame.box.querySelectorAll(".vault-row-sub")].map((el) => el.textContent);
+      expect(subs).toContain("City");
+      expect(subs).toContain("City · did:zu:alice");
+      expect(subs.join(" ")).not.toMatch(/[㐀-鿿]/);
+    });
+
+    await applyLanguages(["zh-Hans"]);
   });
 });

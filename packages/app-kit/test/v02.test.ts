@@ -182,7 +182,7 @@ test("an entry not signed by the city is ignored, and one that does not read is 
   const store = storeOf([oldEvent, forged, noList, badBody]);
   const cal = await readCalendar(store, city);
   expect(cal.map((e) => [e.host, e.key, e.standing, e.archived])).toEqual([
-    [STRANGER, "as-e3", "on", undefined],
+    [STRANGER, "as-e3", "pending", undefined],
     [standIn(A), "talk", "on", true],
   ]);
   const v02 = await readV02(store, CITY, ["ev/*"]);
@@ -212,7 +212,7 @@ test("a record that claims the entry's V0.2 id but is not signed by its author's
   const claim: Row = { type: "ev/event", by: STRANGER, key: "talk", body: { ...event("冒领"), v02: { id: "e1", at: 500 } } };
   const cal = await readCalendar(storeOf([oldEvent, from(X, A), claim]), city);
   expect(cal.map((e) => [e.ref, e.standing])).toEqual([
-    [`${STRANGER}~talk`, "on"],
+    [`${STRANGER}~talk`, "pending"],
     [`${standIn(A)}~talk`, "on"],
   ]);
 });
@@ -336,7 +336,7 @@ test("whoever took the event in by hand in V0.2 and signed it again gives way to
   const claim: Row = { type: "ev/event", by: STRANGER, key: "sl-78", body: { ...event("冒领"), src, v02: { id: "e8", at: 500 } } };
   expect((await refs([byHand, claim, own, grant])).sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
     [now, "on"],
-    [`${STRANGER}~sl-78`, "on"],
+    [`${STRANGER}~sl-78`, "pending"],
   ]);
 });
 

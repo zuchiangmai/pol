@@ -139,3 +139,68 @@ test("the city's switch record alone brings the service to the device, and takes
   await vi.waitFor(() => expect(changed).toEqual(["echo", "echo"]));
   expect(device.get("svc.echo")).toBeUndefined();
 });
+
+test("a city role record refreshes the host service list", async () => {
+  const changed: string[] = [];
+  device.on("services/changed", (name) => changed.push(name));
+  await device.host.refresh();
+  services.load(CITY, echo);
+  expect(device.host.names).toEqual([]);
+
+  device.emit("store/batch", [header(CITY, CITY, "city/role")]);
+  await vi.waitFor(() => expect(device.host.names).toEqual(["echo"]));
+  await vi.waitFor(() => expect(changed).toEqual(["echo"]));
+});
+
+test("calling switch/set refreshes the host service list without waiting for store/batch", async () => {
+  const switchDesc: Description = {
+    $type: "svc",
+    v: 1,
+    name: "switch",
+    calls: {
+      set: {
+        args: { type: "map", req: ["id", "on"], fields: { id: { type: "string" }, on: { type: "boolean" } } },
+        ret: { type: "map", req: ["ok"], fields: { ok: { type: "boolean" } } },
+      },
+    },
+  };
+  let unloadEcho: (() => void) | undefined;
+  services.load(CITY, {
+    description: switchDesc,
+    async call(_call, input) {
+      if (input.on) unloadEcho = services.load(CITY, echo);
+      else unloadEcho?.();
+      return { ok: true };
+    },
+  });
+  await device.host.refresh();
+  await device.services.settled();
+  expect(device.host.names).toEqual(["switch"]);
+
+  const sw = device.get("svc.switch") as SvcBridge;
+  await sw.call("set", { id: "echo", on: true });
+  await vi.waitFor(() => expect(device.host.names).toContain("echo"));
+  await device.services.settled();
+  expect(device.get("svc.echo")).toBeDefined();
+});
+
+test("a failed host service refresh retries and picks up services once the host answers", async () => {
+  const handler = createHandler({ storage: new Storage(dir), keys: staticKeys({}), services });
+  services.load(CITY, echo);
+  let attempts = 0;
+  const flakyFetch: typeof fetch = async (input, init) => {
+    attempts++;
+    if (attempts === 1) return new Response("busy", { status: 503 });
+    return handler(new Request(input, init));
+  };
+
+  const retrying = new Context();
+  await retrying.plugin(ServiceTable);
+  await retrying.plugin(HostLink, { origin: "http://host.test", city: CITY, fetch: flakyFetch, retryMs: [20, 40] });
+  try {
+    await vi.waitFor(() => expect(retrying.host.names).toEqual(["echo"]), { timeout: 2000 });
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  } finally {
+    await retrying.fiber.dispose();
+  }
+});

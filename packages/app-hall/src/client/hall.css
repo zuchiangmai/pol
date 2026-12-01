@@ -50,8 +50,12 @@
   background: var(--hl-card);
   margin-bottom: 20px;
 }
-.hl-me .sigil {
+.hl-me .sigil,
+.hl-me .ui-avatar {
+  width: 48px;
+  height: 48px;
   border-radius: 14px;
+  display: block;
 }
 .hl-me b {
   display: block;
@@ -73,7 +77,8 @@
 }
 .hl-item {
   min-height: 52px;
-  padding: 0 14px;
+  padding: 8px 14px;
+  gap: 10px;
   position: relative;
 }
 /* 服务那一行由 hall.section 放进来，外面多一层：按 .hl-group 的子元素画分隔线 */
@@ -102,7 +107,12 @@
 }
 .hl-peek {
   color: var(--muted);
-  font-size: 15px;
+  font-size: 14px;
+  line-height: 1.25;
+  margin-inline-start: 6px;
+  text-align: end;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .hl-go {
   font-style: normal;
@@ -175,7 +185,7 @@ ul.hl-rows li {
 @container app (min-width: 720px) {
   .frame.hl-frame > .hl {
     display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-columns: 332px minmax(0, 1fr);
     flex: 1 1 0;
     min-height: 0;
   }

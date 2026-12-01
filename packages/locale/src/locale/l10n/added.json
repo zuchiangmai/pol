@@ -832,6 +832,26 @@
     {
       "s": "通过",
       "en": "Approve"
+    },
+    {
+      "s": "姓名/昵称",
+      "en": "Name / Nickname"
+    },
+    {
+      "s": "主办方联系方式与背景核验",
+      "en": "Host contact & background check"
+    },
+    {
+      "s": "复制联系方式",
+      "en": "Copy contact"
+    },
+    {
+      "s": "在申请队列中查看完整记录",
+      "en": "View full record in applications"
+    },
+    {
+      "s": "复制主办方预申请链接",
+      "en": "Copy host pre-apply link"
     }
   ],
   "events": [
@@ -1929,6 +1949,34 @@
     {
       "s": "未通过",
       "en": "Declined"
+    },
+    {
+      "s": "首次办活动 · 主办方联系方式与背景核验",
+      "en": "First event · Host contact & background check"
+    },
+    {
+      "s": "请留下便于场地对接的联系方式与过往活动背景；首次审核通过后后续办活动无需重复填写。",
+      "en": "Share your contact details and hosting background so the venue team can follow up. Once approved, future events skip this step."
+    },
+    {
+      "s": "首次在 {city} 办活动：提交后连同主办方核验信息一并送策展审阅，通过后发布到社区日历",
+      "en": "First time hosting in {city}: submitted with your background check for curation and listed once approved."
+    },
+    {
+      "s": "已核验主办方，{city} 当前开启了活动逐场审核；提交后送策展通过即公开",
+      "en": "Verified host — {city} curates each event before listing it publicly."
+    },
+    {
+      "s": "见关联活动",
+      "en": "See linked event"
+    },
+    {
+      "s": "一键复制反馈表链接",
+      "en": "Copy feedback form link"
+    },
+    {
+      "s": "活动已结束",
+      "en": "Event ended"
     }
   ],
   "embassy": [
@@ -3759,6 +3807,11 @@
     {
       "s": "同步失败",
       "en": "Couldn’t change Sync."
+    },
+    {
+      "s": "设置",
+      "ctx": "manifest.name",
+      "en": "Settings"
     }
   ],
   "log": [
@@ -5939,6 +5992,78 @@
     {
       "s": "返回",
       "en": "Back"
+    },
+    {
+      "s": "活动尚未开始：当前已报名 {registered} 人，已有 {mentions} 条预热提及。",
+      "en": "Event has not started yet: {registered} registered, {mentions} early mentions."
+    },
+    {
+      "s": "活动尚未开始：当前已报名 {registered} 人。",
+      "en": "Event has not started yet: {registered} registered."
+    },
+    {
+      "s": "到场 {came} 人（签到率 {rate}%）",
+      "en": "{came} checked in ({rate}% check-in rate)"
+    },
+    {
+      "s": "到场 {came} 人",
+      "en": "{came} checked in"
+    },
+    {
+      "s": "报名 {registered} 人",
+      "en": "{registered} registered"
+    },
+    {
+      "s": "暂无签到记录",
+      "en": "No check-ins yet"
+    },
+    {
+      "s": "{n} 条现场提问",
+      "en": "{n} live questions"
+    },
+    {
+      "s": "{n} 段录音",
+      "en": "{n} recordings"
+    },
+    {
+      "s": "{n} 件档案",
+      "en": "{n} archive items"
+    },
+    {
+      "s": "{n} 篇花园长文",
+      "en": "{n} Garden essays"
+    },
+    {
+      "s": "、",
+      "en": ", "
+    },
+    {
+      "s": "城内留下 {items}",
+      "en": "In-city artifacts: {items}"
+    },
+    {
+      "s": "城内暂无沉淀素材",
+      "en": "No in-city artifacts yet"
+    },
+    {
+      "s": "城外确认 {mentions} 条独立提及、{authors} 位作者（峰值在第 +{peak} 天）",
+      "en": "{mentions} external mentions from {authors} authors (peaked on day +{peak})"
+    },
+    {
+      "s": "城外确认 {mentions} 条独立提及、{authors} 位作者",
+      "en": "{mentions} external mentions from {authors} authors"
+    },
+    {
+      "s": "官方发出 {n} 条动态",
+      "en": "{n} official posts"
+    },
+    {
+      "s": "可随时补充城外相关链接",
+      "en": "Add external links anytime"
+    },
+    {
+      "s": "{turnout}；{city}；{outward}。",
+      "en": "{turnout}; {city}; {outward}."
     }
   ],
   "health-desk": [
@@ -7562,6 +7687,70 @@
     {
       "s": "登录窗口已关闭，未完成登录。",
       "en": "The sign-in window was closed before finishing."
+    },
+    {
+      "s": "无法连接城邦，请联网后修改句柄。",
+      "en": "Couldn’t reach the city. Connect to the internet to change your handle."
+    },
+    {
+      "s": "已保存昵称",
+      "en": "Display name saved"
+    },
+    {
+      "s": "已更新句柄",
+      "en": "Handle updated"
+    },
+    {
+      "s": "已更换头像",
+      "en": "Avatar updated"
+    },
+    {
+      "s": "已恢复默认头像",
+      "en": "Restored default avatar"
+    },
+    {
+      "s": "更换头像",
+      "en": "Change Avatar"
+    },
+    {
+      "s": "恢复默认",
+      "en": "Reset"
+    },
+    {
+      "s": "昵称",
+      "en": "Display Name"
+    },
+    {
+      "s": "输入昵称",
+      "en": "Enter a display name"
+    },
+    {
+      "s": "保存",
+      "en": "Save"
+    },
+    {
+      "s": "点击设置昵称",
+      "en": "Set a display name"
+    },
+    {
+      "s": "未设置",
+      "en": "Not set"
+    },
+    {
+      "s": "点击设置句柄",
+      "en": "Set a handle"
+    },
+    {
+      "s": "修改",
+      "en": "Change"
+    },
+    {
+      "s": "设置",
+      "en": "Set"
+    },
+    {
+      "s": "无法保存头像",
+      "en": "Couldn’t save avatar"
     }
   ],
   "pol-services": [
@@ -9348,6 +9537,18 @@
     {
       "s": "这个账号要重新连接，草稿留着，连上后可再发",
       "en": "This account needs reconnecting. The draft is kept, so you can send it once it’s connected."
+    },
+    {
+      "s": "现场录音",
+      "en": "Live recording"
+    },
+    {
+      "s": "时长 {duration} · 可展开读取逐句转写",
+      "en": "Duration {duration} · Expand to read transcript"
+    },
+    {
+      "s": "可展开读取逐句转写与重点标记",
+      "en": "Expand to read transcript & highlights"
     }
   ],
   "spaces": [
@@ -11635,6 +11836,14 @@
     {
       "s": "取消预约",
       "en": "Cancel booking"
+    },
+    {
+      "s": "时长 {duration} · 可展开读取逐句转写",
+      "en": "Duration {duration} · Expand to read transcript"
+    },
+    {
+      "s": "可展开读取逐句转写与重点标记",
+      "en": "Expand to read transcript & highlights"
     }
   ],
   "podcast-r2": [
@@ -12146,10 +12355,6 @@
       "en": "POAP"
     },
     {
-      "s": "活动与城邦 POAP 徽章发行、领取与调试",
-      "en": "Issue, claim, and debug event and city POAP keepsakes"
-    },
-    {
       "s": "返回桌面",
       "en": "Back to Desk"
     },
@@ -12214,20 +12419,12 @@
       "en": "All in City ({n})"
     },
     {
-      "s": "发行与调试",
-      "en": "Studio & Debug"
-    },
-    {
       "s": "纪念章视图",
       "en": "POAP views"
     },
     {
       "s": "新建纪念章",
       "en": "New POAP"
-    },
-    {
-      "s": "独立 POAP 测试插件：目前与护照隔离，支持关联活动签到、口令/扫码及城邦独立章的发行与调试。",
-      "en": "Standalone POAP plugin (isolated from Passport for now): supports event check-in, secret/QR claim, and standalone city drops."
     },
     {
       "s": "暂未领取任何纪念章",
@@ -12422,10 +12619,6 @@
       "en": "Delete drop"
     },
     {
-      "s": "实时预览与调试",
-      "en": "Live preview & debug"
-    },
-    {
       "s": "未命名纪念章",
       "en": "Untitled POAP"
     },
@@ -12599,11 +12792,6 @@
       "en": "POAP"
     },
     {
-      "s": "活动与城邦 POAP 徽章发行、领取与调试",
-      "ctx": "manifest.about",
-      "en": "Issue, claim, and debug event and city POAPs."
-    },
-    {
       "s": "关闭",
       "en": "Close"
     },
@@ -12698,6 +12886,23 @@
     {
       "s": "已领章",
       "en": "Has badge"
+    },
+    {
+      "s": "活动与城邦 POAP 徽章发行与领取",
+      "ctx": "manifest.about",
+      "en": "Issue and claim event and city POAP keepsakes"
+    },
+    {
+      "s": "活动与城邦 POAP 徽章发行与领取",
+      "en": "Issue and claim event and city POAP keepsakes"
+    },
+    {
+      "s": "发行",
+      "en": "Issue"
+    },
+    {
+      "s": "实时预览",
+      "en": "Live Preview"
     }
   ],
   "pol-vault": [
@@ -12912,6 +13117,22 @@
     {
       "s": "{n} 项",
       "en": "{n, plural, one {# item} other {# items}}"
+    },
+    {
+      "s": "工坊",
+      "en": "Workshop"
+    },
+    {
+      "s": "城",
+      "en": "City"
+    },
+    {
+      "s": "设置",
+      "en": "Settings"
+    },
+    {
+      "s": "服务",
+      "en": "Services"
     }
   ],
   "pol-perm": [
@@ -12926,6 +13147,34 @@
     {
       "s": "个人名片",
       "en": "Profile Card"
+    }
+  ],
+  "workshop": [
+    {
+      "s": "工坊",
+      "ctx": "manifest.name",
+      "en": "Workshop"
+    }
+  ],
+  "services": [
+    {
+      "s": "服务",
+      "ctx": "manifest.name",
+      "en": "Services"
+    }
+  ],
+  "push": [
+    {
+      "s": "出品",
+      "ctx": "manifest.name",
+      "en": "Publish"
+    }
+  ],
+  "vault": [
+    {
+      "s": "数据舱",
+      "ctx": "manifest.name",
+      "en": "Vault"
     }
   ]
 }

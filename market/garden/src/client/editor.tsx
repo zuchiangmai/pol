@@ -87,7 +87,15 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
     <section className="dr-masthead" aria-label={t("名片")}>
       <div className="dr-mh-top">
         <button type="button" className="dr-mh-avatar" title={t("更换头像")} onClick={() => void pickAvatar()}>
-          {fileAv && avSrc ? <img src={avSrc} alt="" width={56} height={56} /> : <Sigil id={g.me || "draft"} size={56} />}
+          {fileAv ? (
+            avSrc ? (
+              <img src={avSrc} alt="" width={56} height={56} />
+            ) : (
+              <span className="dr-mh-avatar-loading" aria-hidden="true" />
+            )
+          ) : (
+            <Sigil id={g.me || "draft"} size={56} />
+          )}
         </button>
         <div className="dr-mh-id">
           <input

@@ -181,14 +181,27 @@ export function CoverEdit({ env, cover }: { readonly env: Env; readonly cover: N
       <img src={cover.src} alt="" />
     </div>
   ) : cover.media ? (
-    <MediaCover env={env} media={cover.media} />
+    <MediaCover env={env} media={cover.media} w={cover.w} h={cover.h} />
   ) : null;
 }
-function MediaCover({ env, media }: { readonly env: Env; readonly media: string }): ReactNode {
+function MediaCover({
+  env,
+  media,
+  w,
+  h,
+}: {
+  readonly env: Env;
+  readonly media: string;
+  readonly w?: number | undefined;
+  readonly h?: number | undefined;
+}): ReactNode {
   const src = useMedia(env, media);
+  const ratio = !src && w && h ? `${w} / ${h}` : undefined;
   return src ? (
     <div className="dr-cover dr-cover-edit">
       <img src={src} alt="" />
     </div>
-  ) : null;
+  ) : (
+    <div className="dr-cover dr-cover-edit dr-cover-loading" style={ratio ? { aspectRatio: ratio } : undefined} aria-hidden="true" />
+  );
 }

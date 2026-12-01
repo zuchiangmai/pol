@@ -119,4 +119,38 @@ test("handle and known resolve local garden/name records for both residents and 
   await vi.waitFor(() => expect(names.known()).toEqual([C, VISITOR].sort()));
   expect(names.handle(D)).toBeUndefined();
   await vi.waitFor(() => expect(names.of(VISITOR)).toBe("maya"));
+  expect(names.nickname(VISITOR)).toBeUndefined();
+  expect(names.nickname(C)).toBe("小丙");
+});
+
+test("nickname and avatar distinguish card profile from garden handle and update when site/card changes", async () => {
+  const { store, names, changed } = await device([
+    archived("site/card", "card", B, { ...card("老贝"), avatar: { style: "notionists", seed: "OldB" } }, "c-b"),
+    { type: "v02/link", by: CITY, key: B, at: 20, body: { id: B, did: X } },
+    { type: "garden/name", by: D, key: "dana", at: 15, body: {} },
+  ]);
+  expect(names.nickname(X)).toBeUndefined();
+  expect(names.avatar(X)).toBeUndefined();
+  expect(names.nickname(D)).toBeUndefined();
+  await vi.waitFor(() => expect(names.nickname(X)).toBe("老贝"));
+  await vi.waitFor(() => expect(names.avatar(X)).toEqual({ style: "notionists", seed: "OldB" }));
+  await vi.waitFor(() => expect(names.of(D)).toBe("dana"));
+  expect(names.nickname(D)).toBeUndefined();
+
+  changed.length = 0;
+  store.add({
+    type: "site/card",
+    by: D,
+    key: "card",
+    at: 50,
+    body: { name: "", bio: "", links: [], avatar: { file: { hash: "bafkreidana", mime: "image/png", size: 99 } } },
+  });
+  await vi.waitFor(() => expect(names.avatar(D)).toEqual({ file: { hash: "bafkreidana", mime: "image/png", size: 99 } }));
+  expect(names.of(D)).toBe("dana");
+  expect(names.nickname(D)).toBeUndefined();
+  expect(changed).toContain(D);
+
+  store.add({ type: "site/card", by: X, key: "card", at: 60, body: { name: "新贝", bio: "", links: [] } });
+  await vi.waitFor(() => expect(names.nickname(X)).toBe("新贝"));
+  await vi.waitFor(() => expect(names.avatar(X)).toBeUndefined());
 });

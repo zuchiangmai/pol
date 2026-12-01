@@ -102,6 +102,15 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
 
   frame.open("poap");
   await vi.waitFor(() => expect(frame.box.querySelector(".poap-main")?.textContent).toContain("夜谈纪念章"));
+  expect(frame.box.querySelector(".poap-note")).toBeNull();
+  expect(frame.box.querySelector(".poap-main")?.textContent).not.toContain("调试");
+  expect(frame.box.querySelector(".poap-main")?.textContent).toContain("发行");
+
+  await applyLanguages(["en"]);
+  frame.open("poap");
+  await vi.waitFor(() => expect(frame.box.querySelector(".poap-main")?.textContent).toContain("Issue"));
+  expect(frame.box.querySelector(".poap-main")?.textContent).not.toContain("debug");
+  await applyLanguages(["zh-Hans"]);
 
   await app.dispose();
   await vi.waitFor(() => expect(root?.ui.has("poap")).toBe(false));

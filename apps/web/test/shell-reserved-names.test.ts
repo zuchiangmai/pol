@@ -70,6 +70,8 @@ test("the shell's own pages are reserved: the names their addresses take, read f
     const taken = [...(layout?.names() ?? [])];
     expect(taken).toContain("settings");
     expect(taken).toContain("app");
+    expect(taken).toContain("vault");
+    expect(RESERVED_NAMES.has("vault")).toBe(true);
     expect(names(taken).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
     for (const name of taken) expect(layout?.reserved(name)).toBe(true);
   } finally {

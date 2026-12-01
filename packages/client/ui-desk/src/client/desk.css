@@ -111,10 +111,12 @@
 #desk .me-btn:active {
   transform: scale(var(--ui-press-scale, 0.95));
 }
-#desk .me-btn .sigil {
+#desk .me-btn .sigil,
+#desk .me-btn .ui-avatar {
   display: block;
   width: 44px;
   height: 44px;
+  border-radius: 12px;
 }
 
 /* ---- the tiles ---- */

@@ -495,7 +495,10 @@ export class WorkerSandbox {
     const offSvc = Reflect.apply(onEvent, ctx, [
       "services/changed",
       (service: unknown) => {
-        if (!this.dead) this.transport.port.postMessage({ kind: "services/changed", service: String(service) });
+        if (this.dead) return;
+        const name = String(service);
+        const available = Boolean(ctx.get(`svc.${name}`, false));
+        this.transport.port.postMessage({ kind: "services/changed", service: name, available });
       },
     ]);
     this.cleanups.push(() => offSvc());

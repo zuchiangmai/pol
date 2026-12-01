@@ -726,3 +726,147 @@ test("scheduleBundleWarm waits for data-pol-ready when boot is in progress, and 
     vi.useRealTimers();
   }
 });
+
+test("loadCode rejects poisoned pol-app-code-v1 cache and stale fetched bundle whose SHA-256 CID disagrees with listing.cid, retrying with ?cid=", async () => {
+  const staleCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {}, ping: () => "old" }); } })`;
+  const freshCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {}, ping: () => "new", submitForm: async () => ({ id: "1", key: "k" }) }); } })`;
+  const eventsListing = catalogListing("events", freshCode);
+
+  const codeStore = new Map<string, string>([[`https://pol.bundle/${eventsListing.cid}`, staleCode]]);
+  vi.stubGlobal("caches", {
+    open: async (name: string) => ({
+      match: async (key: string) => {
+        if (name !== "pol-app-code-v1") return undefined;
+        const text = codeStore.get(key);
+        return text === undefined ? undefined : new Response(text, { status: 200 });
+      },
+      put: async (key: string, res: Response) => {
+        if (name === "pol-app-code-v1") codeStore.set(key, await res.text());
+      },
+    }),
+  });
+
+  const seenRequests: { url: string; cache: string | undefined }[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    seenRequests.push({ url, cache: init?.cache });
+    if (url.includes(`cid=${encodeURIComponent(eventsListing.cid)}`)) {
+      return new Response(freshCode, { status: 200 });
+    }
+    return new Response(staleCode, { status: 200 });
+  });
+
+  const panelInfo = cell({
+    activePanelId: "events" as string | null,
+    app: eventsListing.id as string | null,
+    path: "/events/host-apply",
+  });
+  const profile: Profile = {
+    name: "test-cid-verify",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "views", name: "@pol/views" } },
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+        ],
+      },
+    ],
+  };
+
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+
+  const apps = running.ctx.get("apps") as AppsService;
+  await apps.applyDefaults(CITY, [eventsListing], new Set([eventsListing.id]));
+  await vi.waitFor(() => expect(running.ctx.get("model.events")).toBeDefined());
+
+  const model = running.ctx.get("model.events") as { submitForm?: unknown; ping?: () => string };
+  expect(typeof model.submitForm).toBe("function");
+  expect(model.ping?.()).toBe("new");
+  expect(seenRequests.some((r) => r.url.includes(`cid=${encodeURIComponent(eventsListing.cid)}`) && r.cache === "no-store")).toBe(true);
+  await vi.waitFor(() => expect(codeStore.get(`https://pol.bundle/${eventsListing.cid}`)).toBe(freshCode));
+});
+
+test("applyDefaults promotes a city default previously downgraded with byDefault: false instead of freezing in waiting", async () => {
+  const oldCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
+  const freshCode = `(require) => ({ name: "events", grants: { keys: { types: ["form/entry"] } }, inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {}, submitForm: async () => ({ id: "1", key: "k" }) }); } })`;
+  const oldListing = catalogListing("events", oldCode, { version: "0.1.0", grants: {} });
+  const freshListing = catalogListing("events", freshCode, { version: "0.2.0", grants: { keys: { types: ["form/entry"] } } });
+
+  vi.stubGlobal("caches", {
+    open: async () => ({
+      match: async () => undefined,
+      put: async () => undefined,
+    }),
+  });
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/events.js") || url.includes("/events.js?")) return new Response(freshCode, { status: 200 });
+    return new Response("missing", { status: 404 });
+  });
+
+  const panelInfo = cell({
+    activePanelId: "events" as string | null,
+    app: freshListing.id as string | null,
+    path: "/events",
+  });
+  const profile: Profile = {
+    name: "test-promote-default",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "views", name: "@pol/views" } },
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+        ],
+      },
+    ],
+  };
+
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/views": async () => (await import("@pol/views")).ViewService,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+
+  const apps = running.ctx.get("apps") as AppsService;
+  await apps.install({ ...oldListing, code: oldCode }, CITY, oldListing.grants, false);
+  expect(apps.installed(oldListing.id)).toMatchObject({ byDefault: false, version: "0.1.0" });
+
+  await apps.applyDefaults(CITY, [freshListing], new Set([freshListing.id]));
+  await apps.follow([freshListing]);
+  await running.loader.await();
+
+  expect(apps.installed(freshListing.id)).toMatchObject({
+    byDefault: true,
+    version: "0.2.0",
+    waiting: undefined,
+    grants: { keys: { types: ["form/entry"] } },
+  });
+});

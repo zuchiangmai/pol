@@ -493,6 +493,15 @@ function register(ctx: Context): void {
   askWhenNeeded(ctx, words);
   ctx.inject(["registration"], (inner) => registerWhenMissing(inner, words));
 
+  const profileActions = withSaid(
+    {
+      saveNickname: identity.profile.saveNickname,
+      saveAvatar: identity.profile.saveAvatar,
+      clearAvatar: identity.profile.clearAvatar,
+      saveHandle: identity.profile.saveHandle,
+    },
+    "pol-identity",
+  );
   const sectionFace: SectionFace = {
     ...net,
     hooks: { person: person.person, ...netHooks },
@@ -504,7 +513,11 @@ function register(ctx: Context): void {
     paste,
     sheet,
     words,
-    garden: () => layout.go(layout.addressOf("garden")),
+    saveNickname: profileActions.saveNickname,
+    saveAvatar: profileActions.saveAvatar,
+    clearAvatar: profileActions.clearAvatar,
+    checkHandle: identity.profile.checkHandle,
+    saveHandle: profileActions.saveHandle,
   };
   ctx.slots.inject("hall.section", () =>
     ctx.slots.register({ name: "hall.section", id: "identity", order: 0, locale, inject: () => sectionFace }, IdentitySection),

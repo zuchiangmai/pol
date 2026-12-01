@@ -112,6 +112,7 @@ async function draw(
   const kit = standardKit({
     useMe: hookOf({ did: data.ME }),
     useName: ((did: string) => (did === data.ME ? data.ME_NAME : did)) as HallProps["useName"],
+    useFile: (cid: string) => (cid ? `blob:${cid}` : undefined),
     toast: (text, bad) => void said.push([text, bad === true]),
   });
   const renderSlot = ((name: string, owner: HallSectionOwner): ReactNode => {

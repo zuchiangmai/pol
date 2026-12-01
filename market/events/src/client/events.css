@@ -494,8 +494,8 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 
 
 @container app (max-width: 560px) {
-  .ev-poster.thumb { width: 72px; height: 72px; }
-  .ev-poster.thumb b { font-size: 11px; -webkit-line-clamp: 3; }
+  .ev-poster.thumb { width: 72px; height: 72px; padding: 7px; gap: 2px; }
+  .ev-poster.thumb b { font-size: 11px; line-height: 1.2; -webkit-line-clamp: 2; overflow-wrap: break-word; }
   .ev-card { padding: 12px; gap: 12px; }
   .ev-card strong { font-size: 17px; }
 }
@@ -817,7 +817,6 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
 .ev-scope-seg button.on { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(8, 16, 28, .1); }
 .ev-scope-seg button:disabled { opacity: .4; cursor: not-allowed; }
 .ev-pub-why { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
-.ev-pub-why-sub { margin: 0; font-size: 13px; line-height: 1.45; }
 .ev-pub-box .ev-new-slot { margin-top: 0; }
 
 /* 新建页窄屏：海报自动收至顶部 16:9，议程与时间行自适应 */
@@ -892,8 +891,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-to-settings { margin-top: 18px; text-decoration: none; border-bottom: 0; }
 .ev-self-checkin { max-width: 460px; margin: 0 auto; }
 .ev-calh-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
-.ev-apply-link { font-size: 13.5px; font-weight: 500; color: var(--accent); text-decoration: none; white-space: nowrap; }
-.ev-apply-link:hover { text-decoration: underline; }
 
 .ev-duties { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 16px 0 0; }
 .ev-duties:not(:has(> :not([data-slot]), > [data-slot] > :not([data-slot-error]):is(:not(:empty), img, svg, video, audio, canvas, iframe, input, select, textarea, button))) { display: none; }
@@ -948,3 +945,9 @@ span.ev-sheet-meta { margin: 0; }
 .ev-form-entry-meta { margin: 0; font-size: 13px; color: var(--muted); }
 .ev-form-entry-note { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--soft); display: grid; gap: 2px; font-size: 13.5px; color: var(--ink); }
 .ev-form-entry-note > span:first-child { font-size: 12px; color: var(--muted); font-weight: 600; }
+
+.ev-vetting-box { display: grid; gap: 12px; padding: 16px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--ev-line)); border-radius: var(--ui-radius-lg, 14px); background: color-mix(in srgb, var(--accent) 4%, var(--bg)); }
+.ev-vetting-head { display: grid; gap: 4px; }
+.ev-vetting-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
+.ev-vetting-sub { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+

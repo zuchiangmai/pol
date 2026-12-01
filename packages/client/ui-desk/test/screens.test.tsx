@@ -52,6 +52,8 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
       link: cell<LinkNow>("up"),
     },
     keyedHooks: {
+      avatar: () => cell(undefined),
+      file: () => cell(undefined),
       tile: (name: string) => {
         if (!tiles.has(name)) tiles.set(name, cell(data.SIGNALS.get(name)));
         return tiles.get(name);

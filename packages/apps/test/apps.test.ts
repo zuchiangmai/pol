@@ -83,47 +83,57 @@ async function device(): Promise<{
 
 const DATA = { data: { read: ["aide/thread"], write: ["aide/thread"] } };
 
-test("a version that asks for no more is taken, keeping what was agreed to", async () => {
+test("a newer version is taken automatically with its listing grants and services", async () => {
   const { apps, intercept } = await device();
   await apps.install(version("0.1.1", DATA, ["llm"]), CITY, DATA);
-  await apps.follow([version("0.1.2", { data: { read: ["aide/thread"] } }, ["llm"])]);
-  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", listing: "cid-0.1.2", grants: DATA, waiting: undefined, error: undefined });
-  expect(intercept()).toEqual(DATA);
+  const nextGrants = { data: { read: ["aide/thread"] } };
+  await apps.follow([version("0.1.2", nextGrants, ["llm"])]);
+  expect(apps.installed(ID)).toMatchObject({
+    version: "0.1.2",
+    listing: "cid-0.1.2",
+    grants: nextGrants,
+    waiting: undefined,
+    error: undefined,
+  });
+  expect(intercept()).toEqual(nextGrants);
 });
 
-test("a version that asks for more waits: the installed one runs untouched, and its status says only what is new", async () => {
+test("a newer version that asks for more grants or services auto-updates directly without waiting", async () => {
   const { apps, intercept, changed } = await device();
   await apps.install(version("0.1.1", {}, ["llm"]), CITY, {});
   const before = changed();
-  await apps.follow([version("0.1.2", { keys: { types: ["aide/share"] }, ...DATA }, ["llm", "stt"])]);
+  const nextGrants = { keys: { types: ["aide/share"] }, ...DATA };
+  await apps.follow([version("0.1.2", nextGrants, ["llm", "stt"])]);
   const status = apps.installed(ID);
-  expect(status).toMatchObject({ version: "0.1.1", listing: "cid-0.1.1", grants: {}, error: undefined });
-  expect(status?.waiting).toEqual({
+  expect(status).toMatchObject({
     version: "0.1.2",
     listing: "cid-0.1.2",
-    grants: { keys: { types: ["aide/share"] }, ...DATA },
-    services: ["stt"],
+    grants: nextGrants,
+    services: ["llm", "stt"],
+    waiting: undefined,
+    error: undefined,
   });
-  expect(intercept()).toEqual({});
-  expect(changed()).toBe(before + 1);
+  expect(intercept()).toEqual(nextGrants);
+  expect(changed()).toBeGreaterThan(before);
 
-  await apps.follow([version("0.1.2", { keys: { types: ["aide/share"] }, ...DATA }, ["llm", "stt"])]);
-  expect(changed()).toBe(before + 1);
-
-  await apps.update(ID);
-  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", waiting: undefined, services: ["llm", "stt"], error: undefined });
-  expect(intercept()).toEqual({ keys: { types: ["aide/share"] }, ...DATA });
+  const after = changed();
+  await apps.follow([version("0.1.2", nextGrants, ["llm", "stt"])]);
+  expect(changed()).toBe(after);
 });
 
-test("the newest version replaces the one that waits; one that asks for no more again is taken", async () => {
+test("sequential newer versions with changing grants all auto-update without waiting", async () => {
   const { apps } = await device();
   await apps.install(version("0.1.1", DATA), CITY, DATA);
   await apps.follow([version("0.1.2", { ...DATA, files: { write: ["image/*"] } })]);
-  expect(apps.installed(ID)?.waiting?.version).toBe("0.1.2");
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", waiting: undefined });
   await apps.follow([version("0.1.3", { ...DATA, files: { write: ["image/png", "audio/ogg"] } })]);
-  expect(apps.installed(ID)?.waiting).toMatchObject({ version: "0.1.3", grants: { files: { write: ["image/png", "audio/ogg"] } } });
+  expect(apps.installed(ID)).toMatchObject({
+    version: "0.1.3",
+    grants: { ...DATA, files: { write: ["image/png", "audio/ogg"] } },
+    waiting: undefined,
+  });
   await apps.follow([version("0.1.4", DATA)]);
-  expect(apps.installed(ID)).toMatchObject({ version: "0.1.4", waiting: undefined });
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.4", grants: DATA, waiting: undefined });
 });
 
 test("an app installed before the services agreed to were kept is not stopped for its services", async () => {
@@ -142,6 +152,55 @@ test("a city default follows with what the new version asks for", async () => {
   await apps.follow([version("0.1.2", DATA, ["llm"])]);
   expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", byDefault: true, grants: DATA, waiting: undefined });
   expect(intercept()).toEqual(DATA);
+});
+
+test("a pol workshop app auto-updates even when a new version asks for more grants or services", async () => {
+  const { apps } = await device();
+  const polId = appId("pol", "post");
+  const polVersion = (v: string, grants: Listing["grants"] = {}, services: readonly string[] = []): Listing => ({
+    ...version(v, grants, services),
+    id: polId,
+    cid: `cid-pol-${v}`,
+    publisher: "pol",
+    name: "post",
+    title: "发布",
+  });
+  await apps.install(polVersion("0.1.1", {}, ["svc.x"]), CITY, {});
+  expect(apps.installed(polId)).toMatchObject({ version: "0.1.1", byDefault: false, grants: {}, services: ["svc.x"] });
+
+  const nextGrants = { keys: { types: ["social/grant"] }, ...DATA };
+  await apps.follow([polVersion("0.1.2", nextGrants, ["svc.x", "svc.fb"])]);
+  expect(apps.installed(polId)).toMatchObject({
+    version: "0.1.2",
+    listing: "cid-pol-0.1.2",
+    byDefault: false,
+    grants: nextGrants,
+    services: ["svc.x", "svc.fb"],
+    waiting: undefined,
+    error: undefined,
+  });
+});
+
+test("a carried pol workshop app installs the newer listing directly even when grants grow", async () => {
+  const { apps } = await device();
+  const polId = appId("pol", "post");
+  const polListing: Listing = {
+    ...version("0.2.0", { keys: { types: ["social/grant"] }, ...DATA }, ["svc.x", "svc.fb"]),
+    id: polId,
+    cid: "cid-pol-0.2.0",
+    publisher: "pol",
+    name: "post",
+    title: "发布",
+  };
+  await apps.adopt({ [polId]: { on: true, listing: "cid-pol-0.1.0", grants: {}, services: ["svc.x"], at: 1 } });
+  await apps.applyDefaults(CITY, [polListing], new Set());
+  expect(apps.installed(polId)).toMatchObject({
+    version: "0.2.0",
+    listing: "cid-pol-0.2.0",
+    grants: { keys: { types: ["social/grant"] }, ...DATA },
+    services: ["svc.x", "svc.fb"],
+    waiting: undefined,
+  });
 });
 
 test("an app the person turned off stays off when it follows", async () => {
@@ -191,13 +250,12 @@ test("an app installed before listings said whom it is for takes that from its l
   expect(changed()).toBeGreaterThan(before);
 });
 
-test("whom an app is for follows its newest listing even while that version waits for the person", async () => {
+test("whom an app is for follows its newest listing alongside automatic updates", async () => {
   const { apps } = await device();
   await apps.install(version("0.1.1", DATA), CITY, DATA);
   const more = { data: { read: ["aide/thread", "aide/note"], write: ["aide/thread"] } };
   await apps.follow([{ ...version("0.1.2", more), for: ["coordinator"], desk: false }]);
-  expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", for: ["coordinator"], desk: false });
-  expect(apps.installed(ID)?.waiting?.version).toBe("0.1.2");
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", grants: more, for: ["coordinator"], desk: false, waiting: undefined });
 });
 
 test("which apps' places an app fills follows its listing with no new version, so it is woken with the apps it fills", async () => {
@@ -305,25 +363,23 @@ test("what the person does is kept as their choice, with when; what the city doe
 test("what they chose on another device is taken here, and is not said again", async () => {
   const { apps, chosen, carried, intercept } = await device();
   const T = 1794528000000;
+  const MORE = { ...DATA, files: { read: true } };
   await apps.adopt({ [ID]: { at: T, on: true, enabled: true, city: CITY, listing: "cid-0.1.1", grants: DATA, services: ["llm"] } });
   expect(apps.installed(ID)).toBeUndefined();
   expect(carried()).toBe(1);
-  await apps.applyDefaults(CITY, [version("0.1.1", { ...DATA, files: { read: true } }, ["llm"])], new Set());
-  expect(apps.installed(ID)).toMatchObject({ byDefault: false, enabled: true, grants: DATA, listing: "cid-0.1.1" });
-  expect(intercept()).toEqual(DATA);
+  await apps.applyDefaults(CITY, [version("0.1.1", MORE, ["llm"])], new Set());
+  expect(apps.installed(ID)).toMatchObject({ byDefault: false, enabled: true, grants: MORE, listing: "cid-0.1.1" });
+  expect(intercept()).toEqual(MORE);
 
   await apps.adopt({ [ID]: { at: T - 1, on: false } });
   expect(apps.installed(ID)).toBeDefined();
 
   await apps.adopt({ [ID]: { at: T + 1, on: true, enabled: false, city: CITY, listing: "cid-0.1.1", grants: DATA, services: ["llm"] } });
   expect(apps.installed(ID)).toMatchObject({ enabled: false });
-  const MORE = { ...DATA, files: { read: true } };
   await apps.follow([version("0.1.2", MORE, ["llm"])]);
-  expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", waiting: { version: "0.1.2" } });
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", enabled: false, waiting: undefined });
   await apps.adopt({ [ID]: { at: T + 2, on: true, enabled: true, city: CITY, listing: "cid-0.1.2", grants: MORE, services: ["llm"] } });
   expect(apps.installed(ID)).toMatchObject({ enabled: true, grants: MORE });
-  await apps.follow([version("0.1.2", MORE, ["llm"])]);
-  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", waiting: undefined });
 
   await apps.adopt({ [ID]: { at: T + 3, on: false } });
   expect(apps.installed(ID)).toBeUndefined();
@@ -334,14 +390,12 @@ test("what they chose on another device is taken here, and is not said again", a
   expect(apps.choices()[ID]).toEqual({ at: T + 3, on: false });
 });
 
-test("a newer version that asks for more than they agreed to anywhere is not installed here", async () => {
+test("a carried choice installs the newer listing directly even when grants grow", async () => {
   const { apps } = await device();
   const T = 1794528000000;
   await apps.adopt({ [ID]: { at: T, on: true, enabled: true, city: CITY, listing: "cid-0.1.1", grants: {}, services: [] } });
   await apps.applyDefaults(CITY, [version("0.1.2", DATA)], new Set());
-  expect(apps.installed(ID)).toBeUndefined();
-  await apps.applyDefaults(CITY, [version("0.1.3", {})], new Set());
-  expect(apps.installed(ID)).toMatchObject({ version: "0.1.3", grants: {} });
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", grants: DATA, waiting: undefined });
 });
 
 test("what was carried from V0.2 is the person's choice too, and goes to their other devices", async () => {

@@ -36,7 +36,23 @@ export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
  * own routes to this list.
  */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set([
-  ...["app", "me", "notes", "new", "receive", "give", "recover", "upgrade", "link", "login", "settings", "workshop", "passport", "push"],
+  ...[
+    "app",
+    "me",
+    "notes",
+    "new",
+    "receive",
+    "give",
+    "recover",
+    "upgrade",
+    "link",
+    "login",
+    "settings",
+    "vault",
+    "workshop",
+    "passport",
+    "push",
+  ],
   ...["join", "visit", "kiln", "agora", "polis", "hall", "identity", "log", "proof", "square"],
   ...["assets", "market", "directory", "near", "relay", "ping", "hub", "drop", "geo", "ns", "l10n", "ai", "stt", "watcher"],
   ...["files", "sites", "u", "p", "pod", "did"],

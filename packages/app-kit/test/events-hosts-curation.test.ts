@@ -1,7 +1,19 @@
 import type { CityView } from "@pol/contract/city";
 import fc from "fast-check";
 import { expect, test } from "vitest";
-import { calendar, type EventBody, type HostsBody, hostsOf, type Item, isAccountHost, visitorsAllowed } from "../src/index.ts";
+import {
+  calendar,
+  type EventBody,
+  type FoldedFormEntry,
+  formDefKey,
+  type HostsBody,
+  hostsOf,
+  type Item,
+  isAccountHost,
+  latestHostApplyOf,
+  verifiedHostsOf,
+  visitorsAllowed,
+} from "../src/index.ts";
 
 const CITY = "did:zu:city";
 const CURATOR = "did:zu:curator";
@@ -38,12 +50,32 @@ const item = <T>(by: string, key: string, at: number, body: T, cid = `cid-${by}-
   pending: false,
 });
 
-test("visitor and resident events are on the calendar by default, vetoed by a curator, and gated when visitor policy is off", () => {
+test("unverified visitor events wait for curation even when visitors are allowed; verified hosts go live unless allowVisitors is off", () => {
   const resEv = item(RESIDENT, "e1", 100, eventBody("居民夜话"));
   const visEv = item(VISITOR, "e2", 200, eventBody("访客工作坊"));
 
-  const openCal = calendar(city, [resEv, visEv], [], [], []);
-  expect(openCal.map((h) => [h.ref, h.standing])).toEqual([
+  const unvettedCal = calendar(city, [resEv, visEv], [], [], []);
+  expect(unvettedCal.map((h) => [h.ref, h.standing])).toEqual([
+    [`${RESIDENT}~e1`, "on"],
+    [`${VISITOR}~e2`, "pending"],
+  ]);
+
+  const approvedCal = calendar(city, [resEv, visEv], [], [], [item(CURATOR, `${VISITOR}~e2`, 300, { ok: true })]);
+  expect(approvedCal.map((h) => [h.ref, h.standing])).toEqual([
+    [`${RESIDENT}~e1`, "on"],
+    [`${VISITOR}~e2`, "on"],
+  ]);
+
+  const nextEv = item(VISITOR, "e3", 400, eventBody("访客二场"));
+  const verifiedCal = calendar(city, [resEv, visEv, nextEv], [], [], [item(CURATOR, `${VISITOR}~e2`, 300, { ok: true })]);
+  expect(verifiedCal.map((h) => [h.ref, h.standing])).toEqual([
+    [`${RESIDENT}~e1`, "on"],
+    [`${VISITOR}~e2`, "on"],
+    [`${VISITOR}~e3`, "on"],
+  ]);
+
+  const preVerifiedCal = calendar(city, [resEv, visEv], [], [], [], { verifiedHosts: new Set([VISITOR]) });
+  expect(preVerifiedCal.map((h) => [h.ref, h.standing])).toEqual([
     [`${RESIDENT}~e1`, "on"],
     [`${VISITOR}~e2`, "on"],
   ]);
@@ -56,11 +88,55 @@ test("visitor and resident events are on the calendar by default, vetoed by a cu
 
   const policyOff = visitorsAllowed(city, [item(CURATOR, "policy", 250, { allowVisitors: false })]);
   expect(policyOff).toBe(false);
-  const gatedCal = calendar(city, [resEv, visEv], [], [], [], { allowVisitors: policyOff });
+  const gatedCal = calendar(city, [resEv, visEv], [], [], [], { allowVisitors: policyOff, verifiedHosts: new Set([VISITOR]) });
   expect(gatedCal.map((h) => [h.ref, h.standing])).toEqual([
     [`${RESIDENT}~e1`, "on"],
     [`${VISITOR}~e2`, "pending"],
   ]);
+});
+
+test("verifiedHostsOf and latestHostApplyOf track host-apply status and event-linked approvals deterministically", () => {
+  const hostA = "did:zu:hosta";
+  const hostB = "did:zu:hostb";
+  const entry = (
+    by: string,
+    key: string,
+    at: number,
+    status: FoldedFormEntry["status"],
+    over: Partial<FoldedFormEntry> = {},
+  ): FoldedFormEntry => ({
+    id: `${by}~${key}`,
+    by,
+    key,
+    at,
+    form: formDefKey("host-apply", CITY),
+    target: CITY,
+    scope: "host-apply",
+    answers: { name: by },
+    pending: false,
+    status,
+    note: "",
+    reviewBy: status === "wait" ? "" : CURATOR,
+    reviewAt: status === "wait" ? 0 : at + 10,
+    reviewRec: status === "wait" ? "" : `rev-${key}`,
+    ...over,
+  });
+
+  const aOld = entry(hostA, "a1", 100, "no", { reviewAt: 150 });
+  const aLinked = entry(hostA, "a2", 200, "ok", { ref: `${hostA}~ev2`, reviewAt: 250 });
+  const bWait = entry(hostB, "b1", 300, "wait");
+
+  expect(latestHostApplyOf([aOld, bWait, aLinked], hostA, `${hostA}~ev2`)?.id).toBe(aLinked.id);
+  expect(latestHostApplyOf([aOld, bWait, aLinked], hostA, `${hostA}~other`)?.id).toBe(aLinked.id);
+  expect(latestHostApplyOf([bWait], hostA)?.id).toBeUndefined();
+
+  const verified = verifiedHostsOf([aLinked, aOld, bWait], [{ by: hostB, approved: true, at: 350 }]);
+  expect(verified.has(hostA)).toBe(true);
+  expect(verified.has(hostB)).toBe(true);
+
+  const bRevoked = entry(hostB, "b2", 400, "no", { reviewAt: 500 });
+  const afterRevoked = verifiedHostsOf([bRevoked, aLinked], [{ by: hostB, approved: true, at: 350 }]);
+  expect(afterRevoked.has(hostB)).toBe(false);
 });
 
 test("any account host on the list has equal permission to update hosts and include custom display names", () => {

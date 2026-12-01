@@ -306,12 +306,17 @@ test("the new page has no 「不属于任何城」 to choose: the city is writte
     ["仅本城居民", true, "false"],
     ["不公开 · 凭链接", false, "false"],
   ]);
-  expect(away.box.querySelector(".ev-pub-why")?.textContent).toBe("发布后直接进入 本城 社区日历，所有人可见");
+  expect(away.box.querySelector(".ev-pub-why")?.textContent).toBe(
+    "首次在 本城 办活动：提交后连同主办方核验信息一并送策展审阅，通过后发布到社区日历",
+  );
   expect(away.box.querySelector('.ev-pub-why a[href="/passport"]')).toBeNull();
-  expect(away.box.querySelector(".ev-go")?.textContent).toBe("发布");
+  expect(away.box.querySelector(".ev-go")?.textContent).toBe("提交审核");
 
   type(away.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "茶会");
   type(away.box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "天台");
+  type(away.box.querySelector('input[data-field="name"]') as HTMLInputElement, "小远");
+  type(away.box.querySelector('input[data-field="contact-value"]') as HTMLInputElement, "@xiaoyuan");
+  type(away.box.querySelector('textarea[data-field="background"]') as HTMLTextAreaElement, "常组织社区茶会");
   await settle();
   (away.box.querySelector(".ev-go") as HTMLButtonElement).click();
   await settle();
@@ -322,15 +327,11 @@ test("the new page has no 「不属于任何城」 to choose: the city is writte
   await shown(gated.box, ".ev-pub-box");
   const gatedSeen = [...gated.box.querySelectorAll<HTMLButtonElement>(".ev-scope-seg button")];
   expect(gatedSeen.map((b) => [b.textContent, b.disabled, b.getAttribute("aria-pressed")])).toEqual([
-    ["公开", true, "false"],
+    ["公开", false, "true"],
     ["仅本城居民", true, "false"],
-    ["不公开 · 凭链接", false, "true"],
+    ["不公开 · 凭链接", false, "false"],
   ]);
-  expect(gated.box.querySelector(".ev-pub-why")?.textContent).toBe(
-    "你还不是 本城 的居民，仅可创建凭链接访问的活动。成为居民后可发布到社区日历。 去护照入城",
-  );
-  expect(gated.box.querySelector('.ev-pub-why a[href="/passport"]')?.textContent).toBe("去护照入城");
-  expect(gated.box.querySelector(".ev-go")?.textContent).toBe("发布");
+  expect(gated.box.querySelector(".ev-go")?.textContent).toBe("提交审核");
 
   const nowhere = await open("new", [], { city: null });
   await shown(nowhere.box, ".ev-pub-box");

@@ -1,26 +1,13 @@
-import type { ContactAnswer, EventFeedbackSummary, FoldedFormEntry, FormReviewStatus } from "@pol/app-kit";
+import type { EventFeedbackSummary, FoldedFormEntry, FormReviewStatus } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Ico, Mark } from "./icons.tsx";
-import type { Kit, T } from "./kit.ts";
+import type { Kit } from "./kit.ts";
 import { dayLabel, wall } from "./lib/ev.ts";
-import { Find, Head } from "./parts.tsx";
+import { CopyApplyLinkButton, contactLine, Find, Head, reviewStatusBadge } from "./parts.tsx";
 
 const fmtScore = (val: number | null): string => (val === null ? "—" : val.toFixed(1));
-
-const contactLine = (val: unknown): string => {
-  if (typeof val !== "object" || val === null) return "";
-  const item = val as Partial<ContactAnswer>;
-  if (!item.value) return "";
-  return item.channel ? `${item.channel} · ${item.value}` : item.value;
-};
-
-const statusBadge = (t: T, status: FormReviewStatus): { text: string; cls: string } => {
-  if (status === "ok") return { text: t("已通过"), cls: "ok" };
-  if (status === "no") return { text: t("未通过"), cls: "no" };
-  return { text: t("待核验"), cls: "wait" };
-};
 
 /** Coordinator/curator queue for organizer background vetting and outreach notes (`/curate/<city>/applications`) (#5). */
 export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
@@ -38,7 +25,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
       const name = typeof entry.answers.name === "string" ? entry.answers.name : "";
       const topic = typeof entry.answers.topic === "string" ? entry.answers.topic : "";
       const background = typeof entry.answers.background === "string" ? entry.answers.background : "";
-      const contact = contactLine(entry.answers.contact);
+      const contact = contactLine(entry.answers.contact).label;
       return [name, topic, background, contact, k.nameOf(entry.by), entry.note].join(" ").toLowerCase().includes(needle);
     });
   }, [all, needle, k]);
@@ -57,12 +44,6 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
   const picked = all.find((x) => x.id === item);
   const pendingCount = all.filter((x) => x.status === "wait").length;
 
-  const copyApplyLink = k.run(async () => {
-    const url = k.a.publicUrl("/events/host-apply");
-    if (await k.a.copyText(url)) k.toast(t("已复制"));
-    else k.toast(t("复制失败"), true);
-  });
-
   const idx = picked ? list.findIndex((x) => x.id === picked.id) : -1;
   const prev = idx > 0 ? (list[idx - 1] ?? null) : null;
   const next = idx >= 0 && idx + 1 < list.length ? (list[idx + 1] ?? null) : null;
@@ -72,10 +53,7 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
     <div className="cu-pane">
       <Head title={t("主办方申请")} sub={pendingCount ? t("{n} 份待核验", { n: pendingCount }) : null}>
         <div className="cu-form-headacts">
-          <button type="button" className="cu-b sm ghost" onClick={copyApplyLink}>
-            <Ico name="link" size={16} />
-            {t("复制申请链接")}
-          </button>
+          <CopyApplyLinkButton k={k} />
         </div>
         {all.length > 0 ? <Find t={t} q={query} setQ={setQuery} label={t("搜索申请人、主题或联系方式")} /> : null}
       </Head>
@@ -110,8 +88,8 @@ export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: 
             {list.map((entry) => {
               const name = (typeof entry.answers.name === "string" && entry.answers.name) || k.nameOf(entry.by);
               const topic = typeof entry.answers.topic === "string" ? entry.answers.topic : t("未填写拟办主题");
-              const contact = contactLine(entry.answers.contact);
-              const badge = statusBadge(t, entry.status);
+              const contact = contactLine(entry.answers.contact).label;
+              const badge = reviewStatusBadge(t, entry.status);
               return (
                 <li key={entry.id}>
                   <a
@@ -180,11 +158,11 @@ function ApplicationDrawer({
   }, [entry.id, entry.note]);
 
   const name = (typeof entry.answers.name === "string" && entry.answers.name) || k.nameOf(entry.by);
-  const contact = contactLine(entry.answers.contact);
+  const contact = contactLine(entry.answers.contact).label;
   const background = typeof entry.answers.background === "string" ? entry.answers.background : "";
   const topic = typeof entry.answers.topic === "string" ? entry.answers.topic : "";
   const link = typeof entry.answers.link === "string" ? entry.answers.link : "";
-  const badge = statusBadge(t, entry.status);
+  const badge = reviewStatusBadge(t, entry.status);
 
   const decide = (status: FormReviewStatus) =>
     k.run(async () => {

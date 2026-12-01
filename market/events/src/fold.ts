@@ -1,4 +1,5 @@
 import {
+  approvedHostsFromReviews,
   binnedOf,
   bodyOf,
   byKey,
@@ -49,6 +50,8 @@ export interface Records {
   readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
   /** Whether visitors' events go on the calendar without waiting for a review (default true). */
   readonly allowVisitors?: boolean;
+  /** Verified external host DIDs permitted to bypass first-time review when visitors are allowed. */
+  readonly verifiedHosts?: ReadonlySet<string>;
   /** What led to the record at a ref before it took their place (V02Archive.was): old links to those lead to it. */
   readonly was?: (ref: string) => readonly string[];
   /** The hosts' capability switches (ev/capability). */
@@ -136,6 +139,7 @@ const NONE: readonly never[] = [];
  */
 export function fold(city: CityView, r: Records): Folded {
   const reviewers = reviewersOf(city);
+  const approvedHosts = approvedHostsFromReviews(r.reviews, reviewers);
   const residents = new Set(city.residents);
   const world = new Map<string, Ev>();
   const gone = new Set<string>();
@@ -184,12 +188,13 @@ export function fold(city: CityView, r: Records): Folded {
     let reviewBy = "";
     let reviewAt = 0;
     let everListed = true;
+    const hostVerified = approvedHosts.has(event.by) || r.verifiedHosts?.has(event.by) === true;
     const needsNone =
       reviewers.has(event.by) ||
       r.listedBefore?.(event) === true ||
       (event.by === city.did
         ? takenInNow(city, event, grantsBy.get(event.body.src?.gid ?? "") ?? NONE)
-        : residents.has(event.by) || r.allowVisitors !== false);
+        : residents.has(event.by) || (r.allowVisitors !== false && hostVerified));
     if (archived) review = "ok";
     else if (scope !== "link") {
       const said = (reviewsBy.get(id) ?? NONE).filter((x) => reviewers.has(x.by)).sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));

@@ -157,6 +157,48 @@ test("curate drawer offers 复制反馈链接 for active events and hides it on 
   expect(copied).toEqual([`https://city.example/events/${data.MARKET.id}/feedback`]);
   expect(said).toEqual(["已复制"]);
 
+  const pendingWithVetting = data.ev("did:zu:ext_host", "新来主办方茶席", data.AT + 86_400_000, {
+    review: "wait",
+    everListed: false,
+  });
+  const extApp: FoldedFormEntry = {
+    ...APP_1,
+    id: "did:zu:ext_host~app-ext",
+    by: "did:zu:ext_host",
+    key: "app-ext",
+    ref: pendingWithVetting.id,
+  };
+  const drawnWithVetting = await open(at("inbox", pendingWithVetting.id), {
+    events: [pendingWithVetting],
+    forms: { loaded: true, online: true, defs: new Map(), feedback: [], applications: [extApp] },
+    device: {
+      copyText: async (text) => {
+        copied.push(text);
+        return true;
+      },
+      publicUrl: (path) => `https://city.example${path}`,
+    },
+  });
+  const drawerText = drawnWithVetting.box.querySelector(".cu-drawer")?.textContent ?? "";
+  expect(drawerText).toContain("主办方联系方式与背景核验");
+  expect(drawerText).toContain("林小远");
+  expect(drawerText).toContain("WhatsApp · +66819998888");
+  expect(drawerText).toContain("带过 6 场社区漫步");
+
+  const copyContactBtn = [...drawnWithVetting.box.querySelectorAll(".cu-drawer button")].find((b) =>
+    b.textContent?.includes("复制联系方式"),
+  );
+  expect(copyContactBtn).toBeDefined();
+  await act(async () => (copyContactBtn as HTMLButtonElement).click());
+  expect(copied).toContain("+66819998888");
+
+  const inboxInviteBtn = [...drawnWithVetting.box.querySelectorAll(".cu-head button")].find((b) =>
+    b.textContent?.includes("复制主办方预申请链接"),
+  );
+  expect(inboxInviteBtn).toBeDefined();
+  await act(async () => (inboxInviteBtn as HTMLButtonElement).click());
+  expect(copied).toContain("https://city.example/events/host-apply");
+
   const archived = await open(at("calendar", data.ARCHIVED.id));
   expect([...archived.box.querySelectorAll(".cu-dbar button")].find((b) => b.textContent?.includes("复制反馈链接"))).toBeUndefined();
 });
@@ -188,7 +230,7 @@ test("主办方申请 queue displays applications, copies public apply URL, filt
   expect(text).toContain("带过 6 场社区漫步");
   expect(text).toContain("清迈自然声音共学");
 
-  const copyBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("复制申请链接"));
+  const copyBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("复制主办方预申请链接"));
   await act(async () => (copyBtn as HTMLButtonElement).click());
   expect(copied).toEqual(["https://city.example/events/host-apply"]);
   expect(said).toContain("已复制");

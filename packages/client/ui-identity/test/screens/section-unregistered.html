@@ -1,6 +1,7 @@
 <div class="me-sec">
 <div class="me-card">
-<span class="me-sigil">
+<div class="me-avatar-col">
+<button type="button" class="me-avatar-btn" title="更换头像" aria-label="更换头像">
 <svg class="sigil" viewBox="-1 -1 7 7" width="64" height="64" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(174 40% 88%)">
 </rect>
@@ -23,9 +24,25 @@
 </rect>
 </g>
 </svg>
-</span>
-<b class="grow">lin</b>
+</button>
+<input class="me-hidden" accept="image/*" tabindex="-1" aria-hidden="true" type="file">
+</div>
+<div class="me-card-fields">
+<div class="me-profile-line">
+<span class="me-field-label">昵称</span>
+<button type="button" class="me-inline-val">
+<b class="me-nickname is-empty">点击设置昵称</b>
+</button>
 <button type="button" class="link">编辑</button>
+</div>
+<div class="me-profile-line">
+<span class="me-field-label">句柄</span>
+<button type="button" class="me-inline-val">
+<span class="me-handle-text">@lin</span>
+</button>
+<button type="button" class="link">修改</button>
+</div>
+</div>
 </div>
 <ul class="plain set hl-rows">
 <li>

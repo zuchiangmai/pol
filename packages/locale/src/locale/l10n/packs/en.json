@@ -421,7 +421,9 @@
   "2abi885le7h": "Event",
   "2gkleg27hqv": "Host",
   "0ffdxpl766p": "Material",
-  "2goqhs48pex": "Last updated"
+  "2goqhs48pex": "Last updated",
+  "18vtxeh547d": "Upload photos, slides, links, or short videos up to 50MB. They also show on the public page.",
+  "12awaujnq4s": "Upload photos, slides, links, or short videos up to 50MB"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -761,7 +763,12 @@
   "102vd4xapv8": "Open Issues",
   "1dw4m7zd3k1": "Application review is unavailable.",
   "0a73bfmgiq1": "Updating form status is unavailable.",
-  "1w6509ramd8": "Approve"
+  "1w6509ramd8": "Approve",
+  "0kfp3tgo6tg": "Name / Nickname",
+  "08zw7bwa79l": "Host contact & background check",
+  "0kddj9mw927": "Copy contact",
+  "2fquegt8hkj": "View full record in applications",
+  "101o9avfc00": "Copy host pre-apply link"
  },
  "echo": {
   "2abid6bdj3o": "WeChat",
@@ -1591,7 +1598,25 @@
   "0bbpvq0v6i3": "In the city",
   "0mh9apmo3zw": "Outside mentions",
   "10g9t6lwbqz": "Full report",
-  "177ocrgt1bb": "Back"
+  "177ocrgt1bb": "Back",
+  "1vline4vlmp": "Event has not started yet: {registered} registered, {mentions} early mentions.",
+  "06mibxeamo0": "Event has not started yet: {registered} registered.",
+  "201z6c8b3zm": "{came} checked in ({rate}% check-in rate)",
+  "12c6ucprom7": "{came} checked in",
+  "2gfs1506wqz": "{registered} registered",
+  "1r7b9w4aei4": "No check-ins yet",
+  "29vs03ysqva": "{n} live questions",
+  "0td7bqf30nq": "{n} recordings",
+  "1eijii7d808": "{n} archive items",
+  "1ie4d6jr6o9": "{n} Garden essays",
+  "19j2xvem5kl": ", ",
+  "2de164yoj75": "In-city artifacts: {items}",
+  "078hr00kw22": "No in-city artifacts yet",
+  "0xcka3yl1bo": "{mentions} external mentions from {authors} authors (peaked on day +{peak})",
+  "146ogg2luhs": "{mentions} external mentions from {authors} authors",
+  "1176trsplza": "{n} official posts",
+  "0i4knururik": "Add external links anytime",
+  "1i3ut4jze0a": "{turnout}; {city}; {outward}."
  },
  "embassy": {
   "0sgnsdoknay": "Opinion summaries, machine-translated fill-ins and Echo’s judgments",
@@ -2652,7 +2677,7 @@
   "1p5gln3asqd": "Checked in",
   "04uizorx1c5": "No ticket yet",
   "1ezhcaojp54": "Your sign-up wasn’t approved, so there’s no ticket. You can sign up again on the event page.",
-  "28anycwdn8f": "This event has ended.",
+  "28anycwdn8f": "Event ended",
   "1ilmhuq92zx": "Waiting for approval. You get a ticket when a host approves you.",
   "1t5upsgrdx5": "Show this to a host to check in. The code changes every 30 seconds, so screenshots won’t work",
   "0gpydk34wea": "Ticket",
@@ -3079,7 +3104,13 @@
   "21quumo9t4z": "Proposed Topic",
   "28h6cfpexo4": "What you want to host in this city, target audience, and format",
   "0ond6o53tom": "Related Link",
-  "0hfnjmpnd4s": "Declined"
+  "0hfnjmpnd4s": "Declined",
+  "1a9n3gzmupm": "First event · Host contact & background check",
+  "0r0umszk7po": "Share your contact details and hosting background so the venue team can follow up. Once approved, future events skip this step.",
+  "1mqbgnif3bg": "First time hosting in {city}: submitted with your background check for curation and listed once approved.",
+  "1ai65xxupzq": "Verified host — {city} curates each event before listing it publicly.",
+  "257msjkv688": "See linked event",
+  "1ka8rfvu2bb": "Copy feedback form link"
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -3746,7 +3777,8 @@
   "0ou7xcnck1v": "{city} (Closed)",
   "1azdm5a85gv": "Closed · Change",
   "2d486l1ys0v": "Your personal data — installed apps, desktop layout, and cities — is encrypted and synced across your devices through this city. Only open cities where you’re a resident can be used.",
-  "1i2dkfeib8f": "Couldn’t change Sync."
+  "1i2dkfeib8f": "Couldn’t change Sync.",
+  "2b5i22d2jnq": "Settings"
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -7260,7 +7292,9 @@
   "1i966psv7hr": "Approved",
   "0hfnjmpnd4s": "Declined",
   "01mqepb8wbw": "Rejection reason: ",
-  "0wi18j9yesf": "Cancel booking"
+  "0wi18j9yesf": "Cancel booking",
+  "14l56fys7jz": "Duration {duration} · Expand to read transcript",
+  "13hlsnpnyth": "Expand to read transcript & highlights"
  },
  "pol-hall": {
   "01cy5umeace": "Default in {city}",
@@ -7703,7 +7737,23 @@
   "0ktpwcv5huh": "Couldn’t verify that city in the directory right now. Try again shortly.",
   "1ccmu7sq6dj": "Your browser blocked the pop-up window. Allow pop-ups and try again.",
   "0ndoyhn21i2": "The received identity couldn’t be verified in the directory.",
-  "1a0m22xugfv": "The sign-in window was closed before finishing."
+  "1a0m22xugfv": "The sign-in window was closed before finishing.",
+  "1fdx8t1sbja": "Couldn’t reach the city. Connect to the internet to change your handle.",
+  "1t0k5ctooir": "Display name saved",
+  "21yrrbaifm5": "Handle updated",
+  "2glh3m45dt8": "Avatar updated",
+  "1mc5s33yi0f": "Restored default avatar",
+  "126t2j91ljs": "Change Avatar",
+  "0lgf9r1j790": "Reset",
+  "1gfd2j72c5z": "Display Name",
+  "0ay14ivi2vr": "Enter a display name",
+  "19vves1ngc5": "Save",
+  "0d7hy6lqxo5": "Set a display name",
+  "01jrb25565n": "Not set",
+  "0mtcqz2k7rp": "Set a handle",
+  "0gpznr066ar": "Change",
+  "0qw3lwbu3sf": "Set",
+  "0f2ufk938c2": "Couldn’t save avatar"
  },
  "pol-passport": {
   "0zf750b83uw": "This code has expired.",
@@ -8852,7 +8902,10 @@
   "1w1wv9f5snb": "Warm-up draft ready",
   "27rep8zlihj": "Recap thread draft ready",
   "177ocrgt1bb": "Back",
-  "0oz6t9g881s": "This account needs reconnecting. The draft is kept, so you can send it once it’s connected."
+  "0oz6t9g881s": "This account needs reconnecting. The draft is kept, so you can send it once it’s connected.",
+  "1ct3dh9pvyz": "Live recording",
+  "14l56fys7jz": "Duration {duration} · Expand to read transcript",
+  "13hlsnpnyth": "Expand to read transcript & highlights"
  },
  "spaces": {
   "13ifropim7h": "Spaces",
@@ -9126,7 +9179,11 @@
   "130j2pjow9k": "Garden Page",
   "1yym7f37as3": "Garden Site",
   "0bxdlgjvmtm": "Garden Draft",
-  "0phm8u735wq": "Garden Preferences"
+  "0phm8u735wq": "Garden Preferences",
+  "1am25dh4tc0": "Workshop",
+  "1jx20agr56o": "City",
+  "0qw3lwbu3sf": "Settings",
+  "0fc5zb5r0ll": "Services"
  },
  "zutalk": {
   "22204j5vag3": "ZuTalk",
@@ -9309,11 +9366,29 @@
   "01opvqa9rod": "Enter the code announced at the event",
   "0952yg2tmln": "Claim code",
   "26wqhxfx904": "How to claim",
-  "26gx95h9jvf": "Has badge"
+  "26gx95h9jvf": "Has badge",
+  "1mdfaf9r163": "Issue and claim event and city POAP keepsakes",
+  "0vbtlwpa57e": "Issue and claim event and city POAP keepsakes",
+  "2f58odjnulm": "Issue",
+  "1ws6gixtoiq": "Live Preview",
+  "1ua8oua48p1": "Open POAP Studio",
+  "08ez2pnoa07": "No keepsake configured for this event yet. Supports check-in claims, QR / secret codes, and manual airdrops."
  },
  "pol-perm": {
   "2avknhmgkvp": "Garden",
   "1p66n92w1zh": "Handle",
   "1upu7g6o3ub": "Profile Card"
+ },
+ "workshop": {
+  "184lvgryrpm": "Workshop"
+ },
+ "services": {
+  "0vmm83pwh1f": "Services"
+ },
+ "push": {
+  "27ihjlg41rl": "Publish"
+ },
+ "vault": {
+  "19c7d59l2ox": "Vault"
  }
 }

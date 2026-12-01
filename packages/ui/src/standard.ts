@@ -1,4 +1,4 @@
-import { type Cell, cell, type Source } from "@pol/app-kit";
+import { type CardAvatar, type Cell, cell, type Source, sameData } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { appTitle } from "@pol/locale/words";
 import type { Context, Events } from "cordis";
@@ -22,6 +22,7 @@ interface LinkFace {
 }
 interface NameFace {
   of(did: string): string | undefined;
+  avatar?(did: string): CardAvatar | undefined;
 }
 interface FileFace {
   show(cid: string, type: string): Promise<{ readonly url: string; release(): void } | undefined>;
@@ -151,14 +152,119 @@ export function namesOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) =
   };
 }
 
+interface AvatarEntry {
+  readonly value: Cell<CardAvatar | undefined>;
+  readonly source: Source<CardAvatar | undefined>;
+  listeners: number;
+}
+
+/** `useAvatar(did)`: a person's card avatar (`ctx.names.avatar`), refreshed on `names/changed`. */
+export function avatarsOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) => Source<CardAvatar | undefined> {
+  const limit = Math.max(1, maxIdle);
+  const current = (did: string): CardAvatar | undefined => (ctx.get("names", false) as NameFace | undefined)?.avatar?.(did);
+  const live = new Map<string, AvatarEntry>();
+  let idle = 0;
+  const trimIdle = (): void => {
+    if (idle <= limit) return;
+    for (const [key, entry] of live) {
+      if (entry.listeners === 0) {
+        live.delete(key);
+        idle -= 1;
+        if (idle <= limit) break;
+      }
+    }
+  };
+  const setIfChanged = (entry: AvatarEntry, next: CardAvatar | undefined): void => {
+    if (!sameData(entry.value.getSnapshot(), next)) entry.value.set(next);
+  };
+  ctx.on("names/changed", (did) => {
+    const held = live.get(did);
+    if (held && held.listeners > 0) setIfChanged(held, current(did));
+  });
+  return (did) => {
+    const existing = live.get(did);
+    if (existing) return existing.source;
+    const value = cell(current(did));
+    const entry: AvatarEntry = {
+      value,
+      listeners: 0,
+      source: {
+        getSnapshot: () => (live.get(did) ?? entry).value.getSnapshot(),
+        subscribe(listener) {
+          const active = live.get(did);
+          if (active && active !== entry) return active.source.subscribe(listener);
+          if (entry.listeners === 0) {
+            if (active === entry) idle -= 1;
+            else live.set(did, entry);
+          }
+          entry.listeners += 1;
+          const off = value.subscribe(listener);
+          setIfChanged(entry, current(did));
+          let done = false;
+          return () => {
+            if (done) return;
+            done = true;
+            off();
+            entry.listeners -= 1;
+            if (entry.listeners === 0 && live.get(did) === entry) {
+              live.delete(did);
+            }
+          };
+        },
+      },
+    };
+    live.set(did, entry);
+    idle += 1;
+    trimIdle();
+    return entry.source;
+  };
+}
+
+const FILE_IDLE_MS = 15_000;
+const FILE_IDLE_MAX = 64;
+
 /**
  * `useFile(cid, type)`: an address for a file, made from the bytes on this device (fetched from the host first when
- * they are not here: ctx.files.show). The address is made when a component first listens and released when the
- * last one stops; a file that could not be had is asked for again when ctx.files says it changed.
+ * they are not here: ctx.files.show). The address is made when a component first listens and kept briefly after the
+ * last one stops so route transitions reuse the same object URL without flashing; a file that could not be had is
+ * asked for again when ctx.files says it changed.
  */
-export function filesOf(ctx: Context): (cid: string, type?: string) => Source<string | undefined> {
+export function filesOf(
+  ctx: Context,
+  idleMs = FILE_IDLE_MS,
+  maxIdle = FILE_IDLE_MAX,
+): (cid: string, type?: string) => Source<string | undefined> {
   const files = (): FileFace | undefined => ctx.get("files", false) as FileFace | undefined;
-  const live = new Map<string, { readonly source: Source<string | undefined>; readonly retry: () => void }>();
+  interface FileEntry {
+    readonly source: Source<string | undefined>;
+    readonly retry: () => void;
+    readonly drop: () => void;
+    readonly isIdle: () => boolean;
+  }
+  const live = new Map<string, FileEntry>();
+  const idleOrder: string[] = [];
+  const touchIdle = (key: string): void => {
+    const at = idleOrder.indexOf(key);
+    if (at >= 0) idleOrder.splice(at, 1);
+    idleOrder.push(key);
+    while (idleOrder.length > maxIdle) {
+      const oldest = idleOrder.shift();
+      if (oldest === undefined) break;
+      const entry = live.get(oldest);
+      if (entry?.isIdle()) entry.drop();
+    }
+  };
+  const untouchIdle = (key: string): void => {
+    const at = idleOrder.indexOf(key);
+    if (at >= 0) idleOrder.splice(at, 1);
+  };
+  ctx.effect(
+    () => () => {
+      for (const entry of [...live.values()]) entry.drop();
+      idleOrder.length = 0;
+    },
+    "ui.files",
+  );
   ctx.on("files/changed", (cid) => {
     for (const [key, held] of live) if (key.startsWith(`${cid}\u0000`)) held.retry();
   });
@@ -176,6 +282,21 @@ export function filesOf(ctx: Context): (cid: string, type?: string) => Source<st
     let listeners = 0;
     let release: (() => void) | undefined;
     let asking = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearIdle = (): void => {
+      if (idleTimer !== undefined) {
+        clearTimeout(idleTimer);
+        idleTimer = undefined;
+      }
+      untouchIdle(key);
+    };
+    const drop = (): void => {
+      clearIdle();
+      release?.();
+      release = undefined;
+      url.set(undefined);
+      if (live.get(key)?.source === source) live.delete(key);
+    };
     const ask = (): void => {
       if (asking || release || listeners === 0 || !cid || cid === "none") return;
       const svc = files();
@@ -199,6 +320,7 @@ export function filesOf(ctx: Context): (cid: string, type?: string) => Source<st
     const source: Source<string | undefined> = {
       getSnapshot: url.getSnapshot,
       subscribe(listener) {
+        clearIdle();
         listeners += 1;
         const off = url.subscribe(listener);
         ask();
@@ -206,14 +328,19 @@ export function filesOf(ctx: Context): (cid: string, type?: string) => Source<st
           off();
           listeners -= 1;
           if (listeners > 0) return;
-          release?.();
-          release = undefined;
-          url.set(undefined);
-          if (live.get(key)?.source === source) live.delete(key);
+          if (idleMs > 0 && release !== undefined) {
+            touchIdle(key);
+            idleTimer = setTimeout(() => {
+              idleTimer = undefined;
+              if (listeners === 0) drop();
+            }, idleMs);
+            return;
+          }
+          drop();
         };
       },
     };
-    live.set(key, { source, retry: ask });
+    live.set(key, { source, retry: ask, drop, isIdle: () => listeners === 0 });
     return source;
   };
 }

@@ -493,10 +493,8 @@ export function archiveMaterialsUnit(city: string, key = "archive.materials"): U
               ref: takeRef,
               source: "archive",
               kind: "audio",
-              title: take.body.title.trim() || "现场录音",
-              excerpt:
-                inlineQuotes[0]?.text ??
-                (durMs > 0 ? `时长 ${formatMaterialClock(durMs)} · 可展开读取逐句转写` : "可展开读取逐句转写与重点标记"),
+              title: take.body.title.trim(),
+              excerpt: inlineQuotes[0]?.text ?? "",
               authorDid: take.by,
               ...fallbackCtx,
               at: take.at,

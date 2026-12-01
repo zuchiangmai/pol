@@ -16,6 +16,7 @@
     "@pol/device": "*",
     "@pol/garden": "*",
     "@pol/locale": "*",
+    "@pol/names": "*",
     "@pol/pod": "*",
     "@pol/qr": "*",
     "@pol/ui": "*",

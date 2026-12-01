@@ -44,6 +44,8 @@ import {
   submitFormEntry,
   type Tile,
   localReady as unitReady,
+  type VerifiedEventSignal,
+  verifiedHostsOf,
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
 import { actionErrorOf } from "@pol/contract/outcome";
@@ -558,48 +560,52 @@ export function eventsOf(ctx: Ctx): EventsModel {
   };
   let lastTile: Tile = {};
 
-  const snap = derive([slice, slice.status, proofSlice, ctx.city.source, localTick], (data, status, proofs, view): EventsSnap => {
-    const foldedSpaces = status.ready ? data.spaces(view) : undefined;
-    if (status.ready) {
-      read = data.fold(view, proofs);
-      for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
-      if (keptFrom !== read) {
-        world = keptWorld(world, read.world);
-        keptFrom = read;
+  const snap = derive(
+    [slice, slice.status, proofSlice, formSlice, formSlice.status, ctx.city.source, localTick],
+    (data, status, proofs, formData, formStatus, view): EventsSnap => {
+      const foldedSpaces = status.ready ? data.spaces(view) : undefined;
+      if (status.ready) {
+        const formVerified = formStatus.ready ? verifiedHostsOf(formData.fold(view).entries) : undefined;
+        read = data.fold(view, proofs, formVerified);
+        for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
+        if (keptFrom !== read) {
+          world = keptWorld(world, read.world);
+          keptFrom = read;
+        }
       }
-    }
-    const was = lastSnap;
-    const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-    const who = view.me ?? "";
-    const city: EvCity | null =
-      view.did === ""
-        ? null
-        : {
-            id: view.did,
-            name: view.label,
-            loaded: view.loaded,
-            members: new Set(view.residents),
-            member: view.resident,
-            reviewer: who !== "" && reviewersOf(view).has(who),
-            curators: new Set(view.holders.curator),
-            coordinators: new Set(view.holders.coordinator),
-            allowVisitors: status.ready ? data.allowVisitors(view) : true,
-            ...(foldedSpaces && foldedSpaces.spaces.length > 0 ? { spaces: foldedSpaces.spaces, spaceHolds: foldedSpaces.holds } : {}),
-          };
-    const next: EventsSnap = {
-      loaded: read !== undefined,
-      me: who,
-      world,
-      gone: read ? keep(was.gone, read.gone) : was.gone,
-      city: keep(was.city, city),
-      pref,
-      reviewSeen: marks?.review ?? NOTHING_SEEN,
-      joinSeen: marks?.join ?? NOTHING_SEEN,
-    };
-    const changed = (Object.keys(next) as (keyof EventsSnap)[]).some((k) => next[k] !== was[k]);
-    if (changed) lastSnap = next;
-    return lastSnap;
-  });
+      const was = lastSnap;
+      const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+      const who = view.me ?? "";
+      const city: EvCity | null =
+        view.did === ""
+          ? null
+          : {
+              id: view.did,
+              name: view.label,
+              loaded: view.loaded,
+              members: new Set(view.residents),
+              member: view.resident,
+              reviewer: who !== "" && reviewersOf(view).has(who),
+              curators: new Set(view.holders.curator),
+              coordinators: new Set(view.holders.coordinator),
+              allowVisitors: status.ready ? data.allowVisitors(view) : true,
+              ...(foldedSpaces && foldedSpaces.spaces.length > 0 ? { spaces: foldedSpaces.spaces, spaceHolds: foldedSpaces.holds } : {}),
+            };
+      const next: EventsSnap = {
+        loaded: read !== undefined,
+        me: who,
+        world,
+        gone: read ? keep(was.gone, read.gone) : was.gone,
+        city: keep(was.city, city),
+        pref,
+        reviewSeen: marks?.review ?? NOTHING_SEEN,
+        joinSeen: marks?.join ?? NOTHING_SEEN,
+      };
+      const changed = (Object.keys(next) as (keyof EventsSnap)[]).some((k) => next[k] !== was[k]);
+      if (changed) lastSnap = next;
+      return lastSnap;
+    },
+  );
 
   const tile = derive([snap], (shown): Tile => {
     const said = tileOf(shown);
@@ -611,6 +617,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     loaded: false,
     defs: new Map(),
     entries: [],
+    verifiedHosts: new Set(),
   };
   let foldedForms: FoldedForms | undefined;
 
@@ -623,12 +630,28 @@ export function eventsOf(ctx: Ctx): EventsModel {
         allowDef: (def) => def.body.scope === "event-feedback" && hostAt(evFold?.turns.get(def.body.target) ?? [], def.by),
       });
       foldedForms = nextFold;
+      const signals: VerifiedEventSignal[] = [];
+      if (evFold) {
+        for (const ev of evFold.world.values()) {
+          if (!ev.src && ev.review === "ok" && ev.reviewBy !== "") {
+            signals.push({ by: ev.host, approved: true, at: ev.reviewAt });
+          }
+        }
+      }
+      const prevVerified = lastFormsSnap.verifiedHosts ?? new Set<string>();
+      const nextVerified = verifiedHostsOf(nextFold.entries, signals);
       const next: EventsFormsSnap = {
         loaded: true,
         defs: same(lastFormsSnap.defs, nextFold.defs) ? lastFormsSnap.defs : nextFold.defs,
         entries: same(lastFormsSnap.entries, nextFold.entries) ? lastFormsSnap.entries : nextFold.entries,
+        verifiedHosts: same(prevVerified, nextVerified) ? prevVerified : nextVerified,
       };
-      if (!lastFormsSnap.loaded || next.defs !== lastFormsSnap.defs || next.entries !== lastFormsSnap.entries) {
+      if (
+        !lastFormsSnap.loaded ||
+        next.defs !== lastFormsSnap.defs ||
+        next.entries !== lastFormsSnap.entries ||
+        next.verifiedHosts !== lastFormsSnap.verifiedHosts
+      ) {
         lastFormsSnap = next;
       }
       return lastFormsSnap;

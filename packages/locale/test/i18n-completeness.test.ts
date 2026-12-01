@@ -59,5 +59,5 @@ test("every shipped plugin about title and summary is mapped in workshop words",
 
 test("POAP manifest title and summary resolve to English in en mode", () => {
   expect(appTitle("poap", "纪念章")).not.toMatch(HAN);
-  expect(domain("poap")("活动与城邦 POAP 徽章发行、领取与调试", { $ctx: "manifest.about" })).not.toMatch(HAN);
+  expect(domain("poap")("活动与城邦 POAP 徽章发行与领取", { $ctx: "manifest.about" })).not.toMatch(HAN);
 });

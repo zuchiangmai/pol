@@ -1,11 +1,12 @@
 import type { EntryProps, Source } from "@pol/ui";
-import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useRef } from "react";
 import type { AccountItem, Person } from "../model.ts";
 import type { NetHooks, Words } from "./page.tsx";
 import "./identity.css";
 
+/** Props injected into `MeSheet` (`shell.overlay` `identity.me`). */
 export interface MeFace {
   readonly hooks: {
     readonly person: Source<Person | undefined>;
@@ -18,16 +19,62 @@ export interface MeFace {
   readonly words: Words;
 }
 
+/** Composed component props for `MeSheet`. */
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
 
-export function MeSheet({ usePerson, useAccounts, useOpen, useRegistration, switchAccount, signOut, close, words, t }: MeProps): ReactNode {
+function AccountSwitchRow({
+  acc,
+  useAvatar,
+  useFile,
+  switchAccount,
+  t,
+}: {
+  readonly acc: AccountItem;
+  readonly useAvatar: MeProps["useAvatar"];
+  readonly useFile: MeProps["useFile"];
+  readonly switchAccount: (did: string) => Promise<boolean>;
+  readonly t: MeProps["t"];
+}): ReactNode {
+  const avatar = useAvatar(acc.did, (a) => a);
+  const title = acc.nickname || (acc.name ? `@${acc.name}` : `…${acc.did.slice(-6)}`);
+  const sub = acc.nickname && acc.name ? `@${acc.name}` : `…${acc.did.slice(-6)}`;
+  return (
+    <button type="button" className="me-sheet-row me-sheet-switch" onClick={() => void switchAccount(acc.did)}>
+      <PersonAvatar did={acc.did} avatar={avatar} useFile={useFile} size={32} />
+      <span className="me-sheet-who">
+        <b>{title}</b>
+        <small>{sub}</small>
+      </span>
+      <em>{t("切换")}</em>
+    </button>
+  );
+}
+
+/** Renders the active identity sheet opened from the desktop's top-right avatar button. */
+export function MeSheet({
+  usePerson,
+  useAccounts,
+  useOpen,
+  useRegistration,
+  useAvatar,
+  useFile,
+  switchAccount,
+  signOut,
+  close,
+  words,
+  t,
+}: MeProps): ReactNode {
   const cardRef = useRef<HTMLAnchorElement>(null);
   const open = useOpen((o) => o);
   const person = usePerson((p) => p);
   const accounts = useAccounts((list) => list);
   const unregistered = useRegistration((r) => r.state === "unregistered");
+  const liveAvatar = useAvatar(person?.did ?? "", (a) => a);
   if (!person) return null;
-  const { did, name, recovery } = person;
+  const { did, nickname, name, recovery } = person;
+  const shownAvatar = person.avatar !== undefined ? (person.avatar ?? undefined) : liveAvatar;
+  const primaryTitle = nickname || (name ? `@${name}` : `…${did.slice(-6)}`);
+  const secondaryLine = nickname && name ? `@${name} · ${t("找回方式、设备")}` : t("找回方式、设备");
   const others = accounts.filter((item) => item.did !== did);
   return (
     <Sheet
@@ -45,10 +92,10 @@ export function MeSheet({ usePerson, useAccounts, useOpen, useRegistration, swit
       }}
     >
       <a ref={cardRef} className="me-sheet-card" href="/settings/hall/me" onClick={close}>
-        <Sigil value={did} size={56} />
+        <PersonAvatar did={did} avatar={shownAvatar} useFile={useFile} size={56} />
         <span>
-          <b>{name ?? `…${did.slice(-6)}`}</b>
-          {unregistered ? <span className="me-unregistered">{words["pol-shell"]("身份未注册")}</span> : <span>{t("找回方式、设备")}</span>}
+          <b>{primaryTitle}</b>
+          {unregistered ? <span className="me-unregistered">{words["pol-shell"]("身份未注册")}</span> : <span>{secondaryLine}</span>}
         </span>
         <i>›</i>
       </a>
@@ -64,14 +111,7 @@ export function MeSheet({ usePerson, useAccounts, useOpen, useRegistration, swit
       {others.length > 0 && switchAccount ? (
         <section className="me-sheet-accounts" aria-label={t("切换账户")}>
           {others.map((acc) => (
-            <button key={acc.did} type="button" className="me-sheet-row me-sheet-switch" onClick={() => void switchAccount(acc.did)}>
-              <Sigil value={acc.did} size={32} />
-              <span className="me-sheet-who">
-                <b>{acc.name ?? `…${acc.did.slice(-6)}`}</b>
-                <small>{`…${acc.did.slice(-6)}`}</small>
-              </span>
-              <em>{t("切换")}</em>
-            </button>
+            <AccountSwitchRow key={acc.did} acc={acc} useAvatar={useAvatar} useFile={useFile} switchAccount={switchAccount} t={t} />
           ))}
         </section>
       ) : null}

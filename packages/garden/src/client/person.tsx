@@ -5,7 +5,7 @@ import type { View } from "@pol/contract/view";
 import type { EntryProps } from "@pol/ui";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { TreeView } from "@pol/ui-kit/tree";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 /** A resident's name and the page within their site, from what follows /@, each part decoded. */
 export function personAt(rest: string): { readonly name: string; readonly slug: string } {
@@ -48,11 +48,10 @@ export function PersonPage({
   const { name, slug } = personAt(rest);
   if (readers) {
     return (
-      <div className="ui-root">
-        <Fragment key={words}>{renderSlot("garden.reader", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: null })}</Fragment>
-      </div>
+      <div className="ui-root">{renderSlot("garden.reader", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: null })}</div>
     );
   }
+  void words;
   if (!waited) {
     return <PageSkeleton variant="reader" label={`@${name}`} />;
   }

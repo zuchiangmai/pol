@@ -6,7 +6,7 @@ import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Ev, EvCity } from "../src/model.ts";
-import { type Drawn, draw, type Setting } from "./face.tsx";
+import { DEFAULT_APPS, type Drawn, draw, type Setting } from "./face.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -237,7 +237,151 @@ test("/events/host-apply submits host application and shows live office review s
     },
   ]);
 
-  const home = await open("", { me: VISITOR, city: { ...city, member: false, allowVisitors: false } });
+  const home = await open("", { me: VISITOR, city: { ...city, member: false, allowVisitors: true } });
   await settle();
-  expect(home.box.querySelector('a[href="/events/host-apply"]')).not.toBeNull();
+  expect(home.box.querySelector('a[href="/events/host-apply"]')).toBeNull();
+  expect(home.box.textContent).not.toContain("申请主办活动");
+
+  const copiedFeedback: string[] = [];
+  const pastNow = (sampleEvent().end ?? Date.now()) + 60_000;
+  const pastHost = await open(EV_ID, {
+    me: ME,
+    now: pastNow,
+    device: {
+      copyText: async (text) => {
+        copiedFeedback.push(text);
+        return true;
+      },
+    },
+  });
+  await settle();
+  const copyFeedbackBtn = [...pastHost.box.querySelectorAll("button")].find((b) => b.textContent?.includes("一键复制反馈表链接"));
+  expect(copyFeedbackBtn).toBeDefined();
+  await act(async () => (copyFeedbackBtn as HTMLButtonElement).click());
+  await settle();
+  expect(copiedFeedback).toEqual([`http://localhost:3000/events/${EV_ID}/feedback`]);
+  expect(pastHost.said).toContain("已复制");
+
+  const pastGuest = await open(EV_ID, { me: VISITOR, now: pastNow });
+  await settle();
+  expect(pastGuest.box.textContent).not.toContain("一键复制反馈表链接");
+});
+
+test("new event page gates unverified external hosts with inline vetting once and skips it once verified or for residents", async () => {
+  const newVisitor = await open("new", {
+    me: VISITOR,
+    apps: [...DEFAULT_APPS, "spaces"],
+    city: {
+      ...city,
+      member: false,
+      allowVisitors: true,
+      spaces: [
+        {
+          id: "sp1",
+          name: "一楼大厅",
+          place: "主楼",
+          kind: "public",
+          cap: 40,
+          hours: "09:00–22:00",
+          rule: "direct",
+          about: "",
+          order: 0,
+          by: ME,
+          at: Date.now() - HOUR,
+          pending: false,
+        },
+      ],
+      spaceHolds: [],
+    },
+    events: [],
+    actions: {
+      create: async () => ({ id: `${VISITOR}~created1`, unfinished: [] }),
+      submitForm: async () => ({ id: `${VISITOR}~vet1`, key: "vet1" }),
+    },
+  });
+  await settle();
+  expect(newVisitor.box.textContent).toContain("首次办活动 · 主办方联系方式与背景核验");
+
+  const publicBtn = [...newVisitor.box.querySelectorAll<HTMLButtonElement>(".ev-scope-seg button")].find((b) => b.textContent === "公开");
+  expect(publicBtn?.disabled).toBe(false);
+  expect(publicBtn?.getAttribute("aria-pressed")).toBe("true");
+
+  setField(newVisitor.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "清迈声音共学");
+  setField(newVisitor.box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "一楼大厅");
+  await settle();
+  expect(newVisitor.box.querySelector(".ui-space-panel")).not.toBeNull();
+  await act(async () => (newVisitor.box.querySelector(".ev-go") as HTMLButtonElement).click());
+  await settle();
+  expect(newVisitor.asked.some(([name]) => name === "create")).toBe(false);
+
+  await act(async () => {
+    setField(newVisitor.box.querySelector('input[data-field="name"]') as HTMLInputElement, "小远");
+    setField(newVisitor.box.querySelector('select[data-field="contact-channel"]') as HTMLSelectElement, "WhatsApp");
+    setField(newVisitor.box.querySelector('input[data-field="contact-value"]') as HTMLInputElement, "+66819998888");
+    setField(newVisitor.box.querySelector('textarea[data-field="background"]') as HTMLTextAreaElement, "带过六场工作坊");
+    setField(newVisitor.box.querySelector('input[data-field="link"]') as HTMLInputElement, "https://example.org/walk");
+  });
+  await act(async () => (newVisitor.box.querySelector(".ev-go") as HTMLButtonElement).click());
+  await settle();
+
+  expect(newVisitor.asked).toContainEqual([
+    "create",
+    expect.objectContaining({ title: "清迈声音共学", scope: "public", space: "sp1" }),
+    null,
+    [],
+  ]);
+  expect(newVisitor.asked).toContainEqual([
+    "submitForm",
+    expect.objectContaining({
+      ref: `${VISITOR}~created1`,
+      def: expect.objectContaining({ id: defaultHostApplyDef(CITY).id, scope: "host-apply" }),
+      answers: {
+        name: "小远",
+        contact: { channel: "WhatsApp", value: "+66819998888" },
+        background: "带过六场工作坊",
+        topic: "清迈声音共学",
+        link: "https://example.org/walk",
+      },
+    }),
+  ]);
+
+  const approvedVisitor = await open("new", {
+    me: VISITOR,
+    city: { ...city, member: false, allowVisitors: true },
+    forms: {
+      loaded: true,
+      defs: new Map(),
+      entries: [
+        {
+          id: `${VISITOR}~k1`,
+          by: VISITOR,
+          key: "k1",
+          at: Date.now() - 1000,
+          form: defaultHostApplyDef(CITY).id,
+          target: CITY,
+          scope: "host-apply",
+          answers: { name: "小远" },
+          pending: false,
+          status: "ok",
+          note: "已核验",
+          reviewBy: ME,
+          reviewAt: Date.now() - 500,
+          reviewRec: "rev-cid",
+        },
+      ],
+    },
+  });
+  await settle();
+  expect(approvedVisitor.box.textContent).not.toContain("首次办活动 · 主办方联系方式与背景核验");
+
+  const residentPage = await open("new", { me: ME, city });
+  await settle();
+  expect(residentPage.box.textContent).not.toContain("首次办活动 · 主办方联系方式与背景核验");
+
+  const peekFeedback = await open(`peek/${EV_ID}/feedback`, { me: VISITOR, city: { ...city, member: false } });
+  await settle();
+  expect(peekFeedback.box.textContent).toContain("活动后反馈");
+  expect(peekFeedback.box.textContent).toContain("社区声景夜聊");
+  expect(peekFeedback.box.querySelector(`button[data-field="overall"][data-score="5"]`)).not.toBeNull();
+  expect(peekFeedback.went).toContain(`/events/${EV_ID}/feedback`);
 });

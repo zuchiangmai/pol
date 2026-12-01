@@ -1,5 +1,6 @@
 import {
   type AppContext,
+  approvedHostsFromReviews,
   cleanLine,
   compareCid,
   derive,
@@ -10,6 +11,7 @@ import {
   formDefKey,
   HostLists,
   type Item,
+  latestHostApplyOf,
   localReady,
   type PAGE_SERVICES,
   parseRef,
@@ -21,6 +23,7 @@ import {
   type Tile,
   Trash,
   VisitorPolicy,
+  verifiedHostsOf,
 } from "@pol/app-kit";
 import type { ActionError, ActionOutcome } from "@pol/contract/outcome";
 import { actionErrorOf } from "@pol/contract/outcome";
@@ -157,123 +160,134 @@ export function deskOf(ctx: Ctx): CurateModel {
   let lastForms: CurateFormsSnap = EMPTY_FORMS;
   let lastTile: Tile = {};
 
-  const snap = derive([slice, slice.status, ctx.city.source], (data, status, view): CurateSnap => {
-    if (!status.ready) return lastSnap;
-    const me = view.me ?? "";
-    const to = view.did;
-    const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
-    const office: CurateOffice = view.holders.coordinator.includes(me) ? "coordinator" : view.holders.curator.includes(me) ? "curator" : "";
-    let r: Read;
-    if (to === "") {
-      r = { me, city: null, reviewers, office: "", world: new Map(), log: [], waiting: false };
-    } else {
-      const { events, joins, reviews, reviewLog, hostLists, trash, trashLog, places, v02 } = data;
-      const counted = <T>(list: readonly Item<T>[]): Item<T>[] => list.filter((x) => reviewers.has(x.by));
-      const kept =
-        counted(places).sort(newest)[0] ??
-        v02
-          .with(Places, places)
-          .filter((p) => p.archived === true)
-          .sort(newest)[0];
-      const city: CurateCity = {
-        id: to,
-        name: view.label,
-        logo: "",
-        places: kept ? cleanPlaces(kept.body.places) : [],
-        members: new Set(view.residents),
-        allowVisitors: data.allowVisitors(view),
+  const snap = derive(
+    [slice, slice.status, formSlice, formSlice.status, ctx.city.source],
+    (data, status, formData, formStatus, view): CurateSnap => {
+      if (!status.ready) return lastSnap;
+      const me = view.me ?? "";
+      const to = view.did;
+      const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
+      const office: CurateOffice = view.holders.coordinator.includes(me)
+        ? "coordinator"
+        : view.holders.curator.includes(me)
+          ? "curator"
+          : "";
+      let r: Read;
+      if (to === "") {
+        r = { me, city: null, reviewers, office: "", world: new Map(), log: [], waiting: false };
+      } else {
+        const { events, joins, reviews, reviewLog, hostLists, trash, trashLog, places, v02 } = data;
+        const counted = <T>(list: readonly Item<T>[]): Item<T>[] => list.filter((x) => reviewers.has(x.by));
+        const kept =
+          counted(places).sort(newest)[0] ??
+          v02
+            .with(Places, places)
+            .filter((p) => p.archived === true)
+            .sort(newest)[0];
+        const city: CurateCity = {
+          id: to,
+          name: view.label,
+          logo: "",
+          places: kept ? cleanPlaces(kept.body.places) : [],
+          members: new Set(view.residents),
+          allowVisitors: data.allowVisitors(view),
+        };
+        const formVerified = formStatus.ready ? verifiedHostsOf(formData.fold(view).entries) : undefined;
+        const eventVerified = approvedHostsFromReviews(reviews, reviewers);
+        const defaultListed = (host: string): boolean =>
+          reviewers.has(host) ||
+          (host !== to &&
+            (city.members.has(host) || (city.allowVisitors && ((formVerified?.has(host) ?? false) || eventVerified.has(host)))));
+        const standing = new Map(data.calendar(view, formVerified).map((h) => [h.ref, h]));
+        const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
+        for (const rev of counted(reviews).sort(newest)) if (!lastReview.has(rev.key)) lastReview.set(rev.key, rev);
+        const everOk = new Set(
+          counted(reviewLog)
+            .filter((rev) => rev.body.ok)
+            .map((rev) => rev.key),
+        );
+        const world = new Map<string, CurateEvent>();
+        for (const item of events) {
+          const h = standing.get(`${item.by}~${item.key}`);
+          if (!h) continue;
+          const { body } = h;
+          const review = lastReview.get(h.ref);
+          const state = h.standing === "declined" ? "no" : h.standing === "pending" ? "wait" : "ok";
+          world.set(h.ref, {
+            id: h.ref,
+            host: h.host,
+            by: h.host,
+            at: h.at,
+            title: body.title,
+            about: body.about,
+            place: body.place,
+            start: body.start,
+            end: body.end > body.start ? body.end : null,
+            tz: body.tz ?? "",
+            scope: body.scope ?? "public",
+            polis: to,
+            state: body.cancelled === true || body.state === "cancelled" ? "cancelled" : "",
+            cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
+            coverType: body.coverFile?.mime ?? "",
+            image: body.src ? (body.image ?? "") : "",
+            tint: body.tint ?? "",
+            review: state,
+            why: state === "no" ? (h.why ?? "") : "",
+            reviewBy: review?.by ?? "",
+            reviewAt: review?.at ?? 0,
+            everListed: state === "ok" || defaultListed(h.host) || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
+            trash: h.binned ?? null,
+            src: sourceOf(body),
+            autoBy: "",
+            hosts: [...(h.hosts ?? [h.host])],
+            going: new Map(h.joined.map((who) => [who, joins.find((j) => j.by === who && j.key === h.ref)?.at ?? 0])),
+            pending: item.pending,
+            ...(h.archived ? { archived: true } : {}),
+          });
+        }
+        const title = (id: string): string => world.get(id)?.title ?? "";
+        const log: CurateLog[] = [];
+        for (const rev of counted(reviewLog)) {
+          const host = parseRef(rev.key)?.by ?? "";
+          const before = defaultListed(host) || counted(reviewLog).some((o) => o.key === rev.key && o.body.ok && o.at < rev.at);
+          log.push({
+            kind: "review",
+            id: rev.cid,
+            at: rev.at,
+            by: rev.by,
+            ok: rev.body.ok,
+            off: !rev.body.ok && before,
+            ev: rev.key,
+            title: title(rev.key),
+            why: rev.body.ok ? "" : (rev.body.why ?? ""),
+          });
+        }
+        for (const tr of counted(trashLog)) {
+          if (!world.has(tr.key)) continue;
+          log.push({ kind: "trash", id: tr.cid, at: tr.at, by: tr.by, on: tr.body.on, ev: tr.key, title: title(tr.key) });
+        }
+        if (kept) log.push({ kind: "place", id: kept.cid, at: kept.at, by: kept.by, n: city.places.length });
+        log.sort((a, b) => b.at - a.at);
+        const waiting = [...reviews, ...hostLists, ...trash, ...places].some((x: Item<unknown>) => x.by === me && x.pending);
+        r = { me, city, reviewers, office, world, log, waiting };
+      }
+      read = r;
+      const was = lastSnap;
+      const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+      const next: CurateSnap = {
+        loaded: true,
+        me: r.me,
+        city: keep(was.city, r.city),
+        office: r.office,
+        world: keptWorld(was.world, r.world),
+        log: keep(was.log, r.log),
+        online: !r.waiting,
       };
-      const defaultListed = (host: string): boolean =>
-        reviewers.has(host) || (host !== to && (city.members.has(host) || city.allowVisitors));
-      const standing = new Map(data.calendar(view).map((h) => [h.ref, h]));
-      const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
-      for (const rev of counted(reviews).sort(newest)) if (!lastReview.has(rev.key)) lastReview.set(rev.key, rev);
-      const everOk = new Set(
-        counted(reviewLog)
-          .filter((rev) => rev.body.ok)
-          .map((rev) => rev.key),
-      );
-      const world = new Map<string, CurateEvent>();
-      for (const item of events) {
-        const h = standing.get(`${item.by}~${item.key}`);
-        if (!h) continue;
-        const { body } = h;
-        const review = lastReview.get(h.ref);
-        const state = h.standing === "declined" ? "no" : h.standing === "pending" ? "wait" : "ok";
-        world.set(h.ref, {
-          id: h.ref,
-          host: h.host,
-          by: h.host,
-          at: h.at,
-          title: body.title,
-          about: body.about,
-          place: body.place,
-          start: body.start,
-          end: body.end > body.start ? body.end : null,
-          tz: body.tz ?? "",
-          scope: body.scope ?? "public",
-          polis: to,
-          state: body.cancelled === true || body.state === "cancelled" ? "cancelled" : "",
-          cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
-          coverType: body.coverFile?.mime ?? "",
-          image: body.src ? (body.image ?? "") : "",
-          tint: body.tint ?? "",
-          review: state,
-          why: state === "no" ? (h.why ?? "") : "",
-          reviewBy: review?.by ?? "",
-          reviewAt: review?.at ?? 0,
-          everListed: state === "ok" || defaultListed(h.host) || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
-          trash: h.binned ?? null,
-          src: sourceOf(body),
-          autoBy: "",
-          hosts: [...(h.hosts ?? [h.host])],
-          going: new Map(h.joined.map((who) => [who, joins.find((j) => j.by === who && j.key === h.ref)?.at ?? 0])),
-          pending: item.pending,
-          ...(h.archived ? { archived: true } : {}),
-        });
-      }
-      const title = (id: string): string => world.get(id)?.title ?? "";
-      const log: CurateLog[] = [];
-      for (const rev of counted(reviewLog)) {
-        const host = parseRef(rev.key)?.by ?? "";
-        const before = defaultListed(host) || counted(reviewLog).some((o) => o.key === rev.key && o.body.ok && o.at < rev.at);
-        log.push({
-          kind: "review",
-          id: rev.cid,
-          at: rev.at,
-          by: rev.by,
-          ok: rev.body.ok,
-          off: !rev.body.ok && before,
-          ev: rev.key,
-          title: title(rev.key),
-          why: rev.body.ok ? "" : (rev.body.why ?? ""),
-        });
-      }
-      for (const tr of counted(trashLog)) {
-        if (!world.has(tr.key)) continue;
-        log.push({ kind: "trash", id: tr.cid, at: tr.at, by: tr.by, on: tr.body.on, ev: tr.key, title: title(tr.key) });
-      }
-      if (kept) log.push({ kind: "place", id: kept.cid, at: kept.at, by: kept.by, n: city.places.length });
-      log.sort((a, b) => b.at - a.at);
-      const waiting = [...reviews, ...hostLists, ...trash, ...places].some((x: Item<unknown>) => x.by === me && x.pending);
-      r = { me, city, reviewers, office, world, log, waiting };
-    }
-    read = r;
-    const was = lastSnap;
-    const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-    const next: CurateSnap = {
-      loaded: true,
-      me: r.me,
-      city: keep(was.city, r.city),
-      office: r.office,
-      world: keptWorld(was.world, r.world),
-      log: keep(was.log, r.log),
-      online: !r.waiting,
-    };
-    const changed = (Object.keys(next) as (keyof CurateSnap)[]).some((k) => next[k] !== was[k]);
-    if (changed) lastSnap = next;
-    return lastSnap;
-  });
+      const changed = (Object.keys(next) as (keyof CurateSnap)[]).some((k) => next[k] !== was[k]);
+      if (changed) lastSnap = next;
+      return lastSnap;
+    },
+  );
 
   const tile = derive([snap], (s): Tile => {
     const said = tileOf(s);
@@ -383,8 +397,29 @@ export function deskOf(ctx: Ctx): CurateModel {
     sources: { curate: snap, forms: formsSnap },
     tile,
     reviewEvent,
-    pass: (list) => judge(list, { ok: true }),
-    decline(list, why) {
+    async pass(list) {
+      if (list.length === 0) return false;
+      const ok = await judge(list, { ok: true });
+      if (!ok) return false;
+      await localReady(formSlice);
+      const to = office();
+      const applications = formsSnap.getSnapshot().applications;
+      const reviewed = new Set<string>();
+      for (const e of list) {
+        const match = latestHostApplyOf(applications, e.host, e.id);
+        if (!match || match.status === "ok" || reviewed.has(match.id)) continue;
+        reviewed.add(match.id);
+        await FormReviews.put(ctx.store, {
+          key: match.id,
+          to,
+          body: { entry: match.id, status: "ok", ...(match.note === "" ? {} : { note: match.note }) },
+        });
+      }
+      if (reviewed.size > 0) await localReady(formSlice);
+      return true;
+    },
+    async decline(list, why) {
+      if (list.length === 0) return false;
       const said = cleanLine(why).slice(0, WHY_MAX);
       return judge(list, said === "" ? { ok: false } : { ok: false, why: said });
     },

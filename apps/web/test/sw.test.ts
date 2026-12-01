@@ -700,3 +700,141 @@ test("navigation holds off precache refresh until pol:idle and deduplicates in-f
   expect(networkHits.get("/assets/boot-shell-AbCd1234.js")).toBe(1);
   expect(networkHits.get("/assets/sqlite3-CsziU1lZ.wasm")).toBe(1);
 });
+
+test("fresh() bypasses cached /market/ files on ?cid= or no-store/reload and runKeepRelease drops cached /market/*.js across releases", async () => {
+  const origin = "https://polis.exe.xyz";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const makeRes = (body: string, type = "application/javascript") => ({
+    ok: true,
+    status: 200,
+    headers: {
+      get: (name: string) => (name.toLowerCase() === "content-type" ? type : null),
+    },
+    clone() {
+      return makeRes(body, type);
+    },
+    body,
+    json: async () => JSON.parse(body),
+  });
+  const stored = new Map<string, ReturnType<typeof makeRes>>([
+    ["/", makeRes("<html>shell</html>", "text/html")],
+    [`${origin}/market/index.json`, makeRes(JSON.stringify([{ name: "events", version: "old" }]), "application/json")],
+    [`${origin}/market/events.js`, makeRes("stale-events-bundle")],
+  ]);
+  const addedPaths: { path: string; cache: string | undefined }[] = [];
+  const cache = {
+    add: async (req: Request | string) => {
+      const request = typeof req === "string" ? new Request(`${origin}${req}`) : req;
+      const pathname = new URL(request.url, origin).pathname;
+      addedPaths.push({ path: pathname, cache: request.cache });
+      if (pathname === "/precache.json") return;
+      stored.set(`${origin}${pathname}`, makeRes(`fresh-${pathname}`));
+    },
+    put: async (key: Request | string, res: ReturnType<typeof makeRes>) => {
+      const url = typeof key === "string" ? key : key.url;
+      stored.set(url.split("?")[0] ?? url, res);
+    },
+    delete: async (key: Request | string) => {
+      const url = typeof key === "string" ? key : key.url;
+      return stored.delete(url);
+    },
+    keys: async () => [...stored.keys()].map((url) => ({ url: url.startsWith("http") ? url : `${origin}${url}` })),
+    match: async (req: Request | string, opts?: { ignoreSearch?: boolean }) => {
+      const raw = typeof req === "string" ? req : req.url;
+      const u = new URL(raw, origin);
+      if (opts?.ignoreSearch) return stored.get(`${origin}${u.pathname}`) ?? stored.get(u.pathname);
+      return stored.get(raw) ?? stored.get(u.pathname);
+    },
+  };
+  let online = true;
+  const waits: Promise<unknown>[] = [];
+  class SwRequest {
+    readonly url: string;
+    readonly method = "GET";
+    readonly cache: RequestCache;
+    constructor(input: string, init?: RequestInit) {
+      this.url = new URL(input, origin).href;
+      this.cache = init?.cache ?? "default";
+    }
+  }
+  const context = {
+    self: {
+      addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+      skipWaiting: async () => {},
+      clients: { claim: async () => {}, matchAll: async () => [] },
+      location: { origin },
+    },
+    caches: {
+      keys: async () => ["pol-page-v1"],
+      open: async () => cache,
+      delete: async () => false,
+    },
+    fetch: async (input: SwRequest | Request | string) => {
+      const url = typeof input === "string" ? input : input.url;
+      const u = new URL(url, origin);
+      if (!online) throw new TypeError("offline");
+      if (u.pathname === "/precache.json") {
+        return makeRes(JSON.stringify(["/assets/index-NewHash1.js", "/market/index.json", "/market/events.js"]), "application/json");
+      }
+      if (u.pathname === "/market/events.js") return makeRes("fresh-events-bundle");
+      if (u.pathname === "/market/index.json") {
+        return makeRes(JSON.stringify([{ name: "events", version: "new" }]), "application/json");
+      }
+      return makeRes(`fresh-${u.pathname}`);
+    },
+    Request: SwRequest,
+    Response,
+    Headers,
+    URL,
+    Promise,
+    Set,
+    Map,
+    setTimeout,
+    clearTimeout,
+  };
+  runInNewContext(SOURCE, context);
+
+  let cidAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/market/events.js?cid=bafkreinew`),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      cidAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  const cidRes = await cidAnswer;
+  await Promise.all(waits.splice(0));
+  expect(cidRes.body).toBe("fresh-events-bundle");
+  expect(stored.get(`${origin}/market/events.js`)?.body).toBe("fresh-events-bundle");
+
+  let noStoreAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/market/index.json`, { cache: "no-store" }),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      noStoreAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  const freshIndex = await noStoreAnswer;
+  await Promise.all(waits.splice(0));
+  expect(freshIndex.body).toContain('"new"');
+
+  online = false;
+  let offlineAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/market/index.json`, { cache: "no-store" }),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      offlineAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  expect((await offlineAnswer).body).toContain('"new"');
+
+  online = true;
+  stored.set(`${origin}/market/events.js`, makeRes("stale-before-upgrade"));
+  let installDone: Promise<unknown> = Promise.resolve();
+  listeners.get("install")?.({ waitUntil: (w: Promise<unknown>) => (installDone = w) });
+  await installDone;
+  expect(stored.has(`${origin}/market/events.js`)).toBe(false);
+  expect(addedPaths).toContainEqual({ path: "/market/index.json", cache: "reload" });
+});

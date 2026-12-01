@@ -10,8 +10,11 @@ import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { ReadPage } from "../src/client/read.tsx";
+import { SitePage } from "../src/client/site.tsx";
 import * as garden from "../src/index.ts";
 import type { Draft, GardenModel, Opened, Published } from "../src/model.ts";
 import * as data from "./screens/data.ts";
@@ -199,4 +202,68 @@ test("with no network, /garden shows published exhibits, /garden/edit saves draf
   await vi.waitFor(() => expect(frame.box.querySelector(".gh-shell")).toBeNull());
   frame.open("garden", "");
   await vi.waitFor(() => expect((frame.box.querySelector(".gh-search input") as HTMLInputElement)?.value).toBe("ada"));
+});
+
+test("SitePage keeps the same img element when orig resolves and reserves cover space while media loads", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const reactRoot = createRoot(host);
+  const resolved = new Map<string, string>();
+  const site = data.SITE as unknown as Published;
+  const draw = () => {
+    const ctx = {
+      site,
+      href: (p: string) => `/@ada/${p}`,
+      useImg: (cid: string) => resolved.get(cid),
+      mimeOf: (cid: string) => site.files[`/media/${cid}`]?.mime ?? "image/jpeg",
+      t: (s: string) => s,
+    };
+    act(() => reactRoot.render(<SitePage pageId={site.root} ctx={ctx} />));
+  };
+
+  draw();
+  expect(host.querySelector(".dr-hero.has-cover .dr-cover.dr-cover-loading")).not.toBeNull();
+  expect(host.querySelector(".dr-img .dr-img-loading")).not.toBeNull();
+
+  resolved.set(data.COVER, "blob:cover");
+  resolved.set(data.PHOTO, "blob:photo");
+  draw();
+  const imgBefore = host.querySelector<HTMLImageElement>('img[src="blob:photo"]');
+  expect(imgBefore).not.toBeNull();
+  const origAnchorBefore = imgBefore?.closest("a.dr-orig");
+  expect(origAnchorBefore).not.toBeNull();
+  expect(origAnchorBefore?.getAttribute("href")).toBeNull();
+
+  resolved.set(data.ORIG, "blob:orig");
+  draw();
+  const imgAfter = host.querySelector<HTMLImageElement>('img[src="blob:photo"]');
+  expect(imgAfter).toBe(imgBefore);
+  expect(imgAfter?.closest("a.dr-orig")?.getAttribute("href")).toBe("blob:orig");
+
+  act(() => reactRoot.unmount());
+});
+
+test("ReadPage renders an exhibit from local projection immediately without flashing a skeleton", () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const reactRoot = createRoot(host);
+  const never = new Promise<Opened>(() => {});
+
+  act(() =>
+    reactRoot.render(
+      <ReadPage
+        sub="ada"
+        open={() => never}
+        useFile={(cid) => (cid ? `blob:${cid}` : undefined)}
+        useGarden={(sel) => sel({ exhibits: [EXHIBIT], me: data.ME, read: true })}
+        t={(s) => s}
+      />,
+    ),
+  );
+
+  expect(host.querySelector(".ui-skel")).toBeNull();
+  expect(host.querySelector(".dr-read-page .dr-article")?.textContent).toContain("种豆子");
+  expect(host.querySelector('.dr-cover img[src*="blob:"]')).not.toBeNull();
+
+  act(() => reactRoot.unmount());
 });

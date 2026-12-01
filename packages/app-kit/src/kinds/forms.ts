@@ -477,6 +477,67 @@ export function summarizeEventFeedback(entries: readonly FoldedFormEntry[], even
   };
 }
 
+export interface VerifiedEventSignal {
+  readonly by: string;
+  readonly approved: boolean;
+  readonly at?: number;
+}
+
+const byEntryNewest = (a: FoldedFormEntry, b: FoldedFormEntry): number => b.at - a.at || b.id.localeCompare(a.id);
+
+/** Returns the newest `host-apply` entry for `hostDid`, preferring entries explicitly linked to `eventId`. */
+export function latestHostApplyOf(entries: readonly FoldedFormEntry[], hostDid: string, eventId?: string): FoldedFormEntry | undefined {
+  if (hostDid === "") return undefined;
+  const mine = entries.filter((e) => e.scope === "host-apply" && e.by === hostDid).sort(byEntryNewest);
+  if (mine.length === 0) return undefined;
+  if (eventId !== undefined && eventId !== "") {
+    const linked = mine.find((e) => e.ref === eventId);
+    if (linked) return linked;
+  }
+  return mine[0];
+}
+
+/** Resolves the set of external host DIDs verified via approved `host-apply` forms or reviewer-approved events. */
+export function verifiedHostsOf(
+  entries: readonly FoldedFormEntry[],
+  reviewedEvents: readonly VerifiedEventSignal[] = [],
+): ReadonlySet<string> {
+  const latestFormDecision = new Map<
+    string,
+    { readonly status: "ok" | "no"; readonly reviewAt: number; readonly at: number; readonly id: string }
+  >();
+  for (const e of entries) {
+    if (e.scope !== "host-apply" || (e.status !== "ok" && e.status !== "no")) continue;
+    const prev = latestFormDecision.get(e.by);
+    if (!prev || e.reviewAt > prev.reviewAt || (e.reviewAt === prev.reviewAt && (e.at > prev.at || (e.at === prev.at && e.id > prev.id)))) {
+      latestFormDecision.set(e.by, { status: e.status, reviewAt: e.reviewAt, at: e.at, id: e.id });
+    }
+  }
+
+  const latestEventOkAt = new Map<string, number>();
+  for (const sig of reviewedEvents) {
+    if (!sig.approved || sig.by === "") continue;
+    const at = sig.at ?? 0;
+    const prev = latestEventOkAt.get(sig.by);
+    if (prev === undefined || at > prev) latestEventOkAt.set(sig.by, at);
+  }
+
+  const out = new Set<string>();
+  const candidates = new Set<string>([...latestFormDecision.keys(), ...latestEventOkAt.keys()]);
+  for (const did of candidates) {
+    const formRev = latestFormDecision.get(did);
+    const evOkAt = latestEventOkAt.get(did);
+    if (formRev?.status === "ok") {
+      out.add(did);
+      continue;
+    }
+    if (evOkAt !== undefined && (!formRev || evOkAt >= formRev.reviewAt)) {
+      out.add(did);
+    }
+  }
+  return out;
+}
+
 /** View object produced by `formsUnit` once resolved against a `CityView`. */
 export interface FormsUnitView {
   readonly records: FormRecordCollection;

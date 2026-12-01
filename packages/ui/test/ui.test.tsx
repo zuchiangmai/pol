@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { keepFresh } from "../src/fresh.ts";
 import { type MainProps, UiService } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
-import { filesOf, namesOf } from "../src/standard.ts";
+import { avatarsOf, filesOf, namesOf } from "../src/standard.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -340,8 +340,10 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
         return online ? "up" : "down";
       },
     });
+    let showCalls = 0;
     ctx.provide("files", {
       show: async (cid: string, type: string) => {
+        showCalls += 1;
         if (!online) return undefined;
         return {
           url: `blob:${cid}:${type}`,
@@ -364,9 +366,15 @@ test("filesOf retries unresolved file CIDs once link/state comes up without wedg
     ctx.emit("link/state", "up", "down", "https://polis.exe.xyz");
     await vi.waitFor(() => expect(src.getSnapshot()).toBe("blob:bafkreitestcid:image/jpeg"));
     expect(updates).toBe(1);
+    const callsBeforeUnsub = showCalls;
 
     off();
-    expect(released).toBe(1);
+    expect(released).toBe(0);
+    const reused = file("bafkreitestcid", "image/jpeg");
+    expect(reused.getSnapshot()).toBe("blob:bafkreitestcid:image/jpeg");
+    const offAgain = reused.subscribe(() => {});
+    expect(showCalls).toBe(callsBeforeUnsub);
+    offAgain();
   } finally {
     await ctx.fiber.dispose();
   }
@@ -384,7 +392,7 @@ test("filesOf keeps the address a newer listener holds when an older source of t
         return { url, release: () => revoked.push(url) };
       },
     });
-    const file = filesOf(ctx);
+    const file = filesOf(ctx, 0);
     const old = file("bafkreitestcid", "image/png");
     const offOld = old.subscribe(() => undefined);
     await vi.waitFor(() => expect(old.getSnapshot()).toBe("blob:bafkreitestcid:1"));
@@ -401,6 +409,39 @@ test("filesOf keeps the address a newer listener holds when an older source of t
     offKept();
   } finally {
     await ctx.fiber.dispose();
+  }
+});
+
+test("filesOf releases idle object URLs after the grace window expires", async () => {
+  vi.useFakeTimers();
+  const ctx = new Context();
+  try {
+    let released = 0;
+    ctx.provide("files", {
+      show: async (cid: string, type: string) => ({
+        url: `blob:${cid}:${type}`,
+        release: () => {
+          released += 1;
+        },
+      }),
+    });
+    const file = filesOf(ctx, 1_000);
+    const src = file("bafkreigrace", "image/png");
+    const off = src.subscribe(() => {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(src.getSnapshot()).toBe("blob:bafkreigrace:image/png");
+
+    off();
+    expect(released).toBe(0);
+    vi.advanceTimersByTime(999);
+    expect(released).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(released).toBe(1);
+    expect(src.getSnapshot()).toBeUndefined();
+  } finally {
+    await ctx.fiber.dispose();
+    vi.useRealTimers();
   }
 });
 
@@ -488,6 +529,41 @@ test("namesOf updates mounted subscribers, evicts unmounted DIDs, and bounds unc
     directQueried.length = 0;
     ctx.emit("names/changed", "did:zu:mounted");
     expect(directQueried).toEqual([]);
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
+
+test("avatarsOf tracks card avatars on names/changed, keeps equal snapshots stable, and evicts unmounted listeners", async () => {
+  const ctx = new Context();
+  try {
+    const avatars = new Map<string, { readonly style: string; readonly seed: string }>([
+      ["did:zu:ada", { style: "notionists", seed: "Ada1" }],
+    ]);
+    ctx.provide("names", {
+      of: () => undefined,
+      avatar: (did: string) => avatars.get(did),
+    });
+    const avatar = avatarsOf(ctx);
+    const src = avatar("did:zu:ada");
+    let wakes = 0;
+    const stop = src.subscribe(() => {
+      wakes += 1;
+    });
+    const first = src.getSnapshot();
+    expect(first).toEqual({ style: "notionists", seed: "Ada1" });
+
+    avatars.set("did:zu:ada", { style: "notionists", seed: "Ada1" });
+    ctx.emit("names/changed", "did:zu:ada");
+    expect(src.getSnapshot()).toBe(first);
+    expect(wakes).toBe(0);
+
+    avatars.set("did:zu:ada", { style: "notionists", seed: "Ada2" });
+    ctx.emit("names/changed", "did:zu:ada");
+    expect(src.getSnapshot()).toEqual({ style: "notionists", seed: "Ada2" });
+    expect(wakes).toBe(1);
+
+    stop();
   } finally {
     await ctx.fiber.dispose();
   }

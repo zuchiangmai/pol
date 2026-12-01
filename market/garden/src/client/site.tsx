@@ -302,9 +302,31 @@ function Only({ node, ctx }: { readonly node: Nested; readonly ctx: SiteCtx }): 
   return node.kids.length ? <Kids nodes={node.kids} ctx={ctx} /> : null;
 }
 
-function Picture({ node, src, ctx }: { readonly node: Nested; readonly src: string; readonly ctx: SiteCtx }): ReactNode {
+function Picture({
+  node,
+  src,
+  pending,
+  ctx,
+}: {
+  readonly node: Nested;
+  readonly src: string;
+  readonly pending?: boolean;
+  readonly ctx: SiteCtx;
+}): ReactNode {
   const p = propsOf(node.b);
-  if (!src) return <Only node={node} ctx={ctx} />;
+  if (!src) {
+    if (!pending) return <Only node={node} ctx={ctx} />;
+    const ratio = p.w && p.h ? `${Number(p.w)} / ${Number(p.h)}` : undefined;
+    return (
+      <>
+        <figure className="dr-img">
+          <div className="dr-img-loading" style={ratio ? { aspectRatio: ratio } : undefined} aria-hidden="true" />
+          {p.caption ? <figcaption>{String(p.caption)}</figcaption> : null}
+        </figure>
+        <Under node={node} ctx={ctx} />
+      </>
+    );
+  }
   const size = p.w && p.h ? { width: Number(p.w), height: Number(p.h) } : {};
   const pic = <img src={src} {...size} alt={String(p.caption ?? "")} loading="lazy" decoding="async" />;
   return (
@@ -319,16 +341,14 @@ function Picture({ node, src, ctx }: { readonly node: Nested; readonly src: stri
 }
 function Original({ cid, pic, ctx }: { readonly cid: string; readonly pic: ReactNode; readonly ctx: SiteCtx }): ReactNode {
   const orig = ctx.useImg(cid, mimeOf(ctx, cid)) ?? "";
-  return orig ? (
-    <a className="dr-orig" href={orig} target="_blank" rel="noopener">
+  return (
+    <a className="dr-orig" href={orig || undefined} target="_blank" rel="noopener">
       {pic}
     </a>
-  ) : (
-    pic
   );
 }
 function MediaPicture({ node, media, ctx }: { readonly node: Nested; readonly media: string; readonly ctx: SiteCtx }): ReactNode {
-  return <Picture node={node} src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} ctx={ctx} />;
+  return <Picture node={node} src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} pending ctx={ctx} />;
 }
 function OwnVideo({ node, media, ctx }: { readonly node: Nested; readonly media: string; readonly ctx: SiteCtx }): ReactNode {
   const src = ctx.useImg(media, mimeOf(ctx, media)) ?? "";
@@ -529,21 +549,49 @@ export function styleProps(style: SiteStyle | undefined): Record<string, unknown
   return out;
 }
 
-function Cover({ src, title }: { readonly src: string; readonly title: ReactNode }): ReactNode {
-  if (!src && !title) return null;
+function Cover({
+  src,
+  title,
+  pending,
+  w,
+  h,
+}: {
+  readonly src: string;
+  readonly title: ReactNode;
+  readonly pending?: boolean;
+  readonly w?: number | undefined;
+  readonly h?: number | undefined;
+}): ReactNode {
+  const hasCover = Boolean(src || pending);
+  if (!hasCover && !title) return null;
+  const ratio = !src && w && h ? `${w} / ${h}` : undefined;
   return (
-    <header className={`dr-hero${src ? " has-cover" : ""}`}>
+    <header className={`dr-hero${hasCover ? " has-cover" : ""}`}>
       {src ? (
         <div className="dr-cover">
           <img src={src} alt="" />
         </div>
+      ) : pending ? (
+        <div className="dr-cover dr-cover-loading" style={ratio ? { aspectRatio: ratio } : undefined} aria-hidden="true" />
       ) : null}
       {title}
     </header>
   );
 }
-function MediaCover({ media, title, ctx }: { readonly media: string; readonly title: ReactNode; readonly ctx: SiteCtx }): ReactNode {
-  return <Cover src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} title={title} />;
+function MediaCover({
+  media,
+  w,
+  h,
+  title,
+  ctx,
+}: {
+  readonly media: string;
+  readonly w?: number | undefined;
+  readonly h?: number | undefined;
+  readonly title: ReactNode;
+  readonly ctx: SiteCtx;
+}): ReactNode {
+  return <Cover src={ctx.useImg(media, mimeOf(ctx, media)) ?? ""} pending w={w} h={h} title={title} />;
 }
 
 export function SitePage({ pageId, ctx }: { readonly pageId: string; readonly ctx: SiteCtx }): ReactNode {
@@ -563,7 +611,7 @@ export function SitePage({ pageId, ctx }: { readonly pageId: string; readonly ct
       {cover?.src || !cover?.media ? (
         <Cover src={cover?.src ?? ""} title={title} />
       ) : (
-        <MediaCover media={cover.media} title={title} ctx={ctx} />
+        <MediaCover media={cover.media} w={cover.w} h={cover.h} title={title} ctx={ctx} />
       )}
       {secs.map((sec) => (
         <section key={(sec[0] as Nested).b.id} className="dr-sec">

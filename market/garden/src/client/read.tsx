@@ -73,22 +73,37 @@ export function ReadPage({
     if (lead) (replace ?? go)?.(lead);
   }, [lead, replace, go]);
 
-  const [got, setGot] = useState<(Opened & { readonly error?: string }) | null>(null);
+  const reqKey = `${name}\0${versionId}`;
+  const immediate = useMemo((): Opened | null => {
+    if (versionId || byDid || !name) return null;
+    const lower = name.toLowerCase();
+    const hit = exhibits.find((e) => e.handle.toLowerCase() === lower);
+    if (!hit) return null;
+    if (hit.kind === "static" && hit.uploadSrc) {
+      return { owner: hit.owner, site: null, upload: { src: hit.uploadSrc, name: hit.name } };
+    }
+    if (hit.site) return { owner: hit.owner, site: hit.site };
+    return null;
+  }, [exhibits, name, versionId, byDid]);
+
+  const [got, setGot] = useState<{ readonly key: string; readonly data: Opened & { readonly error?: string } } | null>(null);
   useEffect(() => {
     let alive = true;
-    setGot(null);
     open(name, versionId || undefined).then(
       (x) => {
-        if (alive) setGot(x);
+        if (alive) setGot({ key: reqKey, data: x });
       },
       (err: unknown) => {
-        if (alive) setGot({ owner: undefined, site: null, error: err instanceof Error ? err.message : String(err) });
+        if (alive) {
+          setGot({ key: reqKey, data: { owner: undefined, site: null, error: err instanceof Error ? err.message : String(err) } });
+        }
       },
     );
     return () => {
       alive = false;
     };
-  }, [open, name, versionId]);
+  }, [open, name, versionId, reqKey]);
+  const shown: (Opened & { readonly error?: string }) | null = (got?.key === reqKey ? got.data : null) ?? immediate;
 
   const idx = useMemo(() => {
     const lower = name.toLowerCase();
@@ -210,7 +225,7 @@ export function ReadPage({
     </div>
   );
 
-  if (!got || (byDid && lead !== null))
+  if (!shown || (byDid && lead !== null))
     return (
       <div className="dr-read-page dr-read-frame">
         <div className="dr-read">
@@ -219,9 +234,9 @@ export function ReadPage({
         {strollPill}
       </div>
     );
-  if (got.error !== undefined) return fallback(t("无法连接"));
-  if (!got.owner) return fallback(t("未找到花园"));
-  if (got.upload) {
+  if (shown.error !== undefined) return fallback(t("无法连接"));
+  if (!shown.owner) return fallback(t("未找到花园"));
+  if (shown.upload) {
     const rest = String(sub || "")
       .replace(/^@/, "")
       .split("/")
@@ -232,7 +247,7 @@ export function ReadPage({
       <div className="dr-read-page dr-plot">
         <iframe
           className="dr-plot-frame"
-          src={got.upload.src + rest}
+          src={shown.upload.src + rest}
           title={`/@${name}`}
           sandbox={PLOT_SANDBOX}
           referrerPolicy="no-referrer"
@@ -241,7 +256,7 @@ export function ReadPage({
       </div>
     );
   }
-  const site = got.site;
+  const site = shown.site;
   if (!site) return fallback(t("此花园暂无内容"));
   if (site.off) return fallback(t("已取消发布"));
   return (

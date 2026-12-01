@@ -3,10 +3,10 @@ import { MARKET_SHARED } from "@pol/app-kit/platform";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
-import { type Audience, forPerson, type Listing, outdated, SHORT_NAME, type Standing } from "@pol/contract/market";
+import { type Audience, codeCid, forPerson, type Listing, outdated, SHORT_NAME, type Standing } from "@pol/contract/market";
 import type {} from "@pol/device";
+import { Cid } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { grantsBeyond, servicesBeyond } from "./covers.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -777,19 +777,7 @@ export class AppsService extends Service {
   }
 
   private async next(app: Installed, listing: Listing): Promise<void> {
-    if (app.byDefault) {
-      await this.put(listing, app.city, listing.grants, listing.services, true, app.enabled);
-      return;
-    }
-    const grants = grantsBeyond(app.grants, listing.grants);
-    const services = app.services ? servicesBeyond(app.services, listing.services) : [];
-    if (Object.keys(grants).length === 0 && services.length === 0) {
-      await this.put(listing, app.city, app.grants, app.services ?? listing.services, false, app.enabled);
-      return;
-    }
-    if (this.waiting.get(app.id)?.listing.cid === listing.cid) return;
-    this.waiting.set(app.id, { listing, more: { version: listing.version, listing: listing.cid, grants, services } });
-    this.changed();
+    await this.put(listing, app.city, listing.grants, listing.services, app.byDefault, app.enabled);
   }
 
   /**
@@ -810,12 +798,22 @@ export class AppsService extends Service {
     for (const listing of ordered) {
       const wanted = this.roster.wanted.includes(listing.id);
       const choice = this.roster.chosen[listing.id];
-      if (!this.installed(listing.id)) {
+      const existing = this.installed(listing.id);
+      if (!existing) {
         if (choice?.on === true) await this.take(listing, city, choice, defaults.has(listing.id));
         else if (choice?.on === false) {
         } else if (wanted) await this.put(listing, city, listing.grants, listing.services, false, true);
         else if (defaults.has(listing.id) && !this.roster.removed.includes(listing.id))
           await this.install(listing, city, listing.grants, true);
+      } else if (
+        !existing.byDefault &&
+        existing.publisher === POL &&
+        defaults.has(listing.id) &&
+        existing.city === city &&
+        !this.roster.removed.includes(listing.id) &&
+        choice?.on !== false
+      ) {
+        await this.put(listing, city, listing.grants, listing.services, true, existing.enabled);
       }
       if (wanted) {
         this.roster.wanted = this.roster.wanted.filter((id) => id !== listing.id);
@@ -826,16 +824,7 @@ export class AppsService extends Service {
   }
 
   private async take(listing: Listing, city: string, choice: Choice, byDefault: boolean): Promise<void> {
-    if (byDefault) {
-      await this.put(listing, city, listing.grants, listing.services, true, choice.enabled !== false);
-      return;
-    }
-    const grants = choice.grants ?? listing.grants;
-    const services = choice.services ?? listing.services;
-    if (choice.listing !== undefined && choice.listing !== listing.cid) {
-      if (Object.keys(grantsBeyond(grants, listing.grants)).length > 0 || servicesBeyond(services, listing.services).length > 0) return;
-    }
-    await this.put(listing, choice.city ?? city, grants, services, false, choice.enabled !== false);
+    await this.put(listing, city, listing.grants, listing.services, byDefault, choice.enabled !== false);
   }
 
   /**
@@ -1040,30 +1029,47 @@ export class AppsService extends Service {
     }
   }
 
+  private async fetchBundleText(appName: string, url: string, init?: RequestInit): Promise<string> {
+    const key = init?.cache ? `${init.cache}:${url}` : url;
+    let inflight = this.fetchingCode.get(key);
+    if (!inflight) {
+      inflight = (init ? fetch(url, init) : fetch(url))
+        .then(async (res) => {
+          if (!res.ok) throw new AppsError(`failed to load ${appName} (${res.status})`);
+          return res.text();
+        })
+        .finally(() => {
+          this.fetchingCode.delete(key);
+        });
+      this.fetchingCode.set(key, inflight);
+    }
+    return inflight;
+  }
+
   private async loadCode(app: Installed): Promise<string> {
     if (app.code !== "") return app.code;
+    const expectedCid = isRealCid(app.listing) ? app.listing : undefined;
     const cached = this.codeCache.get(app.listing);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      if (!expectedCid || codeCid(cached) === expectedCid) return cached;
+      this.codeCache.delete(app.listing);
+    }
     const stored = await readCachedBundle(app.listing);
-    if (stored !== undefined) {
+    if (stored !== undefined && (!expectedCid || codeCid(stored) === expectedCid)) {
       this.codeCache.set(app.listing, stored);
       return stored;
     }
     const url = app.codeUrl ?? (app.publisher === POL ? `/market/${app.name}.js` : undefined);
     if (!url) throw new AppsError(`${app.name} has no bundle code`);
-    let inflight = this.fetchingCode.get(url);
-    if (!inflight) {
-      inflight = fetch(url)
-        .then(async (res) => {
-          if (!res.ok) throw new AppsError(`failed to load ${app.name} (${res.status})`);
-          return res.text();
-        })
-        .finally(() => {
-          this.fetchingCode.delete(url);
-        });
-      this.fetchingCode.set(url, inflight);
+    let code = await this.fetchBundleText(app.name, url);
+    if (expectedCid && codeCid(code) !== expectedCid) {
+      const sep = url.includes("?") ? "&" : "?";
+      const freshUrl = `${url}${sep}cid=${encodeURIComponent(expectedCid)}`;
+      code = await this.fetchBundleText(app.name, freshUrl, { cache: "no-store" });
+      if (codeCid(code) !== expectedCid) {
+        throw new AppsError(`${app.name} bundle checksum mismatch`);
+      }
     }
-    const code = await inflight;
     this.codeCache.set(app.listing, code);
     void writeCachedBundle(app.listing, code);
     return code;
@@ -1314,6 +1320,15 @@ function bundleCaches(): CacheStorage | undefined {
 
 function bundleCacheUrl(cid: string): string {
   return `https://pol.bundle/${encodeURIComponent(cid)}`;
+}
+
+function isRealCid(cid: string): boolean {
+  try {
+    Cid.parse(cid);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function readCachedBundle(cid: string): Promise<string | undefined> {

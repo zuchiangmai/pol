@@ -1,3 +1,5 @@
+import type { CardAvatar } from "@pol/app-kit";
+
 /** Where the page's identity side reaches. */
 export interface IdentityConfig {
   /** The did:zu directory. */
@@ -23,9 +25,13 @@ export type RecoveryCheck = "saved" | "empty" | "no-match";
 /** The person on this device, as the pages show them: never the signing key. */
 export interface Person {
   readonly did: string;
-  /** Their name in the city (garden); null when they have none or it cannot be read now. */
+  /** Their display nickname on `site/card` in this city; null when unset. */
+  readonly nickname?: string | null;
+  /** Their avatar on `site/card` in this city; null when unset. */
+  readonly avatar?: CardAvatar | null;
+  /** Their short `@name` handle in the city (`garden/name`); null when they have none or it cannot be read now. */
   readonly name: string | null;
-  /** Their handle in the city (<name>.<domain>, specs/map.md), when the city issues handles; else null. */
+  /** Their full domain handle in the city (`<name>.<domain>`, specs/map.md), when the city issues handles; else null. */
   readonly handle: string | null;
   /** The signing key's public half, as a multikey. */
   readonly publicKey: string;
@@ -41,6 +47,7 @@ export interface Person {
 /** One account kept in this device's keyring, as the switcher and login screen show it (never the signing key). */
 export interface AccountItem {
   readonly did: string;
+  readonly nickname?: string | null;
   readonly name: string | null;
   readonly handle: string | null;
   readonly recovery: RecoveryState;

@@ -36,6 +36,8 @@ import "./vault.css";
 
 type T = VaultProps["t"];
 
+const VAULT_PAGE_SIZE = 40;
+
 export interface VaultNavFace {
   readonly hooks: { readonly vault: Source<VaultSnapshot> };
 }
@@ -128,7 +130,18 @@ function translateGroupName(g: VaultGroup, t: T): string {
   if (g.id === "sys:notes") return t("笔记");
   if (g.id === "space:personal") return t("本地数据");
   if (g.id === "self:box") return t("账号与偏好");
+  if (g.id === "app:workshop" || g.name === "工坊") return t("工坊");
+  if (g.id === "app:push" || g.name === "出品") return t("出品");
+  if (g.id === "app:hall") return t("设置");
+  if (g.id === "app:services") return t("服务");
+  if (g.id === "app:vault") return t("数据舱");
   return g.name;
+}
+
+function translateEntrySub(sub: string, t: T): string {
+  if (sub === "城") return t("城");
+  if (sub.startsWith("城 · ")) return `${t("城")}${sub.slice(1)}`;
+  return sub;
 }
 
 function groupBadgeLabel(badge: VaultGroup["badge"], t: T): string {
@@ -189,6 +202,10 @@ export function VaultPage(props: VaultProps): ReactNode {
   const [inspectDetail, setInspectDetail] = useState<VaultEntryDetail | null>(null);
   const [busyPin, setBusyPin] = useState(false);
   const [busyClearCity, setBusyClearCity] = useState<string | null>(null);
+  const [pageState, setPageState] = useState<{ readonly nav: string; readonly count: number }>({
+    nav: "",
+    count: VAULT_PAGE_SIZE,
+  });
 
   useEffect(() => {
     void readHostSpace();
@@ -248,6 +265,10 @@ export function VaultPage(props: VaultProps): ReactNode {
     }
     return snap.entries.filter((e) => e.groupId === activeNav);
   }, [activeNav, snap.entries]);
+
+  const visibleCount = pageState.nav === activeNav ? pageState.count : VAULT_PAGE_SIZE;
+  const visibleEntries = useMemo(() => filteredEntries.slice(0, visibleCount), [filteredEntries, visibleCount]);
+  const hiddenEntryCount = Math.max(0, filteredEntries.length - visibleEntries.length);
 
   const sampleTypePath = useMemo(() => {
     const firstRecord = snap.domains.find((d) => d.reach === "public" && d.type.includes("/"));
@@ -492,7 +513,7 @@ export function VaultPage(props: VaultProps): ReactNode {
                 />
               ) : filteredEntries.length > 0 ? (
                 <div className="vault-list-box">
-                  {filteredEntries.map((item) => {
+                  {visibleEntries.map((item) => {
                     const tag = entryBadgeLabel(item, t);
                     const date = shortDate(item.at);
                     return (
@@ -505,10 +526,24 @@ export function VaultPage(props: VaultProps): ReactNode {
                           </div>
                           {date ? <span className="vault-row-date vault-num">{date}</span> : null}
                         </div>
-                        <div className="vault-row-sub">{item.sub}</div>
+                        <div className="vault-row-sub">{translateEntrySub(item.sub, t)}</div>
                       </button>
                     );
                   })}
+                  {hiddenEntryCount > 0 ? (
+                    <button
+                      type="button"
+                      className="vault-more-btn"
+                      onClick={() =>
+                        setPageState((prev) => ({
+                          nav: activeNav,
+                          count: (prev.nav === activeNav ? prev.count : VAULT_PAGE_SIZE) + VAULT_PAGE_SIZE,
+                        }))
+                      }
+                    >
+                      {`+ ${t("{n} 项", { n: hiddenEntryCount })}`}
+                    </button>
+                  ) : null}
                 </div>
               ) : (
                 <div className="vault-pane-empty">{t("暂无数据")}</div>

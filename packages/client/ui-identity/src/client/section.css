@@ -5,23 +5,199 @@
 }
 .me-card {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
-  padding: 14px 16px;
+  padding: 16px;
   border-radius: 16px;
   background: var(--hl-card);
   margin-bottom: 22px;
 }
-.me-card b {
-  font-size: 20px;
-  font-weight: 600;
+.me-avatar-col {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  flex: none;
+}
+.me-avatar-btn {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    transform 0.12s ease,
+    opacity 0.12s ease;
+}
+.me-avatar-btn:hover {
+  opacity: 0.9;
+}
+.me-avatar-btn:active {
+  transform: scale(0.96);
+}
+.me-avatar-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .me-sigil svg,
-.me-sigil .sigil {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
+.me-sigil .sigil,
+.me-sigil .ui-avatar,
+.me-avatar-btn svg,
+.me-avatar-btn .sigil,
+.me-avatar-btn .ui-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
   display: block;
+}
+.me-avatar-reset {
+  font-size: 12.5px;
+}
+.me-card-fields {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.me-profile-line,
+.me-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.me-profile-line > .link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  min-height: 44px;
+}
+.me-edit-handle {
+  display: grid;
+  gap: 4px;
+}
+.me-profile-line + .me-profile-line,
+.me-profile-line + .me-edit-handle,
+.me-edit-row + .me-profile-line,
+.me-edit-row + .me-edit-handle {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.me-field-label {
+  flex: none;
+  min-width: 44px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.me-inline-val {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.me-nickname {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.me-nickname.is-empty {
+  font-weight: 400;
+  color: var(--muted);
+}
+.me-handle-text {
+  display: block;
+  font-size: 15px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.me-handle-text.is-empty {
+  font-family: inherit;
+  color: var(--muted);
+}
+.me-inline-in {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 15px;
+}
+.me-inline-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 14px;
+  flex: none;
+}
+.me-handle-box {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.me-handle-box > span {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.me-handle-in {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.me-handle-hint {
+  margin: 0 0 2px 54px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.me-handle-hint.ok {
+  color: var(--ok);
+}
+.me-handle-hint.warn {
+  color: var(--danger);
+}
+@media (max-width: 520px) {
+  .me-edit-row {
+    display: grid;
+    grid-template-columns: minmax(44px, max-content) max-content max-content 1fr;
+    gap: 8px 10px;
+  }
+  .me-inline-in,
+  .me-handle-box {
+    grid-column: 2 / -1;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .me-edit-row > .me-inline-btn:first-of-type {
+    grid-column: 2;
+  }
+  .me-inline-btn {
+    min-height: 44px;
+    min-width: 56px;
+  }
 }
 .me-row {
   display: flex;
@@ -47,7 +223,7 @@
 }
 .me-key {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 12px;
   align-items: center;
   padding-block: 10px;

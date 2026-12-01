@@ -3,6 +3,7 @@ import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
+import { Link2 } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
 import { slotOwnerOf } from "../select.ts";
@@ -10,6 +11,7 @@ import type { PageProps } from "./event.tsx";
 import { CAL, Raw } from "./icons.tsx";
 import { cityOf, coverOf, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
 import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
+import { copyFeedbackLink } from "./manage/promote.tsx";
 import { StatusBadge } from "./manage/ui.tsx";
 import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Unheld, WhenWhere } from "./parts.tsx";
 
@@ -357,6 +359,12 @@ function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly
           ) : e.checkin === "self" ? (
             <button type="button" className="btn sm" onClick={() => k.open({ kind: "checkin-qr", e })}>
               {t("现场签到码")}
+            </button>
+          ) : null}
+          {view.phase === "after" && view.role === "host" && !e.archived ? (
+            <button type="button" className="btn sm" onClick={() => void copyFeedbackLink(k, e)}>
+              <Link2 aria-hidden />
+              {t("一键复制反馈表链接")}
             </button>
           ) : null}
           <a className="btn sm primary" href={`/events/${e.id}/manage`}>

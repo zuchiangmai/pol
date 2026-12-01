@@ -31,7 +31,7 @@ import {
 import { type Folded, fold } from "./fold.ts";
 
 interface EventsSlice {
-  readonly fold: (city: CityView, proofs?: ReadonlyMap<string, readonly CapabilityProof[]>) => Folded;
+  readonly fold: (city: CityView, proofs?: ReadonlyMap<string, readonly CapabilityProof[]>, verifiedHosts?: ReadonlySet<string>) => Folded;
   readonly spaces: (city: CityView) => FoldedSpaces;
   readonly allowVisitors: (city: CityView) => boolean;
 }
@@ -72,7 +72,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
       const capabilities = of(EventCapabilities);
       return {
         allowVisitors: (view) => visitorsAllowed(view, r.policies),
-        fold: (view, proofs) =>
+        fold: (view, proofs, verifiedHosts) =>
           fold(view, {
             events: r.events,
             edits: r.edits,
@@ -87,6 +87,7 @@ export function eventsUnit(city: string): Unit<Paths<HeldRecord>, EventsSlice> {
             listedBefore: (event) => v02.listedBefore(event),
             grants: r.grants,
             allowVisitors: visitorsAllowed(view, r.policies),
+            ...(verifiedHosts ? { verifiedHosts } : {}),
             was: (at) => v02.was(at),
             capabilities,
             ...(proofs === undefined ? {} : { proofs }),

@@ -12,7 +12,7 @@ import {
 } from "./event-panels.tsx";
 import { CreatorDualTrackChart, TurnoutAndCitySection, UnifiedTimelineChart } from "./event-timeline.tsx";
 import type { EchoProps } from "./face.ts";
-import { creatorRoleText, mdLabel, platformName, wall, watchHeadlineLabel } from "./lib/ev.ts";
+import { creatorRoleText, eventHeadlineText, mdLabel, platformName, wall, watchHeadlineLabel } from "./lib/ev.ts";
 import { CreatorSigil } from "./parts.tsx";
 import { CheckSheet, WatchSeedSheet } from "./sheets.tsx";
 import { ShareSheet } from "./sheets-admin.tsx";
@@ -213,7 +213,17 @@ export function WatchReportView(
               ) : null}
             </div>
             <h1 className="ec-report-title">{watch.title || t("未命名")}</h1>
-            <p className="ec-headline">{watchHeadlineLabel(watch.headline, t)}</p>
+            <p className="ec-headline">
+              {watch.turnout && watch.city
+                ? eventHeadlineText(
+                    linkedReport ? linkedReport.event.started : watch.ageDays >= 0,
+                    watch.turnout,
+                    watch.city,
+                    watch.outward,
+                    t,
+                  )
+                : watchHeadlineLabel(watch.headline, t)}
+            </p>
             {watch.about && watch.about !== watch.headline ? <p className="ec-muted-line">{watch.about}</p> : null}
           </div>
         )}

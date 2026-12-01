@@ -8,7 +8,7 @@
   --ui-soft: oklch(0.9341 0.0153 90.239);
   --ui-soft-ink: oklch(0.3438 0.0269 95.7226);
   --ui-accent: oklch(0.565 0.1375 39.0427);
-  --ui-on-accent: #ffffff;
+  --ui-on-accent: oklch(1 0 0);
   --ui-focus: var(--ui-accent);
   --ui-hover: color-mix(in srgb, var(--ui-ink) 6%, transparent);
   --bg: var(--ui-bg);
