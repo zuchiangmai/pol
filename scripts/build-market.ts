@@ -113,13 +113,53 @@ function nodes(value: unknown): AstNode[] {
   return Array.isArray(value) ? value.flatMap((item) => unwrapExpr(item) ?? []) : [];
 }
 
+const WRAPPERS: ReadonlySet<string> = new Set([
+  "ChainExpression",
+  "ParenthesizedExpression",
+  "TSNonNullExpression",
+  "TSAsExpression",
+  "TSTypeAssertion",
+  "TSSatisfiesExpression",
+  "TSInstantiationExpression",
+]);
+const FUNCTIONS: ReadonlySet<string> = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+const BLOCKS: ReadonlySet<string> = new Set([
+  "Program",
+  "BlockStatement",
+  "StaticBlock",
+  "SwitchStatement",
+  "ForStatement",
+  "ForInStatement",
+  "ForOfStatement",
+]);
+
+const isSlots = (node: AstNode | undefined): boolean =>
+  node !== undefined && (memberPropName(node) === "slots" || (node.type === "Identifier" && node.name === "slots"));
+
 function isSlotsRegister(node: AstNode): boolean {
   if (node.type !== "CallExpression") return false;
   const callee = unwrapExpr(node.callee);
-  if (!callee || memberPropName(callee) !== "register") return false;
-  const object = unwrapExpr(callee.object);
-  if (!object) return false;
-  return memberPropName(object) === "slots" || (object.type === "Identifier" && object.name === "slots");
+  return callee !== undefined && memberPropName(callee) === "register" && isSlots(unwrapExpr(callee.object));
+}
+
+function useOf(ancestors: readonly AstNode[]): AstNode | undefined {
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const up = ancestors[i];
+    if (up && !WRAPPERS.has(up.type)) return up;
+  }
+  return undefined;
+}
+
+function takesRegister(pattern: AstNode | undefined, fromSlots: boolean): boolean {
+  if (pattern?.type !== "ObjectPattern") return false;
+  return nodes(pattern.properties).some((prop) => {
+    if (prop.type !== "Property") return false;
+    const key = prop.computed === true ? undefined : unwrapExpr(prop.key);
+    const name = key?.type === "Identifier" ? key.name : staticStringValue(key);
+    const value = unwrapExpr(prop.value);
+    const inner = value?.type === "AssignmentPattern" ? unwrapExpr(value.left) : value;
+    return (fromSlots && name === "register") || (name === "slots" && takesRegister(inner, true));
+  });
 }
 
 function nameValue(arg: AstNode | undefined): AstNode | undefined {
@@ -132,32 +172,128 @@ function nameValue(arg: AstNode | undefined): AstNode | undefined {
   return undefined;
 }
 
-type Consts = ReadonlyMap<string, readonly (AstNode | null)[]>;
+interface Binding {
+  readonly id: AstNode;
+  readonly at: readonly AstNode[];
+  readonly init?: AstNode;
+  readonly loop?: AstNode;
+}
 
-function constsOf(program: AstNode): Consts {
-  const consts = new Map<string, (AstNode | null)[]>();
+interface Scopes {
+  readonly bound: ReadonlyMap<AstNode, ReadonlyMap<string, readonly Binding[]>>;
+  readonly uses: ReadonlyMap<Binding, readonly (readonly AstNode[])[]>;
+}
+
+function patternIds(pattern: unknown, out: AstNode[] = []): AstNode[] {
+  const node = unwrapExpr(pattern);
+  if (!node) return out;
+  if (node.type === "Identifier") out.push(node);
+  else if (node.type === "AssignmentPattern") patternIds(node.left, out);
+  else if (node.type === "RestElement") patternIds(node.argument, out);
+  else if (node.type === "TSParameterProperty") patternIds(node.parameter, out);
+  else if (node.type === "ArrayPattern") for (const el of nodes(node.elements)) patternIds(el, out);
+  else if (node.type === "ObjectPattern")
+    for (const prop of nodes(node.properties)) patternIds(prop.type === "RestElement" ? prop.argument : prop.value, out);
+  return out;
+}
+
+function nearest(ancestors: readonly AstNode[], kinds: ReadonlySet<string>, also?: ReadonlySet<string>): AstNode | undefined {
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const up = ancestors[i];
+    if (up && (kinds.has(up.type) || also?.has(up.type))) return up;
+  }
+  return undefined;
+}
+
+function bindingOf(scopes: Scopes, name: unknown, ancestors: readonly AstNode[]): Binding | undefined {
+  if (typeof name !== "string") return undefined;
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const up = ancestors[i];
+    const found = up ? scopes.bound.get(up)?.get(name) : undefined;
+    if (found) return found.length === 1 ? found[0] : undefined;
+  }
+  return undefined;
+}
+
+function isTypePosition(ancestors: readonly AstNode[]): boolean {
+  return ancestors.some((up) => up.type.startsWith("TS") && !WRAPPERS.has(up.type) && up.type !== "TSParameterProperty");
+}
+
+function isReference(node: AstNode, ancestors: readonly AstNode[], ids: ReadonlySet<AstNode>): boolean {
+  if (node.type !== "Identifier" || ids.has(node) || isTypePosition(ancestors)) return false;
+  const parent = ancestors[ancestors.length - 1];
+  if (!parent) return false;
+  if (parent.type === "MemberExpression" && parent.property === node && parent.computed !== true) return false;
+  if ((parent.type === "Property" || parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && parent.key === node)
+    return parent.computed === true || (parent.type === "Property" && parent.shorthand === true && parent.value === node);
+  return !["LabeledStatement", "BreakStatement", "ContinueStatement", "ImportSpecifier", "ExportSpecifier"].includes(parent.type);
+}
+
+function scopesOf(program: AstNode): Scopes {
+  const bound = new Map<AstNode, Map<string, Binding[]>>();
+  const ids = new Set<AstNode>();
+  const bind = (scope: AstNode | undefined, pattern: unknown, at: readonly AstNode[], extra: Omit<Binding, "id" | "at"> = {}): void => {
+    if (!scope) return;
+    for (const id of patternIds(pattern)) {
+      if (typeof id.name !== "string") continue;
+      ids.add(id);
+      const names = bound.get(scope) ?? new Map<string, Binding[]>();
+      bound.set(scope, names);
+      names.set(id.name, [...(names.get(id.name) ?? []), { id, at, ...extra }]);
+    }
+  };
   walkAst(program, (node, ancestors) => {
-    if (node.type !== "VariableDeclarator") return;
-    const id = unwrapExpr(node.id);
-    if (id?.type !== "Identifier" || typeof id.name !== "string") return;
-    const parent = ancestors[ancestors.length - 1];
-    const init = parent?.type === "VariableDeclaration" && parent.kind === "const" ? unwrapExpr(node.init) : undefined;
-    consts.set(id.name, [...(consts.get(id.name) ?? []), init ?? null]);
+    const at = [...ancestors, node];
+    if (node.type === "VariableDeclaration") {
+      const scope = node.kind === "var" ? nearest(ancestors, FUNCTIONS, new Set(["Program"])) : nearest(ancestors, BLOCKS);
+      const parent = ancestors[ancestors.length - 1];
+      const loop = parent?.type === "ForOfStatement" && parent.left === node ? parent : undefined;
+      for (const decl of nodes(node.declarations)) {
+        const id = unwrapExpr(decl.id);
+        const init = node.kind === "const" && !loop && id?.type === "Identifier" ? unwrapExpr(decl.init) : undefined;
+        bind(scope, decl.id, at, { ...(init ? { init } : {}), ...(loop ? { loop } : {}) });
+      }
+    } else if (FUNCTIONS.has(node.type)) {
+      for (const param of nodes(node.params)) bind(node, param, at);
+      if (node.type === "FunctionExpression") bind(node, node.id, at);
+      if (node.type === "FunctionDeclaration") bind(nearest(ancestors, BLOCKS, FUNCTIONS), node.id, at);
+    } else if (node.type === "ClassDeclaration" || node.type === "TSEnumDeclaration") {
+      bind(nearest(ancestors, BLOCKS), node.id, at);
+    } else if (node.type === "ClassExpression") {
+      bind(node, node.id, at);
+    } else if (node.type === "CatchClause") {
+      bind(node, node.param, at);
+    } else if (node.type === "ImportDeclaration") {
+      for (const spec of nodes(node.specifiers)) bind(program, spec.local, at);
+    }
   });
-  return consts;
+  const scopes: { bound: typeof bound; uses: Map<Binding, AstNode[][]> } = { bound, uses: new Map() };
+  walkAst(program, (node, ancestors) => {
+    if (!isReference(node, ancestors, ids)) return;
+    const binding = bindingOf(scopes, node.name, ancestors);
+    if (binding) scopes.uses.set(binding, [...(scopes.uses.get(binding) ?? []), [...ancestors, node]]);
+  });
+  return scopes;
 }
 
-function onlyConst(consts: Consts, name: unknown): AstNode | undefined {
-  const found = typeof name === "string" ? consts.get(name) : undefined;
-  return found?.length === 1 ? (found[0] ?? undefined) : undefined;
+function isLoopSource(path: readonly AstNode[]): boolean {
+  const node = path[path.length - 1];
+  const loop = useOf(path.slice(0, -1));
+  return loop?.type === "ForOfStatement" && unwrapExpr(loop.right) === node;
 }
 
-function tableRows(right: AstNode | undefined, consts: Consts): AstNode[] | undefined {
-  const table = right?.type === "Identifier" ? onlyConst(consts, right.name) : right;
-  return table?.type === "ArrayExpression" ? nodes(table.elements) : undefined;
+function tableRows(right: AstNode | undefined, at: readonly AstNode[], scopes: Scopes): AstNode[] | undefined {
+  if (right?.type === "Identifier") {
+    const binding = bindingOf(scopes, right.name, at);
+    if (!binding?.init) return undefined;
+    if (!(scopes.uses.get(binding) ?? []).every(isLoopSource))
+      throw new Error(`the table "${String(right.name)}" is used other than as a loop's source, so its rows may change`);
+    return binding.init.type === "ArrayExpression" ? nodes(binding.init.elements) : undefined;
+  }
+  return right?.type === "ArrayExpression" ? nodes(right.elements) : undefined;
 }
 
-function loopPlaces(loop: AstNode, name: string, consts: Consts): readonly string[] | undefined {
+function loopPlaces(loop: AstNode, name: string, at: readonly AstNode[], scopes: Scopes): readonly string[] {
   const decl = unwrapExpr(loop.left);
   const pattern = decl?.type === "VariableDeclaration" ? unwrapExpr(nodes(decl.declarations)[0]?.id) : undefined;
   const whole = pattern?.type === "Identifier" && pattern.name === name;
@@ -168,8 +304,8 @@ function loopPlaces(loop: AstNode, name: string, consts: Consts): readonly strin
           return id?.type === "Identifier" && id.name === name;
         })
       : -1;
-  if (!whole && index < 0) return undefined;
-  const rows = tableRows(unwrapExpr(loop.right), consts);
+  if (!whole && index < 0) return [];
+  const rows = tableRows(unwrapExpr(loop.right), at, scopes);
   if (!rows) return [];
   const places: string[] = [];
   for (const row of rows) {
@@ -181,37 +317,36 @@ function loopPlaces(loop: AstNode, name: string, consts: Consts): readonly strin
   return places;
 }
 
-function placesOf(value: AstNode | undefined, ancestors: readonly AstNode[], consts: Consts): readonly string[] {
+function placesOf(value: AstNode | undefined, ancestors: readonly AstNode[], scopes: Scopes): readonly string[] {
   const literal = staticStringValue(value);
   if (literal !== undefined) return [literal];
   if (value?.type !== "Identifier" || typeof value.name !== "string") return [];
-  for (let i = ancestors.length - 1; i >= 0; i--) {
-    const loop = ancestors[i];
-    if (loop?.type !== "ForOfStatement") continue;
-    const places = loopPlaces(loop, value.name, consts);
-    if (places) return places;
-  }
-  const bound = staticStringValue(onlyConst(consts, value.name));
+  const binding = bindingOf(scopes, value.name, ancestors);
+  if (binding?.loop) return loopPlaces(binding.loop, value.name, binding.at, scopes);
+  const bound = staticStringValue(binding?.init);
   return bound === undefined ? [] : [bound];
 }
 
-/** The other apps whose places an app's client registers into, read from its `slots.register` calls; throws on one it cannot read. */
-export async function readClientFills(dir: string): Promise<readonly string[]> {
-  const file = join(dir, "src", "client", "index.ts");
-  let src: string;
-  try {
-    src = await readFile(file, "utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
-    throw error;
-  }
+function fillsIn(file: string, src: string, owners: Set<string>): void {
   const program = parseModule(src, file);
-  const consts = constsOf(program);
-  const owners = new Set<string>();
+  const scopes = scopesOf(program);
   walkAst(program, (node, ancestors) => {
-    if (!isSlotsRegister(node)) return;
     const where = () => `${file}:${lineColOf(src, node.start).line}`;
-    const places = placesOf(nameValue(nodes(node.arguments)[0]), ancestors, consts);
+    if (node.type === "MemberExpression" && memberPropName(node) === "register" && isSlots(unwrapExpr(node.object))) {
+      const use = useOf(ancestors);
+      if (use?.type !== "CallExpression" || unwrapExpr(use.callee) !== node)
+        throw new Error(`${where()}: slots.register is used other than as a call, so what it registers cannot be read`);
+      return;
+    }
+    if (node.type === "VariableDeclarator" && takesRegister(unwrapExpr(node.id), isSlots(unwrapExpr(node.init))))
+      throw new Error(`${where()}: slots.register is taken out of its registry, so what it registers cannot be read`);
+    if (!isSlotsRegister(node)) return;
+    let places: readonly string[];
+    try {
+      places = placesOf(nameValue(nodes(node.arguments)[0]), ancestors, scopes);
+    } catch (error) {
+      throw new Error(`${where()}: ${error instanceof Error ? error.message : String(error)}`);
+    }
     if (places.length === 0) throw new Error(`${where()}: cannot read which place this slots.register fills`);
     for (const place of places) {
       const dot = place.indexOf(".");
@@ -221,6 +356,30 @@ export async function readClientFills(dir: string): Promise<readonly string[]> {
       owners.add(owner);
     }
   });
+}
+
+/**
+ * The other apps whose places an app's client registers into, read from the `slots.register` calls in every file under
+ * `src/client`; throws on one it cannot read, and on `slots.register` used other than as a call.
+ */
+export async function readClientFills(dir: string): Promise<readonly string[]> {
+  const root = join(dir, "src", "client");
+  const entry = join(root, "index.ts");
+  let src: string;
+  try {
+    src = await readFile(entry, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+  const owners = new Set<string>();
+  fillsIn(entry, src, owners);
+  const files = (await readdir(root, { recursive: true, withFileTypes: true }))
+    .filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !e.name.endsWith(".d.ts"))
+    .map((e) => join(e.parentPath, e.name))
+    .filter((file) => file !== entry)
+    .sort();
+  for (const file of files) fillsIn(file, await readFile(file, "utf8"), owners);
   return [...owners].sort();
 }
 

@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
 import { readClientFills } from "./build-market.ts";
 
@@ -65,12 +65,20 @@ test("every market app's fills are exactly the apps whose places its client regi
   expect(got).toEqual(EXPECTED);
 });
 
-async function withClient(src: string | undefined, run: (app: string) => Promise<void>): Promise<void> {
+async function withClient(
+  src: string | undefined,
+  run: (app: string) => Promise<void>,
+  extra: Readonly<Record<string, string>> = {},
+): Promise<void> {
   const app = await mkdtemp(join(tmpdir(), "pol-fills-"));
   try {
     if (src !== undefined) {
       await mkdir(join(app, "src", "client"), { recursive: true });
       await writeFile(join(app, "src", "client", "index.ts"), src);
+    }
+    for (const [name, text] of Object.entries(extra)) {
+      await mkdir(dirname(join(app, "src", "client", name)), { recursive: true });
+      await writeFile(join(app, "src", "client", name), text);
     }
     await run(app);
   } finally {
@@ -137,5 +145,87 @@ test("a registration whose place cannot be read from the source stops the build 
   const badOwner = 'export function apply(ctx: Context): void {\n  ctx.slots.register({ name: "Events.strip", id: "demo" }, Fill);\n}';
   await withClient(badOwner, async (app) => {
     await expect(readClientFills(app)).rejects.toThrow(/Events/);
+  });
+});
+
+const applying = (...lines: string[]): string => ["export function apply(ctx: Context): void {", ...lines, "}"].join("\n");
+
+test("a registration in any client file is read, not only in index.ts", async () => {
+  const entry = 'import { more } from "./more.tsx";\nexport function apply(ctx: Context): void {\n  more(ctx);\n}';
+  await withClient(
+    entry,
+    async (app) => {
+      expect(await readClientFills(app)).toEqual(["events", "live"]);
+    },
+    {
+      "more.tsx": 'export function more(ctx: Context): void {\n  ctx.slots.register({ name: "events.strip", id: "a" }, () => <b />);\n}',
+      "deep/fill.ts": 'export function fill(ctx: Context): void {\n  ctx.slots.register({ name: "live.strip", id: "a" }, X);\n}',
+    },
+  );
+  await withClient(
+    entry,
+    async (app) => {
+      await expect(readClientFills(app)).rejects.toThrow(/more\.ts:2/);
+    },
+    { "more.ts": 'export function more(ctx: Context, owner: string): void {\n  ctx.slots.register({ name: owner + ".strip" }, X);\n}' },
+  );
+});
+
+test.each([
+  ["an alias of register", ["  const reg = ctx.slots.register;", '  reg({ name: "events.strip" }, X);']],
+  ["register bound to its registry", ['  ctx.slots.register.bind(ctx.slots)({ name: "events.strip" }, X);']],
+  ["register taken out of the registry", ["  const { register } = ctx.slots;", '  register({ name: "events.strip" }, X);']],
+  ["register taken out of the context", ["  const { slots: { register } } = ctx;", '  register({ name: "events.strip" }, X);']],
+  ["register handed to another function", ['  each(["events.strip"], ctx.slots.register);']],
+])("%s stops the build", async (_name, lines) => {
+  await withClient(applying(...lines), async (app) => {
+    await expect(readClientFills(app)).rejects.toThrow(/index\.ts:\d+: slots\.register/);
+  });
+});
+
+test("a table of places that is changed or handed on after it is written stops the build", async () => {
+  for (const use of ['  rows.push(["live.strip", Y]);', "  grow(rows);", '  rows[0] = ["live.strip", Y];']) {
+    const src = applying(
+      '  const rows = [["events.strip", X]];',
+      use,
+      "  for (const [name, part] of rows) ctx.slots.register({ name }, part);",
+    );
+    await withClient(src, async (app) => {
+      await expect(readClientFills(app), use).rejects.toThrow(/rows/);
+    });
+  }
+});
+
+test("a name is read from the binding in scope where it is used", async () => {
+  const param = [
+    'const name = "events.strip";',
+    "export function put(ctx: Context, name: string): void {",
+    "  ctx.slots.register({ name }, X);",
+    "}",
+  ];
+  await withClient(param.join("\n"), async (app) => {
+    await expect(readClientFills(app)).rejects.toThrow(/index\.ts:3/);
+  });
+  const block = applying(
+    '  const name = "events.strip";',
+    '  { const name = "live.strip"; ctx.slots.register({ name }, X); }',
+    "  void name;",
+  );
+  await withClient(block, async (app) => {
+    expect(await readClientFills(app)).toEqual(["live"]);
+  });
+  const other = [
+    'export function a(): void { const name = "events.strip"; void name; }',
+    "export function b(ctx: Context): void { ctx.slots.register({ name }, X); }",
+  ];
+  await withClient(other.join("\n"), async (app) => {
+    await expect(readClientFills(app)).rejects.toThrow(/index\.ts:2/);
+  });
+  const loops = applying(
+    '  for (const name of ["events.strip"]) ctx.slots.register({ name }, X);',
+    '  for (const name of ["live.strip"]) ctx.slots.register({ name }, X);',
+  );
+  await withClient(loops, async (app) => {
+    expect(await readClientFills(app)).toEqual(["events", "live"]);
   });
 });
