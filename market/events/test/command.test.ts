@@ -275,6 +275,16 @@ describe("batches answer person by person", () => {
     expect(one(api, ID).people.get(IN)?.status).toBe("checked");
     expect(one(api, `${HOST}~k2`)).toBe(was);
   });
+
+  test("in an event the batch changed, a guest it did not touch keeps the same object", async () => {
+    const { api } = await setup();
+    const was = one(api, ID).people;
+    await api.checkInMany({ key: KEY, whos: [IN] });
+    const now = one(api, ID).people;
+    expect(now.get(IN)).not.toBe(was.get(IN));
+    for (const who of [WAITS, LATE, HERE, NOPE]) expect(now.get(who)).toBe(was.get(who));
+    expect([...now.keys()]).toEqual([...was.keys()]);
+  });
 });
 
 describe("the attendance list, the venue code and the export are the hosts' alone", () => {

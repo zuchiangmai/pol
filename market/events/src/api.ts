@@ -61,6 +61,7 @@ import {
   type EvFields,
   GUESTS_MAX,
   MODS_MAX,
+  type Person,
   PLAN_MAX,
   type SaveRulesInput,
   type Seen as SeenMarks,
@@ -395,6 +396,18 @@ function same(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
+function withKeptPeople(was: Ev, next: Ev): Ev {
+  const people = new Map<string, Person>();
+  let reused = false;
+  for (const [who, p] of next.people) {
+    const old = was.people.get(who);
+    const kept = old !== undefined && same(old, p) ? old : p;
+    if (kept !== p) reused = true;
+    people.set(who, kept);
+  }
+  return reused ? { ...next, people } : next;
+}
+
 function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>): ReadonlyMap<string, Ev> {
   const out = new Map<string, Ev>();
   const order = [...was.keys()];
@@ -402,7 +415,7 @@ function keptWorld(was: ReadonlyMap<string, Ev>, next: ReadonlyMap<string, Ev>):
   let i = 0;
   for (const [id, e] of next) {
     const old = was.get(id);
-    const kept = old !== undefined && same(old, e) ? old : e;
+    const kept = old === undefined ? e : same(old, e) ? old : withKeptPeople(old, e);
     if (kept !== old || order[i] !== id) changed = true;
     out.set(id, kept);
     i += 1;
