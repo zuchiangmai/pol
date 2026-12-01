@@ -9,7 +9,7 @@ import { useWhy } from "./compose.tsx";
 import type { LivePageProps, LiveProps, RoomProps, T } from "./face.ts";
 import { Flow } from "./flow.tsx";
 import { slotClass } from "./lib/seats.ts";
-import { Arc, Back, Legend, Off, type Run, runner, Slip } from "./parts.tsx";
+import { Arc, Back, Legend, Off, quoteOf, type Run, runner, Slip, type Thread } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
@@ -127,6 +127,7 @@ function ViewCard({
   ended,
   still,
   run,
+  thread,
   props,
 }: {
   readonly e: LiveEvent;
@@ -137,6 +138,7 @@ function ViewCard({
   readonly ended: boolean;
   readonly still: boolean;
   readonly run: Run;
+  readonly thread: (a: Thought) => Thread;
   readonly props: LivePageProps;
 }): ReactNode {
   const { like, hide, useName, useStore, actions, t } = props;
@@ -169,6 +171,7 @@ function ViewCard({
               mod={false}
               onLike={(on) => run(() => like(e.id, a.id, on))}
               onHide={run(() => hide(e.id, a.id))}
+              {...thread(a)}
               useName={useName}
               t={t}
             />
@@ -275,7 +278,7 @@ function Top({ a, useName, t }: { readonly a: Thought; readonly useName: LivePro
 }
 
 function Views(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useCity, useName, like, hide, toast, t } = props;
+  const { e, room, useLive, useNow, useCity, useName, like, hide, toast, actions, t } = props;
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const ai = useLive((l) => l.ai);
@@ -285,6 +288,17 @@ function Views(props: RoomProps): ReactNode {
   const run = runner(toast);
   const { placed, view, views, agree } = room;
   const most = Math.max(0, ...placed.views.map((x) => x.n));
+  const byId = new Map(room.flow.map((x) => [x.id, x]));
+  const toFlow = (id: string, answer: boolean) => (): void => {
+    if (answer) actions.setReply(e.id, id);
+    actions.setAim(e.id, id);
+    actions.setTab(e.id, "flow");
+  };
+  const thread = (a: Thought): Thread => ({
+    onDiffer: toFlow(a.id, true),
+    quote: quoteOf(byId, a),
+    onQuote: a.re === undefined ? undefined : toFlow(a.re, false),
+  });
   return (
     <>
       <div className="lv-top">
@@ -321,6 +335,7 @@ function Views(props: RoomProps): ReactNode {
                 mod={false}
                 onLike={(on) => run(() => like(e.id, agree.id, on))}
                 onHide={run(() => hide(e.id, agree.id))}
+                {...thread(agree)}
                 useName={useName}
                 t={t}
               />
@@ -341,6 +356,7 @@ function Views(props: RoomProps): ReactNode {
               ended={ended}
               still={still}
               run={run}
+              thread={thread}
               props={props}
             />
           ))}
@@ -351,9 +367,9 @@ function Views(props: RoomProps): ReactNode {
           <Rest
             label={t("未归类", { $ctx: "现场观点页：有立场但归不进任何一种观点的想法" })}
             says={room.loose}
-            {...{ e, me, ended, still, run, props }}
+            {...{ e, me, ended, still, run, thread, props }}
           />
-          <Rest label={t("提问与闲聊")} says={room.off} {...{ e, me, ended, still, run, props }} />
+          <Rest label={t("提问与闲聊")} says={room.off} {...{ e, me, ended, still, run, thread, props }} />
         </div>
       ) : null}
     </>
@@ -368,6 +384,7 @@ function Rest({
   ended,
   still,
   run,
+  thread,
   props,
 }: {
   readonly label: string;
@@ -377,6 +394,7 @@ function Rest({
   readonly ended: boolean;
   readonly still: boolean;
   readonly run: Run;
+  readonly thread: (a: Thought) => Thread;
   readonly props: LivePageProps;
 }): ReactNode {
   const { like, hide, useName, t } = props;
@@ -399,6 +417,7 @@ function Rest({
             mod={false}
             onLike={(on) => run(() => like(e.id, a.id, on))}
             onHide={run(() => hide(e.id, a.id))}
+            {...thread(a)}
             useName={useName}
             t={t}
           />

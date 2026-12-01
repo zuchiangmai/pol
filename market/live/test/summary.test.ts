@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ViewDoc } from "../src/model.ts";
-import { MIN_VOICES, merge, mostViews, stale, viewsPrompt, voicesOf } from "../src/summary.ts";
+import { MIN_VOICES, merge, mostViews, outOf, stale, viewsPrompt, voicesOf } from "../src/summary.ts";
 
 const END = 1_000_000;
 const sent = (id: string, by: string, host = false) => ({ id: `x~${id}`, by, host, at: 0, text: id, likes: 0 });
@@ -56,4 +56,30 @@ test("a view resting on one writer is dropped, its thoughts left unsorted; no mo
   expect(got?.agree).toBe("");
   expect(merge(null, { views: [{ name: "一个人", of: [1, 2] }] }, says, 5, 10, 2)).toBeUndefined();
   expect(merge(null, { views: [], skip: [1] }, says, 5, 10, 2)).toMatchObject({ views: [], off: ["aaaaaaaa"] });
+});
+
+test("a reply is read as any thought, and the prompt says which one it answers by its number there", () => {
+  const says = [sent("aaaaaaaa", "a"), { ...sent("bbbbbbbb", "b"), re: "x~aaaaaaaa" }, { ...sent("cccccccc", "c"), re: "x~gone0000" }];
+  const [system, user] = viewsPrompt("圆桌", says, [], 2);
+  expect(system?.content).toContain("（回应第 k 条）");
+  expect(user?.content).toBe(
+    "这一场活动：圆桌\n想法（共 3 条）：\n1 | 0 | P1 | aaaaaaaa\n2 | 0 | P2 | （回应第 1 条）bbbbbbbb\n3 | 0 | P3 | cccccccc",
+  );
+  const thought = {
+    id: "x~bbbbbbbb",
+    by: "b",
+    at: 1,
+    text: "b",
+    likes: new Set<string>(),
+    ups: 0,
+    state: "open",
+    own: true,
+    pending: false,
+  } as const;
+  expect(
+    outOf([
+      { ...thought, re: "x~aaaaaaaa" },
+      { ...thought, id: "x~cccccccc", at: 2 },
+    ]).map((x) => x.re),
+  ).toEqual(["x~aaaaaaaa", undefined]);
 });

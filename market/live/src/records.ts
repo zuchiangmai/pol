@@ -1,6 +1,6 @@
 import { type Infer, LiveHides, LiveReports, record, s } from "@pol/app-kit";
 
-const SayBody = s.object({ event: s.string(600), text: s.text(280) });
+const SayBody = s.object({ event: s.string(600), text: s.text(280), re: s.optional(s.string(600)) });
 export type Say = Infer<typeof SayBody>;
 export const Says = record("live/say", SayBody);
 export const Leans = record("live/lean", s.object({}));

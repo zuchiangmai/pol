@@ -6070,6 +6070,30 @@
     {
       "s": "开始写",
       "en": "Start writing"
+    },
+    {
+      "s": "我有不同看法",
+      "en": "I see it differently"
+    },
+    {
+      "s": "说说你的不同看法",
+      "en": "Share how you see it differently"
+    },
+    {
+      "s": "回应 {name}",
+      "en": "Replying to {name}"
+    },
+    {
+      "s": "回应的想法已不可见",
+      "en": "The thought this replies to is no longer shown"
+    },
+    {
+      "s": "要回应的想法已不可见",
+      "en": "The thought you are replying to is no longer shown."
+    },
+    {
+      "s": "取消",
+      "en": "Cancel"
     }
   ],
   "sola": [

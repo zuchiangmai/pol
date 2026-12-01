@@ -8,6 +8,8 @@ interface LiveUiState {
   tabs: Record<string, "flow" | "views">;
   shows: Record<string, Show>;
   started: Record<string, boolean>;
+  replies: Record<string, string>;
+  aims: Record<string, string>;
 }
 
 /** Which thoughts the 想法 tab lists: everyone's, the person's own, or those hidden (for those who moderate). */
@@ -23,6 +25,8 @@ export const liveStore = () =>
       tabs: {},
       shows: {},
       started: {},
+      replies: {},
+      aims: {},
     }),
     actions: {
       setDraft(state, eventId: string, text: string) {
@@ -44,6 +48,12 @@ export const liveStore = () =>
       start(state, eventId: string) {
         state.started[eventId] = true;
       },
+      setReply(state, eventId: string, thought: string) {
+        state.replies[eventId] = thought;
+      },
+      setAim(state, eventId: string, thought: string) {
+        state.aims[eventId] = thought;
+      },
     },
   });
 
@@ -58,5 +68,9 @@ export interface LiveStoreProps {
     readonly setShow: (eventId: string, show: Show) => void;
     /** The person read the room's primer and pressed 开始写: the box to write in shows, until the page is reloaded. */
     readonly start: (eventId: string) => void;
+    /** Opens the box to answer `thought` under it ("" closes it); one at a time in a room. */
+    readonly setReply: (eventId: string, thought: string) => void;
+    /** Asks 想法 to bring `thought` into view ("" once it has). */
+    readonly setAim: (eventId: string, thought: string) => void;
   };
 }

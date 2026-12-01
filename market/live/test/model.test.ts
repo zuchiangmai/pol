@@ -744,3 +744,64 @@ test("a room of an event that started before the rule keeps the city's residents
   await model.say(ref(HOST, "old"), "旧房间照旧能写");
   expect(roomOf(model, ref(HOST, "old")).flow.at(-1)?.text).toBe("旧房间照旧能写");
 });
+
+test("a reply is a thought that names the one it answers: an open thought of the same room, checked where it is written", async () => {
+  const { device, model } = room(GUEST, []);
+  device.seed(HOST, say("a", NOW - 30_000, "先讲预算"));
+  device.seed(HOST, say("b", NOW - 20_000, "被隐藏的"));
+  device.seed(HOST, { type: "live/hide", key: ref(HOST, "b"), to: CITY, body: {} });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "other",
+    to: CITY,
+    body: { title: "另一场", start: NOW - HOUR, end: NOW + HOUR, place: "", about: "", live: true, checkin: "host" },
+  });
+  device.seed(HOST, say("c", NOW - 10_000, "另一场的话", ref(HOST, "other")));
+  await device.settle();
+
+  await model.say(EVENT, "  我觉得先讲人  ", ref(HOST, "a"));
+  expect(device.records("live/say").find((r) => r.header.by === GUEST)?.body).toEqual({
+    event: EVENT,
+    text: "我觉得先讲人",
+    re: ref(HOST, "a"),
+  });
+  expect(roomOf(model).flow.map((x) => [x.text, x.re])).toEqual([
+    ["先讲预算", undefined],
+    ["我觉得先讲人", ref(HOST, "a")],
+  ]);
+
+  await expect(model.say(EVENT, "回应隐藏的", ref(HOST, "b"))).rejects.toThrow(REFUSED.re);
+  await expect(model.say(EVENT, "回应别场的", ref(HOST, "c"))).rejects.toThrow(REFUSED.re);
+  await expect(model.say(EVENT, "回应没有的", ref(HOST, "nothing"))).rejects.toThrow(REFUSED.re);
+  expect(device.records("live/say").filter((r) => r.header.by === GUEST)).toHaveLength(1);
+});
+
+test("a reply read from another device keeps what it answers only when that is a thought of the same room", async () => {
+  const { device, model } = room(GUEST, []);
+  device.seed(HOST, say("a", NOW - 30_000, "先讲预算"));
+  device.seed(HOST, say("x", NOW - 25_000, "别场的", ref(HOST, "other")));
+  device.seed(GUEST, { ...say("r1", NOW - 20_000, "回应得上"), body: { event: EVENT, text: "回应得上", re: ref(HOST, "a") } });
+  device.seed(GUEST, { ...say("r2", NOW - 10_000, "回应别场"), body: { event: EVENT, text: "回应别场", re: ref(HOST, "x") } });
+  await device.settle();
+  expect(roomOf(model).flow.map((x) => [x.text, x.re])).toEqual([
+    ["先讲预算", undefined],
+    ["回应得上", ref(HOST, "a")],
+    ["回应别场", undefined],
+  ]);
+});
+
+test("offline, a reply is written, shown as not yet sent with what it answers, and sent once the city is reached", async () => {
+  const { device, model } = room(GUEST, [], { offline: true });
+  device.seed(HOST, say("a", NOW - 30_000, "先讲预算"));
+  await device.settle();
+  await model.say(EVENT, "断网时的不同看法", ref(HOST, "a"));
+  expect(roomOf(model).flow.map((x) => [x.text, x.re, x.pending])).toEqual([
+    ["先讲预算", undefined, false],
+    ["断网时的不同看法", ref(HOST, "a"), true],
+  ]);
+  await arrive(device);
+  expect(roomOf(model).flow.map((x) => [x.text, x.re, x.pending])).toEqual([
+    ["先讲预算", undefined, false],
+    ["断网时的不同看法", ref(HOST, "a"), false],
+  ]);
+});

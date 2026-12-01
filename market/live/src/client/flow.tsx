@@ -1,12 +1,12 @@
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { ArrowUp, Eye, MessagesSquare, PenLine, PenOff } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, Thought } from "../model.ts";
 import { moderates, over } from "../phase.ts";
 import { Compose, Primer, useWhy } from "./compose.tsx";
 import type { LiveProps, RoomProps, T } from "./face.ts";
-import { runner, Slip } from "./parts.tsx";
+import { quoteOf, runner, Slip } from "./parts.tsx";
 import type { Show } from "./store.ts";
 
 const PAGE = 20;
@@ -20,7 +20,8 @@ const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "
  * written or liked in it; who may not is told why there. While the person is at the head new
  * thoughts arrive on top; once they have read down, others' new ones wait, counted on a pill that shows them and takes
  * the person back up, so what they read does not move. Twenty show at first, the earlier ones twenty at a time as the
- * person nears the foot, or presses the button there.
+ * person nears the foot, or presses the button there. A reply quotes the thought it answers; the quote (or 观点, by the
+ * store's aim) brings that thought into view, loading down to it and back on everyone's thoughts where it must.
  */
 export function Flow(props: RoomProps): ReactNode {
   const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
@@ -43,11 +44,16 @@ export function Flow(props: RoomProps): ReactNode {
   const [shown, setShown] = useState(PAGE);
   const [up, setUp] = useState(true);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(room.flow.map((x) => x.id)));
+  const replying = useStore((st) => st.replies[e.id] ?? "");
+  const aim = useStore((st) => st.aims[e.id] ?? "");
+  const [hit, setHit] = useState("");
+  const nodes = useRef(new Map<string, HTMLLIElement>());
   const head = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
   const known = useRef<ReadonlySet<string> | null>(null);
   const born = useRef<ReadonlySet<string> | null>(null);
   const { flow } = room;
+  const byId = useMemo(() => new Map(flow.map((x) => [x.id, x])), [flow]);
   if (born.current === null && !syncing) born.current = new Set(flow.map((x) => x.id));
   const first = born.current;
   const waiting = up ? [] : flow.filter((x) => !seen.has(x.id) && x.by !== me);
@@ -64,11 +70,37 @@ export function Flow(props: RoomProps): ReactNode {
     setSeen(new Set(flow.map((x) => x.id)));
     jump(head.current);
   };
+  const anchor =
+    (id: string) =>
+    (node: HTMLLIElement | null): void => {
+      if (node) nodes.current.set(id, node);
+      else nodes.current.delete(id);
+    };
   const write = (): void => {
     jump(head.current);
     if (primed) begin();
     else head.current?.parentElement?.querySelector<HTMLTextAreaElement>(".lv-tx")?.focus({ preventScroll: true });
   };
+
+  useEffect(() => {
+    if (!aim) return;
+    if (show === "hidden" || (show === "mine" && !mine.some((x) => x.id === aim))) {
+      actions.setShow(e.id, "all");
+      return;
+    }
+    if (held.has(aim)) {
+      setSeen(new Set(flow.map((x) => x.id)));
+      return;
+    }
+    const at = picked.findIndex((x) => x.id === aim);
+    const node = nodes.current.get(aim);
+    if (at >= 0 && picked.length - at > shown) setShown(picked.length - at);
+    else if (at < 0 || node) {
+      node?.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" });
+      setHit(at < 0 ? "" : aim);
+      actions.setAim(e.id, "");
+    }
+  });
 
   useEffect(() => {
     const node = head.current;
@@ -164,12 +196,19 @@ export function Flow(props: RoomProps): ReactNode {
               still={why !== ""}
               time={fmt.clock(a.at, e.tz)}
               arrive={first !== null && !first.has(a.id)}
+              hit={hit === a.id}
               mod={mod}
               onLike={(on) => run(() => like(e.id, a.id, on))}
               onHide={run(() => hide(e.id, a.id))}
+              onDiffer={() => actions.setReply(e.id, replying === a.id ? "" : a.id)}
+              quote={quoteOf(byId, a)}
+              onQuote={a.re === undefined ? undefined : () => actions.setAim(e.id, a.re ?? "")}
+              anchor={anchor(a.id)}
               useName={useName}
               t={t}
-            />
+            >
+              {replying === a.id && !why ? <Compose {...props} re={a} /> : null}
+            </Slip>
           ))}
         </ol>
       ) : (

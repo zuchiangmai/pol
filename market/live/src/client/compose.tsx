@@ -2,7 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { PenLine } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { SAY_MAX } from "../model.ts";
+import { SAY_MAX, type Thought } from "../model.ts";
 import { moderates, stage, writes } from "../phase.ts";
 import type { RoomProps } from "./face.ts";
 import { runner, Slip } from "./parts.tsx";
@@ -70,7 +70,8 @@ export function Primer({
 /**
  * The box to write in, at the head of the room's timeline: the person's sigil beside a field that grows with what they
  * write between two and eight lines (then scrolls), the count once near the limit, and 发布. With `focus` the field
- * takes the focus as the box opens.
+ * takes the focus as the box opens. With `re` it is the box under that thought to answer it: no sigil, the field taken
+ * at once, and 取消 to close it.
  */
 export function Compose({
   e,
@@ -81,31 +82,38 @@ export function Compose({
   useLive,
   actions,
   focus = false,
-}: RoomProps & { readonly focus?: boolean }): ReactNode {
+  re,
+}: RoomProps & { readonly focus?: boolean; readonly re?: Thought }): ReactNode {
   const me = useLive((l) => l.me);
-  const text = useStore((s) => s.drafts[e.id] ?? "");
+  const to = re?.id;
+  const key = to === undefined ? e.id : `${e.id} ${to}`;
+  const text = useStore((s) => s.drafts[key] ?? "");
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (focus) field.current?.focus({ preventScroll: true });
-  }, [focus]);
+    if (focus || to !== undefined) field.current?.focus({ preventScroll: true });
+  }, [focus, to]);
   const send = async (ev: FormEvent): Promise<void> => {
     ev.preventDefault();
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
-      await say(e.id, text);
-      actions.setDraft(e.id, "");
+      await (to === undefined ? say(e.id, text) : say(e.id, text, to));
+      actions.setDraft(key, "");
+      if (to !== undefined) actions.setReply(e.id, "");
     } catch (x) {
       toast(said(x), true);
     }
     setBusy(false);
   };
+  const hint = to === undefined ? t("说说你此刻的想法") : t("说说你的不同看法");
   return (
-    <form className="lv-compose" onSubmit={send}>
-      <span className="lv-av" aria-hidden="true">
-        {me ? <Sigil value={me} size={40} /> : null}
-      </span>
+    <form className={to === undefined ? "lv-compose" : "lv-compose lv-reply"} onSubmit={send}>
+      {to === undefined ? (
+        <span className="lv-av" aria-hidden="true">
+          {me ? <Sigil value={me} size={40} /> : null}
+        </span>
+      ) : null}
       <div className="lv-write">
         <textarea
           ref={field}
@@ -114,14 +122,19 @@ export function Compose({
           rows={2}
           value={text}
           maxLength={SAY_MAX}
-          placeholder={t("说说你此刻的想法")}
-          aria-label={t("说说你此刻的想法")}
-          onChange={(ev) => actions.setDraft(e.id, ev.target.value)}
+          placeholder={hint}
+          aria-label={hint}
+          onChange={(ev) => actions.setDraft(key, ev.target.value)}
         />
         <div className="lv-line">
           <span className={`lv-r${text.length >= SAY_MAX - 20 ? " near" : ""}`}>
             {text.length}/{SAY_MAX}
           </span>
+          {to === undefined ? null : (
+            <button type="button" className="lv-btn quiet lv-quit" onClick={() => actions.setReply(e.id, "")}>
+              {t("取消")}
+            </button>
+          )}
           <button type="submit" className="lv-btn solid lv-go" disabled={busy || !text.trim()}>
             {t("发布")}
           </button>

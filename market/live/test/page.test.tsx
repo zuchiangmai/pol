@@ -637,3 +637,96 @@ test("the next twenty load on their own as the person nears the foot of the flow
     vi.unstubAllGlobals();
   }
 });
+
+const slipOf = (box: Element, text: string): Element | undefined =>
+  [...box.querySelectorAll(".lv-stream > .lv-slip")].find((s) => s.querySelector(":scope > .lv-post > p")?.textContent === text);
+
+test("who may write has 我有不同看法 beside others' thoughts, not their own; it opens a box under the thought, and the reply reaches the model with what it answers", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id);
+  expect(box.querySelectorAll(".lv-stream .lv-differ").length).toBe(3);
+  expect(slipOf(box, "能不能把录音放进档案馆")?.querySelector(".lv-differ")).toBeNull();
+  expect(box.textContent).not.toMatch(/踩|跳过|-\d/);
+  const bob = slipOf(box, "后半场留给提问");
+  expect(bob?.querySelector(".lv-differ")?.textContent).toBe("我有不同看法");
+  await press(bob?.querySelector(".lv-differ"));
+  const reply = slipOf(box, "后半场留给提问")?.querySelector(".lv-reply");
+  expect(reply?.querySelector<HTMLTextAreaElement>(".lv-tx")?.placeholder).toBe("说说你的不同看法");
+  expect(box.querySelectorAll(".lv-reply").length).toBe(1);
+  await press(reply?.querySelector(".lv-quit"));
+  expect(box.querySelector(".lv-reply")).toBeNull();
+
+  await press(slipOf(box, "后半场留给提问")?.querySelector(".lv-differ"));
+  await type(box.querySelector(".lv-reply .lv-tx") as HTMLTextAreaElement, "提问留到最后，先走的人就问不上了");
+  await submit(box.querySelector(".lv-reply"));
+  expect(asked).toContainEqual(["say", data.TALK.id, "提问留到最后，先走的人就问不上了", `${data.BOB}~t2bbbbbb`]);
+  expect(box.querySelector(".lv-reply")).toBeNull();
+  expect((box.querySelector(".lv-compose .lv-tx") as HTMLTextAreaElement).value).toBe("");
+});
+
+test("我有不同看法 is only for who may write, and only while the room is open", async () => {
+  for (const [sub, shape] of [
+    [data.TALK.id, { me: data.DAN }],
+    [data.SEEDED.id, {}],
+    [data.PAST.id, {}],
+  ] as const) {
+    const { box } = await draw(LivePage, sub, {}, shape);
+    expect(box.querySelectorAll(".lv-slip").length).toBeGreaterThan(0);
+    expect(box.querySelector(".lv-differ")).toBeNull();
+    act(() => mounted?.unmount());
+  }
+  const host = await draw(LivePage, data.TALK.id, {}, { me: data.HOST });
+  expect(host.box.querySelectorAll(".lv-stream .lv-differ").length).toBe(3);
+});
+
+test("a reply quotes what it answers, and the quote takes the person to it; one that answers a thought no longer shown says so and goes nowhere", async () => {
+  const scrolled = vi.fn();
+  const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrolled, configurable: true, writable: true });
+  try {
+    const { box } = await draw(LivePage, data.TALK.id, {}, { replies: true });
+    const carol = slipOf(box, "提问留到最后，先走的人就问不上了");
+    const quote = carol?.querySelector("button.lv-re");
+    expect(quote?.textContent).toBe("回应 鲍勃后半场留给提问");
+    expect(slipOf(box, "后半场留给提问")?.classList.contains("hit")).toBe(false);
+    await press(quote);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(slipOf(box, "后半场留给提问")?.classList.contains("hit")).toBe(true);
+
+    const bob = slipOf(box, "市集的事散会后再说吧");
+    expect(bob?.querySelector("button.lv-re")).toBeNull();
+    expect(bob?.querySelector(".lv-re.gone")?.textContent).toBe("回应的想法已不可见");
+    expect(box.textContent).not.toContain("周末二手市集");
+  } finally {
+    if (was) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", was);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+});
+
+test("a quote of a thought not yet loaded loads down to it, and one seen from 我发的 or 观点 goes back to everyone's 想法", async () => {
+  const base = longRoom(50);
+  const old = base.rooms.get(data.TALK.id)?.flow[0];
+  if (!old) throw new Error("no oldest thought");
+  const reply: Thought = { ...old, id: `${data.ME}~rrrrrrrr`, by: data.ME, at: data.NOW, text: "我不同意最早那条", own: true, re: old.id };
+  const rooms = new Map(base.rooms);
+  const was = base.rooms.get(data.TALK.id);
+  rooms.set(data.TALK.id, roomFrom(data.TALK, [...(was?.flow ?? []), reply], null, data.ME, "off", 0));
+  const { box } = await draw(LivePage, data.TALK.id, { useLive: hookOf(cell<Live>({ ...base, rooms })) });
+  expect(box.querySelectorAll(".lv-stream > .lv-slip").length).toBe(20);
+  expect(slipOf(box, "想法 49")).toBeUndefined();
+  await press(box.querySelector(".lv-shows button:nth-child(2)"));
+  expect(texts(box, ".lv-stream > .lv-slip > .lv-post > p")).toEqual(["我不同意最早那条"]);
+  await press(box.querySelector("button.lv-re"));
+  expect(texts(box, ".lv-shows button[aria-pressed=true]")).toEqual(["全部51"]);
+  expect(box.querySelectorAll(".lv-stream > .lv-slip").length).toBe(51);
+  expect(slipOf(box, "想法 49")?.classList.contains("hit")).toBe(true);
+});
+
+test("我有不同看法 on 观点 opens the box under that thought on 想法", async () => {
+  const { box } = await draw(LivePage, `${data.TALK.id}/all`);
+  await press([...box.querySelectorAll(".lv-tabs button")].find((b) => b.textContent === "观点"));
+  const agree = box.querySelector(".lv-blk .lv-differ");
+  expect(agree).not.toBeNull();
+  await press(agree);
+  expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["想法"]);
+  expect(slipOf(box, "欢迎大家，先说说你最关心的事")?.querySelector(".lv-reply .lv-tx")).not.toBeNull();
+});

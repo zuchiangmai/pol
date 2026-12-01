@@ -62,6 +62,8 @@ export interface Thought {
   readonly own: boolean;
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
+  /** The thought this one answers (its id): a thought of the same room; undefined when it answers none. */
+  readonly re?: string;
 }
 
 /** One view the city's AI summarised (V0.2's live-views View). */
@@ -179,8 +181,11 @@ export interface Live {
 
 export interface LiveModel {
   readonly sources: { readonly live: Source<Live> };
-  /** Writes a thought under the person's name, once the event has started and until it is over; its hosts and those checked in with an approved sign-up only. */
-  say(event: string, text: string): Promise<void>;
+  /**
+   * Writes a thought under the person's name, once the event has started and until it is over; its hosts and those
+   * checked in with an approved sign-up only. With `re` it answers that thought, which must be open in the same room.
+   */
+  say(event: string, text: string, re?: string): Promise<void>;
   /** Likes a thought, or takes the like back; who may write, while they may. */
   like(event: string, thought: string, on: boolean): Promise<void>;
   /** Someone who moderates the event hides a thought from everyone. */

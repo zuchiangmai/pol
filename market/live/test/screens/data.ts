@@ -102,6 +102,12 @@ const S1 = thought(SEEDED, { id: `${ME}~s1hhhhhh`, by: ME, at: NOW - 2 * HOUR, t
 const S2 = thought(SEEDED, { id: `${ME}~s2iiiiii`, by: ME, at: NOW - HOUR, text: "每一项都写清楚谁来花" });
 const S3 = thought(SEEDED, { id: `${ADA}~s3jjjjjj`, by: ADA, at: NOW - 30 * MIN, text: "要留一笔应急的钱" });
 
+/** Two replies in TALK's room: one to an open thought, one to the thought a host hid. */
+export const REPLIES: readonly Thought[] = [
+  thought(TALK, { id: `${CAROL}~r1mmmmmm`, by: CAROL, at: NOW - 20 * MIN, text: "提问留到最后，先走的人就问不上了", re: T2.id }),
+  thought(TALK, { id: `${BOB}~r2nnnnnn`, by: BOB, at: NOW - 15 * MIN, text: "市集的事散会后再说吧", re: T5.id }),
+];
+
 /** Two thoughts that come into TALK's room after it was drawn. */
 export const LATE: readonly Thought[] = [
   thought(TALK, { id: `${BOB}~l1kkkkkk`, by: BOB, at: NOW - 2 * MIN, text: "录音要征得讲者同意" }),
@@ -162,6 +168,8 @@ export interface Shape {
   readonly sealed?: "kept" | "pending";
   /** The first reading from the city's host is under way (false). */
   readonly syncing?: boolean;
+  /** TALK's room has REPLIES too (false). */
+  readonly replies?: boolean;
   /** The tab 全场 opens on (its own: 动态). */
   readonly tab?: "flow" | "views";
   /** FAY is on this device, let in to TALK and checked in, and has neither written nor liked there yet (false). */
@@ -169,7 +177,8 @@ export interface Shape {
 }
 
 /** One event's thoughts, hidden or not. */
-export const thoughtsOf = (e: LiveEvent, shape: Shape = {}): readonly Thought[] => (shape.quiet ? [] : (SAYS.get(e.id) ?? []));
+export const thoughtsOf = (e: LiveEvent, shape: Shape = {}): readonly Thought[] =>
+  shape.quiet ? [] : [...(SAYS.get(e.id) ?? []), ...(shape.replies && e.id === TALK.id ? REPLIES : [])];
 
 /** The checked summary of the room; null when there is none. */
 export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {

@@ -155,6 +155,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "all-past": page(`${data.PAST.id}/all`, { tab: "views" }),
   "all-flow": page(`${data.TALK.id}/all`),
   "all-flow-new": fresh,
+  "all-flow-replies": page(`${data.TALK.id}/all`, { replies: true }),
+  "all-flow-reply": page(`${data.TALK.id}/all`, { replies: true }, click(".lv-stream .lv-differ")),
   "all-flow-bare": page(`${data.TALK.id}/all`, { ai: false, bare: true }),
   "all-flow-visitor": page(`${data.TALK.id}/all`, { me: data.DAN, resident: false }),
   "all-flow-past": page(`${data.PAST.id}/all`),

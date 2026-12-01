@@ -114,6 +114,19 @@
 .lv-line { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 10px; border-top: 1px solid var(--lv-rule); }
 .lv-r { margin-inline-end: auto; font-size: 12.5px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
 .lv-r.near { color: var(--lv-like); font-weight: 600; }
+/* 回应：想法下面打开的写框，和回应头上引的原想法 */
+.lv-compose.lv-reply { grid-template-columns: minmax(0, 1fr); margin: 4px 0 10px; padding: 10px 12px 10px; border-radius: 12px; background: var(--lv-ground); }
+.lv-acts .lv-act.lv-differ { margin-inline-start: 0; }
+.lv-re { display: flex; align-items: center; gap: 6px; max-width: 100%; margin: 4px 0 2px; padding: 4px 10px; border: 0; border-inline-start: 3px solid var(--lv-rule); border-radius: 0 8px 8px 0;
+  background: var(--lv-wash); color: var(--lv-mut); font: inherit; font-size: 13px; line-height: 1.5; text-align: start; }
+button.lv-re { cursor: pointer; transition: background-color .15s, color .15s; }
+button.lv-re:hover { color: var(--lv-ink); }
+button.lv-re:focus-visible { outline: 2px solid var(--lv-ink); outline-offset: 1px; }
+.lv-re svg { flex: none; }
+.lv-re-who { flex: none; font-weight: 600; }
+.lv-re-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-re.gone { font-style: italic; }
+.lv-stack > .lv-slip.hit { background: color-mix(in srgb, var(--lv-ink) 6%, var(--lv-slip)); }
 /* 不能写的时候，写的那块换成一句为什么 */
 .lv-why { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 16px; border: 1px dashed var(--lv-faint); border-radius: 14px; color: var(--lv-mut); font-size: 14px; }
 .lv-why svg { flex: none; }

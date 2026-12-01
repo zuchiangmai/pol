@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { ChevronLeft, EyeOff, ThumbsUp } from "lucide-react";
+import { ChevronLeft, EyeOff, MessageSquareReply, Reply, ThumbsUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { type LiveCity, type LiveEvent, type Placed, type Thought, UNDECIDED, type ViewDoc } from "../model.ts";
 import type { LiveProps, T } from "./face.ts";
@@ -75,11 +75,56 @@ export function Mini({ placed }: { readonly placed: Placed }): ReactNode {
   );
 }
 
+/** What ties a thought to the one it answers: the way to answer it, and the thought it answers (null when no longer shown) with the way to it. */
+export interface Thread {
+  readonly onDiffer?: (() => void) | undefined;
+  readonly quote?: Thought | null | undefined;
+  readonly onQuote?: (() => void) | undefined;
+}
+
+/** The thought `a` answers among `shown` (the room's open thoughts by id): undefined when it answers none, null when that one is not shown. */
+export const quoteOf = (shown: ReadonlyMap<string, Thought>, a: Thought): Thought | null | undefined =>
+  a.re === undefined ? undefined : (shown.get(a.re) ?? null);
+
+function Quote({
+  of,
+  onGo,
+  useName,
+  t,
+}: {
+  readonly of: Thought | null;
+  readonly onGo: (() => void) | undefined;
+  readonly useName: LiveProps["useName"];
+  readonly t: T;
+}): ReactNode {
+  const name = useName(of?.by ?? "");
+  if (!of) return <div className="lv-re gone">{t("回应的想法已不可见")}</div>;
+  const body = (
+    <>
+      <Reply size={14} aria-hidden="true" />
+      <span className="lv-re-who" dir="auto">
+        {t("回应 {name}", { name })}
+      </span>
+      <span className="lv-re-tx" dir="auto">
+        {of.text}
+      </span>
+    </>
+  );
+  return onGo ? (
+    <button type="button" className="lv-re" onClick={onGo}>
+      {body}
+    </button>
+  ) : (
+    <div className="lv-re">{body}</div>
+  );
+}
+
 /**
  * One thought as a post on the room's timeline: the writer's sigil, their name (with 发起人 for a host and 你 for the
- * person's own), the time it was written when `time` is given, the words, and a row of actions under them. The like is
- * the count; pressed again it is taken back. The person's own carries only the count, as does every thought for one
- * who may not like now (`still`); those who moderate it have 隐藏 until it is over (`ended`).
+ * person's own), the time it was written when `time` is given, the thought it answers, the words, and a row of actions
+ * under them. The like is the count; pressed again it is taken back. The person's own carries only the count, as does
+ * every thought for one who may not like now (`still`); who may like has 我有不同看法 on others' thoughts, to answer
+ * them; those who moderate it have 隐藏 until it is over (`ended`). `children` (the box to answer it) go under it all.
  */
 export function Slip({
   a,
@@ -88,21 +133,30 @@ export function Slip({
   still = ended,
   time,
   arrive = false,
+  hit = false,
   mod,
   onLike,
   onHide,
+  onDiffer,
+  quote,
+  onQuote,
+  anchor,
+  children,
   useName,
   t,
-}: {
+}: Thread & {
   readonly a: Thought;
   readonly me: string;
   readonly ended: boolean;
   readonly still?: boolean;
   readonly time?: string;
   readonly arrive?: boolean;
+  readonly hit?: boolean;
   readonly mod: boolean;
   readonly onLike: (on: boolean) => () => void;
   readonly onHide: () => void;
+  readonly anchor?: (node: HTMLLIElement | null) => void;
+  readonly children?: ReactNode;
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
@@ -110,7 +164,7 @@ export function Slip({
   const mine = me !== "" && a.by === me;
   const liked = me !== "" && a.likes.has(me);
   return (
-    <li className={`lv-slip${mine ? " mine" : ""}${arrive ? " arrive" : ""}`}>
+    <li ref={anchor} className={`lv-slip${mine ? " mine" : ""}${arrive ? " arrive" : ""}${hit ? " hit" : ""}`}>
       <span className="lv-av" aria-hidden="true">
         <Sigil value={a.by} size={40} />
       </span>
@@ -131,6 +185,7 @@ export function Slip({
           ) : null}
           <Unsent pending={a.pending} />
         </div>
+        {quote === undefined ? null : <Quote of={quote} onGo={onQuote} useName={useName} t={t} />}
         <p dir="auto">{a.text}</p>
         <div className="lv-acts">
           {mine || still ? (
@@ -150,6 +205,12 @@ export function Slip({
               {a.ups}
             </button>
           )}
+          {onDiffer && !mine && !still ? (
+            <button type="button" className="lv-act lv-differ" onClick={onDiffer}>
+              <MessageSquareReply size={16} aria-hidden="true" />
+              {t("我有不同看法")}
+            </button>
+          ) : null}
           {mod && !ended ? (
             <button type="button" className="lv-act" onClick={onHide}>
               <EyeOff size={16} aria-hidden="true" />
@@ -157,6 +218,7 @@ export function Slip({
             </button>
           ) : null}
         </div>
+        {children}
       </div>
     </li>
   );

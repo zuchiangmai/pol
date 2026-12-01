@@ -66,6 +66,7 @@ export const REFUSED = {
   closed: "这座城已关闭，不能再收入档案馆。",
   empty: "暂无可封存的想法",
   noAi: "尚未启用观点归纳",
+  re: "要回应的想法已不可见",
 } as const;
 
 function hostState(e: Happening): LiveEvent["state"] {
@@ -128,9 +129,14 @@ function fold(
       state: hidden.has(id) ? "hide" : "open",
       own: !isHost(e, say.by),
       pending: say.pending,
+      ...(say.body.re === undefined ? {} : { re: say.body.re }),
     });
   }
-  return [...out.values()];
+  return [...out.values()].map((x) => {
+    if (x.re === undefined || (x.re !== x.id && out.has(x.re))) return x;
+    const { re: _, ...rest } = x;
+    return rest;
+  });
 }
 
 /**
@@ -360,10 +366,11 @@ export function liveOf(ctx: Ctx): LiveModel {
   const notClosed = (): void => {
     if (ctx.city.source.getSnapshot().closed !== undefined) throw new Error(REFUSED.closed);
   };
-  const write = async (text: string, e: LiveEvent): Promise<void> => {
+  const write = async (text: string, e: LiveEvent, re?: string): Promise<void> => {
     const tx = text.trim().slice(0, SAY_MAX);
     if (tx === "") return;
-    await Says.put(ctx.store, { key: newKey(ctx.clock.now(), tx), to: city(), body: { event: e.id, text: tx } });
+    const body = re === undefined ? { event: e.id, text: tx } : { event: e.id, text: tx, re };
+    await Says.put(ctx.store, { key: newKey(ctx.clock.now(), tx), to: city(), body });
     await localReady(slice);
   };
 
@@ -418,14 +425,15 @@ export function liveOf(ctx: Ctx): LiveModel {
 
   return {
     sources: { live },
-    async say(id, text) {
+    async say(id, text, re) {
       if (text.trim() === "") return;
       const e = await eventAt(id);
       if (!e) return;
       if (!e.live) throw new Error(REFUSED.off);
       when(e, REFUSED.early, REFUSED.late);
       writer(e, REFUSED.writer);
-      await write(text, e);
+      if (re !== undefined && !openOf(e).some((x) => x.id === re)) throw new Error(REFUSED.re);
+      await write(text, e, re);
     },
     async like(id, thought, on) {
       const e = await eventAt(id);
