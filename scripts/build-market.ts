@@ -1,8 +1,9 @@
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { manifestOf, optionalOf, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
-import { codeCid } from "@pol/contract/market";
+import { codeCid, SHORT_NAME } from "@pol/contract/market";
 import { build } from "vite";
+import { type AstNode, lineColOf, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 
 export interface Built {
   readonly name: string;
@@ -108,20 +109,119 @@ export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
   return built;
 }
 
-export async function readClientFills(dir: string): Promise<readonly string[]> {
-  try {
-    const src = await readFile(join(dir, "src", "client", "index.ts"), "utf8");
-    const owners = new Set<string>();
-    const named = src.matchAll(/slots\.inject\(\s*["']([a-z0-9-]+)\.[a-z0-9.-]+["']/g);
-    const tabled = src.matchAll(/\[\s*["']([a-z0-9-]+)\.[a-z0-9.-]+["']\s*,\s*[A-Z][A-Za-z0-9]*\s*\]/g);
-    for (const match of [...named, ...tabled]) {
-      const owner = match[1];
-      if (owner && owner !== "main") owners.add(owner);
-    }
-    return [...owners].sort();
-  } catch {
-    return [];
+function nodes(value: unknown): AstNode[] {
+  return Array.isArray(value) ? value.flatMap((item) => unwrapExpr(item) ?? []) : [];
+}
+
+function isSlotsRegister(node: AstNode): boolean {
+  if (node.type !== "CallExpression") return false;
+  const callee = unwrapExpr(node.callee);
+  if (!callee || memberPropName(callee) !== "register") return false;
+  const object = unwrapExpr(callee.object);
+  if (!object) return false;
+  return memberPropName(object) === "slots" || (object.type === "Identifier" && object.name === "slots");
+}
+
+function nameValue(arg: AstNode | undefined): AstNode | undefined {
+  if (arg?.type !== "ObjectExpression") return undefined;
+  for (const prop of nodes(arg.properties)) {
+    if (prop.type !== "Property" || prop.computed === true) continue;
+    const key = unwrapExpr(prop.key);
+    if ((key?.type === "Identifier" && key.name === "name") || staticStringValue(key) === "name") return unwrapExpr(prop.value);
   }
+  return undefined;
+}
+
+type Consts = ReadonlyMap<string, readonly (AstNode | null)[]>;
+
+function constsOf(program: AstNode): Consts {
+  const consts = new Map<string, (AstNode | null)[]>();
+  walkAst(program, (node, ancestors) => {
+    if (node.type !== "VariableDeclarator") return;
+    const id = unwrapExpr(node.id);
+    if (id?.type !== "Identifier" || typeof id.name !== "string") return;
+    const parent = ancestors[ancestors.length - 1];
+    const init = parent?.type === "VariableDeclaration" && parent.kind === "const" ? unwrapExpr(node.init) : undefined;
+    consts.set(id.name, [...(consts.get(id.name) ?? []), init ?? null]);
+  });
+  return consts;
+}
+
+function onlyConst(consts: Consts, name: unknown): AstNode | undefined {
+  const found = typeof name === "string" ? consts.get(name) : undefined;
+  return found?.length === 1 ? (found[0] ?? undefined) : undefined;
+}
+
+function tableRows(right: AstNode | undefined, consts: Consts): AstNode[] | undefined {
+  const table = right?.type === "Identifier" ? onlyConst(consts, right.name) : right;
+  return table?.type === "ArrayExpression" ? nodes(table.elements) : undefined;
+}
+
+function loopPlaces(loop: AstNode, name: string, consts: Consts): readonly string[] | undefined {
+  const decl = unwrapExpr(loop.left);
+  const pattern = decl?.type === "VariableDeclaration" ? unwrapExpr(nodes(decl.declarations)[0]?.id) : undefined;
+  const whole = pattern?.type === "Identifier" && pattern.name === name;
+  const index =
+    pattern?.type === "ArrayPattern" && Array.isArray(pattern.elements)
+      ? pattern.elements.findIndex((el) => {
+          const id = unwrapExpr(el);
+          return id?.type === "Identifier" && id.name === name;
+        })
+      : -1;
+  if (!whole && index < 0) return undefined;
+  const rows = tableRows(unwrapExpr(loop.right), consts);
+  if (!rows) return [];
+  const places: string[] = [];
+  for (const row of rows) {
+    const cell = whole ? row : row.type === "ArrayExpression" && Array.isArray(row.elements) ? row.elements[index] : undefined;
+    const place = staticStringValue(cell);
+    if (place === undefined) return [];
+    places.push(place);
+  }
+  return places;
+}
+
+function placesOf(value: AstNode | undefined, ancestors: readonly AstNode[], consts: Consts): readonly string[] {
+  const literal = staticStringValue(value);
+  if (literal !== undefined) return [literal];
+  if (value?.type !== "Identifier" || typeof value.name !== "string") return [];
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const loop = ancestors[i];
+    if (loop?.type !== "ForOfStatement") continue;
+    const places = loopPlaces(loop, value.name, consts);
+    if (places) return places;
+  }
+  const bound = staticStringValue(onlyConst(consts, value.name));
+  return bound === undefined ? [] : [bound];
+}
+
+/** The other apps whose places an app's client registers into, read from its `slots.register` calls; throws on one it cannot read. */
+export async function readClientFills(dir: string): Promise<readonly string[]> {
+  const file = join(dir, "src", "client", "index.ts");
+  let src: string;
+  try {
+    src = await readFile(file, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+  const program = parseModule(src, file);
+  const consts = constsOf(program);
+  const owners = new Set<string>();
+  walkAst(program, (node, ancestors) => {
+    if (!isSlotsRegister(node)) return;
+    const where = () => `${file}:${lineColOf(src, node.start).line}`;
+    const places = placesOf(nameValue(nodes(node.arguments)[0]), ancestors, consts);
+    if (places.length === 0) throw new Error(`${where()}: cannot read which place this slots.register fills`);
+    for (const place of places) {
+      const dot = place.indexOf(".");
+      if (dot < 0) continue;
+      const owner = place.slice(0, dot);
+      if (!SHORT_NAME.test(owner)) throw new Error(`${where()}: "${owner}" in place "${place}" is not an app's short name`);
+      owners.add(owner);
+    }
+  });
+  return [...owners].sort();
 }
 
 async function readHasTile(dir: string): Promise<boolean> {
