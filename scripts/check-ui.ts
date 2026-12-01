@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AstNode, collectImportedBindings, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
+import { auditCssTokens, CSS_EXEMPT_FILE, type CssExempt, listCssAt, scanCssBaseline } from "./css-audit.ts";
 import { auditEnglishPack, hasBareHanInComponent } from "./i18n-audit.ts";
+
+export type { CssExempt };
 
 const EXEMPT_FILE = "scripts/check-ui-exempt.json";
 
@@ -792,8 +795,8 @@ export function listAt(root: string, ref: string): Exempt[] | undefined {
 const covers = (entry: Exempt, path: string, rule: string): boolean =>
   entry.rule === rule && (entry.file.endsWith("/") ? path.startsWith(entry.file) : path === entry.file);
 
-/** Check every frontend source file and ratchet `check-ui-exempt.json` against `before`. */
-export function check(root: string, before: readonly Exempt[] | undefined): string[] {
+/** Check every frontend source file and ratchet `check-ui-exempt.json` and `check-ui-css-exempt.json` against `before`. */
+export function check(root: string, before: readonly Exempt[] | undefined, beforeCss?: readonly CssExempt[] | undefined): string[] {
   const problems: string[] = [];
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];
   const files = ["apps", "packages", "packages/client", "market"]
@@ -825,13 +828,21 @@ export function check(root: string, before: readonly Exempt[] | undefined): stri
       problems.push(`${EXEMPT_FILE}: ${exempt.length} entries, origin/main's has ${before.length}; the list only shrinks`);
     }
   }
+  problems.push(...auditCssTokens(root, beforeCss));
   problems.push(...auditEnglishPack(root));
   return problems;
 }
 
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
-  const problems = check(root, listAt(root, "origin/main"));
+  if (process.argv.includes("--baseline-css")) {
+    const list = scanCssBaseline(root);
+    writeFileSync(join(root, CSS_EXEMPT_FILE), `${JSON.stringify(list, null, 2)}\n`);
+    const total = list.reduce((sum, e) => sum + e.max, 0);
+    console.log(`wrote ${CSS_EXEMPT_FILE}: ${total} legacy CSS token violations ratcheted across ${list.length} entries`);
+    process.exit(0);
+  }
+  const problems = check(root, listAt(root, "origin/main"), listCssAt(root, "origin/main"));
   for (const problem of problems) console.error(`BAD ${problem}`);
   if (problems.length > 0) process.exit(1);
   console.log(`ok  the front end's standard holds where it is checked (${EXEMPT_FILE} lists what came before it)`);
