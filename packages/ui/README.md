@@ -34,6 +34,7 @@ market/<应用>/
 | 界面插件 `src/client/` | 页面里，受信的代码，随 pol 发布 | 登记组件、接浏览器的能力 | `market/bulletin/src/client/index.ts`、`market/clock/src/client/index.ts` |
 
 - `npm run build:market` 只打 `src/index.ts`：界面那一面不进应用包，进了就报错（`scripts/build-market.ts`）。
+- 目录 `index.json` 的 `fills` 由 `build:market` 从 `src/client/index.ts` 的 `ctx.slots.register({ name })` 读出：名字写成字面量、不带插值的模板字符串，或 `for (const [name, …] of 表)` 里表中的字面量；读不出名字就报错，注释和别的元组不算。打开一个应用时，名册顺带挂上填它地方的已装应用（`packages/apps/src/index.ts` 的 `activate`）。
 - 界面插件随页面发布：在 `packages/bundle-page/src/modules.ts` 加一行 `"@pol-market/<应用>/client": () => import("@pol-market/<应用>/client")`。
 - 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/apps/src/index.ts`）。应用起来、交出模型，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的界面代码也不下载。（装载器先导入行的模块、再等行上的 `inject`，`vendor/cordis-loader` 的 `entry.ts`；所以不把每个应用的界面行都放进组合包。）
 - 发布者不是 `pol` 的应用不能交模型：门在 `show` 里拒绝（`packages/views/src/index.ts`）。别人发布的应用照旧交数据树（`ctx.views.register("app.page", …)`），由外壳 `ui-tree` 画。
