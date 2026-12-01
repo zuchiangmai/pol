@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { check, type Exempt } from "./check-ui.ts";
+import { type CssExempt, check, type Exempt } from "./check-ui.ts";
 import { localeHashId } from "./i18n-audit.ts";
 
 let root: string;
@@ -323,4 +323,186 @@ test("bare-han and untranslated-en enforce wrapped JSX strings and English pack 
       [],
     ),
   ).toEqual([]);
+});
+
+const SAMPLE_TOKENS = `:root {
+  --ui-bg: #f7f6f2;
+  --ui-raised: #ffffff;
+  --ui-ink: #14202b;
+  --ui-muted: #5f6b75;
+  --ui-accent: #2e6fa6;
+}`;
+
+test("undefined-ui-var flags undefined --ui-* tokens across client CSS while allowing tokens.css, local declarations, comments, and health", () => {
+  const problems = check(
+    repo(
+      {
+        "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+        "market/board/src/client/board.css": ".card { background: var(--ui-surface, var(--ui-bg)); }",
+        "packages/app-hall/src/client/hall.css": ".hall { color: var(--ui-missing); }",
+        "packages/client/ui-kit/src/box.css": ".box { border-color: var(--ui-nope); }",
+        "market/health/src/client/health.css": ".h { background: var(--ui-surface, #f7f6f3); }",
+        "market/health-desk/src/client/health-desk.css": ".hd { color: var(--ui-surface, #111); }",
+      },
+      [],
+    ),
+    [],
+  );
+  expect(problems).toEqual([
+    expect.stringMatching(
+      /^packages\/client\/ui-kit\/src\/box\.css:1:26: undefined-ui-var \(standard 27\): var\(--ui-nope\).*Fix: .*--ui-bg/,
+    ),
+    expect.stringMatching(/^packages\/app-hall\/src\/client\/hall\.css:1:20: undefined-ui-var \(standard 27\): var\(--ui-missing\).*Fix: /),
+    expect.stringMatching(/^market\/board\/src\/client\/board\.css:1:25: undefined-ui-var \(standard 27\): var\(--ui-surface\).*Fix: /),
+  ]);
+  rmSync(root, { recursive: true, force: true });
+
+  const clean = check(
+    repo(
+      {
+        "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+        "market/board/src/client/board.css": `
+          /* var(--ui-ghost) is ignored in comments */
+          .card {
+            --ui-local-tint: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+            background: var(--ui-local-tint);
+            color: var(--ui-ink);
+          }
+        `,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(clean).toEqual([]);
+});
+
+test("raw-css-color flags hardcoded hex/rgb/rgba/hsl/hsla literals while allowing tokens, transparent, currentColor, color-mix, ID selectors, strings, and comments", () => {
+  const problems = check(
+    repo(
+      {
+        "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+        "market/board/src/client/hex.css": ".a { background: var(--ui-bg, #f7f6f3); }",
+        "market/board/src/client/rgb.css": ".b { color: rgba(20, 32, 43, 0.5); }",
+        "packages/app-hall/src/client/hsl.css": ".c { border-color: hsl(210 50% 40%); }",
+        "packages/client/ui-kit/src/hsla.css": ".d { background: hsla(210, 50%, 40%, 0.4); }",
+        "market/health/src/client/health.css": ".h { color: #ff0000; }",
+        "market/health-desk/src/client/health-desk.css": ".hd { color: rgb(1, 2, 3); }",
+      },
+      [],
+    ),
+    [],
+  );
+  expect(problems).toEqual([
+    expect.stringMatching(
+      /^packages\/client\/ui-kit\/src\/hsla\.css:1:18: raw-css-color \(standard 27\): hardcoded CSS color literal 'hsla\(\.\.\.\)'.*Fix: /,
+    ),
+    expect.stringMatching(
+      /^packages\/app-hall\/src\/client\/hsl\.css:1:20: raw-css-color \(standard 27\): hardcoded CSS color literal 'hsl\(\.\.\.\)'.*Fix: /,
+    ),
+    expect.stringMatching(
+      /^market\/board\/src\/client\/hex\.css:1:31: raw-css-color \(standard 27\): hardcoded CSS color literal '#f7f6f3'.*Fix: /,
+    ),
+    expect.stringMatching(
+      /^market\/board\/src\/client\/rgb\.css:1:13: raw-css-color \(standard 27\): hardcoded CSS color literal 'rgba\(\.\.\.\)'.*Fix: /,
+    ),
+  ]);
+  rmSync(root, { recursive: true, force: true });
+
+  const clean = check(
+    repo(
+      {
+        "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+        "market/board/src/client/clean.css": `
+          /* #ff0000 rgb(0, 0, 0) hsl(0, 0%, 0%) */
+          #app {
+            background: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+            border: 1px solid currentColor;
+            color: var(--ui-ink);
+          }
+          .badge::before {
+            content: "#123456 rgba(0, 0, 0, 0.5)";
+            background-image: url("data:image/svg+xml,<svg fill='#ffffff'/>");
+          }
+        `,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(clean).toEqual([]);
+});
+
+test("check-ui-css-exempt.json ratchets legacy CSS token violations monotonically", () => {
+  const CSS_FILE = "market/board/src/client/board.css";
+  const ONE_COLOR = ".a { color: #112233; }";
+  const TWO_COLORS = ".a { color: #112233; background: #445566; }";
+  const CLEAN_CSS = ".a { color: var(--ui-ink); }";
+  const listed: CssExempt = { file: CSS_FILE, rule: "raw-css-color", max: 1 };
+
+  expect(
+    check(
+      repo(
+        {
+          "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+          [CSS_FILE]: ONE_COLOR,
+          "scripts/check-ui-css-exempt.json": JSON.stringify([listed]),
+        },
+        [],
+      ),
+      [],
+      [listed],
+    ),
+  ).toEqual([]);
+  rmSync(root, { recursive: true, force: true });
+
+  expect(
+    check(
+      repo(
+        {
+          "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+          [CSS_FILE]: TWO_COLORS,
+          "scripts/check-ui-css-exempt.json": JSON.stringify([listed]),
+        },
+        [],
+      ),
+      [],
+      [listed],
+    ),
+  ).toEqual([expect.stringMatching(/2 raw CSS color literals exceed ratcheted max 1/)]);
+  rmSync(root, { recursive: true, force: true });
+
+  expect(
+    check(
+      repo(
+        {
+          "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+          [CSS_FILE]: CLEAN_CSS,
+          "scripts/check-ui-css-exempt.json": JSON.stringify([listed]),
+        },
+        [],
+      ),
+      [],
+      [listed],
+    ),
+  ).toEqual([expect.stringContaining("breaks it no more: take the entry out")]);
+  rmSync(root, { recursive: true, force: true });
+
+  expect(
+    check(
+      repo(
+        {
+          "packages/client/ui-theme/src/tokens.css": SAMPLE_TOKENS,
+          [CSS_FILE]: ONE_COLOR,
+          "scripts/check-ui-css-exempt.json": JSON.stringify([listed]),
+        },
+        [],
+      ),
+      [],
+      [],
+    ),
+  ).toEqual([
+    expect.stringContaining("is not in origin/main's list; the list only shrinks"),
+    expect.stringContaining("1 entries, origin/main's has 0; the list only shrinks"),
+  ]);
 });

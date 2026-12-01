@@ -1,0 +1,212 @@
+[
+  {
+    "file": "packages/client/ui-city/src/client/city.css",
+    "rule": "raw-css-color",
+    "max": 13
+  },
+  {
+    "file": "packages/client/ui-desk/src/client/desk.css",
+    "rule": "raw-css-color",
+    "max": 8
+  },
+  {
+    "file": "packages/client/ui-identity/src/client/identity.css",
+    "rule": "raw-css-color",
+    "max": 12
+  },
+  {
+    "file": "packages/client/ui-identity/src/client/journey.css",
+    "rule": "raw-css-color",
+    "max": 12
+  },
+  {
+    "file": "packages/client/ui-identity/src/client/keeping.css",
+    "rule": "raw-css-color",
+    "max": 15
+  },
+  {
+    "file": "packages/client/ui-identity/src/client/section.css",
+    "rule": "raw-css-color",
+    "max": 10
+  },
+  {
+    "file": "packages/client/ui-kit/src/form-renderer.css",
+    "rule": "undefined-ui-var",
+    "max": 6
+  },
+  {
+    "file": "packages/client/ui-kit/src/kiln.css",
+    "rule": "raw-css-color",
+    "max": 10
+  },
+  {
+    "file": "packages/client/ui-kit/src/material-picker.css",
+    "rule": "undefined-ui-var",
+    "max": 37
+  },
+  {
+    "file": "packages/client/ui-kit/src/material-picker.css",
+    "rule": "raw-css-color",
+    "max": 1
+  },
+  {
+    "file": "packages/client/ui-kit/src/tree/kit.css",
+    "rule": "raw-css-color",
+    "max": 1
+  },
+  {
+    "file": "packages/client/ui-layout/src/client/shell.css",
+    "rule": "raw-css-color",
+    "max": 4
+  },
+  {
+    "file": "packages/app-hall/src/client/hall.css",
+    "rule": "raw-css-color",
+    "max": 4
+  },
+  {
+    "file": "packages/app-passport/src/client/passport.css",
+    "rule": "raw-css-color",
+    "max": 93
+  },
+  {
+    "file": "packages/app-push/src/client/push.css",
+    "rule": "raw-css-color",
+    "max": 13
+  },
+  {
+    "file": "packages/app-vault/src/client/vault.css",
+    "rule": "raw-css-color",
+    "max": 14
+  },
+  {
+    "file": "market/archive/src/client/archive.css",
+    "rule": "raw-css-color",
+    "max": 63
+  },
+  {
+    "file": "market/bulletin/src/client/bulletin.css",
+    "rule": "raw-css-color",
+    "max": 13
+  },
+  {
+    "file": "market/clock/src/client/clock.css",
+    "rule": "raw-css-color",
+    "max": 9
+  },
+  {
+    "file": "market/curate/src/client/curate.css",
+    "rule": "raw-css-color",
+    "max": 84
+  },
+  {
+    "file": "market/echo/src/client/echo.css",
+    "rule": "raw-css-color",
+    "max": 4
+  },
+  {
+    "file": "market/embassy/src/client/embassy.css",
+    "rule": "raw-css-color",
+    "max": 69
+  },
+  {
+    "file": "market/events/src/client/events.css",
+    "rule": "raw-css-color",
+    "max": 45
+  },
+  {
+    "file": "market/garden/src/client/garden.css",
+    "rule": "undefined-ui-var",
+    "max": 56
+  },
+  {
+    "file": "market/garden/src/client/garden.css",
+    "rule": "raw-css-color",
+    "max": 46
+  },
+  {
+    "file": "market/garden/src/client/hall.css",
+    "rule": "undefined-ui-var",
+    "max": 20
+  },
+  {
+    "file": "market/garden/src/client/hall.css",
+    "rule": "raw-css-color",
+    "max": 10
+  },
+  {
+    "file": "market/garden/src/client/read.css",
+    "rule": "undefined-ui-var",
+    "max": 4
+  },
+  {
+    "file": "market/garden/src/client/read.css",
+    "rule": "raw-css-color",
+    "max": 72
+  },
+  {
+    "file": "market/garden/src/client/themes.css",
+    "rule": "raw-css-color",
+    "max": 24
+  },
+  {
+    "file": "market/live/src/client/live.css",
+    "rule": "raw-css-color",
+    "max": 42
+  },
+  {
+    "file": "market/local/src/client/local.css",
+    "rule": "raw-css-color",
+    "max": 4
+  },
+  {
+    "file": "market/plaza/src/client/plaza.css",
+    "rule": "raw-css-color",
+    "max": 83
+  },
+  {
+    "file": "market/poap/src/client/poap.css",
+    "rule": "undefined-ui-var",
+    "max": 4
+  },
+  {
+    "file": "market/poap/src/client/poap.css",
+    "rule": "raw-css-color",
+    "max": 21
+  },
+  {
+    "file": "market/podcast/src/client/podcast.css",
+    "rule": "raw-css-color",
+    "max": 3
+  },
+  {
+    "file": "market/podcast-r2/src/client/r2.css",
+    "rule": "raw-css-color",
+    "max": 12
+  },
+  {
+    "file": "market/post/src/client/post.css",
+    "rule": "raw-css-color",
+    "max": 59
+  },
+  {
+    "file": "market/post/src/client/tray.css",
+    "rule": "raw-css-color",
+    "max": 16
+  },
+  {
+    "file": "market/sola/src/client/auto.css",
+    "rule": "raw-css-color",
+    "max": 7
+  },
+  {
+    "file": "market/sola/src/client/sola.css",
+    "rule": "raw-css-color",
+    "max": 42
+  },
+  {
+    "file": "market/zutalk/src/client/zutalk.css",
+    "rule": "raw-css-color",
+    "max": 10
+  }
+]
