@@ -22,8 +22,10 @@ function stringList(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
 }
 
+const FILLS_MAX = 64;
+
 function fillList(value: unknown): readonly string[] {
-  return [...new Set(stringList(value).filter((name) => SHORT_NAME.test(name)))].sort();
+  return [...new Set(stringList(value).filter((name) => SHORT_NAME.test(name)))].sort().slice(0, FILLS_MAX);
 }
 
 function precompiledTypes(value: unknown): Listing["types"] {

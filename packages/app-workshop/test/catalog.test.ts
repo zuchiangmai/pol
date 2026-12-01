@@ -136,6 +136,16 @@ test("a catalogue's fills keep only app short names, each once, in a stable orde
   expect(shipped.listings[0]?.fills).toEqual(["curate", "events"]);
 });
 
+test("a catalogue entry's fills are capped at 64 names, the same ones every time", async () => {
+  const many = Array.from({ length: 20_000 }, (_, i) => `a${i}`);
+  indexWithFills(many)();
+  const first = (await readShipped("https://zuchiangmai.com/market/index.json")).listings[0]?.fills;
+  indexWithFills([...many].reverse())();
+  const again = (await readShipped("https://zuchiangmai.com/market/index.json")).listings[0]?.fills;
+  expect(first).toHaveLength(64);
+  expect(again).toEqual(first);
+});
+
 test("a catalogue entry whose fills hold no app short name, or are not a list, fills nothing", async () => {
   for (const fills of [["events archive", "EVENTS"], "events", { events: true }, undefined]) {
     indexWithFills(fills)();
