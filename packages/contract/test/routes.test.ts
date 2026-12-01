@@ -38,6 +38,23 @@ describe("safe internal return routes", () => {
     "/events\u2028x",
     " /events",
     `/${"a".repeat(2048)}`,
+    "/..//evil.example",
+    "/events/../../evil",
+    "/events/./x",
+    "/events/..",
+    "/.",
+    "/events/%2e%2e/x",
+    "/events/%2E/x",
+    "/events//x",
+    "/events/%2F/x",
+    "/events/\u200b",
+    "/events/\u200f",
+    "/events/\u202e",
+    "/events/\u2066x",
+    "/events/\ufeff",
+    "/events/%E2%80%8B",
+    "/events/%E2%80%AE",
+    "/x/1abc://evil.example",
   ];
 
   test("rejects anything that could leave the site or smuggle a header", () => {
@@ -54,8 +71,18 @@ describe("safe internal return routes", () => {
       "/post/from-event/a,b?x=1",
       "/workshop/poap?from=%2Fevents%2Fnew",
       `/${"a".repeat(2047)}`,
+      "/events/a.b/..x/x..",
+      "/events?from=//evil.example#..",
+      "/events/",
     ];
     for (const value of SAFE) expect(isSafeInternalRoute(value), value).toBe(true);
+  });
+
+  test("takes time in step with the length, whatever the characters", () => {
+    const worst = ["a", "a1", "a.", "a+", "-a"].map((run) => `/${run.repeat(Math.floor(2047 / run.length))}`);
+    const t0 = performance.now();
+    for (let i = 0; i < 40; i++) for (const value of worst) isSafeInternalRoute(value);
+    expect(performance.now() - t0).toBeLessThan(100);
   });
 
   test("the guard narrows to InternalRoute", () => {

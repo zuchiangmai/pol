@@ -100,22 +100,44 @@ export type InternalRoute = `/${string}`;
 /** The longest return point a page carries, in characters. */
 export const INTERNAL_ROUTE_MAX = 2048;
 
-const SCHEME = /(?:^|[^a-z0-9+.-])(?:javascript|vbscript|data|file|blob|https?):|[a-z][a-z0-9+.-]*:\/\//i;
+const NAMED_SCHEME = /(?:^|[^a-z0-9+.-])(?:javascript|vbscript|data|file|blob|https?):/i;
+
+const isLetter = (code: number): boolean => (code >= 0x61 && code <= 0x7a) || (code >= 0x41 && code <= 0x5a);
+const isSchemeChar = (code: number): boolean =>
+  isLetter(code) || (code >= 0x30 && code <= 0x39) || code === 0x2b || code === 0x2e || code === 0x2d;
+
+const hasAuthority = (text: string): boolean => {
+  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 3)) {
+    for (let i = at - 1; i >= 0 && isSchemeChar(text.charCodeAt(i)); i--) if (isLetter(text.charCodeAt(i))) return true;
+  }
+  return false;
+};
 
 const unsafeChar = (text: string): boolean => {
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
     if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 || code === 0x5c) return true;
+    if ((code >= 0x200b && code <= 0x200f) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) return true;
+    if (code === 0x061c || code === 0xfeff) return true;
   }
   return false;
 };
 
-const plain = (text: string): boolean => !text.startsWith("//") && !unsafeChar(text) && !SCHEME.test(text);
+const pathOf = (text: string): string => {
+  const cut = text.search(/[?#]/);
+  return cut < 0 ? text : text.slice(0, cut);
+};
+
+const plainPath = (path: string): boolean => !path.includes("//") && path.split("/").every((part) => part !== "." && part !== "..");
+
+const plain = (text: string): boolean =>
+  !text.startsWith("//") && !unsafeChar(text) && !NAMED_SCHEME.test(text) && !hasAuthority(text) && plainPath(pathOf(text));
 
 /**
  * Whether `value` is a path on this site that is safe to go to: it starts with one slash, not `//` or `/\`, holds no
- * scheme (`http:`, `javascript:`…), no backslash and no control or line-break character, as written or once decoded,
- * and is at most INTERNAL_ROUTE_MAX characters long.
+ * scheme (`http:`, `javascript:`…), no backslash, no control, line-break, zero-width or bidi character, and its path
+ * has no empty, `.` or `..` segment, as written or once decoded; and it is at most INTERNAL_ROUTE_MAX characters long.
+ * Its time is linear in its length.
  */
 export function isSafeInternalRoute(value: string | null | undefined): value is InternalRoute {
   if (typeof value !== "string" || value.length > INTERNAL_ROUTE_MAX || !value.startsWith("/")) return false;
