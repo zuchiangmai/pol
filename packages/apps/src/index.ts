@@ -242,6 +242,15 @@ const POL = "pol";
 const clientOf = (name: string): string => `@pol-market/${name}/client`;
 const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
 
+function fillsField(fills: readonly string[] | undefined): { readonly fills?: readonly string[] } {
+  const kept = [...new Set(fills ?? [])].sort();
+  return kept.length > 0 ? { fills: kept } : {};
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
 const TILE_WARM_MS = 400;
 
 interface LayoutSnapshot {
@@ -497,7 +506,7 @@ export class AppsService extends Service {
       desk: listing.desk,
       ...(listing.codeUrl ? { codeUrl: listing.codeUrl } : {}),
       ...(types && types.length > 0 ? { types } : {}),
-      ...(listing.fills && listing.fills.length > 0 ? { fills: [...listing.fills] } : {}),
+      ...fillsField(listing.fills),
       ...(listing.hasTile ? { hasTile: true } : {}),
       enabled,
     };
@@ -714,7 +723,7 @@ export class AppsService extends Service {
                 color,
                 ...(listing.codeUrl ? { code: "", codeUrl: listing.codeUrl } : {}),
                 ...(types && types.length > 0 ? { types } : {}),
-                ...(listing.fills && listing.fills.length > 0 ? { fills: [...listing.fills] } : {}),
+                ...fillsField(listing.fills),
                 ...(listing.hasTile ? { hasTile: true } : {}),
               }
             : a,
@@ -746,15 +755,19 @@ export class AppsService extends Service {
   }
 
   private takeAudience(listing: Listing): void {
-    const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean; readonly fills?: readonly string[] }): string =>
-      `${(x.for ?? []).join(" ")}|${x.desk !== false}|${(x.fills ?? []).join(" ")}`;
     const app = this.roster.apps.find((a) => a.id === listing.id);
-    if (!app || said(app) === said(listing)) return;
-    const fills = listing.fills && listing.fills.length > 0 ? [...listing.fills] : undefined;
+    if (!app) return;
+    const fills = fillsField(listing.fills);
+    if (
+      sameList(app.for ?? [], listing.for ?? []) &&
+      (app.desk !== false) === (listing.desk !== false) &&
+      sameList(fillsField(app.fills).fills ?? [], fills.fills ?? [])
+    )
+      return;
     this.roster.apps = this.roster.apps.map((a) => {
       if (a.id !== app.id) return a;
       const { fills: _old, ...rest } = a;
-      return { ...rest, for: listing.for, desk: listing.desk, ...(fills ? { fills } : {}) };
+      return { ...rest, for: listing.for, desk: listing.desk, ...fills };
     });
     this.write();
   }
