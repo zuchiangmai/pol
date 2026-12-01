@@ -56,7 +56,14 @@ function HostCode({ badge, t }: { readonly badge: EventBadge; readonly t: T }): 
         {badge.code ? t("纪念章口令") : t("纪念章")}
         <span className="m">{badge.count}</span>
       </button>
-      <Sheet open={open} onOpenChange={setOpen} title={badge.title} closeLabel={t("关闭")} className="poap-sheet poap-code-sheet">
+      <Sheet
+        open={open}
+        onOpenChange={setOpen}
+        title={badge.title}
+        closeLabel={t("关闭")}
+        className="poap-sheet poap-code-sheet"
+        tone="warm"
+      >
         {badge.code ? (
           <>
             <p className="poap-meta">{t("领取口令")}</p>
@@ -97,6 +104,7 @@ function CodeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge } & 
         description={t("输入现场公布的口令")}
         closeLabel={t("关闭")}
         className="poap-sheet poap-claim-sheet"
+        tone="warm"
         actions={
           <Button variant="primary" disabled={busy || code.trim() === ""} onClick={() => void send()}>
             {t("领取")}

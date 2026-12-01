@@ -378,6 +378,7 @@ describe("attendee claim on the public page", () => {
     await press(open);
     const sheet = document.body.querySelector(".poap-sheet.poap-claim-sheet");
     expect(sheet).not.toBeNull();
+    expect(sheet?.classList.contains("ui-tone-warm")).toBe(true);
     await typeInto(sheet?.querySelector("input") ?? null, "  lantern-42 ");
     await press(buttonOf(sheet ?? document.body, "领取"));
     expect(m.calls).toEqual([["claim", DROP, "  lantern-42 "]]);
@@ -398,6 +399,7 @@ describe("host on the day", () => {
     await press(chip);
     const sheet = document.body.querySelector(".poap-sheet.poap-code-sheet");
     expect(sheet?.textContent).toContain(CODE);
+    expect(sheet?.classList.contains("ui-tone-warm")).toBe(true);
     expect(sheet?.textContent).toContain("已领 1 枚");
     await pressEscape();
     expect(document.body.querySelector(".poap-code-sheet")).toBeNull();
