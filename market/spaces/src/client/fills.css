@@ -81,5 +81,5 @@
 }
 
 .sp-duty:hover {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--ink) 6%, var(--soft));
 }
