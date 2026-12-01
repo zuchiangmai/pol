@@ -1,14 +1,17 @@
+import { recordSlug } from "@pol/app-kit";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
 import type { EchoEventReport } from "../model.ts";
+import { echoCodeMap } from "./event.tsx";
 import type { EchoProps, ShareCardRatio } from "./face.ts";
 import { PROVIDER_CATALOG } from "./lib/ev.ts";
 
 export function ShareSheet(props: EchoProps & { readonly report: EchoEventReport }): ReactNode {
-  const { shareCard, go, t, report } = props;
-  const closeHref = `/echo/e/${encodeURIComponent(report.event.id)}`;
+  const { useEcho, shareCard, go, t, report } = props;
+  const codes = useEcho((s) => echoCodeMap(s));
+  const closeHref = `/echo/e/${recordSlug(report.event.id, report.event.title, codes)}`;
 
   const [ratio, setRatio] = useState<ShareCardRatio>("card");
   const [dataUrl, setDataUrl] = useState<string>("");

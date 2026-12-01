@@ -1,11 +1,11 @@
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Ev } from "../model.ts";
 import { PEEK } from "./drawer.tsx";
 import { EventPage } from "./event.tsx";
 import { Home } from "./home.tsx";
 import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
-import { cityOf, curates, type EventsProps, type Kit, useEventsUi } from "./kit.ts";
+import { cityOf, curates, type EventsProps, evCodeMap, evSlug, type Kit, resolveEv, useEventsUi } from "./kit.ts";
 import { partOf } from "./lib/ev.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -13,22 +13,21 @@ import "@pol/ui-kit/form-renderer.css";
 import "./events.css";
 
 const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
-
-const ID = /^[^/~\s]+~[^/\s]+$/;
-const OLD_ID = /^[0-9a-f]{64}$/;
+const RESERVED = new Set(["", "new", "host-apply", PEEK]);
 
 function backOf(k: Kit, e: Ev | undefined, page: string, from: string, id: string): string {
   if (id === "host-apply") return "events";
   if (e && page === "feedback") {
+    const slug = evSlug(k, e);
     if (from === "manage") {
       const role = partOf(e, k.me);
-      if (role === "host" || role === "steward") return `events/${e.id}/manage`;
+      if (role === "host" || role === "steward") return `events/${slug}/manage`;
     }
-    return `events/${e.id}`;
+    return `events/${slug}`;
   }
   if (from === "manage" && e && ["checkin", "edit"].includes(page)) {
     const role = partOf(e, k.me);
-    if (role === "host" || role === "steward") return `events/${e.id}/manage`;
+    if (role === "host" || role === "steward") return `events/${evSlug(k, e)}/manage`;
   }
   return /^curate\/[\w/-]+$/.test(from) && e && curates(k, cityOf(k, e)) ? from : "events";
 }
@@ -36,6 +35,7 @@ function backOf(k: Kit, e: Ev | undefined, page: string, from: string, id: strin
 export function EventsPage(props: EventsProps): ReactNode {
   const { useEvents, useForms, useNames, useClock, useApps, useCity, useFile, go, toast, renderSlot, sub, t } = props;
   const world = useEvents((s) => s.world);
+  const codes = useMemo(() => evCodeMap(world), [world]);
   const forms = useForms((s) => s);
   const me = useEvents((s) => s.me);
   const city = useEvents((s) => s.city);
@@ -54,6 +54,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     me,
     city,
     world,
+    codes,
     forms,
     gone,
     pref,
@@ -72,18 +73,21 @@ export function EventsPage(props: EventsProps): ReactNode {
     open: setSheet,
   };
   const [id = "", sid = "", spage = ""] = (sub || "").split("/");
-  const old = (OLD_ID.test(id) || ID.test(id)) && !world.has(id);
-  const moved = old ? [...world.values()].find((e) => e.was === id || e.also?.includes(id)) : undefined;
-  const movedId = moved?.id;
+  const moved = !RESERVED.has(id) && !world.has(id) ? [...world.values()].find((e) => e.was === id || e.also?.includes(id)) : undefined;
+  const hit = !RESERVED.has(id) && !moved ? resolveEv(k, id) : undefined;
+  const movedSlug = moved ? evSlug(k, moved) : undefined;
   const tail = (sub || "").slice(id.length);
-  const peekSub = id === PEEK && ID.test(sid) && spage !== "";
-  const resolvedSub = peekSub ? (sub || "").slice(PEEK.length + 1) : sub || "";
+  const peekHit = id === PEEK && sid !== "" ? resolveEv(k, sid) : undefined;
+  const peekId = peekHit?.id ?? sid;
+  const peekSub = id === PEEK && sid !== "" && spage !== "";
+  const peekRest = peekSub ? (sub || "").slice(PEEK.length + 1 + sid.length) : "";
+  const resolvedSub = peekSub ? `${peekHit ? evSlug(k, peekHit) : sid}${peekRest}` : sub || "";
   useLayoutEffect(() => {
-    if (movedId) go(`/events/${movedId}${tail}`);
+    if (movedSlug) go(`/events/${movedSlug}${tail}`);
     else if (peekSub) go(`/events/${resolvedSub}`);
-  }, [movedId, tail, peekSub, resolvedSub, go]);
-  const looking = peekSub ? sid : ID.test(id) ? id : "";
-  const peek = !peekSub && id === PEEK && ID.test(sid) ? sid : "";
+  }, [movedSlug, tail, peekSub, resolvedSub, go]);
+  const looking = peekSub ? peekId : !RESERVED.has(id) ? (hit?.id ?? id) : "";
+  const peek = !peekSub && id === PEEK && sid !== "" ? peekId : "";
   const hostApply = id === "host-apply";
   const one = looking || hostApply || (id === "new" && closed === undefined);
   const back = backOf(k, world.get(looking), sid, props.query("from"), id);

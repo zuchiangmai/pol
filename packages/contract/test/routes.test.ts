@@ -1,16 +1,7 @@
 import fc from "fast-check";
 import { expect, test } from "vitest";
 import { personSlug, resolvePersonSlug } from "../src/names.ts";
-import {
-  documentTitle,
-  homeTitle,
-  leadOf,
-  passportAt,
-  recordSlug,
-  resolveRecordSlug,
-  shortCodeOfId,
-  titleSlug,
-} from "../src/routes.ts";
+import { documentTitle, homeTitle, leadOf, passportAt, recordSlug, resolveRecordSlug, shortCodeOfId, titleSlug } from "../src/routes.ts";
 
 test("the home page's title is the name, then the tagline; with none, the name alone", () => {
   expect(homeTitle("ZuChiangMai", "A lasting Zuzalu hub in Chiang Mai")).toBe("ZuChiangMai · A lasting Zuzalu hub in Chiang Mai");
@@ -39,8 +30,8 @@ test("recordSlug and resolveRecordSlug handle composite refs, 64-hex ids, rename
   ];
   const ids = items.map((x) => x.id);
 
-  expect(recordSlug(items[0]!.id, items[0]!.title, ids)).toBe("weekly-dinner-m3k9x2-1a2b");
-  expect(recordSlug(items[1]!.id, items[1]!.title, ids)).toBe("m4p8q1-9z0x");
+  expect(recordSlug("did:zu:alice111111~m3k9x2-1a2b", "Weekly Dinner · 周三晚餐", ids)).toBe("weekly-dinner-m3k9x2-1a2b");
+  expect(recordSlug("did:zu:bob222222~m4p8q1-9z0x", "清迈读书会", ids)).toBe("m4p8q1-9z0x");
   expect(shortCodeOfId(hexA, [hexA])).toBe("8f3a91c04b");
   expect(shortCodeOfId(hexA, ids)).toBe("8f3a91c04b2e");
   expect(shortCodeOfId(hexB, ids)).toBe("8f3a91c04b99");
@@ -48,14 +39,49 @@ test("recordSlug and resolveRecordSlug handle composite refs, 64-hex ids, rename
   for (const item of items) {
     const slug = recordSlug(item.id, item.title, ids);
     expect(slug).toMatch(/^[a-z0-9][a-z0-9_-]*$/);
-    expect(resolveRecordSlug(slug, items, (x) => x.id, (x) => x.title)).toBe(item);
-    expect(resolveRecordSlug(item.id, items, (x) => x.id, (x) => x.title)).toBe(item);
-    expect(resolveRecordSlug(encodeURIComponent(item.id), items, (x) => x.id, (x) => x.title)).toBe(item);
+    expect(
+      resolveRecordSlug(
+        slug,
+        items,
+        (x) => x.id,
+        (x) => x.title,
+      ),
+    ).toBe(item);
+    expect(
+      resolveRecordSlug(
+        item.id,
+        items,
+        (x) => x.id,
+        (x) => x.title,
+      ),
+    ).toBe(item);
+    expect(
+      resolveRecordSlug(
+        encodeURIComponent(item.id),
+        items,
+        (x) => x.id,
+        (x) => x.title,
+      ),
+    ).toBe(item);
   }
 
   const renamed = items.map((x, i) => (i === 0 ? { ...x, title: "Friday Feast" } : x));
-  expect(resolveRecordSlug("weekly-dinner-m3k9x2-1a2b", renamed, (x) => x.id, (x) => x.title)).toBe(renamed[0]);
-  expect(resolveRecordSlug("8f3a91c04b2e", items, (x) => x.id, (x) => x.title)).toBe(items[4]);
+  expect(
+    resolveRecordSlug(
+      "weekly-dinner-m3k9x2-1a2b",
+      renamed,
+      (x) => x.id,
+      (x) => x.title,
+    ),
+  ).toBe(renamed[0]);
+  expect(
+    resolveRecordSlug(
+      "8f3a91c04b2e",
+      items,
+      (x) => x.id,
+      (x) => x.title,
+    ),
+  ).toBe(items[4]);
 });
 
 test("property: recordSlug round-trips and survives arbitrary title renames", () => {
@@ -79,13 +105,33 @@ test("property: recordSlug round-trips and survives arbitrary title renames", ()
     fc.property(fc.uniqueArray(entryArb, { selector: (x) => x.id, minLength: 1, maxLength: 20 }), (entries) => {
       const allIds = entries.map((e) => e.id);
       const renamed = entries.map((e) => ({ id: e.id, title: e.nextTitle }));
-      for (let i = 0; i < entries.length; i++) {
-        const cur = entries[i]!;
+      for (const cur of entries) {
         const slug = recordSlug(cur.id, cur.title, allIds);
         expect(slug).toMatch(/^[a-z0-9][a-z0-9_-]*$/);
-        expect(resolveRecordSlug(slug, entries, (x) => x.id, (x) => x.title)?.id).toBe(cur.id);
-        expect(resolveRecordSlug(cur.id, entries, (x) => x.id, (x) => x.title)?.id).toBe(cur.id);
-        expect(resolveRecordSlug(slug, renamed, (x) => x.id, (x) => x.title)?.id).toBe(cur.id);
+        expect(
+          resolveRecordSlug(
+            slug,
+            entries,
+            (x) => x.id,
+            (x) => x.title,
+          )?.id,
+        ).toBe(cur.id);
+        expect(
+          resolveRecordSlug(
+            cur.id,
+            entries,
+            (x) => x.id,
+            (x) => x.title,
+          )?.id,
+        ).toBe(cur.id);
+        expect(
+          resolveRecordSlug(
+            slug,
+            renamed,
+            (x) => x.id,
+            (x) => x.title,
+          )?.id,
+        ).toBe(cur.id);
       }
     }),
     { numRuns: 150 },
@@ -137,4 +183,42 @@ test("leadOf and passportAt accept confirmed domain handles on /join and /visit 
     path: "visit/zuchiangmai.com",
     visit: "zuchiangmai.com",
   });
+});
+
+test("recordSlug shortens V0.2 migrated v02-<64-hex> and composite DID-bearing keys without leaking raw DIDs", () => {
+  const v02Id = `did:v02:${"a".repeat(64)}~v02-${"c".repeat(64)}`;
+  const feedbackId = "did:zu:submitter~event-feedback:did:zu:host~m3k9x2-1a2b";
+  const items = [
+    { id: v02Id, title: "Open Day 2025" },
+    { id: feedbackId, title: "Feedback Entry" },
+  ];
+  const v02Slug = recordSlug(
+    v02Id,
+    "Open Day 2025",
+    items.map((x) => x.id),
+  );
+  expect(v02Slug).toBe("open-day-2025-cccccccccc");
+  const fbSlug = recordSlug(
+    feedbackId,
+    "Feedback Entry",
+    items.map((x) => x.id),
+  );
+  expect(fbSlug).not.toContain("did");
+  expect(fbSlug.length).toBeLessThan(30);
+  expect(
+    resolveRecordSlug(
+      v02Slug,
+      items,
+      (x) => x.id,
+      (x) => x.title,
+    )?.id,
+  ).toBe(v02Id);
+  expect(
+    resolveRecordSlug(
+      fbSlug,
+      items,
+      (x) => x.id,
+      (x) => x.title,
+    )?.id,
+  ).toBe(feedbackId);
 });

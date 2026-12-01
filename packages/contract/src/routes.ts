@@ -341,6 +341,9 @@ const ASCII_WORDS = /[a-z0-9]+/g;
 const DEFAULT_SLUG_MAX = 36;
 const DEFAULT_HEX_CODE_LEN = 10;
 
+const MAX_RAW_CODE_LEN = 16;
+const V02_HEX_KEY = /^v02-([0-9a-f]{32,64})$/i;
+
 function hashKey36(text: string): string {
   let h = 2166136261;
   for (const ch of text) {
@@ -351,17 +354,14 @@ function hashKey36(text: string): string {
 }
 
 function cleanCodePart(raw: string): string {
-  const ascii = raw
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  if (/^[a-z0-9_-]+$/i.test(raw) && ascii !== "") return ascii;
-  const hash = hashKey36(raw);
-  return ascii !== "" ? `${ascii}-${hash}` : hash;
+  if (raw.length <= MAX_RAW_CODE_LEN && /^[a-z0-9_-]+$/i.test(raw)) {
+    const trimmed = raw.toLowerCase().replace(/^-+|-+$/g, "");
+    if (trimmed !== "") return trimmed;
+  }
+  return hashKey36(raw);
 }
 
-const alnumTail = (did: string): string =>
-  (did.split(":").pop() ?? did).toLowerCase().replace(/[^a-z0-9]/g, "");
+const alnumTail = (did: string): string => (did.split(":").pop() ?? did).toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const fullAuthorToken = (did: string): string =>
   did
@@ -375,34 +375,41 @@ interface CodeCandidate {
   readonly rawKey: string;
   readonly isHex: boolean;
   readonly baseKey: string;
+  readonly fullKey: string;
   readonly authorTail: string;
   readonly authorFull: string;
   hexLen: number;
   didLen: number;
   useFullAuthor: boolean;
+  useFullKey: boolean;
 }
 
 function makeCandidate(id: string): CodeCandidate {
   const tilde = id.indexOf("~");
   const by = tilde > 0 ? id.slice(0, tilde) : "";
   const rawKey = tilde > 0 ? id.slice(tilde + 1) : id;
-  const isHex = HEX_ID.test(rawKey);
+  const v02Hex = V02_HEX_KEY.exec(rawKey)?.[1];
+  const hexKey = v02Hex ? v02Hex.toLowerCase() : HEX_ID.test(rawKey) ? rawKey.toLowerCase() : "";
+  const isHex = hexKey !== "";
   return {
     id,
     by,
-    rawKey: isHex ? rawKey.toLowerCase() : rawKey,
+    rawKey: isHex ? hexKey : rawKey,
     isHex,
-    baseKey: isHex ? rawKey.slice(0, DEFAULT_HEX_CODE_LEN).toLowerCase() : cleanCodePart(rawKey),
+    baseKey: isHex ? hexKey.slice(0, DEFAULT_HEX_CODE_LEN) : cleanCodePart(rawKey),
+    fullKey: fullAuthorToken(rawKey),
     authorTail: alnumTail(by),
     authorFull: fullAuthorToken(by),
-    hexLen: Math.min(DEFAULT_HEX_CODE_LEN, rawKey.length),
+    hexLen: isHex ? Math.min(DEFAULT_HEX_CODE_LEN, hexKey.length) : 0,
     didLen: 0,
     useFullAuthor: false,
+    useFullKey: false,
   };
 }
 
 function renderCandidate(c: CodeCandidate): string {
-  const keyPart = c.isHex ? c.rawKey.slice(0, Math.min(c.hexLen, c.rawKey.length)) : c.baseKey;
+  const basePart = c.isHex ? c.rawKey.slice(0, Math.min(c.hexLen, c.rawKey.length)) : c.baseKey;
+  const keyPart = c.useFullKey && c.fullKey !== "" ? `${basePart}-${c.fullKey}` : basePart;
   if (c.useFullAuthor && c.authorFull !== "") return `${keyPart}-${c.authorFull}`;
   if (c.didLen > 0 && c.authorTail !== "") return `${keyPart}-${c.authorTail.slice(-Math.min(c.didLen, c.authorTail.length))}`;
   return keyPart;
@@ -419,6 +426,10 @@ function advanceCandidate(c: CodeCandidate): boolean {
   }
   if (!c.useFullAuthor && c.authorFull !== "") {
     c.useFullAuthor = true;
+    return true;
+  }
+  if (!c.useFullKey && c.fullKey !== "") {
+    c.useFullKey = true;
     return true;
   }
   return false;
@@ -451,7 +462,7 @@ export function recordCodeMap(ids: Iterable<string>): ReadonlyMap<string, string
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   if (unique.length === 1) {
-    const only = unique[0]!;
+    const only = unique[0] ?? "";
     return new Map([[only, renderCandidate(makeCandidate(only))]]);
   }
   const list = unique.map(makeCandidate);
@@ -459,7 +470,8 @@ export function recordCodeMap(ids: Iterable<string>): ReadonlyMap<string, string
     const codes = list.map(renderCandidate);
     const holders = new Map<string, number[]>();
     for (let i = 0; i < codes.length; i++) {
-      const code = codes[i]!;
+      const code = codes[i];
+      if (code === undefined) continue;
       const bucket = holders.get(code);
       if (bucket) bucket.push(i);
       else holders.set(code, [i]);
@@ -469,7 +481,8 @@ export function recordCodeMap(ids: Iterable<string>): ReadonlyMap<string, string
       if (indices.length > 1) for (const idx of indices) colliding.add(idx);
     }
     for (let i = 0; i < codes.length; i++) {
-      const code = codes[i]!;
+      const code = codes[i];
+      if (code === undefined) continue;
       let dash = code.indexOf("-");
       while (dash >= 0) {
         const suffix = code.slice(dash + 1);
@@ -483,12 +496,17 @@ export function recordCodeMap(ids: Iterable<string>): ReadonlyMap<string, string
     }
     if (colliding.size === 0) {
       const out = new Map<string, string>();
-      for (let i = 0; i < list.length; i++) out.set(list[i]!.id, codes[i]!);
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const code = codes[i];
+        if (item !== undefined && code !== undefined) out.set(item.id, code);
+      }
       return out;
     }
     let progressed = false;
     for (const idx of colliding) {
-      if (advanceCandidate(list[idx]!)) progressed = true;
+      const target = list[idx];
+      if (target && advanceCandidate(target)) progressed = true;
     }
     if (!progressed) break;
   }
@@ -497,8 +515,7 @@ export function recordCodeMap(ids: Iterable<string>): ReadonlyMap<string, string
   return out;
 }
 
-const isReadonlyMap = (peers: ReadonlyMap<string, string> | Iterable<string>): peers is ReadonlyMap<string, string> =>
-  peers instanceof Map;
+const isReadonlyMap = (peers: ReadonlyMap<string, string> | Iterable<string>): peers is ReadonlyMap<string, string> => peers instanceof Map;
 
 /**
  * Deterministic short code for `id`, disambiguated against `peers` when given.
@@ -569,7 +586,9 @@ export function resolveRecordSlug<T>(
     for (const item of list) {
       const rawId = idOf(item);
       const tilde = rawId.indexOf("~");
-      const key = (tilde > 0 ? rawId.slice(tilde + 1) : rawId).toLowerCase();
+      const rawPart = tilde > 0 ? rawId.slice(tilde + 1) : rawId;
+      const v02Hex = V02_HEX_KEY.exec(rawPart)?.[1];
+      const key = (v02Hex ?? rawPart).toLowerCase();
       if (HEX_ID.test(key) && key.startsWith(tailToken)) return item;
     }
   }

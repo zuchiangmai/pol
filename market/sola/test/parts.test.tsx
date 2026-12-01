@@ -152,7 +152,7 @@ test("the nav entry of 策展's section counts what failed; 大使馆's today sa
   await unmount();
   const today = await draw(C(TodayRows), faceOf({ status: broken }), { sub: data.CITY.id });
   expect(today.querySelector(".cu-today b")?.textContent).toBe("Social Layer 连接已断开");
-  expect(today.querySelector(".cu-today a")?.getAttribute("href")).toBe(`/curate/${data.CITY.id}/sola`);
+  expect(today.querySelector(".cu-today a")?.getAttribute("href")).toBe("/curate/sola");
 });
 
 test("a part given a city the app did not read draws nothing", async () => {

@@ -1,8 +1,9 @@
+import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { type Board, type BoardCity, type BoardNotice, type BoardProgram, type BulletinModel, NOTICE_MAX } from "../model.ts";
 import "./bulletin.css";
 import type { BulletinStoreProps } from "./store.ts";
@@ -80,6 +81,7 @@ function BoardPart({
   t,
 }: Parts & { readonly city: BoardCity }): ReactNode {
   const day = useBoard((b) => b.today);
+  const evCodes = useMemo(() => recordCodeMap(day.events.map((e) => e.id)), [day.events]);
   const list = useBoard((b) => b.notices);
   const closed = useCity((c) => c.closed !== undefined);
   const can = useBoard((b) => b.can) && !closed;
@@ -102,7 +104,7 @@ function BoardPart({
             <ul className="bb-evs">
               {day.events.map((e) => (
                 <li key={e.id}>
-                  <a href={`/events/${e.id}`}>
+                  <a href={`/events/${recordSlug(e.id, e.title, evCodes)}`}>
                     <time>{e.start < day.from ? t("进行中") : startsAt(e.start, e.tz)}</time>
                     <span dir="auto">{e.title || t("未命名活动")}</span>
                   </a>

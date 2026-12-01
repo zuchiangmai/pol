@@ -1,8 +1,9 @@
+import { recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoSortKey } from "../model.ts";
-import { WatchReportView, watchRouteOf } from "./event.tsx";
+import { echoCodeMap, WatchReportView, watchRouteOf } from "./event.tsx";
 import type { EchoProps } from "./face.ts";
 import { mdLabel, wall, watchSubLabel } from "./lib/ev.ts";
 import { CreatorSigil, MiniTrendSvg } from "./parts.tsx";
@@ -101,6 +102,7 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
   const watches = useEcho((s) => s.watches);
   const untrackedEvents = useEcho((s) => s.untrackedEvents);
   const steward = useEcho((s) => s.steward);
+  const codes = useEcho((s) => echoCodeMap(s));
   const reportsMap = useEcho((s) => s.reports);
   const watchReportsMap = useEcho((s) => s.watchReports);
   const viewerRole = useEcho((s) => s.viewerRole);
@@ -174,7 +176,7 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
               const selected = activeWatch?.id === w.id;
               const unsure = reportsMap.get(w.id)?.outward.unsure ?? w.unsure;
               const canManage = reportsMap.get(w.id)?.canManage ?? watchReportsMap.get(w.id)?.canManage ?? false;
-              const checkHref = `${watchRouteOf(w)}/check`;
+              const checkHref = `${watchRouteOf(w, codes)}/check`;
 
               return (
                 <div key={w.id} className={`ec-watch-card${selected ? " on" : ""}`}>
@@ -229,6 +231,7 @@ function WatchWorkspace(props: EchoProps & { readonly closed: boolean }): ReactN
 function PulseOverview(props: EchoProps & { readonly closed: boolean }): ReactNode {
   const { useEcho, usePref, useStore, actions, setPref, closed, toast, t } = props;
   const events = useEcho((s) => s.events);
+  const codes = useEcho((s) => echoCodeMap(s));
   const reportsMap = useEcho((s) => s.reports);
   const periods = useEcho((s) => s.periods);
   const categories = useEcho((s) => s.categories);
@@ -265,7 +268,7 @@ function PulseOverview(props: EchoProps & { readonly closed: boolean }): ReactNo
       {pendingEvents.length > 0 ? (
         <section className="ec-todo-strip">
           {pendingEvents.map((r) => (
-            <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${encodeURIComponent(r.event.id)}/check`}>
+            <a key={r.event.id} className="ec-todo-item" href={`/echo/e/${recordSlug(r.event.id, r.event.title, codes)}/check`}>
               <div>
                 <strong>{r.event.title || t("未命名")}</strong>
                 <span className="ec-muted">{mdLabel(wall(r.event.start, r.event.tz))}</span>
@@ -294,7 +297,7 @@ function PulseOverview(props: EchoProps & { readonly closed: boolean }): ReactNo
         </div>
       ) : null}
 
-      <EchoTable reports={inPeriod} sort={sort} onSort={onSort} showPending={viewerRole !== "visitor"} t={t} />
+      <EchoTable reports={inPeriod} codes={codes} sort={sort} onSort={onSort} showPending={viewerRole !== "visitor"} t={t} />
     </div>
   );
 }

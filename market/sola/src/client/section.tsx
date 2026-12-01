@@ -390,12 +390,12 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
   const failed = (a: { s: Standing }, b: { s: Standing }): number => +(b.s.key === "failed") - +(a.s.key === "failed");
   const ahead = rows.filter((x) => !over(x.e, now)).sort((a, b) => failed(a, b) || a.e.start - b.e.start);
   const past = rows.filter((x) => over(x.e, now)).sort((a, b) => failed(a, b) || b.e.start - a.e.start);
+  const evCodes = recordCodeMap(rows.map(({ e }) => e.id));
   if (!ahead.length && !past.length) return <p className="cu-empty">{t("暂无待发送的活动")}</p>;
   const again = (e: SolaEvent) => async (): Promise<void> => {
     await retry(e);
     toast(t("已重新提交"));
   };
-  const evCodes = useMemo(() => recordCodeMap(rows.map(({ e }) => e.id)), [rows]);
   const list = (xs: readonly { e: SolaEvent; s: Standing }[]): ReactNode => (
     <div className="cu-card cu-flush">
       <ul className="cu-rows cu-pad">

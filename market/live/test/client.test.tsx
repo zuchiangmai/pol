@@ -125,12 +125,12 @@ test("现场's boxes go into the places an event's page and 策展 leave, draw t
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place).map((e) => e.options.id)).toEqual(["live"]));
   const { box } = frame;
   frame.open("events");
-  await vi.waitFor(() => expect(box.querySelector(".ev .lv-recap-c")?.getAttribute("href")).toBe(`/live/${data.PAST.id}/all`), {
+  await vi.waitFor(() => expect(box.querySelector(".ev .lv-recap-c")?.getAttribute("href")).toBe("/live/past/all"), {
     timeout: 5000,
   });
   expect(box.querySelector(".ev .lv-seeds")?.hasAttribute("hidden")).toBe(false);
   expect([...box.querySelectorAll(".ev .lv-seeds li span")].map((s) => s.textContent)).toEqual(["预算先公开草案", "每一项都写清楚谁来花"]);
-  expect(box.querySelector(".ev .lv-cu-a")?.getAttribute("href")).toBe(`/live/${data.TALK.id}/all`);
+  expect(box.querySelector(".ev .lv-cu-a")?.getAttribute("href")).toBe("/live/talk/all");
 
   await app.dispose();
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place)).toEqual([]));

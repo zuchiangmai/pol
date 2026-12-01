@@ -2,7 +2,7 @@ import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type CheckHow, GUESTS_MAX, type Person } from "../model.ts";
 import type { PageProps } from "./event.tsx";
-import { type T, walkIns } from "./kit.ts";
+import { evSlug, type T, walkIns } from "./kit.ts";
 import { Box, Count, Mark } from "./parts.tsx";
 
 type How = CheckHow;
@@ -249,7 +249,7 @@ export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
             <div className="ev-line">
               <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>
             </div>
-            <a className="btn primary wide" href={`/events/${e.id}`}>
+            <a className="btn primary wide" href={`/events/${evSlug(k, e)}`}>
               {t("返回活动页")}
             </a>
           </>

@@ -3,7 +3,7 @@ import { ClipboardList, CopyPlus, Download, Link2, Pencil, Share2, UserPlus, Use
 import { type ReactNode, useMemo } from "react";
 import type { PageProps } from "../event.tsx";
 import { HostList } from "../hosts.tsx";
-import type { Kit } from "../kit.ts";
+import { evSlug, type Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { Stage } from "./live.tsx";
@@ -30,7 +30,7 @@ function Before(props: PageProps): ReactNode {
   const { k, e, m, run } = props;
   const { t } = k;
   const n = tally(e);
-  const to = (path: string): string => `/events/${e.id}${path}`;
+  const to = (path: string): string => `/events/${evSlug(k, e)}${path}`;
   const manageOwner = useMemo(() => ({ sub: e.id, variant: "manage" as const }), [e.id]);
   const materials = m === "cancelled" ? null : k.renderSlot("events.materials", manageOwner);
   const poap = m === "cancelled" ? null : k.renderSlot("events.poap", manageOwner);
@@ -125,7 +125,12 @@ function After(props: PageProps): ReactNode {
           sub={t("复制活动后反馈表地址")}
           onClick={run(() => copyFeedbackLink(k, e))}
         />
-        <Row icon={<Download aria-hidden />} title={t("导出名单")} sub={t("在名单里导出 CSV")} href={`/events/${e.id}/manage/guests`} />
+        <Row
+          icon={<Download aria-hidden />}
+          title={t("导出名单")}
+          sub={t("在名单里导出 CSV")}
+          href={`/events/${evSlug(k, e)}/manage/guests`}
+        />
         <CopyEvent {...props} />
       </Panel>
       <Stage {...props} />
@@ -152,7 +157,7 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
         title={e.why ? t("驳回原因") : REVIEW(t).no}
         sub={e.why ? <span dir="auto">{e.why}</span> : undefined}
         action={
-          <LinkButton href={`/events/new/copy/${e.id}`}>
+          <LinkButton href={`/events/new/copy/${evSlug(k, e)}`}>
             <CopyPlus aria-hidden />
             {t("复制活动", { $ctx: "按钮：照这一场新建一场活动" })}
           </LinkButton>
@@ -170,7 +175,7 @@ function Footer({ k, e }: PageProps): ReactNode {
         icon={<Pencil aria-hidden />}
         title={t("编辑活动")}
         sub={t("名称、时间、地点、介绍、标签")}
-        href={`/events/${e.id}/edit?from=manage`}
+        href={`/events/${evSlug(k, e)}/edit?from=manage`}
       />
     </Panel>
   );
@@ -178,11 +183,11 @@ function Footer({ k, e }: PageProps): ReactNode {
 
 function share(k: Kit, e: PageProps["e"]): Promise<void> | void {
   if (!k.a.canShare()) return k.open({ kind: "invite", e });
-  return k.a.share(e.title, k.a.publicUrl(`/events/${e.id}`));
+  return k.a.share(e.title, k.a.publicUrl(`/events/${evSlug(k, e)}`));
 }
 
 async function copyFeedbackLink(k: Kit, e: PageProps["e"]): Promise<void> {
-  const url = k.a.publicUrl(`/events/${e.id}/feedback`);
+  const url = k.a.publicUrl(`/events/${evSlug(k, e)}/feedback`);
   if (await k.a.copyText(url)) k.toast(k.t("已复制"));
   else k.open({ kind: "dump", dump: { name: k.t("反馈链接"), text: url } });
 }

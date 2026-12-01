@@ -1,3 +1,4 @@
+import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Qr } from "@pol/ui-kit/figures";
@@ -95,16 +96,48 @@ export function PoapPage(props: PoapProps): ReactNode {
   const parts = sub.split("/").filter(Boolean);
   const routeKind = parts[0] ?? "";
   const routeArg = parts[1] ? decodeURIComponent(parts[1]) : "";
+  const dropCodes = useMemo(() => recordCodeMap(snap.drops.map((d) => d.id)), [snap.drops]);
+  const evCodes = useMemo(() => recordCodeMap(snap.events.map((e) => e.id)), [snap.events]);
+  const resolvedDrop = useMemo(
+    () =>
+      routeArg
+        ? (snap.drops.find((d) => d.id === routeArg) ??
+          resolveRecordSlug(
+            routeArg,
+            snap.drops,
+            (d) => d.id,
+            (d) => d.title,
+            dropCodes,
+          ))
+        : undefined,
+    [routeArg, snap.drops, dropCodes],
+  );
+  const rawEvent = routeKind === "new" ? props.query("event") : "";
+  const resolvedInitialEvent = useMemo(
+    () =>
+      rawEvent
+        ? (snap.events.find((e) => e.id === rawEvent)?.id ??
+          resolveRecordSlug(
+            rawEvent,
+            snap.events,
+            (e) => e.id,
+            (e) => e.title,
+            evCodes,
+          )?.id ??
+          rawEvent)
+        : "",
+    [rawEvent, snap.events, evCodes],
+  );
 
   useEffect(() => {
     if (routeKind === "new") {
       actions.setEditing("");
       actions.setTab("studio");
     } else if (routeKind === "studio" && routeArg) {
-      actions.setEditing(routeArg);
+      actions.setEditing(resolvedDrop?.id ?? routeArg);
       actions.setTab("studio");
     }
-  }, [routeKind, routeArg, actions]);
+  }, [routeKind, routeArg, resolvedDrop?.id, actions]);
 
   return (
     <div className="frame poap-frame">
@@ -116,16 +149,26 @@ export function PoapPage(props: PoapProps): ReactNode {
             <p className="poap-empty">{t("正在加载纪念章…")}</p>
           ) : null
         ) : routeKind === "claim" && routeArg ? (
-          <ClaimView props={props} snap={snap} dropId={routeArg} />
+          <ClaimView props={props} snap={snap} dropId={resolvedDrop?.id ?? routeArg} evCodes={evCodes} />
         ) : (
-          <Workbench props={props} snap={snap} tab={tab} initialEvent={routeKind === "new" ? props.query("event") : ""} />
+          <Workbench props={props} snap={snap} tab={tab} initialEvent={resolvedInitialEvent} dropCodes={dropCodes} evCodes={evCodes} />
         )}
       </main>
     </div>
   );
 }
 
-function ClaimView({ props, snap, dropId }: { readonly props: PoapProps; readonly snap: PoapSnap; readonly dropId: string }): ReactNode {
+function ClaimView({
+  props,
+  snap,
+  dropId,
+  evCodes,
+}: {
+  readonly props: PoapProps;
+  readonly snap: PoapSnap;
+  readonly dropId: string;
+  readonly evCodes: ReadonlyMap<string, string>;
+}): ReactNode {
   const { claim, go, query, toast, t, useFile } = props;
   const drop = snap.drops.find((d) => d.id === dropId);
   const [code, setCode] = useState(() => query("s"));
@@ -195,7 +238,7 @@ function ClaimView({ props, snap, dropId }: { readonly props: PoapProps; readonl
             {drop.eligible ? t("签到验证通过，立即领取") : t("请先完成活动签到")}
           </Button>
           {drop.event ? (
-            <Button variant="ghost" onClick={() => go(`/events/${drop.event}`)}>
+            <Button variant="ghost" onClick={() => go(`/events/${recordSlug(drop.event, drop.eventTitle || "", evCodes)}`)}>
               {t("前往活动页")}
             </Button>
           ) : null}
@@ -212,11 +255,15 @@ function Workbench({
   snap,
   tab,
   initialEvent,
+  dropCodes,
+  evCodes,
 }: {
   readonly props: PoapProps;
   readonly snap: PoapSnap;
   readonly tab: PoapTab;
   readonly initialEvent: string;
+  readonly dropCodes: ReadonlyMap<string, string>;
+  readonly evCodes: ReadonlyMap<string, string>;
 }): ReactNode {
   const { actions, t } = props;
   const mine = useMemo(() => snap.drops.filter((d) => d.owned), [snap.drops]);
@@ -254,12 +301,13 @@ function Workbench({
         </Button>
       </div>
       {tab === "studio" ? (
-        <StudioView props={props} snap={snap} initialEvent={initialEvent} />
+        <StudioView props={props} snap={snap} initialEvent={initialEvent} dropCodes={dropCodes} />
       ) : (
         <DropList
           props={props}
           snap={snap}
           drops={tab === "mine" ? mine : snap.drops}
+          evCodes={evCodes}
           emptyText={tab === "mine" ? t("暂未领取任何纪念章") : t("本城尚未发行纪念章")}
         />
       )}
@@ -271,11 +319,13 @@ function DropList({
   props,
   snap,
   drops,
+  evCodes,
   emptyText,
 }: {
   readonly props: PoapProps;
   readonly snap: PoapSnap;
   readonly drops: readonly PoapDrop[];
+  readonly evCodes: ReadonlyMap<string, string>;
   readonly emptyText: string;
 }): ReactNode {
   const { actions, claim, go, toast, t, useFile } = props;
@@ -355,7 +405,7 @@ function DropList({
           ) : null}
           <div className="poap-actions">
             {drop.event ? (
-              <Button variant="ghost" onClick={() => go(`/events/${drop.event}`)}>
+              <Button variant="ghost" onClick={() => go(`/events/${recordSlug(drop.event, drop.eventTitle || "", evCodes)}`)}>
                 {t("查看活动")}
               </Button>
             ) : null}
@@ -381,10 +431,12 @@ function StudioView({
   props,
   snap,
   initialEvent,
+  dropCodes,
 }: {
   readonly props: PoapProps;
   readonly snap: PoapSnap;
   readonly initialEvent: string;
+  readonly dropCodes: ReadonlyMap<string, string>;
 }): ReactNode {
   const {
     useStore,
@@ -524,7 +576,7 @@ function StudioView({
 
   const claimUrl = current
     ? publicUrl(
-        `/poap/claim/${encodeURIComponent(current.id)}${current.mode === "secret" && current.secret ? `?s=${encodeURIComponent(current.secret)}` : ""}`,
+        `/poap/claim/${recordSlug(current.id, current.title, dropCodes)}${current.mode === "secret" && current.secret ? `?s=${encodeURIComponent(current.secret)}` : ""}`,
       )
     : "";
 

@@ -11,6 +11,7 @@ import {
   localReady,
   newestByReviewers,
   type PAGE_SERVICES,
+  recordSlug,
   type Source,
   sameData,
 } from "@pol/app-kit";
@@ -226,7 +227,7 @@ function outgoing(e: SolaEvent, kind: string, venue: string | undefined, via = "
   }
   const meetingLink = e.link && HTTP.test(e.link) ? e.link : "";
   if (meetingLink && !trimmedAbout.includes(meetingLink)) lines.push(meetingLink);
-  const backlink = via && HTTPS.test(via) ? `${via.replace(/\/$/, "")}/events/${encodeURIComponent(e.id)}` : "";
+  const backlink = via && HTTPS.test(via) ? `${via.replace(/\/$/, "")}/events/${recordSlug(e.id, e.title)}` : "";
   if (backlink) lines.push(backlink);
   const place = e.place.trim().slice(0, 120);
   return {

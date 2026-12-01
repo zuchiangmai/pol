@@ -3,11 +3,13 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PageProps } from "./event.tsx";
 import { Raw } from "./icons.tsx";
+import { evSlug } from "./kit.ts";
 
 const EVERY = 30;
 
 export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
   const { t } = k;
+  const slug = evSlug(k, e);
   const p = e.people.get(k.me);
   let title: string;
   let body: ReactNode;
@@ -19,7 +21,7 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
           <span className="ev-tag ok">{t("已签到", { $ctx: "门票页：主办已经给我签了到" })}</span>
         </div>
         {k.renderSlot("events.poap", owner)}
-        <a className="ev-sbtn primary wide" href={`/events/${e.id}`}>
+        <a className="ev-sbtn primary wide" href={`/events/${slug}`}>
           {t("返回活动页")}
         </a>
       </>
@@ -49,7 +51,7 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
         ) : null}
         <p className={no ? "ev-sheet-meta" : "ev-door-why"}>{why}</p>
         {role === "host" ? (
-          <a className="ev-sbtn wide" href={`/events/${e.id}/checkin`}>
+          <a className="ev-sbtn wide" href={`/events/${slug}/checkin`}>
             {t("去签到页")}
           </a>
         ) : null}
@@ -59,7 +61,7 @@ export function TicketSheet({ k, e, m, role, owner }: PageProps): ReactNode {
     );
   }
   return (
-    <Sheet open onOpenChange={(on) => (on ? null : k.go(`/events/${e.id}`))} title={title} closeLabel={t("关闭")} className="ev-sheet">
+    <Sheet open onOpenChange={(on) => (on ? null : k.go(`/events/${slug}`))} title={title} closeLabel={t("关闭")} className="ev-sheet">
       <div className="ev-ticket">{body}</div>
     </Sheet>
   );

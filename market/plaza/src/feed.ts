@@ -9,6 +9,8 @@ import {
   localReady,
   type PAGE_SERVICES,
   type RecordType,
+  recordCodeMap,
+  recordSlug,
   ref,
   safeUrl,
   type Take,
@@ -107,14 +109,16 @@ const cleanTakeNoteTitle = (raw: string): string =>
 
 function materialsOfEvent(
   eventRef: string,
+  eventTitle: string,
   items: readonly Item<ArchiveItem>[],
   files: readonly Item<FileMaterial>[],
   decks: readonly Item<DeckMaterial>[],
   takes: readonly Take[],
+  codes?: ReadonlyMap<string, string>,
 ): { readonly materials: ShowcaseMaterial[]; readonly uniqueCount: number } {
   const out: ShowcaseMaterial[] = [];
   const takeKeys = new Set<string>();
-  const eventHref = `/events/${eventRef}`;
+  const eventHref = `/events/${recordSlug(eventRef, eventTitle, codes)}`;
 
   const evItems = items
     .filter((it) => it.body.event === eventRef)
@@ -424,6 +428,7 @@ const eventOf = (
   e: Happening,
   names: ReadonlyMap<string, string> = new Map(),
   cardNames: ReadonlyMap<string, string> = new Map(),
+  codes?: ReadonlyMap<string, string>,
 ): PlazaEvent => {
   const srcHost = e.body.src?.host?.trim() || e.body.srcHosts?.[0]?.name?.trim() || "";
   const residentName = cardNames.get(e.host) || names.get(e.host) || "";
@@ -440,7 +445,7 @@ const eventOf = (
     place: e.body.place,
     state: (e.body.state ?? "") satisfies Pressed,
     seriesKey: seriesKeyOf({ title: e.body.title, series: e.body.src?.series }),
-    href: `/events/${e.ref}`,
+    href: `/events/${recordSlug(e.ref, e.body.title, codes)}`,
     host: e.host,
     ...(organizer ? { organizer } : {}),
     ...(group ? { group } : {}),
@@ -560,15 +565,16 @@ function eventsOf(
   cardNames: ReadonlyMap<string, string> = new Map(),
 ): ShowcaseEvent[] {
   const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
+  const codes = recordCodeMap(calendar.map((e) => e.ref));
   const raw: ShowcaseEvent[] = [];
 
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
     const chosenCover = choices.get(e.ref)?.body.cover ?? "";
     const { photos, realPhotos } = photosOfEvent(e, files, decks, chosenCover);
-    const { materials, uniqueCount } = materialsOfEvent(e.ref, archive, files, decks, takes);
+    const { materials, uniqueCount } = materialsOfEvent(e.ref, e.body.title, archive, files, decks, takes, codes);
     if (photos.length === 0 && uniqueCount === 0) continue;
-    const base = eventOf(e, names, cardNames);
+    const base = eventOf(e, names, cardNames, codes);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
     const { ruleId } = ruleMatchOf(base, rules);
     const searchText = buildEventSearchText(e, archive, files, decks, takes);
@@ -624,13 +630,14 @@ function comingOf(
   cardNames: ReadonlyMap<string, string> = new Map(),
 ): PlazaEvent[] {
   const hour = 3_600_000;
+  const codes = recordCodeMap(calendar.map((e) => e.ref));
   return calendar
     .filter((e) => {
       if (!isPublicEvent(e) || e.body.end < now) return false;
       if (e.body.state !== "live" && e.body.end - e.body.start > 36 * hour && now >= e.body.start + 12 * hour) return false;
       return true;
     })
-    .map((e) => eventOf(e, names, cardNames))
+    .map((e) => eventOf(e, names, cardNames, codes))
     .filter((e) => {
       const v = verdictOf(e.id, e.seriesKey, choices).explicit;
       return v !== "hidden" && v !== "series-hidden";

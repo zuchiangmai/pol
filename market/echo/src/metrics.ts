@@ -1,4 +1,4 @@
-import { type Item, ref, type SitePage, type Take } from "@pol/app-kit";
+import { type Item, ref, type SitePage, shortCodeOfId, type Take } from "@pol/app-kit";
 import type {
   EchoCategoryBand,
   EchoCityRipples,
@@ -123,7 +123,9 @@ function mentionsEventInText(text: string, eventId: string): boolean {
   if (text.includes(`/events/${eventId}`) || text.includes(`/events/${encodeURIComponent(eventId)}`)) return true;
   const tilde = eventId.indexOf("~");
   const shortKey = tilde >= 0 ? eventId.slice(tilde + 1) : "";
-  return shortKey.length >= 6 && text.includes(`/events/`) && text.includes(shortKey);
+  if (shortKey.length >= 6 && text.includes(`/events/`) && text.includes(shortKey)) return true;
+  const code = shortCodeOfId(eventId);
+  return code.length >= 6 && text.includes(`/events/`) && text.toLowerCase().includes(code);
 }
 
 /** Computes all in-city cross-app ripples, timestamps, archived URL set, and cross-posted POSSE receipts for an event. */

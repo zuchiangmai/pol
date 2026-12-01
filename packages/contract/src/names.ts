@@ -3,8 +3,7 @@ export const shortName = (did: string): string => (did.length > 10 ? `…${did.s
 
 const cleanHandle = (handle: string): string => handle.trim().replace(/^@+/, "").toLowerCase();
 
-const didTail = (did: string): string =>
-  (did.split(":").pop() ?? did).toLowerCase().replace(/[^a-z0-9]/g, "");
+const didTail = (did: string): string => (did.split(":").pop() ?? did).toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const safeDecode = (part: string): string => {
   try {
@@ -42,11 +41,7 @@ export interface ResolvePersonOptions {
 /**
  * Resolves a person URL segment (`@handle`, `u-<tail>`, or legacy `did:...`) against `candidates`.
  */
-export function resolvePersonSlug(
-  param: string,
-  candidates: Iterable<string>,
-  options?: ResolvePersonOptions,
-): string | undefined {
+export function resolvePersonSlug(param: string, candidates: Iterable<string>, options?: ResolvePersonOptions): string | undefined {
   const text = safeDecode(param).trim();
   if (text === "") return undefined;
   if (text.startsWith("@")) {

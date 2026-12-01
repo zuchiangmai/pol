@@ -500,7 +500,7 @@ test("someone with no identity sees the city's calendar and an event's public pa
   (page.box.querySelector('.v2bar [aria-label="邀请"]') as HTMLButtonElement).click();
   await shown(document, ".ui-sheet");
   const sheet = document.querySelector(".ui-sheet")?.textContent ?? "";
-  expect(sheet).toContain(`http://localhost:3000/events/${TEA}`);
+  expect(sheet).toContain("http://localhost:3000/events/t1");
   expect(sheet).toContain("复制链接");
 
   const file = ics(tea, `https://city.example/events/${TEA}`, Date.UTC(2026, 10, 18));
@@ -553,18 +553,18 @@ test("an event the city keeps from V0.2 shows as any event, unmarked, and is sig
   expect(asked).toContainEqual(["join", OLD]);
   const after = box.querySelector(".ev-page")?.textContent ?? "";
   expect(after).toContain("取消报名");
-  expect(links(box.querySelector(".ev-page"))).toContain(`/events/${OLD}/ticket`);
+  expect(links(box.querySelector(".ev-page"))).toContain("/events/talk/ticket");
 
   const home = await open("", [joined(kept)], { pref: { tab: "mine" } });
   const item = [...home.box.querySelectorAll(".ev-item")].find((c) => c.textContent?.includes("去年的分享会"));
   expect(item?.textContent).not.toContain("旧版");
-  expect(links(item)).toContain(`/events/${OLD}/ticket`);
+  expect(links(item)).toContain("/events/talk/ticket");
 }, 30_000);
 
 test("an old link to an event, by the id it had in V0.2, leads to that event as it is now", async () => {
   const OLD = `did:v02:${"a".repeat(64)}~v02-${"c".repeat(64)}`;
   const kept = ev(OLD, `did:v02:${"a".repeat(64)}`, "旧链接指的那一场", { archived: true, was: "c".repeat(64) });
-  expect((await open(`${"c".repeat(64)}/manage`, [kept])).went).toEqual([`/events/${OLD}/manage`]);
+  expect((await open(`${"c".repeat(64)}/manage`, [kept])).went).toEqual(["/events/cccccccccc/manage"]);
   expect((await open("d".repeat(64), [kept])).went).toEqual([]);
 });
 
@@ -572,9 +572,21 @@ test("a link to an event the city has since taken in itself leads to the city's 
   const KEPT = `did:v02:${"a".repeat(64)}~v02-${"c".repeat(64)}`;
   const NOW_AT = "did:zu:city~sola-77";
   const taken = ev(NOW_AT, "did:zu:city", "城自己收进来的那一场", { also: [KEPT, "c".repeat(64)] });
-  expect((await open("c".repeat(64), [taken])).went).toEqual([`/events/${NOW_AT}`]);
-  expect((await open(`${KEPT}/manage`, [taken])).went).toEqual([`/events/${NOW_AT}/manage`]);
+  expect((await open("c".repeat(64), [taken])).went).toEqual(["/events/sola-77"]);
+  expect((await open(`${KEPT}/manage`, [taken])).went).toEqual(["/events/sola-77/manage"]);
   expect((await open(NOW_AT, [taken])).went).toEqual([]);
+});
+
+test("English event titles format Notion/Luma-style slug + short code URLs and survive title renames", async () => {
+  const DINNER = `${ME}~m3k9x2-1a2b`;
+  const dinner = ev(DINNER, ME, "Weekly Dinner #4", { checkin: "host" });
+  const home = await open("", [dinner]);
+  expect(links(home.box.querySelector(".ev-list"))).toContain("/events/weekly-dinner-4-m3k9x2-1a2b");
+
+  const renamed = ev(DINNER, ME, "Friday Potluck", { checkin: "host" });
+  const stale = await open("weekly-dinner-4-m3k9x2-1a2b", [renamed]);
+  await shown(stale.box, ".ev-page");
+  expect(stale.box.querySelector(".ev-title")?.textContent).toBe("Friday Potluck");
 });
 
 test("closing and restoring: the row says once what it does, the dialog only asks, and the button is busy until the model has the record", async () => {
@@ -760,7 +772,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   const backBtn = checkin.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;
   expect(backBtn?.getAttribute("aria-label")).toBe("返回管理");
   backBtn?.click();
-  expect(checkin.went).toEqual([`/events/${READING}/manage`]);
+  expect(checkin.went).toEqual(["/events/a1/manage"]);
 }, 30_000);
 
 test("the public page lifts materials above the description during the event, and lifts recap and materials above it once over, without echo", async () => {
@@ -882,7 +894,7 @@ test("in a closed city the detail view keeps the person's own sign-up, with why 
   expect(box.querySelector(".ev-title")).toBe(title);
   expect(box.textContent).not.toContain("这座城已关闭");
   expect(button(box, "取消报名")).toBeDefined();
-  expect(links(box.querySelector(".ev-box"))).toContain(`/events/${TEA}/ticket`);
+  expect(links(box.querySelector(".ev-box"))).toContain("/events/t1/ticket");
 });
 
 test("in a closed city one not signed up for says only that the city has closed", async () => {
@@ -923,11 +935,7 @@ test("in a closed city a host has no 新建活动, no 管理 · 签到 · 复制
   act(() => city.set(cityNow()));
   expect(box.querySelector(".ev-app")).toBe(app);
   expect(box.querySelector(".ev-new")).not.toBeNull();
-  expect(links(box.querySelector(".ev-acts"))).toEqual([
-    `/events/${READING}/manage`,
-    `/events/${READING}/checkin`,
-    `/events/new/copy/${READING}`,
-  ]);
+  expect(links(box.querySelector(".ev-acts"))).toEqual(["/events/a1/manage", "/events/a1/checkin", "/events/new/copy/a1"]);
   act(() => city.set(cityNow(CLOSED)));
   await page.at(`${READING}/manage`);
   await settle();

@@ -4,6 +4,7 @@ import { Ban, CopyPlus, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Ev, EvFields } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
+import { evSlug } from "../kit.ts";
 import { over } from "../lib/ev.ts";
 import { Options, type Opts } from "../options.tsx";
 import type { Run } from "../parts.tsx";
@@ -85,7 +86,7 @@ export function CopyEvent({ k, e }: PageProps): ReactNode {
       icon={<CopyPlus aria-hidden />}
       title={t("复制活动")}
       sub={t("带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单")}
-      onClick={() => k.go(`/events/new/copy/${e.id}`)}
+      onClick={() => k.go(`/events/new/copy/${evSlug(k, e)}`)}
     />
   );
 }

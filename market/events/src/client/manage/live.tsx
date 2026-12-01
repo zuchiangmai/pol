@@ -4,6 +4,7 @@ import { QrCode, ScanLine } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import type { PageProps } from "../event.tsx";
 import { DOOR, Raw } from "../icons.tsx";
+import { evSlug } from "../kit.ts";
 import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { LinkButton, Panel, Row } from "./ui.tsx";
@@ -40,7 +41,7 @@ export function Live(props: PageProps): ReactNode {
             </p>
             <div className="ev-mbar">
               {n.pending ? (
-                <LinkButton href={`/events/${e.id}/manage/guests/pending`}>
+                <LinkButton href={`/events/${evSlug(k, e)}/manage/guests/pending`}>
                   {t("待审批")} <Count n={n.pending} due />
                 </LinkButton>
               ) : null}
@@ -50,7 +51,7 @@ export function Live(props: PageProps): ReactNode {
                   {t("现场签到码")}
                 </button>
               ) : (
-                <LinkButton variant="primary" href={`/events/${e.id}/checkin?from=manage`}>
+                <LinkButton variant="primary" href={`/events/${evSlug(k, e)}/checkin?from=manage`}>
                   <ScanLine aria-hidden />
                   {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
                 </LinkButton>
@@ -90,7 +91,7 @@ export function Stage({ k, e, m, run }: PageProps): ReactNode {
   const liveOn = !!e.live;
   const record = k.renderSlot("events.record", recordOwner);
   const liveRow = liveOn ? (
-    <Row icon={<Raw>{DOOR}</Raw>} title={t("进入现场")} sub={t("想法、点赞、全场观点")} href={`/live/${e.id}`} />
+    <Row icon={<Raw>{DOOR}</Raw>} title={t("进入现场")} sub={t("想法、点赞、全场观点")} href={`/live/${evSlug(k, e)}`} />
   ) : m === "after" ? null : (
     <Row
       icon={<Raw>{DOOR}</Raw>}
