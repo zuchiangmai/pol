@@ -66,6 +66,7 @@ function Paper({
 }: Props & { readonly title: string; readonly err?: string; readonly children: ReactNode }): ReactNode {
   return (
     <Sheet
+      tone="warm"
       open
       onOpenChange={(on) => (on ? undefined : close())}
       title={title}

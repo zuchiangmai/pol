@@ -312,7 +312,14 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
           {list.map((x, i) => (
             <li key={`${x.at}:${x.title}:${x.by ?? ""}`} className={i === at ? "now" : ""}>
               {host ? (
-                <TimePicker className="ev-ag-t" lang={localeNow()} value={hm(wall(x.at, e.tz))} aria-label={t("时间")} onChange={time(i)} />
+                <TimePicker
+                  tone="warm"
+                  className="ev-ag-t"
+                  lang={localeNow()}
+                  value={hm(wall(x.at, e.tz))}
+                  aria-label={t("时间")}
+                  onChange={time(i)}
+                />
               ) : (
                 <span className="ev-ag-t">{clock(wall(x.at, e.tz))}</span>
               )}

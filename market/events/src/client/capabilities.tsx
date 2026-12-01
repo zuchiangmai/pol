@@ -118,6 +118,7 @@ export function CapabilityList({
         {toolbox}
       </section>
       <Sheet
+        tone="warm"
         open={asking !== null}
         onOpenChange={(open) => {
           if (!open) dismiss();

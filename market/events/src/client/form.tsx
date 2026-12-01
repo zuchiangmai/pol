@@ -141,7 +141,7 @@ export function Pills({
             <CalendarRange aria-hidden />
             <SelectValue />
           </SelectTrigger>
-          <SelectContent align="end" className="ev-sheet">
+          <SelectContent tone="warm" align="end" className="ev-sheet">
             {Object.entries(scopes).map(([k, name]) => (
               <SelectItem key={k} value={k} disabled={k === "polis" && !city} hint={hints[k]}>
                 {name}
@@ -253,6 +253,7 @@ export function Fields({
             <span className="ev-dot" aria-hidden />
             <span className="grow">{t("开始", { $ctx: "表单：开始时间" })}</span>
             <DatePicker
+              tone="warm"
               aria-label={t("开始日期")}
               lang={lang}
               timeZone={d.tz}
@@ -262,6 +263,7 @@ export function Fields({
               onChange={(x) => start(`${x}T${sTime}`)}
             />
             <TimePicker
+              tone="warm"
               aria-label={t("开始时间")}
               lang={lang}
               {...(sDay === today ? { min: nowHm } : {})}
@@ -274,6 +276,7 @@ export function Fields({
             <span className="ev-dot end" aria-hidden />
             <span className="grow">{t("结束", { $ctx: "表单：结束时间" })}</span>
             <DatePicker
+              tone="warm"
               aria-label={t("结束日期")}
               lang={lang}
               timeZone={d.tz}
@@ -283,6 +286,7 @@ export function Fields({
               onChange={(x) => set({ end: `${x}T${eTime || bTime}` })}
             />
             <TimePicker
+              tone="warm"
               aria-label={t("结束时间")}
               lang={lang}
               {...(endMin === undefined ? {} : { min: endMin })}
@@ -293,6 +297,7 @@ export function Fields({
           </div>
         </div>
         <ZonePicker
+          tone="warm"
           className="ev-tz"
           label={t("时区")}
           placeholder={t("搜城市、时区或 GMT+7")}
@@ -434,6 +439,7 @@ function Place({
   return (
     <>
       <Combobox
+        tone="warm"
         open={open}
         onOpenChange={setOpen}
         trigger={
@@ -500,6 +506,7 @@ function About({ t, value, set }: { readonly t: T; readonly value: string; reado
         </span>
       </button>
       <Sheet
+        tone="warm"
         open={open}
         onOpenChange={setOpen}
         title={t("介绍")}

@@ -5,20 +5,35 @@ import { describe, expect, test } from "vitest";
 const DIR = join(import.meta.dirname, "../src/client");
 const CSS = readFileSync(join(DIR, "events.css"), "utf8");
 const SCOPES = [".ev-app", ".ev-page", ".ev-sheet"] as const;
-const WARM = [
-  "--ev-bg",
-  "--ev-raised",
-  "--ev-popover",
-  "--ev-ink",
-  "--ev-muted",
-  "--ev-line",
-  "--ev-soft",
-  "--ev-soft-ink",
-  "--ev-accent",
-  "--ev-on-accent",
-  "--ev-input",
+const ALIAS: Readonly<Record<string, string>> = {
+  "--ev-bg": "--ui-bg",
+  "--ev-raised": "--ui-raised",
+  "--ev-ink": "--ui-ink",
+  "--ev-muted": "--ui-muted",
+  "--ev-line": "--ui-line",
+  "--ev-soft": "--ui-soft",
+  "--ev-soft-ink": "--ui-soft-ink",
+  "--ev-accent": "--ui-accent",
+  "--ev-on-accent": "--ui-on-accent",
+  "--ev-hover": "--ui-hover",
+};
+const OWN = ["--ev-popover", "--ev-input"];
+const WARM = [...Object.keys(ALIAS), ...OWN];
+const SHARED = [
+  "--ui-bg",
+  "--ui-ink",
+  "--ui-accent",
+  "--ui-line",
+  "--ui-raised",
+  "--ui-soft",
+  "--ui-focus",
+  "--bg",
+  "--ink",
+  "--accent",
+  "--line",
+  "--muted",
 ];
-const SHARED = ["--ui-bg", "--ui-ink", "--ui-accent", "--ui-line", "--bg", "--ink", "--accent", "--line", "--muted"];
+const STATUS = ["--ev-yellow", "--ev-yellow-bg", "--ev-orange", "--ev-faint"];
 
 interface Rule {
   readonly at: readonly string[];
@@ -61,35 +76,50 @@ const scoped = (selector: string): boolean =>
   selector.split(/,(?![^(]*\))/).every((part) => SCOPES.some((scope) => part.includes(scope)) || /\.ev\b/.test(part));
 const value = (r: Rule | undefined, name: string): string => r?.body.match(new RegExp(`${name}\\s*:\\s*([^;]+);`))?.[1]?.trim() ?? "";
 
+const lightOf = (all: readonly Rule[], name: string): Rule | undefined =>
+  all.find((r) => r.at.length === 0 && declares(r, name) && !r.selector.includes(":root"));
+const chosenOf = (all: readonly Rule[], name: string): Rule | undefined =>
+  all.find((r) => r.selector.startsWith(':root[data-theme="dark"]') && declares(r, name));
+const systemOf = (all: readonly Rule[], name: string): Rule | undefined =>
+  all.find((r) => r.at.some((a) => a.includes("prefers-color-scheme: dark")) && declares(r, name));
+
 describe("the warm pilot stays inside 活动", () => {
   const all = rules(CSS);
 
-  test("every warm variable is set on the module's root, its pages and its sheets, in light and in both kinds of dark", () => {
-    const light = all.find((r) => r.at.length === 0 && declares(r, "--ev-bg") && !r.selector.includes(":root"));
+  test("活动's warm colours are ui-kit's warm tone, named again on the module's root, its pages and its sheets", () => {
+    const light = lightOf(all, "--ev-bg");
     expect(light?.selector.split(",").map((s) => s.trim())).toEqual([...SCOPES]);
-    for (const name of WARM) expect(declares(light as Rule, name), name).toBe(true);
-    expect(value(light, "--ev-accent")).toBe("oklch(0.565 0.1375 39.0427)");
-    const chosen = all.find((r) => r.selector.startsWith(':root[data-theme="dark"]') && declares(r, "--ev-bg"));
-    const system = all.find((r) => r.at.some((a) => a.includes("prefers-color-scheme: dark")) && declares(r, "--ev-bg"));
-    for (const dark of [chosen, system]) {
-      expect(dark, "a dark rule").toBeDefined();
-      for (const scope of SCOPES) expect(dark?.selector).toContain(scope);
-      expect(value(dark, "--ev-bg")).toBe("oklch(0.2679 0.0036 106.6427)");
-      expect(value(dark, "--ev-accent")).toBe("oklch(0.6724 0.1308 38.7559)");
-    }
-    expect(system?.selector).toContain(':root:not([data-theme="light"])');
+    for (const [name, ui] of Object.entries(ALIAS)) expect(value(light, name), name).toBe(`var(${ui})`);
+    for (const name of OWN) expect(declares(light as Rule, name), name).toBe(true);
   });
 
-  test("the city's and the workshop's variables are pointed at the warm ones inside the scope only", () => {
-    const light = all.find((r) => r.at.length === 0 && declares(r, "--ev-bg") && !r.selector.includes(":root"));
-    for (const name of SHARED) expect(value(light, name), name).toMatch(/^var\(--ev-/);
+  test("only the colours the tone has no name for turn dark here, in both kinds of dark", () => {
+    for (const dark of [chosenOf(all, "--ev-popover"), systemOf(all, "--ev-popover")]) {
+      expect(dark, "a dark rule").toBeDefined();
+      for (const scope of SCOPES) expect(dark?.selector).toContain(scope);
+      for (const name of OWN) expect(declares(dark as Rule, name), name).toBe(true);
+      for (const name of Object.keys(ALIAS)) expect(declares(dark as Rule, name), name).toBe(false);
+    }
+    expect(systemOf(all, "--ev-popover")?.selector).toContain(':root:not([data-theme="light"])');
+  });
+
+  test("活动's styles leave the city's and the workshop's variables to the tone", () => {
+    for (const r of all) for (const name of SHARED) expect(declares(r, name), `${r.selector} ${name}`).toBe(false);
     expect(all.find((r) => r.selector.trim() === ".ev-app" && /background\s*:\s*var\(--ev-bg\)/.test(r.body))).toBeDefined();
+  });
+
+  test("a status tag keeps its colours inside a sheet portaled out of the page, light and dark", () => {
+    for (const name of STATUS) {
+      for (const rule of [lightOf(all, name), chosenOf(all, name), systemOf(all, name)].filter(
+        (r) => name !== "--ev-faint" || r === lightOf(all, name),
+      ))
+        expect(rule?.selector, name).toMatch(/\.ev-sheet\b/);
+    }
   });
 
   test("nothing in 活动's styles sets a variable on the page's root or outside its own boxes", () => {
     for (const r of all) {
-      const sets = [...WARM, ...SHARED, "--ui-raised", "--ui-soft", "--ui-focus"].some((name) => declares(r, name));
-      if (!sets) continue;
+      if (!WARM.some((name) => declares(r, name))) continue;
       expect(scoped(r.selector), r.selector).toBe(true);
       for (const part of r.selector.split(/,(?![^(]*\))/))
         expect(part.trim(), r.selector).not.toMatch(/^:root(\[[^\]]*\]|:not\([^)]*\))*$/);

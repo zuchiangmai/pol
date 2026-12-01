@@ -58,7 +58,14 @@ export function TicketSheet({ k, e, m, view }: PageProps): ReactNode {
     );
   }
   return (
-    <Sheet open onOpenChange={(on) => (on ? null : k.go(`/events/${e.id}`))} title={title} closeLabel={t("关闭")} className="ev-sheet">
+    <Sheet
+      tone="warm"
+      open
+      onOpenChange={(on) => (on ? null : k.go(`/events/${e.id}`))}
+      title={title}
+      closeLabel={t("关闭")}
+      className="ev-sheet"
+    >
       <div className="ev-ticket">{body}</div>
     </Sheet>
   );

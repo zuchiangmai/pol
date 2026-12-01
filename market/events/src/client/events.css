@@ -2,68 +2,31 @@
    日期小方块 40×40、圆角 8、上面一条窄带写月份；报名卡圆角 24、顶上一条浅色带、底下一个通栏按钮；
    分节标题 16px 不加粗，下面一条细线；列表是一条 2px 的竖虚线，按天分组，圆点扣在线上，今天那天的点是实心的。
    颜色用这座城自己的（大理石的底、墨蓝的字、爱琴海的蓝），不用 Luma 的。 */
-.ev { --ev-faint: color-mix(in srgb, var(--ink) 3.5%, transparent); }
-/* 暖米色、陶土色的试点（Decision D3，spec §3.1）：只在活动的根和它的浮层里换一套颜色，城的设计变量（--ui-*）和工坊的（--bg、--ink……）在这里指向它，不上 :root。 */
+.ev, .ev-sheet { --ev-faint: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+/* 暖米色、陶土色的试点（Decision D3，spec §3.1）：颜色是 ui-kit 的暖色调（@pol/ui-kit/tone，.ui-tone-warm），活动的根、页面和浮层都戴着它；
+   这里只把它重新叫成 --ev-*，再补上暖色调没有名字的两样：浮层底色和输入框边线。 */
 .ev-app, .ev-page, .ev-sheet {
-  --ev-bg: oklch(0.9818 0.0054 95.0986);
-  --ev-raised: var(--ev-bg);
+  --ev-bg: var(--ui-bg);
+  --ev-raised: var(--ui-raised);
   --ev-popover: #ffffff;
-  --ev-ink: oklch(0.2671 0.0196 98.939);
-  --ev-muted: oklch(0.48 0.0177 98.6048);
-  --ev-line: oklch(0.8847 0.0069 97.3627);
-  --ev-soft: oklch(0.9341 0.0153 90.239);
-  --ev-soft-ink: oklch(0.3438 0.0269 95.7226);
-  --ev-accent: oklch(0.565 0.1375 39.0427);
-  --ev-on-accent: #ffffff;
+  --ev-ink: var(--ui-ink);
+  --ev-muted: var(--ui-muted);
+  --ev-line: var(--ui-line);
+  --ev-soft: var(--ui-soft);
+  --ev-soft-ink: var(--ui-soft-ink);
+  --ev-accent: var(--ui-accent);
+  --ev-on-accent: var(--ui-on-accent);
   --ev-input: oklch(0.7621 0.0156 98.3528);
-  --ev-hover: color-mix(in srgb, var(--ev-ink) 6%, transparent);
-  --ui-bg: var(--ev-bg);
-  --ui-raised: var(--ev-raised);
-  --ui-ink: var(--ev-ink);
-  --ui-muted: var(--ev-muted);
-  --ui-line: var(--ev-line);
-  --ui-soft: var(--ev-soft);
-  --ui-soft-ink: var(--ev-soft-ink);
-  --ui-accent: var(--ev-accent);
-  --ui-on-accent: var(--ev-on-accent);
-  --ui-focus: var(--ev-accent);
-  --ui-hover: var(--ev-hover);
-  --bg: var(--ev-bg);
-  --raised: var(--ev-raised);
-  --ink: var(--ev-ink);
-  --muted: var(--ev-muted);
-  --line: var(--ev-line);
-  --soft: var(--ev-soft);
-  --soft-ink: var(--ev-soft-ink);
-  --accent: var(--ev-accent);
-  --on-accent: var(--ev-on-accent);
+  --ev-hover: var(--ui-hover);
 }
 :root[data-theme="dark"] :is(.ev-app, .ev-page, .ev-sheet) {
-  --ev-bg: oklch(0.2679 0.0036 106.6427);
   --ev-popover: oklch(0.3085 0.0035 106.6039);
-  --ev-ink: oklch(0.9818 0.0054 95.0986);
-  --ev-muted: oklch(0.7713 0.0169 99.0657);
-  --ev-line: oklch(0.3618 0.0101 106.8928);
-  --ev-soft: oklch(0.2213 0.0038 106.707);
-  --ev-soft-ink: oklch(0.9211 0.004 106.4781);
-  --ev-accent: oklch(0.6724 0.1308 38.7559);
-  --ev-on-accent: oklch(0.19 0.002 106.5859);
   --ev-input: oklch(0.4336 0.0113 100.2195);
-  --ev-hover: color-mix(in srgb, var(--ev-ink) 10%, transparent);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) :is(.ev-app, .ev-page, .ev-sheet) {
-    --ev-bg: oklch(0.2679 0.0036 106.6427);
     --ev-popover: oklch(0.3085 0.0035 106.6039);
-    --ev-ink: oklch(0.9818 0.0054 95.0986);
-    --ev-muted: oklch(0.7713 0.0169 99.0657);
-    --ev-line: oklch(0.3618 0.0101 106.8928);
-    --ev-soft: oklch(0.2213 0.0038 106.707);
-    --ev-soft-ink: oklch(0.9211 0.004 106.4781);
-    --ev-accent: oklch(0.6724 0.1308 38.7559);
-    --ev-on-accent: oklch(0.19 0.002 106.5859);
     --ev-input: oklch(0.4336 0.0113 100.2195);
-    --ev-hover: color-mix(in srgb, var(--ev-ink) 10%, transparent);
   }
 }
 
@@ -127,9 +90,9 @@
 /* 审核结果还没看过（首页你的活动）：不是红的，红的只给等着你处理的 */
 .ev-tag.new { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 /* 一种状态一种颜色（parts.tsx 的 tone）：黄 待审核、待审批；绿 .ok；红 .bad；橙 已撤回；实心蓝 .live；灰 已取消、已结束、未签到。管理页顶上的 .ev-status 同一套 */
-.ev { --ev-yellow: #8a6500; --ev-yellow-bg: color-mix(in srgb, #e8b400 22%, transparent); --ev-orange: #b4570f; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ev { --ev-yellow: #f2c14e; --ev-yellow-bg: color-mix(in srgb, #f2c14e 18%, transparent); --ev-orange: #f5a25d; } }
-:root[data-theme="dark"] .ev { --ev-yellow: #f2c14e; --ev-yellow-bg: color-mix(in srgb, #f2c14e 18%, transparent); --ev-orange: #f5a25d; }
+.ev, .ev-sheet { --ev-yellow: #8a6500; --ev-yellow-bg: color-mix(in srgb, #e8b400 22%, transparent); --ev-orange: #b4570f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.ev, .ev-sheet) { --ev-yellow: #f2c14e; --ev-yellow-bg: color-mix(in srgb, #f2c14e 18%, transparent); --ev-orange: #f5a25d; } }
+:root[data-theme="dark"] :is(.ev, .ev-sheet) { --ev-yellow: #f2c14e; --ev-yellow-bg: color-mix(in srgb, #f2c14e 18%, transparent); --ev-orange: #f5a25d; }
 .ev-tag.wait, .ev-status.wait { background: var(--ev-yellow-bg); color: var(--ev-yellow); }
 .ev-tag.pulled, .ev-status.pulled { background: color-mix(in srgb, var(--ev-orange) 16%, transparent); color: var(--ev-orange); }
 .ev-tag.dim, .ev-status.dim { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); }

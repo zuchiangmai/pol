@@ -152,6 +152,7 @@ export function CreateWhen({
           <span className="ev-dot" aria-hidden />
           <span className="grow">{t("开始", { $ctx: "表单：开始时间" })}</span>
           <DatePicker
+            tone="warm"
             aria-label={t("开始日期")}
             lang={lang}
             timeZone={d.tz}
@@ -162,6 +163,7 @@ export function CreateWhen({
           />
           {d.allDay ? null : (
             <TimePicker
+              tone="warm"
               aria-label={t("开始时间")}
               lang={lang}
               {...(sDay === today ? { min: nowHm } : {})}
@@ -175,6 +177,7 @@ export function CreateWhen({
           <span className="ev-dot end" aria-hidden />
           <span className="grow">{t("结束", { $ctx: "表单：结束时间" })}</span>
           <DatePicker
+            tone="warm"
             aria-label={t("结束日期")}
             lang={lang}
             timeZone={d.tz}
@@ -185,6 +188,7 @@ export function CreateWhen({
           />
           {d.allDay ? null : (
             <TimePicker
+              tone="warm"
               aria-label={t("结束时间")}
               lang={lang}
               {...(endMin === undefined ? {} : { min: endMin })}
@@ -201,6 +205,7 @@ export function CreateWhen({
             <label htmlFor={allDayId}>{t("全天")}</label>
           </div>
           <ZonePicker
+            tone="warm"
             className="ev-tz-inline"
             label={t("时区")}
             placeholder={t("搜城市、时区或 GMT+7")}
@@ -213,7 +218,7 @@ export function CreateWhen({
               <Repeat aria-hidden />
               <SelectValue />
             </SelectTrigger>
-            <SelectContent align="end" className="ev-sheet">
+            <SelectContent tone="warm" align="end" className="ev-sheet">
               <SelectItem value="none">{t("不重复")}</SelectItem>
               <SelectItem value="daily">{t("每天")}</SelectItem>
               <SelectItem value="weekly">{t("每周")}</SelectItem>
@@ -624,6 +629,7 @@ export function InlineAgenda({
           {rows.map((row) => (
             <li key={row.id} className="ev-create-ag-row">
               <TimePicker
+                tone="warm"
                 className="ev-create-ag-t"
                 lang={lang}
                 value={row.time}

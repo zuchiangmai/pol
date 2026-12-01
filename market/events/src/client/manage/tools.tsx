@@ -45,7 +45,7 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
       <div className="ev-more">
         {trigger}
         {open ? (
-          <Sheet open onOpenChange={setOpen} title={t("更多工具")} closeLabel={t("关闭")} className="ev-sheet ev-more-sheet">
+          <Sheet tone="warm" open onOpenChange={setOpen} title={t("更多工具")} closeLabel={t("关闭")} className="ev-sheet ev-more-sheet">
             {tools.map(([icon, label, href]) => (
               <Row key={href} icon={icon} title={label} href={href} />
             ))}
@@ -59,6 +59,7 @@ export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
         <PopoverContent
+          tone="warm"
           className="ev-sheet ev-more-pop"
           aria-label={t("更多工具")}
           onOpenAutoFocus={(x) => {

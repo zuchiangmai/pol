@@ -221,6 +221,7 @@ export function States(props: PageProps): ReactNode {
       sub={t("停止报名并从日历撤下；结束以前可以重新开启")}
       action={
         <AlertDialog
+          tone="warm"
           trigger={
             <Button variant="danger" disabled={busy}>
               {busy ? t("正在关闭…") : t("关闭活动")}
@@ -252,6 +253,7 @@ export function Remove({ k, e, run }: PageProps): ReactNode {
       sub={t("删除后无法恢复")}
       action={
         <AlertDialog
+          tone="warm"
           trigger={<Button variant="danger">{t("删除", { $ctx: "按钮：删除这一场，不能恢复" })}</Button>}
           title={t("删除「{title}」？", { title })}
           description={t("删除后无法恢复")}

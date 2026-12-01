@@ -612,34 +612,46 @@ describe("retry advice follows each failure", () => {
 });
 
 describe("events' own overlays wear its warm theme", () => {
-  test("the guest status menu, the decline sheet and the close dialog carry ev-sheet", async () => {
+  test("the guest status menu, the decline sheet and the close dialog carry ev-sheet and the warm tone", async () => {
     const now = Date.now();
     const a = data.person("did:zu:aaa", "pending", now - HOUR);
     const page = await open(`${READING}/manage/guests`, [before({ ...listOf([a]), approve: true })], { names: { [a.who]: "阿甲" } });
     const pill = page.box.querySelector<HTMLElement>(".ev-roster-row .ev-pill");
     await key(pill, "Enter");
     expect(document.querySelector(".ui-menu")?.classList.contains("ev-sheet")).toBe(true);
+    expect(document.querySelector(".ui-menu")?.classList.contains("ui-tone-warm")).toBe(true);
+    expect(page.box.querySelector(".ev-app")?.classList.contains("ui-tone-warm")).toBe(true);
+    expect(page.box.querySelector(".ev-page")?.classList.contains("ui-tone-warm")).toBe(true);
     await key(document.querySelector(".ui-menu"), "Escape");
     await press(page.box.querySelector('input[type="checkbox"][aria-label="阿甲"]'));
     await press(button(page.box, "不通过（1）"));
     expect(document.querySelector(".ui-sheet")?.classList.contains("ev-sheet")).toBe(true);
+    expect(document.querySelector(".ui-sheet")?.classList.contains("ui-tone-warm")).toBe(true);
 
     const settings = await open(`${READING}/manage/settings`, [before()]);
     await press(button(settings.box, "关闭活动"));
     expect(document.querySelector('[role="alertdialog"]')?.classList.contains("ev-sheet")).toBe(true);
+    expect(document.querySelector('[role="alertdialog"]')?.classList.contains("ui-tone-warm")).toBe(true);
   });
 
-  test("every sheet, dialog, menu and select list events draws names the theme", () => {
+  test("a date picker on the page opens its calendar in the warm tone", async () => {
+    const page = await open(`${READING}/edit`, [before()]);
+    await press(page.box.querySelector(".ui-datebox"));
+    expect(document.querySelector(".ui-datepop")?.classList.contains("ui-tone-warm")).toBe(true);
+  });
+
+  test("every sheet, dialog, menu, popover, select list and picker events draws names the theme", () => {
     const dir = join(dirname(fileURLToPath(import.meta.url)), "../src/client");
     const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
     const bare: string[] = [];
     for (const file of files) {
       const text = readFileSync(join(dir, file), "utf8");
-      const opens = [...text.matchAll(/<(Sheet|AlertDialog|SelectContent|Menu)\b/g)];
+      const opens = [...text.matchAll(/<(Sheet|AlertDialog|SelectContent|Menu|PopoverContent|DatePicker|TimePicker|ZonePicker|Combobox)\b/g)];
       opens.forEach((m, i) => {
         const tail = text.slice(m.index, opens[i + 1]?.index ?? text.length);
-        if (!/className=(?:"[^"]*\bev-sheet\b|\{`[^`]*\bev-sheet\b)/.test(tail))
-          bare.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
+        const own = /^<(Sheet|AlertDialog|SelectContent|Menu|PopoverContent)\b/.test(m[0]);
+        const sheet = /className=(?:"[^"]*\bev-sheet\b|\{`[^`]*\bev-sheet\b)/.test(tail);
+        if ((own && !sheet) || !/\btone="warm"/.test(tail)) bare.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
       });
     }
     expect(bare).toEqual([]);

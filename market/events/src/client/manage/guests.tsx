@@ -278,6 +278,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                       <GuestMark k={k} e={e} who={p.who} at="row" from={`${manageHome(e)}/guests`} className="ev-roster-x" />
                     </span>
                     <Menu
+                      tone="warm"
                       trigger={
                         <button
                           type="button"
@@ -368,6 +369,7 @@ function NoSheet({
   const title = whos.length === 1 ? t("不通过「{name}」？", { name: k.nameOf(whos[0] ?? "") }) : t("不通过 {n} 人？", { n: whos.length });
   return (
     <Sheet
+      tone="warm"
       open
       onOpenChange={(on) => (on ? null : close())}
       title={title}
@@ -452,7 +454,7 @@ function Guest({
         <SelectTrigger className="ev-guest-st" aria-label={t("状态")}>
           <SelectValue placeholder={state[p.status]} />
         </SelectTrigger>
-        <SelectContent align="start" className="ev-sheet">
+        <SelectContent tone="warm" align="start" className="ev-sheet">
           {(NEXT(t)[p.status] ?? []).map(([key, label]) => (
             <SelectItem key={key} value={key}>
               {label}

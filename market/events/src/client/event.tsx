@@ -1,3 +1,4 @@
+import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, useMemo } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
 import { publicEventOf, publicEvOf } from "../select.ts";
@@ -36,7 +37,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
     const like = page === "copy" ? k.world.get(tab) : undefined;
     if (page === "copy" && !like) return <Missing k={k} id={tab} wait={false} />;
     return (
-      <div className="ev-page wide">
+      <div className={`ev-page wide ${toneClass("warm")}`}>
         <NewPage key={like?.id || ""} k={k} like={like} />
       </div>
     );
@@ -77,7 +78,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
     );
   else body = <PublicPage {...pub} />;
   return (
-    <div className={page === "edit" && host && k.closed === undefined ? "ev-page wide" : "ev-page"} data-m={m}>
+    <div className={`${page === "edit" && host && k.closed === undefined ? "ev-page wide" : "ev-page"} ${toneClass("warm")}`} data-m={m}>
       {body}
     </div>
   );

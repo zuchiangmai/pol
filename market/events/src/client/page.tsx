@@ -1,5 +1,6 @@
 import { type InternalRoute, isSafeInternalRoute } from "@pol/contract/routes";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PEEK } from "./drawer.tsx";
 import { EventPage } from "./event.tsx";
@@ -149,7 +150,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   const line = props.renderFactorySlot("city.line", {});
   return (
     <div className="frame" ref={frame} onScroll={onScroll}>
-      <div className="ev ev-app" data-at={one ? "one" : ""} data-peek={peek ? "" : undefined}>
+      <div className={`ev ev-app ${toneClass("warm")}`} data-at={one ? "one" : ""} data-peek={peek ? "" : undefined}>
         {bar}
         {line}
         <div className="ev-cols">

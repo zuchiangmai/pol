@@ -17,6 +17,7 @@ export function PromoteSheet({ k, e, close }: { readonly k: Kit; readonly e: Ev;
   };
   return (
     <Sheet
+      tone="warm"
       open
       onOpenChange={(on) => (on ? undefined : close())}
       title={t("宣发与分享")}
