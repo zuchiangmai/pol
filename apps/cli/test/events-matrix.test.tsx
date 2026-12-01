@@ -163,7 +163,7 @@ interface Events {
 }
 const isEvents = (x: unknown): x is Events => typeof x === "object" && x !== null && "create" in x && "setCapability" in x;
 
-const ROWS_OF: Readonly<Partial<Record<(typeof APPS)[number], string>>> = { archive: "arc-pill", live: "lv-tool", poap: "poap-tb" };
+const ROWS_OF: Readonly<Partial<Record<(typeof APPS)[number], string>>> = { archive: " arc-", live: " lv-", poap: " poap-" };
 
 const HIDDEN_WHEN_EMPTY = ["ev-banner", "ev-strip", "ev-recap", "ev-duties", "ev-promote-slot", "ev-more-slot", "ev-new-slot"];
 
@@ -265,7 +265,12 @@ test("uninstalling each event app in turn leaves home, create, public and every 
       .filter((row) => row.startsWith(`${state} `))
       .map((row) => row.slice(state.length + 1))
       .sort();
-  expect(drawn("all")).toEqual(["events.strip ev-pill arc-pill", "events.toolbox lv-seeds lv-tool", "events.toolbox poap-tb"]);
+  expect(drawn("all")).toEqual([
+    "events.strip arc-pill",
+    "events.strip lv-pill",
+    "events.toolbox lv-seeds lv-tool",
+    "events.toolbox poap-tb",
+  ]);
   for (const gone of APPS) {
     const own = ROWS_OF[gone];
     expect(drawn(gone), gone).toEqual(drawn("all").filter((row) => own === undefined || !row.includes(own)));
