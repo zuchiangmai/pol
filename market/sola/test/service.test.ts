@@ -85,6 +85,16 @@ function city(me: string, roles: ("coordinator" | "curator")[], svc?: FakeServic
     at: NOW - DAY,
     body: { policy: "auto", kind: "meetup", venues: [{ place: "hall a", id: "v7", name: "Hall A" }] },
   });
+  for (const host of [ADA, CY, BOB]) {
+    const event = `${host}~talk`;
+    device.seed(host, {
+      type: "ev/capability",
+      key: `${event}~sola`,
+      to: CITY,
+      at: NOW - DAY,
+      body: { event, capability: "sola", enabled: true },
+    });
+  }
   return device;
 }
 

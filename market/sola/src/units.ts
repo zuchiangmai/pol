@@ -2,7 +2,9 @@ import {
   type CityView,
   calendarFromHeld,
   calendarOf,
+  capabilitiesFromHeld,
   EMPTY_PATHS,
+  type EventCapabilityMap,
   Events,
   entriesOf,
   eventRecordsOf,
@@ -72,6 +74,7 @@ export function solaBoardUnit(city: string): Unit<Paths<HeldRecord>, SolaBoardSl
 interface SolaLayerSlice {
   readonly held: ReturnType<typeof parseHeld<typeof Events extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
   readonly calendar: (city: CityView) => readonly Happening[];
+  readonly capabilities: (city: CityView) => ReadonlyMap<string, EventCapabilityMap>;
   readonly spaces: (city: CityView) => FoldedSpaces;
   readonly binds: ReturnType<typeof parseHeld<typeof Binds extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
   readonly rules: ReturnType<typeof parseHeld<typeof Rules extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
@@ -127,6 +130,7 @@ export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSl
       return {
         held,
         calendar,
+        capabilities: (view) => capabilitiesFromHeld(all, view, v02),
         spaces: (view) =>
           foldSpaces(view, {
             items: spaceItems,

@@ -39,6 +39,7 @@ const event = (over: Partial<SolaEvent> & Pick<SolaEvent, "id" | "host" | "title
   image: "",
   pending: false,
   space: null,
+  enabled: true,
   ...over,
 });
 

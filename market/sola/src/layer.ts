@@ -17,7 +17,9 @@ import {
   sameData,
 } from "@pol/app-kit";
 import {
+  CAPABILITY_OFF,
   FROM,
+  NO_EVENT,
   SERVICE_MISSING,
   type SolaAccountRow,
   type SolaBind,
@@ -97,7 +99,7 @@ function sourceOf(v: unknown): SolaSource | null {
   };
 }
 
-function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace | null): SolaEvent {
+function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace | null, enabled: boolean): SolaEvent {
   const extra = h.body;
   return {
     id: h.ref,
@@ -120,6 +122,7 @@ function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace 
     image: https(extra.image),
     pending,
     space,
+    enabled,
   };
 }
 
@@ -135,6 +138,7 @@ function spacesByEvent(folded: FoldedSpaces): (ref: string) => SolaSpace | null 
 }
 
 const spaceHolds = (e: SolaEvent): boolean => e.space !== null && e.space.standing !== "ok";
+const goesOut = (e: SolaEvent): boolean => !e.src && e.state !== "cancelled" && !e.trash;
 
 function snapshot(x: SolaRemote, now: number): EventBody & Record<string, unknown> {
   const start = x.start;
@@ -167,9 +171,10 @@ const takenKey = (sid: string): string => `sola-${sid}`;
 function want(e: SolaEvent, rule: SolaRule, picks: SolaPicks): "publish" | "unlist" | "cancel" | "hold" {
   if (e.src) return "hold";
   if (e.state === "cancelled" || e.trash) return "cancel";
-  if (!e.polis || e.scope !== "public" || e.review !== "ok" || spaceHolds(e)) return "unlist";
+  if (!e.polis || e.scope !== "public" || e.review !== "ok" || e.space?.standing === "no") return "unlist";
   if (rule.policy === "off") return "hold";
-  return picks.host !== false && (picks.city ?? rule.policy === "auto") ? "publish" : "unlist";
+  if (picks.host === false || !(picks.city ?? rule.policy === "auto")) return "unlist";
+  return e.enabled && !spaceHolds(e) ? "publish" : "hold";
 }
 
 type Outgoing = CallInput<"svc.sola", "push">["event"];
@@ -223,6 +228,7 @@ interface Read {
   readonly city: City;
   readonly coordinators: ReadonlySet<string>;
   readonly reviewers: ReadonlySet<string>;
+  readonly hosting: ReadonlySet<string>;
   readonly world: ReadonlyMap<string, SolaEvent>;
   readonly bodies: ReadonlyMap<string, EventBody & Record<string, unknown>>;
   readonly bind: SolaBind | null;
@@ -378,6 +384,7 @@ export function layerOf(ctx: Ctx): LayerPart {
     const who = me();
     const picks = new Map<string, SolaPicks>();
     for (const e of r.world.values()) if (r.picks.has(e.id)) picks.set(e.id, picksOf(r, e));
+    const sees = who !== "" && (r.reviewers.has(who) || r.hosting.has(who));
     return {
       city: { id: r.city.did, name: r.city.label },
       me: who,
@@ -387,14 +394,14 @@ export function layerOf(ctx: Ctx): LayerPart {
       residents: [...r.city.residents],
       served: ctx["svc.sola"] !== undefined,
       events: r.world,
-      bind: r.bind,
+      bind: sees || r.bind === null ? r.bind : { ...r.bind, account: null },
       rule: r.rule,
       picks,
       follows: r.follows,
       skips: r.skips,
       autos: r.autos,
       accounts: accountsOf(r),
-      status: r.status,
+      status: sees || r.status === null ? r.status : { ...r.status, account: null },
     };
   };
 
@@ -440,12 +447,14 @@ export function layerOf(ctx: Ctx): LayerPart {
     const { held, binds, rules, picks, follows, skips, grants, accounts, sent, hosts, reviewsSigned, trash } = slice;
     const calendar = slice.calendar(city);
     const spaceOf = spacesByEvent(slice.spaces(city));
+    const capabilities = slice.capabilities(city);
+    const hosting = new Set(calendar.flatMap((h) => h.hosts ?? [h.host]));
     const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
     const world = new Map<string, SolaEvent>();
     const binned: SolaEvent[] = [];
     const bodies = new Map<string, EventBody & Record<string, unknown>>();
     for (const h of calendar) {
-      const e = eventOf(h, to, pending.has(h.ref), spaceOf(h.ref));
+      const e = eventOf(h, to, pending.has(h.ref), spaceOf(h.ref), capabilities.get(h.ref)?.sola.enabled ?? false);
       if (e.trash) {
         binned.push(e);
         continue;
@@ -553,6 +562,7 @@ export function layerOf(ctx: Ctx): LayerPart {
       city,
       coordinators,
       reviewers,
+      hosting,
       world,
       bodies,
       bind,
@@ -608,10 +618,20 @@ export function layerOf(ctx: Ctx): LayerPart {
   );
   void localReady(records).then(reload, () => undefined);
 
-  const send = async (e: SolaEvent, by: "hand" | "self", novenue = false): Promise<boolean> => {
-    const r = read;
+  const fresh = async (): Promise<Read | undefined> => {
+    await localReady(records);
+    layer.getSnapshot();
+    return read;
+  };
+  const eventIn = (r: Read | undefined, id: string): SolaEvent | undefined => r?.world.get(id) ?? r?.binned.find((x) => x.id === id);
+
+  const send = async (id: string, by: "hand" | "self", novenue = false): Promise<boolean> => {
+    const r = await fresh();
     const sola = ctx["svc.sola"];
-    if (!r || !sola || sending.has(e.id)) return false;
+    if (!r || !sola || sending.has(id)) return false;
+    if (by === "self" && r.senders.get(id) !== me()) return false;
+    const e = eventIn(r, id);
+    if (!e) return false;
     const b = bindOf(e.polis);
     if (!b) return false;
     const rule = ruleOf(e.polis);
@@ -679,9 +699,9 @@ export function layerOf(ctx: Ctx): LayerPart {
     const who = me();
     if (!r || who === "" || !ctx["svc.sola"] || !r.reviewers.has(who)) return;
     let signed = false;
-    for (const e of [...r.world.values(), ...r.binned]) {
-      if (r.senders.get(e.id) !== who || !bindOf(e.polis)) continue;
-      signed = (await send(e, "self").catch((err: { word?: string }) => err.word !== "offline" && err.word !== "timeout")) || signed;
+    for (const id of [...r.world.keys(), ...r.binned.map((e) => e.id)]) {
+      if (r.senders.get(id) !== who) continue;
+      signed = (await send(id, "self").catch((err: { word?: string }) => err.word !== "offline" && err.word !== "timeout")) || signed;
     }
     if (signed) {
       await localReady(records);
@@ -854,9 +874,11 @@ export function layerOf(ctx: Ctx): LayerPart {
     async retry(e, novenue = false) {
       mustServe();
       if (!reviews(e.polis)) throw new Error(REVIEWERS_ONLY);
-      const x = read?.world.get(e.id) ?? e;
-      const done = await send(x, "hand", novenue);
-      if (!done && !x.src && x.state !== "cancelled" && !x.trash && spaceHolds(x)) throw new Error(SPACE_FIRST);
+      const x = eventIn(await fresh(), e.id);
+      if (!x) throw new Error(NO_EVENT);
+      const done = await send(x.id, "hand", novenue);
+      if (!done && goesOut(x) && spaceHolds(x)) throw new Error(SPACE_FIRST);
+      if (!done && goesOut(x) && !x.enabled) throw new Error(CAPABILITY_OFF);
       await load();
     },
     async pull(c, group, between) {
