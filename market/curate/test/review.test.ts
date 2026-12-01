@@ -95,6 +95,9 @@ describe("what a review takes", () => {
     ["an unknown decision", { key: KEY, decision: "maybe" }, "decision"],
     ["no event", { key: { city: CITY, event: "" }, decision: "approve" }, "key"],
     ["no key", { decision: "approve" }, "key"],
+    ["nothing at all", null, "key"],
+    ["undefined", undefined, "key"],
+    ["a bare word", "approve", "key"],
   ])("%s is refused at run time", async (_what, input, field) => {
     const d = device(CUR, ["curator"]);
     await d.settle();

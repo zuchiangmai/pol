@@ -10,8 +10,6 @@ import { type BannerProps, cityEvents, type DutyProps, type FillProps, reviewed 
 import { over } from "./lib/ev.ts";
 import "./curate.css";
 
-const STANDING: Readonly<Record<string, string>> = { wait: "待策展审核", ok: "已通过", no: "已驳回" };
-
 /** The review line of an event's role bar, for those who review it: where it stands, and approve or decline in place. */
 export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, reviewEvent, toast, t }: BannerProps): ReactNode {
   const e = useCurate((s) => s.world.get(sub));
@@ -38,7 +36,7 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
   return (
     <div className="cu-ban" data-review={e.review} data-compact={surface === "drawer" ? "" : undefined}>
       <span className="cu-ban-k">{t("活动审核")}</span>
-      <b className="cu-ban-v">{t(STANDING[e.review] ?? "")}</b>
+      <b className="cu-ban-v">{e.review === "wait" ? t("待策展审核") : e.review === "no" ? t("已驳回") : t("已通过")}</b>
       <Unsent pending={sending && e.reviewBy === me} />
       {e.review === "no" && e.why ? <span className="cu-ban-why">{e.why}</span> : null}
       <span className="cu-ban-acts">

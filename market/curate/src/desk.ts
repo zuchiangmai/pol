@@ -53,8 +53,11 @@ const refused = (code: ActionErrorCode, messageKey: string, field?: string): Ref
 
 type Verdict = Readonly<{ city: string; event: string; body: { readonly ok: boolean; readonly why?: string } }>;
 
-function verdictOf(input: ReviewEventInput): Refusal | Readonly<{ ok: true; data: Verdict }> {
-  const raw: Readonly<Record<string, unknown>> = input;
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
+
+function verdictOf(input: unknown): Refusal | Readonly<{ ok: true; data: Verdict }> {
+  if (!isRecord(input)) return refused("invalid", ERR_NO_EVENT, "key");
+  const raw = input;
   const key = raw.key;
   if (typeof key !== "object" || key === null || !("city" in key) || !("event" in key)) return refused("invalid", ERR_NO_EVENT, "key");
   const { city, event } = key;
