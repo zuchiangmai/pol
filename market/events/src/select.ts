@@ -148,8 +148,7 @@ export function publicEventOf(snap: Pick<EventsSnap, "world" | "me" | "city">, k
   const mine = snap.me === "" ? undefined : e.people.get(snap.me);
   const signup = mine?.signup;
   const checked = mine?.status === "checked";
-  const own = snap.me === "" ? [] : [e.going.get(snap.me), e.checked.get(snap.me)?.rec];
-  const unsent = own.some((x) => x?.pending === true);
+  const unsent = mine?.pending === true;
   const kept = signup === "going" || signup === "pending" || signup === "rejected";
   return {
     role,

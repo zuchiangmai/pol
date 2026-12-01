@@ -193,7 +193,7 @@ function ev(when: When, over: Partial<Ev> = {}): Ev {
 
 const withMe = (e: Ev, me: string, p: Person, pending = false): Ev => ({
   ...e,
-  people: new Map([...e.people, [me, p]]),
+  people: new Map([...e.people, [me, pending ? { ...p, pending } : p]]),
   going: p.signup === "going" ? new Map([...e.going, [me, rec("ev/join", me, pending)]]) : e.going,
 });
 

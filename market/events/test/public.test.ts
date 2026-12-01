@@ -147,6 +147,31 @@ describe("the public view offline", () => {
   });
 });
 
+describe("the public view offline, when the host approves sign-ups", () => {
+  test("an application made offline waits for approval and shows as not yet sent; once sent it is synced", async () => {
+    const device = start(events, { me: GUEST, residents: [HOST, GUEST], now: NOW, offline: true });
+    device.seed(HOST, {
+      type: "ev/event",
+      key: "k1",
+      to: CITY,
+      at: NOW - 60_000,
+      body: { title: "读书会", start: NOW + 48 * HOUR, end: NOW + 50 * HOUR, place: "天台", about: "", approve: true },
+    });
+    const api = await modelOn(device);
+    await api.join(one(api, ID));
+    const waiting = publicEventOf(snapOf(api), KEY, NOW);
+    expect(waiting?.mySignup).toBe("pending");
+    expect(waiting?.mySync).toBe("pending");
+    expect(waiting?.event.going).toBe(0);
+
+    device.online(true);
+    await device.settle();
+    const sent = publicEventOf(snapOf(api), KEY, NOW);
+    expect(sent?.mySignup).toBe("pending");
+    expect(sent?.mySync).toBe("synced");
+  });
+});
+
 describe("the public view over a long list", () => {
   test("it reads ten thousand people in linear time and still carries only a count", () => {
     const people = new Map<string, Person>();
