@@ -6,6 +6,8 @@ import {
   localReady,
   newKey,
   type PAGE_SERVICES,
+  refused,
+  reviewDecisionOf,
   SpaceHolds,
   SpaceItems,
   SpaceReviews,
@@ -13,7 +15,7 @@ import {
   type Tile,
 } from "@pol/app-kit";
 import { actionErrorOf } from "@pol/contract/outcome";
-import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol-market/events";
+import type { ActionOutcome } from "@pol-market/events";
 import {
   HOLD_TITLE_MAX,
   REVIEW_WHY_MAX,
@@ -40,18 +42,7 @@ const ERR_TIME_ORDER = "结束时间须晚于开始时间";
 const ERR_SLOT_TAKEN = "该时段已有安排";
 const ERR_HOLD_MISSING = "记录不存在";
 const ERR_CANCEL_OWN = "只能取消自己的预订";
-const ERR_PICK_DECISION = "请选择通过或驳回";
-const ERR_NO_REASON_OK = "通过时不填写理由";
-const ERR_NEED_REASON = "请填写驳回理由";
-const ERR_REASON_LONG = "理由太长了";
 const ERR_CITY_CLOSED = "这座城已关闭，不能再更改预订。";
-
-const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
-
-const refused = (code: ActionErrorCode, messageKey: string, field?: string): Readonly<{ ok: false; error: ActionError }> => {
-  const error: ActionError = { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }) };
-  return { ok: false, error };
-};
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
 
@@ -59,15 +50,7 @@ function reviewOf(input: unknown): ActionOutcome<{ readonly ok: boolean; readonl
   if (!isRecord(input)) return refused("invalid", ERR_HOLD_MISSING, "holdId");
   const raw = input;
   if (typeof raw.holdId !== "string" || raw.holdId === "") return refused("invalid", ERR_HOLD_MISSING, "holdId");
-  if (raw.decision === "approve") {
-    if (raw.reason !== undefined) return refused("invalid", ERR_NO_REASON_OK, "reason");
-    return { ok: true, data: { ok: true } };
-  }
-  if (raw.decision !== "decline") return refused("invalid", ERR_PICK_DECISION, "decision");
-  const why = typeof raw.reason === "string" ? raw.reason.replace(CONTROL, "").trim() : "";
-  if (why === "") return refused("invalid", ERR_NEED_REASON, "reason");
-  if (why.length > REVIEW_WHY_MAX) return refused("invalid", ERR_REASON_LONG, "reason");
-  return { ok: true, data: { ok: false, why } };
+  return reviewDecisionOf(raw, REVIEW_WHY_MAX);
 }
 
 function dayBounds(now: number, zone: number): readonly [from: number, to: number] {

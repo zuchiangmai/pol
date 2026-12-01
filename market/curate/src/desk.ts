@@ -1,5 +1,6 @@
 import {
   type AppContext,
+  cleanLine,
   compareCid,
   derive,
   type EventBody,
@@ -11,12 +12,14 @@ import {
   parseRef,
   Reviews,
   refusal,
+  refused,
+  reviewDecisionOf,
   type Tile,
   Trash,
   VisitorPolicy,
 } from "@pol/app-kit";
 import { actionErrorOf } from "@pol/contract/outcome";
-import type { ActionError, ActionErrorCode, ActionOutcome, ReviewEventInput } from "@pol-market/events";
+import type { ActionError, ActionOutcome, ReviewEventInput } from "@pol-market/events";
 import {
   type CurateCity,
   type CurateEvent,
@@ -36,27 +39,14 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 const ARCHIVED = "这场活动来自旧版，发起人还没有升级，保持旧版的审核结果。";
 const ERR_NO_EVENT = "找不到这场活动";
-const ERR_PICK_DECISION = "请选择通过或驳回";
-const ERR_NO_REASON_OK = "通过时不填写理由";
-const ERR_NEED_REASON = "请填写驳回理由";
-const ERR_REASON_LONG = "理由太长了";
 const ERR_OFFICE = "仅协调者和策展人可访问";
 const ERR_CLOSED = "这座城已关闭，不能再审核活动。";
 
-const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
-
 type Refusal = Readonly<{ ok: false; error: ActionError }>;
-
-const refused = (code: ActionErrorCode, messageKey: string, field?: string): Refusal => ({
-  ok: false,
-  error: { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }) },
-});
 
 type Verdict = Readonly<{ city: string; event: string; body: { readonly ok: boolean; readonly why?: string } }>;
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null;
-
-const cleanWhy = (raw: string): string => raw.replace(CONTROL, "").trim();
 
 function verdictOf(input: unknown): Refusal | Readonly<{ ok: true; data: Verdict }> {
   if (!isRecord(input)) return refused("invalid", ERR_NO_EVENT, "key");
@@ -65,15 +55,9 @@ function verdictOf(input: unknown): Refusal | Readonly<{ ok: true; data: Verdict
   if (typeof key !== "object" || key === null || !("city" in key) || !("event" in key)) return refused("invalid", ERR_NO_EVENT, "key");
   const { city, event } = key;
   if (typeof city !== "string" || typeof event !== "string" || event === "") return refused("invalid", ERR_NO_EVENT, "key");
-  if (raw.decision === "approve") {
-    if (raw.reason !== undefined) return refused("invalid", ERR_NO_REASON_OK, "reason");
-    return { ok: true, data: { city, event, body: { ok: true } } };
-  }
-  if (raw.decision !== "decline") return refused("invalid", ERR_PICK_DECISION, "decision");
-  const why = typeof raw.reason === "string" ? cleanWhy(raw.reason) : "";
-  if (why === "") return refused("invalid", ERR_NEED_REASON, "reason");
-  if (why.length > WHY_MAX) return refused("invalid", ERR_REASON_LONG, "reason");
-  return { ok: true, data: { city, event, body: { ok: false, why } } };
+  const decision = reviewDecisionOf(raw, WHY_MAX);
+  if (!decision.ok) return decision;
+  return { ok: true, data: { city, event, body: decision.data } };
 }
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
@@ -353,7 +337,7 @@ export function deskOf(ctx: Ctx): CurateModel {
     reviewEvent,
     pass: (list) => judge(list, { ok: true }),
     decline(list, why) {
-      const said = cleanWhy(why).slice(0, WHY_MAX);
+      const said = cleanLine(why).slice(0, WHY_MAX);
       return judge(list, said === "" ? { ok: false } : { ok: false, why: said });
     },
     async bin(e, on) {
