@@ -521,6 +521,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.picType = item.body.file.type;
       b.w = item.body.w ?? 0;
       b.h = item.body.h ?? 0;
+    } else if (item.body.kind === "audio") {
+      b.files = [{ file: item.body.file.cid, size: item.body.file.size, type: item.body.file.type, name: item.body.file.name ?? "" }];
+      b.dur = Math.max(0, item.body.dur ?? 0);
     } else if (item.body.kind === "video") {
       const file: ArcFile = {
         file: item.body.file.cid,

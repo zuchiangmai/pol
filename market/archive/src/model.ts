@@ -203,7 +203,7 @@ interface ArcPicture {
 
 /** One item to add, as the page hands it over. Files come as bytes the page has read. */
 export interface ArcNewItem {
-  readonly kind: "text" | "link" | "image" | "video" | "file";
+  readonly kind: "text" | "link" | "image" | "video" | "audio" | "file";
   readonly title?: string;
   readonly body?: string;
   readonly url?: string;
@@ -213,7 +213,7 @@ export interface ArcNewItem {
   readonly tr?: string;
   /** The link's card picture, or the image itself, or a file's or video's cover frame. */
   readonly picture?: ArcPicture;
-  /** A file's or short video's bytes. */
+  /** A file's, short video's or recording's bytes. */
   readonly bytes?: Uint8Array;
   readonly type?: string;
   readonly name?: string;

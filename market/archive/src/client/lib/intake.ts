@@ -2,7 +2,7 @@ import { hostOf, linkParts } from "./link.ts";
 
 export const ATTACH_MAX = 50 * 1024 * 1024;
 
-type IntakeKind = "image" | "video" | "file" | "link" | "text";
+type IntakeKind = "image" | "video" | "audio" | "file" | "link" | "text";
 export type IntakeItem = {
   id: string;
   kind: IntakeKind;
@@ -25,8 +25,18 @@ export type IntakeItem = {
 };
 export type Card = { title?: string; desc?: string; site?: string; src?: string };
 export type Verdict = "" | "dest" | "ppt" | "format" | "size";
-type Tally = { image: number; video: number; file: number; link: number; text: number; dup: number; ask: number; add: number };
-export type GroupKey = "ask" | "image" | "video" | "file" | "link" | "text" | "dup";
+type Tally = {
+  image: number;
+  video: number;
+  audio: number;
+  file: number;
+  link: number;
+  text: number;
+  dup: number;
+  ask: number;
+  add: number;
+};
+export type GroupKey = "ask" | "image" | "video" | "audio" | "file" | "link" | "text" | "dup";
 type Group = { key: GroupKey; items: IntakeItem[] };
 
 const TRACK = /^(utm_\w*|fbclid|gclid)$/i;
@@ -134,6 +144,47 @@ export function videoType(f: { readonly type: string; readonly name: string }): 
 const isVideoLike = (f: { readonly type: string; readonly name: string }): boolean =>
   videoType(f) !== "" || /^video\//i.test(f.type) || /\.(mp4|m4v|mov|webm|avi|mkv|wmv|flv|3gp)$/i.test(f.name);
 
+const AUDIO_TYPES = new Map([
+  ["audio/mpeg", "audio/mpeg"],
+  ["audio/mp3", "audio/mpeg"],
+  ["audio/mp4", "audio/mp4"],
+  ["audio/x-m4a", "audio/mp4"],
+  ["audio/m4a", "audio/mp4"],
+  ["audio/aac", "audio/aac"],
+  ["audio/wav", "audio/wav"],
+  ["audio/x-wav", "audio/wav"],
+  ["audio/wave", "audio/wav"],
+  ["audio/webm", "audio/webm"],
+  ["audio/ogg", "audio/ogg"],
+]);
+const AUDIO_EXT = new Map([
+  ["mp3", "audio/mpeg"],
+  ["m4a", "audio/mp4"],
+  ["aac", "audio/aac"],
+  ["wav", "audio/wav"],
+  ["ogg", "audio/ogg"],
+  ["oga", "audio/ogg"],
+  ["opus", "audio/ogg"],
+  ["weba", "audio/webm"],
+]);
+
+/** Normalized browser-playable media type for a recording (MP3, M4A, AAC, WAV, Ogg, WebM audio), or `""`. */
+export function audioType(f: { readonly type: string; readonly name: string }): string {
+  const t = (f.type.split(";")[0] ?? "").trim().toLowerCase();
+  const known = AUDIO_TYPES.get(t);
+  if (known) return known;
+  if (t !== "" && !/^audio\//.test(t) && t !== "application/octet-stream") return "";
+  return AUDIO_EXT.get(/\.([a-z0-9]+)$/i.exec(f.name)?.[1]?.toLowerCase() ?? "") ?? "";
+}
+
+/** What an added file becomes: a picture, a recording, a short video or a document. */
+export function mediaOf(f: { readonly type: string; readonly name: string }): "image" | "audio" | "video" | "file" {
+  if (/^image\//.test(f.type)) return "image";
+  if (/^audio\//i.test(f.type)) return "audio";
+  if (isVideoLike(f)) return "video";
+  return audioType(f) !== "" ? "audio" : "file";
+}
+
 export function addFiles(items: IntakeItem[], files: Iterable<File>, newId: () => string, preview?: (f: File) => string): IntakeItem[] {
   const sig = (f: File) => [f.name, f.size, f.lastModified].join("|");
   const have = new Set(items.filter((i) => i.file).map((i) => sig(i.file as File)));
@@ -141,14 +192,13 @@ export function addFiles(items: IntakeItem[], files: Iterable<File>, newId: () =
   for (const f of files) {
     if (have.has(sig(f))) continue;
     have.add(sig(f));
-    const image = /^image\//.test(f.type);
-    const video = !image && isVideoLike(f);
+    const kind = mediaOf(f);
     out.push({
       id: newId(),
-      kind: image ? "image" : video ? "video" : "file",
+      kind,
       title: f.name.replace(/\.[^.]+$/, "").slice(0, 60),
       file: f,
-      ...((image || (video && videoType(f) !== "")) && preview ? { src: preview(f) } : {}),
+      ...((kind === "image" || (kind === "video" && videoType(f) !== "")) && preview ? { src: preview(f) } : {}),
     });
   }
   return out;
@@ -157,9 +207,9 @@ export function addFiles(items: IntakeItem[], files: Iterable<File>, newId: () =
 const isDoc = (f: File) => f.type === PDF || f.type === PPTX || /\.(pdf|pptx)$/i.test(f.name);
 export function verdict(item: IntakeItem, files: boolean | null): Verdict {
   const f = item.file;
-  if ((item.kind !== "file" && item.kind !== "video") || !f) return "";
-  if (item.kind === "video") {
-    if (!videoType(f)) return "format";
+  if ((item.kind !== "file" && item.kind !== "video" && item.kind !== "audio") || !f) return "";
+  if (item.kind === "video" || item.kind === "audio") {
+    if (!(item.kind === "video" ? videoType(f) : audioType(f))) return "format";
     if (files === false) return "dest";
     if (f.size > ATTACH_MAX) return "size";
     return "";
@@ -206,7 +256,7 @@ export const remove = (items: IntakeItem[], id: string): IntakeItem[] => items.f
 const needsTitle = (i: IntakeItem): boolean => !!i.ask && !i.edited;
 export const addable = (items: IntakeItem[]): IntakeItem[] => items.filter((i) => !i.dup && !i.skip);
 
-const ORDER: GroupKey[] = ["ask", "image", "video", "file", "link", "text", "dup"];
+const ORDER: GroupKey[] = ["ask", "image", "video", "audio", "file", "link", "text", "dup"];
 export function groups(items: IntakeItem[]): Group[] {
   const keyOf = (i: IntakeItem): GroupKey => (i.dup ? "dup" : needsTitle(i) ? "ask" : i.kind);
   return ORDER.map((key) => ({ key, items: items.filter((i) => keyOf(i) === key) })).filter((g) => g.items.length);
@@ -216,6 +266,7 @@ export function tally(items: IntakeItem[]): Tally {
   return {
     image: n("image"),
     video: n("video"),
+    audio: n("audio"),
     file: n("file"),
     link: n("link"),
     text: n("text"),

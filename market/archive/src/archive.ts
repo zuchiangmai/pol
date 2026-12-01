@@ -98,6 +98,24 @@ function normalizeVideoMime(raw: string | undefined): string {
   return VIDEO_TYPES.has(essence) ? essence : "";
 }
 
+const AUDIO_TYPES = new Map([
+  ["audio/mpeg", "audio/mpeg"],
+  ["audio/mp3", "audio/mpeg"],
+  ["audio/mp4", "audio/mp4"],
+  ["audio/x-m4a", "audio/mp4"],
+  ["audio/m4a", "audio/mp4"],
+  ["audio/aac", "audio/aac"],
+  ["audio/wav", "audio/wav"],
+  ["audio/x-wav", "audio/wav"],
+  ["audio/wave", "audio/wav"],
+  ["audio/webm", "audio/webm"],
+  ["audio/ogg", "audio/ogg"],
+]);
+
+function normalizeAudioMime(raw: string | undefined): string {
+  return AUDIO_TYPES.get((raw?.split(";")[0] ?? "").trim().toLowerCase()) ?? "";
+}
+
 const NO = {
   add: "无法添加到此处",
   set: "仅协调者可设置",
@@ -486,8 +504,8 @@ export function archiveOf(
         from: from.length > 0 ? from.slice(0, 60) : undefined,
       };
       let key: string;
-      if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
-        if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("仅支持图片");
+      if (it.kind === "image" || it.kind === "video" || it.kind === "audio" || it.kind === "file") {
+        if (it.kind !== "image" && !fileOk(chanId)) throw new Error("仅支持图片");
         const bytes = it.kind === "image" ? it.picture?.bytes : it.bytes;
         if (!bytes || bytes.byteLength === 0) throw new Error("无法读取此文件");
         if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("文件过大，上限为 50 MB");
@@ -496,15 +514,20 @@ export function archiveOf(
             ? (it.picture?.type ?? "image/jpeg")
             : it.kind === "video"
               ? normalizeVideoMime(it.type)
-              : (it.type ?? "application/pdf");
-        if (!type) throw new Error("仅支持图片、视频、PDF 和 PPTX");
+              : it.kind === "audio"
+                ? normalizeAudioMime(it.type)
+                : (it.type ?? "application/pdf");
+        if (!type) throw new Error("仅支持图片、视频、录音、PDF 和 PPTX");
         const kept = await files.keep(bytes, type);
         const cover = it.kind === "file" || it.kind === "video" ? await keepPicture(it.picture).catch(() => undefined) : undefined;
         const title =
           (it.title ?? "").trim().slice(0, 60) ||
           (it.name ?? "").replace(/\.[^.]+$/, "").slice(0, 60) ||
-          (it.kind === "image" ? "图片" : it.kind === "video" ? "视频" : "文件");
-        const dur = it.kind === "video" && it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0 ? Math.round(it.dur) : undefined;
+          (it.kind === "image" ? "图片" : it.kind === "video" ? "视频" : it.kind === "audio" ? "录音" : "文件");
+        const dur =
+          (it.kind === "video" || it.kind === "audio") && it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0
+            ? Math.round(it.dur)
+            : undefined;
         const w = it.kind === "image" ? it.picture?.w : it.kind === "video" ? (it.w ?? cover?.w) : undefined;
         const h = it.kind === "image" ? it.picture?.h : it.kind === "video" ? (it.h ?? cover?.h) : undefined;
         key = newKey(now, title);

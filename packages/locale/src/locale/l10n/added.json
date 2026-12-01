@@ -229,8 +229,8 @@
    "en": "{n, plural, one {# video} other {# videos}}"
   },
   {
-   "s": "仅支持图片、视频、PDF 和 PPTX",
-   "en": "Only images, videos, PDF and PPTX are supported."
+   "s": "仅支持图片、视频、录音、PDF 和 PPTX",
+   "en": "Only images, videos, audio, PDF and PPTX are supported."
   },
   {
    "s": "视频尚未同步",
@@ -251,6 +251,23 @@
   {
    "s": "本场活动未开启档案馆",
    "en": "The Archive isn’t on for this event."
+  },
+  {
+   "s": "录音",
+   "ctx": "添加素材：托盘里一组的标题",
+   "en": "Recordings"
+  },
+  {
+   "s": "{n} 段录音",
+   "en": "{n, plural, one {# recording} other {# recordings}}"
+  },
+  {
+   "s": "无法播放此录音，可下载原文件收听",
+   "en": "Can’t play this recording. Download the file to listen."
+  },
+  {
+   "s": "录音尚未同步",
+   "en": "This recording hasn’t synced yet."
   }
  ],
  "bulletin": [

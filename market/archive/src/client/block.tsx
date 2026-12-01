@@ -218,6 +218,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           {t("打开 {host}", { host: lp.host })} <ArrowIcon />
         </a>
       </div>
+    ) : b.kind === "audio" && b.take === "" ? (
+      <AudioRead b={b} face={face} useFile={useFile} t={t} />
     ) : b.kind === "audio" ? (
       <Player b={b} w={w} face={face} useFile={useFile} t={t} />
     ) : b.kind === "report" ? (
@@ -788,6 +790,62 @@ function VideoRead({
           />
           {bad ? <p className="ar-fill-why">{t("无法预览此视频，可下载原文件查看")}</p> : null}
         </div>
+      )}
+    </div>
+  );
+}
+function AudioRead({
+  b,
+  face,
+  useFile,
+  t,
+}: {
+  readonly b: Block;
+  readonly face: BlockProps["face"];
+  readonly useFile: ArchiveProps["useFile"];
+  readonly t: T;
+}): ReactNode {
+  const f = b.files?.[0];
+  const [missing, setMissing] = useState(false);
+  const [bad, setBad] = useState(false);
+  const fileId = f?.file ?? "";
+  const fileType = f?.type || "audio/mpeg";
+  useEffect(() => {
+    setMissing(false);
+    setBad(false);
+    if (!fileId) return undefined;
+    let gone = false;
+    face.missing(fileId, fileType).then(
+      (no) => {
+        if (!gone) setMissing(no);
+      },
+      () => {
+        if (!gone) setMissing(true);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [face, fileId, fileType]);
+  const href = useFile(fileId, fileType);
+  if (!f) return null;
+  const ext = (f.name.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase();
+  return (
+    <div className="ar-fread ar-aread">
+      <div className="ar-ftop">
+        <span className="ar-fmeta">{[ext, b.dur ? clock(b.dur) : "", sizeOf(f.size)].filter(Boolean).join(" · ")}</span>
+        <a className="btn" download={f.name || b.title} href={href || undefined}>
+          {t("下载", { $ctx: "按钮：下载原文件" })}
+        </a>
+      </div>
+      {missing && !href ? (
+        <p className="ar-fill-why">{t("录音尚未同步")}</p>
+      ) : (
+        <>
+          {/* biome-ignore lint/a11y/useMediaCaption: an uploaded recording carries no caption track */}
+          <audio controls preload="metadata" src={href || undefined} onError={() => setBad(true)} />
+          {bad ? <p className="ar-fill-why">{t("无法播放此录音，可下载原文件收听")}</p> : null}
+        </>
       )}
     </div>
   );

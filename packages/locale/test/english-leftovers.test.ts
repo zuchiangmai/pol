@@ -39,8 +39,9 @@ test("Live sealing sheet and Archive report view resolve English translations", 
     ta("视频"),
     ta("视频", { $ctx: "查看：按种类筛选，这一种的全部素材" }),
     ta("{n} 段视频", { n: 2 }),
-    ta("仅支持图片、视频、PDF 和 PPTX"),
-  ]).toEqual(["Video", "Videos", "2 videos", "Only images, videos, PDF and PPTX are supported."]);
+    ta("仅支持图片、视频、录音、PDF 和 PPTX"),
+    ta("{n} 段录音", { n: 2 }),
+  ]).toEqual(["Video", "Videos", "2 videos", "Only images, videos, audio, PDF and PPTX are supported.", "2 recordings"]);
 });
 
 test("Facebook Page publishing, Embassy keys, and Services labels resolve English translations", () => {

@@ -2,7 +2,7 @@
  * busy、tr、ask、orig 由这里填：整理中、译的一句、要人处理、AI 换名之前的标题 */
 export type TidyItem = {
   id: string;
-  kind: "image" | "video" | "file" | "link" | "text";
+  kind: "image" | "video" | "audio" | "file" | "link" | "text";
   title: string;
   /** 人改过标题 */
   edited?: boolean;

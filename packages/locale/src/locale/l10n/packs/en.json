@@ -361,7 +361,11 @@
   "1jelr15vu5k": "Can’t play this video. Download the file to watch it.",
   "2f5agd06kxo": "Upload",
   "0c18noadi80": "Materials wall",
-  "00ud1pqmwj3": "The Archive isn’t on for this event."
+  "00ud1pqmwj3": "The Archive isn’t on for this event.",
+  "0lzfvtgme1h": "Only images, videos, audio, PDF and PPTX are supported.",
+  "0slbzpiwv6l": "Recordings",
+  "0td7bqf30nq": "{n, plural, one {# recording} other {# recordings}}",
+  "04505zcarih": "Can’t play this recording. Download the file to listen."
  },
  "beam": {
   "0g6lw8imbol": "Beam",
