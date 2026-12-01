@@ -113,19 +113,17 @@ export const snapOfKit = (k: Kit): EventsSnap => ({
   joinSeen: k.joinSeen,
 });
 
-/** Tells the person who a batch left undone and why; returns those people so they can be tried again. */
-export function undone(k: Kit, out: BatchGuestsOutcome): string[] {
-  const { t } = k;
-  const left: string[] = [];
-  let why = "";
-  for (const x of out.items) {
-    if (x.status !== "failed") continue;
-    left.push(x.who);
-    why ||= errorText(x.error);
-  }
-  if (left.length === 1 && out.items.length === 1) k.toast(why, true);
-  else if (left.length)
-    k.toast(t("{n} 人未完成：{why}", { n: left.length, why, $ctx: "批量操作后：有几个人没做成，后面是第一个原因" }), true);
+/** One person a batch left undone, and why. */
+export interface Undone {
+  readonly who: string;
+  readonly why: string;
+}
+
+/** Who a batch left undone and each reason, so they can be tried again; a change about one person is told at once. */
+export function undone(k: Kit, out: BatchGuestsOutcome): Undone[] {
+  const left = out.items.flatMap((x) => (x.status === "failed" ? [{ who: x.who, why: errorText(x.error) }] : []));
+  const [only] = left;
+  if (only && out.items.length === 1) k.toast(only.why, true);
   return left;
 }
 

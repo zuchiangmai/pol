@@ -2599,7 +2599,6 @@
   "0spspw2m4ci": "登錄後報名",
   "1tl1phro9fy": "僅本城居民可報名",
   "1g8abep4tyk": "申請加入本城",
-  "1sg9916pas7": "{n} 人未完成：{why}",
   "2bgcw6q5bft": "這個人不在名單上",
   "2fb9w7dwx8h": "這個身份號無效",
   "1yhnp6vihff": "請選擇通過或不通過",
@@ -2631,7 +2630,8 @@
   "0k3wg766epf": "通過時不附原因",
   "16noia2z20i": "{space}：空間已確認",
   "16r6gaqu0cq": "{space}：空間待審批",
-  "1er5hv16ft0": "{space}：空間未通過"
+  "1er5hv16ft0": "{space}：空間未通過",
+  "03j5t3cki4c": "{n} 人未完成，仍為選中，可再試一次"
  },
  "files": {
   "2fms54jhcmz": "文件上傳失敗（{status}）",

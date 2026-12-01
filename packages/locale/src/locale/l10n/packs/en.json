@@ -2874,7 +2874,6 @@
   "0spspw2m4ci": "Sign in to register",
   "1tl1phro9fy": "Only residents of this city can register.",
   "1g8abep4tyk": "Apply to join this city",
-  "1sg9916pas7": "{n} not done: {why}",
   "2bgcw6q5bft": "This person isn’t on the list.",
   "2fb9w7dwx8h": "This ID isn’t valid.",
   "1yhnp6vihff": "Choose approve or decline.",
@@ -2906,7 +2905,8 @@
   "0k3wg766epf": "An approval doesn’t take a reason.",
   "16noia2z20i": "{space}: booking confirmed",
   "16r6gaqu0cq": "{space}: booking awaits approval",
-  "1er5hv16ft0": "{space}: booking declined"
+  "1er5hv16ft0": "{space}: booking declined",
+  "03j5t3cki4c": "{n} not done. They are still picked so you can try again."
  },
  "files": {
   "15ujpl1z57y": "Files",

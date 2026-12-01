@@ -1105,11 +1105,6 @@
    "en": "Apply to join this city"
   },
   {
-   "s": "{n} 人未完成：{why}",
-   "en": "{n} not done: {why}",
-   "ctx": "批量操作后：有几个人没做成，后面是第一个原因"
-  },
-  {
    "s": "这个人不在名单上",
    "en": "This person isn’t on the list."
   },
@@ -1238,6 +1233,10 @@
   {
    "s": "{space}：空间未通过",
    "en": "{space}: booking declined"
+  },
+  {
+   "s": "{n} 人未完成，仍为选中，可再试一次",
+   "en": "{n} not done. They are still picked so you can try again."
   }
  ],
  "embassy": [

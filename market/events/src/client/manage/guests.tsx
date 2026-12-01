@@ -17,7 +17,7 @@ import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
 import { exportGuests, KIND } from "./csv.ts";
-import { GuestMark, manageHome, Panel, snapOfKit, undone } from "./ui.tsx";
+import { GuestMark, manageHome, Panel, snapOfKit, type Undone, undone } from "./ui.tsx";
 
 type Filter = { readonly k: string; readonly name: string; readonly has: (p: Person) => boolean; readonly sub?: boolean };
 const FILTERS = (t: T): Filter[] => [
@@ -87,6 +87,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const [sel, setSel] = useState<Set<string>>(() => new Set());
   const [open, setOpen] = useState("");
   const [no, setNo] = useState<string[]>([]);
+  const [left, setLeft] = useState<readonly Undone[]>([]);
   const all = useMemo(() => [...e.people.values()], [e.people]);
   const tally = useMemo(() => new Map(FILTERS(t).map((f) => [f.k, all.filter(f.has).length])), [all, t]);
   const [q, setQ] = useState("");
@@ -100,6 +101,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   useEffect(() => {
     void on;
     setSel(new Set());
+    setLeft([]);
     setPage(0);
   }, [on]);
   const pages = Math.max(1, Math.ceil(people.length / PAGE)),
@@ -132,7 +134,11 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
     toUncheck = of("checked");
   const held = on === "checked" ? 0 : toUncheck.length;
   const key = eventKeyOf(e);
-  const settle = (out: BatchGuestsOutcome): void => setSel(new Set(undone(k, out)));
+  const settle = (out: BatchGuestsOutcome): void => {
+    const still = undone(k, out);
+    setLeft(out.items.length > 1 ? still : []);
+    setSel(new Set(still.map((x) => x.who)));
+  };
   const bulk = (fn: (input: GuestsInput) => Promise<BatchGuestsOutcome>, whos: readonly string[]): (() => void) =>
     run(async () => settle(await fn({ key, whos })));
   const reject = (why: string): void =>
@@ -194,6 +200,19 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
           })}
         </fieldset>
       </div>
+      {left.length ? (
+        <div className="ev-undone" role="status">
+          <p className="ev-undone-h">{t("{n} 人未完成，仍为选中，可再试一次", { n: left.length })}</p>
+          <ul className="plain">
+            {left.map((x) => (
+              <li key={x.who}>
+                <span className="ev-name">{k.nameOf(x.who)}</span>
+                <span className="m">{x.why}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <Panel className="ev-roster">
         <div className="ev-search">
           <Search aria-hidden />

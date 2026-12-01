@@ -490,9 +490,41 @@ describe("the guest list answers person by person", () => {
       whos: [a.who, b.who],
       decision: "approve",
     });
-    expect(page.said).toEqual(["!1 人未完成：需要主办审批通过后才能签到"]);
+    expect(page.box.querySelector(".ev-undone-h")?.textContent).toBe("1 人未完成，仍为选中，可再试一次");
     expect(pick("阿甲")?.checked).toBe(false);
     expect(pick("阿乙")?.checked).toBe(true);
+  });
+
+  test("each person a batch left undone is named with their own reason until the next batch", async () => {
+    const now = Date.now();
+    const [a, b, c] = ["did:zu:aaa", "did:zu:bbb", "did:zu:ccc"].map((who) => data.person(who, "pending", now - HOUR));
+    if (!a || !b || !c) throw new Error("three people");
+    let outcome: BatchGuestsOutcome = {
+      items: [
+        { who: a.who, status: "ok" },
+        { who: b.who, status: "failed", error: { code: "conflict", retryable: false, messageKey: "需要主办审批通过后才能签到" } },
+        { who: c.who, status: "failed", error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } },
+      ],
+    };
+    const page = await open(`${READING}/manage/guests`, [before({ ...listOf([a, b, c]), approve: true })], {
+      names: { [a.who]: "阿甲", [b.who]: "阿乙", [c.who]: "阿丙" },
+      actions: { decide: async () => outcome },
+    });
+    const pick = (name: string): HTMLInputElement | null => page.box.querySelector(`input[type="checkbox"][aria-label="${name}"]`);
+    for (const name of ["阿甲", "阿乙", "阿丙"]) await press(pick(name));
+    await press(button(page.box, "通过（3）"));
+    const rows = [...page.box.querySelectorAll(".ev-undone li")].map((li) => li.textContent);
+    expect(rows).toEqual(["阿乙需要主办审批通过后才能签到", "阿丙仅发起人可执行此操作"]);
+    expect(page.box.querySelector(".ev-undone")?.getAttribute("role")).toBe("status");
+    expect(page.said).toEqual([]);
+    outcome = {
+      items: [
+        { who: b.who, status: "ok" },
+        { who: c.who, status: "ok" },
+      ],
+    };
+    await press(button(page.box, "通过（2）"));
+    expect(page.box.querySelector(".ev-undone")).toBeNull();
   });
 
   test("people whose change is still only on this device are marked unsent on the list", async () => {

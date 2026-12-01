@@ -171,6 +171,9 @@
 /* 卡（manage/ui.tsx 的 Panel）和卡里的一行（Row）：图标一格、标题和一行说明、右边一个按钮或箭头；字长了折行 */
 .ev-panel { display: flex; flex-direction: column; border: 1px solid var(--ev-line); border-radius: var(--ui-radius-lg); background: var(--ui-raised); overflow: hidden; }
 .ev-panel-h { margin: 0; padding: 14px 16px 4px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.ev-undone { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--ui-radius-md); background: color-mix(in srgb, var(--ui-danger) 8%, transparent); }
+.ev-undone-h { margin: 0 0 6px; font-weight: 700; color: var(--ui-danger); }
+.ev-undone li { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 2px 0; }
 .ev-panel-empty { margin: 0; padding: 12px 16px 16px; color: var(--muted); font-size: 14px; }
 .ev-mrow { box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; }
 .ev-mrow + .ev-mrow, .ev-panel > * + .ev-mrow { border-top: 1px solid var(--ev-line); }
