@@ -6,7 +6,10 @@ const VIEWS_MAX = 5;
 const SENT_MAX = 200;
 const PREV_MAX = 8;
 export const OUT_TOKENS = 2500;
-const MIN_SAYS = 3;
+/** How many people, hosts aside, must have said something with a stance before the room is summarised. */
+export const MIN_VOICES = 4;
+const VOICES_PER_VIEW = 4;
+const AUTHORS_MIN = 2;
 const NEW_SAYS = 3;
 const WAIT_MS = 60_000;
 export const GAP_MS = 20_000;
@@ -15,9 +18,13 @@ export const CALLS_MAX = 300;
 /** Until when a room is summarised: two hours after its end. */
 export const AFTER_END = 2 * 3_600_000;
 
-const AI_VIEWS = `你归纳一场活动里大家写下的想法。下面每行一条想法：序号 | 赞数 | 内容。
-只输出一个 json 对象，不要别的字：{"views":[{"name":"","say":"","of":[1,2]}],"agree":3}
-- views：把立场相同的想法归成一种观点，一共 2 到 5 种；确实只有一种立场就只给一种。of 是这种观点所依据的想法的序号。一条想法最多归进一种观点；归不进去的（提问、闲话、和别的都不沾边的）可以不归。
+const aiViews = (
+  most: number,
+): string => `你归纳一场活动里大家写下的想法。下面每行一条想法：序号 | 赞数 | 作者 | 内容。作者是这一轮的临时代号，同一个代号是同一个人；「发起人」是这场活动的主办方。
+只输出一个 json 对象，不要别的字：{"views":[{"name":"","say":"","of":[1,2]}],"skip":[3],"agree":4}
+- views：把立场相同的想法归成一种观点，最多 ${most} 种。有几种就给几种：大家看法一致就只给一种，不要为了分而分。每种观点至少要有 2 个不同作者的想法，只有一个人这么想的不单列。of 是这种观点所依据的想法的序号，一条想法最多归进一种观点。
+- skip：不表达立场的想法的序号：提问、闲聊、打招呼、只讲经历、和这场活动无关的。拿不准算不算立场的，放进 skip。
+- 有立场但归不进任何一种观点的，views 和 skip 都不放。
 - name：这种观点的名称，2 到 6 个字（别的语言就是一到三个词），不带标点，不写「派」「组」「方」这类字；各种观点的名称要分得开。
 - say：一句话说出这种观点主张什么，40 个字以内；只根据想法里写的，不添加，不评价。
 - 给了「已有的观点名称」时，意思没变的观点沿用原来的名称。
@@ -27,6 +34,8 @@ const AI_VIEWS = `你归纳一场活动里大家写下的想法。下面每行�
 
 interface Sent {
   readonly id: string;
+  readonly by: string;
+  readonly host: boolean;
   readonly at: number;
   readonly text: string;
   readonly likes: number;
@@ -42,7 +51,7 @@ const line = (v: unknown, n: number): string =>
 /** The thoughts out in the room, in V0.2's order: by time, then id. */
 export function outOf(open: readonly Thought[]): Sent[] {
   return open
-    .map((x) => ({ id: x.id, at: x.at, text: x.text, likes: x.ups }))
+    .map((x) => ({ id: x.id, by: x.by, host: !x.own, at: x.at, text: x.text, likes: x.ups }))
     .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
@@ -59,8 +68,24 @@ export function pick(says: readonly Sent[]): Sent[] {
   return [...top, ...fresh].sort((a, b) => a.at - b.at || cmpId(a, b));
 }
 
-/** The messages for the model (V0.2's views_prompt): the event, the earlier view names, the thoughts numbered from 1. */
-export function viewsPrompt(title: string, sent: readonly Sent[], prev: readonly string[]): { role: string; content: string }[] {
+/** How many people, hosts aside, said something with a stance: the writers of the thoughts out, less those the summary set aside. */
+export function voicesOf(says: readonly Sent[], view: ViewDoc | null): number {
+  const off = new Set(view?.off ?? []);
+  return new Set(says.filter((x) => !x.host && !off.has(tail(x.id))).map((x) => x.by)).size;
+}
+
+/** The most views a room may have: one more for every four voices, up to five. */
+export function mostViews(voices: number): number {
+  return Math.min(VIEWS_MAX, 1 + Math.floor(voices / VOICES_PER_VIEW));
+}
+
+/** The messages for the model (V0.2's views_prompt): the event, the earlier view names, the thoughts numbered from 1 with a code for each writer. */
+export function viewsPrompt(
+  title: string,
+  sent: readonly Sent[],
+  prev: readonly string[],
+  most: number,
+): { role: string; content: string }[] {
   const lines = title ? [`这一场活动：${line(title, 120)}`] : [];
   const names = prev
     .slice(0, PREV_MAX)
@@ -68,11 +93,13 @@ export function viewsPrompt(title: string, sent: readonly Sent[], prev: readonly
     .map((x) => line(x, NAME_MAX));
   if (names.length > 0) lines.push(`已有的观点名称：${names.join("、")}`);
   lines.push(`想法（共 ${sent.length} 条）：`);
+  const codes = new Map<string, string>();
   sent.forEach((x, i) => {
-    lines.push(`${i + 1} | ${x.likes} | ${line(x.text, SAY_MAX)}`);
+    if (!x.host && !codes.has(x.by)) codes.set(x.by, `P${codes.size + 1}`);
+    lines.push(`${i + 1} | ${x.likes} | ${x.host ? "发起人" : codes.get(x.by)} | ${line(x.text, SAY_MAX)}`);
   });
   return [
-    { role: "system", content: AI_VIEWS },
+    { role: "system", content: aiViews(most) },
     { role: "user", content: lines.join("\n") },
   ];
 }
@@ -113,17 +140,22 @@ export function goneOf(view: ViewDoc | null, says: readonly Sent[]): string[] {
   return [...named].filter((k) => !out.has(k));
 }
 
-/** Whether the summary is stale (V0.2's stale, less the limits live.ts keeps): `now` in milliseconds. */
-export function stale(view: ViewDoc | null, says: readonly Sent[], now: number): boolean {
-  if (says.length < MIN_SAYS) return false;
+/**
+ * Whether the summary is stale (V0.2's stale, less the limits live.ts keeps): `now` in milliseconds. Not before
+ * MIN_VOICES people have spoken; once a summary was made after the event's `end`, never again: the room is settled.
+ */
+export function stale(view: ViewDoc | null, says: readonly Sent[], now: number, end: number): boolean {
+  if (view && view.t > end) return false;
+  if (voicesOf(says, view) < MIN_VOICES) return false;
   if (!view) return true;
   const fresh = says.length - view.n;
   return fresh >= NEW_SAYS || (fresh > 0 && now - view.t >= WAIT_MS) || goneOf(view, says).length > 0;
 }
 
 /**
- * The model's answer merged into the next summary (V0.2's merge): one to five views, each thought in one view only,
- * thoughts named by the last 8 characters of their id. A new view that shares more than half of the smaller side
+ * The model's answer merged into the next summary (V0.2's merge): one to `most` views, each thought in one view only,
+ * each view resting on two writers at least (the thoughts of one that does not go back to no view), thoughts named by
+ * the last 8 characters of their id; those the model set aside as saying no stance are kept in `off`. A new view that shares more than half of the smaller side
  * with one of the earlier summary keeps its id and colour slot; the others take the next id and the lowest free
  * slot. Undefined when the answer has no view that can be read.
  */
@@ -133,12 +165,14 @@ export function merge(
   sent: readonly Sent[],
   n: number,
   now: number,
+  most: number = VIEWS_MAX,
 ): ViewDoc | undefined {
   const tails = sent.map((x) => tail(x.id));
+  const writer = new Map(sent.map((x) => [tail(x.id), x.by]));
   const taken = new Set<string>();
   const fresh: { name: string; say: string; of: string[] }[] = [];
   for (const x of Array.isArray(answer.views) ? answer.views : []) {
-    if (fresh.length >= VIEWS_MAX) break;
+    if (fresh.length >= most) break;
     if (x === null || typeof x !== "object") continue;
     const v = x as Record<string, unknown>;
     const name = line(typeof v.name === "string" ? v.name : "", NAME_MAX);
@@ -146,13 +180,20 @@ export function merge(
     for (const i of Array.isArray(v.of) ? v.of : []) {
       if (!isIndex(i, tails.length)) continue;
       const k = tails[i - 1] as string;
-      if (taken.has(k)) continue;
-      taken.add(k);
+      if (taken.has(k) || of.includes(k)) continue;
       of.push(k);
     }
-    if (name !== "" && of.length > 0) fresh.push({ name, say: line(typeof v.say === "string" ? v.say : "", VIEW_SAY_MAX), of });
+    if (name === "" || new Set(of.map((k) => writer.get(k))).size < AUTHORS_MIN) continue;
+    for (const k of of) taken.add(k);
+    fresh.push({ name, say: line(typeof v.say === "string" ? v.say : "", VIEW_SAY_MAX), of });
   }
-  if (fresh.length === 0) return undefined;
+  const off: string[] = [];
+  for (const i of Array.isArray(answer.skip) ? answer.skip : []) {
+    if (!isIndex(i, tails.length)) continue;
+    const k = tails[i - 1] as string;
+    if (!taken.has(k) && !off.includes(k)) off.push(k);
+  }
+  if (fresh.length === 0 && off.length === 0) return undefined;
   const was = prev?.views ?? [];
   const pairs: [number, number, number, number][] = [];
   fresh.forEach((f, i) => {
@@ -186,5 +227,5 @@ export function merge(
   views.sort((a, b) => a.id - b.id);
   const g = answer.agree;
   const t = prev ? Math.max(now, prev.t + 1) : now;
-  return { t, n, views, agree: isIndex(g, tails.length) ? (tails[g - 1] as string) : "" };
+  return { t, n, views, agree: isIndex(g, tails.length) ? (tails[g - 1] as string) : "", off };
 }

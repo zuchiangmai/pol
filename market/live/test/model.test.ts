@@ -12,6 +12,7 @@ const CITY = "did:zu:city";
 const HOST = "did:zu:host";
 const GUEST = "did:zu:guest";
 const EVENT = ref(HOST, "talk");
+const VOICES = ["did:zu:g2", "did:zu:g3", "did:zu:g4"];
 
 type Device = ReturnType<typeof start>;
 
@@ -31,6 +32,13 @@ function room(me = HOST, roles: ("coordinator" | "curator")[] = ["coordinator"],
   checkIn(device, GUEST);
   return { device, model: device.model<LiveModel>("live") };
 }
+
+const voices = (device: Device): void => {
+  for (const who of VOICES) {
+    device.seed(who, { type: "ev/join", key: EVENT, to: CITY, body: {} });
+    checkIn(device, who);
+  }
+};
 
 const now = (model: LiveModel): Live => model.sources.live.getSnapshot();
 const roomOf = (model: LiveModel, id = EVENT): Room => {
@@ -199,17 +207,19 @@ test("a host seals a single deterministic live/report with a CID pack (offline-r
 const ANSWER = {
   views: [
     { name: "先问题", say: "先把问题讲清楚", of: [1, 3] },
-    { name: "先方案", say: "直接给方案", of: [2] },
+    { name: "一个人", say: "只有一个人这么想", of: [2] },
+    { name: "先方案", say: "直接给方案", of: [2, 4] },
   ],
-  agree: 3,
+  skip: [5],
+  agree: 6,
 };
 
-test("the host's device summarises the room with V0.2's prompt and signs it; every device draws it; others only read", async () => {
+test("the host's device summarises the room once four people have spoken, up to the views their number allows, and signs it; every device draws it; others only read", async () => {
   const asked: { messages: unknown; json: unknown }[] = [];
   const device = start(live, {
     me: HOST,
     roles: ["coordinator"],
-    residents: [HOST, GUEST],
+    residents: [HOST, GUEST, ...VOICES],
     now: NOW,
     services: {
       ai: async (_call, input) => {
@@ -236,38 +246,55 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
   });
   device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
   checkIn(device, GUEST);
-  device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 3000, body: { event: EVENT, text: "先讲问题" } });
-  device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, at: NOW - 2000, body: { event: EVENT, text: "再讲方案" } });
-  device.seed(HOST, { type: "live/say", key: "s3", to: CITY, at: NOW - 1000, body: { event: EVENT, text: "问题和方案\n都要" } });
+  voices(device);
+  const [G2 = "", G3 = "", G4 = ""] = VOICES;
+  device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 6000, body: { event: EVENT, text: "先讲问题" } });
+  device.seed(G2, { type: "live/say", key: "s2", to: CITY, at: NOW - 5000, body: { event: EVENT, text: "再讲方案" } });
+  device.seed(G3, { type: "live/say", key: "s3", to: CITY, at: NOW - 4000, body: { event: EVENT, text: "问题要先讲清" } });
+  device.seed(G2, { type: "live/say", key: "s5", to: CITY, at: NOW - 2000, body: { event: EVENT, text: "几点散场？" } });
+  device.seed(HOST, { type: "live/say", key: "s6", to: CITY, at: NOW - 1000, body: { event: EVENT, text: "问题和方案\n都要" } });
   await device.settle();
+  expect(roomOf(model).voices).toBe(3);
+  await model.poll(EVENT);
+  expect(asked).toHaveLength(0);
+  device.seed(G4, { type: "live/say", key: "s4", to: CITY, at: NOW - 3000, body: { event: EVENT, text: "方案最重要" } });
+  await device.settle();
+  expect(roomOf(model).voices).toBe(4);
   const e = now(model).events.get(EVENT);
   expect(e).toMatchObject({ tz: "Asia/Bangkok", scope: "polis", hosts: [HOST] });
   expect(e?.mods).toEqual(expect.arrayContaining(["did:zu:mod", HOST]));
 
   expect(now(model).ai).toBe(true);
-  expect(roomOf(model)).toMatchObject({ heard: "idle", pending: 3 });
+  expect(roomOf(model)).toMatchObject({ heard: "idle", pending: 6 });
+  device.tick(20_000);
   await model.poll(EVENT);
   expect(asked).toHaveLength(1);
   const [system, user] = (asked[0]?.messages ?? []) as { role: string; content: string }[];
   expect(system?.role).toBe("system");
   expect(system?.content.startsWith("你归纳一场活动里大家写下的想法。")).toBe(true);
-  expect(user?.content).toBe("这一场活动：圆桌\n想法（共 3 条）：\n1 | 0 | 先讲问题\n2 | 0 | 再讲方案\n3 | 0 | 问题和方案 都要");
+  expect(system?.content).toContain("最多 2 种");
+  expect(user?.content).toBe(
+    "这一场活动：圆桌\n想法（共 6 条）：\n1 | 0 | P1 | 先讲问题\n2 | 0 | P2 | 再讲方案\n3 | 0 | P3 | 问题要先讲清\n4 | 0 | P4 | 方案最重要\n5 | 0 | P2 | 几点散场？\n6 | 0 | 发起人 | 问题和方案 都要",
+  );
   expect(asked[0]?.json).toBe(true);
 
-  const tails = [`${GUEST}~s1`, `${GUEST}~s2`, `${HOST}~s3`].map((id) => id.slice(-8));
+  const tails = [`${GUEST}~s1`, `${G2}~s2`, `${G3}~s3`, `${G4}~s4`, `${G2}~s5`, `${HOST}~s6`].map((id) => id.slice(-8));
   expect(roomOf(model).view).toMatchObject({
-    t: NOW,
-    n: 3,
-    agree: tails[2],
+    t: NOW + 20_000,
+    n: 6,
+    agree: tails[5],
+    off: [tails[4]],
     views: [
       { id: 0, name: "先问题", say: "先把问题讲清楚", slot: 0, of: [tails[0], tails[2]] },
-      { id: 1, name: "先方案", say: "直接给方案", slot: 1, of: [tails[1]] },
+      { id: 1, name: "先方案", say: "直接给方案", slot: 1, of: [tails[1], tails[3]] },
     ],
   });
   expect(roomOf(model).views.map((v) => [v.name, v.says.map((x) => x.text)])).toEqual([
-    ["先问题", ["先讲问题", "问题和方案\n都要"]],
-    ["先方案", ["再讲方案"]],
+    ["先问题", ["先讲问题", "问题要先讲清"]],
+    ["先方案", ["再讲方案", "方案最重要"]],
   ]);
+  expect(roomOf(model).off.map((x) => x.text)).toEqual(["几点散场？"]);
+  expect(roomOf(model).loose).toEqual([]);
   expect(roomOf(model).agree?.text).toBe("问题和方案\n都要");
   expect(device.records("live/view")).toHaveLength(1);
   expect(roomOf(model).pending).toBe(0);
@@ -280,19 +307,19 @@ test("the host's device summarises the room with V0.2's prompt and signs it; eve
   device.seed(GUEST, { type: "live/say", key: "s5", to: CITY, body: { event: EVENT, text: "第五条" } });
   device.seed(GUEST, { type: "live/say", key: "s6", to: CITY, body: { event: EVENT, text: "第六条" } });
   await arrive(device);
-  expect(roomOf(model).view?.n).toBe(3);
+  expect(roomOf(model).view?.n).toBe(6);
   expect(roomOf(model).pending).toBe(3);
   device.tick(60_000);
   await model.ask(EVENT, true);
   expect(asked).toHaveLength(1);
-  device.seed(GUEST, { type: "live/view", key: EVENT, to: CITY, body: { event: EVENT, t: NOW + 999_999, n: 6, views: [] } });
+  device.seed(GUEST, { type: "live/view", key: EVENT, to: CITY, body: { event: EVENT, t: NOW + 999_999, n: 9, views: [] } });
   await arrive(device);
-  expect(roomOf(model).view?.n).toBe(3);
+  expect(roomOf(model).view?.n).toBe(6);
 
   device.as(HOST, ["coordinator"]);
   await model.seal(EVENT);
   const [rep] = device.records("live/report");
-  expect(rep?.body).toMatchObject({ event: EVENT, title: "现场讨论", says: 6 });
+  expect(rep?.body).toMatchObject({ event: EVENT, title: "现场讨论", says: 9 });
 });
 
 test("in a closed city the host's device asks the city's AI for no summary: the city takes no new record (zumind 0184)", async () => {
@@ -322,13 +349,16 @@ test("in a closed city the host's device asks the city's AI for no summary: the 
 
 test("the city's AI saying no leaves the room as it was; offline, nothing is kept from it", async () => {
   const { device, model } = room(HOST, ["coordinator"], {
+    residents: [HOST, GUEST, ...VOICES],
     services: {
       ai: async () => {
         throw failure("full");
       },
     },
   });
-  for (const k of ["a", "b", "c"]) device.seed(GUEST, { type: "live/say", key: k, to: CITY, body: { event: EVENT, text: k } });
+  voices(device);
+  for (const [k, who] of [GUEST, ...VOICES].entries())
+    device.seed(who, { type: "live/say", key: `k${k}`, to: CITY, body: { event: EVENT, text: `第 ${k} 条` } });
   await device.settle();
   await model.ask(EVENT, true);
   expect(device.calls).toHaveLength(1);

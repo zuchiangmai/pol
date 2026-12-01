@@ -5472,6 +5472,23 @@
    "en": "Thoughts"
   },
   {
+   "s": "目前大家看法一致",
+   "en": "So far everyone sees it the same way."
+  },
+  {
+   "s": "已有 {n} 人发表看法，再有 {m} 人就开始归纳观点",
+   "en": "{n, plural, one {# person has} other {# people have}} spoken; views are summarised once {m, plural, one {# more joins} other {# more join}}."
+  },
+  {
+   "s": "未归类",
+   "ctx": "现场观点页：有立场但归不进任何一种观点的想法",
+   "en": "Unsorted"
+  },
+  {
+   "s": "提问与闲聊",
+   "en": "Questions and chat"
+  },
+  {
    "s": "{n} 条想法 · {k} 人",
    "en": "{n, plural, one {# thought} other {# thoughts}} · {k, plural, one {# person} other {# people}}"
   },

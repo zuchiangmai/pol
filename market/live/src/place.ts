@@ -86,8 +86,8 @@ export function nextAsk(
 /**
  * Which view each person leans to, how many each has, and the blocks of seats
  * from left to right. A person counts by the thoughts they liked and those
- * they wrote that count as theirs (`own`); most wins, a tie goes to the
- * lower view id; none is undecided. The seats are as many as were there or as
+ * they wrote that count as theirs (`own`); most wins; a tie, or none, is
+ * undecided. The seats are as many as were there or as
  * took part, whichever is more. `me`: whom the person's likes are by.
  */
 export function place(
@@ -117,13 +117,15 @@ export function place(
   for (const [who, c] of counts) {
     let best = -1;
     let most = 0;
+    let tie = false;
     for (const [vid, k] of c) {
-      if (k > most || (k === most && vid < best)) {
+      if (k > most) {
         best = vid;
         most = k;
-      }
+        tie = false;
+      } else if (k === most) tie = true;
     }
-    if (most > 0) {
+    if (most > 0 && !tie) {
       of.set(who, best);
       size.set(best, (size.get(best) ?? 0) + 1);
     }

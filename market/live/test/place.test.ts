@@ -14,7 +14,7 @@ const thought = (id: string, by: string, likes: string[], own = true): Thought =
   pending: false,
 });
 
-test("people sit with the view they liked most; the rest are undecided, left of the rightmost view", () => {
+test("people sit with the view they liked most; a tie and the rest are undecided, left of the rightmost view", () => {
   const says = [thought("x~aaaaaaaa", "a", ["b", "c"]), thought("x~bbbbbbbb", "d", ["c"]), thought("x~cccccccc", "e", [])];
   const view: ViewDoc = {
     t: 1,
@@ -27,10 +27,10 @@ test("people sit with the view they liked most; the rest are undecided, left of 
   };
   const placed = place(says, view, { here: 6, me: "c" });
   expect(placed.views).toEqual([
-    { id: 0, slot: 0, n: 3 },
+    { id: 0, slot: 0, n: 2 },
     { id: 1, slot: 1, n: 1 },
   ]);
-  expect(placed).toMatchObject({ total: 6, people: 5, undecided: 2, mine: 0 });
+  expect(placed).toMatchObject({ total: 6, people: 5, undecided: 3, mine: "u" });
   expect(placed.seats.map((b) => b.key)).toEqual([0, "u", 1]);
   expect(place(says, null, { me: "z" })).toMatchObject({ total: 5, undecided: 5, mine: null });
 });

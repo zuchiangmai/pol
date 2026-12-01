@@ -14,6 +14,7 @@ const ViewBody = s.object({
   n: s.int(),
   views: s.array(ViewPart, 5),
   agree: s.optional(s.string(8)),
+  off: s.optional(s.array(s.string(8), 200)),
 });
 export type ViewBody = Infer<typeof ViewBody>;
 export const Views = record("live/view", ViewBody);

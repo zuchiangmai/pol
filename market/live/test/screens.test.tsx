@@ -147,6 +147,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   all: page(`${data.TALK.id}/all`, { tab: "views" }),
   "all-open": page(`${data.TALK.id}/all`, { tab: "views" }, click(".lv-views .lv-hd")),
   "all-busy": page(`${data.TALK.id}/all`, { heard: "busy", tab: "views" }),
+  "all-collecting": page(`${data.TALK.id}/all`, { bare: true, tab: "views" }),
   "all-pending": page(`${data.TALK.id}/all`, { pending: 2, tab: "views" }),
   "all-off": page(`${data.TALK.id}/all`, { ai: false, bare: true, tab: "views" }),
   "all-off-coordinator": page(`${data.TALK.id}/all`, { heard: "off", bare: true, coordinator: true, tab: "views" }),

@@ -80,6 +80,8 @@ export interface ViewDoc {
   readonly n: number;
   readonly views: readonly View[];
   readonly agree: string;
+  /** The thoughts the AI set aside as saying no stance (questions, chat, the off topic): the last 8 characters of each id. */
+  readonly off?: readonly string[];
 }
 
 /** Who sits where (V0.2's Placed). */
@@ -126,6 +128,12 @@ export interface Room {
   readonly views: readonly RoomView[];
   /** The thought the room agrees on; null when hidden, missing, or there is no summary. */
   readonly agree: Thought | null;
+  /** The open thoughts the summary set aside as saying no stance, newest first. */
+  readonly off: readonly Thought[];
+  /** The open thoughts the summary read that say something but fit no view, newest first. */
+  readonly loose: readonly Thought[];
+  /** How many people, hosts aside, said something with a stance; the room is summarised from MIN_VOICES on. */
+  readonly voices: number;
   /** What the city's AI is doing for this room: off (no AI here, or the room is closed), idle, or busy. */
   readonly heard: "off" | "idle" | "busy";
   /** How many new thoughts wait to be summarised. */

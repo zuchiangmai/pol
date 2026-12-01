@@ -4,6 +4,7 @@ import { ChartPie, ChevronDown, ChevronRight, ChevronUp, MessagesSquare, ThumbsU
 import { type ReactNode, useEffect } from "react";
 import type { LiveEvent, Room, RoomView, Thought } from "../model.ts";
 import { going, isHost, listed, moderates, over } from "../phase.ts";
+import { MIN_VOICES } from "../summary.ts";
 import { useWhy } from "./compose.tsx";
 import type { LivePageProps, LiveProps, RoomProps, T } from "./face.ts";
 import { Flow } from "./flow.tsx";
@@ -295,10 +296,17 @@ function Views(props: RoomProps): ReactNode {
             </>
           ) : null}
           <Status e={e} room={room} t={t} />
+          {views.length === 1 ? <p className="lv-ainote">{t("目前大家看法一致")}</p> : null}
           {view ? (
             <p className="lv-ainote lv-how">{t("每人按自己写的和赞过的想法，算进其中最多的一种观点；发起人写的是话题，不算立场")}</p>
           ) : null}
-          {view ? null : <p className="lv-empty">{t("暂无观点")}</p>}
+          {view ? null : (
+            <p className="lv-empty">
+              {ai && room.heard !== "off" && room.voices < MIN_VOICES
+                ? t("已有 {n} 人发表看法，再有 {m} 人就开始归纳观点", { n: room.voices, m: MIN_VOICES - room.voices })
+                : t("暂无观点")}
+            </p>
+          )}
           {view || (ai && room.heard !== "off") ? null : <Off e={e} city={city} ai={ai} t={t} />}
         </div>
         {agree ? (
@@ -338,6 +346,64 @@ function Views(props: RoomProps): ReactNode {
           ))}
         </div>
       ) : null}
+      {room.loose.length || room.off.length ? (
+        <div className="lv-rests">
+          <Rest
+            label={t("未归类", { $ctx: "现场观点页：有立场但归不进任何一种观点的想法" })}
+            says={room.loose}
+            {...{ e, me, ended, still, run, props }}
+          />
+          <Rest label={t("提问与闲聊")} says={room.off} {...{ e, me, ended, still, run, props }} />
+        </div>
+      ) : null}
     </>
+  );
+}
+
+function Rest({
+  label,
+  says,
+  e,
+  me,
+  ended,
+  still,
+  run,
+  props,
+}: {
+  readonly label: string;
+  readonly says: readonly Thought[];
+  readonly e: LiveEvent;
+  readonly me: string;
+  readonly ended: boolean;
+  readonly still: boolean;
+  readonly run: Run;
+  readonly props: LivePageProps;
+}): ReactNode {
+  const { like, hide, useName, t } = props;
+  if (!says.length) return null;
+  return (
+    <details className="lv-rest">
+      <summary>
+        <span>{label}</span>
+        <span className="lv-ct">{t("{n} 条", { n: says.length })}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <ul className="lv-feed lv-stack">
+        {says.map((a) => (
+          <Slip
+            key={a.id}
+            a={a}
+            me={me}
+            ended={ended}
+            still={still}
+            mod={false}
+            onLike={(on) => run(() => like(e.id, a.id, on))}
+            onHide={run(() => hide(e.id, a.id))}
+            useName={useName}
+            t={t}
+          />
+        ))}
+      </ul>
+    </details>
   );
 }
