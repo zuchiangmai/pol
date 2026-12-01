@@ -4,6 +4,7 @@ import {
   type CityHold,
   cell,
   derive,
+  EVENT_SPAN_MS,
   type EventBody,
   Events,
   eventSpaceStatus,
@@ -48,7 +49,6 @@ export const OPTIONAL = ["svc.sola"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], (typeof OPTIONAL)[number]>;
 type City = Awaited<ReturnType<Ctx["city"]["refresh"]>>;
 
-const HOUR = 3_600_000;
 const SID = /^[\w.:-]{1,80}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HTTPS = /^https:\/\/[^\s]{1,500}$/;
@@ -146,7 +146,7 @@ function snapshot(x: SolaRemote, now: number): EventBody & Record<string, unknow
   return {
     title,
     start,
-    end: x.end ?? start + 3 * HOUR,
+    end: x.end ?? start + EVENT_SPAN_MS,
     place: x.place.slice(0, 120),
     about: x.about.slice(0, 4000),
     ...(x.tz ? { tz: x.tz.slice(0, 64) } : {}),
@@ -807,7 +807,7 @@ export function layerOf(ctx: Ctx): LayerPart {
             if (v === null || v === undefined) delete next[k];
             else next[k] = k === "srcHosts" ? cleanHosts(v).map((h) => ({ ...h })) : v;
           }
-          if (next.end === undefined) next.end = (next.start as number) + 3 * HOUR;
+          if (next.end === undefined) next.end = (next.start as number) + EVENT_SPAN_MS;
         }
         await Events.put(ctx.store, { key: e.id.slice(e.host.length + 1), to: c.id, body: next as EventBody });
       }

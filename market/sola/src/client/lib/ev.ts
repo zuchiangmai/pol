@@ -1,7 +1,6 @@
+import { EVENT_SPAN_MS } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
-
-const HOUR = 3_600_000;
 
 const locale = (): string => (lang() === "en-XA" ? "en" : lang());
 
@@ -103,7 +102,7 @@ export const dayLabel = (w: Pick<Wall, "y" | "mo" | "d">): string => wallFmt(w, 
 
 /** Whether an event is over at `now`, by the clock alone: three hours after its start when it names no end. */
 export const over = (e: { readonly start: number; readonly end: number | null }, now: number): boolean =>
-  now > (e.end ?? e.start + 3 * HOUR);
+  now > (e.end ?? e.start + EVENT_SPAN_MS);
 
 /** How a place is matched to a venue: trimmed, spaces folded, lower case. */
 export const placeKey = (place: string): string =>

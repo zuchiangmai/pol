@@ -1,14 +1,14 @@
+import { LIVE_GRACE_MS } from "@pol/app-kit";
 import type { LiveEvent } from "../../model.ts";
 
 const HOUR = 3_600_000;
-const LIVE_GRACE = 12 * HOUR;
 
 /** On the city's calendar: one for those with the link only, or of no city, need not pass its review. */
 export const listed = (e: LiveEvent): boolean => e.review === "" || e.review === "ok";
 
 function phase(e: LiveEvent, now: number): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
   if (e.state === "cancelled" || e.state === "ended") return e.state;
-  if (e.state === "live") return now > e.end + LIVE_GRACE ? "past" : "live";
+  if (e.state === "live") return now > e.end + LIVE_GRACE_MS ? "past" : "live";
   if (now > e.end) return "past";
   if (now >= e.start) return "due";
   return "upcoming";
