@@ -146,7 +146,7 @@ describe("D6: an event in a managed space goes out only once the space and the e
   for (const rule of ["review", "direct"] as const)
     for (const space of standings)
       for (const review of standings) {
-        const goes = review === "ok" && (rule === "direct" || space === "ok");
+        const goes = review === "ok" && (rule === "direct" ? space !== "no" : space === "ok");
         test(`${rule === "review" ? "managed" : "unmanaged"} space ${space}, event review ${review}: ${goes ? "sent" : "nothing queued"}`, async () => {
           const sl = service();
           const device = city(CY, ["curator"], sl.fake, rule);
@@ -161,10 +161,10 @@ describe("D6: an event in a managed space goes out only once the space and the e
           expect(device.records("sola/sent")).toEqual([]);
           const e = now(api).events.get(REF);
           if (!e) throw new Error("no event");
-          if (rule === "review" && review !== "no")
+          if ((rule === "review" || space === "no") && review !== "no")
             expect(e.space).toMatchObject({ name: "Hall A", standing: space, ...(space === "no" ? { why: "维修中" } : {}) });
           if (review === "no") expect(e.space).toBeNull();
-          if (rule === "review" && space !== "ok" && review !== "no") {
+          if ((rule === "review" || space === "no") && space !== "ok" && review !== "no") {
             await expect(api.retry(e)).rejects.toThrow("空间审批通过后才能发送到 Social Layer");
             expect(pushes(device)).toEqual([]);
           }
@@ -177,6 +177,34 @@ describe("D6: an event in a managed space goes out only once the space and the e
     seedCell(device, "wait", "ok");
     const api = await layerOn(device);
     expect(now(api).events.get(REF)?.space).toBeNull();
+  });
+
+  test("an explicit decline of a directly booked space takes back an event already sent", async () => {
+    const sl = service();
+    const device = city(CY, ["curator"], sl.fake, "direct");
+    seedCell(device, "ok", "ok");
+    const api = await layerOn(device);
+    expect(sl.pushed).toHaveLength(1);
+
+    device.tick(1000);
+    device.seed(ADA, spaceReview(false, NOW + 500));
+    await api.refresh();
+    await settle();
+    expect(now(api).events.get(REF)?.space).toMatchObject({ standing: "no", why: "维修中" });
+    expect(sl.cancelled).toEqual(["5"]);
+    expect(now(api).status?.events[REF]?.state).toBe("unlisted");
+  });
+
+  test("an event that lost its directly booked slot to an earlier booking is not sent", async () => {
+    const sl = service();
+    const device = city(CY, ["curator"], sl.fake, "direct");
+    device.seed(ADA, { ...hold(NOW - 6000, { ref: undefined, title: "维修" }), key: "fix" });
+    device.seed(BOB, { ...talk(), at: NOW - 5000 });
+    device.seed(BOB, capability(true, NOW - 4500));
+    device.seed(CY, eventReview(true, NOW - 2000));
+    const api = await layerOn(device);
+    expect(now(api).events.get(REF)?.space).toMatchObject({ standing: "no", why: "该时段已有安排" });
+    expect(pushes(device)).toEqual([]);
   });
 
   test("an approved event with no space review waits for the space: nothing goes out until a space officer approves", async () => {
