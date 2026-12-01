@@ -209,7 +209,7 @@ export function filesOf(ctx: Context): (cid: string, type?: string) => Source<st
           release?.();
           release = undefined;
           url.set(undefined);
-          live.delete(key);
+          if (live.get(key)?.source === source) live.delete(key);
         };
       },
     };
