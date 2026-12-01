@@ -2917,7 +2917,8 @@
   "13gjqkmj5nk": "The event is made, but {n} setting(s) did not save. Turn them on again in settings.",
   "0uqz9st4kwr": "{n} made; the rest were not: {why}",
   "102o1c08y9v": "{n} not done",
-  "0vwmsj24w49": "{n} not done; {m} of them are still selected to try again"
+  "0vwmsj24w49": "{n} not done; {m} of them are still selected to try again",
+  "011df8chxu9": "Event created. Choose how its POAP is issued in Settings."
  },
  "files": {
   "15ujpl1z57y": "Files",

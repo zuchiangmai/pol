@@ -1282,6 +1282,10 @@
   {
    "s": "{n} 人未完成，其中 {m} 人仍为选中，可再试一次",
    "en": "{n} not done; {m} of them are still selected to try again"
+  },
+  {
+   "s": "活动已建好，在设置里选好纪念章怎么发放",
+   "en": "Event created. Choose how its POAP is issued in Settings."
   }
  ],
  "embassy": [

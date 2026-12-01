@@ -348,6 +348,11 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         return;
       }
       if (made.length > 1) k.toast(t("已创建 {n} 场系列活动", { n: made.length }));
+      if (switchOn.includes("poap")) {
+        k.toast(t("活动已建好，在设置里选好纪念章怎么发放"));
+        k.go(`/events/${first}/manage/settings`);
+        return;
+      }
       k.go(`/events/${first}`);
     };
     try {

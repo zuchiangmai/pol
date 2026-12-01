@@ -5,7 +5,7 @@ import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type CreateDraft, decodeDraft, encodeDraft } from "../src/client/jit.ts";
 import type { ActionOutcome, Created, Ev, EvCity, EventSlotOwner, EvFields } from "../src/model.ts";
-import { type Drawn, draw, type Setting } from "./face.tsx";
+import { DEFAULT_APPS, type Drawn, draw, type Setting } from "./face.tsx";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -169,6 +169,21 @@ describe("the create page lists each capability on its own", () => {
     expect(fields).not.toHaveProperty("live");
     expect(calls(d, "create")[0]?.[2]).toEqual(["archive"]);
     expect(calls(d, "setCapability")).toEqual([]);
+  });
+
+  test("an event made with 纪念章 on goes to its settings, where the keepsake's issuing is set up", async () => {
+    const d = await open("new", [], {
+      actions: { create: async () => MADE, setCapability: async () => OK },
+      apps: [...DEFAULT_APPS, "poap"],
+    });
+    await fill(d.box);
+    toggle(d.box, "poap")?.click();
+    await settle();
+    expect(toggle(d.box, "poap")?.getAttribute("aria-checked")).toBe("true");
+    await publish(d.box);
+    expect(calls(d, "create")[0]?.[2]).toEqual(["poap"]);
+    expect(d.went).toEqual([`/events/${NEW_ID}/manage/settings`]);
+    expect(d.said).toEqual(["活动已建好，在设置里选好纪念章怎么发放"]);
   });
 
   test("an event made with a switch left unwritten goes to its own settings to finish, and is never made again", async () => {
