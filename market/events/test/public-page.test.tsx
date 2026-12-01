@@ -412,19 +412,23 @@ describe("the role banner", () => {
 });
 
 describe("visitors", () => {
-  test("with no identity they read everything public, and 报名 asks for one; the sign-in link brings them back", async () => {
-    const { box, asked } = await open(ev("before", { approve: false }), "");
-    const page = pub(box);
-    expect(page.textContent).toContain("带一本书。");
-    expect(page.textContent).toContain("天台");
-    [...page.querySelectorAll("button")].find((b) => b.textContent === "报名")?.click();
-    await settle();
-    expect(asked).toContainEqual(["join", ID]);
-    const login = page.querySelector<HTMLAnchorElement>(".ev-handoff a");
-    const href = login?.getAttribute("href") ?? "";
-    expect(href.startsWith("/receive?from=")).toBe(true);
-    expect(isSafeInternalRoute(href)).toBe(true);
-    expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+  test("with no identity they read everything public, and the one sign-up action is signing in, which brings them back", async () => {
+    for (const e of [ev("before", { approve: false }), ev("before"), ev("day", { approve: false })]) {
+      const { box, asked } = await open(e, "");
+      const page = pub(box);
+      expect(page.textContent).toContain("带一本书。");
+      expect(page.textContent).toContain("天台");
+      const card = page.querySelector(".ev-act");
+      expect(buttons(card as Element)).not.toContain("报名");
+      expect(buttons(card as Element)).not.toContain("申请报名");
+      const login = card?.querySelector<HTMLAnchorElement>("a.btn.primary");
+      expect(login?.textContent).toBe("登录后报名");
+      const href = login?.getAttribute("href") ?? "";
+      expect(href.startsWith("/receive?from=")).toBe(true);
+      expect(isSafeInternalRoute(href)).toBe(true);
+      expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+      expect(asked.some(([name]) => name === "join")).toBe(false);
+    }
   });
 
   test("one not living in the city is sent to join it, and back, for an event only residents may join", async () => {

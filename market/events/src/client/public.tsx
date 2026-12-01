@@ -301,19 +301,13 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip }: ActionCar
         </a>
       </p>
     );
-  else
+  else if (!signedIn)
     body = (
-      <>
-        {join(event.approve ? t("申请报名", { $ctx: "按钮：报名需要主办审批的一场" }) : t("报名", { $ctx: "按钮：报名这一场" }))}
-        {signedIn ? null : (
-          <p className="ev-handoff">
-            <a className="link" href={withFrom("/receive", from)}>
-              {t("登录后报名")}
-            </a>
-          </p>
-        )}
-      </>
+      <a className="btn primary wide" href={withFrom("/receive", from)}>
+        {t("登录后报名")}
+      </a>
     );
+  else body = join(event.approve ? t("申请报名", { $ctx: "按钮：报名需要主办审批的一场" }) : t("报名", { $ctx: "按钮：报名这一场" }));
   return (
     <Card at={at} head={countOf(t, view)}>
       {body}
