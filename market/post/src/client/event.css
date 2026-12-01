@@ -1,7 +1,0 @@
-.ps-ev-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); text-decoration: none; }
-.ps-ev-row:hover { border-color: var(--accent); }
-.ps-ev-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ps-ev-row > svg:first-child { flex: none; color: var(--accent); }
-.ps-ev-row > svg:last-child { flex: none; margin-inline-start: auto; color: var(--muted); }
-.ps-ev-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.ps-ev-t span { color: var(--muted); font-size: 13px; }
