@@ -319,6 +319,7 @@ describe("an event's space status", () => {
     const got = status({
       holds: [hold(HOST, "h1", 200)],
       reviews: [review(COORD, id, 300, true), review(COORD, id, 400, false, "维修中"), review(GUEST, id, 900, true)],
+      events: [happening("room1")],
     });
     expect(got).toMatchObject({ standing: "no", why: "维修中" });
     const derived = status({ events: [happening("room1", "pending")], reviews: [review(COORD, `ev:${EVENT}`, 300, true)] });
@@ -326,15 +327,18 @@ describe("an event's space status", () => {
     expect(derived).not.toHaveProperty("why");
   });
 
-  test("of two explicit holds for the event the newest one counts, whatever the order", () => {
+  test("of two explicit holds for the event's slot the newest one counts, whatever the order; one in another space does not", () => {
     const a = hold(HOST, "h1", 200);
-    const b = hold(HOST, "h2", 300, EVENT, "hall");
-    expect(status({ holds: [a, b] })).toMatchObject({ holdId: `${HOST}~h2`, spaceId: "hall", standing: "ok", rule: "direct" });
-    expect(status({ holds: [b, a] })).toMatchObject({ holdId: `${HOST}~h2` });
+    const b = hold(HOST, "h2", 300);
+    const events = [happening("room1")];
+    expect(status({ holds: [a, b], events })).toMatchObject({ holdId: `${HOST}~h2`, spaceId: "room1", standing: "wait", rule: "review" });
+    expect(status({ holds: [b, a], events })).toMatchObject({ holdId: `${HOST}~h2` });
+    const elsewhere = hold(HOST, "h3", 400, EVENT, "hall");
+    expect(status({ holds: [a, elsewhere], events })).toMatchObject({ holdId: `${HOST}~h1`, spaceId: "room1" });
   });
 
   test("a hold or review not yet kept by the host is pending", () => {
-    expect(status({ holds: [{ ...hold(HOST, "h1", 200), pending: true }] })?.sync).toBe("pending");
+    expect(status({ holds: [{ ...hold(HOST, "h1", 200), pending: true }], events: [happening("room1")] })?.sync).toBe("pending");
   });
 
   test("another event's hold is not this event's", () => {

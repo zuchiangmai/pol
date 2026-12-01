@@ -16,6 +16,7 @@ const CITY = "did:zu:city";
 const COORD = "did:zu:coord";
 const HOST = "did:zu:host";
 const GUEST = "did:zu:guest";
+const COHOST = "did:zu:cohost";
 const EVENT = `${HOST}~e1`;
 const HOUR = 3_600_000;
 const START = Date.UTC(2026, 11, 3, 10);
@@ -71,9 +72,13 @@ describe("a space approval is the space's own word, apart from the event's revie
     expect(statusOf({ events: [happening({}, "pending")] })).toMatchObject({ holdId: `ev:${EVENT}`, standing: "wait" });
   });
 
-  test("an event approved before, with no space review, keeps its space as it always had", () => {
-    expect(statusOf({ events: [happening({}, "on")] })).toMatchObject({ holdId: `ev:${EVENT}`, spaceId: "room", standing: "ok" });
-    expect(statusOf({ events: [happening({ space: "lawn" }, "on")] })).toMatchObject({ spaceId: "lawn", standing: "ok" });
+  test("an approved event still waits for a space that needs review: the event's review is not the space's", () => {
+    expect(statusOf({ events: [happening({}, "on")] })).toMatchObject({ holdId: `ev:${EVENT}`, spaceId: "room", standing: "wait" });
+    expect(statusOf({ events: [happening({ space: "lawn" }, "on")] })).toMatchObject({ spaceId: "lawn", standing: "wait" });
+  });
+
+  test("an approved event in a space booked directly holds it", () => {
+    expect(statusOf({ events: [happening({ space: "hall" }, "on")] })).toMatchObject({ spaceId: "hall", standing: "ok" });
   });
 
   test("a space decline wins over the event's approval", () => {
@@ -132,16 +137,24 @@ describe("a space approval counts for the slot it was given for", () => {
   });
 
   test("an explicit hold's review counts only for its own slot", () => {
-    const hold = item<SpaceHoldBody>(GUEST, "h1", 150, { space: "room", start: START, end: START + HOUR, title: "录音", ref: EVENT });
-    const id = `${GUEST}~h1`;
+    const hold = item<SpaceHoldBody>(HOST, "h1", 150, { space: "room", start: START, end: START + HOUR, title: "录音", ref: EVENT });
+    const id = `${HOST}~h1`;
     expect(
-      statusOf({ holds: [hold], reviews: [review(200, { ok: true, space: "room", start: START, end: START + HOUR }, COORD, id)] }),
+      statusOf({
+        events: [happening()],
+        holds: [hold],
+        reviews: [review(200, { ok: true, space: "room", start: START, end: START + HOUR }, COORD, id)],
+      }),
     ).toMatchObject({
       holdId: id,
       standing: "ok",
     });
     expect(
-      statusOf({ holds: [hold], reviews: [review(200, { ok: true, space: "hall", start: START, end: START + HOUR }, COORD, id)] }),
+      statusOf({
+        events: [happening()],
+        holds: [hold],
+        reviews: [review(200, { ok: true, space: "hall", start: START, end: START + HOUR }, COORD, id)],
+      }),
     ).toMatchObject({
       standing: "wait",
     });
@@ -150,6 +163,95 @@ describe("a space approval counts for the slot it was given for", () => {
   test("a guest's review never counts", () => {
     const forged = review(900, { ok: true, space: "room", start: START, end: START + HOUR }, GUEST);
     expect(statusOf({ events: [happening()], reviews: [forged] })).toMatchObject({ standing: "wait" });
+  });
+});
+
+describe("an explicit hold stands for an event only when a host signed it for the event's current slot", () => {
+  const slot = { space: "room", start: START, end: START + HOUR };
+  const holdBy = (by: string, over: Partial<SpaceHoldBody> = {}, at = 150) =>
+    item<SpaceHoldBody>(by, "h1", at, { ...slot, title: "读书会", ref: EVENT, ...over });
+  const approve = (by: string, over: Partial<SpaceReviewBody> = {}) => review(200, { ok: true, ...slot, ...over }, COORD, `${by}~h1`);
+
+  test("a guest's approved hold naming the event does not approve the event's space", () => {
+    const status = statusOf({ events: [happening()], holds: [holdBy(GUEST)], reviews: [approve(GUEST)] });
+    expect(status).toMatchObject({ holdId: `ev:${EVENT}`, standing: "wait" });
+  });
+
+  test("a guest's hold naming the event is still a booking of its own, apart from the event", () => {
+    const folded = foldSpaces(city, { items: [room], holds: [holdBy(GUEST)], reviews: [approve(GUEST)], events: [happening()] });
+    expect(folded.holds.find((h) => h.id === `${GUEST}~h1`)).toMatchObject({ standing: "ok", ref: "" });
+    expect(folded.holds.find((h) => h.id === `ev:${EVENT}`)).toMatchObject({ standing: "wait" });
+  });
+
+  test("the host's and a current co-host's approved hold for the event's slot approve its space", () => {
+    expect(statusOf({ events: [happening()], holds: [holdBy(HOST)], reviews: [approve(HOST)] })).toMatchObject({
+      holdId: `${HOST}~h1`,
+      standing: "ok",
+    });
+    const cohosted = { ...happening(), hosts: [HOST, COHOST] };
+    expect(statusOf({ events: [cohosted], holds: [holdBy(COHOST)], reviews: [approve(COHOST)] })).toMatchObject({
+      holdId: `${COHOST}~h1`,
+      standing: "ok",
+    });
+    expect(statusOf({ events: [happening()], holds: [holdBy(COHOST)], reviews: [approve(COHOST)] })).toMatchObject({
+      holdId: `ev:${EVENT}`,
+      standing: "wait",
+    });
+  });
+
+  test("a hold for an event nobody here knows stands for no event", () => {
+    expect(statusOf({ holds: [holdBy(HOST)], reviews: [approve(HOST)] })).toBeUndefined();
+  });
+
+  test("rescheduling the event leaves its old approved hold behind and asks for the new slot", () => {
+    const moved = happening({ start: START + 2 * HOUR, end: START + 3 * HOUR });
+    expect(statusOf({ events: [moved], holds: [holdBy(HOST)], reviews: [approve(HOST)] })).toMatchObject({
+      holdId: `ev:${EVENT}`,
+      standing: "wait",
+    });
+    const otherRoom = happening({ space: "hall" });
+    expect(statusOf({ events: [otherRoom], holds: [holdBy(HOST)], reviews: [approve(HOST)] })).toMatchObject({
+      holdId: `ev:${EVENT}`,
+      spaceId: "hall",
+    });
+  });
+
+  test("a new hold for the moved slot counts once a space officer approves it", () => {
+    const moved = happening({ start: START + 2 * HOUR, end: START + 3 * HOUR });
+    const fresh = item<SpaceHoldBody>(HOST, "h2", 300, {
+      space: "room",
+      start: START + 2 * HOUR,
+      end: START + 3 * HOUR,
+      title: "读书会",
+      ref: EVENT,
+    });
+    const ok = review(400, { ok: true, space: "room", start: START + 2 * HOUR, end: START + 3 * HOUR }, COORD, `${HOST}~h2`);
+    expect(statusOf({ events: [moved], holds: [holdBy(HOST), fresh], reviews: [approve(HOST), ok] })).toMatchObject({
+      holdId: `${HOST}~h2`,
+      standing: "ok",
+    });
+  });
+
+  test("holds, reviews and the event fold the same in any order", () => {
+    const stale = item<SpaceHoldBody>(HOST, "h3", 170, {
+      space: "room",
+      start: START + HOUR,
+      end: START + 2 * HOUR,
+      title: "读书会",
+      ref: EVENT,
+    });
+    const holds = [holdBy(HOST), holdBy(GUEST, {}, 160), stale];
+    const reviews = [approve(HOST), approve(GUEST), review(250, { ok: false, why: "满了", ...slot }, COORD, `ev:${EVENT}`)];
+    const once = foldSpaces(city, { items: [room, hall], holds, reviews, events: [happening()] });
+    fc.assert(
+      fc.property(
+        fc.shuffledSubarray(holds, { minLength: holds.length }),
+        fc.shuffledSubarray(reviews, { minLength: reviews.length }),
+        (h, r) => {
+          expect(foldSpaces(city, { items: [hall, room], holds: h, reviews: r, events: [happening()] }).holds).toEqual(once.holds);
+        },
+      ),
+    );
   });
 });
 

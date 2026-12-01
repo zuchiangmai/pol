@@ -285,9 +285,27 @@ export function foldSpaces(
   const candidates: Candidate[] = [];
   const linkedEventRefs = new Set<string>();
   const excludedEventRefs = new Set<string>();
+  const slotOf = new Map<
+    string,
+    { readonly space: CitySpace; readonly start: number; readonly end: number; readonly hosts: ReadonlySet<string> }
+  >();
   for (const ev of input.events ?? []) {
-    if (isExcludedEvent(ev)) excludedEventRefs.add(ev.ref);
+    if (isExcludedEvent(ev)) {
+      excludedEventRefs.add(ev.ref);
+      continue;
+    }
+    const sp =
+      (ev.body.space ? spaceById.get(ev.body.space) : undefined) ?? (ev.body.place ? spaceByName.get(normPlace(ev.body.place)) : undefined);
+    if (!sp) continue;
+    const start = ev.body.start;
+    const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_SPACE_HOLD_MS;
+    slotOf.set(ev.ref, { space: sp, start, end, hosts: new Set(ev.hosts ?? [ev.host]) });
   }
+  const standsFor = (h: Item<SpaceHoldBody>, ref: string): boolean => {
+    const slot = slotOf.get(ref);
+    if (!slot) return false;
+    return slot.hosts.has(h.by) && slot.space.id === h.body.space && slot.start === h.body.start && slot.end === h.body.end;
+  };
 
   for (const h of input.holds) {
     if (h.body.ref && excludedEventRefs.has(h.body.ref)) continue;
@@ -295,7 +313,8 @@ export function foldSpaces(
     const title = h.body.title.trim();
     if (!sp || title === "" || !(h.body.end > h.body.start)) continue;
     const id = `${h.by}~${h.key}`;
-    if (h.body.ref) linkedEventRefs.add(h.body.ref);
+    const ref = h.body.ref && standsFor(h, h.body.ref) ? h.body.ref : "";
+    if (ref !== "") linkedEventRefs.add(ref);
     const rev = judged(latestReview.get(id), sp.id, h.body.start, h.body.end);
     const byOfficer = officers.has(h.by);
     let baseStanding: HoldStanding;
@@ -330,20 +349,16 @@ export function foldSpaces(
       reviewBy: rev?.by ?? "",
       reviewAt: rev?.at ?? 0,
       from: h.body.from ?? "",
-      ref: h.body.ref ?? "",
+      ref,
       eventHold: false,
       pending: h.pending || rev?.pending === true,
     });
   }
 
   for (const ev of input.events ?? []) {
-    if (isExcludedEvent(ev)) continue;
-    if (linkedEventRefs.has(ev.ref)) continue;
-    const sp =
-      (ev.body.space ? spaceById.get(ev.body.space) : undefined) ?? (ev.body.place ? spaceByName.get(normPlace(ev.body.place)) : undefined);
-    if (!sp) continue;
-    const start = ev.body.start;
-    const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_SPACE_HOLD_MS;
+    const slot = slotOf.get(ev.ref);
+    if (!slot || linkedEventRefs.has(ev.ref)) continue;
+    const { space: sp, start, end } = slot;
     const title = ev.body.title.trim();
     if (title === "") continue;
     const id = `ev:${ev.ref}`;
@@ -353,9 +368,6 @@ export function foldSpaces(
     if (rev) {
       baseStanding = rev.body.ok ? "ok" : "no";
       priority = 0;
-    } else if (ev.standing === "on") {
-      baseStanding = "ok";
-      priority = 1;
     } else if (officers.has(ev.host)) {
       baseStanding = "ok";
       priority = 1;
@@ -465,9 +477,10 @@ export type EventSpaceStatus = Readonly<{
 }>;
 
 /**
- * The space status of the event at `eventRef`, from folded spaces (foldSpaces): the newest explicit `space/hold` that
- * names the event (time, then id), else the hold the event makes itself (`ev:<ref>`); its standing already carries the
- * newest review by a space officer. Undefined when the event holds no managed space.
+ * The space status of the event at `eventRef`, from folded spaces (foldSpaces): the newest explicit `space/hold` that a
+ * host of the event signed for its current space and time (time, then id), else the hold the event makes itself
+ * (`ev:<ref>`); its standing already carries the newest review by a space officer, and an approved event does not
+ * approve its space. Undefined when the event holds no managed space.
  */
 export function eventSpaceStatus(folded: Pick<FoldedSpaces, "spaces" | "holds">, eventRef: string): EventSpaceStatus | undefined {
   let hold: CityHold | undefined;
