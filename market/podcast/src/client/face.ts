@@ -83,6 +83,8 @@ interface PodcastFace {
   readonly transcribeEpisode: (draft: EpisodeDraft, lang?: string) => Promise<void>;
   readonly resumeTranscript: (draftId: string) => Promise<void>;
   readonly cancelTranscript: (draftId: string) => Promise<void>;
+  readonly bookRoom?: PodcastModel["bookRoom"];
+  readonly cancelRoomBooking?: PodcastModel["cancelRoomBooking"];
   readonly exportTranscript: (draft: EpisodeDraft, format: "txt" | "srt" | "vtt", fallbackSpeaker: (id: string) => string) => Promise<void>;
 }
 
@@ -129,6 +131,8 @@ export function createFace(
     readonly startTranscript?: PodcastModel["startTranscript"];
     readonly resumeTranscript?: PodcastModel["resumeTranscript"];
     readonly cancelTranscript?: PodcastModel["cancelTranscript"];
+    readonly bookRoom?: PodcastModel["bookRoom"];
+    readonly cancelRoomBooking?: PodcastModel["cancelRoomBooking"];
   },
   page: {
     readonly recorder: ReturnType<typeof createRecorder>;
@@ -420,6 +424,8 @@ export function createFace(
     async cancelTranscript(draftId) {
       await actions.cancelTranscript?.(draftId);
     },
+    ...(actions.bookRoom ? { bookRoom: actions.bookRoom } : {}),
+    ...(actions.cancelRoomBooking ? { cancelRoomBooking: actions.cancelRoomBooking } : {}),
 
     async exportTranscript(draft, format, fallbackSpeaker) {
       const content =

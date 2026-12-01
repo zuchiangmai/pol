@@ -26,6 +26,7 @@
     "./popover": "./src/popover.tsx",
     "./select": "./src/select.tsx",
     "./sheet": "./src/sheet.tsx",
+    "./space-schedule": "./src/space-schedule.tsx",
     "./switch": "./src/switch.tsx",
     "./tag-input": "./src/tag-input.tsx",
     "./textarea": "./src/textarea.tsx",

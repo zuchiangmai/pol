@@ -1,4 +1,13 @@
-import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import type {
+  ArchiveMaterialItem,
+  CityHold,
+  CitySpace,
+  FoldedFormEntry,
+  MaterialChannel,
+  ResolvedFormDef,
+  Source,
+  TapeQuote,
+} from "@pol/app-kit";
 
 export type { ArchiveMaterialItem, TapeQuote };
 
@@ -342,12 +351,37 @@ export interface AddedSound {
 /** How several added files relate: tracks of one session, or pieces one after another. */
 export type AddAs = "session" | "pieces" | "music";
 
+/** Submitted room booking paired with its optional compliance screening entry. */
+export interface PodcastRoomBooking {
+  readonly hold: CityHold;
+  readonly space?: CitySpace;
+  readonly entry?: FoldedFormEntry;
+}
+
+/** Input payload for reserving a podcast studio with its compliance screening answers. */
+export interface PodcastRoomBookingInput {
+  readonly spaceId: string;
+  readonly start: number;
+  readonly end: number;
+  readonly title: string;
+  readonly answers: Readonly<Record<string, unknown>>;
+}
+
+/** City podcast studio schedule and user's own room reservations. */
+export interface PodcastRoomSnapshot {
+  readonly spaces: readonly CitySpace[];
+  readonly holds: readonly CityHold[];
+  readonly defs: ReadonlyMap<string, ResolvedFormDef>;
+  readonly mine: readonly PodcastRoomBooking[];
+}
+
 export interface PodcastSnapshot {
   readonly loaded: boolean;
   readonly cityDid: string;
   readonly me: string;
   readonly sttAvailable: boolean;
   readonly now: number;
+  readonly zone?: number;
   readonly show: PodcastShow | null;
   readonly soundKit: SoundKit;
   /** Drafts not in the bin, newest edit first. */
@@ -358,6 +392,7 @@ export interface PodcastSnapshot {
   readonly channels?: readonly MaterialChannel[];
   readonly archiveMaterials?: readonly ArchiveMaterialItem[];
   readonly privateMaterials?: readonly ArchiveMaterialItem[];
+  readonly room?: PodcastRoomSnapshot;
   /** How many steps each draft can undo and redo in this session. */
   readonly history: Readonly<Record<string, { readonly undo: number; readonly redo: number }>>;
 }
@@ -422,6 +457,8 @@ export interface PodcastModel {
   startTranscript?(draftId: string, chunks: readonly SttChunkInput[], lang?: string): Promise<void>;
   resumeTranscript?(draftId: string): Promise<void>;
   cancelTranscript?(draftId: string): Promise<void>;
+  bookRoom?(input: PodcastRoomBookingInput): Promise<{ readonly holdId: string; readonly entryId: string }>;
+  cancelRoomBooking?(holdId: string): Promise<void>;
 }
 
 /**

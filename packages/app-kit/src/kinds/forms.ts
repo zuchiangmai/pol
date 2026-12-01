@@ -167,7 +167,70 @@ export function defaultHostApplyDef(cityDid: string, title = "主办方办活动
   };
 }
 
-const isHttpUrl = (value: string): boolean => {
+/** Default compliance screening template for booking a city podcast studio (`#9`). */
+export function defaultSpaceScreenDef(target = "podcast", title = "播客室预约合规筛查"): ResolvedFormDef {
+  return {
+    id: formDefKey("space-screen", target),
+    scope: "space-screen",
+    target,
+    title,
+    open: true,
+    custom: false,
+    by: "",
+    at: 0,
+    fields: [
+      { id: "topic", kind: "text", label: "节目主题", required: true, placeholder: "本期录制主题或节目方向" },
+      { id: "background", kind: "textarea", label: "嘉宾与团队背景", required: true, placeholder: "主理人、嘉宾简介或团队背景" },
+      { id: "outline", kind: "url", label: "稿件或大纲链接", required: false, placeholder: "https://..." },
+      {
+        id: "equipment",
+        kind: "textarea",
+        label: "特殊设备需求",
+        required: false,
+        placeholder: "话筒数量、外接设备、机位或其他需求（选填）",
+      },
+      {
+        id: "contact",
+        kind: "contact",
+        label: "联系方式",
+        required: false,
+        options: CONTACT_CHANNELS,
+        placeholder: "方便空间管理员沟通设备或开门安排",
+      },
+    ],
+  };
+}
+
+/** Resolves the screening `ResolvedFormDef` for a space from custom `form/def` records or the default podcast template. */
+export function resolveSpaceScreenDef(
+  space: { readonly id: string; readonly name?: string; readonly screenForm?: string },
+  defs?: ReadonlyMap<string, ResolvedFormDef>,
+): ResolvedFormDef {
+  const explicit = (space.screenForm ?? "").trim();
+  if (explicit !== "") {
+    const direct = defs?.get(explicit);
+    if (direct) return direct;
+    const scoped = defs?.get(formDefKey("space-screen", explicit));
+    if (scoped) return scoped;
+    const target = explicit.startsWith("space-screen:") ? explicit.slice("space-screen:".length) : explicit;
+    return defaultSpaceScreenDef(target || "podcast");
+  }
+  return (
+    defs?.get(formDefKey("space-screen", space.id)) ?? defs?.get(formDefKey("space-screen", "podcast")) ?? defaultSpaceScreenDef("podcast")
+  );
+}
+
+/** Formats a scalar or contact `FormAnswer` into human-readable text. */
+export function formatFormAnswer(value: FormAnswer | undefined): string {
+  if (value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  if (!value.value) return "";
+  return value.channel ? `${value.channel} · ${value.value}` : value.value;
+}
+
+/** Returns whether `value` is a safe `http:` or `https:` URL with a hostname. */
+export const isHttpUrl = (value: string): boolean => {
   try {
     const parsed = new URL(value);
     return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname !== "";
@@ -455,12 +518,13 @@ export interface SubmitFormOptions {
   readonly city: string;
   readonly answers: Readonly<Record<string, unknown>>;
   readonly at: number;
+  readonly target?: string;
   readonly key?: string;
   readonly ref?: string;
   readonly by?: string;
 }
 
-/** Validates answers, normalizes values, and writes a `form/entry` record for `events`, `curate`, or `podcast`. */
+/** Validates answers, normalizes values, and writes a `form/entry` record for `events`, `curate`, `spaces`, or `podcast`. */
 export async function submitFormEntry(
   store: Parameters<typeof FormEntries.put>[0],
   options: SubmitFormOptions,
@@ -476,10 +540,10 @@ export async function submitFormEntry(
       ? options.key
       : def.scope === "event-feedback"
         ? formDefKey("event-feedback", def.target)
-        : newKey(at, `${def.scope}:${def.target}`);
+        : newKey(at, `${def.scope}:${options.target || def.target}`);
   const body: FormEntryBody = {
     form: def.id,
-    target: def.target,
+    target: options.target && options.target !== "" ? options.target : def.target,
     answers: clean,
     at,
     ...(options.ref !== undefined && options.ref !== "" ? { ref: options.ref } : {}),

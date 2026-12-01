@@ -62,6 +62,9 @@ export function ago(at: number, now: number, zone: number): string {
   return day(at, zone);
 }
 
+/** Milliseconds in a 24-hour day. */
+export const DAY_MS = 86_400_000;
+
 /** What a datetime-local input holds for `at`: 2026-11-18T19:30. */
 export function toInput(at: number, zone: number): string {
   const p = parts(at, zone);
@@ -74,4 +77,41 @@ export function fromInput(value: string, zone: number): number | undefined {
   if (!m) return undefined;
   const at = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0)) - zone * 60_000;
   return Number.isFinite(at) ? at : undefined;
+}
+
+/** Formats epoch `ms` as `YYYY-MM-DD` in `zone` minutes ahead of UTC. */
+export function ymdOf(ms: number, zone: number): string {
+  const p = parts(ms, zone);
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)}`;
+}
+
+/** Formats epoch `ms` as `HH:MM` (24-hour) in `zone` minutes ahead of UTC. */
+export function hmOf(ms: number, zone: number): string {
+  return clock(ms, zone);
+}
+
+/** Parses `YYYY-MM-DD` + `HH:MM` in `zone` minutes ahead of UTC back to epoch `ms`. */
+export function epochOf(ymd: string, hm: string, zone: number): number {
+  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = ymd.split("-").map(Number);
+  const [hh = Number.NaN, mm = Number.NaN] = hm.split(":").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d) || !Number.isFinite(hh) || !Number.isFinite(mm)) {
+    return Number.NaN;
+  }
+  return Date.UTC(y, m - 1, d, hh, mm) - zone * 60_000;
+}
+
+/** Start and exclusive end timestamps `[from, to)` for `ymd` in `zone` minutes ahead of UTC. */
+export function boundsOfYmd(ymd: string, zone: number): readonly [from: number, to: number] {
+  const from = epochOf(ymd, "00:00", zone);
+  return [from, from + DAY_MS];
+}
+
+/** Half-hour time options between `fromHour` and `toHour` inclusive (`08:00`..`22:00`). */
+export function halfHourOptions(fromHour = 8, toHour = 22): readonly string[] {
+  const out: string[] = [];
+  for (let h = fromHour; h <= toHour; h++) {
+    out.push(`${pad(h)}:00`);
+    if (h < toHour) out.push(`${pad(h)}:30`);
+  }
+  return out;
 }

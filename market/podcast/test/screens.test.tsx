@@ -74,6 +74,8 @@ function page(sub: string, city?: Source<CityNow>): ReactNode {
       transcribeEpisode={none}
       resumeTranscript={none}
       cancelTranscript={none}
+      bookRoom={async () => ({ holdId: "h1", entryId: "e1" })}
+      cancelRoomBooking={none}
       exportTranscript={none}
       t={domain("podcast")}
     />
@@ -519,6 +521,229 @@ test("podcast transcript view searches, jumps playhead, renames speakers, separa
   const sheet = document.body.querySelector('[role="dialog"]') as HTMLElement;
   expect(sheet.textContent).toContain("视频 · 自动提取音轨");
   expect(sheet.textContent).toContain("视频文件会自动提取主音轨并保存为轻量音频，原视频不会留在设备上。");
+
+  act(() => root.unmount());
+});
+
+test("podcast home room booking dialog renders schedule, blocks conflicts, validates screening form, submits, and lists bookings", async () => {
+  const bookedCalls: Array<{ spaceId: string; title: string; answers: Readonly<Record<string, unknown>> }> = [];
+  const cancelledCalls: string[] = [];
+  const hour = 3_600_000;
+  const roomSnap = {
+    ...SNAPSHOT,
+    zone: 0,
+    room: {
+      spaces: [
+        {
+          id: "sp-pod",
+          name: "101 播客间",
+          place: "B1",
+          kind: "room" as const,
+          cap: 4,
+          hours: "09:00-22:00",
+          rule: "review" as const,
+          about: "隔音录音室",
+          screenForm: "space-screen:podcast",
+          order: 0,
+          by: "did:zu:city",
+          at: SNAPSHOT.now - 10 * hour,
+          pending: false,
+        },
+      ],
+      holds: [
+        {
+          id: "did:zu:city~h-busy",
+          key: "h-busy",
+          cid: "cid-busy",
+          space: "sp-pod",
+          start: SNAPSHOT.now + hour,
+          end: SNAPSHOT.now + 2 * hour,
+          tz: "",
+          title: "早间录播",
+          by: "did:zu:city",
+          at: SNAPSHOT.now - 5 * hour,
+          standing: "ok" as const,
+          why: "",
+          reviewBy: "",
+          reviewAt: 0,
+          from: "spaces",
+          ref: "",
+          screen: false,
+          eventHold: false,
+          pending: false,
+        },
+      ],
+      defs: new Map(),
+      mine: [
+        {
+          hold: {
+            id: "did:zu:ada~h-mine",
+            key: "h-mine",
+            cid: "cid-mine",
+            space: "sp-pod",
+            start: SNAPSHOT.now + 4 * hour,
+            end: SNAPSHOT.now + 5 * hour,
+            tz: "",
+            title: "已预约场次",
+            by: "did:zu:ada",
+            at: SNAPSHOT.now - hour,
+            standing: "wait" as const,
+            why: "",
+            reviewBy: "",
+            reviewAt: 0,
+            from: "podcast",
+            ref: "",
+            screen: true,
+            eventHold: false,
+            pending: false,
+          },
+          entry: {
+            id: "did:zu:ada~en-mine",
+            by: "did:zu:ada",
+            key: "en-mine",
+            at: SNAPSHOT.now - hour,
+            form: "space-screen:podcast",
+            target: "did:zu:ada~h-mine",
+            scope: "space-screen" as const,
+            ref: "did:zu:ada~h-mine",
+            answers: { topic: "AI 与社区", outline: "https://example.org/notes" },
+            pending: false,
+            status: "wait" as const,
+            note: "",
+            reviewBy: "",
+            reviewAt: 0,
+            reviewRec: "",
+          },
+        },
+      ],
+    },
+  };
+
+  const snapCell = cell(roomSnap);
+  const store = podcastStore().create();
+  const kit = standardKit({ useApps: hookOf([{ id: "pod", name: "podcast", title: "播客", publisher: "pol", enabled: true }]) });
+  const none = async (): Promise<void> => {};
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const renderHome = async () => {
+    await act(async () =>
+      root.render(
+        <PodcastPage
+          {...kit}
+          sub=""
+          renderSlot={(_name, _owner, opts) => opts?.fallback ?? null}
+          useStudio={hookOf(snapCell)}
+          useRecorder={hookOf({ active: false, elapsedMs: 0, levelDb: -60, marks: [] })}
+          usePlayer={hookOf({ playing: false, positionMs: 0, loading: false })}
+          useWaves={hookOf(new Map<string, readonly number[]>())}
+          useInputs={hookOf([])}
+          useWork={hookOf(cell({ kind: "" as const, share: 0 }).getSnapshot())}
+          useNoise={hookOf({ model: { state: "ready" as const, share: 1 }, tracks: new Map() })}
+          useStore={hookOf(store)}
+          actions={store.actions}
+          createDraft={async () => "ep-43"}
+          setFields={none}
+          edit={none}
+          undo={none}
+          redo={none}
+          bin={none}
+          unbin={none}
+          deleteDraft={none}
+          addFiles={none}
+          importTapeTake={none}
+          addKitMusic={none}
+          refreshInputs={none}
+          startRecording={none}
+          markRecording={() => undefined}
+          stopRecording={none}
+          play={none}
+          pause={() => undefined}
+          seek={none}
+          preparePlay={none}
+          setDenoise={none}
+          prepareNoise={none}
+          exportEpisode={none}
+          saveExport={none}
+          copyNotes={async () => true}
+          uploadImage={async () => ({ cid: "c", hash: "h", mime: "image/png", size: 1, path: "p" })}
+          saveShow={none}
+          setKit={none}
+          transcribeEpisode={none}
+          resumeTranscript={none}
+          cancelTranscript={none}
+          bookRoom={async (input) => {
+            bookedCalls.push({ spaceId: input.spaceId, title: input.title, answers: input.answers });
+            return { holdId: "h-new", entryId: "e-new" };
+          }}
+          cancelRoomBooking={async (holdId) => {
+            cancelledCalls.push(holdId);
+          }}
+          exportTranscript={none}
+          t={domain("podcast")}
+        />,
+      ),
+    );
+  };
+
+  await renderHome();
+  const entryBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("预约播客室")) as HTMLButtonElement;
+  expect(entryBtn.textContent).toContain("1");
+  await act(async () => entryBtn.click());
+
+  const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+  expect(dialog).not.toBeNull();
+  expect(dialog.querySelector(".ui-space-panel")?.textContent).toContain("早间录播");
+  expect(dialog.textContent).toContain("与《早间录播》（09:00–10:00）时间冲突");
+  const submitBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent?.includes("提交预约")) as HTMLButtonElement;
+  expect(submitBtn.disabled).toBe(true);
+
+  const selects = [...dialog.querySelectorAll("select")];
+  const startSel = selects[2] as HTMLSelectElement;
+  const endSel = selects[3] as HTMLSelectElement;
+  await act(async () => {
+    startSel.value = "10:00";
+    startSel.dispatchEvent(new Event("change", { bubbles: true }));
+    endSel.value = "11:00";
+    endSel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(submitBtn.disabled).toBe(false);
+
+  await act(async () => submitBtn.click());
+  expect(dialog.textContent).toContain("请填写用途");
+
+  const inputs = [...dialog.querySelectorAll("input")];
+  const purposeInput = inputs[0] as HTMLInputElement;
+  const topicInput = dialog.querySelector('[data-field="topic"]') as HTMLInputElement;
+  const bgInput = dialog.querySelector('[data-field="background"]') as HTMLTextAreaElement;
+  const setVal = (el: HTMLInputElement | HTMLTextAreaElement, val: string) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, val);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await act(async () => {
+    setVal(purposeInput, "E13 对谈");
+    setVal(topicInput, "数字城邦对话");
+    setVal(bgInput, "主播与两位常驻学者");
+  });
+  await act(async () => submitBtn.click());
+  expect(bookedCalls).toEqual([
+    {
+      spaceId: "sp-pod",
+      title: "E13 对谈",
+      answers: { topic: "数字城邦对话", background: "主播与两位常驻学者" },
+    },
+  ]);
+
+  expect(dialog.textContent).toContain("已预约场次");
+  const viewScreenBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "查看筛查表") as HTMLButtonElement;
+  await act(async () => viewScreenBtn.click());
+  expect(dialog.textContent).toContain("AI 与社区");
+  expect(dialog.querySelector('a[href="https://example.org/notes"]')).not.toBeNull();
+  const cancelBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "取消预约") as HTMLButtonElement;
+  await act(async () => cancelBtn.click());
+  expect(cancelledCalls).toEqual(["did:zu:ada~h-mine"]);
 
   act(() => root.unmount());
 });
