@@ -260,7 +260,7 @@ export function ArchiveStrip(p: MaterialsProps): ReactNode {
   if (uploads)
     return (
       <>
-        <button type="button" className="ev-pill arc-pill" data-upload="" onClick={adding.open}>
+        <button type="button" className="arc-pill" data-upload="" onClick={adding.open}>
           <PlusIcon />
           <span>{t("传资料")}</span>
           {items.length ? <span className="m">{t("{n} 件", { n: items.length })}</span> : null}
@@ -270,7 +270,7 @@ export function ArchiveStrip(p: MaterialsProps): ReactNode {
     );
   if (!day || !items.length) return null;
   return (
-    <a className="ev-pill arc-pill" href={withFrom(`/archive/c/${c.id}`, from)}>
+    <a className="arc-pill" href={withFrom(`/archive/c/${c.id}`, from)}>
       <span>{t("资料")}</span>
       <span className="m">{t("{n} 件", { n: items.length })}</span>
     </a>
@@ -307,7 +307,7 @@ export function ArchiveRecap(p: MaterialsProps): ReactNode {
   return (
     <section className="arm" aria-label={t("资料墙")}>
       <div className="arm-h">
-        <h4 className="ev-sec">{t("资料墙")}</h4>
+        <h4 className="arc-sec">{t("资料墙")}</h4>
         <div className="arm-acts">
           {uploads ? (
             <button type="button" className="arm-add" data-upload="" onClick={adding.open}>
