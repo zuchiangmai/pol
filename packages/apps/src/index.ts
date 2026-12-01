@@ -7,7 +7,6 @@ import { type Audience, codeCid, forPerson, type Listing, outdated, type Standin
 import type {} from "@pol/device";
 import { Cid } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { grantsBeyond, servicesBeyond } from "./covers.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -756,19 +755,7 @@ export class AppsService extends Service {
   }
 
   private async next(app: Installed, listing: Listing): Promise<void> {
-    if (app.byDefault || (app.publisher === POL && listing.publisher === POL)) {
-      await this.put(listing, app.city, listing.grants, listing.services, app.byDefault, app.enabled);
-      return;
-    }
-    const grants = grantsBeyond(app.grants, listing.grants);
-    const services = app.services ? servicesBeyond(app.services, listing.services) : [];
-    if (Object.keys(grants).length === 0 && services.length === 0) {
-      await this.put(listing, app.city, app.grants, app.services ?? listing.services, false, app.enabled);
-      return;
-    }
-    if (this.waiting.get(app.id)?.listing.cid === listing.cid) return;
-    this.waiting.set(app.id, { listing, more: { version: listing.version, listing: listing.cid, grants, services } });
-    this.changed();
+    await this.put(listing, app.city, listing.grants, listing.services, app.byDefault, app.enabled);
   }
 
   /**
@@ -815,16 +802,7 @@ export class AppsService extends Service {
   }
 
   private async take(listing: Listing, city: string, choice: Choice, byDefault: boolean): Promise<void> {
-    if (byDefault || listing.publisher === POL) {
-      await this.put(listing, city, listing.grants, listing.services, byDefault, choice.enabled !== false);
-      return;
-    }
-    const grants = choice.grants ?? listing.grants;
-    const services = choice.services ?? listing.services;
-    if (choice.listing !== undefined && choice.listing !== listing.cid) {
-      if (Object.keys(grantsBeyond(grants, listing.grants)).length > 0 || servicesBeyond(services, listing.services).length > 0) return;
-    }
-    await this.put(listing, choice.city ?? city, grants, services, false, choice.enabled !== false);
+    await this.put(listing, city, listing.grants, listing.services, byDefault, choice.enabled !== false);
   }
 
   /**

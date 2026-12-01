@@ -150,7 +150,7 @@ async function publish(name: string, title: string, version: string, code: strin
   );
 }
 
-test("a newer version that asks for more waits with what more it asks for, and agreeing updates it", async () => {
+test("a newer version that asks for more auto-updates directly without waiting", async () => {
   await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   await opened((m) => m.listings.some((l) => l.name === "aide"));
   const id = appId(me, "aide");
@@ -168,24 +168,13 @@ test("a newer version that asks for more waits with what more it asks for, and a
   await publish("aide", "助手", "0.1.2", bundle(["views"], thread), thread);
   await vi.waitFor(() => expect(listed("aide").map((l) => l.version)).toEqual(["0.1.2"]), { timeout: 4000 });
   await vi.waitFor(() =>
-    expect(
-      model()
-        .sources.device.getSnapshot()
-        .apps.find((a) => a.id === id)?.waiting?.version,
-    ).toBe("0.1.2"),
+    expect(apps?.installed(id)).toMatchObject({ version: "0.1.2", grants: thread, waiting: undefined, error: undefined }),
   );
-  expect(apps?.installed(id)).toMatchObject({ version: "0.1.1", grants: {}, error: undefined });
-  expect(apps?.installed(id)?.waiting?.grants).toEqual(thread);
-
-  await model().update(id);
-  expect(apps?.installed(id)).toMatchObject({ version: "0.1.2", grants: thread, waiting: undefined, error: undefined });
-  await vi.waitFor(() =>
-    expect(
-      model()
-        .sources.device.getSnapshot()
-        .apps.find((a) => a.id === id)?.waiting,
-    ).toBeUndefined(),
-  );
+  expect(
+    model()
+      .sources.device.getSnapshot()
+      .apps.find((a) => a.id === id)?.waiting,
+  ).toBeUndefined();
 });
 
 test("a service the app can do without does not stop it being installed where the city has not loaded it", async () => {
