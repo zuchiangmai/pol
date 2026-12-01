@@ -18,6 +18,7 @@ import {
   readDidDocument,
   renderDocument,
   rotationKey,
+  submitOperation,
   toDidKey,
   toMultikey,
   unsignedBytes,
@@ -211,5 +212,78 @@ describe("recovery: nullified operations", () => {
   test("not by a key of the same or lower authority", async () => {
     const { did, log } = await forked(1, 1);
     expect(checkLog(did, log)).toMatchObject({ ok: false, why: /higher authority/ });
+  });
+});
+
+describe("submitOperation idempotency", () => {
+  test("re-submitting an already accepted genesis or head update succeeds after verifying the audit log, while conflicting or forged logs reject", async () => {
+    const rot = rotationKey("p256", randomRotationSecret("p256"));
+    const firstKey = toMultikey(publicKeyOf(randomSecretKey()));
+    const secondKey = toMultikey(publicKeyOf(randomSecretKey()));
+    const { did, op: genesis } = await createGenesis({ rotation: rot, zuKeys: [firstKey] });
+    const update = await updateOperation(genesis, { zuKeys: [firstKey, secondKey] }, rot);
+    const conflicting = await updateOperation(genesis, { zuKeys: [secondKey] }, rot);
+
+    const log: AuditEntry[] = [];
+    const strictDirectoryFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as PlcOperation;
+        if (log.length === 0) {
+          log.push({
+            did,
+            operation: body,
+            cid: operationCid(body),
+            nullified: false,
+            createdAt: "2026-12-01T00:00:00.000Z",
+          });
+          return new Response("", { status: 200 });
+        }
+        const head = log.at(-1);
+        if (body.prev === null || body.prev !== head?.cid) {
+          return new Response("MisorderedOperationError", { status: 400 });
+        }
+        log.push({
+          did,
+          operation: body,
+          cid: operationCid(body),
+          nullified: false,
+          createdAt: "2026-12-01T00:01:00.000Z",
+        });
+        return new Response("", { status: 200 });
+      }
+      if (url.endsWith(`/${did}/log/audit`)) {
+        return new Response(JSON.stringify(log), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    await submitOperation("https://plc.test", did, genesis, strictDirectoryFetch);
+    await expect(submitOperation("https://plc.test", did, genesis, strictDirectoryFetch)).resolves.toBeUndefined();
+
+    await submitOperation("https://plc.test", did, update, strictDirectoryFetch);
+    await expect(submitOperation("https://plc.test", did, update, strictDirectoryFetch)).resolves.toBeUndefined();
+    await expect(submitOperation("https://plc.test", did, genesis, strictDirectoryFetch)).resolves.toBeUndefined();
+
+    await expect(submitOperation("https://plc.test", did, conflicting, strictDirectoryFetch)).rejects.toThrow(
+      /the directory refused the operation: 400/,
+    );
+
+    const forgedFetch: typeof fetch = async (_input, init) => {
+      if (init?.method === "POST") return new Response("conflict", { status: 409 });
+      const forged: AuditEntry[] = [
+        {
+          did,
+          operation: { ...genesis, sig: update.sig },
+          cid: operationCid(genesis),
+          nullified: false,
+          createdAt: "2026-12-01T00:00:00.000Z",
+        },
+      ];
+      return new Response(JSON.stringify(forged), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await expect(submitOperation("https://plc.test", did, genesis, forgedFetch)).rejects.toThrow(
+      /the directory refused the operation: 409/,
+    );
   });
 });
