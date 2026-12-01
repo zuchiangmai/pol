@@ -230,36 +230,50 @@ export interface CapabilityProof {
   readonly by: string;
   readonly at: number;
   readonly anyone: boolean;
+  /** Only a reviewer of the city's signature proves it. */
+  readonly reviewersOnly?: true;
 }
 
 /** The record types that can prove a capability was used (proofOf). */
-export const PROOF_TYPES = ["poap/drop", "live/say", "live/report", "sola/pick", "arc/file", "arc/item"] as const;
+export const PROOF_TYPES = ["poap/drop", "live/say", "live/report", "sola/pick", "sola/sent", "arc/file", "arc/item"] as const;
 
-const PROVES: Readonly<Record<(typeof PROOF_TYPES)[number], { readonly capability: CapabilityId; readonly anyone: boolean }>> = {
+type Proves = { readonly capability: CapabilityId; readonly anyone: boolean; readonly reviewersOnly?: true };
+
+const PROVES: Readonly<Record<(typeof PROOF_TYPES)[number], Proves>> = {
   "poap/drop": { capability: "poap", anyone: false },
   "live/say": { capability: "live", anyone: true },
   "live/report": { capability: "live", anyone: false },
   "sola/pick": { capability: "sola", anyone: false },
+  "sola/sent": { capability: "sola", anyone: false, reviewersOnly: true },
   "arc/file": { capability: "archive", anyone: true },
   "arc/item": { capability: "archive", anyone: true },
 };
 
+const LISTED: ReadonlySet<unknown> = new Set(["sent", "pending"]);
+
 const isProofType = (type: string): type is (typeof PROOF_TYPES)[number] => Object.hasOwn(PROVES, type);
 const eventRefOk = (v: unknown): v is string => typeof v === "string" && v !== "" && v.length <= 600;
 
+function provedEvent(
+  type: (typeof PROOF_TYPES)[number],
+  key: string,
+  fields: { readonly event?: unknown; readonly send?: unknown; readonly state?: unknown },
+): unknown {
+  if (type === "sola/pick") return fields.send === true ? key : undefined;
+  if (type === "sola/sent") return LISTED.has(fields.state) ? key : undefined;
+  return fields.event;
+}
+
 /**
  * What one record of type `type` at `key` proves: the event it is about and the capability it shows was used.
- * `sola/pick` proves Social Layer when it says send (its key is the event's ref); the others name their event in
- * `body.event`. Undefined for any other record.
+ * `sola/pick` proves Social Layer when it says send, and `sola/sent` when it says the event is listed there (sent or
+ * pending); both are keyed by the event's ref. The others name their event in `body.event`. Undefined for any other
+ * record.
  */
-export function proofOf(
-  type: string,
-  key: string,
-  body: unknown,
-): { readonly event: string; readonly capability: CapabilityId; readonly anyone: boolean } | undefined {
+export function proofOf(type: string, key: string, body: unknown): ({ readonly event: string } & Proves) | undefined {
   if (!isProofType(type) || body === null || typeof body !== "object") return undefined;
-  const fields = body as { readonly event?: unknown; readonly send?: unknown };
-  const event = type === "sola/pick" ? (fields.send === true ? key : undefined) : fields.event;
+  const fields = body as { readonly event?: unknown; readonly send?: unknown; readonly state?: unknown };
+  const event = provedEvent(type, key, fields);
   return eventRefOk(event) ? { event, ...PROVES[type] } : undefined;
 }
 
@@ -290,8 +304,10 @@ export function capabilitiesOf(input: {
   const proven = new Set<CapabilityId>(input.live === true ? ["live"] : []);
   for (const p of input.proofs) {
     if (p.event !== input.event || proven.has(p.capability)) continue;
-    if (p.anyone || p.by === creator || hostAt(turns, p.by, p.at) || (p.capability === "sola" && reviewers.has(p.by)))
-      proven.add(p.capability);
+    const counts = p.reviewersOnly
+      ? reviewers.has(p.by)
+      : p.anyone || p.by === creator || hostAt(turns, p.by, p.at) || (p.capability === "sola" && reviewers.has(p.by));
+    if (counts) proven.add(p.capability);
   }
   if (newest.size === 0 && proven.size === 0) return CAPABILITIES_OFF;
   const out: Partial<Record<CapabilityId, EventCapabilityState>> = {};

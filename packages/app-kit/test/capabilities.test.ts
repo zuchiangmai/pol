@@ -203,6 +203,15 @@ describe("old events without capability records (D4)", () => {
     expect(got.live).toEqual({ enabled: true, source: "proven" });
   });
 
+  test("an event already listed on Social Layer proves it only by a reviewer's word that it was sent", () => {
+    const sent = (by: string): CapabilityProof => ({ ...proof("sola", by), reviewersOnly: true });
+    expect(fold([], { proofs: [sent(CURATOR)] }).sola).toEqual({ enabled: true, source: "proven" });
+    expect(fold([], { proofs: [sent(COORD)] }).sola).toEqual({ enabled: true, source: "proven" });
+    expect(fold([], { proofs: [sent(HOST)] }).sola.enabled).toBe(false);
+    expect(fold([], { proofs: [sent(GUEST)] }).sola.enabled).toBe(false);
+    expect(fold([cap(HOST, 200, "sola", false)], { proofs: [sent(CURATOR)] }).sola).toMatchObject({ enabled: false, source: "record" });
+  });
+
   test("an explicit off always wins over proven history; an explicit on wins over nothing", () => {
     const got = fold([cap(HOST, 200, "poap", false), cap(HOST, 200, "echo", true)], { proofs: [proof("poap", HOST)], live: true });
     expect(got.poap).toMatchObject({ enabled: false, source: "record" });
@@ -215,13 +224,22 @@ describe("old events without capability records (D4)", () => {
   });
 
   test("proofs are read from the records that show a capability was used", () => {
-    expect([...PROOF_TYPES].sort()).toEqual(["arc/file", "arc/item", "live/report", "live/say", "poap/drop", "sola/pick"]);
+    expect([...PROOF_TYPES].sort()).toEqual(["arc/file", "arc/item", "live/report", "live/say", "poap/drop", "sola/pick", "sola/sent"]);
     expect(proofOf("poap/drop", "d1", { title: "章", event: EVENT })).toEqual({ event: EVENT, capability: "poap", anyone: false });
     expect(proofOf("poap/drop", "d1", { title: "章" })).toBeUndefined();
     expect(proofOf("live/say", "s1", { event: EVENT, text: "hi" })).toEqual({ event: EVENT, capability: "live", anyone: true });
     expect(proofOf("live/report", EVENT, { event: EVENT, title: "x" })).toEqual({ event: EVENT, capability: "live", anyone: false });
     expect(proofOf("sola/pick", EVENT, { send: true })).toEqual({ event: EVENT, capability: "sola", anyone: false });
     expect(proofOf("sola/pick", EVENT, { send: false })).toBeUndefined();
+    for (const state of ["sent", "pending"])
+      expect(proofOf("sola/sent", EVENT, { state, id: "5" })).toEqual({
+        event: EVENT,
+        capability: "sola",
+        anyone: false,
+        reviewersOnly: true,
+      });
+    for (const state of ["queued", "unlisted", "cancelled", "failed", undefined])
+      expect(proofOf("sola/sent", EVENT, { state, id: "5" })).toBeUndefined();
     expect(proofOf("arc/file", "f1", { event: EVENT })).toEqual({ event: EVENT, capability: "archive", anyone: true });
     expect(proofOf("arc/item", "i1", { event: EVENT })).toEqual({ event: EVENT, capability: "archive", anyone: true });
     expect(proofOf("arc/item", "i1", { event: "" })).toBeUndefined();

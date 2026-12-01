@@ -378,6 +378,41 @@ describe("the event's Social Layer capability", () => {
     expect(sl.pushed).toHaveLength(1);
   });
 
+  const listed = (state = "sent") => ({
+    type: "sola/sent",
+    key: REF,
+    to: CITY,
+    at: NOW - 3000,
+    body: { state, id: "5", url: "https://sola.day/event/detail/5", at: NOW - 3000, mark: "an-older-mark" },
+  });
+
+  test("an event a reviewer listed before the switch existed keeps getting its updates with no capability record", async () => {
+    const sl = service();
+    const device = direct(sl.fake);
+    device.seed(BOB, { ...talk(), at: NOW - 5000 });
+    device.seed(CY, eventReview(true, NOW - 4000));
+    device.seed(CY, listed());
+    const api = await layerOn(device);
+    expect(now(api).events.get(REF)?.enabled).toBe(true);
+    expect(sl.pushed.map((p) => p.id)).toEqual(["5"]);
+  });
+
+  test("a listing nobody with office signed, or one already taken down, proves nothing", async () => {
+    for (const [by, state] of [
+      [BOB, "sent"],
+      [CY, "unlisted"],
+    ] as const) {
+      const sl = service();
+      const device = direct(sl.fake);
+      device.seed(BOB, { ...talk(), at: NOW - 5000 });
+      device.seed(CY, eventReview(true, NOW - 4000));
+      device.seed(by, listed(state));
+      const api = await layerOn(device);
+      expect(now(api).events.get(REF)?.enabled).toBe(false);
+      expect(sl.pushed).toEqual([]);
+    }
+  });
+
   test("a guest's capability record turns nothing on", async () => {
     const sl = service();
     const device = direct(sl.fake);
