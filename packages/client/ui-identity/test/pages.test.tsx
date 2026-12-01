@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { randomRotationSecret } from "@pol/zu";
@@ -25,6 +26,7 @@ const { JoinPage } = await import("../src/client/join.tsx");
 const { ReceivePage } = await import("../src/client/receive.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
+const { MeSheet } = await import("../src/client/me.tsx");
 const { isEmbeddedBrowser, saveReturnTo, consumeReturnTo } = await import("../src/start.ts");
 
 const t = domain("pol-identity");
@@ -556,7 +558,6 @@ test("设置's 身份 says PLC 注册 · 未注册 only while the directory lack
       paste={async () => undefined}
       sheet={tools().value}
       words={words}
-      garden={() => {}}
       section="me"
       place="pane"
       sub=""
@@ -600,7 +601,6 @@ test("设置's 恢复密钥 and account actions: key hidden once kept, 退出登
       paste={async () => undefined}
       sheet={sheet.value}
       words={words}
-      garden={() => {}}
       section="me"
       place="pane"
       sub={sub}
@@ -641,6 +641,138 @@ test("设置's 恢复密钥 and account actions: key hidden once kept, 退出登
   expect(unsavedOverview.querySelector('.me-confirm a[href="/settings/hall/me/key"]')?.textContent).toBe("先去保存恢复密钥");
   await press(unsavedOverview, "放弃这个身份，直接移除");
   expect(actions).toEqual(["signOut", "remove:false", "remove:true"]);
+});
+
+test("设置's 身份 and MeSheet separate 昵称, 句柄 (@handle), and 头像: inline edit without navigating to garden, live handle check, and avatar upload/reset", async () => {
+  const personSrc = cell<Person | undefined>({
+    ...unsaved,
+    nickname: null,
+    avatar: null,
+    name: "lin",
+    recovery: "kept",
+    checked: Date.UTC(2026, 10, 22),
+  });
+  const went: string[] = [];
+  const toasts: string[] = [];
+  const savedHandles: string[] = [];
+  const setInputValue = async (input: HTMLInputElement, value: string): Promise<void> => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    await act(async () => {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+  };
+
+  const overview = await draw(
+    <IdentitySection
+      {...standardKit({
+        go: (to: string) => void went.push(to),
+        toast: (text: string) => void toasts.push(text),
+        useFile: (cid: string) => (cid ? `blob:${cid}` : undefined),
+      })}
+      usePerson={hookOf(personSrc)}
+      useRegistration={hookOf({ state: "registered" as const })}
+      need={() => {}}
+      recoveryKey={() => KEY}
+      confirm={async () => "saved"}
+      signOut={async () => undefined}
+      removeAccount={async () => undefined}
+      copy={async () => true}
+      paste={async () => undefined}
+      sheet={tools().value}
+      words={words}
+      saveNickname={async (nickname: string) => {
+        const cur = personSrc.getSnapshot() as Person;
+        personSrc.set({ ...cur, nickname: nickname.trim() || null });
+      }}
+      saveAvatar={async (bytes: Uint8Array, mime: string) => {
+        const cur = personSrc.getSnapshot() as Person;
+        personSrc.set({ ...cur, avatar: { file: { hash: `cid-${bytes.length}`, mime, size: bytes.length } } });
+      }}
+      clearAvatar={async () => {
+        const cur = personSrc.getSnapshot() as Person;
+        personSrc.set({ ...cur, avatar: null });
+      }}
+      checkHandle={async (want: string) => (want === "taken" ? "taken" : "free")}
+      saveHandle={async (want: string) => {
+        savedHandles.push(want);
+        const cur = personSrc.getSnapshot() as Person;
+        personSrc.set({ ...cur, name: want });
+      }}
+      section="me"
+      place="pane"
+      sub=""
+      home="/settings/hall"
+      t={t}
+    />,
+  );
+
+  expect(overview.querySelector(".me-nickname")?.textContent).toBe("点击设置昵称");
+  expect(overview.querySelector(".me-handle-text")?.textContent).toBe("@lin");
+
+  await press(overview, "点击设置昵称");
+  expect(went).toEqual([]);
+  const nickIn = overview.querySelector('input[aria-label="昵称"]') as HTMLInputElement;
+  expect(nickIn).not.toBeNull();
+  await setInputValue(nickIn, "林夏");
+  await submit(overview);
+  expect(overview.querySelector(".me-nickname")?.textContent).toBe("林夏");
+  expect(overview.querySelector(".me-handle-text")?.textContent).toBe("@lin");
+  expect(went).toEqual([]);
+
+  await press(overview, "修改");
+  const handleIn = overview.querySelector('input[aria-label="句柄"]') as HTMLInputElement;
+  expect(handleIn.value).toBe("lin");
+  await setInputValue(handleIn, "taken");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  expect(overview.querySelector(".me-handle-hint")?.textContent).toBe("这个句柄已被使用，请换一个。");
+
+  await setInputValue(handleIn, "lin-xia");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  expect(overview.querySelector(".me-handle-hint")?.textContent).toBe("可以使用");
+  await submit(overview);
+  expect(savedHandles).toEqual(["lin-xia"]);
+  expect(overview.querySelector(".me-handle-text")?.textContent).toBe("@lin-xia");
+
+  const fileInput = overview.querySelector('.me-card input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(fileInput, "files", {
+    value: [new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" })],
+    configurable: true,
+  });
+  await act(async () => {
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await flush();
+  expect(overview.querySelector(".me-avatar-btn img.ui-avatar")?.getAttribute("src")).toBe("blob:cid-4");
+
+  const sheetBox = await draw(
+    <MeSheet
+      {...standardKit({ useFile: (cid: string) => (cid ? `blob:${cid}` : undefined) })}
+      usePerson={hookOf(personSrc)}
+      useAccounts={hookOf([])}
+      useOpen={hookOf(true)}
+      useRegistration={hookOf({ state: "registered" as const })}
+      close={() => {}}
+      words={words}
+      t={t}
+    />,
+  );
+  expect(document.querySelector(".me-sheet-card b")?.textContent).toBe("林夏");
+  expect(document.querySelector(".me-sheet-card span span")?.textContent).toBe("@lin-xia · 找回方式、设备");
+  expect(document.querySelector(".me-sheet-card img.ui-avatar")?.getAttribute("src")).toBe("blob:cid-4");
+  void sheetBox;
+
+  await press(overview, "恢复默认");
+  expect(overview.querySelector(".me-avatar-btn img.ui-avatar")).toBeNull();
+  expect(overview.querySelector(".me-avatar-btn svg.sigil")).not.toBeNull();
+  expect(toasts).toContain("已保存昵称");
+  expect(toasts).toContain("已更新句柄");
+  expect(toasts).toContain("已更换头像");
+  expect(toasts).toContain("已恢复默认头像");
 });
 
 test("入城 (/new/join) adapts to held invitations, open cities, manual-review notes, offline fallback, and embedded WebView warnings", async () => {

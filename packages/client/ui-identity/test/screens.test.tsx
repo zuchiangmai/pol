@@ -365,7 +365,11 @@ function section(person: Person | undefined, sub = "", refusal?: string, state: 
       paste={async () => undefined}
       sheet={sheetTools}
       words={words}
-      garden={() => {}}
+      saveNickname={async () => {}}
+      saveAvatar={async () => {}}
+      clearAvatar={async () => {}}
+      checkHandle={async () => "free"}
+      saveHandle={async () => {}}
       section="me"
       place="pane"
       sub={sub}

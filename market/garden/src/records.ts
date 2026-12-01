@@ -42,7 +42,7 @@ const cardBlocks: Schema<readonly Readonly<Record<string, unknown>>[]> = {
     Array.isArray(x) && x.length <= 20 && x.every((b) => isObj(b) && (b.type === "text" || b.type === "links")),
 };
 const CardBody = s.object({
-  name: s.text(40),
+  name: s.string(40),
   bio: s.string(400),
   links: s.array(LinkBody, 8),
   avatar: s.optional(Avatar),

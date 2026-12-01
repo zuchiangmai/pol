@@ -24,14 +24,35 @@ function held(opts: { by?: string; to?: string; type: string; key: string; at: n
   return { cid: recordCid(header), header, body: opts.body };
 }
 
-test("namesUnit folds latest cards order-invariantly and ignores unrelated types", () => {
+test("namesUnit folds latest cards, avatars, handle changes, and retractions order-invariantly", () => {
   const unit = namesUnit(CITY);
+  const BOB = "did:zu:bob";
   const records: HeldRecord[] = [
     held({ type: "site/card", key: "card", at: 100, body: { name: "旧名", bio: "", links: [] } }),
-    held({ type: "site/card", key: "card", at: 200, body: { name: "阿达", bio: "", links: [] } }),
+    held({
+      type: "site/card",
+      key: "card",
+      at: 200,
+      body: { name: "阿达", bio: "", links: [], avatar: { file: { hash: "bafkreiavatar1", mime: "image/webp", size: 42 } } },
+    }),
+    held({ by: ADA, type: "garden/name", key: "ada-old", at: 110, body: {} }),
+    held({ by: ADA, type: "garden/name", key: "ada", at: 210, body: {} }),
+    held({ by: BOB, type: "garden/name", key: "ada-old", at: 220, body: {} }),
+    held({
+      by: BOB,
+      type: "site/card",
+      key: "card",
+      at: 230,
+      body: { name: "", bio: "", links: [], avatar: { style: "notionists", seed: "BobSeed1" } },
+    }),
   ];
   const unrelated: HeldRecord[] = [held({ type: "ev/event", key: "e1", at: 300, body: { title: "活动" } })];
 
   const book = checkUnit(unit, records, unrelated);
   expect(book.own.get(ADA)).toBe("阿达");
+  expect(book.own.get(BOB)).toBeUndefined();
+  expect(book.avatars.get(ADA)).toEqual({ file: { hash: "bafkreiavatar1", mime: "image/webp", size: 42 } });
+  expect(book.avatars.get(BOB)).toEqual({ style: "notionists", seed: "BobSeed1" });
+  expect(book.handles.get(ADA)).toBe("ada");
+  expect(book.handles.get(BOB)).toBe("ada-old");
 });

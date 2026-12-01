@@ -72,7 +72,7 @@ const CardAvatarSchema: Schema<CardAvatarRaw> = {
 };
 
 const PlazaCardBody = s.object({
-  name: s.text(40),
+  name: s.string(40),
   bio: s.string(400),
   direction: s.optional(s.string(200)),
   avatar: s.optional(CardAvatarSchema),

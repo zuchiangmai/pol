@@ -1,11 +1,13 @@
+import { Names } from "@pol/app-kit";
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity } from "@pol/contract/city";
 import { identityOf } from "@pol/contract/identity";
 import { POD_ANCHOR_PREFIX, readPodAnchor, watchPodAccountChanges, writePodAnchor } from "@pol/contract/pod";
-import type { LinkService, RecordClient } from "@pol/device";
+import type { FileService, LinkService, RecordClient } from "@pol/device";
 import type {} from "@pol/garden/device";
 import { domain } from "@pol/locale/words";
+import type {} from "@pol/names";
 import type {} from "@pol/pod";
 import type { UiCityService } from "@pol/ui-city";
 import type {} from "@pol/ui-layout";
@@ -41,6 +43,7 @@ import { type Held, type Keys, keysHere } from "./keys.ts";
 import { type Giver, giver, normalizeLoginCode, type Receiver, receiver } from "./link.ts";
 import type { IdentityConfig } from "./model.ts";
 import { type PersonModel, personModel } from "./person.ts";
+import { type ProfileModel, profileModel } from "./profile.ts";
 import { type RecoverModel, recoverModel } from "./recover.ts";
 import {
   type ExportedHeld,
@@ -58,6 +61,7 @@ import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 export type { Held } from "./keys.ts";
 export { normalizeLoginCode } from "./link.ts";
 export type { AccountItem, Asked, IdentityConfig, LoginRefusal, Person, SameLogin, VerifiedCity } from "./model.ts";
+export type { ProfileModel } from "./profile.ts";
 export type { SameGiver, SameReceiver } from "./same.ts";
 
 declare module "cordis" {
@@ -81,6 +85,8 @@ export class UiIdentityService extends Service {
 
   /** The active person on this device, their recovery key state, and the keyring's saved accounts. */
   readonly person: PersonModel;
+  /** Profile actions for editing display nickname, avatar (`site/card`), and `@handle` (`garden/name`). */
+  readonly profile: ProfileModel;
   /** 新建身份. */
   readonly create: CreateModel;
   /** 登录 with a device that holds the identity: this device's code. */
@@ -182,11 +188,24 @@ export class UiIdentityService extends Service {
 
     const gardenFor = async (did: string): Promise<{ readonly name: string | null; readonly handle: string | null }> => {
       const garden = ctx.get("garden");
-      if (!garden) return { name: null, handle: null };
-      if (ctx.get("keys")?.did() === did) {
+      const active = ctx.get("keys")?.did() === did;
+      if (garden && active) {
         const mine = await garden.mine().catch(() => undefined);
-        if (mine) return { name: mine.name ?? null, handle: mine.handle ?? null };
+        if (mine && (mine.name !== null || mine.handle !== undefined)) {
+          return { name: mine.name ?? null, handle: mine.handle ?? null };
+        }
       }
+      const store = ctx.get("store") as RecordClient | undefined;
+      if (store && active && city.did !== "") {
+        const localNames = await Names.list(store, { by: did, to: city.did }).catch(() => []);
+        const latestLocal = localNames.find((item) => item.by === did && item.key.trim() !== "");
+        if (latestLocal) {
+          const held = await get(did);
+          const cityCached = held?.profiles?.[city.did];
+          return { name: latestLocal.key.trim().toLowerCase(), handle: cityCached?.handle ?? held?.handle ?? null };
+        }
+      }
+      if (!garden && !store) return { name: null, handle: null };
       const held = await get(did);
       const cityCached = city.did !== "" ? held?.profiles?.[city.did] : undefined;
       return {
@@ -215,6 +234,21 @@ export class UiIdentityService extends Service {
       if (anchor) writePodAnchor(did, anchor, localStore());
     };
 
+    const profile = profileModel({
+      did: () => ctx.get("keys")?.did(),
+      city: () => city.did,
+      currentHandle: () => this.person.person.getSnapshot()?.name ?? null,
+      store: () => ctx.get("store") as RecordClient | undefined,
+      files: () => ctx.get("files") as FileService | undefined,
+      garden: () => ctx.get("garden"),
+      refresh: async () => {
+        const active = ctx.get("keys")?.did();
+        await this.person.refresh();
+        if (active) ctx.emit("names/changed", active);
+      },
+    });
+    this.profile = profile;
+
     this.person = personModel({
       load,
       get,
@@ -230,6 +264,8 @@ export class UiIdentityService extends Service {
       deactivate,
       forget,
       purge: (did) => purgeAccountStorage(did),
+      nickname: async (did) => (ctx.get("keys")?.did() === did ? (await profile.readCard(did)).nickname : null),
+      avatar: async (did) => (ctx.get("keys")?.did() === did ? (await profile.readCard(did)).avatar : null),
       name: async (did) => (await gardenFor(did)).name,
       handle: async (did) => (await gardenFor(did)).handle,
       left: () => this.leave(),
@@ -452,6 +488,17 @@ export class UiIdentityService extends Service {
 
     ctx.on("keys/recovery-cleared", (did) => {
       void note(did, { recoveryAge: null });
+    });
+
+    let refreshingFromNames = false;
+    ctx.on("names/changed", (changedDid) => {
+      if (refreshingFromNames) return;
+      const active = person.person.getSnapshot()?.did;
+      if (!active || (changedDid !== "" && changedDid !== active)) return;
+      refreshingFromNames = true;
+      void person.refresh().finally(() => {
+        refreshingFromNames = false;
+      });
     });
 
     ctx.effect(

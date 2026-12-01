@@ -25,6 +25,8 @@ function device(start: Held | undefined, clock = { now: 1794528000000 }) {
     deactivate: () => keys.deactivate(),
     forget: (did) => keys.forget(did),
     purge: async (did) => void purged.push(did),
+    nickname: async (did) => (did === "did:zu:abc" ? "林夏" : null),
+    avatar: async (did) => (did === "did:zu:abc" ? { style: "notionists", seed: "Lin1" } : null),
     name: async (did) => (did === "did:zu:abc" ? "试用居民" : did === "did:zu:kai" ? "kai" : null),
     handle: async (did) => (did === "did:zu:abc" ? "shiyong.city.test" : null),
     left: (to) => void left.push(to),
@@ -48,6 +50,8 @@ test("the pages are told the identity number, the name, the handle, the public k
   await api.refresh();
   expect(api.person.getSnapshot()).toEqual({
     did: "did:zu:abc",
+    nickname: "林夏",
+    avatar: { style: "notionists", seed: "Lin1" },
     name: "试用居民",
     publicKey: toMultikey(publicKeyOf(start.secret)),
     recovery: "unsaved",

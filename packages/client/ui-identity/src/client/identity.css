@@ -366,6 +366,22 @@
   color: inherit;
   text-decoration: none;
 }
+.me-sheet-card .sigil,
+.me-sheet-card .ui-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  display: block;
+  flex: none;
+}
+.me-sheet-switch .sigil,
+.me-sheet-switch .ui-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: block;
+  flex: none;
+}
 .me-sheet-card > span {
   display: grid;
   gap: 2px;

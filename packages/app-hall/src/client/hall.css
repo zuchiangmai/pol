@@ -50,8 +50,12 @@
   background: var(--hl-card);
   margin-bottom: 20px;
 }
-.hl-me .sigil {
+.hl-me .sigil,
+.hl-me .ui-avatar {
+  width: 48px;
+  height: 48px;
   border-radius: 14px;
+  display: block;
 }
 .hl-me b {
   display: block;

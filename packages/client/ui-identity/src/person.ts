@@ -1,3 +1,4 @@
+import { type CardAvatar, sameData } from "@pol/app-kit";
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { broadcastPodAccountChange } from "@pol/contract/pod";
 import { publicKeyOf, toMultikey } from "@pol/zu";
@@ -15,6 +16,8 @@ interface PersonEnv {
   readonly deactivate?: () => Promise<void>;
   readonly forget: (did?: string) => Promise<void>;
   readonly purge?: (did: string) => Promise<void>;
+  readonly nickname?: (did: string) => Promise<string | null>;
+  readonly avatar?: (did: string) => Promise<CardAvatar | null>;
   readonly name: (did: string) => Promise<string | null>;
   readonly handle?: (did: string) => Promise<string | null>;
   readonly left: (to?: string) => void;
@@ -61,6 +64,7 @@ function sameAccounts(a: readonly AccountItem[], b: readonly AccountItem[]): boo
     a.every(
       (item, i) =>
         item.did === b[i]?.did &&
+        item.nickname === b[i]?.nickname &&
         item.name === b[i]?.name &&
         item.handle === b[i]?.handle &&
         item.recovery === b[i]?.recovery &&
@@ -80,6 +84,7 @@ export function personModel(env: PersonEnv): PersonModel {
     const active = person.getSnapshot();
     const next: AccountItem[] = items.map((item) => ({
       did: item.did,
+      ...(item.did === active?.did && active.nickname ? { nickname: active.nickname } : {}),
       name: (item.did === active?.did ? active.name : undefined) ?? item.name ?? null,
       handle: (item.did === active?.did ? active.handle : undefined) ?? item.handle ?? null,
       recovery: stateOf(item),
@@ -88,7 +93,13 @@ export function personModel(env: PersonEnv): PersonModel {
     if (!sameAccounts(accounts.getSnapshot(), next)) accounts.set(next);
   };
 
-  const show = (next: Held | undefined, name: string | null, handle: string | null): void => {
+  const show = (
+    next: Held | undefined,
+    name: string | null,
+    handle: string | null,
+    nickname: string | null,
+    avatar: CardAvatar | null,
+  ): void => {
     const was = person.getSnapshot();
     if (!next) {
       person.set(undefined);
@@ -105,6 +116,8 @@ export function personModel(env: PersonEnv): PersonModel {
     if (
       !was ||
       was.did !== next.did ||
+      was.nickname !== nickname ||
+      !sameData(was.avatar ?? null, avatar) ||
       was.name !== shownName ||
       was.handle !== shownHandle ||
       was.recovery !== recovery ||
@@ -113,7 +126,18 @@ export function personModel(env: PersonEnv): PersonModel {
       was.checked !== checked
     ) {
       const publicKey = was?.did === next.did ? was.publicKey : toMultikey(publicKeyOf(next.secret));
-      person.set({ did: next.did, name: shownName, handle: shownHandle, publicKey, recovery, due, snooze, checked });
+      person.set({
+        did: next.did,
+        nickname,
+        avatar,
+        name: shownName,
+        handle: shownHandle,
+        publicKey,
+        recovery,
+        due,
+        snooze,
+        checked,
+      });
     }
     showAccounts(allHeld, next.did);
   };
@@ -128,6 +152,8 @@ export function personModel(env: PersonEnv): PersonModel {
       held,
       same ? (was?.name ?? held?.name ?? null) : (held?.name ?? null),
       same ? (was?.handle ?? held?.handle ?? null) : (held?.handle ?? null),
+      same ? (was?.nickname ?? null) : null,
+      same ? (was?.avatar ?? null) : null,
     );
     return held?.did;
   };
@@ -145,9 +171,11 @@ export function personModel(env: PersonEnv): PersonModel {
       ).then(() => showAccounts(allHeld, held?.did));
     }
     if (did === undefined) return;
-    const [name, handle] = await Promise.all([
+    const [name, handle, nickname, avatar] = await Promise.all([
       env.name(did).catch(() => null),
       env.handle ? env.handle(did).catch(() => null) : Promise.resolve(null),
+      env.nickname ? env.nickname(did).catch(() => null) : Promise.resolve(null),
+      env.avatar ? env.avatar(did).catch(() => null) : Promise.resolve(null),
     ]);
     if (name !== null || handle !== null) {
       await env.note?.(did, { name, handle });
@@ -158,7 +186,7 @@ export function personModel(env: PersonEnv): PersonModel {
         held = { ...held, ...(name !== null ? { name } : {}), ...(handle !== null ? { handle } : {}) };
       }
     }
-    if (held?.did === did) show(held, name ?? held.name ?? null, handle ?? held.handle ?? null);
+    if (held?.did === did) show(held, name ?? held.name ?? null, handle ?? held.handle ?? null, nickname, avatar);
   };
   const refresh = async (): Promise<void> => named(await keys());
 
@@ -192,7 +220,7 @@ export function personModel(env: PersonEnv): PersonModel {
       else await env.forget();
       held = undefined;
       allHeld = env.list ? await env.list() : [];
-      show(undefined, null, null);
+      show(undefined, null, null, null, null);
       broadcastPodAccountChange({ activeDid: null });
       env.left(undefined);
       return undefined;

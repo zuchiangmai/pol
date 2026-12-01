@@ -12,6 +12,7 @@ import type {
   SlotMap,
 } from "@deepseek-ai/dsh-client-ui-slots";
 import * as slots from "@deepseek-ai/dsh-client-ui-slots";
+import type { CardAvatar } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
 import * as cordis from "cordis";
 import type { ReactNode } from "react";
@@ -35,6 +36,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     useApps: SnapshotSelectorHook<readonly AppEntry[]>;
     useLink: SnapshotSelectorHook<LinkNow>;
     useName: KeyedSnapshotSelectorHook<string>;
+    useAvatar: KeyedSnapshotSelectorHook<CardAvatar | undefined>;
     useFile: (cid: string, type: string) => string | undefined;
     useTile: KeyedSnapshotSelectorHook<TileNow>;
     go: (address: string) => void;

@@ -54,6 +54,7 @@ interface Setup {
   readonly openMe?: () => void;
   readonly login?: () => void;
   readonly canLogin?: boolean;
+  readonly avatar?: { readonly file: { readonly hash: string; readonly mime: string; readonly size: number } };
 }
 
 async function draw(setup: Setup = {}): Promise<HTMLElement> {
@@ -62,6 +63,9 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
   root = createRoot(box);
   const kit = standardKit({
     useMe: hookOf<Me>({ did: "me" in setup ? setup.me : "did:zu:ada" }),
+    useAvatar: ((_did: string, pick?: unknown) =>
+      typeof pick === "function" ? (pick as (v: Setup["avatar"]) => unknown)(setup.avatar) : setup.avatar) as Props["useAvatar"],
+    useFile: (cid: string) => (cid ? `blob:${cid}` : undefined),
     useApps: hookOf(setup.apps ?? [entry("events", "活动"), entry("archive", "档案馆")]),
     useCity: hookOf(setup.city ?? cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: [] })),
     useTile: keyedOf(setup.tiles ?? new Map(), setup.drawn ?? new Map()),
@@ -177,4 +181,16 @@ test("the city's button stands in the top; someone signed in has their mark, whi
   document.body.replaceChildren();
   const alone = await draw({ me: undefined, canLogin: false });
   expect(alone.querySelector(".me-slot")?.childElementCount).toBe(0);
+});
+
+test("the desktop's top-right identity button renders the person's avatar when set and falls back to Sigil otherwise", async () => {
+  const withAvatar = await draw({ avatar: { file: { hash: "bafkreiavatar", mime: "image/webp", size: 12 } } });
+  expect(withAvatar.querySelector("#desk .me-btn img.ui-avatar")?.getAttribute("src")).toBe("blob:bafkreiavatar");
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+
+  const withSigil = await draw({});
+  expect(withSigil.querySelector("#desk .me-btn img.ui-avatar")).toBeNull();
+  expect(withSigil.querySelector("#desk .me-btn svg.sigil")).not.toBeNull();
 });

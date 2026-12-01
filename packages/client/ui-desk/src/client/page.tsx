@@ -1,6 +1,6 @@
 import type { AppEntry, MainProps, Source, SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
-import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { TreeView } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
@@ -49,6 +49,8 @@ type T = DeskProps["t"];
 export function DeskPage({
   renderFactorySlot,
   useMe,
+  useAvatar,
+  useFile,
   useApps,
   useCity,
   useTile,
@@ -67,6 +69,7 @@ export function DeskPage({
   t,
 }: DeskProps): ReactNode {
   const me = useMe((value) => value.did);
+  const avatar = useAvatar(me ?? "", (a) => a);
   const canLogin = useCanLogin((up) => up);
   return (
     <div id="desk">
@@ -75,7 +78,7 @@ export function DeskPage({
         <div className="me-slot">
           {me !== undefined ? (
             <button className="me-btn" title={words.hall("身份")} aria-label={words.hall("身份")} type="button" onClick={openMe}>
-              <Sigil value={me} size={44} />
+              <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
             </button>
           ) : canLogin ? (
             <>

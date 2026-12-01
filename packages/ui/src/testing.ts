@@ -28,6 +28,8 @@ export function standardKit(over: Partial<StandardKit> = {}): StandardKit & { re
       const name = did.length > 10 ? `…${did.slice(-6)}` : did;
       return typeof pick === "function" ? (pick as (v: string) => unknown)(name) : name;
     }) as StandardKit["useName"],
+    useAvatar: ((_did: string, pick?: unknown) =>
+      typeof pick === "function" ? (pick as (v: undefined) => unknown)(undefined) : undefined) as StandardKit["useAvatar"],
     useFile: () => undefined,
     useTile: ((_name: string, pick?: unknown) =>
       typeof pick === "function" ? (pick as (v: undefined) => unknown)(undefined) : undefined) as StandardKit["useTile"],
