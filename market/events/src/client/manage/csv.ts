@@ -16,7 +16,7 @@ function cell(v: string): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-const idCell = (id: string): string => (/^\d+(e\d+)?$/i.test(id) ? `'${id}` : id);
+const idCell = (id: string): string => cell(/^\d+(e\d+)?$/i.test(id) ? `'${id}` : id);
 
 const when = (e: Ev, ts: number | ""): string => (ts === "" ? "" : `${inputValue(ts, e.tz).replace("T", " ")} ${gmt(ts, e.tz)}`);
 
@@ -28,9 +28,9 @@ function guestsCsv(t: T, e: Ev, name: (who: string) => string): string {
     cell(who),
     idCell(id),
     cell(status[st] || st),
-    when(e, joinAt),
-    when(e, okAt),
-    when(e, checkAt),
+    cell(when(e, joinAt)),
+    cell(when(e, okAt)),
+    cell(when(e, checkAt)),
     cell(kind[how] || ""),
   ]);
   return `\uFEFF${[head.map(cell), ...rows].map((row) => `${row.join(",")}\r\n`).join("")}`;

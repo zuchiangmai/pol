@@ -394,6 +394,19 @@ describe("after", () => {
   });
 });
 
+describe("the exported guest list is safe in a spreadsheet, column by column", () => {
+  test("an ID that reads as a formula, or carries quotes and commas, is neutralised and quoted like every other cell", () => {
+    const t = domain("events");
+    const now = Date.now();
+    const evil = ['=HYPERLINK("x",1)', "+1,2", "@SUM(A1)", "-2+3", "12345"];
+    const e = after({ ...listOf(evil.map((who, i) => data.person(who, "going", now - HOUR - i))) });
+    const out = exportGuests(t, snapOf({ me: ME, events: [e], city }), { city: CITY, event: READING }, () => "名");
+    const text = out.ok ? out.data.text : "";
+    for (const id of [`"'=HYPERLINK(""x"",1"`, `"'+1,2"`, "'@SUM(A1)", "'-2+3", "'12345"]) expect(text).toContain(`名,${id},`);
+    for (const raw of ["名,=", "名,+", "名,@", "名,-"]) expect(text).not.toContain(raw);
+  });
+});
+
 describe("the guest list answers person by person", () => {
   test("a batch that partly fails says how many were left and keeps them picked to try again", async () => {
     const now = Date.now();
