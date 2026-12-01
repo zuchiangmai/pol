@@ -2857,6 +2857,14 @@
     {
       "s": "不再提示",
       "en": "Don't show this again"
+    },
+    {
+      "s": "数据已收到，还没存入本机，正在重试…",
+      "en": "Results received, not saved on this device yet. Trying again…"
+    },
+    {
+      "s": "请先不要关掉这个页面",
+      "en": "Please keep this page open for now"
     }
   ],
   "hall": [

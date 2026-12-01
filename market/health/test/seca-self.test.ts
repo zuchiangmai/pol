@@ -20,6 +20,7 @@ function rig() {
   const replies: Record<string, unknown>[] = [];
   const gets: Record<string, () => Record<string, unknown>> = {};
   const ingested: Record<string, unknown>[] = [];
+  const db = { shut: false };
   const s = createSecaSelf({
     scratch: { get: async (k) => scratch.get(k), set: async (k, v) => void (v === undefined ? scratch.delete(k) : scratch.set(k, v)) },
     keys: {
@@ -42,13 +43,14 @@ function rig() {
       },
     },
     ingest: async (doc) => {
+      if (db.shut) throw new Error("closed");
       ingested.push(doc);
       return "saved";
     },
     me: () => ME,
     now: () => now,
   });
-  return { s, scratch, posts, replies, gets, ingested, tick: (ms: number) => (now += ms), now: () => now };
+  return { s, scratch, posts, replies, gets, ingested, db, tick: (ms: number) => (now += ms), now: () => now };
 }
 
 describe("the one-time profile", () => {
@@ -148,6 +150,24 @@ describe("measuring", () => {
     expect(await r.s.poll()).toEqual({ state: "none" });
     r.tick(8 * 86_400_000);
     expect(await r.s.pdfFor("seca-mbca-01", at)).toBeNull();
+  });
+
+  it("a result the database can't take (held in another tab) is unsaved: the ticket stays and the next poll stores it", async () => {
+    const r = rig();
+    r.scratch.set("seca-idp", "H-ABCDEFGHIJKLMNOPQRSTUVWX");
+    r.replies.push({ ticket: T });
+    await r.s.start("seca-mbca-01");
+    const at = T0 + 30_000;
+    const ct = await sealed(payload(at));
+    r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct });
+    r.db.shut = true;
+    expect(await r.s.poll()).toEqual({ state: "unsaved" });
+    expect(await r.s.pending()).toBe(true);
+    expect(r.ingested).toEqual([]);
+    r.db.shut = false;
+    expect(await r.s.poll()).toEqual({ state: "ready", at });
+    expect(r.ingested).toHaveLength(1);
+    expect(await r.s.pending()).toBe(false);
   });
 
   it("cancels with the saved ticket and forgets it, even when the backend cannot be reached", async () => {

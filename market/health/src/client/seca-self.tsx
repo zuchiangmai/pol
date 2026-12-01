@@ -32,7 +32,7 @@ type State =
   | { s: "registering" }
   | { s: "ready"; note?: "timeout" | "replaced" | "failed" | "error"; err?: string }
   | { s: "confirm"; queue: number }
-  | { s: "waiting"; since: number };
+  | { s: "waiting"; since: number; unsaved?: boolean };
 
 export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
   const [st, setSt] = useState<State>({ s: "loading" });
@@ -82,17 +82,24 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
   useEffect(() => {
     if (waiting === null) return;
     let stop = false;
+    let got = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const once = async () => {
-      const r = await deps.seca.poll();
+      const r = await deps.seca.poll().catch((): { state: "error" } => ({ state: "error" }));
       if (stop) return;
       setNow(deps.now());
       if (r.state === "ready") {
         changed();
         return deps.shell.go("health/seca");
       }
+      if (r.state === "unsaved") {
+        got = true;
+        setSt({ s: "waiting", since: waiting, unsaved: true });
+        timer = setTimeout(() => void once(), POLL_MS);
+        return;
+      }
       if (r.state === "waiting" || r.state === "error") {
-        if (deps.now() - waiting > WAIT_MS) return setSt({ s: "ready", note: "timeout" });
+        if (!got && deps.now() - waiting > WAIT_MS) return setSt({ s: "ready", note: "timeout" });
         timer = setTimeout(() => void once(), POLL_MS);
         return;
       }
@@ -120,6 +127,8 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
 
   const working = useRef(false);
   const [pending, setPending] = useState(false);
+  const testing = pending || st.s === "waiting";
+  useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
   const once = useCallback(
     <A extends unknown[]>(f: (...a: A) => Promise<void>) =>
       async (...a: A) => {
@@ -251,7 +260,14 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         actionLabel={t("继续")}
         onAction={() => void once(go)()}
       />
-      {st.s === "waiting" ? (
+      {st.s === "waiting" && st.unsaved ? (
+        <div className="h-notice h-wait" role="status">
+          <span className="h-spin" aria-hidden="true" />
+          <p className="h-notice-t">{t("数据已收到，还没存入本机，正在重试…")}</p>
+          <p className="h-note">{t("请先不要关掉这个页面")}</p>
+        </div>
+      ) : null}
+      {st.s === "waiting" && !st.unsaved ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("请站上设备，按下面的步骤操作")}</p>
           <SecaSteps />
