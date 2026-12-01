@@ -110,6 +110,6 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
   await applyLanguages(["zh-Hans"]);
 
   await app.dispose();
-  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.poap")).toEqual([]));
+  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.strip")).toEqual([]));
   expect(hasMainEntry(root, "poap")).toBe(false);
 });

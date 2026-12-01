@@ -449,7 +449,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     await root.plugin(ViewService, { open: [] });
     await root.plugin(renderer);
     await root.plugin(locale);
-    await root.plugin(UiService);
     const frame = await framed(root, { city: SNAPSHOT.cityDid, label: SNAPSHOT.cityName });
 
     const enSnap: VaultSnapshot = {

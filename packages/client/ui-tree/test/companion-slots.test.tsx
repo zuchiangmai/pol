@@ -45,10 +45,10 @@ test("third-party Worker slot.fill bridges into dsh ctx.slots via ui-tree, handl
         name: "main",
         key: "events",
         locale: "os",
-        children: { "events.poap": { kind: "list", scope: "root" } },
+        children: { "events.out": { kind: "list", scope: "root" } },
       },
-      ({ renderSlot }: { readonly renderSlot: (name: "events.poap", owner: { readonly sub: string }) => ReactNode }) =>
-        createElement("div", { className: "ev-host" }, renderSlot("events.poap", { sub: "did:zu:ada~ev1" })),
+      ({ renderSlot }: { readonly renderSlot: (name: "events.out", owner: { readonly sub: string }) => ReactNode }) =>
+        createElement("div", { className: "ev-host" }, renderSlot("events.out", { sub: "did:zu:ada~ev1" })),
     ),
   );
   frame.open("events", "did:zu:ada~ev1");
@@ -60,7 +60,7 @@ test("third-party Worker slot.fill bridges into dsh ctx.slots via ui-tree, handl
     return {
       name: "third-badge",
       inject: ["views"],
-      grants: { slots: ["events.poap"] },
+      grants: { slots: ["events.out"] },
       apply(ctx) {
         let clicks = 0;
         const view = cell(null);
@@ -73,7 +73,7 @@ test("third-party Worker slot.fill bridges into dsh ctx.slots via ui-tree, handl
           );
         };
         update();
-        ctx.slots.fill("events.poap", view);
+        ctx.slots.fill("events.out", view);
       }
     };
   }`;
@@ -84,7 +84,7 @@ test("third-party Worker slot.fill bridges into dsh ctx.slots via ui-tree, handl
 
   const allowed = await prepareWorkerPlugin("third-badge", workerCode, { publisher: "did:zu:bob" });
   cleanups.push(() => allowed.dispose());
-  const grantedCtx = root.intercept("slots", ["events.poap"]);
+  const grantedCtx = root.intercept("slots", ["events.out"]);
   const workerFiber = grantedCtx.plugin(allowed.plugin);
   await workerFiber;
 

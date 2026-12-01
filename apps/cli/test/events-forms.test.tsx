@@ -23,7 +23,6 @@ vi.hoisted(() => {
 const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const VISITOR = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
-const STALE_CODE = `(require) => ({ name: "events", grants: {}, inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
 
 let page: App | undefined;
 let silent: Server | undefined;
@@ -119,27 +118,8 @@ test("profiles.page recovers from stale poisoned events bundle and lets visitor 
     at: 0,
   };
 
-  const poisoned = new Map<string, string>([[`https://pol.bundle/${freshListing.cid}`, STALE_CODE]]);
-  vi.stubGlobal("caches", {
-    open: async (name: string) => ({
-      match: async (key: string) => {
-        if (name !== "pol-app-code-v1") return undefined;
-        const text = poisoned.get(key);
-        return text === undefined ? undefined : new Response(text, { status: 200 });
-      },
-      put: async (key: string, res: Response) => {
-        if (name === "pol-app-code-v1") poisoned.set(key, await res.text());
-      },
-    }),
-  });
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.startsWith("https://pol.local/market/events.js")) {
-      if (url.includes(`cid=${encodeURIComponent(freshListing.cid)}`)) return new Response(built.code, { status: 200 });
-      return new Response(STALE_CODE, { status: 200 });
-    }
-    return Promise.reject(new TypeError("Failed to fetch"));
-  });
+  let staleEventsModule = true;
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
 
   const nowhere = await silentHost();
   const layer: Layer = {
@@ -163,16 +143,28 @@ test("profiles.page recovers from stale poisoned events bundle and lets visitor 
       "@pol/device/city": async () => StandInVisitorCity,
       "test-offline": async () => OFFLINE,
       ...pageModules,
+      "@pol-market/events": async () => {
+        if (staleEventsModule) {
+          return {
+            name: "events",
+            apply(ctx: Context) {
+              ctx.provide("model.events", { sources: {} });
+            },
+          };
+        }
+        return import("@pol-market/events");
+      },
     },
   });
   page.ctx.get("keys")?.load({ did: VISITOR, signer: secretKeySigner(randomSecretKey()) });
 
-  const staleListing: Listing = { ...freshListing, code: STALE_CODE, cid: codeCid(STALE_CODE), version: "0.1.0", grants: {} };
+  const staleListing: Listing = { ...freshListing, cid: "cid-events-stale", version: "0.1.0", grants: {} };
   const apps = page.ctx.get("apps");
   await apps?.install(staleListing, CITY, {}, false);
   await page.loader.await();
   expect(typeof (page.ctx.get("model.events") as { submitForm?: unknown } | undefined)?.submitForm).toBe("undefined");
 
+  staleEventsModule = false;
   await apps?.applyDefaults(CITY, [freshListing], new Set([freshListing.id]));
   await page.loader.await();
   const runningPage = page;

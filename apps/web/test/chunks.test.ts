@@ -131,7 +131,7 @@ test("播客's MP3 and AAC encoders are fetched when an episode is written with 
 test("page profile kernel and shell modules stay in eager boot chunks while market apps and heavy widgets stay deferred", () => {
   const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
   const bootPkg =
-    /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|names|near|bundle-base|bundle-device|bundle-page|ui|app-hall|app-services|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$/;
+    /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|names|near|bundle-base|bundle-device|bundle-page|ui|app-hall|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$/;
   const leaked = chunks
     .filter(
       (chunk) =>

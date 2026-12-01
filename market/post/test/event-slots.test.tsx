@@ -6,7 +6,7 @@ import { withFrom } from "@pol/contract/routes";
 import * as locale from "@pol/locale";
 import { applyLanguages, domain } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
-import { type EntryProps, UiService } from "@pol/ui";
+import type { EntryProps } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
@@ -136,10 +136,9 @@ async function mount(events: PostEvents) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   const { model, eventsCell } = modelOf(events);
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("post", model) }, "post"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));
   await app;
   root.slots.register(
     {

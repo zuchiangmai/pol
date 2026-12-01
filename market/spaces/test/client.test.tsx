@@ -134,7 +134,6 @@ test("空间's approval line and duty go into 活动's banner and duties once it
   await root.plugin(renderer);
   await root.plugin(locale);
   await framed(root);
-  await root.plugin(UiService);
   await root.plugin(client);
   const model: SpacesModel = {
     sources: { board: cell(BOARD) },
@@ -145,9 +144,9 @@ test("空间's approval line and duty go into 活动's banner and duties once it
     cancelHold: async () => {},
     reviewHold: async () => ({ ok: true, data: undefined }),
   };
-  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("spaces", model) }, "spaces"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
   await app;
-  await vi.waitFor(() => expect(root.ui.has("spaces")).toBe(true));
+  await vi.waitFor(() => expect(hasMainEntry(root, "spaces")).toBe(true));
   const slots: AnyPlace = root.slots;
   expect(slots.entriesOfSlot("events.banner")).toEqual([]);
   slots.register(

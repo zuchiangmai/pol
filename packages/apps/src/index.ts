@@ -1121,7 +1121,7 @@ export class AppsService extends Service {
         return prepared.plugin;
       }
       const modName = objectOf(app.name);
-      if (this.loader && this.loader.hasModuleTable && !this.loader.has(modName)) {
+      if (this.loader?.hasModuleTable && !this.loader.has(modName)) {
         throw new AppsError(`pol does not carry ${app.name}`);
       }
       const raw = await this.loader?.import(modName);

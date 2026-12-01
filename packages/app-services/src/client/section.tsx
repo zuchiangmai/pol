@@ -1,47 +1,15 @@
-import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
-import { type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
-import type {
-  ServiceRow,
-  ServiceSource,
-  Services,
-  ServicesModel,
-  SocialAccountState,
-  SocialPlatform,
-  SourceCard,
-  SourceKey,
-  SourceKind,
-} from "../model.ts";
+import { type ChangeEvent, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import type { ServiceRow, ServiceSource, SocialAccountState, SocialPlatform, SourceCard, SourceKey, SourceKind } from "../model.ts";
+import { type HallSectionOwner, type ServicesFace, ServicesNav, type ServicesProps } from "./nav.tsx";
 import "./services.css";
 
-/** What the section's registration hands it (index.ts): the table, and the actions. */
-export interface ServicesFace {
-  readonly hooks: { readonly services: Source<Services> };
-  readonly choose: ServicesModel["choose"];
-  readonly setKey: ServicesModel["setKey"];
-  readonly deleteKey: ServicesModel["deleteKey"];
-  readonly importEnv: ServicesModel["importEnv"];
-}
+export type { HallSectionOwner, ServicesFace, ServicesProps };
 
-/**
- * What 设置 gives each section it draws in hall.section (packages/app-hall/src/client/page.tsx): the section shown
- * ("me" for 身份, "services" for this one…), where it is drawn ("nav", the side list; "pane", the section), the part
- * of the address inside the section, and where 设置 is. 设置 declares it (`HallSectionOwner`,
- * packages/app-hall/src/model.ts); it is written here as 设置 gives it, and only read.
- */
-export interface HallSectionOwner {
-  readonly section: string;
-  readonly place: string;
-  readonly sub?: string;
-  readonly home?: string;
-}
-
-/** What the section is given: the standard kit, its face's hooks and actions, `t`, and 设置's owner props. */
-export type ServicesProps = Omit<MainProps<ServicesFace, "pol-services">, "sub"> & HallSectionOwner;
 type T = ServicesProps["t"];
 type Actions = Pick<ServicesProps, "choose" | "setKey" | "deleteKey" | "importEnv">;
 
@@ -119,44 +87,10 @@ const sortedRows = (rows: readonly ServiceRow[]): readonly ServiceRow[] =>
     return o !== 0 ? o : a.name.localeCompare(b.name);
   });
 
-export function ServicesSection({
-  useServices,
-  useCity,
-  toast,
-  choose,
-  setKey,
-  deleteKey,
-  importEnv,
-  t,
-  section,
-  place,
-  home = "/settings/hall",
-}: ServicesProps): ReactNode {
+export function ServicesSection(props: ServicesProps): ReactNode {
+  const { useServices, useCity, toast, choose, setKey, deleteKey, importEnv, t, section, place, home = "/settings/hall" } = props;
   const list = useServices((s) => s.rows);
-  const missing = list.filter((s) => s.active === undefined).length;
-  if (place === "nav") {
-    const on = section === "services";
-    return (
-      <a className={`hl-item${on ? " on" : ""}`} href={`${home}/services`} aria-current={on ? "page" : undefined}>
-        <i className="hl-ico" style={{ "--k": "#1F6F6B" } as CSSProperties}>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5" />
-          </svg>
-        </i>
-        <span className="grow">{t("服务")}</span>
-        <span className="hl-peek">{missing ? t("{n} 项不可用", { n: missing }) : list.length ? t("一切正常") : ""}</span>
-        <i className="hl-go">›</i>
-      </a>
-    );
-  }
+  if (place === "nav") return <ServicesNav {...props} />;
   if (place !== "pane" || section !== "services") return null;
   const postPath = home.endsWith("/settings/hall") ? `${home.slice(0, -"/settings/hall".length)}/post` : "/post";
   return (

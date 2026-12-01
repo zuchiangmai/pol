@@ -15,6 +15,12 @@ const MODULES = {
       ctx.provide("model.board", { sources: {} });
     },
   }),
+  "@pol-market/post": async () => ({
+    name: "post",
+    apply(ctx: Context) {
+      ctx.provide("model.post", { sources: {} });
+    },
+  }),
 };
 
 const PUBLISHER = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";

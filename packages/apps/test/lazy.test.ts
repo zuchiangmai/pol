@@ -538,11 +538,18 @@ test("scheduleBundleWarm waits for data-pol-ready when boot is in progress for t
 });
 
 test("loadCode rejects poisoned pol-app-code-v1 cache and stale fetched bundle whose SHA-256 CID disagrees with listing.cid, retrying with ?cid=", async () => {
-  const staleCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {}, ping: () => "old" }); } })`;
-  const freshCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {}, ping: () => "new", submitForm: async () => ({ id: "1", key: "k" }) }); } })`;
-  const eventsListing = catalogListing("events", freshCode);
+  const staleCode = `(require) => ({ name: "memo", types: [{ type: "memo/stale", word: "旧", reach: "public", growth: "state" }], apply() {} })`;
+  const freshCode = `(require) => ({ name: "memo", types: [{ type: "memo/fresh", word: "新", reach: "public", growth: "state" }], apply() {} })`;
+  const memoListing: Listing = {
+    ...catalogListing("memo"),
+    id: appId(THIRD, "memo"),
+    publisher: THIRD,
+    cid: codeCid(freshCode),
+    code: "",
+    codeUrl: "https://example.org/memo.js",
+  };
 
-  const codeStore = new Map<string, string>([[`https://pol.bundle/${eventsListing.cid}`, staleCode]]);
+  const codeStore = new Map<string, string>([[`https://pol.bundle/${memoListing.cid}`, staleCode]]);
   vi.stubGlobal("caches", {
     open: async (name: string) => ({
       match: async (key: string) => {
@@ -560,16 +567,16 @@ test("loadCode rejects poisoned pol-app-code-v1 cache and stale fetched bundle w
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     seenRequests.push({ url, cache: init?.cache });
-    if (url.includes(`cid=${encodeURIComponent(eventsListing.cid)}`)) {
+    if (url.includes(`cid=${encodeURIComponent(memoListing.cid)}`)) {
       return new Response(freshCode, { status: 200 });
     }
     return new Response(staleCode, { status: 200 });
   });
 
   const panelInfo = cell({
-    activePanelId: "events" as string | null,
-    app: eventsListing.id as string | null,
-    path: "/events/host-apply",
+    activePanelId: null as string | null,
+    app: memoListing.id as string | null,
+    path: `/app/${memoListing.id}`,
   });
   const profile: Profile = {
     name: "test-cid-verify",
@@ -578,7 +585,6 @@ test("loadCode rejects poisoned pol-app-code-v1 cache and stale fetched bundle w
       {
         source: "test",
         patches: [
-          { op: "insert", row: { id: "views", name: "@pol/views" } },
           { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
           { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
         ],
@@ -589,7 +595,6 @@ test("loadCode rejects poisoned pol-app-code-v1 cache and stale fetched bundle w
   const running = await boot(profile, [], {
     modules: {
       ...deviceModules,
-      "@pol/views": async () => (await import("@pol/views")).ViewService,
       "@pol/ui-layout/client": async () => ({
         apply(ctx: Context) {
           ctx.provide("layout", { panelInfo });
@@ -602,33 +607,17 @@ test("loadCode rejects poisoned pol-app-code-v1 cache and stale fetched bundle w
   await running.loader.await();
 
   const apps = running.ctx.get("apps") as AppsService;
-  await apps.applyDefaults(CITY, [eventsListing], new Set([eventsListing.id]));
-  await vi.waitFor(() => expect(running.ctx.get("model.events")).toBeDefined());
+  await apps.applyDefaults(CITY, [memoListing], new Set([memoListing.id]));
+  await vi.waitFor(() => expect(apps.types().has("memo/fresh")).toBe(true));
 
-  const model = running.ctx.get("model.events") as { submitForm?: unknown; ping?: () => string };
-  expect(typeof model.submitForm).toBe("function");
-  expect(model.ping?.()).toBe("new");
-  expect(seenRequests.some((r) => r.url.includes(`cid=${encodeURIComponent(eventsListing.cid)}`) && r.cache === "no-store")).toBe(true);
-  await vi.waitFor(() => expect(codeStore.get(`https://pol.bundle/${eventsListing.cid}`)).toBe(freshCode));
+  expect(apps.types().has("memo/stale")).toBe(false);
+  expect(seenRequests.some((r) => r.url.includes(`cid=${encodeURIComponent(memoListing.cid)}`) && r.cache === "no-store")).toBe(true);
+  await vi.waitFor(() => expect(codeStore.get(`https://pol.bundle/${memoListing.cid}`)).toBe(freshCode));
 });
 
 test("applyDefaults promotes a city default previously downgraded with byDefault: false instead of freezing in waiting", async () => {
-  const oldCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
-  const freshCode = `(require) => ({ name: "events", grants: { keys: { types: ["form/entry"] } }, inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {}, submitForm: async () => ({ id: "1", key: "k" }) }); } })`;
-  const oldListing = catalogListing("events", oldCode, { version: "0.1.0", grants: {} });
-  const freshListing = catalogListing("events", freshCode, { version: "0.2.0", grants: { keys: { types: ["form/entry"] } } });
-
-  vi.stubGlobal("caches", {
-    open: async () => ({
-      match: async () => undefined,
-      put: async () => undefined,
-    }),
-  });
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.endsWith("/events.js") || url.includes("/events.js?")) return new Response(freshCode, { status: 200 });
-    return new Response("missing", { status: 404 });
-  });
+  const oldListing = catalogListing("events", { cid: "cid-events-010", version: "0.1.0", grants: {} });
+  const freshListing = catalogListing("events", { cid: "cid-events-020", version: "0.2.0", grants: { keys: { types: ["form/entry"] } } });
 
   const panelInfo = cell({
     activePanelId: "events" as string | null,
@@ -642,7 +631,6 @@ test("applyDefaults promotes a city default previously downgraded with byDefault
       {
         source: "test",
         patches: [
-          { op: "insert", row: { id: "views", name: "@pol/views" } },
           { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
           { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
         ],
@@ -653,20 +641,20 @@ test("applyDefaults promotes a city default previously downgraded with byDefault
   const running = await boot(profile, [], {
     modules: {
       ...deviceModules,
-      "@pol/views": async () => (await import("@pol/views")).ViewService,
       "@pol/ui-layout/client": async () => ({
         apply(ctx: Context) {
           ctx.provide("layout", { panelInfo });
         },
       }),
       "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/events": async () => objectPlugin("events"),
     },
   });
   stop = running.dispose;
   await running.loader.await();
 
   const apps = running.ctx.get("apps") as AppsService;
-  await apps.install({ ...oldListing, code: oldCode }, CITY, oldListing.grants, false);
+  await apps.install(oldListing, CITY, oldListing.grants, false);
   expect(apps.installed(oldListing.id)).toMatchObject({ byDefault: false, version: "0.1.0" });
 
   await apps.applyDefaults(CITY, [freshListing], new Set([freshListing.id]));
@@ -684,30 +672,8 @@ test("applyDefaults promotes a city default previously downgraded with byDefault
 test("cached tile bundle whose ./client UI chunk fails to import offline records error, emits apps/changed, and recovers on link/state up", async () => {
   vi.useFakeTimers();
   try {
-    const curateCode = `(require) => ({ name: "curate", inject: ["views"], apply(ctx) { ctx.views.show("curate", { sources: {} }); } })`;
-    const curate = catalogListing("curate", curateCode, { hasTile: true });
-
-    const codeStore = new Map<string, string>();
-    vi.stubGlobal("caches", {
-      open: async (name: string) => ({
-        match: async (key: string) => {
-          if (name !== "pol-app-code-v1") return undefined;
-          const text = codeStore.get(key);
-          return text === undefined ? undefined : new Response(text, { status: 200 });
-        },
-        put: async (key: string, res: Response) => {
-          if (name === "pol-app-code-v1") codeStore.set(key, await res.text());
-        },
-      }),
-    });
-
+    const curate = catalogListing("curate", { hasTile: true });
     let online = true;
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      if (!online) throw new TypeError("Failed to fetch");
-      const url = String(input);
-      if (url.endsWith("/curate.js")) return new Response(curateCode, { status: 200 });
-      return new Response("", { status: 404 });
-    });
 
     const panelInfo = cell({
       activePanelId: "shell.home" as string | null,
@@ -724,7 +690,6 @@ test("cached tile bundle whose ./client UI chunk fails to import offline records
         {
           source: "test",
           patches: [
-            { op: "insert", row: { id: "views", name: "@pol/views" } },
             { op: "insert", row: { id: "test-keys", name: "test-keys" } },
             { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
             { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
@@ -736,7 +701,6 @@ test("cached tile bundle whose ./client UI chunk fails to import offline records
     const running = await boot(profile, [], {
       modules: {
         ...deviceModules,
-        "@pol/views": async () => (await import("@pol/views")).ViewService,
         "test-keys": async () => ({
           apply(ctx: Context) {
             ctx.provide("keys", { did: () => "did:zu:ada" });
@@ -748,6 +712,7 @@ test("cached tile bundle whose ./client UI chunk fails to import offline records
           },
         }),
         "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+        "@pol-market/curate": async () => objectPlugin("curate"),
         "@pol-market/curate/client": async () => {
           clientImports.push("curate");
           if (!online) throw new TypeError("Failed to fetch dynamically imported module");
@@ -768,7 +733,6 @@ test("cached tile bundle whose ./client UI chunk fails to import offline records
 
     await vi.advanceTimersByTimeAsync(500);
     expect(running.ctx.get("model.curate")).toBeDefined();
-    expect(codeStore.get(`https://pol.bundle/${encodeURIComponent(curate.cid)}`)).toBe(curateCode);
     expect(clientImports).toEqual([]);
 
     online = false;
@@ -800,19 +764,12 @@ test("cached tile bundle whose ./client UI chunk fails to import offline records
 test("repeated identical offline bundle error still emits apps/changed after retry clears error", async () => {
   vi.useFakeTimers();
   try {
-    const curateCode = `(require) => ({ name: "curate", inject: ["views"], apply(ctx) { ctx.views.show("curate", { sources: {} }); } })`;
-    const curate = catalogListing("curate", curateCode, { hasTile: true });
+    const curate = catalogListing("curate", { hasTile: true });
 
-    let fetchCount = 0;
+    let importCount = 0;
     let releaseRetryGate!: () => void;
     const retryGate = new Promise<void>((resolve) => {
       releaseRetryGate = resolve;
-    });
-
-    vi.stubGlobal("fetch", async () => {
-      fetchCount++;
-      if (fetchCount >= 2) await retryGate;
-      throw new TypeError("Failed to fetch");
     });
 
     const panelInfo = cell({
@@ -828,7 +785,6 @@ test("repeated identical offline bundle error still emits apps/changed after ret
         {
           source: "test",
           patches: [
-            { op: "insert", row: { id: "views", name: "@pol/views" } },
             { op: "insert", row: { id: "test-keys", name: "test-keys" } },
             { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
             { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
@@ -840,7 +796,6 @@ test("repeated identical offline bundle error still emits apps/changed after ret
     const running = await boot(profile, [], {
       modules: {
         ...deviceModules,
-        "@pol/views": async () => (await import("@pol/views")).ViewService,
         "test-keys": async () => ({
           apply(ctx: Context) {
             ctx.provide("keys", { did: () => "did:zu:ada" });
@@ -852,6 +807,11 @@ test("repeated identical offline bundle error still emits apps/changed after ret
           },
         }),
         "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+        "@pol-market/curate": async () => {
+          importCount++;
+          if (importCount >= 2) await retryGate;
+          throw new TypeError("Failed to fetch");
+        },
         "@pol-market/curate/client": async () => ({
           inject: ["model.curate"],
           apply() {},
@@ -874,7 +834,7 @@ test("repeated identical offline bundle error still emits apps/changed after ret
 
     panelInfo.set({ activePanelId: "curate", app: curate.id, path: "/curate" });
     await vi.advanceTimersByTimeAsync(10);
-    expect(fetchCount).toBe(2);
+    expect(importCount).toBe(2);
     expect(apps.installed(curate.id)?.error).toBeUndefined();
 
     releaseRetryGate();
@@ -890,20 +850,10 @@ test("repeated identical offline bundle error still emits apps/changed after ret
 test("role-gated default app warms once keys/loaded arrives including mid-runBundleWarm", async () => {
   vi.useFakeTimers();
   try {
-    const eventsCode = `(require) => ({ name: "events", inject: ["views"], apply(ctx) { ctx.views.show("events", { sources: {} }); } })`;
-    const curateCode = `(require) => ({ name: "curate", inject: ["views"], apply(ctx) { ctx.views.show("curate", { sources: {} }); } })`;
-
-    const codeStore = new Map<string, string>();
     vi.stubGlobal("caches", {
-      open: async (name: string) => ({
-        match: async (key: string) => {
-          if (name !== "pol-app-code-v1") return undefined;
-          const text = codeStore.get(key);
-          return text === undefined ? undefined : new Response(text, { status: 200 });
-        },
-        put: async (key: string, res: Response) => {
-          if (name === "pol-app-code-v1") codeStore.set(key, await res.text());
-        },
+      open: async () => ({
+        match: async () => undefined,
+        put: async () => undefined,
       }),
     });
 
@@ -919,24 +869,10 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
     });
 
     let online = true;
-    const fetched: string[] = [];
-    let releaseEventsFetch!: () => void;
+    const objectFactoryCalls: string[] = [];
+    let releaseEventsWarm!: () => void;
     const eventsGate = new Promise<void>((resolve) => {
-      releaseEventsFetch = resolve;
-    });
-
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      if (!online) throw new TypeError("Failed to fetch");
-      const url = String(input);
-      fetched.push(url);
-      if (url.endsWith("/events.js")) {
-        await eventsGate;
-        return new Response(eventsCode, { status: 200 });
-      }
-      if (url.endsWith("/curate.js")) {
-        return new Response(curateCode, { status: 200 });
-      }
-      return new Response("", { status: 404 });
+      releaseEventsWarm = resolve;
     });
 
     let currentDid: string | undefined;
@@ -953,6 +889,7 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
       path: "/",
     });
     const clientFactoryCalls: string[] = [];
+    const cachedObjectChunks = new Set<string>();
     const cachedClientChunks = new Set<string>();
     const mountedClients: string[] = [];
 
@@ -963,7 +900,6 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
         {
           source: "test",
           patches: [
-            { op: "insert", row: { id: "views", name: "@pol/views" } },
             { op: "insert", row: { id: "test-standing", name: "test-standing" } },
             { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
             { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps:role-warm" } } },
@@ -974,7 +910,6 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
 
     const makeModules = () => ({
       ...deviceModules,
-      "@pol/views": async () => (await import("@pol/views")).ViewService,
       "test-standing": async () => ({
         apply(ctx: Context) {
           ctx.provide("keys", { did: () => currentDid });
@@ -987,6 +922,23 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
         },
       }),
       "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/events": async () => {
+        if (!online && !cachedObjectChunks.has("events")) {
+          throw new TypeError("Failed to fetch dynamically imported module");
+        }
+        objectFactoryCalls.push("events");
+        await eventsGate;
+        cachedObjectChunks.add("events");
+        return objectPlugin("events");
+      },
+      "@pol-market/curate": async () => {
+        if (!online && !cachedObjectChunks.has("curate")) {
+          throw new TypeError("Failed to fetch dynamically imported module");
+        }
+        objectFactoryCalls.push("curate");
+        cachedObjectChunks.add("curate");
+        return objectPlugin("curate");
+      },
       "@pol-market/events/client": async () => {
         if (!online && !cachedClientChunks.has("events")) {
           throw new TypeError("Failed to fetch dynamically imported module");
@@ -1016,13 +968,13 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
     await running.loader.await();
 
     const apps = running.ctx.get("apps") as AppsService;
-    const events = catalogListing("events", eventsCode);
-    const curate = catalogListing("curate", curateCode, { for: ["coordinator", "curator"] });
+    const events = catalogListing("events");
+    const curate = catalogListing("curate", { for: ["coordinator", "curator"] });
 
     await apps.applyDefaults(CITY, [events, curate], new Set([events.id, curate.id]));
 
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(fetched).toEqual(["https://zuchiangmai.com/market/events.js"]);
+    expect(objectFactoryCalls).toEqual(["events"]);
 
     currentDid = "did:zu:ada";
     citySnapshot = {
@@ -1033,12 +985,10 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
     };
     running.ctx.emit("keys/loaded", "did:zu:ada");
 
-    releaseEventsFetch();
+    releaseEventsWarm();
     await vi.advanceTimersByTimeAsync(500);
 
-    expect(fetched.sort()).toEqual(["https://zuchiangmai.com/market/curate.js", "https://zuchiangmai.com/market/events.js"]);
-    expect(codeStore.get(`https://pol.bundle/${encodeURIComponent(events.cid)}`)).toBe(eventsCode);
-    expect(codeStore.get(`https://pol.bundle/${encodeURIComponent(curate.cid)}`)).toBe(curateCode);
+    expect(objectFactoryCalls.sort()).toEqual(["curate", "events"]);
     expect(clientFactoryCalls.sort()).toEqual(["curate", "events"]);
     expect(mountedClients).toEqual([]);
 

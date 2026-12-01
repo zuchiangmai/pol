@@ -83,9 +83,7 @@ const dummyApp = {
   name: "forms-probe",
   inject: { required: [...PAGE_SERVICES] } as const,
   grants: { keys: { types: ["form/def", "form/entry", "form/review"] } },
-  apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {
-    ctx.views.show("forms-probe", { store: ctx.store });
-  },
+  apply(_ctx: AppContext<(typeof PAGE_SERVICES)[number]>) {},
 };
 
 describe("form types and schemas", () => {
@@ -420,7 +418,7 @@ describe("formsUnit, foldForms and summarizeEventFeedback", () => {
 describe("submitFormEntry helper", () => {
   test("writes valid form/entry for event-feedback, host-apply, and space-screen ref", async () => {
     const device = start(dummyApp, { me: VISITOR, residents: [COORD, HOST], now: NOW });
-    const { store } = device.model<{ store: Parameters<typeof submitFormEntry>[0] }>("forms-probe");
+    const store = device.ctx.store;
     const fbDef = defaultEventFeedbackDef(`${HOST}~e1`, "Workshop");
 
     const fbWritten = await submitFormEntry(store, {

@@ -23,11 +23,12 @@ afterEach(async () => {
 
 type ProbeProps = MainProps<object, "os">;
 
-function ProbePage({ useMe, useApps, useLink, useName, useTile }: ProbeProps): ReactNode {
+function ProbePage({ useMe, useApps, useLink, useName, useAvatar, useTile }: ProbeProps): ReactNode {
   const me = useMe((m) => m.did ?? "anon");
   const apps = useApps((list) => list.map((a) => a.title).join(","));
   const link = useLink((s) => s);
   const name = useName("did:zu:ada");
+  const avatar = useAvatar("did:zu:ada");
   const curateTile = useTile("curate");
   const hallTile = useTile("hall");
   return (
@@ -36,6 +37,7 @@ function ProbePage({ useMe, useApps, useLink, useName, useTile }: ProbeProps): R
       <span id="apps">{apps}</span>
       <span id="link">{link}</span>
       <span id="name">{name}</span>
+      <span id="avatar">{avatar ? "set" : "none"}</span>
       <span id="curate-tile">{curateTile ? `${curateTile.waiting}:${curateTile.label}:${String(curateTile.unread)}` : "none"}</span>
       <span id="hall-tile">{hallTile ? `${hallTile.waiting}:${hallTile.label}:${String(hallTile.unread)}` : "none"}</span>
     </div>
