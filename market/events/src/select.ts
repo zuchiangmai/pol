@@ -164,7 +164,7 @@ export function publicEventOf(snap: Pick<EventsSnap, "world" | "me" | "city">, k
 }
 
 /** Where the managed space of the event at `eventRef` stands; undefined when it holds none. */
-export function spaceStatusOf(snap: EventsSnap, eventRef: string): EventSpaceStatus | undefined {
+export function spaceStatusOf(snap: Pick<EventsSnap, "city">, eventRef: string): EventSpaceStatus | undefined {
   const city = snap.city;
   if (!city?.spaces) return undefined;
   return eventSpaceStatus({ spaces: city.spaces, holds: city.spaceHolds ?? [] }, eventRef);

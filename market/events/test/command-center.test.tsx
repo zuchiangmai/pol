@@ -3,13 +3,13 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CAPABILITIES_OFF } from "@pol/app-kit";
+import { CAPABILITIES_OFF, type CityHold, type CitySpace } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { exportGuests } from "../src/client/manage/csv.ts";
 import type { BatchGuestsOutcome, CapabilityId, Ev, EvCity, EventSlotOwner, OsRecord, Person } from "../src/model.ts";
-import { anchored, type Drawn, draw, type Setting, snapOf } from "./face.tsx";
+import { anchored, DEFAULT_APPS, type Drawn, draw, type Setting, snapOf } from "./face.tsx";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -217,6 +217,65 @@ describe("the manage page follows the event's phase", () => {
     const { box } = await open(`${READING}/manage`, [before()], { me: ANN });
     expect(box.querySelector(".ev-manage")).toBeNull();
     expect(box.querySelector(".ev-pub")).not.toBeNull();
+  });
+});
+
+describe("the preparation header shows where the event's space stands", () => {
+  const hall: CitySpace = {
+    id: "hall",
+    name: "大厅",
+    place: "天台",
+    kind: "room",
+    cap: 30,
+    hours: "",
+    rule: "review",
+    about: "",
+    order: 0,
+    by: ANN,
+    at: 0,
+    pending: false,
+  };
+  const holdOf = (standing: CityHold["standing"], why = ""): CityHold => ({
+    id: `ev:${READING}`,
+    key: "k1",
+    space: "hall",
+    start: 0,
+    end: 1,
+    tz: "UTC",
+    title: "读书会",
+    by: ME,
+    at: 0,
+    standing,
+    why,
+    reviewBy: "",
+    reviewAt: 0,
+    from: "events",
+    ref: READING,
+    eventHold: true,
+    pending: false,
+  });
+  const withSpaces = (standing: CityHold["standing"], why = ""): Partial<Setting> => ({
+    city: { ...city, spaces: [hall], spaceHolds: [holdOf(standing, why)] },
+    apps: [...DEFAULT_APPS, "spaces"],
+  });
+  const pill = (box: ParentNode): Element | null => box.querySelector(".ev-manage-top .ev-space-pill");
+
+  test("each standing reads as its own label beside the publication state", async () => {
+    const waiting = await open(`${READING}/manage`, [before({ space: "hall" })], withSpaces("wait"));
+    expect(pill(waiting.box)?.textContent).toBe("大厅：空间待审批");
+    expect(pill(waiting.box)?.getAttribute("data-standing")).toBe("wait");
+    const ok = await open(`${READING}/manage`, [before({ space: "hall" })], withSpaces("ok"));
+    expect(pill(ok.box)?.textContent).toBe("大厅：空间已确认");
+    const no = await open(`${READING}/manage`, [before({ space: "hall" })], withSpaces("no", "那天维修"));
+    expect(pill(no.box)?.textContent).toBe("大厅：空间未通过");
+    expect(pill(no.box)?.getAttribute("title")).toBe("那天维修");
+  });
+
+  test("no pill when Spaces is off on this device, or the event holds no space", async () => {
+    const off = await open(`${READING}/manage`, [before({ space: "hall" })], { ...withSpaces("wait"), apps: DEFAULT_APPS });
+    expect(pill(off.box)).toBeNull();
+    const none = await open(`${READING}/manage`, [before()], { city });
+    expect(pill(none.box)).toBeNull();
   });
 });
 

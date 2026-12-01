@@ -2903,7 +2903,10 @@
   "0mhv49t31iq": "Install Post to write a warm-up post",
   "1iode6untjq": "Install it in the Workshop, then come back here",
   "08k9271hu21": "Once installed, turn on Post for this event in Settings",
-  "0k3wg766epf": "An approval doesn’t take a reason."
+  "0k3wg766epf": "An approval doesn’t take a reason.",
+  "16noia2z20i": "{space}: booking confirmed",
+  "16r6gaqu0cq": "{space}: booking awaits approval",
+  "1er5hv16ft0": "{space}: booking declined"
  },
  "files": {
   "15ujpl1z57y": "Files",

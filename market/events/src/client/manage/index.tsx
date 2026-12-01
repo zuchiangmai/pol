@@ -1,5 +1,7 @@
+import type { EventSpaceStatus } from "@pol/app-kit";
 import { ExternalLink, Megaphone } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
+import { spaceStatusOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
 import type { T } from "../kit.ts";
 import { phase, tally } from "../lib/ev.ts";
@@ -10,6 +12,22 @@ import { Overview } from "./overview.tsx";
 import { PromoteSheet } from "./promote.tsx";
 import { Settings } from "./settings.tsx";
 import { LinkButton, StatusBadge } from "./ui.tsx";
+
+const SPACE_TONE = { ok: "ok", wait: "wait", no: "bad" } as const;
+
+function SpacePill({ t, space }: { readonly t: T; readonly space: EventSpaceStatus }): ReactNode {
+  const label =
+    space.standing === "ok"
+      ? t("{space}：空间已确认", { space: space.spaceName })
+      : space.standing === "no"
+        ? t("{space}：空间未通过", { space: space.spaceName })
+        : t("{space}：空间待审批", { space: space.spaceName });
+  return (
+    <span className={`ev-status ev-space-pill ${SPACE_TONE[space.standing]}`} data-standing={space.standing} title={space.why || undefined}>
+      {label}
+    </span>
+  );
+}
 
 type TabDef = readonly [string, string, ComponentType<PageProps & { readonly part?: string }>];
 
@@ -38,6 +56,8 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
   const p = phase(e, now);
   const kicker = ["cancelled", "ended", "past"].includes(p) ? "" : kickerOf(t, p, m, e);
   const pending = tally(e).pending;
+  const spacesOn = k.apps.some((x) => x.name === "spaces" && x.enabled);
+  const space = spacesOn ? spaceStatusOf(k, e.id) : undefined;
   const hrefOf = (key: string): string => {
     const seg = key === defaultTab ? "" : `/${key}`;
     const tail = key === "guests" && pending ? "/pending" : "";
@@ -48,6 +68,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
       <div className="ev-manage-h">
         <div className="ev-manage-top">
           <StatusBadge t={t} e={e} m={m} />
+          {space ? <SpacePill t={t} space={space} /> : null}
           {kicker ? <span className="ev-kicker">{kicker}</span> : null}
         </div>
         <div className="ev-manage-title">

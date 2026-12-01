@@ -1226,6 +1226,18 @@
   {
    "s": "通过时不附原因",
    "en": "An approval doesn’t take a reason."
+  },
+  {
+   "s": "{space}：空间已确认",
+   "en": "{space}: booking confirmed"
+  },
+  {
+   "s": "{space}：空间待审批",
+   "en": "{space}: booking awaits approval"
+  },
+  {
+   "s": "{space}：空间未通过",
+   "en": "{space}: booking declined"
   }
  ],
  "embassy": [
