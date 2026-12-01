@@ -111,10 +111,20 @@ export function apply(ctx: Context): void {
   const tVault = domain("pol-vault");
   ctx.layout.page({
     key: "app-vault",
-    exact: [VAULT_HOME, "/settings/pod"],
-    prefixes: [`${VAULT_HOME}/`],
+    exact: [VAULT_HOME, "/settings/pod", "/vault"],
+    prefixes: [`${VAULT_HOME}/`, "/vault/"],
     title: () => tVault("数据舱"),
     wide: true,
     draws: () => [{ key: "app-vault", sub: "" }],
   });
+  const redirectVaultAlias = (): void => {
+    const info = ctx.layout.panelInfo.getSnapshot();
+    if (info.path !== "/vault" && !info.path.startsWith("/vault/")) return;
+    const rest = info.path.slice("/vault".length);
+    ctx.layout.go(`${VAULT_HOME}${rest}${info.search}${info.hash}`, { replace: true });
+  };
+  ctx.effect(() => {
+    redirectVaultAlias();
+    return ctx.layout.panelInfo.subscribe(redirectVaultAlias);
+  }, "app-vault.redirect");
 }

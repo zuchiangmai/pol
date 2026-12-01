@@ -21,12 +21,12 @@
       "en": "You can’t comment here."
     },
     {
-      "s": "上传现场照片、讲义或粘贴链接，公开页同步可见",
-      "en": "Upload photos and slides from the event, or paste links. They also show on the public page."
+      "s": "上传现场照片、讲义、链接或 50MB 内短视频，公开页同步可见",
+      "en": "Upload photos, slides, links, or short videos up to 50MB. They also show on the public page."
     },
     {
-      "s": "上传现场照片、讲义或粘贴链接",
-      "en": "Upload photos and slides from the event, or paste links"
+      "s": "上传现场照片、讲义、链接或 50MB 内短视频",
+      "en": "Upload photos, slides, links, or short videos up to 50MB"
     },
     {
       "s": "信息",
@@ -540,6 +540,26 @@
     {
       "s": "通过",
       "en": "Approve"
+    },
+    {
+      "s": "姓名/昵称",
+      "en": "Name / Nickname"
+    },
+    {
+      "s": "主办方联系方式与背景核验",
+      "en": "Host contact & background check"
+    },
+    {
+      "s": "复制联系方式",
+      "en": "Copy contact"
+    },
+    {
+      "s": "在申请队列中查看完整记录",
+      "en": "View full record in applications"
+    },
+    {
+      "s": "复制主办方预申请链接",
+      "en": "Copy host pre-apply link"
     }
   ],
   "events": [
@@ -1221,6 +1241,34 @@
     {
       "s": "未通过",
       "en": "Declined"
+    },
+    {
+      "s": "首次办活动 · 主办方联系方式与背景核验",
+      "en": "First event · Host contact & background check"
+    },
+    {
+      "s": "请留下便于场地对接的联系方式与过往活动背景；首次审核通过后后续办活动无需重复填写。",
+      "en": "Share your contact details and hosting background so the venue team can follow up. Once approved, future events skip this step."
+    },
+    {
+      "s": "首次在 {city} 办活动：提交后连同主办方核验信息一并送策展审阅，通过后发布到社区日历",
+      "en": "First time hosting in {city}: submitted with your background check for curation and listed once approved."
+    },
+    {
+      "s": "已核验主办方，{city} 当前开启了活动逐场审核；提交后送策展通过即公开",
+      "en": "Verified host — {city} curates each event before listing it publicly."
+    },
+    {
+      "s": "见关联活动",
+      "en": "See linked event"
+    },
+    {
+      "s": "一键复制反馈表链接",
+      "en": "Copy feedback form link"
+    },
+    {
+      "s": "活动已结束",
+      "en": "Event ended"
     }
   ],
   "embassy": [
@@ -8104,6 +8152,18 @@
     {
       "s": "如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。",
       "en": "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing."
+    },
+    {
+      "s": "现场录音",
+      "en": "Live recording"
+    },
+    {
+      "s": "时长 {duration} · 可展开读取逐句转写",
+      "en": "Duration {duration} · Expand to read transcript"
+    },
+    {
+      "s": "可展开读取逐句转写与重点标记",
+      "en": "Expand to read transcript & highlights"
     }
   ],
   "spaces": [
@@ -10263,6 +10323,14 @@
     {
       "s": "取消预约",
       "en": "Cancel booking"
+    },
+    {
+      "s": "时长 {duration} · 可展开读取逐句转写",
+      "en": "Duration {duration} · Expand to read transcript"
+    },
+    {
+      "s": "可展开读取逐句转写与重点标记",
+      "en": "Expand to read transcript & highlights"
     }
   ],
   "podcast-r2": [

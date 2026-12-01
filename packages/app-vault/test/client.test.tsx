@@ -354,6 +354,17 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       expect(frame.box.querySelector(".hl-pane")?.textContent).toBe("");
     });
 
+    root.layout.go("/vault");
+    await vi.waitFor(() => {
+      expect(root?.layout.panelInfo.getSnapshot().path).toBe(VAULT_HOME);
+      expect(frame.box.textContent).toContain("4 项");
+    });
+
+    root.layout.go("/vault/entries");
+    await vi.waitFor(() => {
+      expect(root?.layout.panelInfo.getSnapshot().path).toBe(`${VAULT_HOME}/entries`);
+    });
+
     root.layout.go(VAULT_HOME);
     await vi.waitFor(() => {
       expect(frame.box.textContent).toContain("4 项");

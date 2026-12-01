@@ -27,7 +27,7 @@
     {
       "package": "@pol/app-vault",
       "source": "packages/app-vault/src/client/index.ts",
-      "routes": ["/settings/pod", "/settings/vault", "/settings/vault/*"],
+      "routes": ["/settings/pod", "/settings/vault", "/settings/vault/*", "/vault", "/vault/*"],
       "slots": ["hall.section", "main"]
     },
     {

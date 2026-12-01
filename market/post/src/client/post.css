@@ -733,7 +733,7 @@ a.ps-plat-dot:hover {
   overflow-y: auto;
   border-inline-start: 1px solid var(--ps-line);
   background: var(--ps-pane);
-  padding: 16px 18px 48px;
+  padding: 16px 18px 56px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1377,6 +1377,7 @@ textarea.ps-t-editor {
 .ps-ins-pane {
   display: flex;
   flex-direction: column;
+  flex: none;
   gap: 14px;
 }
 
@@ -1442,9 +1443,10 @@ textarea.ps-t-editor {
 
 .ps-ig-strip {
   display: flex;
+  flex: none;
   gap: 12px;
   overflow-x: auto;
-  padding: 4px 2px 10px;
+  padding: 4px 4px 12px;
 }
 
 .ps-ig-slide {
@@ -1460,18 +1462,26 @@ textarea.ps-t-editor {
   position: relative;
 }
 
+.ps-ins-pane.compact .ps-ig-strip {
+  gap: 10px;
+  padding: 4px 2px 10px;
+}
+
 .ps-ins-pane.compact .ps-ig-slide {
-  width: 224px;
+  width: 188px;
+  padding: 14px 14px;
 }
 
 .ps-ig-add-card {
   width: 176px;
+  min-height: 204px;
   aspect-ratio: 4 / 5;
   flex: none;
   border-radius: 16px;
   border: 1.5px dashed var(--ps-line);
   background: var(--ps-hover);
   padding: 14px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1480,7 +1490,9 @@ textarea.ps-t-editor {
 }
 
 .ps-ins-pane.compact .ps-ig-add-card {
-  width: 152px;
+  width: 156px;
+  min-height: 196px;
+  padding: 10px;
 }
 
 .ps-ig-add-btn {
@@ -1488,14 +1500,20 @@ textarea.ps-t-editor {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
   border-radius: 10px;
   border: 1px solid var(--ps-line);
   background: var(--ps-bg);
   color: var(--ps-body);
   font-size: 12px;
   font-weight: 550;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.ps-ins-pane.compact .ps-ig-add-btn {
+  padding: 0 8px;
 }
 
 .ps-ig-add-btn:hover {

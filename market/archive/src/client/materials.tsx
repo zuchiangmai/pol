@@ -284,7 +284,7 @@ export function Materials(props: MaterialsProps): ReactNode {
         {items.length ? (
           <div className="arm-mbody">{grid}</div>
         ) : (
-          <p className="arm-hint">{t("上传现场照片、讲义或粘贴链接，公开页同步可见")}</p>
+          <p className="arm-hint">{t("上传现场照片、讲义、链接或 50MB 内短视频，公开页同步可见")}</p>
         )}
         {shut}
         {sheet}
@@ -314,7 +314,7 @@ export function Materials(props: MaterialsProps): ReactNode {
         grid
       ) : (
         <button type="button" className="arm-empty" onClick={openAdd}>
-          {t("上传现场照片、讲义或粘贴链接")}
+          {t("上传现场照片、讲义、链接或 50MB 内短视频")}
         </button>
       )}
       {shut}

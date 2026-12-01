@@ -218,6 +218,31 @@ test("archiveMaterialsUnit is order-invariant, inherits event tags and dates, an
     text: "身份和公共记忆都可以完整带走（身份可迁移）",
     marked: true,
   });
+
+  device.seed(BOB, {
+    type: "tape/take",
+    key: "untitled-take",
+    to: CITY,
+    at: NOW - 5_000,
+    body: {
+      event: `${HOST}~ev-salon`,
+      title: "场边对谈",
+      start: evStart,
+      parts: [{ n: 0, file: "bafy-untitled-audio", size: 4096, t0: 0, dur: 125_000, mime: "audio/webm", lv: "1234" }],
+    },
+  });
+  await device.settle();
+  const allWithUntitled = await device.ctx.store.query({ to: CITY });
+  let s2 = unit.init();
+  for (const rec of allWithUntitled) s2 = unit.apply(s2, rec);
+  const resolved2 = unit.view(s2).resolve(device.ctx.city.now());
+  const audioNoQuotes = resolved2.archiveMaterials.find((m) => m.id === `arc:${BOB}~untitled-take`);
+  expect(audioNoQuotes).toMatchObject({
+    kind: "audio",
+    title: "场边对谈",
+    excerpt: "",
+    tapeDurationMs: 125_000,
+  });
 });
 
 test("archiveMaterialsUnit folds standalone host-signed live/report items onto their event and ignores spoofed non-host reports", async () => {
