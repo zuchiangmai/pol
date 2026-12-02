@@ -24,6 +24,7 @@ export interface Built {
 const ROOT = join(import.meta.dirname, "..", "market");
 const CONTRACT_SOURCE = resolve(import.meta.dirname, "..", "packages", "contract", "src", "source.ts");
 const ZU_SRC = resolve(import.meta.dirname, "..", "packages", "zu", "src");
+const ZU_BLIND = resolve(ZU_SRC, "blind.ts");
 const APP_KIT_SRC = resolve(import.meta.dirname, "..", "packages", "app-kit", "src");
 const PLATFORM_SET: ReadonlySet<string> = new Set(PLATFORM_SPECIFIERS);
 
@@ -74,7 +75,7 @@ export async function buildApp(dir: string): Promise<Built> {
   if (chunk.moduleIds.includes(CONTRACT_SOURCE)) {
     throw new Error(`${dir}: bundled ${CONTRACT_SOURCE} instead of externalizing @pol/contract/source`);
   }
-  const leakedPlatform = chunk.moduleIds.find((id) => id.startsWith(ZU_SRC) || id.startsWith(APP_KIT_SRC));
+  const leakedPlatform = chunk.moduleIds.find((id) => (id.startsWith(ZU_SRC) && id !== ZU_BLIND) || id.startsWith(APP_KIT_SRC));
   if (leakedPlatform) {
     throw new Error(`${dir}: bundled ${leakedPlatform} instead of externalizing platform module`);
   }

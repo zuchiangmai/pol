@@ -63,7 +63,20 @@ test("buildLivePack groups stances when >= 8 people participate, deduplicates co
     ["认领二楼工位", ["did:zu:p5~qdddddd4"]],
   ]);
   expect(pack.looseIds).toEqual(["did:zu:p8~qeeeeee5"]);
+  expect(pack.quotes.every((q) => q.anon === true && q.by === "")).toBe(true);
   expect(readLivePack(livePackBytes(pack))).toEqual(pack);
+});
+
+test("buildLivePack preserves author DID on named quotes while stripping it on anonymous quotes", () => {
+  const open: Thought[] = [
+    thought("did:zu:city~anon1111", "z6Mkanonseat", "匿名意见", [], 1000, true),
+    thought("did:zu:ada~named222", "did:zu:ada", "署名建议", [], 2000, false),
+  ];
+  const pack = buildLivePack(EVENT, open, null, 3000);
+  expect(pack.quotes).toEqual([
+    { id: "did:zu:city~anon1111", by: "", at: 1000, text: "匿名意见", ups: 0, anon: true },
+    { id: "did:zu:ada~named222", by: "did:zu:ada", at: 2000, text: "署名建议", ups: 0 },
+  ]);
 });
 
 test("buildLivePack omits artificial stance splits when fewer than 8 people participate", () => {

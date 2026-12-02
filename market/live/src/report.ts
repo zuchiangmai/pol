@@ -12,7 +12,7 @@ const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ?
 export function buildLivePack(e: LiveEvent, open: readonly Thought[], view: ViewDoc | null, archivedAt: number): LivePackFile {
   const sortedQuotes: LivePackQuote[] = [...open].sort(byTime).map((x) => ({
     id: x.id,
-    by: x.by,
+    by: x.anon ? "" : x.by,
     at: x.at,
     text: x.text,
     ups: x.ups,

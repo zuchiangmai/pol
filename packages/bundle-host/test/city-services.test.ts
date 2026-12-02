@@ -6,7 +6,28 @@ import { join } from "node:path";
 import { type App, audit, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { currentRecords } from "@pol/svc-sola";
-import { authorize, Cid, callService, fromHex, listServices, RAW, secretKeySigner } from "@pol/zu";
+import {
+  authorize,
+  bodyCid,
+  Cid,
+  callService,
+  createGenesis,
+  encode,
+  fromHex,
+  listServices,
+  publicKeyOf,
+  RAW,
+  ROLE_TYPE,
+  randomRotationSecret,
+  randomSecretKey,
+  rotationKey,
+  secretKeySigner,
+  signBytes,
+  signRecord,
+  submitOperation,
+  toMultikey,
+} from "@pol/zu";
+import { blindFinalize, blindStart } from "@pol/zu/blind";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 let dir: string;
@@ -249,4 +270,68 @@ test("echo: off until turned on; when enabled, registers on zu-svc and requires 
   ).toEqual(["echo"]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
   await expect(callService(origin, "echo", "state", {})).rejects.toMatchObject({ status: 401 });
+});
+
+test("live: issues blind POPRF pass to resident and relays unauthenticated anonymous say and like as city records", async () => {
+  const city = await start([{ op: "disabled", id: "live", disabled: false }]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["live"]);
+
+  const didSvc = (host as unknown as App).ctx.get("did");
+  const recordsSvc = (host as unknown as App).ctx.get("records");
+  const citiesSvc = (host as unknown as App).ctx.get("cities");
+  if (!didSvc || !recordsSvc || !citiesSvc) throw new Error("missing host services");
+
+  const secret = randomSecretKey();
+  const signer = secretKeySigner(secret);
+  const { did: resident, op } = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [signer.pub],
+    handles: [],
+    services: {},
+  });
+  await submitOperation(didSvc.directory, resident, op);
+
+  const joinBody = { who: resident, kind: "resident", ok: true };
+  const joinRec = await signRecord(
+    { by: resident, to: city, type: ROLE_TYPE, key: "join-1", at: Date.now(), body: bodyCid(joinBody) },
+    signer,
+  );
+  await recordsSvc.deliver({ recs: [joinRec], blocks: { [bodyCid(joinBody).toString()]: joinBody } });
+  await vi.waitFor(() => expect(citiesSvc.state(city).residents.has(resident)).toBe(true));
+
+  const evBody = { title: "Town Hall", start: Date.now() - 1000, end: Date.now() + 3_600_000, place: "Hall", about: "", live: true };
+  const evRec = await signRecord({ by: resident, to: city, type: "ev/event", key: "ev1", at: Date.now(), body: bodyCid(evBody) }, signer);
+  await recordsSvc.deliver({ recs: [evRec], blocks: { [bodyCid(evBody).toString()]: evBody } });
+  const eventRef = `${resident}~ev1`;
+
+  const { pk } = (await callService(origin, "live", "key", {})) as { pk: Uint8Array };
+  const aliasSk = randomSecretKey();
+  const aliasPub = publicKeyOf(aliasSk);
+  const req = blindStart(eventRef, aliasPub, pk);
+  const auth = await authorize(resident, origin, signer);
+  const issued = (await callService(origin, "live", "issue", { event: eventRef, blinded: req.blinded }, { authorization: auth })) as {
+    evaluated: Uint8Array;
+    proof: Uint8Array;
+    pk: Uint8Array;
+  };
+  const token = blindFinalize(eventRef, aliasPub, req, issued);
+
+  const key = "anonthought0001";
+  const text = "Blind-signed anonymous thought";
+  const saySig = signBytes(aliasSk, encode({ $type: "live/anon-say", event: eventRef, key, text }));
+  const posted = await callService(origin, "live", "say", { event: eventRef, key, text, pub: aliasPub, token, sig: saySig });
+  expect(posted).toEqual({ ref: `${city}~${key}`, key });
+
+  const says = currentRecords(recordsSvc.storage, city, "live/say");
+  expect(says.map((r) => [r.by, r.key, r.body])).toEqual([[city, key, { event: eventRef, text, anon: true, seat: toMultikey(aliasPub) }]]);
+
+  const likeAt = Date.now();
+  const thought = `${city}~${key}`;
+  const likeSig = signBytes(aliasSk, encode({ $type: "live/anon-lean", event: eventRef, thought, on: true, at: likeAt }));
+  await expect(
+    callService(origin, "live", "like", { event: eventRef, thought, on: true, at: likeAt, pub: aliasPub, token, sig: likeSig }),
+  ).resolves.toEqual({ ok: true });
+  const leans = currentRecords(recordsSvc.storage, city, "live/lean");
+  expect(leans).toHaveLength(1);
+  expect(leans[0]?.by).toBe(city);
 });

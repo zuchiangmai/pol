@@ -388,3 +388,79 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
     from: expect.arrayContaining([reportSynthRef, `${HOST}~tape-take1`]),
   });
 });
+
+test("LiveReportView renders 匿名 for anonymous quotes and real names for named quotes", async () => {
+  const { agreeId: _dropAgree, ...basePack } = PACK;
+  const anonPack: LivePackFile = {
+    ...basePack,
+    views: [],
+    looseIds: [`${CITY}~anon1`, `${BOB}~named2`],
+    quotes: [
+      { id: `${CITY}~anon1`, by: "", at: EV_START + 600_000, text: "匿名反馈建议", ups: 4, anon: true },
+      { id: `${BOB}~named2`, by: BOB, at: EV_START + 900_000, text: "实名补充意见", ups: 2 },
+    ],
+  };
+  const device = start(archive, { me: ADA, residents: [HOST, ADA, BOB, COORD], now: NOW });
+  device.office("coordinator", [COORD]);
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev1",
+    to: CITY,
+    at: EV_START - 60_000,
+    body: { title: "周三夜话", start: EV_START, end: EV_END, place: "客厅", about: "" },
+  });
+  device.seed(COORD, { type: "ev/review", key: EVENT_REF, to: CITY, at: EV_START - 50_000, body: { ok: true } });
+  const bytes = livePackBytes(anonPack);
+  const blob = blobRef(bytes, LIVE_PACK_TYPE);
+  const cid = String(blob.ref);
+  const origRead = device.ctx.files.read;
+  const origState = device.ctx.files.state;
+  device.ctx.files.state = async (id: string) => (id === cid ? "sent" : origState(id));
+  device.ctx.files.read = async (id: string) => (id === cid ? bytes.slice() : origRead(id));
+  device.seed(HOST, {
+    type: "live/report",
+    key: EVENT_REF,
+    to: CITY,
+    at: NOW - 300_000,
+    body: {
+      event: EVENT_REF,
+      title: "匿名与署名现场",
+      archivedAt: NOW - 300_000,
+      people: 4,
+      says: 2,
+      pack: { file: String(blob.ref), size: bytes.length, blob },
+    },
+  });
+  device.online(true);
+  await device.settle();
+  const api = device.model<ArchiveModel>("archive");
+  const chanId = idOf(EVENT_REF);
+  const reportBlockId = idOf(`${HOST}~${liveReportArchiveKey(EVENT_REF)}`);
+
+  const box = document.createElement("div");
+  document.body.append(box);
+  mounted = createRoot(box);
+  await act(async () =>
+    mounted?.render(
+      createElement(ArchivePage, {
+        ...kit(),
+        ...faceOf({}),
+        useArchive: hookOf(api.sources.archive),
+        useNames: hookOf(cell({ of: (did: string) => (did === BOB ? "陈默" : "林夏") })),
+        loadReports: (ids?: readonly string[]) => api.loadReports?.(ids) ?? Promise.resolve(),
+        sub: `c/${chanId}/b/${reportBlockId}`,
+        t: domain("archive"),
+      }),
+    ),
+  );
+  await settle();
+
+  const rows = [...box.querySelectorAll(".ar-lr-slip")].map((li) => ({
+    text: li.querySelector("p")?.textContent,
+    by: li.querySelector(".ar-lr-by span")?.textContent,
+  }));
+  expect(rows).toEqual([
+    { text: "匿名反馈建议", by: expect.stringMatching(/^匿名 · /) },
+    { text: "实名补充意见", by: expect.stringMatching(/^陈默 · /) },
+  ]);
+});

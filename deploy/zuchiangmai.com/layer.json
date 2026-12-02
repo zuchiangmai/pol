@@ -103,6 +103,11 @@
     },
     {
       "op": "disabled",
+      "id": "live",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
       "id": "geo",
       "disabled": false
     },

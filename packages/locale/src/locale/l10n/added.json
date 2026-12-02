@@ -1,6 +1,10 @@
 {
   "archive": [
     {
+      "s": "匿名",
+      "en": "Anonymous"
+    },
+    {
       "s": "这段录音的文件没有保留下来，转写稿照常可读。",
       "en": "The audio for this recording wasn’t kept. You can still read the transcript."
     },
@@ -6095,6 +6099,14 @@
     }
   ],
   "live": [
+    {
+      "s": "本城尚未启用匿名现场，可切换署名发表",
+      "en": "Anonymous posting isn’t enabled in this city yet. Switch to Named to post."
+    },
+    {
+      "s": "已在另一台设备领取本场匿名通行证，可切换署名发表",
+      "en": "Your anonymous pass for this event is on another device. Switch to Named to post here."
+    },
     {
       "s": "仅本城居民可发表想法",
       "en": "Only residents of this city can write thoughts."

@@ -277,3 +277,38 @@ test("a long room draws its first hundred thoughts, and a hundred more on asking
   expect(slips()).toBe(230);
   expect(more()).toBeUndefined();
 });
+
+test("Compose defaults to anonymous, allows switching to named for one thought, then resets back to anonymous", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id);
+  const segButtons = [...box.querySelectorAll<HTMLButtonElement>(".lv-seg button")];
+  expect(segButtons.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+    ["匿名", "true"],
+    ["署名", "false"],
+  ]);
+
+  const field = box.querySelector(".lv-tx") as HTMLTextAreaElement;
+  await type(field, "默认匿名发布");
+  await submit(box.querySelector(".lv-dock"));
+  expect(asked).toContainEqual(["say", data.TALK.id, "默认匿名发布"]);
+
+  await press(segButtons[1]);
+  expect(segButtons[0]?.getAttribute("aria-pressed")).toBe("false");
+  expect(segButtons[1]?.getAttribute("aria-pressed")).toBe("true");
+  await type(field, "这一条署名");
+  await submit(box.querySelector(".lv-dock"));
+  expect(asked).toContainEqual(["say", data.TALK.id, "这一条署名", { named: true }]);
+
+  expect(segButtons[0]?.getAttribute("aria-pressed")).toBe("true");
+  expect(segButtons[1]?.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("Slips and Hidden list show 匿名 for anonymous thoughts and real names for named thoughts", async () => {
+  const { box } = await draw(LivePage, data.TALK.id, {}, { me: data.HOST });
+  const slips = [...box.querySelectorAll(".lv-feed > .lv-slip")];
+  const byText = (txt: string) => slips.find((el) => el.querySelector("p")?.textContent === txt)?.querySelector(".lv-by")?.textContent;
+  expect(byText("先讲问题，再讲方案")).toContain("匿名");
+  expect(byText("后半场留给提问")).toContain("鲍勃");
+  await press(box.querySelector(".lv-hid button"));
+  const hiddenRow = box.querySelector(".lv-hid .lv-slip .lv-by span");
+  expect(hiddenRow?.textContent).toBe("匿名");
+});

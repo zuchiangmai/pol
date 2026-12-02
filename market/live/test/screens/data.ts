@@ -77,7 +77,7 @@ const thought = (
 });
 
 const T1 = thought(TALK, { id: `${ADA}~t1aaaaaa`, by: ADA, at: NOW - 50 * MIN, text: "先讲问题，再讲方案" }, [BOB, ME]);
-const T2 = thought(TALK, { id: `${BOB}~t2bbbbbb`, by: BOB, at: NOW - 40 * MIN, text: "后半场留给提问" }, [ADA]);
+const T2 = thought(TALK, { id: `${BOB}~t2bbbbbb`, by: BOB, at: NOW - 40 * MIN, text: "后半场留给提问", anon: false, seat: true }, [ADA]);
 const T3 = thought(TALK, { id: `${ME}~t3cccccc`, by: ME, at: NOW - 5 * MIN, text: "能不能把录音放进档案馆", pending: true });
 const T4 = thought(TALK, { id: `${HOST}~t4dddddd`, by: HOST, at: NOW - 58 * MIN, text: "欢迎大家，先说说你最关心的事" }, [ADA, BOB, ME]);
 const T5 = thought(TALK, {
@@ -131,6 +131,8 @@ export interface Shape {
   readonly coordinator?: boolean;
   /** The city's AI summarises the room here (true). */
   readonly ai?: boolean;
+  /** The city's blind-signature anonymous Live service is enabled here (true). */
+  readonly anon?: boolean;
   /** What the city's AI last said ("idle"; "off" without the AI). */
   readonly heard?: "off" | "idle" | "busy";
   /** How many new thoughts wait to be summarised (0). */

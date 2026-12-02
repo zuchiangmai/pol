@@ -362,7 +362,8 @@
   "0exov4o9vu1": "This video hasn’t synced yet.",
   "1jelr15vu5k": "Can’t play this video. Download the file to watch it.",
   "18vtxeh547d": "Upload photos, slides, links, or short videos up to 50MB. They also show on the public page.",
-  "12awaujnq4s": "Upload photos, slides, links, or short videos up to 50MB"
+  "12awaujnq4s": "Upload photos, slides, links, or short videos up to 50MB",
+  "2c0tgupul8k": "Anonymous"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -5545,7 +5546,9 @@
   "2blbaf6jqpl": "Enter a title.",
   "1057kaxnhdk": "Saving…",
   "119zpfayrtb": "No public thoughts to save.",
-  "0oli48z65a8": "View summarization isn’t turned on."
+  "0oli48z65a8": "View summarization isn’t turned on.",
+  "1poz4p3bgnm": "Anonymous posting isn’t enabled in this city yet. Switch to Named to post.",
+  "17mbki8obpt": "Your anonymous pass for this event is on another device. Switch to Named to post here."
  },
  "local": {
   "0ujj8k9wtve": "Via server",

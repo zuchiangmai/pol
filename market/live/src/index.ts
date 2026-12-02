@@ -5,12 +5,13 @@ export type { Say } from "./records.ts";
 export { types } from "./types.ts";
 
 export const name = "live";
-export const inject = { required: [...PAGE_SERVICES, "files"], optional: ["svc.ai"] } as const;
+export const inject = { required: [...PAGE_SERVICES, "files", "data", "random"], optional: ["svc.ai", "svc.live"] } as const;
 export const grants: Grants = {
   keys: { types: ["live/say", "live/lean", "live/hide", "live/view", "live/report"] },
+  data: { read: ["live/pass"], write: ["live/pass"] },
   files: { write: ["application/json"] },
 };
 
-export function apply(ctx: AppContext<(typeof inject.required)[number], "svc.ai">): void {
+export function apply(ctx: AppContext<(typeof inject.required)[number], "svc.ai" | "svc.live">): void {
   ctx.views.show("live", liveOf(ctx));
 }
