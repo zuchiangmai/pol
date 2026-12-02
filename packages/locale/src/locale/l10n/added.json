@@ -523,6 +523,38 @@
     {
       "s": "这场活动还没有资料",
       "en": "No materials from this event yet"
+    },
+    {
+      "s": "下载录音",
+      "en": "Download audio"
+    },
+    {
+      "s": "下载文字稿",
+      "en": "Download transcript"
+    },
+    {
+      "s": "完整下载（WAV）",
+      "en": "Full recording (WAV)"
+    },
+    {
+      "s": "第 {n} 段（{at} · {size}）",
+      "en": "Part {n} ({at} · {size})"
+    },
+    {
+      "s": "共 {n} 段",
+      "en": "{n} parts"
+    },
+    {
+      "s": "录音文件尚未同步",
+      "en": "This recording file hasn’t synced yet."
+    },
+    {
+      "s": "录音文件尚未同步，转写稿照常可读和下载。",
+      "en": "This recording file hasn’t synced yet. You can still read and download the transcript."
+    },
+    {
+      "s": "无法读取此文件",
+      "en": "Can’t read this file."
     }
   ],
   "bulletin": [

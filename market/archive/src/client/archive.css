@@ -408,6 +408,7 @@ span.ar-sheet-meta { margin: 0; }
 .ar-vbox { display: grid; gap: 10px; width: 100%; }
 .ar-vbox video { display: block; width: 100%; max-height: min(76vh, 720px); border-radius: 12px; background: #0B0F14; box-shadow: 0 8px 28px rgb(8 16 28 / 14%); }
 .ar-ftop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ar-fbtns { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ar-dslide { position: relative; display: block; width: 100%; padding: 0; overflow: hidden; border-radius: 10px; background: var(--soft); box-shadow: 0 8px 28px rgba(8, 16, 28, .14); }
 .ar-dslide canvas, .ar-dslide iframe { display: block; border: 0; pointer-events: none; }
 .ar-dbad { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
