@@ -54,6 +54,7 @@ function prefersReducedMotion(): boolean {
 
 const QUIET_BOOT = "pol:quiet-boot";
 const QUIET_ROUTES = new Set(["new", "receive", "recover", "give", "link", "login", "join", "visit", "upgrade"]);
+const OPENING_HINT_MS = 250;
 
 function takeQuietBoot(session: StorageLike | undefined): boolean {
   if (!session) return false;
@@ -81,11 +82,22 @@ function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps, settleMs = 4
 
   let deskAt = 0;
   let startAt = 0;
+  let hintLine: HTMLParagraphElement | undefined;
   let told = false;
   let left = false;
   let lastFrameAt = performance.now();
   let raf = 0;
   let removeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const ensureLine = (): HTMLParagraphElement => {
+    if (!hintLine) {
+      hintLine = doc.createElement("p");
+      hintLine.className = "landing-line";
+      hintLine.style.color = isBrightColor(color) ? "#14202B" : "#E6EDF3";
+      el.append(hintLine);
+    }
+    return hintLine;
+  };
 
   const finish = (failed: boolean): void => {
     if (left) return;
@@ -118,11 +130,9 @@ function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps, settleMs = 4
     startAt ||= now;
     if (!done && !told && now - startAt > SLOW_AFTER_MS) {
       told = true;
-      const line = doc.createElement("p");
-      line.className = "landing-line";
-      line.style.color = isBrightColor(color) ? "#14202B" : "#E6EDF3";
-      line.textContent = locale.t("网络较慢，请稍候");
-      el.append(line);
+      ensureLine().textContent = locale.t("网络较慢，请稍候");
+    } else if (!done && !hintLine && now - startAt > OPENING_HINT_MS) {
+      ensureLine().textContent = locale.t("正在打开");
     }
     if (!done) {
       raf = requestAnimationFrame(check);

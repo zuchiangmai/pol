@@ -223,3 +223,30 @@ test("once the underlying page signals ready, the descent overlay disables point
     vi.unstubAllGlobals();
   }
 });
+
+test("quiet boot on a direct route shows Opening after 250 ms and escalates to slow-network notice after 7000 ms", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  history.replaceState(null, "", "/health");
+  delete document.documentElement.dataset.polReady;
+  delete document.documentElement.dataset.polBoot;
+  document.body.innerHTML = '<div id="landing" role="status"><canvas></canvas><p class="landing-line"></p></div>';
+  const host = document.getElementById("landing") as HTMLElement;
+
+  const stop = startLanding({ storage: memory({ [KEYS.langs]: JSON.stringify(["en"]) }), session: memory() });
+  try {
+    frames.shift()?.(16);
+    expect(host.querySelector(".landing-line")).toBeNull();
+    frames.shift()?.(300);
+    expect(host.querySelector(".landing-line")?.textContent).toBe("Opening");
+    frames.shift()?.(7300);
+    expect(host.querySelector(".landing-line")?.textContent).toBe("The connection is slow. This may take a moment.");
+  } finally {
+    stop();
+    vi.unstubAllGlobals();
+  }
+});

@@ -4,7 +4,7 @@ import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as layoutClient from "../src/client/index.ts";
 import { LayoutService } from "../src/index.ts";
@@ -118,6 +118,113 @@ test("capture-phase click handler routes a[data-up] through layout.up once witho
     expect(backSpy).toHaveBeenCalledTimes(1);
     expect(pushSpy).not.toHaveBeenCalled();
     expect(bubbleRan).toBe(0);
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
+let mountedGuardedMain = false;
+
+function GuardedHealthPage(): ReactNode {
+  mountedGuardedMain = true;
+  return <div id="standalone-health">should-not-mount</div>;
+}
+
+const deferredState = {
+  shown: false,
+  listeners: new Set<() => void>(),
+  reset() {
+    this.shown = false;
+    this.listeners.clear();
+  },
+  trigger() {
+    this.shown = true;
+    for (const fn of this.listeners) fn();
+  },
+};
+
+function DeferredHealthPage(): ReactNode {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const fn = () => setTick((n) => n + 1);
+    deferredState.listeners.add(fn);
+    return () => void deferredState.listeners.delete(fn);
+  }, []);
+  return deferredState.shown ? <div id="standalone-health">ready</div> : null;
+}
+
+test("standalone Frame renders a pop-out gate instead of mounting main when embedded in an iframe", async () => {
+  history.replaceState(null, "", "/health/more");
+  delete document.documentElement.dataset.polReady;
+  vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+  mountedGuardedMain = false;
+
+  const root = new Context();
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    await root.plugin(ViewService);
+    await root.plugin(renderer);
+    await root.plugin(locale);
+    await root.plugin(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
+    root.layout.page({
+      key: "health",
+      exact: ["/health"],
+      prefixes: ["/health/"],
+      wide: true,
+      title: () => "PhysiMind",
+    });
+    root.slots.inject("main", () => root.slots.register({ name: "main", key: "health" }, GuardedHealthPage));
+    const unmount = root.uiRenderer.mount(host);
+    try {
+      await vi.waitFor(() => expect(host.querySelector(".pol-embed-gate")).not.toBeNull(), { timeout: 5000 });
+      expect(mountedGuardedMain).toBe(false);
+      expect(host.querySelector("#standalone-health")).toBeNull();
+      const openLink = host.querySelector<HTMLAnchorElement>(".pol-embed-open");
+      expect(openLink?.getAttribute("target")).toBe("_blank");
+      expect(openLink?.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(openLink?.href).toContain("/health/more");
+      await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"), { timeout: 5000 });
+    } finally {
+      unmount();
+    }
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
+test("Frame holds data-pol-ready while a standalone main entry renders nothing until real DOM mounts", async () => {
+  history.replaceState(null, "", "/health");
+  delete document.documentElement.dataset.polReady;
+  deferredState.reset();
+
+  const root = new Context();
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    await root.plugin(ViewService);
+    await root.plugin(renderer);
+    await root.plugin(locale);
+    await root.plugin(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
+    root.layout.page({
+      key: "health",
+      exact: ["/health"],
+      prefixes: ["/health/"],
+      wide: true,
+      title: () => "PhysiMind",
+    });
+    root.slots.inject("main", () => root.slots.register({ name: "main", key: "health" }, DeferredHealthPage));
+    const unmount = root.uiRenderer.mount(host);
+    try {
+      await vi.waitFor(() => expect(deferredState.listeners.size).toBeGreaterThan(0), { timeout: 5000 });
+      expect(host.querySelector("#standalone-health")).toBeNull();
+      expect(document.documentElement.dataset.polReady).toBeUndefined();
+      deferredState.trigger();
+      await vi.waitFor(() => expect(host.querySelector("#standalone-health")?.textContent).toBe("ready"), { timeout: 5000 });
+      await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"), { timeout: 5000 });
+    } finally {
+      unmount();
+    }
   } finally {
     await root.fiber.dispose();
   }
