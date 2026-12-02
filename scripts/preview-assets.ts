@@ -1,4 +1,16 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  type Stats,
+  statSync,
+  utimesSync,
+} from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
 const KEPT_MS = 7 * 86400 * 1000;
@@ -13,6 +25,26 @@ function builtAssets(site: string): Set<string> {
         typeof file === "string" && file.startsWith("/assets/") && !file.split("/").some((part) => part === "." || part === ".."),
     ),
   );
+}
+
+function isBuiltAsset(built: ReadonlySet<string>, asset: string): boolean {
+  return built.has(asset) || (asset.endsWith(".gz") && built.has(asset.slice(0, -3)));
+}
+
+function isCrossLinkRefused(error: unknown): boolean {
+  if (!(error instanceof Error) || !("code" in error)) return false;
+  return error.code === "EXDEV" || error.code === "EPERM" || error.code === "EACCES";
+}
+
+function stageAsset(source: string, part: string, stat: Stats): void {
+  rmSync(part, { force: true });
+  try {
+    linkSync(source, part);
+  } catch (error) {
+    if (!isCrossLinkRefused(error)) throw error;
+    copyFileSync(source, part);
+    utimesSync(part, stat.atime, stat.mtime);
+  }
 }
 
 function storedAssets(site: string): string[] {
@@ -39,7 +71,7 @@ export function carryAssets(from: string, to: string, now = Date.now()): void {
   const previous = builtAssets(from);
   const cutoff = now - KEPT_MS;
   for (const asset of storedAssets(to)) {
-    if (own.has(asset) || previous.has(asset)) continue;
+    if (isBuiltAsset(own, asset) || isBuiltAsset(previous, asset)) continue;
     if (statSync(join(to, asset)).mtimeMs < cutoff) rmSync(join(to, asset));
   }
   for (const asset of storedAssets(from)) {
@@ -47,11 +79,11 @@ export function carryAssets(from: string, to: string, now = Date.now()): void {
     const target = join(to, asset);
     if (existsSync(target)) continue;
     const stat = statSync(source);
-    if (!previous.has(asset) && stat.mtimeMs < cutoff) continue;
+    if (!isBuiltAsset(previous, asset) && stat.mtimeMs < cutoff) continue;
     mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(source, `${target}.part`);
-    utimesSync(`${target}.part`, stat.atime, stat.mtime);
-    renameSync(`${target}.part`, target);
+    const part = `${target}.part`;
+    stageAsset(source, part, stat);
+    renameSync(part, target);
   }
 }
 
