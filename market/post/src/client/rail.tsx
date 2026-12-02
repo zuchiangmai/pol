@@ -235,7 +235,6 @@ export function PostRail(p: PostRailProps): ReactNode {
   return (
     <aside className={`ps-rail${p.collapsed ? " collapsed" : ""}${p.mobileOpen ? " mobile-open" : ""}`} aria-label={p.title}>
       <div className="ps-rail-top">
-        <span className="ps-brand">{p.title}</span>
         <span className="ps-rail-icons">
           <button type="button" className="ps-ico-btn" aria-label={p.t("搜索草稿")} onClick={() => p.onSearchOpen(!searchOpen)}>
             ⌕

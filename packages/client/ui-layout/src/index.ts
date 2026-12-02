@@ -226,7 +226,8 @@ export class LayoutService extends Service {
         if (cityInPath(href.pathname) && `/${firstOf(href.pathname)}` !== m.prefix) return;
         event.preventDefault();
         const target = href.pathname + href.search + href.hash;
-        if (link.hasAttribute("data-replace")) go(target, { replace: true });
+        if (link.hasAttribute("data-up")) up(link.getAttribute("data-up") || target);
+        else if (link.hasAttribute("data-replace")) go(target, { replace: true });
         else go(target);
       };
       addEventListener("popstate", onPop);

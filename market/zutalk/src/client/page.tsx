@@ -2,6 +2,7 @@ import type { InternalRoute } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
@@ -15,6 +16,7 @@ import {
   type ZutalkModel,
 } from "../model.ts";
 import type { ZutalkStoreProps } from "./store.ts";
+import "@pol/ui-kit/kiln.css";
 import "./zutalk.css";
 
 export interface ZutalkFace {
@@ -86,7 +88,9 @@ export function ZutalkPage({
           />
         ) : ready && deskLoaded ? (
           <p className="zt-empty">{t("暂无所在的城")}</p>
-        ) : null}
+        ) : (
+          <PageSkeleton label={title} />
+        )}
       </div>
     </div>
   );

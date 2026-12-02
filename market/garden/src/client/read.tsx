@@ -242,10 +242,11 @@ export function ReadPage({
               className="dr-corner-home"
               href={from}
               data-corner-back=""
+              data-up="/garden"
               aria-label={t("返回")}
               title={t("返回")}
               onClick={(e) => {
-                if (e.metaKey || e.ctrlKey) return;
+                if (e.defaultPrevented || e.metaKey || e.ctrlKey) return;
                 e.preventDefault();
                 if (up) up("/garden");
                 else go(from);
@@ -317,7 +318,7 @@ export function ReadPage({
           </a>
         </div>
       </div>
-      {strollPill}
+      {floatingNav}
     </div>
   );
 

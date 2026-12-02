@@ -333,11 +333,19 @@ export function LocalPage({
       onInput={typed}
     />
   );
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} actions={codeInput} />;
+  const barActions = guest ? undefined : codeInput;
+  const plain = (
+    <PageBar
+      title={title}
+      picture={null}
+      back={{ label: t("返回桌面"), go: () => go("/") }}
+      {...(barActions ? { actions: barActions } : {})}
+    />
+  );
   const bar =
     renderFactorySlot(
       "city.bar",
-      { title, picture: { app: { icon: "p-lampas", color: "blue" } }, actions: codeInput },
+      { title, picture: { app: { icon: "p-lampas", color: "blue" } }, ...(barActions ? { actions: barActions } : {}) },
       { fallback: plain },
     ) ?? plain;
   const line = renderFactorySlot("city.line", {});

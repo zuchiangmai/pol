@@ -415,12 +415,17 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handledSubRef = useRef("");
 
   const backFrom = backTo("/");
-  const goBack = (): void => go(backFrom);
+  const goBack = (): void => (backFrom === "/" || !props.up ? go(backFrom) : props.up(backFrom));
 
   useEffect(() => {
     const rawSub = props.sub.trim();
     if (!rawSub || handledSubRef.current === rawSub) return;
     handledSubRef.current = rawSub;
+    if (rawSub === "plan" || rawSub === "reply") {
+      setViewingNoteKey("");
+      setMode(rawSub);
+      return;
+    }
     const route = postRouteOf(rawSub);
     if (!route) return;
     const home = backFrom === "/" ? "/post" : withFrom("/post", backFrom);
@@ -429,10 +434,10 @@ export function PostPage(props: PostPageProps): ReactNode {
       setSelectedId(id);
       setFocusedIdx(0);
       setMode("write");
-      go(home);
+      go(home, { replace: true });
     };
     const fail = (err: unknown): void => {
-      go(home);
+      go(home, { replace: true });
       toast(err instanceof Error ? err.message : String(err), true);
     };
     if (route.kind === "event") {
@@ -1183,11 +1188,27 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const { cells: calendarDays, beyond: beyondScheduled } = buildCalendarGrid(snap.now, snap.slotTimes, snap.drafts);
-  const plainBar = <PageBar title={appTitle} picture={null} back={{ label: backFrom === "/" ? t("返回桌面") : t("返回"), go: goBack }} />;
+  const noteSubTitle = viewingNote ? t("已发布记录") : undefined;
+  const plainBar = (
+    <PageBar
+      title={noteSubTitle ?? appTitle}
+      picture={null}
+      back={
+        viewingNote
+          ? { label: t("返回写作"), go: () => setViewingNoteKey("") }
+          : { label: backFrom === "/" ? t("返回桌面") : t("返回"), go: goBack }
+      }
+    />
+  );
   const cityBar =
     props.renderFactorySlot(
       "city.bar",
-      { title: appTitle, picture: POST_PICTURE, ...(backFrom === "/" ? {} : { goBack }) },
+      {
+        title: appTitle,
+        ...(noteSubTitle ? { subTitle: noteSubTitle } : {}),
+        picture: POST_PICTURE,
+        ...(viewingNote ? { goBack: () => setViewingNoteKey(""), backLabel: t("返回写作") } : backFrom === "/" ? {} : { goBack }),
+      },
       { fallback: plainBar },
     ) ?? plainBar;
   const cityLine = props.renderFactorySlot("city.line", {});
@@ -1295,11 +1316,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </button>
               ) : null}
 
-              {viewingNote ? (
-                <button type="button" className="ps-back-pill" onClick={() => setViewingNoteKey("")}>
-                  ← {t("返回写作")}
-                </button>
-              ) : mode === "write" ? (
+              {viewingNote ? null : mode === "write" ? (
                 <>
                   <span className="ps-stage-title ps-wide-title">{t("多端创作")}</span>
                   <div className="ps-perspectives ps-compact-tabs" role="tablist" aria-label={t("平台视角")}>

@@ -19,6 +19,7 @@ export function CardPage({
   renderFactorySlot,
   toast,
   go,
+  up,
   t,
 }: CardPageProps): ReactNode {
   const snap = useCards((s) => s);
@@ -29,12 +30,11 @@ export function CardPage({
   const fallbackBar = (
     <PageBar
       title={title}
-      named={false}
       picture={<Picture art="symbolon" title={title} />}
-      back={{ label: t("返回桌面"), go: () => go("/") }}
+      back={{ label: t("返回"), go: () => (up ? up("/") : go("/")) }}
     />
   );
-  const bar = renderFactorySlot("city.bar", { title, named: false, picture: { art: "symbolon" } }, { fallback: fallbackBar });
+  const bar = renderFactorySlot("city.bar", { title, picture: { art: "symbolon" }, goBack: true }, { fallback: fallbackBar });
   const line = renderFactorySlot("city.line", {});
 
   return (
@@ -43,7 +43,6 @@ export function CardPage({
       {line}
       <div className="cd-page">
         <header className="cd-page-head">
-          <h1>{title}</h1>
           <p className="cd-page-lead">
             {t("你在本城的公开名片。别人点击活动发起人、嘉宾等位置的名字时，无需跳转即可看到你的简介与联系方式。")}
           </p>

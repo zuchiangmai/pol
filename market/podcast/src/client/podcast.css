@@ -1047,6 +1047,9 @@
   .pc-editor[data-pane="info"] .pc-info {
     display: flex;
   }
+  .pc-editor[data-pane="transcript"] .pc-timeline {
+    display: none;
+  }
   .pc-timeline,
   .pc-marks {
     padding-inline: var(--ui-space-4);

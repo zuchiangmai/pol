@@ -16,7 +16,7 @@ import { AddSheets, type Ask, ExportSheet, podcastPickerLabels } from "./sheets.
 import { Suggest } from "./suggest.tsx";
 import { TranscriptPanel } from "./transcript.tsx";
 
-type EditorProps = PodcastProps & { readonly draft: EpisodeDraft; readonly snap: PodcastSnapshot };
+type EditorProps = PodcastProps & { readonly draft: EpisodeDraft; readonly isBinned?: boolean; readonly snap: PodcastSnapshot };
 
 interface Selection {
   readonly fromMs: number;
@@ -243,8 +243,9 @@ export function Editor(props: EditorProps): ReactNode {
   const musicAssets = draft.assets.filter((a) => a.kind === "music");
   const lanesHeight = lanes.length * (LANE_H + 1);
 
-  const backTarget = backTo("/podcast");
-  const goBack = (): void => go(backTarget);
+  const backTarget = backTo(props.isBinned ? "/podcast/bin" : "/podcast");
+  const backLabel = backTarget === "/podcast" ? t("返回单集列表") : t("返回");
+  const goBack = (): void => (props.up ? props.up(backTarget) : go(backTarget));
   const epTitle = draftTitle(draft, t);
   const editorActions = (
     <>
@@ -257,19 +258,17 @@ export function Editor(props: EditorProps): ReactNode {
       </Button>
     </>
   );
-  const plainBar = (
-    <PageBar
-      title={epTitle}
-      picture={null}
-      back={{ label: backTarget === "/podcast" ? t("返回单集列表") : t("返回"), go: goBack }}
-      actions={editorActions}
-    />
-  );
+  const appTitle = props.useApps((apps) => apps.find((a) => a.name === "podcast")?.title ?? t("播客"));
+  const plainBar = <PageBar title={epTitle} picture={null} back={{ label: backLabel, go: goBack }} actions={editorActions} />;
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the editor's keys work while focus is anywhere inside it
     <div className="frame pc-editor" onKeyDown={onKey} data-pane={pane} tabIndex={-1} ref={rootRef}>
-      {renderFactorySlot("city.bar", { title: epTitle, picture: PODCAST_PICTURE, goBack, actions: editorActions }, { fallback: plainBar })}
+      {renderFactorySlot(
+        "city.bar",
+        { title: appTitle, subTitle: epTitle, picture: PODCAST_PICTURE, goBack: backTarget, backLabel, actions: editorActions },
+        { fallback: plainBar },
+      )}
       {renderFactorySlot("city.line", {})}
       <nav className="pc-panes" aria-label={t("剪辑器")}>
         {(

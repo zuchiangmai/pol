@@ -131,8 +131,15 @@ const BOARD: SolaBoardRead = {
 
 test("the app's own page: the group and its switch, each event's time in its own zone, sent by its switch alone", async () => {
   const asked: unknown[][] = [];
-  const box = await draw(C(SolaPage), faceOf({}, { may: true, served: false, read: BOARD }, asked), {});
-  expect(box.querySelector(".sl-top h1")?.textContent).toBe("Social Layer");
+  let barTitle = "";
+  const box = await draw(C(SolaPage), faceOf({}, { may: true, served: false, read: BOARD }, asked), {
+    renderFactorySlot: (name: string, owner: { readonly title?: string }) => {
+      if (name === "city.bar") barTitle = owner.title ?? "";
+      return null;
+    },
+  });
+  expect(barTitle).toBe("Social Layer");
+  expect(box.querySelector(".sl-top h1")).toBeNull();
   expect(box.querySelector(".sl-city")?.textContent).toBe("测试城");
   expect((box.querySelector(".sl-field input") as HTMLInputElement).value).toBe("our-city");
   expect(box.querySelector('.sl-line [role="switch"]')?.getAttribute("aria-checked")).toBe("true");

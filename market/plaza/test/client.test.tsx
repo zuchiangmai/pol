@@ -166,9 +166,9 @@ test("at /plaza/pick a curator toggles presentation and closes on Escape", async
   frame.open("plaza", "pick");
   await vi.waitFor(() => expect(box.querySelector(".pz-pick-tabs button.on")?.textContent).toContain("首屏 3 格"));
 
-  const went = vi.spyOn(root?.layout as { go(path: string): void }, "go");
+  const stepped = vi.spyOn(root?.layout as { up(path?: string): void }, "up");
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  expect(went).toHaveBeenCalledWith("/plaza");
+  expect(stepped).toHaveBeenCalledWith("/plaza");
 });
 
 test("the minute source advances while mounted and clears its timer on dispose", async () => {
