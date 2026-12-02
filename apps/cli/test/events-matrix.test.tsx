@@ -287,7 +287,6 @@ test("uninstalling each event app in turn leaves home, create, public and every 
     "events.recap arc-mat wide",
     "events.strip arc-mat",
     "events.strip lv-pill",
-    "events.toolbox lv-seeds lv-tool",
     "events.toolbox zt-tool",
   ]);
   for (const gone of APPS) {

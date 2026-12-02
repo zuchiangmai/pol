@@ -4,9 +4,9 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight } from "lucide-react";
-import { type FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
-import { type LiveEvent, type Room, SAY_MAX } from "../model.ts";
-import { isHost, moderates, over } from "../phase.ts";
+import { type ReactNode, useMemo, useState } from "react";
+import type { LiveEvent, Room } from "../model.ts";
+import { moderates } from "../phase.ts";
 import type { LiveProps } from "./face.ts";
 import { Mini, SeatsSvg } from "./parts.tsx";
 import "./live.css";
@@ -16,64 +16,6 @@ const said = (x: unknown): string => (x instanceof Error ? x.message : String(x)
 type Slot = LiveProps & EventSlotOwner;
 
 const hosting = (role: EventSlotOwner["role"]): boolean => role === "host" || role === "steward";
-
-/** The preset topics a host writes before the event, in the settings toolbox while the room is on. */
-export function LiveTools({ sub, surface, role, useLive, useNow, useCity, seed, hide, toast, t }: Slot): ReactNode {
-  const e = useLive((l) => l.events.get(sub));
-  const room = useLive((l) => l.rooms.get(sub));
-  const me = useLive((l) => l.me);
-  const ended = useNow((n) => (e ? over(e, n) : true));
-  const closed = useCity((c) => c.closed !== undefined);
-  const field = useRef<HTMLInputElement>(null);
-  if (surface !== "settings" || !hosting(role) || !e?.live || !room || !isHost(e, me) || ended || closed) return null;
-  const mine = room.flow.filter((x) => isHost(e, x.by));
-  const add = async (ev: FormEvent): Promise<void> => {
-    ev.preventDefault();
-    const input = field.current;
-    const text = input?.value ?? "";
-    if (!input || !text.trim()) return;
-    input.value = "";
-    try {
-      await seed(e.id, text);
-    } catch (x) {
-      input.value = text;
-      toast(said(x), true);
-    }
-  };
-  const drop = (thought: string) => (): void => void hide(e.id, thought).catch((x: unknown) => toast(said(x), true));
-  return (
-    <section className="lv-seeds lv-tool" aria-label={t("预置话题")}>
-      <div className="lv-seeds-h">
-        <h4 className="lv-sec">{t("预置话题")}</h4>
-        <span data-n="">{mine.length ? String(mine.length) : ""}</span>
-      </div>
-      <p className="lv-sheet-meta">{t("现场开场时先摆出的几个话题，参与者可以接着写。")}</p>
-      {mine.length ? (
-        <ol data-list="">
-          {mine.map((x) => (
-            <li key={x.id}>
-              <span>{x.text}</span>
-              <Unsent pending={x.pending} />
-              <button type="button" aria-label={t("移除此条")} data-drop={x.id} onClick={drop(x.id)}>
-                ×
-              </button>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      <form data-add="" onSubmit={add}>
-        <input
-          ref={field}
-          className="field"
-          maxLength={SAY_MAX}
-          placeholder={t("添加话题")}
-          aria-label={t("添加话题")}
-          autoComplete="off"
-        />
-      </form>
-    </section>
-  );
-}
 
 type Titled = Readonly<{ events: ReadonlyMap<string, Readonly<{ id: string; title: string }>> }>;
 

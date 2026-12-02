@@ -18,7 +18,7 @@ vi.hoisted(() => {
 });
 
 const { LivePage } = await import("../src/client/page.tsx");
-const { LiveTools, LiveStrip, LiveNext, LiveRecap } = await import("../src/client/boxes.tsx");
+const { LiveStrip, LiveNext, LiveRecap } = await import("../src/client/boxes.tsx");
 
 type Phase = "before" | "day" | "after" | "cancelled";
 type Surface = "public" | "prepare" | "live" | "recap" | "settings" | "create";
@@ -31,7 +31,6 @@ const owner = (sub: string, phase: Phase, surface: Surface, role: Role = "host",
   role,
   from,
 });
-const tools = (sub = data.SEEDED.id) => owner(sub, "before", "settings");
 const next = (role: Role = "host") => owner(data.PAST.id, "after", "recap", role);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -159,28 +158,6 @@ test("a room shown is followed while either of its pages is open, and let go aft
   expect(list.asked).toEqual([]);
 });
 
-test("a host writes preset topics in the settings toolbox; a failed one comes back to the field; × hides one", async () => {
-  const { box, asked } = await draw(LiveTools, data.SEEDED.id, tools());
-  const field = box.querySelector(".lv-seeds input") as HTMLInputElement;
-  await type(field, "先听大家的");
-  await submit(box.querySelector("[data-add]"));
-  expect(asked).toContainEqual(["seed", data.SEEDED.id, "先听大家的"]);
-  expect(field.value).toBe("");
-  await press(box.querySelector('[data-drop$="s1hhhhhh"]'));
-  expect(asked).toContainEqual(["hide", data.SEEDED.id, `${data.ME}~s1hhhhhh`]);
-
-  mounted && act(() => mounted?.unmount());
-  const seed = async (): Promise<never> => {
-    throw new Error("仅发起人可执行此操作");
-  };
-  const failed = await draw(LiveTools, data.SEEDED.id, { ...tools(), seed });
-  const again = failed.box.querySelector(".lv-seeds input") as HTMLInputElement;
-  await type(again, "先听大家的");
-  await submit(failed.box.querySelector("[data-add]"));
-  expect(again.value).toBe("先听大家的");
-  expect(failed.toasts).toEqual([["仅发起人可执行此操作", true]]);
-});
-
 test("after the event the host's next step seals the discussion into the archive with an optional AI one-line summary", async () => {
   const sealed: unknown[][] = [];
   const seal = async (...args: unknown[]): Promise<void> => {
@@ -222,7 +199,7 @@ test("the seal sheet validates empty title and surfaces errors thrown by the mod
   expect(sheet()?.querySelector(".ui-sheet-error")?.textContent).toBe("仅发起人可执行此操作");
 });
 
-test("in a closed city a room is read as one that is over: no slip to write on, likes counted not pressed, no 隐藏 or 恢复; a host's toolbox and seal step leave while the recap stays readable; reopened, they are back", async () => {
+test("in a closed city a room is read as one that is over: no slip to write on, likes counted not pressed, no 隐藏 or 恢复; a host's seal step leaves while the recap stays readable; reopened, it is back", async () => {
   const t = domain("live");
   const open: CityNow = { did: data.CITY.id, name: data.CITY.name, loaded: true, resident: true, roles: [] };
   const city = cell<CityNow>({ ...open, closed: data.NOW - 3_600_000 });
@@ -250,12 +227,6 @@ test("in a closed city a room is read as one that is over: no slip to write on, 
   expect(host.box.querySelector(".lv-flow .lv-slip.dim p")).not.toBeNull();
   act(() => mounted?.unmount());
 
-  const says = await draw(LiveTools, data.SEEDED.id, { ...tools(), useCity });
-  expect(says.box.innerHTML).toBe("");
-  await act(async () => city.set(open));
-  expect(says.box.querySelector(".lv-seeds input")).not.toBeNull();
-  act(() => mounted?.unmount());
-
   await act(async () => city.set({ ...open, closed: data.NOW - 3_600_000 }));
   const sealing = await draw(LiveNext, data.PAST.id, { ...next(), useCity }, { me: data.HOST });
   expect(sealing.box.innerHTML).toBe("");
@@ -279,34 +250,29 @@ async function drawn(C: unknown, o: ReturnType<typeof owner>, shape: data.Shape 
   return html;
 }
 
-test("each place draws only where its owner says: tools on settings for hosts, strip on the day, next after for hosts, recap after", async () => {
-  const where: Record<string, string[]> = { tools: [], strip: [], next: [], recap: [] };
+test("each place draws only where its owner says: strip on the day, next after for hosts, recap after", async () => {
+  const where: Record<string, string[]> = { strip: [], next: [], recap: [] };
   for (const phase of PHASES)
     for (const surface of SURFACES)
       for (const role of ROLES) {
         const at = `${phase}/${surface}/${role}`;
-        if ((await drawn(LiveTools, { ...owner(data.SEEDED.id, phase, surface, role) })) !== "") where.tools?.push(at);
         if ((await drawn(LiveStrip, owner(data.TALK.id, phase, surface, role))) !== "") where.strip?.push(at);
         if ((await drawn(LiveNext, owner(data.PAST.id, phase, surface, role), { me: data.HOST })) !== "") where.next?.push(at);
         if ((await drawn(LiveRecap, owner(data.PAST.id, phase, surface, role))) !== "") where.recap?.push(at);
       }
   const each = (phases: readonly Phase[], surfaces: readonly Surface[], roles: readonly Role[]) =>
     phases.flatMap((p) => surfaces.flatMap((s) => roles.map((r) => `${p}/${s}/${r}`)));
-  expect(where.tools).toEqual(each(PHASES, ["settings"], ["host", "steward"]));
   expect(where.strip).toEqual(each(["day"], ["public", "live"], ROLES));
   expect(where.next).toEqual(each(["after"], ["recap"], ["host", "steward"]));
   expect(where.recap).toEqual(each(["after"], ["public", "recap"], ROLES));
 }, 20_000);
 
-test("the owner's role is a hint: someone who does not moderate the room gets no tools and no seal even when called a host", async () => {
-  expect(await drawn(LiveTools, tools(), { me: data.ADA })).toBe("");
+test("the owner's role is a hint: someone who does not moderate the room gets no seal even when called a host", async () => {
   expect(await drawn(LiveNext, next(), { me: data.ADA })).toBe("");
-  expect(await drawn(LiveTools, tools(data.PAST.id), { me: data.HOST })).toBe("");
 });
 
 test("with the live capability off no entry is drawn, and the recap keeps what was said, without a way into the room", async () => {
   const off = { off: true } as const;
-  expect(await drawn(LiveTools, tools(), off)).toBe("");
   expect(await drawn(LiveStrip, owner(data.TALK.id, "day", "public", "attendee"), off)).toBe("");
   expect(await drawn(LiveNext, next(), { ...off, me: data.HOST })).toBe("");
   const { box } = await draw(LiveRecap, data.PAST.id, owner(data.PAST.id, "after", "public", "visitor"), off);

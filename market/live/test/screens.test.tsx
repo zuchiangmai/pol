@@ -20,7 +20,7 @@ vi.hoisted(() => {
 });
 
 const { LivePage } = await import("../src/client/page.tsx");
-const { LiveTools, LiveStrip, LiveNext, LiveRecap, LiveReview } = await import("../src/client/boxes.tsx");
+const { LiveStrip, LiveNext, LiveRecap, LiveReview } = await import("../src/client/boxes.tsx");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -82,7 +82,6 @@ const ownerOf = (sub: string, phase: string, surface: string, role: string) => (
 });
 const slot = (part: unknown, sub: string, phase: string, surface: string, role: string, shape?: data.Shape) => async () =>
   (await draw(C(part), sub, shape, [], ownerOf(sub, phase, surface, role))).page;
-const tools = (shape?: data.Shape) => slot(LiveTools, data.SEEDED.id, "before", "settings", "host", shape);
 const strip = (shape?: data.Shape) => slot(LiveStrip, data.TALK.id, "day", "live", "host", shape);
 const next = (shape?: data.Shape) => slot(LiveNext, data.PAST.id, "after", "recap", "host", { me: data.HOST, ...shape });
 const recap = (role: string, shape?: data.Shape) => slot(LiveRecap, data.PAST.id, "after", "public", role, shape);
@@ -178,7 +177,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "all-flow-primer": page(data.TALK.id, { newcomer: true }),
   "unknown-reading": page("did:zu:nobody~none", { read: false }),
   unknown: page("did:zu:nobody~none"),
-  tools: tools(),
   strip: strip(),
   next: next(),
   "next-sealed": next({ sealed: "pending" }),

@@ -60,12 +60,10 @@ export interface Thought {
   readonly likes: ReadonlySet<string>;
   readonly ups: number;
   readonly state: "open" | "hide";
-  /** Counts as its writer's own stance when placing people among the views: written anonymously, or by someone other than a host without a name or a seed mark. */
+  /** Counts as its writer's own stance when placing people among the views: written anonymously, or by someone other than a host without a name. */
   readonly own: boolean;
   /** True when published anonymously via blind signature; author identity is hidden. */
   readonly anon?: boolean;
-  /** True when written as a host pre-event seed prompt. */
-  readonly seed?: boolean;
   /** True when written by the person on this device (named or local blind alias). */
   readonly mine?: boolean;
   /** True when the person on this device liked it (by name or local blind alias). */
@@ -232,8 +230,6 @@ export interface LiveModel {
   mark(event: string, thought: string, as: "off" | "dup", of?: string): Promise<void>;
   /** They take their mark back; another's stays, and it says so. */
   unmark(event: string, thought: string): Promise<void>;
-  /** A host writes a topic, before the event too (the event page's 预置话题). */
-  seed(event: string, text: string): Promise<void>;
   /** Seals or updates the room's discussion report and CID pack in the Archive. */
   seal(event: string, input?: { readonly title?: string; readonly about?: string }): Promise<void>;
   /** Drafts a concise one-line Archive description for the room via the city's AI service. */
