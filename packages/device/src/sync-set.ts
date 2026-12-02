@@ -1,4 +1,4 @@
-import { Cid, type ValueMap } from "@pol/zu";
+import { Cid, prunesReplacedBodies, type ValueMap } from "@pol/zu";
 import type { LinkState } from "./link.ts";
 import type { RecordQuery } from "./records.ts";
 
@@ -238,6 +238,14 @@ export function setOf(q: RecordQuery): SyncSet | undefined {
     ...(since === undefined ? {} : { since }),
     ...(until === undefined ? {} : { until }),
   };
+}
+
+/**
+ * Whether a set holds only overwritten state (`prunesReplacedBodies`), so it is read with zu-recs `frontier` and
+ * compared with zu-diff `mode=frontier`: replaced versions are neither fetched nor sent.
+ */
+export function comparesFrontier(set: SyncSet): boolean {
+  return set.type !== undefined && prunesReplacedBodies(set.type);
 }
 
 export function paramsOf(set: SyncSet): URLSearchParams {
