@@ -48,6 +48,7 @@ import {
   xAdapter,
 } from "./adapters.ts";
 import { APP_KEY_NAMES, appKeyEntry, isAppKeyName, liveAdapterEnv, SocialAppKeys } from "./app-keys.ts";
+import { handleSocialHandoff } from "./handoff.ts";
 import { oauthReturn } from "./oauth-return.ts";
 import { createReplySyncer, type ReplySyncer, startReplyPoller } from "./replies.ts";
 import {
@@ -72,6 +73,7 @@ import {
 
 export * from "./adapters.ts";
 export * from "./app-keys.ts";
+export * from "./handoff.ts";
 export * from "./oauth-return.ts";
 export * from "./replies.ts";
 export * from "./store.ts";
@@ -1108,8 +1110,45 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.http.mount({
     path: "pol-social/",
-    methods: ["GET", "HEAD"],
+    methods: ["GET", "HEAD", "POST"],
     async handle(req, rest) {
+      if (rest === "handoff" || rest.startsWith("connect/")) {
+        const handoffRes = await handleSocialHandoff(req, rest, {
+          city,
+          pending,
+          origin: publicOrigin,
+          completeForm: (p, by, form) =>
+            running.run(by, async () => {
+              const adapter = adapters[p];
+              const loginIn = {
+                kind: p === "farcaster" ? "signer" : "password",
+                state: form.state,
+                handle: form.handle,
+                secret: form.secret,
+                ...(form.pds ? { pds: form.pds } : {}),
+                ...(form.fid ? { fid: form.fid } : {}),
+                ...(form.apiKey ? { apiKey: form.apiKey } : {}),
+              };
+              const list = adapter.completeLoginAll
+                ? await adapter.completeLoginAll(by, loginIn)
+                : [await adapter.completeLogin(by, loginIn)];
+              for (const saved of list) {
+                creds.write(p, by, saved);
+                replySync.touchRead(p, by, saved.account.id);
+              }
+            }),
+          log: (p, reason, detail) => logger.warn("%s handoff %s: %s", p, reason, detail),
+        });
+        if (handoffRes) return handoffRes;
+      }
+
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        return new Response(JSON.stringify({ err: "method_not_allowed" }), {
+          status: 405,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
       if (rest.startsWith("media/")) {
         const rawCid = rest.slice("media/".length).replace(/\.(jpg|jpeg|png)$/i, "");
         const bytes = media.read(rawCid) ?? readRawBlob(root, rawCid);

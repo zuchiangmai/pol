@@ -2173,10 +2173,15 @@ textarea.ps-caption-editor {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 560;
   color: var(--ps-blue);
   text-decoration: none;
+  cursor: pointer;
 }
 
 .ps-ext-link:hover {

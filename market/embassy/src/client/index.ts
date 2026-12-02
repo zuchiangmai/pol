@@ -4,8 +4,8 @@ import type { NameService } from "@pol/names";
 import { lens } from "@pol/qr";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { EmbassyPlaces } from "../model.ts";
-import type { EmbassyFace, Names } from "./face.ts";
+import type { EmbassyPlaces, SocialPlatform } from "../model.ts";
+import type { EmbassyFace, EmbassySocialReturn, Names } from "./face.ts";
 import { squareLogo } from "./lib/image.ts";
 import { openLink, publicOrigin, shownHost } from "./lib/site.ts";
 import { EmbassyPage } from "./page.tsx";
@@ -17,6 +17,20 @@ const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; re
   "embassy.today": { kind: "list", scope: "root" },
   "embassy.apps": { kind: "list", scope: "root" },
 };
+
+const SOCIAL_RETURN_KEYS = ["connected", "social_err", "platform"] as const;
+const SOCIAL_SET: ReadonlySet<string> = new Set(["x", "ins", "fb", "bsky", "farcaster"]);
+
+function readSocialReturn(search: string): EmbassySocialReturn | null {
+  if (!search) return null;
+  const q = new URLSearchParams(search);
+  const connected = q.get("connected") ?? "";
+  if (SOCIAL_SET.has(connected)) return { connected: connected as SocialPlatform };
+  const reason = q.get("social_err") ?? "";
+  if (!reason) return null;
+  const pl = q.get("platform") ?? "";
+  return { reason, ...(SOCIAL_SET.has(pl) ? { platform: pl as SocialPlatform } : {}) };
+}
 
 export function apply(ctx: Context): void {
   const model = ctx["model.embassy"];
@@ -38,6 +52,12 @@ export function apply(ctx: Context): void {
       probeKey: model.probeKey,
       setAppKeys: model.setAppKeys,
       setService: model.setService,
+      refreshSocialAccounts: model.refreshSocialAccounts,
+      startSocialAuth: model.startSocialAuth,
+      createSocialConnectLink: model.createSocialConnectLink,
+      connectSocialAccount: model.connectSocialAccount,
+      disconnectSocialAccount: model.disconnectSocialAccount,
+      setSocialGrant: model.setSocialGrant,
       decline: model.decline,
       seat: model.seat,
       object: model.object,
@@ -90,9 +110,22 @@ export function apply(ctx: Context): void {
 
   const probing = cell<ReadonlySet<string>>(new Set());
   const switching = cell<ReadonlySet<string>>(new Set());
+  const socialReturn = cell<EmbassySocialReturn | null>(readSocialReturn(globalThis.location?.search ?? ""));
+  const clearSocialReturn = (): void => {
+    socialReturn.set(null);
+    if (!globalThis.location || !globalThis.history) return;
+    const url = new URL(globalThis.location.href);
+    if (!SOCIAL_RETURN_KEYS.some((k) => url.searchParams.has(k))) return;
+    for (const k of SOCIAL_RETURN_KEYS) url.searchParams.delete(k);
+    globalThis.history.replaceState(globalThis.history.state, "", url.pathname + url.search + url.hash);
+  };
   const face: EmbassyFace = {
-    hooks: { embassy: model.sources.embassy, names, probing, switching },
+    hooks: { embassy: model.sources.embassy, names, probing, switching, socialReturn },
     ...actions,
+    startSocialAuth: (platform) => actions.startSocialAuth(platform, globalThis.location?.pathname || "/embassy"),
+    createSocialConnectLink: (platform) => actions.createSocialConnectLink(platform, publicOrigin()),
+    clearSocialReturn,
+    openExternal: (url) => globalThis.location.assign(url),
     async setService(id, on) {
       switching.set(new Set([...switching.getSnapshot(), id]));
       try {

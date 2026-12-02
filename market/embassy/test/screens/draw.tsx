@@ -18,7 +18,10 @@ export interface Shape {
   readonly settled?: boolean;
   readonly keys?: Embassy["keys"];
   readonly apps?: Embassy["apps"];
+  readonly services?: Embassy["services"];
   readonly switches?: Embassy["switches"];
+  readonly socialAccounts?: Embassy["socialAccounts"];
+  readonly socialGrants?: Embassy["socialGrants"];
   /** The rows being switched now. */
   readonly switching?: ReadonlySet<string>;
   /** Actions and page-side parts in place of the made-up ones. */
@@ -58,7 +61,10 @@ export async function draw({
   settled = true,
   keys = data.KEYS,
   apps,
+  services,
   switches,
+  socialAccounts,
+  socialGrants,
   switching = new Set(),
   over = {},
 }: Shape = {}): Promise<Drawn> {
@@ -97,6 +103,20 @@ export async function draw({
     probeKey: note("probeKey"),
     setAppKeys: async (platform, values) => void asked.push(`setAppKeys ${platform} ${JSON.stringify(values)}`),
     setService: note("setService"),
+    refreshSocialAccounts: note("refreshSocialAccounts"),
+    startSocialAuth: async (platform) => {
+      asked.push(`startSocialAuth ${platform}`);
+      return { kind: "oauth", url: `https://${platform}.example/oauth`, state: `st-${platform}` };
+    },
+    createSocialConnectLink: async (platform) => {
+      asked.push(`createSocialConnectLink ${platform}`);
+      return { state: `st-${platform}`, url: `${location.origin}/.well-known/pol-social/connect/${platform}/st-${platform}` };
+    },
+    connectSocialAccount: async (platform, input) => void asked.push(`connectSocialAccount ${platform} ${JSON.stringify(input)}`),
+    disconnectSocialAccount: async (platform, account) => void asked.push(`disconnectSocialAccount ${platform} ${account}`),
+    setSocialGrant: async (input) => void asked.push(`setSocialGrant ${JSON.stringify(input)}`),
+    clearSocialReturn: () => void asked.push("clearSocialReturn"),
+    openExternal: (url) => void went.push(url),
     decline: no,
     seat: no,
     object: no,
@@ -134,10 +154,11 @@ export async function draw({
       return null;
     },
     sub,
-    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, undefined, apps, switches))),
+    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants))),
     useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     useSwitching: hookOf(switching),
+    useSocialReturn: hookOf(null),
     useStore: hookOf(store),
     actions: store.actions,
     ...side,

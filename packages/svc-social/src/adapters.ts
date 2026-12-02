@@ -229,7 +229,12 @@ export function bskyAdapter(env: AdapterEnv): SocialAdapter {
   return {
     platform: "bsky",
     authKind: "password",
-    async startAuth() {
+    async startAuth(by, _redirectUri, returnTo) {
+      if (returnTo === "/.well-known/pol-social/handoff") {
+        const state = b64url(randomBytes(18));
+        env.pending.put(state, { platform: "bsky", by, verifier: "", redirectUri: "", returnTo });
+        return { kind: "password", state, url: "https://bsky.app/settings/app-passwords" };
+      }
       return { kind: "password", url: "https://bsky.app/settings/app-passwords" };
     },
     async completeLogin(_by, input) {
@@ -691,7 +696,6 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       if (!env.xClientId || !env.xClientSecret) return { kind: "password", url: "https://developer.x.com/en/portal/dashboard" };
       const { state, verifier, challenge } = makePkce();
       const cb = callbackUri(env.publicOrigin, "x", redirectUri);
-      env.pending.put(state, { platform: "x", by, verifier, redirectUri: cb, ...(returnTo ? { returnTo } : {}) });
       const params = new URLSearchParams({
         response_type: "code",
         client_id: env.xClientId,
@@ -701,7 +705,9 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         code_challenge: challenge,
         code_challenge_method: "S256",
       });
-      return { kind: "oauth", state, url: `https://x.com/i/oauth2/authorize?${params}` };
+      const url = `https://x.com/i/oauth2/authorize?${params}`;
+      env.pending.put(state, { platform: "x", by, verifier, redirectUri: cb, authUrl: url, ...(returnTo ? { returnTo } : {}) });
+      return { kind: "oauth", state, url };
     },
     async completeLogin(by, input) {
       let token = (input.secret ?? "").trim();
@@ -925,7 +931,6 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
       }
       const state = b64url(randomBytes(18));
       const cb = callbackUri(env.publicOrigin, "ins", redirectUri);
-      env.pending.put(state, { platform: "ins", by, verifier: "", redirectUri: cb, ...(returnTo ? { returnTo } : {}) });
       const params = new URLSearchParams({
         client_id: env.insAppId,
         redirect_uri: cb,
@@ -933,7 +938,9 @@ export function insAdapter(env: AdapterEnv): SocialAdapter {
         scope: "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments",
         state,
       });
-      return { kind: "oauth", state, url: `https://www.instagram.com/oauth/authorize?${params}` };
+      const url = `https://www.instagram.com/oauth/authorize?${params}`;
+      env.pending.put(state, { platform: "ins", by, verifier: "", redirectUri: cb, authUrl: url, ...(returnTo ? { returnTo } : {}) });
+      return { kind: "oauth", state, url };
     },
     async completeLogin(by, input) {
       let token = (input.secret ?? "").trim();
@@ -1232,7 +1239,6 @@ export function fbAdapter(env: AdapterEnv): SocialAdapter {
       }
       const state = b64url(randomBytes(18));
       const cb = callbackUri(env.publicOrigin, "fb", redirectUri);
-      env.pending.put(state, { platform: "fb", by, verifier: "", redirectUri: cb, ...(returnTo ? { returnTo } : {}) });
       const params = new URLSearchParams({
         client_id: env.fbAppId,
         redirect_uri: cb,
@@ -1240,7 +1246,9 @@ export function fbAdapter(env: AdapterEnv): SocialAdapter {
         scope: "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement",
         state,
       });
-      return { kind: "oauth", state, url: `https://www.facebook.com/v21.0/dialog/oauth?${params}` };
+      const url = `https://www.facebook.com/v21.0/dialog/oauth?${params}`;
+      env.pending.put(state, { platform: "fb", by, verifier: "", redirectUri: cb, authUrl: url, ...(returnTo ? { returnTo } : {}) });
+      return { kind: "oauth", state, url };
     },
     async completeLogin(by, input) {
       const pages = await completePagesLogin(by, input);

@@ -157,11 +157,11 @@ async function draw(
     root.render(
       <PostPage
         {...standardKit({
-          toast: (message: string) => {
-            toasts.push(message);
-          },
           go: (to: string) => {
             went.push(to);
+          },
+          toast: (message: string) => {
+            toasts.push(message);
           },
           useApps: hookOf([{ id: "p", name: "post", title: "发布", publisher: "pol", enabled: true }]),
           useCity: hookOf(
@@ -694,7 +694,7 @@ test("the target row separates own and delegated accounts, marks city and delega
   act(() => root.unmount());
 });
 
-test("a coordinator's sheet lists own and delegated accounts, shows X switch-account tip, and manages grants", async () => {
+test("a coordinator's sheet manages personal grants in Post while delegating city account management to Embassy", async () => {
   const withResidents: PostSnapshot = {
     ...ACCOUNTS,
     residents: ["did:zu:kant", "did:zu:sael"],
@@ -718,18 +718,19 @@ test("a coordinator's sheet lists own and delegated accounts, shows X switch-acc
       p.platform === "x" ? { ...p, accounts: p.accounts.map((a) => (a.id === "x-kant_zu" ? { ...a, shared: true } : a)) } : p,
     ),
   };
-  const { root, authStarted, disconnected, grantSaved, grantRevoked } = await draw([openSheet, pickTab("X")], withResidents, {
+  const { root, authStarted, grantSaved, grantRevoked, went } = await draw([openSheet, pickTab("X")], withResidents, {
     roles: ["coordinator"],
   });
   checkOrWriteScreen("connect", lines(dialog().outerHTML));
-  expect(dialog().textContent).toContain("如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权");
+  expect(document.body.querySelector(".ps-conn-owner")).toBeNull();
+  expect(dialog().textContent).toContain("城邦组织账号统一在大使馆绑定与分配权限");
   const rows = [...document.body.querySelectorAll(".ps-conn-row")].map((el) => el.textContent);
-  expect(rows).toEqual(["@kant_zu已共享共享授权断开连接", "@zuchiangmai城共享授权断开连接"]);
+  expect(rows).toEqual(["@kant_zu已共享共享授权断开连接", "@zuchiangmai城去大使馆管理"]);
   expect(document.body.querySelector('input[type="password"]')).toBeNull();
   expect(document.body.textContent).not.toContain("开发者后台");
 
   expect(document.body.querySelectorAll(".ps-conn-row .ui-button")).toHaveLength(0);
-  expect(document.body.querySelectorAll(".ps-conn-row .ps-conn-out")).toHaveLength(2);
+  expect(document.body.querySelectorAll(".ps-conn-row .ps-conn-out")).toHaveLength(1);
   expect(document.body.querySelectorAll(".ps-conn-row .ps-conn-share")).toHaveLength(2);
 
   const shareBtn = document.body.querySelector(".ps-conn-row .ps-conn-share") as HTMLButtonElement;
@@ -769,23 +770,13 @@ test("a coordinator's sheet lists own and delegated accounts, shows X switch-acc
   await act(async () => revokeBtn.click());
   expect(grantRevoked).toEqual([expect.objectContaining({ platform: "x", owner: "me", id: "x-kant_zu" })]);
 
-  const choice = (): (string | null)[] =>
-    [...document.body.querySelectorAll(".ps-conn-owner [role='tab']")].map((el) => el.getAttribute("aria-selected"));
-  expect(choice()).toEqual(["true", "false"]);
-  const cityOwner = [...document.body.querySelectorAll(".ps-conn-owner button")].find(
-    (el) => el.textContent === "城的账号",
-  ) as HTMLButtonElement;
-  await act(async () => cityOwner.click());
-  expect(choice()).toEqual(["false", "true"]);
   const authBtn = [...document.body.querySelectorAll("button")].find((el) => el.textContent?.includes("官方页面授权")) as HTMLButtonElement;
   await act(async () => authBtn.click());
-  expect(authStarted).toEqual([{ platform: "x", owner: "city" }]);
+  expect(authStarted).toEqual([{ platform: "x", owner: "me" }]);
 
-  const out = [...document.body.querySelectorAll(".ps-conn-row")][1]?.querySelector(".ps-conn-out") as HTMLButtonElement;
-  await act(async () => out.click());
-  expect(disconnected).toEqual([]);
-  await act(async () => out.click());
-  expect(disconnected).toEqual([{ platform: "x", owner: "city", id: "x-zuchiangmai" }]);
+  const embassyBtn = [...document.body.querySelectorAll(".ps-conn-row")][1]?.querySelector(".ps-conn-share") as HTMLButtonElement;
+  await act(async () => embassyBtn.click());
+  expect(went).toEqual(["/embassy/foundations"]);
   act(() => root.unmount());
 });
 

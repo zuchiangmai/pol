@@ -140,16 +140,41 @@ test("the city's switch record alone brings the service to the device, and takes
   expect(device.get("svc.echo")).toBeUndefined();
 });
 
-test("a city role record refreshes the host service list", async () => {
+test("a city role record refreshes the host service list whether signed by the city or a coordinator", async () => {
   const changed: string[] = [];
   device.on("services/changed", (name) => changed.push(name));
   await device.host.refresh();
   services.load(CITY, echo);
   expect(device.host.names).toEqual([]);
 
-  device.emit("store/batch", [header(CITY, CITY, "city/role")]);
+  const coordinator = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  device.emit("store/batch", [header(coordinator, CITY, "city/role")]);
   await vi.waitFor(() => expect(device.host.names).toEqual(["echo"]));
   await vi.waitFor(() => expect(changed).toEqual(["echo"]));
+});
+
+test("city/changed and registration/status registered refresh the host service list", async () => {
+  await device.host.refresh();
+  const unload = services.load(CITY, echo);
+  expect(device.host.names).toEqual([]);
+
+  device.emit("city/changed");
+  await vi.waitFor(() => expect(device.host.names).toEqual(["echo"]));
+
+  unload();
+  await device.host.refresh();
+  expect(device.host.names).toEqual([]);
+
+  let regState: "registering" | "registered" = "registering";
+  device.provide("registration", { status: () => ({ state: regState }) });
+  services.load(CITY, echo);
+  device.emit("registration/status");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(device.host.names).toEqual([]);
+
+  regState = "registered";
+  device.emit("registration/status");
+  await vi.waitFor(() => expect(device.host.names).toEqual(["echo"]));
 });
 
 test("calling switch/set refreshes the host service list without waiting for store/batch", async () => {

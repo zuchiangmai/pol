@@ -115,6 +115,7 @@ test("Podcast video extraction and transcript editor labels resolve English tran
 
 test("Delegated social account sharing and X account-switch hint resolve English translations", () => {
   const tp = domain("post");
+  const te = domain("embassy");
   expect([
     tp("授权代管账号"),
     tp("代管"),
@@ -122,6 +123,10 @@ test("Delegated social account sharing and X account-switch hint resolve English
     tp("标记为城邦 / 团队共享账号"),
     tp("如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。"),
     tp("仅账号持有人可绑定或解绑该账号"),
+    tp("去大使馆管理"),
+    te("城邦社交账号"),
+    te("一次性邀请绑定链接"),
+    te("分配权限"),
   ]).toEqual([
     "Delegated Accounts",
     "Delegated",
@@ -129,5 +134,9 @@ test("Delegated social account sharing and X account-switch hint resolve English
     "Share with city team",
     "To connect an official account, switch to that X account in your browser (or use a private window) before authorizing.",
     "Only the account holder can connect or disconnect this account.",
+    "Manage in Embassy",
+    "City Social Accounts",
+    "One-Time Connect Link",
+    "Permissions",
   ]);
 });

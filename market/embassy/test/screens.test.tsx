@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import * as data from "./screens/data.ts";
@@ -31,6 +31,29 @@ const keep = (name: string, html: string): void => {
   if (process.env.SCREENS === "write") writeFileSync(screenFile(name), html);
 };
 
+const SOCIAL_ON = data.SWITCHES.map((w) => (w.id === "social" ? { id: "social", on: true, by: data.ADA, at: data.NOW } : w));
+const SOCIAL_SHAPE: Shape = {
+  sub: `${data.CITY}/foundations`,
+  services: [...data.SERVICES, "social"],
+  switches: SOCIAL_ON,
+  socialAccounts: [{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai Official", broken: false }],
+  socialGrants: [
+    {
+      key: "g1",
+      cid: "cid1",
+      by: data.ADA,
+      at: data.NOW,
+      pending: false,
+      platform: "x",
+      account: "x-org-1",
+      handle: "zuchiangmai",
+      shared: true,
+      members: [data.EVE],
+      roles: ["curator"],
+    },
+  ],
+};
+
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   today: () => page({}),
   "today-quiet": () => page({ city: data.quiet, keys: {} }),
@@ -56,6 +79,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "council-quiet": () => page({ city: data.quiet, sub: `${data.CITY}/council` }),
   coords: () => page({ sub: `${data.CITY}/coords` }),
   foundations: () => page({ sub: `${data.CITY}/foundations` }),
+  "foundations-social": () => page(SOCIAL_SHAPE),
   "foundations-none": () => page({ sub: `${data.CITY}/foundations`, keys: {} }),
   "foundations-fixed": () => page({ sub: `${data.CITY}/foundations`, switches: [] }),
   log: () => page({ sub: `${data.CITY}/log` }),
@@ -102,6 +126,9 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
   "sheet-app": async () => click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-app="x"] .em-b')),
   "sheet-service-off": async () =>
     click((await open({ sub: `${data.CITY}/foundations` })).querySelector('[data-svc="ai"] [role="switch"]')),
+  "sheet-social-connect": async () => click((await open(SOCIAL_SHAPE)).querySelector("[data-social-add]")),
+  "sheet-social-grant": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-social-grant="x:x-org-1"]')),
+  "sheet-social-disconnect": async () => click((await open(SOCIAL_SHAPE)).querySelector('[data-social-out="x:x-org-1"]')),
   "sheet-open": async () => click(button(await open({ sub: `${data.CITY}/profile` }), ".em-rows button", "取消公开")),
   "sheet-list": async () => click(button(await open({ city: data.unlisted, sub: `${data.CITY}/profile` }), ".em-rows button", "公开")),
   "sheet-logo": async () => click((await open({ sub: `${data.CITY}/profile` })).querySelector(".em-logo")),
@@ -137,6 +164,8 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
 for (const [name, opening] of Object.entries(SHEETS)) {
   test(`大使馆's ${name} says the words and buttons kept`, async () => {
     await opening();
-    expect(textOf(await sheet())).toBe(keptText(name));
+    const shown = await sheet();
+    if (process.env.SCREENS === "write" && !existsSync(screenFile(name))) writeFileSync(screenFile(name), kept(shown));
+    expect(textOf(shown)).toBe(keptText(name));
   });
 }

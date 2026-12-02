@@ -412,10 +412,12 @@ export interface PendingOAuth {
   readonly redirectUri: string;
   readonly returnTo?: string;
   readonly secretKeyHex?: string;
+  readonly authUrl?: string;
   readonly expiresAt: number;
 }
 
 const OAUTH_TTL_MS = 10 * 60_000;
+const HANDOFF_TTL_MS = 30 * 60_000;
 
 function isPending(x: unknown): x is PendingOAuth {
   if (typeof x !== "object" || x === null) return false;
@@ -428,7 +430,8 @@ function isPending(x: unknown): x is PendingOAuth {
     typeof o.redirectUri === "string" &&
     typeof o.expiresAt === "number" &&
     (o.returnTo === undefined || typeof o.returnTo === "string") &&
-    (o.secretKeyHex === undefined || typeof o.secretKeyHex === "string")
+    (o.secretKeyHex === undefined || typeof o.secretKeyHex === "string") &&
+    (o.authUrl === undefined || typeof o.authUrl === "string")
   );
 }
 
@@ -456,7 +459,8 @@ export class PendingAuthTable {
 
   put(state: string, entry: Omit<PendingOAuth, "expiresAt">): void {
     this.sweep();
-    this.items.set(state, { ...entry, expiresAt: this.now() + OAUTH_TTL_MS });
+    const ttl = entry.returnTo === "/.well-known/pol-social/handoff" ? HANDOFF_TTL_MS : OAUTH_TTL_MS;
+    this.items.set(state, { ...entry, expiresAt: this.now() + ttl });
     this.save();
   }
 

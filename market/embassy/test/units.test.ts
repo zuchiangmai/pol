@@ -1,4 +1,5 @@
 import { checkUnit } from "@pol/app-kit";
+import { grantKey, SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
 import { Cid, INVITE_TYPE, ROLE_TYPE, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { ASK_TYPE, CARD_KEY, CARD_TYPE } from "../src/card.ts";
@@ -6,8 +7,9 @@ import { embassyUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const ALICE = "did:zu:alice";
+const BOB = "did:zu:bob";
 
-const rec = (n: number, by: string, type: string, key: string, body: ValueMap | undefined, to = CITY) => {
+const rec = (n: number, by: string, type: string, key: string, body: ValueMap | undefined, to = CITY, prev: readonly Cid[] = []) => {
   const cid = Cid.parse(`bafyrei${"a".repeat(50)}${String.fromCharCode(97 + n)}a`);
   return {
     cid,
@@ -19,7 +21,7 @@ const rec = (n: number, by: string, type: string, key: string, body: ValueMap | 
       type,
       key,
       at: 1000 + n,
-      prev: [],
+      prev: [...prev],
       body: body === undefined ? null : cid,
       pub: "",
       sig: new Uint8Array(),
@@ -68,4 +70,75 @@ test("embassyUnit preserves join self-introduction notes order-invariantly", () 
   const joinRec = rec(2, applicant, ROLE_TYPE, "join-bob", { who: applicant, kind: "resident", ok: true, note: "  来自清迈共居社区  " });
   const res = checkUnit(unit, [rec(1, CITY, ROLE_TYPE, "r1", { who: ALICE, kind: "coordinator", ok: true }), joinRec], []);
   expect(res.town.notes?.get(joinRec.cid.toString())).toBe("来自清迈共居社区");
+});
+
+test("embassyUnit folds coordinator-signed city social/grant records order-invariantly and ignores non-coordinators", () => {
+  const unit = embassyUnit(CITY);
+  const xKey = grantKey("x", CITY, "x-1");
+  const bskyKey = grantKey("bsky", CITY, "did:plc:org");
+  const joinAlice = rec(0, ALICE, ROLE_TYPE, "r0", { who: ALICE, kind: "resident", ok: true });
+  const admitAlice = rec(1, CITY, ROLE_TYPE, "r1", { who: ALICE, kind: "resident", ok: true }, CITY, [joinAlice.cid]);
+  const coordAlice = rec(2, CITY, ROLE_TYPE, "r2", { who: ALICE, kind: "coordinator", ok: true }, CITY, [admitAlice.cid]);
+  const res = checkUnit(
+    unit,
+    [
+      joinAlice,
+      admitAlice,
+      coordAlice,
+      rec(3, ALICE, SOCIAL_GRANT_TYPE, xKey, {
+        platform: "x",
+        holder: CITY,
+        account: "x-1",
+        handle: "zuchiangmai",
+        shared: true,
+        members: [BOB],
+        roles: ["curator"],
+      }),
+      rec(4, BOB, SOCIAL_GRANT_TYPE, xKey, {
+        platform: "x",
+        holder: CITY,
+        account: "x-1",
+        shared: true,
+        members: [ALICE],
+        roles: [],
+      }),
+      rec(5, ALICE, SOCIAL_GRANT_TYPE, bskyKey, {
+        platform: "bsky",
+        holder: CITY,
+        account: "did:plc:org",
+        shared: true,
+        members: [BOB],
+        roles: [],
+      }),
+      rec(6, ALICE, SOCIAL_GRANT_TYPE, bskyKey, {
+        platform: "bsky",
+        holder: CITY,
+        account: "did:plc:org",
+        shared: false,
+        members: [],
+        roles: [],
+      }),
+    ],
+    [
+      rec(7, BOB, SOCIAL_GRANT_TYPE, grantKey("x", BOB, "x-personal"), {
+        platform: "x",
+        holder: BOB,
+        account: "x-personal",
+        shared: true,
+        members: [ALICE],
+        roles: [],
+      }),
+    ],
+  );
+  expect(res.socialGrants).toEqual([
+    expect.objectContaining({
+      platform: "x",
+      account: "x-1",
+      handle: "zuchiangmai",
+      by: ALICE,
+      shared: true,
+      members: [BOB],
+      roles: ["curator"],
+    }),
+  ]);
 });
