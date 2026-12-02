@@ -42,7 +42,7 @@ const pluginDirOf = (path: string): string | undefined => {
   const dualPkg = /^(?:market|packages)\/[^/]+\/src\/client\//.exec(path);
   return dualPkg?.[0];
 };
-const SHELL_EXEMPT_PREFIXES = ["packages/client/ui-desk/", "packages/garden/", "market/health/", "market/health-desk/"];
+const SHELL_EXEMPT_PREFIXES = ["packages/client/ui-desk/", "packages/garden/", "market/health/"];
 const workshopClient = (path: string): boolean =>
   path.startsWith("market/") && inClient(path) && !path.startsWith("market/health/") && !path.startsWith("market/health-desk/");
 const inUi = (path: string): boolean => inClient(path) || path.startsWith("packages/ui/src/views/") || path.startsWith("apps/web/src/");

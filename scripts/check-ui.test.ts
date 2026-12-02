@@ -174,7 +174,6 @@ test("page-shell requires both city.bar and city.line on pages registered in mai
           "packages/client/ui-desk/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "shell.desk" }, Desk); }`,
           "packages/garden/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "garden-site" }, Site); }`,
           "market/health/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "health" }, Health); }`,
-          "market/health-desk/src/client/index.ts": `export function apply(ctx) { ctx.slots.register({ name: "main", key: "health-desk" }, Desk); }`,
         },
         [],
       ),
