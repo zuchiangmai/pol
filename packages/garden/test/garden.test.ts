@@ -352,3 +352,36 @@ test("a V0.2 resident with no name is found at V0.2's address for them, the firs
   expect(await garden?.find(short)).toBe(ada.did);
   expect((await fetch(`${origin}/.well-known/pol-garden/site/${short}/index.html`)).status).toBe(200);
 });
+
+test("garden.find and garden.of retry transient 503 failures through ctx.link while treating 404 on find as free", async () => {
+  await start();
+  const ada = await person();
+  await signIn(ada);
+  await take("ada");
+
+  let findFlakes = 0;
+  let ofFlakes = 0;
+  const stopIntercept = device.ctx.on("link/fetch", (req) => {
+    const pathname = new URL(req.url).pathname;
+    if (pathname.startsWith("/.well-known/pol-garden/name/") && findFlakes < 1) {
+      findFlakes += 1;
+      return Promise.resolve(new Response("busy", { status: 503 }));
+    }
+    if (pathname.startsWith("/.well-known/pol-garden/of/") && ofFlakes < 1) {
+      ofFlakes += 1;
+      return Promise.resolve(new Response("busy", { status: 503 }));
+    }
+    return fetch(req);
+  });
+
+  try {
+    const garden = device.ctx.get("garden");
+    garden?.forget(ada.did);
+    expect(await garden?.find("vis01")).toBeUndefined();
+    expect(findFlakes).toBe(1);
+    expect(await garden?.of(ada.did)).toMatchObject({ did: ada.did, name: "ada" });
+    expect(ofFlakes).toBe(1);
+  } finally {
+    stopIntercept();
+  }
+});

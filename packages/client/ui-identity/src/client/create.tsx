@@ -24,6 +24,7 @@ type T = CreateProps["t"];
 type Said =
   | { readonly kind: "hint" }
   | { readonly kind: "checking" }
+  | { readonly kind: "offline" }
   | { readonly kind: "form" }
   | { readonly kind: "taken" }
   | { readonly kind: "free" }
@@ -42,6 +43,8 @@ function line(said: Said, t: T): { readonly text: string; readonly tone: string 
       return { text: t("2 到 32 位：小写字母、数字、-"), tone: "muted" };
     case "checking":
       return { text: t("正在检查…"), tone: "muted" };
+    case "offline":
+      return { text: t("暂时连不上本城，联网后将自动检查"), tone: "muted" };
     case "form":
       return { text: t("2 到 32 位：小写字母、数字、-"), tone: "id-warn" };
     case "taken":
@@ -91,7 +94,8 @@ function Form({
   words,
   t,
 }: CreateProps & { readonly held: boolean; readonly heldDid: string | undefined; readonly adding: boolean }): ReactNode {
-  const down = useLink((link) => link === "down");
+  const link = useLink((l) => l);
+  const down = link === "down";
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const [name, setName] = useState("");
   const [nickname, setNickname] = useState("");
@@ -106,6 +110,11 @@ function Form({
 
   useEffect(() => {
     if (wanted === "" || !isHandle(wanted) || free.current.has(wanted)) return;
+    if (link === "down") {
+      setSaid({ kind: "offline" });
+      return;
+    }
+    setSaid((prev) => (prev.kind === "offline" ? { kind: "checking" } : prev));
     let live = true;
     const timer = setTimeout(() => {
       void check(wanted, adding).then((answer) => {
@@ -115,7 +124,7 @@ function Form({
           return;
         }
         if (answer !== "free") {
-          setSaid({ kind: "hint" });
+          setSaid(answer === "unknown" ? { kind: "offline" } : { kind: "hint" });
           return;
         }
         free.current.add(wanted);
@@ -127,7 +136,7 @@ function Form({
       live = false;
       clearTimeout(timer);
     };
-  }, [wanted, adding, isHandle, check]);
+  }, [wanted, adding, link, isHandle, check]);
 
   const next = making?.phase === "done" ? making.next : undefined;
   useEffect(() => {
@@ -150,7 +159,7 @@ function Form({
       return;
     }
     setOk(false);
-    setSaid(next === "" ? { kind: "hint" } : !isHandle(next) ? { kind: "form" } : { kind: "checking" });
+    setSaid(next === "" ? { kind: "hint" } : !isHandle(next) ? { kind: "form" } : down ? { kind: "offline" } : { kind: "checking" });
   };
 
   const submit = async (event: FormEvent): Promise<void> => {

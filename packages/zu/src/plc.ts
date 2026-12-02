@@ -222,6 +222,37 @@ export async function updateOperation(
   return (await signOperation(unsigned, key)) as PlcOperation;
 }
 
+function isAuditEntryShape(value: unknown): value is AuditEntry {
+  if (typeof value !== "object" || value === null) return false;
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.did === "string" &&
+    typeof entry.cid === "string" &&
+    typeof entry.nullified === "boolean" &&
+    typeof entry.createdAt === "string" &&
+    typeof entry.operation === "object" &&
+    entry.operation !== null &&
+    !Array.isArray(entry.operation)
+  );
+}
+
+async function isOperationCommitted(directory: string, did: string, op: ValueMap, fetchFn: typeof fetch): Promise<boolean> {
+  try {
+    const res = await fetchFn(`${directory.replace(/\/$/, "")}/${did}/log/audit`, {
+      headers: { accept: "application/json" },
+    });
+    if (!res.ok) return false;
+    const parsed: unknown = await res.json();
+    if (!Array.isArray(parsed) || !parsed.every(isAuditEntryShape)) return false;
+    if (!checkLog(did, parsed).ok) return false;
+    const valid = parsed.filter((entry) => !entry.nullified);
+    const want = operationCid(op);
+    return op.prev === null ? valid[0]?.cid === want : valid.at(-1)?.cid === want;
+  } catch {
+    return false;
+  }
+}
+
 /** Sends a signed operation to the directory: POST <directory>/<did>, as JSON. */
 export async function submitOperation(directory: string, did: string, op: ValueMap, fetchFn: typeof fetch = fetch): Promise<void> {
   const res = await fetchFn(`${directory.replace(/\/$/, "")}/${did}`, {
@@ -229,7 +260,10 @@ export async function submitOperation(directory: string, did: string, op: ValueM
     headers: { "content-type": "application/json" },
     body: JSON.stringify(op),
   });
-  if (!res.ok) throw new Error(`the directory refused the operation: ${res.status} ${await res.text()}`);
+  if (res.ok) return;
+  const bodyText = await res.text();
+  if ((res.status === 400 || res.status === 409) && (await isOperationCommitted(directory, did, op, fetchFn))) return;
+  throw new Error(`the directory refused the operation: ${res.status} ${bodyText}`);
 }
 
 /** The DID document of a DID whose latest operation is `op` (specs/did-zu.md "Presentation as DID Document"). */

@@ -1,4 +1,5 @@
 import { domain } from "@pol/locale/words";
+import { randomSecretKey } from "@pol/zu";
 import type { Held } from "./keys.ts";
 import { type RecoverEnv, readRecoveryKey, recover } from "./recovery.ts";
 
@@ -37,7 +38,13 @@ export function accountOf(account: string): string {
     .toLowerCase();
 }
 
+interface PendingRecoveryDevice {
+  readonly did: string;
+  readonly secret: Uint8Array;
+}
+
 export function recoverModel(env: RecoverModelEnv): RecoverModel {
+  let pendingDevice: PendingRecoveryDevice | undefined;
   const find = async (account: string): Promise<string | undefined> => {
     const said = accountOf(account);
     return said.startsWith("did:") ? said : await env.resolveName(said);
@@ -54,7 +61,12 @@ export function recoverModel(env: RecoverModelEnv): RecoverModel {
       try {
         const did = await find(account);
         if (!did) throw new Error(tId("找不到这个句柄的身份"));
-        await env.keep(await recover(did, rotation, env));
+        if (pendingDevice?.did !== did) {
+          pendingDevice = { did, secret: (env.newSecret ?? randomSecretKey)() };
+        }
+        const deviceSecret = pendingDevice.secret;
+        await env.keep(await recover(did, rotation, { ...env, newSecret: () => deviceSecret }));
+        pendingDevice = undefined;
       } finally {
         rotation.secret.fill(0);
       }

@@ -1,5 +1,6 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type {} from "@pol/device";
 import { type Context, Service } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import type { Space } from "./host.ts";
@@ -32,10 +33,16 @@ export default class GardenClient extends Service implements AppFacing {
   readonly [appSurface] = ["find", "of", "mine"];
   private readonly config: GardenConfig;
   private readonly spaces = new Map<string, { readonly until: number; readonly space: Promise<Space> }>();
+  private readonly failedSpaces = new Set<string>();
 
   constructor(ctx: Context, config: GardenConfig) {
     super(ctx, "garden");
     this.config = config;
+    ctx.on("link/state", (state) => {
+      if (state !== "up") return;
+      for (const did of this.failedSpaces) this.spaces.delete(did);
+      this.failedSpaces.clear();
+    });
     ctx.inject(["projections"], (c) => {
       const source = c.projections.register(gardenSpacesUnit());
       let seen = false;
@@ -63,24 +70,41 @@ export default class GardenClient extends Service implements AppFacing {
    */
   forget(did: string): void {
     this.spaces.delete(did);
+    this.failedSpaces.delete(did);
   }
 
   /** The DID that holds a name in this city; undefined when no one does. */
   async find(name: string): Promise<string | undefined> {
-    const res = await this.ask(`/.well-known/pol-garden/name/${encodeURIComponent(name.toLowerCase())}`);
+    const path = `/.well-known/pol-garden/name/${encodeURIComponent(name.toLowerCase())}`;
+    let res: Response;
+    try {
+      res = await this.ask(path);
+    } catch (err) {
+      if (typeof err === "object" && err !== null && "status" in err && err.status === 404) return undefined;
+      throw err;
+    }
     if (res.status === 404) return undefined;
     if (!res.ok) throw new Error(`the host answered ${res.status} for the name ${name}`);
     return (await res.text()).trim();
   }
 
   private ask(path: string): Promise<Response> {
-    return (this.ctx.get("link")?.fetch ?? fetch)(new URL(path, this.config.origin));
+    const link:
+      | {
+          request?: (path: string, init?: RequestInit, options?: { readonly retry?: boolean }) => Promise<Response>;
+          fetch: typeof fetch;
+        }
+      | undefined = this.ctx.get("link");
+    if (link?.request) return link.request(path, {}, { retry: true });
+    if (link) return link.fetch(new URL(path, this.config.origin));
+    return fetch(new URL(path, this.config.origin));
   }
 
   /** A person's space on this city's host: their name, what they keep, their quota. */
   of(did: string): Promise<Space> {
     const held = this.spaces.get(did);
     if (held && Date.now() < held.until) return held.space;
+    this.failedSpaces.delete(did);
     const space = (async () => {
       const res = await this.ask(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`);
       if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${did}`);
@@ -88,7 +112,10 @@ export default class GardenClient extends Service implements AppFacing {
     })();
     this.spaces.set(did, { until: Date.now() + SPACE_MS, space });
     space.catch(() => {
-      if (this.spaces.get(did)?.space === space) this.spaces.set(did, { until: Date.now() + FAILED_MS, space });
+      if (this.spaces.get(did)?.space === space) {
+        this.failedSpaces.add(did);
+        this.spaces.set(did, { until: Date.now() + FAILED_MS, space });
+      }
     });
     return space;
   }

@@ -149,3 +149,42 @@ test("a new identity with a nickname writes both garden/name and site/card and s
   expect(me?.profiles?.[CITY]).toEqual({ name: "mochen" });
   expect(person.person.getSnapshot()).toMatchObject({ did: me?.did, nickname: "陈默", name: "mochen", recovery: "unsaved" });
 });
+
+test("when the directory stores genesis but the response drops, retrying make reuses the same candidate DID without minting orphans", async () => {
+  const { operationCid } = await import("@pol/zu");
+  type OpMap = Parameters<typeof operationCid>[0];
+  const storedLogs = new Map<string, { did: string; operation: OpMap; cid: string; nullified: boolean; createdAt: string }[]>();
+  let postCount = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === "POST") {
+      postCount += 1;
+      const did = url.slice(url.lastIndexOf("/") + 1);
+      const op = JSON.parse(String(init.body)) as OpMap;
+      const existing = storedLogs.get(did) ?? [];
+      if (existing.length > 0) return new Response("MisorderedOperationError", { status: 400 });
+      storedLogs.set(did, [{ did, operation: op, cid: operationCid(op), nullified: false, createdAt: "2026-12-01T00:00:00.000Z" }]);
+      if (postCount === 1) throw new TypeError("network timeout after directory commit");
+      return new Response("", { status: 200 });
+    }
+    const match = /\/(did:zu:[a-z2-7]+)\/log\/audit$/.exec(url);
+    if (match?.[1]) {
+      const log = storedLogs.get(match[1]);
+      return log ? new Response(JSON.stringify(log), { status: 200 }) : new Response("missing", { status: 404 });
+    }
+    return new Response("missing", { status: 404 });
+  });
+
+  const rig = device();
+  expect(await failure(rig.model.make("vis01"))).toMatchObject({
+    made: false,
+    why: "network timeout after directory commit",
+  });
+  expect(rig.held()).toBeUndefined();
+  expect(storedLogs.size).toBe(1);
+
+  expect(await rig.model.make("vis01")).toBe("/new/key");
+  expect(storedLogs.size).toBe(1);
+  expect(rig.held()?.did).toBe([...storedLogs.keys()][0]);
+  expect(rig.written.map((w) => w.key)).toEqual(["vis01"]);
+});

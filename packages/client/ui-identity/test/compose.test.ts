@@ -536,3 +536,105 @@ test("same-device cross-city /login across two live Pol cities: blocks impostor 
     await new Promise<void>((resolve) => rogueServer.close(() => resolve()));
   }
 }, 45_000);
+
+test("joinDirect re-delivers the identical signed join packet after a dropped response and short-circuits once already waiting", async () => {
+  const manualDir = mkdtempSync(join(tmpdir(), "pol-identity-manual-"));
+  const manualPort = await freePort();
+  const manualOrigin = `http://127.0.0.1:${manualPort}`;
+  const manualPatch = join(manualDir, "layer.json");
+  writeFileSync(
+    manualPatch,
+    JSON.stringify({
+      source: "test-manual",
+      patches: [
+        { op: "config", id: "log", config: { level: 0 } },
+        { op: "disabled", id: "devdir", disabled: true },
+        { op: "config", id: "http", config: { port: manualPort, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "auth", config: { loginPage: `${manualOrigin}/login` } },
+        { op: "config", id: "did", config: { data: manualDir, directory, dev: true } },
+        { op: "config", id: "records", config: { data: manualDir } },
+        {
+          op: "config",
+          id: "cities",
+          config: { keyFile: join(manualDir, "city.json"), create: true, endpoint: manualOrigin, name: "审核城", admit: "manual" },
+        },
+      ],
+    }),
+  );
+  const root = join(import.meta.dirname, "..", "..", "..", "..");
+  const manualHost = spawn(process.execPath, [join(root, "apps/cli/src/main.ts"), "--profile", "dev", "--patch", manualPatch], {
+    cwd: root,
+    stdio: "ignore",
+  });
+  let manualCity = "";
+  let browser: Awaited<ReturnType<typeof device>> | undefined;
+  try {
+    await vi.waitFor(
+      async () => {
+        const said = await cityAt(manualOrigin);
+        if (!said?.did) throw new Error("manual host not up");
+        manualCity = said.did;
+      },
+      { timeout: 30_000, interval: 200 },
+    );
+
+    browser = await device(manualOrigin, directory, manualCity, true);
+    const id = browser.identity();
+    await id.create.make("firstacct");
+    const firstDid = (await id.load())?.did;
+    expect(firstDid).toMatch(/^did:zu:/);
+
+    await id.create.make("vis01", undefined, true);
+    const secondDid = (await id.load())?.did;
+    expect(secondDid).not.toBe(firstDid);
+
+    const postedBodies: Uint8Array[] = [];
+    let dropsLeft = 1;
+    let hardOutage = false;
+    const stopIntercept = browser.ctx.on("link/fetch", async (req) => {
+      const u = new URL(req.url);
+      if (req.method === "POST" && u.pathname === "/.well-known/zu-recs") {
+        const cloneBytes = new Uint8Array(await req.clone().arrayBuffer());
+        postedBodies.push(cloneBytes);
+        if (hardOutage) return new Response("forbidden", { status: 403 });
+        const res = await fetch(req);
+        if (dropsLeft > 0) {
+          dropsLeft -= 1;
+          throw new TypeError("dropped response after host kept join record");
+        }
+        return res;
+      }
+      return fetch(req);
+    });
+
+    try {
+      expect(await id.joinDirect("我是 vis01", "manual")).toBe("waiting");
+      expect(postedBodies.length).toBe(2);
+      expect(Buffer.from(postedBodies[1] as Uint8Array).equals(Buffer.from(postedBodies[0] as Uint8Array))).toBe(true);
+
+      await browser.ctx.get("sync")?.now({ to: manualCity, type: "city/*" });
+      expect(await id.joinDirect("我是 vis01", "manual")).toBe("waiting");
+      expect(postedBodies.length).toBe(2);
+
+      await id.create.make("vis02", undefined, true);
+      postedBodies.length = 0;
+      hardOutage = true;
+      await expect(id.joinDirect("我是 vis02", "manual")).rejects.toThrow();
+      expect(postedBodies.length).toBe(1);
+      hardOutage = false;
+      expect(await id.joinDirect("我是 vis02", "manual")).toBe("waiting");
+      expect(postedBodies.length).toBe(2);
+      expect(Buffer.from(postedBodies[1] as Uint8Array).equals(Buffer.from(postedBodies[0] as Uint8Array))).toBe(true);
+    } finally {
+      stopIntercept();
+    }
+  } finally {
+    if (browser) {
+      const idx = apps.indexOf(browser.app);
+      if (idx >= 0) apps.splice(idx, 1);
+      await browser.app.dispose();
+    }
+    manualHost.kill();
+    rmSync(manualDir, { recursive: true, force: true });
+  }
+}, 45_000);
