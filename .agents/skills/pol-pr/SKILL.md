@@ -12,7 +12,7 @@ Follow [CONTRIBUTING.md](../../../CONTRIBUTING.md) as the authoritative policy, 
 Run these checks before drafting the PR:
 
 1. **Branch & scope**:
-   - Fetch the latest base with `git fetch origin main`. The PR branch may contain multiple commits. Rebase onto `origin/main` before final verification whenever the branch is behind it, so the PR is opened and verified on the latest `main`; a branch behind `main` is rebased again before it is merged ([pol-merge](../pol-merge/SKILL.md)). Use `git push --force-with-lease` when updating a published PR branch after a rebase.
+   - Fetch the latest base with `git fetch origin main`. The PR branch may contain multiple commits. Rebase onto `origin/main` only when the branch conflicts with it; a branch that is only behind is opened, verified and merged as it is, since a pull request's CI runs on the head merged into `main` ([pol-merge](../pol-merge/SKILL.md)). Use `git push --force-with-lease` when updating a published PR branch after a rebase.
    - Run `git status -sb` and `git diff --stat origin/main...HEAD`.
    - Confirm you are on a feature branch (not `main`) and the working tree is clean (or ready to commit).
    - Confirm the branch solves **one focused problem**. Flag unrelated refactors or undiscussed kernel/architecture changes (`packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules).
