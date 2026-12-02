@@ -483,3 +483,119 @@ test("stages local image bytes to host before X publish and schedule, attaches B
   expect(written?.media?.[0]?.cid).toBe(media.cid);
   expect(written?.media?.[0]?.blob?.$type).toBe("blob");
 });
+
+test("sends deterministic idempotency keys on publishDraft and sendReply so retries after a dropped response do not double-post", async () => {
+  const publishIds: string[] = [];
+  const replyIds: string[] = [];
+  const hostPublishReceipts = new Map<string, { items: { id: string; url: string }[] }>();
+  const hostReplyReceipts = new Map<string, { id: string; url: string }>();
+  let externalPostsSent = 0;
+  let externalRepliesSent = 0;
+  let dropNextPublish = true;
+  let dropNextReply = true;
+
+  const device = start(postApp, {
+    me: ADA,
+    now: NOW,
+    services: {
+      x: async (call: string, input: ValueMap): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            queued: 0,
+            account: { id: "x-1", handle: "ada_x", name: "Ada" },
+            accounts: [{ id: "x-1", handle: "ada_x", name: "Ada", owner: "me", broken: false }],
+          };
+        }
+        if (call === "queue") return { jobs: [] };
+        if (call === "replies") {
+          return {
+            items: [
+              {
+                id: "rep-1",
+                postId: "tw-0",
+                authorName: "Bob",
+                authorHandle: "@bob",
+                text: "How does retry work?",
+                at: NOW - 10_000,
+              },
+            ],
+          };
+        }
+        if (call === "publish") {
+          const reqId = typeof input.id === "string" ? input.id : "";
+          publishIds.push(reqId);
+          let out = reqId ? hostPublishReceipts.get(reqId) : undefined;
+          if (!out) {
+            externalPostsSent += 1;
+            out = { items: [{ id: `tw-${externalPostsSent}`, url: `https://x.com/ada_x/status/${externalPostsSent}` }] };
+            if (reqId) hostPublishReceipts.set(reqId, out);
+          }
+          if (dropNextPublish) {
+            dropNextPublish = false;
+            throw new Error("network timeout");
+          }
+          return out;
+        }
+        if (call === "reply") {
+          const reqId = typeof input.id === "string" ? input.id : "";
+          replyIds.push(reqId);
+          let out = reqId ? hostReplyReceipts.get(reqId) : undefined;
+          if (!out) {
+            externalRepliesSent += 1;
+            out = { id: `r-${externalRepliesSent}`, url: `https://x.com/ada_x/status/r-${externalRepliesSent}` };
+            if (reqId) hostReplyReceipts.set(reqId, out);
+          }
+          if (dropNextReply) {
+            dropNextReply = false;
+            throw new Error("network timeout");
+          }
+          return out;
+        }
+        return {};
+      },
+    },
+  });
+
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  await model.refreshConnections();
+
+  const draftId = await model.createDraft("第一次发布但响应在半路丢包");
+  const firstAttempt = await model.publishDraft({ draftId });
+  expect(firstAttempt.sentCount).toBe(0);
+  expect(firstAttempt.errors[0]).toContain("network timeout");
+  expect(publishIds[0]?.length).toBeGreaterThan(0);
+  expect(publishIds[0]?.length).toBeLessThanOrEqual(128);
+
+  const retryAttempt = await model.publishDraft({ draftId });
+  expect(retryAttempt).toEqual({ sentCount: 1, errors: [] });
+  expect(publishIds).toHaveLength(2);
+  expect(publishIds[1]).toBe(publishIds[0]);
+  expect(externalPostsSent).toBe(1);
+
+  const editedDraftId = await model.createDraft("修改后的全新正文");
+  const secondPost = await model.publishDraft({ draftId: editedDraftId });
+  expect(secondPost).toEqual({ sentCount: 1, errors: [] });
+  expect(publishIds[2]).not.toBe(publishIds[0]);
+  expect(externalPostsSent).toBe(2);
+
+  await model.refreshReplies();
+  const entry = model.sources.studio.getSnapshot().replies[0];
+  if (!entry) throw new Error("missing reply entry");
+
+  await expect(model.sendReply(entry, "本地优先，断线重发不会重复回复。")).rejects.toThrow("network timeout");
+  expect(replyIds[0]?.length).toBeGreaterThan(0);
+  expect(replyIds[0]?.length).toBeLessThanOrEqual(128);
+
+  await model.sendReply(entry, "本地优先，断线重发不会重复回复。");
+  expect(replyIds).toHaveLength(2);
+  expect(replyIds[1]).toBe(replyIds[0]);
+  expect(externalRepliesSent).toBe(1);
+
+  await model.sendReply(entry, "再补充第二条不同的回复。");
+  expect(replyIds[2]).not.toBe(replyIds[0]);
+  expect(externalRepliesSent).toBe(2);
+});

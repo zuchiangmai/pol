@@ -47,7 +47,7 @@ show() {
   gh api graphql -f owner="$OWNER" -f repo="$REPO" -F issue="$1" -f query='
     query($owner: String!, $repo: String!, $issue: Int!) {
       repository(owner: $owner, name: $repo) { issue(number: $issue) {
-        number title state
+        number title state issueType { name }
         projectItems(first: 20) { nodes {
           project { title }
           status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
@@ -55,7 +55,7 @@ show() {
         } }
       } }
     }' --jq '.data.repository.issue
-      | "#\(.number) [\(.state)] \(.title)",
+      | "#\(.number) [\(.state)] (\(.issueType.name // "no type")) \(.title)",
         ([.projectItems.nodes[] | select(.project.title == env.BOARD)][0] as $card
           | if $card then "Status: \($card.status.name // "-")", "Priority: \($card.priority.name // "-")"
             else "not on the board" end)'

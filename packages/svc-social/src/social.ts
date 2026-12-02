@@ -57,8 +57,10 @@ import {
   fileQueueStore,
   fileReplyInbox,
   fileSocialAuditLog,
+  fileSocialIdempotencyStore,
   fileSocialMedia,
   holderOf,
+  memorySocialIdempotencyStore,
   PendingAuthTable,
   pendingFile,
   QUEUED_PER_ASKER,
@@ -67,6 +69,7 @@ import {
   type SocialAuditAction,
   type SocialAuditEntry,
   type SocialCred,
+  type SocialIdempotencyStore,
   type SocialMediaStore,
   type SocialPostIn,
 } from "./store.ts";
@@ -201,6 +204,7 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly adapter: SocialAdapter;
   readonly creds: AccountCredStore;
   readonly queue: QueueStore;
+  readonly idempotency?: SocialIdempotencyStore;
   readonly media?: SocialMediaStore;
   readonly allowance: Allowance;
   readonly perDay: number;
@@ -227,9 +231,20 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
 /** Builds a Zu service provider for one of the five social platforms. */
 export function socialPlatformProvider<S extends SocialDescription>(opts: SocialProviderOptions<S>): Provider {
   const { city, adapter, creds, queue, allowance, perDay, cityPerDay, running, is, who } = opts;
+  const idempotency = opts.idempotency ?? memorySocialIdempotencyStore();
   const cityWho = opts.cityWho ?? "coordinator";
   const now = opts.now ?? Date.now;
   const platform = adapter.platform;
+  const publishInflight = new Map<string, Promise<{ items: { id: string; url: string }[]; error?: string }>>();
+  const replyInflight = new Map<string, Promise<{ id: string; url: string }>>();
+
+  const cleanIdempotencyKey = (raw: string | undefined): string | undefined => {
+    if (raw === undefined) return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.length > 128) throw new SvcFailure("bad", "idempotency key must be 1 to 128 characters");
+    return trimmed;
+  };
 
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "sign in to your city identity first");
@@ -482,43 +497,75 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       async publish(input, ctx) {
         const by = requireAsker(ctx.asker);
         const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
+        const reqId = cleanIdempotencyKey(input.id);
         const posts = normalizePosts(input.posts);
         const replyToId = input.replyToId?.trim() || undefined;
-        const takers = [
-          [by, perDay],
-          [`city:${city}`, cityPerDay],
-        ] as const;
-        allowance.takeMany(posts.length, ...takers);
-        try {
-          const items = await running.run(by, () =>
-            using(holder, cred, (save) =>
-              adapter.publish(
-                cred,
-                {
-                  posts,
-                  ...(input.channel ? { channel: input.channel } : {}),
-                  ...(input.caption ? { caption: input.caption } : {}),
-                  ...(replyToId ? { replyToId } : {}),
-                },
-                save,
-              ),
-            ),
-          );
-          opts.replySync?.markHot(platform, holder, cred.account.id);
-          recordAudit("publish", by, holder, cred, { postIds: items.map((x) => x.id) });
-          return { items: items.map((x) => ({ id: x.id, url: x.url })) };
-        } catch (err) {
-          if (!(err instanceof PartialPublish)) {
-            allowance.giveBack(posts.length, ...takers);
-            throw err;
+        if (reqId) {
+          const cached = idempotency.readPublish(platform, by, reqId, now());
+          if (cached) {
+            return {
+              items: cached.items.map((x) => ({ id: x.id, url: x.url })),
+              ...(cached.error ? { error: cached.error } : {}),
+            };
           }
-          allowance.giveBack(posts.length - err.items.length, ...takers);
-          opts.replySync?.markHot(platform, holder, cred.account.id);
-          if (err.items.length > 0) {
-            recordAudit("publish", by, holder, cred, { status: "partial", postIds: err.items.map((x) => x.id) });
-          }
-          return { items: err.items.map((x) => ({ id: x.id, url: x.url })), error: socialFailure(platform, err).message };
+          const inflight = publishInflight.get(`${by}\u0000${reqId}`);
+          if (inflight) return inflight;
         }
+        const runPublish = async (): Promise<{ items: { id: string; url: string }[]; error?: string }> => {
+          const takers = [
+            [by, perDay],
+            [`city:${city}`, cityPerDay],
+          ] as const;
+          allowance.takeMany(posts.length, ...takers);
+          try {
+            const items = await running.run(by, () =>
+              using(holder, cred, (save) =>
+                adapter.publish(
+                  cred,
+                  {
+                    posts,
+                    ...(input.channel ? { channel: input.channel } : {}),
+                    ...(input.caption ? { caption: input.caption } : {}),
+                    ...(replyToId ? { replyToId } : {}),
+                  },
+                  save,
+                ),
+              ),
+            );
+            opts.replySync?.markHot(platform, holder, cred.account.id);
+            recordAudit("publish", by, holder, cred, { postIds: items.map((x) => x.id) });
+            const outItems = items.map((x) => ({ id: x.id, url: x.url }));
+            if (reqId) {
+              const stamp = now();
+              idempotency.writePublish({ kind: "publish", platform, by, id: reqId, items: outItems, at: stamp }, stamp);
+            }
+            return { items: outItems };
+          } catch (err) {
+            if (!(err instanceof PartialPublish)) {
+              allowance.giveBack(posts.length, ...takers);
+              throw err;
+            }
+            allowance.giveBack(posts.length - err.items.length, ...takers);
+            opts.replySync?.markHot(platform, holder, cred.account.id);
+            const outItems = err.items.map((x) => ({ id: x.id, url: x.url }));
+            const error = socialFailure(platform, err).message;
+            if (err.items.length > 0) {
+              recordAudit("publish", by, holder, cred, { status: "partial", postIds: err.items.map((x) => x.id) });
+              if (reqId) {
+                const stamp = now();
+                idempotency.writePublish({ kind: "publish", platform, by, id: reqId, items: outItems, error, at: stamp }, stamp);
+              }
+            }
+            return { items: outItems, error };
+          }
+        };
+        if (!reqId) return runPublish();
+        const key = `${by}\u0000${reqId}`;
+        const pendingCall = runPublish().finally(() => {
+          if (publishInflight.get(key) === pendingCall) publishInflight.delete(key);
+        });
+        publishInflight.set(key, pendingCall);
+        return pendingCall;
       },
       async remove(input, ctx) {
         const by = requireAsker(ctx.asker);
@@ -619,27 +666,48 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       async reply(input, ctx) {
         const by = requireAsker(ctx.asker);
         const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
+        const reqId = cleanIdempotencyKey(input.id);
         const text = input.text.trim();
         if (!text || text.length > 2000) throw new SvcFailure("bad", "reply text must be 1 to 2000 characters");
-        const takers = [
-          [by, perDay],
-          [`city:${city}`, cityPerDay],
-        ] as const;
-        allowance.take(...takers);
-        try {
-          const sent = await running.run(by, () =>
-            using(holder, cred, (save) =>
-              adapter.reply(cred, { replyToId: input.replyToId, ...(input.postId ? { postId: input.postId } : {}), text }, save),
-            ),
-          );
-          opts.replySync?.markReplied(platform, holder, cred.account.id, input.replyToId, text);
-          opts.replySync?.markHot(platform, holder, cred.account.id);
-          recordAudit("reply", by, holder, cred, { postIds: [sent.id] });
-          return { id: sent.id, url: sent.url };
-        } catch (err) {
-          allowance.giveBack(1, ...takers);
-          throw err;
+        if (reqId) {
+          const cached = idempotency.readReply(platform, by, reqId, now());
+          if (cached) return { id: cached.item.id, url: cached.item.url };
+          const inflight = replyInflight.get(`${by}\u0000${reqId}`);
+          if (inflight) return inflight;
         }
+        const runReply = async (): Promise<{ id: string; url: string }> => {
+          const takers = [
+            [by, perDay],
+            [`city:${city}`, cityPerDay],
+          ] as const;
+          allowance.take(...takers);
+          try {
+            const sent = await running.run(by, () =>
+              using(holder, cred, (save) =>
+                adapter.reply(cred, { replyToId: input.replyToId, ...(input.postId ? { postId: input.postId } : {}), text }, save),
+              ),
+            );
+            opts.replySync?.markReplied(platform, holder, cred.account.id, input.replyToId, text);
+            opts.replySync?.markHot(platform, holder, cred.account.id);
+            recordAudit("reply", by, holder, cred, { postIds: [sent.id] });
+            const outItem = { id: sent.id, url: sent.url };
+            if (reqId) {
+              const stamp = now();
+              idempotency.writeReply({ kind: "reply", platform, by, id: reqId, item: outItem, at: stamp }, stamp);
+            }
+            return outItem;
+          } catch (err) {
+            allowance.giveBack(1, ...takers);
+            throw err;
+          }
+        };
+        if (!reqId) return runReply();
+        const key = `${by}\u0000${reqId}`;
+        const pendingCall = runReply().finally(() => {
+          if (replyInflight.get(key) === pendingCall) replyInflight.delete(key);
+        });
+        replyInflight.set(key, pendingCall);
+        return pendingCall;
       },
       async keys(_input, ctx) {
         requireCoordinator(ctx.asker);
@@ -998,6 +1066,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => () => replyPoller.stop(), "social.replies");
 
   const auditLog = fileSocialAuditLog(root, city, (m) => logger.warn(m));
+  const idempotency = fileSocialIdempotencyStore(root, city, (m) => logger.warn(m));
   const emitAudit = (entry: SocialAuditEntry): void => {
     auditLog.append(entry);
     logger.info(
@@ -1083,6 +1152,7 @@ export function apply(ctx: Context, config: Config): void {
         adapter: adapters[platform],
         creds,
         queue,
+        idempotency,
         media,
         replySync,
         allowance: gate.allowance,
