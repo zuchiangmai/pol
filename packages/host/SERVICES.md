@@ -21,6 +21,7 @@ async function tidy(ctx, note) {
 | `stt` | `const { job } = await ctx["svc.stt"].call("start", { ref: cid })`，之后 `await ctx["svc.stt"].call("get", { job })` 直到 `done` |
 | `art` | `const { job } = await ctx["svc.art"].call("start", { prompt, n: 4 })`，之后 `get { job }` 直到 `done`，每张图按 `ref` 用 `ctx.files.read(ref)` 取 |
 | `link` | `await ctx["svc.link"].call("card", { url })` |
+| `live` | `key` / `issue`（居民盲签领本场 POPRF 通行证）→ 无登录态 `say` / `like`（由城 DID 匿名代签） |
 | `shot` | `const { job } = await ctx["svc.shot"].call("start", { url })`，之后 `await ctx["svc.shot"].call("get", { job })` 直到 `done`；图的 CID 是 `ref` |
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |

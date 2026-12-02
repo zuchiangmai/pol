@@ -6,7 +6,7 @@ import type { LiveEvent, Thought } from "../model.ts";
 import { moderates, over } from "../phase.ts";
 import { Compose, Primer, useWhy } from "./compose.tsx";
 import type { LiveProps, RoomProps, T } from "./face.ts";
-import { markingOf, Picking, quoteOf, runner, Slip } from "./parts.tsx";
+import { markingOf, mineOf, Picking, quoteOf, runner, Slip, useWho } from "./parts.tsx";
 import type { Show } from "./store.ts";
 
 const PAGE = 20;
@@ -59,10 +59,10 @@ export function Flow(props: RoomProps): ReactNode {
   const byId = useMemo(() => new Map(flow.map((x) => [x.id, x])), [flow]);
   if (born.current === null && !syncing) born.current = new Set(flow.map((x) => x.id));
   const first = born.current;
-  const waiting = up ? [] : flow.filter((x) => !seen.has(x.id) && x.by !== me);
+  const waiting = up ? [] : flow.filter((x) => !seen.has(x.id) && !mineOf(x, me));
   const held = new Set(waiting.map((x) => x.id));
   const open = held.size ? flow.filter((x) => !held.has(x.id)) : flow;
-  const mine = me === "" ? [] : flow.filter((x) => x.by === me);
+  const mine = flow.filter((x) => mineOf(x, me));
   const hidden = mod ? room.hidden : [];
   const picked = show === "mine" ? mine : open;
   const list = picked.slice(Math.max(0, picked.length - shown)).reverse();
@@ -136,7 +136,7 @@ export function Flow(props: RoomProps): ReactNode {
     const was = known.current;
     known.current = new Set(flow.map((x) => x.id));
     if (was === null) return;
-    if (up || show === "hidden" || !flow.some((x) => !was.has(x.id) && x.by === me && x.pending)) return;
+    if (up || show === "hidden" || !flow.some((x) => !was.has(x.id) && mineOf(x, me) && x.pending)) return;
     setSeen(new Set(flow.map((x) => x.id)));
     jump(head.current);
   }, [flow, me, show, up]);
@@ -261,7 +261,7 @@ function Hidden({
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
-  const name = useName(a.by);
+  const name = useWho(a, useName, t);
   return (
     <li className="lv-slip dim">
       <span className="lv-av" aria-hidden="true">

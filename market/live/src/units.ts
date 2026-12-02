@@ -16,13 +16,13 @@ import {
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
-import { Hides, Leans, type Mark, Marks, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
+import { Hides, type Lean, Leans, type Mark, Marks, Reports, type Say, Says, type ViewBody, Views } from "./records.ts";
 
 interface LiveSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly capabilities: (city: CityView) => ReadonlyMap<string, EventCapabilityMap>;
   readonly says: readonly Item<Say>[];
-  readonly leans: readonly Item<object>[];
+  readonly leans: readonly Item<Lean>[];
   readonly hides: readonly Item<object>[];
   readonly marks: readonly Item<Mark>[];
   readonly views: readonly Item<ViewBody>[];

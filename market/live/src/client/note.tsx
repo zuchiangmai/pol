@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Thought } from "../model.ts";
 import type { LiveProps, T } from "./face.ts";
 import { slotClass } from "./lib/seats.ts";
-import { Like, More, Quote, Tags } from "./parts.tsx";
+import { Like, More, mineOf, Quote, Tags, useWho } from "./parts.tsx";
 
 /** A view as named beside someone's words: its name and its colour slot. */
 export interface Lean {
@@ -66,8 +66,8 @@ export function Foot({
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
-  const name = useName(a.by);
-  const mine = me !== "" && a.by === me;
+  const name = useWho(a, useName, t);
+  const mine = mineOf(a, me);
   return (
     <div className="lv-note-ft">
       <span className="lv-av sm" aria-hidden="true">
@@ -108,7 +108,7 @@ function Answer({
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
-  const name = useName(a.by);
+  const name = useWho(a, useName, t);
   return (
     <li>
       <span className="lv-av sm" aria-hidden="true">
@@ -158,7 +158,7 @@ export function Note({
 }): ReactNode {
   const { me, useName, t } = foot;
   return (
-    <li className={`lv-note${me !== "" && a.by === me ? " mine" : ""}`}>
+    <li className={`lv-note${mineOf(a, me) ? " mine" : ""}`}>
       {quote === undefined ? null : <Quote of={quote} onGo={onQuote} useName={useName} t={t} />}
       <p dir="auto">{a.text}</p>
       <Foot a={a} {...foot} />

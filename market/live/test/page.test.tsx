@@ -658,7 +658,7 @@ test("who may write has 我有不同看法 beside others' thoughts, not their ow
   await press(slipOf(box, "后半场留给提问")?.querySelector(".lv-differ"));
   await type(box.querySelector(".lv-reply .lv-tx") as HTMLTextAreaElement, "提问留到最后，先走的人就问不上了");
   await submit(box.querySelector(".lv-reply"));
-  expect(asked).toContainEqual(["say", data.TALK.id, "提问留到最后，先走的人就问不上了", `${data.BOB}~t2bbbbbb`]);
+  expect(asked).toContainEqual(["say", data.TALK.id, "提问留到最后，先走的人就问不上了", { re: `${data.BOB}~t2bbbbbb` }]);
   expect(box.querySelector(".lv-reply")).toBeNull();
   expect((box.querySelector(".lv-compose .lv-tx") as HTMLTextAreaElement).value).toBe("");
 });
@@ -731,7 +731,7 @@ test("我有不同看法 on 观点 opens the box under that thought there, and t
   expect(box.querySelectorAll(".lv-reply").length).toBe(1);
   await type(box.querySelector(".lv-agree .lv-reply .lv-tx") as HTMLTextAreaElement, "也想先听听方案");
   await submit(box.querySelector(".lv-agree .lv-reply"));
-  expect(asked).toContainEqual(["say", data.TALK.id, "也想先听听方案", `${data.HOST}~t4dddddd`]);
+  expect(asked).toContainEqual(["say", data.TALK.id, "也想先听听方案", { re: `${data.HOST}~t4dddddd` }]);
   expect(box.querySelector(".lv-reply")).toBeNull();
 });
 
@@ -1079,7 +1079,7 @@ test("a note is liked and answered where it stands: the like and the reply reach
   expect(field.placeholder).toBe("说说你的不同看法");
   await type(field, "周三晚上很多人要加班");
   await submit(noteOf(box, text)?.querySelector(".lv-reply") ?? null);
-  expect(asked).toContainEqual(["say", data.TALK.id, "周三晚上很多人要加班", id]);
+  expect(asked).toContainEqual(["say", data.TALK.id, "周三晚上很多人要加班", { re: id }]);
   expect(box.querySelector(".lv-reply")).toBeNull();
   expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["观点"]);
 });
@@ -1176,4 +1176,38 @@ test("with no thought yet 观点 says so and takes who may write to 想法; who 
   await toViews(reading.box);
   expect(texts(reading.box, ".lv-blank-t")).toEqual(["正在读取…"]);
   expect(reading.box.querySelector(".lv-blank button")).toBeNull();
+});
+
+test("Compose defaults to anonymous, allows switching to named for one thought, then resets back to anonymous", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id);
+  const segButtons = [...box.querySelectorAll<HTMLButtonElement>(".lv-seg button")];
+  expect(segButtons.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+    ["匿名", "true"],
+    ["署名", "false"],
+  ]);
+
+  const field = box.querySelector(".lv-tx") as HTMLTextAreaElement;
+  await type(field, "默认匿名发布");
+  await submit(box.querySelector(".lv-compose"));
+  expect(asked).toContainEqual(["say", data.TALK.id, "默认匿名发布"]);
+
+  await press(segButtons[1]);
+  expect(segButtons[0]?.getAttribute("aria-pressed")).toBe("false");
+  expect(segButtons[1]?.getAttribute("aria-pressed")).toBe("true");
+  await type(field, "这一条署名");
+  await submit(box.querySelector(".lv-compose"));
+  expect(asked).toContainEqual(["say", data.TALK.id, "这一条署名", { named: true }]);
+
+  expect(segButtons[0]?.getAttribute("aria-pressed")).toBe("true");
+  expect(segButtons[1]?.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("Slips and the hidden list show 匿名 for anonymous thoughts and real names for named thoughts", async () => {
+  const { box } = await draw(LivePage, data.TALK.id, {}, { me: data.HOST });
+  const byText = (txt: string) =>
+    [...box.querySelectorAll(".lv-slip")].find((el) => el.querySelector("p")?.textContent === txt)?.querySelector(".lv-who")?.textContent;
+  expect(byText("先讲问题，再讲方案")).toBe("匿名");
+  expect(byText("后半场留给提问")).toBe("鲍勃");
+  await press([...box.querySelectorAll(".lv-shows button")].find((b) => b.textContent?.startsWith("已隐藏")));
+  expect(byText("周末二手市集，欢迎来摆摊")).toBe("匿名");
 });

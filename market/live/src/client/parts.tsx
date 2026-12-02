@@ -74,6 +74,15 @@ interface Thread {
 }
 
 /** The thought `a` answers among `shown` (the room's open thoughts by id): undefined when it answers none, null when that one is not shown. */
+/** Whether the person on this device wrote `a`, under their name or their blind seat in the room. */
+export const mineOf = (a: Thought, me: string): boolean => a.mine === true || (me !== "" && a.by === me);
+
+/** The name `a` is shown under: 匿名 when it came through a blind pass. */
+export function useWho(a: Thought | null, useName: LiveProps["useName"], t: T): string {
+  const name = useName(a && !a.anon ? a.by : "");
+  return a?.anon ? t("匿名") : (name ?? "");
+}
+
 export const quoteOf = (shown: ReadonlyMap<string, Thought>, a: Thought): Thought | null | undefined =>
   a.re === undefined ? undefined : (shown.get(a.re) ?? null);
 
@@ -89,7 +98,7 @@ export function Quote({
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
-  const name = useName(of?.by ?? "");
+  const name = useWho(of, useName, t);
   if (!of) return <div className="lv-re gone">{t("回应的想法已不可见")}</div>;
   const body = (
     <>
@@ -142,8 +151,8 @@ export function Like({
   readonly onLike: (on: boolean) => () => void;
   readonly t: T;
 }): ReactNode {
-  const liked = me !== "" && a.likes.has(me);
-  return (me !== "" && a.by === me) || still ? (
+  const liked = a.liked === true || (me !== "" && a.likes.has(me));
+  return mineOf(a, me) || still ? (
     <span className="lv-like st" role="img" aria-label={t("{n} 个赞", { n: a.ups })}>
       <ThumbsUp size={17} aria-hidden="true" />
       {a.ups}
@@ -237,6 +246,7 @@ export function Picking({ onCancel, t }: { readonly onCancel: () => void; readon
 export function Slip({
   a,
   me,
+  mySeat = "",
   ended,
   still = ended,
   time,
@@ -258,6 +268,7 @@ export function Slip({
 }: Thread & {
   readonly a: Thought;
   readonly me: string;
+  readonly mySeat?: string;
   readonly ended: boolean;
   readonly still?: boolean;
   readonly time?: string;
@@ -274,8 +285,8 @@ export function Slip({
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
-  const name = useName(a.by);
-  const mine = me !== "" && a.by === me;
+  const name = useWho(a, useName, t);
+  const mine = mineOf(a, me);
   return (
     <li ref={anchor} className={`lv-slip${mine ? " mine" : ""}${arrive ? " arrive" : ""}${hit ? " hit" : ""}`}>
       <span className="lv-av" aria-hidden="true">

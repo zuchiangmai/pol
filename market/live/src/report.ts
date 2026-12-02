@@ -12,14 +12,14 @@ export function buildLivePack(e: LiveEvent, thoughts: readonly Thought[], view: 
   const open = thoughts.filter((x) => x.state === "open");
   const sortedQuotes: LivePackQuote[] = [...open].sort(byTime).map((x) => ({
     id: x.id,
-    by: x.by,
+    by: x.anon ? "" : x.by,
     at: x.at,
     text: x.text,
     ups: x.ups,
     ...(x.re === undefined ? {} : { re: x.re }),
     ...(x.mark === undefined ? {} : { mark: x.mark }),
     ...(x.dupOf === undefined ? {} : { dupOf: x.dupOf }),
-    ...(x.own ? { anon: true } : {}),
+    ...(x.anon ? { anon: true } : {}),
   }));
 
   const placed = place(thoughts, view, { here: e.here });

@@ -83,6 +83,8 @@ export function Compose({
   re,
 }: RoomProps & { readonly focus?: boolean; readonly re?: Thought }): ReactNode {
   const me = useLive((l) => l.me);
+  const anonOn = useLive((l) => l.anon === true);
+  const [named, setNamed] = useState(false);
   const to = re?.id;
   const key = to === undefined ? e.id : `${e.id} ${to}`;
   const text = useStore((s) => s.drafts[key] ?? "");
@@ -96,8 +98,10 @@ export function Compose({
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
-      await (to === undefined ? say(e.id, text) : say(e.id, text, to));
+      const options = { ...(anonOn && named ? { named: true } : {}), ...(to === undefined ? {} : { re: to }) };
+      await (Object.keys(options).length ? say(e.id, text, options) : say(e.id, text));
       actions.setDraft(key, "");
+      setNamed(false);
       if (to !== undefined) actions.setReply(e.id, "");
     } catch (x) {
       toast(said(x), true);
@@ -125,6 +129,16 @@ export function Compose({
           onChange={(ev) => actions.setDraft(key, ev.target.value)}
         />
         <div className="lv-line">
+          {anonOn ? (
+            <fieldset className="lv-seg" aria-label={t("署名方式")}>
+              <button type="button" aria-pressed={!named} onClick={() => setNamed(false)}>
+                {t("匿名")}
+              </button>
+              <button type="button" aria-pressed={named} onClick={() => setNamed(true)}>
+                {t("署名")}
+              </button>
+            </fieldset>
+          ) : null}
           <span className={`lv-r${text.length >= SAY_MAX - 20 ? " near" : ""}`}>
             {text.length}/{SAY_MAX}
           </span>

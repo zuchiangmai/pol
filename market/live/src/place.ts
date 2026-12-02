@@ -36,8 +36,9 @@ export function thoughtIds(resolve: (ref: string) => { readonly id: string } | u
 const PRIMER = 3;
 
 /** The room's primer for `me` (Room.primer): `thoughts` are all of the room's, hidden or not; `open` those not hidden. */
-export function primerOf(thoughts: readonly Thought[], open: readonly Thought[], me: string): Thought[] {
-  if (me === "" || thoughts.some((x) => x.by === me || x.likes.has(me))) return [];
+export function primerOf(thoughts: readonly Thought[], open: readonly Thought[], me: string, seat = ""): Thought[] {
+  const mine = (who: string): boolean => who !== "" && (who === me || who === seat);
+  if (me === "" || thoughts.some((x) => x.mine === true || mine(x.by) || [...x.likes].some(mine))) return [];
   return [...open].sort((a, b) => b.ups - a.ups || byNew(a, b)).slice(0, PRIMER);
 }
 
@@ -153,13 +154,13 @@ export function backers(says: Iterable<Thought>): Map<string, Set<string>> {
  * are in, likes breaking a tie; one who wrote none in a view leans by the thoughts they liked, most wins. A tie left,
  * or none, is undecided. One marked off the point leans nowhere; a repeat leans with the
  * thought it repeats, whatever the summary said of it, and one who backs a thought and its repeats counts once for
- * it (backers). The seats are as many as were there or as took part, whichever is more. `me`: whom the person's
- * likes are by.
+ * it (backers). The seats are as many as were there or as took part, whichever is more. `me`: the person's keys, their
+ * DID and their blind seat in this room.
  */
 export function place(
   says: Iterable<Thought>,
   view: ViewDoc | null,
-  { here = 0, me = "" }: { readonly here?: number; readonly me?: string } = {},
+  { here = 0, me = "" }: { readonly here?: number; readonly me?: string | readonly string[] } = {},
 ): Placed {
   const viewAt = new Map<string, number>();
   const resolve = resolveThoughts(says);
@@ -220,6 +221,8 @@ export function place(
   const undecided = total - of.size;
   const blocks: { key: SeatKey; slot: number; n: number }[] = ordered.map((v) => ({ key: v.id, slot: v.slot, n: v.n }));
   blocks.splice(blocks.length < 2 ? blocks.length : blocks.length - 1, 0, { key: UNDECIDED, slot: -1, n: undecided });
-  const mine: SeatKey | null = !me || !counts.has(me) ? null : (of.get(me) ?? UNDECIDED);
+  const ids = (Array.isArray(me) ? me : [me]).filter((id): id is string => id !== "");
+  const matched = ids.find((id) => counts.has(id));
+  const mine: SeatKey | null = matched === undefined ? null : (of.get(matched) ?? UNDECIDED);
   return { total, people, views: ordered, undecided, mine, seats: blocks, of };
 }

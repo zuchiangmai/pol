@@ -43,6 +43,7 @@ function follower(model: LiveModel, held: Set<() => void>): (id: string) => () =
       then();
     };
     void look();
+    void model.prepare?.(id);
     const timer = setInterval(() => void poll(), POLL);
     const back = (): void => void look();
     document.addEventListener("visibilitychange", back);

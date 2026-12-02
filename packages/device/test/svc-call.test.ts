@@ -20,6 +20,11 @@ const description: Description = {
       args: { type: "map", req: ["text"], fields: { text: { type: "string" } } },
       ret: { type: "map", req: ["text", "who"], fields: { text: { type: "string" }, who: { type: "string" } } },
     },
+    whisper: {
+      anon: true,
+      args: { type: "map", req: ["text"], fields: { text: { type: "string" } } },
+      ret: { type: "map", req: ["text", "who"], fields: { text: { type: "string" }, who: { type: "string" } } },
+    },
   },
 };
 
@@ -166,4 +171,13 @@ test("an app that can do without the service starts without it, and finds it onc
   expect(app).toHaveLength(2);
   await (app[1] as () => Promise<void>)();
   expect(app[2]).toEqual({ text: "· c", who: ALICE });
+});
+
+test("a call marked anon: true omits Authorization even while signed in", async () => {
+  open = true;
+  await signedIn();
+  seen = [];
+  const bridge = device.get("svc.note");
+  await expect(bridge.call("whisper", { text: "secret" })).resolves.toEqual({ text: "· secret", who: "nobody" });
+  expect(seen).toEqual([null]);
 });

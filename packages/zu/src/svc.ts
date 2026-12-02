@@ -69,6 +69,7 @@ export function descriptionProblem(value: unknown): string | undefined {
       if (p) return p;
       if ((d[side] as Record<string, unknown>).type !== "map") return `calls.${call}.${side} is not of type map`;
     }
+    if (d.anon !== undefined && typeof d.anon !== "boolean") return `calls.${call}.anon is not a boolean`;
     if (d.errs !== undefined) {
       if (!isMap(d.errs)) return `calls.${call}.errs is not a map`;
       for (const [word, text] of Object.entries(d.errs)) {
@@ -166,6 +167,7 @@ export type MapShape = Extract<FieldShape, { readonly type: "map" }>;
 /** A call as written in code. */
 export interface CallShape {
   readonly doc?: string;
+  readonly anon?: boolean;
   readonly args?: MapShape;
   readonly ret?: MapShape;
   readonly errs?: { readonly [word: string]: string };

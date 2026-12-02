@@ -423,7 +423,8 @@
   "0ffdxpl766p": "Material",
   "2goqhs48pex": "Last updated",
   "18vtxeh547d": "Upload photos, slides, links, or short videos up to 50MB. They also show on the public page.",
-  "12awaujnq4s": "Upload photos, slides, links, or short videos up to 50MB"
+  "12awaujnq4s": "Upload photos, slides, links, or short videos up to 50MB",
+  "2c0tgupul8k": "Anonymous"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -5832,7 +5833,9 @@
   "23ad7w556s8": "Each person counts toward one view: where most of what they wrote falls, their likes breaking a tie. Those who only liked count by their likes.",
   "1scmdr3plh3": "Questions, chat and the host's topic are not stances. Thoughts with a stance that fit no view yet wait under Unsorted until there are enough to form a new view.",
   "0l7ljumxp2y": "What all agree on must be written or liked by people from at least two views.",
-  "11oice5jw41": "{m} checked in · {n} wrote or liked"
+  "11oice5jw41": "{m} checked in · {n} wrote or liked",
+  "1poz4p3bgnm": "Anonymous posting isn’t enabled in this city yet. Switch to Named to post.",
+  "17mbki8obpt": "Your anonymous pass for this event is on another device. Switch to Named to post here."
  },
  "local": {
   "0ujj8k9wtve": "Via server",

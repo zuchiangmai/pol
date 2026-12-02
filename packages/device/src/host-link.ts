@@ -154,12 +154,14 @@ export class HostLink extends Service {
     return this.home.get("keys")?.authorize(this.config.origin);
   }
 
-  private async call(name: string, call: string, input: ValueMap): Promise<ValueMap> {
+  private async call(name: string, call: string, input: ValueMap, description?: Description): Promise<ValueMap> {
     const { origin, city } = this.config;
     const link = this.home.get("link");
     if (link?.state === "down") throw new ServiceError(name, call, "offline", 0, `${name}/${call}: the host cannot be reached now`);
     try {
-      const authorization = await this.statement();
+      const callDesc = description?.calls[call];
+      const anonymous = callDesc !== undefined && callDesc.anon === true;
+      const authorization = anonymous ? undefined : await this.statement();
       const out = await callService(origin, name, call, input, {
         ...(city ? { to: city } : {}),
         ...(authorization ? { authorization } : {}),
@@ -176,7 +178,7 @@ export class HostLink extends Service {
 
   private offer(name: string, spec: Cid, description: Description | undefined): Fiber {
     const { origin, label } = this.config;
-    const bridge: SvcBridge = { name, spec, description, call: (call, input) => this.call(name, call, input) };
+    const bridge: SvcBridge = { name, spec, description, call: (call, input) => this.call(name, call, input, description) };
     return this.home.plugin({
       name: `city.${name}`,
       inject: ["services"],

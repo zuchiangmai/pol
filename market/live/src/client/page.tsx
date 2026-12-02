@@ -7,7 +7,7 @@ import type { LiveEvent, Thought } from "../model.ts";
 import { going, isHost, listed, moderates } from "../phase.ts";
 import type { LivePageProps, LiveProps, RoomProps, T } from "./face.ts";
 import { Flow } from "./flow.tsx";
-import { Arc, clockOf, Legend } from "./parts.tsx";
+import { Arc, clockOf, Legend, useWho } from "./parts.tsx";
 import { Views } from "./views.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
@@ -228,7 +228,7 @@ function Side(props: RoomProps): ReactNode {
 }
 
 function Top({ a, useName, t }: { readonly a: Thought; readonly useName: LiveProps["useName"]; readonly t: T }): ReactNode {
-  const name = useName(a.by);
+  const name = useWho(a, useName, t);
   return (
     <section className="lv-card2 lv-best">
       <h2 className="lv-h">{t("最多赞", { $ctx: "现场侧栏：赞最多的一条想法" })}</h2>
