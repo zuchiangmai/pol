@@ -154,3 +154,13 @@ test("a catalogue entry whose fills hold no app short name, or are not a list, f
     expect(shipped.listings[0]).not.toHaveProperty("fills");
   }
 });
+
+test("readShipped rejects on transient 5xx gateway errors instead of returning an empty catalog while preserving 404 as absent", async () => {
+  vi.stubGlobal("fetch", async (_input: RequestInfo | URL) => new Response("Bad Gateway", { status: 502 }));
+  await expect(readShipped("https://zuchiangmai.com/market/index.json")).rejects.toThrow("502");
+
+  vi.stubGlobal("fetch", async (_input: RequestInfo | URL) => new Response("Not Found", { status: 404 }));
+  const absent = await readShipped("https://zuchiangmai.com/market/index.json");
+  expect(absent).toEqual({ listings: [], defaults: new Set() });
+  expect(absent.catalogued).toBeUndefined();
+});

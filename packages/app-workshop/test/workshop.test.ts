@@ -24,6 +24,7 @@ let city: string;
 let me: string;
 let catalog: Server;
 let served: Record<string, string | boolean | string[]>[] = [];
+let catalogStatus = 200;
 let followAfterMs = 0;
 
 function freePort(): Promise<number> {
@@ -54,8 +55,13 @@ beforeEach(async () => {
   const [hostPort, dirPort, catalogPort] = [await freePort(), await freePort(), await freePort()];
   catalog = createHttpServer((req, res) => {
     const name = /^\/market\/([a-z-]+)\.js$/.exec(req.url ?? "")?.[1];
-    if (req.url === "/market/index.json") res.end(JSON.stringify(served));
-    else if (name && served.some((entry) => entry.name === name)) res.end(bundle(["views"], {}));
+    if (req.url === "/market/index.json") {
+      if (catalogStatus !== 200) {
+        res.writeHead(catalogStatus).end("unavailable");
+        return;
+      }
+      res.end(JSON.stringify(served));
+    } else if (name && served.some((entry) => entry.name === name)) res.end(bundle(["views"], {}));
     else res.writeHead(404).end();
   });
   await new Promise<void>((resolve) => catalog.listen(catalogPort, "127.0.0.1", resolve));
@@ -120,6 +126,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   served = [];
+  catalogStatus = 200;
   await device.dispose();
   await host.dispose();
   await new Promise((resolve) => catalog.close(resolve));
@@ -445,4 +452,30 @@ test("openForLink preserves byDefault on city default apps so subsequent updates
   } finally {
     stopOffline();
   }
+});
+
+test("when initial catalog fetch fails with 502, workshop marks unreachable and retries automatically when link/state comes up", async () => {
+  served = [
+    {
+      name: "events",
+      title: "活动",
+      summary: "城里的活动",
+      version: "1.0.0",
+      category: "活动",
+      icon: "a-cal",
+      color: "blue",
+      default: true,
+    },
+  ];
+  catalogStatus = 502;
+  const m = await opened();
+  expect(m.unreachable).toBe(true);
+  expect(m.listings).toEqual([]);
+  expect(device.ctx.get("apps")?.installed(appId("pol", "events"))).toBeUndefined();
+
+  catalogStatus = 200;
+  device.ctx.emit("link/state", "up", "down", (device.ctx.get("link") as { origin?: string } | undefined)?.origin ?? "");
+  await vi.waitFor(() => expect(market().unreachable).toBe(false), { timeout: 4000 });
+  await vi.waitFor(() => expect(listed("events")).toHaveLength(1), { timeout: 4000 });
+  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(appId("pol", "events"))?.byDefault).toBe(true), { timeout: 4000 });
 });

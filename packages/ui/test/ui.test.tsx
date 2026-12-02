@@ -568,3 +568,67 @@ test("avatarsOf tracks card avatars on names/changed, keeps equal snapshots stab
     await ctx.fiber.dispose();
   }
 });
+
+test("keepFresh reloads on foreground check and pol:stale message when isCurrent detects a new live release without controllerchange", async () => {
+  const swTarget = new EventTarget();
+  const update = vi.fn(async () => undefined);
+  const postMessage = vi.fn();
+  const sw = Object.assign(swTarget, {
+    controller: { id: "v1", postMessage },
+    getRegistration: async () => ({ update }),
+  }) as unknown as ServiceWorkerContainer;
+  const reload = vi.fn();
+  let clock = 10_000;
+  let checkFn: (() => void) | undefined;
+  let isCurrentImpl: () => Promise<boolean> = async () => {
+    throw new TypeError("offline");
+  };
+
+  try {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    keepFresh({
+      sw,
+      doc: document,
+      reload,
+      now: () => clock,
+      timers: {
+        setInterval: (fn) => {
+          checkFn = fn;
+          return 1;
+        },
+      },
+      isCurrent: () => isCurrentImpl(),
+    });
+
+    clock += 65_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+
+    isCurrentImpl = async () => false;
+    clock += 65_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(update).toHaveBeenCalled();
+    expect(postMessage).toHaveBeenCalledWith({ type: "pol:refresh" });
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    isCurrentImpl = async () => true;
+    clock += 65_000;
+    checkFn?.();
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    isCurrentImpl = async () => false;
+    clock += 20_000;
+    swTarget.dispatchEvent(new MessageEvent("message", { data: { type: "pol:stale" } }));
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).toHaveBeenCalledTimes(2);
+  } finally {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  }
+});

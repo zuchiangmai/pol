@@ -150,3 +150,54 @@ test("`fetch` through the link gives the answer as it is and still tells the lin
   expect(states).toEqual(["retrying"]);
   await vi.waitFor(() => expect(device.link.state).toBe("up"));
 });
+
+test("probe recovers even when navigator.onLine falsely reports false and wakes immediately on visibilitychange", async () => {
+  const prevNavigator = globalThis.navigator;
+  const prevDocument = (globalThis as { document?: unknown }).document;
+  const docTarget = new EventTarget();
+  let visibility = "hidden";
+  Object.defineProperty(docTarget, "visibilityState", {
+    get: () => visibility,
+    configurable: true,
+  });
+  vi.stubGlobal("navigator", { onLine: false });
+  vi.stubGlobal("document", docTarget);
+
+  const ctx = new Context();
+  try {
+    let probeOk = false;
+    ctx.on("link/fetch", async () => {
+      if (!probeOk) throw new TypeError("fetch failed");
+      return new Response("ok", { status: 200 });
+    });
+    await ctx.plugin(LinkService, {
+      origin: "http://host.test",
+      deadlineMs: 200,
+      downAfterMs: 10,
+      retryBaseMs: 10,
+      retryMaxMs: 30_000,
+      probe: "/.well-known/zu-svc",
+    });
+    expect(ctx.link.state).toBe("down");
+
+    probeOk = true;
+    await vi.waitFor(() => expect(ctx.link.state).toBe("up"), { timeout: 500 });
+
+    probeOk = false;
+    await failure(ctx.link.request("/.well-known/zu-recs", {}, { deadlineMs: 20, retry: false }));
+    await vi.waitFor(() => expect(ctx.link.state).toBe("down"));
+    await new Promise((r) => setTimeout(r, 80));
+
+    probeOk = true;
+    const t0 = Date.now();
+    visibility = "visible";
+    docTarget.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(ctx.link.state).toBe("up"), { timeout: 250 });
+    expect(Date.now() - t0).toBeLessThan(200);
+  } finally {
+    await ctx.fiber.dispose();
+    vi.stubGlobal("navigator", prevNavigator);
+    if (prevDocument === undefined) Reflect.deleteProperty(globalThis, "document");
+    else vi.stubGlobal("document", prevDocument);
+  }
+});

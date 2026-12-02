@@ -75,7 +75,7 @@ type PageListener = (event: { readonly persisted?: boolean }) => void;
 export class Page implements OpfsPageLike {
   hidden = false;
   private readonly listeners = new Map<string, Set<PageListener>>();
-  addEventListener(type: "pagehide" | "pageshow" | "freeze" | "resume", listener: PageListener): void {
+  addEventListener(type: "pagehide" | "pageshow" | "freeze" | "resume" | "visibilitychange", listener: PageListener): void {
     let set = this.listeners.get(type);
     if (!set) {
       set = new Set();
@@ -83,8 +83,16 @@ export class Page implements OpfsPageLike {
     }
     set.add(listener);
   }
-  removeEventListener(type: "pagehide" | "pageshow" | "freeze" | "resume", listener: PageListener): void {
+  removeEventListener(type: "pagehide" | "pageshow" | "freeze" | "resume" | "visibilitychange", listener: PageListener): void {
     this.listeners.get(type)?.delete(listener);
+  }
+  background(): void {
+    this.hidden = true;
+    for (const fn of [...(this.listeners.get("visibilitychange") ?? [])]) fn({});
+  }
+  foreground(): void {
+    this.hidden = false;
+    for (const fn of [...(this.listeners.get("visibilitychange") ?? [])]) fn({});
   }
   /** Into the back-forward cache (`persisted`), or closed. */
   hide(persisted: boolean): void {

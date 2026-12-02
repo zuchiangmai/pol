@@ -243,3 +243,56 @@ test("installOpfsSahPool fails immediately on permanent Safari OPFS errors and r
   expect(transientSleeps).toBe(2);
   expect(seenForceReinit).toEqual([true, true, true]);
 });
+
+test("rapid freeze followed by resume waits for worker teardown before re-electing instead of racing its own lock", async () => {
+  const world = await opfsWorld();
+  try {
+    const page = new Page();
+    const baseEnv = world.env(page);
+    const makeBaseWorker = baseEnv.createWorker;
+    if (!makeBaseWorker) throw new Error("missing worker factory");
+    const slowCloseEnv = {
+      ...baseEnv,
+      helloMs: 80,
+      createWorker: () => {
+        const inner = makeBaseWorker();
+        return {
+          get onmessage() {
+            return inner.onmessage;
+          },
+          set onmessage(fn) {
+            inner.onmessage = fn;
+          },
+          get onerror() {
+            return inner.onerror;
+          },
+          set onerror(fn) {
+            inner.onerror = fn;
+          },
+          postMessage(msg: Parameters<typeof inner.postMessage>[0]) {
+            if (msg.kind === "close") {
+              setTimeout(() => inner.postMessage(msg), 220);
+              return;
+            }
+            inner.postMessage(msg);
+          },
+          terminate() {
+            inner.terminate();
+          },
+        };
+      },
+    };
+    const db = new OpfsRecordDb("pol-records:rapid-resume", slowCloseEnv);
+    await db.ready();
+    expect(db.leads()).toBe(true);
+
+    page.freeze();
+    page.resume();
+    await db.ready();
+    expect(db.leads()).toBe(true);
+    expect((await db.open()).sets).toEqual([]);
+    await db.closeAsync();
+  } finally {
+    world.dispose();
+  }
+});
