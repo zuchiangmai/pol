@@ -106,13 +106,13 @@ test("registers in main, translates thrown refusal to English, and tears down on
   await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators or curators can review."));
 
   frame.open("spaces");
-  await vi.waitFor(() => expect(box.querySelectorAll(".sp-chips .chip").length).toBe(3));
-  (box.querySelectorAll(".sp-chips .chip")[2] as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelectorAll(".sp-chips .chip")[2]?.classList.contains("on")).toBe(true));
+  await vi.waitFor(() => expect(box.querySelectorAll(".sp-chips .chip").length).toBe(2));
+  (box.querySelectorAll(".sp-chips .chip")[1] as HTMLElement).click();
+  await vi.waitFor(() => expect(box.querySelectorAll(".sp-chips .chip")[1]?.classList.contains("on")).toBe(true));
   frame.open("shell.home");
   await vi.waitFor(() => expect(box.querySelector(".sp-frame")).toBeNull());
   frame.open("spaces");
-  await vi.waitFor(() => expect(box.querySelectorAll(".sp-chips .chip")[2]?.classList.contains("on")).toBe(true));
+  await vi.waitFor(() => expect(box.querySelectorAll(".sp-chips .chip")[1]?.classList.contains("on")).toBe(true));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".sp-frame")).toBeNull());

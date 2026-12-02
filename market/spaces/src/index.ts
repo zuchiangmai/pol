@@ -5,10 +5,29 @@ export { types } from "./types.ts";
 
 export const name = "spaces";
 
-export const inject = [...PAGE_SERVICES] as const;
+export const inject = {
+  required: [...PAGE_SERVICES],
+  optional: ["files", "data", "random"],
+} as const;
 
 export const grants: Grants = {
-  keys: { types: ["space/item", "space/hold", "space/review", "form/def", "form/entry", "form/review"] },
+  keys: {
+    types: [
+      "space/item",
+      "space/hold",
+      "space/review",
+      "space/policy",
+      "space/checkin",
+      "id/badge",
+      "id/grant",
+      "id/cohort",
+      "form/def",
+      "form/entry",
+      "form/review",
+    ],
+  },
+  files: { write: ["image/*"] },
+  data: { read: ["spaces/venue"], write: ["spaces/venue"] },
 };
 
 export function apply(ctx: SpacesCtx): void {
