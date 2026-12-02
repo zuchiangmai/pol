@@ -301,13 +301,17 @@ const SOCIAL_CALLS = {
     args: { type: "map", fields: { owner: OWNER, account: ACCOUNT_ID } },
   },
   upload: {
-    doc: "Stages an image blob on the host for an upcoming published or scheduled post.",
+    doc: "Stages an image or short video blob on the host (single call or <= 4 MiB chunks) for an upcoming post.",
     args: {
       type: "map",
       req: ["bytes", "mime"],
       fields: {
         bytes: { type: "bytes" },
         mime: { type: "string" },
+        uploadId: { type: "string", doc: "Client staging id when uploading a media blob across multiple chunks." },
+        offset: { type: "integer", doc: "Byte offset of this chunk within the staged blob." },
+        total: { type: "integer", doc: "Total byte length of the staged blob." },
+        done: { type: "boolean", doc: "True on the final chunk, sealing the staged blob and returning its CID." },
       },
     },
     ret: {

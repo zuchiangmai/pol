@@ -10363,6 +10363,114 @@
     {
       "s": "去大使馆管理 ↗",
       "en": "Manage in Embassy ↗"
+    },
+    {
+      "s": "视频规格不符合所选平台要求",
+      "en": "Video does not meet the selected platform requirements"
+    },
+    {
+      "s": "不支持视频",
+      "en": "No video"
+    },
+    {
+      "s": "媒体",
+      "en": "Media"
+    },
+    {
+      "s": "短视频将作为 Reels 发布，附带下方正文说明",
+      "en": "Short video will be published as a Reel with the caption below"
+    },
+    {
+      "s": "短视频",
+      "en": "Short video"
+    },
+    {
+      "s": "各段文字合并为视频说明，将直发至公共主页",
+      "en": "All segments merge into the video caption and publish directly to the Facebook Page"
+    },
+    {
+      "s": "从本机选择照片或短视频配入第 #{n} 段",
+      "en": "Choose a photo or short video from your device for segment #{n}"
+    },
+    {
+      "s": "支持 PNG / JPEG / WebP 图片，或 ≤ 50 MB 的 MP4 / MOV 短视频，也可直接拖拽到左侧段落框",
+      "en": "Supports PNG / JPEG / WebP images or MP4 / MOV short videos up to 50 MB, or drag and drop onto the segment on the left"
+    },
+    {
+      "s": "新段配视频",
+      "en": "New segment with video"
+    },
+    {
+      "s": "{name} 暂不支持原生短视频直发，请取消勾选 {name} 后再发布",
+      "en": "{name} does not support direct native video publishing yet. Uncheck {name} to publish."
+    },
+    {
+      "s": "{name} 仅支持 MP4 或 MOV（H.264/AAC）短视频，当前格式为 {fmt}",
+      "en": "{name} only supports MP4 or MOV (H.264/AAC) short videos (current format: {fmt})"
+    },
+    {
+      "s": "{name} 短视频体积超出 50 MB 上限（当前 {mb} MB）",
+      "en": "{name} short video exceeds the 50 MB limit ({mb} MB)"
+    },
+    {
+      "s": "X 短视频时长上限为 2 分 20 秒（140 秒），当前为 {dur}",
+      "en": "X short videos can be up to 2:20 (140s); current duration is {dur}"
+    },
+    {
+      "s": "Instagram Reels 短视频时长至少 3 秒（当前 {dur}）",
+      "en": "Instagram Reels must be at least 3 seconds long (current: {dur})"
+    },
+    {
+      "s": "Instagram Reels 短视频时长上限为 15 分钟（当前 {dur}）",
+      "en": "Instagram Reels can be up to 15 minutes long (current: {dur})"
+    },
+    {
+      "s": "Facebook 公共主页短视频时长需在 1 秒至 20 分钟之间（当前 {dur}）",
+      "en": "Facebook Page short videos must be between 1 second and 20 minutes (current: {dur})"
+    },
+    {
+      "s": "X 视频宽高比需在 1:3 至 3:1 之间（当前 {w}×{h}）",
+      "en": "X video aspect ratio must be between 1:3 and 3:1 (current: {w}×{h})"
+    },
+    {
+      "s": "Instagram Reels 视频宽高比需在 9:16 至 1.91:1 之间（当前 {w}×{h}）",
+      "en": "Instagram Reels video aspect ratio must be between 9:16 and 1.91:1 (current: {w}×{h})"
+    },
+    {
+      "s": "Facebook 视频宽高比需在 9:16 至 16:9 之间（当前 {w}×{h}）",
+      "en": "Facebook video aspect ratio must be between 9:16 and 16:9 (current: {w}×{h})"
+    },
+    {
+      "s": "第 {n} 段在 X 仅支持单段短视频，不能与图片或其他视频混排",
+      "en": "Segment {n} on X only supports a single short video and cannot be mixed with images or other videos"
+    },
+    {
+      "s": "Instagram Reels 每次仅支持发布 1 段短视频，不支持图文混排或多段视频",
+      "en": "Instagram Reels only supports 1 short video per post and cannot mix images or multiple videos"
+    },
+    {
+      "s": "Facebook 公共主页每次仅支持直发 1 段短视频，不支持图文混排或多段视频",
+      "en": "Facebook Page only supports 1 short video per post and cannot mix images or multiple videos"
+    },
+    {
+      "s": "目前仅支持 MP4 或 MOV 格式的短视频",
+      "en": "Only MP4 or MOV short videos are supported right now"
+    },
+    {
+      "s": "无法读取该视频文件",
+      "en": "Unable to read this video file"
+    },
+    {
+      "s": "短视频体积过大，上限为 50 MB",
+      "en": "Short video is too large (50 MB limit)"
+    },
+    {
+      "s": "无法识别该视频文件，请确认是有效的 MP4 或 MOV",
+      "en": "Could not recognize this video file. Please make sure it is a valid MP4 or MOV."
+    },
+    {
+      "s": "短视频不能超过 50 MB",
+      "en": "Short video cannot exceed 50 MB"
     }
   ],
   "spaces": [

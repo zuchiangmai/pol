@@ -9,7 +9,7 @@ import "@pol/ui-theme/tokens.css";
 import "./material-picker.css";
 
 /** Supported material kinds in `MaterialPicker`. */
-export type PickerMaterialKind = "image" | "audio" | "text" | "link" | "file";
+export type PickerMaterialKind = "image" | "video" | "audio" | "text" | "link" | "file";
 
 /** Active source tab in `MaterialPicker`. */
 export type PickerSourceTab = "archive" | "private" | "local";
@@ -45,6 +45,11 @@ export interface PickerMaterialItem {
   readonly cid?: string;
   readonly mime?: string;
   readonly size?: number;
+  readonly posterCid?: string;
+  readonly posterMime?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly durationMs?: number;
   readonly authorDid?: string;
   readonly authorNameOverride?: string;
   readonly channelRef?: string;
@@ -77,6 +82,7 @@ export interface MaterialPickerLabels {
   readonly allKinds: string;
   readonly kindAudio: string;
   readonly kindImage: string;
+  readonly kindVideo?: string;
   readonly kindFile: string;
   readonly kindText: string;
   readonly kindLink: string;
@@ -255,13 +261,12 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
   }, [activePool, channelFilter, tagFilter, dayFilter, kindFilter, needle, authorOf, timeZone]);
 
   const kindTabs = useMemo(() => {
-    const all: readonly [PickerMaterialKind, string][] = [
+    const all: Array<readonly [PickerMaterialKind, string]> = [
       ["audio", labels.kindAudio],
       ["image", labels.kindImage],
-      ["file", labels.kindFile],
-      ["text", labels.kindText],
-      ["link", labels.kindLink],
     ];
+    if (labels.kindVideo) all.push(["video", labels.kindVideo]);
+    all.push(["file", labels.kindFile], ["text", labels.kindText], ["link", labels.kindLink]);
     const permitted = allowedSet ? all.filter(([k]) => allowedSet.has(k)) : all;
     return permitted.length > 1 ? permitted : [];
   }, [allowedSet, labels]);
@@ -292,6 +297,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
   const kindLabel = (kind: PickerMaterialKind): string => {
     if (kind === "audio") return labels.kindAudio;
     if (kind === "image") return labels.kindImage;
+    if (kind === "video") return labels.kindVideo ?? "视频";
     if (kind === "file") return labels.kindFile;
     if (kind === "link") return labels.kindLink;
     return labels.kindText;
@@ -527,7 +533,18 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                     </div>
 
                     <div className="ui-mp-body">
-                      {item.cid && (item.kind === "image" || item.kind === "file" || item.kind === "link") ? (
+                      {item.kind === "video" && (item.posterCid || item.cid) ? (
+                        <PickerThumb
+                          cid={item.posterCid ?? item.cid ?? ""}
+                          mime={item.posterCid ? (item.posterMime ?? "image/jpeg") : (item.mime ?? "video/mp4")}
+                          isVideo={!item.posterCid}
+                          {...(item.durationMs && item.durationMs > 0 ? { badge: formatMaterialClock(item.durationMs) } : {})}
+                          alt={displayTitle}
+                          fallback={kindLabel(item.kind)}
+                          useFile={useFile}
+                          {...(onRememberMediaUrl ? { onRememberMediaUrl } : {})}
+                        />
+                      ) : item.cid && (item.kind === "image" || item.kind === "file" || item.kind === "link") ? (
                         <PickerThumb
                           cid={item.cid}
                           mime={item.mime ?? "image/jpeg"}
@@ -578,6 +595,8 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
 function PickerThumb({
   cid,
   mime,
+  isVideo = false,
+  badge,
   alt,
   fallback,
   useFile,
@@ -585,6 +604,8 @@ function PickerThumb({
 }: {
   readonly cid: string;
   readonly mime: string;
+  readonly isVideo?: boolean;
+  readonly badge?: string;
   readonly alt: string;
   readonly fallback: string;
   readonly useFile: (cid: string, mime: string) => string | undefined;
@@ -594,7 +615,12 @@ function PickerThumb({
   useLayoutEffect(() => {
     if (src && onRememberMediaUrl) onRememberMediaUrl(cid, src);
   }, [cid, src, onRememberMediaUrl]);
-  return <div className="ui-mp-thumb">{src ? <img src={src} alt={alt} /> : <span>{fallback}</span>}</div>;
+  return (
+    <div className="ui-mp-thumb">
+      {src ? isVideo ? <video src={src} preload="metadata" muted playsInline /> : <img src={src} alt={alt} /> : <span>{fallback}</span>}
+      {badge ? <span className="ui-mp-thumb-badge">{badge}</span> : null}
+    </div>
+  );
 }
 
 function WaveformStrip({ wave }: { readonly wave: string | undefined }): ReactNode {

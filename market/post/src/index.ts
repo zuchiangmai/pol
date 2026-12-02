@@ -13,7 +13,7 @@ export const inject = {
 export const grants: Grants = {
   keys: { types: ["post/note", "social/grant"] },
   data: { read: ["post/draft", "post/slot", "post/account"], write: ["post/draft", "post/slot", "post/account"] },
-  files: { write: ["image/*"] },
+  files: { write: ["image/*", "video/*"] },
 };
 
 export function apply(ctx: PostCtx): void {

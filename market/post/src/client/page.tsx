@@ -30,6 +30,7 @@ import {
   FARCASTER_CHANNELS,
   INS_THEMES,
   type InsTheme,
+  isVideoMime,
   type MaterialItem,
   type MaterialPrefs,
   type MediaAttachment,
@@ -56,6 +57,14 @@ import {
   targetKey,
 } from "../model.ts";
 import {
+  draftHasVideo,
+  formatVideoDuration,
+  platformSupportsVideo,
+  unsupportedVideoReason,
+  validateDraftVideo,
+  validateDraftVideoForPlatform,
+} from "../video.ts";
+import {
   analyzeInsCaption,
   buildXSegmentTexts,
   measureBlueskyPost,
@@ -71,6 +80,7 @@ import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf } from "./route.ts";
 import type { SignInReturn } from "./sign-in.ts";
 import { MaterialTray, type TraySource } from "./tray.tsx";
+import { isLocalVideoFile } from "./video.ts";
 
 export interface PostNames {
   readonly of: (did: string) => string;
@@ -478,7 +488,8 @@ export function PostPage(props: PostPageProps): ReactNode {
       }),
     );
   const draftHasContent = activeDraft?.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0) ?? false;
-  const draftHasAnyPhoto = activeDraft?.segments.some((s) => s.media.length > 0) ?? false;
+  const draftHasAnyPhoto = activeDraft?.segments.some((s) => s.media.some((m) => !isVideoMime(m.mime))) ?? false;
+  const hasVideo = activeDraft ? draftHasVideo(activeDraft) : false;
 
   const accountForPreview = (pl: SocialPlatform): SocialAccount | undefined => {
     const st = snap.platforms.find((p) => p.platform === pl);
@@ -515,7 +526,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const previewTabLabel = (tab: CompanionTab): string => {
     if (tab === "materials") return t("素材库");
     if (tab === "x") return "X";
-    if (tab === "ins") return "Ins 4:5";
+    if (tab === "ins") return hasVideo ? "Ins Reels" : "Ins 4:5";
     if (tab === "fb") return "Facebook";
     if (tab === "bsky") return "Bluesky";
     return "Farcaster";
@@ -716,12 +727,30 @@ export function PostPage(props: PostPageProps): ReactNode {
       if (item.excerpt && item.excerpt !== item.title) return `${item.excerpt}${credit}`.trim();
       return shouldCredit ? `📸 @${rawAuthor}` : "";
     }
+    if (item.kind === "video") {
+      if (item.excerpt && item.excerpt !== item.title) return `${item.excerpt}${credit}`.trim();
+      return shouldCredit ? `🎬 @${rawAuthor}` : "";
+    }
     const body = item.fullText?.trim() || item.excerpt.trim() || item.title;
     return `${body}${credit}`.trim();
   };
 
   const toMaterialAttachment = (item: MaterialItem): MediaAttachment | undefined => {
-    if (!item.cid || item.kind !== "image") return undefined;
+    if (!item.cid || (item.kind !== "image" && item.kind !== "video")) return undefined;
+    if (item.kind === "video") {
+      return {
+        cid: item.cid,
+        mime: item.mime ?? "video/mp4",
+        alt: item.title,
+        origin: item.source === "private" ? "pod" : "archive",
+        fromRef: item.ref,
+        ...(item.posterCid ? { posterCid: item.posterCid, ...(item.posterMime ? { posterMime: item.posterMime } : {}) } : {}),
+        ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}),
+        ...(item.width !== undefined ? { width: item.width } : {}),
+        ...(item.height !== undefined ? { height: item.height } : {}),
+        ...(item.size !== undefined ? { size: item.size } : {}),
+      };
+    }
     return {
       cid: item.cid,
       mime: item.mime ?? "image/jpeg",
@@ -755,7 +784,13 @@ export function PostPage(props: PostPageProps): ReactNode {
       if (i !== safeIdx) return s;
       const nextMedia = att && !s.media.some((m) => m.cid === att.cid) ? [...s.media, att].slice(0, 4) : s.media;
       const nextText =
-        item.kind === "image" ? (s.text.trim() ? s.text : snippet) : s.text.trim() ? `${s.text.trim()}\n\n${snippet}` : snippet;
+        item.kind === "image" || item.kind === "video"
+          ? s.text.trim()
+            ? s.text
+            : snippet
+          : s.text.trim()
+            ? `${s.text.trim()}\n\n${snippet}`
+            : snippet;
       return { ...s, text: nextText, media: nextMedia };
     });
     updateDraft({ ...prov, segments });
@@ -885,7 +920,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const onFilePicked = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const files = [...(e.target.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    const files = [...(e.target.files ?? [])].filter((f) => f.type.startsWith("image/") || isLocalVideoFile(f));
     e.target.value = "";
     if (files.length === 0) return;
     await uploadToSegment(uploadSegIdx, files);
@@ -1083,6 +1118,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const formattedXPosts = activeDraft ? buildXSegmentTexts(activeDraft.segments, activeDraft.xNumbered) : [];
   const anyOverX = formattedXPosts.some((tx) => measureXPost(tx).over);
+  const activeVideoIssues = activeDraft ? validateDraftVideo(activeDraft, [...activePlatforms], t) : [];
 
   const handlePublishClick = async (): Promise<void> => {
     if (!activeDraft || busy || !draftHasContent) return;
@@ -1096,6 +1132,10 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     if (activePlatforms.has("x") && anyOverX) {
       toast(t("有段落超出 X 字数上限，请精简或点击按句拆成连帖"), true);
+      return;
+    }
+    if (activeVideoIssues.length > 0) {
+      toast(activeVideoIssues[0]?.message ?? t("视频规格不符合所选平台要求"), true);
       return;
     }
     if (!confirmPub) {
@@ -1150,6 +1190,10 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     if (activePlatforms.has("x") && anyOverX) {
       toast(t("有段落超出 X 字数上限，请精简或点击按句拆成连帖"), true);
+      return;
+    }
+    if (activeVideoIssues.length > 0) {
+      toast(activeVideoIssues[0]?.message ?? t("视频规格不符合所选平台要求"), true);
       return;
     }
     setBusy(true);
@@ -1565,17 +1609,20 @@ export function PostPage(props: PostPageProps): ReactNode {
                         );
                       }
                       const checked = isChosen(a);
+                      const videoUnsupported = hasVideo && !platformSupportsVideo(pl);
                       return (
                         <button
                           key={key}
                           type="button"
                           aria-pressed={checked}
-                          className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}`}
+                          title={videoUnsupported ? unsupportedVideoReason(pl, t) : undefined}
+                          className={`ps-dest-pill${isPrimary ? " primary" : ""}${checked ? " on" : ""}${videoUnsupported ? " unsupported" : ""}`}
                           onClick={() => handleDestinationClick(a)}
                         >
                           <span>{checked ? "✓" : "○"}</span>
                           <span>{name}</span>
                           {ownerMark}
+                          {videoUnsupported ? <small className="ps-dest-unsupported">{t("不支持视频")}</small> : null}
                         </button>
                       );
                     };
@@ -1618,6 +1665,16 @@ export function PostPage(props: PostPageProps): ReactNode {
                       </section>
                     );
                   })()}
+
+                  {activeVideoIssues.length > 0 ? (
+                    <div className="ps-banner warn ps-video-issues" role="alert">
+                      <ul>
+                        {activeVideoIssues.map((issue) => (
+                          <li key={`${issue.platform}:${issue.code}:${issue.message}`}>{issue.message}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
 
                   {fcPickerOpen ? (
                     <div className="ps-banner">
@@ -1696,7 +1753,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                         onDragOver={(e: DragEvent<HTMLElement>) => e.preventDefault()}
                         onDrop={(e: DragEvent<HTMLElement>) => {
                           e.preventDefault();
-                          const dropped = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+                          const dropped = [...(e.dataTransfer?.files ?? [])].filter(
+                            (f) => f.type.startsWith("image/") || isLocalVideoFile(f),
+                          );
                           if (dropped.length > 0) {
                             void uploadToSegment(idx, dropped);
                           }
@@ -1855,7 +1914,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                 fileInputRef.current?.click();
                               }}
                             >
-                              {t("配图")} ({seg.media.length}/4)
+                              {t("媒体")} ({seg.media.length}/4)
                             </button>
                             <button type="button" className="ps-tool-link" onClick={() => addSegmentAfter(idx)}>
                               ＋ {t("加一段")}
@@ -2192,7 +2251,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/jpeg,image/png,image/webp,image/gif"
+        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,.mp4,.mov"
         className="ps-hidden-file"
         tabIndex={-1}
         onChange={(e) => void onFilePicked(e)}
@@ -2340,6 +2399,28 @@ export function PostPage(props: PostPageProps): ReactNode {
   );
 }
 
+function VideoSpecBanner({
+  draft,
+  platform,
+  t,
+}: {
+  readonly draft: PostDraft;
+  readonly platform: SocialPlatform;
+  readonly t: PostTranslate;
+}): ReactNode {
+  const issues = validateDraftVideoForPlatform(draft, platform, t);
+  if (issues.length === 0) return null;
+  return (
+    <div className="ps-banner warn ps-video-issues" role="status">
+      <ul>
+        {issues.map((issue) => (
+          <li key={`${issue.platform}:${issue.code}:${issue.message}`}>{issue.message}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function InstagramStudioPane({
   compact = false,
   draft,
@@ -2373,6 +2454,61 @@ function InstagramStudioPane({
     draft.caption,
     draft.segments.map((s) => s.text),
   );
+  const videoAttachments = draft.segments.flatMap((s) => s.media.filter((m) => isVideoMime(m.mime)));
+  const firstVideo = videoAttachments[0];
+  if (firstVideo) {
+    return (
+      <div className={`ps-ins-pane${compact ? " compact" : ""}`}>
+        <div className="ps-proto-head">
+          <span className="ps-proto-badge ins">Instagram Reels</span>
+          <span>{t("短视频将作为 Reels 发布，附带下方正文说明")}</span>
+        </div>
+        <VideoSpecBanner draft={draft} platform="ins" t={t} />
+        <div className="ps-ig-reel-card">
+          <div className="ps-ig-handle">
+            <span>@{cardHandle.replace(/^@/, "")}</span>
+            <span className="ps-ig-pager">REELS</span>
+          </div>
+          <VideoPreviewBox media={firstVideo} useFile={useFile} videoLabel={t("短视频")} />
+          <div className="ps-ig-foot">
+            <span>{cityName}</span>
+            {firstVideo.durationMs ? <span>{formatVideoDuration(firstVideo.durationMs)}</span> : null}
+          </div>
+        </div>
+        <div className="ps-ig-caption">
+          <div className="ps-ig-caption-head">
+            <span>{t("Instagram 正文说明（Caption）")}</span>
+            <span className={captionStats.overChars || captionStats.overHashtags ? "ps-over-text" : ""}>
+              {captionStats.length}/2200 · #{captionStats.hashtagCount}/30
+            </span>
+          </div>
+          <textarea
+            className="ps-caption-editor"
+            aria-label={t("Instagram 正文说明（Caption）")}
+            placeholder={t("留空则自动合并各段文字；可在此单独补充引言或 #标签")}
+            value={draft.caption}
+            onChange={(e) => onUpdateDraft({ caption: e.target.value })}
+          />
+          <div className="ps-hashtag-bar">
+            {QUICK_HASHTAGS.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="ps-tag-insert"
+                onClick={() => {
+                  const base = draft.caption.trim() || captionStats.effective;
+                  if (base.includes(tag)) return;
+                  onUpdateDraft({ caption: base ? `${base}\n\n${tag}` : tag });
+                }}
+              >
+                ＋ {tag}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
   const previewSlides: Array<
     | { readonly key: string; readonly kind: "photo"; readonly segIdx: number; readonly mediaIdx: number; readonly media: MediaAttachment }
     | { readonly key: string; readonly kind: "text"; readonly text: string; readonly isCover: boolean }
@@ -2579,6 +2715,7 @@ function XTimelinePreview({
 }): ReactNode {
   return (
     <div className="ps-x-preview">
+      <VideoSpecBanner draft={draft} platform="x" t={t} />
       {draft.segments.map((seg, idx) => {
         const display = formattedPosts[idx] ?? seg.text;
         const metrics = measureXPost(display);
@@ -2626,6 +2763,33 @@ function XTimelinePreview({
   );
 }
 
+function VideoPreviewBox({
+  media,
+  useFile,
+  videoLabel,
+}: {
+  readonly media: MediaAttachment;
+  readonly useFile: PostPageProps["useFile"];
+  readonly videoLabel: string;
+}): ReactNode {
+  const videoSrc = useFile(media.cid, media.mime);
+  const posterSrc = useFile(media.posterCid ?? "", media.posterMime ?? "image/jpeg");
+  return (
+    <div className="ps-video-preview">
+      {videoSrc ? (
+        <video src={videoSrc} poster={posterSrc} controls muted playsInline preload="metadata" />
+      ) : posterSrc ? (
+        <img src={posterSrc} alt={media.alt ?? ""} />
+      ) : (
+        <span className="ps-video-fallback">{videoLabel}</span>
+      )}
+      <span className="ps-video-badge">
+        {media.durationMs && media.durationMs > 0 ? formatVideoDuration(media.durationMs) : videoLabel}
+      </span>
+    </div>
+  );
+}
+
 function XGridPhoto({
   media,
   platform,
@@ -2639,8 +2803,22 @@ function XGridPhoto({
   readonly cropLabel: string;
   readonly onCrop: () => void;
 }) {
+  const isVideo = isVideoMime(media.mime);
   const resolved = mediaForPlatform(media, platform);
   const src = useFile(resolved.cid, resolved.mime);
+  const posterSrc = useFile(isVideo ? (media.posterCid ?? "") : "", media.posterMime ?? "image/jpeg");
+  if (isVideo) {
+    return (
+      <div className="ps-x-grid-cell video">
+        {src ? (
+          <video src={src} poster={posterSrc} controls muted playsInline preload="metadata" />
+        ) : posterSrc ? (
+          <img src={posterSrc} alt={media.alt ?? ""} />
+        ) : null}
+        {media.durationMs && media.durationMs > 0 ? <span className="ps-media-dur">{formatVideoDuration(media.durationMs)}</span> : null}
+      </div>
+    );
+  }
   return (
     <div className="ps-x-grid-cell">
       {src ? <img src={src} alt={media.alt ?? ""} /> : null}
@@ -2676,8 +2854,11 @@ function FacebookPagePreview({
     <div className="ps-x-preview ps-fb-preview">
       <div className="ps-proto-head">
         <span className="ps-proto-badge fb">Facebook</span>
-        <span>{t("各段合并为一篇公共主页帖子 · 最多 10 张配图")}</span>
+        <span>
+          {draftHasVideo(draft) ? t("各段文字合并为视频说明，将直发至公共主页") : t("各段合并为一篇公共主页帖子 · 最多 10 张配图")}
+        </span>
       </div>
+      <VideoSpecBanner draft={draft} platform="fb" t={t} />
       <div className="ps-x-card last">
         <div className="ps-t-gutter">
           <span className="ps-t-ava fb-ava" aria-hidden="true">
@@ -2751,6 +2932,7 @@ function BlueskyTimelinePreview({
         <span className="ps-proto-badge bsky">Bluesky</span>
         <span>{t("单段上限 300 字 · 外链自动解析为链接卡片")}</span>
       </div>
+      <VideoSpecBanner draft={draft} platform="bsky" t={t} />
       {draft.segments.map((seg, idx) => {
         const info = measureBlueskyPost(seg.text);
         const isLast = idx === draft.segments.length - 1;
@@ -2851,6 +3033,7 @@ function FarcasterCastPreview({
           ))}
         </div>
       </div>
+      <VideoSpecBanner draft={draft} platform="farcaster" t={t} />
 
       {draft.segments.map((seg, idx) => {
         const info = measureFarcasterCast(seg.text);
@@ -3637,20 +3820,35 @@ function MediaThumb({
   readonly onCrop: () => void;
   readonly onRemove: () => void;
 }) {
+  const isVideo = isVideoMime(media.mime);
   const src = useFile(media.cid, media.mime);
-  const hasVariants = media.variants !== undefined && Object.keys(media.variants).length > 0;
+  const posterSrc = useFile(isVideo ? (media.posterCid ?? "") : "", media.posterMime ?? "image/jpeg");
+  const hasVariants = !isVideo && media.variants !== undefined && Object.keys(media.variants).length > 0;
   useLayoutEffect(() => {
     if (src) onResolvedUrl(media.cid, src);
   }, [media.cid, src, onResolvedUrl]);
 
   return (
-    <div className="ps-media-thumb">
-      {src ? <img src={src} alt={media.alt ?? ""} /> : null}
+    <div className={`ps-media-thumb${isVideo ? " video" : ""}`}>
+      {isVideo ? (
+        posterSrc ? (
+          <img src={posterSrc} alt={media.alt ?? ""} />
+        ) : src ? (
+          <video src={src} muted playsInline preload="metadata" />
+        ) : null
+      ) : src ? (
+        <img src={src} alt={media.alt ?? ""} />
+      ) : null}
       {originLabel ? <span className="ps-media-origin">{originLabel}</span> : null}
+      {isVideo && media.durationMs && media.durationMs > 0 ? (
+        <span className="ps-media-dur">{formatVideoDuration(media.durationMs)}</span>
+      ) : null}
       {hasVariants ? <span className="ps-media-variants">{variantLabel}</span> : null}
-      <button type="button" className="ps-media-crop" onClick={onCrop}>
-        {cropLabel}
-      </button>
+      {!isVideo ? (
+        <button type="button" className="ps-media-crop" onClick={onCrop}>
+          {cropLabel}
+        </button>
+      ) : null}
       <button type="button" className="ps-media-rm" aria-label={removeLabel} onClick={onRemove}>
         ×
       </button>

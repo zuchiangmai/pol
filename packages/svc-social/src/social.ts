@@ -60,6 +60,8 @@ import {
   fileSocialIdempotencyStore,
   fileSocialMedia,
   holderOf,
+  isIsoVideoBytes,
+  isQuickTimeBytes,
   memorySocialIdempotencyStore,
   PendingAuthTable,
   pendingFile,
@@ -492,6 +494,18 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       async upload(input, ctx) {
         requireAsker(ctx.asker);
         if (!opts.media) throw new SvcFailure("busy", "media staging is not enabled on this host");
+        if (input.uploadId !== undefined) {
+          const cid = opts.media.putChunk({
+            uploadId: input.uploadId,
+            bytes: input.bytes,
+            mime: input.mime,
+            offset: Number(input.offset ?? 0),
+            total: Number(input.total ?? input.bytes.byteLength),
+            done: input.done === true,
+            now: now(),
+          });
+          return { cid };
+        }
         return { cid: opts.media.put(input.bytes, input.mime, now()) };
       },
       async publish(input, ctx) {
@@ -974,6 +988,71 @@ function isPng(bytes: Uint8Array): boolean {
   return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
 }
 
+function servedMediaMime(bytes: Uint8Array, extHint: string): string | undefined {
+  if (isJpeg(bytes)) return "image/jpeg";
+  if (isPng(bytes)) return "image/png";
+  if (isIsoVideoBytes(bytes)) {
+    return extHint === "mov" || isQuickTimeBytes(bytes) ? "video/quicktime" : "video/mp4";
+  }
+  return undefined;
+}
+
+/** Serves a staged or city-stored social media file (`GET`, `HEAD`, and `Range` byte slices for external crawlers). */
+export function serveSocialMedia(req: Request, fileName: string, readBytes: (cid: string) => Uint8Array | undefined): Response {
+  const extMatch = /\.(jpg|jpeg|png|mp4|mov)$/i.exec(fileName);
+  const extHint = (extMatch?.[1] ?? "").toLowerCase();
+  const rawCid = extMatch ? fileName.slice(0, -extMatch[0].length) : fileName;
+  const bytes = readBytes(rawCid);
+  const mime = bytes ? servedMediaMime(bytes, extHint) : undefined;
+  if (!bytes || !mime) {
+    return new Response(JSON.stringify({ err: "not_found" }), {
+      status: 404,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  const total = bytes.byteLength;
+  const baseHeaders: Record<string, string> = {
+    "content-type": mime,
+    "accept-ranges": "bytes",
+    "content-security-policy": "default-src 'none'; sandbox",
+    "x-content-type-options": "nosniff",
+    "access-control-allow-origin": "*",
+  };
+  const rangeRaw = req.headers.get("range");
+  if (req.method === "GET" && rangeRaw && /^bytes=/i.test(rangeRaw)) {
+    const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeRaw.trim());
+    if (!m || (!m[1] && !m[2])) {
+      return new Response(null, { status: 416, headers: { ...baseHeaders, "content-range": `bytes */${total}` } });
+    }
+    let start: number;
+    let end: number;
+    if (!m[1] && m[2]) {
+      const suffix = Number(m[2]);
+      start = Math.max(0, total - suffix);
+      end = total - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= total) {
+      return new Response(null, { status: 416, headers: { ...baseHeaders, "content-range": `bytes */${total}` } });
+    }
+    const slice = bytes.subarray(start, end + 1);
+    return new Response(Buffer.from(slice), {
+      status: 206,
+      headers: {
+        ...baseHeaders,
+        "content-range": `bytes ${start}-${end}/${total}`,
+        "content-length": String(slice.byteLength),
+      },
+    });
+  }
+  return new Response(req.method === "HEAD" ? null : Buffer.from(bytes), {
+    status: 200,
+    headers: { ...baseHeaders, "content-length": String(total) },
+  });
+}
+
 function isSocialPlatform(x: string): x is SocialPlatform {
   return (SOCIAL_PLATFORMS as readonly string[]).includes(x);
 }
@@ -1220,23 +1299,7 @@ export function apply(ctx: Context, config: Config): void {
       }
 
       if (rest.startsWith("media/")) {
-        const rawCid = rest.slice("media/".length).replace(/\.(jpg|jpeg|png)$/i, "");
-        const bytes = media.read(rawCid) ?? readRawBlob(root, rawCid);
-        if (!bytes || (!isJpeg(bytes) && !isPng(bytes))) {
-          return new Response(JSON.stringify({ err: "not_found" }), {
-            status: 404,
-            headers: { "content-type": "application/json" },
-          });
-        }
-        const mime = isJpeg(bytes) ? "image/jpeg" : "image/png";
-        const headers = {
-          "content-type": mime,
-          "content-length": String(bytes.byteLength),
-          "content-security-policy": "default-src 'none'; sandbox",
-          "x-content-type-options": "nosniff",
-          "access-control-allow-origin": "*",
-        };
-        return new Response(req.method === "HEAD" ? null : Buffer.from(bytes), { status: 200, headers });
+        return serveSocialMedia(req, rest.slice("media/".length), (rawCid) => media.read(rawCid) ?? readRawBlob(root, rawCid));
       }
 
       if (rest.startsWith("callback/") && req.method === "GET") {

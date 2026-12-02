@@ -329,6 +329,14 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
 /** Maximum image size accepted for staged social publishing uploads (5 MiB). */
 export const MAX_SOCIAL_MEDIA_BYTES = 5 * 1024 * 1024;
 
+/** Maximum short video size accepted for staged social publishing uploads (50 MiB). */
+export const MAX_SOCIAL_VIDEO_BYTES = 50 * 1024 * 1024;
+
+/** Maximum byte size per chunk when uploading large media over `zu-svc` (4 MiB). */
+export const MAX_SOCIAL_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+
+const ISO_VIDEO_ATOMS: ReadonlySet<string> = new Set(["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot", "pict", "uuid", "styp"]);
+
 function isSupportedImageBytes(bytes: Uint8Array): boolean {
   if (bytes.byteLength >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
   if (bytes.byteLength >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
@@ -349,9 +357,55 @@ function isSupportedImageBytes(bytes: Uint8Array): boolean {
   return false;
 }
 
+/** Whether `bytes` begins with an ISO BMFF / QuickTime container box header (`mp4` / `mov`). */
+export function isIsoVideoBytes(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 8) return false;
+  const atom = String.fromCharCode(bytes[4] ?? 0, bytes[5] ?? 0, bytes[6] ?? 0, bytes[7] ?? 0);
+  return ISO_VIDEO_ATOMS.has(atom);
+}
+
+/** Whether `bytes` is a QuickTime `ftypqt  ` container rather than standard MP4. */
+export function isQuickTimeBytes(bytes: Uint8Array): boolean {
+  if (!isIsoVideoBytes(bytes) || bytes.byteLength < 12) return false;
+  const atom = String.fromCharCode(bytes[4] ?? 0, bytes[5] ?? 0, bytes[6] ?? 0, bytes[7] ?? 0);
+  const brand = String.fromCharCode(bytes[8] ?? 0, bytes[9] ?? 0, bytes[10] ?? 0, bytes[11] ?? 0);
+  return atom === "ftyp" && brand === "qt  ";
+}
+
+function validateStagedMedia(bytes: Uint8Array, mime: string): void {
+  const cleanMime = mime.trim().toLowerCase();
+  if (cleanMime.startsWith("video/")) {
+    if ((cleanMime !== "video/mp4" && cleanMime !== "video/quicktime") || !isIsoVideoBytes(bytes)) {
+      throw new SvcFailure("bad", "video must be a valid MP4 or MOV file");
+    }
+    if (bytes.byteLength > MAX_SOCIAL_VIDEO_BYTES) {
+      throw new SvcFailure("big", "social media video exceeds 50 MB limit");
+    }
+    return;
+  }
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(cleanMime) || !isSupportedImageBytes(bytes)) {
+    throw new SvcFailure("bad", "media must be a valid JPEG, PNG, WebP, GIF image, or MP4/MOV video");
+  }
+  if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) {
+    throw new SvcFailure("big", "social media image exceeds 5 MB limit");
+  }
+}
+
+/** Input for one chunk of a multi-part staged media upload. */
+export interface SocialMediaChunkIn {
+  readonly uploadId: string;
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly offset: number;
+  readonly total: number;
+  readonly done: boolean;
+  readonly now?: number;
+}
+
 /** Content-addressed staging store for unpublished social media blobs under `<root>/social/<city>/media/`. */
 export interface SocialMediaStore {
   put(bytes: Uint8Array, mime: string, now?: number): string;
+  putChunk(input: SocialMediaChunkIn): string;
   read(cidText: string): Uint8Array | undefined;
   sweep(referenced: ReadonlySet<string>, before: number): void;
 }
@@ -359,22 +413,56 @@ export interface SocialMediaStore {
 /** Keeps staged social media blobs at `<root>/social/<city>/media/<cid>`, mode 0600. */
 export function fileSocialMedia(root: string, city: string): SocialMediaStore {
   const dir = join(root, "social", safeName(city), "media");
+  const partsDir = join(dir, "_parts");
+  const saveComplete = (bytes: Uint8Array, mime: string, now: number): string => {
+    validateStagedMedia(bytes, mime);
+    const cid = Cid.of(RAW, bytes).toString();
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, cid);
+    writeFileSync(file, bytes, { mode: 0o600 });
+    chmodSync(file, 0o600);
+    const sec = now / 1000;
+    utimesSync(file, sec, sec);
+    return cid;
+  };
   return {
     put(bytes, mime, now = Date.now()) {
-      if (!/^image\/(jpeg|png|webp|gif)$/i.test(mime.trim()) || !isSupportedImageBytes(bytes)) {
-        throw new SvcFailure("bad", "media must be a valid JPEG, PNG, WebP, or GIF image");
+      return saveComplete(bytes, mime, now);
+    },
+    putChunk({ uploadId, bytes, mime, offset, total, done, now = Date.now() }) {
+      const cleanId = uploadId.trim();
+      if (!/^[A-Za-z0-9._-]{4,96}$/.test(cleanId)) throw new SvcFailure("bad", "invalid media uploadId");
+      const cleanMime = mime.trim().toLowerCase();
+      const maxTotal = cleanMime.startsWith("video/") ? MAX_SOCIAL_VIDEO_BYTES : MAX_SOCIAL_MEDIA_BYTES;
+      if (!Number.isSafeInteger(total) || total <= 0 || total > maxTotal) {
+        throw new SvcFailure(
+          total > maxTotal ? "big" : "bad",
+          cleanMime.startsWith("video/") ? "social media video exceeds 50 MB limit" : "social media image exceeds 5 MB limit",
+        );
       }
-      if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) {
-        throw new SvcFailure("big", "social media image exceeds 5 MB limit");
+      if (!Number.isSafeInteger(offset) || offset < 0 || bytes.byteLength === 0 || offset + bytes.byteLength > total) {
+        throw new SvcFailure("bad", "invalid chunk offset or length");
       }
-      const cid = Cid.of(RAW, bytes).toString();
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const file = join(dir, cid);
-      writeFileSync(file, bytes, { mode: 0o600 });
-      chmodSync(file, 0o600);
+      if (bytes.byteLength > MAX_SOCIAL_UPLOAD_CHUNK_BYTES + 65_536) {
+        throw new SvcFailure("big", "upload chunk exceeds 4 MB limit");
+      }
+      mkdirSync(partsDir, { recursive: true, mode: 0o700 });
+      const partFile = join(partsDir, safeName(cleanId));
+      if (offset === 0) {
+        writeFileSync(partFile, bytes, { mode: 0o600 });
+        chmodSync(partFile, 0o600);
+      } else {
+        const curSize = statSync(partFile, { throwIfNoEntry: false })?.size ?? -1;
+        if (curSize !== offset) throw new SvcFailure("bad", "out-of-order upload chunk");
+        appendFileSync(partFile, bytes, { mode: 0o600 });
+      }
       const sec = now / 1000;
-      utimesSync(file, sec, sec);
-      return cid;
+      utimesSync(partFile, sec, sec);
+      if (!done) return "";
+      const assembled = new Uint8Array(readFileSync(partFile));
+      rmSync(partFile, { force: true });
+      if (assembled.byteLength !== total) throw new SvcFailure("bad", "incomplete staged media upload");
+      return saveComplete(assembled, mime, now);
     },
     read(cidText) {
       let parsed: Cid;
@@ -393,9 +481,16 @@ export function fileSocialMedia(root: string, city: string): SocialMediaStore {
       }
     },
     sweep(referenced, before) {
+      if (existsSync(partsDir)) {
+        for (const entry of readdirSync(partsDir)) {
+          const pf = join(partsDir, entry);
+          const st = statSync(pf, { throwIfNoEntry: false });
+          if (st && st.mtimeMs < before) rmSync(pf, { force: true });
+        }
+      }
       if (!existsSync(dir)) return;
       for (const entry of readdirSync(dir)) {
-        if (referenced.has(entry)) continue;
+        if (entry === "_parts" || referenced.has(entry)) continue;
         const file = join(dir, entry);
         const st = statSync(file, { throwIfNoEntry: false });
         if (st && st.mtimeMs < before) rmSync(file, { force: true });

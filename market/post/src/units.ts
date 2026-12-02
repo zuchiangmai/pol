@@ -24,6 +24,12 @@ const MediaItemBody = s.object({
   alt: s.optional(s.string(1000)),
   origin: s.optional(s.oneOf("archive", "pod", "local")),
   fromRef: s.optional(s.string(600)),
+  posterCid: s.optional(s.string(200)),
+  posterMime: s.optional(s.string(80)),
+  durationMs: s.optional(s.int()),
+  width: s.optional(s.int()),
+  height: s.optional(s.int()),
+  size: s.optional(s.int()),
   blob: s.optional(blobSchema),
 });
 
@@ -68,6 +74,12 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     ...(m.alt !== undefined ? { alt: m.alt } : {}),
     ...(m.origin !== undefined ? { origin: m.origin as MediaOrigin } : {}),
     ...(m.fromRef !== undefined ? { fromRef: m.fromRef } : {}),
+    ...(m.posterCid !== undefined ? { posterCid: m.posterCid } : {}),
+    ...(m.posterMime !== undefined ? { posterMime: m.posterMime } : {}),
+    ...(m.durationMs !== undefined ? { durationMs: m.durationMs } : {}),
+    ...(m.width !== undefined ? { width: m.width } : {}),
+    ...(m.height !== undefined ? { height: m.height } : {}),
+    ...(m.size !== undefined ? { size: m.size } : {}),
   }));
   const receipts: ExternalReceipt[] = (item.body.receipts ?? []).map((r) => ({
     platform: r.platform as SocialPlatform,
