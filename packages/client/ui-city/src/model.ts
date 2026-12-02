@@ -176,6 +176,7 @@ export interface CityMarkFace {
     readonly mark: Source<CityMark>;
     readonly switchApps: Source<readonly SwitchApp[]>;
     readonly sheet: Source<CitySheet>;
+    readonly viewportWidth: Source<number>;
   };
   readonly words: CityWords;
   /** Opens the city's sheet. */
@@ -199,16 +200,23 @@ export type BarPicture =
 
 /** What a page gives the factory city.bar. */
 export interface CityBarProps {
-  /** The page's name. */
+  /** The app or root page's name (shown in the root switcher capsule and on the compact switcher icon). */
   readonly title: string;
+  /** Optional semantic heading for a stepped sub-route (`.v2bar-title`), keeping `title` as the app's name on the switcher icon. */
+  readonly subTitle?: string;
   readonly picture: BarPicture;
   /** False for a page that says its own name under the bar: the picture stands for the name, which is not said twice. */
   readonly named?: boolean;
   /**
-   * True or a callback on sub-route pages: morphs the split capsule's left chamber into a step-back arrow while keeping
-   * the compact app switcher beside it (or draws PageBar alone when `flow` is true).
+   * True, a parent address ("/events"), or a callback on sub-route pages: morphs the split capsule's left chamber into
+   * a step-back arrow while keeping the compact app switcher beside it (or draws PageBar alone when `flow` is true).
    */
-  readonly goBack?: boolean | (() => void);
+  readonly goBack?: boolean | string | (() => void);
+  /**
+   * Viewport width (`px`) at and above which a two-column split-pane page displays its master list alongside the detail
+   * pane, keeping the root `[⌂ Home | App ▾]` capsule instead of morphing to `[← Back]`.
+   */
+  readonly splitAt?: number;
   /** Explicit accessible label for the step-back button when `goBack` is a custom callback. */
   readonly backLabel?: string;
   /**

@@ -111,6 +111,7 @@ export function apply(ctx: Context): void {
   };
   const switchApps = switchAppsOf(ctx, ctx.layout);
   const commandOpen = cell(false);
+  const viewportWidth = cell(typeof window === "undefined" ? 1280 : window.innerWidth || 1280);
   const apple = detectAppleHost();
   const shortcut = shortcutHint(apple);
 
@@ -121,12 +122,20 @@ export function apply(ctx: Context): void {
       event.preventDefault();
       commandOpen.set(!commandOpen.getSnapshot());
     };
+    const onResize = (): void => {
+      const next = window.innerWidth || 1280;
+      if (viewportWidth.getSnapshot() !== next) viewportWidth.set(next);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+    };
   }, "ui-city.command-shortcut");
 
   const mark: CityMarkFace = {
-    hooks: { mark: model.sources.mark, switchApps, sheet: model.sources.sheet },
+    hooks: { mark: model.sources.mark, switchApps, sheet: model.sources.sheet, viewportWidth },
     words,
     open: model.open,
     need: model.need,

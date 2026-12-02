@@ -39,7 +39,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     useAvatar: KeyedSnapshotSelectorHook<CardAvatar | undefined>;
     useFile: (cid: string, type: string) => string | undefined;
     useTile: KeyedSnapshotSelectorHook<TileNow>;
-    go: (address: string) => void;
+    go: (address: string, options?: { readonly replace?: boolean }) => void;
     toast: (text: string, bad?: boolean) => void;
   }
   interface SlotScopeTargetMap {

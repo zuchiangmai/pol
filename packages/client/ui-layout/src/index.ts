@@ -7,7 +7,7 @@ import { domain, appTitle as titleOfApp } from "@pol/locale/words";
 import type { Source } from "@pol/ui";
 import { type Context, Service } from "cordis";
 import { type Address, type AppAt, appAt, appBase, appTitle, type KnownListing, type Lead, leadOf, SHIPPED_APPS } from "./addresses.ts";
-import { arriving, back, cameFrom, leaving } from "./back.ts";
+import { arriving, back, cameFrom, leaving, stepUp } from "./back.ts";
 import type { Missing, PanelInfo } from "./panel.ts";
 import { pathIn, pathOut } from "./place.ts";
 import { keepsInShell, legacyPath, longestPrefix, pageFor, scrollOf } from "./routes.ts";
@@ -201,7 +201,8 @@ export class LayoutService extends Service {
     }
     this.update(0, false, 0);
 
-    const go = (address: string): void => this.go(address);
+    const go = (address: string, options?: GoOptions): void => this.go(address, options);
+    const up = (fallback?: string): void => this.up(fallback);
     const toast = (text: string, bad = false): void => this.toast(text, bad);
     ctx.effect(() => {
       const onPop = (event: PopStateEvent): void => this.update(m.snapshot.move + 1, true, scrollOf(event.state));
@@ -224,7 +225,7 @@ export class LayoutService extends Service {
         if (!keepsInShell(href, new URL(location.href), click)) return;
         if (cityInPath(href.pathname) && `/${firstOf(href.pathname)}` !== m.prefix) return;
         event.preventDefault();
-        go(href.pathname + href.search + href.hash);
+        go(href.pathname + href.search + href.hash, link.hasAttribute("data-replace") ? { replace: true } : undefined);
       };
       addEventListener("popstate", onPop);
       document.addEventListener("click", onClick, true);
@@ -238,7 +239,7 @@ export class LayoutService extends Service {
     ctx.on("internal/service", (name) => {
       if (name === "apps") again();
     });
-    ctx.slots.provideRoot({ hooks: { panelInfo: this.panelInfo }, props: { go, toast } });
+    ctx.slots.provideRoot({ hooks: { panelInfo: this.panelInfo }, props: { go, up, toast } });
   }
 
   /** Says one line at the foot of the page; `bad` for bad news, which stays longer. */
@@ -394,6 +395,36 @@ export class LayoutService extends Service {
   /** The bar's way back: one step back when the page was opened from another of the shell's pages, else the desktop. */
   back(): void {
     back((path) => this.go(path), history);
+  }
+
+  /**
+   * Steps one hierarchy level up toward `fallback`: pops browser history when opened from a non-descendant shell page,
+   * or replaces the current address with `fallback` on cold deep-links and child-pushed entries.
+   */
+  up(fallback = "/"): void {
+    const { m } = this;
+    const here = typeof location === "undefined" ? m.snapshot.path : pathIn(m.prefix, location.pathname);
+    stepUp(
+      here,
+      fallback,
+      (target) => {
+        if (m.standalone && typeof location !== "undefined" && typeof location.assign === "function") {
+          const targetPath = pathIn(m.prefix, target.split(/[?#]/)[0] || "/");
+          if (this.match(targetPath) === undefined) {
+            try {
+              sessionStorage.setItem("pol:quiet-boot", "1");
+            } catch {}
+            location.assign(pathOut(m.prefix, target));
+            return;
+          }
+        }
+        if (typeof location !== "undefined") {
+          history.replaceState({}, "", pathOut(m.prefix, target));
+        }
+        this.update(m.snapshot.move + 1, true, 0);
+      },
+      typeof history === "undefined" ? { state: null, back: () => {} } : history,
+    );
   }
 
   /** Where an address of the shell (a path with its search and #) leads on this device, as the page would take it. */
