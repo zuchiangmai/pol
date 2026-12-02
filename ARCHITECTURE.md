@@ -94,7 +94,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `@pol/near/host` | — | Nearby room directory, handshake mailbox, iroh relay tickets |
 | `@pol/garden/host` | — | Resident `/@name` claims and storage quotas |
 | `@pol/city-head` | — | SSR head tags from city card (`pol-head/`, zumind 0173) |
-| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `shot`, `geo`, `sola`, `art`, `social`, `echo`, `zutalk`): off until a layer turns one on, or `switch` lets coordinators (`pol/svc`) |
+| `@pol/svc-*` | `ctx.svc` | City services (`ai`, `stt`, `link`, `live`, `shot`, `geo`, `sola`, `art`, `social`, `echo`, `zutalk`): off until enabled or toggled via `switch` (`pol/svc`) |
 
 ### Device (`@pol/device` + defaults in `@pol/bundle-device`)
 

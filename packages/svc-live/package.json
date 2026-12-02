@@ -1,0 +1,18 @@
+{
+  "name": "@pol/svc-live",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Host city service plugin `live`: RFC 9497 POPRF blind-pass issuer and anonymous Live relay.",
+  "exports": {
+    ".": "./src/live.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}
