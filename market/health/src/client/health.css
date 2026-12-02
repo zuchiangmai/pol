@@ -239,6 +239,8 @@
   .h-gate h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 600; }
   .h-gate-step { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--h-soft); color: var(--h-accent); font-size: 15px; font-weight: 500; }
   .h-gate-act { display: flex; flex-direction: column; gap: 8px; margin-block-start: 8px; }
+  .h-gate-open { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-block-size: 44px; padding-inline: 18px; border-radius: 12px; background: var(--h-accent); color: var(--h-on); font-size: 15px; font-weight: 600; text-decoration: none; }
+  .h-gate-open:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
   .h-gate-url { user-select: all; overflow-wrap: anywhere; }
   .h-gate-arrow { position: absolute; inset-block-start: calc(6px + env(safe-area-inset-top, 0px)); inset-inline-end: 18px; inline-size: 72px; block-size: 72px; color: var(--h-accent); }
   .h-gate-arrow svg { inline-size: 100%; block-size: 100%; }

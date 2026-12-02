@@ -21,7 +21,7 @@ type AppKey =
   | "google";
 
 export type Os = "ios" | "android" | "other";
-export type Env = { kind: "ok" } | { kind: "inapp"; app: AppKey | null; os: Os; menu: boolean };
+export type Env = { kind: "ok" } | { kind: "framed" } | { kind: "inapp"; app: AppKey | null; os: Os; menu: boolean };
 
 const APPS: readonly [AppKey, RegExp, boolean][] = [
   ["wxwork", /\bwxwork\//i, true],
@@ -48,8 +48,19 @@ const APPS: readonly [AppKey, RegExp, boolean][] = [
 
 export const osOf = (ua: string): Os => (/iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : "other");
 
+/** Whether `win` is running inside an embedded `<iframe>` rather than a top-level browsing context. */
+export function isFramed(win: { readonly self: unknown; readonly top: unknown } | undefined = globalThis.window): boolean {
+  if (!win) return false;
+  try {
+    return win.self !== win.top;
+  } catch {
+    return true;
+  }
+}
+
 /** 打开健康的环境。standalone：加到主屏幕打开的；search：地址的查询串，带 via=escape 的是我们自己的跳转链接，不再拦 */
-export function envOf(ua: string, at: { standalone: boolean; search: string }): Env {
+export function envOf(ua: string, at: { standalone: boolean; search: string; framed?: boolean }): Env {
+  if (at.framed) return { kind: "framed" };
   if (at.standalone || new URLSearchParams(at.search).get("via") === "escape") return { kind: "ok" };
   const os = osOf(ua);
   for (const [app, re, menu] of APPS) if (re.test(ua)) return { kind: "inapp", app, os, menu };

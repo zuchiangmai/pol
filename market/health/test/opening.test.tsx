@@ -1,0 +1,128 @@
+// @vitest-environment happy-dom
+
+import { domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { HealthProps } from "../src/client/face.ts";
+import { HealthSlotPage } from "../src/client/opening.tsx";
+
+vi.hoisted(() => {
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+
+function StubLoadedPage(p: HealthProps): ReactNode {
+  return <div id="loaded-health-page">{p.sub || "root"}</div>;
+}
+
+function makeProps(sub = ""): HealthProps {
+  return {
+    ...standardKit(),
+    sub,
+    standalone: true,
+    t: domain("health"),
+    useWiring: hookOf({ k: "idle" as const }),
+    useDb: hookOf({ state: "idle" as const }),
+    useInbox: hookOf({ phase: "idle" as const, index: 0, total: 0 }),
+    useScan: hookOf(null),
+    useTake: hookOf("idle" as const),
+    useApple: hookOf({ s: "idle" as const }),
+    useLan: hookOf({ clock_off: false, peers: [] }),
+    rewire: () => {},
+    take: () => {},
+  };
+}
+
+test("shows the shell skeleton immediately while the page chunk is in flight", async () => {
+  let resolveChunk: ((m: { default: typeof StubLoadedPage }) => void) | undefined;
+  const loader = () =>
+    new Promise<{ default: typeof StubLoadedPage }>((resolve) => {
+      resolveChunk = resolve;
+    });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  await act(async () => root.render(<HealthSlotPage {...makeProps()} loader={loader} retryDelayMs={5} />));
+  try {
+    expect(box.querySelector(".frame.health .h-skel")).not.toBeNull();
+    expect(box.querySelector("[data-home]")).not.toBeNull();
+    expect(box.textContent).toContain("正在打开…");
+
+    await act(async () => {
+      resolveChunk?.({ default: StubLoadedPage });
+    });
+    expect(box.querySelector("#loaded-health-page")?.textContent).toBe("root");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test("automatically retries once on transient chunk failure and allows manual retry or clean remount after repeated failure", async () => {
+  const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  let calls = 0;
+  let shouldSucceed = false;
+  const loader = async () => {
+    calls++;
+    if (calls === 1) throw new Error("transient network blip");
+    if (!shouldSucceed) throw new Error("offline");
+    return { default: StubLoadedPage };
+  };
+
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    shouldSucceed = true;
+    await act(async () => root.render(<HealthSlotPage {...makeProps("more")} loader={loader} retryDelayMs={5} />));
+    await vi.waitFor(() => expect(box.querySelector("#loaded-health-page")?.textContent).toBe("more"), { timeout: 2000 });
+    expect(calls).toBe(2);
+
+    act(() => root.unmount());
+    calls = 0;
+    shouldSucceed = false;
+    const box2 = document.createElement("div");
+    document.body.append(box2);
+    const root2 = createRoot(box2);
+    try {
+      await act(async () => root2.render(<HealthSlotPage {...makeProps("add")} loader={loader} retryDelayMs={5} />));
+      await vi.waitFor(() => expect(box2.querySelector(".h-gate")).not.toBeNull(), { timeout: 2000 });
+      expect(box2.textContent).toContain("打开失败，请检查网络后重试");
+      expect(calls).toBe(2);
+
+      shouldSucceed = true;
+      const retryBtn = box2.querySelector<HTMLButtonElement>(".h-gate button");
+      expect(retryBtn).not.toBeNull();
+      await act(async () => {
+        retryBtn?.click();
+      });
+      await vi.waitFor(() => expect(box2.querySelector("#loaded-health-page")?.textContent).toBe("add"), { timeout: 2000 });
+      expect(calls).toBe(3);
+    } finally {
+      act(() => root2.unmount());
+    }
+  } finally {
+    errSpy.mockRestore();
+  }
+});
+
+test("renders the browser gate synchronously without requesting the page chunk when embedded in an iframe", async () => {
+  vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+  const loader = vi.fn(async () => ({ default: StubLoadedPage }));
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  await act(async () => root.render(<HealthSlotPage {...makeProps()} loader={loader} retryDelayMs={5} />));
+  try {
+    expect(loader).not.toHaveBeenCalled();
+    expect(box.querySelector(".h-gate-open")?.getAttribute("target")).toBe("_blank");
+  } finally {
+    act(() => root.unmount());
+  }
+});

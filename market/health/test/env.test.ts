@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { envOf, escapeUrls } from "../src/client/env.ts";
+import { envOf, escapeUrls, isFramed } from "../src/client/env.ts";
 
 const IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const AND =
@@ -55,6 +55,22 @@ describe("envOf", () => {
 
   it("does not ask again on a page opened by our own escape link", () => {
     expect(envOf(`${IOS} Mobile/15E148 [FBAN/FBIOS;FBAV/465.0]`, { standalone: false, search: "?via=escape" })).toEqual({ kind: "ok" });
+  });
+
+  it("gates embedded iframes even when via=escape is present", () => {
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    expect(envOf(mac, { standalone: false, search: "", framed: true })).toEqual({ kind: "framed" });
+    expect(envOf(mac, { standalone: false, search: "?via=escape", framed: true })).toEqual({ kind: "framed" });
+    const win = {};
+    expect(isFramed({ self: win, top: win })).toBe(false);
+    expect(isFramed({ self: win, top: {} })).toBe(true);
+    const crossOrigin = {
+      self: win,
+      get top(): unknown {
+        throw new Error("Blocked a frame with origin");
+      },
+    };
+    expect(isFramed(crossOrigin)).toBe(true);
   });
 });
 
