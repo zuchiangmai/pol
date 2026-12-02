@@ -1,5 +1,5 @@
 name: Task
-description: 设计讨论、调研，或者别的不直接改产品行为的工作
+description: 产品讨论、用户调研，或者运营与配置事务（不直接改代码行为）
 type: Task
 projects: ["zuchiangmai/1"]
 body:

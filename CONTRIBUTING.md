@@ -1,18 +1,18 @@
 # Contributing to `pol`
 
-欢迎向 `pol` 贡献代码、工坊应用、测试与文档。在动手改代码前，先读一遍 [AGENTS.md](AGENTS.md) 和 [ARCHITECTURE.md](ARCHITECTURE.md)。
+欢迎向 `pol` 贡献代码、工坊应用、测试与文档。改代码前先读 [AGENTS.md](AGENTS.md) 和 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 接受哪些改动
 
 - **工坊应用（`market/*`）与核心包（`packages/*`、`apps/*`）都接受 PR**。
-- **优先做插件，不轻易改内核**：如果一个能力可以通过 `market/*` 工坊应用或现有扩展点（Extension seams）实现，优先做成插件；涉及 `packages/zu`、`packages/boot`、`packages/contract`、沙箱授权或新架构机制的改动，**先在 Issue / 讨论里和仓库 owner 对齐设计再动手**。
-- **一件事一个 PR**：一个 PR 只解决一个明确的问题。为同一问题所需的跨包联动（契约、实现、测试、文档）放在同一个 PR 里；无关的重构、顺手清理或第二个需求拆到单独的 PR。
+- **优先做插件，不轻易改内核**：能用 `market/*` 工坊应用或现有扩展点（Extension seams）实现的，优先做成插件；涉及 `packages/zu`、`packages/boot`、`packages/contract`、沙箱授权或新架构机制的改动，**先在 Issue / 讨论里和 owner 对齐设计再动手**。
+- **一件事一个 PR**：一个 PR 只解决一个明确问题。同一问题所需的跨包联动（契约、实现、测试、文档）放在同一个 PR 里；无关的重构、顺手清理或第二个需求拆到单独 PR。
 
 ## 需求、bug 与看板
 
-需求、bug、设计讨论和调研只记在本仓库的 Issue 里；看板是组织的 Project [pol](https://github.com/orgs/zuchiangmai/projects/1)，读的就是这些 Issue，没有另一份要同步。
+需求、bug、架构、优化和调研讨论只记在本仓库 Issue 里；看板是组织 Project [pol](https://github.com/orgs/zuchiangmai/projects/1)，直接读这些 Issue，无第二份同步。
 
-- **提**：用 Bug / Feature / Task 表单，或把原话交给 agent（技能 `pol-issue` 问清、查重、建 Issue、提议优先级）。
+- **提**：用 Bug / Feature / Architecture / Optimization / Task 表单，或把原话交给 agent（`pol-issue` 问清、查重、建单、提议优先级）。
 - **状态只看卡片在哪一列**：待分拣 → 可开工 → 进行中 → 完成。移到「可开工」并定优先级（P0–P3）只由仓库 owner 做；评论和标签都不算放行。标签只有 `needs-info`：在等提出人补充。
 - **做**：从「可开工」里领，指派给自己并移到「进行中」；PR 正文写 `Closes #N`，合并后 Issue 自动关闭，卡片进「完成」。
 

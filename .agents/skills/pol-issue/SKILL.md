@@ -1,6 +1,6 @@
 ---
 name: pol-issue
-description: Record pol work as a GitHub issue and move its card on the pol board. Use before any `gh issue create` or `gh issue edit` in zuchiangmai/pol - when someone hands over feedback, a bug, a feature idea, a design question or a research task to record (记需求、提 bug、建 Issue), when an existing issue gets new facts or needs correcting (改 Issue、补充), when picking up an issue to work on (领 Issue), or when the owner triages, releases or prioritizes issues (分拣、放行、排优先级).
+description: Record pol work as a GitHub issue and move its card on the pol board. Use before any `gh issue create` or `gh issue edit` in zuchiangmai/pol - when someone hands over feedback, a bug, a feature idea, an architecture refactor, an optimization, a design question or a research task to record (记需求、提 bug、记架构/优化单、建 Issue), when an existing issue gets new facts or needs correcting (改 Issue、补充), when picking up an issue to work on (领 Issue), or when the owner triages, releases or prioritizes issues (分拣、放行、排优先级).
 ---
 
 # Record and move issues (`pol-issue`)
@@ -20,12 +20,17 @@ Priority: `P0` people are blocked or data is at risk now; `P1` next; `P2` planne
 
 ## 1. Record: feedback → issue
 
-1. **Type**. `Bug`: something that exists behaves wrongly. `Feature`: new or changed behaviour. `Task`: a design discussion or research, whose output is a conclusion or a document.
-2. **Clarify**. The form of that type in [.github/ISSUE_TEMPLATE/](../../../.github/ISSUE_TEMPLATE/) lists what the issue needs. Ask the reporter, in one round, for every required field the feedback leaves open; for a Feature, also for acceptance criteria that can be checked one by one, with an offline case when it adds user-facing behaviour. What the reporter cannot answer goes into the issue as an open question, written as a question. Quote the reporter's own words under 来源.
+1. **Type**:
+   - `Bug`: something that exists behaves wrongly.
+   - `Feature`: new or changed user-facing behaviour.
+   - `Architecture`: kernel, contract, record schema, sandbox boundary, or cross-package structural change (align design with the owner before coding; stop for owner review before merging; link multi-PR rollouts as GitHub sub-issues).
+   - `Optimization`: performance speedup, UX step reduction, or safety/build-gate hardening with a concrete baseline and measurable target (record before/after numbers in the PR's `Verification`).
+   - `Task`: a product/governance discussion, user research, or operational setup whose output is a conclusion, document, or external action rather than a code change.
+2. **Clarify**. The form of that type in [.github/ISSUE_TEMPLATE/](../../../.github/ISSUE_TEMPLATE/) lists what the issue needs. Ask the reporter, in one round, for every required field the feedback leaves open (including existing-record/offline compatibility for `Architecture`, measurable baseline + target for `Optimization`, and offline behaviour for user-facing `Feature`s). What the reporter cannot answer goes into the issue as an open question, written as a question. Quote the reporter's own words under 来源.
 3. **Dedupe**. `gh issue list --state all --search "<words>"`, with three different wordings. An open match: add the new evidence there as a comment and stop. A closed match: link it from the new issue.
 4. **Create**, one problem per issue, in the reporter's language, the form's labels as `###` headings:
    ```sh
-   gh issue create --type <Bug|Feature|Task> --project pol --title "<title>" --body-file <file>
+   gh issue create --type <Bug|Feature|Architecture|Optimization|Task> --project pol --title "<title>" --body-file <file>
    ```
 5. **Propose**, as a comment: `建议优先级：P<n>，<reason in one line>`. The card stays in `待分拣` with Priority empty. Answers still owed: add the `needs-info` label and name who owes them.
 
@@ -43,19 +48,19 @@ Before that list, `board.sh stray`: open issues made outside this skill, with no
 
 ## 3. Pick up
 
-Take work from `可开工`, highest Priority first (`board.sh list 可开工`); for an issue still in `待分拣`, ask the owner to release it. Then:
+Take work from `可开工`, highest Priority first (`board.sh list 可开工`); for an issue still in `待分拣`, ask the owner to release it (and for `Architecture`, confirm the design boundary with the owner before coding). Then:
 
 ```sh
 gh issue edit <n> --add-assignee @me && board.sh status <n> 进行中
 ```
 
-The PR says `Closes #<n>` ([pol-pr](../pol-pr/SKILL.md)); merging it closes the issue and the card moves to `完成`. A Task that ends without a PR: write the conclusion as a comment, and close the issue once the owner accepts it.
+The PR says `Closes #<n>` ([pol-pr](../pol-pr/SKILL.md)); merging it closes the issue and the card moves to `完成`. An `Architecture` PR stops after CI for owner review ([pol-merge](../pol-merge/SKILL.md)); an `Optimization` PR records before/after measurements in `Verification`; a `Task` that ends without a PR writes the conclusion as a comment and closes once the owner accepts it.
 
 ## 4. Amend: an issue that already exists
 
 Read it first: `gh issue view <n> --comments` and `board.sh show <n>`.
 
-- **No type, or no card**: `gh issue edit <n> --type <Bug|Feature|Task>`, `board.sh add <n>`.
+- **No type, or no card**: `gh issue edit <n> --type <Bug|Feature|Architecture|Optimization|Task>`, `board.sh add <n>`.
 - **New facts** (an answer to an open question, acceptance criteria settled, a step corrected): the body stays the whole current statement of the issue. Rewrite it from the current body, `gh issue edit <n> --body-file <file>`, and say in a one-line comment what changed and on whose word. Another sighting or more evidence is a comment only. When the answers owed have arrived: `gh issue edit <n> --remove-label needs-info`.
-- **Scope**: a second problem gets its own issue (section 1), linked from this one. An issue in `可开工` or `进行中` was released as written, so changing what it asks for takes the owner's word, as in section 2.
+- **Scope**: a second problem gets its own issue (section 1), linked from this one (or as a sub-issue under an `Architecture` parent). An issue in `可开工` or `进行中` was released as written, so changing what it asks for takes the owner's word, as in section 2.
 - **Closing without a PR**: a duplicate, once its evidence is on the other issue: `gh issue close <n> --duplicate-of <m>`. Work that will not be done, on the owner's word: `gh issue close <n> --reason "not planned" --comment "<why>"`.
