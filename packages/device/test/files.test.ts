@@ -347,3 +347,27 @@ test("copies from the host take at most cacheBytes, the one read longest ago goi
   expect(await r.device.files.read(own.cid)).toEqual(utf8("my own picture, larger than the cap"));
   expect(await r.device.files.read(b)).toBeUndefined();
 });
+
+test("an unreferred 403 blob backs off exponentially, ignores unrelated record syncs, and wakes immediately when its referencing record lands", async () => {
+  r = await rig({ sync: { settleMs: 2_000 } });
+  const { createHandler } = await import("@pol/host");
+  const handler = createHandler(r.opts);
+  fetchHost = (path, init) => handler(new Request(`http://host.test${path}`, init));
+  const db = new MemoryFileDb();
+  await withFiles(r.device, db, { tickMs: 15, recheckMs: 80 });
+
+  const orphan = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+  await vi.waitFor(() => expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(1));
+
+  await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "unrelated", body: { text: "no blob" }, to: CITY }));
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(1);
+
+  await vi.waitFor(() => expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(2), { timeout: 1_000 });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(2);
+
+  await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "with-blob", body: { picture: orphan.ref }, to: CITY }));
+  await vi.waitFor(async () => expect(await r.device.files.state(orphan.cid)).toBe("sent"), { timeout: 3_000 });
+  expect(await onHost(orphan.cid)).toEqual(bytes);
+});
