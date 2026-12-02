@@ -13,7 +13,7 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 
 const HOUR = 3_600_000;
 const { ME, CITY, READING } = data;
-const MANAGE: `/${string}` = `/events/${READING}/manage`;
+const MANAGE: `/${string}` = `/events/read/manage`;
 const SETTINGS: `/${string}` = `${MANAGE}/settings`;
 const city: EvCity = { id: CITY, name: data.CITY_NAME, loaded: true, members: new Set(data.RESIDENTS), member: true, reviewer: false };
 

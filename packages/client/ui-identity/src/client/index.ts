@@ -377,7 +377,7 @@ function register(ctx: Context): void {
     ask: joining.ask,
     claimHeld: joining.claimHeld,
     invite: "/passport",
-    leave: () => finishEnter(),
+    leave: (address) => finishEnter(address),
   };
   const receiveFace: ReceiveFace = {
     ...chrome,
@@ -393,6 +393,7 @@ function register(ctx: Context): void {
     yes: receiver.yes,
     no: receiver.no,
     enter: (address) => finishEnter(address),
+    saveNickname: (nick) => identity.saveNickname(nick),
     copy,
     now: Date.now,
   };
@@ -406,6 +407,7 @@ function register(ctx: Context): void {
     recover: recovering.recover,
     readSheet: sheet.read,
     enter: (address) => finishEnter(address),
+    saveNickname: (nick) => identity.saveNickname(nick),
   };
   const giveFace: GiveFace = {
     ...chrome,
@@ -424,6 +426,7 @@ function register(ctx: Context): void {
     open: sameReceiver.open,
     backToEnter: sameReceiver.backToEnter,
     enter: (address) => finishEnter(address),
+    saveNickname: (nick) => identity.saveNickname(nick),
   };
   const loginFace: LoginFace = {
     ...chrome,
@@ -520,7 +523,17 @@ function register(ctx: Context): void {
     saveHandle: profileActions.saveHandle,
   };
   ctx.slots.inject("hall.section", () =>
-    ctx.slots.register({ name: "hall.section", id: "identity", order: 0, locale, inject: () => sectionFace }, IdentitySection),
+    ctx.slots.register(
+      {
+        name: "hall.section",
+        id: "identity",
+        order: 0,
+        locale,
+        children: { "app-hall.card": { kind: "list", scope: "root" } },
+        inject: () => sectionFace,
+      },
+      IdentitySection,
+    ),
   );
 }
 

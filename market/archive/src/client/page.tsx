@@ -18,10 +18,21 @@ import { withCityName } from "./lib/city-name.ts";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
 import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
+import {
+  blockCodesOf,
+  chanCodesOf,
+  chanHref,
+  chanHrefById,
+  eventHrefOf,
+  personHrefOf,
+  resolveArchivePerson,
+  resolveBlockId,
+  resolveChanId,
+} from "./lib/routes.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { wallOf } from "./lib/wall.ts";
-import { CityMark, Editable, Meta, PlusIcon } from "./parts.tsx";
+import { Editable, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { Side } from "./side.tsx";
@@ -46,11 +57,22 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   }, [read, closed, shellName, thisCity]);
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const title = useApps((apps) => apps.find((a) => a.name === "archive")?.title ?? "archive");
   const parts = (sub || "").split("/");
-  const inChan = parts[0] === "c" && parts[2] === "b" && ID.test(parts[1] ?? "") ? (parts[1] ?? "") : "";
-  const kind = inChan ? "b" : (parts[0] ?? "");
-  const id = inChan ? (parts[3] ?? "") : (parts[1] ?? "");
+  const rawInChan = parts[0] === "c" && parts[2] === "b" && (parts[1] ?? "") !== "" ? (parts[1] ?? "") : "";
+  const inChan = rawInChan ? resolveChanId(w, rawInChan, chanCodes) : "";
+  const kind = rawInChan ? "b" : (parts[0] ?? "");
+  const rawTarget = rawInChan ? (parts[3] ?? "") : (parts[1] ?? "");
+  const id =
+    kind === "c"
+      ? resolveChanId(w, rawTarget, chanCodes)
+      : kind === "b"
+        ? resolveBlockId(w, rawTarget, blockCodes)
+        : kind === "u"
+          ? resolveArchivePerson(w, names, rawTarget)
+          : rawTarget;
   const root = !kind;
   const frame = useRef<HTMLDivElement | null>(null);
   const [measured, setMeasured] = useState<boolean | null>(null);
@@ -90,13 +112,18 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
 
   const back = (): void => {
     if (layered) {
-      const wallAt = `/archive/c/${inChan}`;
-      if (props.came() === wallAt) props.back();
+      const wallAt = chanHrefById(w, inChan, chanCodes);
+      const came = props.came();
+      if (came === wallAt || came === `/archive/c/${inChan}`) props.back();
       else props.replace(wallAt);
       return;
     }
     const first = kind === "b" ? w.blocks.get(id)?.in[0]?.chan : "";
-    const fallback: InternalRoute = inChan ? `/archive/c/${inChan}` : first ? `/archive/c/${first}` : "/archive";
+    const fallback: InternalRoute = inChan
+      ? `/${chanHrefById(w, inChan, chanCodes).replace(/^\//, "")}`
+      : first
+        ? `/${chanHrefById(w, first, chanCodes).replace(/^\//, "")}`
+        : "/archive";
     const to = props.backTo(fallback);
     const came = props.came();
     if (came && (came === to || to === fallback)) props.back();
@@ -261,40 +288,26 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       for (const u of made) unpreview.current(u);
     };
   }, [adding]);
-  const homeActs = wide && addButton ? addButton : null;
+  const barActs = (root ? wide : true) && addButton ? addButton : null;
   const plain = (
-    <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} {...(homeActs ? { actions: homeActs } : {})} />
+    <PageBar
+      title={title}
+      picture={null}
+      back={{ label: root ? t("返回桌面") : t("返回", { $ctx: "按钮：回到上一页" }), go: root ? () => go("/") : back }}
+      {...(barActs ? { actions: barActs } : {})}
+    />
   );
-  const cityBar = root
-    ? renderFactorySlot(
-        "city.bar",
-        { title, picture: { app: { icon: "p-shelves", color: "clay" } }, ...(homeActs ? { actions: homeActs } : {}) },
-        { fallback: plain },
-      )
-    : null;
-  const cityLine = root ? renderFactorySlot("city.line", {}) : null;
-  const bar = useRef<HTMLElement | null>(null);
-  const hasAdd = !!add;
-  useLayoutEffect(() => {
-    void c?.id;
-    void c?.name;
-    void root;
-    void hasAdd;
-    const b = bar.current;
-    if (!b) return undefined;
-    const fit = (): void => {
-      b.classList.remove("tight");
-      b.classList.add("measure");
-      const tight = b.scrollWidth > b.clientWidth + 1;
-      b.classList.remove("measure");
-      b.classList.toggle("tight", tight);
-    };
-    fit();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(fit);
-    ro.observe(b);
-    return () => ro.disconnect();
-  }, [c?.id, c?.name, root, hasAdd]);
+  const cityBar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      picture: { app: { icon: "p-shelves", color: "clay" } },
+      ...(root ? {} : { goBack: back }),
+      ...(barActs ? { actions: barActs } : {}),
+    },
+    { fallback: plain },
+  );
+  const cityLine = renderFactorySlot("city.line", {});
 
   const addApi: AddApi = useMemo(
     () => ({
@@ -375,22 +388,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       <div className="frame ar-frame" ref={frame} onClick={onFrame} inert={layered}>
         {cityBar}
         {cityLine}
-        {root ? null : (
-          <header className="ar-bar" ref={bar}>
-            <button type="button" className="home ghost" aria-label={t("返回", { $ctx: "按钮：回到上一页" })} onClick={back}>
-              <Chevron />
-            </button>
-            <h1>{title}</h1>
-            {c ? (
-              <span className="ar-city">
-                <CityMark c={c} size={18} />
-                {c.name}
-              </span>
-            ) : null}
-            <span className="grow" />
-            {addButton}
-          </header>
-        )}
         {wide ? (
           <div className="ar-shell">
             <Side
@@ -433,7 +430,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             onClose={() => setAdding(null)}
             onSee={(to) => {
               setAdding(null);
-              go(`/archive/c/${to}`);
+              go(chanHrefById(w, to, chanCodes));
             }}
             footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
             t={t}
@@ -526,7 +523,7 @@ function Channel({
   const sel = select.sel;
   const hidden = cells.filter((x) => x.b.state === "hide").length;
   const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
-  const owner = <a href={`/archive/u/${c.by}`}>{names.of(c.by)}</a>;
+  const owner = <a href={personHrefOf(w, names, c.by)}>{names.of(c.by)}</a>;
   const title = mine ? (
     <Editable
       as="span"
@@ -555,7 +552,7 @@ function Channel({
       {inSets.map((s, i) => (
         <Fragment key={s.id}>
           {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
-          <a href={`/archive/c/${s.id}`}>{s.title}</a>
+          <a href={chanHref(w, s)}>{s.title}</a>
         </Fragment>
       ))}
     </span>
@@ -614,7 +611,7 @@ function Channel({
           <h2 className="ar-title">{title}</h2>
           <div className="ar-wh-act">
             {e ? (
-              <a className="btn" href={`/events/${c.id}`}>
+              <a className="btn" href={eventHrefOf(w, e)}>
                 <ExternalLink aria-hidden="true" />
                 {t("活动页面")}
               </a>

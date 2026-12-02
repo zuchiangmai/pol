@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { type CreateEnv, createModel, isHandle, NAME_TYPE } from "../src/create.ts";
+import { CARD_TYPE, type CreateEnv, createModel, isHandle, NAME_TYPE } from "../src/create.ts";
 import type { Held } from "../src/keys.ts";
 import type { MakeFailure } from "../src/model.ts";
 import { personModel } from "../src/person.ts";
@@ -19,7 +19,8 @@ interface Shape {
 function device(shape: Shape = {}) {
   let held = shape.held;
   const names = shape.names ?? new Map<string, string>();
-  const written: { type: string; key: string; to: string }[] = [];
+  const cards = new Map<string, string>();
+  const written: { type: string; key: string; to: string; body: Record<string, unknown> }[] = [];
   const unlocked: string[] = [];
   const keys = {
     load: async () => held,
@@ -32,6 +33,7 @@ function device(shape: Shape = {}) {
   };
   const person = personModel({
     ...keys,
+    nickname: async (did) => cards.get(did) ?? null,
     name: async (did) => [...names].find(([, holder]) => holder === did)?.[0] ?? null,
     left: () => {},
   });
@@ -53,7 +55,8 @@ function device(shape: Shape = {}) {
       if (shape.offline) throw new TypeError("Failed to fetch");
       await shape.write?.(record);
       written.push(record);
-      if (held) names.set(record.key, shape.raced ? "did:zu:faster" : held.did);
+      if (held && record.type === NAME_TYPE) names.set(record.key, shape.raced ? "did:zu:faster" : held.did);
+      if (held && record.type === CARD_TYPE && typeof record.body.name === "string") cards.set(held.did, record.body.name);
     },
     unlock: (did) => void unlocked.push(did),
     city: CITY,
@@ -131,4 +134,18 @@ test("a name someone else took first is refused by the host, or found held by th
   const raced = device({ raced: true });
   const taken = await failure(raced.model.make("lin"));
   expect(taken).toMatchObject({ made: true, word: "deny" });
+});
+
+test("a new identity with a nickname writes both garden/name and site/card and separates nickname from handle", async () => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 200 }));
+  const { model, held, written, person } = device();
+  expect(await model.make("mochen", undefined, false, "  陈默  ")).toBe("/new/key");
+  const me = held();
+  expect(written).toEqual([
+    { type: NAME_TYPE, key: "mochen", to: CITY, body: {}, confirmed: true },
+    { type: CARD_TYPE, key: "card", to: CITY, body: { name: "陈默", bio: "", links: [] }, confirmed: true },
+  ]);
+  expect(me?.name).toBe("mochen");
+  expect(me?.profiles?.[CITY]).toEqual({ name: "mochen" });
+  expect(person.person.getSnapshot()).toMatchObject({ did: me?.did, nickname: "陈默", name: "mochen", recovery: "unsaved" });
 });

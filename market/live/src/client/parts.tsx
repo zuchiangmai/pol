@@ -2,7 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Menu, type MenuItem } from "@pol/ui-kit/menu";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { ChevronLeft, CornerDownRight, Ellipsis, EyeOff, Link2, MessageSquareReply, Reply, ThumbsUp } from "lucide-react";
+import { CornerDownRight, Ellipsis, EyeOff, Link2, MessageSquareReply, Reply, ThumbsUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { type LiveCity, type LiveEvent, type Placed, type Thought, UNDECIDED, type ViewDoc } from "../model.ts";
 import type { LiveProps, RoomProps, T } from "./face.ts";
@@ -19,19 +19,6 @@ export const runner =
 
 /** `at` on the event's clock; "" for a time that cannot be shown. */
 export const clockOf = (e: LiveEvent, at: number): string => (Number.isNaN(new Date(at).getTime()) ? "" : fmt.clock(at, e.tz));
-
-/** The way back: to the desktop, or to an address of the page. */
-export function Back({ href, t }: { readonly href?: string; readonly t: T }): ReactNode {
-  return href === undefined ? (
-    <button type="button" className="lv-ib" data-home="" aria-label={t("返回桌面")}>
-      <ChevronLeft size={18} aria-hidden="true" />
-    </button>
-  ) : (
-    <a className="lv-ib" href={href} aria-label={t("返回")}>
-      <ChevronLeft size={18} aria-hidden="true" />
-    </a>
-  );
-}
 
 /** The seats as one dot a person, each block in its view's colour; `ring` circles the person's own seat. */
 export function SeatsSvg({
@@ -440,7 +427,7 @@ export function Off({
     what: t("观点归纳", { $ctx: "功能的名字：现场让大模型把大家写的想法归纳成几种观点" }),
     $note: "city 是城的名字，what 是功能的名字（设计助手、转写、画纪念章……）",
   });
-  const href = ai && city.manage ? `/embassy/${city.id}/foundations/keys` : "";
+  const href = ai && city.manage ? "/embassy/foundations/keys" : "";
   return (
     <p className="meta city-off lv-off">
       {text}

@@ -69,9 +69,17 @@ export function WorkshopPage({
       back={{ label: say("os")("返回桌面"), go: () => go("/") }}
     />
   );
+  const isSubRoute = path !== "" && path !== "installed";
+  const subBack = isSubRoute
+    ? () => go(path === "system" || path.startsWith("installed/") ? "/workshop/installed" : "/workshop")
+    : undefined;
   return (
     <div className="ws-page">
-      {renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" }, named: false }, { fallback: plain })}
+      {renderFactorySlot(
+        "city.bar",
+        { title, picture: { art: "stoa", ground: "kiln" }, named: false, ...(subBack ? { goBack: subBack } : {}) },
+        { fallback: plain },
+      )}
       {renderFactorySlot("city.line", {})}
       {shown ? (
         <Workshop

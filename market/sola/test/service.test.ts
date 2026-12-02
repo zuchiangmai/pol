@@ -379,13 +379,13 @@ test("outgoing push preserves unmapped place, agenda, meeting link, backlink, an
   expect(cafePush).toMatchObject({
     title: "咖啡共学",
     place: "Nimman Cafe",
-    url: `https://zuchiangmai.com/events/${encodeURIComponent(`${BOB}~cafe`)}`,
+    url: "https://zuchiangmai.com/events/cafe",
   });
   expect(cafePush.venue).toBeUndefined();
   expect(String(cafePush.about)).toContain("一起写代码");
   expect(String(cafePush.about)).toContain("Demo · Bob");
   expect(String(cafePush.about)).toContain("https://meet.example/room");
-  expect(String(cafePush.about)).toContain(`https://zuchiangmai.com/events/${encodeURIComponent(`${BOB}~cafe`)}`);
+  expect(String(cafePush.about)).toContain("https://zuchiangmai.com/events/cafe");
 
   const loungePush = sl.pushed.find((p) => (p.event as ValueMap).title === "客厅夜话")?.event as ValueMap;
   expect(loungePush).toMatchObject({ title: "客厅夜话", venue: "v9", place: "旧名字" });

@@ -42,7 +42,8 @@ function ours(url: string): boolean {
   return !!k && (o === k.canonical || k.aliases.includes(o));
 }
 
-const APP_LINK = /^\/(events|live|archive|passport|kiln|agora|garden|friends|embassy|clock|tape|health)(\/[^\s]*)?$/;
+const APP_LINK =
+  /^\/(events|live|archive|passport|kiln|workshop|agora|garden|friends|embassy|curate|poap|echo|plaza|spaces|bulletin|sola|clock|tape|health|settings)(\/[^\s]*)?$/;
 export function openLink(code: string): string | boolean {
   let u: URL;
   try {
@@ -51,7 +52,7 @@ export function openLink(code: string): string | boolean {
     return false;
   }
   const path = u.pathname.replace(/\/+$/, "");
-  const join = /^\/(?:passport\/)?join\/([0-9a-f]{16})$/.exec(path);
+  const join = /^\/(?:passport\/)?join\/([^/?#\s]+)$/.exec(path);
   if (!/^https?:$/.test(u.protocol) || !(join || APP_LINK.test(path))) return false;
   if (ours(u.href)) return join ? `/passport/join/${join[1]}${u.hash}` : `${path}${u.search}`;
   window.open(u.href, "_blank", "noopener");

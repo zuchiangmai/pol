@@ -113,6 +113,18 @@
       "offlineReady": true
     },
     {
+      "id": "card",
+      "package": "@pol-market/card",
+      "route": "/card",
+      "title": "名片",
+      "summary": "你在城里的公开简介与联系方式，供各应用展示与打通",
+      "category": "工具",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
       "id": "clock",
       "package": "@pol-market/clock",
       "route": "/clock",

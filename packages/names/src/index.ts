@@ -40,6 +40,7 @@ export interface Cardbook {
   readonly avatars: ReadonlyMap<string, CardAvatar>;
   readonly signed: ReadonlySet<string>;
   readonly handles: ReadonlyMap<string, string>;
+  readonly byHandle: ReadonlyMap<string, string>;
   readonly links: V02Links;
 }
 const NO_CARDS: Cardbook = {
@@ -48,6 +49,7 @@ const NO_CARDS: Cardbook = {
   avatars: new Map(),
   signed: new Set(),
   handles: new Map(),
+  byHandle: new Map(),
   links: NO_LINKS,
 };
 
@@ -88,7 +90,7 @@ function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
     taken.set(key, holder);
     handles.set(holder, key);
   }
-  return { own, old, avatars, signed, handles, links: v02.links };
+  return { own, old, avatars, signed, handles, byHandle: taken, links: v02.links };
 }
 
 /** Pure order-invariant fold unit for the city's card names, avatars, and garden handles. */
@@ -148,10 +150,12 @@ export class NameService extends Service {
     readonly nicknames: Map<string, string | null>;
     readonly avatars: Map<string, CardAvatar | null>;
     readonly handles: Map<string, string | null>;
+    readonly byHandle: Map<string, string | null>;
     known: readonly string[];
     knownRound: number;
     book: Cardbook | undefined;
     bookCity: string;
+    settledRound: number;
     cards: Promise<Cardbook> | undefined;
     cardsFor: string;
     unit: ProjectionSource<Cardbook> | undefined;
@@ -164,10 +168,12 @@ export class NameService extends Service {
     nicknames: new Map(),
     avatars: new Map(),
     handles: new Map(),
+    byHandle: new Map(),
     known: [],
     knownRound: -1,
     book: undefined,
     bookCity: "",
+    settledRound: -1,
     cards: undefined,
     cardsFor: "",
     unit: undefined,
@@ -234,11 +240,57 @@ export class NameService extends Service {
     if (!did.startsWith("did:") || isStandIn(did)) return undefined;
     const { handles } = this.m;
     this.watch();
+    const city = this.city()?.did ?? "";
+    if (this.m.unit && this.m.unitCity === city) {
+      const snap = this.m.unit.getSnapshot();
+      const now = snap.links.did(did);
+      const sync = snap.handles.get(now) ?? snap.handles.get(did);
+      if (sync !== undefined) {
+        handles.set(did, sync);
+        return sync;
+      }
+    }
     if (!handles.has(did)) {
       handles.set(did, null);
       this.lookUpHandle(did, this.m.round);
     }
     return handles.get(did) ?? undefined;
+  }
+
+  /** The canonical DID that holds `@handle` in this city, when known on this device. */
+  didOfHandle(handle: string): string | undefined {
+    const clean = handle.trim().replace(/^@+/, "").toLowerCase();
+    if (clean === "") return undefined;
+    const { byHandle } = this.m;
+    this.watch();
+    const city = this.city()?.did ?? "";
+    if (this.m.unit && this.m.unitCity === city) {
+      const sync = this.m.unit.getSnapshot().byHandle.get(clean);
+      if (sync !== undefined) {
+        byHandle.set(clean, sync);
+        return sync;
+      }
+    }
+    if (!byHandle.has(clean)) {
+      byHandle.set(clean, null);
+      this.lookUpByHandle(clean, this.m.round);
+    }
+    return byHandle.get(clean) ?? undefined;
+  }
+
+  /** Whether the current city's local cardbook has completed at least one lookup pass. */
+  settled(): boolean {
+    this.watch();
+    if (this.m.settledRound < 0) {
+      const round = this.m.round;
+      void this.cardbook().then(() => {
+        if (this.m.settledRound < round) {
+          this.m.settledRound = round;
+          this.home.emit("names/changed", "");
+        }
+      });
+    }
+    return this.m.settledRound >= 0;
   }
 
   /** Every real DID known from cards or garden names in this city, including visitors. */
@@ -282,6 +334,7 @@ export class NameService extends Service {
     for (const did of m.nicknames.keys()) this.lookUpNickname(did, m.round);
     for (const did of m.avatars.keys()) this.lookUpAvatar(did, m.round);
     for (const did of m.handles.keys()) this.lookUpHandle(did, m.round);
+    for (const handle of m.byHandle.keys()) this.lookUpByHandle(handle, m.round);
     if (m.knownRound >= 0) {
       m.knownRound = m.round;
       this.refreshKnown(m.round);
@@ -334,12 +387,27 @@ export class NameService extends Service {
   private lookUpHandle(did: string, round: number): void {
     this.cardbook().then(
       (book) => {
+        if (this.m.settledRound < round) this.m.settledRound = round;
         const { handles } = this.m;
         const now = book.links.did(did);
         const found = book.handles.get(now) ?? book.handles.get(did) ?? null;
         if (round !== this.m.round || !handles.has(did) || handles.get(did) === found) return;
         handles.set(did, found);
         this.emitChanged(did, round);
+      },
+      () => undefined,
+    );
+  }
+
+  private lookUpByHandle(handle: string, round: number): void {
+    this.cardbook().then(
+      (book) => {
+        if (this.m.settledRound < round) this.m.settledRound = round;
+        const { byHandle } = this.m;
+        const found = book.byHandle.get(handle) ?? null;
+        if (round !== this.m.round || !byHandle.has(handle) || byHandle.get(handle) === found) return;
+        byHandle.set(handle, found);
+        this.home.emit("names/changed", found ?? "");
       },
       () => undefined,
     );

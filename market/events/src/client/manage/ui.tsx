@@ -4,7 +4,7 @@ import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
 import type { BatchGuestsOutcome, Ev, EventGuestAt, EventGuestOwner, EventSlotOwner, EventSurface, EventsSnap } from "../../model.ts";
 import { eventPhase, eventRole, slotOwnerOf } from "../../select.ts";
-import { errorText, type Kit, type T } from "../kit.ts";
+import { errorText, evSlug, type Kit, type T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 
 export function Panel({
@@ -132,13 +132,13 @@ export function undone(k: Kit, out: BatchGuestsOutcome): Undone[] {
 }
 
 /** Where the manage page of `e` is: every way out of it comes back here. */
-export const manageHome = (e: Pick<Ev, "id">): `/${string}` => `/events/${e.id}/manage`;
+export const manageHome = (k: Pick<Kit, "world" | "codes">, e: Pick<Ev, "id" | "title">): `/${string}` => `/events/${evSlug(k, e)}/manage`;
 
 /** The owner a slot on the manage page of `e` gets, on `surface`. */
 export function useManageOwner(k: Kit, e: Ev, surface: EventSurface): EventSlotOwner {
   const role = eventRole(e, k.me, k.city);
   const phase = eventPhase(e, k.now);
-  return useMemo(() => slotOwnerOf(e, surface, role, phase, manageHome(e)), [e, surface, role, phase]);
+  return useMemo(() => slotOwnerOf(e, surface, role, phase, manageHome(k, e)), [k, e, surface, role, phase]);
 }
 
 interface GuestMarkProps {

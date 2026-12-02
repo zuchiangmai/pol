@@ -142,7 +142,7 @@ test("on a wide screen 全部活动 lists every event with material as cards, fi
   ]);
   expect(lines(box)).toEqual(["未来工作坊", "城邦夜谈：身份怎么带走", "往期分享 0", "往期分享 1", "往期分享 2", "往期分享 3"]);
   const row = box.querySelector(`.ar-evp-li[data-chan="${data.EVENT}"]`) as HTMLElement;
-  expect(row.getAttribute("href")).toBe(`/archive/c/${data.EVENT}`);
+  expect(row.getAttribute("href")).toBe(`/archive/c/${data.EVENT.slice(0, 10)}`);
   expect(row.querySelector(".ar-evp-when b")?.textContent).toBe("11月16日 周一");
   expect(row.querySelector(".ar-evp-when small")?.textContent).toBe("19:30 (GMT+08:00)");
   const cells = [...row.querySelectorAll(".ar-evp-c")].map((x) => x.textContent);
@@ -181,8 +181,8 @@ test("the side list shows the six latest events and the one open, then 查看全
   const side = box.querySelector(".ar-nav") as HTMLElement;
   const evs = [...side.querySelectorAll("a.ev")].map((a) => a.getAttribute("href"));
   expect(evs).toHaveLength(7);
-  expect(evs.at(-1)).toBe(`/archive/c/${old}`);
-  expect(side.querySelector(`a.ev[href="/archive/c/${old}"]`)?.getAttribute("aria-current")).toBe("page");
+  expect(evs.at(-1)).toBe(`/archive/c/7-${old.slice(0, 10)}`);
+  expect(side.querySelector(`a.ev[href="/archive/c/7-${old.slice(0, 10)}"]`)?.getAttribute("aria-current")).toBe("page");
   expect(side.querySelector(".ar-nav-all")?.textContent).toBe("查看全部 10 场");
   expect(side.querySelector(".ar-nav-all")?.getAttribute("href")).toBe("/archive/events");
   expect(side.querySelector('a[href="/archive/events"]:not(.ar-nav-all)')?.textContent).toBe("全部活动10");
@@ -232,7 +232,7 @@ test("offline, an event whose material was just added on the device is listed an
   const world = api.sources.archive.getSnapshot();
   const box = await page("events", {}, undefined, [], { useArchive: hookOf(cell(world)) });
   expect(lines(box)).toEqual(["开幕夜"]);
-  expect(box.querySelector(".ar-evp-li")?.getAttribute("href")).toBe(`/archive/c/${event}`);
+  expect(box.querySelector(".ar-evp-li")?.getAttribute("href")).toBe(`/archive/c/${event.slice(0, 10)}`);
   expect(box.querySelector(".ar-evp-st.on")?.textContent).toBe("进行中");
   const kinds = [...box.querySelectorAll(".ar-evp-foot .ar-evp-kinds > span")];
   expect(kinds).toHaveLength(1);

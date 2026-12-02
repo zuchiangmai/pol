@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { Cid } from "@pol/zu";
+import { Cid, isHandle, normalizeHandle } from "@pol/zu";
 
 /** An invitation read from text: the city it admits to, and the code a join carries. */
 export interface Invitation {
@@ -55,9 +55,12 @@ export function readInvitation(text: string, here = ""): Invitation | NotInvitat
     return { why: "broken" };
   }
   if (V02_CITY.test(city)) return { why: "old" };
-  if (!DID.test(city)) return { why: "kind" };
+  const byDid = DID.test(city);
+  const byHandle = !byDid && city.includes(".") && isHandle(city);
+  if (!byDid && !byHandle) return { why: "kind" };
+  const target = byHandle ? normalizeHandle(city) : city;
   const code = readCode(decodeURIComponent(url.hash.slice(1)));
-  return code ? { city, ...code } : { why: "broken" };
+  return code ? { city: target, ...code } : { why: "broken" };
 }
 
 const tPassport = domain("passport");
@@ -70,6 +73,14 @@ export function whyNot(why: NotInvitation["why"]): string {
   return tPol("不是邀请码");
 }
 
-/** The link an invitation travels in, as the embassy writes it. */
-export const invitationLink = (origin: string, inv: Invitation): string =>
-  `${origin}/join/${encodeURIComponent(inv.city)}#${inv.cid}.${inv.secret}`;
+/** The link an invitation travels in, preferring a confirmed city domain handle when available. */
+export const invitationLink = (origin: string, inv: Invitation, handle?: string): string => {
+  const cleanHandle = handle !== undefined && handle !== "" && handle.includes(".") && isHandle(handle) ? normalizeHandle(handle) : "";
+  const cityRef =
+    cleanHandle !== ""
+      ? cleanHandle
+      : !inv.city.startsWith("did:") && inv.city.includes(".") && isHandle(inv.city)
+        ? normalizeHandle(inv.city)
+        : encodeURIComponent(inv.city);
+  return `${origin}/join/${cityRef}#${inv.cid}.${inv.secret}`;
+};

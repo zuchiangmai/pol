@@ -42,7 +42,7 @@ const pluginDirOf = (path: string): string | undefined => {
   const dualPkg = /^(?:market|packages)\/[^/]+\/src\/client\//.exec(path);
   return dualPkg?.[0];
 };
-const SHELL_EXEMPT_PREFIXES = ["packages/client/ui-desk/", "packages/garden/", "market/health/", "market/health-desk/"];
+const SHELL_EXEMPT_PREFIXES = ["packages/client/ui-desk/", "packages/garden/", "market/health/"];
 const workshopClient = (path: string): boolean =>
   path.startsWith("market/") && inClient(path) && !path.startsWith("market/health/") && !path.startsWith("market/health-desk/");
 const inUi = (path: string): boolean => inClient(path) || path.startsWith("packages/ui/src/views/") || path.startsWith("apps/web/src/");
@@ -157,6 +157,124 @@ function callsSlotName(ast: AstNode, target: string): boolean {
     if (hit || node.type !== "CallExpression") return;
     const first = (node.arguments as unknown[] | undefined)?.[0];
     if (staticStringValue(first) === target) hit = true;
+  });
+  return hit;
+}
+
+function isNullLiteral(node: unknown): boolean {
+  const inner = unwrapExpr(node);
+  return inner?.type === "Literal" && inner.value === null;
+}
+
+function isSlotPropGuard(test: unknown): boolean {
+  const inner = unwrapExpr(test);
+  if (!inner) return false;
+  if (inner.type === "Identifier" && inner.name === "renderFactorySlot") return true;
+  if (inner.type === "MemberExpression" && memberPropName(inner) === "renderFactorySlot") return true;
+  return false;
+}
+
+function conditionallyNullsSlot(ast: AstNode, target: string): boolean {
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit || node.type !== "ConditionalExpression") return;
+    if (isSlotPropGuard(node.test)) return;
+    const cons = unwrapExpr(node.consequent);
+    const alt = unwrapExpr(node.alternate);
+    if (cons && isNullLiteral(alt) && callsSlotName(cons, target)) {
+      hit = true;
+      return;
+    }
+    if (alt && isNullLiteral(cons) && callsSlotName(alt, target)) hit = true;
+  });
+  return hit;
+}
+
+function hasNullSuspenseFallback(ast: AstNode): boolean {
+  const imports = collectImportedBindings(ast);
+  const suspenseNames = new Set<string>(["Suspense"]);
+  const createElementNames = new Set<string>(["createElement"]);
+  const reactNamespaces = new Set<string>(["React"]);
+  for (const [local, info] of imports) {
+    if (info.source === "react" && !info.typeOnly) {
+      if (info.imported === "Suspense") suspenseNames.add(local);
+      else if (info.imported === "createElement") createElementNames.add(local);
+      else if (info.imported === "*" || info.imported === "default") reactNamespaces.add(local);
+    }
+  }
+  const isSuspenseRef = (node: unknown): boolean => {
+    const inner = unwrapExpr(node);
+    if (!inner) return false;
+    if (inner.type === "Identifier" && suspenseNames.has(inner.name as string)) return true;
+    if (inner.type === "JSXIdentifier" && suspenseNames.has(inner.name as string)) return true;
+    if (inner.type === "MemberExpression" && memberPropName(inner) === "Suspense") {
+      const obj = unwrapExpr(inner.object);
+      return obj?.type === "Identifier" && reactNamespaces.has(obj.name as string);
+    }
+    if (inner.type === "JSXMemberExpression") {
+      const obj = inner.object as AstNode | undefined;
+      const prop = inner.property as AstNode | undefined;
+      return obj?.type === "JSXIdentifier" && reactNamespaces.has(obj.name as string) && prop?.name === "Suspense";
+    }
+    return false;
+  };
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit) return;
+    if (node.type === "JSXOpeningElement" && isSuspenseRef(node.name)) {
+      const attrs = (node.attributes as unknown[] | undefined) ?? [];
+      const fb = attrs.find((a) => {
+        const attr = a as AstNode | undefined;
+        const name = attr?.name as AstNode | undefined;
+        return attr?.type === "JSXAttribute" && name?.type === "JSXIdentifier" && name.name === "fallback";
+      }) as AstNode | undefined;
+      if (!fb) {
+        hit = true;
+        return;
+      }
+      const val = fb.value as AstNode | undefined;
+      if (!val || (val.type === "JSXExpressionContainer" && isNullLiteral(val.expression))) hit = true;
+      return;
+    }
+    if (node.type === "CallExpression") {
+      const callee = unwrapExpr(node.callee);
+      const isCreate =
+        (callee?.type === "Identifier" && createElementNames.has(callee.name as string)) ||
+        (callee?.type === "MemberExpression" &&
+          memberPropName(callee) === "createElement" &&
+          unwrapExpr(callee.object)?.type === "Identifier" &&
+          reactNamespaces.has((unwrapExpr(callee.object) as AstNode).name as string));
+      if (!isCreate) return;
+      const args = (node.arguments as unknown[] | undefined) ?? [];
+      if (!isSuspenseRef(args[0])) return;
+      const propsArg = unwrapExpr(args[1]);
+      if (!propsArg || isNullLiteral(propsArg)) {
+        hit = true;
+        return;
+      }
+      if (propsArg.type === "ObjectExpression") {
+        const props = (propsArg.properties as unknown[] | undefined) ?? [];
+        const fbProp = props.find((p) => {
+          const prop = p as AstNode | undefined;
+          return prop !== undefined && propKeyName(prop) === "fallback";
+        }) as AstNode | undefined;
+        if (!fbProp || isNullLiteral(fbProp.value)) hit = true;
+      }
+    }
+  });
+  return hit;
+}
+
+function hasDataHomeAttr(ast: AstNode): boolean {
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit) return;
+    if (node.type === "JSXAttribute") {
+      const name = node.name as AstNode | undefined;
+      if (name?.type === "JSXIdentifier" && name.name === "data-home") hit = true;
+    } else if (node.type === "Property" && propKeyName(node) === "data-home") {
+      hit = true;
+    }
   });
   return hit;
 }
@@ -696,8 +814,8 @@ const RULES: readonly Rule[] = [
   {
     id: "page-shell",
     item: "16",
-    says: "a page registered in main omits city.bar or city.line; render both shell status slots",
-    fix: "render renderFactorySlot('city.bar', ...) and renderFactorySlot('city.line', {}) in the page registered into 'main'",
+    says: "a page registered in main omits or conditionally suppresses city.bar or city.line; render both shell status slots across routes",
+    fix: "render renderFactorySlot('city.bar', ...) (passing goBack on sub-routes or flow: true on step wizards) and renderFactorySlot('city.line', {}) unconditionally in the page registered into 'main'",
     applies: (path) => pluginDirOf(path) !== undefined && !SHELL_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix)),
     breaks: (source, all) => {
       const ast = astOf(source);
@@ -709,11 +827,33 @@ const RULES: readonly Rule[] = [
         if (peer.style || !peer.path.startsWith(dir)) continue;
         const peerAst = astOf(peer);
         if (!peerAst) continue;
+        if (conditionallyNullsSlot(peerAst, "city.bar") || conditionallyNullsSlot(peerAst, "city.line")) return true;
         if (!hasBar && callsSlotName(peerAst, "city.bar")) hasBar = true;
         if (!hasLine && callsSlotName(peerAst, "city.line")) hasLine = true;
-        if (hasBar && hasLine) return false;
       }
-      return true;
+      return !(hasBar && hasLine);
+    },
+  },
+  {
+    id: "no-suspense-null",
+    item: "16",
+    says: "a client Suspense boundary uses fallback={null}, causing blank flashes and missing shell navigation during chunk load",
+    fix: "pass a shell-framed <PageSkeleton /> (from @pol/ui-kit/page-state) to Suspense fallback instead of null",
+    applies: (path) => inClient(path) && !SHELL_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix)),
+    breaks: (source) => {
+      const ast = astOf(source);
+      return ast ? hasNullSuspenseFallback(ast) : false;
+    },
+  },
+  {
+    id: "no-data-home",
+    item: "20",
+    says: "a client component renders a legacy V0.2 [data-home] button instead of city.bar",
+    fix: "render renderFactorySlot('city.bar', ...) (with goBack on sub-routes or flow: true on step wizards) instead of [data-home] buttons",
+    applies: (path) => inClient(path) && !SHELL_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix)),
+    breaks: (source) => {
+      const ast = astOf(source);
+      return ast ? hasDataHomeAttr(ast) : false;
     },
   },
   {

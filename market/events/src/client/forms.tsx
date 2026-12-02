@@ -11,7 +11,7 @@ import { fmt } from "@pol/ui/helpers";
 import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import type { ReactNode } from "react";
 import type { PageProps } from "./event.tsx";
-import type { Kit, T } from "./kit.ts";
+import { evSlug, type Kit, type T } from "./kit.ts";
 import { faceName, facesOf, type Run } from "./parts.tsx";
 
 const REVIEW_LABEL = (t: T, status: FoldedFormEntry["status"]): { text: string; tone: string } => {
@@ -54,7 +54,7 @@ export function FeedbackPage({ k, e, m }: PageProps): ReactNode {
       <div className="ev-form-card">
         <header className="ev-form-head">
           <p className="ev-form-kicker">{t("活动后反馈")}</p>
-          <h1 className="ev-form-title">{e.title || t("未命名")}</h1>
+          <h2 className="ev-form-title">{e.title || t("未命名")}</h2>
           <div className="ev-form-meta">
             <span>{t("发起人")}</span>
             <span className="ev-form-hosts">{hostNames.map((h) => h.name).join(" · ")}</span>
@@ -83,7 +83,7 @@ export function FeedbackPage({ k, e, m }: PageProps): ReactNode {
       </div>
 
       <p className="ev-form-back">
-        <a className="link" href={`/events/${e.id}`}>
+        <a className="link" href={`/events/${evSlug(k, e)}`}>
           {m === "after" ? t("查看活动回顾") : t("返回活动详情")}
         </a>
       </p>
@@ -105,7 +105,7 @@ export function HostApplyPage({ k }: { readonly k: Kit; readonly run: Run }): Re
       <div className="ev-form-card">
         <header className="ev-form-head">
           <p className="ev-form-kicker">{k.city?.name ?? t("社区活动")}</p>
-          <h1 className="ev-form-title">{t("申请发起活动")}</h1>
+          <h2 className="ev-form-title">{t("申请发起活动")}</h2>
           <p className="ev-form-desc">{t("留下联系方式与活动设想，策展人审核后会与你联系。")}</p>
         </header>
 

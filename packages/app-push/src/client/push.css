@@ -10,6 +10,12 @@
 }
 .push > .city-line {
   margin: -12px 0 8px;
+  padding-inline: 0;
+}
+@media (max-width: 640px) {
+  div.app.push {
+    padding-inline: 0;
+  }
 }
 
 @layer parts {

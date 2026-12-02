@@ -128,10 +128,12 @@ export function HallPage(props: HallProps): ReactNode {
       back={{ label: t("返回桌面"), go: () => go("/") }}
     />
   );
+  const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
+  const subBack = at !== "" ? () => go(inner ? innerParent : HOME) : undefined;
   return (
     <div className="ui-root">
       <div className="frame hl-frame" ref={frame}>
-        {renderFactorySlot("city.bar", { title, picture: { app: MARK } }, { fallback: plain })}
+        {renderFactorySlot("city.bar", { title, picture: { app: MARK }, ...(subBack ? { goBack: subBack } : {}) }, { fallback: plain })}
         {renderFactorySlot("city.line", {})}
         <div className="hl" data-at={at}>
           <aside className="hl-side">
@@ -139,7 +141,7 @@ export function HallPage(props: HallProps): ReactNode {
           </aside>
           <main className="hl-main" ref={main}>
             <header className={`hl-head${inner ? " deep" : ""}`}>
-              <a className="home ghost" href={inner ? `${HOME}/${shown}` : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
+              <a className="home ghost" href={inner ? innerParent : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
                 <Chevron />
               </a>
               <h2>{names[shown]}</h2>
@@ -237,7 +239,8 @@ function Cities(props: HallProps & { readonly inner: string }): ReactNode {
   const list = useHall((h) => h.cities);
   const syncCity = useHall((h) => h.syncCity);
   const me = useMe((m) => m.did);
-  const one = inner ? list.find((c) => c.did === decoded(inner)) : undefined;
+  const target = decoded(inner);
+  const one = inner ? list.find((c) => c.did === target || c.handle === target) : undefined;
   if (one) return <City {...props} c={one} />;
   const unaffiliated = Boolean(me) && (syncCity === "" || !list.some(isSyncCandidate));
   return (
@@ -247,7 +250,7 @@ function Cities(props: HallProps & { readonly inner: string }): ReactNode {
         <ul className="plain set hl-rows hl-cities">
           {list.map((c) => (
             <li key={c.did}>
-              <a className="hl-city" href={`${HOME}/cities/${encodeURIComponent(c.did)}`}>
+              <a className="hl-city" href={`${HOME}/cities/${c.handle ?? encodeURIComponent(c.did)}`}>
                 <span className="hl-sig">
                   <Sigil value={c.did} size={28} />
                 </span>

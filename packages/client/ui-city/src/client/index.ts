@@ -5,8 +5,9 @@ import { defineStore } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { UiCityService } from "../index.ts";
-import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords, SwitchApp } from "../model.ts";
+import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords, CommandPaletteFace, CommandPaletteUi, SwitchApp } from "../model.ts";
 import { CityBar, CityButton, CityLine, CitySwitcherPart } from "./bar.tsx";
+import { CommandPaletteView, isAppleShortcutPlatform, matchesCommandShortcut, shortcutHint } from "./command.tsx";
 import { CitySheetView } from "./sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./city.css";
@@ -85,6 +86,13 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
   };
 }
 
+function detectAppleHost(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const uaData = (navigator as Navigator & { readonly userAgentData?: { readonly platform?: string } }).userAgentData;
+  const platform = uaData?.platform ?? navigator.platform ?? "";
+  return isAppleShortcutPlatform(platform, navigator.userAgent ?? "");
+}
+
 export function apply(ctx: Context): void {
   const model = (ctx.uiCity as UiCityService).model;
   const words: CityWords = {
@@ -101,13 +109,31 @@ export function apply(ctx: Context): void {
     const client = `@pol-market/${appName}/client`;
     if (loader?.has(client)) void loader.import(client).catch(() => undefined);
   };
+  const switchApps = switchAppsOf(ctx, ctx.layout);
+  const commandOpen = cell(false);
+  const apple = detectAppleHost();
+  const shortcut = shortcutHint(apple);
+
+  ctx.effect(() => {
+    if (typeof window === "undefined") return () => undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!matchesCommandShortcut(event, apple)) return;
+      event.preventDefault();
+      commandOpen.set(!commandOpen.getSnapshot());
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, "ui-city.command-shortcut");
+
   const mark: CityMarkFace = {
-    hooks: { mark: model.sources.mark, switchApps: switchAppsOf(ctx, ctx.layout), sheet: model.sources.sheet },
+    hooks: { mark: model.sources.mark, switchApps, sheet: model.sources.sheet },
     words,
     open: model.open,
     need: model.need,
     back: () => ctx.layout.back(),
     preload,
+    openCommand: () => commandOpen.set(true),
+    shortcut,
   };
   ctx.slots.registerFactory({ name: "city.bar", scope: "root", locale: "pol-shell", inject: () => mark }, CityBar);
   ctx.slots.registerFactory({ name: "city.switcher", scope: "root", locale: "pol-shell", inject: () => mark }, CitySwitcherPart);
@@ -138,11 +164,40 @@ export function apply(ctx: Context): void {
       },
     },
   });
+  const commandFace: CommandPaletteFace = {
+    hooks: { commandOpen, switchApps },
+    words,
+    close: () => commandOpen.set(false),
+    shortcut,
+    preload,
+  };
+  const commandStore = defineStore({
+    init: (): CommandPaletteUi => ({ query: "", active: 0 }),
+    actions: {
+      setQuery(state: CommandPaletteUi, query: string) {
+        state.query = query;
+        state.active = 0;
+      },
+      setActive(state: CommandPaletteUi, index: number) {
+        state.active = index;
+      },
+      reset(state: CommandPaletteUi) {
+        state.query = "";
+        state.active = 0;
+      },
+    },
+  });
   ctx.inject(["ui"], (ready) => {
     ready.slots.inject("shell.overlay", () =>
       ready.slots.register(
         { name: "shell.overlay", id: "city-sheet", order: 10, locale: "pol-shell", store, inject: () => sheet },
         CitySheetView,
+      ),
+    );
+    ready.slots.inject("shell.overlay", () =>
+      ready.slots.register(
+        { name: "shell.overlay", id: "city-command", order: 20, locale: "pol-shell", store: commandStore, inject: () => commandFace },
+        CommandPaletteView,
       ),
     );
   });

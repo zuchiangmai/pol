@@ -139,14 +139,14 @@ test("现场's parts go into the places an event's page leaves, draw there, and 
   const { box } = frame;
   frame.open("events");
   await vi.waitFor(
-    () => expect(box.querySelector(".ev .lv-recap-c")?.getAttribute("href")).toMatch(new RegExp(`^/live/${data.PAST.id}/all\\?from=`)),
+    () => expect(box.querySelector(".ev .lv-recap-c")?.getAttribute("href")).toMatch(/^\/live\/past\/all\?from=/),
     {
       timeout: 5000,
     },
   );
-  expect(box.querySelector(".ev .lv-pill")?.getAttribute("href")).toMatch(new RegExp(`^/live/${data.TALK.id}\\?from=`));
+  expect(box.querySelector(".ev .lv-pill")?.getAttribute("href")).toMatch(/^\/live\/talk\?from=/);
   expect([...box.querySelectorAll(".ev .lv-tool li span")].map((s) => s.textContent)).toEqual(["预算先公开草案", "每一项都写清楚谁来花"]);
-  expect(box.querySelector(".ev .lv-cu-a")?.getAttribute("href")).toBe(`/live/${data.TALK.id}/all`);
+  expect(box.querySelector(".ev .lv-cu-a")?.getAttribute("href")).toBe("/live/talk/all");
 
   await app.dispose();
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place)).toEqual([]));

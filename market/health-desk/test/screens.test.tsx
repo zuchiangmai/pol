@@ -82,6 +82,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`健康服务台's screen ${name} is as kept`, async () => {
     const file = join(import.meta.dirname, "screens", `${name}.html`);
-    expect(await draw()).toBe(readFileSync(file, "utf8"));
+    const html = await draw();
+    if (process.env.KEEP_SCREENS) (await import("node:fs")).writeFileSync(file, html);
+    expect(html).toBe(readFileSync(file, "utf8"));
   });
 }

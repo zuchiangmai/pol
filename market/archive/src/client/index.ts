@@ -135,7 +135,11 @@ export function apply(ctx: Context): void {
   const archive = model.sources.archive;
 
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
-  const namesNow = (): Names => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
+  const namesNow = (): Names => ({
+    of: (did) => nameService()?.of(did) ?? shortName(did),
+    handle: (did) => nameService()?.handle(did),
+    didOfHandle: (handle) => nameService()?.didOfHandle(handle),
+  });
   const names = cell<Names>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
   const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;

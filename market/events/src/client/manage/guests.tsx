@@ -1,3 +1,4 @@
+import { isStandIn } from "@pol/app-kit";
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -12,7 +13,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { type BatchGuestsOutcome, type Ev, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
 import { eventKeyOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
-import { errorText, type Kit, type T } from "../kit.ts";
+import { errorText, evSlug, isAccountHost, type Kit, type T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
@@ -90,7 +91,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const status = STATE(t);
   const next = NEXT(t);
   const on = filters.some((f) => f.k === part) ? part : "";
-  const go = (key: string): void => k.go(`/events/${e.id}/manage/guests${key ? `/${key}` : ""}`);
+  const go = (key: string): void => k.go(`/events/${evSlug(k, e)}/manage/guests${key ? `/${key}` : ""}`);
   const [sel, setSel] = useState<Set<string>>(() => new Set());
   const [open, setOpen] = useState("");
   const [no, setNo] = useState<string[]>([]);
@@ -275,7 +276,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
                         {same.has(p.who) ? <span className="mono ev-id">{p.who.slice(0, SHORT_ID)}</span> : null}
                         <Unsent pending={!!p.pending} />
                       </button>
-                      <GuestMark k={k} e={e} who={p.who} at="row" from={`${manageHome(e)}/guests`} className="ev-roster-x" />
+                      <GuestMark k={k} e={e} who={p.who} at="row" from={`${manageHome(k, e)}/guests`} className="ev-roster-x" />
                     </span>
                     <Menu
                       tone="warm"
@@ -431,6 +432,7 @@ function Guest({
           <X aria-hidden />
         </Button>
       </div>
+      {isAccountHost(p.who) && !isStandIn(p.who) ? k.renderSlot("events.person", { did: p.who, variant: "host" }) : null}
       {how.length ? <p className="m ev-guest-how">{how.join(" · ")}</p> : null}
       <ul className="plain ev-guest-log">
         {p.log.map((x) => (
@@ -449,7 +451,7 @@ function Guest({
           </li>
         ))}
       </ul>
-      <GuestMark k={k} e={e} who={p.who} at="detail" from={`${manageHome(e)}/guests`} />
+      <GuestMark k={k} e={e} who={p.who} at="detail" from={`${manageHome(k, e)}/guests`} />
       <Select value="" onValueChange={act}>
         <SelectTrigger className="ev-guest-st" aria-label={t("状态")}>
           <SelectValue placeholder={state[p.status]} />

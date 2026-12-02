@@ -168,9 +168,10 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 
 /* The visitor's page at /@name is the whole window: its theme's ground goes to the bottom, however short the page */
 .dr-read-page.dr-read-frame { min-height: 100vh; }
+.ui-root > .dr-read-page { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 /* An uploaded site in a frame (garden.css .dr-plot, for the visitor's page) */
 .dr-read-page.dr-plot { display: flex; flex-direction: column; min-height: 100vh; }
-.dr-read-page.dr-plot > .dr-plot-frame { flex: 1 1 auto; display: block; width: 100%; min-height: 60vh; border: 0; background: white; }
+.dr-read-page.dr-plot > .dr-plot-frame { flex: 1 1 auto; display: block; width: 100%; min-height: 60vh; border: 0; background: var(--ui-raised); }
 
 /* 空态 / 离线 / 未找到花园的返回入口 */
 .dr-read-empty {
@@ -189,7 +190,7 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 }
 .dr-none-link {
   font-size: 13.5px;
-  color: var(--muted, #6b6b6b);
+  color: var(--dr-gray);
   text-decoration: none;
   border-bottom: 1px solid currentColor;
   padding-bottom: 1px;
@@ -197,26 +198,77 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 }
 .dr-none-link:hover { opacity: 0.7; }
 
-/* 仅从 /garden 展厅点入时显示的底部轻逛展条 */
-.dr-stroll {
+/* 仅从 /garden 展厅点入时显示的底部轻逛展条，及直达访客页的左下角轻胶囊 */
+.dr-stroll,
+.dr-corner {
   position: fixed;
-  left: 50%;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: inline-flex;
   align-items: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ui-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--ui-bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--ui-ink);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  box-shadow: var(--ui-shadow-2);
+  max-width: calc(100vw - 24px);
+}
+.dr-stroll {
+  left: 50%;
+  transform: translateX(-50%);
   gap: 4px;
   padding: 5px 8px;
+}
+.dr-corner {
+  left: max(18px, env(safe-area-inset-left, 0px));
+  padding: 3px;
+  opacity: 0.82;
+  transition: opacity 160ms var(--ui-ease-out);
+}
+.dr-corner:hover,
+.dr-corner:focus-within {
+  opacity: 1;
+}
+.dr-corner-home,
+.dr-stroll-desktop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--ui-ink, #1a1917) 14%, transparent);
-  background: color-mix(in srgb, var(--ui-bg, #ffffff) 88%, transparent);
-  backdrop-filter: blur(14px);
-  color: var(--ui-ink, #1a1917);
-  font-family: var(--ui-font, system-ui, -apple-system, sans-serif);
-  font-size: 12.5px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
-  max-width: calc(100vw - 24px);
+  color: var(--ui-muted);
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.dr-corner-home:hover,
+.dr-stroll-desktop:hover {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dr-corner-sep {
+  width: 1px;
+  height: 14px;
+  background: color-mix(in srgb, var(--ui-ink) 14%, transparent);
+}
+.dr-corner-garden {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  color: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms ease;
+}
+.dr-corner-garden:hover {
+  background: var(--ui-hover);
 }
 .dr-stroll-btn,
 .dr-stroll-home {
@@ -231,9 +283,9 @@ video.dr-video { height: auto; aspect-ratio: auto; }
   transition: background 140ms ease;
 }
 .dr-stroll-btn {
-  font-family: var(--ui-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--ui-font-mono);
   font-size: 12px;
-  color: var(--ui-ink-2, #555);
+  color: var(--ui-muted);
   max-width: 130px;
 }
 .dr-stroll-btn span {
@@ -242,14 +294,14 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 }
 .dr-stroll-btn:hover,
 .dr-stroll-home:hover {
-  background: color-mix(in srgb, var(--ui-ink, #1a1917) 7%, transparent);
+  background: var(--ui-hover);
 }
 .dr-stroll-home {
   font-weight: 500;
   gap: 6px;
 }
 .dr-stroll-pos {
-  font-family: var(--ui-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--ui-font-mono);
   font-size: 11.5px;
-  color: var(--ui-ink-3, #888);
+  color: var(--ui-muted);
 }

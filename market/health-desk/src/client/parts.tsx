@@ -1,67 +1,52 @@
 import { Button } from "@pol/ui-kit/button";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import type { ReactNode } from "react";
-import type { Screen, T } from "./face.ts";
+import type { DeskProps, Screen, T } from "./face.ts";
 
-function Home({ t }: { readonly t: T }): ReactNode {
-  return (
-    <span style={{ display: "contents" }}>
-      <button type="button" className="home" data-home="" aria-label={t("返回桌面")}>
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M14 6l-6 6 6 6" />
-        </svg>
-      </button>
-    </span>
-  );
-}
+const DESK_PICTURE = { app: { icon: "p-asklepios", color: "teal" } } as const;
 
-/** 页头。top 是顶层的页（带回桌面的键）；不是顶层的页右边是「返回」 */
 export function Header({
   title,
-  top,
-  switcher,
+  p,
   back,
   t,
   children,
 }: {
   readonly title: string;
-  readonly top?: boolean;
-  readonly switcher?: ReactNode;
+  readonly p: DeskProps;
   readonly back?: () => void;
   readonly t: T;
   readonly children?: ReactNode;
 }): ReactNode {
+  const plain = (
+    <PageBar
+      title={title}
+      picture={null}
+      back={back ? { label: t("返回"), go: back } : { label: t("返回桌面"), go: () => p.go("/") }}
+      {...(children ? { actions: children } : {})}
+    />
+  );
+  const bar = p.renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      picture: DESK_PICTURE,
+      ...(back ? { goBack: back } : {}),
+      ...(children ? { actions: children } : {}),
+    },
+    { fallback: plain },
+  );
+  const line = p.renderFactorySlot("city.line", {});
   return (
-    <header className="dk-bar">
-      {top ? (switcher ?? <Home t={t} />) : null}
-      <h1 className={top && switcher ? "visually-hidden" : undefined}>{title}</h1>
-      <div className="dk-bar-acts">
-        {children}
-        {back ? (
-          <Button variant="ghost" onClick={back}>
-            {t("返回")}
-          </Button>
-        ) : null}
-      </div>
-    </header>
+    <>
+      {bar}
+      {line}
+    </>
   );
 }
 
-/** 只有标题和回桌面的键的页头（没有权限、出错、读取中） */
-export function Bar({ title, switcher, t }: { readonly title: string; readonly switcher?: ReactNode; readonly t: T }): ReactNode {
-  return (
-    <header className="dk-bar">
-      {switcher ?? <Home t={t} />}
-      <h1 className={switcher ? "visually-hidden" : undefined}>{title}</h1>
-    </header>
-  );
+export function Bar({ title, p, t }: { readonly title: string; readonly p: DeskProps; readonly t: T }): ReactNode {
+  return <Header title={title} p={p} t={t} />;
 }
 
 /** 一行：左边名字和说明，右边一个动作 */

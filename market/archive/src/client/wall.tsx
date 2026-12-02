@@ -3,6 +3,7 @@ import type { Archive, Block, Chan } from "../model.ts";
 import type { ArchiveProps, T } from "./face.ts";
 import { KindIcon, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";

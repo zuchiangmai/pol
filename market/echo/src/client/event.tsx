@@ -1,3 +1,4 @@
+import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
 import type { Echo, EchoEventWatchView, EchoWatchView } from "../model.ts";
@@ -17,15 +18,42 @@ import { CreatorSigil } from "./parts.tsx";
 import { CheckSheet, WatchSeedSheet } from "./sheets.tsx";
 import { ShareSheet } from "./sheets-admin.tsx";
 
-export function watchRouteOf(watch: { readonly id: string; readonly kind: "event" | "creator"; readonly eventRef?: string }): string {
+export function echoCodeMap(s: Pick<Echo, "watches" | "reports" | "watchReports">): ReadonlyMap<string, string> {
+  return recordCodeMap([...s.watches.map((w) => w.id), ...s.reports.keys(), ...s.watchReports.keys()]);
+}
+
+export function watchRouteOf(
+  watch: { readonly id: string; readonly kind: "event" | "creator"; readonly eventRef?: string; readonly title?: string },
+  codes?: ReadonlyMap<string, string>,
+): string {
   const prefix = watch.kind === "event" && watch.eventRef ? "e" : "w";
-  return `/echo/${prefix}/${encodeURIComponent(watch.id)}`;
+  return `/echo/${prefix}/${recordSlug(watch.id, watch.title ?? "", codes)}`;
+}
+
+function resolveWatchId(s: Echo, rawId: string): string {
+  const decodedId = decodeURIComponent(rawId);
+  if (s.watchReports.has(decodedId) || s.reports.has(decodedId)) return decodedId;
+  if (s.watchReports.has(rawId) || s.reports.has(rawId)) return rawId;
+  const byId = new Map<string, { readonly id: string; readonly title: string }>();
+  for (const w of s.watches) byId.set(w.id, { id: w.id, title: w.title });
+  for (const w of s.watchReports.values()) if (!byId.has(w.id)) byId.set(w.id, { id: w.id, title: w.title });
+  for (const r of s.reports.values()) if (!byId.has(r.event.id)) byId.set(r.event.id, { id: r.event.id, title: r.event.title });
+  const codes = recordCodeMap(byId.keys());
+  return (
+    resolveRecordSlug(
+      decodedId,
+      byId.values(),
+      (x) => x.id,
+      (x) => x.title,
+      codes,
+    )?.id ?? decodedId
+  );
 }
 
 function resolveWatchView(s: Echo, rawId: string): EchoWatchView | undefined {
-  const decodedId = decodeURIComponent(rawId);
-  const w = s.watchReports.get(decodedId) ?? s.watchReports.get(rawId);
-  const r = s.reports.get(decodedId) ?? s.reports.get(rawId);
+  const canonicalId = resolveWatchId(s, rawId);
+  const w = s.watchReports.get(canonicalId);
+  const r = s.reports.get(canonicalId);
 
   if (w && w.kind === "creator") return w;
 
@@ -104,13 +132,14 @@ export function WatchReportView(
   props: EchoProps & { readonly id: string; readonly panel: string; readonly embedded?: boolean },
 ): ReactNode {
   const { useEcho, useCity, useStore, actions, revisit, stop, print, toast, t, id, panel, embedded } = props;
-  const decodedId = decodeURIComponent(id);
+  const canonicalId = useEcho((s) => resolveWatchId(s, id));
+  const codes = useEcho((s) => echoCodeMap(s));
   const watch = useEcho((s) => resolveWatchView(s, id));
-  const linkedReport = useEcho((s) => s.reports.get(decodedId) ?? s.reports.get(id));
+  const linkedReport = useEcho((s) => s.reports.get(canonicalId));
   const steward = useEcho((s) => s.steward);
   const viewerRole = useEcho((s) => s.viewerRole);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
-  const job = useEcho((s) => s.jobs.get(decodedId) ?? s.jobs.get(id));
+  const job = useEcho((s) => s.jobs.get(canonicalId));
   const closed = useCity((c) => c.closed !== undefined);
 
   const roleFilter = useStore((s) => s.roleFilter);
@@ -121,7 +150,7 @@ export function WatchReportView(
   const postQuery = useStore((s) => s.postQuery);
   const postSort = useStore((s) => s.postSort);
   const linkRoleDraft = useStore((s) => s.linkRoleDraft);
-  const targetKey = watch?.id ?? decodedId;
+  const targetKey = watch?.id ?? canonicalId;
   const linkDraft = useStore((s) => s.linkDrafts[targetKey] ?? "");
   const noteDraft = useStore((s) => s.noteDrafts[targetKey]);
 
@@ -143,7 +172,8 @@ export function WatchReportView(
 
   const canManage = watch.canManage && !closed;
   const canAdd = watch.canAddLink && !closed;
-  const baseRoute = watchRouteOf(watch);
+  const baseRoute = watchRouteOf(watch, codes);
+  const eventSlug = watch.kind === "event" && watch.eventRef ? recordSlug(watch.eventRef, watch.title, codes) : "";
   const isJobRunning = job?.state === "running" || job?.state === "judging";
 
   const onRevisit = (): void => {
@@ -166,7 +196,7 @@ export function WatchReportView(
           {watch.kind === "event" && watch.eventRef ? (
             <>
               <span>·</span>
-              <a href={`/events/${encodeURIComponent(watch.eventRef)}`}>{t("打开活动页 ↗")}</a>
+              <a href={`/events/${eventSlug}`}>{t("打开活动页 ↗")}</a>
             </>
           ) : null}
         </nav>
@@ -182,7 +212,7 @@ export function WatchReportView(
                 {watch.roleLabel ? <span>{creatorRoleText(watch.roleLabel, t)}</span> : null}
                 {watch.did ? <span className="ec-cat-pill">{t("已绑定城邦身份")}</span> : null}
               </div>
-              <h1 className="ec-report-title">{watch.title || t("未命名")}</h1>
+              <h2 className="ec-report-title">{watch.title || t("未命名")}</h2>
               {watch.about ? <p className="ec-headline">{watch.about}</p> : null}
               {watch.handles.length > 0 ? (
                 <div className="ec-handle-row">
@@ -207,12 +237,12 @@ export function WatchReportView(
                 <span className="ec-muted">{t("截至第 +{n} 天", { n: watch.ageDays })}</span>
               ) : null}
               {embedded && watch.eventRef ? (
-                <a className="ec-link-subtle no-print" href={`/events/${encodeURIComponent(watch.eventRef)}`}>
+                <a className="ec-link-subtle no-print" href={`/events/${eventSlug}`}>
                   {t("打开活动页 ↗")}
                 </a>
               ) : null}
             </div>
-            <h1 className="ec-report-title">{watch.title || t("未命名")}</h1>
+            <h2 className="ec-report-title">{watch.title || t("未命名")}</h2>
             <p className="ec-headline">
               {watch.turnout && watch.city
                 ? eventHeadlineText(
@@ -254,7 +284,7 @@ export function WatchReportView(
             </button>
           ) : null}
           {linkedReport ? (
-            <a className="ec-btn" href={`/echo/e/${encodeURIComponent(linkedReport.event.id)}/share`}>
+            <a className="ec-btn" href={`/echo/e/${recordSlug(linkedReport.event.id, linkedReport.event.title, codes)}/share`}>
               {t("分享卡")}
             </a>
           ) : null}
@@ -306,7 +336,12 @@ export function WatchReportView(
           <ExpandableKpiGrid watch={watch} t={t} />
 
           {watch.turnout && watch.city && (watch.turnout.came > 0 || watch.turnout.registered > 0 || watch.city.total > 0) ? (
-            <TurnoutAndCitySection eventId={watch.eventRef ?? watch.id} turnout={watch.turnout} city={watch.city} t={t} />
+            <TurnoutAndCitySection
+              eventSlug={eventSlug || recordSlug(watch.id, watch.title, codes)}
+              turnout={watch.turnout}
+              city={watch.city}
+              t={t}
+            />
           ) : null}
 
           <EventProcessSection

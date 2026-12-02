@@ -56,10 +56,10 @@ test("with Social Layer and 广场 gone, the 宣发与分享 sheet keeps its pos
   const { box, said } = await sheet({ renderSlot, device: { copyText } });
   expect(asked).toContain("events.promote");
   expect(box.querySelector(".ev-qr")).not.toBeNull();
-  expect(box.textContent).not.toContain(`/events/${READING}`);
+  expect(box.textContent).not.toContain(`/events/read`);
   await press(button(box, "复制链接"));
   expect(said).toContain("已复制");
-  expect(copied).toEqual([`http://localhost:3000/events/${READING}`]);
+  expect(copied).toEqual([`http://localhost:3000/events/read`]);
   const slot = box.querySelector(".ev-promote-slot");
   expect(slot && [...slot.children].every((c) => c.matches("[data-slot]") && c.childElementCount === 0)).toBe(true);
   expect(box.querySelector(".sl-promote, .pz-promote")).toBeNull();

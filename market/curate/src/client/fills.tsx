@@ -1,3 +1,4 @@
+import { recordSlug } from "@pol/app-kit";
 import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { ReasonSheet } from "@pol/ui-kit/reason-sheet";
@@ -12,7 +13,8 @@ import "./curate.css";
 
 /** The review line of an event's role bar, for those who review it: where it stands, and approve or decline in place. */
 export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, reviewEvent, toast, t }: BannerProps): ReactNode {
-  const e = useCurate((s) => s.world.get(sub));
+  const world = useCurate((s) => s.world);
+  const e = world.get(sub);
   const c = useCurate(reviewed);
   const me = useCurate((s) => s.me);
   const sending = useCurate((s) => !s.online);
@@ -22,7 +24,7 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
   if (!e || e.trash || !c || c.id !== e.polis || e.scope === "link") return null;
   if (e.review === "" || (e.review === "ok" && e.reviewBy === "")) return null;
   const seg = e.review === "wait" ? "inbox" : e.review === "no" ? "returned" : "calendar";
-  const to = withFrom(`/curate/${c.id}/${seg}/${e.id}`, from);
+  const to = withFrom(`/curate/${seg}/${recordSlug(e.id, e.title, world.keys())}`, from);
   const href = isSafeInternalRoute(to) ? to : "";
   const acts = e.review === "wait" && !closed && phase !== "cancelled" && e.archived !== true;
   const key = { city: c.id, event: e.id };
@@ -117,7 +119,7 @@ export function TodayRow({ useCurate, useClock, sub, t }: FillProps): ReactNode 
         <b>{t("{n} 场活动待审核", { n: list.length })}</b>
         {next ? <span className="m">{t("最近一场 {date}", { date: fmt.date(next) })}</span> : null}
       </span>
-      <a className="cu-b sm primary" href={`/curate/${c.id}/inbox`}>
+      <a className="cu-b sm primary" href="/curate/inbox">
         {t("前往策展", { $ctx: "按钮：去策展应用里审等着的活动" })}
       </a>
     </div>

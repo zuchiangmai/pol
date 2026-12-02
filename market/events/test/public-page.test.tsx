@@ -256,7 +256,7 @@ describe("the action card evolves with the phase", () => {
     const card = pub(box).querySelector(".ev-act");
     expect(card?.textContent).toContain("已报名");
     expect(buttons(card as Element)).toEqual(expect.arrayContaining(["取消报名", "添加到日历"]));
-    expect(hrefs(card as Element)).not.toContain(`/events/${ID}/ticket`);
+    expect(hrefs(card as Element)).not.toContain(`/events/k1/ticket`);
     expect(buttons(card as Element)).not.toContain("扫码签到");
   });
 
@@ -284,13 +284,13 @@ describe("the action card evolves with the phase", () => {
       phase: "day",
       surface: "public",
       role: "attendee",
-      from: `/events/${ID}`,
+      from: `/events/k1`,
     } satisfies EventSlotOwner);
   });
 
   test("day: with host check-in the pass is the ticket; once checked in it says so", async () => {
     const ticket = await open(ev("day", { checkin: "host" }), GUEST);
-    expect(hrefs(pub(ticket.box).querySelector(".ev-act"))).toContain(`/events/${ID}/ticket`);
+    expect(hrefs(pub(ticket.box).querySelector(".ev-act"))).toContain(`/events/k1/ticket`);
     const done = await open(withMe(ev("day"), GUEST, person(GUEST, "checked")), GUEST);
     const card = pub(done.box).querySelector(".ev-act");
     expect(card?.textContent).toContain("已签到");
@@ -392,7 +392,7 @@ describe("the role banner", () => {
     expect(banner?.getAttribute("data-role")).toBe("host");
     expect(banner?.textContent).toContain("你是发起人");
     expect(banner?.textContent).toContain(REVIEW_WHY);
-    expect(hrefs(banner)).toContain(`/events/${ID}/manage`);
+    expect(hrefs(banner)).toContain(`/events/k1/manage`);
     expect(pub(box).querySelector(".ev-act")).toBeNull();
     expect(slots.find(([x]) => x === "events.banner")?.[1]).toMatchObject({ surface: "public", role: "host", phase: "before" });
   });
@@ -469,7 +469,7 @@ describe("visitors", () => {
       const href = login?.getAttribute("href") ?? "";
       expect(href.startsWith("/receive?from=")).toBe(true);
       expect(isSafeInternalRoute(href)).toBe(true);
-      expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+      expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/k1`);
       expect(asked.some(([name]) => name === "join")).toBe(false);
     }
   });
@@ -485,7 +485,7 @@ describe("visitors", () => {
       const href = login?.getAttribute("href") ?? "";
       expect(isSafeInternalRoute(href)).toBe(true);
       expect(href.startsWith("/receive?from=")).toBe(true);
-      expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+      expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/k1`);
       expect(asked.some(([name]) => name === "join")).toBe(false);
     }
   });
@@ -497,7 +497,7 @@ describe("visitors", () => {
     expect(card?.textContent).toContain("仅本城居民可报名");
     const href = card?.querySelector(".ev-handoff a")?.getAttribute("href") ?? "";
     expect(href.startsWith("/passport?from=")).toBe(true);
-    expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/${ID}`);
+    expect(new URLSearchParams(href.split("?")[1]).get("from")).toBe(`/events/k1`);
   });
 });
 

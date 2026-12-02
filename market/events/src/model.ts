@@ -1,9 +1,11 @@
 import type {
   CapabilityId,
+  CardSectionOwner,
   CheckinMode,
   CityHold,
   CitySpace,
   EventCapabilityMap,
+  EventPersonOwner,
   FoldedFormEntry,
   OsRecord,
   ResolvedFormDef,
@@ -86,6 +88,7 @@ export interface EventsPlaces {
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
   /** One status line per app about a person on the guest list, in their detail, roster row or live feed row (a host's view only). */
   readonly "events.guest": EventGuestOwner;
+  readonly "events.person": EventPersonOwner;
 }
 
 /** The names of the places 活动 leaves. */
@@ -103,6 +106,8 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };
     "events.guest": { kind: "list"; scope: "root"; owner: EventsPlaces["events.guest"] };
+    "events.person": { kind: "list"; scope: "root"; owner: EventsPlaces["events.person"] };
+    "card.sections": { kind: "list"; scope: "root"; owner: CardSectionOwner };
   }
 }
 

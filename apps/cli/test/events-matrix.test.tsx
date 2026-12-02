@@ -276,6 +276,7 @@ test("uninstalling each event app in turn leaves home, create, public and every 
       .map((row) => row.slice(state.length + 1))
       .sort();
   expect(drawn("all")).toEqual([
+    "events.person ev-who ev-who-link",
     "events.strip arc-mat",
     "events.strip lv-pill",
     "events.toolbox lv-seeds lv-tool",

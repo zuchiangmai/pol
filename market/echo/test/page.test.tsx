@@ -312,7 +312,7 @@ test("NewWatchSheet imports untracked calendar events, launches one-step discove
 
   expect(asked.some((c) => c[0] === "saveWatch")).toBe(true);
   expect(asked.some((c) => c[0] === "listenWatch" && c[1] === "did:zu:coord~new-watch")).toBe(true);
-  expect(went).toContain("/echo/w/did%3Azu%3Acoord~new-watch");
+  expect(went).toContain("/echo/w/ethchiangmai-2026-new-watch");
 
   const { asked: seedAsked } = await draw("new", makeCoordinatorEcho());
   const seedSheet = document.body.querySelector(".ec-sheet-wide");

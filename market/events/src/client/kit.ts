@@ -1,4 +1,4 @@
-import { isAccountHost, isStandIn } from "@pol/app-kit";
+import { isAccountHost, isStandIn, recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { sentence } from "@pol/locale/said";
 import type { AppEntry, MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
@@ -188,6 +188,7 @@ export interface Kit {
   readonly me: string;
   readonly city: EvCity | null;
   readonly world: ReadonlyMap<string, Ev>;
+  readonly codes?: ReadonlyMap<string, string>;
   readonly forms: EventsFormsSnap;
   readonly gone: ReadonlySet<string>;
   readonly pref: Readonly<Record<string, string>>;
@@ -236,3 +237,24 @@ export const residents = (k: Kit): string[] => [...(k.city?.members ?? [])];
 export const hostPicks = (k: Kit, e: Ev): string[] => hostCandidates(k, [...e.going.keys()]);
 /** Residents not on the list yet, who may be put on it at the door. */
 export const walkIns = (k: Kit, e: Ev): string[] => [...(k.city?.members ?? [])].filter((who) => !e.people.has(who) && !isHost(e, who));
+
+/** Builds the suffix-free short-code table for `world`. */
+export const evCodeMap = (world: ReadonlyMap<string, Ev>): ReadonlyMap<string, string> => recordCodeMap(world.keys());
+
+/** Readable URL segment (`[title-slug-]shortCode`) for an event in `k.world`. */
+export const evSlug = (k: Pick<Kit, "world" | "codes">, e: Pick<Ev, "id" | "title">): string =>
+  recordSlug(e.id, e.title, k.codes ?? k.world.keys());
+
+/** Resolves an event route segment (readable slug, raw `by~key`, or legacy 64-hex ID) against `k.world`. */
+export function resolveEv(k: Pick<Kit, "world" | "codes">, param: string): Ev | undefined {
+  if (!param) return undefined;
+  const direct = k.world.get(param);
+  if (direct) return direct;
+  return resolveRecordSlug(
+    param,
+    k.world.values(),
+    (e) => e.id,
+    (e) => e.title,
+    k.codes,
+  );
+}

@@ -329,16 +329,16 @@ const link = (box: Element): { readonly path: string; readonly from: string | nu
 
 test("links out carry the page they came from, and an unsafe one is dropped", async () => {
   const day = await draw(LiveStrip, data.TALK.id, owner(data.TALK.id, "day", "live"));
-  expect(link(day.box)).toEqual({ path: `/live/${data.TALK.id}`, from: `/events/${data.TALK.id}/manage` });
+  expect(link(day.box)).toEqual({ path: "/live/talk", from: `/events/${data.TALK.id}/manage` });
   expect(day.box.querySelector(".lv-pill-n")?.textContent).toBe("4 条想法");
   act(() => mounted?.unmount());
   for (const from of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com", "/x\u0000y"]) {
     const bad = await draw(LiveStrip, data.TALK.id, owner(data.TALK.id, "day", "public", "attendee", from));
-    expect(link(bad.box)).toEqual({ path: `/live/${data.TALK.id}`, from: null });
+    expect(link(bad.box)).toEqual({ path: "/live/talk", from: null });
     act(() => mounted?.unmount());
   }
   const recap = await draw(LiveRecap, data.PAST.id, owner(data.PAST.id, "after", "public", "visitor", `/events/${data.PAST.id}`));
-  expect(link(recap.box)).toEqual({ path: `/live/${data.PAST.id}/all`, from: `/events/${data.PAST.id}` });
+  expect(link(recap.box)).toEqual({ path: "/live/past/all", from: `/events/${data.PAST.id}` });
 });
 
 test("once sealed the next step reads the report, shows it unsent while it is only here, and the recap shows it to all", async () => {
@@ -451,7 +451,7 @@ test("someone who may write but has neither written nor liked here reads the thr
 
 test("an event's room opens on everyone's 想法 with the box to write in at its head; 我发的 keeps the person's own; 已隐藏 is for those who moderate", async () => {
   const { box } = await draw(LivePage, data.TALK.id);
-  expect(box.querySelector(".lv-tt b")?.textContent).toBe(data.TALK.title);
+  expect(box.querySelector(".lv-tt h1")?.textContent).toBe(data.TALK.title);
   expect(texts(box, ".lv-tabs button[aria-pressed=true]")).toEqual(["想法"]);
   expect(texts(box, ".lv-stream .lv-time")).toEqual(["18:55", "18:20", "18:10", "18:02"]);
   expect(box.querySelector(".lv-flow > .lv-compose + .lv-shows")).not.toBeNull();

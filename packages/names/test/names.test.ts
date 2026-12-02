@@ -121,6 +121,10 @@ test("handle and known resolve local garden/name records for both residents and 
   await vi.waitFor(() => expect(names.of(VISITOR)).toBe("maya"));
   expect(names.nickname(VISITOR)).toBeUndefined();
   expect(names.nickname(C)).toBe("小丙");
+  await vi.waitFor(() => expect(names.didOfHandle("bing")).toBe(C));
+  expect(names.didOfHandle("@MAYA")).toBe(VISITOR);
+  expect(names.didOfHandle("unknown-person")).toBeUndefined();
+  expect(names.settled()).toBe(true);
 });
 
 test("nickname and avatar distinguish card profile from garden handle and update when site/card changes", async () => {

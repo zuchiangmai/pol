@@ -69,7 +69,7 @@ test("kept foreign city opens immediately in 0 ms on a blackholed network (by DI
     handle: "shan.example",
     name: "山城",
     about: "云上山城",
-    prefix: `/${did}`,
+    prefix: "/shan.example",
   });
 
   const startHandle = performance.now();

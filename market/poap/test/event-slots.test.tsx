@@ -438,7 +438,7 @@ describe("issuing in the settings toolbox", () => {
       ],
     ]);
     const studio = m.box.querySelector<HTMLAnchorElement>(".poap-tb a");
-    expect(studio?.getAttribute("href")).toBe(withFrom(`/poap/studio/${encodeURIComponent(DROP)}`, `/events/${EVENT}`));
+    expect(studio?.getAttribute("href")).toBe(withFrom("/poap/studio/night-talk-poap-d1", `/events/${EVENT}`));
   });
 
   test("the toolbox gives nothing on the create page, the day's more-tools menu or to someone who does not run the event", async () => {

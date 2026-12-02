@@ -38,7 +38,7 @@ test("a coordinator's embassy opens on its overview: the shell's city bar, the r
     ["city.line", {}],
   ]);
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");
-  expect(box.querySelector(".em-head h1")?.textContent).toBe("概览");
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("概览");
   expect(box.querySelector(".em-standing b")?.textContent).toBe("祖城");
   expect(box.querySelector(".em-standing span span")?.textContent).toBe("协调者");
   expect(texts(box, ".em-stat span")).toEqual(["居民", "待审核"]);
@@ -142,7 +142,7 @@ test("nominating picks a resident, then asks before the vote", async () => {
 
 test("the charter says pol's rules, with the threshold for the coordinators in office", async () => {
   const { box } = await draw({ sub: `${CITY}/charter` });
-  expect(box.querySelector(".em-charter h1")?.textContent).toBe("祖城 · 城规");
+  expect(box.querySelector(".em-charter h2")?.textContent).toBe("祖城 · 城规");
   expect(box.querySelector(".em-art p")?.textContent).toContain("现有 2 位协调者，需 2 票");
 });
 
@@ -156,7 +156,7 @@ test("on the grants page a coordinator dismisses an inviter at once", async () =
 
 test("an inviter who is not a coordinator sees only the invitations and the charter", async () => {
   const { box } = await draw({ me: data.CAL });
-  expect(box.querySelector(".em-head h1")?.textContent).toBe("邀请");
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("邀请");
   expect(texts(box, ".em-nav a span.grow")).toEqual(["邀请", "城规"]);
   expect(texts(box, ".em-stat b")).toEqual(["1", "1"]);
   expect(box.querySelector(".em-rows .unsent")).not.toBeNull();
@@ -292,12 +292,12 @@ test("城志's filters are what pol logs, and a filter shows its lines only", as
 });
 
 test("an old address opens where its page is now", async () => {
-  expect((await draw({ sub: `${CITY}/events/abc` })).went).toEqual([`/curate/${CITY}/inbox/abc`]);
+  expect((await draw({ sub: `${CITY}/events/abc` })).went).toEqual(["/curate/inbox/abc"]);
   await unmount();
   expect((await draw({ sub: "did:zu:another" })).went).toEqual(["/embassy"]);
   await unmount();
   const { box } = await draw({ sub: `${CITY}/settings/keys` });
-  expect(box.querySelector(".em-head h1")?.textContent).toBe("服务与密钥");
+  expect(box.querySelector(".em-head h2")?.textContent).toBe("服务与密钥");
   expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("服务与密钥");
 });
 
@@ -546,4 +546,15 @@ test("the city closing and opening again shows and hides the write entries on th
   expect(texts(box, ".em-grant button")).toContain("任命邀请人");
   act(() => city.set({ ...open, closed: data.NOW }));
   expect(box.querySelector(".em-body button")).toBeNull();
+});
+
+test("embassy routes omit redundant city DID and address residents by @handle or u-<tail>", async () => {
+  const list = await draw({ sub: "people" });
+  const hrefs = [...list.box.querySelectorAll<HTMLAnchorElement>(".em-tbody a.em-tr")].map((a) => a.getAttribute("href"));
+  expect(hrefs.every((h) => h?.startsWith("/embassy/people/") && !h.includes("did:"))).toBe(true);
+  expect(hrefs).toContain("/embassy/people/@ada");
+  await unmount();
+
+  const byHandle = await draw({ sub: "people/@ada" });
+  expect(byHandle.box.querySelector(".em-detail .em-who-big")?.textContent).toContain("林安");
 });

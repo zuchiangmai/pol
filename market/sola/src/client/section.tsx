@@ -1,3 +1,4 @@
+import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { Sigil } from "@pol/ui-kit/figures";
 import { type ReactNode, useState } from "react";
 import type { SolaAccount, SolaAccountRow, SolaEvent } from "../model.ts";
@@ -144,7 +145,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
     return (
       <>
         <header className="cu-head">
-          <h1>Social Layer</h1>
+          <h2>Social Layer</h2>
         </header>
         <div className="cu-card sl-empty">
           <p className="cu-quiet">
@@ -189,7 +190,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
   return (
     <>
       <header className="cu-head">
-        <h1>Social Layer</h1>
+        <h2>Social Layer</h2>
       </header>
       <section className="cu-card sl-head">
         <div className="sl-row">
@@ -389,6 +390,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
   const failed = (a: { s: Standing }, b: { s: Standing }): number => +(b.s.key === "failed") - +(a.s.key === "failed");
   const ahead = rows.filter((x) => !over(x.e, now)).sort((a, b) => failed(a, b) || a.e.start - b.e.start);
   const past = rows.filter((x) => over(x.e, now)).sort((a, b) => failed(a, b) || b.e.start - a.e.start);
+  const evCodes = recordCodeMap(rows.map(({ e }) => e.id));
   if (!ahead.length && !past.length) return <p className="cu-empty">{t("暂无待发送的活动")}</p>;
   const again = (e: SolaEvent) => async (): Promise<void> => {
     await retry(e);
@@ -400,7 +402,7 @@ function Sent({ city, useLayer, useNow, useCity, retry, toast, t }: SolaProps & 
         {xs.map(({ e, s }) => (
           <li key={e.id}>
             <DateTile ts={e.start} tz={e.tz} />
-            <a className="grow cu-plain" href={`/curate/${city}/calendar/${e.id}`}>
+            <a className="grow cu-plain" href={`/curate/calendar/${recordSlug(e.id, e.title, evCodes)}`}>
               <b>{e.title || t("未命名")}</b>
               <span className="m" dir="auto">
                 {startOf(e.start, e.tz)}

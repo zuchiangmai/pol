@@ -352,6 +352,7 @@ function fillsIn(file: string, src: string, owners: Set<string>): void {
       const dot = place.indexOf(".");
       if (dot < 0) continue;
       const owner = place.slice(0, dot);
+      if (owner === "main" || owner === "shell") continue;
       if (!SHORT_NAME.test(owner)) throw new Error(`${where()}: "${owner}" in place "${place}" is not an app's short name`);
       owners.add(owner);
     }

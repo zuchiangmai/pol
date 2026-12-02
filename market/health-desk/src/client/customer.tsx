@@ -33,7 +33,7 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
   const seen = (kind: "device" | "room", id: string) => openFor(who, kind, id);
   return (
     <>
-      <Header title={t("顾客")} back={k.home} t={t} />
+      <Header title={t("顾客")} p={p} back={k.home} t={t} />
       <div className="dk-pad">
         <Input
           label={t("备注（仅存于本机，不联网）")}
@@ -154,7 +154,7 @@ export function CheckInScreen({
   };
   return (
     <>
-      <Header title={t("睡眠屋入住")} back={() => void k.customer(qr)} t={t} />
+      <Header title={t("睡眠屋入住")} p={p} back={() => void k.customer(qr)} t={t} />
       <div className="dk-pad">
         <p className="dk-who">{name}</p>
         <div className="dk-field">

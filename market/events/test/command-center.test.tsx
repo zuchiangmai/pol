@@ -31,7 +31,7 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 const HOUR = 3_600_000;
 const MIN = 60_000;
 const { ME, ANN, BEN, GUEST, WALK, CITY, READING } = data;
-const MANAGE = `/events/${READING}/manage`;
+const MANAGE = `/events/read/manage`;
 
 const city: EvCity = { id: CITY, name: data.CITY_NAME, loaded: true, members: new Set(data.RESIDENTS), member: true, reviewer: false };
 
@@ -199,7 +199,7 @@ describe("the manage page follows the event's phase", () => {
     expect(view.textContent).toContain("计划 30 人");
     expect(view.querySelector(`a[href="${MANAGE}/guests/pending"]`)).not.toBeNull();
     expect(view.querySelector(".ev-strip")).not.toBeNull();
-    const edit = hrefTo(view, `/events/${READING}/edit`);
+    const edit = hrefTo(view, `/events/read/edit`);
     expect(edit?.textContent).toContain("编辑活动内容");
     expect(fromOf(edit?.getAttribute("href"))).toBe(MANAGE);
     expect(view.querySelector(`a[href="${MANAGE}/settings"]`)?.textContent).toContain("发起人与协作者");
@@ -351,7 +351,7 @@ describe("the day", () => {
     expect(copied).toEqual([venue]);
     const host = await open(`${READING}/manage`, [day({ checkin: "host" })]);
     expect(button(host.box, "现场签到码")).toBeUndefined();
-    expect(fromOf(hrefTo(host.box, `/events/${READING}/checkin`)?.getAttribute("href"))).toBe(MANAGE);
+    expect(fromOf(hrefTo(host.box, `/events/read/checkin`)?.getAttribute("href"))).toBe(MANAGE);
   });
 
   test("live is reached from settings, not switched on from the day view", async () => {
@@ -383,7 +383,7 @@ describe("the day", () => {
     const links = [...(pop()?.querySelectorAll("a") ?? [])];
     expect(links.map((x) => x.textContent?.trim())).toEqual(["实时字幕", "录音"]);
     expect(
-      pop()?.querySelector(`a[href^="${MANAGE}/guests"], a[href^="${MANAGE}/settings"], a[href^="/events/${READING}/edit"]`),
+      pop()?.querySelector(`a[href^="${MANAGE}/guests"], a[href^="${MANAGE}/settings"], a[href^="/events/read/edit"]`),
     ).toBeNull();
     expect(pop()?.querySelector("[role=menuitem]")).toBeNull();
     await act(async () => links[0]?.focus());

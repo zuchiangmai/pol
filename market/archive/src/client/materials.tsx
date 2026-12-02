@@ -16,6 +16,7 @@ import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import "./archive.css";
+import { chanHref, chanHrefById } from "./lib/routes.ts";
 
 /** What the block's registration hands it (index.ts): the archive, preferences, names, and in-place intake actions. */
 export interface MaterialsFace {
@@ -126,7 +127,7 @@ function Adding({
       }}
       onSee={(to) => {
         close();
-        go(`/archive/c/${to}`);
+        go(chanHrefById(w, to));
       }}
       footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
       t={t}
@@ -171,7 +172,7 @@ function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: H
   return (
     <div className={wide ? "arc-mat wide" : "arc-mat"}>
       {items.length ? (
-        <a className="arc-mat-see" href={withFrom(`/archive/c/${c.id}`, from)} title={kinds}>
+        <a className="arc-mat-see" href={withFrom(`/${chanHref(here.w, c).replace(/^\//, "")}`, from)} title={kinds}>
           <Peek items={items} useFile={useFile} />
           <span className="arc-mat-t">
             <span className="arc-mat-n">

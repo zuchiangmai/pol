@@ -67,7 +67,7 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   };
   return (
     <>
-      <Header title={t("授权使用者")} back={k.home} t={t} />
+      <Header title={t("授权使用者")} p={p} back={k.home} t={t} />
       {!list ? (
         <Note>{t("正在读取…")}</Note>
       ) : (

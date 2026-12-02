@@ -26,6 +26,7 @@ import { KindIcon, kindsName } from "./home.tsx";
 import { hourOf, mdLabel, wall, weekday, ymdLabel, zoneOk } from "./lib/ev.ts";
 import { type EvRow, type EvSort, type EvWhen, eventRows, pageOf, pagerOf, pickEvents, whenCounts } from "./lib/evlist.ts";
 import { linkParts } from "./lib/link.ts";
+import { chanHref } from "./lib/routes.ts";
 import { cityRows, restCount } from "./lib/shelf.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import { countsOf, kindOf, roleOf, type WallCell } from "./lib/wall.ts";
@@ -172,7 +173,7 @@ function EvLine({
   );
   if (!wide)
     return (
-      <a className="ar-evp-li" href={`/archive/c/${r.chan.id}`} data-chan={r.chan.id}>
+      <a className="ar-evp-li" href={chanHref(w, r.chan)} data-chan={r.chan.id}>
         {thumb}
         <span className="ar-evp-main">
           {title}
@@ -187,7 +188,7 @@ function EvLine({
       </a>
     );
   return (
-    <a className="ar-evp-li" href={`/archive/c/${r.chan.id}`} data-chan={r.chan.id}>
+    <a className="ar-evp-li" href={chanHref(w, r.chan)} data-chan={r.chan.id}>
       <span className="ar-evp-name">
         {thumb}
         {title}
@@ -263,7 +264,7 @@ function EvCard({
   const cover = r.items.slice(0, 4);
   const more = r.items.length - cover.length;
   return (
-    <a className="ar-evp-card" href={`/archive/c/${r.chan.id}`} data-chan={r.chan.id}>
+    <a className="ar-evp-card" href={chanHref(w, r.chan)} data-chan={r.chan.id}>
       <span className={`ar-evp-cover n${cover.length}`} aria-hidden="true">
         {cover.map((b, i) => (
           <span key={b.id} className={`ar-evp-cc k-${kindOf(b)}`}>

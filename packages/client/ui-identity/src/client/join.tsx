@@ -29,7 +29,7 @@ export interface JoinFace extends Chrome {
   /** The page an invitation is taken on (the passport). */
   readonly invite: string;
   /** Where 进入桌面 leads: the page 新建身份 was opened from, else the desktop. */
-  readonly leave: () => void;
+  readonly leave: (address?: string) => void;
 }
 
 export type JoinProps = MainProps<JoinFace, "pol-identity">;
@@ -159,7 +159,9 @@ export function DonePage(props: JoinProps): ReactNode {
   const here = useCity((c) => standingWord(c, t));
   const resident = useCity((c) => c.resident);
   if (!person) return null;
-  const name = person.name ?? person.handle ?? "";
+  const name = person.nickname || person.name || person.handle || "";
+  const subLine =
+    person.nickname && person.name ? `@${person.name}` : (person.handle ?? `${person.did.slice(0, 12)}…${person.did.slice(-6)}`);
   const rows: Row[] = [
     person.recovery === "unsaved"
       ? { id: "key", label: t("恢复密钥"), state: "wait", text: t("还没存好") }
@@ -174,19 +176,17 @@ export function DonePage(props: JoinProps): ReactNode {
     <IdentityPage title={t("注册")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="jr">
         <DoneHead city={city} title={name ? t("欢迎，{name}", { name }) : t("欢迎")} />
-        <WhoCard
-          mark={person.did}
-          name={name || t("你")}
-          line={person.handle ?? `${person.did.slice(0, 12)}…${person.did.slice(-6)}`}
-          i={2}
-        />
+        <WhoCard mark={person.did} name={name || t("你")} line={subLine} i={2} />
         <Rows rows={rows} label={t("注册进度")} i={3} />
         <p className="muted">
           {resident ? "" : standing === "waiting" ? t("协调者同意后，你就是本城居民。") : t("随时可以在护照里申请加入本城。")}
         </p>
         <div className="jr-acts">
-          <button className="btn primary" type="button" onClick={leave}>
+          <button className="btn primary" type="button" onClick={() => leave()}>
             {t("进入桌面")}
+          </button>
+          <button className="link" type="button" onClick={() => leave("/card")}>
+            {t("完善个人名片")}
           </button>
         </div>
       </div>

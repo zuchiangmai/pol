@@ -123,6 +123,7 @@ export const APP_COLORS: ReadonlyMap<string, string> = new Map([
   ["me", "#12263A"],
   ["archive", "#E8DCC2"],
   ["bulletin", "#2E4A3A"],
+  ["card", "#2E6FA6"],
   ["clock", "#1E4E5C"],
   ["curate", "#4A3A7A"],
   ["echo", "#3B4A6B"],

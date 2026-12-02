@@ -13,7 +13,7 @@ import {
 import { type ComponentType, type ReactNode, useState } from "react";
 import { spaceStatusOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
-import type { T } from "../kit.ts";
+import { evSlug, type T } from "../kit.ts";
 import { phase, tally } from "../lib/ev.ts";
 import { Count, kickerOf, rejected } from "../parts.tsx";
 import { Guests } from "./guests.tsx";
@@ -69,10 +69,11 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
   const pending = tally(e).pending;
   const spacesOn = k.apps.some((x) => x.name === "spaces" && x.enabled);
   const space = spacesOn ? spaceStatusOf(k, e.id) : undefined;
+  const slug = evSlug(k, e);
   const hrefOf = (key: string): string => {
     const seg = key === defaultTab ? "" : `/${key}`;
     const tail = key === "guests" && pending ? "/pending" : "";
-    return `/events/${e.id}/manage${seg}${tail}`;
+    return `/events/${slug}/manage${seg}${tail}`;
   };
   return (
     <div className="ev-manage">
@@ -83,7 +84,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
           {kicker ? <span className="ev-kicker">{kicker}</span> : null}
         </div>
         <div className="ev-manage-title">
-          <h1 className="ev-title">{e.title || t("未命名")}</h1>
+          <h2 className="ev-title">{e.title || t("未命名")}</h2>
           <div className="ev-mbar">
             {canRun ? (
               <Button className="ev-promote-open" onClick={() => setPromoting(true)}>
@@ -91,7 +92,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
                 {t("宣发与分享")}
               </Button>
             ) : null}
-            <ButtonLink href={`/events/${e.id}`} variant="secondary">
+            <ButtonLink href={`/events/${slug}`} variant="secondary">
               <ExternalLink aria-hidden />
               {t("公开页")}
             </ButtonLink>

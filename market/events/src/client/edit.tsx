@@ -4,7 +4,7 @@ import type { Ev, EvFields } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { checkDraft, type Draft, draftOf, draftRange, Fields, hintsOf, Layout, Pills, whenWhy } from "./form.tsx";
 import { NEXT, Raw } from "./icons.tsx";
-import { cityOf, coverOf } from "./kit.ts";
+import { cityOf, coverOf, evSlug } from "./kit.ts";
 import { cleanTags } from "./lib/ev.ts";
 import { findSpaceConflict, matchCitySpace } from "./lib/space.ts";
 import { Agenda, Poster } from "./parts.tsx";
@@ -117,7 +117,7 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
           {t("保存", { $ctx: "按钮：保存改过的活动信息" })}
         </Button>
         {said ? <p className="say bad">{said}</p> : null}
-        <a className="ev-check-r ev-to-settings" href={`/events/${e.id}/manage/settings`}>
+        <a className="ev-check-r ev-to-settings" href={`/events/${evSlug(k, e)}/manage/settings`}>
           <span className="grow">{t("报名规则、本场启用与协作者")}</span>
           <span className="m">{t("在设置中修改")}</span>
           <Raw>{NEXT}</Raw>

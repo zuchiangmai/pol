@@ -1,5 +1,6 @@
 import { describe } from "@pol/locale/perm";
 import { withSaid } from "@pol/ui/helpers";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, lazy, type ReactNode, Suspense } from "react";
@@ -9,7 +10,10 @@ import { DOMAINS, type PushFace, type Say } from "./face.ts";
 
 const LazyPushPage = lazy(async () => ({ default: (await import("./page.tsx")).PushPage }));
 function PushPage(props: Parameters<typeof import("./page.tsx").PushPage>[0]): ReactNode {
-  return createElement(Suspense, { fallback: null }, createElement(LazyPushPage, props));
+  const bar = props.renderFactorySlot("city.bar", { title: props.t("出品"), picture: { art: "stoa", ground: "kiln" } });
+  const line = props.renderFactorySlot("city.line", {});
+  const fallback = createElement("div", { className: "frame push-frame" }, bar, line, createElement(PageSkeleton));
+  return createElement(Suspense, { fallback }, createElement(LazyPushPage, props));
 }
 
 export const inject = ["slots", "layout", "locale", "model.push"];

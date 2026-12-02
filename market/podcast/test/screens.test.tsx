@@ -356,8 +356,8 @@ test("an event's episode address makes the episode once and opens it, keeping th
   expect(asked).toEqual([TALK]);
   act(() => root.unmount());
 
-  const editor = await mount(page("e/ep-42", undefined, { search, go: (to) => void went.push(to) }));
-  const back = editor.box.querySelector<HTMLButtonElement>(".pc-back");
+  const editor = await mount(page("e/ep-42", undefined, { search, go: (to) => void went.push(to), withBar: true }));
+  const back = editor.box.querySelector<HTMLButtonElement>(".v2bar > .sq.dark");
   expect(back?.getAttribute("aria-label")).toBe("返回");
   await act(async () => back?.click());
   expect(went.at(-1)).toBe(from);
@@ -397,8 +397,8 @@ test("an unsafe ?from= is never followed: 播客 goes back to its list and to th
     await vi.waitFor(() => expect(went).toEqual(["/podcast/e/ev-1"]));
     act(() => routed.root.unmount());
 
-    const editor = await mount(page("e/ep-42", undefined, { search, go: (to) => void went.push(to) }));
-    const back = editor.box.querySelector<HTMLButtonElement>(".pc-back");
+    const editor = await mount(page("e/ep-42", undefined, { search, go: (to) => void went.push(to), withBar: true }));
+    const back = editor.box.querySelector<HTMLButtonElement>(".v2bar > .sq.dark");
     expect(back?.getAttribute("aria-label"), bad).toBe("返回单集列表");
     await act(async () => back?.click());
     expect(went.at(-1)).toBe("/podcast");

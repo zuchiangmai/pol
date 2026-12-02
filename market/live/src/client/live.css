@@ -47,7 +47,7 @@
 .lv-ib { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 12px; border: 1px solid var(--lv-rule); background: none; color: var(--lv-ink); display: grid; place-items: center; transition: background-color .15s; }
 .lv-ib:hover { background: var(--lv-hover); }
 .lv-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.lv-tt b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-tt b, .lv-tt h1 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lv-tt span { font-size: 12px; color: var(--lv-mut); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 按钮照活动的：浅底的是平常的，陶土色实底的是这一步要按的，带一圈线的最轻 */
@@ -372,6 +372,8 @@ button.lv-col-hd:hover { background: var(--cw); }
 /* 宽了：时间线收成 600 宽的中栏；再宽，右边多一栏「现场」，滚动时贴着顶栏。观点页的气泡换成摊开的那一套，便签墙几列并排 */
 @container app (min-width: 720px) {
   .lv-bar { padding-inline: 24px; }
+  .lv > .v2bar { padding-inline: 24px; }
+  .lv > .city-line { margin-inline: 24px; }
   .lv-flow { box-sizing: border-box; width: 600px; max-width: 100%; margin-inline: auto; padding: 20px 0 56px; }
   .lv-fab { display: none; }
   .lv-vmain { padding: 24px 32px 56px; gap: 16px; --lv-pad: 32px; }

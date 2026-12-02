@@ -13,7 +13,7 @@ export interface CreateFace extends Chrome, Net {
   readonly isHandle: (name: string) => boolean;
   readonly check: (name: string, adding?: boolean) => Promise<NameCheck>;
   /** Makes the identity and takes the name; where to go next. Rejects with a MakeFailure. */
-  readonly make: (name: string, progress?: (phase: MakePhase) => void, adding?: boolean) => Promise<string>;
+  readonly make: (name: string, progress?: (phase: MakePhase) => void, adding?: boolean, nickname?: string) => Promise<string>;
   /** Moves into the newly created identity's space (reloading on a browser when switching accounts). */
   readonly enter?: (address: string) => void;
 }
@@ -94,6 +94,7 @@ function Form({
   const down = useLink((link) => link === "down");
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const [name, setName] = useState("");
+  const [nickname, setNickname] = useState("");
   const [said, setSaid] = useState<Said>({ kind: "hint" });
   const [ok, setOk] = useState(false);
   const [made, setMade] = useState(held);
@@ -158,9 +159,10 @@ function Form({
     if (!free.current.has(wanted)) return;
     setOk(false);
     const keys = !made;
+    const cleanNick = nickname.trim();
     setMaking({ phase: keys ? "keys" : "name", keys });
     try {
-      const to = await make(wanted, (phase) => setMaking({ phase, keys }), adding);
+      const to = await make(wanted, (phase) => setMaking({ phase, keys }), adding, cleanNick !== "" ? cleanNick : undefined);
       setMaking({ phase: "done", keys, next: to });
     } catch (err) {
       const failure = err as MakeFailure;
@@ -173,14 +175,17 @@ function Form({
   };
 
   const names = stageNames(t);
-  if (making) return <Making phase={making.phase} keys={making.keys} name={wanted} names={names} t={t} />;
+  const cleanNick = nickname.trim();
+  if (making) return <Making phase={making.phase} keys={making.keys} name={wanted} nickname={cleanNick} names={names} t={t} />;
   const { text, tone } = line(said, t);
+  const previewName = cleanNick !== "" ? cleanNick : wanted === "" ? t("你的名字") : wanted;
+  const previewLine = wanted !== "" ? `@${wanted}` : t("别人看到的你");
   return (
     <form className="jr" onSubmit={(e) => void submit(e)}>
       {embedded ? <EmbeddedNote t={t} /> : null}
       <Stages at="name" part={0.5} names={names} label={t("注册进度")} />
       <h2 {...enter(0)}>{t("取一个名字")}</h2>
-      <p {...enter(1, "muted")}>{t("别人用 @名字 找到你，也是你在本城的网址（入城后还可在花园填写昵称）。")}</p>
+      <p {...enter(1, "muted")}>{t("别人用 @名字 找到你，也是你在本城的网址；昵称是大家平时看到的称呼。")}</p>
       <div {...enter(2, "jr-field")}>
         <span>@</span>
         <input
@@ -200,7 +205,23 @@ function Form({
       <p className={tone === "id-ok" ? "jr-said ok" : tone === "id-warn" ? "jr-said warn" : "jr-said"} aria-live="polite">
         {text}
       </p>
-      <WhoCard mark={mark} name={wanted === "" ? t("你的名字") : wanted} line={t("别人看到的你")} i={3} />
+      <div {...enter(3, "jr-field jr-nick")}>
+        <label className="jr-field-tag" htmlFor="new-nickname">
+          {t("昵称")}
+        </label>
+        <input
+          id="new-nickname"
+          type="text"
+          name="nickname"
+          autoComplete="nickname"
+          maxLength={40}
+          placeholder={wanted !== "" ? t("选填，默认 {name}", { name: wanted }) : t("例如 陈默（选填）")}
+          aria-label={t("昵称")}
+          value={nickname}
+          onChange={(e) => setNickname(e.target.value)}
+        />
+      </div>
+      <WhoCard mark={mark} name={previewName} line={previewLine} i={4} />
       <div className="jr-acts">
         <button className="btn primary" type="submit" disabled={!ok || down}>
           {needsCity(t("继续"), down, words)}
@@ -216,12 +237,14 @@ function Making({
   phase,
   keys,
   name,
+  nickname,
   names,
   t,
 }: {
   readonly phase: MakePhase | "done";
   readonly keys: boolean;
   readonly name: string;
+  readonly nickname: string;
   readonly names: ReturnType<typeof stageNames>;
   readonly t: T;
 }): ReactNode {
@@ -230,6 +253,7 @@ function Making({
     const i = ORDER.indexOf(p);
     return i < at ? "done" : i === at ? "doing" : "wait";
   };
+  const namedText = nickname !== "" ? `${nickname} · @${name}` : `@${name}`;
   const rows: Row[] = [
     ...(keys
       ? [
@@ -253,7 +277,7 @@ function Making({
       id: "name",
       label: t("名字"),
       state: state("name"),
-      text: state("name") === "done" ? `@${name}` : state("name") === "doing" ? t("正在登记") : t("等待中"),
+      text: state("name") === "done" ? namedText : state("name") === "doing" ? t("正在登记") : t("等待中"),
     },
   ];
   const done = rows.filter((r) => r.state === "done").length;

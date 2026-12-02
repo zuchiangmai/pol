@@ -1,63 +1,117 @@
+import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { toneClass } from "@pol/ui-kit/tone";
 import { ChartPie, ChevronRight, MessagesSquare, ThumbsUp } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
-import type { Thought } from "../model.ts";
+import { type ReactNode, useEffect, useMemo } from "react";
+import type { LiveEvent, Thought } from "../model.ts";
 import { going, isHost, listed, moderates } from "../phase.ts";
 import type { LivePageProps, LiveProps, RoomProps, T } from "./face.ts";
 import { Flow } from "./flow.tsx";
-import { Arc, Back, clockOf, Legend } from "./parts.tsx";
+import { Arc, clockOf, Legend } from "./parts.tsx";
 import { Views } from "./views.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
-const ID = /^[^/~]+~[^/]+$/;
 const BEST_FROM = 8;
+const LIVE_PICTURE = { app: { icon: "p-bema", color: "ink" } } as const;
 const LV = `lv ${toneClass("warm")}`;
 
+function LiveBar({
+  props,
+  title,
+  named = true,
+  backHref,
+  actions,
+}: {
+  readonly props: LiveProps;
+  readonly title: string;
+  readonly named?: boolean;
+  readonly backHref?: string;
+  readonly actions?: ReactNode;
+}): ReactNode {
+  const { renderFactorySlot, go, t } = props;
+  const plain = (
+    <PageBar
+      title={title}
+      named={named}
+      picture={null}
+      back={backHref ? { label: t("返回"), go: () => go(backHref) } : { label: t("返回桌面"), go: () => go("/") }}
+      {...(actions ? { actions } : {})}
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      named,
+      picture: LIVE_PICTURE,
+      ...(backHref ? { goBack: () => go(backHref) } : {}),
+      ...(actions ? { actions } : {}),
+    },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
+  return (
+    <>
+      {bar}
+      {line}
+    </>
+  );
+}
+
 export function LivePage(props: LivePageProps): ReactNode {
-  const { sub, useLive, follow, t } = props;
+  const { sub, useLive, useApps, follow, t } = props;
+  const title = useApps((apps) => apps.find((a) => a.name === "live")?.title ?? "live");
   const [head = ""] = (sub ?? "").split("/");
-  const id = ID.test(head) ? head : "";
-  const e = useLive((l) => (id ? l.events.get(id) : undefined));
-  const room = useLive((l) => (id ? l.rooms.get(id) : undefined));
+  const events = useLive((l) => l.events);
+  const codes = useMemo(() => recordCodeMap(events.keys()), [events]);
+  const e = useMemo(() => (head ? eventAt(head, events, codes) : undefined), [head, events, codes]);
+  const room = useLive((l) => (e ? l.rooms.get(e.id) : undefined));
   const read = useLive((l) => l.read);
   const shown = e?.live ? e.id : "";
+  const slug = e ? recordSlug(e.id, e.title, codes) : head;
   useEffect(() => (shown ? follow(shown) : undefined), [shown, follow]);
   let body: ReactNode;
-  if (!id) body = <Picker {...props} />;
+  if (!head) body = <Picker {...props} title={title} />;
   else if (!e || !room)
     body = (
       <div className={LV}>
-        <header className="lv-bar">
-          <Back href={props.backTo("/live")} t={t} />
-        </header>
+        <LiveBar props={props} title={title} backHref={props.backTo("/live")} />
         <p className="lv-empty">{read ? t("未找到活动") : t("正在查找活动…")}</p>
       </div>
     );
   else if (!e.live)
     body = (
       <div className={LV}>
-        <header className="lv-bar">
-          <Back href={props.backTo(`/events/${e.id}`)} t={t} />
-        </header>
+        <LiveBar props={props} title={title} backHref={props.backTo(`/events/${slug}`)} />
         <p className="lv-empty">{t("本场活动未开启现场")}</p>
       </div>
     );
-  else body = <All {...props} e={e} room={room} />;
+  else body = <All {...props} e={e} room={room} title={title} slug={slug} />;
   return <div className="frame lv-frame">{body}</div>;
 }
 
-function Picker({ useLive, useNow, useApps, renderFactorySlot, go, backTo, t }: LiveProps): ReactNode {
+function eventAt(head: string, events: ReadonlyMap<string, LiveEvent>, codes: ReadonlyMap<string, string>): LiveEvent | undefined {
+  return (
+    events.get(head) ??
+    resolveRecordSlug(
+      head,
+      events.values(),
+      (x) => x.id,
+      (x) => x.title,
+      codes,
+    )
+  );
+}
+
+function Picker(props: LiveProps & { readonly title: string }): ReactNode {
+  const { useLive, useNow, title, t } = props;
   const now = useNow((n) => n);
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const events = useLive((l) => l.events);
+  const codes = useMemo(() => recordCodeMap(events.keys()), [events]);
   const settled = useLive((l) => l.settled);
-  const title = useApps((apps) => apps.find((a) => a.name === "live")?.title ?? "live");
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go(backTo("/")) }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-bema", color: "ink" } } }, { fallback: plain });
-  const line = renderFactorySlot("city.line", {});
   const list = [...events.values()]
     .filter(
       (e) =>
@@ -71,12 +125,11 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, backTo, t }: 
     .sort((a, b) => a.start - b.start);
   return (
     <div className={LV}>
-      {bar}
-      {line}
+      <LiveBar props={props} title={title} />
       <div className="lv-list">
         {list.length ? (
           list.map((e) => (
-            <a key={e.id} className="lv-card" href={`/live/${e.id}`}>
+            <a key={e.id} className="lv-card" href={`/live/${recordSlug(e.id, e.title, codes)}`}>
               <span className="lv-card-t">
                 <b>{e.title || t("未命名")}</b>
                 <span>
@@ -96,15 +149,15 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, backTo, t }: 
   );
 }
 
-function All(props: RoomProps): ReactNode {
-  const { e, room, useStore, actions, t } = props;
+function All(props: RoomProps & { readonly title: string; readonly slug: string }): ReactNode {
+  const { e, room, title, slug, useStore, actions, t } = props;
   const tab = useStore((s) => s.tabs[e.id] ?? "flow");
   return (
     <div className={`${LV} ${tab === "flow" ? "lv-p3" : "lv-p2"}`}>
+      <LiveBar props={props} title={title} named={false} backHref={props.backTo(`/events/${slug}`)} />
       <header className="lv-bar">
-        <Back href={props.backTo(`/events/${e.id}`)} t={t} />
         <span className="lv-tt">
-          <b dir="auto">{e.title || t("未命名")}</b>
+          <h1 dir="auto">{e.title || t("未命名")}</h1>
           <span>{t("{m} 人签到 · {n} 人发言或点赞", { n: room.placed.people, m: e.here })}</span>
         </span>
         <fieldset className="lv-tabs" aria-label={t("现场")}>

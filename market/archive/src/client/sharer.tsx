@@ -1,3 +1,4 @@
+import { personSlug } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Combobox, type ComboboxGroup } from "@pol/ui-kit/combobox";
 import { Input } from "@pol/ui-kit/input";
@@ -41,15 +42,17 @@ const same = (a: Sharer, b: Sharer): boolean =>
 export function SharerName({
   s,
   name,
+  personHref,
   className = "ar-sharer-n",
 }: {
   readonly s: Sharer;
   readonly name: string;
+  readonly personHref?: (did: string) => string;
   readonly className?: string;
 }): ReactNode {
   if ("by" in s)
     return (
-      <a className={className} href={`/archive/u/${s.by}`}>
+      <a className={className} href={personHref ? personHref(s.by) : `/archive/u/${personSlug(s.by)}`}>
         {name}
       </a>
     );

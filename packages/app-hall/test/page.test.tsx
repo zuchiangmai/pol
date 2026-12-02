@@ -311,6 +311,16 @@ test("a city the person lives in: its dot can be turned off, and leaving it is p
   expect(leave().textContent).toBe("离开这座城…");
 });
 
+test("cities with a confirmed handle link to /settings/hall/cities/<handle> and resolve by handle", async () => {
+  const withHandle = HALL.cities.map((c) => (c.did === "did:zu:chiangmai" ? { ...c, handle: "zuchiangmai.com" } : c));
+  const listView = await draw("cities", { hall: { ...HALL, cities: withHandle } });
+  const hrefs = [...listView.box.querySelectorAll<HTMLAnchorElement>(".hl-cities a.hl-city")].map((a) => a.getAttribute("href"));
+  expect(hrefs).toContain("/settings/hall/cities/zuchiangmai.com");
+  await act(async () => mounted?.unmount());
+  const detailView = await draw("cities/zuchiangmai.com", { hall: { ...HALL, cities: withHandle } });
+  expect(detailView.box.textContent).toContain("清迈");
+});
+
 test("leaving that fails says why under the city; a city only visited is taken off the list instead", async () => {
   const { box } = await draw("cities/did%3Azu%3Achiangmai", {
     leave: async () => {

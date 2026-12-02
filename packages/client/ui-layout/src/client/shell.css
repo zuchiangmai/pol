@@ -46,6 +46,7 @@
      (packages/client/ui-layout frame.tsx). */
   #app:has(.pol-page[data-wide]) {
     max-width: 72rem;
+    padding: 0;
   }
 
   /* Heard by screen readers, not seen: the route announcer. */

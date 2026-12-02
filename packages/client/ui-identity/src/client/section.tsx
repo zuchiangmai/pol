@@ -1,5 +1,5 @@
 import { SITE_NAME } from "@pol/app-kit";
-import type { MainProps, Source } from "@pol/ui";
+import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PersonAvatar } from "@pol/ui-kit/figures";
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -40,7 +40,10 @@ export interface HallSectionOwner {
 }
 
 /** Full component props for `IdentitySection`. */
-export type SectionProps = Omit<MainProps<SectionFace, "pol-identity">, "sub"> & HallSectionOwner;
+export type SectionProps = Omit<MainProps<SectionFace, "pol-identity">, "sub" | "renderSlot"> &
+  HallSectionOwner & {
+    readonly renderSlot?: RenderSlotOf<"app-hall.card"> | object;
+  };
 type T = SectionProps["t"];
 
 /** Renders the Identity (`身份`) section in Settings. */
@@ -428,6 +431,7 @@ function Overview({
   checkHandle,
   saveHandle,
   need,
+  renderSlot,
   t,
 }: Inner): ReactNode {
   const unregistered = useRegistration((r) => r.state === "unregistered");
@@ -445,6 +449,8 @@ function Overview({
     if (await copy(text)) toast(t("已复制"));
     else toast(t("复制失败"), true);
   };
+  const slotCard =
+    typeof renderSlot === "function" ? (renderSlot as RenderSlotOf<"app-hall.card">)("app-hall.card", { did: person.did }) : null;
   return (
     <div className="me-sec">
       <ProfileCard
@@ -461,6 +467,7 @@ function Overview({
         toast={toast}
         t={t}
       />
+      {slotCard}
       {unregistered ? (
         <ul className="plain set hl-rows">
           <li>

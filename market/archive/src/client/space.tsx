@@ -13,6 +13,7 @@ import { Items, useShelf } from "./items.tsx";
 import { monLabel, wall, weekday } from "./lib/ev.ts";
 import { eventOf } from "./lib/items.ts";
 import { canSelect } from "./lib/pick.ts";
+import { chanCodesOf, chanHref } from "./lib/routes.ts";
 import { cityBlocks, cityRows, personBlocks, personRows, previewOf, type Row, restCount, rowOf, subsOf } from "./lib/shelf.ts";
 import { kindOf, roleOf, type WallCell } from "./lib/wall.ts";
 import { when } from "./lib/when.ts";
@@ -39,6 +40,8 @@ const whoAdds = (c: Chan, t: T): string =>
   c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
 
 function SpaceRow({
+  w,
+  chanCodes,
   row,
   owner,
   slots,
@@ -48,6 +51,8 @@ function SpaceRow({
   useFile,
   t,
 }: {
+  readonly w: Archive;
+  readonly chanCodes?: ReadonlyMap<string, string>;
   readonly row: Row;
   readonly owner: boolean;
   readonly slots: number;
@@ -64,7 +69,7 @@ function SpaceRow({
   const facts = [t("{n} 件", { n: row.items.length }), t("{when}更新", { when: when(row.at) })];
   const { cells, more } = previewOf(row.items, slots);
   return (
-    <a className={`ar-row ${row.topic ? "topic" : "event"}`} href={`/archive/c/${c.id}`} data-chan={c.id}>
+    <a className={`ar-row ${row.topic ? "topic" : "event"}`} href={chanHref(w, c, chanCodes)} data-chan={c.id}>
       <span className="ar-row-t">
         {at ? (
           <span className="ar-row-day">
@@ -119,6 +124,7 @@ export function SetPart({
 }): ReactNode {
   const subs = c.kind === "set" ? subsOf(w, c) : [];
   if (!subs.length) return null;
+  const chanCodes = chanCodesOf(w);
   return (
     <section id="ar-s-sub" className="ar-sec k-sub">
       <h3>
@@ -129,6 +135,8 @@ export function SetPart({
         {subs.map((x) => (
           <SpaceRow
             key={x.id}
+            w={w}
+            chanCodes={chanCodes}
             row={rowOf(w, x)}
             owner
             slots={slotsOf(wide)}
@@ -315,7 +323,8 @@ export function SpacePage({
     }
   };
   const slots = slotsOf(wide);
-  const shared = { names, tapes: w.tapes, reports: w.reports, useFile, t };
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const shared = { w, chanCodes, names, tapes: w.tapes, reports: w.reports, useFile, t };
 
   const topics = rows.filter((r) => r.topic).length;
   const count = (key: string, said: string): ReactNode => <span key={key}>{said}</span>;
@@ -348,7 +357,7 @@ export function SpacePage({
             <Meta items={counted} />
           </p>
         </div>
-        <a className="btn" href={`/@${who}`}>
+        <a className="btn" href={`/@${names.handle?.(who) || who}`}>
           {who === w.me ? t("你的花园") : t("花园", { $ctx: "按钮：去这个人的花园（个人主页）" })}
         </a>
         {searching ? search : null}
@@ -493,7 +502,7 @@ export function SpacePage({
       {tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null}
       {head}
       {query && searching ? (
-        <Results rows={rows} q={query} tapes={w.tapes} useFile={useFile} t={t} />
+        <Results w={w} rows={rows} q={query} tapes={w.tapes} useFile={useFile} t={t} />
       ) : (
         <>
           {wide ? null : (

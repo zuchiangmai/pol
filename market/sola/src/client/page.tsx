@@ -1,4 +1,6 @@
+import { Button } from "@pol/ui-kit/button";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
+import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -70,14 +72,14 @@ export function SolaPage({
         </header>
         <main className="sl-main">
           {!may && ready ? (
-            <p className="sl-quiet">{t("仅协调者和策展人可设置发送")}</p>
+            <EmptyState title={t("仅协调者和策展人可设置发送")} action={<Button onClick={() => go("/")}>{t("返回桌面")}</Button>} />
           ) : may && read ? (
             <>
               {closed ? <Bound read={read} t={t} /> : <Bind read={read} save={save} useStore={useStore} actions={actions} t={t} />}
               <Events read={read} served={served} closed={closed} choose={choose} t={t} />
             </>
           ) : (
-            <p className="sl-quiet">{t("正在读取")}</p>
+            <PageSkeleton label={title} />
           )}
         </main>
       </div>

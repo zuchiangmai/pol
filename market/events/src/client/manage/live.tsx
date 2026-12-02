@@ -6,6 +6,7 @@ import { QrCode, ScanLine } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { attendanceOf, eventKeyOf, venueQrOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
+import { evSlug } from "../kit.ts";
 import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { KIND } from "./csv.ts";
@@ -23,7 +24,7 @@ export function Live(props: PageProps): ReactNode {
   const { k, e, m } = props;
   const { t } = k;
   const n = tally(e);
-  const home = manageHome(e);
+  const home = manageHome(k, e);
   const owner = useManageOwner(k, e, "live");
   const snap = useSnap(k);
   const { nameOf } = k;
@@ -66,7 +67,7 @@ export function Live(props: PageProps): ReactNode {
                   {t("现场签到码")}
                 </button>
               ) : (
-                <ButtonLink variant="primary" href={withFrom(`/events/${e.id}/checkin`, home)}>
+                <ButtonLink variant="primary" href={withFrom(`/events/${evSlug(k, e)}/checkin`, home)}>
                   <ScanLine aria-hidden />
                   {t("扫码签到", { $ctx: "按钮：主办去签到页扫来的人的门票" })}
                 </ButtonLink>

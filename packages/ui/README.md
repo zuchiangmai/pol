@@ -101,8 +101,8 @@ export function apply(ctx: Context): void {
 - 钩子按要读的东西分：一条记录变了，只有读它的组件重画。不要在组件里 `useEffect` 订阅、`watch`、`onBatch`，也不要用 `useSyncExternalStore`（只在 `@pol/ui` 里）。
 - 组件里不出现 `ctx`、服务对象、`os`；不查页面（要一个节点用 `ref`）；不拼 HTML。
 - 子组件照样只拿 props：父组件把钩子、动作、`t` 往下传（`market/bulletin/src/client/page.tsx` 的 `BoardPart`、`Note`）。
-- 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（返回、页的图和名字，末尾是城的标记，按它开城的面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
-- 返回桌面的按钮：`<button type="button" className="home" data-home aria-label={t("返回桌面")}><Chevron /></button>`（`Chevron` 从 `@pol/ui-kit/chevron`），根接住 `data-home`。页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`。
+- 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（根页面画灵动双舱胶囊 `[⌂ 返回桌面 | 应用图标+标题 ▾]`，子页面传 `goBack` 自动收拢为 `[← 返回 | 应用图标 ▾] + 子页标题`，入城/登录/升级向导传 `flow: true` 画专注步进栏，末尾是城的标记；全站支持 `⌘K` / `Ctrl+K` 唤出快速跳转命令面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
+- 换页：页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`，不写旧版 `[data-home]` 按钮。
 
 ## 别的应用的位置：活动的 `events.*`
 
@@ -126,7 +126,7 @@ export function apply(ctx: Context): void {
 
 ### 去别处再回来：`?from=`
 
-带人去别的页面再回来，用 `@pol/contract/routes`：`withFrom(目标, 回来的地址)` 给目标加上 `?from=`，保留它原来的查询和 `#`；回来的地址不安全、或加上后超过 `INTERNAL_ROUTE_MAX`，就不加（原有的 `from` 也拿掉）；目标本身不安全是调用方写错了，抛 `RangeError`。到了那一页用 `readSafeFrom(location.search, 默认地址)` 读回来，只认站内安全地址。工坊的「去启用」、未入城的人报名去护照登录，都走这一条。
+带人去别的页面再回来，用 `@pol/contract/routes`：`withFrom(目标, 回来的地址)` 给目标加上 `?from=`，保留它原来的查询和 `#`；回来的地址不安全、或加上后超过 `INTERNAL_ROUTE_MAX`，就不加；目标本身不安全是调用方写错了，抛 `RangeError`。到了那一页用 `readSafeFrom(location.search, 默认地址)` 读回来，只认站内安全地址。
 
 ## 弹层、文字、文件
 
@@ -136,7 +136,7 @@ export function apply(ctx: Context): void {
 - **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
 - **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。
 - **看起来像按钮的链接**：换页仍是 `<a>`（能在新标签打开、读作链接），样子用 `@pol/ui-kit/button` 的 `<ButtonLink href={…} variant="primary">`，不手写 `className="ui-button"`。
-- **必须写理由的驳回**：用 `@pol/ui-kit/reason-sheet` 的 `<ReasonSheet>`，`onSubmit` 回 `""` 即关闭，否则当错误显示。
+- **写理由的驳回**：`@pol/ui-kit/reason-sheet` 的 `<ReasonSheet>`（`optional` 时可空），`onSubmit` 回 `""` 即关闭，否则当错误显示。
 - **要等主机回答的按钮**（入城申请、管城的写入）：组件读 `useLink((link) => link === "down")`，离线时 `disabled`，字后面接「 · 要联网」（样子见 `ui-city` 的城的面板）。不用类名 `net`。
 - **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
 

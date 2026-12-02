@@ -74,13 +74,19 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const state = useEmbassy((s) => s);
   const names = useNames((n) => n);
   const here = useCity((x) => x.did);
+  const cityHandle = useCity((x) => x.handle);
   const closed = useCity((x) => x.closed !== undefined);
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
   const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? t("大使馆"));
   const plain = <PageBar title={title} picture={<Picture art="acropolis" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "acropolis" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
-  const [cid = "", section = "", item = ""] = (sub || "").split("/");
+  const parts = (sub || "").split("/");
+  const first = parts[0] ?? "";
+  const isLegacyCity = first.startsWith("did:") || /^[0-9a-f]{16,64}$/.test(first);
+  const cid = isLegacyCity ? first : "";
+  const section = (isLegacyCity ? parts[1] : parts[0]) ?? "";
+  const item = (isLegacyCity ? parts[2] : parts[1]) ?? "";
   const all: readonly EmbassyCity[] = runs && city ? [city] : [];
   const c = all.find((x) => x.id === cid) ?? (!cid ? (all.find((x) => x.id === here) ?? all[0]) : undefined) ?? null;
   const differ = !c && (cid ? theirs === cid : theirs !== "");
@@ -89,11 +95,18 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const close = useCallback(() => setSheet(null), []);
   useEffect(() => {
     const to = EVT[section];
-    if (cid && to) go(`/curate/${cid}/${to}${item ? `/${item}` : ""}`);
-  }, [cid, section, item, go]);
-  useEffect(() => {
+    if (to) {
+      go(`/curate/${to}${item ? `/${item}` : ""}`);
+      return;
+    }
+    if (cid && c && cid === c.id) {
+      if (typeof location !== "undefined" && (location.pathname.includes(cid) || location.pathname.includes(encodeURIComponent(cid)))) {
+        go(`/embassy${section ? `/${section}` : ""}${item ? `/${item}` : ""}`);
+      }
+      return;
+    }
     if (cid && !c && !wait) go("/embassy");
-  }, [cid, c, wait, go]);
+  }, [cid, c, wait, section, item, go]);
   const scroller = useRef<HTMLElement>(null);
   const scrolled = useRef(new Set<() => void>());
   const onScroll = useCallback((listener: () => void) => {
@@ -110,7 +123,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
 
   if (!c) return <NoCity t={t} wait={wait} title={title} bar={bar} line={line} go={go} />;
   const steward = isSteward(c, me);
-  const base = `/embassy/${c.id}`;
+  const base = "/embassy";
   const href = (k: string): string => (k ? `${base}/${k}` : base);
   const run = (fn: () => unknown) => async (): Promise<void> => {
     try {
@@ -119,7 +132,21 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
       toast(said(x), true);
     }
   };
-  const desk: Desk = { props, c, me, base, names, t, steward, closed, run, open: setSheet, sheet: sheet !== null, scroller: scrolling };
+  const desk: Desk = {
+    props,
+    c,
+    me,
+    base,
+    ...(cityHandle === undefined ? {} : { cityHandle }),
+    names,
+    t,
+    steward,
+    closed,
+    run,
+    open: setSheet,
+    sheet: sheet !== null,
+    scroller: scrolling,
+  };
   const side = steward && SIDE.has(section);
   const mine = steward ? myMotions(c, me).length : 0;
   const badgeOf = (k: string): number => (k === "gate" ? c.pending.length : k === "council" ? mine : 0);
@@ -249,6 +276,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
         state={state}
         props={props}
         c={c}
+        {...(cityHandle === undefined ? {} : { cityHandle })}
         me={me}
         names={names}
         t={t}

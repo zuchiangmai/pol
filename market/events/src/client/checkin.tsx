@@ -2,7 +2,7 @@ import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type CheckHow, GUESTS_MAX, type Person } from "../model.ts";
 import type { PageProps } from "./event.tsx";
-import { type T, walkIns } from "./kit.ts";
+import { evSlug, type T, walkIns } from "./kit.ts";
 import { Box, Count, Mark } from "./parts.tsx";
 
 type How = CheckHow;
@@ -119,7 +119,7 @@ function Door({ k, e, run }: PageProps): ReactNode {
   );
   return (
     <section className="ev-door">
-      <h1 className="ev-title">{e.title || t("未命名")}</h1>
+      <h2 className="ev-title">{e.title || t("未命名")}</h2>
       <div className="ev-door-top">
         <p className="ev-door-n">{t("{n} / {m} 已签到", { n: n.done, m: total })}</p>
         <button type="button" className="btn" aria-expanded={cam} onClick={fold}>
@@ -244,14 +244,14 @@ export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
   });
   return (
     <section className="ev-door ev-self-checkin">
-      <h1 className="ev-title">{e.title || t("未命名")}</h1>
+      <h2 className="ev-title">{e.title || t("未命名")}</h2>
       <Box head={t("现场自助签到")}>
         {checked ? (
           <>
             <div className="ev-line">
               <span className="ev-tag ok">{t("已签到", { $ctx: "小标记：主办给我签了到" })}</span>
             </div>
-            <a className="btn primary wide" href={`/events/${e.id}`}>
+            <a className="btn primary wide" href={`/events/${evSlug(k, e)}`}>
               {t("返回活动页")}
             </a>
           </>

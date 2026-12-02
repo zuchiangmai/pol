@@ -11,7 +11,7 @@ import { CapabilityList } from "../capabilities.tsx";
 import type { PageProps } from "../event.tsx";
 import { HostList } from "../hosts.tsx";
 import { CAPABILITY_META, capabilityOn, capabilityStatuses, installAddress } from "../jit.ts";
-import { errorText, type Kit } from "../kit.ts";
+import { errorText, evSlug, type Kit } from "../kit.ts";
 import { clock, dayLabel, over, wall } from "../lib/ev.ts";
 import { Options, type Opts } from "../options.tsx";
 import type { Run } from "../parts.tsx";
@@ -120,7 +120,7 @@ function Capabilities({ k, e, now, run }: PageProps): ReactNode {
   const checkin = picked?.at === e.checkin ? picked.mode : undefined;
   const on = (id: CapabilityId): boolean => shown[id] ?? capabilityOn(e, id);
   const rows = capabilityStatuses(k.apps, on);
-  const here = `/events/${e.id}/manage/settings` as const;
+  const here = `/events/${evSlug(k, e)}/manage/settings` as const;
   const owner = useMemo<EventSlotOwner>(
     () => slotOwnerOf(e, "settings", eventRole(e, k.me, k.city), eventPhase(e, now), here),
     [e, k.me, k.city, now, here],
@@ -184,7 +184,7 @@ function CopyEvent({ k, e }: PageProps): ReactNode {
       icon={<CopyPlus aria-hidden />}
       title={t("复制活动")}
       sub={t("带上议程、其他发起人、封面、计划人数、审批设置和标签；不带名单")}
-      onClick={() => k.go(`/events/new/copy/${e.id}`)}
+      onClick={() => k.go(`/events/new/copy/${evSlug(k, e)}`)}
     />
   );
 }
@@ -234,7 +234,7 @@ export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
           className="ev-sheet"
           onAction={go(async () => {
             await k.a.state(e, "live");
-            k.go(manageHome(e));
+            k.go(manageHome(k, e));
           })}
         />
       }
@@ -264,7 +264,7 @@ export function EndEvent({ k, e, m, run }: PageProps): ReactNode {
           className="ev-sheet"
           onAction={go(async () => {
             await k.a.state(e, "ended");
-            k.go(manageHome(e));
+            k.go(manageHome(k, e));
           })}
         />
       }

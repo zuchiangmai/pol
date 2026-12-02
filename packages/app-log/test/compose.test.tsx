@@ -111,8 +111,8 @@ test("with no network 日志 opens and reads a file pasted into it; unloaded it 
     const info = layout.panelInfo.getSnapshot();
     return { drawn: layout.entriesAt(info), title: layout.titleOf(info) };
   };
-  expect(at("/settings/log")).toEqual({ drawn: [{ key: "app-log", sub: "" }, missing], title: "设置" });
-  expect(at("/settings/log/a%20b")).toEqual({ drawn: [{ key: "app-log", sub: "a b" }, missing], title: "设置" });
+  expect(at("/settings/log")).toEqual({ drawn: [{ key: "app-log", sub: "" }, missing], title: "签名记录" });
+  expect(at("/settings/log/a%20b")).toEqual({ drawn: [{ key: "app-log", sub: "a b" }, missing], title: "签名记录" });
   expect(at("/settings/logbook").drawn).toEqual([missing]);
   layout.go("/settings/log");
 

@@ -1,4 +1,16 @@
-import { cell, derive, type Item, notYet as kitNotYet, localReady, Names, refusal, SITE_NAME, type Space } from "@pol/app-kit";
+import {
+  CONTACT_KINDS,
+  type ContactKind,
+  cell,
+  derive,
+  type Item,
+  notYet as kitNotYet,
+  localReady,
+  Names,
+  refusal,
+  SITE_NAME,
+  type Space,
+} from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { dataUrlBytes } from "./bytes.ts";
 import {
@@ -125,11 +137,21 @@ function cleanCardLinks(raw: readonly CardLink[] | undefined): CardLink[] {
   const out: CardLink[] = [];
   for (const item of raw) {
     if (out.length >= 8) break;
-    const url = cleanHref(item?.url);
+    const rawUrl = typeof item?.url === "string" ? item.url.trim() : "";
+    const url = rawUrl !== "" ? cleanHref(rawUrl) : "";
     const label = String(item?.label ?? "")
       .trim()
       .slice(0, 40);
-    if (url && label) out.push({ label, url });
+    const kind =
+      typeof item?.kind === "string" && (CONTACT_KINDS as readonly string[]).includes(item.kind) ? (item.kind as ContactKind) : undefined;
+    const value = typeof item?.value === "string" ? item.value.trim().slice(0, 160) : "";
+    if (!label || (!url && !value)) continue;
+    out.push({
+      label,
+      url: url || "",
+      ...(kind ? { kind } : {}),
+      ...(value !== "" ? { value } : {}),
+    });
   }
   return out;
 }

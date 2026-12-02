@@ -8,11 +8,12 @@ import { Check, Copy, Download, Ellipsis, Link2, Maximize2 } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
-import { blockHref, KindIcon, nameOf } from "./home.tsx";
+import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { bytesOf, sizeText, sortCells, specOf } from "./lib/items.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, personHrefOf } from "./lib/routes.ts";
 import { bars, clock, locate, speaker } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { when } from "./lib/when.ts";
@@ -151,12 +152,14 @@ function fileOf(b: Block | undefined): { readonly cid: string; readonly type: st
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
   const [zoomed, setZoomed] = useState("");
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const ctx = inChan ? w.chans.get(inChan) : undefined;
   const seq = seqOf(w, ctx);
   const at = seq.indexOf(id);
   const step = (d: number): void => {
     const n = seq[at + d];
-    if (at >= 0 && n && ctx) face.replace(blockHref(n, ctx.id));
+    if (at >= 0 && n && ctx) face.replace(blockHrefOf(w, n, ctx.id, chanCodes, blockCodes));
   };
   const stepRef = useRef(step);
   stepRef.current = step;
@@ -205,7 +208,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   };
   const sharer = (
     <span className="ar-sharer-v">
-      <SharerName s={b.sharer} name={sharerName(b.sharer, names)} />
+      <SharerName s={b.sharer} name={sharerName(b.sharer, names)} personHref={(did) => personHrefOf(w, names, did)} />
       {b.may.share ? (
         <SharerPick
           edit
@@ -297,7 +300,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const format =
     b.kind === "video" ? videoLabel(b) : b.kind === "audio" ? (b.files?.[0]?.name.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase() : "";
   const spec = b.kind === "link" ? "" : [format, specOf(b, t), bytesOf(b) ? sizeText(bytesOf(b)) : ""].filter(Boolean).join(" · ");
-  const page = face.address(`/archive/b/${b.id}`);
+  const page = face.address(blockHrefOf(w, b.id));
   return (
     <div className={`ar-bpage k-${b.kind}`}>
       <div className={zoomable ? "ar-bview zoomable" : "ar-bview"}>
@@ -314,7 +317,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       <aside className="ar-bside">
         {!layered && home ? (
           <nav className="ar-up ar-bnav">
-            <a href={`/archive/c/${home.id}`} className={`vis-${visOf(home)}`}>
+            <a href={chanHref(w, home, chanCodes)} className={`vis-${visOf(home)}`}>
               <Chevron />
               {home.title || t("未命名")}
             </a>
@@ -406,7 +409,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                     {events.map((c, i) => (
                       <Fragment key={c.id}>
                         {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
-                        <a href={`/archive/c/${c.id}`}>{c.title || t("未命名")}</a>
+                        <a href={chanHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
                         {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
                       </Fragment>
                     ))}
@@ -420,7 +423,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                     {topics.map((c, i) => (
                       <Fragment key={c.id}>
                         {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
-                        <a href={`/archive/c/${c.id}`}>{c.title || t("未命名")}</a>
+                        <a href={chanHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
                       </Fragment>
                     ))}
                   </span>,
@@ -451,7 +454,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
               {b.from.map((f) => {
                 const x = w.blocks.get(f);
                 return x?.may.see ? (
-                  <a key={f} href={`/archive/b/${f}`}>
+                  <a key={f} href={blockHrefOf(w, x.id, undefined, chanCodes, blockCodes)}>
                     {x.title || (x.kind === "image" ? t("图片") : x.kind === "video" ? t("视频") : (x.body || "").slice(0, 30))}
                   </a>
                 ) : null;

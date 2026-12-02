@@ -163,7 +163,7 @@ test("广场 installed with no network: its page opens on local state; uninstall
   expect([...box.querySelectorAll(".pz-also .pz-btn")].map((a) => a.getAttribute("href"))).toEqual([
     "/events",
     "/archive",
-    `/embassy/${CITY}/people`,
+    "/embassy/people",
   ]);
 
   await apps?.uninstall(plaza.id);

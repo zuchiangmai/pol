@@ -678,7 +678,16 @@ test("every identity page renders a clean back-arrow bar (goBack: true) with cit
     const title = /<h1>(.*?)<\/h1>/.exec(html)?.[1];
     expect(title, name).toBeTruthy();
     expect(asked, name).toEqual([
-      ["city.bar", { title, picture: { art: "seal" }, goBack: true }],
+      [
+        "city.bar",
+        {
+          title,
+          picture: { art: "seal" },
+          goBack: expect.any(Function),
+          backLabel: expect.any(String),
+          flow: true,
+        },
+      ],
       ["city.line", {}],
     ]);
   }

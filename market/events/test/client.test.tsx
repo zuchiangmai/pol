@@ -40,6 +40,7 @@ const PLACES = [
   "events.duties",
   "events.out",
   "events.new",
+  "events.person",
 ];
 
 function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
@@ -214,4 +215,25 @@ test("the duties place takes no room until an app gives a duty, and the duty lea
   expect(takesNoRoom(duties())).toBe(true);
   await quiet?.dispose();
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.duties")).toEqual([]));
+});
+
+test("events injects organizer event count into card.sections and cleans up on dispose", async () => {
+  const { app, frame } = await up(modelOf());
+  const slots = root?.slots as unknown as AnyPlace;
+  slots.register(
+    {
+      name: "main",
+      key: "CardHost",
+      children: { "card.sections": { kind: "list", scope: "root" } },
+      inject: () => ({}),
+    },
+    ({ renderSlot }: { readonly renderSlot: (name: "card.sections", owner: { readonly did: string }) => ReactNode }) =>
+      createElement("div", { className: "card-foot-test" }, renderSlot("card.sections", { did: data.ANN })),
+  );
+  await vi.waitFor(() => expect(slots.entriesOfSlot("card.sections").map((e) => e.options.id)).toEqual(["events"]));
+  frame.open("CardHost");
+  await vi.waitFor(() => expect(frame.box.querySelector(".cd-footprint")?.textContent).toMatch(/Hosted \d+ events? in this city/));
+
+  await app.dispose();
+  await vi.waitFor(() => expect(slots.entriesOfSlot("card.sections")).toEqual([]));
 });

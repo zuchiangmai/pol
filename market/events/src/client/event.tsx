@@ -6,7 +6,7 @@ import { publicEventOf, publicEvOf } from "../select.ts";
 import { CheckinPage, SelfCheckinPage } from "./checkin.tsx";
 import { EditPage } from "./edit.tsx";
 import { FeedbackPage, HostApplyPage } from "./forms.tsx";
-import type { Kit } from "./kit.ts";
+import { type Kit, resolveEv } from "./kit.ts";
 import { moment, partOf } from "./lib/ev.ts";
 import { Manage } from "./manage/index.tsx";
 import { NewPage } from "./new.tsx";
@@ -28,15 +28,16 @@ export interface PageProps {
 
 export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: string; readonly run: Run }): ReactNode {
   const [id = "", page = "", tab = "", part = ""] = sub.split("/");
-  const e = k.world.get(id);
-  const owner = useMemo(() => ({ sub: id }), [id]);
+  const e = id !== "new" && id !== "host-apply" ? resolveEv(k, id) : undefined;
+  const canonicalId = e?.id ?? id;
+  const owner = useMemo(() => ({ sub: canonicalId }), [canonicalId]);
   const mine = e ? partOf(e, k.me) : "";
   const host = hostsEvent(mine);
   const shown = page === "self-checkin" ? k.a.query("k") : "";
   const own = useMemo(() => (e && !host ? publicEvOf(e, k.me, shown) : undefined), [e, host, k.me, shown]);
   const ownWorld = useMemo(() => (own ? new Map([[own.id, own]]) : undefined), [own]);
   if (id === "new") {
-    const like = page === "copy" ? k.world.get(tab) : undefined;
+    const like = page === "copy" ? resolveEv(k, tab) : undefined;
     if (page === "copy" && !like) return <Missing k={k} id={tab} wait={false} />;
     return (
       <div className={`ev-page wide ${toneClass("warm")}`}>

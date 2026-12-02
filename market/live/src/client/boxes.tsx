@@ -1,9 +1,10 @@
+import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { withFrom } from "@pol/contract/routes";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight } from "lucide-react";
-import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { type LiveEvent, type Room, SAY_MAX } from "../model.ts";
 import { isHost, moderates, over } from "../phase.ts";
 import type { LiveProps } from "./face.ts";
@@ -74,13 +75,21 @@ export function LiveTools({ sub, surface, role, useLive, useNow, useCity, seed, 
   );
 }
 
+type Titled = Readonly<{ events: ReadonlyMap<string, Readonly<{ id: string; title: string }>> }>;
+
+const slugOf = (l: Titled, sub: string): string => {
+  const e = l.events.get(sub);
+  return e ? recordSlug(e.id, e.title, recordCodeMap(l.events.keys())) : sub;
+};
+
 /** The day's capsule: how many thoughts the room holds, and the way in. */
 export function LiveStrip({ sub, phase, surface, from, useLive, t }: Slot): ReactNode {
   const e = useLive((l) => l.events.get(sub));
   const n = useLive((l) => l.rooms.get(sub)?.open.length ?? 0);
+  const slug = useLive((l) => slugOf(l, sub));
   if (phase !== "day" || (surface !== "public" && surface !== "live") || !e?.live || e.state === "cancelled") return null;
   return (
-    <a className="lv-pill" href={withFrom(`/live/${e.id}`, from)}>
+    <a className="lv-pill" href={withFrom(`/live/${slug}`, from)}>
       <span>{t("进入现场")}</span>
       {n ? <span className="lv-pill-n">{t("{n} 条想法", { n })}</span> : null}
     </a>
@@ -93,6 +102,7 @@ export function LiveNext(props: Slot): ReactNode {
   const e = useLive((l) => l.events.get(sub));
   const room = useLive((l) => l.rooms.get(sub));
   const me = useLive((l) => l.me);
+  const slug = useLive((l) => slugOf(l, sub));
   const closed = useCity((c) => c.closed !== undefined);
   const [sealing, setSealing] = useState(false);
   if (phase !== "after" || surface !== "recap" || !hosting(role) || closed) return null;
@@ -105,7 +115,7 @@ export function LiveNext(props: Slot): ReactNode {
         {report ? <Unsent pending={report.pending} /> : null}
       </span>
       {report ? (
-        <a className="btn sm" href={withFrom(`/live/${e.id}/all`, from)}>
+        <a className="btn sm" href={withFrom(`/live/${slug}/all`, from)}>
           {t("查看报告")}
         </a>
       ) : (
@@ -133,6 +143,7 @@ export function LiveNext(props: Slot): ReactNode {
 export function LiveRecap({ sub, phase, surface, from, useLive, t }: Slot): ReactNode {
   const e = useLive((l) => l.events.get(sub));
   const room = useLive((l) => l.rooms.get(sub));
+  const slug = useLive((l) => slugOf(l, sub));
   if (phase !== "after" || (surface !== "public" && surface !== "recap") || !e || !room) return null;
   const { placed, agree, report } = room;
   if (!room.open.length && !report) return null;
@@ -151,7 +162,7 @@ export function LiveRecap({ sub, phase, surface, from, useLive, t }: Slot): Reac
     <section className="lv-recap lv-fill" aria-label={t("现场共识")}>
       <h4 className="lv-sec">{t("现场共识")}</h4>
       {e.live ? (
-        <a className="lv-recap-c" href={withFrom(`/live/${e.id}/all`, from)}>
+        <a className="lv-recap-c" href={withFrom(`/live/${slug}/all`, from)}>
           {head}
           <ChevronRight size={20} aria-hidden="true" />
         </a>
@@ -293,7 +304,9 @@ function SealSheet({
 
 export function LiveReview({ sub, useLive, t }: LiveProps): ReactNode {
   const id = sub ?? "";
-  const e = useLive((l) => l.events.get(id));
+  const events = useLive((l) => l.events);
+  const codes = useMemo(() => recordCodeMap(events.keys()), [events]);
+  const e = events.get(id);
   const room = useLive((l) => l.rooms.get(id));
   if (!e || !room?.open.length) return null;
   const { view, placed, agree } = room;
@@ -302,7 +315,7 @@ export function LiveReview({ sub, useLive, t }: LiveProps): ReactNode {
       <dl className="cu-dl">
         <dt>{t("现场")}</dt>
         <dd>
-          <a className="lv-cu-a" href={`/live/${e.id}/all`}>
+          <a className="lv-cu-a" href={`/live/${recordSlug(e.id, e.title, codes)}/all`}>
             {view ? <Mini placed={placed} /> : null}
             <span>{t("{n} 条想法，{k} 人", { n: room.open.length, k: placed.total })}</span>
             <ChevronRight size={18} aria-hidden="true" />

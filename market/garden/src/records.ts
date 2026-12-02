@@ -1,4 +1,4 @@
-import { blobSchema, type Infer, record, type Schema, s } from "@pol/app-kit";
+import { blobSchema, CardLinkSchema, type Infer, record, type Schema, s } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
 import type { Block } from "./model.ts";
 
@@ -36,7 +36,7 @@ const Avatar: Schema<AvatarRecord> = {
     );
   },
 };
-const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
+const LinkBody = CardLinkSchema;
 const cardBlocks: Schema<readonly Readonly<Record<string, unknown>>[]> = {
   is: (x): x is readonly Readonly<Record<string, unknown>>[] =>
     Array.isArray(x) && x.length <= 20 && x.every((b) => isObj(b) && (b.type === "text" || b.type === "links")),

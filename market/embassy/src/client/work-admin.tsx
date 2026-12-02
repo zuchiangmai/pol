@@ -3,7 +3,7 @@ import { homeTitle } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
-import type { Desk } from "./face.ts";
+import { type Desk, personSegment } from "./face.ts";
 import { DAY, grants } from "./lib/people.ts";
 import { Card, CityMark, Editable, Face, Head, Ico, KINDS, logText, when } from "./parts.tsx";
 
@@ -51,7 +51,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
               {g.inviters.map((x) => (
                 <li key={x.who}>
                   <Face id={x.who} size={34} />
-                  <a className="grow em-plain" href={`${base}/people/${x.who}`}>
+                  <a className="grow em-plain" href={`${base}/people/${personSegment(c, names, x.who)}`}>
                     <b>{names.of(x.who)}</b>
                     <span className="m">{since(x)}</span>
                   </a>
@@ -101,7 +101,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
               {g.curators.map((x) => (
                 <li key={x.who}>
                   <Face id={x.who} size={34} />
-                  <a className="grow em-plain" href={`${base}/people/${x.who}`}>
+                  <a className="grow em-plain" href={`${base}/people/${personSegment(c, names, x.who)}`}>
                     <b>{names.of(x.who)}</b>
                     <span className="m">{since(x)}</span>
                   </a>

@@ -1,5 +1,15 @@
 import type { CardAvatar } from "@pol/app-kit";
 
+interface IdentityCardOwner {
+  readonly did: string;
+}
+
+declare module "../../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+  interface SlotMap {
+    "app-hall.card": { kind: "list"; scope: "root"; owner: IdentityCardOwner };
+  }
+}
+
 /** Where the page's identity side reaches. */
 export interface IdentityConfig {
   /** The did:zu directory. */

@@ -54,6 +54,8 @@ export interface HallCity {
   readonly did: string;
   /** Its name, or the end of its DID while it says none. */
   readonly name: string;
+  /** Confirmed domain handle of the city when known on this device. */
+  readonly handle?: string;
   /** What it says it is. */
   readonly about?: string;
   /** Its site, from its DID document. */

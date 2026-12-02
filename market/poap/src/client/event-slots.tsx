@@ -1,3 +1,4 @@
+import { recordSlug } from "@pol/app-kit";
 import { withFrom } from "@pol/contract/routes";
 import type { EntryProps, Source } from "@pol/ui";
 import { Button, ButtonLink } from "@pol/ui-kit/button";
@@ -214,6 +215,16 @@ function Issue({
  */
 export function PoapToolbox({ sub, surface, from, usePoap, createDrop, updateDrop, toast, t }: ToolboxProps): ReactNode {
   const issuing = usePoap((s) => (surface === "settings" ? eventIssuingOf(s, sub) : undefined));
+  const studio = usePoap((s) => {
+    const it = surface === "settings" ? eventIssuingOf(s, sub)?.drop : undefined;
+    return it
+      ? recordSlug(
+          it.id,
+          it.title,
+          s.drops.map((d) => d.id),
+        )
+      : "";
+  });
   const [busy, setBusy] = useState(false);
   if (!issuing) return null;
   const { drop, author } = issuing;
@@ -248,7 +259,7 @@ export function PoapToolbox({ sub, surface, from, usePoap, createDrop, updateDro
                 {drop.active ? t("暂停领取") : t("恢复领取")}
               </Button>
             ) : null}
-            <ButtonLink variant="ghost" href={withFrom(`/poap/studio/${encodeURIComponent(drop.id)}`, from)}>
+            <ButtonLink variant="ghost" href={withFrom(`/poap/studio/${studio}`, from)}>
               {t("在纪念章里编辑")}
             </ButtonLink>
           </div>

@@ -1,3 +1,4 @@
+import { personSlug, resolvePersonSlug } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { RefObject } from "react";
@@ -10,7 +11,20 @@ export interface Names {
   of(did: string): string;
   /** The person's `@name` handle in this city, when they hold one (for `/@name` garden links). */
   handle?(did: string): string | undefined;
+  /** Resolves a claimed `@name` handle to its holder's DID in this city when known locally. */
+  didOfHandle?(handle: string): string | undefined;
 }
+
+/** Formats a resident URL segment (`@handle` when claimed, else `u-<tail>`) within `c`. */
+export const personSegment = (c: EmbassyCity, names: Names, did: string, extra?: Iterable<string>): string =>
+  personSlug(did, names.handle?.(did), extra ? [...c.members, ...extra] : c.members);
+
+/** Resolves a resident URL segment (`@handle`, `u-<tail>`, or legacy `did:...`) against `candidates`. */
+export const resolvePersonSegment = (param: string, candidates: Iterable<string>, names: Names): string | undefined =>
+  resolvePersonSlug(param, candidates, {
+    handleOf: (did) => names.handle?.(did),
+    didOfHandle: (handle) => names.didOfHandle?.(handle),
+  });
 
 export interface EmbassyFace {
   readonly hooks: {
@@ -78,8 +92,9 @@ export interface Desk {
   readonly props: EmbassyProps;
   readonly c: EmbassyCity;
   readonly me: string;
-  /** The address of this city's workbench: /embassy/<city>. */
+  /** The address of this city's workbench: /embassy. */
   readonly base: string;
+  readonly cityHandle?: string;
   readonly names: Names;
   readonly t: T;
   /** Whether the person is a coordinator of the city. */

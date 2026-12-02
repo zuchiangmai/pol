@@ -6,9 +6,10 @@ import { type ReactNode, useDeferredValue, useMemo } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
-import { blockHref, KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
+import { KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { bytesOf, eventOf, findIn, type Layout, type Sort, sizeText, sortCells, specOf } from "./lib/items.ts";
 import { linkParts } from "./lib/link.ts";
+import { blockHrefOf } from "./lib/routes.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import { countsOf, shownOf, viewOf, type WallCell, type WallCount, type WallView } from "./lib/wall.ts";
 import { when } from "./lib/when.ts";
@@ -249,7 +250,7 @@ function Item({
       </button>
     );
   return (
-    <a className={cls} href={blockHref(b.id, c?.id)} data-block={b.id}>
+    <a className={cls} href={blockHrefOf(w, b.id, c?.id)} data-block={b.id}>
       {inner}
     </a>
   );

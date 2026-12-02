@@ -131,10 +131,14 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
 
       <div className="dr-mh-links">
         {links.map((item, i) => (
-          <span key={`${item.url}|${item.label}`} className="dr-mh-chip">
-            <a href={item.url} target="_blank" rel="noopener noreferrer">
-              {item.label}
-            </a>
+          <span key={`${item.url}|${item.label}|${item.value ?? ""}`} className="dr-mh-chip">
+            {item.url ? (
+              <a href={item.url} target="_blank" rel="noopener noreferrer">
+                {item.label}
+              </a>
+            ) : (
+              <span>{item.value ? `${item.label} · ${item.value}` : item.label}</span>
+            )}
             <button type="button" className="dr-mh-chip-x" aria-label={t("删除链接")} onClick={() => removeLink(i)}>
               <X size={11} aria-hidden="true" />
             </button>

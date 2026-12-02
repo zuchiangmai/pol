@@ -1,3 +1,4 @@
+import { isHandle, normalizeHandle } from "@pol/zu";
 import { appId, RESERVED_NAMES, SHORT_NAME } from "./market.ts";
 
 /** The page that draws an address nothing answers to. */
@@ -249,6 +250,7 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
 /** The apps pol ships at a path of their own (/<name>/…): V0.2's plus pol's own additions in market/. */
 export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ...V02_APPS,
+  ["card", "名片"],
   ["health", "PhysiMind"],
   ["poap", "纪念章"],
   ["podcast", "播客"],
@@ -270,6 +272,7 @@ export interface KnownListing {
  */
 export const V02_DEFAULTS: ReadonlySet<string> = new Set([
   "archive",
+  "card",
   "curate",
   "echo",
   "embassy",
@@ -372,8 +375,11 @@ export function leadOf(
   const passport = /^\/(?:passport\/)?(join|visit)\/([^/]+)\/?$/.exec(path);
   if (passport) {
     const [, what = "", city = ""] = passport;
-    if (!decoded(city).startsWith("did:")) return { kind: "gone" };
-    return lead(`/passport/${what}/${city}`);
+    const target = decoded(city);
+    const validCity = target.startsWith("did:") || (target.includes(".") && isHandle(target));
+    if (!validCity) return { kind: "gone" };
+    const normalized = target.startsWith("did:") ? city : normalizeHandle(target);
+    return lead(`/passport/${what}/${normalized}`);
   }
   if (/^\/link\/?$/.test(path) && !new URLSearchParams(at.search).has("room")) return lead("/give");
 
@@ -412,8 +418,271 @@ export interface PassportAt {
 
 export function passportAt(at: Pick<Address, "pathname" | "hash">): PassportAt {
   const path = at.pathname.replace(/^\/passport\/?/, "").replace(/\/$/, "");
-  const [what = "", city = ""] = path.split("/");
-  if (what === "join" && city !== "") return { path, invite: { city: decoded(city), code: decoded(at.hash.replace(/^#/, "")) } };
-  if (what === "visit" && city !== "") return { path, visit: decoded(city) };
+  const [what = "", rawCity = ""] = path.split("/");
+  const city = decoded(rawCity);
+  const normalizedCity = city !== "" && !city.startsWith("did:") && city.includes(".") && isHandle(city) ? normalizeHandle(city) : city;
+  if (what === "join" && normalizedCity !== "") {
+    return { path, invite: { city: normalizedCity, code: decoded(at.hash.replace(/^#/, "")) } };
+  }
+  if (what === "visit" && normalizedCity !== "") return { path, visit: normalizedCity };
   return { path };
+}
+
+const HEX_ID = /^[0-9a-f]{24,}$/i;
+const ASCII_WORDS = /[a-z0-9]+/g;
+const DEFAULT_SLUG_MAX = 36;
+const DEFAULT_HEX_CODE_LEN = 10;
+
+const MAX_RAW_CODE_LEN = 16;
+const V02_HEX_KEY = /^v02-([0-9a-f]{32,64})$/i;
+
+function hashKey36(text: string): string {
+  let h = 2166136261;
+  for (const ch of text) {
+    h ^= ch.codePointAt(0) ?? 0;
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `k${h.toString(36)}`;
+}
+
+function cleanCodePart(raw: string): string {
+  if (raw.length <= MAX_RAW_CODE_LEN && /^[a-z0-9_-]+$/i.test(raw)) {
+    const trimmed = raw.toLowerCase().replace(/^-+|-+$/g, "");
+    if (trimmed !== "") return trimmed;
+  }
+  return hashKey36(raw);
+}
+
+const alnumTail = (did: string): string => (did.split(":").pop() ?? did).toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const fullAuthorToken = (did: string): string =>
+  did
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+interface CodeCandidate {
+  readonly id: string;
+  readonly by: string;
+  readonly rawKey: string;
+  readonly isHex: boolean;
+  readonly baseKey: string;
+  readonly fullKey: string;
+  readonly authorTail: string;
+  readonly authorFull: string;
+  hexLen: number;
+  didLen: number;
+  useFullAuthor: boolean;
+  useFullKey: boolean;
+}
+
+function makeCandidate(id: string): CodeCandidate {
+  const tilde = id.indexOf("~");
+  const by = tilde > 0 ? id.slice(0, tilde) : "";
+  const rawKey = tilde > 0 ? id.slice(tilde + 1) : id;
+  const v02Hex = V02_HEX_KEY.exec(rawKey)?.[1];
+  const hexKey = v02Hex ? v02Hex.toLowerCase() : HEX_ID.test(rawKey) ? rawKey.toLowerCase() : "";
+  const isHex = hexKey !== "";
+  return {
+    id,
+    by,
+    rawKey: isHex ? hexKey : rawKey,
+    isHex,
+    baseKey: isHex ? hexKey.slice(0, DEFAULT_HEX_CODE_LEN) : cleanCodePart(rawKey),
+    fullKey: fullAuthorToken(rawKey),
+    authorTail: alnumTail(by),
+    authorFull: fullAuthorToken(by),
+    hexLen: isHex ? Math.min(DEFAULT_HEX_CODE_LEN, hexKey.length) : 0,
+    didLen: 0,
+    useFullAuthor: false,
+    useFullKey: false,
+  };
+}
+
+function renderCandidate(c: CodeCandidate): string {
+  const basePart = c.isHex ? c.rawKey.slice(0, Math.min(c.hexLen, c.rawKey.length)) : c.baseKey;
+  const keyPart = c.useFullKey && c.fullKey !== "" ? `${basePart}-${c.fullKey}` : basePart;
+  if (c.useFullAuthor && c.authorFull !== "") return `${keyPart}-${c.authorFull}`;
+  if (c.didLen > 0 && c.authorTail !== "") return `${keyPart}-${c.authorTail.slice(-Math.min(c.didLen, c.authorTail.length))}`;
+  return keyPart;
+}
+
+function advanceCandidate(c: CodeCandidate): boolean {
+  if (c.isHex && c.hexLen < c.rawKey.length) {
+    c.hexLen = Math.min(c.rawKey.length, c.hexLen + 2);
+    return true;
+  }
+  if (c.authorTail.length > c.didLen) {
+    c.didLen = c.didLen === 0 ? Math.min(6, c.authorTail.length) : Math.min(c.authorTail.length, c.didLen + 2);
+    return true;
+  }
+  if (!c.useFullAuthor && c.authorFull !== "") {
+    c.useFullAuthor = true;
+    return true;
+  }
+  if (!c.useFullKey && c.fullKey !== "") {
+    c.useFullKey = true;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Extracts lowercase ASCII words from `title` separated by hyphens, capped at `maxLength` characters.
+ * Pure CJK or symbol-only titles return `""` so callers fall back directly to the short code.
+ */
+export function titleSlug(title: string, maxLength = DEFAULT_SLUG_MAX): string {
+  const words = title.toLowerCase().match(ASCII_WORDS);
+  if (!words || words.length === 0) return "";
+  let out = "";
+  for (const word of words) {
+    if (out === "") {
+      out = word.slice(0, maxLength);
+      if (word.length >= maxLength) break;
+      continue;
+    }
+    if (out.length + 1 + word.length > maxLength) break;
+    out = `${out}-${word}`;
+  }
+  return out;
+}
+
+/**
+ * Computes a suffix-free map from record `id` to short URL code across `ids` in linear time per disambiguation round.
+ */
+export function recordCodeMap(ids: Iterable<string>): ReadonlyMap<string, string> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  if (unique.length === 1) {
+    const only = unique[0] ?? "";
+    return new Map([[only, renderCandidate(makeCandidate(only))]]);
+  }
+  const list = unique.map(makeCandidate);
+  for (let round = 0; round < 40; round++) {
+    const codes = list.map(renderCandidate);
+    const holders = new Map<string, number[]>();
+    for (let i = 0; i < codes.length; i++) {
+      const code = codes[i];
+      if (code === undefined) continue;
+      const bucket = holders.get(code);
+      if (bucket) bucket.push(i);
+      else holders.set(code, [i]);
+    }
+    const colliding = new Set<number>();
+    for (const indices of holders.values()) {
+      if (indices.length > 1) for (const idx of indices) colliding.add(idx);
+    }
+    for (let i = 0; i < codes.length; i++) {
+      const code = codes[i];
+      if (code === undefined) continue;
+      let dash = code.indexOf("-");
+      while (dash >= 0) {
+        const suffix = code.slice(dash + 1);
+        const other = holders.get(suffix);
+        if (other) {
+          colliding.add(i);
+          for (const idx of other) colliding.add(idx);
+        }
+        dash = code.indexOf("-", dash + 1);
+      }
+    }
+    if (colliding.size === 0) {
+      const out = new Map<string, string>();
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const code = codes[i];
+        if (item !== undefined && code !== undefined) out.set(item.id, code);
+      }
+      return out;
+    }
+    let progressed = false;
+    for (const idx of colliding) {
+      const target = list[idx];
+      if (target && advanceCandidate(target)) progressed = true;
+    }
+    if (!progressed) break;
+  }
+  const out = new Map<string, string>();
+  for (const item of list) out.set(item.id, renderCandidate(item));
+  return out;
+}
+
+const isReadonlyMap = (peers: ReadonlyMap<string, string> | Iterable<string>): peers is ReadonlyMap<string, string> => peers instanceof Map;
+
+/**
+ * Deterministic short code for `id`, disambiguated against `peers` when given.
+ */
+export function shortCodeOfId(id: string, peers?: ReadonlyMap<string, string> | Iterable<string>): string {
+  if (!peers) return renderCandidate(makeCandidate(id));
+  if (isReadonlyMap(peers)) {
+    const hit = peers.get(id);
+    if (hit !== undefined) return hit;
+    return recordCodeMap([...peers.keys(), id]).get(id) ?? renderCandidate(makeCandidate(id));
+  }
+  return recordCodeMap([...peers, id]).get(id) ?? renderCandidate(makeCandidate(id));
+}
+
+/**
+ * Formats a human-readable Notion/Luma-style `[title-slug-]shortCode` URL segment for `id`.
+ */
+export function recordSlug(id: string, title: string, peers?: ReadonlyMap<string, string> | Iterable<string>): string {
+  const code = shortCodeOfId(id, peers);
+  const slug = titleSlug(title);
+  return slug === "" ? code : `${slug}-${code}`;
+}
+
+/**
+ * Resolves a URL segment (`[title-slug-]shortCode` or legacy composite `did:...~key` / 64-hex ID) to its matching item.
+ */
+export function resolveRecordSlug<T>(
+  param: string,
+  items: Iterable<T>,
+  idOf: (item: T) => string,
+  titleOf?: (item: T) => string,
+  codes?: ReadonlyMap<string, string>,
+): T | undefined {
+  const raw = decoded(param).trim();
+  if (raw === "") return undefined;
+  const list = Array.isArray(items) ? (items as readonly T[]) : [...items];
+  if (list.length === 0) return undefined;
+  for (const item of list) {
+    if (idOf(item) === raw) return item;
+  }
+  const map = codes ?? recordCodeMap(list.map(idOf));
+  const lower = raw.toLowerCase();
+  if (titleOf) {
+    for (const item of list) {
+      if (recordSlug(idOf(item), titleOf(item), map) === lower) return item;
+    }
+  }
+  let bestItem: T | undefined;
+  let bestLen = -1;
+  for (const item of list) {
+    const code = map.get(idOf(item)) ?? shortCodeOfId(idOf(item), map);
+    if ((lower === code || lower.endsWith(`-${code}`)) && code.length > bestLen) {
+      bestItem = item;
+      bestLen = code.length;
+    }
+  }
+  if (bestItem !== undefined) return bestItem;
+  for (const item of list) {
+    const base = shortCodeOfId(idOf(item));
+    if ((lower === base || lower.endsWith(`-${base}`)) && base.length > bestLen) {
+      bestItem = item;
+      bestLen = base.length;
+    }
+  }
+  if (bestItem !== undefined) return bestItem;
+  const tailToken = lower.slice(lower.lastIndexOf("-") + 1);
+  if (/^[0-9a-f]{8,64}$/.test(tailToken)) {
+    for (const item of list) {
+      const rawId = idOf(item);
+      const tilde = rawId.indexOf("~");
+      const rawPart = tilde > 0 ? rawId.slice(tilde + 1) : rawId;
+      const v02Hex = V02_HEX_KEY.exec(rawPart)?.[1];
+      const key = (v02Hex ?? rawPart).toLowerCase();
+      if (HEX_ID.test(key) && key.startsWith(tailToken)) return item;
+    }
+  }
+  return undefined;
 }

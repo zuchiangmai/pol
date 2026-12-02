@@ -126,7 +126,7 @@ describe("the create page lists each capability on its own", () => {
     expect(made).not.toHaveProperty("live");
     expect(made).not.toHaveProperty("checkin");
     expect(calls(d, "setCapability")).toEqual([]);
-    expect(d.went).toEqual([`/events/${NEW_ID}`]);
+    expect(d.went).toEqual([`/events/made`]);
     expect(d.said.filter((x) => x.startsWith("!"))).toEqual([]);
   });
 
@@ -148,7 +148,7 @@ describe("the create page lists each capability on its own", () => {
     expect(fields).not.toHaveProperty("checkin");
     expect(calls(d, "create")[0]?.[2]).toEqual(["live"]);
     expect(calls(d, "setCapability")).toEqual([]);
-    expect(d.went).toEqual([`/events/${NEW_ID}`]);
+    expect(d.went).toEqual([`/events/made`]);
   });
 
   test("a plugin switched on is written for the new event, and check-in goes with the rules", async () => {
@@ -182,7 +182,7 @@ describe("the create page lists each capability on its own", () => {
     expect(toggle(d.box, "poap")?.getAttribute("aria-checked")).toBe("true");
     await publish(d.box);
     expect(calls(d, "create")[0]?.[2]).toEqual(["poap"]);
-    expect(d.went).toEqual([`/events/${NEW_ID}/manage/settings`]);
+    expect(d.went).toEqual([`/events/made/manage/settings`]);
     expect(d.said).toEqual(["活动已建好，在设置里选好纪念章怎么发放"]);
   });
 
@@ -194,7 +194,7 @@ describe("the create page lists each capability on its own", () => {
     await publish(d.box);
     expect(calls(d, "create")).toHaveLength(1);
     expect(d.said).toEqual(["!活动已建好，有 1 项没设成，请在设置里再开一次"]);
-    expect(d.went).toEqual([`/events/${NEW_ID}/manage/settings`]);
+    expect(d.went).toEqual([`/events/made/manage/settings`]);
   });
 
   test("a series that stops partway goes to the first event made, so publishing again cannot make it twice", async () => {
@@ -215,7 +215,7 @@ describe("the create page lists each capability on its own", () => {
     await publish(d.box);
     expect(calls(d, "create")).toHaveLength(2);
     expect(d.said).toEqual(["!已建好 1 场，后面的没建成：没有网络"]);
-    expect(d.went).toEqual([`/events/${ME}~s1`]);
+    expect(d.went).toEqual(["/events/s1"]);
   });
 
   test("a create the model refuses with its switches is said on the form, and nothing is left half made", async () => {
@@ -397,7 +397,7 @@ describe("the edit page holds the content, the settings page the rules", () => {
     expect(box.querySelector(".ev-hosts-card")).toBeNull();
     expect(box.textContent).not.toContain("记录员");
     expect(box.textContent).not.toContain("需要审批");
-    const link = box.querySelector<HTMLAnchorElement>(`a[href="/events/${READING}/manage/settings"]`);
+    const link = box.querySelector<HTMLAnchorElement>(`a[href="/events/read/manage/settings"]`);
     expect(link).not.toBeNull();
   });
 
@@ -490,7 +490,7 @@ describe("the settings page changes rules and capabilities", () => {
     await settle();
     button(document.querySelector(".ev-jit") as HTMLElement, "前往工坊启用")?.click();
     await settle();
-    expect(d.went).toEqual([`/workshop/podcast?${fromOf(`/events/${READING}/manage/settings`)}`]);
+    expect(d.went).toEqual([`/workshop/podcast?${fromOf(`/events/read/manage/settings`)}`]);
     expect(calls(d, "keepDraft")).toEqual([]);
   });
 
@@ -513,7 +513,7 @@ describe("the settings page changes rules and capabilities", () => {
       phase: "before",
       surface: "settings",
       role: "host",
-      from: `/events/${READING}/manage/settings`,
+      from: `/events/read/manage/settings`,
     });
     expect(places.has("events.poap")).toBe(false);
     expect(places.has("events.says")).toBe(false);

@@ -75,6 +75,7 @@ describe("L1 frozen contracts", () => {
       | "events.out"
       | "events.new"
       | "events.guest"
+      | "events.person"
     >();
     expectTypeOf<SlotMap["events.out"]["owner"]>().toEqualTypeOf<{ readonly sub: string }>();
     expectTypeOf<SlotMap["events.new"]["owner"]>().toEqualTypeOf<{

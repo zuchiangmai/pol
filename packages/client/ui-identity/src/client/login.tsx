@@ -21,10 +21,18 @@ const shortDid = (did: string): string => `${did.slice(0, 12)}…${did.slice(-6)
 export function LoginPage(props: LoginProps): ReactNode {
   const { useAsked, select, give, refuse, usePanelInfo, renderFactorySlot, back, words, t } = props;
   const at = useAsked((a) => a);
+  const from = usePanelInfo((info) => info.from);
+  const popupBack = from === undefined && (at.step === "checking" || at.step === "refused" || at.step === "asked") ? refuse : undefined;
   const singleAccount =
     at.step === "asked" && !at.signedOut && at.accounts.length === 1 && at.selectedDid === at.accounts[0]?.did ? at.accounts[0] : undefined;
   return (
-    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage
+      title={words.kernel("登录")}
+      renderFactorySlot={renderFactorySlot}
+      usePanelInfo={usePanelInfo}
+      back={back}
+      onStepBack={popupBack}
+    >
       {at.step === "alone" ? <p className="muted">{t("这一页由要登录的网站打开。")}</p> : null}
       {at.step === "none" ? <p className="muted">{t("这台设备上的这个网站没有身份。")}</p> : null}
       {at.step === "waiting" ? <p className="muted">{t("等待请求…")}</p> : null}

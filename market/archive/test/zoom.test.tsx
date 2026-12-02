@@ -132,5 +132,5 @@ test("offline, a picture just added shows, opens full screen and its link is cop
   const copyLink = [...box.querySelectorAll<HTMLElement>(".ar-btns > .btn")].find((x) => x.textContent === "复制链接");
   await act(async () => copyLink?.click());
   await settle();
-  expect(asked.at(-1)).toEqual(["copy", `https://city.test/archive/b/${id}`]);
+  expect(asked.at(-1)).toEqual(["copy", `https://city.test/archive/b/${id.slice(0, 10)}`]);
 });

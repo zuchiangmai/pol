@@ -3,33 +3,25 @@ import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { BarActions, PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { type ReactNode, useEffect, useState } from "react";
-import type { BarPicture } from "../model.ts";
+import { buildSwitchItems, isSwitchItemCurrent } from "./command.tsx";
 import { BarImage, BarWord, ClosedNote, Line, useWordPress, Word } from "./parts.tsx";
-
-interface SwitchItem {
-  readonly key: string;
-  readonly appName?: string;
-  readonly title: string;
-  readonly path: string;
-  readonly picture: BarPicture;
-}
-
-const SETTINGS_MARK = { icon: "i-gear", color: "blue" } as const;
-const PASSPORT_MARK = { icon: "p-passport", color: "blue" } as const;
 
 function CitySwitcher({
   title,
   picture,
   named = true,
   compact = false,
+  inCapsule = false,
   useSwitchApps,
   useCity,
   usePanelInfo,
   go,
   preload,
+  openCommand,
+  shortcut,
   words,
   t,
-}: FactoryProps<"city.switcher">): ReactNode {
+}: FactoryProps<"city.switcher"> & { readonly inCapsule?: boolean }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
   const path = usePanelInfo((info) => info.path);
   const did = useCity((c) => c.did);
@@ -44,94 +36,75 @@ function CitySwitcher({
     setMenuOpen(false);
   }, [path]);
 
-  const canSee = (audience: readonly string[]): boolean => {
-    if (audience.length === 0) return true;
-    if (!loaded) return false;
-    for (const kind of audience) {
-      if (kind === "resident" && resident) return true;
-      if (roles.includes(kind)) return true;
-    }
-    return false;
-  };
-
-  const items: SwitchItem[] = [];
-  for (const app of installed) {
-    if (!canSee(app.for)) continue;
-    items.push({
-      key: app.id,
-      appName: app.name,
-      title: app.title,
-      path: app.path,
-      picture: { app: { icon: app.icon, color: app.color } },
-    });
-  }
-  if (!items.some((i) => i.path === "/passport")) {
-    items.push({ key: "passport", title: words.passport("护照"), path: "/passport", picture: { app: PASSPORT_MARK } });
-  }
-  if (!items.some((i) => i.path === "/settings")) {
-    items.push({ key: "settings", title: words.kiln("设置"), path: "/settings", picture: { app: SETTINGS_MARK } });
-  }
-
-  const isCurrent = (itemPath: string): boolean => {
-    if (itemPath === "/settings") {
-      return path === "/settings" || path.startsWith("/settings/");
-    }
-    return path === itemPath || path.startsWith(`${itemPath}/`);
-  };
+  const items = buildSwitchItems(installed, loaded, resident, roles, words, t, false);
   const jump = (target: string): void => {
     setMenuOpen(false);
     go(target);
   };
 
-  const pillClass = `${menuOpen ? "city-switch open" : "city-switch"}${compact ? " compact" : ""}`;
-
-  return (
-    <div className="city-switch-wrap">
-      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-        <PopoverTrigger asChild>
-          <button type="button" className={pillClass} title={t("切换应用")}>
-            <BarImage picture={picture} title={named && !compact ? undefined : title} />
-            {compact ? null : named ? <h1 className="city-switch-title">{title}</h1> : <span className="city-switch-title">{title}</span>}
-            <i className="city-switch-chev" aria-hidden="true">
-              <Icon name="i-down" />
-            </i>
+  const pillClass = `${menuOpen ? "city-switch open" : "city-switch"}${compact ? " compact" : ""}${inCapsule ? " in-cap" : ""}`;
+  const trigger = (
+    <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" className={pillClass} title={t("切换应用")}>
+          <BarImage picture={picture} title={named && !compact ? undefined : title} />
+          {compact ? null : named ? <h1 className="city-switch-title">{title}</h1> : <span className="city-switch-title">{title}</span>}
+          <i className="city-switch-chev" aria-hidden="true">
+            <Icon name="i-down" />
+          </i>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="city-switch-pop" align="start" sideOffset={8} collisionPadding={12} aria-label={t("切换应用")}>
+        <button type="button" className="city-switch-home" onClick={() => jump("/")}>
+          <i className="city-sig">
+            <Sigil value={did} size={24} />
+          </i>
+          <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
+          <span className="city-switch-go" aria-hidden="true">
+            ↗
+          </span>
+        </button>
+        {openCommand ? (
+          <button
+            type="button"
+            className="city-switch-cmd"
+            onClick={() => {
+              setMenuOpen(false);
+              openCommand();
+            }}
+          >
+            <Icon name="i-search" />
+            <span className="city-switch-cmd-label">{t("搜索或快速跳转…")}</span>
+            {shortcut ? <kbd className="city-cmd-kbd">{shortcut}</kbd> : null}
           </button>
-        </PopoverTrigger>
-        <PopoverContent className="city-switch-pop" align="start" sideOffset={8} collisionPadding={12} aria-label={t("切换应用")}>
-          <button type="button" className="city-switch-home" onClick={() => jump("/")}>
-            <i className="city-sig">
-              <Sigil value={did} size={24} />
-            </i>
-            <span className="city-switch-home-label">{t("回到 {name} 桌面", { name })}</span>
-            <span className="city-switch-go" aria-hidden="true">
-              ↗
-            </span>
-          </button>
-          <div className="city-switch-label">{t("直接切换到其他应用")}</div>
-          <div className="city-switch-grid">
-            {items.map((item) => {
-              const current = isCurrent(item.path);
-              const warm = item.appName ? () => preload?.(item.appName as string) : undefined;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-current={current ? "page" : undefined}
-                  className={current ? "city-switch-app on" : "city-switch-app"}
-                  onPointerEnter={warm}
-                  onFocus={warm}
-                  onClick={() => (current ? setMenuOpen(false) : jump(item.path))}
-                >
-                  <BarImage picture={item.picture} title={undefined} />
-                  <span>{item.title}</span>
-                </button>
-              );
-            })}
-          </div>
-        </PopoverContent>
-      </Popover>
-    </div>
+        ) : null}
+        <div className="city-switch-label">{t("直接切换到其他应用")}</div>
+        <div className="city-switch-grid">
+          {items.map((item) => {
+            const current = isSwitchItemCurrent(path, item.path);
+            const warm = item.appName ? () => preload?.(item.appName as string) : undefined;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-current={current ? "page" : undefined}
+                className={current ? "city-switch-app on" : "city-switch-app"}
+                onPointerEnter={warm}
+                onFocus={warm}
+                onClick={() => (current ? setMenuOpen(false) : jump(item.path))}
+              >
+                <BarImage picture={item.picture} title={undefined} />
+                <span>{item.title}</span>
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
+
+  if (inCapsule) return trigger;
+  return <div className="city-switch-wrap">{trigger}</div>;
 }
 
 /**
@@ -147,13 +120,38 @@ export function CitySwitcherPart(props: FactoryProps<"city.switcher">): ReactNod
   );
 }
 
+/**
+ * Unified top bar (`city.bar`):
+ * - `flow: true`: focused step-by-step PageBar without the app switcher capsule.
+ * - Default root view: Morphing Split Capsule `[⌂ Home | App Icon + Title ▾]`.
+ * - Sub-route (`goBack` provided): Morphing Split Capsule `[← Back | App Icon ▾] + Sub-page Title`.
+ */
 export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
-  const { title, picture, named = true, goBack: pageBack, actions, useMark, usePanelInfo, useCity, need, back, words, t } = props;
+  const {
+    title,
+    picture,
+    named = true,
+    goBack: pageBack,
+    backLabel: customBackLabel,
+    flow = false,
+    actions,
+    useMark,
+    usePanelInfo,
+    useCity,
+    need,
+    back,
+    go,
+    words,
+    t,
+  } = props;
   const note = <ClosedNote useCity={useCity} t={t} />;
   const fromShell = usePanelInfo((info) => info.from !== undefined);
-  if (pageBack !== undefined && pageBack !== false) {
-    const backLabel = typeof pageBack === "function" || fromShell ? words.os("返回") : words.os("返回桌面");
-    const onBack = typeof pageBack === "function" ? pageBack : back;
+  const stepped = pageBack !== undefined && pageBack !== false;
+  const backLabel = customBackLabel ?? (typeof pageBack === "function" || fromShell ? words.os("返回") : words.os("返回桌面"));
+  const onBack = typeof pageBack === "function" ? pageBack : back;
+  const homeLabel = words.os("返回桌面");
+
+  if (flow) {
     return (
       <PageBar
         title={title}
@@ -166,9 +164,29 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
       />
     );
   }
+
   return (
     <div className="v2bar">
-      <CitySwitcher {...props} />
+      <div className={stepped ? "city-capsule sub" : "city-capsule"}>
+        {stepped ? (
+          <button type="button" className="city-cap-nav back" data-city-back="" title={backLabel} aria-label={backLabel} onClick={onBack}>
+            <Icon name="i-left" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="city-cap-nav home"
+            data-city-home=""
+            title={homeLabel}
+            aria-label={homeLabel}
+            onClick={() => go("/")}
+          >
+            <Icon name="i-home" />
+          </button>
+        )}
+        <CitySwitcher {...props} compact={stepped || !named} inCapsule />
+      </div>
+      {stepped && named ? <h1 className="v2bar-title">{title}</h1> : null}
       {note}
       {actions ? <BarActions>{actions}</BarActions> : null}
       <BarWord useMark={useMark} need={need} />

@@ -492,6 +492,254 @@
       "en": "Old version"
     }
   ],
+  "card": [
+    {
+      "s": "名片",
+      "ctx": "manifest.name",
+      "en": "Profile Card"
+    },
+    {
+      "s": "你在城里的公开简介与联系方式，供各应用展示与打通",
+      "ctx": "manifest.about",
+      "en": "Your public bio and contact channels in this city, shared across apps."
+    },
+    {
+      "s": "名片",
+      "en": "Card"
+    },
+    {
+      "s": "个人名片",
+      "en": "Profile Card"
+    },
+    {
+      "s": "编辑名片",
+      "en": "Edit Card"
+    },
+    {
+      "s": "预览名片",
+      "en": "Preview Card"
+    },
+    {
+      "s": "保存名片",
+      "en": "Save Card"
+    },
+    {
+      "s": "正在保存…",
+      "en": "Saving…"
+    },
+    {
+      "s": "名片已保存",
+      "en": "Profile card saved."
+    },
+    {
+      "s": "完善我的名片",
+      "en": "Complete my card"
+    },
+    {
+      "s": "名片与联系方式",
+      "en": "Card & Contacts"
+    },
+    {
+      "s": "返回桌面",
+      "en": "Back to Home"
+    },
+    {
+      "s": "关闭",
+      "en": "Close"
+    },
+    {
+      "s": "编辑",
+      "en": "Edit"
+    },
+    {
+      "s": "取消",
+      "en": "Cancel"
+    },
+    {
+      "s": "删除",
+      "en": "Remove"
+    },
+    {
+      "s": "打开",
+      "en": "Open"
+    },
+    {
+      "s": "复制",
+      "en": "Copy"
+    },
+    {
+      "s": "✓ 已复制",
+      "en": "✓ Copied"
+    },
+    {
+      "s": "发送邮件",
+      "en": "Send email"
+    },
+    {
+      "s": "已复制{label}：{value}",
+      "en": "Copied {label}: {value}"
+    },
+    {
+      "s": "复制失败，请手动复制",
+      "en": "Couldn’t copy automatically. Please copy manually."
+    },
+    {
+      "s": "你在本城的公开名片。别人点击活动发起人、嘉宾等位置的名字时，无需跳转即可看到你的简介与联系方式。",
+      "en": "Your public card in this city. When people tap your name on events or speaker lists, they see your bio and contact channels right there."
+    },
+    {
+      "s": "登录后即可设置你在本城的昵称、简介与联系方式。",
+      "en": "Sign in to set up your display name, bio, and contact channels in this city."
+    },
+    {
+      "s": "去登录",
+      "en": "Sign In"
+    },
+    {
+      "s": "添加一句话简介与联系方式，在活动等处点击你的名字即可联系你。",
+      "en": "Add a one-line bio and contact channels so people can reach you from events."
+    },
+    {
+      "s": "还没有填写简介与联系方式",
+      "en": "No bio or contact channels added yet."
+    },
+    {
+      "s": "暂未公开简介或联系方式",
+      "en": "No bio or contact channels shared yet."
+    },
+    {
+      "s": "个人花园",
+      "en": "Personal Garden"
+    },
+    {
+      "s": "协调者",
+      "en": "Coordinator"
+    },
+    {
+      "s": "策展人",
+      "en": "Curator"
+    },
+    {
+      "s": "居民",
+      "en": "Resident"
+    },
+    {
+      "s": "微信",
+      "en": "WeChat"
+    },
+    {
+      "s": "邮箱",
+      "en": "Email"
+    },
+    {
+      "s": "个人网站",
+      "en": "Website"
+    },
+    {
+      "s": "其他",
+      "en": "Other"
+    },
+    {
+      "s": "网站",
+      "en": "Web"
+    },
+    {
+      "s": "链接",
+      "en": "Link"
+    },
+    {
+      "s": "@username 或 t.me/…",
+      "en": "@username or t.me/…"
+    },
+    {
+      "s": "微信号（点击即复制）",
+      "en": "WeChat ID (tap to copy)"
+    },
+    {
+      "s": "@handle 或 x.com/…",
+      "en": "@handle or x.com/…"
+    },
+    {
+      "s": "+66… 或 wa.me/…",
+      "en": "+66… or wa.me/…"
+    },
+    {
+      "s": "用户名或邀请链接",
+      "en": "Username or invite link"
+    },
+    {
+      "s": "用户名或 signal.me/…",
+      "en": "Username or signal.me/…"
+    },
+    {
+      "s": "用户名或 github.com/…",
+      "en": "Username or github.com/…"
+    },
+    {
+      "s": "链接或账号",
+      "en": "Link or handle"
+    },
+    {
+      "s": "无法读取这张图片",
+      "en": "Couldn’t read this image."
+    },
+    {
+      "s": "已选新头像",
+      "en": "New avatar selected"
+    },
+    {
+      "s": "更换头像",
+      "en": "Change Avatar"
+    },
+    {
+      "s": "移除头像",
+      "en": "Remove avatar"
+    },
+    {
+      "s": "昵称",
+      "en": "Display Name"
+    },
+    {
+      "s": "大家看到的称呼",
+      "en": "How people see you"
+    },
+    {
+      "s": "一句话简介",
+      "en": "One-line Bio"
+    },
+    {
+      "s": "你在做什么、关注什么话题，方便活动伙伴认识你",
+      "en": "What you’re working on or interested in, so event attendees can get to know you"
+    },
+    {
+      "s": "联系方式",
+      "en": "Contact Channels"
+    },
+    {
+      "s": "链接直接打开，微信号等一键复制",
+      "en": "Links open directly; IDs like WeChat copy in one tap"
+    },
+    {
+      "s": "渠道",
+      "en": "Channel"
+    },
+    {
+      "s": "+ 添加联系方式",
+      "en": "+ Add contact channel"
+    },
+    {
+      "s": "请先登录",
+      "en": "Sign in first."
+    },
+    {
+      "s": "当前未进入城邦",
+      "en": "Not in a city right now."
+    },
+    {
+      "s": "这座城邦已封存",
+      "en": "This city has been archived."
+    }
+  ],
   "curate": [
     {
       "s": "这场活动来自旧版，主办还没有升级，保持旧版的审核结果。",
@@ -1931,6 +2179,10 @@
     {
       "s": "活动已结束",
       "en": "Event ended"
+    },
+    {
+      "s": "在本城发起过 {n} 场活动",
+      "en": "{n, plural, one {Hosted # event in this city} other {Hosted # events in this city}}"
     }
   ],
   "embassy": [
@@ -7985,6 +8237,26 @@
     {
       "s": "无法保存头像",
       "en": "Couldn’t save avatar"
+    },
+    {
+      "s": "别人用 @名字 找到你，也是你在本城的网址；昵称是大家平时看到的称呼。",
+      "en": "People find you by @handle, which is also your page address here; your nickname is how everyone sees you."
+    },
+    {
+      "s": "选填，默认 {name}",
+      "en": "Optional, defaults to {name}"
+    },
+    {
+      "s": "例如 陈默（选填）",
+      "en": "e.g. Alex Chen (optional)"
+    },
+    {
+      "s": "完善个人名片",
+      "en": "Set up profile card"
+    },
+    {
+      "s": "在本城的昵称（选填）",
+      "en": "Nickname in this city (optional)"
     }
   ],
   "pol-services": [
@@ -10632,6 +10904,46 @@
     {
       "s": "「{plugin}」要以你的身份签一条 {type} 记录。",
       "en": "“{plugin}” wants to sign a {type} record as you."
+    },
+    {
+      "s": "数据舱",
+      "en": "Vault"
+    },
+    {
+      "s": "签名记录",
+      "en": "Signed Records"
+    },
+    {
+      "s": "快速跳转",
+      "en": "Quick Jump"
+    },
+    {
+      "s": "搜索或快速跳转…",
+      "en": "Search or jump to…"
+    },
+    {
+      "s": "搜索应用或前往页面…",
+      "en": "Search apps or pages…"
+    },
+    {
+      "s": "没有匹配的应用或页面",
+      "en": "No matching apps or pages"
+    },
+    {
+      "s": "当前",
+      "en": "Current"
+    },
+    {
+      "s": "↑↓ 选择 · ↵ 前往 · Esc 关闭",
+      "en": "↑↓ Navigate · ↵ Open · Esc Close"
+    },
+    {
+      "s": "未找到花园",
+      "en": "Garden Not Found"
+    },
+    {
+      "s": "此个人花园尚未安装阅读器或不存在。",
+      "en": "This personal garden does not exist or its reader is unavailable."
     }
   ],
   "pol-passport": [
@@ -10654,6 +10966,10 @@
     {
       "s": "此码应由发起人扫描",
       "en": "This code is for a host to scan."
+    },
+    {
+      "s": "无法连接到这座城，请联网后再试。",
+      "en": "Could not reach this city. Connect to the internet and try again."
     }
   ],
   "local": [

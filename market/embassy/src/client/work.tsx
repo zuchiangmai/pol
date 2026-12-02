@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo } from "react";
 import type { EmbassyCity, EmbassyKey, EmbassyMotion } from "../model.ts";
-import type { Desk, Names, T } from "./face.ts";
+import { type Desk, type Names, personSegment, type T } from "./face.ts";
 import { DAY, pipeline, residents } from "./lib/people.ts";
 import { motionsOf, stewardsOf } from "./lib/polis.ts";
 import {
@@ -212,7 +212,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
                 {flow.settle.slice(0, 5).map(({ p }) => (
                   <li key={p.id}>
                     <Face id={p.id} size={34} />
-                    <a className="grow em-plain" href={`${base}/people/${p.id}`}>
+                    <a className="grow em-plain" href={`${base}/people/${personSegment(c, names, p.id)}`}>
                       <b>{names.of(p.id)}</b>
                       <span className="m">{[sinceText(t, p.at, now), viaLine(t, names, p)].filter(Boolean).join(SEP)}</span>
                     </a>

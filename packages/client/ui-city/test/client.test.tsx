@@ -11,6 +11,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { isAppleShortcutPlatform, matchesCommandShortcut, shortcutHint } from "../src/client/command.tsx";
 import { UiCityService } from "../src/index.ts";
 import { DROP } from "../src/steady.ts";
 import * as data from "./screens/data.ts";
@@ -292,4 +293,100 @@ test("app switcher translates pol-published app titles into English and updates 
   } finally {
     await applyLanguages(["zh-Hans"]);
   }
+});
+
+let steppedBack = 0;
+
+function SubPage({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {
+  return (
+    <div className="test-page">
+      {renderFactorySlot("city.bar", {
+        title: "清迈影像志",
+        picture: { app: { icon: "p-shelves", color: "clay" } },
+        goBack: () => {
+          steppedBack += 1;
+        },
+      })}
+    </div>
+  );
+}
+
+test("split capsule provides 1-click home on root pages and step-back plus compact app switcher on sub-pages", async () => {
+  steppedBack = 0;
+
+  const { box } = await start();
+  const homeChamber = box.querySelector(".city-capsule [data-city-home]") as HTMLButtonElement;
+  expect(homeChamber).not.toBeNull();
+  expect(homeChamber.getAttribute("aria-label")).toBe("返回桌面");
+  homeChamber.click();
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/"));
+
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+  const sub = await start(SubPage);
+  const backChamber = sub.box.querySelector(".city-capsule.sub [data-city-back]") as HTMLButtonElement;
+  const switcherChamber = sub.box.querySelector(".city-capsule.sub .city-switch.compact") as HTMLButtonElement;
+  expect(backChamber).not.toBeNull();
+  expect(switcherChamber).not.toBeNull();
+  expect(sub.box.querySelector(".v2bar-title")?.textContent).toBe("清迈影像志");
+  backChamber.click();
+  expect(steppedBack).toBe(1);
+  switcherChamber.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());
+});
+
+test("cross-platform Cmd+K / Ctrl+K shortcut opens the command palette, filters destinations, and navigates by keyboard", async () => {
+  expect(isAppleShortcutPlatform("MacIntel", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)")).toBe(true);
+  expect(isAppleShortcutPlatform("Win32", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe(false);
+  expect(isAppleShortcutPlatform("Linux x86_64", "Mozilla/5.0 (X11; Linux x86_64)")).toBe(false);
+  expect(shortcutHint(true)).toBe("⌘K");
+  expect(shortcutHint(false)).toBe("Ctrl+K");
+
+  const input = document.createElement("input");
+  expect(matchesCommandShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: input }, true)).toBe(
+    true,
+  );
+  expect(matchesCommandShortcut({ key: "k", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, target: input }, true)).toBe(
+    false,
+  );
+  expect(matchesCommandShortcut({ key: "k", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, target: input }, false)).toBe(
+    true,
+  );
+  expect(matchesCommandShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, isComposing: true }, true)).toBe(
+    false,
+  );
+
+  await start();
+  root.provide("apps");
+  root.set("apps", {
+    list: () => [
+      {
+        id: "pol:events",
+        name: "events",
+        publisher: "pol",
+        byDefault: true,
+        title: "活动",
+        icon: "p-theatre",
+        color: "rose",
+        enabled: true,
+      },
+    ],
+  });
+  root.emit("apps/changed");
+
+  expect(document.querySelector(".city-cmd-sheet")).toBeNull();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(document.querySelector(".city-cmd-sheet")).not.toBeNull());
+
+  const cmdInput = document.querySelector(".city-cmd-input") as HTMLInputElement;
+  expect(cmdInput).not.toBeNull();
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setter?.call(cmdInput, "events");
+  cmdInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(document.querySelectorAll(".city-cmd-item").length).toBe(1));
+  expect(document.querySelector(".city-cmd-item-title")?.textContent).toBe("活动");
+
+  cmdInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/events"));
+  expect(document.querySelector(".city-cmd-sheet")).toBeNull();
 });

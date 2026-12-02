@@ -1,14 +1,22 @@
 import { withSaid } from "@pol/ui/helpers";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, lazy, type ReactNode, Suspense } from "react";
 import { GUIDE } from "../guide.ts";
 import type { GuideFace } from "./guide.tsx";
+import { Page } from "./page.tsx";
 import { createUpgradeWords } from "./words.ts";
 
 const LazyUpgradePage = lazy(async () => ({ default: (await import("./guide.tsx")).UpgradePage }));
 function UpgradePage(props: Parameters<typeof import("./guide.tsx").UpgradePage>[0]): ReactNode {
-  return createElement(Suspense, { fallback: null }, createElement(LazyUpgradePage, props));
+  const title = isKeyPath(props.usePanelInfo((i) => i.path)) ? props.words.kernel("登录") : props.words["pol-identity"]("升级你的身份");
+  const fallback = createElement(
+    Page,
+    { title, back: { label: props.words.os("返回桌面"), go: () => props.go("/") }, renderFactorySlot: props.renderFactorySlot },
+    createElement(PageSkeleton),
+  );
+  return createElement(Suspense, { fallback }, createElement(LazyUpgradePage, props));
 }
 
 export const inject = ["slots", "layout", "model.upgrade"];

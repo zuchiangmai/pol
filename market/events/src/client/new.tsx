@@ -4,6 +4,7 @@ import {
   CONTACT_CHANNELS,
   defaultHostApplyDef,
   isStandIn,
+  recordSlug,
   validateFormAnswers,
   verifiedHostsOf,
 } from "@pol/app-kit";
@@ -391,7 +392,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
     setErr({ msg: "", check: false });
     const made: Created[] = [];
     const arrive = (): void => {
-      const first = made[0]?.id ?? "";
+      const first = made[0] ? recordSlug(made[0].id, baseBody.title ?? "", [...k.world.keys(), ...made.map((m) => m.id)]) : "";
       const left = made.reduce((n, m) => n + m.unfinished.length, 0);
       if (left > 0) {
         k.toast(t("活动已建好，有 {n} 项没设成，请在设置里再开一次", { n: left }), true);
@@ -448,7 +449,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       const first = made[0];
       if (first) {
         k.toast(t("已建好 {n} 场，后面的没建成：{why}", { n: made.length, why: (x as Error).message }), true);
-        k.go(`/events/${first.id}`);
+        k.go(`/events/${recordSlug(first.id, baseBody.title ?? "", [...k.world.keys(), ...made.map((m) => m.id)])}`);
         return;
       }
       going.current = false;

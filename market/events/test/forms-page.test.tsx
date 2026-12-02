@@ -134,7 +134,7 @@ test("manage overview exposes 复制反馈链接 and copies public feedback URL"
   expect(row).toBeDefined();
   await act(async () => row?.click());
   await settle();
-  expect(copied).toEqual([`http://localhost:3000/events/${EV_ID}/feedback`]);
+  expect(copied).toEqual(["http://localhost:3000/events/e1/feedback"]);
   expect(said).toContain("已复制");
 });
 
@@ -264,7 +264,7 @@ test("/events/host-apply submits host application and shows live office review s
   expect(copyFeedbackBtn).toBeDefined();
   await act(async () => (copyFeedbackBtn as HTMLButtonElement).click());
   await settle();
-  expect(copiedFeedback).toEqual([`http://localhost:3000/events/${EV_ID}/feedback`]);
+  expect(copiedFeedback).toEqual(["http://localhost:3000/events/e1/feedback"]);
   expect(pastHost.said).toContain("已复制");
 
   const pastGuest = await open(EV_ID, { me: VISITOR, now: pastNow });
@@ -388,5 +388,5 @@ test("new event page gates unverified external hosts with inline vetting once an
   expect(peekFeedback.box.textContent).toContain("活动后反馈");
   expect(peekFeedback.box.textContent).toContain("社区声景夜聊");
   expect(peekFeedback.box.querySelector(`button[data-field="overall"][data-score="5"]`)).not.toBeNull();
-  expect(peekFeedback.went).toContain(`/events/${EV_ID}/feedback`);
+  expect(peekFeedback.went).toContain("/events/e1/feedback");
 });

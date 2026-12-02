@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Ev } from "../../model.ts";
 import { attendanceCounts, eventKeyOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
-import { errorText, type Kit } from "../kit.ts";
+import { errorText, evSlug, type Kit } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { exportGuests } from "./csv.ts";
@@ -35,7 +35,7 @@ function Before(props: PageProps): ReactNode {
   const { k, e, m, run } = props;
   const { t } = k;
   const n = tally(e);
-  const home = manageHome(e);
+  const home = manageHome(k, e);
   const owner = useManageOwner(k, e, "prepare");
   const live = m !== "cancelled";
   return (
@@ -76,7 +76,7 @@ function Before(props: PageProps): ReactNode {
           icon={<Pencil aria-hidden />}
           title={t("编辑活动内容")}
           sub={t("封面、时间地点、介绍与议程")}
-          href={withFrom(`/events/${e.id}/edit`, home)}
+          href={withFrom(`/events/${evSlug(k, e)}/edit`, home)}
         />
         <Row
           icon={<Link2 aria-hidden />}
@@ -176,7 +176,7 @@ function Review({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
         title={e.why ? t("驳回原因") : REVIEW(t).no}
         sub={e.why ? <span dir="auto">{e.why}</span> : undefined}
         action={
-          <ButtonLink href={`/events/new/copy/${e.id}`}>
+          <ButtonLink href={`/events/new/copy/${evSlug(k, e)}`}>
             <CopyPlus aria-hidden />
             {t("复制活动", { $ctx: "按钮：照这一场新建一场活动" })}
           </ButtonLink>

@@ -99,7 +99,7 @@ describe("duties on the home page", () => {
     expect(box).not.toBeNull();
     expect(page.box.querySelector(".ev-list")?.firstElementChild).toBe(box);
     const due = box?.querySelector<HTMLAnchorElement>("a.ev-due");
-    expect(due?.getAttribute("href")).toBe(`/events/${READ}/manage/guests/pending`);
+    expect(due?.getAttribute("href")).toBe(`/events/read/manage/guests/pending`);
     expect(due?.textContent).toContain("2");
     expect(page.duties.at(-1)).toEqual({ city: CITY, role: "host" });
     expect(takesNoRoom(box)).toBe(false);
@@ -160,18 +160,18 @@ describe("duties on the home page", () => {
 describe("browsing: wide shows a preview beside the list, narrow opens the event's page", () => {
   test("at 1280px a click on a card opens the preview in place of following the link", async () => {
     const page = await home("", { device: { wide: () => true } });
-    const card = page.box.querySelector<HTMLAnchorElement>(`a.ev-card[href="/events/${TEA}"]`);
+    const card = page.box.querySelector<HTMLAnchorElement>(`a.ev-card[href="/events/tea"]`);
     let x: MouseEvent | undefined;
     await act(async () => {
       x = click(card);
     });
     expect(x?.defaultPrevented).toBe(true);
-    expect(page.went).toEqual([`/events/peek/${TEA}`]);
+    expect(page.went).toEqual(["/events/peek/tea"]);
   });
 
   test("at 390px a click on a card follows its link to the event's own page", async () => {
     const page = await home("", { device: { wide: () => false } });
-    const card = page.box.querySelector<HTMLAnchorElement>(`a.ev-card[href="/events/${TEA}"]`);
+    const card = page.box.querySelector<HTMLAnchorElement>(`a.ev-card[href="/events/tea"]`);
     let x: MouseEvent | undefined;
     await act(async () => {
       x = click(card);
@@ -184,7 +184,7 @@ describe("browsing: wide shows a preview beside the list, narrow opens the event
     const host = await home(`peek/${READ}`);
     const drawer = host.box.querySelector(".ev-drawer");
     expect(drawer?.querySelector(".ev-drawer-t")?.textContent).toBe("读书会");
-    expect(drawer?.querySelector(`a[href="/events/${READ}/manage"]`)).not.toBeNull();
+    expect(drawer?.querySelector(`a[href="/events/read/manage"]`)).not.toBeNull();
     expect(host.banners.at(-1)).toMatchObject({
       event: { city: CITY, event: READ },
       sub: READ,
@@ -196,7 +196,7 @@ describe("browsing: wide shows a preview beside the list, narrow opens the event
     host.unmount();
     const curator = await home(`peek/${TEA}`, { me: CURATOR });
     expect(curator.banners.at(-1)).toMatchObject({ surface: "drawer", role: "curator", event: { city: CITY, event: TEA } });
-    expect(curator.box.querySelector(`.ev-drawer a[href="/events/${TEA}/manage"]`)).toBeNull();
+    expect(curator.box.querySelector(`.ev-drawer a[href="/events/tea/manage"]`)).toBeNull();
   });
 });
 
@@ -278,13 +278,13 @@ describe("layout at 390px and 1280px", () => {
     });
     expect(page.went).toEqual([]);
     await act(async () => {
-      click(page.box.querySelector(`a.ev-card[href="/events/${TEA}"]`));
+      click(page.box.querySelector(`a.ev-card[href="/events/tea"]`));
     });
-    expect(page.went).toEqual([`/events/peek/${TEA}`]);
+    expect(page.went).toEqual(["/events/peek/tea"]);
     await act(async () => {
       click(page.box.querySelector(".ev-listcol"));
     });
-    expect(page.went).toEqual([`/events/peek/${TEA}`, "/events"]);
+    expect(page.went).toEqual(["/events/peek/tea", "/events"]);
   });
 
   test("with no preview open, a click on the list's empty space goes nowhere", async () => {
@@ -325,6 +325,6 @@ describe("the way back from an event's page reads only a safe ?from=", () => {
   });
 
   test("a manage page address leads back to manage", async () => {
-    expect(await back(`/events/${TEA}/manage`, ANN)).toEqual({ label: "返回管理", went: [`/events/${TEA}/manage`] });
+    expect(await back(`/events/tea/manage`, ANN)).toEqual({ label: "返回管理", went: [`/events/tea/manage`] });
   });
 });

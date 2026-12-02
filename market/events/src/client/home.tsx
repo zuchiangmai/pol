@@ -8,7 +8,7 @@ import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import type { Ev } from "../model.ts";
 import { Drawer, PEEK } from "./drawer.tsx";
 import { NEXT, PIN, Raw } from "./icons.tsx";
-import { coverOf, type Kit, type T } from "./kit.ts";
+import { coverOf, evSlug, type Kit, type T } from "./kit.ts";
 import { groupOf, zoneOf } from "./lib/calendar.ts";
 import {
   clock,
@@ -142,7 +142,7 @@ function Due({ k, list }: { readonly k: Kit; readonly list: readonly SignupDuty[
   const first = list[0];
   if (!first) return null;
   const m = list.reduce((s, x) => s + x.n, 0);
-  const to = (e: Ev): string => `/events/${e.id}/manage/guests/pending`;
+  const to = (e: Ev): string => `/events/${evSlug(k, e)}/manage/guests/pending`;
   if (list.length === 1) {
     const text = t("「{title}」有 {m} 人等你审批", { title: first.e.title || t("未命名"), m });
     return (
@@ -334,7 +334,7 @@ function Reviews({ k, items }: { readonly k: Kit; readonly items: readonly { rea
           <a
             key={e.id}
             className={`ev-note ${tone(d ? (d.ok ? "going" : "rejected") : r === "ok" ? "on" : r)}`}
-            href={`/events/${e.id}${join ? "" : "/manage"}`}
+            href={`/events/${evSlug(k, e)}${join ? "" : "/manage"}`}
             onClick={() => void k.a.look(e.id).catch(() => undefined)}
           >
             <Poster k={k} e={e} kind="thumb" cover={coverOf(e)} />
@@ -492,7 +492,8 @@ function Card({
   const p = phase(e, now);
   const host = hosting(e, me);
   const status = e.people.get(me)?.status || "";
-  const go = `/events/${e.id}`;
+  const slug = evSlug(k, e);
+  const go = `/events/${slug}`;
   const off = offsetText(ianaOf(e.tz), e.start);
   const suffix = zone ? (off === offsetText(ianaOf(zone), e.start) ? "" : ` (${off})`) : zoneSuffix(e.tz, e.start);
   const r = reviewOf(e);
@@ -556,7 +557,7 @@ function Card({
             ...(p === "cancelled" || rejected(e) || e.checkin !== "host"
               ? []
               : [[`${go}/checkin`, t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })] as [string, string]]),
-            [`/events/new/copy/${e.id}`, t("复制活动")],
+            [`/events/new/copy/${slug}`, t("复制活动")],
           ]
         : ticket
           ? [[`${go}/ticket`, t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })]]
@@ -570,7 +571,7 @@ function Card({
   if (compact)
     return (
       <div className="ev-item">
-        <a className={cls} href={go} onClick={open(e.id)}>
+        <a className={cls} href={go} onClick={open(slug)}>
           <span className="ev-card-t">{time}</span>
           <strong>{e.title || t("未命名")}</strong>
           <span className="ev-card-m">{by}</span>
@@ -587,7 +588,7 @@ function Card({
     );
   return (
     <div className="ev-item">
-      <a className={cls} href={go} onClick={open(e.id)}>
+      <a className={cls} href={go} onClick={open(slug)}>
         <span className="ev-card-b">
           <span className="ev-card-t">{time}</span>
           <strong>{e.title || t("未命名")}</strong>

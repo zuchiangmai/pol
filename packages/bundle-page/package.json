@@ -12,6 +12,7 @@
   "dependencies": {
     "@pol-market/archive": "*",
     "@pol-market/bulletin": "*",
+    "@pol-market/card": "*",
     "@pol-market/clock": "*",
     "@pol-market/curate": "*",
     "@pol-market/echo": "*",

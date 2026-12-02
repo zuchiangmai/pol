@@ -173,7 +173,7 @@ describe("reviews arriving out of order or twice", () => {
 
 describe("the review duty on the events home", () => {
   test("reviewers see how many events wait; others see none", async () => {
-    const target = withFrom(`/curate/${CITY}/inbox`, "/events");
+    const target = withFrom("/curate/inbox", "/events");
     const reviewer = device(CUR, ["curator"]);
     await reviewer.settle();
     expect(eventDutyOf(modelOf(reviewer).sources.curate.getSnapshot())).toEqual({ kind: "event-review", count: 1, target });

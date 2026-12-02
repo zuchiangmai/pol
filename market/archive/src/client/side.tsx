@@ -5,6 +5,7 @@ import type { Archive } from "../model.ts";
 import type { ArchiveProps, T } from "./face.ts";
 import { mdLabel, wall, weekday } from "./lib/ev.ts";
 import { eventOf } from "./lib/items.ts";
+import { chanHref } from "./lib/routes.ts";
 import { cityBlocks, cityRows, personBlocks } from "./lib/shelf.ts";
 
 type SideAt = { readonly to: "all" | "loose" | "events" } | { readonly to: "u" | "c"; readonly id: string } | { readonly to: "" };
@@ -80,7 +81,7 @@ export function Side({
           return (
             <a
               key={r.chan.id}
-              href={`/archive/c/${r.chan.id}`}
+              href={chanHref(w, r.chan)}
               className={`ev ${on("c", r.chan.id)}`}
               aria-current={on("c", r.chan.id) ? "page" : undefined}
             >
@@ -113,7 +114,7 @@ export function Side({
         topics.map((r) => (
           <a
             key={r.chan.id}
-            href={`/archive/c/${r.chan.id}`}
+            href={chanHref(w, r.chan)}
             className={on("c", r.chan.id)}
             aria-current={on("c", r.chan.id) ? "page" : undefined}
           >

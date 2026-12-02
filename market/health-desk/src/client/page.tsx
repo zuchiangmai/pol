@@ -17,16 +17,10 @@ export function DeskPage(p: DeskProps): ReactNode {
   const title = p.useApps((apps) => apps.find((a) => a.name === "health-desk")?.title ?? "health-desk");
   const [screen, setScreen] = useState<Screen>({ k: "board" });
 
-  const switcher = p.renderFactorySlot("city.switcher", {
-    title,
-    picture: { app: { icon: "p-asklepios", color: "teal" } },
-    named: false,
-  });
-
   let body: ReactNode;
-  if (gate.k === "loading") body = <Plain title={title} switcher={switcher} text={t("正在读取…")} t={t} />;
-  else if (gate.k === "noaccess") body = <NoAccess p={p} switcher={switcher} title={title} me={me} />;
-  else if (gate.k === "error") body = <Plain title={title} switcher={switcher} text={failText(t, gate.code)} retry={p.recheck} t={t} />;
+  if (gate.k === "loading") body = <Plain p={p} title={title} text={t("正在读取…")} t={t} />;
+  else if (gate.k === "noaccess") body = <NoAccess p={p} title={title} me={me} />;
+  else if (gate.k === "error") body = <Plain p={p} title={title} text={failText(t, gate.code)} retry={p.recheck} t={t} />;
   else body = <Screens p={p} title={title} admin={gate.admins.includes(me)} screen={screen} setScreen={setScreen} />;
 
   return (
@@ -97,15 +91,15 @@ function Screens({
 }
 
 function Plain({
+  p,
   title,
-  switcher,
   text,
   retry,
   uid,
   t,
 }: {
+  readonly p: DeskProps;
   readonly title: string;
-  readonly switcher?: ReactNode;
   readonly text: string;
   readonly retry?: () => void;
   readonly uid?: string;
@@ -113,7 +107,7 @@ function Plain({
 }): ReactNode {
   return (
     <>
-      <Bar title={title} switcher={switcher} t={t} />
+      <Bar title={title} p={p} t={t} />
       <div className="dk-center">
         <Note>{text}</Note>
         {uid ? (
@@ -132,22 +126,12 @@ function Plain({
   );
 }
 
-function NoAccess({
-  p,
-  switcher,
-  title,
-  me,
-}: {
-  readonly p: DeskProps;
-  readonly switcher?: ReactNode;
-  readonly title: string;
-  readonly me: string;
-}): ReactNode {
+function NoAccess({ p, title, me }: { readonly p: DeskProps; readonly title: string; readonly me: string }): ReactNode {
   const { t } = p;
   const pass = p.usePass((x) => x.figure);
   return (
     <>
-      <Bar title={title} switcher={switcher} t={t} />
+      <Bar title={title} p={p} t={t} />
       <div className="dk-center">
         <Note>{t("你还不是工作人员。请把这个码给管理员扫，加入后点「重新检查」")}</Note>
         {pass ? (

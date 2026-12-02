@@ -16,7 +16,7 @@ export function PostHint({ k, e, owner }: { readonly k: Kit; readonly e: Ev; rea
   const due = recap ? owner.phase === "after" : owner.phase === "before" || owner.phase === "day";
   if (!due || k.closed !== undefined || !hostsEvent(owner.role) || hasApp(k.apps, "post")) return null;
   const on = capabilityOn(e, "post");
-  const back = on ? manageHome(e) : `/events/${e.id}/manage/settings`;
+  const back = on ? manageHome(k, e) : `${manageHome(k, e)}/settings`;
   return (
     <Panel className="ev-post-hint">
       <Row

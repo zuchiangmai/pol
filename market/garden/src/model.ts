@@ -1,8 +1,14 @@
-import type { Source } from "@pol/app-kit";
+import type { ContactKind, Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
     "model.garden": GardenModel;
+  }
+}
+
+declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+  interface SlotMap {
+    "garden.card": { kind: "list"; scope: "root"; owner: { readonly did: string } };
   }
 }
 
@@ -58,10 +64,12 @@ export type Avatar =
   | { readonly style: string; readonly seed: string }
   | { readonly file: { readonly hash: string; readonly mime: string; readonly size: number } };
 
-/** An external link on a person's card. */
+/** An external link or contact entry on a person's card. */
 export interface CardLink {
   readonly label: string;
   readonly url: string;
+  readonly kind?: ContactKind;
+  readonly value?: string;
 }
 
 interface CardDraft {
