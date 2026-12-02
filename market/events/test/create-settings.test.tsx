@@ -15,6 +15,7 @@ const ME = data.ME;
 const CITY = data.CITY;
 const READING = data.READING;
 const NEW_ID = `${ME}~made`;
+const NO_LIVE: readonly string[] = DEFAULT_APPS.filter((a) => a !== "live");
 const OK: ActionOutcome = { ok: true, data: undefined };
 const REFUSED: ActionOutcome = { ok: false, error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } };
 
@@ -66,10 +67,10 @@ const KEPT: CreateDraft = {
   hosts: [ME],
   rules: { approve: true, plan: 30 },
   checkin: "self",
-  selected: ["live"],
+  selected: [],
   style: { tint: "ocean", motif: "dots" },
   cover: null,
-  focus: "poap",
+  focus: "live",
 };
 
 function ev(id: string, over: Partial<Ev> = {}): Ev {
@@ -96,25 +97,27 @@ const publish = async (box: HTMLElement): Promise<void> => {
   await settle();
 };
 
-describe("the create page lists each capability on its own", () => {
-  test("check-in and live are basic; the plugins follow; a city service the city does not run is not offered", async () => {
-    const { box } = await open("new", []);
+describe("the create page lists check-in and live, and nothing else", () => {
+  test("only check-in and live are listed, with no group headings; other apps have no switch of their own", async () => {
+    const { box } = await open("new", [], { apps: [...DEFAULT_APPS, "poap", "zutalk", "post", "podcast", "sola"] });
     await shown(box, ".ev-caps");
     const ids = [...box.querySelectorAll<HTMLElement>(".ev-cap")].map((x) => x.dataset.cap);
-    expect(ids).toEqual(["checkin", "live", "poap", "archive", "zutalk", "echo", "post", "podcast"]);
-    const groups = [...box.querySelectorAll<HTMLElement>(".ev-cap-group")].map((g) => g.getAttribute("aria-label"));
-    expect(groups).toEqual(["基础功能", "插件功能"]);
-    for (const id of ["checkin", "live", "archive", "echo"]) {
+    expect(ids).toEqual(["checkin", "live"]);
+    expect(box.querySelector(".ev-cap-group, .ev-cap-group-h")).toBeNull();
+    expect(box.querySelector(".ev-caps")?.textContent).not.toContain("插件功能");
+    for (const id of ["checkin", "live"]) {
       expect(toggle(box, id)?.getAttribute("aria-checked")).toBe("false");
       expect(getIt(box, id)).toBeNull();
     }
-    for (const id of ["poap", "zutalk", "post", "podcast"]) {
-      expect(toggle(box, id)).toBeNull();
-      expect(getIt(box, id)?.textContent).toBe("去启用");
-    }
-    expect(row(box, "sola")).toBeNull();
     expect(row(box, "live")?.textContent).toContain("现场互动");
     expect(row(box, "live")?.querySelector(".ev-cap-sub")?.textContent).not.toBe("");
+  });
+
+  test("without the live app on the device, live offers to go and install it instead of a switch", async () => {
+    const { box } = await open("new", [], { apps: NO_LIVE });
+    await shown(box, ".ev-caps");
+    expect(toggle(box, "live")).toBeNull();
+    expect(getIt(box, "live")?.textContent).toBe("去启用");
   });
 
   test("with every capability off, the event is published without any switch, and without live or check-in", async () => {
@@ -141,7 +144,6 @@ describe("the create page lists each capability on its own", () => {
     await settle();
     expect(toggle(d.box, "live")?.getAttribute("aria-checked")).toBe("true");
     expect(toggle(d.box, "checkin")?.getAttribute("aria-checked")).toBe("false");
-    expect(toggle(d.box, "archive")?.getAttribute("aria-checked")).toBe("false");
     await publish(d.box);
     const [fields] = calls(d, "create")[0] as [EvFields];
     expect(fields.live).toBe(true);
@@ -151,14 +153,13 @@ describe("the create page lists each capability on its own", () => {
     expect(d.went).toEqual([`/events/made`]);
   });
 
-  test("a plugin switched on is written for the new event, and check-in goes with the rules", async () => {
+  test("check-in goes with the rules, and no capability is written for the new event", async () => {
     const made = ev(NEW_ID);
     const d = await open("new", [], {
       actions: { create: async () => MADE, setCapability: async () => OK },
       device: { latest: (id) => (id === NEW_ID ? made : undefined) },
     });
     await fill(d.box);
-    toggle(d.box, "archive")?.click();
     toggle(d.box, "checkin")?.click();
     await settle();
     button(row(d.box, "checkin") as HTMLElement, "发起人核验")?.click();
@@ -167,29 +168,14 @@ describe("the create page lists each capability on its own", () => {
     const [fields] = calls(d, "create")[0] as [EvFields];
     expect(fields.checkin).toBe("host");
     expect(fields).not.toHaveProperty("live");
-    expect(calls(d, "create")[0]?.[2]).toEqual(["archive"]);
+    expect(calls(d, "create")[0]?.[2]).toEqual([]);
     expect(calls(d, "setCapability")).toEqual([]);
   });
 
-  test("an event made with 纪念章 on goes to its settings, where the keepsake's issuing is set up", async () => {
-    const d = await open("new", [], {
-      actions: { create: async () => MADE, setCapability: async () => OK },
-      apps: [...DEFAULT_APPS, "poap"],
-    });
-    await fill(d.box);
-    toggle(d.box, "poap")?.click();
-    await settle();
-    expect(toggle(d.box, "poap")?.getAttribute("aria-checked")).toBe("true");
-    await publish(d.box);
-    expect(calls(d, "create")[0]?.[2]).toEqual(["poap"]);
-    expect(d.went).toEqual([`/events/made/manage/settings`]);
-    expect(d.said).toEqual(["活动已建好，在设置里选好纪念章怎么发放"]);
-  });
-
   test("an event made with a switch left unwritten goes to its own settings to finish, and is never made again", async () => {
-    const d = await open("new", [], { actions: { create: async () => ({ id: NEW_ID, unfinished: ["echo"] }) } });
+    const d = await open("new", [], { actions: { create: async () => ({ id: NEW_ID, unfinished: ["live"] }) } });
     await fill(d.box);
-    toggle(d.box, "echo")?.click();
+    toggle(d.box, "live")?.click();
     await settle();
     await publish(d.box);
     expect(calls(d, "create")).toHaveLength(1);
@@ -227,11 +213,11 @@ describe("the create page lists each capability on its own", () => {
       },
     });
     await fill(d.box);
-    toggle(d.box, "echo")?.click();
+    toggle(d.box, "live")?.click();
     await settle();
     await publish(d.box);
     expect(calls(d, "create")).toHaveLength(1);
-    expect(calls(d, "create")[0]?.[2]).toEqual(["echo"]);
+    expect(calls(d, "create")[0]?.[2]).toEqual(["live"]);
     expect(calls(d, "setCapability")).toEqual([]);
     expect(d.box.textContent).toContain("这个能力不在本场可选范围内");
     expect(d.went).toEqual([]);
@@ -259,15 +245,15 @@ describe("the create page lists each capability on its own", () => {
 
 describe("going to the workshop for an app keeps the form", () => {
   test("去启用 explains in a sheet; going keeps the draft as written, the capability still off, then opens the workshop", async () => {
-    const d = await open("new", []);
+    const d = await open("new", [], { apps: NO_LIVE });
     await fill(d.box, "旧书市", "广场");
-    toggle(d.box, "live")?.click();
+    toggle(d.box, "checkin")?.click();
     await settle();
-    getIt(d.box, "poap")?.click();
+    getIt(d.box, "live")?.click();
     await settle();
     const sheet = document.querySelector<HTMLElement>(".ui-sheet.ev-sheet.ev-jit");
     expect(sheet).not.toBeNull();
-    expect(sheet?.textContent).toContain("纪念章");
+    expect(sheet?.textContent).toContain("现场");
     button(sheet as HTMLElement, "前往工坊启用")?.click();
     await settle();
     const kept = calls(d, "keepDraft");
@@ -276,17 +262,18 @@ describe("going to the workshop for an app keeps the form", () => {
     expect(key).toBe("new");
     const draft = decodeDraft(text);
     expect(draft?.form).toMatchObject({ title: "旧书市", place: "广场" });
-    expect(draft?.selected).toEqual(["live"]);
-    expect(draft?.focus).toBe("poap");
-    expect(d.went).toEqual(["/workshop/poap?from=%2Fevents%2Fnew"]);
+    expect(draft?.checkin).toBe("self");
+    expect(draft?.selected).toEqual([]);
+    expect(draft?.focus).toBe("live");
+    expect(d.went).toEqual(["/workshop/live?from=%2Fevents%2Fnew"]);
     expect(calls(d, "setCapability")).toEqual([]);
     expect(calls(d, "create")).toEqual([]);
   });
 
   test("Escape closes the sheet, keeps nothing, and gives focus back to 去启用", async () => {
-    const d = await open("new", []);
+    const d = await open("new", [], { apps: NO_LIVE });
     await shown(d.box, ".ev-caps");
-    const get = getIt(d.box, "post") as HTMLButtonElement;
+    const get = getIt(d.box, "live") as HTMLButtonElement;
     get.focus();
     get.click();
     await settle();
@@ -302,15 +289,14 @@ describe("going to the workshop for an app keeps the form", () => {
 
   test("coming back, the draft is restored whole, the app's capability is left off and focused, and the draft let go", async () => {
     const draft = KEPT;
-    const d = await open("new", [], { actions: { draft: async () => encodeDraft(draft) }, apps: ["live", "archive", "echo", "poap"] });
+    const d = await open("new", [], { actions: { draft: async () => encodeDraft(draft) } });
     await shown(d.box, ".ev-caps");
     await settle();
     expect((d.box.querySelector(".ev-title-in") as HTMLTextAreaElement).value).toBe("旧书市");
     expect((d.box.querySelector("textarea.ev-about-inline") as HTMLTextAreaElement).value).toBe("带书来");
-    expect(toggle(d.box, "live")?.getAttribute("aria-checked")).toBe("true");
     expect(toggle(d.box, "checkin")?.getAttribute("aria-checked")).toBe("true");
-    expect(toggle(d.box, "poap")?.getAttribute("aria-checked")).toBe("false");
-    expect(document.activeElement).toBe(toggle(d.box, "poap"));
+    expect(toggle(d.box, "live")?.getAttribute("aria-checked")).toBe("false");
+    expect(document.activeElement).toBe(toggle(d.box, "live"));
     expect(d.box.querySelector(".ev-create-poster")?.getAttribute("data-motif")).toBe("dots");
     expect(calls(d, "keepDraft")).toEqual([["new", ""]]);
   });
@@ -321,7 +307,7 @@ describe("going to the workshop for an app keeps the form", () => {
       new Promise<string>((done) => {
         answer = done;
       });
-    const d = await open("new", [], { actions: { draft: late }, apps: ["live", "archive", "echo", "poap"] });
+    const d = await open("new", [], { actions: { draft: late } });
     await shown(d.box, ".ev-caps");
     const title = d.box.querySelector<HTMLTextAreaElement>(".ev-title-in");
     if (!title) throw new Error("no title");
@@ -332,7 +318,7 @@ describe("going to the workshop for an app keeps the form", () => {
     await settle();
     expect(title.value).toBe("新写的标题");
     expect((d.box.querySelector("textarea.ev-about-inline") as HTMLTextAreaElement).value).toBe("带书来");
-    expect(toggle(d.box, "live")?.getAttribute("aria-checked")).toBe("true");
+    expect(toggle(d.box, "checkin")?.getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(title);
     expect(calls(d, "keepDraft")).toEqual([["new", ""]]);
   });
@@ -375,16 +361,16 @@ describe("going to the workshop for an app keeps the form", () => {
   });
 
   test("a copy keeps its draft under its own key and comes back to the copy page", async () => {
-    const like = ev(READING, { capabilities: { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record" } } });
-    const d = await open(`new/copy/${READING}`, [like]);
+    const like = ev(READING, { checkin: "host" });
+    const d = await open(`new/copy/${READING}`, [like], { apps: NO_LIVE });
     await shown(d.box, ".ev-caps");
-    expect(toggle(d.box, "archive")?.getAttribute("aria-checked")).toBe("true");
-    getIt(d.box, "zutalk")?.click();
+    expect(toggle(d.box, "checkin")?.getAttribute("aria-checked")).toBe("true");
+    getIt(d.box, "live")?.click();
     await settle();
     button(document.querySelector(".ev-jit") as HTMLElement, "前往工坊启用")?.click();
     await settle();
     expect((calls(d, "keepDraft")[0] as [string, string])[0]).toBe(`copy:${READING}`);
-    expect(d.went).toEqual([`/workshop/zutalk?${fromOf(`/events/new/copy/${READING}`)}`]);
+    expect(d.went).toEqual([`/workshop/live?${fromOf(`/events/new/copy/${READING}`)}`]);
   });
 });
 
@@ -457,40 +443,27 @@ describe("the settings page changes rules and capabilities", () => {
     expect(calls(d, "setCapability")).toEqual([]);
   });
 
-  test("a plugin switch writes the capability; turning one off keeps nothing else", async () => {
-    const on = ev(READING, { capabilities: { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record" } } });
-    const d = await open(settings, [on], { actions: { setCapability: async () => OK } });
-    await shown(d.box, ".ev-caps");
-    expect(toggle(d.box, "archive")?.getAttribute("aria-checked")).toBe("true");
-    toggle(d.box, "archive")?.click();
-    await settle();
-    expect(calls(d, "setCapability")).toEqual([[{ key, capability: "archive", enabled: false }]]);
-    expect(toggle(d.box, "archive")?.getAttribute("aria-checked")).toBe("false");
-    toggle(d.box, "echo")?.click();
-    await settle();
-    expect(calls(d, "setCapability").at(-1)).toEqual([{ key, capability: "echo", enabled: true }]);
-  });
-
   test("a refused switch is said and goes back as it was", async () => {
-    const d = await open(settings, [ev(READING)], { actions: { setCapability: async () => REFUSED, saveRules: async () => REFUSED } });
+    const d = await open(settings, [ev(READING)], { actions: { saveRules: async () => REFUSED } });
     await shown(d.box, ".ev-caps");
-    toggle(d.box, "archive")?.click();
-    await settle();
-    expect(d.said).toContain("!仅发起人可执行此操作");
-    expect(toggle(d.box, "archive")?.getAttribute("aria-checked")).toBe("false");
     toggle(d.box, "live")?.click();
     await settle();
+    expect(d.said).toContain("!仅发起人可执行此操作");
+    expect(toggle(d.box, "live")?.getAttribute("aria-checked")).toBe("false");
+    toggle(d.box, "checkin")?.click();
+    await settle();
     expect(d.said.filter((x) => x === "!仅发起人可执行此操作")).toHaveLength(2);
+    expect(calls(d, "setCapability")).toEqual([]);
   });
 
   test("an app not installed leads to the workshop and back to settings", async () => {
-    const d = await open(settings, [ev(READING)]);
+    const d = await open(settings, [ev(READING)], { apps: NO_LIVE });
     await shown(d.box, ".ev-caps");
-    getIt(d.box, "podcast")?.click();
+    getIt(d.box, "live")?.click();
     await settle();
     button(document.querySelector(".ev-jit") as HTMLElement, "前往工坊启用")?.click();
     await settle();
-    expect(d.went).toEqual([`/workshop/podcast?${fromOf(`/events/read/manage/settings`)}`]);
+    expect(d.went).toEqual([`/workshop/live?${fromOf(`/events/read/manage/settings`)}`]);
     expect(calls(d, "keepDraft")).toEqual([]);
   });
 
@@ -522,14 +495,14 @@ describe("the settings page changes rules and capabilities", () => {
   test("written offline, the rules and a switched capability say they are not sent yet", async () => {
     const offline = ev(READING, {
       pending: true,
-      capabilities: { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record", pending: true } },
+      capabilities: { ...CAPABILITIES_OFF, live: { enabled: true, source: "record", pending: true } },
     });
     const d = await open(settings, [offline]);
     await shown(d.box, ".ev-caps");
     const [rules, caps] = [...d.box.querySelectorAll<HTMLElement>(".ev-panel")];
     expect(rules?.querySelector(".unsent")).not.toBeNull();
-    expect(row(caps as HTMLElement, "archive")?.querySelector(".unsent")).not.toBeNull();
-    expect(row(caps as HTMLElement, "live")?.querySelector(".unsent")).toBeNull();
+    expect(row(caps as HTMLElement, "live")?.querySelector(".unsent")).not.toBeNull();
+    expect(row(caps as HTMLElement, "checkin")?.querySelector(".unsent")).toBeNull();
 
     const synced = await open(settings, [ev(READING)]);
     await shown(synced.box, ".ev-caps");

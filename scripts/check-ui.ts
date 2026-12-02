@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { type AstNode, collectImportedBindings, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { auditCssTokens, CSS_EXEMPT_FILE, type CssExempt, listCssAt, scanCssBaseline } from "./css-audit.ts";
 import { auditEnglishPack, hasBareHanInComponent } from "./i18n-audit.ts";
@@ -117,8 +117,13 @@ function propKeyName(prop: AstNode): string | undefined {
   return staticStringValue(key);
 }
 
-function mainRegistrationsOf(ast: AstNode): AstNode[] {
-  const out: AstNode[] = [];
+interface MainRegistration {
+  readonly options: AstNode;
+  readonly component?: AstNode | undefined;
+}
+
+function mainRegistrationsOf(ast: AstNode): MainRegistration[] {
+  const out: MainRegistration[] = [];
   walkAst(ast, (node) => {
     if (node.type !== "CallExpression") return;
     const callee = unwrapExpr(node.callee);
@@ -126,18 +131,97 @@ function mainRegistrationsOf(ast: AstNode): AstNode[] {
       (callee?.type === "Identifier" && callee.name === "register") ||
       (callee?.type === "MemberExpression" && memberPropName(callee) === "register");
     if (!isRegister) return;
-    const first = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    const args = (node.arguments as unknown[] | undefined) ?? [];
+    const first = unwrapExpr(args[0]);
     if (first?.type !== "ObjectExpression") return;
     const props = (first.properties as unknown[] | undefined) ?? [];
     for (const p of props) {
       const prop = p as AstNode | undefined;
       if (prop && propKeyName(prop) === "name" && staticStringValue(prop.value) === "main") {
-        out.push(first);
+        out.push({ options: first, component: unwrapExpr(args[1]) });
         break;
       }
     }
   });
   return out;
+}
+
+function resolveLocalPeer(fromPath: string, spec: string, byPath: ReadonlyMap<string, Source>): Source | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const base = posix.normalize(posix.join(posix.dirname(fromPath), spec));
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+    base.replace(/\.js$/, ".ts"),
+    base.replace(/\.jsx$/, ".tsx"),
+  ];
+  for (const cand of candidates) {
+    const found = byPath.get(cand);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function reachableLocalSubgraph(start: Source, dir: string, byPath: ReadonlyMap<string, Source>): Source[] {
+  const seen = new Set<string>([start.path]);
+  const queue: Source[] = [start];
+  while (queue.length > 0) {
+    const current = queue.shift() as Source;
+    const ast = astOf(current);
+    if (!ast) continue;
+    walkAst(ast, (node) => {
+      let spec: string | undefined;
+      if (
+        (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") &&
+        node.source
+      ) {
+        spec = staticStringValue(node.source);
+      } else if (node.type === "ImportExpression") {
+        spec = staticStringValue(node.source);
+      }
+      if (!spec) return;
+      const next = resolveLocalPeer(current.path, spec, byPath);
+      if (next?.path.startsWith(dir) && !seen.has(next.path)) {
+        seen.add(next.path);
+        queue.push(next);
+      }
+    });
+  }
+  return [...seen].map((p) => byPath.get(p) as Source);
+}
+
+function hasBareV2PageWithoutShell(ast: AstNode): boolean {
+  let hit = false;
+  walkAst(ast, (node) => {
+    if (hit || (node.type !== "FunctionDeclaration" && node.type !== "ArrowFunctionExpression" && node.type !== "FunctionExpression")) {
+      return;
+    }
+    let hasV2PageClass = false;
+    let hasShellOrBar = false;
+    walkAst(node, (inner) => {
+      if (inner.type === "JSXOpeningElement") {
+        const name = inner.name as AstNode | undefined;
+        if (name?.type === "JSXIdentifier" && name.name === "ShellPage") hasShellOrBar = true;
+        const attrs = (inner.attributes as unknown[] | undefined) ?? [];
+        for (const a of attrs) {
+          const attr = a as AstNode | undefined;
+          const attrName = attr?.name as AstNode | undefined;
+          if (attr?.type === "JSXAttribute" && attrName?.type === "JSXIdentifier" && attrName.name === "className") {
+            const cls = staticStringValue(attr.value);
+            if (cls && /\bv2page\b/.test(cls)) hasV2PageClass = true;
+          }
+        }
+      } else if (inner.type === "CallExpression") {
+        const first = (inner.arguments as unknown[] | undefined)?.[0];
+        if (staticStringValue(first) === "city.bar") hasShellOrBar = true;
+      }
+    });
+    if (hasV2PageClass && !hasShellOrBar) hit = true;
+  });
+  return hit;
 }
 
 function hasStoreProperty(obj: AstNode): boolean {
@@ -820,18 +904,34 @@ const RULES: readonly Rule[] = [
     breaks: (source, all) => {
       const ast = astOf(source);
       const dir = pluginDirOf(source.path);
-      if (!ast || !dir || mainRegistrationsOf(ast).length === 0) return false;
-      let hasBar = false;
-      let hasLine = false;
-      for (const peer of all) {
-        if (peer.style || !peer.path.startsWith(dir)) continue;
+      if (!ast || !dir) return false;
+      const regs = mainRegistrationsOf(ast);
+      if (regs.length === 0) return false;
+      const peers = all.filter((peer) => !peer.style && peer.path.startsWith(dir));
+      const byPath = new Map(peers.map((peer) => [peer.path, peer]));
+      for (const peer of peers) {
         const peerAst = astOf(peer);
         if (!peerAst) continue;
         if (conditionallyNullsSlot(peerAst, "city.bar") || conditionallyNullsSlot(peerAst, "city.line")) return true;
-        if (!hasBar && callsSlotName(peerAst, "city.bar")) hasBar = true;
-        if (!hasLine && callsSlotName(peerAst, "city.line")) hasLine = true;
+        if (!peer.path.startsWith("packages/client/ui-kit/") && hasBareV2PageWithoutShell(peerAst)) return true;
       }
-      return !(hasBar && hasLine);
+      const imports = collectImportedBindings(ast);
+      for (const reg of regs) {
+        const compIdent = reg.component?.type === "Identifier" ? (reg.component.name as string) : undefined;
+        const binding = compIdent ? imports.get(compIdent) : undefined;
+        const entryTarget = binding ? resolveLocalPeer(source.path, binding.source, byPath) : undefined;
+        const scope = entryTarget ? reachableLocalSubgraph(entryTarget, dir, byPath) : peers;
+        let hasBar = false;
+        let hasLine = false;
+        for (const mod of scope) {
+          const modAst = astOf(mod);
+          if (!modAst) continue;
+          if (!hasBar && callsSlotName(modAst, "city.bar")) hasBar = true;
+          if (!hasLine && callsSlotName(modAst, "city.line")) hasLine = true;
+        }
+        if (!(hasBar && hasLine)) return true;
+      }
+      return false;
     },
   },
   {
@@ -868,7 +968,7 @@ const RULES: readonly Rule[] = [
       if (!ast || !dir) return false;
       const regs = mainRegistrationsOf(ast);
       if (regs.length === 0) return false;
-      if (regs.some((reg) => !hasStoreProperty(reg))) return true;
+      if (regs.some((reg) => !hasStoreProperty(reg.options))) return true;
       for (const peer of all) {
         if (peer.style || !peer.path.startsWith(dir)) continue;
         const peerAst = astOf(peer);

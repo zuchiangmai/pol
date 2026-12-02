@@ -208,7 +208,7 @@ export function resolveSocialGrants(entries: readonly SocialGrantEntry[], city: 
   return [...winners.values()].filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0));
 }
 
-/** The city's event records 发布 reads each event's capabilities from (eventCapabilitiesOf), under its own key. */
+/** The city's event records 发布 reads its events from (calendarFromHeld), under its own key. */
 export function postEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "post.events");
 }

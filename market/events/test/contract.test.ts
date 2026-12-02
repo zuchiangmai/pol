@@ -168,9 +168,9 @@ describe("L1 frozen contracts", () => {
   });
 
   test("capabilities: writing takes a known id, statuses carry the frozen fields", () => {
-    const on: SetCapabilityInput = { key, capability: "poap", enabled: true };
-    // @ts-expect-error an unknown capability id
-    const unknown: SetCapabilityInput = { key, capability: "calendar", enabled: true };
+    const on: SetCapabilityInput = { key, capability: "live", enabled: true };
+    // @ts-expect-error an app that no longer has a per-event switch
+    const unknown: SetCapabilityInput = { key, capability: "poap", enabled: true };
     // @ts-expect-error enabled is required
     const half: SetCapabilityInput = { key, capability: "live" };
     expectTypeOf<CapabilityStatus["id"]>().toEqualTypeOf<CapabilityId>();

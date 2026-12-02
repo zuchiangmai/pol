@@ -67,58 +67,23 @@ function drop(device: TestDevice): PoapDrop {
   return found;
 }
 
-test("a drop of an event with no capability record is on by its history (D4), and an explicit off stops new claims and grants", async () => {
+test("an event's keepsake is not switched per event: a capability record saying off stops no claim or grant", async () => {
   const device = start(poap, { me: GUEST, residents: [HOST, GUEST], now: NOW });
   const model = device.model<PoapModel>("poap");
   seedEvent(device);
   seedDrop(device, "checkin");
   check(device, GUEST, NOW + 1_000);
-  await device.settle();
-  expect(drop(device).capabilityOn).toBe(true);
-  expect(drop(device).eligible).toBe(true);
-  expect(model.sources.poap.getSnapshot().events.find((e) => e.id === EVENT)?.poapOn).toBe(true);
-
   capability(device, HOST, false, NOW + 2_000);
   await device.settle();
-  expect(drop(device).capabilityOn).toBe(false);
-  expect(drop(device).eligible).toBe(false);
-  await expect(model.claim(DROP)).rejects.toThrow("本场未开启纪念章");
-  expect(device.records("poap/claim")).toHaveLength(0);
-
-  device.as(HOST);
-  await device.settle();
-  await expect(model.grant(DROP, GUEST)).rejects.toThrow("本场未开启纪念章");
-  expect(device.records("poap/grant")).toHaveLength(0);
-});
-
-test("turning the capability off keeps every badge already claimed readable", async () => {
-  const device = start(poap, { me: GUEST, residents: [HOST, GUEST], now: NOW });
-  const model = device.model<PoapModel>("poap");
-  seedEvent(device);
-  seedDrop(device, "checkin");
-  check(device, GUEST, NOW + 1_000);
-  await device.settle();
+  expect(drop(device).eligible).toBe(true);
   await expect(model.claim(DROP)).resolves.toBe(true);
   await device.settle();
-
-  capability(device, HOST, false, NOW + 5_000);
-  await device.settle();
-  expect(drop(device).owned).toBe(true);
-  expect(drop(device).holders.map((h) => h.who)).toEqual([GUEST]);
   expect(eventBadgeOf(model.sources.poap.getSnapshot(), EVENT)).toMatchObject({ dropId: DROP, claimed: true });
 
   device.as(HOST);
   await device.settle();
-  expect(eventBadgeOf(model.sources.poap.getSnapshot(), EVENT)).toBeUndefined();
-});
-
-test("a capability record signed by someone who is not a host does not switch POAP on or off", async () => {
-  const device = start(poap, { me: GUEST, residents: [HOST, GUEST, STRANGER], now: NOW });
-  seedEvent(device);
-  seedDrop(device, "checkin");
-  capability(device, STRANGER, false, NOW + 2_000);
-  await device.settle();
-  expect(drop(device).capabilityOn).toBe(true);
+  await model.grant(DROP, "did:zu:other");
+  expect(device.records("poap/grant")).toHaveLength(1);
 });
 
 test("undoing a check-in does not take away a badge claimed by check-in", async () => {

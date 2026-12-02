@@ -106,6 +106,7 @@ test("the plugin registers main and garden.reader without a forced tour overlay,
 });
 
 test("direct visit to /@ada shows pure personal page with zero city chrome; entering from /garden shows the stroll pill", async () => {
+  history.replaceState(null, "", "/");
   const { model } = modelOf();
   const { frame } = await up(model);
 
@@ -118,6 +119,16 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   expect(frame.box.querySelector('.dr-read-page a[href="/"]')).toBeNull();
   expect(frame.box.querySelector('.dr-corner a[href="/"]')).not.toBeNull();
   expect(frame.box.querySelector('.dr-corner a[href="/garden"]')).not.toBeNull();
+  expect(frame.box.querySelector(".dr-corner [data-corner-back]")).toBeNull();
+
+  const backSpy = vi.spyOn(history, "back");
+  act(() => root?.layout.go("/events/run"));
+  act(() => root?.layout.go("/@ada"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-corner [data-corner-back]")).not.toBeNull());
+  expect(frame.box.querySelector(".dr-corner [data-corner-back]")?.getAttribute("href")).toBe("/events/run");
+  (frame.box.querySelector(".dr-corner [data-corner-back]") as HTMLElement).click();
+  expect(backSpy).toHaveBeenCalledTimes(1);
+  backSpy.mockRestore();
 
   act(() => root?.layout.go("/@nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));

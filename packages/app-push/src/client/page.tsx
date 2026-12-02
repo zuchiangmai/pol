@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react";
 import type { Push, PushApp } from "../model.ts";
 import { BLANK } from "./draft.ts";
 import type { PushProps } from "./face.ts";
-import { Crumb, draftOf, EditForm, NewForm } from "./form.tsx";
+import { draftOf, EditForm, NewForm } from "./form.tsx";
 import { AppIcon, Err, Tag } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./push.css";
@@ -23,13 +23,24 @@ export function PushPage(props: PushProps): ReactNode {
   const me = useMe((m) => m.did);
   const closed = useCity((c) => c.closed !== undefined);
   const screen = useStore((s) => s.screen);
-  const subBack =
-    screen.kind !== "list" ? () => actions.open(screen.kind === "edit" ? { kind: "app", id: screen.id } : { kind: "list" }) : undefined;
+  const activeApp = screen.kind === "app" || screen.kind === "edit" ? push.apps.find((x) => x.id === screen.id) : undefined;
+  const stepBack: string | (() => void) =
+    screen.kind === "list" ? "/workshop" : () => actions.open(screen.kind === "edit" ? { kind: "app", id: screen.id } : { kind: "list" });
+  const subTitle = screen.kind === "new" ? t("新应用") : screen.kind === "edit" && activeApp ? activeApp.latest.title : undefined;
   const title = t("出品");
-  const plain = <PageBar title={title} picture={null} back={{ label: words.os("返回桌面"), go: () => go("/") }} />;
+  const plain = (
+    <PageBar
+      title={subTitle ?? title}
+      picture={null}
+      back={{
+        label: words.os("返回"),
+        go: () => (typeof stepBack === "string" ? (props.up ? props.up(stepBack) : go(stepBack)) : stepBack()),
+      }}
+    />
+  );
   const bar = renderFactorySlot(
     "city.bar",
-    { title, picture: { art: "stoa", ground: "kiln" }, ...(subBack ? { goBack: subBack } : {}) },
+    { title, ...(subTitle ? { subTitle } : {}), picture: { art: "stoa", ground: "kiln" }, goBack: stepBack },
     { fallback: plain },
   );
   const line = renderFactorySlot("city.line", {});
@@ -168,7 +179,6 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
   };
   return (
     <>
-      <Crumb text={t("出品")} onClick={() => actions.open({ kind: "list" })} />
       <div className="hero">
         <AppIcon icon={l.icon} color={l.color} size="xl" />
         <div className="name">

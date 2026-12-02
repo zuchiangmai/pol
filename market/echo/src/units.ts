@@ -180,7 +180,7 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
   };
 }
 
-/** The city's event records 传播回声 reads each event's capabilities from (eventCapabilitiesOf), under its own key. */
+/** The city's event records 传播回声 reads its events from (calendarFromHeld), under its own key. */
 export function echoEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "echo.events");
 }

@@ -21,7 +21,7 @@ const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const HOUR = 3_600_000;
 const APPS = ["poap", "live", "archive", "zutalk", "curate", "spaces", "sola", "plaza", "echo", "post", "podcast"] as const;
-const CAPABILITIES = ["live", "poap", "archive", "zutalk", "sola", "echo", "post", "podcast"] as const;
+const CAPABILITIES = ["live"] as const;
 const listings = new Map<string, Listing>();
 
 beforeAll(async () => {
@@ -163,7 +163,13 @@ interface Events {
 }
 const isEvents = (x: unknown): x is Events => typeof x === "object" && x !== null && "create" in x && "setCapability" in x;
 
-const ROWS_OF: Readonly<Partial<Record<(typeof APPS)[number], string>>> = { archive: " arc-", live: " lv-", poap: " poap-" };
+const ROWS_OF: Readonly<Partial<Record<(typeof APPS)[number], string>>> = {
+  archive: " arc-",
+  live: " lv-",
+  poap: " poap-",
+  zutalk: " zt-",
+  post: "events.next row-link",
+};
 
 const HIDDEN_WHEN_EMPTY = [
   "ev-banner",
@@ -276,11 +282,13 @@ test("uninstalling each event app in turn leaves home, create, public and every 
       .map((row) => row.slice(state.length + 1))
       .sort();
   expect(drawn("all")).toEqual([
+    "events.next row-link",
     "events.person ev-who ev-who-link",
+    "events.recap arc-mat wide",
     "events.strip arc-mat",
     "events.strip lv-pill",
     "events.toolbox lv-seeds lv-tool",
-    "events.toolbox poap-tb",
+    "events.toolbox zt-tool",
   ]);
   for (const gone of APPS) {
     const own = ROWS_OF[gone];

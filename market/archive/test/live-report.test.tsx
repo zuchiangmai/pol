@@ -20,7 +20,7 @@ import { ArchivePage } from "../src/client/page.tsx";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { ArchiveModel } from "../src/model.ts";
-import { choose, faceOf, kit, openMenu, settle } from "./screens/draw.tsx";
+import { faceOf, kit, settle } from "./screens/draw.tsx";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -100,13 +100,6 @@ test("a standalone live/report folds onto its event without remote pack reads un
     body: { title: "周三夜话", start: EV_START, end: EV_END, place: "客厅", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: EVENT_REF, to: CITY, at: EV_START - 50_000, body: { ok: true } });
-  device.seed(HOST, {
-    type: "ev/capability",
-    key: `${EVENT_REF}~archive`,
-    to: CITY,
-    at: EV_START - 40_000,
-    body: { event: EVENT_REF, capability: "archive", enabled: true },
-  });
 
   const packBytes = livePackBytes(PACK);
   const packBlob = blobRef(packBytes, LIVE_PACK_TYPE);
@@ -263,13 +256,6 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
     body: { title: "周三夜话", start: EV_START, end: EV_END, place: "客厅", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: EVENT_REF, to: CITY, at: EV_START - 50_000, body: { ok: true } });
-  device.seed(HOST, {
-    type: "ev/capability",
-    key: `${EVENT_REF}~archive`,
-    to: CITY,
-    at: EV_START - 40_000,
-    body: { event: EVENT_REF, capability: "archive", enabled: true },
-  });
 
   const trBytes = transcriptBytes({
     segs: [
@@ -374,7 +360,10 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
   await act(async () => mounted?.render(createElement(ArchivePage, props)));
   await settle();
 
-  await choose(await openMenu(box), "生成纪要");
+  const genBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "生成纪要");
+  expect(genBtn).toBeDefined();
+  await act(async () => genBtn?.click());
+  await settle();
 
   expect(designPayloads).toHaveLength(1);
   const mats = designPayloads[0]?.materials as { name: string; text: string }[];

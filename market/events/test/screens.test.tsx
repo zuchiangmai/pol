@@ -6,7 +6,7 @@ import { lens } from "@pol/qr";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Drawn, draw } from "./face.tsx";
+import { DEFAULT_APPS, type Drawn, draw } from "./face.tsx";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -77,12 +77,14 @@ async function screen(
     pref = {},
     closed,
     city = CITY,
+    apps,
     act: doing,
   }: {
     me?: string;
     pref?: Record<string, string>;
     closed?: number;
     city?: typeof CITY & { readonly curators?: ReadonlySet<string> };
+    apps?: readonly string[];
     act?: (box: HTMLElement) => Promise<void> | void;
   } = {},
 ): Promise<{ page: string; sheet: string }> {
@@ -98,6 +100,7 @@ async function screen(
     names: data.NAMES,
     now: data.AT,
     device: { lens },
+    ...(apps ? { apps } : {}),
     ...shut,
   });
   await settle();
@@ -166,7 +169,8 @@ const PAPERS: Readonly<Record<string, () => Promise<string>>> = {
   "sheet-crew": async () => (await screen(`${data.READING}/manage/settings`, { act: click(".ev-settings-tab button.ev-mrow") })).sheet,
   "sheet-speaker": async () => (await screen(`${data.READING}/edit`, { act: click(".ev-ag li:last-child .ev-ag-m button") })).sheet,
   "sheet-going": async () => (await screen(`${data.READING}/manage/guests`, { act: press("直接加人", () => document) })).sheet,
-  "sheet-jit": async () => (await screen("new", { act: click('.ev-cap[data-cap="poap"] .ev-cap-get') })).sheet,
+  "sheet-jit": async () =>
+    (await screen("new", { apps: DEFAULT_APPS.filter((a) => a !== "live"), act: click('.ev-cap[data-cap="live"] .ev-cap-get') })).sheet,
   "sheet-hosts": async () => (await screen(`${data.READING}/manage/settings`, { act: press("添加发起人", () => document) })).sheet,
 };
 

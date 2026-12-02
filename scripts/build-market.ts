@@ -428,8 +428,6 @@ if (import.meta.main) {
           ...(hasTile ? { hasTile: true } : {}),
         };
       }),
-      null,
-      2,
     )}\n`,
   );
   await cp(out, served, { recursive: true });

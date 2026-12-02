@@ -106,17 +106,17 @@ const capabilitiesUnit = (): Unit<ReturnType<ReturnType<typeof eventsUnit>["init
 };
 
 describe("capabilities through the events unit", () => {
-  test("host and current co-host records count, order-invariant; a guest's and unknown ids are dropped", () => {
+  test("host and current co-host records count, order-invariant; a guest's, unknown ids and old plugin switches are dropped", () => {
     const view = checkUnit(
       capabilitiesUnit(),
       [
         event(),
         held(HOST, "ev/hosts", EVENT, 150, { hosts: [HOST, COHOST] }),
-        capability(HOST, 200, "poap", true),
-        capability(COHOST, 300, "poap", false),
+        capability(HOST, 200, "live", false),
         capability(COHOST, 300, "live", true),
-        capability(GUEST, 900, "archive", true),
+        capability(GUEST, 900, "live", false),
         capability(HOST, 400, "calendar", true),
+        capability(HOST, 400, "poap", true),
       ],
       [
         held(HOST, "other/type", "x", 1, { ok: true }),
@@ -124,10 +124,8 @@ describe("capabilities through the events unit", () => {
       ],
     ) as Map<string, Record<string, { enabled: boolean; source: string }>>;
     const caps = view.get(EVENT);
-    expect(caps?.poap).toMatchObject({ enabled: false, source: "record" });
-    expect(caps?.live).toMatchObject({ enabled: true, source: "record" });
-    expect(caps?.archive).toEqual({ enabled: false, source: "default" });
-    expect(caps && "calendar" in caps).toBe(false);
+    expect(caps?.live).toMatchObject({ enabled: true, source: "record", by: COHOST });
+    expect(caps && Object.keys(caps)).toEqual(["live"]);
   });
 
   test("the event's own live switch proves live for an old event, and an explicit off still wins", () => {
@@ -146,17 +144,17 @@ describe("the proof unit (D4)", () => {
     const view = checkUnit(
       eventsProofUnit(CITY),
       [
-        held(HOST, "poap/drop", "d1", 200, { title: "章", event: EVENT }),
         held(GUEST, "live/say", "s1", 300, { event: EVENT, text: "hi" }),
-        held(COORD, "sola/pick", EVENT, 300, { send: true }),
-        held(COORD, "sola/pick", EVENT, 400, { send: false }),
-        held(GUEST, "arc/file", "f1", 500, { event: `${HOST}~k2` }),
+        held(GUEST, "live/say", "s2", 500, { event: `${HOST}~k2`, text: "hi" }),
         held(HOST, "live/report", EVENT, 600, { event: EVENT, title: "x" }),
-        held(HOST, "poap/drop", "d2", 700, undefined),
+        held(HOST, "live/say", "s3", 700, undefined),
       ],
       [
         held(HOST, "ev/event", "k1", 1, {}),
-        held(HOST, "poap/drop", "d9", 1, { title: "x", event: EVENT }, "did:zu:else"),
+        held(HOST, "poap/drop", "d1", 200, { title: "章", event: EVENT }),
+        held(COORD, "sola/pick", EVENT, 300, { send: true }),
+        held(GUEST, "arc/file", "f1", 500, { event: EVENT }),
+        held(HOST, "live/say", "s9", 1, { event: EVENT, text: "x" }, "did:zu:else"),
         held(HOST, "other/x", "x", 1, {}),
       ],
     );
@@ -164,16 +162,13 @@ describe("the proof unit (D4)", () => {
     expect(view.get(EVENT)?.map((p) => [p.capability, p.by])).toEqual([
       ["live", GUEST],
       ["live", HOST],
-      ["poap", HOST],
     ]);
-    expect(view.get(`${HOST}~k2`)).toEqual([{ event: `${HOST}~k2`, capability: "archive", by: GUEST, at: 500, anyone: true }]);
+    expect(view.get(`${HOST}~k2`)).toEqual([{ event: `${HOST}~k2`, capability: "live", by: GUEST, at: 500, anyone: true }]);
   });
 
   test("asks the city only for the record types that can prove a capability", () => {
     const types = eventsProofUnit(CITY).reads.map((r) => [r.to, r.type]);
-    expect(types.sort()).toEqual(
-      ["arc/file", "arc/item", "live/report", "live/say", "poap/drop", "sola/pick", "sola/sent"].map((type) => [CITY, type]),
-    );
+    expect(types.sort()).toEqual(["live/report", "live/say"].map((type) => [CITY, type]));
   });
 
   test("folding tens of thousands of live thoughts stays linear-ish and keeps state for an unrelated record", () => {

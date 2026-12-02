@@ -177,7 +177,6 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const { me, city } = requireSignedIn();
       const drop = snapNow.drops.find((d) => d.id === dropId);
       if (!drop) throw refusal("找不到这枚纪念章");
-      if (!drop.capabilityOn) throw refusal("本场未开启纪念章");
       if (!drop.active) throw refusal("这枚纪念章已暂停领取");
       if (drop.owned) return false;
       if (drop.revoked) throw refusal("这枚纪念章已被发起人撤销");
@@ -205,7 +204,6 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       const drop = snapNow.drops.find((d) => d.id === dropId);
       if (!drop) throw refusal("找不到这枚纪念章");
       if (!drop.canManage) throw refusal("仅发行人或协调者可空投纪念章");
-      if (!drop.capabilityOn) throw refusal("本场未开启纪念章");
       const target = who.trim();
       if (!target.startsWith("did:")) throw refusal("请输入有效的身份 DID");
       const trimmedNote = clip(note, 200);

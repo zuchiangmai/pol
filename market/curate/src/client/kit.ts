@@ -91,6 +91,7 @@ export interface Kit {
   readonly useStore: CurateStoreProps["useStore"];
   readonly ui: CurateStoreProps["actions"];
   readonly go: (address: string) => void;
+  readonly up?: CurateProps["up"];
   readonly toast: (text: string, bad?: boolean) => void;
   readonly renderSlot: RenderSlotOf<CuratePlace>;
   /** The actions and the browser's. */

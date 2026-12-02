@@ -19,7 +19,6 @@ export const SERVICE_MISSING = "此服务器未启用 Social Layer 发件箱";
 export const SPACE_FIRST = "空间审批通过后才能发送到 Social Layer";
 
 /** What a send by hand rejects with while the event's hosts have Social Layer off for it (D5). */
-export const CAPABILITY_OFF = "本场未开启 Social Layer";
 
 /** What a send by hand rejects with for an event no longer on the city's calendar. */
 export const NO_EVENT = "找不到这场活动";
@@ -166,8 +165,6 @@ export interface SolaEvent {
   readonly pending: boolean;
   /** The managed space it holds, whose approval it needs before it goes out (D6); null for none or a space anyone may book. */
   readonly space: SolaSpace | null;
-  /** Its hosts have Social Layer on for it (its `ev/capability`, or its history when it has none): only then does it go out or get updated. */
-  readonly enabled: boolean;
 }
 
 type SolaSendState = "sent" | "queued" | "pending" | "unlisted" | "cancelled" | "failed";

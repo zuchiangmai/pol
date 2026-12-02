@@ -110,7 +110,7 @@ test("under the shell, a block's layer has the focus once it is open, and its ce
   const box = frame?.box as HTMLElement;
   frame?.open("archive", `c/${data.EVENT}`);
   const cell = await vi.waitFor(() => {
-    const got = box.querySelector<HTMLElement>(`a[data-block="${data.PHOTO}"]`);
+    const got = box.querySelector<HTMLElement>(`a.ar-wc[data-block="${data.PHOTO}"]`);
     if (!got) throw new Error("no wall yet");
     return got;
   });
@@ -131,7 +131,7 @@ test("under the shell, a block's layer has the focus once it is open, and its ce
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement).toBe(cell);
   frame?.open("archive", "");
-  await vi.waitFor(() => expect(box.querySelector(".ar-crumb")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".ar-wall")).toBeNull());
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement?.classList.contains("pol-page")).toBe(true);
 });
@@ -176,7 +176,7 @@ const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve
 
 test("on a wide screen, files dragged over an event's page show one quiet line, and dropped open 添加素材 there with them in its tray", async () => {
   const { app, box } = await wideAt(`c/${data.EVENT}`);
-  const cell = box.querySelector(".ar-items") as HTMLElement;
+  const cell = box.querySelector(".ar-wc") as HTMLElement;
   expect(send(cell, "dragenter", FILES)).toBe(false);
   expect(send(cell, "dragover", FILES)).toBe(true);
   await vi.waitFor(() => expect(document.querySelector(".ar-drop")?.textContent).toBe("Drop files here, or paste links and text"));
@@ -299,44 +299,26 @@ interface AnyPlace {
   entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
 }
 
-const PLACES = ["events.strip", "events.recap"] as const;
 const TestArchiveEvent = ({ renderSlot }: { readonly renderSlot: (name: string, owner: object) => ReactNode }): ReactNode =>
-  createElement(
-    "div",
-    { className: "ev" },
-    PLACES.map((name) =>
-      createElement(
-        "div",
-        { key: name },
-        renderSlot(name, { sub: data.EVENTS[0]?.ref, phase: "after", surface: "public", role: "crew", from: "/events/e1" }),
-      ),
-    ),
-  );
+  createElement("div", { className: "ev" }, renderSlot("events.materials", { sub: data.EVENTS[0]?.ref }));
 
-test("archive's parts go into the strip and recap 活动 leaves, and go with the app", async () => {
+test("the archive's way in goes into the places an event's page leaves, and goes with the app", async () => {
   const { model } = modelOf();
   const { app } = await up(model);
   const slots = root?.slots as unknown as AnyPlace;
-  const children = Object.fromEntries(PLACES.map((name) => [name, { kind: "list", scope: "root" }]));
-  slots.register({ name: "main", key: "events", children, inject: () => ({}) }, TestArchiveEvent);
-  for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name).map((e) => e.options.id)).toEqual(["archive"]));
+  const places = ["events.strip", "events.recap"] as const;
+  slots.register(
+    {
+      name: "main",
+      key: "events",
+      children: Object.fromEntries(places.map((p) => [p, { kind: "list", scope: "root" }])),
+      inject: () => ({}),
+    },
+    TestArchiveEvent,
+  );
+  for (const p of places) await vi.waitFor(() => expect(slots.entriesOfSlot(p).map((e) => e.options.id)).toEqual(["archive"]));
   await app.dispose();
-  for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name)).toEqual([]));
-});
-
-test("the face's way back reads from from the address and drops one that leads off the city's pages", async () => {
-  const { model } = modelOf();
-  const { face } = await up(model);
-  for (const [search, to] of [
-    ["?from=%2Fevents%2Fe1", "/events/e1"],
-    ["?from=%2F%2Fevil.com", "/archive"],
-    ["?from=https%3A%2F%2Fevil.com", "/archive"],
-    ["?from=javascript%3Aalert(1)", "/archive"],
-    ["", "/archive"],
-  ] as const) {
-    history.replaceState(null, "", `/archive${search}`);
-    expect(face.backTo("/archive")).toBe(to);
-  }
+  for (const p of places) await vi.waitFor(() => expect(slots.entriesOfSlot(p)).toEqual([]));
 });
 
 test("an item of the add sheet reaches the model as the app takes it; a link's card is asked once and fills in what was added", async () => {

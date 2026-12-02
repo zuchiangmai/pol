@@ -47,16 +47,14 @@ test("zutalkEventsUnit is order-invariant: hosts and the ZuTalk switch come out 
     [
       held(host, "ev/event", "e1", NOW - 60_000, event("e1")),
       held(host, "ev/hosts", `${host}~e1`, NOW - 50_000, { event: `${host}~e1`, hosts: [host, cohost] }),
-      held(host, "ev/capability", `${host}~e1~zutalk`, NOW - 40_000, { event: `${host}~e1`, capability: "zutalk", enabled: true }),
       held(host, "ev/event", "e2", NOW - 30_000, event("e2")),
-      held("did:zu:eve", "ev/capability", `${host}~e2~zutalk`, NOW - 20_000, { event: `${host}~e2`, capability: "zutalk", enabled: true }),
     ],
     [held(host, "notice/post", "n1", NOW, { text: "unrelated" })],
   );
-  expect(slice.all.map((h) => h.header.type).sort()).toEqual(["ev/capability", "ev/capability", "ev/event", "ev/event", "ev/hosts"]);
+  expect(slice.all.map((h) => h.header.type).sort()).toEqual(["ev/event", "ev/event", "ev/hosts"]);
   const got = zutalkEvents(slice, cityView);
-  expect(got.get(`${host}~e1`)).toEqual({ on: true, hosts: [host, cohost] });
-  expect(got.get(`${host}~e2`)).toEqual({ on: false, hosts: [host] });
+  expect(got.get(`${host}~e1`)).toEqual({ hosts: [host, cohost] });
+  expect(got.get(`${host}~e2`)).toEqual({ hosts: [host] });
 });
 
 test("zutalkUnit is order-invariant, resolves replacements and removals, and ignores malformed or unrelated records", () => {
@@ -220,7 +218,7 @@ test("offline and dead-host writes stay pending locally without hanging, clear p
   expect(syncModel.sources.desk.getSnapshot().grants[0]?.pending).toBe(false);
 });
 
-test("the desk knows each event's hosts and whether ZuTalk is switched on for it, as 活动 folds it, offline too", async () => {
+test("the desk knows each event's hosts, as 活动 folds them, offline too", async () => {
   const device = start(zutalk, {
     me: "did:zu:bob",
     roles: [],
@@ -240,23 +238,5 @@ test("the desk knows each event's hosts and whether ZuTalk is switched on for it
   const model = device.model<ZutalkModel>("zutalk");
   const desk = () => model.sources.desk.getSnapshot();
   await device.settle();
-  expect(desk().events.get("did:zu:ada~e1")).toEqual({ on: false, hosts: ["did:zu:ada", "did:zu:bob"] });
-
-  const cap = (at: number, enabled: boolean, by = "did:zu:ada") =>
-    device.seed(by, {
-      type: "ev/capability",
-      key: "did:zu:ada~e1~zutalk",
-      to: "did:zu:city",
-      at,
-      body: { event: "did:zu:ada~e1", capability: "zutalk", enabled },
-    });
-  cap(NOW - 50_000, true, "did:zu:carol");
-  await device.settle();
-  expect(desk().events.get("did:zu:ada~e1")?.on).toBe(false);
-  cap(NOW - 40_000, true);
-  await device.settle();
-  expect(desk().events.get("did:zu:ada~e1")?.on).toBe(true);
-  cap(NOW - 30_000, false);
-  await device.settle();
-  expect(desk().events.get("did:zu:ada~e1")?.on).toBe(false);
+  expect(desk().events.get("did:zu:ada~e1")).toEqual({ hosts: ["did:zu:ada", "did:zu:bob"] });
 });

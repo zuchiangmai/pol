@@ -63,8 +63,5 @@ export const mdLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "n
 /** 11月 / Nov */
 export const monLabel = (w: Wall): string => wallFmt(w, { month: "short" });
 
-/** 2025年9月28日 / Sep 28, 2025 */
-export const ymdLabel = (w: Wall): string => wallFmt(w, { year: "numeric", month: "short", day: "numeric" });
-
 /** On the city's calendar: reviewed, or needing none. */
 export const listed = (e: { readonly review?: string }): boolean => e.review === "" || e.review === "ok";

@@ -1,7 +1,6 @@
 import {
   type CityView,
   calendarFromHeld,
-  capabilitiesFromHeld,
   EMPTY_PATHS,
   entriesOf,
   type HeldRecord,
@@ -89,11 +88,9 @@ export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEv
   };
 }
 
-/** Each of the city's events, by ref, read against `view`: its hosts and whether ZuTalk is switched on for it. */
+/** Each of the city's events, by ref, read against `view`: its hosts. */
 export function zutalkEvents(slice: ZutalkEventsSlice, view: CityView): ReadonlyMap<string, ZutalkEvent> {
-  const caps = capabilitiesFromHeld(slice.all, view, slice.v02);
   const out = new Map<string, ZutalkEvent>();
-  for (const e of calendarFromHeld(slice.all, view, slice.v02))
-    out.set(e.ref, { on: !!caps.get(e.ref)?.zutalk.enabled, hosts: e.hosts?.length ? e.hosts : [e.host] });
+  for (const e of calendarFromHeld(slice.all, view, slice.v02)) out.set(e.ref, { hosts: e.hosts?.length ? e.hosts : [e.host] });
   return out;
 }

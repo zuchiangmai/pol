@@ -173,7 +173,13 @@ export function DonePage(props: JoinProps): ReactNode {
         : { id: "city", label: t("本城"), state: "wait", text: t("还没加入") },
   ];
   return (
-    <IdentityPage title={t("注册")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage
+      title={t("注册")}
+      renderFactorySlot={renderFactorySlot}
+      usePanelInfo={usePanelInfo}
+      back={back}
+      onStepBack={() => leave()}
+    >
       <div className="jr">
         <DoneHead city={city} title={name ? t("欢迎，{name}", { name }) : t("欢迎")} />
         <WhoCard mark={person.did} name={name || t("你")} line={subLine} i={2} />

@@ -306,7 +306,7 @@ describe("the action card evolves with the phase", () => {
   });
 
   test("after: one who came gets the recap card; one who did not gets none; the flow lifts the recap above the description", async () => {
-    const came = await open(withMe(ev("after", { capabilities: on("live", "archive", "poap") }), GUEST, person(GUEST, "checked")), GUEST);
+    const came = await open(withMe(ev("after", { capabilities: on("live") }), GUEST, person(GUEST, "checked")), GUEST);
     const card = pub(came.box).querySelector(".ev-act");
     expect(card?.getAttribute("data-phase")).toBe("after");
     expect(card?.textContent).toContain("已签到");
@@ -323,7 +323,7 @@ describe("the action card evolves with the phase", () => {
   });
 
   test("after: the strip is there for everyone, checked in or not, and its owner decides what to draw", async () => {
-    const caps = { capabilities: on("poap") };
+    const caps = { capabilities: on() };
     for (const [who, e] of [
       [GUEST, ev("after", caps)],
       [STRANGER, ev("after", caps)],
@@ -341,7 +341,7 @@ describe("the action card evolves with the phase", () => {
 
   test("day: the strip is there for one not signed up and for nobody signed in, too", async () => {
     for (const who of [STRANGER, ""]) {
-      const page = await open(ev("day", { capabilities: on("poap") }), who);
+      const page = await open(ev("day", { capabilities: on() }), who);
       expect(pub(page.box).querySelectorAll(".ev-strip"), who || "nobody").toHaveLength(1);
     }
   });
@@ -354,7 +354,7 @@ describe("the action card evolves with the phase", () => {
   });
 
   test("cancelled: the card only says so; nothing to sign up for, no strip", async () => {
-    const { box, slots } = await open(ev("cancelled", { capabilities: on("live", "poap", "archive") }), GUEST);
+    const { box, slots } = await open(ev("cancelled", { capabilities: on("live") }), GUEST);
     const card = pub(box).querySelector(".ev-act");
     expect(card?.getAttribute("data-phase")).toBe("cancelled");
     expect(card?.textContent).toContain("活动已取消");
@@ -406,7 +406,7 @@ describe("the role banner", () => {
   });
 
   test("crew are named in the banner, and its place is theirs to fill: 活动 draws no upload of its own", async () => {
-    for (const capabilities of [undefined, on("archive")]) {
+    for (const capabilities of [undefined, on()]) {
       const page = await open(ev("day", capabilities ? { capabilities } : {}), CREW);
       const banner = pub(page.box).querySelector(".ev-banner");
       expect(banner?.textContent).toContain("你是本场记录员");
@@ -417,7 +417,7 @@ describe("the role banner", () => {
   });
 
   test("with live, archive and ZuTalk on but none installed, no entry and no empty card is left on any phase", async () => {
-    const capabilities = on("live", "archive", "zutalk");
+    const capabilities = on("live");
     for (const at of ["before", "day", "after"] as const)
       for (const who of [HOST, CREW, GUEST, STRANGER]) {
         const base = ev(at, { capabilities, crew: [CREW] });
@@ -506,7 +506,7 @@ describe("what never reaches the page", () => {
   for (const when of ["before", "day", "after", "cancelled"] as const) {
     for (const who of ROLES) {
       test(`${when}, as ${who || "nobody"}: no list, venue code or someone else's reason in the DOM`, async () => {
-        const e = ev(when, { capabilities: on("live", "poap", "archive") });
+        const e = ev(when, { capabilities: on("live") });
         const { box } = await open(e, who);
         const html = pub(box).outerHTML;
         for (const secret of [VENUE, OTHERS_REASON, ADDED, OTHER, CREW]) expect(html).not.toContain(secret);
@@ -519,7 +519,7 @@ describe("what never reaches the page", () => {
   }
 
   test("the owner handed to the strip and banner carries no person but the role", async () => {
-    const { slots } = await open(ev("day", { capabilities: on("live", "poap", "archive") }), HOST);
+    const { slots } = await open(ev("day", { capabilities: on("live") }), HOST);
     for (const [, owner] of slots.filter(([name]) => name === "events.strip" || name === "events.banner")) {
       expect(Object.keys(owner as object).sort()).toEqual(["event", "from", "phase", "role", "sub", "surface"]);
     }
@@ -544,7 +544,7 @@ describe("the ticket", () => {
   });
 
   test("checked in, the ticket asks for no old badge place, badges on or off", async () => {
-    for (const capabilities of [undefined, on("poap")]) {
+    for (const capabilities of [undefined, on()]) {
       const e = withMe(ev("day", capabilities ? { capabilities } : {}), GUEST, person(GUEST, "checked"));
       const page = await open(e, GUEST, {}, `${ID}/ticket`);
       await vi.waitFor(() => expect(document.querySelector(".ev-ticket")?.textContent).toContain("已签到"));

@@ -164,7 +164,7 @@ export const VisitorPolicy = record("ev/places", s.object({ allowVisitors: s.boo
 export type SyncState = "local" | "pending" | "synced" | "failed";
 
 /** The optional capabilities a host turns on or off for one event, in the order the settings list them. */
-export const CAPABILITY_IDS = ["live", "poap", "archive", "zutalk", "sola", "echo", "post", "podcast"] as const;
+export const CAPABILITY_IDS = ["live"] as const;
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
 const CAPABILITY_SET: ReadonlySet<string> = new Set(CAPABILITY_IDS);
@@ -209,21 +209,11 @@ const OFF: EventCapabilityState = Object.freeze({ enabled: false, source: "defau
 const PROVEN: EventCapabilityState = Object.freeze({ enabled: true, source: "proven" });
 
 /** Every capability off by default: an event with no records and no history. */
-export const CAPABILITIES_OFF: EventCapabilityMap = Object.freeze({
-  live: OFF,
-  poap: OFF,
-  archive: OFF,
-  zutalk: OFF,
-  sola: OFF,
-  echo: OFF,
-  post: OFF,
-  podcast: OFF,
-});
+export const CAPABILITIES_OFF: EventCapabilityMap = Object.freeze({ live: OFF });
 
 /**
- * A record of another app that shows a capability was used for an event before `ev/capability` existed (D4).
- * `anyone`: whoever signed it, it counts (a thought in the live room, a file in the archive); otherwise only a host
- * of the event when they signed it counts, or for Social Layer a reviewer of the city.
+ * A record that shows the live room was used for an event before `ev/capability` existed (D4). `anyone`: whoever
+ * signed it, it counts (a thought in the room); otherwise only a host of the event when they signed it counts.
  */
 export interface CapabilityProof {
   readonly event: string;
@@ -231,50 +221,28 @@ export interface CapabilityProof {
   readonly by: string;
   readonly at: number;
   readonly anyone: boolean;
-  /** Only a reviewer of the city's signature proves it. */
-  readonly reviewersOnly?: true;
 }
 
 /** The record types that can prove a capability was used (proofOf). */
-export const PROOF_TYPES = ["poap/drop", "live/say", "live/report", "sola/pick", "sola/sent", "arc/file", "arc/item"] as const;
+export const PROOF_TYPES = ["live/say", "live/report"] as const;
 
-type Proves = { readonly capability: CapabilityId; readonly anyone: boolean; readonly reviewersOnly?: true };
+type Proves = { readonly capability: CapabilityId; readonly anyone: boolean };
 
 const PROVES: Readonly<Record<(typeof PROOF_TYPES)[number], Proves>> = {
-  "poap/drop": { capability: "poap", anyone: false },
   "live/say": { capability: "live", anyone: true },
   "live/report": { capability: "live", anyone: false },
-  "sola/pick": { capability: "sola", anyone: false },
-  "sola/sent": { capability: "sola", anyone: false, reviewersOnly: true },
-  "arc/file": { capability: "archive", anyone: true },
-  "arc/item": { capability: "archive", anyone: true },
 };
-
-const LISTED: ReadonlySet<unknown> = new Set(["sent", "pending"]);
 
 const isProofType = (type: string): type is (typeof PROOF_TYPES)[number] => Object.hasOwn(PROVES, type);
 const eventRefOk = (v: unknown): v is string => typeof v === "string" && v !== "" && v.length <= 600;
 
-function provedEvent(
-  type: (typeof PROOF_TYPES)[number],
-  key: string,
-  fields: { readonly event?: unknown; readonly send?: unknown; readonly state?: unknown },
-): unknown {
-  if (type === "sola/pick") return fields.send === true ? key : undefined;
-  if (type === "sola/sent") return LISTED.has(fields.state) ? key : undefined;
-  return fields.event;
-}
-
 /**
- * What one record of type `type` at `key` proves: the event it is about and the capability it shows was used.
- * `sola/pick` proves Social Layer when it says send, and `sola/sent` when it says the event is listed there (sent or
- * pending); both are keyed by the event's ref. The others name their event in `body.event`. Undefined for any other
- * record.
+ * What one record of type `type` proves: the event it names in `body.event` and the capability it shows was used.
+ * Undefined for any other record.
  */
-export function proofOf(type: string, key: string, body: unknown): ({ readonly event: string } & Proves) | undefined {
+export function proofOf(type: string, body: unknown): ({ readonly event: string } & Proves) | undefined {
   if (!isProofType(type) || body === null || typeof body !== "object") return undefined;
-  const fields = body as { readonly event?: unknown; readonly send?: unknown; readonly state?: unknown };
-  const event = provedEvent(type, key, fields);
+  const event = (body as { readonly event?: unknown }).event;
   return eventRefOk(event) ? { event, ...PROVES[type] } : undefined;
 }
 
@@ -288,12 +256,11 @@ export function capabilitiesOf(input: {
   readonly event: string;
   readonly creator: string;
   readonly turns: readonly HostTurn[];
-  readonly reviewers: ReadonlySet<string>;
   readonly records: readonly Item<EventCapabilityBody>[];
   readonly proofs: readonly CapabilityProof[];
   readonly live?: boolean;
 }): EventCapabilityMap {
-  const { creator, turns, reviewers } = input;
+  const { creator, turns } = input;
   const newest = new Map<CapabilityId, Item<EventCapabilityBody>>();
   for (const r of input.records) {
     const id = r.body.capability;
@@ -305,10 +272,7 @@ export function capabilitiesOf(input: {
   const proven = new Set<CapabilityId>(input.live === true ? ["live"] : []);
   for (const p of input.proofs) {
     if (p.event !== input.event || proven.has(p.capability)) continue;
-    const counts = p.reviewersOnly
-      ? reviewers.has(p.by)
-      : p.anyone || p.by === creator || hostAt(turns, p.by, p.at) || (p.capability === "sola" && reviewers.has(p.by));
-    if (counts) proven.add(p.capability);
+    if (p.anyone || p.by === creator || hostAt(turns, p.by, p.at)) proven.add(p.capability);
   }
   if (newest.size === 0 && proven.size === 0) return CAPABILITIES_OFF;
   const out: Partial<Record<CapabilityId, EventCapabilityState>> = {};
@@ -845,7 +809,7 @@ export function capabilitiesFromHeld(
   const proofsBy = new Map<string, CapabilityProof[]>();
   for (const type of PROOF_TYPES) {
     for (const h of byType.get(type) ?? NONE) {
-      const proof = proofOf(type, h.header.key, h.body);
+      const proof = proofOf(type, h.body);
       if (!proof) continue;
       const item = { ...proof, by: h.header.by, at: Number(h.header.at) };
       const list = proofsBy.get(proof.event);
@@ -866,7 +830,6 @@ export function capabilitiesFromHeld(
         event: id,
         creator: event.by,
         turns,
-        reviewers,
         records: recordsBy.get(id) ?? NONE,
         proofs: proofsBy.get(id) ?? NONE,
         live: body.live === true,
@@ -922,8 +885,7 @@ export function heldInCidOrder(state: Paths<HeldRecord>): HeldRecord[] {
 
 /**
  * Pure order-invariant fold of the city's event records (`ev/*`) and its V0.2 links, as held records sorted by CID:
- * an app that only needs an event's capabilities registers this under its own `key` and reads them with
- * eventCapabilitiesOf.
+ * an app that only needs the city's events registers this under its own `key` and reads them with calendarFromHeld.
  */
 export function eventHeldUnit(city: string, key: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return {
@@ -941,9 +903,4 @@ export function eventHeldUnit(city: string, key: string): Unit<Paths<HeldRecord>
     retract: retractPath,
     view: heldInCidOrder,
   };
-}
-
-/** Each event's capabilities, by ref, from eventHeldUnit's view read against `city`. */
-export function eventCapabilitiesOf(held: readonly HeldRecord[], city: CityView): ReadonlyMap<string, EventCapabilityMap> {
-  return capabilitiesFromHeld(held, city, v02FromHeld(held, city.did));
 }

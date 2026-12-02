@@ -19,7 +19,6 @@ import {
   sameData,
 } from "@pol/app-kit";
 import {
-  CAPABILITY_OFF,
   FROM,
   NO_EVENT,
   SERVICE_MISSING,
@@ -103,7 +102,7 @@ function sourceOf(v: unknown): SolaSource | null {
   };
 }
 
-function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace | null, enabled: boolean): SolaEvent {
+function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace | null): SolaEvent {
   const extra = h.body;
   return {
     id: h.ref,
@@ -133,7 +132,6 @@ function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace 
     image: https(extra.image),
     pending,
     space,
-    enabled,
   };
 }
 
@@ -220,7 +218,7 @@ function want(e: SolaEvent, rule: SolaRule, picks: SolaPicks): "publish" | "unli
   if (!e.polis || e.scope !== "public" || e.review !== "ok" || e.space?.standing === "no") return "unlist";
   if (rule.policy === "off") return "hold";
   if (picks.host === false || !(picks.city ?? rule.policy === "auto")) return "unlist";
-  return e.enabled && !spaceHolds(e) ? "publish" : "hold";
+  return spaceHolds(e) ? "hold" : "publish";
 }
 
 type Outgoing = CallInput<"svc.sola", "push">["event"];
@@ -530,14 +528,13 @@ export function layerOf(ctx: Ctx): LayerPart {
     const spaces = folded.spaces.map((sp) => ({ id: sp.id, name: sp.name }));
     const calendar = slice.calendar(city);
     const spaceOf = spacesByEvent(folded);
-    const capabilities = slice.capabilities(city);
     const hosting = new Set(calendar.flatMap((h) => h.hosts ?? [h.host]));
     const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
     const world = new Map<string, SolaEvent>();
     const binned: SolaEvent[] = [];
     const bodies = new Map<string, EventBody & Record<string, unknown>>();
     for (const h of calendar) {
-      const e = eventOf(h, to, pending.has(h.ref), spaceOf(h.ref), capabilities.get(h.ref)?.sola.enabled ?? false);
+      const e = eventOf(h, to, pending.has(h.ref), spaceOf(h.ref));
       if (e.trash) {
         binned.push(e);
         continue;
@@ -969,7 +966,6 @@ export function layerOf(ctx: Ctx): LayerPart {
       if (!x) throw new Error(NO_EVENT);
       const done = await send(x.id, "hand", novenue);
       if (!done && goesOut(x) && spaceHolds(x)) throw new Error(SPACE_FIRST);
-      if (!done && goesOut(x) && !x.enabled) throw new Error(CAPABILITY_OFF);
       await load();
     },
     async pull(c, group, between) {

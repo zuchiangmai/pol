@@ -872,9 +872,7 @@ span.ev-sheet-meta { margin: 0; }
 .ev-map-t span { font-size: 13px; color: var(--ui-muted, var(--muted)); }
 
 /* 本场启用（capabilities.tsx）：和活动选项一样的一块底，一组一个小标题；每行图标、名字和一句说明、右边开关或「去启用」；签到开着时下面一行选方式 */
-.ev-caps { display: flex; flex-direction: column; gap: 12px; }
-.ev-cap-group { display: flex; flex-direction: column; border-radius: 14px; background: var(--ev-faint); overflow: hidden; }
-.ev-cap-group-h { margin: 0; padding: 10px 16px 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.ev-caps { display: flex; flex-direction: column; border-radius: 14px; background: var(--ev-faint); overflow: hidden; }
 .ev-cap { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 60px; padding: 10px 16px; }
 .ev-cap + .ev-cap { border-top: 1px solid var(--ev-line); }
 .ev-cap-i { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--soft); color: var(--soft-ink); }
@@ -936,7 +934,6 @@ span.ev-sheet-meta { margin: 0; }
 .ev-form-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13.5px; color: var(--muted); }
 .ev-form-hosts { color: var(--ink); font-weight: 500; }
 .ev-form-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
-.ev-form-back { margin: 0; text-align: center; font-size: 14px; }
 .ev-form-sub { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
 .ev-form-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .ev-form-entry { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--ev-line); }

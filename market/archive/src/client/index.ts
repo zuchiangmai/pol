@@ -1,4 +1,4 @@
-import { backTo, cell } from "@pol/app-kit";
+import { cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { FileService } from "@pol/device";
 import { lang } from "@pol/locale/words";
@@ -8,10 +8,9 @@ import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer } from "../model.ts";
 import type { ArchiveFace, DropHeard, Names } from "./face.ts";
-import { readAudio } from "./lib/audio.ts";
 import { openDeck } from "./lib/deck.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
-import { ATTACH_MAX, type Card, type IntakeItem, mediaOf, videoType } from "./lib/intake.ts";
+import { ATTACH_MAX, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
@@ -30,31 +29,6 @@ const OPEN = '[role="dialog"], [role="alertdialog"], dialog[open]';
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const carries = (dt: DataTransfer | null): boolean =>
   !!dt && Array.from(dt.types).some((x) => x === "Files" || x === "text/uri-list" || x === "text/plain");
-
-async function copyText(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {}
-  }
-  const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
-  ta.setAttribute("aria-hidden", "true");
-  ta.style.cssText = "position:fixed;inset:0 auto auto 0;width:1px;height:1px;opacity:0;font-size:16px";
-  const was = document.activeElement;
-  document.body.append(ta);
-  let ok = false;
-  try {
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  ta.remove();
-  if (was instanceof HTMLElement) was.focus({ preventScroll: true });
-  return ok;
-}
 
 function drops(heard: DropHeard): () => void {
   let inner = false;
@@ -201,30 +175,12 @@ export function apply(ctx: Context): void {
       sharer,
     );
   };
-  const addAudio = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
-    const a = await readAudio(file);
-    return model.addItem(
-      chanId,
-      {
-        kind: "audio",
-        title: (title.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 60),
-        bytes: a.bytes,
-        type: a.type,
-        name: file.name.slice(0, 120),
-        ...(a.dur !== undefined ? { dur: a.dur } : {}),
-      },
-      priv,
-      sharer,
-    );
-  };
   const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
-    const media = mediaOf(file);
-    if (media !== "image") {
-      if (canFile(chanId) && media === "audio") return addAudio(chanId, file, priv, title, sharer);
+    if (!/^image\//.test(file.type)) {
       if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, sharer);
       if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);
       throw new Error(
-        !canFile(chanId) ? "仅支持图片" : /\.ppt$/i.test(file.name) ? "请先另存为 PPTX 或 PDF" : "仅支持图片、视频、录音、PDF 和 PPTX",
+        !canFile(chanId) ? "仅支持图片" : /\.ppt$/i.test(file.name) ? "请先另存为 PPTX 或 PDF" : "仅支持图片、视频、PDF 和 PPTX",
       );
     }
     const pic = await picture(file);
@@ -256,7 +212,7 @@ export function apply(ctx: Context): void {
     return asked;
   };
   const add = async (chanId: string, it: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string> => {
-    if (it.kind === "image" || it.kind === "video" || it.kind === "audio" || it.kind === "file") {
+    if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
       if (!it.file) throw new Error("无法读取此文件");
       return upload(chanId, it.file, priv, it.title || "", sharer);
     }
@@ -315,6 +271,7 @@ export function apply(ctx: Context): void {
       connect: model.connect,
       edit: model.edit,
       setStatus: model.setStatus,
+      comment: model.comment,
       mark: model.mark,
       design: model.design,
       add,
@@ -389,12 +346,9 @@ export function apply(ctx: Context): void {
       const from = (history.state as { from?: unknown } | null)?.from;
       return typeof from === "string" && from.startsWith("/") ? from : undefined;
     },
-    backTo,
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
-    copy: copyText,
-    address: (path) => new URL(path, location.origin).href,
   };
   const store = archiveStore();
   ctx.slots.inject("main", () =>

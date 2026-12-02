@@ -26,13 +26,6 @@ function open(options: { offline?: boolean; services?: Record<string, FakeServic
     body: { title: "开幕夜", start: now - 86_400_000, end: now - 80_000_000, place: "广场", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
-  device.seed(HOST, {
-    type: "ev/capability",
-    key: `${HOST}~e1~archive`,
-    to: CITY,
-    at: now - 98_500_000,
-    body: { event: `${HOST}~e1`, capability: "archive", enabled: true },
-  });
   const api = device.model<ArchiveModel>("archive");
   const read = async (): Promise<Archive> => {
     device.online(true);
@@ -262,40 +255,4 @@ test("remote absent transcripts are not fetched on initial archive fold and load
       .tapes.get(`${HOST}~t-lazy`)
       ?.segs.map((s) => s.text),
   ).toEqual(["按需载入"]);
-});
-
-const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
-
-test("a recording goes into an event offline as an audio file, plays from its block without a take, and waits until it reaches the city", async () => {
-  const { device, api, read, world } = open();
-  await read();
-  device.online(false);
-  const id = await api.addItem(EVENT, { kind: "audio", bytes: MP3, type: "audio/mpeg; codecs=mp3", name: "开场致辞.mp3", dur: 65_400.4 });
-  const body = device.records("arc/file")[0]?.body;
-  expect(body).toMatchObject({
-    kind: "audio",
-    title: "开场致辞",
-    dur: 65_400,
-    event: `${HOST}~e1`,
-    file: { type: "audio/mpeg", name: "开场致辞.mp3", size: MP3.length },
-  });
-  expect(device.records("arc/file")[0]?.pending).toBe(true);
-  const b = world().blocks.get(id);
-  expect(b).toMatchObject({ kind: "audio", take: "", dur: 65_400, pending: true });
-  expect(b?.files?.[0]).toMatchObject({ type: "audio/mpeg", name: "开场致辞.mp3", size: MP3.length });
-  expect(
-    world()
-      .chans.get(EVENT)
-      ?.list.map((x) => x.block),
-  ).toContain(id);
-  expect(await api.readFile(b?.files?.[0]?.file ?? "")).toEqual(MP3);
-  device.online(true);
-  await device.settle();
-  expect(world().blocks.get(id)?.pending).toBe(false);
-
-  await expect(api.addItem(EVENT, { kind: "audio", bytes: MP3, type: "audio/midi", name: "x.mid" })).rejects.toThrow(
-    "仅支持图片、视频、录音、PDF 和 PPTX",
-  );
-  await expect(api.addItem(EVENT, { kind: "audio", bytes: new Uint8Array(), type: "audio/mpeg" })).rejects.toThrow("无法读取此文件");
-  expect(device.records("arc/file")).toHaveLength(1);
 });

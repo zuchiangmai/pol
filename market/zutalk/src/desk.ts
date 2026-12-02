@@ -54,7 +54,7 @@ function sameEvents(was: ReadonlyMap<string, ZutalkEvent>, next: ReadonlyMap<str
   if (was.size !== next.size) return next;
   for (const [ref, e] of next) {
     const had = was.get(ref);
-    if (!had || had.on !== e.on || had.hosts.join("\n") !== e.hosts.join("\n")) return next;
+    if (!had || had.hosts.join("\n") !== e.hosts.join("\n")) return next;
   }
   return was;
 }

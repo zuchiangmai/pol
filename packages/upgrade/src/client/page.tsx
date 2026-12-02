@@ -6,7 +6,6 @@ import "./upgrade.css";
 interface PageProps {
   readonly title: string;
   readonly back: { readonly label: string; readonly go: () => void };
-  readonly stepBack?: boolean;
   readonly mark?: ReactNode;
   readonly renderFactorySlot?: MainProps<object>["renderFactorySlot"];
   readonly children?: ReactNode;

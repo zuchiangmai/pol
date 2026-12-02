@@ -18,7 +18,7 @@ export function NotesPage(props: NotesProps): ReactNode {
   const plain = <PageBar title={title} picture={<Picture art="stele" />} back={{ label: backLabel, go: back }} />;
   return (
     <ShellPage
-      bar={renderFactorySlot("city.bar", { title, picture: { art: "stele" }, goBack: true }, { fallback: plain }) ?? plain}
+      bar={renderFactorySlot("city.bar", { title, picture: { art: "stele" } }, { fallback: plain }) ?? plain}
       line={renderFactorySlot("city.line", {})}
     >
       <Compose {...props} />

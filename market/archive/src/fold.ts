@@ -1,6 +1,5 @@
 import {
   compareCid,
-  type EventCapabilityMap,
   type FileMaterial,
   formatLiveReportSummary,
   type Happening,
@@ -62,8 +61,6 @@ export interface Records {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
-  /** Each event's capabilities by its ref (capabilitiesFromHeld); an event missing here has 档案馆 off. */
-  readonly capabilities?: ReadonlyMap<string, EventCapabilityMap>;
   /**
    * Takes (kinds/tape.ts): a standalone take with an event ref projects directly onto its event as an audio block;
    * legacy takes paired with an explicit `arc/item` at `tape-<take key>` stay supported with no duplicate block.
@@ -342,8 +339,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       polis: city.did,
       going: new Set(e.approved ?? e.joined),
       here: new Set(e.seen),
-      ...(e.body.crew?.length ? { crew: [...e.body.crew] } : {}),
-      ...(r.capabilities?.get(e.ref)?.archive.enabled ? { enabled: true as const } : {}),
     };
     events.set(id, ev);
     chans.set(id, {
@@ -521,9 +516,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.picType = item.body.file.type;
       b.w = item.body.w ?? 0;
       b.h = item.body.h ?? 0;
-    } else if (item.body.kind === "audio") {
-      b.files = [{ file: item.body.file.cid, size: item.body.file.size, type: item.body.file.type, name: item.body.file.name ?? "" }];
-      b.dur = Math.max(0, item.body.dur ?? 0);
     } else if (item.body.kind === "video") {
       const file: ArcFile = {
         file: item.body.file.cid,
@@ -686,6 +678,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     ...r.marks.map((m) => ({ key: m.key, by: m.by, at: m.at, cid: m.cid, to: m.body.to })),
     ...r.hides.map((h) => ({ key: h.key, by: h.by, at: h.at, cid: h.cid, to: "hide" as const })),
   ];
+  const taken = new Set<string>();
   for (const m of marking.sort(byTime)) {
     const id = byRef.get(m.key);
     const b = id === undefined ? undefined : blocks.get(id);
@@ -696,8 +689,10 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.state = m.to as ArcState;
       b.markedBy = m.by;
       b.markedAt = m.at;
+      if (m.by !== b.by) taken.add(b.id);
     }
   }
+  for (const b of blocks.values()) if (!taken.has(b.id) && submits(w, b)) b.waiting = true;
 
   for (const c of [...r.comments].sort(byTime)) {
     const id = byRef.get(here(c.body.item));
@@ -723,27 +718,32 @@ function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordin
   if (c.kind === "event") {
     const e = c.ev;
     if (!e) return false;
-    if (mayUpload(c, who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
+    if (e.host === who || e.hosts?.includes(who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
     return residents.has(who);
   }
   return c.by === who || (c.status === "open" && (c.city === "" || residents.has(who)));
 }
 
-/** Whether someone records an event: its hosts and the crew they named, who upload in place from its pages. */
-export const mayUpload = (c: Pick<ArcChan, "ev">, who: string): boolean => {
-  const e = c.ev;
-  return !!e && who !== "" && (e.host === who || !!e.hosts?.includes(who) || !!e.crew?.includes(who));
-};
+function submits(w: World, b: ArcBlock): boolean {
+  if (b.archived === true || b.by === "") return false;
+  const { residents, coordinators } = cityOf(w);
+  if (residents.has(b.by) || coordinators.has(b.by)) return false;
+  return b.in.some((x) => {
+    const c = w.chans.get(x.chan);
+    return x.own && c?.kind === "event" && !hostsChan(c, b.by);
+  });
+}
+
+const hostsChan = (c: ArcChan, who: string): boolean => !!c.ev && (c.ev.host === who || !!c.ev.hosts?.includes(who));
 
 const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: ReadonlySet<string> } => {
   const c = w.cities.get(w.city.did);
   return { residents: c?.members ?? new Set(), coordinators: c?.coordinators ?? new Set() };
 };
 
-/** Whether someone may put something new into a channel now: an event's only while 档案馆 is switched on for it. */
 export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
   const { residents, coordinators } = cityOf(w);
-  return (c.kind !== "event" || !!c.ev?.enabled) && mayPut(c, who, residents, coordinators);
+  return mayPut(c, who, residents, coordinators);
 };
 
 /** The channels a block belongs to: those its author placed it in, and those of the city its author lives in. */
@@ -768,25 +768,29 @@ export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): b
   if (b.by === who) return true;
   if (what === "mine") return false;
   if (steers(w, b, who)) return true;
-  return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && c.ev?.host === who);
+  return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && hostsChan(c, who));
 }
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
 
-/** What the person is shown: nothing deleted; private ones to the author and coordinators; hidden ones to those who may open them. */
+/**
+ * What the person is shown: nothing deleted; private ones to the author and coordinators; hidden ones, and those waiting to
+ * be taken in, to those who may open them.
+ */
 export const visible = (w: World, b: ArcBlock, who: string): boolean =>
   b.state !== "drop" &&
   (!b.private || (who !== "" && (b.by === who || steers(w, b, who)))) &&
-  (b.state !== "hide" || markable(w, b, who, "open"));
+  (b.state !== "hide" || markable(w, b, who, "open")) &&
+  (b.waiting !== true || markable(w, b, who, "open"));
 
 /** Who may comment on a block: the residents, and anyone who may add to a channel it is in. */
 export function mayTalk(w: World, b: ArcBlock, who: string): boolean {
-  const { residents, coordinators } = cityOf(w);
+  const { residents } = cityOf(w);
   if (who === "") return false;
   if (residents.has(who)) return true;
   return b.in.some((x) => {
     const c = w.chans.get(x.chan);
-    return !!c && mayPut(c, who, residents, coordinators);
+    return !!c && canAdd(w, c, who);
   });
 }

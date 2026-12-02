@@ -191,7 +191,7 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
 }
 
 /** 开始检测以后（或从顾客页点「查看」）：短码大字，自动结束时刻，结束检测。 */
-export function RunningScreen({ k, session }: { readonly k: Kit; readonly session: Session }): ReactNode {
+export function RunningScreen({ k, qr, session }: { readonly k: Kit; readonly qr?: string; readonly session: Session }): ReactNode {
   const { t, p } = k;
   const room = !session.device;
   const id = (session.device ?? session.room) as string;
@@ -203,7 +203,13 @@ export function RunningScreen({ k, session }: { readonly k: Kit; readonly sessio
   const { ask, dialog } = useStop(k, k.home);
   return (
     <>
-      <Header title={room ? t("睡眠屋入住") : t("开始检测")} p={p} back={k.home} t={t} />
+      <Header
+        title={k.title}
+        subTitle={room ? t("睡眠屋入住") : t("开始检测")}
+        p={p}
+        back={() => (qr ? void k.customer(qr) : k.home())}
+        t={t}
+      />
       <div className="dk-center">
         <p className="dk-who">{t("{place} · {name}", { place: line?.name ?? id, name })}</p>
         {room ? (
@@ -281,6 +287,7 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
   return (
     <>
       <Header title={k.title} p={p} t={t} />
+      <h2 className="sr-only">{t("待认领")}</h2>
       {!b ? (
         <Note>{t("正在读取…")}</Note>
       ) : b.pending.length ? (
@@ -340,6 +347,7 @@ export function CodesScreen({ k }: { readonly k: Kit }): ReactNode {
   return (
     <>
       <Header title={k.title} p={p} t={t} />
+      <h2 className="sr-only">{t("设备码")}</h2>
       {!b ? (
         <Note>{t("正在读取…")}</Note>
       ) : list.length ? (

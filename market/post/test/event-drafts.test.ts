@@ -69,12 +69,11 @@ describe("the events source", () => {
     expect(row?.materials).toEqual([`${BOB}~notes`]);
   });
 
-  test("has no row when the event keeps 发布 off", async () => {
+  test("has a row even when an old switch says 发布 is off for the event", async () => {
     const device = deviceOf(false);
     await device.settle();
     const model = device.model<PostModel>("post");
-    await vi.waitFor(() => expect(model.sources.events.getSnapshot().loaded).toBe(true));
-    expect(model.sources.events.getSnapshot().rows.size).toBe(0);
+    await vi.waitFor(() => expect(model.sources.events.getSnapshot().rows.size).toBe(1));
   });
 
   test("keeps the same snapshot when an unrelated record arrives", async () => {
@@ -148,13 +147,13 @@ describe("drafts from an event", () => {
     expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === asked)?.from).toEqual([`${BOB}~notes`]);
   });
 
-  test("refuses an event that keeps 发布 off, and makes no draft", async () => {
-    const device = deviceOf(false);
+  test("refuses an event it does not know, and makes no draft", async () => {
+    const device = deviceOf();
     await device.settle();
     const model = device.model<PostModel>("post");
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().loaded).toBe(true));
     const before = model.sources.studio.getSnapshot().drafts.length;
-    await expect(model.createEventDraft({ event: TALK, kind: "promote" })).rejects.toThrow();
+    await expect(model.createEventDraft({ event: `${BOB}~nope`, kind: "promote" })).rejects.toThrow();
     expect(model.sources.studio.getSnapshot().drafts).toHaveLength(before);
   });
 

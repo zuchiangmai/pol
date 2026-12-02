@@ -8,22 +8,12 @@ import type { Draft } from "./form.tsx";
 interface CapabilityMeta {
   readonly id: CapabilityId;
   readonly app: string;
-  readonly group: "basic" | "plugin";
   readonly city: boolean;
 }
 
-const meta = (id: CapabilityId, group: CapabilityMeta["group"], city = false): CapabilityMeta => ({ id, app: id, group, city });
-
 /** Every capability, in the settings order. */
 export const CAPABILITY_META: Readonly<Record<CapabilityId, CapabilityMeta>> = {
-  live: meta("live", "basic"),
-  poap: meta("poap", "plugin"),
-  archive: meta("archive", "plugin"),
-  zutalk: meta("zutalk", "plugin"),
-  sola: meta("sola", "plugin", true),
-  echo: meta("echo", "plugin", true),
-  post: meta("post", "plugin"),
-  podcast: meta("podcast", "plugin"),
+  live: { id: "live", app: "live", city: false },
 };
 
 /** Whether the app named `name` is installed and on, on this device. */

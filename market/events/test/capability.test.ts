@@ -47,29 +47,40 @@ const set = (api: EventsModel, capability: SetCapabilityInput["capability"], ena
   api.setCapability({ key, capability, enabled });
 
 describe("setCapability", () => {
-  test("a host turns capabilities on and off, each on its own path, and the fold follows", async () => {
+  test("a host turns live on and off on its own path, and the fold follows", async () => {
     const { device, api } = await setup();
     for (const id of CAPABILITY_IDS) expect(one(api, ID).capabilities[id]).toEqual({ enabled: false, source: "default" });
-    expect(await set(api, "poap", true)).toEqual({ ok: true, data: undefined });
     expect(await set(api, "live", true)).toEqual({ ok: true, data: undefined });
     expect(device.records("ev/capability").map((r) => [r.header.by, r.header.key, r.body])).toEqual([
-      [HOST, `${ID}~poap`, { event: ID, capability: "poap", enabled: true }],
       [HOST, `${ID}~live`, { event: ID, capability: "live", enabled: true }],
     ]);
-    expect(one(api, ID).capabilities.poap).toMatchObject({ enabled: true, source: "record", by: HOST });
+    expect(one(api, ID).capabilities.live).toMatchObject({ enabled: true, source: "record", by: HOST });
     expect("checkin" in one(api, ID).capabilities).toBe(false);
     expect(one(api, ID).checkin).toBe("off");
-    expect(await set(api, "poap", false)).toEqual({ ok: true, data: undefined });
-    expect(device.records("ev/capability")).toHaveLength(2);
-    expect(one(api, ID).capabilities.poap.enabled).toBe(false);
-    expect(one(api, ID).capabilities.live.enabled).toBe(true);
+    expect(await set(api, "live", false)).toEqual({ ok: true, data: undefined });
+    expect(device.records("ev/capability")).toHaveLength(1);
+    expect(one(api, ID).capabilities.live.enabled).toBe(false);
+  });
+
+  test("an old switch for an app that is no longer per event is kept but changes nothing", async () => {
+    const { device, api } = await setup();
+    device.seed(HOST, {
+      type: "ev/capability",
+      key: `${ID}~poap`,
+      to: CITY,
+      at: NOW - 1000,
+      body: { event: ID, capability: "poap", enabled: true },
+    });
+    await device.settle();
+    expect(Object.keys(one(api, ID).capabilities)).toEqual(["live"]);
+    expect(one(api, ID).capabilities.live.enabled).toBe(false);
   });
 
   test("a current co-host may set capabilities", async () => {
     const { device, api } = await setup();
     device.as(COHOST);
-    expect(await set(api, "archive", true)).toEqual({ ok: true, data: undefined });
-    expect(one(api, ID).capabilities.archive).toMatchObject({ enabled: true, by: COHOST });
+    expect(await set(api, "live", true)).toEqual({ ok: true, data: undefined });
+    expect(one(api, ID).capabilities.live).toMatchObject({ enabled: true, by: COHOST });
   });
 
   test.each([
@@ -83,7 +94,7 @@ describe("setCapability", () => {
     const { device, api } = await setup();
     if (who === GUEST) await api.join(one(api, ID));
     device.as(who);
-    const got = await set(api, "poap", true);
+    const got = await set(api, "live", true);
     expect(got).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "仅发起人可执行此操作" } });
     expect(device.records("ev/capability")).toEqual([]);
     expect(device.askedForIdentity).toBe(0);
@@ -93,12 +104,17 @@ describe("setCapability", () => {
     const { device, api } = await setup();
     await api.setHosts(one(api, ID), [HOST]);
     device.as(COHOST);
-    expect(await set(api, "poap", true)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(await set(api, "live", true)).toMatchObject({ ok: false, error: { code: "forbidden" } });
   });
 
   test("unknown ids, wrong kinds of value, unknown events and another city's key are refused at the boundary", async () => {
     const { device, api } = await setup();
     const raw = api.setCapability as (input: object) => ReturnType<EventsModel["setCapability"]>;
+    for (const gone of ["poap", "archive", "zutalk", "sola", "echo", "post", "podcast"])
+      expect(await raw({ key: KEY, capability: gone, enabled: true })).toMatchObject({
+        ok: false,
+        error: { code: "invalid", field: "capability" },
+      });
     expect(await raw({ key: KEY, capability: "calendar", enabled: true })).toEqual({
       ok: false,
       error: { code: "invalid", field: "capability", retryable: false, messageKey: "这个能力不在本场可选范围内" },
@@ -107,25 +123,25 @@ describe("setCapability", () => {
       ok: false,
       error: { code: "invalid", field: "capability" },
     });
-    expect(await raw({ key: KEY, capability: "poap", enabled: "yes" })).toMatchObject({
+    expect(await raw({ key: KEY, capability: "live", enabled: "yes" })).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "enabled" },
     });
-    expect(await raw({ key: KEY, capability: "poap", enabled: null })).toMatchObject({
+    expect(await raw({ key: KEY, capability: "live", enabled: null })).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "enabled" },
     });
-    expect(await raw({ key: KEY, capability: "poap" })).toMatchObject({ ok: false, error: { code: "invalid", field: "enabled" } });
-    expect(await raw({ key: { city: CITY }, capability: "poap", enabled: true })).toMatchObject({
+    expect(await raw({ key: KEY, capability: "live" })).toMatchObject({ ok: false, error: { code: "invalid", field: "enabled" } });
+    expect(await raw({ key: { city: CITY }, capability: "live", enabled: true })).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "key" },
     });
-    expect(await set(api, "poap", true, { city: CITY, event: `${HOST}~nope` })).toEqual({
+    expect(await set(api, "live", true, { city: CITY, event: `${HOST}~nope` })).toEqual({
       ok: false,
       error: { code: "not_found", retryable: false, messageKey: "未找到活动" },
     });
-    expect(await set(api, "poap", true, { city: "did:zu:else", event: ID })).toMatchObject({ ok: false, error: { code: "not_found" } });
-    expect(await set(api, "poap", true, { city: CITY, event: "x".repeat(10_000) })).toMatchObject({
+    expect(await set(api, "live", true, { city: "did:zu:else", event: ID })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await set(api, "live", true, { city: CITY, event: "x".repeat(10_000) })).toMatchObject({
       ok: false,
       error: { code: "not_found" },
     });
@@ -144,35 +160,28 @@ describe("setCapability", () => {
 });
 
 describe("old events (D4) and history after closing (D5)", () => {
-  test("history proves poap, live and sola; the rest stay off", async () => {
+  test("a thought in the room proves live; another app's trace proves nothing", async () => {
     const { device, api } = await setup();
     device.seed(HOST, { type: "poap/drop", key: "d1", to: CITY, at: NOW - 10_000, body: { title: "章", event: ID } });
     device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 9_000, body: { event: ID, text: "hi" } });
     device.seed(COORD, { type: "sola/pick", key: ID, to: CITY, at: NOW - 8_000, body: { send: true } });
-    device.seed(GUEST, { type: "poap/drop", key: "fake", to: CITY, at: NOW - 7_000, body: { title: "假", event: `${HOST}~k2` } });
     await device.settle();
-    const caps = one(api, ID).capabilities;
-    expect(caps.poap).toEqual({ enabled: true, source: "proven" });
-    expect(caps.live).toEqual({ enabled: true, source: "proven" });
-    expect(caps.sola).toEqual({ enabled: true, source: "proven" });
-    for (const id of ["archive", "zutalk", "echo", "post", "podcast"] as const) expect(caps[id].enabled).toBe(false);
+    expect(one(api, ID).capabilities).toEqual({ live: { enabled: true, source: "proven" } });
   });
 
   test("an explicit off wins over history, and the history stays", async () => {
     const { device, api } = await setup();
-    device.seed(HOST, { type: "poap/drop", key: "d1", to: CITY, at: NOW - 10_000, body: { title: "章", event: ID } });
-    device.seed(GUEST, { type: "poap/claim", key: "d1", to: CITY, at: NOW - 9_000, body: {} });
+    device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 9_000, body: { event: ID, text: "hi" } });
     await device.settle();
-    expect(one(api, ID).capabilities.poap.source).toBe("proven");
-    await set(api, "poap", false);
-    expect(one(api, ID).capabilities.poap).toMatchObject({ enabled: false, source: "record" });
-    expect(device.records("poap/drop")).toHaveLength(1);
-    expect(device.records("poap/claim")).toHaveLength(1);
+    expect(one(api, ID).capabilities.live.source).toBe("proven");
+    await set(api, "live", false);
+    expect(one(api, ID).capabilities.live).toMatchObject({ enabled: false, source: "record" });
+    expect(device.records("live/say")).toHaveLength(1);
   });
 
   test("an unrelated record keeps the event, and its capabilities, the same object", async () => {
     const { device, api } = await setup();
-    await set(api, "poap", true);
+    await set(api, "live", true);
     const before = one(api, ID);
     device.seed(OTHER, { type: "ev/event", key: "k9", to: CITY, at: NOW - 1000, body: body({ title: "别的" }) });
     device.seed(GUEST, { type: "live/say", key: "s9", to: CITY, at: NOW - 1000, body: { event: `${OTHER}~k9`, text: "hi" } });
@@ -276,10 +285,10 @@ describe("selectors for the pages", () => {
   });
 
   test("the public view lists enabled capabilities only", async () => {
+    const off = await setup();
+    expect(publicEventOf(snapOf(off.api), KEY, NOW)?.capabilities).toEqual([]);
     const { api } = await setup({ extra: { live: true } });
-    await set(api, "poap", true);
-    await set(api, "archive", false);
-    expect(publicEventOf(snapOf(api), KEY, NOW)?.capabilities).toEqual(["live", "poap"]);
+    expect(publicEventOf(snapOf(api), KEY, NOW)?.capabilities).toEqual(["live"]);
   });
 
   test("the space status of an event, by its ref", async () => {
@@ -299,7 +308,7 @@ describe("what a failed write reports", () => {
     store.write = async () => {
       throw Object.assign(new Error("401 from host: token expired"), { word: "auth" });
     };
-    const out = await set(api, "poap", true);
+    const out = await set(api, "live", true);
     store.write = write;
     expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "要先登录。" } });
   });

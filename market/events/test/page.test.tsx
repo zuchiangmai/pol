@@ -827,7 +827,6 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
     end: now + 90 * 60_000,
     live: true,
     checkin: "host",
-    capabilities: { ...CAPABILITIES_OFF, archive: { enabled: true, source: "record" }, zutalk: { enabled: true, source: "record" } },
   });
   const day = await open(`${READING}/manage`, [liveEv], {
     now,
@@ -874,7 +873,7 @@ test("manage separates 活动中 into its own tab: opens on 活动中 during the
   const legacyBack = legacy.box.querySelector(".v2bar .sq.dark") as HTMLButtonElement;
   expect(legacyBack?.getAttribute("aria-label")).toBe("返回活动");
   legacyBack?.click();
-  expect(legacy.went).toEqual(["/events"]);
+  expect(legacy.went).toEqual(["/events/a1"]);
 }, 30_000);
 
 test("the public page lifts only the recap above the description once over, and draws no old live or materials place", async () => {

@@ -33,30 +33,25 @@ const DRAFT: CreateDraft = {
   hosts: ["did:zu:host", "清迈老城茶馆"],
   rules: { approve: true, plan: 20 },
   checkin: "self",
-  selected: ["live", "archive"],
+  selected: ["live"],
   style: { tint: "teal", motif: "rings" },
   cover: { cid: "bafy-cover", type: "image/jpeg" },
-  focus: "poap",
+  focus: "live",
 };
 
 describe("the capabilities the create and settings pages list", () => {
-  test("every capability once, in the settings order, each with the app that brings it", () => {
+  test("live is the only capability, brought by the live app", () => {
     expect(Object.keys(CAPABILITY_META)).toEqual([...CAPABILITY_IDS]);
-    for (const id of CAPABILITY_IDS) expect(CAPABILITY_META[id].id).toBe(id);
-    expect(CAPABILITY_META.live.group).toBe("basic");
-    expect(CAPABILITY_META.poap.group).toBe("plugin");
+    expect(CAPABILITY_META.live).toEqual({ id: "live", app: "live", city: false });
   });
 
-  test("installed is ready; missing is required, except the city's own services, which are not offered", () => {
-    const rows = capabilityStatuses([app("live"), app("poap"), app("archive", false)], (id) => id === "poap");
-    const by = Object.fromEntries(rows.map((r) => [r.id, r]));
-    expect(rows.map((r) => r.id)).toEqual([...CAPABILITY_IDS]);
-    expect(by.live).toEqual({ id: "live", installed: true, enabled: false, setup: "ready" });
-    expect(by.poap).toEqual({ id: "poap", installed: true, enabled: true, setup: "ready" });
-    expect(by.archive).toMatchObject({ installed: false, setup: "required" });
-    expect(by.zutalk).toMatchObject({ installed: false, setup: "required" });
-    expect(by.sola).toMatchObject({ installed: false, setup: "unavailable" });
-    expect(by.echo).toMatchObject({ installed: false, setup: "unavailable" });
+  test("installed is ready; missing or turned off on the device is required", () => {
+    expect(capabilityStatuses([app("live"), app("poap")], () => false)).toEqual([
+      { id: "live", installed: true, enabled: false, setup: "ready" },
+    ]);
+    expect(capabilityStatuses([app("live", false)], () => true)).toEqual([
+      { id: "live", installed: false, enabled: true, setup: "required" },
+    ]);
   });
 
   test("a capability switched on whose app is gone still says so, and asks for the app", () => {
@@ -95,6 +90,7 @@ describe("the draft kept for the trip", () => {
     for (const text of ["", "{", "null", "[]", '"x"', JSON.stringify({ ...DRAFT, v: 2 }), JSON.stringify({ ...DRAFT, form: null })])
       expect(decodeDraft(text)).toBeUndefined();
     expect(decodeDraft(JSON.stringify({ ...DRAFT, focus: "calendar" }))).toBeUndefined();
+    expect(decodeDraft(JSON.stringify({ ...DRAFT, focus: "poap" }))).toBeUndefined();
     expect(decodeDraft(JSON.stringify({ ...DRAFT, checkin: "door" }))).toBeUndefined();
     expect(decodeDraft(JSON.stringify({ ...DRAFT, rules: { approve: "yes", plan: 20 } }))).toBeUndefined();
     expect(decodeDraft(JSON.stringify({ ...DRAFT, form: { ...DRAFT.form, title: 7 } }))).toBeUndefined();
@@ -102,7 +98,7 @@ describe("the draft kept for the trip", () => {
   });
 
   test("unknown capabilities in it are dropped, and nothing reaches the prototype", () => {
-    const text = JSON.stringify({ ...DRAFT, selected: ["live", "calendar", "__proto__"] }).replace(
+    const text = JSON.stringify({ ...DRAFT, selected: ["live", "calendar", "poap", "__proto__"] }).replace(
       '"v":1',
       '"v":1,"__proto__":{"polluted":true}',
     );

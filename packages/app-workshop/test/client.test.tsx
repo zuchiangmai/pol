@@ -136,25 +136,45 @@ test("the plugin comes up with the model, takes /workshop, draws the page in mai
   expect(box.querySelector(".app")).toBeNull();
 });
 
-test("the way back steps back in history to the list the page was opened from, and goes to the list from a link", async () => {
-  const ctx = await start();
-  const { row } = stand();
-  await ctx.plugin(row);
-  await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
-  const back = vi.spyOn(LayoutService.prototype, "back");
-  ctx.layout.go("/workshop/installed");
-  ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
-  const { box } = frame;
-  await vi.waitFor(() => expect(box.querySelector(".crumb")).not.toBeNull(), { timeout: 5000 });
-  (box.querySelector(".crumb") as HTMLElement).click();
-  expect(back).toHaveBeenCalledTimes(1);
+test("the way back steps back in history to the caller the page was opened from, and goes to the parent list from a cold link", async () => {
+  Object.defineProperty(window, "innerWidth", { value: 375, configurable: true, writable: true });
+  window.dispatchEvent(new Event("resize"));
+  try {
+    const ctx = await start();
+    const { row } = stand();
+    await ctx.plugin(row);
+    await vi.waitFor(() => expect(ctx.ui.has("workshop")).toBe(true));
+    const back = vi.spyOn(history, "back");
+    ctx.layout.go("/workshop/installed");
+    ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
+    const { box } = frame;
+    await vi.waitFor(() => expect(box.querySelector("[data-city-back]")).not.toBeNull(), { timeout: 5000 });
+    (box.querySelector("[data-city-back]") as HTMLElement).click();
+    expect(back).toHaveBeenCalledTimes(1);
 
-  ctx.layout.go("/settings");
-  ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
-  await vi.waitFor(() => expect(box.querySelector(".crumb")).not.toBeNull());
-  (box.querySelector(".crumb") as HTMLElement).click();
-  expect(back).toHaveBeenCalledTimes(1);
-  expect(location.pathname).toBe("/workshop");
+    Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true, writable: true });
+    window.dispatchEvent(new Event("resize"));
+    await vi.waitFor(() => expect(box.querySelector("[data-city-home]")).not.toBeNull());
+    expect(box.querySelector("[data-city-back]")).toBeNull();
+
+    ctx.layout.go("/settings");
+    ctx.layout.go(`/workshop/app/${data.NOTES.id}`);
+    await vi.waitFor(() => expect(box.querySelector("[data-city-back]")).not.toBeNull());
+    (box.querySelector("[data-city-back]") as HTMLElement).click();
+    expect(back).toHaveBeenCalledTimes(2);
+
+    Object.defineProperty(window, "innerWidth", { value: 375, configurable: true, writable: true });
+    window.dispatchEvent(new Event("resize"));
+    history.replaceState(null, "", `/workshop/app/${data.NOTES.id}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await vi.waitFor(() => expect(box.querySelector("[data-city-back]")).not.toBeNull());
+    (box.querySelector("[data-city-back]") as HTMLElement).click();
+    expect(back).toHaveBeenCalledTimes(2);
+    expect(location.pathname).toBe("/workshop/installed");
+  } finally {
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true, writable: true });
+    window.dispatchEvent(new Event("resize"));
+  }
 });
 
 test("opened for one of V0.2's apps that is not here, the workshop goes back there once it is installed", async () => {

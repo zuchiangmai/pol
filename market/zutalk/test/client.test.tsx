@@ -48,7 +48,7 @@ const DESK: ZutalkDesk = {
       mineToRevoke: true,
     },
   ],
-  events: new Map([["did:zu:ada~ev1", { on: true, hosts: ["did:zu:ada"] }]]),
+  events: new Map([["did:zu:ada~ev1", { hosts: ["did:zu:ada"] }]]),
 };
 
 const OWNER: EventSlotOwner = {

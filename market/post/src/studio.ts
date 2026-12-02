@@ -3,7 +3,6 @@ import {
   calendarFromHeld,
   cell,
   derive,
-  eventCapabilitiesOf,
   eventDraftTag,
   localReady,
   newKey,
@@ -806,7 +805,6 @@ export function postStudio(ctx: PostCtx): PostModel {
   let lastEvents: PostEvents = { loaded: false, rows: new Map() };
   const events = derive([eventsSlice, eventsSlice.status, materialsSlice, ctx.city.source], (held, status, matFold, cityView) => {
     if (!status.ready) return lastEvents;
-    const caps = eventCapabilitiesOf(held, cityView);
     const readable = new Map<string, string[]>();
     for (const m of matFold.resolve(cityView).archiveMaterials) {
       if (m.source !== "archive" || !m.eventRef) continue;
@@ -816,7 +814,6 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
     const rows = new Map<string, PostEventRow>();
     for (const h of calendarFromHeld(held, cityView, v02FromHeld(held, cityView.did))) {
-      if (caps.get(h.ref)?.post.enabled !== true) continue;
       const row: PostEventRow = {
         event: h.ref,
         title: h.body.title,

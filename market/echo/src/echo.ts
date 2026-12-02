@@ -1,9 +1,9 @@
 import {
   type AppContext,
+  calendarFromHeld,
   cell,
   checkedIn,
   derive,
-  eventCapabilitiesOf,
   type Happening,
   Hidden,
   hostsOf,
@@ -15,6 +15,7 @@ import {
   reviewersOf,
   sameData,
   localReady as unitReady,
+  v02FromHeld,
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import {
@@ -1019,9 +1020,10 @@ export function echoOf(ctx: Ctx): EchoModel {
     if (snap.loaded !== true || !status.ready) return lastRecap;
     const rows = new Map<string, EchoRecapRow>();
     if (snap.echoServiceAvailable) {
-      for (const [event, caps] of eventCapabilitiesOf(records, view)) {
-        const report = caps.echo.enabled ? snap.reports.get(event) : undefined;
-        if (report) rows.set(event, { event, inCity: report.city.total, outside: report.outward.mentions, pending: report.pending.length });
+      for (const h of calendarFromHeld(records, view, v02FromHeld(records, view.did))) {
+        const report = snap.reports.get(h.ref);
+        if (report)
+          rows.set(h.ref, { event: h.ref, inCity: report.city.total, outside: report.outward.mentions, pending: report.pending.length });
       }
     }
     const nextRows = keptMap(lastRecap.rows, rows);

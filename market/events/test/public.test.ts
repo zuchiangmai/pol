@@ -110,9 +110,9 @@ describe("the public view keeps every role's secrets out", () => {
     expect(view?.myDecline).toBe(MY_REASON);
   });
 
-  test("a proven drop turns the badge capability on without carrying its secret", async () => {
+  test("a dropped badge no longer switches anything on the public view", async () => {
     const { api } = await setup(GUEST);
-    expect(publicEventOf(snapOf(api), KEY, NOW)?.capabilities).toContain("poap");
+    expect(publicEventOf(snapOf(api), KEY, NOW)?.capabilities).not.toContain("poap");
   });
 });
 

@@ -14,7 +14,7 @@ import { profiles } from "../src/profiles.ts";
 const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
 const HOUR = 3_600_000;
 const APPS = ["events", "poap", "live", "archive"] as const;
-const CAPABILITIES = ["live", "poap", "archive"] as const;
+const CAPABILITIES = ["live"] as const;
 
 let dir: string;
 let host: App;
@@ -204,7 +204,7 @@ test("an event made with its capabilities while the host is out of reach is kept
     expect(await model.setCapability({ key: { city, event: id }, capability, enabled: true }), capability).toMatchObject({ ok: true });
   }
   const here = (): SyncedEvent | undefined => model.sources.events.getSnapshot().world.get(id);
-  await vi.waitFor(() => expect(here()?.capabilities.poap?.enabled).toBe(true));
+  await vi.waitFor(() => expect(here()?.capabilities.live?.enabled).toBe(true));
   await vi.waitFor(() => expect(tried).toBeGreaterThan(0));
   expect(here()?.pending).toBe(true);
   expect(onHost("ev/event")).toBe(0);

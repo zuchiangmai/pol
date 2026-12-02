@@ -1,5 +1,4 @@
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -46,8 +45,6 @@ export function CuratePage(props: CurateProps): ReactNode {
   const closed = useCity((x) => x.closed !== undefined);
   const theirs = useCity((x) => (x.roles.includes("coordinator") || x.roles.includes("curator") ? x.did : ""));
   const title = useApps((apps) => apps.find((a) => a.name === "curate")?.title ?? t("策展"));
-  const plain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { art: "pinakotheke" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const owners = useRef(new Map<string, object>());
@@ -65,12 +62,12 @@ export function CuratePage(props: CurateProps): ReactNode {
   useEffect(() => {
     if (cid && c && cid === c.id) {
       if (typeof location !== "undefined" && (location.pathname.includes(cid) || location.pathname.includes(encodeURIComponent(cid)))) {
-        go(`/curate${section0 ? `/${section0}` : ""}${item ? `/${item}` : ""}`);
+        go(`/curate${section0 ? `/${section0}` : ""}${item ? `/${item}` : ""}`, { replace: true });
       }
       return;
     }
-    if (cid && c && cid !== c.id) go("/curate");
-    else if (cid && !c && !opening) go("/curate");
+    if (cid && c && cid !== c.id) go("/curate", { replace: true });
+    else if (cid && !c && !opening) go("/curate", { replace: true });
   }, [cid, c, opening, section0, item, go]);
   useEffect(() => {
     void c?.id;
@@ -78,10 +75,12 @@ export function CuratePage(props: CurateProps): ReactNode {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [c?.id, section0]);
 
-  if (!c)
+  if (!c) {
+    const rootPlain = <PageBar title={title} picture={<Picture art="pinakotheke" />} back={{ label: t("返回桌面"), go: () => go("/") }} />;
+    const rootBar = renderFactorySlot("city.bar", { title, picture: { art: "pinakotheke" } }, { fallback: rootPlain });
     return (
       <div className="frame cu-frame">
-        {bar}
+        {rootBar}
         {line}
         {opening ? (
           <PageSkeleton variant="workbench" label={title} />
@@ -99,6 +98,7 @@ export function CuratePage(props: CurateProps): ReactNode {
         )}
       </div>
     );
+  }
 
   const wait = evs.filter((e) => e.review === "wait");
   const pendingApps = forms.applications.filter((a) => a.status === "wait").length;
@@ -136,6 +136,7 @@ export function CuratePage(props: CurateProps): ReactNode {
     useStore: props.useStore,
     ui: props.actions,
     go,
+    ...(props.up ? { up: props.up } : {}),
     toast,
     renderSlot,
     a: props,
@@ -158,6 +159,28 @@ export function CuratePage(props: CurateProps): ReactNode {
           ? bin.length
           : 0;
   const fromMore = nav !== MORE && !tabs.some((s) => s.key === nav);
+  const isItemOpen = item !== "" && nav !== "sola" && nav !== MORE;
+  const sectionLabel = sections.find((s) => s.key === nav)?.label ?? title;
+  const subBack = isItemOpen ? `${base}/${section}` : fromMore ? `${base}/${MORE}` : undefined;
+  const subSplitAt = isItemOpen ? 1060 : fromMore ? 720 : undefined;
+  const plain = (
+    <PageBar
+      title={subBack ? sectionLabel : title}
+      picture={<Picture art="pinakotheke" />}
+      back={
+        subBack ? { label: t("返回"), go: () => (props.up ? props.up(subBack) : go(subBack)) } : { label: t("返回桌面"), go: () => go("/") }
+      }
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      picture: { art: "pinakotheke" },
+      ...(subBack ? { goBack: subBack, subTitle: sectionLabel, ...(subSplitAt ? { splitAt: subSplitAt } : {}) } : {}),
+    },
+    { fallback: plain },
+  );
   const body =
     nav === "inbox" ? (
       <Inbox k={k} item={item} section={section} />
@@ -179,8 +202,9 @@ export function CuratePage(props: CurateProps): ReactNode {
       renderSlot("curate.section", paneOwner)
     );
   const cur = (key: string): "page" | undefined => (nav === key ? "page" : undefined);
+  const replacePeer = section0 !== "" ? { "data-replace": "" } : {};
   const navRow = (s: SectionItem): ReactNode => (
-    <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
+    <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)} {...replacePeer}>
       <Ico name={s.icon} />
       <span className="grow">{s.label}</span>
       {badge(s.key) ? (
@@ -213,12 +237,6 @@ export function CuratePage(props: CurateProps): ReactNode {
         </aside>
         <main className="cu-scroll" ref={scroller}>
           <div className="cu-body">
-            {fromMore ? (
-              <a className="cu-back cu-moreback" href={`${base}/${MORE}`}>
-                <Chevron />
-                {t("更多", { $ctx: "策展手机底栏：列出更多分区" })}
-              </a>
-            ) : null}
             {wait.length && nav !== "inbox" ? (
               <a className="cu-banner" href={`${base}/inbox`}>
                 <Ico name="inbox" size={19} />
@@ -231,7 +249,7 @@ export function CuratePage(props: CurateProps): ReactNode {
         </main>
         <nav className="cu-tabs" aria-label={title}>
           {tabs.map((s) => (
-            <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
+            <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)} {...replacePeer}>
               <span className="cu-ti">
                 <Ico name={s.icon} size={24} />
                 {badge(s.key) ? <i className="cu-badge">{badge(s.key)}</i> : null}
@@ -239,7 +257,7 @@ export function CuratePage(props: CurateProps): ReactNode {
               <span className="cu-tl">{s.label}</span>
             </a>
           ))}
-          <a href={`${base}/${MORE}`} className={nav === MORE || fromMore ? "on" : ""} aria-current={cur(MORE)}>
+          <a href={`${base}/${MORE}`} className={nav === MORE || fromMore ? "on" : ""} aria-current={cur(MORE)} {...replacePeer}>
             <span className="cu-ti">
               <Ico name="grid" size={24} />
             </span>

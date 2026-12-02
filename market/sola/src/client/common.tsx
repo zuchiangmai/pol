@@ -141,7 +141,6 @@ export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T)
   if (p.host === false) return { key: "hostoff", label: t("发起人不发送"), cls: "" };
   if (r.policy === "off" || !(p.city ?? r.policy === "auto"))
     return { key: "cityoff", label: t("不发送", { $ctx: "小标记：这一场不发到 Social Layer" }), cls: "" };
-  if (!e.enabled) return { key: "capoff", label: t("本场未开启 Social Layer"), cls: "" };
   const held = blockedBy(e, t);
   if (e.review !== "ok") return { key: "wait", label: t("待审核通过"), cls: "", why: held.join(" · ") };
   if (held.length) return { key: "space", label: t("待空间审批通过"), cls: "warn", why: held.join(" · ") };

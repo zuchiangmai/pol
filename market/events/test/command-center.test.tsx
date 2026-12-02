@@ -177,11 +177,7 @@ describe("the manage page follows the event's phase", () => {
   });
 
   test("the old plugin places are never asked for, even with their capability on", async () => {
-    for (const e of [
-      before({ capabilities: on("poap", "archive", "live", "zutalk") }),
-      day({ capabilities: on("poap", "archive", "zutalk") }),
-      after({ capabilities: on("poap", "archive", "live") }),
-    ]) {
+    for (const e of [before({ capabilities: on("live") }), day({ capabilities: on() }), after({ capabilities: on("live") })]) {
       const { renderSlot, seen } = slots(legacy);
       const { box } = await open(`${READING}/manage`, [e], { renderSlot });
       expect(box.textContent).not.toContain("旧卡");
@@ -369,7 +365,7 @@ describe("the day", () => {
         </>
       ) : null,
     );
-    const page = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
+    const page = await open(`${READING}/manage`, [day({ capabilities: on() })], {
       renderSlot: s.renderSlot,
       device: { wide: () => true },
     });
@@ -385,7 +381,7 @@ describe("the day", () => {
     expect(pop()?.querySelector(`a[href^="${MANAGE}/guests"], a[href^="${MANAGE}/settings"], a[href^="/events/read/edit"]`)).toBeNull();
     expect(pop()?.querySelector("[role=menuitem]")).toBeNull();
     await act(async () => links[0]?.focus());
-    page.put(day({ capabilities: on("zutalk"), plan: 30 }));
+    page.put(day({ capabilities: on(), plan: 30 }));
     await settle();
     expect(document.activeElement?.textContent).toBe("实时字幕");
     await press(trigger);
@@ -408,7 +404,7 @@ describe("the day", () => {
       ".ev-more-tools:not(:has(> .ev-more-probe > :not([data-slot]), > .ev-more-probe > [data-slot] > :not([data-slot-error])",
     );
     const s = slots((name) => (name === "events.toolbox" ? <a href="/zutalk/captions">实时字幕</a> : null));
-    const some = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
+    const some = await open(`${READING}/manage`, [day({ capabilities: on() })], {
       renderSlot: s.renderSlot,
       device: { wide: () => true },
     });
@@ -417,7 +413,7 @@ describe("the day", () => {
 
   test("narrow: 更多工具 opens a bottom sheet of the added tools; Escape closes it and gives focus back", async () => {
     const s = slots((name) => (name === "events.toolbox" ? <a href="/zutalk/captions">实时字幕</a> : null));
-    const { box } = await open(`${READING}/manage`, [day({ capabilities: on("zutalk") })], {
+    const { box } = await open(`${READING}/manage`, [day({ capabilities: on() })], {
       renderSlot: s.renderSlot,
       device: { wide: () => false },
     });

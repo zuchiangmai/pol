@@ -190,15 +190,9 @@ export function WatchReportView(
 
   return (
     <div className="ec-report">
-      {!embedded ? (
+      {!embedded && watch.kind === "event" && watch.eventRef ? (
         <nav className="ec-crumb no-print">
-          <a href="/echo">{t("← 回声总览")}</a>
-          {watch.kind === "event" && watch.eventRef ? (
-            <>
-              <span>·</span>
-              <a href={`/events/${eventSlug}`}>{t("打开活动页 ↗")}</a>
-            </>
-          ) : null}
+          <a href={`/events/${eventSlug}`}>{t("打开活动页 ↗")}</a>
         </nav>
       ) : null}
 

@@ -31,7 +31,6 @@ import {
   linkTitle,
   markable,
   mayTalk,
-  mayUpload,
   type Records,
   type TapeMemo,
   visible,
@@ -98,24 +97,6 @@ function normalizeVideoMime(raw: string | undefined): string {
   return VIDEO_TYPES.has(essence) ? essence : "";
 }
 
-const AUDIO_TYPES = new Map([
-  ["audio/mpeg", "audio/mpeg"],
-  ["audio/mp3", "audio/mpeg"],
-  ["audio/mp4", "audio/mp4"],
-  ["audio/x-m4a", "audio/mp4"],
-  ["audio/m4a", "audio/mp4"],
-  ["audio/aac", "audio/aac"],
-  ["audio/wav", "audio/wav"],
-  ["audio/x-wav", "audio/wav"],
-  ["audio/wave", "audio/wav"],
-  ["audio/webm", "audio/webm"],
-  ["audio/ogg", "audio/ogg"],
-]);
-
-function normalizeAudioMime(raw: string | undefined): string {
-  return AUDIO_TYPES.get((raw?.split(";")[0] ?? "").trim().toLowerCase()) ?? "";
-}
-
 const NO = {
   add: "无法添加到此处",
   set: "仅协调者可设置",
@@ -124,7 +105,6 @@ const NO = {
   talk: "此处不可评论",
   empty: "请先输入内容",
   gone: "素材不存在",
-  off: "本场活动未开启档案馆",
 } as const;
 
 type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
@@ -195,7 +175,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
   const fileOk = (c: ArcChan): boolean => {
     if ((c.city === "" && !(c.kind === "event" && resident)) || !canAdd(w, c, me)) return false;
     if (c.kind !== "event") return resident;
-    return resident || mayUpload(c, me) || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
+    return resident || c.ev?.host === me || !!c.ev?.hosts?.includes(me) || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
   };
   const chans = new Map<string, Chan>();
   for (const c of w.chans.values()) chans.set(c.id, { ...c, may: { add: canAdd(w, c, me), file: fileOk(c) } });
@@ -371,7 +351,6 @@ export function archiveOf(
       hides: data.hides,
       comments: data.comments,
       calendar: data.calendar(view),
-      capabilities: data.capabilities(view),
       tapes,
       reports,
     };
@@ -434,14 +413,13 @@ export function archiveOf(
     return b;
   };
   const resident = (who: string): boolean => currentWorld().city.residents.includes(who);
-  const shut = (c: ArcChan): boolean => c.kind === "event" && !c.ev?.enabled;
   const fileOk = (chanId: string): boolean => {
     const w = currentWorld();
     const c = w.chans.get(chanId);
     const who = me();
     if (!c || (c.city === "" && !(c.kind === "event" && resident(who))) || !canAdd(w, c, who)) return false;
     if (c.kind !== "event") return resident(who);
-    return resident(who) || mayUpload(c, who) || !!c.ev?.going.has(who) || !!c.ev?.here.has(who);
+    return resident(who) || c.ev?.host === who || !!c.ev?.hosts?.includes(who) || !!c.ev?.going.has(who) || !!c.ev?.here.has(who);
   };
 
   const place = async (c: ArcChan, targetRef: string, off = false): Promise<void> => {
@@ -493,7 +471,7 @@ export function archiveOf(
 
     async addItem(chanId, it, priv = false, sharer = null) {
       const c = chanOf(chanId);
-      if (!canAdd(world, c, me())) throw new Error(shut(c) ? NO.off : NO.add);
+      if (!canAdd(world, c, me())) throw new Error(NO.add);
       const now = ctx.clock.now();
       const event = c.kind === "event" ? c.ref : undefined;
       const from = (it.from ?? []).map((id) => world.blocks.get(id)?.ref).filter((ref): ref is string => ref !== undefined);
@@ -504,8 +482,8 @@ export function archiveOf(
         from: from.length > 0 ? from.slice(0, 60) : undefined,
       };
       let key: string;
-      if (it.kind === "image" || it.kind === "video" || it.kind === "audio" || it.kind === "file") {
-        if (it.kind !== "image" && !fileOk(chanId)) throw new Error("仅支持图片");
+      if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
+        if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("仅支持图片");
         const bytes = it.kind === "image" ? it.picture?.bytes : it.bytes;
         if (!bytes || bytes.byteLength === 0) throw new Error("无法读取此文件");
         if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("文件过大，上限为 50 MB");
@@ -514,20 +492,15 @@ export function archiveOf(
             ? (it.picture?.type ?? "image/jpeg")
             : it.kind === "video"
               ? normalizeVideoMime(it.type)
-              : it.kind === "audio"
-                ? normalizeAudioMime(it.type)
-                : (it.type ?? "application/pdf");
-        if (!type) throw new Error("仅支持图片、视频、录音、PDF 和 PPTX");
+              : (it.type ?? "application/pdf");
+        if (!type) throw new Error("仅支持图片、视频、PDF 和 PPTX");
         const kept = await files.keep(bytes, type);
         const cover = it.kind === "file" || it.kind === "video" ? await keepPicture(it.picture).catch(() => undefined) : undefined;
         const title =
           (it.title ?? "").trim().slice(0, 60) ||
           (it.name ?? "").replace(/\.[^.]+$/, "").slice(0, 60) ||
-          (it.kind === "image" ? "图片" : it.kind === "video" ? "视频" : it.kind === "audio" ? "录音" : "文件");
-        const dur =
-          (it.kind === "video" || it.kind === "audio") && it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0
-            ? Math.round(it.dur)
-            : undefined;
+          (it.kind === "image" ? "图片" : it.kind === "video" ? "视频" : "文件");
+        const dur = it.kind === "video" && it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0 ? Math.round(it.dur) : undefined;
         const w = it.kind === "image" ? it.picture?.w : it.kind === "video" ? (it.w ?? cover?.w) : undefined;
         const h = it.kind === "image" ? it.picture?.h : it.kind === "video" ? (it.h ?? cover?.h) : undefined;
         key = newKey(now, title);
@@ -588,7 +561,7 @@ export function archiveOf(
       const target = world.blocks.get(targetId) ?? world.chans.get(targetId);
       if (!target) throw new Error(NO.gone);
       if (on) {
-        if (!canAdd(world, c, me())) throw new Error(shut(c) ? NO.off : NO.add);
+        if (!canAdd(world, c, me())) throw new Error(NO.add);
         if (!world.blocks.has(targetId) && c.kind !== "set") throw new Error(NO.add);
         await place(c, target.ref);
       } else {

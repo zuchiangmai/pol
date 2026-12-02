@@ -42,7 +42,7 @@ market/<短名>/
 | `@pol/app-kit/source` | 模型交给界面插件的源：`cell`、`Source`（随 pol 来的应用） |
 | `@pol/app-kit/tree` | 投影驱动 `definePage({ state, units, render })`、`ui`、`v`：数据树页面与部件（别人发布的应用） |
 | `time.ts` | 时间的显示。隔间里没有时钟：`ctx.clock.now()`、`ctx.clock.zone()` |
-| `@pol/app-kit/kinds` | 几个应用共用的记录种类与同步纯折叠：`events`、`archive`、`site`、`tape`、`v02`。`events` 里有 `ev/capability`（一场活动的一项能力开或关，键是 `capabilityKey(活动 ref, 能力)`，即 `<ref>~<能力>`；能力只取 `CAPABILITY_IDS`，主办或当时在任的协办签的才算）：只要读能力的应用登记 `eventHeldUnit(城, 自己的 key)`，再用 `eventCapabilitiesOf` 读 |
+| `@pol/app-kit/kinds` | 几个应用共用的记录种类与同步纯折叠：`events`、`archive`、`site`、`tape`、`v02`。`events` 里有 `ev/capability`（一场活动的现场互动开或关，键是 `capabilityKey(活动 ref, "live")`，即 `<ref>~live`；主办或当时在任的协办签的才算，别的插件不按场开关）：只要读活动的应用登记 `eventHeldUnit(城, 自己的 key)`，再用 `calendarFromHeld` 读 |
 | `@pol/app-kit/testing` | 测试用的假设备：`start(app, {...})`，按按钮上的字点、按标签填 |
 
 ## 声明类型

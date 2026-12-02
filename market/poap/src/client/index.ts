@@ -1,7 +1,7 @@
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { PoapModel, PoapPictureInput } from "../model.ts";
-import { type PoapEventFace, PoapGuest, PoapStrip, PoapToolbox } from "./event-slots.tsx";
+import { type PoapEventFace, PoapGuest, PoapStrip } from "./event-slots.tsx";
 import { type PoapDevice, type PoapFace, PoapPage } from "./page.tsx";
 import { poapStore } from "./store.ts";
 
@@ -76,16 +76,11 @@ export function apply(ctx: Context): void {
   const eventFace = (): PoapEventFace => ({
     hooks: model.sources,
     claim: actions.claim,
-    createDrop: actions.createDrop,
-    updateDrop: actions.updateDrop,
     grant: actions.grant,
     revoke: actions.revoke,
   });
   ctx.slots.inject("events.strip", () =>
     ctx.slots.register({ name: "events.strip", id: "poap", order: 10, locale: "poap", inject: eventFace }, PoapStrip),
-  );
-  ctx.slots.inject("events.toolbox", () =>
-    ctx.slots.register({ name: "events.toolbox", id: "poap", order: 10, locale: "poap", inject: eventFace }, PoapToolbox),
   );
   ctx.slots.inject("events.guest", () =>
     ctx.slots.register({ name: "events.guest", id: "poap", order: 10, locale: "poap", inject: eventFace }, PoapGuest),

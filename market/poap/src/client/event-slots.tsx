@@ -1,28 +1,23 @@
-import { recordSlug } from "@pol/app-kit";
-import { withFrom } from "@pol/contract/routes";
 import type { EntryProps, Source } from "@pol/ui";
-import { Button, ButtonLink } from "@pol/ui-kit/button";
+import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Medal } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import type { PoapDropDraft, PoapMode, PoapModel, PoapSnap } from "../model.ts";
-import { type EventBadge, type EventIssuing, eventBadgeOf, eventIssuingOf, holderOf, runsEvent } from "./event.ts";
+import type { PoapModel, PoapSnap } from "../model.ts";
+import { type EventBadge, eventBadgeOf, holderOf, runsEvent } from "./event.ts";
 import "./poap.css";
 
 /** What poap's contributions on an event's pages are handed: what it read, and the ways to act. */
 export interface PoapEventFace {
   readonly hooks: { readonly poap: Source<PoapSnap> };
   readonly claim: PoapModel["claim"];
-  readonly createDrop: PoapModel["createDrop"];
-  readonly updateDrop: PoapModel["updateDrop"];
   readonly grant: PoapModel["grant"];
   readonly revoke: PoapModel["revoke"];
 }
 
 type StripProps = EntryProps<"events.strip", PoapEventFace, never, "poap">;
-type ToolboxProps = EntryProps<"events.toolbox", PoapEventFace, never, "poap">;
 type GuestProps = EntryProps<"events.guest", PoapEventFace, never, "poap">;
 type T = StripProps["t"];
 
@@ -157,118 +152,6 @@ export function PoapStrip({ sub, role, phase, surface, usePoap, claim, toast, t 
   }
   if (surface !== "public" || runsEvent({ role }) || (phase !== "day" && phase !== "after")) return null;
   return <AttendeeClaim badge={badge} claim={claim} toast={toast} t={t} />;
-}
-
-const MODES = (t: T): readonly (readonly [PoapMode, string])[] => [
-  ["checkin", t("签到领取")],
-  ["secret", t("口令领取")],
-  ["manual", t("手动发放")],
-];
-
-function Issue({
-  issuing,
-  createDrop,
-  toast,
-  t,
-}: { readonly issuing: EventIssuing } & Pick<ToolboxProps, "createDrop" | "toast" | "t">): ReactNode {
-  const [mode, setMode] = useState<PoapMode>("checkin");
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const start = async (): Promise<void> => {
-    setBusy(true);
-    const draft: PoapDropDraft = {
-      title: issuing.event.title,
-      event: issuing.event.id,
-      frame: "stamp",
-      mode,
-      ...(mode === "secret" ? { secret: code.trim() } : {}),
-      active: true,
-    };
-    await said(() => createDrop(draft), toast, t("已开始发放纪念章"));
-    setBusy(false);
-  };
-  return (
-    <>
-      <fieldset className="poap-tb-modes">
-        <legend className="poap-meta">{t("领取方式")}</legend>
-        <div className="poap-tb-seg">
-          {MODES(t).map(([id, label]) => (
-            <button key={id} type="button" className={mode === id ? "on" : ""} aria-pressed={mode === id} onClick={() => setMode(id)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      {mode === "secret" ? (
-        <Input aria-label={t("领取口令")} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-      ) : null}
-      <Button variant="primary" disabled={busy || (mode === "secret" && code.trim() === "")} onClick={() => void start()}>
-        {t("开始发放")}
-      </Button>
-    </>
-  );
-}
-
-/**
- * The keepsake's issuing settings on the event's settings page, for those who may issue when POAP is on: how it is
- * claimed before it starts; the claimed count, pausing and the studio after.
- */
-export function PoapToolbox({ sub, surface, from, usePoap, createDrop, updateDrop, toast, t }: ToolboxProps): ReactNode {
-  const issuing = usePoap((s) => (surface === "settings" ? eventIssuingOf(s, sub) : undefined));
-  const studio = usePoap((s) => {
-    const it = surface === "settings" ? eventIssuingOf(s, sub)?.drop : undefined;
-    return it
-      ? recordSlug(
-          it.id,
-          it.title,
-          s.drops.map((d) => d.id),
-        )
-      : "";
-  });
-  const [busy, setBusy] = useState(false);
-  if (!issuing) return null;
-  const { drop, author } = issuing;
-  const flip = async (): Promise<void> => {
-    if (!drop) return;
-    setBusy(true);
-    const draft: PoapDropDraft = {
-      title: drop.title,
-      ...(drop.about ? { about: drop.about } : {}),
-      event: drop.event,
-      frame: drop.frame,
-      image: drop.image,
-      mode: drop.mode,
-      secret: drop.secret,
-      active: !drop.active,
-    };
-    await said(() => updateDrop(drop.id, draft), toast);
-    setBusy(false);
-  };
-  return (
-    <section className="poap-tb" aria-label={t("纪念章发放")}>
-      <h6 className="poap-tb-h">{t("纪念章发放")}</h6>
-      {drop ? (
-        <>
-          <p className="poap-meta">
-            {t("已领 {n} 枚", { n: drop.count })}
-            {drop.active ? null : ` · ${t("已暂停领取")}`}
-          </p>
-          <div className="poap-actions">
-            {author ? (
-              <Button disabled={busy} onClick={() => void flip()}>
-                {drop.active ? t("暂停领取") : t("恢复领取")}
-              </Button>
-            ) : null}
-            <ButtonLink variant="ghost" href={withFrom(`/poap/studio/${studio}`, from)}>
-              {t("在纪念章里编辑")}
-            </ButtonLink>
-          </div>
-        </>
-      ) : (
-        <Issue issuing={issuing} createDrop={createDrop} toast={toast} t={t} />
-      )}
-    </section>
-  );
 }
 
 function GuestMark({ sub, who, usePoap, t }: Pick<GuestProps, "sub" | "who" | "usePoap" | "t">): ReactNode {

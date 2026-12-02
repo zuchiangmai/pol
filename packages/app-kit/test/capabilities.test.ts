@@ -61,7 +61,6 @@ const fold = (
     event: EVENT,
     creator: HOST,
     turns: hostsOf(eventItem, more.hosts ?? [], reviewers),
-    reviewers,
     records,
     proofs: more.proofs ?? [],
     ...(more.live === undefined ? {} : { live: more.live }),
@@ -69,21 +68,21 @@ const fold = (
 
 describe("the per-event capability record", () => {
   test("the ids, the guard and the record kind are frozen", () => {
-    expect(CAPABILITY_IDS).toEqual(["live", "poap", "archive", "zutalk", "sola", "echo", "post", "podcast"]);
-    expectTypeOf<CapabilityId>().toEqualTypeOf<"live" | "poap" | "archive" | "zutalk" | "sola" | "echo" | "post" | "podcast">();
-    for (const id of CAPABILITY_IDS) expect(isCapabilityId(id)).toBe(true);
-    for (const id of ["", "LIVE", "calendar", "live ", "toString", "__proto__"]) expect(isCapabilityId(id)).toBe(false);
+    expect(CAPABILITY_IDS).toEqual(["live"]);
+    expectTypeOf<CapabilityId>().toEqualTypeOf<"live">();
+    expect(isCapabilityId("live")).toBe(true);
+    for (const id of ["", "LIVE", "calendar", "live ", "toString", "__proto__", "poap", "archive", "sola", "post"])
+      expect(isCapabilityId(id)).toBe(false);
     expect(EventCapabilities.type).toBe("ev/capability");
     expect(EventCapabilityTable.type).toBe("ev/capability");
     expect(EventCapabilityTable.reach).toBe("public");
   });
 
   test("the key is one path per event and capability, and a valid Zu key", () => {
-    expect(capabilityKey(EVENT, "poap")).toBe(`${EVENT}~poap`);
-    expect(capabilityKey(EVENT, "poap")).not.toBe(capabilityKey(EVENT, "live"));
-    for (const id of CAPABILITY_IDS) expect(isKey(capabilityKey("did:zu:abcdefghijklmnopqrstuvwx~2026-11-k1", id))).toBe(true);
+    expect(capabilityKey(EVENT, "live")).toBe(`${EVENT}~live`);
+    expect(isKey(capabilityKey("did:zu:abcdefghijklmnopqrstuvwx~2026-11-k1", "live"))).toBe(true);
     // @ts-expect-error only a known capability id makes a key
-    capabilityKey(EVENT, "calendar");
+    capabilityKey(EVENT, "poap");
   });
 
   test("the body schema bounds its strings and needs every field", () => {
@@ -100,52 +99,46 @@ describe("the per-event capability record", () => {
 });
 
 describe("folding capabilities", () => {
-  test("with nothing written every capability is off by default", () => {
+  test("with nothing written live is off by default", () => {
     const got = fold([]);
-    expect(Object.keys(got).sort()).toEqual([...CAPABILITY_IDS].sort());
-    for (const id of CAPABILITY_IDS) expect(got[id]).toEqual({ enabled: false, source: "default" });
+    expect(Object.keys(got)).toEqual(["live"]);
+    expect(got.live).toEqual({ enabled: false, source: "default" });
     expect(got).toEqual(CAPABILITIES_OFF);
   });
 
-  test("the newest record by the host or a current co-host wins, per capability", () => {
+  test("the newest record by the host or a current co-host wins", () => {
     const hosts = [cohostList(150, [HOST, COHOST])];
-    const got = fold([cap(HOST, 200, "poap", true), cap(COHOST, 300, "poap", false), cap(HOST, 250, "live", true)], { hosts });
-    expect(got.poap).toEqual({ enabled: false, source: "record", by: COHOST, at: 300, pending: false });
-    expect(got.live).toMatchObject({ enabled: true, source: "record", by: HOST });
-    expect(got.archive).toEqual({ enabled: false, source: "default" });
+    const got = fold([cap(HOST, 200, "live", true), cap(COHOST, 300, "live", false)], { hosts });
+    expect(got.live).toEqual({ enabled: false, source: "record", by: COHOST, at: 300, pending: false });
   });
 
   test("records by anyone else are dropped: a guest, a curator, a co-host before appointment or after removal", () => {
     const hosts = [cohostList(150, [HOST, COHOST]), cohostList(500, [HOST])];
-    const got = fold(
-      [
-        cap(GUEST, 900, "poap", true),
-        cap(CURATOR, 900, "live", true),
-        cap(COHOST, 100, "archive", true),
-        cap(COHOST, 300, "echo", true),
-        cap(COHOST, 600, "post", true),
-      ],
-      { hosts },
-    );
-    for (const id of CAPABILITY_IDS) expect(got[id].enabled, id).toBe(false);
+    for (const r of [
+      cap(GUEST, 900, "live", true),
+      cap(CURATOR, 900, "live", true),
+      cap(COHOST, 100, "live", true),
+      cap(COHOST, 600, "live", true),
+    ])
+      expect(fold([r], { hosts }).live.enabled).toBe(false);
   });
 
   test("the creator's records count even once a reviewer rewrote the host list without them", () => {
     const hosts = [item<HostsBody>(CURATOR, EVENT, 150, { hosts: [COHOST] })];
-    expect(fold([cap(HOST, 200, "poap", true)], { hosts }).poap.enabled).toBe(true);
+    expect(fold([cap(HOST, 200, "live", true)], { hosts }).live.enabled).toBe(true);
   });
 
-  test("unknown ids, another event's records and a key that does not match its body are ignored", () => {
-    const stray = { ...cap(HOST, 300, "poap", true), key: `${EVENT}~live` };
-    const got = fold([cap(HOST, 200, "calendar", true), cap(HOST, 200, "poap", true, `${HOST}~other`), stray]);
+  test("switches of apps that are no longer per event, another event's records and a key that does not match its body are ignored", () => {
+    const stray = { ...cap(HOST, 300, "live", true), key: `${EVENT}~poap` };
+    const got = fold([cap(HOST, 200, "poap", true), cap(HOST, 200, "sola", true), cap(HOST, 200, "live", true, `${HOST}~other`), stray]);
     expect(got).toEqual(CAPABILITIES_OFF);
   });
 
   test("ties on time go to the larger CID, whatever the order", () => {
-    const a = { ...cap(HOST, 200, "poap", true), cid: "bafy-a" };
-    const b = { ...cap(HOST, 200, "poap", false), cid: "bafy-b", key: `${EVENT}~poap` };
-    expect(fold([a, b]).poap.enabled).toBe(false);
-    expect(fold([b, a]).poap.enabled).toBe(false);
+    const a = { ...cap(HOST, 200, "live", true), cid: "bafy-a" };
+    const b = { ...cap(HOST, 200, "live", false), cid: "bafy-b" };
+    expect(fold([a, b]).live.enabled).toBe(false);
+    expect(fold([b, a]).live.enabled).toBe(false);
   });
 
   test("a record written on this device and not yet kept shows as pending", () => {
@@ -158,12 +151,11 @@ describe("folding capabilities", () => {
   test("order-invariant and idempotent over any arrival order and duplicates", () => {
     const hosts = [cohostList(150, [HOST, COHOST])];
     const pool = [
-      cap(HOST, 200, "poap", true),
-      cap(COHOST, 300, "poap", false),
-      cap(HOST, 300, "poap", true),
-      cap(GUEST, 999, "poap", true),
-      cap(COHOST, 210, "live", true),
-      cap(HOST, 220, "zzz", true),
+      cap(HOST, 200, "live", true),
+      cap(COHOST, 300, "live", false),
+      cap(HOST, 300, "live", true),
+      cap(GUEST, 999, "live", true),
+      cap(HOST, 220, "poap", true),
     ];
     const want = fold(pool, { hosts });
     fc.assert(
@@ -179,83 +171,46 @@ describe("folding capabilities", () => {
 });
 
 describe("old events without capability records (D4)", () => {
-  const proof = (capability: CapabilityId, by: string, at = 50, anyone = false): CapabilityProof => ({
-    event: EVENT,
-    capability,
-    by,
-    at,
-    anyone,
-  });
+  const proof = (by: string, at = 50, anyone = false): CapabilityProof => ({ event: EVENT, capability: "live", by, at, anyone });
 
-  test("proven history turns a capability on; the rest stay off", () => {
-    const got = fold([], { proofs: [proof("poap", HOST), proof("sola", CURATOR)], live: true });
-    expect(got.poap).toEqual({ enabled: true, source: "proven" });
-    expect(got.sola).toEqual({ enabled: true, source: "proven" });
-    expect(got.live).toEqual({ enabled: true, source: "proven" });
-    for (const id of ["archive", "zutalk", "echo", "post", "podcast"] as const)
-      expect(got[id]).toEqual({ enabled: false, source: "default" });
+  test("the event's own live switch or a host's trace proves live", () => {
+    expect(fold([], { live: true }).live).toEqual({ enabled: true, source: "proven" });
+    expect(fold([], { proofs: [proof(HOST)] }).live).toEqual({ enabled: true, source: "proven" });
   });
 
   test("a proof by someone who may not set it up proves nothing, unless anyone may leave that trace", () => {
-    const got = fold([], { proofs: [proof("poap", GUEST), proof("sola", GUEST), proof("live", GUEST, 50, true)] });
-    expect(got.poap.enabled).toBe(false);
-    expect(got.sola.enabled).toBe(false);
-    expect(got.live).toEqual({ enabled: true, source: "proven" });
+    expect(fold([], { proofs: [proof(GUEST)] }).live.enabled).toBe(false);
+    expect(fold([], { proofs: [proof(GUEST, 50, true)] }).live).toEqual({ enabled: true, source: "proven" });
   });
 
-  test("an event already listed on Social Layer proves it only by a reviewer's word that it was sent", () => {
-    const sent = (by: string): CapabilityProof => ({ ...proof("sola", by), reviewersOnly: true });
-    expect(fold([], { proofs: [sent(CURATOR)] }).sola).toEqual({ enabled: true, source: "proven" });
-    expect(fold([], { proofs: [sent(COORD)] }).sola).toEqual({ enabled: true, source: "proven" });
-    expect(fold([], { proofs: [sent(HOST)] }).sola.enabled).toBe(false);
-    expect(fold([], { proofs: [sent(GUEST)] }).sola.enabled).toBe(false);
-    expect(fold([cap(HOST, 200, "sola", false)], { proofs: [sent(CURATOR)] }).sola).toMatchObject({ enabled: false, source: "record" });
-  });
-
-  test("an explicit off always wins over proven history; an explicit on wins over nothing", () => {
-    const got = fold([cap(HOST, 200, "poap", false), cap(HOST, 200, "echo", true)], { proofs: [proof("poap", HOST)], live: true });
-    expect(got.poap).toMatchObject({ enabled: false, source: "record" });
-    expect(got.echo).toMatchObject({ enabled: true, source: "record" });
-    expect(got.live).toEqual({ enabled: true, source: "proven" });
+  test("an explicit off always wins over proven history", () => {
+    expect(fold([cap(HOST, 200, "live", false)], { proofs: [proof(HOST)], live: true }).live).toMatchObject({
+      enabled: false,
+      source: "record",
+    });
   });
 
   test("an invalid off record does not hide proven history", () => {
-    expect(fold([cap(GUEST, 200, "poap", false)], { proofs: [proof("poap", HOST)] }).poap.enabled).toBe(true);
+    expect(fold([cap(GUEST, 200, "live", false)], { proofs: [proof(HOST)] }).live.enabled).toBe(true);
   });
 
-  test("proofs are read from the records that show a capability was used", () => {
-    expect([...PROOF_TYPES].sort()).toEqual(["arc/file", "arc/item", "live/report", "live/say", "poap/drop", "sola/pick", "sola/sent"]);
-    expect(proofOf("poap/drop", "d1", { title: "章", event: EVENT })).toEqual({ event: EVENT, capability: "poap", anyone: false });
-    expect(proofOf("poap/drop", "d1", { title: "章" })).toBeUndefined();
-    expect(proofOf("live/say", "s1", { event: EVENT, text: "hi" })).toEqual({ event: EVENT, capability: "live", anyone: true });
-    expect(proofOf("live/report", EVENT, { event: EVENT, title: "x" })).toEqual({ event: EVENT, capability: "live", anyone: false });
-    expect(proofOf("sola/pick", EVENT, { send: true })).toEqual({ event: EVENT, capability: "sola", anyone: false });
-    expect(proofOf("sola/pick", EVENT, { send: false })).toBeUndefined();
-    for (const state of ["sent", "pending"])
-      expect(proofOf("sola/sent", EVENT, { state, id: "5" })).toEqual({
-        event: EVENT,
-        capability: "sola",
-        anyone: false,
-        reviewersOnly: true,
-      });
-    for (const state of ["queued", "unlisted", "cancelled", "failed", undefined])
-      expect(proofOf("sola/sent", EVENT, { state, id: "5" })).toBeUndefined();
-    expect(proofOf("arc/file", "f1", { event: EVENT })).toEqual({ event: EVENT, capability: "archive", anyone: true });
-    expect(proofOf("arc/item", "i1", { event: EVENT })).toEqual({ event: EVENT, capability: "archive", anyone: true });
-    expect(proofOf("arc/item", "i1", { event: "" })).toBeUndefined();
-    expect(proofOf("arc/item", "i1", { event: "x".repeat(601) })).toBeUndefined();
-    expect(proofOf("arc/item", "i1", { event: 3 })).toBeUndefined();
-    expect(proofOf("ev/event", "k1", { event: EVENT })).toBeUndefined();
-    expect(proofOf("poap/drop", "d1", null)).toBeUndefined();
+  test("proofs are read from the live room's records only", () => {
+    expect([...PROOF_TYPES].sort()).toEqual(["live/report", "live/say"]);
+    expect(proofOf("live/say", { event: EVENT, text: "hi" })).toEqual({ event: EVENT, capability: "live", anyone: true });
+    expect(proofOf("live/report", { event: EVENT, title: "x" })).toEqual({ event: EVENT, capability: "live", anyone: false });
+    for (const type of ["poap/drop", "sola/pick", "sola/sent", "arc/file", "arc/item", "ev/event"])
+      expect(proofOf(type, { event: EVENT, send: true, state: "sent" })).toBeUndefined();
+    expect(proofOf("live/say", { event: "" })).toBeUndefined();
+    expect(proofOf("live/say", { event: "x".repeat(601) })).toBeUndefined();
+    expect(proofOf("live/say", { event: 3 })).toBeUndefined();
+    expect(proofOf("live/say", null)).toBeUndefined();
   });
 
   test("folding thousands of records and proofs stays fast", () => {
     const records = Array.from({ length: 20_000 }, (_, i) =>
-      cap(i % 2 === 0 ? HOST : GUEST, i, CAPABILITY_IDS[i % 8] ?? "live", i % 3 === 0),
+      cap(i % 2 === 0 ? HOST : GUEST, i, i % 4 === 0 ? "poap" : "live", i % 3 === 0),
     );
-    const proofs = Array.from({ length: 20_000 }, (_, i) =>
-      proof(CAPABILITY_IDS[i % 8] ?? "live", i % 2 === 0 ? HOST : GUEST, i, i % 5 === 0),
-    );
+    const proofs = Array.from({ length: 20_000 }, (_, i) => proof(i % 2 === 0 ? HOST : GUEST, i, i % 5 === 0));
     const t0 = performance.now();
     fold(records, { proofs });
     expect(performance.now() - t0).toBeLessThan(500);

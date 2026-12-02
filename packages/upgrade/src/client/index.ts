@@ -10,12 +10,12 @@ import { createUpgradeWords } from "./words.ts";
 
 const LazyUpgradePage = lazy(async () => ({ default: (await import("./guide.tsx")).UpgradePage }));
 function UpgradePage(props: Parameters<typeof import("./guide.tsx").UpgradePage>[0]): ReactNode {
-  const title = isKeyPath(props.usePanelInfo((i) => i.path)) ? props.words.kernel("登录") : props.words["pol-identity"]("升级你的身份");
-  const fallback = createElement(
-    Page,
-    { title, back: { label: props.words.os("返回桌面"), go: () => props.go("/") }, renderFactorySlot: props.renderFactorySlot },
-    createElement(PageSkeleton),
-  );
+  const onKeyPath = isKeyPath(props.usePanelInfo((i) => i.path));
+  const title = onKeyPath ? props.words.kernel("登录") : props.words["pol-identity"]("升级你的身份");
+  const back = onKeyPath
+    ? { label: props.words.os("返回"), go: () => props.go("/receive") }
+    : { label: props.words.os("返回桌面"), go: () => props.go("/") };
+  const fallback = createElement(Page, { title, back, renderFactorySlot: props.renderFactorySlot }, createElement(PageSkeleton));
   return createElement(Suspense, { fallback }, createElement(LazyUpgradePage, props));
 }
 

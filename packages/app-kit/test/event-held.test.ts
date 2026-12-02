@@ -3,7 +3,7 @@ import { checkUnit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { type Header, recordCid, type ValueMap } from "@pol/zu";
 import { describe, expect, test, vi } from "vitest";
-import { eventCapabilitiesOf, eventHeldUnit } from "../src/index.ts";
+import { capabilitiesFromHeld, eventHeldUnit } from "../src/index.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -61,11 +61,9 @@ describe("eventHeldUnit", () => {
   });
 
   test("its view reads each event's capabilities as 活动 folds them: a host's switch counts, a guest's does not", () => {
-    const view = checkUnit(eventHeldUnit(CITY, "test.events"), [event, cap(HOST, 200, "echo", true), cap(GUEST, 300, "post", true)]);
-    const caps = eventCapabilitiesOf(view, city).get(EVENT);
-    expect(caps?.echo.enabled).toBe(true);
-    expect(caps?.post.enabled).toBe(false);
-    expect(caps?.podcast.enabled).toBe(false);
-    expect(eventCapabilitiesOf([], city).size).toBe(0);
+    const view = checkUnit(eventHeldUnit(CITY, "test.events"), [event, cap(HOST, 200, "live", true)]);
+    expect(capabilitiesFromHeld(view, city).get(EVENT)?.live.enabled).toBe(true);
+    const guest = checkUnit(eventHeldUnit(CITY, "test.events"), [event, cap(GUEST, 300, "live", true)]);
+    expect(capabilitiesFromHeld(guest, city).get(EVENT)?.live.enabled).toBe(false);
   });
 });

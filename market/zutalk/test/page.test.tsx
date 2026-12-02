@@ -165,7 +165,7 @@ const toolOwner = (more: Partial<EventSlotOwner> = {}): EventSlotOwner => ({
 
 function tool(
   who: EventSlotOwner,
-  ev: { readonly on: boolean; readonly hosts: readonly string[] } | null = { on: true, hosts: ["did:zu:ada"] },
+  ev: { readonly hosts: readonly string[] } | null = { hosts: ["did:zu:ada"] },
   more: { readonly cents?: number; readonly mac?: boolean; readonly closed?: boolean } = {},
 ): HTMLElement {
   const box = document.createElement("div");
@@ -201,7 +201,7 @@ afterEach(() => {
   for (const done of cleanup.splice(0)) done();
 });
 
-test("ZuTalk is one item of the day's 更多工具 for the event's hosts while it is on, and nowhere else", () => {
+test("ZuTalk is one item of the day's 更多工具 for the event's hosts, and nowhere else", () => {
   const ROLES: readonly EventRole[] = ["host", "steward", "crew", "attendee", "visitor", "curator", "space-admin"];
   const PHASES: readonly EventPhase[] = ["before", "day", "after", "cancelled"];
   const SURFACES: readonly EventSurface[] = ["public", "prepare", "live", "recap", "settings", "create"];
@@ -212,10 +212,9 @@ test("ZuTalk is one item of the day's 更多工具 for the event's hosts while i
   expect(where).toEqual(PHASES.flatMap((p) => ["host", "steward"].map((r) => `${p}/live/${r}`)));
 });
 
-test("with ZuTalk off, an event it does not know, or someone its hosts are not, there is no item; a closed city has none", () => {
-  expect(tool(toolOwner(), { on: false, hosts: ["did:zu:ada"] }).innerHTML).toBe("");
+test("for an event it does not know, or someone its hosts are not, there is no item; a closed city has none", () => {
   expect(tool(toolOwner(), null).innerHTML).toBe("");
-  expect(tool(toolOwner(), { on: true, hosts: ["did:zu:bob"] }).innerHTML).toBe("");
+  expect(tool(toolOwner(), { hosts: ["did:zu:bob"] }).innerHTML).toBe("");
   expect(tool(toolOwner(), undefined, { closed: true }).innerHTML).toBe("");
 });
 

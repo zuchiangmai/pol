@@ -1,10 +1,10 @@
 import { hostsEvent } from "@pol/app-kit";
 import type { EventSlotOwner } from "@pol-market/events";
-import type { PoapDrop, PoapEventOption, PoapMode, PoapOrigin, PoapSnap } from "../model.ts";
+import type { PoapDrop, PoapMode, PoapOrigin, PoapSnap } from "../model.ts";
 
 /**
- * One event's keepsake as an event page shows it. There is one only when the event's POAP capability is on and a drop
- * is configured for it. `code` is there only for someone who manages the drop, and only for a code drop.
+ * One event's keepsake as an event page shows it. There is one only when a drop is configured for the event. `code` is
+ * there only for someone who manages the drop, and only for a code drop.
  */
 export interface EventBadge {
   readonly dropId: string;
@@ -19,14 +19,6 @@ export interface EventBadge {
   readonly revoked: boolean;
   readonly canManage: boolean;
   readonly code?: string;
-}
-
-/** What the settings toolbox needs: whether this person may issue for the event, and what is issued already. */
-export interface EventIssuing {
-  readonly event: PoapEventOption;
-  readonly drop: PoapDrop | undefined;
-  readonly badge: EventBadge | undefined;
-  readonly author: boolean;
 }
 
 /** Whether a slot owner's role runs the event. */
@@ -63,26 +55,11 @@ function badgeOf(drop: PoapDrop, me: string): EventBadge {
   };
 }
 
-/**
- * The keepsake of the event at `eventRef`, when POAP is on for it and configured; with POAP off, only the badge this
- * person holds, read-only. Undefined otherwise.
- */
+/** The keepsake of the event at `eventRef`, when one is issued for it; undefined otherwise. */
 export function eventBadgeOf(snap: PoapSnap, eventRef: string): EventBadge | undefined {
   if (!snap.loaded || eventRef === "") return undefined;
   const drop = dropOf(snap, eventRef);
-  if (drop?.capabilityOn) return badgeOf(drop, snap.me);
-  if (!drop?.owned) return undefined;
-  const { code: _code, ...held } = badgeOf(drop, snap.me);
-  return { ...held, canManage: false };
-}
-
-/** The toolbox's view of the event, when this person may issue for it and POAP is on for it; undefined otherwise. */
-export function eventIssuingOf(snap: PoapSnap, eventRef: string): EventIssuing | undefined {
-  if (!snap.loaded || eventRef === "") return undefined;
-  const event = snap.events.find((e) => e.id === eventRef);
-  if (!event?.canManage || !event.poapOn) return undefined;
-  const drop = dropOf(snap, eventRef);
-  return { event, drop, badge: drop ? badgeOf(drop, snap.me) : undefined, author: drop?.by === snap.me };
+  return drop ? badgeOf(drop, snap.me) : undefined;
 }
 
 /** Whether `who` holds the event's keepsake, as its managers see it; undefined when they may not see it or there is none. */
@@ -92,7 +69,7 @@ export function holderOf(
   who: string,
 ): { readonly badge: EventBadge; readonly holds: boolean; readonly via: PoapOrigin | null; readonly pending: boolean } | undefined {
   const drop = dropOf(snap, eventRef);
-  if (!drop?.capabilityOn || !drop.canManage || who === "") return undefined;
+  if (!drop?.canManage || who === "") return undefined;
   const held = drop.holders.find((h) => h.who === who);
   return { badge: badgeOf(drop, snap.me), holds: !!held, via: held?.via ?? null, pending: held?.pending ?? false };
 }

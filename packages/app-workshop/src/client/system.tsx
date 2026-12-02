@@ -3,17 +3,16 @@
 import type { Shipped } from "@pol/apps";
 import type { ReactNode } from "react";
 import { addressOf } from "./address.ts";
-import { AppIcon, Crumb, Err, type Parts } from "./parts.tsx";
+import { AppIcon, Err, type Parts } from "./parts.tsx";
 import { Rows } from "./rows.tsx";
 import { partSummary, pluginName } from "./words.tsx";
 
 /** The list of the parts that came with pol, each leading to its page. */
 export function SystemList(parts: Parts): ReactNode {
-  const { useDevice, say, t, back } = parts;
+  const { useDevice, say } = parts;
   const shipped = useDevice((d) => d.shipped);
   return (
     <div className="ws-app">
-      <Crumb to={t("已装")} onClick={() => back(["installed"])} />
       <h4>{say("kernel")("系统")}</h4>
       <div className="group">
         {shipped.map((p) => (
@@ -44,12 +43,11 @@ function PartRow({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
 }
 
 /** The page of one plugin that came with pol: what it is, what it uses and may sign. To read only. */
-export function PartPage({ p, say, t, back }: Parts & { readonly p: Shipped }): ReactNode {
+export function PartPage({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
   const types = (p.grants as { keys?: { types?: readonly string[] } }).keys?.types ?? [];
   const tKiln = say("kiln");
   return (
     <div className="ws-app part">
-      <Crumb to={say("kernel")("系统")} onClick={() => back(["system"])} />
       <div className="hero">
         <AppIcon app={{ icon: types.length > 0 ? "i-key" : "a-sheet", color: "blue" }} size="xl" />
         <div className="name">

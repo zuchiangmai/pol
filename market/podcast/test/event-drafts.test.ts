@@ -78,11 +78,11 @@ describe("the events source", () => {
     expect(row?.durationMs).toBe(480_000);
   });
 
-  test("has no row when the event keeps 播客 off, or has no recording", async () => {
+  test("has a row even when an old switch says 播客 is off for the event, and none when it has no recording", async () => {
     const off = deviceOf();
     plantEvent(off, false);
     plantTake(off, BOB, "bob-take");
-    expect((await rowsOf(off)).rows.size).toBe(0);
+    expect((await rowsOf(off)).rows.size).toBe(1);
     const silent = deviceOf();
     plantEvent(silent);
     expect((await rowsOf(silent)).rows.size).toBe(0);

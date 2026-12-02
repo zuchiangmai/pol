@@ -42,29 +42,29 @@ describe("capabilitiesFromHeld", () => {
     expect(capabilitiesFromHeld([], city).size).toBe(0);
   });
 
-  test("the creator's record switches a capability on; a guest's is ignored; an unknown id is ignored", () => {
-    expect(capsOf([event(), cap(HOST, 200, "archive", true)])?.archive).toMatchObject({ enabled: true, source: "record", by: HOST });
-    expect(capsOf([event(), cap(GUEST, 200, "archive", true)])?.archive.enabled).toBe(false);
+  test("the creator's record switches live on; a guest's is ignored; an unknown id or an old plugin switch is ignored", () => {
+    expect(capsOf([event(), cap(HOST, 200, "live", true)])?.live).toMatchObject({ enabled: true, source: "record", by: HOST });
+    expect(capsOf([event(), cap(GUEST, 200, "live", true)])?.live.enabled).toBe(false);
     expect(capsOf([event(), cap(HOST, 200, "teleport", true)])).toEqual(CAPABILITIES_OFF);
+    expect(capsOf([event(), cap(HOST, 200, "archive", true)])).toEqual(CAPABILITIES_OFF);
   });
 
   test("a co-host counts while on the list, and not once removed", () => {
-    const on = [event(), hosts(150, [HOST, COHOST]), cap(COHOST, 200, "zutalk", true)];
-    expect(capsOf(on)?.zutalk.enabled).toBe(true);
-    expect(capsOf([...on, hosts(300, [HOST])])?.zutalk.enabled).toBe(false);
+    const on = [event(), hosts(150, [HOST, COHOST]), cap(COHOST, 200, "live", true)];
+    expect(capsOf(on)?.live.enabled).toBe(true);
+    expect(capsOf([...on, hosts(300, [HOST])])?.live.enabled).toBe(false);
   });
 
-  test("the event's own live switch and history prove a capability; an explicit off wins over both", () => {
+  test("the event's own live switch and the room's history prove live; an explicit off wins over both; an archive file proves nothing", () => {
     expect(capsOf([event("k1", { live: true })])?.live).toMatchObject({ enabled: true, source: "proven" });
     const said = held(GUEST, "live/say", "s1", 300, { event: EVENT, text: "hi" });
     expect(capsOf([event(), said])?.live.enabled).toBe(true);
     const filed = held(GUEST, "arc/item", "i1", 300, { event: EVENT });
-    expect(capsOf([event(), filed])?.archive.enabled).toBe(true);
+    expect(capsOf([event(), filed])).toEqual(CAPABILITIES_OFF);
     expect(capsOf([event("k1", { live: true }), said, cap(HOST, 400, "live", false)])?.live).toMatchObject({
       enabled: false,
       source: "record",
     });
-    expect(capsOf([event(), filed, cap(HOST, 400, "archive", false)])?.archive.enabled).toBe(false);
   });
 
   test("a guest's report proves nothing; a host's does", () => {
@@ -74,22 +74,21 @@ describe("capabilitiesFromHeld", () => {
   });
 
   test("a switch still on this device is pending", () => {
-    expect(capsOf([event(), cap(HOST, 200, "archive", true, true)])?.archive).toMatchObject({ enabled: true, pending: true });
+    expect(capsOf([event(), cap(HOST, 200, "live", true, true)])?.live).toMatchObject({ enabled: true, pending: true });
   });
 
   test("the newest record decides, whatever order the records come in", () => {
-    const records = [event(), cap(HOST, 200, "archive", true), cap(HOST, 300, "archive", false), cap(HOST, 250, "live", true)];
+    const records = [event(), cap(HOST, 200, "live", true), cap(HOST, 300, "live", false), cap(HOST, 250, "archive", true)];
     const want = capsOf(records);
-    expect(want?.archive.enabled).toBe(false);
-    expect(want?.live.enabled).toBe(true);
+    expect(want?.live.enabled).toBe(false);
     expect(capsOf([...records].reverse())).toEqual(want);
     expect(capsOf([records[2], records[0], records[3], records[1]].filter((r) => r !== undefined))).toEqual(want);
   });
 
   test("a record keyed for another event or naming another event does not count", () => {
-    const wrongKey = held(HOST, "ev/capability", `${HOST}~k2~archive`, 200, { event: EVENT, capability: "archive", enabled: true });
-    expect(capsOf([event(), wrongKey])?.archive.enabled).toBe(false);
-    expect(capabilityKey(EVENT, "archive")).toBe(`${EVENT}~archive`);
+    const wrongKey = held(HOST, "ev/capability", `${HOST}~k2~live`, 200, { event: EVENT, capability: "live", enabled: true });
+    expect(capsOf([event(), wrongKey])?.live.enabled).toBe(false);
+    expect(capabilityKey(EVENT, "live")).toBe(`${EVENT}~live`);
   });
 
   test("thousands of events fold quickly", () => {
@@ -98,16 +97,15 @@ describe("capabilitiesFromHeld", () => {
       const ev = `${HOST}~e${i}`;
       records.push(
         event(`e${i}`),
-        cap(HOST, 200 + i, "archive", i % 2 === 0, false, ev),
-        held(GUEST, "live/say", `s${i}`, 300, { event: ev, text: "x" }),
+        cap(HOST, 200 + i, "live", i % 2 === 0, false, ev),
+        ...(i % 2 === 0 ? [] : [held(GUEST, "live/say", `s${i}`, 300, { event: ev, text: "x" })]),
       );
     }
     const t0 = performance.now();
     const got = capabilitiesFromHeld(records, city);
     expect(performance.now() - t0).toBeLessThan(1500);
     expect(got.size).toBe(3000);
-    expect(got.get(`${HOST}~e2`)?.archive.enabled).toBe(true);
-    expect(got.get(`${HOST}~e3`)?.archive.enabled).toBe(false);
-    expect(got.get(`${HOST}~e3`)?.live.enabled).toBe(true);
+    expect(got.get(`${HOST}~e2`)?.live.enabled).toBe(true);
+    expect(got.get(`${HOST}~e3`)?.live).toMatchObject({ enabled: false, source: "record" });
   });
 });

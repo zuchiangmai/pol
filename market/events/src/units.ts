@@ -118,23 +118,23 @@ const byProof = (a: CapabilityProof, b: CapabilityProof): number =>
   a.capability.localeCompare(b.capability) || (a.by < b.by ? -1 : a.by > b.by ? 1 : 0) || a.at - b.at;
 
 /**
- * What other apps' records in the city prove was used for each event (D4): a medal dropped, a thought in the live room,
- * a Social Layer pick, a file in the archive. Each path keeps its newest record, so one taken back proves nothing.
+ * What the live room's records in the city prove was used for each event (D4): a thought or a report. Each path keeps its
+ * newest record, so one taken back proves nothing.
  */
 export function eventsProofUnit(city: string): Unit<Paths<CapabilityProof>, ReadonlyMap<string, readonly CapabilityProof[]>> {
   return {
     key: "events.proofs",
     reads: PROOF_TYPES.map((type) => ({ to: city, type })),
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
-      const { to, type, key, by, at } = record.header;
+      const { to, type, by, at } = record.header;
       if (to !== city || !PROOF_SET.has(type)) return state;
       return latest(
         state,
         record,
         (r) => {
-          const proof = proofOf(type, key, r.body);
+          const proof = proofOf(type, r.body);
           return proof && { ...proof, by, at: Number(at) };
         },
         draft,

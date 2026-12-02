@@ -1,6 +1,5 @@
 // The words of `t`: pol-vault.
 
-import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -8,7 +7,6 @@ import {
   Activity,
   Archive,
   Calendar,
-  ChevronLeft,
   ChevronRight,
   FileAudio,
   FileText,
@@ -20,16 +18,8 @@ import {
   Mic,
   UserRound,
 } from "lucide-react";
-import { type ChangeEvent, type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import {
-  VAULT_HOME,
-  type VaultEntryDetail,
-  type VaultEntryItem,
-  type VaultGroup,
-  type VaultGroupIcon,
-  type VaultMediaItem,
-  type VaultSnapshot,
-} from "../model.ts";
+import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { VaultEntryDetail, VaultEntryItem, VaultGroup, VaultGroupIcon, VaultMediaItem } from "../model.ts";
 import type { VaultProps, VaultTextDump } from "./face.ts";
 import { DiskSheet, ExportSheet, ImportSheet, InspectSheet, shortDate } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -38,47 +28,6 @@ import "./vault.css";
 type T = VaultProps["t"];
 
 const VAULT_PAGE_SIZE = 40;
-
-export interface VaultNavFace {
-  readonly hooks: { readonly vault: Source<VaultSnapshot> };
-}
-
-export interface VaultSectionOwner {
-  readonly section: string;
-  readonly place: string;
-  readonly sub?: string;
-  readonly home?: string;
-}
-
-export type VaultNavProps = Omit<MainProps<VaultNavFace, "pol-vault">, "sub"> & VaultSectionOwner;
-
-export function VaultSettingsNav({ useVault, t, place }: VaultNavProps): ReactNode {
-  const settled = useVault((s) => s.settled);
-  const count = useVault((s) => s.entries.length);
-  if (place !== "nav") return null;
-  return (
-    <a className="hl-item" href={VAULT_HOME}>
-      <i className="hl-ico" style={{ "--k": "#4A5899" } as CSSProperties}>
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="4" y="4" width="16" height="16" rx="3" />
-          <circle cx="12" cy="12" r="3.2" />
-          <path d="M12 8.8V7M12 17v-1.8M8.8 12H7M17 12h-1.8" />
-        </svg>
-      </i>
-      <span className="grow">{t("数据舱")}</span>
-      <span className="hl-peek">{settled ? t("{n} 项", { n: count }) : ""}</span>
-      <i className="hl-go">›</i>
-    </a>
-  );
-}
 
 function shortDid(did: string): string {
   if (did.length <= 20) return did;
@@ -340,19 +289,9 @@ export function VaultPage(props: VaultProps): ReactNode {
     <div className="vault-frame">
       {renderFactorySlot("city.bar", {
         title: t("数据舱"),
+        ...(mobileIn && !isEmpty ? { subTitle: activeNavTitle } : {}),
         picture: { art: "seal" },
-        goBack:
-          mobileIn && !isEmpty
-            ? () => {
-                if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 759px)").matches) {
-                  actions.backToIndex();
-                  return;
-                }
-                go(fromAddress ?? "/settings");
-              }
-            : fromAddress !== undefined
-              ? true
-              : () => go("/settings"),
+        goBack: mobileIn && !isEmpty ? () => actions.backToIndex() : "/settings",
       })}
       {renderFactorySlot("city.line", {})}
 
@@ -499,15 +438,6 @@ export function VaultPage(props: VaultProps): ReactNode {
                 </aside>
 
                 <section className="vault-detail">
-                  <div className="vault-mobile-head">
-                    <button type="button" className="vault-back-btn" onClick={() => actions.backToIndex()}>
-                      <ChevronLeft size={15} aria-hidden="true" />
-                      <span>{t("数据舱")}</span>
-                    </button>
-                    <span className="vault-mobile-title">{activeNavTitle}</span>
-                    <span className="vault-mobile-spacer" aria-hidden="true" />
-                  </div>
-
                   {activeCityRow && activeCityRow.cachedOthers > 0 ? (
                     <div className="vault-missing-bar vault-cache-bar">
                       <span>{t("含 {n} 条他人公开记录缓存", { n: activeCityRow.cachedOthers })}</span>

@@ -83,14 +83,13 @@ describe("the recap source", () => {
     expect(row?.outside).toBe(0);
   });
 
-  test("has no row when echo is off for the event, and none at all when the city does not run the service", async () => {
+  test("has a row even when an old switch says echo is off for the event, and none at all when the city does not run the service", async () => {
     const off = start(echoApp, { me: HOST, now: NOW, residents: [HOST, RES], services: { echo: async () => ({}) } });
     off.office("coordinator", [COORD]);
     plant(off, false);
     await off.settle();
     const offModel = off.model<EchoModel>("echo");
-    await vi.waitFor(() => expect(offModel.sources.recap.getSnapshot().loaded).toBe(true));
-    expect(offModel.sources.recap.getSnapshot().rows.size).toBe(0);
+    await vi.waitFor(() => expect(offModel.sources.recap.getSnapshot().rows.size).toBe(1));
 
     const noService = start(echoApp, { me: HOST, now: NOW, residents: [HOST, RES] });
     noService.office("coordinator", [COORD]);

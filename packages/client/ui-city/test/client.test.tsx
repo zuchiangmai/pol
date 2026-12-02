@@ -335,6 +335,46 @@ test("split capsule provides 1-click home on root pages and step-back plus compa
   await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());
 });
 
+function SplitSubPage({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {
+  return (
+    <div className="test-page">
+      {renderFactorySlot("city.bar", {
+        title: "工坊",
+        subTitle: "活动",
+        picture: { art: "stoa", ground: "kiln" },
+        goBack: "/workshop",
+        splitAt: 960,
+      })}
+    </div>
+  );
+}
+
+test("parent address goBack steps up without loops and splitAt keeps root capsule on wide split-panes", async () => {
+  Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true, writable: true });
+  window.dispatchEvent(new Event("resize"));
+  await start(SplitSubPage);
+  root.layout.page({ key: "test.workshop", exact: ["/workshop"], title: () => "工坊" });
+  root.slots.inject("main", () => root.slots.register({ name: "main", key: "test.workshop" }, Page));
+
+  expect(document.querySelector(".city-capsule [data-city-home]")).not.toBeNull();
+  expect(document.querySelector(".city-capsule.sub")).toBeNull();
+  expect(document.querySelector(".city-switch-title")?.textContent).toBe("工坊");
+
+  root.layout.go("/workshop");
+  root.layout.go("/test");
+  await vi.waitFor(() => expect(document.querySelector(".city-capsule.sub [data-city-back]")).not.toBeNull());
+
+  Object.defineProperty(window, "innerWidth", { value: 375, configurable: true, writable: true });
+  window.dispatchEvent(new Event("resize"));
+  await vi.waitFor(() => expect(document.querySelector(".city-capsule.sub [data-city-back]")).not.toBeNull());
+  expect(document.querySelector(".v2bar-title")?.textContent).toBe("活动");
+
+  history.replaceState({}, "", "/test");
+  (document.querySelector(".city-capsule.sub [data-city-back]") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/workshop"));
+  Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true, writable: true });
+});
+
 test("cross-platform Cmd+K / Ctrl+K shortcut opens the command palette, filters destinations, and navigates by keyboard", async () => {
   expect(isAppleShortcutPlatform("MacIntel", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)")).toBe(true);
   expect(isAppleShortcutPlatform("Win32", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe(false);

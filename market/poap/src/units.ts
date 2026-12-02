@@ -2,9 +2,7 @@ import {
   byKey,
   type CityView,
   calendarOf,
-  capabilitiesFromHeld,
   EMPTY_PATHS,
-  type EventCapabilityMap,
   type EventRecords,
   entriesOf,
   eventRecordsOf,
@@ -32,7 +30,6 @@ export interface PoapSlice {
   readonly claims: readonly Item<ClaimBody>[];
   readonly grants: readonly Item<GrantBody>[];
   readonly events: (city: CityView) => readonly Happening[];
-  readonly capabilities: (city: CityView) => ReadonlyMap<string, EventCapabilityMap>;
   readonly unchecked: (city: CityView) => ReadonlyMap<string, ReadonlySet<string>>;
 }
 
@@ -117,7 +114,6 @@ export function poapUnit(city: string): Unit<Paths<HeldRecord>, PoapSlice> {
         claims: parseList(all, Claims, city),
         grants: parseList(all, Grants, city),
         events: (view: CityView) => calendarOf(view, eventRecords),
-        capabilities: (view: CityView) => capabilitiesFromHeld(all, view, v02),
         unchecked: (view: CityView) => uncheckedOf(view, eventRecords),
       };
     },

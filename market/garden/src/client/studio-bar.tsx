@@ -7,11 +7,15 @@ const GARDEN_PICTURE = { app: { icon: "p-garden", color: "green" } } as const;
 export function StudioBar({
   env,
   mode,
+  subTitle,
+  backHref = "/garden",
   leftExtra,
   right,
 }: {
   readonly env: Env;
   readonly mode: "write" | "web";
+  readonly subTitle?: string;
+  readonly backHref?: string;
   readonly leftExtra?: ReactNode;
   readonly right: ReactNode;
 }): ReactNode {
@@ -25,7 +29,7 @@ export function StudioBar({
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
       uiActions.setStudioMode(nextMode);
-      go(path);
+      go(path, { replace: true });
     };
 
   const barActions = (
@@ -55,12 +59,25 @@ export function StudioBar({
     </>
   );
 
-  const plain = <PageBar title={appTitle} picture={null} back={{ label: t("返回"), go: () => go("/garden") }} actions={barActions} />;
+  const plain = (
+    <PageBar
+      title={subTitle ?? appTitle}
+      picture={null}
+      back={{ label: t("返回"), go: () => (env.up ? env.up(backHref) : go(backHref)) }}
+      actions={barActions}
+    />
+  );
   const bar =
     (env.renderFactorySlot
       ? env.renderFactorySlot(
           "city.bar",
-          { title: appTitle, picture: GARDEN_PICTURE, goBack: () => go("/garden"), actions: barActions },
+          {
+            title: appTitle,
+            ...(subTitle ? { subTitle } : {}),
+            picture: GARDEN_PICTURE,
+            goBack: backHref,
+            actions: barActions,
+          },
           { fallback: plain },
         )
       : null) ?? plain;

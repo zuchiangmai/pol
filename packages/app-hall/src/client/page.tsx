@@ -1,5 +1,4 @@
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon, PersonAvatar, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -117,33 +116,48 @@ export function HallPage(props: HallProps): ReactNode {
       renderSlot("hall.section", paneOwner)
     ) : null;
   const title = words.kiln("设置");
+  const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
+  const parentAddress = inner ? innerParent : "/settings";
   const plain = (
     <PageBar
-      title={title}
+      title={at !== "" ? (names[shown] ?? title) : title}
       picture={
         <span className="dot app" style={{ "--c": "#2e6fa6", "--l": "#eaf3fb" } as CSSProperties}>
           <Icon name={MARK.icon} />
         </span>
       }
-      back={{ label: t("返回桌面"), go: () => go("/") }}
+      back={
+        at !== ""
+          ? { label: words.os("返回"), go: () => (props.up ? props.up(parentAddress) : go(parentAddress)) }
+          : { label: t("返回桌面"), go: () => go("/") }
+      }
     />
   );
-  const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
-  const subBack = at !== "" ? () => go(inner ? innerParent : HOME) : undefined;
   return (
     <div className="ui-root">
       <div className="frame hl-frame" ref={frame}>
-        {renderFactorySlot("city.bar", { title, picture: { app: MARK }, ...(subBack ? { goBack: subBack } : {}) }, { fallback: plain })}
+        {renderFactorySlot(
+          "city.bar",
+          {
+            title,
+            picture: { app: MARK },
+            ...(at !== ""
+              ? {
+                  subTitle: names[shown],
+                  goBack: parentAddress,
+                  ...(inner ? {} : { splitAt: 720 }),
+                }
+              : {}),
+          },
+          { fallback: plain },
+        )}
         {renderFactorySlot("city.line", {})}
         <div className="hl" data-at={at}>
           <aside className="hl-side">
-            <Nav {...props} shown={shown} navOwner={navOwner} />
+            <Nav {...props} shown={shown} replacePeer={at !== ""} navOwner={navOwner} />
           </aside>
           <main className="hl-main" ref={main}>
             <header className={`hl-head${inner ? " deep" : ""}`}>
-              <a className="home ghost" href={inner ? innerParent : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
-                <Chevron />
-              </a>
               <h2>{names[shown]}</h2>
             </header>
             <section className={`hl-sec${shown === "me" ? " on" : ""}`}>{renderSlot("hall.section", meOwner)}</section>
@@ -167,9 +181,11 @@ function Nav({
   t,
   words,
   shown,
+  replacePeer,
   navOwner,
 }: HallProps & {
   readonly shown: string;
+  readonly replacePeer: boolean;
   readonly navOwner: HallSectionOwner;
 }): ReactNode {
   const did = useMe((m) => m.did) ?? "";
@@ -189,8 +205,9 @@ function Nav({
     data: settled ? t("{n} 条", { n: size }) : "",
     apps: appsAttention > 0 ? words["pol-hall"]("{n} 项待处理", { n: appsAttention }) : t("{n} 个", { n: appCount }),
   };
+  const replaceAttr = replacePeer ? { "data-replace": "" } : {};
   const item = ([k, n, c]: Section): ReactNode => (
-    <a key={k} className={`hl-item${shown === k ? " on" : ""}`} href={`${HOME}/${k}`}>
+    <a key={k} className={`hl-item${shown === k ? " on" : ""}`} href={`${HOME}/${k}`} {...replaceAttr}>
       <Glyph k={k} c={c} />
       <span className="grow">{n}</span>
       <span className="hl-peek">{peek[k]}</span>
@@ -199,7 +216,7 @@ function Nav({
   );
   return (
     <nav className="hl-nav">
-      <a className={`hl-me${shown === "me" ? " on" : ""}`} href={`${HOME}/me`}>
+      <a className={`hl-me${shown === "me" ? " on" : ""}`} href={`${HOME}/me`} {...replaceAttr}>
         <span>
           <PersonAvatar did={did} avatar={did ? avatar : undefined} useFile={useFile} size={48} />
         </span>

@@ -55,17 +55,16 @@ const fold = (records: readonly HeldRecord[], me = GUEST) => {
   return foldPoap(unit.view(state), view(me));
 };
 
-test("capability, un-check and revoke folds give the same drops in any order", () => {
+test("un-check and revoke folds give the same drops in any order", () => {
   const records = [
     eventRecord,
     held(HOST, "poap/drop", "d1", CITY, NOW - 30_000, { title: "P", event: EVENT, frame: "stamp", mode: "checkin", active: true }),
     held(HOST, "ev/seen", `ev1~${GUEST}`, CITY, NOW + 9_000, { who: GUEST, event: EVENT, undo: true }),
     held(GUEST, "poap/claim", DROP, CITY, NOW + 2_000, {}),
-    held(HOST, "ev/capability", `${EVENT}~poap`, CITY, NOW + 3_000, { event: EVENT, capability: "poap", enabled: false }),
     held(HOST, "poap/grant", `${DROP}~did:zu:x`, CITY, NOW + 4_000, { drop: DROP, who: "did:zu:x", ok: false }),
   ];
   const want = JSON.stringify(fold(records).drops);
-  expect(fold(records).drops[0]).toMatchObject({ capabilityOn: false, owned: true, ownedVia: "checkin" });
+  expect(fold(records).drops[0]).toMatchObject({ owned: true, ownedVia: "checkin" });
   for (let i = 0; i < 12; i++) {
     const shuffled = [...records].sort(() => Math.sin(i * 7919 + records.length) - 0.5);
     expect(JSON.stringify(fold(shuffled).drops)).toBe(want);

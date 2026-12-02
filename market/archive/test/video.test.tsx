@@ -22,8 +22,7 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { click, owner, page, place, unmount } = await import("./screens/draw.tsx");
-const { ArchiveRecap } = await import("../src/client/materials.tsx");
+const { click, materials, page, unmount } = await import("./screens/draw.tsx");
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -62,13 +61,6 @@ function openDevice(options: { offline?: boolean; me?: string } = {}) {
     body: { title: "开幕夜", start: NOW - 86_400_000, end: NOW + 86_400_000, place: "广场", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: NOW - 99_000_000, body: { ok: true } });
-  device.seed(HOST, {
-    type: "ev/capability",
-    key: `${HOST}~e1~archive`,
-    to: CITY,
-    at: NOW - 98_500_000,
-    body: { event: `${HOST}~e1`, capability: "archive", enabled: true },
-  });
   device.seed(GUEST, { type: "ev/join", key: `${HOST}~e1`, to: CITY, at: NOW - 50_000_000, body: { ok: true } });
   const api = device.model<ArchiveModel>("archive");
   const read = async (): Promise<Archive> => {
@@ -307,22 +299,23 @@ test("event materials thumb, channel wall, and video block page render poster wi
   };
   const over = { useArchive: hookOf(cell(custom)), useFile: trackFile };
 
-  const matBox = await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), {}, [], over);
-  expect(matBox.querySelector(".arc-mat-k")?.textContent).toContain("视频 1");
+  const matBox = await materials(data.EVENTS[0]?.ref ?? "", {}, undefined, [], over);
+  expect(matBox.querySelector(".arc-peek img")).not.toBeNull();
+  expect(requestedCids).toContain("bafy-vid-cover");
   expect(requestedCids).not.toContain("bafy-vid-50mb");
   await unmount();
 
   requestedCids.length = 0;
   const wallBox = await page(`c/${data.EVENT}`, {}, undefined, [], over);
-  expect(wallBox.querySelector(`.k-video[data-block="${VIDEO_ID}"]`)).not.toBeNull();
+  expect(wallBox.querySelector(`.ar-wc.k-video[data-block="${VIDEO_ID}"]`)).not.toBeNull();
   expect(requestedCids).toContain("bafy-vid-cover");
   expect(requestedCids).not.toContain("bafy-vid-50mb");
 
-  const lookButtons = [...wallBox.querySelectorAll<HTMLButtonElement>(".ar-tb-kinds button")];
+  const lookButtons = [...wallBox.querySelectorAll<HTMLButtonElement>(".ar-look button")];
   const videoIdx = lookButtons.findIndex((b) => b.textContent?.includes("视频"));
   expect(videoIdx).toBeGreaterThanOrEqual(0);
-  await act(async () => click(wallBox, `.ar-tb-kinds button:nth-child(${videoIdx + 1})`));
-  expect([...wallBox.querySelectorAll(".ar-items [data-block]")].map((x) => x.getAttribute("data-block"))).toEqual([VIDEO_ID]);
+  await act(async () => click(wallBox, `.ar-look button:nth-child(${videoIdx + 1})`));
+  expect([...wallBox.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"))).toEqual([VIDEO_ID]);
   await unmount();
 
   requestedCids.length = 0;
@@ -331,10 +324,7 @@ test("event materials thumb, channel wall, and video block page render poster wi
   expect(videoEl).not.toBeNull();
   expect(videoEl?.getAttribute("src")).toBe("blob:bafy-vid-50mb");
   expect(videoEl?.getAttribute("poster")).toBe("blob:bafy-vid-cover");
-  const spec = [...blockBox.querySelectorAll(".ar-kv > div")]
-    .find((r) => r.querySelector("dt")?.textContent === "规格")
-    ?.querySelector("dd")?.textContent;
-  expect(spec).toContain("MP4");
-  expect(spec).toContain("0:42");
+  expect(blockBox.querySelector(".ar-fmeta")?.textContent).toContain("MP4");
+  expect(blockBox.querySelector(".ar-fmeta")?.textContent).toContain("0:42");
   expect(requestedCids).toContain("bafy-vid-50mb");
 });

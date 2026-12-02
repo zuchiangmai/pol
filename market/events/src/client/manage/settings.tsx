@@ -134,17 +134,7 @@ function Capabilities({ k, e, now, run }: PageProps): ReactNode {
     });
   const flip = (id: CapabilityId, enabled: boolean): void => {
     show(id, enabled);
-    if (id === "live") {
-      saveRules({ live: enabled }, () => show(id, undefined));
-      return;
-    }
-    void run(async () => {
-      const out = await k.a.setCapability({ key: { city: e.polis, event: e.id }, capability: id, enabled });
-      if (!out.ok) {
-        show(id, undefined);
-        said(k, out);
-      }
-    })();
+    saveRules({ live: enabled }, () => show(id, undefined));
   };
   return (
     <CapabilityList

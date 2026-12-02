@@ -1,7 +1,6 @@
 import { latestHostApplyOf, recordCodeMap, recordSlug } from "@pol/app-kit";
 import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Hosts } from "./hosts.tsx";
@@ -104,11 +103,18 @@ export function Drawer({
   return (
     <aside className="cu-drawer" aria-label={titleOf(t, e)}>
       <div className="cu-dbar">
-        <a className="cu-back cu-dback" href={close}>
-          <Chevron />
-          {t("返回")}
-        </a>
-        <a className="cu-ib cu-dclose" href={close} aria-label={t("关闭")} title={t("关闭")}>
+        <a
+          className="cu-ib cu-dclose"
+          href={close}
+          aria-label={t("关闭")}
+          title={t("关闭")}
+          onClick={(ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            ev.preventDefault();
+            if (k.up) k.up(close);
+            else k.go(close);
+          }}
+        >
           <Ico name="x" size={18} />
         </a>
         {e.trash ? null : (

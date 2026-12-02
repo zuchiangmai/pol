@@ -225,8 +225,8 @@
       "en": "{n, plural, one {# video} other {# videos}}"
     },
     {
-      "s": "仅支持图片、视频、录音、PDF 和 PPTX",
-      "en": "Only images, videos, audio, PDF and PPTX are supported."
+      "s": "仅支持图片、视频、PDF 和 PPTX",
+      "en": "Only images, videos, PDF and PPTX are supported."
     },
     {
       "s": "视频尚未同步",
@@ -487,6 +487,34 @@
     {
       "s": "最近更新",
       "en": "Last updated"
+    },
+    {
+      "s": "待收录",
+      "en": "Awaiting approval"
+    },
+    {
+      "s": "{n} 件待收录",
+      "en": "{n} awaiting approval"
+    },
+    {
+      "s": "收录",
+      "en": "Approve"
+    },
+    {
+      "s": "不收录",
+      "en": "Decline"
+    },
+    {
+      "s": "待收录：主办或协调者收录后，大家才看得到",
+      "en": "Awaiting approval: everyone can see it once a host or coordinator approves it."
+    },
+    {
+      "s": "待收录：非居民提交，收录后大家才看得到",
+      "en": "Awaiting approval: sent in by a non-resident. Everyone can see it once it’s approved."
+    },
+    {
+      "s": "已提交 {n} 件，主办收录后公开",
+      "en": "Sent {n}. They’ll be public once the host approves them."
     }
   ],
   "bulletin": [

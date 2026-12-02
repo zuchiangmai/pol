@@ -385,95 +385,14 @@ describe("who signed the hold and when the event is now", () => {
 });
 
 describe("the event's Social Layer capability", () => {
-  const direct = (svc: FakeService) => city(CY, ["curator"], svc, "direct");
-
-  test("a fresh approved event with the capability off is not sent under the auto policy, and goes out once a host turns it on", async () => {
+  test("an approved event goes out under the auto policy even when a capability record says off", async () => {
     const sl = service();
-    const device = direct(sl.fake);
+    const device = city(CY, ["curator"], sl.fake, "direct");
     device.seed(BOB, { ...talk(), at: NOW - 5000 });
+    device.seed(BOB, capability(false, NOW - 4500));
     device.seed(CY, eventReview(true, NOW - 2000));
-    const api = await layerOn(device);
-    expect(pushes(device)).toEqual([]);
-    const e = now(api).events.get(REF);
-    if (!e) throw new Error("no event");
-    expect(e.enabled).toBe(false);
-    await expect(api.retry(e)).rejects.toThrow("本场未开启 Social Layer");
-
-    device.tick(1000);
-    device.seed(BOB, capability(true, NOW + 500));
-    await api.refresh();
-    await settle();
-    expect(sl.pushed).toHaveLength(1);
-  });
-
-  const listed = (state = "sent") => ({
-    type: "sola/sent",
-    key: REF,
-    to: CITY,
-    at: NOW - 3000,
-    body: { state, id: "5", url: "https://sola.day/event/detail/5", at: NOW - 3000, mark: "an-older-mark" },
-  });
-
-  test("an event a reviewer listed before the switch existed keeps getting its updates with no capability record", async () => {
-    const sl = service();
-    const device = direct(sl.fake);
-    device.seed(BOB, { ...talk(), at: NOW - 5000 });
-    device.seed(CY, eventReview(true, NOW - 4000));
-    device.seed(CY, listed());
-    const api = await layerOn(device);
-    expect(now(api).events.get(REF)?.enabled).toBe(true);
-    expect(sl.pushed.map((p) => p.id)).toEqual(["5"]);
-  });
-
-  test("a listing nobody with office signed, or one already taken down, proves nothing", async () => {
-    for (const [by, state] of [
-      [BOB, "sent"],
-      [CY, "unlisted"],
-    ] as const) {
-      const sl = service();
-      const device = direct(sl.fake);
-      device.seed(BOB, { ...talk(), at: NOW - 5000 });
-      device.seed(CY, eventReview(true, NOW - 4000));
-      device.seed(by, listed(state));
-      const api = await layerOn(device);
-      expect(now(api).events.get(REF)?.enabled).toBe(false);
-      expect(sl.pushed).toEqual([]);
-    }
-  });
-
-  test("a guest's capability record turns nothing on", async () => {
-    const sl = service();
-    const device = direct(sl.fake);
-    device.seed(BOB, { ...talk(), at: NOW - 5000 });
-    device.seed(CY, eventReview(true, NOW - 2000));
-    device.seed(EVE, capability(true, NOW - 1000));
     await layerOn(device);
-    expect(pushes(device)).toEqual([]);
-  });
-
-  test("switched off after it went out: no more updates, the link stays, and a cancellation still goes out", async () => {
-    const sl = service();
-    const device = direct(sl.fake);
-    device.seed(BOB, { ...talk(), at: NOW - 5000 });
-    device.seed(BOB, capability(true, NOW - 4500));
-    device.seed(CY, eventReview(true, NOW - 2000));
-    const api = await layerOn(device);
     expect(sl.pushed).toHaveLength(1);
-
-    device.tick(1000);
-    device.seed(BOB, capability(false, NOW + 500));
-    device.seed(BOB, { ...talk({ title: "夜谈 · 改名" }), at: NOW + 600 });
-    await api.refresh();
-    await settle();
-    expect(sl.pushed).toHaveLength(1);
-    expect(sl.cancelled).toEqual([]);
-    expect(now(api).status?.events[REF]).toMatchObject({ state: "sent", url: "https://sola.day/event/detail/5" });
-
-    device.tick(1000);
-    device.seed(BOB, { ...talk({ cancelled: true }), at: NOW + 1600 });
-    await api.refresh();
-    await settle();
-    expect(sl.cancelled).toEqual(["5"]);
   });
 });
 

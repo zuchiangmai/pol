@@ -3,7 +3,6 @@ import {
   calendarFromHeld,
   cell,
   derive,
-  eventCapabilitiesOf,
   eventDraftTag,
   extractTapeQuotes,
   type FoldedFormEntry,
@@ -782,12 +781,11 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     [eventsSlice, eventsSlice.status, tapesSlice, materialsSlice, ctx.city.source],
     (held, status, tapes, matFold, city): PodcastEvents => {
       if (!status.ready) return lastEvents;
-      const caps = eventCapabilitiesOf(held, city);
       const readable = readableTakes(tapes, matFold.resolve(city).takesByItemId, city.me ?? "");
       const rows = new Map<string, PodcastEventRow>();
       for (const h of calendarFromHeld(held, city, v02FromHeld(held, city.did))) {
         const takes = readable.get(h.ref);
-        if (!takes || caps.get(h.ref)?.podcast.enabled !== true) continue;
+        if (!takes) continue;
         const row: PodcastEventRow = {
           event: h.ref,
           title: h.body.title,

@@ -73,6 +73,8 @@ export interface ArcBlock {
   readonly in: readonly ArcConn[];
   readonly state: ArcState;
   readonly private: boolean;
+  /** Put into an event by someone who is no resident, coordinator or host of it, and not yet taken in by one who is. */
+  readonly waiting?: boolean;
   readonly sharer: ArcSharer;
   /** Written on this device and not yet kept by the city's host: the record, or a file it refers to. */
   readonly pending: boolean;
@@ -107,10 +109,6 @@ export interface ArcEvent {
   readonly going: ReadonlySet<string>;
   /** Who the host saw there. */
   readonly here: ReadonlySet<string>;
-  /** Who its hosts named to record it (its crew); they may upload in place from the event's pages. */
-  readonly crew?: readonly string[];
-  /** 档案馆 is switched on for the event (its capability, as 活动 folds it): the event's pages offer uploads. */
-  readonly enabled?: true;
 }
 
 export interface ArcChan {
@@ -203,7 +201,7 @@ interface ArcPicture {
 
 /** One item to add, as the page hands it over. Files come as bytes the page has read. */
 export interface ArcNewItem {
-  readonly kind: "text" | "link" | "image" | "video" | "audio" | "file";
+  readonly kind: "text" | "link" | "image" | "video" | "file";
   readonly title?: string;
   readonly body?: string;
   readonly url?: string;
@@ -213,7 +211,7 @@ export interface ArcNewItem {
   readonly tr?: string;
   /** The link's card picture, or the image itself, or a file's or video's cover frame. */
   readonly picture?: ArcPicture;
-  /** A file's, short video's or recording's bytes. */
+  /** A file's or short video's bytes. */
   readonly bytes?: Uint8Array;
   readonly type?: string;
   readonly name?: string;

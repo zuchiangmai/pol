@@ -19,12 +19,14 @@ const LV = `lv ${toneClass("warm")}`;
 function LiveBar({
   props,
   title,
+  subTitle,
   named = true,
   backHref,
   actions,
 }: {
   readonly props: LiveProps;
   readonly title: string;
+  readonly subTitle?: string;
   readonly named?: boolean;
   readonly backHref?: string;
   readonly actions?: ReactNode;
@@ -32,10 +34,14 @@ function LiveBar({
   const { renderFactorySlot, go, t } = props;
   const plain = (
     <PageBar
-      title={title}
+      title={subTitle ?? title}
       named={named}
       picture={null}
-      back={backHref ? { label: t("返回"), go: () => go(backHref) } : { label: t("返回桌面"), go: () => go("/") }}
+      back={
+        backHref
+          ? { label: t("返回"), go: () => (props.up ? props.up(backHref) : go(backHref)) }
+          : { label: t("返回桌面"), go: () => go("/") }
+      }
       {...(actions ? { actions } : {})}
     />
   );
@@ -43,9 +49,10 @@ function LiveBar({
     "city.bar",
     {
       title,
+      ...(subTitle ? { subTitle } : {}),
       named,
       picture: LIVE_PICTURE,
-      ...(backHref ? { goBack: () => go(backHref) } : {}),
+      ...(backHref ? { goBack: backHref } : {}),
       ...(actions ? { actions } : {}),
     },
     { fallback: plain },

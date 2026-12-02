@@ -2,7 +2,7 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { X } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import type { Archive, Chan } from "../model.ts";
-import { Pager, visOf } from "./block.tsx";
+import { Pager, seqOf, visOf } from "./block.tsx";
 import type { ArchiveFace, T } from "./face.ts";
 import { nameOf } from "./home.tsx";
 import { blockHrefOf, chanHref } from "./lib/routes.ts";
@@ -10,7 +10,6 @@ import { blockHrefOf, chanHref } from "./lib/routes.ts";
 export function BlockLayer({
   w,
   chan,
-  seq,
   id,
   close,
   replace,
@@ -20,7 +19,6 @@ export function BlockLayer({
 }: {
   readonly w: Archive;
   readonly chan: Chan;
-  readonly seq: readonly string[];
   readonly id: string;
   readonly close: () => void;
   readonly replace: ArchiveFace["replace"];
@@ -29,6 +27,7 @@ export function BlockLayer({
   readonly children: ReactNode;
 }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
+  const seq = seqOf(w, chan);
   const at = seq.indexOf(id);
   const step = (d: number): void => {
     const n = seq[at + d];
@@ -47,13 +46,7 @@ export function BlockLayer({
   const b = w.blocks.get(id);
   const label = b?.may.see && b.state !== "drop" ? nameOf(b, chan, t) : t("素材不存在");
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on the dimmed page beside the drawer closes it; Escape does the same from the keyboard
-    <div
-      className="ar-scrim"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
+    <div className="ar-scrim">
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a click on a link inside the layer, heard on its way up */}
       <div ref={box} className="ar ar-layer" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onClick={onClick}>
         <nav className="ar-lnav">

@@ -38,9 +38,7 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
   const isCoord = me !== "" && coordinators.has(me);
   const isResident = me !== "" && (residents.has(me) || isCoord);
   const happenings = data.events(view);
-  const capabilities = data.capabilities(view);
   const unchecked = data.unchecked(view);
-  const poapOn = (eventRef: string): boolean => eventRef === "" || (capabilities.get(eventRef)?.poap.enabled ?? false);
   const eventById = new Map(happenings.map((h) => [h.ref, h]));
   const eventSeen = new Map<string, ReadonlySet<string>>();
   const eventHosts = new Map<string, ReadonlySet<string>>();
@@ -99,7 +97,6 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
     const ev = eventRef ? eventById.get(eventRef) : undefined;
     const seenSet = eventRef ? eventSeen.get(eventRef) : undefined;
     const uncheckedSet = eventRef ? unchecked.get(eventRef) : undefined;
-    const capabilityOn = poapOn(eventRef);
     const canGrant = (who: string): boolean => (eventRef ? canManageEvent(eventRef, who) : who === item.by || coordinators.has(who));
 
     const holdersMap = new Map<string, PoapHolder>();
@@ -142,7 +139,6 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
     const eligible =
       me !== "" &&
       active &&
-      capabilityOn &&
       !mine &&
       !revoked &&
       (mode === "checkin" ? Boolean(seenSet?.has(me)) : mode === "secret" ? secret !== "" : false);
@@ -169,12 +165,11 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
       ownedAt: mine?.at ?? null,
       ownedVia: mine?.via ?? null,
       eligible,
-      capabilityOn,
       revoked,
       count: holders.length,
       holders: canManage ? holders : mine ? [mine] : [],
     });
-    if (canManage && capabilityOn && eventRef !== "")
+    if (canManage && eventRef !== "")
       for (const h of holders) {
         const key = `${eventRef}\u0000${h.who}`;
         if (marks.get(key) !== "held") marks.set(key, h.pending ? "pending" : "held");
@@ -193,7 +188,6 @@ export function foldPoap(data: PoapSlice, view: CityView): PoapFold {
       tz: h.body.tz ?? "",
       canManage: canManageEvent(h.ref, me),
       checkedIn: me !== "" && (eventSeen.get(h.ref)?.has(me) ?? false),
-      poapOn: poapOn(h.ref),
     }));
   return {
     me,

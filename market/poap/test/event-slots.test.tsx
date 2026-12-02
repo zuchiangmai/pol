@@ -2,7 +2,6 @@
 
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
-import { withFrom } from "@pol/contract/routes";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
@@ -13,7 +12,7 @@ import type { EventGuestOwner, EventPhase, EventRole, EventSlotOwner, EventSurfa
 import { Context } from "cordis";
 import { act, createElement, type ReactNode, useSyncExternalStore } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { eventBadgeOf, eventIssuingOf, holderOf } from "../src/client/event.ts";
+import { eventBadgeOf, holderOf } from "../src/client/event.ts";
 import * as client from "../src/client/index.ts";
 import type { PoapDrop, PoapDropDraft, PoapModel, PoapSnap } from "../src/model.ts";
 
@@ -54,14 +53,13 @@ const dropOf = (over: Partial<PoapDrop> = {}): PoapDrop => ({
   ownedAt: null,
   ownedVia: null,
   eligible: true,
-  capabilityOn: true,
   revoked: false,
   holders: [],
   count: over.holders?.length ?? 0,
   ...over,
 });
 
-const snapOf = (me: string, drops: readonly PoapDrop[], event: { canManage?: boolean; poapOn?: boolean } = {}): PoapSnap => ({
+const snapOf = (me: string, drops: readonly PoapDrop[], event: { canManage?: boolean } = {}): PoapSnap => ({
   loaded: true,
   me,
   city: { id: CITY, name: "City", residents: [HOST, GUEST], canIssueCity: true },
@@ -75,7 +73,6 @@ const snapOf = (me: string, drops: readonly PoapDrop[], event: { canManage?: boo
       tz: "",
       canManage: event.canManage ?? false,
       checkedIn: false,
-      poapOn: event.poapOn ?? true,
     },
   ],
   marks: new Map(),
@@ -100,12 +97,8 @@ const ownerOf = (role: EventRole, phase: EventPhase, surface: EventSurface): Eve
 });
 
 describe("selectors", () => {
-  test("a badge exists when POAP is on for the event and a drop is configured, and with POAP off only for its holder, read-only", () => {
+  test("a badge exists when a drop is configured for the event", () => {
     expect(eventBadgeOf(GUEST_SNAP, EVENT)?.dropId).toBe(DROP);
-    expect(eventBadgeOf(snapOf(GUEST, [dropOf({ capabilityOn: false })]), EVENT)).toBeUndefined();
-    const kept = eventBadgeOf(snapOf(HOST, [dropOf({ capabilityOn: false, owned: true, canManage: true, secret: CODE })]), EVENT);
-    expect(kept).toMatchObject({ dropId: DROP, claimed: true, canManage: false });
-    expect(JSON.stringify(kept)).not.toContain(CODE);
     expect(eventBadgeOf(snapOf(GUEST, []), EVENT)).toBeUndefined();
     expect(eventBadgeOf({ ...GUEST_SNAP, loaded: false }, EVENT)).toBeUndefined();
     expect(eventBadgeOf(GUEST_SNAP, "")).toBeUndefined();
@@ -120,11 +113,7 @@ describe("selectors", () => {
     expect(eventBadgeOf(snapOf(HOST, [dropOf({ canManage: true, mode: "checkin", secret: CODE })]), EVENT)?.code).toBeUndefined();
   });
 
-  test("issuing is offered only to managers with POAP on; holders are seen only by managers", () => {
-    expect(eventIssuingOf(HOST_SNAP, EVENT)?.author).toBe(true);
-    expect(eventIssuingOf(snapOf(HOST, [], { canManage: true }), EVENT)?.drop).toBeUndefined();
-    expect(eventIssuingOf(snapOf(HOST, [], { canManage: true, poapOn: false }), EVENT)).toBeUndefined();
-    expect(eventIssuingOf(GUEST_SNAP, EVENT)).toBeUndefined();
+  test("holders are seen only by managers", () => {
     expect(holderOf(HOST_SNAP, EVENT, GUEST)?.holds).toBe(true);
     expect(holderOf(HOST_SNAP, EVENT, "did:zu:x")?.holds).toBe(false);
     expect(holderOf(GUEST_SNAP, EVENT, GUEST)).toBeUndefined();
@@ -136,14 +125,13 @@ type GuestOwner = EventGuestOwner & { readonly at?: "detail" | "row" | "feed" };
 
 type Owners = Readonly<{
   strip?: EventSlotOwner;
-  toolbox?: EventSlotOwner;
   guest?: GuestOwner;
 }>;
 
 const owners = cell<Owners>({});
 const subscribe = (fn: () => void): (() => void) => owners.subscribe(fn);
 
-type Places = "events.strip" | "events.toolbox" | "events.guest";
+type Places = "events.strip" | "events.guest";
 
 function Host({ renderSlot }: Pick<EntryProps<"main", object, Places>, "renderSlot">): ReactNode {
   const o = useSyncExternalStore(subscribe, owners.getSnapshot);
@@ -151,7 +139,6 @@ function Host({ renderSlot }: Pick<EntryProps<"main", object, Places>, "renderSl
     "div",
     { className: "ev-host" },
     o.strip ? createElement("div", { className: "ev-strip" }, renderSlot("events.strip", o.strip)) : null,
-    o.toolbox ? createElement("div", { className: "ev-tools" }, renderSlot("events.toolbox", o.toolbox)) : null,
     o.guest ? createElement("aside", { className: "ev-guest" }, renderSlot("events.guest", o.guest)) : null,
   );
 }
@@ -221,7 +208,6 @@ async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
       key: "events",
       children: {
         "events.strip": { kind: "list", scope: "root" },
-        "events.toolbox": { kind: "list", scope: "root" },
         "events.guest": { kind: "list", scope: "root" },
       },
       inject: () => ({}),
@@ -263,15 +249,13 @@ const typeInto = async (input: HTMLInputElement | null, value: string): Promise<
 };
 
 describe("contributions", () => {
-  test("poap fills strip, toolbox and the guest detail, and goes away when unloaded", async () => {
+  test("poap fills strip and the guest detail, and goes away when unloaded", async () => {
     const { root, app, box } = await mount(HOST_SNAP, { strip: ownerOf("host", "day", "live") });
-    expect(root.slots.entriesOfSlot("events.toolbox").map((e) => e.options.id)).toEqual(["poap"]);
     expect(root.slots.entriesOfSlot("events.guest").map((e) => e.options.id)).toEqual(["poap"]);
     expect(anchorOf(box, "events.strip")?.childElementCount).toBe(1);
 
     await app.dispose();
     await vi.waitFor(() => expect(root.slots.entriesOfSlot("events.strip")).toEqual([]));
-    expect(root.slots.entriesOfSlot("events.toolbox")).toEqual([]);
     expect(root.slots.entriesOfSlot("events.guest")).toEqual([]);
     await settle();
     expect(box.querySelector(".ev-host")).not.toBeNull();
@@ -286,7 +270,7 @@ describe("contributions", () => {
         for (const phase of PHASES) {
           for (const surface of SURFACES) {
             const label = `${snap.me} ${role} ${phase} ${surface}`;
-            await act(async () => owners.set({ strip: ownerOf(role, phase, surface), toolbox: ownerOf(role, phase, surface) }));
+            await act(async () => owners.set({ strip: ownerOf(role, phase, surface) }));
             const opener = m.box.querySelector(".poap-code-open");
             if (opener) await press(opener);
             const allowed =
@@ -295,8 +279,6 @@ describe("contributions", () => {
               surface === "live" &&
               (phase === "before" || phase === "day");
             expect(document.body.textContent?.includes(CODE), label).toBe(allowed);
-            const input = document.body.querySelector<HTMLInputElement>(".poap-tb input");
-            expect(input?.value.includes(CODE) ?? false, label).toBe(false);
             if (opener) await pressEscape();
           }
         }
@@ -304,11 +286,10 @@ describe("contributions", () => {
     }
   }, 60_000);
 
-  test("with POAP off or not configured, strip and guest places stay empty for every role and phase", async () => {
-    const off = snapOf(HOST, [dropOf({ canManage: true, secret: CODE, capabilityOn: false })], { canManage: true, poapOn: false });
+  test("with no drop configured, strip and guest places stay empty for every role and phase", async () => {
     const bare = snapOf(HOST, [], { canManage: true });
-    const m = await mount(off, {});
-    for (const snap of [off, bare, snapOf(GUEST, [dropOf({ capabilityOn: false })], { poapOn: false })]) {
+    const m = await mount(bare, {});
+    for (const snap of [bare, snapOf(GUEST, [], {})]) {
       await act(async () => m.snap.set(snap));
       for (const role of ROLES) {
         for (const phase of PHASES) {
@@ -324,8 +305,6 @@ describe("contributions", () => {
           }
         }
       }
-      await act(async () => owners.set({ toolbox: ownerOf("host", "before", "settings") }));
-      expect(anchorOf(m.box, "events.toolbox")?.childElementCount).toBe(snap === bare ? 1 : 0);
     }
   }, 60_000);
 });
@@ -404,52 +383,6 @@ describe("host on the day", () => {
     await pressEscape();
     expect(document.body.querySelector(".poap-code-sheet")).toBeNull();
     expect(document.activeElement).toBe(chip);
-  });
-});
-
-describe("issuing in the settings toolbox", () => {
-  test("a host picks code claiming, sets the code and starts issuing", async () => {
-    const m = await mount(snapOf(HOST, [], { canManage: true }), { toolbox: ownerOf("host", "before", "settings") });
-    await press(buttonOf(m.box, "口令领取"));
-    await typeInto(m.box.querySelector(".poap-tb input"), "Lantern-42");
-    await press(buttonOf(m.box, "开始发放"));
-    expect(m.calls).toEqual([
-      ["createDrop", { title: "Night Talk", event: EVENT, frame: "stamp", mode: "secret", secret: "Lantern-42", active: true }],
-    ]);
-  });
-
-  test("each issuing mode can be chosen, and check-in is the default", async () => {
-    const m = await mount(snapOf(HOST, [], { canManage: true }), { toolbox: ownerOf("steward", "before", "settings") });
-    await press(buttonOf(m.box, "开始发放"));
-    await press(buttonOf(m.box, "手动发放"));
-    await press(buttonOf(m.box, "开始发放"));
-    expect(m.calls.map((c) => (c[1] as PoapDropDraft).mode)).toEqual(["checkin", "manual"]);
-  });
-
-  test("the author pauses a configured drop and can open the studio with a way back", async () => {
-    const m = await mount(HOST_SNAP, { toolbox: ownerOf("host", "day", "settings") });
-    expect(m.box.querySelector(".poap-tb")?.textContent).toContain("已领 1 枚");
-    await press(buttonOf(m.box, "暂停领取"));
-    expect(m.calls).toEqual([
-      [
-        "updateDrop",
-        DROP,
-        { title: "Night Talk POAP", event: EVENT, frame: "stamp", image: null, mode: "secret", secret: CODE, active: false },
-      ],
-    ]);
-    const studio = m.box.querySelector<HTMLAnchorElement>(".poap-tb a");
-    expect(studio?.getAttribute("href")).toBe(withFrom("/poap/studio/night-talk-poap-d1", `/events/${EVENT}`));
-  });
-
-  test("the toolbox gives nothing on the create page, the day's more-tools menu or to someone who does not run the event", async () => {
-    const m = await mount(snapOf(HOST, [], { canManage: true }), {});
-    for (const surface of ["create", "live", "public"] as const) {
-      await act(async () => owners.set({ toolbox: ownerOf("host", "before", surface) }));
-      expect(anchorOf(m.box, "events.toolbox")?.childElementCount, surface).toBe(0);
-    }
-    await act(async () => m.snap.set(snapOf(GUEST, [], { canManage: false })));
-    await act(async () => owners.set({ toolbox: ownerOf("attendee", "before", "settings") }));
-    expect(anchorOf(m.box, "events.toolbox")?.childElementCount).toBe(0);
   });
 });
 

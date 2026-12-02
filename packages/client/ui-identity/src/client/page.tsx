@@ -73,7 +73,7 @@ export function IdentityPage({ title, renderFactorySlot, usePanelInfo, back, onS
     <ShellPage
       bar={renderFactorySlot(
         "city.bar",
-        { title, picture: { art: "seal" }, goBack: onStepBack ?? back, backLabel: label, flow: true },
+        { title, picture: { art: "seal" }, goBack: onStepBack ?? back, ...(onStepBack ? {} : { backLabel: label }), flow: true },
         { fallback: plain },
       )}
       line={renderFactorySlot("city.line", {})}

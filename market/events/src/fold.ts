@@ -404,7 +404,6 @@ export function fold(city: CityView, r: Records): Folded {
       event: id,
       creator: event.by,
       turns,
-      reviewers,
       records: capabilitiesBy.get(id) ?? NONE,
       proofs: r.proofs?.get(id) ?? NONE,
       live: body.live === true,

@@ -11,8 +11,7 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-const { choose, click, openMenu, owner, page, place, type, unmount } = await import("./screens/draw.tsx");
-const { ArchiveRecap, ArchiveStrip } = await import("../src/client/materials.tsx");
+const { choose, click, materials, openMenu, page, type, unmount } = await import("./screens/draw.tsx");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 const kept = (name: string): string => readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8");
@@ -49,11 +48,6 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   "home-search": async () => pageHtml(await page("", {}, (box) => type(box.querySelector(".ar-search input") as HTMLInputElement, "身份"))),
   "home-me": async () => pageHtml(await page("", { pref: { space: "me" } })),
   "home-blocks": async () => pageHtml(await page("", {}, blocksView)),
-  events: async () => pageHtml(await page("events")),
-  "events-wide": async () => {
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
-    return pageHtml(await page("events"));
-  },
   event: async () => pageHtml(await page(ev)),
   "event-no-files": async () => {
     const none = new Set(["bafy-photo", "bafy-cover"]);
@@ -85,9 +79,8 @@ const PAGES: Readonly<Record<string, () => Promise<string>>> = {
   },
   person: async () => pageHtml(await page(`u/${data.ME}`)),
   "person-blocks": async () => pageHtml(await page(`u/${data.ADA}`, {}, blocksView)),
-  recap: async () => pageHtml(await place(ArchiveRecap, owner({ phase: "after", surface: "recap" }), { me: data.ADA })),
-  "strip-upload": async () => pageHtml(await place(ArchiveStrip, owner(), { me: data.ADA })),
-  "strip-see": async () => pageHtml(await place(ArchiveStrip, owner({ role: "attendee" }))),
+  materials: async () => pageHtml(await materials(data.EVENTS[0]?.ref ?? "")),
+  "materials-none": async () => pageHtml(await materials(data.EVENTS[1]?.ref ?? "")),
 };
 
 for (const [name, draw] of Object.entries(PAGES)) {
@@ -141,7 +134,7 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await page(`u/${data.ME}`, {}, (box) => click(box, ".ar-new-t"));
   },
   "connect-sheet": async () => {
-    await page(`${ev}/b/${data.LINK}`, {}, (box) => click(box, ".ar-addto"));
+    await page(`${ev}/b/${data.LINK}`, {}, (box) => click(box, ".ar-btns .btn"));
   },
   "drop-sheet": async () => {
     await page(`${ev}/b/${data.TEXT}`, {}, async (box) => choose(await openMenu(box), "删除…"));

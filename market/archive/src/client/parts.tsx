@@ -1,3 +1,4 @@
+import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import {
   type ClipboardEvent,
@@ -88,6 +89,9 @@ export function Pic({
   // biome-ignore lint/a11y/useAltText: the caller gives alt with the other attributes
   return <img {...rest} src={url} onError={() => setBad(url)} />;
 }
+
+/** When, a little while ago; someone's clock a little ahead does not say 「几分钟后」. */
+export const ago = (at: number): string => fmt.ago(Math.min(at, Date.now()));
 
 /** A few facts in a row, a dot between them. The dot goes with the fact after it: a wrapped line does not end with one. */
 export function Meta({ items }: { readonly items: readonly ReactNode[] }): ReactNode {
@@ -297,4 +301,62 @@ export function Editable({
     ...rest,
   };
   return createElement(Tag, { ref, ...attrs, onInput, onKeyDown, onPaste, onBlur });
+}
+
+interface Unsaid {
+  readonly text: string;
+  readonly keep: (text: string) => void;
+}
+
+/**
+ * A line to say something in: Enter sends it; a refusal shows on it for a moment. With `unsaid`, what was typed and not
+ * sent is there again when the line is drawn afresh (the block page moved between the layer and a page of its own).
+ */
+export function Say({
+  onSay,
+  unsaid,
+  t,
+}: {
+  readonly onSay: (text: string) => Promise<boolean | string>;
+  readonly unsaid?: Unsaid;
+  readonly t: T;
+}): ReactNode {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const first = useRef(unsaid?.text ?? "");
+  useLayoutEffect(() => {
+    const n = ref.current;
+    if (!n || n.isContentEditable) return;
+    if (first.current !== "") n.textContent = first.current;
+    n.contentEditable = "plaintext-only";
+    if (!n.isContentEditable) n.contentEditable = "true";
+  }, []);
+  const onKeyDown = async (e: KeyboardEvent<HTMLDivElement>): Promise<void> => {
+    e.stopPropagation();
+    if (e.key !== "Enter" || e.shiftKey) return;
+    e.preventDefault();
+    const n = e.currentTarget;
+    const r = await onSay((n.textContent ?? "").trim());
+    if (r === true) {
+      n.textContent = "";
+      unsaid?.keep("");
+    } else {
+      n.dataset.flag = r || t("提交失败");
+      n.classList.add("bad");
+      setTimeout(() => {
+        delete n.dataset.flag;
+        n.classList.remove("bad");
+      }, 1800);
+    }
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it is made editable as it is drawn (contentEditable), a text box Enter sends
+    <div
+      ref={ref}
+      className="ar-say"
+      data-say=""
+      data-ph={t("输入内容，按回车发送")}
+      onKeyDown={(e) => void onKeyDown(e)}
+      onInput={(e) => unsaid?.keep(e.currentTarget.textContent ?? "")}
+    />
+  );
 }

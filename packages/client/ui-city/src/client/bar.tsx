@@ -129,32 +129,46 @@ export function CitySwitcherPart(props: FactoryProps<"city.switcher">): ReactNod
 export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
   const {
     title,
+    subTitle,
     picture,
     named = true,
     goBack: pageBack,
+    splitAt,
     backLabel: customBackLabel,
     flow = false,
     actions,
     useMark,
+    useViewportWidth,
     usePanelInfo,
     useCity,
     need,
     back,
+    up,
     go,
     words,
     t,
   } = props;
   const note = <ClosedNote useCity={useCity} t={t} />;
-  const fromShell = usePanelInfo((info) => info.from !== undefined);
-  const stepped = pageBack !== undefined && pageBack !== false;
-  const backLabel = customBackLabel ?? (typeof pageBack === "function" || fromShell ? words.os("返回") : words.os("返回桌面"));
-  const onBack = typeof pageBack === "function" ? pageBack : back;
+  const from = usePanelInfo((info) => info.from);
+  const path = usePanelInfo((info) => info.path);
+  const fromShell = from !== undefined;
+  const appKeyOf = (p: string): string => (p.startsWith("/app/") ? p.split(/[/?#]/).slice(1, 3).join("/") : (p.split(/[/?#]/)[1] ?? ""));
+  const crossAppCaller = from !== undefined && appKeyOf(from) !== "" && appKeyOf(from) !== appKeyOf(path);
+  const vw = useViewportWidth((w) => w);
+  const splitActive = splitAt !== undefined && vw >= splitAt && !crossAppCaller;
+  const stepped = !splitActive && pageBack !== undefined && pageBack !== false;
+  const desktopFallback = pageBack === undefined || pageBack === false || pageBack === true || pageBack === "/";
+  const backLabel =
+    customBackLabel ?? (typeof pageBack === "function" || fromShell || !desktopFallback ? words.os("返回") : words.os("返回桌面"));
+  const onBack = typeof pageBack === "function" ? pageBack : typeof pageBack === "string" ? () => (up ? up(pageBack) : go(pageBack)) : back;
   const homeLabel = words.os("返回桌面");
+  const heading = subTitle ?? title;
+  const showSubHeading = stepped && (subTitle !== undefined || named);
 
   if (flow) {
     return (
       <PageBar
-        title={title}
+        title={heading}
         picture={<BarImage picture={picture} title={named ? undefined : title} />}
         named={named}
         back={{ label: backLabel, go: onBack }}
@@ -186,7 +200,7 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
         )}
         <CitySwitcher {...props} compact={stepped || !named} inCapsule />
       </div>
-      {stepped && named ? <h1 className="v2bar-title">{title}</h1> : null}
+      {showSubHeading ? <h1 className="v2bar-title">{heading}</h1> : null}
       {note}
       {actions ? <BarActions>{actions}</BarActions> : null}
       <BarWord useMark={useMark} need={need} />

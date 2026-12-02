@@ -50,8 +50,6 @@ export interface ZutalkMine {
 
 /** What the desk knows of one of the city's events, by its ref. */
 export interface ZutalkEvent {
-  /** ZuTalk is switched on for the event (its capability, as 活动 folds it). */
-  readonly on: boolean;
   /** Who hosts it now, the first host first. */
   readonly hosts: readonly string[];
 }

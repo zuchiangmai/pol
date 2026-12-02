@@ -154,9 +154,3 @@ test("the public page's foot keeps only the read-only link, and only once it is 
   expect((await draw(C(EventOut), faceOf(), { sub: data.TALK })).innerHTML).toBe("");
   expect((await draw(C(EventOut), faceOf({ status: SENT, me: "" }), { sub: data.TALK })).querySelector("a.sl-also")).not.toBeNull();
 });
-
-test("with Social Layer off for the event, the sheet has no row for it, while a link it already has stays on the public page", async () => {
-  expect((await promote(data.TALK, { events: { [data.TALK]: { enabled: false } } })).innerHTML).toBe("");
-  const out = await draw(C(EventOut), faceOf({ status: SENT, events: { [data.TALK]: { enabled: false } } }), { sub: data.TALK });
-  expect(out.querySelector("a.sl-also")?.getAttribute("href")).toBe("https://sola.day/event/detail/6");
-});

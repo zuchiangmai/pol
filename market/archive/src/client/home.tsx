@@ -13,8 +13,7 @@ import { Pic } from "./parts.tsx";
 type UseFile = ArchiveProps["useFile"];
 type Tapes = Archive["tapes"];
 
-/** What one item of a kind is called. */
-export const kindName = (k: string, t: T): string =>
+const kindName = (k: string, t: T): string =>
   ({
     audio: t("录音"),
     report: t("现场"),

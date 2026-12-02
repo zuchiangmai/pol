@@ -95,7 +95,6 @@ async function draw(over: { market?: Market; device?: Device; path?: string; cit
       move={(path) => calls.push(`move ${path}`)}
       select={(path) => calls.push(`select ${path}`)}
       useKeys={hookOf(sources.keys)}
-      back={(lists) => calls.push(`back ${lists.join("|")}`)}
       visit={said("visit")}
       install={said("install")}
       uninstall={said("uninstall")}
@@ -196,16 +195,11 @@ test("an app's page steps back to the list it was opened from; 停用, 卸载 an
   expect(app?.querySelector(".hero h3")?.textContent).toBe("助手");
   expect(app?.querySelector(".confirm h4")?.textContent).toBe("新版本 0.1.2 多要了这些");
   expect([...(app?.querySelectorAll(".hero .acts > *") ?? [])].map((b) => b.textContent)).toEqual(["停用", "卸载", "打开"]);
-  await page.click(".ws-detail .crumb");
+  expect(app?.querySelector(".crumb")).toBeNull();
   await page.click(".ws-detail .hero .btn", "停用");
   await page.click(".ws-detail .hero .btn", "卸载");
   await page.click(".ws-detail .confirm .btn", "同意并更新");
-  expect(page.calls).toEqual([
-    "back |installed",
-    `setEnabled ${data.AIDE.id} false`,
-    `uninstall ${data.AIDE.id}`,
-    `update ${data.AIDE.id}`,
-  ]);
+  expect(page.calls).toEqual([`setEnabled ${data.AIDE.id} false`, `uninstall ${data.AIDE.id}`, `update ${data.AIDE.id}`]);
   expect(app?.querySelector<HTMLAnchorElement>(".hero a.accent")?.getAttribute("href")).toBe(`/app/${data.AIDE.id}`);
   expect([...(app?.querySelectorAll(".facts .fact") ?? [])].map((f) => f.textContent)).toEqual([
     "类别AI",

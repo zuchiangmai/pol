@@ -24,8 +24,7 @@ export function EventPromote({ sub, surface, role, useLayer, useNow, useCity, pi
   const now = useNow((n) => n);
   const closed = useCity((c) => c.closed !== undefined);
   const [run, busy] = useRun(toast);
-  if (surface !== "prepare" || !e || me === "" || e.src || e.scope !== "public" || !e.enabled || !b || !(served || st !== null))
-    return null;
+  if (surface !== "prepare" || !e || me === "" || e.src || e.scope !== "public" || !b || !(served || st !== null)) return null;
   const mine = me === e.host;
   if (!mine && !reviewer && !hostsEvent(role)) return null;
   if (st?.broken && !reviewer) return null;
