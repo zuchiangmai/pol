@@ -1,35 +1,35 @@
 name: Bug
-description: 现有功能坏了，或者行为和预期不一样
+description: Existing functionality is broken or behaves differently from what is expected
 type: Bug
 projects: ["zuchiangmai/1"]
 body:
   - type: textarea
     id: what
     attributes:
-      label: 发生了什么
-      description: 你做了什么，看到了什么，本来以为会怎样。
+      label: What Happened
+      description: What you did, what you saw, and what you expected instead.
     validations:
       required: true
   - type: textarea
     id: repro
     attributes:
-      label: 怎么重现
-      description: 一步一步写。偶尔才出现的，写大概多久一次。
+      label: Steps to Reproduce
+      description: Step-by-step instructions. If intermittent, note roughly how often it happens.
       placeholder: |
-        1. 打开……
-        2. 点……
-        3. 看到……
+        1. Open ...
+        2. Click ...
+        3. Observe ...
     validations:
       required: true
   - type: input
     id: where
     attributes:
-      label: 在哪里遇到的
-      description: 哪个站（预览站 polis.exe.xyz、正式站 zuchiangmai.com、本地），什么设备和浏览器，断网还是联网。
+      label: Environment
+      description: Which deployment (preview polis.exe.xyz, production zuchiangmai.com, local), device and browser, and whether offline or online.
     validations:
       required: true
   - type: textarea
     id: evidence
     attributes:
-      label: 截图、录屏或报错
-      description: 可以直接拖进来。
+      label: Screenshots, Recordings, or Error Output
+      description: Drag and drop files or paste logs directly here.

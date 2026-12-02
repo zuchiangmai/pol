@@ -226,8 +226,9 @@ test("3. Tier 2 resident app written with @pol/app-kit/tree definePage runs proj
           }),
           render: (page) =>
             ui.page(
-              { title: "便签 · " + page.city.label + " · " + String(nonceLen) },
+              { title: "便签 · " + page.city.label + " · " + String(nonceLen), back: () => page.go("") },
               ui.note("route:" + (page.path.join("/") || "home")),
+              ui.needs("files"),
               ui.list(...page.slices.notes.map((t) => ui.row({ title: t }))),
               ui.actions(
                 ui.button("跳转详情", () => page.go("item/42")),
@@ -263,6 +264,8 @@ test("3. Tier 2 resident app written with @pol/app-kit/tree definePage runs proj
     expect(JSON.stringify(drawn)).toContain("便签 · Zuzalu · 16");
     expect(JSON.stringify(drawn)).toContain("First resident memo");
     expect(JSON.stringify(drawn)).toContain("route:home");
+    expect(JSON.stringify(drawn)).toContain('"class":"k-back","title":"Back"');
+    expect(JSON.stringify(drawn)).toContain('Requires the \\"files\\" service from this city.');
   });
 
   root.views.drawOne("app.page", "resident-memo", {
@@ -303,13 +306,13 @@ test("3. Tier 2 resident app written with @pol/app-kit/tree definePage runs proj
     }
   };
   collectButtons(currentTree);
-  expect(buttons.length).toBeGreaterThanOrEqual(2);
+  expect(buttons.length).toBeGreaterThanOrEqual(3);
 
-  const navClick = buttons[0]?.props.find((p) => p.name === "onClick");
+  const navClick = buttons[1]?.props.find((p) => p.name === "onClick");
   if (navClick?.name === "onClick") await navClick.value();
   await vi.waitFor(() => expect(navigatedTo).toBe("item/42"));
 
-  const writeClick = buttons[1]?.props.find((p) => p.name === "onClick");
+  const writeClick = buttons[2]?.props.find((p) => p.name === "onClick");
   if (writeClick?.name === "onClick") await writeClick.value();
   await vi.waitFor(() => {
     const drawn = root.views.drawOne("app.page", "resident-memo", { path: "item/99", go: () => {} });

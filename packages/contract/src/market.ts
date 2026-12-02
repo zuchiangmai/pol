@@ -80,7 +80,7 @@ export interface Listing {
   readonly grants: Readonly<Record<string, unknown>>;
   /** The city services it uses, such as "llm" (0120). */
   readonly services: readonly string[];
-  /** One of the workshop's categories: 活动, 记录, AI, 空间, 工具. */
+  /** One of the workshop's categories (`CATEGORIES`: Events, Records, AI, Spaces, or Tools). */
   readonly category: string;
   /** One of the page's app icons (a-*) with one of its colors, or one of its pictures (p-*), which has its own. */
   readonly icon: string;
@@ -128,7 +128,7 @@ export interface Standing {
  * Whether an app for `audience` is for this person: its tile is drawn, its card offered. `here` is undefined
  * before the city has been read, and when nobody is signed in on this device. Any one kind the person is will do.
  * An office counts by itself, as V0.2 asked only for the office; an inviter counts while living in the city, as
- * V0.2 drew 大使馆 for an inviter who was a member.
+ * V0.2 drew Embassy for an inviter who was a member.
  */
 export function forPerson(audience: readonly Audience[], here: Standing | undefined): boolean {
   if (audience.length === 0) return true;
@@ -244,7 +244,7 @@ export interface Market {
   readonly takenDown: ReadonlySet<string>;
   /** Apps their publishers withdrew. */
   readonly withdrawn: ReadonlySet<string>;
-  /** The apps taken down, as listed: what a coordinator may put back (大使馆's 本城的应用). */
+  /** The apps taken down, as listed: what a coordinator may put back (Embassy's city apps view). */
   readonly down: readonly Listing[];
 }
 

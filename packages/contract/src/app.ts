@@ -112,7 +112,7 @@ export interface AppServices {
   /** Files records point at: kept on this device at once, given to the city's host afterwards. */
   readonly files: AppFiles;
   /**
-   * 同网: the devices nearby with the same page open, and bytes handed to them end-to-end encrypted. Only the topics in
+   * Nearby transfer: the devices nearby with the same page open, and bytes handed to them end-to-end encrypted. Only the topics in
    * the app's `near.topics` grant; a session closes when the app unloads.
    */
   readonly near: AppNear;

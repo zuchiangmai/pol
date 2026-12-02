@@ -61,7 +61,7 @@ export const CITY_CARD_KEY = "card";
 /** A coordinator's word for the city's card (pol's type): to the city, with the fields to change. */
 export const CARD_ASK_TYPE = "pol/card";
 
-/** The longest name, tagline, description and logo (a data: URL) a city's card takes, as 大使馆's form allows. */
+/** The longest name, tagline, description, and logo (a data: URL) a city's card takes, as the Embassy form allows. */
 export const CARD_LIMITS = { name: 40, tagline: 60, about: 200, logo: 200_000 } as const;
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 

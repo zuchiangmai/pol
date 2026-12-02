@@ -1,13 +1,13 @@
-# polis2.exe.xyz：第二座测试城
+# polis2.exe.xyz: Second Test City
 
-一个网页里切多座城（zumind 0157）要两座城才试得出来：预览 https://polis.exe.xyz 是一座，这里是第二座「测试二城」。
+Testing multi-city switching inside a single web app (zumind 0157) requires at least two live cities: preview https://polis.exe.xyz is the first, and this deployment is the second (configured in `layer.json`).
 
-| 事 | 怎么 |
+| Component | Setup |
 |---|---|
-| 目录 | 用测试环境的 did:zu 目录 https://devplc.zuzalu.ink（`deploy/devplc.zuzalu.ink/`），城的 DID 登记在那里，那里的城的索引也找得到它 |
-| 主机 | `pol --profile dev`，层 `layer.json`：不跑开发目录，城的地址 https://polis2.exe.xyz、句柄 polis2.exe.xyz、谁都可以申请加入（`admit: open`） |
-| 页面 | 构建时 `VITE_DIRECTORY=https://devplc.zuzalu.ink`；同网中继不在这里。nginx 先问主机要页面，主机按城的名片填好头部（`packages/city-head`，zumind 0173），不答就送静态的 `index.html`；`layer.json` 写了 `noindex: true`，不让搜索引擎收录 |
-| 上线后的检查 | `deploy.sh` 最后 curl 页面、`zu-svc`、`pol-city`，再跑 `release-smoke.ts head`：首页的标题是城名、头部是主机填的、`robots.txt` 和 `sitemap.xml` 是主机答的 |
-| 上线 | `deploy/polis2.exe.xyz/deploy.sh`，和预览的一样：只送 HEAD，每次一个发布目录，`/srv/pol-data` 留着 |
+| Directory | Uses the test `did:zu` directory https://devplc.zuzalu.ink (`deploy/devplc.zuzalu.ink/`); the city's DID is registered there and indexed by its city index. |
+| Host | `pol --profile dev` with `layer.json`: disables the local dev directory, sets the city endpoint to https://polis2.exe.xyz, handle `polis2.exe.xyz`, and open admission (`admit: open`). |
+| Web page | Built with `VITE_DIRECTORY=https://devplc.zuzalu.ink`; no same-network relay runs on this machine. nginx asks the host for the page first so the host fills `<head>` from the city's card (`packages/city-head`, zumind 0173), falling back to static `index.html` if the host does not answer; `layer.json` sets `noindex: true` to keep search engines out. |
+| Post-deploy smoke | `deploy.sh` curls the page, `zu-svc`, and `pol-city`, then runs `release-smoke.ts head` to verify that the home page title matches the city name, `<head>` comes from the host, and `robots.txt` and `sitemap.xml` are served by the host. |
+| Deployment | `deploy/polis2.exe.xyz/deploy.sh`, matching preview: ships `HEAD` into a per-release directory while preserving `/srv/pol-data`. |
 
-本机的 exe.dev 钥匙要能 ssh 到 polis2 才跑得了 deploy.sh：机器带标签 `zuzalu`，用只限这个标签的钥匙（见 `deploy/devplc.zuzalu.ink/README.md`）。机器建好那天（2026-11-20）还没有这把钥匙，前两次是经 exe.dev 的 HTTPS API 在机器里执行 `remote.sh` 装上的。
+Your local `exe.dev` SSH key must be able to reach `polis2` to run `deploy.sh`: the VM carries the `zuzalu` tag and requires a key scoped to that tag (see `deploy/devplc.zuzalu.ink/README.md`). On the day the VM was created (2026-11-20), that SSH key was not set up yet, so the first two deployments ran `remote.sh` on the VM via `exe.dev`'s HTTPS API.

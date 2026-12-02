@@ -1,36 +1,36 @@
 name: Optimization
-description: 性能提速、交互减步、构建与安全门禁加固（有明确现状基线与目标值）
+description: Performance speedup, interaction streamlining, or build and security gate hardening (with a clear baseline and target)
 type: Optimization
 projects: ["zuchiangmai/1"]
 body:
   - type: textarea
     id: baseline
     attributes:
-      label: 现状基线
-      description: 当前慢在哪、多绕几步，或哪条边界不够紧；给出实测数字（耗时、体积、渲染次数、步数）或最小探针。
+      label: Current Baseline
+      description: Where things are currently slow, take extra steps, or leave a boundary too loose; include measured numbers (latency, bundle size, render count, step count) or a minimal probe.
     validations:
       required: true
   - type: textarea
     id: target
     attributes:
-      label: 目标结果
-      description: 做完后要达到的可验证指标或行为状态（提交 PR 时需贴改造前后对比）。
+      label: Target Outcome
+      description: Verifiable metric or behavior after the change (include a before/after comparison in the PR).
     validations:
       required: true
   - type: textarea
     id: constraints
     attributes:
-      label: 约束与不牺牲什么
-      description: 例如保持本地优先离线可用、不引入模块级全局缓存、不增豁免表条目。
+      label: Constraints and Invariants
+      description: For example, preserving local-first offline readiness, avoiding module-level global caches, and not growing exemption lists.
   - type: textarea
     id: acceptance
     attributes:
-      label: 验收标准
+      label: Acceptance Criteria
       placeholder: |
-        - [ ] 改造前后实测对比：……
-        - [ ] 断网时……
+        - [ ] Measured before/after comparison: ...
+        - [ ] When offline: ...
   - type: input
     id: source
     attributes:
-      label: 来源
-      description: 走查记录、性能剖析、审计报告或用户反馈出处。
+      label: Source
+      description: Walkthrough log, profiling trace, audit report, or user feedback link.

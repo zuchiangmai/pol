@@ -1,36 +1,36 @@
 name: Feature
-description: 想要的新能力，或者对现有功能的改进
+description: A new capability or an improvement to existing functionality
 type: Feature
 projects: ["zuchiangmai/1"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: 要解决什么问题
-      description: 谁，在什么场合，现在做不到或做起来费劲的是什么。
+      label: Problem to Solve
+      description: Who needs this, in what situation, and what is currently impossible or awkward to do.
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
-      label: 做完以后是什么样
-      description: 从使用的人看到的结果写，不用写实现。
+      label: Desired Outcome
+      description: Describe the user-visible result rather than internal implementation details.
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
-      label: 验收标准
-      description: 能一条一条核对的事实。还说不清的先空着，分拣时补。
+      label: Acceptance Criteria
+      description: Concrete facts that can be checked one by one. Leave unclear items blank to clarify during triage.
       placeholder: |
-        - [ ] ……
-        - [ ] 断网时……
+        - [ ] ...
+        - [ ] When offline: ...
   - type: textarea
     id: non-goals
     attributes:
-      label: 不做什么
+      label: Non-Goals
   - type: input
     id: source
     attributes:
-      label: 来源
-      description: 这个想法从哪里来：群聊、活动现场、V0.2 的 Issue 链接等。
+      label: Source
+      description: Where this came from (group chat, live event, V0.2 issue link, etc.).

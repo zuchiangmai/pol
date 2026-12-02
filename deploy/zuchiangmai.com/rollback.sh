@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Takes https://zuchiangmai.com back one step, leaving all data where it is.
-# Run by the operator, from their own machine (RUNBOOK.md 回滚).
+# Run by the operator, from their own machine (RUNBOOK.md "Rollback").
 #
 #   rollback.sh [--dry-run]            back to the previous pol release
 #   rollback.sh [--dry-run] --to-v02   back to V0.2 (after deploy.sh --first)

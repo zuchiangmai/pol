@@ -1,4 +1,4 @@
-# The iroh relay of same-network transfer (在地传输) for https://zuchiangmai.com.
+# The iroh relay of same-network transfer (local transfer) for https://zuchiangmai.com.
 # nginx sends wss://zuchiangmai.com/relay to it on 127.0.0.1:3340, and it asks
 # pol's host whether to let each endpoint in (iroh-relay.toml, read from the
 # live release). deploy.sh installs it as

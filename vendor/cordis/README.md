@@ -1,33 +1,33 @@
 # vendor/cordis
 
-pol 装卸插件用的 Cordis 核心，按 zumind 0109 收进仓库：源码钉在上游一个提交上，本地改动逐条记在下面，不依赖 `@deepseek-ai/*` 的分叉包。
+Cordis core used by `pol` to load and unload plugins, vendored per zumind 0109: pinned to an upstream commit with every local patch listed below, without depending on `@deepseek-ai/*` forks.
 
-## 来源
+## Upstream Source
 
-| 项 | 值 |
+| Field | Value |
 |---|---|
-| 仓库 | https://github.com/cordiverse/cordis |
-| 标签 | `v4.0.0-rc.13` |
-| 提交 | `bc9fae7a92de7f74417e54eaf3decdecf71f937a`（2026-11-13） |
-| 目录 | `packages/core/src` → 这里的 `src/` |
-| 许可证 | MIT，见 `LICENSE` |
+| Repository | https://github.com/cordiverse/cordis |
+| Tag | `v4.0.0-rc.13` |
+| Commit | `bc9fae7a92de7f74417e54eaf3decdecf71f937a` (2026-11-13) |
+| Directory | `packages/core/src` -> `src/` here |
+| License | MIT (`LICENSE`) |
 
-选 rc.13：它把 plugin 改名 component、`ctx.plugin` 改 `ctx.use`（`plugin` 还在，标了弃用）。pol 从空白写起，直接用新名字，免得以后再迁。
+Why `rc.13`: it renames `plugin` to `component` and `ctx.plugin` to `ctx.use` (`plugin` remains as a deprecated alias). Because `pol` was written from scratch, it adopts the new names directly to avoid a later migration.
 
-## 本地改动
+## Local Patches
 
-- **V1**：上游依赖 `cosmokit` 和 `@standard-schema/spec` 两个包，这里不装。`src/cosmokit.ts` 是 cosmokit 1.8.1 里 Cordis 用到的三个函数（`defineProperty`、`isNullable`、`hyphenate`）和三个类型，照它发布的 `lib/` 原样摘出；`src/standard-schema.ts` 是 `@standard-schema/spec` 1.1.0 的 `dist/index.d.ts` 原文。`src/` 下其余文件只把这两处 import 改指本地文件，别的没动。许可证见 `LICENSE.cosmokit`、`LICENSE.standard-schema`。
+- **V1**: Upstream depends on `cosmokit` and `@standard-schema/spec`, which are not installed here. `src/cosmokit.ts` extracts verbatim the three functions (`defineProperty`, `isNullable`, `hyphenate`) and three types Cordis uses from `cosmokit` 1.8.1's published `lib/`. `src/standard-schema.ts` is the verbatim `dist/index.d.ts` from `@standard-schema/spec` 1.1.0. Other files under `src/` only repoint those two imports to the local files; nothing else is modified. See `LICENSE.cosmokit` and `LICENSE.standard-schema` for their licenses.
 
-## 编译
+## Building
 
-上游源码用了 `const enum`、`namespace`、构造参数属性，Node 自带的去类型跑不了，pol 根目录的严格设置（`erasableSyntaxOnly` 等）也不收。所以这里照上游 `packages/core/tsconfig.json` 的设置单独编译，产物 `lib/`（JS 和 `.d.ts`）一起提交，别的包经 `import … from "cordis"` 只用 `lib/`。
+Upstream source uses `const enum`, `namespace`, and constructor parameter properties, which Node's built-in type stripping cannot run directly and `pol`'s strict root settings (`erasableSyntaxOnly`, etc.) reject. It is therefore compiled separately using settings matching upstream `packages/core/tsconfig.json`, and the built `lib/` output (JS and `.d.ts`) is committed alongside `src/`. Other packages consume `lib/` via `import ... from "cordis"`.
 
-改了 `src/` 以后重编：
+Rebuild after editing `src/`:
 
 ```bash
 npm run build -w cordis
 ```
 
-## 升级
+## Upgrading
 
-换一个上游提交：把 `packages/core/src` 拷进 `src/`，重做 V1 的两处 import，重编，跑 `npm run verify`，改上面的「来源」表。上游的破坏性改动按提交记在 sibian-os `research_notes/插件-Cordis与Koishi-2026-11-15.md`「3.x 到 4.0」一节。
+To move to a new upstream commit: copy `packages/core/src` into `src/`, re-apply V1's two local imports, rebuild, run `npm run verify`, and update the Upstream Source table above. Upstream breaking changes by commit are documented in the `zuchiangmai/pol-v02` (`sibian-os`) Cordis/Koishi research notes (3.x to 4.0 section).

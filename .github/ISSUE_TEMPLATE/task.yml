@@ -1,32 +1,32 @@
 name: Task
-description: 产品讨论、用户调研，或者运营与配置事务（不直接改代码行为）
+description: Product discussion, user research, or operational/configuration work (without changing runtime code behavior directly)
 type: Task
 projects: ["zuchiangmai/1"]
 body:
   - type: textarea
     id: question
     attributes:
-      label: 要回答或完成什么
+      label: Question to Answer or Task to Complete
     validations:
       required: true
   - type: dropdown
     id: output
     attributes:
-      label: 产出
+      label: Deliverable
       options:
-        - 结论（设计讨论：定下来的方案写在这个 Issue 里）
-        - 文档（调研：提交进仓库的一份文档）
-        - 其他（在下面写明）
+        - Decision (design discussion: agreed approach recorded in this issue)
+        - Document (research: markdown document committed to the repository)
+        - Other (specify below)
     validations:
       required: true
   - type: textarea
     id: context
     attributes:
-      label: 背景和已经知道的
-      description: 相关的文档、代码位置、之前的讨论。
+      label: Background and Known Context
+      description: Relevant docs, code paths, and prior discussions.
   - type: textarea
     id: done
     attributes:
-      label: 做到什么算完成
+      label: Definition of Done
     validations:
       required: true
