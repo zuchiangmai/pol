@@ -4,6 +4,7 @@ import {
   Cid,
   DecodeError,
   decode,
+  decodeCell,
   decodeHeader,
   findBlobRefs,
   type Header,
@@ -12,7 +13,9 @@ import {
   isHeldBack,
   type Lookup,
   resolvePath,
+  type StateCell,
   toHex,
+  vvOrder,
 } from "@pol/zu";
 
 const LAYOUT = "2";
@@ -64,6 +67,33 @@ const TRUTH_SCHEMA = `
     primary key (by_did, body_cid, blob_cid)
   ) strict, without rowid;
   create index if not exists blob_refs_blob on blob_refs(blob_cid, by_did);
+
+  create table if not exists cells (
+    by_did   text not null,
+    slot     text not null,
+    cid      blob not null,
+    seq      integer not null,
+    at       integer not null,
+    is_gone  integer not null default 0,
+    bytes    blob not null,
+    primary key (by_did, slot, cid)
+  ) strict;
+  create index if not exists cells_by_seq on cells(by_did, seq);
+
+  create table if not exists cell_seq (
+    by_did   text primary key,
+    last_seq integer not null
+  ) strict, without rowid;
+
+  create table if not exists cell_blob_refs (
+    by_did   text not null,
+    slot     text not null,
+    cell_cid blob not null,
+    blob_cid blob not null,
+    size     integer not null,
+    primary key (by_did, slot, cell_cid, blob_cid)
+  ) strict, without rowid;
+  create index if not exists cell_blob_refs_blob on cell_blob_refs(blob_cid, by_did);
 
   create table if not exists meta (k text primary key, v text not null) strict;
 `;
@@ -528,7 +558,17 @@ export class Catalog {
     const ownedBodies = this.stmt("select body_cid from body_owners where by_did = ?")
       .all(by)
       .map((r) => r.body_cid as Uint8Array);
-    for (const table of ["blob_refs", "body_owners", "current", "frontier", "held_back_paths", "heads"]) {
+    for (const table of [
+      "blob_refs",
+      "body_owners",
+      "current",
+      "frontier",
+      "held_back_paths",
+      "heads",
+      "cell_blob_refs",
+      "cells",
+      "cell_seq",
+    ]) {
       this.stmt(`delete from ${table} where by_did = ?`).run(by);
     }
     const dropBody = this.stmt("delete from bodies where cid = ? and not exists (select 1 from body_owners where body_cid = ?)");
@@ -1016,5 +1056,109 @@ export class Catalog {
         cid: Cid.fromBytes(r.cid as Uint8Array),
         header: parseHeader(r.header as Uint8Array),
       }));
+  }
+
+  /** Whether `cells` holds at least one state cell for `by`. */
+  hasCells(by: string): boolean {
+    return this.stmt("select 1 from cells where by_did = ? limit 1").get(by) !== undefined;
+  }
+
+  /** Inserts `cell` into the per-slot antichain, replacing any dominated rows in place and advancing `cell_seq`. */
+  putCell(cell: StateCell, cid: Cid, bytes: Uint8Array): { status: "ok" | "dominated"; seq: number; kept: boolean; replacedBlobs: Cid[] } {
+    const seqRow = this.stmt("select last_seq from cell_seq where by_did = ?").get(cell.by);
+    const currentSeq = Number(seqRow?.last_seq ?? 0);
+    const existingRows = this.stmt("select cid, seq, at, bytes from cells where by_did = ? and slot = ?").all(cell.by, cell.slot);
+    const replacedCids: Uint8Array[] = [];
+
+    for (const row of existingRows) {
+      const existingCidBytes = row.cid as Uint8Array;
+      const existingCid = Cid.fromBytes(existingCidBytes);
+      if (existingCid.equals(cid)) {
+        return { status: "ok", seq: Number(row.seq), kept: false, replacedBlobs: [] };
+      }
+      const existingCell = decodeCell(row.bytes as Uint8Array);
+      if (typeof existingCell === "string") continue;
+      const order = vvOrder(cell.vv, existingCell.vv);
+      if (order === "dominated") {
+        return { status: "dominated", seq: currentSeq, kept: false, replacedBlobs: [] };
+      }
+      if (order === "equal") {
+        const cmpAt = BigInt(cell.at) - BigInt(existingCell.at);
+        const wins = cmpAt !== 0n ? cmpAt > 0n : cid.compare(existingCid) > 0;
+        if (!wins) return { status: "dominated", seq: currentSeq, kept: false, replacedBlobs: [] };
+        replacedCids.push(existingCidBytes);
+      } else if (order === "dominates") {
+        replacedCids.push(existingCidBytes);
+      }
+    }
+
+    const replacedBlobs: Cid[] = [];
+    if (replacedCids.length > 0) {
+      const seenBlobs = new Set<string>();
+      const readBlobRefs = this.stmt("select blob_cid from cell_blob_refs where by_did = ? and slot = ? and cell_cid = ?");
+      const dropBlobRefs = this.stmt("delete from cell_blob_refs where by_did = ? and slot = ? and cell_cid = ?");
+      const dropCell = this.stmt("delete from cells where by_did = ? and slot = ? and cid = ?");
+      for (const oldCid of replacedCids) {
+        for (const r of readBlobRefs.all(cell.by, cell.slot, oldCid)) {
+          const bCid = Cid.fromBytes(r.blob_cid as Uint8Array);
+          const id = bCid.toString();
+          if (!seenBlobs.has(id)) {
+            seenBlobs.add(id);
+            replacedBlobs.push(bCid);
+          }
+        }
+        dropBlobRefs.run(cell.by, cell.slot, oldCid);
+        dropCell.run(cell.by, cell.slot, oldCid);
+      }
+    }
+
+    const nextSeq = currentSeq + 1;
+    this.stmt("insert into cell_seq (by_did, last_seq) values (?, ?) on conflict(by_did) do update set last_seq = excluded.last_seq").run(
+      cell.by,
+      nextSeq,
+    );
+    this.stmt("insert into cells (by_did, slot, cid, seq, at, is_gone, bytes) values (?, ?, ?, ?, ?, ?, ?)").run(
+      cell.by,
+      cell.slot,
+      cid.bytes,
+      nextSeq,
+      BigInt(cell.at),
+      cell.box === null ? 1 : 0,
+      bytes,
+    );
+
+    if (cell.box !== null && cell.blobs && cell.blobs.length > 0) {
+      const putBlobRef = this.stmt("insert or replace into cell_blob_refs (by_did, slot, cell_cid, blob_cid, size) values (?, ?, ?, ?, ?)");
+      for (const ref of cell.blobs) {
+        putBlobRef.run(cell.by, cell.slot, cid.bytes, ref.ref.bytes, BigInt(ref.size));
+      }
+    }
+
+    return { status: "ok", seq: nextSeq, kept: true, replacedBlobs };
+  }
+
+  /** Lists active antichain cells of `by` with `seq > after`, optionally filtered to one `slot`. */
+  listCells(by: string, after = 0, slot?: string): { seq: number; cells: Uint8Array[] } {
+    const seqRow = this.stmt("select last_seq from cell_seq where by_did = ?").get(by);
+    const seq = Number(seqRow?.last_seq ?? 0);
+    const rows =
+      slot === undefined
+        ? this.stmt("select bytes from cells where by_did = ? and seq > ? order by seq asc, cid asc").all(by, after)
+        : this.stmt("select bytes from cells where by_did = ? and slot = ? and seq > ? order by seq asc, cid asc").all(by, slot, after);
+    return { seq, cells: rows.map((r) => r.bytes as Uint8Array) };
+  }
+
+  /** People whose live state cells refer to `blob`, with the largest stated size per person. */
+  cellBlobReferrers(blob: Cid): { did: string; size: bigint }[] {
+    const s = this.stmt("select by_did, max(size) as size from cell_blob_refs where blob_cid = ? group by by_did");
+    s.setReadBigInts(true);
+    return s.all(blob.bytes).map((r) => ({ did: r.by_did as string, size: r.size as bigint }));
+  }
+
+  /** Distinct blob CIDs referenced by live state cells of `by`. */
+  cellReferredBlobs(by: string): Cid[] {
+    return this.stmt("select distinct blob_cid from cell_blob_refs where by_did = ?")
+      .all(by)
+      .map((r) => Cid.fromBytes(r.blob_cid as Uint8Array));
   }
 }
