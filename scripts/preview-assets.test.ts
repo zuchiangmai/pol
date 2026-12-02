@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -33,6 +33,49 @@ test("a switch carries the outgoing build and builds of the last 7 days, and dro
     expect(assets("d")).toEqual(["b.js", "c.js", "d.js"]);
     carryAssets(site("d"), site("b"), now + 7 * DAY);
     expect(assets("b")).toEqual(["b.js", "d.js"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("carried assets hardlink the source inode, preserve build mtime and .gz siblings, and unlink cleanly on expiry", () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-preview-assets-link-"));
+  const now = Date.UTC(2026, 11, 2);
+  const site = (name: string) => join(root, name);
+  const assets = (name: string) => readdirSync(join(site(name), "assets")).sort();
+  try {
+    for (const [name, age] of [
+      ["a", 9],
+      ["b", 2],
+      ["c", 1],
+      ["d", 0],
+    ] as const) {
+      mkdirSync(join(site(name), "assets"), { recursive: true });
+      writeFileSync(join(site(name), "precache.json"), JSON.stringify([`/assets/${name}.js`]));
+      const js = join(site(name), "assets", `${name}.js`);
+      const gz = `${js}.gz`;
+      writeFileSync(js, `body-${name}`);
+      writeFileSync(gz, `gz-${name}`);
+      const built = new Date(now - age * DAY);
+      utimesSync(js, built, built);
+      utimesSync(gz, built, built);
+    }
+
+    carryAssets(site("a"), site("b"), now);
+    expect(assets("b")).toEqual(["a.js", "a.js.gz", "b.js", "b.js.gz"]);
+    expect(statSync(join(site("b"), "assets", "a.js")).ino).toBe(statSync(join(site("a"), "assets", "a.js")).ino);
+    expect(statSync(join(site("b"), "assets", "a.js.gz")).ino).toBe(statSync(join(site("a"), "assets", "a.js.gz")).ino);
+
+    const bBuiltMs = statSync(join(site("b"), "assets", "b.js")).mtimeMs;
+    carryAssets(site("b"), site("c"), now);
+    expect(assets("c")).toEqual(["b.js", "b.js.gz", "c.js", "c.js.gz"]);
+    expect(statSync(join(site("c"), "assets", "b.js")).ino).toBe(statSync(join(site("b"), "assets", "b.js")).ino);
+    expect(statSync(join(site("c"), "assets", "b.js")).mtimeMs).toBe(bBuiltMs);
+
+    carryAssets(site("c"), site("d"), now + 6 * DAY);
+    expect(assets("d")).toEqual(["c.js", "c.js.gz", "d.js", "d.js.gz"]);
+    expect(readFileSync(join(site("b"), "assets", "b.js"), "utf8")).toBe("body-b");
+    expect(readFileSync(join(site("c"), "assets", "b.js"), "utf8")).toBe("body-b");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
