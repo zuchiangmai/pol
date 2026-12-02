@@ -211,6 +211,11 @@ export class CityService extends Service implements AppFacing, AppCity {
    * apps read again when the store tells them of it.
    */
   async refresh(options: RefreshOptions = {}): Promise<CityView> {
+    if (options.force === true)
+      void this.home
+        .get("host")
+        ?.refresh()
+        .catch(() => undefined);
     if (this.config.city !== "") {
       if (this.held === undefined) await this.folding.catch(() => undefined);
       const sync = this.ctx.get("sync");

@@ -268,10 +268,21 @@ span.em-logo:hover { box-shadow: none; }
 .em-qr-box svg { display: block; width: min(220px, 66vw); height: auto; }
 .em-qr-box.off { opacity: .45; }
 .em-pick { display: grid; gap: 8px; }
+.em-social-pick { margin-top: 12px; }
 .em-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 14px 16px; border-radius: 14px; border: 1.5px solid var(--ui-line, var(--line)); background: none; font: inherit; color: var(--ui-ink, var(--ink)); text-align: start; cursor: pointer; }
 .em-pick button:hover { border-color: var(--em); }
-.em-pick b { font-size: 17px; font-weight: 700; }
-.em-pick span { color: var(--ui-muted, var(--muted)); font-size: 14px; }
+.em-pick button:disabled { opacity: .45; cursor: default; }
+.em-pick b { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.em-pick span { color: var(--ui-muted, var(--muted)); font-size: 14px; overflow-wrap: anywhere; }
+.em-ext-link { display: inline-block; margin-top: 8px; font-size: 13.5px; font-weight: 600; color: var(--em); text-decoration: none; }
+.em-ext-link:hover { text-decoration: underline; }
+.em-sheet input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--em); flex: none; }
+.em-grant-list { max-height: 42vh; overflow: auto; margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.em-grant-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px; border-radius: 10px; cursor: pointer; min-width: 0; }
+.em-grant-check:hover { background: var(--ui-hover, var(--soft)); }
+.em-grant-check .sigil { border-radius: 8px; flex: none; }
+.em-grant-check b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.em-grant-check small { flex: none; font-size: 12.5px; color: var(--ui-muted, var(--muted)); }
 .em-cities { list-style: none; padding: 0; max-height: 60vh; overflow: auto; margin: 10px 0 0; }
 .em-cities li { padding: 0; border: 0; }
 .em-cityrow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }

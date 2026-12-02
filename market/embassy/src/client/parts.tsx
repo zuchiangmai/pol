@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { EmbassyCity, EmbassyMotion, LogEntry } from "../model.ts";
+import type { EmbassyCity, EmbassyMotion, LogEntry, SocialPlatform } from "../model.ts";
 import type { Names, T } from "./face.ts";
 import type { Resident } from "./lib/people.ts";
 
@@ -396,6 +396,18 @@ export const KINDS = (t: T): readonly (readonly [string, string])[] => [
   ["apps", t("应用", { $ctx: "城志的类别：本城的默认安装、下架" })],
   ["server", t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })],
 ];
+
+/** Display titles of the five social platforms supported by city social publishing. */
+export const SOCIAL_NAMES: Readonly<Record<SocialPlatform, string>> = {
+  x: "X",
+  ins: "Instagram",
+  fb: "Facebook",
+  bsky: "Bluesky",
+  farcaster: "Farcaster",
+};
+
+/** Ordered list of social platforms shown in Embassy's account binding selector. */
+export const SOCIAL_ORDER: readonly SocialPlatform[] = ["x", "ins", "fb", "bsky", "farcaster"];
 
 /** The city's keyed services, by key kind: the provider's name, and what the key does for the city. */
 export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> => ({

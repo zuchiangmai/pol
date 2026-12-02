@@ -1956,6 +1956,214 @@
     {
       "s": "离开本城",
       "en": "Leave This City"
+    },
+    {
+      "s": "仅协调者可管理城邦社交账号",
+      "en": "Only coordinators can manage city social accounts."
+    },
+    {
+      "s": "请先在「API 密钥」中配置该平台的应用密钥",
+      "en": "Set this platform’s application credentials under API Keys first."
+    },
+    {
+      "s": "未选择城邦",
+      "en": "No city selected."
+    },
+    {
+      "s": "城邦社交账号",
+      "en": "City Social Accounts"
+    },
+    {
+      "s": "绑定账号",
+      "en": "Connect Account"
+    },
+    {
+      "s": "协调者及 {who} 可发帖",
+      "en": "Coordinators and {who} can publish"
+    },
+    {
+      "s": "仅协调者可发帖",
+      "en": "Coordinators only"
+    },
+    {
+      "s": "需重连",
+      "en": "Reconnect needed"
+    },
+    {
+      "s": "重连",
+      "en": "Reconnect"
+    },
+    {
+      "s": "分配权限",
+      "en": "Permissions"
+    },
+    {
+      "s": "解绑",
+      "en": "Disconnect"
+    },
+    {
+      "s": "将组织的社交账号绑入本城，协调者可分配给指定成员在「发布」中共同管理。",
+      "en": "Connect your organization’s social accounts to this city so coordinators can grant members shared publishing access in Post."
+    },
+    {
+      "s": "已绑定 {name} 账号",
+      "en": "Connected {name} account."
+    },
+    {
+      "s": "社交平台",
+      "en": "Social platform"
+    },
+    {
+      "s": "已取消 {name} 授权",
+      "en": "Canceled {name} authorization."
+    },
+    {
+      "s": "{name} 绑定未完成，请重试",
+      "en": "Couldn’t finish connecting {name}. Try again."
+    },
+    {
+      "s": "请先配置 {name} 应用密钥，再绑定城邦账号。",
+      "en": "Set {name}’s application credentials first before connecting a city account."
+    },
+    {
+      "s": "{name} 一次性绑定链接",
+      "en": "One-Time {name} Connect Link"
+    },
+    {
+      "s": "仅限使用一次 · 30 分钟内有效",
+      "en": "Single use · valid for 30 minutes"
+    },
+    {
+      "s": "请先填写专用密码或密钥",
+      "en": "Enter the app password or signer key first."
+    },
+    {
+      "s": "绑定城邦社交账号",
+      "en": "Connect City Social Account"
+    },
+    {
+      "s": "去配置密钥",
+      "en": "Configure Credentials"
+    },
+    {
+      "s": "X 官方接口不支持委托子号授权。若你能登录目标主号，请先在浏览器切换到该账号后直接授权；若主号在他人手中，可生成一次性绑定链接发给对方。",
+      "en": "X’s API does not support X Delegate sub-accounts. If you can sign in to the primary X account, switch to it in your browser and authorize directly; otherwise, send a one-time connect link to the account holder."
+    },
+    {
+      "s": "你可以直接登录该组织的 {name} 账号完成绑定，或生成一次性绑定链接发给账号持有人完成授权。",
+      "en": "Sign in to the organization’s {name} account directly, or send a one-time connect link for the account holder to authorize."
+    },
+    {
+      "s": "直接登录绑定",
+      "en": "Sign In Directly"
+    },
+    {
+      "s": "在当前浏览器跳转到 {name} 官方页面授权",
+      "en": "Open {name} in this browser to authorize"
+    },
+    {
+      "s": "一次性邀请绑定链接",
+      "en": "One-Time Connect Link"
+    },
+    {
+      "s": "发给持有主号的人打开并授权，无需共享密码",
+      "en": "Send to the primary account holder to authorize without sharing passwords"
+    },
+    {
+      "s": "填写组织 Bluesky 用户名与应用专用密码，或生成一次性绑定链接发给账号持有人。",
+      "en": "Enter the organization’s Bluesky handle and app password, or create a one-time connect link for the account holder."
+    },
+    {
+      "s": "填写组织 Farcaster 用户名与已授权的 Signer UUID，或生成一次性绑定链接发给账号持有人。",
+      "en": "Enter the organization’s Farcaster username and approved Signer UUID, or create a one-time connect link for the account holder."
+    },
+    {
+      "s": "打开 Bluesky 应用专用密码设置 ↗",
+      "en": "Open Bluesky App Passwords ↗"
+    },
+    {
+      "s": "打开 Neynar 控制台获取 Signer ↗",
+      "en": "Open Neynar Console for Signer ↗"
+    },
+    {
+      "s": "{name} 用户名",
+      "en": "{name} username"
+    },
+    {
+      "s": "应用专用密码",
+      "en": "App Password"
+    },
+    {
+      "s": "已授权的 Signer UUID",
+      "en": "Approved Signer UUID"
+    },
+    {
+      "s": "PDS 地址（可选）",
+      "en": "PDS URL (optional)"
+    },
+    {
+      "s": "FID（可选）",
+      "en": "FID (optional)"
+    },
+    {
+      "s": "Neynar API 密钥（可选）",
+      "en": "Neynar API Key (optional)"
+    },
+    {
+      "s": "保存连接",
+      "en": "Save Connection"
+    },
+    {
+      "s": "生成绑定链接",
+      "en": "Create Connect Link"
+    },
+    {
+      "s": "请输入有效的 DID，例如 did:zu:...",
+      "en": "Enter a valid DID, e.g. did:zu:..."
+    },
+    {
+      "s": "分配 @{handle} 发布权限",
+      "en": "Permissions for @{handle}"
+    },
+    {
+      "s": "本城协调者默认可使用该账号发帖、排期与回复。勾选下方角色或居民，即可授权他们在「发布」中共同管理。",
+      "en": "Coordinators can publish, schedule, and reply from this account by default. Select roles or residents below to grant shared access in Post."
+    },
+    {
+      "s": "按角色授权",
+      "en": "Grant by role"
+    },
+    {
+      "s": "全体策展人可用",
+      "en": "All curators"
+    },
+    {
+      "s": "指定成员",
+      "en": "Specific residents"
+    },
+    {
+      "s": "手动输入成员 DID",
+      "en": "Add member by DID"
+    },
+    {
+      "s": "添加",
+      "en": "Add"
+    },
+    {
+      "s": "保存权限",
+      "en": "Save Permissions"
+    },
+    {
+      "s": "清空额外授权",
+      "en": "Clear Extra Access"
+    },
+    {
+      "s": "解绑 @{handle}？",
+      "en": "Disconnect @{handle}?"
+    },
+    {
+      "s": "主机将删除该 {name} 账号的访问凭据，等待发出的排期帖将取消，已分配的成员代管权限一并收回。",
+      "en": "The host will delete stored credentials for this {name} account, cancel queued posts, and revoke shared member permissions."
     }
   ],
   "health": [
@@ -8807,6 +9015,18 @@
     {
       "s": "可展开读取逐句转写与重点标记",
       "en": "Expand to read transcript & highlights"
+    },
+    {
+      "s": "去大使馆管理",
+      "en": "Manage in Embassy"
+    },
+    {
+      "s": "城邦组织账号统一在大使馆绑定与分配权限：",
+      "en": "City organization accounts are connected and managed in Embassy: "
+    },
+    {
+      "s": "去大使馆管理 ↗",
+      "en": "Manage in Embassy ↗"
     }
   ],
   "spaces": [

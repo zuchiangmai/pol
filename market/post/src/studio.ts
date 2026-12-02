@@ -649,6 +649,9 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const refreshConnections = async (): Promise<void> => {
+    if (SOCIAL_PLATFORMS.every((p) => socialBridge(ctx, p) === undefined) && ctx.city.now().me) {
+      void ctx.city.refresh({ force: true }).catch(() => {});
+    }
     await readPlatforms(SOCIAL_PLATFORMS);
     await readBackOnce();
   };

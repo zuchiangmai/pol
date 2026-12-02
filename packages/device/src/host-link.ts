@@ -1,8 +1,10 @@
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import { type Cid, callService, type Description, listServices, ROLE_TYPE, SvcError, type ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
+import type {} from "./city.ts";
 import { LinkError } from "./link.ts";
 import { reconcile } from "./reconcile.ts";
+import type {} from "./registration.ts";
 import { ServiceError, type SvcBridge } from "./services.ts";
 import { VERSION } from "./version.ts";
 
@@ -48,15 +50,22 @@ export class HostLink extends Service {
       void this.refreshWithRetry();
     };
     ctx.on("keys/loaded", again);
+    ctx.on("city/changed", again);
+    ctx.on("registration/status", () => {
+      if (ctx.get("registration")?.status().state === "registered") again();
+    });
     ctx.on("link/state", (state, _was, origin) => {
       if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
       if (state === "up") again();
     });
     ctx.on("store/batch", (headers) => {
       const city = this.config.city;
-      if (headers.some((h) => (h.type === SWITCH_TYPE || h.type === ROLE_TYPE) && h.by === h.to && (city === undefined || h.by === city))) {
-        again();
-      }
+      const shouldRefresh = headers.some((h) =>
+        h.type === SWITCH_TYPE
+          ? h.by === h.to && (city === undefined || h.by === city)
+          : h.type === ROLE_TYPE && (city === undefined || h.to === city),
+      );
+      if (shouldRefresh) again();
     });
     ctx.effect(() => {
       again();

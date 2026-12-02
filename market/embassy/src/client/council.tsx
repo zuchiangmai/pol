@@ -1,10 +1,11 @@
 import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
+import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { Embassy, EmbassyCity } from "../model.ts";
 import { type Desk, personSegment, type T } from "./face.ts";
 import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "./lib/polis.ts";
-import { APP_KEYS, Card, CITY_SVC, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, when } from "./parts.tsx";
+import { APP_KEYS, Card, CITY_SVC, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, SOCIAL_NAMES, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
 import { undecided } from "./work.tsx";
 
@@ -287,6 +288,90 @@ function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolea
 }
 
 const NO_SWITCHES: NonNullable<Embassy["switches"]> = [];
+const NO_SOCIAL_ACCOUNTS: NonNullable<Embassy["socialAccounts"]> = [];
+const NO_SOCIAL_GRANTS: NonNullable<Embassy["socialGrants"]> = [];
+
+function SocialAccountsCard({ desk }: { readonly desk: Desk }): ReactNode {
+  const { t, names, open, props, closed } = desk;
+  const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_SOCIAL_ACCOUNTS);
+  const grants = props.useEmbassy((s) => s.socialGrants ?? NO_SOCIAL_GRANTS);
+  const grantOf = (platform: string, id: string) => grants.find((g) => g.platform === platform && g.account === id);
+  return (
+    <div data-social-card="">
+      <Card
+        title={t("城邦社交账号")}
+        right={
+          closed ? null : (
+            <button type="button" className="em-b sm primary" data-social-add="" onClick={() => open({ kind: "socialConnect" })}>
+              <Ico name="plus" size={16} />
+              {t("绑定账号")}
+            </button>
+          )
+        }
+      >
+        {accounts.length ? (
+          <ul className="em-rows em-keys">
+            {accounts.map((a) => {
+              const grant = grantOf(a.platform, a.id);
+              const sharedTo = grant
+                ? [...(grant.roles.includes("curator") ? [t("策展人")] : []), ...grant.members.map((d) => names.of(d))]
+                : [];
+              return (
+                <li key={`${a.platform}:${a.id}`} data-social-account={`${a.platform}:${a.id}`}>
+                  <span className="grow">
+                    <b>{`${SOCIAL_NAMES[a.platform]} · @${a.handle || a.name}`}</b>
+                    <span className="m em-key-facts">
+                      {sharedTo.length ? t("协调者及 {who} 可发帖", { who: fmt.list(sharedTo) }) : t("仅协调者可发帖")}
+                      {grant ? (
+                        <>
+                          {" "}
+                          <Unsent pending={grant.pending} />
+                        </>
+                      ) : null}
+                    </span>
+                  </span>
+                  {a.broken ? <span className="em-tag seal">{t("需重连")}</span> : null}
+                  {closed ? null : (
+                    <>
+                      {a.broken ? (
+                        <button
+                          type="button"
+                          className="em-b sm"
+                          data-social-reconnect={`${a.platform}:${a.id}`}
+                          onClick={() => open({ kind: "socialConnect", platform: a.platform })}
+                        >
+                          {t("重连")}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="em-b sm"
+                        data-social-grant={`${a.platform}:${a.id}`}
+                        onClick={() => open({ kind: "socialGrant", account: a })}
+                      >
+                        {t("分配权限")}
+                      </button>
+                      <button
+                        type="button"
+                        className="em-b sm ghost"
+                        data-social-out={`${a.platform}:${a.id}`}
+                        onClick={() => open({ kind: "socialDisconnect", account: a })}
+                      >
+                        {t("解绑")}
+                      </button>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="em-quiet">{t("将组织的社交账号绑入本城，协调者可分配给指定成员在「发布」中共同管理。")}</p>
+        )}
+      </Card>
+    </div>
+  );
+}
 
 function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, run, open, props, closed } = desk;
@@ -339,6 +424,11 @@ function ServicesCard({ desk }: { readonly desk: Desk }): ReactNode {
 export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
   const { t, props } = desk;
   const some = props.useEmbassy((s) => Object.keys(s.keys).length > 0 || Object.keys(s.apps ?? {}).length > 0);
+  const showSocial = props.useEmbassy((s) => {
+    const sw = (s.switches ?? NO_SWITCHES).find((w) => w.id === "social");
+    const on = sw ? sw.on : (s.services ?? []).includes("social");
+    return on || (s.socialAccounts?.length ?? 0) > 0 || (s.socialGrants?.length ?? 0) > 0;
+  });
   return (
     <>
       <Head
@@ -357,6 +447,7 @@ export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly key
         </div>
         <div className="em-stack">
           <ServicesCard desk={desk} />
+          {showSocial ? <SocialAccountsCard desk={desk} /> : null}
         </div>
       </div>
     </>

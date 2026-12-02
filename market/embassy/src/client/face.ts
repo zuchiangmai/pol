@@ -2,9 +2,16 @@ import { personSlug, resolvePersonSlug } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { RefObject } from "react";
-import type { Embassy, EmbassyCity, EmbassyModel, EmbassyPlaces } from "../model.ts";
+import type { Embassy, EmbassyCity, EmbassyModel, EmbassyPlaces, EmbassySocialAuthOut, SocialPlatform } from "../model.ts";
 import type { Open } from "./sheets.tsx";
 import type { EmbassyStoreProps } from "./store.ts";
+
+/** One-time OAuth callback outcome parsed from the browser query string upon returning to Embassy. */
+export interface EmbassySocialReturn {
+  readonly connected?: SocialPlatform;
+  readonly reason?: string;
+  readonly platform?: SocialPlatform;
+}
 
 /** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
 export interface Names {
@@ -34,6 +41,8 @@ export interface EmbassyFace {
     readonly probing: Source<ReadonlySet<string>>;
     /** The host rows being switched now (zumind 0182). */
     readonly switching: Source<ReadonlySet<string>>;
+    /** One-time social OAuth callback state read from the URL query string. */
+    readonly socialReturn: Source<EmbassySocialReturn | null>;
   };
 
   readonly invite: EmbassyModel["invite"];
@@ -50,6 +59,14 @@ export interface EmbassyFace {
   readonly setClosed: EmbassyModel["setClosed"];
   readonly setKey: EmbassyModel["setKey"];
   readonly setAppKeys: EmbassyModel["setAppKeys"];
+  readonly refreshSocialAccounts: EmbassyModel["refreshSocialAccounts"];
+  readonly startSocialAuth: (platform: SocialPlatform) => Promise<EmbassySocialAuthOut>;
+  readonly createSocialConnectLink: (platform: SocialPlatform) => Promise<{ readonly url: string; readonly state: string }>;
+  readonly connectSocialAccount: EmbassyModel["connectSocialAccount"];
+  readonly disconnectSocialAccount: EmbassyModel["disconnectSocialAccount"];
+  readonly setSocialGrant: EmbassyModel["setSocialGrant"];
+  readonly clearSocialReturn: () => void;
+  readonly openExternal: (url: string) => void;
   readonly decline: EmbassyModel["decline"];
   readonly seat: EmbassyModel["seat"];
   readonly object: EmbassyModel["object"];

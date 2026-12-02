@@ -1055,6 +1055,10 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handleDestinationClick = (account: SocialAccount): void => {
     if (!activeDraft) return;
     if (account.broken) {
+      if (account.owner === "city" && isCoordinator) {
+        go("/embassy/foundations");
+        return;
+      }
       openConnect(account.platform);
       return;
     }
@@ -2283,6 +2287,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         names={names}
         onSelectPlatform={setConnectTarget}
         onClose={() => setConnectTarget(undefined)}
+        go={go}
         startPlatformAuth={startPlatformAuth}
         connectPlatform={connectPlatform}
         disconnectPlatform={disconnectPlatform}
@@ -3022,6 +3027,7 @@ function ConnectPlatformSheet({
   names,
   onSelectPlatform,
   onClose,
+  go,
   startPlatformAuth,
   connectPlatform,
   disconnectPlatform,
@@ -3044,6 +3050,7 @@ function ConnectPlatformSheet({
   readonly names: PostNames;
   readonly onSelectPlatform: (p: SocialPlatform) => void;
   readonly onClose: () => void;
+  readonly go: PostPageProps["go"];
   readonly startPlatformAuth: PostFace["startPlatformAuth"];
   readonly connectPlatform: PostFace["connectPlatform"];
   readonly disconnectPlatform: PostFace["disconnectPlatform"];
@@ -3058,7 +3065,6 @@ function ConnectPlatformSheet({
   const [secret, setSecret] = useState("");
   const [extra, setExtra] = useState("");
   const [relayKey, setRelayKey] = useState("");
-  const [owner, setOwner] = useState<AccountOwner>("me");
   const [confirmOut, setConfirmOut] = useState("");
   const [shareKey, setShareKey] = useState("");
   const [shareEnabled, setShareEnabled] = useState(true);
@@ -3081,7 +3087,6 @@ function ConnectPlatformSheet({
   };
 
   const title = targetLabel(target);
-  const asOwner: AccountOwner = coordinator ? owner : "me";
 
   const viaCityApp = target === "x" || target === "ins" || target === "fb";
   const cityAppOff = viaCityApp && current.known && current.authKind !== "oauth";
@@ -3117,7 +3122,7 @@ function ConnectPlatformSheet({
     setBusy(true);
     setErr("");
     try {
-      const res = await startPlatformAuth(target, asOwner);
+      const res = await startPlatformAuth(target, "me");
       if (res.kind === "oauth" && res.url) {
         openExternal(res.url);
         return;
@@ -3138,7 +3143,6 @@ function ConnectPlatformSheet({
     try {
       await connectPlatform(target, {
         kind: target === "farcaster" ? "signer" : "password",
-        ...(asOwner === "city" ? { owner: "city" as const } : {}),
         ...(handle.trim() ? { handle: handle.trim().replace(/^@/, "") } : {}),
         secret: secret.trim(),
         ...(target === "bsky" && extra.trim() ? { pds: extra.trim() } : {}),
@@ -3290,10 +3294,9 @@ function ConnectPlatformSheet({
       ...(a.holder ? { holder: a.holder } : {}),
       account: a.id,
     });
-    const mayManage = a.owner === "me" || (coordinator && a.owner === "city");
+    const mayManage = a.owner === "me";
     const existingGrant = grantFor(a);
-    const holderDid = a.owner === "city" ? cityDid : cityMe;
-    const memberCandidates = residents.filter((did) => did !== holderDid);
+    const memberCandidates = residents.filter((did) => did !== cityMe);
     const extraMembers = shareMembers.filter((did) => !memberCandidates.includes(did));
     return (
       <li key={key} className="ps-conn-item">
@@ -3325,6 +3328,17 @@ function ConnectPlatformSheet({
                 {confirmOut === key ? tSocial("再点一次确认断开") : tSocial("断开连接")}
               </button>
             </span>
+          ) : a.owner === "city" && coordinator ? (
+            <button
+              type="button"
+              className="ps-conn-share"
+              onClick={() => {
+                onClose();
+                go("/embassy/foundations");
+              }}
+            >
+              {t("去大使馆管理")}
+            </button>
           ) : (
             <small className="ps-conn-readonly">{t("代管只读")}</small>
           )}
@@ -3479,26 +3493,19 @@ function ConnectPlatformSheet({
           {!cityAppOff ? <h3 className="ps-conn-head">{accounts.length > 0 ? t("再连接一个账号") : t("连接账号")}</h3> : null}
 
           {coordinator && !cityAppOff ? (
-            <div className="ps-seg ps-seg-two ps-conn-owner" role="tablist" aria-label={t("连接为")}>
+            <p className="ps-conn-tip">
+              {t("城邦组织账号统一在大使馆绑定与分配权限：")}
               <button
                 type="button"
-                role="tab"
-                aria-selected={owner === "me"}
-                className={`ps-seg-btn${owner === "me" ? " on" : ""}`}
-                onClick={() => setOwner("me")}
+                className="ps-ext-link"
+                onClick={() => {
+                  onClose();
+                  go("/embassy/foundations");
+                }}
               >
-                {t("我的账号")}
+                {t("去大使馆管理 ↗")}
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={owner === "city"}
-                className={`ps-seg-btn${owner === "city" ? " on" : ""}`}
-                onClick={() => setOwner("city")}
-              >
-                {t("城的账号")}
-              </button>
-            </div>
+            </p>
           ) : null}
 
           {current.trouble ? <p className="ps-conn-off">{troubleLine(t, title, current.trouble, current.known)}</p> : null}
@@ -3509,11 +3516,6 @@ function ConnectPlatformSheet({
             ) : (
               <div className="ps-conn-guide">
                 <p>{guide.summary}</p>
-                {target === "x" ? (
-                  <p className="ps-conn-tip" role="note">
-                    {t("如需绑定官方号，请先在浏览器切换到该官方 X 账号（或使用无痕窗口）再授权。")}
-                  </p>
-                ) : null}
                 <Button variant="secondary" disabled={busy} onClick={() => void startOAuth()}>
                   {t("前往 {name} 官方页面授权 ↗", { name: title })}
                 </Button>

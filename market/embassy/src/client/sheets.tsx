@@ -2,22 +2,25 @@ import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord } from "../model.ts";
+import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord, EmbassySocialAccount, SocialPlatform } from "../model.ts";
 import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
-import { APP_KEYS, CITY_SVC, Face, KEYS, roles, viaLine } from "./parts.tsx";
+import { APP_KEYS, acct, CITY_SVC, Face, KEYS, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
 
 /** A sheet the page has open, and what it is about. */
 export type Open =
   | { readonly kind: "invite" }
-  | { readonly kind: "link"; readonly title: string; readonly url: string; readonly key: string }
+  | { readonly kind: "link"; readonly title: string; readonly url: string; readonly key: string; readonly note?: string }
   | { readonly kind: "seat" }
   | { readonly kind: "scan" }
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "app"; readonly key: string }
   | { readonly kind: "listing"; readonly on: boolean }
   | { readonly kind: "service"; readonly id: string }
+  | { readonly kind: "socialConnect"; readonly platform?: SocialPlatform }
+  | { readonly kind: "socialGrant"; readonly account: EmbassySocialAccount }
+  | { readonly kind: "socialDisconnect"; readonly account: EmbassySocialAccount }
   | { readonly kind: "logo" }
   | { readonly kind: "pick"; readonly for: "nominate" | "curator" | "inviter" | "rekey"; readonly join?: EmbassyRecord }
   | { readonly kind: "nominate"; readonly who: string }
@@ -252,7 +255,9 @@ function InviteSheet(s: SheetProps): ReactNode {
   );
 }
 
-function LinkSheet(s: SheetProps & { readonly title: string; readonly url: string; readonly invite: string }): ReactNode {
+function LinkSheet(
+  s: SheetProps & { readonly title: string; readonly url: string; readonly invite: string; readonly note?: string },
+): ReactNode {
   const { t, close, props, names } = s;
   const { toast } = props;
   const inv = s.c.invites.find((i) => i.key === s.invite);
@@ -288,7 +293,7 @@ function LinkSheet(s: SheetProps & { readonly title: string; readonly url: strin
         </button>
       </div>
       <p className="em-sheet-meta center" data-line="">
-        {inv ? terms(t, inv) : t("尚未使用", { $ctx: "邀请链接的状态：还没有人凭它入城" })}
+        {inv ? terms(t, inv) : (s.note ?? t("尚未使用", { $ctx: "邀请链接的状态：还没有人凭它入城" }))}
       </p>
     </Frame>
   );
@@ -949,6 +954,391 @@ function DeclineSheet(s: SheetProps & { readonly join: EmbassyRecord; readonly r
   );
 }
 
+const DID_INPUT = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
+
+function SocialConnectSheet(s: SheetProps & { readonly initialPlatform?: SocialPlatform; readonly state: Embassy }): ReactNode {
+  const { t, close, props } = s;
+  const [platform, setPlatform] = useState<SocialPlatform>(s.initialPlatform ?? "x");
+  const [handle, setHandle] = useState("");
+  const [secret, setSecret] = useState("");
+  const [extra, setExtra] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const title = SOCIAL_NAMES[platform];
+  const oauth = platform === "x" || platform === "ins" || platform === "fb";
+  const appParts = s.state.apps?.[platform];
+  const needsAppKey = oauth && appParts !== undefined && (appParts.length === 0 || !appParts.every((k) => k.set));
+
+  const startDirect = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await props.startSocialAuth(platform);
+      if (res.kind === "oauth" && res.url) {
+        props.openExternal(res.url);
+        return;
+      }
+      setErr(t("请先配置 {name} 应用密钥，再绑定城邦账号。", { name: title }));
+    } catch (x) {
+      setErr(said(x));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const makeConnectLink = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const opened = await props.createSocialConnectLink(platform);
+      s.open({
+        kind: "link",
+        title: t("{name} 一次性绑定链接", { name: title }),
+        url: opened.url,
+        key: "",
+        note: t("仅限使用一次 · 30 分钟内有效"),
+      });
+    } catch (x) {
+      setErr(said(x));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitCreds = async (): Promise<void> => {
+    if (busy) return;
+    if (!secret.trim()) {
+      setErr(t("请先填写专用密码或密钥"));
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      await props.connectSocialAccount(platform, {
+        ...(handle.trim() ? { handle: handle.trim() } : {}),
+        secret: secret.trim(),
+        ...(platform === "bsky" && extra.trim() ? { pds: extra.trim() } : {}),
+        ...(platform === "farcaster" && extra.trim() ? { fid: extra.trim() } : {}),
+        ...(platform === "farcaster" && apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+      });
+      props.toast(t("已绑定 {name} 账号", { name: title }));
+      close();
+    } catch (x) {
+      setBusy(false);
+      setErr(said(x));
+    }
+  };
+
+  return (
+    <Frame t={t} title={t("绑定城邦社交账号")} close={close} busy={busy} err={err}>
+      <div className="em-seg" role="tablist" aria-label={t("社交平台")}>
+        {SOCIAL_ORDER.map((pl) => (
+          <button
+            key={pl}
+            type="button"
+            role="tab"
+            aria-selected={pl === platform}
+            data-pl={pl}
+            className={pl === platform ? "on" : ""}
+            onClick={() => {
+              setPlatform(pl);
+              setErr("");
+            }}
+          >
+            {SOCIAL_NAMES[pl]}
+          </button>
+        ))}
+      </div>
+
+      {needsAppKey ? (
+        <>
+          <p className="em-sheet-say">{t("请先配置 {name} 应用密钥，再绑定城邦账号。", { name: title })}</p>
+          <div className="em-sheet-acts">
+            <button type="button" className="em-sbtn primary" data-config-app="" onClick={() => s.open({ kind: "app", key: platform })}>
+              {t("去配置密钥")}
+            </button>
+            <Cancel t={t} close={close} />
+          </div>
+        </>
+      ) : oauth ? (
+        <>
+          <p className="em-sheet-say">
+            {platform === "x"
+              ? t(
+                  "X 官方接口不支持委托子号授权。若你能登录目标主号，请先在浏览器切换到该账号后直接授权；若主号在他人手中，可生成一次性绑定链接发给对方。",
+                )
+              : t("你可以直接登录该组织的 {name} 账号完成绑定，或生成一次性绑定链接发给账号持有人完成授权。", { name: title })}
+          </p>
+          <div className="em-pick em-social-pick">
+            <button type="button" data-k="direct" disabled={busy} onClick={() => void startDirect()}>
+              <b>{t("直接登录绑定")}</b>
+              <span>{t("在当前浏览器跳转到 {name} 官方页面授权", { name: title })}</span>
+            </button>
+            <button type="button" data-k="handoff" disabled={busy} onClick={() => void makeConnectLink()}>
+              <b>{t("一次性邀请绑定链接")}</b>
+              <span>{t("发给持有主号的人打开并授权，无需共享密码")}</span>
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="em-sheet-say">
+            {platform === "bsky"
+              ? t("填写组织 Bluesky 用户名与应用专用密码，或生成一次性绑定链接发给账号持有人。")
+              : t("填写组织 Farcaster 用户名与已授权的 Signer UUID，或生成一次性绑定链接发给账号持有人。")}
+          </p>
+          <a
+            className="em-ext-link"
+            href={platform === "bsky" ? "https://bsky.app/settings/app-passwords" : "https://dev.neynar.com/"}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {platform === "bsky" ? t("打开 Bluesky 应用专用密码设置 ↗") : t("打开 Neynar 控制台获取 Signer ↗")}
+          </a>
+          <p className="em-sheet-meta">{t("{name} 用户名", { name: title })}</p>
+          <input
+            className="em-sheet-in em-app-in"
+            data-handle=""
+            placeholder={platform === "bsky" ? "zuchiangmai.bsky.social" : "zuchiangmai"}
+            autoComplete="off"
+            aria-label={t("{name} 用户名", { name: title })}
+            value={handle}
+            onChange={(e) => setHandle(e.target.value)}
+          />
+          <p className="em-sheet-meta">{platform === "bsky" ? t("应用专用密码") : t("已授权的 Signer UUID")}</p>
+          <input
+            className="em-sheet-in em-app-in"
+            type="password"
+            data-secret=""
+            autoComplete="off"
+            aria-label={platform === "bsky" ? t("应用专用密码") : t("已授权的 Signer UUID")}
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+          />
+          {platform === "bsky" ? (
+            <>
+              <p className="em-sheet-meta">{t("PDS 地址（可选）")}</p>
+              <input
+                className="em-sheet-in em-app-in"
+                placeholder="https://bsky.social"
+                autoComplete="off"
+                aria-label={t("PDS 地址（可选）")}
+                value={extra}
+                onChange={(e) => setExtra(e.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <p className="em-sheet-meta">{t("FID（可选）")}</p>
+              <input
+                className="em-sheet-in em-app-in"
+                placeholder="12345"
+                autoComplete="off"
+                aria-label={t("FID（可选）")}
+                value={extra}
+                onChange={(e) => setExtra(e.target.value)}
+              />
+              <p className="em-sheet-meta">{t("Neynar API 密钥（可选）")}</p>
+              <input
+                className="em-sheet-in em-app-in"
+                type="password"
+                placeholder="NEYNAR_..."
+                autoComplete="off"
+                aria-label={t("Neynar API 密钥（可选）")}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+              />
+            </>
+          )}
+          <div className="em-sheet-acts">
+            <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={() => void submitCreds()}>
+              {t("保存连接")}
+            </button>
+            <button type="button" className="em-sbtn" data-k="handoff" disabled={busy} onClick={() => void makeConnectLink()}>
+              {t("生成绑定链接")}
+            </button>
+            <Cancel t={t} close={close} />
+          </div>
+        </>
+      )}
+    </Frame>
+  );
+}
+
+function SocialGrantSheet(s: SheetProps & { readonly account: EmbassySocialAccount; readonly state: Embassy }): ReactNode {
+  const { t, close, c, names, props, account } = s;
+  const existing = (s.state.socialGrants ?? []).find((g) => g.platform === account.platform && g.account === account.id);
+  const [curatorOn, setCuratorOn] = useState(existing?.roles.includes("curator") ?? false);
+  const [members, setMembers] = useState<readonly string[]>(existing ? [...existing.members] : []);
+  const [q, setQ] = useState("");
+  const [didInput, setDidInput] = useState("");
+  const { busy, err, say, yes } = useYes(close);
+
+  const candidates = useMemo(() => {
+    const residents = [...c.members].filter((who) => !isSteward(c, who)).sort((a, b) => names.of(a).localeCompare(names.of(b)));
+    const extra = members.filter((did) => !residents.includes(did));
+    return [...residents, ...extra];
+  }, [c, names, members]);
+
+  const needle = q.trim().toLowerCase();
+  const visible = candidates.filter((did) => !needle || names.of(did).toLowerCase().includes(needle) || did.toLowerCase().includes(needle));
+
+  const toggleMember = (did: string): void => {
+    setMembers((prev) => (prev.includes(did) ? prev.filter((x) => x !== did) : [...prev, did]));
+  };
+
+  const addDid = (): void => {
+    const raw = didInput.trim();
+    if (!raw) return;
+    if (!DID_INPUT.test(raw) || raw.length > 256) {
+      say(t("请输入有效的 DID，例如 did:zu:..."));
+      return;
+    }
+    if (!members.includes(raw)) setMembers((prev) => [...prev, raw]);
+    setDidInput("");
+    say("");
+  };
+
+  return (
+    <Frame t={t} title={t("分配 @{handle} 发布权限", { handle: account.handle || account.name })} close={close} busy={busy} err={err}>
+      <p className="em-sheet-say">
+        {t("本城协调者默认可使用该账号发帖、排期与回复。勾选下方角色或居民，即可授权他们在「发布」中共同管理。")}
+      </p>
+
+      <p className="em-sheet-meta">{t("按角色授权")}</p>
+      <label className="em-grant-check" data-role="curator">
+        <input type="checkbox" checked={curatorOn} onChange={(e) => setCuratorOn(e.target.checked)} />
+        <b>{t("策展人")}</b>
+        <small>{t("全体策展人可用")}</small>
+      </label>
+
+      <p className="em-sheet-meta">{t("指定成员")}</p>
+      {candidates.length > 5 ? (
+        <input
+          className="em-sheet-in em-pick-q"
+          type="search"
+          placeholder={t("搜索名字或账号")}
+          autoComplete="off"
+          aria-label={t("搜索名字或账号")}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      ) : null}
+      {visible.length ? (
+        <div className="em-grant-list">
+          {visible.map((did) => (
+            <label key={did} className="em-grant-check" data-member={did}>
+              <input type="checkbox" checked={members.includes(did)} onChange={() => toggleMember(did)} />
+              <Face id={did} size={26} />
+              <b>{names.of(did)}</b>
+              {c.curators.has(did) ? <small>{t("策展人")}</small> : <small>{acct(did)}</small>}
+            </label>
+          ))}
+        </div>
+      ) : (
+        <p className="em-sheet-meta">{t("未找到")}</p>
+      )}
+
+      <div className="em-scan-row">
+        <input
+          className="em-sheet-in"
+          data-did-in=""
+          placeholder="did:zu:..."
+          autoComplete="off"
+          aria-label={t("手动输入成员 DID")}
+          value={didInput}
+          onChange={(e) => {
+            setDidInput(e.target.value);
+            if (err) say("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addDid();
+            }
+          }}
+        />
+        <button type="button" className="em-sbtn" data-add-did="" disabled={busy || !didInput.trim()} onClick={addDid}>
+          {t("添加")}
+        </button>
+      </div>
+
+      <div className="em-sheet-acts">
+        <button
+          type="button"
+          className="em-sbtn primary"
+          data-yes=""
+          disabled={busy}
+          onClick={yes(() =>
+            props.setSocialGrant({
+              platform: account.platform,
+              account: account.id,
+              ...(account.handle ? { handle: account.handle } : {}),
+              ...(account.name ? { name: account.name } : {}),
+              members,
+              roles: curatorOn ? ["curator"] : [],
+            }),
+          )}
+        >
+          {t("保存权限")}
+        </button>
+        {existing ? (
+          <button
+            type="button"
+            className="em-slink danger"
+            data-clear=""
+            disabled={busy}
+            onClick={yes(() =>
+              props.setSocialGrant({
+                platform: account.platform,
+                account: account.id,
+                ...(account.handle ? { handle: account.handle } : {}),
+                ...(account.name ? { name: account.name } : {}),
+                members: [],
+                roles: [],
+              }),
+            )}
+          >
+            {t("清空额外授权")}
+          </button>
+        ) : null}
+        <Cancel t={t} close={close} />
+      </div>
+      <p className="em-sheet-meta">{SENT(t)}</p>
+    </Frame>
+  );
+}
+
+function SocialDisconnectSheet(s: SheetProps & { readonly account: EmbassySocialAccount }): ReactNode {
+  const { t, close, props, account } = s;
+  const { busy, err, yes } = useYes(close);
+  return (
+    <Frame t={t} title={t("解绑 @{handle}？", { handle: account.handle || account.name })} close={close} busy={busy} err={err}>
+      <p className="em-sheet-say">
+        {t("主机将删除该 {name} 账号的访问凭据，等待发出的排期帖将取消，已分配的成员代管权限一并收回。", {
+          name: SOCIAL_NAMES[account.platform],
+        })}
+      </p>
+      <div className="em-sheet-acts">
+        <button
+          type="button"
+          className="em-sbtn primary"
+          data-yes=""
+          disabled={busy}
+          onClick={yes(() => props.disconnectSocialAccount(account.platform, account.id))}
+        >
+          {t("解绑")}
+        </button>
+        <Cancel t={t} close={close} />
+      </div>
+    </Frame>
+  );
+}
+
 /** The sheet the page has open, if any. */
 export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Open | null; readonly state: Embassy }): ReactNode {
   if (!sheet) return null;
@@ -956,7 +1346,16 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
     case "invite":
       return <InviteSheet {...s} />;
     case "link":
-      return <LinkSheet key={sheet.url} {...s} title={sheet.title} url={sheet.url} invite={sheet.key} />;
+      return (
+        <LinkSheet
+          key={sheet.url}
+          {...s}
+          title={sheet.title}
+          url={sheet.url}
+          invite={sheet.key}
+          {...(sheet.note !== undefined ? { note: sheet.note } : {})}
+        />
+      );
     case "seat":
       return <SeatSheet {...s} />;
     case "scan":
@@ -969,6 +1368,19 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <ListingSheet {...s} on={sheet.on} />;
     case "service":
       return <ServiceOffSheet key={sheet.id} {...s} id={sheet.id} />;
+    case "socialConnect":
+      return (
+        <SocialConnectSheet
+          key={sheet.platform ?? "default"}
+          {...s}
+          {...(sheet.platform ? { initialPlatform: sheet.platform } : {})}
+          state={state}
+        />
+      );
+    case "socialGrant":
+      return <SocialGrantSheet key={`${sheet.account.platform}:${sheet.account.id}`} {...s} account={sheet.account} state={state} />;
+    case "socialDisconnect":
+      return <SocialDisconnectSheet key={`${sheet.account.platform}:${sheet.account.id}`} {...s} account={sheet.account} />;
     case "logo":
       return <LogoSheet {...s} />;
     case "pick":

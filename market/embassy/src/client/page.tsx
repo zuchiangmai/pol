@@ -8,7 +8,7 @@ import { Charter, Coords, Foundations, Motions } from "./council.tsx";
 import type { Desk, EmbassyProps, T } from "./face.ts";
 import { InviterHome } from "./inviter.tsx";
 import { isSteward } from "./lib/polis.ts";
-import { Card, CityMark, Head, Ico, type IconName } from "./parts.tsx";
+import { Card, CityMark, Head, Ico, type IconName, SOCIAL_NAMES } from "./parts.tsx";
 import { type Open, roleOf, Sheets } from "./sheets.tsx";
 import { Grants, Invites, Log, myMotions, People, Pipeline, Profile, Review, Today } from "./work.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -93,6 +93,24 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const wait = !c && (differ || !settled);
   const [sheet, setSheet] = useState<Open | null>(null);
   const close = useCallback(() => setSheet(null), []);
+  const socialReturn = props.useSocialReturn((r) => r);
+  const { clearSocialReturn, refreshSocialAccounts } = props;
+  useEffect(() => {
+    if (!socialReturn) return;
+    clearSocialReturn();
+    void refreshSocialAccounts().catch(() => undefined);
+    if (socialReturn.connected) {
+      toast(t("已绑定 {name} 账号", { name: SOCIAL_NAMES[socialReturn.connected] }));
+      return;
+    }
+    if (socialReturn.reason) {
+      const label = socialReturn.platform ? SOCIAL_NAMES[socialReturn.platform] : t("社交平台");
+      toast(
+        socialReturn.reason === "denied" ? t("已取消 {name} 授权", { name: label }) : t("{name} 绑定未完成，请重试", { name: label }),
+        true,
+      );
+    }
+  }, [socialReturn, clearSocialReturn, refreshSocialAccounts, toast, t]);
   useEffect(() => {
     const to = EVT[section];
     if (to) {

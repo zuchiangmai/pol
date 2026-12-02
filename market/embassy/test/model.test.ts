@@ -773,3 +773,127 @@ test("with no way to the city, the switches keep what the city's records here sa
   await expect(api.setService("social", false)).rejects.toMatchObject({ word: "offline" });
   expect(api.now().switches).toEqual([]);
 });
+
+test("a coordinator manages city social accounts in Embassy: one-time Connect Link, credential login, offline-capable grants, and disconnect", async () => {
+  const asked: [string, string, unknown][] = [];
+  const cityAccounts: Record<"x" | "bsky", { id: string; handle: string; name: string; broken: boolean }[]> = {
+    x: [{ id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai", broken: false }],
+    bsky: [],
+  };
+  const socialSvc =
+    (platform: "x" | "bsky"): FakeService =>
+    async (call, input) => {
+      asked.push([platform, call, input]);
+      if (call === "keys") {
+        return platform === "x"
+          ? {
+              keys: [
+                { name: "clientId", key: "ok", from: "city" },
+                { name: "clientSecret", key: "ok", from: "city" },
+              ],
+            }
+          : { keys: [] };
+      }
+      if (call === "state") {
+        return {
+          on: false,
+          broken: false,
+          authKind: platform === "x" ? "oauth" : "password",
+          queued: 0,
+          accounts: [
+            { id: `${platform}-personal`, handle: "ada_personal", name: "Ada", owner: "me", broken: false },
+            ...cityAccounts[platform].map((a) => ({ ...a, owner: "city" })),
+          ],
+        };
+      }
+      if (call === "auth") {
+        return { kind: platform === "x" ? "oauth" : "password", state: `state-${platform}-123`, url: "https://x.com/oauth" };
+      }
+      if (call === "login") {
+        const added = {
+          id: "did:plc:zuchiangmai",
+          handle: String(input.handle ?? "zuchiangmai.bsky.social"),
+          name: "ZuChiangMai Bluesky",
+          broken: false,
+        };
+        cityAccounts.bsky = [added];
+        return { account: added };
+      }
+      if (call === "logout") {
+        cityAccounts[platform] = cityAccounts[platform].filter((a) => a.id !== input.account);
+        return {};
+      }
+      return {};
+    };
+
+  const device = start(embassy, {
+    me: ADA,
+    services: { x: socialSvc("x"), bsky: socialSvc("bsky") },
+  });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  const api = await apiOf(device);
+  await settle();
+
+  expect(api.now().services).toEqual(["social"]);
+  expect(api.now().socialAccounts).toEqual([{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai", broken: false }]);
+
+  const link = await api.createSocialConnectLink("x", "https://zuchiangmai.com/");
+  expect(link).toEqual({
+    state: "state-x-123",
+    url: "https://zuchiangmai.com/.well-known/pol-social/connect/x/state-x-123",
+  });
+  expect(asked).toContainEqual(["x", "auth", { owner: "city", returnTo: "/.well-known/pol-social/handoff" }]);
+
+  await api.connectSocialAccount("bsky", { handle: "zuchiangmai.bsky.social", secret: "app-pw-123" });
+  expect(asked).toContainEqual([
+    "bsky",
+    "login",
+    { kind: "password", owner: "city", handle: "zuchiangmai.bsky.social", secret: "app-pw-123" },
+  ]);
+  expect(api.now().socialAccounts).toHaveLength(2);
+
+  device.online(false);
+  await api.setSocialGrant({
+    platform: "x",
+    account: "x-org-1",
+    handle: "zuchiangmai",
+    name: "ZuChiangMai",
+    members: [BOB],
+    roles: ["curator"],
+  });
+  expect(api.now().socialGrants).toEqual([
+    expect.objectContaining({
+      platform: "x",
+      account: "x-org-1",
+      members: [BOB],
+      roles: ["curator"],
+      pending: true,
+    }),
+  ]);
+
+  device.online(true);
+  await settle();
+  expect(api.now().socialGrants?.[0]?.pending).toBe(false);
+
+  await api.disconnectSocialAccount("x", "x-org-1");
+  expect(asked).toContainEqual(["x", "logout", { owner: "city", account: "x-org-1" }]);
+  expect(api.now().socialAccounts).toEqual([
+    {
+      platform: "bsky",
+      id: "did:plc:zuchiangmai",
+      handle: "zuchiangmai.bsky.social",
+      name: "ZuChiangMai Bluesky",
+      broken: false,
+    },
+  ]);
+  expect(api.now().socialGrants).toEqual([]);
+
+  device.as(BOB, []);
+  const other = await apiOf(device);
+  await settle();
+  expect(other.now().socialAccounts).toEqual([]);
+  expect(other.now().socialGrants).toEqual([]);
+  await expect(other.createSocialConnectLink("x", "https://zuchiangmai.com")).rejects.toThrow("仅协调者可管理城邦社交账号");
+});

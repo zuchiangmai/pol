@@ -15,10 +15,12 @@ import {
   type Unit,
 } from "@pol/app-kit";
 import { cardOf } from "@pol/contract/city";
+import { grantKey, parseSocialGrant, SOCIAL_GRANT_TYPE, SOCIAL_PLATFORMS } from "@pol/contract/svc/social";
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import {
   cityState,
   type GovernanceRecord,
+  hasRole,
   INVITE_TYPE,
   type Invitation,
   orderChain,
@@ -29,6 +31,7 @@ import {
 import { ASK_TYPE, type Ask, CARD_KEY, CARD_TYPE, type CardRead, changeOf, type KeyChange, KIND_OF, text } from "./card.ts";
 import type { InviteVersion } from "./city.ts";
 import { APP_TYPES, type AppWord, appIdOf, type Elsewhere, type ReviewWord } from "./elsewhere.ts";
+import type { EmbassySocialGrant } from "./model.ts";
 import { noteOfRole, type Town } from "./town.ts";
 
 interface EmbassyState {
@@ -48,6 +51,7 @@ interface EmbassySlice {
   readonly keyChanges: readonly KeyChange[];
   readonly elsewhere: Elsewhere;
   readonly switches: ReadonlyMap<string, Switched>;
+  readonly socialGrants: readonly EmbassySocialGrant[];
 }
 
 interface Switched {
@@ -80,8 +84,19 @@ function addAll(map: ReadonlyMap<string, HeldRecord>, record: HeldRecord, draft?
 
 function isLatestType(type: string): boolean {
   return (
-    type === INVITE_TYPE || type === CARD_TYPE || type === ASK_TYPE || type === Events.type || type === APP_LISTING || type === SWITCH_TYPE
+    type === INVITE_TYPE ||
+    type === CARD_TYPE ||
+    type === ASK_TYPE ||
+    type === Events.type ||
+    type === APP_LISTING ||
+    type === SWITCH_TYPE ||
+    type === SOCIAL_GRANT_TYPE
   );
+}
+
+function isCityGrantKey(city: string, key: string): boolean {
+  const seg = key.split("~")[1];
+  return seg !== undefined && grantKey("x", city, "a").split("~")[1] === seg;
 }
 
 function isRelevant(city: string, record: HeldRecord): boolean {
@@ -92,6 +107,7 @@ function isRelevant(city: string, record: HeldRecord): boolean {
   if (type === CARD_TYPE && by === city && key === CARD_KEY) return true;
   if (type === "pol/keys" && by === city) return true;
   if (type === SWITCH_TYPE && by === city) return true;
+  if (type === SOCIAL_GRANT_TYPE && isCityGrantKey(city, key)) return true;
   return false;
 }
 
@@ -106,13 +122,14 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       { to: city, type: ASK_TYPE },
       { by: city, to: city, type: "pol/keys", all: true },
       { by: city, to: city, type: SWITCH_TYPE },
+      { to: city, type: SOCIAL_GRANT_TYPE },
       { to: city, type: Reviews.type, all: true },
       { to: city, type: Events.type },
       { to: city, type: APP_DEFAULT, all: true },
       { to: city, type: APP_TAKEDOWN, all: true },
       { to: city, type: APP_LISTING },
     ],
-    version: 2,
+    version: 3,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
@@ -285,7 +302,42 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         switches.set(r.header.key, { on: body.on, by: body.by, at: Number(r.header.at) });
       }
 
-      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps }, switches };
+      const grantWinners = new Map<string, { readonly rawCid: HeldRecord["cid"]; readonly entry: EmbassySocialGrant }>();
+      for (const r of latestAll) {
+        if (r.header.type !== SOCIAL_GRANT_TYPE) continue;
+        if (!r.body || typeof r.body !== "object" || Array.isArray(r.body) || r.body instanceof Uint8Array) continue;
+        const parsed = parseSocialGrant(r.body as Readonly<Record<string, unknown>>);
+        if (!parsed || parsed.holder !== city || r.header.key !== grantKey(parsed.platform, city, parsed.account)) continue;
+        if (!hasRole(town.state, r.header.by, "coordinator")) continue;
+        const id = `${parsed.platform}\u0000${parsed.account}`;
+        const at = Number(r.header.at);
+        const prev = grantWinners.get(id);
+        if (!prev || at > prev.entry.at || (at === prev.entry.at && r.cid.compare(prev.rawCid) > 0)) {
+          grantWinners.set(id, {
+            rawCid: r.cid,
+            entry: {
+              key: r.header.key,
+              cid: r.cid.toString(),
+              by: r.header.by,
+              at,
+              pending: r.pending === true,
+              platform: parsed.platform,
+              account: parsed.account,
+              ...(parsed.handle !== undefined ? { handle: parsed.handle } : {}),
+              ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+              shared: parsed.shared,
+              members: parsed.members,
+              roles: parsed.roles,
+            },
+          });
+        }
+      }
+      const socialGrants = [...grantWinners.values()]
+        .map((w) => w.entry)
+        .filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0))
+        .sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform) || a.account.localeCompare(b.account));
+
+      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps }, switches, socialGrants };
     },
   };
 }
