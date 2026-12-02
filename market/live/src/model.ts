@@ -47,15 +47,22 @@ export interface LiveEvent {
 export interface Thought {
   /** The live/say record's ref (`<writer>~<key>`). */
   readonly id: string;
+  /** Author DID for named/host thoughts, or per-event blind alias multikey (`z6Mk...`) when `anon` is true. */
   readonly by: string;
   readonly at: number;
   readonly text: string;
-  /** Who liked it. */
+  /** Who liked it (blind alias multikeys and/or resident DIDs). */
   readonly likes: ReadonlySet<string>;
   readonly ups: number;
   readonly state: "open" | "hide";
-  /** Counts as its writer's own when placing people among the views (V0.2: written under the event's alias). */
+  /** True when published anonymously via blind signature; author identity is hidden. */
   readonly anon: boolean;
+  /** True when this thought counts its writer toward seat placement in `place()`. */
+  readonly seat?: boolean;
+  /** True when written as a host pre-event seed prompt. */
+  readonly seed?: boolean;
+  /** True when written by the person on this device (named or local blind alias). */
+  readonly mine?: boolean;
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
 }
@@ -124,6 +131,8 @@ export interface Room {
   readonly pending: number;
   /** Latest sealed Archive report for this room; null when not yet sealed. */
   readonly report: RoomReport | null;
+  /** This device's blind alias multikey for this room, or "" if no blind pass has been claimed yet. */
+  readonly mySeat?: string;
 }
 
 /** The city, as the room last read it. Its id is empty when there is no city. */
@@ -147,18 +156,26 @@ export interface Live {
   readonly city: LiveCity;
   /** The city's AI service is here to summarise rooms (someone who moderates a room asks; everyone reads). */
   readonly ai: boolean;
+  /** The city's blind-signature anonymous Live service (`svc.live`) is available here. */
+  readonly anon?: boolean;
   /** The city's events, by id. */
   readonly events: ReadonlyMap<string, LiveEvent>;
   /** Each event's room, by the event's id. */
   readonly rooms: ReadonlyMap<string, Room>;
 }
 
+interface SayOptions {
+  readonly named?: boolean;
+}
+
 export interface LiveModel {
   readonly sources: { readonly live: Source<Live> };
-  /** Writes a thought under the person's name; residents only. */
-  say(event: string, text: string): Promise<void>;
-  /** Likes a thought, or takes the like back. */
+  /** Writes a thought; defaults to blind-signature anonymous unless `options.named` is true. Residents only. */
+  say(event: string, text: string, options?: SayOptions): Promise<void>;
+  /** Likes a thought, or takes the like back (anonymously via blind pass when `svc.live` is available). */
   like(event: string, thought: string, on: boolean): Promise<void>;
+  /** Pre-fetches the resident's blind pass for this event so issuance is decorrelated from posting. */
+  prepare?(event: string): Promise<void>;
   /** Someone who moderates the event hides a thought from everyone. */
   hide(event: string, thought: string): Promise<void>;
   /** They take their hide back; another's stays, and it says so. */

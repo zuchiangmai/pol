@@ -187,6 +187,7 @@ function Write(props: RoomProps & { readonly title: string }): ReactNode {
                 key={a.id}
                 a={a}
                 me={me}
+                mySeat={room.mySeat ?? ""}
                 ended={ended}
                 mod={mod}
                 onLike={(on) => run(() => like(e.id, a.id, on))}
@@ -220,6 +221,8 @@ function Write(props: RoomProps & { readonly title: string }): ReactNode {
                   <Hidden
                     key={a.id}
                     by={a.by}
+                    anon={a.anon}
+                    seed={a.seed === true}
                     text={a.text}
                     onRestore={closed ? undefined : run(() => restore(e.id, a.id))}
                     useName={useName}
@@ -237,23 +240,28 @@ function Write(props: RoomProps & { readonly title: string }): ReactNode {
 
 function Hidden({
   by,
+  anon,
+  seed,
   text,
   onRestore,
   useName,
   t,
 }: {
   readonly by: string;
+  readonly anon: boolean;
+  readonly seed: boolean;
   readonly text: string;
   readonly onRestore: (() => void) | undefined;
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
-  const name = useName(by);
+  const name = useName(anon ? "" : by);
+  const who = anon ? t("匿名") : seed ? t("发起人") : name;
   return (
     <li className="lv-slip dim">
       <p dir="auto">{text}</p>
       <div className="lv-by">
-        <span>{name}</span>
+        <span>{who}</span>
         {onRestore ? (
           <span className="lv-rt">
             <button type="button" className="lv-btn quiet sm" onClick={onRestore}>
@@ -266,8 +274,10 @@ function Hidden({
   );
 }
 
-function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode {
+function Compose({ e, useLive, say, toast, t, useStore, actions }: RoomProps): ReactNode {
   const text = useStore((s) => s.drafts[e.id] ?? "");
+  const anonOn = useLive((l) => l.anon === true);
+  const [named, setNamed] = useState(false);
   const [focus, setFocus] = useState(false);
   const [busy, setBusy] = useState(false);
   const send = async (ev: FormEvent): Promise<void> => {
@@ -275,13 +285,16 @@ function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode 
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
-      await say(e.id, text);
+      if (anonOn && named) await say(e.id, text, { named: true });
+      else await say(e.id, text);
       actions.setDraft(e.id, "");
+      setNamed(false);
     } catch (x) {
       toast(said(x), true);
     }
     setBusy(false);
   };
+  const keep = (ev: { preventDefault(): void }): void => ev.preventDefault();
   return (
     <form
       className={`lv-dock${focus || text ? " open" : ""}`}
@@ -303,13 +316,23 @@ function Compose({ e, say, toast, t, useStore, actions }: RoomProps): ReactNode 
           onChange={(ev) => actions.setDraft(e.id, ev.target.value)}
         />
         <div className="lv-line">
+          {anonOn ? (
+            <fieldset className="lv-seg" aria-label={t("署名方式")}>
+              <button type="button" className={named ? "" : "on"} aria-pressed={!named} onMouseDown={keep} onClick={() => setNamed(false)}>
+                {t("匿名")}
+              </button>
+              <button type="button" className={named ? "on" : ""} aria-pressed={named} onMouseDown={keep} onClick={() => setNamed(true)}>
+                {t("署名")}
+              </button>
+            </fieldset>
+          ) : null}
           {text.length >= SAY_MAX - 40 ? (
             <span className="lv-r">
               {text.length}/{SAY_MAX}
             </span>
           ) : null}
         </div>
-        <button type="submit" className="lv-btn solid lv-go" disabled={busy} onMouseDown={(ev) => ev.preventDefault()}>
+        <button type="submit" className="lv-btn solid lv-go" disabled={busy} onMouseDown={keep}>
           {t("发布")}
         </button>
       </div>
@@ -343,6 +366,7 @@ function ViewCard({
   most,
   mine,
   me,
+  mySeat,
   ended,
   run,
   props,
@@ -352,6 +376,7 @@ function ViewCard({
   readonly most: number;
   readonly mine: boolean;
   readonly me: string;
+  readonly mySeat: string;
   readonly ended: boolean;
   readonly run: Run;
   readonly props: LivePageProps;
@@ -381,6 +406,7 @@ function ViewCard({
               key={a.id}
               a={a}
               me={me}
+              mySeat={mySeat}
               ended={ended}
               mod={false}
               onLike={(on) => run(() => like(e.id, a.id, on))}
@@ -427,6 +453,7 @@ function All(props: RoomProps): ReactNode {
               <Slip
                 a={agree}
                 me={me}
+                mySeat={room.mySeat ?? ""}
                 ended={ended}
                 mod={false}
                 onLike={(on) => run(() => like(e.id, agree.id, on))}
@@ -441,7 +468,18 @@ function All(props: RoomProps): ReactNode {
       {views.length ? (
         <div className="lv-views" data-n={views.length}>
           {views.map((v) => (
-            <ViewCard key={v.id} e={e} v={v} most={most} mine={placed.mine === v.id} me={me} ended={ended} run={run} props={props} />
+            <ViewCard
+              key={v.id}
+              e={e}
+              v={v}
+              most={most}
+              mine={placed.mine === v.id}
+              me={me}
+              mySeat={room.mySeat ?? ""}
+              ended={ended}
+              run={run}
+              props={props}
+            />
           ))}
         </div>
       ) : null}

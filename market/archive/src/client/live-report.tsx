@@ -277,7 +277,14 @@ export function LiveReportView({
   const openQuotes = pack.quotes.filter((q) => !rep.hiddenIds.has(q.id));
   const quotesById = new Map(openQuotes.map((q) => [q.id, q]));
   const renderSlip = (q: LivePackQuote): ReactNode => (
-    <QuoteSlip key={q.id} quote={q} tz={tz} who={names.of(q.by)} jump={audioJumpFor(w, rep.event, inChan, q.at)} t={t} />
+    <QuoteSlip
+      key={q.id}
+      quote={q}
+      tz={tz}
+      who={q.anon ? t("匿名") : names.of(q.by)}
+      jump={audioJumpFor(w, rep.event, inChan, q.at)}
+      t={t}
+    />
   );
 
   if (pack.views.length === 0) {

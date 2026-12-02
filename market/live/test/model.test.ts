@@ -1,5 +1,7 @@
 import { ref } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
+import { encode, toMultikey, type ValueMap, verify } from "@pol/zu";
+import { blindIssue, blindKeyPair, blindVerify } from "@pol/zu/blind";
 import { expect, test, vi } from "vitest";
 import * as live from "../src/index.ts";
 import { REFUSED } from "../src/live.ts";
@@ -365,4 +367,104 @@ test("someone with no identity here reads the room, and a like goes to the store
   await expect(model.like(EVENT, ref(GUEST, "s1"), true)).rejects.toMatchObject({ word: "auth" });
   expect(device.askedForIdentity).toBe(1);
   expect(device.records("live/lean")).toHaveLength(0);
+});
+
+test("blind-signature anonymity: defaults to anonymous via POPRF pass, optional named stays direct, likes stay anonymous", async () => {
+  const serverKeys = blindKeyPair();
+  let issuedCount = 0;
+  let deviceRef: Device | undefined;
+  const { device, model } = room(GUEST, [], {
+    services: {
+      live: async (call, input) => {
+        if (call === "key") return { pk: serverKeys.publicKey };
+        if (call === "issue") {
+          issuedCount += 1;
+          const ev = input.event as string;
+          const blinded = input.blinded as Uint8Array;
+          const out = blindIssue(ev, serverKeys.secretKey, blinded);
+          return { evaluated: out.evaluated, proof: out.proof, pk: serverKeys.publicKey };
+        }
+        if (call === "say") {
+          const ev = input.event as string;
+          const key = input.key as string;
+          const text = input.text as string;
+          const pub = input.pub as Uint8Array;
+          const token = input.token as Uint8Array;
+          const sig = input.sig as Uint8Array;
+          expect(blindVerify(ev, serverKeys.secretKey, pub, token)).toBe(true);
+          expect(verify(pub, encode({ $type: "live/anon-say", event: ev, key, text }), sig)).toBe(true);
+          const seat = toMultikey(pub);
+          deviceRef?.seed(CITY, { type: "live/say", key, to: CITY, body: { event: ev, text, anon: true, seat } });
+          return { ref: ref(CITY, key), key };
+        }
+        if (call === "like") {
+          const ev = input.event as string;
+          const thought = input.thought as string;
+          const on = input.on as boolean;
+          const at = Number(input.at);
+          const pub = input.pub as Uint8Array;
+          const token = input.token as Uint8Array;
+          const sig = input.sig as Uint8Array;
+          expect(blindVerify(ev, serverKeys.secretKey, pub, token)).toBe(true);
+          expect(verify(pub, encode({ $type: "live/anon-lean", event: ev, thought, on, at }), sig)).toBe(true);
+          const seat = toMultikey(pub);
+          const body: ValueMap = on ? { event: ev, thought, seat, at } : { event: ev, thought, seat, at, off: true };
+          deviceRef?.seed(CITY, { type: "live/lean", key: `${thought}:${seat}`, to: CITY, body });
+          return { ok: true };
+        }
+        throw failure("none");
+      },
+    },
+  });
+  deviceRef = device;
+  await device.settle();
+  expect(now(model).anon).toBe(true);
+
+  await model.prepare?.(EVENT);
+  expect(issuedCount).toBe(1);
+  const mySeat = roomOf(model).mySeat;
+  expect(mySeat).toMatch(/^z6Mk/);
+
+  await model.say(EVENT, "默认匿名想法");
+  await arrive(device);
+  expect(issuedCount).toBe(1);
+  const anonThought = roomOf(model).open.find((x) => x.text === "默认匿名想法");
+  expect(anonThought).toMatchObject({ anon: true, mine: true, by: mySeat });
+  expect(anonThought?.id.startsWith(`${CITY}~`)).toBe(true);
+  expect(device.records("live/say").filter((r) => r.header.by === GUEST)).toHaveLength(0);
+
+  await model.say(EVENT, "可选署名想法", { named: true });
+  await arrive(device);
+  const namedThought = roomOf(model).open.find((x) => x.text === "可选署名想法");
+  expect(namedThought).toMatchObject({ anon: false, mine: true, by: GUEST });
+
+  device.seed(HOST, { type: "live/say", key: "h-seed", to: CITY, body: { event: EVENT, text: "会前引子", seed: true } });
+  await arrive(device);
+  const hostThought = roomOf(model).open.find((x) => x.text === "会前引子");
+  expect(hostThought).toMatchObject({ anon: false, seed: true, mine: false });
+  if (!hostThought || !mySeat) throw new Error("missing thought or seat");
+
+  await model.like(EVENT, hostThought.id, true);
+  await arrive(device);
+  expect(
+    roomOf(model)
+      .open.find((x) => x.id === hostThought.id)
+      ?.likes.has(mySeat),
+  ).toBe(true);
+  expect(roomOf(model).placed.mine).toBe("u");
+
+  await model.like(EVENT, hostThought.id, false);
+  await arrive(device);
+  expect(
+    roomOf(model)
+      .open.find((x) => x.id === hostThought.id)
+      ?.likes.has(mySeat),
+  ).toBe(false);
+});
+
+test("requesting anonymous posting explicitly when svc.live is absent fails with REFUSED.noAnon", async () => {
+  const { device, model } = room(GUEST, []);
+  await device.settle();
+  expect(now(model).anon).toBe(false);
+  await expect(model.say(EVENT, "必须匿名", { named: false })).rejects.toThrow(REFUSED.noAnon);
 });

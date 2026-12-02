@@ -94,6 +94,7 @@ export function Mini({ placed }: { readonly placed: Placed }): ReactNode {
 export function Slip({
   a,
   me,
+  mySeat = "",
   ended,
   mod,
   onLike,
@@ -103,6 +104,7 @@ export function Slip({
 }: {
   readonly a: Thought;
   readonly me: string;
+  readonly mySeat?: string;
   readonly ended: boolean;
   readonly mod: boolean;
   readonly onLike: (on: boolean) => () => void;
@@ -110,14 +112,22 @@ export function Slip({
   readonly useName: LiveProps["useName"];
   readonly t: T;
 }): ReactNode {
-  const name = useName(a.by);
-  const mine = me !== "" && a.by === me;
-  const liked = me !== "" && a.likes.has(me);
+  const name = useName(a.anon ? "" : a.by);
+  const mine = a.mine ?? (me !== "" && (a.by === me || (mySeat !== "" && a.by === mySeat)));
+  const liked = (mySeat !== "" && a.likes.has(mySeat)) || (me !== "" && a.likes.has(me));
+  const who = a.anon ? t("匿名") : a.seed ? t("发起人") : name;
   return (
     <li className="lv-slip">
       <p dir="auto">{a.text}</p>
       <div className="lv-by">
-        {mine ? <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span> : <span>{name}</span>}
+        {mine ? (
+          <>
+            <span className="lv-tag">{t("你", { $ctx: "小标记：这是我写的想法" })}</span>
+            {a.anon ? <span className="lv-kind">{t("匿名")}</span> : null}
+          </>
+        ) : (
+          <span>{who}</span>
+        )}
         <Unsent pending={a.pending} />
         <span className="lv-rt">
           {mod && !ended ? (

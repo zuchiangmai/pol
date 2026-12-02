@@ -84,14 +84,14 @@ export function nextAsk(
 /**
  * Which view each person leans to, how many each has, and the blocks of seats
  * from left to right. A person counts by the thoughts they liked and those
- * they wrote that count as theirs (`anon`); most wins, a tie goes to the
+ * they wrote that count as theirs (`seat ?? anon`); most wins, a tie goes to the
  * lower view id; none is undecided. The seats are as many as were there or as
- * took part, whichever is more. `me`: whom the person's likes are by.
+ * took part, whichever is more. `me`: the seat key(s) belonging to the local person.
  */
 export function place(
   says: Iterable<Thought>,
   view: ViewDoc | null,
-  { here = 0, me = "" }: { readonly here?: number; readonly me?: string } = {},
+  { here = 0, me = "" }: { readonly here?: number; readonly me?: string | readonly string[] } = {},
 ): Placed {
   const viewAt = new Map<string, number>();
   for (const v of view ? view.views : []) for (const k of v.of) viewAt.set(k, v.id);
@@ -107,7 +107,7 @@ export function place(
   for (const x of says) {
     if (x.state === "hide") continue;
     const vid = viewAt.get(tailOf(x.id));
-    if (x.anon) count(x.by, vid);
+    if (x.seat ?? x.anon) count(x.by, vid);
     for (const who of x.likes) count(who, vid);
   }
   const of = new Map<string, number>();
@@ -132,6 +132,8 @@ export function place(
   const undecided = total - of.size;
   const blocks: { key: SeatKey; slot: number; n: number }[] = ordered.map((v) => ({ key: v.id, slot: v.slot, n: v.n }));
   blocks.splice(blocks.length < 2 ? blocks.length : blocks.length - 1, 0, { key: UNDECIDED, slot: -1, n: undecided });
-  const mine: SeatKey | null = !me || !counts.has(me) ? null : (of.get(me) ?? UNDECIDED);
+  const ids = (Array.isArray(me) ? me : [me]).filter((id): id is string => id !== "");
+  const matched = ids.find((id) => counts.has(id));
+  const mine: SeatKey | null = matched === undefined ? null : (of.get(matched) ?? UNDECIDED);
   return { total, people, views: ordered, undecided, mine, seats: blocks, of };
 }
