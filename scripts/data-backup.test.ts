@@ -262,3 +262,47 @@ test("the snapshots go to the destination set, or stay here when none is; pushed
   expect(failed.error).toContain("Connection refused");
   expect(JSON.parse(readFileSync(join(root, "pushed.json"), "utf8"))).toMatchObject({ to, ok: false });
 });
+
+test("read-only blobs (0444) hardlink directly from the live data directory on the first snapshot without counting against copy room", async () => {
+  put("blobs/1f/bafkreiro", "x".repeat(100_000), 0o444);
+  put("city.json", "keys\n");
+
+  const status = await backup(data, root, day(24), () => 1_000);
+  expect(status).toMatchObject({ ok: true, error: null, snapshot: "20261124T203000Z" });
+  const snap = join(root, "20261124T203000Z");
+  expect(statSync(join(snap, "data", "blobs/1f/bafkreiro")).ino).toBe(statSync(join(data, "blobs/1f/bafkreiro")).ino);
+  expect(statSync(join(snap, "data", "city.json")).ino).not.toBe(statSync(join(data, "city.json")).ino);
+  verify(snap, data);
+
+  rmSync(join(data, "blobs/1f/bafkreiro"));
+  expect(readFileSync(join(snap, "data", "blobs/1f/bafkreiro"), "utf8")).toBe("x".repeat(100_000));
+  verify(snap);
+});
+
+test("migrated host.sqlite (meta.actors_migrated = yes) skips legacy actors/ and catalog.sqlite in backup, verify, and copyData", async () => {
+  const hostDb = openStore("host.sqlite");
+  hostDb.exec("create table if not exists meta (k text primary key, v text not null) strict");
+  hostDb.prepare("insert into meta (k, v) values (?, ?)").run("actors_migrated", "yes");
+  hostDb.prepare("insert into records (v) values (?)").run("live-row");
+  hostDb.close();
+
+  const legacyCat = openStore("catalog.sqlite");
+  legacyCat.prepare("insert into records (v) values (?)").run("stale-catalog");
+  legacyCat.close();
+
+  const legacyActor = openStore("actors/69/did:zu:someone/store.sqlite");
+  legacyActor.prepare("insert into records (v) values (?)").run("stale-actor");
+  legacyActor.close();
+
+  put("city.json", "keys\n");
+
+  const status = await backup(data, root, day(25));
+  expect(status).toMatchObject({ ok: true, error: null });
+  const snap = join(root, "20261125T203000Z");
+  expect(files(join(snap, "data"))).toEqual(["city.json", "host.sqlite"]);
+  verify(snap, data);
+
+  const copied = join(tmp, "side");
+  expect(await copyData(data, copied)).toEqual({ databases: 1, linked: 0, copied: 1 });
+  expect(files(copied)).toEqual(["city.json", "host.sqlite"]);
+});

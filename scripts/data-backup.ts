@@ -57,11 +57,52 @@ function unchanged(now: Seen, before: Seen | undefined): boolean {
   return before !== undefined && before.size === now.size && before.mtimeMs === now.mtimeMs;
 }
 
-function kindOf(path: string): "database" | "file" | "skipped" {
+function kindOf(path: string, migrated = false): "database" | "file" | "skipped" {
+  if (migrated && (path === "catalog.sqlite" || path.startsWith("actors/"))) return "skipped";
   if (path.endsWith(".sqlite")) return "database";
   if (/\.sqlite-(wal|shm|journal)$/.test(path) || path.startsWith("blobs/tmp/")) return "skipped";
   if (path.startsWith("social/") && !/^social\/[^/]+\/queue\.json(?:\.bak)?$/.test(path)) return "skipped";
   return "file";
+}
+
+function hasMigratedHostDb(data: string): boolean {
+  const file = join(data, "host.sqlite");
+  if (seenOf(file) === undefined) return false;
+  try {
+    const db = new DatabaseSync(file, { readOnly: true, timeout: 10_000 });
+    try {
+      const row = db.prepare("select v from meta where k = ?").get("actors_migrated");
+      return row?.v === "yes";
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+function isReadOnlyBlob(path: string, file: string): boolean {
+  if (!path.startsWith("blobs/")) return false;
+  const stat = statSync(file, { throwIfNoEntry: false });
+  return stat?.isFile() === true && (stat.mode & 0o222) === 0;
+}
+
+function linkDirectBlob(fromRoot: string, toRoot: string, path: string): { hash: string; seen: Seen } | undefined {
+  const source = join(fromRoot, path);
+  const seen = seenOf(source);
+  if (seen === undefined || !isReadOnlyBlob(path, source)) return undefined;
+  const target = join(toRoot, path);
+  mkdirSync(dirname(target), { recursive: true });
+  rmSync(target, { force: true });
+  try {
+    linkSync(source, target);
+  } catch (err) {
+    if (err instanceof Error && "code" in err && (err.code === "EXDEV" || err.code === "EPERM" || err.code === "EACCES")) {
+      return undefined;
+    }
+    throw err;
+  }
+  return { hash: hashFile(target), seen };
 }
 
 /**
@@ -287,14 +328,17 @@ async function snapshot(data: string, root: string, now: Date, free: (dir: strin
       return false;
     }
   };
+  const migrated = hasMigratedHostDb(data);
+  const sameDevice = statSync(data).dev === statSync(root).dev;
   const listed = filesUnder(data);
 
   let need = 0;
   for (const path of listed) {
     const here = seenOf(join(data, path));
     if (here === undefined) continue;
-    if (kindOf(path) === "database") need += here.size + (seenOf(join(data, `${path}-wal`))?.size ?? 0);
-    else if (kindOf(path) === "file" && !held(path, here)) need += here.size;
+    const kind = kindOf(path, migrated);
+    if (kind === "database") need += here.size + (seenOf(join(data, `${path}-wal`))?.size ?? 0);
+    else if (kind === "file" && !held(path, here) && !(sameDevice && isReadOnlyBlob(path, join(data, path)))) need += here.size;
   }
   const room = free(root);
   const mib = (bytes: number): string => (bytes / (1 << 20)).toFixed(1);
@@ -307,7 +351,7 @@ async function snapshot(data: string, root: string, now: Date, free: (dir: strin
   const hashes = new Map<string, string>();
   const seen: Record<string, Seen> = {};
 
-  for (const path of catalogFirst(listed.filter((p) => kindOf(p) === "database"))) {
+  for (const path of catalogFirst(listed.filter((p) => kindOf(p, migrated) === "database"))) {
     const mode = statSync(join(data, path), { throwIfNoEntry: false })?.mode;
     if (mode === undefined) continue;
     const hash = await copyDatabase(join(data, path), scratch);
@@ -321,12 +365,18 @@ async function snapshot(data: string, root: string, now: Date, free: (dir: strin
     hashes.set(path, hash);
   }
 
-  for (const path of listed.filter((p) => kindOf(p) === "file")) {
+  for (const path of listed.filter((p) => kindOf(p, migrated) === "file")) {
     const here = seenOf(join(data, path));
     const hash = before?.hashes.get(path);
     if (here !== undefined && hash !== undefined && held(path, here) && share(path)) {
       hashes.set(path, hash);
       seen[path] = here;
+      continue;
+    }
+    const linked = linkDirectBlob(data, copy, path);
+    if (linked !== undefined) {
+      hashes.set(path, linked.hash);
+      seen[path] = linked.seen;
       continue;
     }
     const mode = statSync(join(data, path), { throwIfNoEntry: false })?.mode;
@@ -391,13 +441,14 @@ export function verify(snapshotDir: string, data?: string): void {
   const manifest = readManifest(join(resolve(snapshotDir), MANIFEST));
   checkAgainst(manifest, copy);
   if (data === undefined) return;
-  const there = filesUnder(resolve(data)).filter((path) => kindOf(path) !== "skipped");
+  const migrated = hasMigratedHostDb(resolve(data));
+  const there = filesUnder(resolve(data)).filter((path) => kindOf(path, migrated) !== "skipped");
   const added = there.filter((path) => !manifest.has(path));
   if (added.length > 0) throw new Error(`${data} has files the snapshot does not: ${added.slice(0, 5).join(", ")}`);
   for (const [path, hash] of manifest) {
     const file = join(resolve(data), path);
     if (seenOf(file) === undefined) throw new Error(`${data} no longer has ${path}`);
-    if (kindOf(path) !== "database") {
+    if (kindOf(path, migrated) !== "database") {
       if (hashFile(file) !== hash) throw new Error(`${file} has changed since the snapshot`);
       continue;
     }
@@ -440,15 +491,16 @@ export async function copyData(data: string, target: string): Promise<{ database
     throw new Error(`${target} and ${data} may not be inside one another`);
   mkdirSync(target, { recursive: true, mode: 0o700 });
   if (readdirSync(target).length > 0) throw new Error(`${target} is not empty; a copy goes into an empty directory only`);
+  const migrated = hasMigratedHostDb(data);
   const listed = filesUnder(data);
   const done = { databases: 0, linked: 0, copied: 0 };
-  for (const path of catalogFirst(listed.filter((p) => kindOf(p) === "database"))) {
+  for (const path of catalogFirst(listed.filter((p) => kindOf(p, migrated) === "database"))) {
     if (seenOf(join(data, path)) === undefined) continue;
     mkdirSync(dirname(join(target, path)), { recursive: true });
     await takeDatabase(join(data, path), join(target, path));
     done.databases++;
   }
-  for (const path of listed.filter((p) => kindOf(p) === "file")) {
+  for (const path of listed.filter((p) => kindOf(p, migrated) === "file")) {
     const from = join(data, path);
     const to = join(target, path);
     mkdirSync(dirname(to), { recursive: true });
