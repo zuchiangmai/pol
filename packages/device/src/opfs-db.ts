@@ -40,9 +40,13 @@ export interface OpfsLockManagerLike {
 
 /** Where the page hears that it is hidden into, frozen, or shown/resumed from lifecycle suspension. */
 export interface OpfsPageLike {
-  addEventListener(type: "pagehide" | "pageshow" | "freeze" | "resume", listener: (event: { readonly persisted?: boolean }) => void): void;
+  readonly hidden?: boolean;
+  addEventListener(
+    type: "pagehide" | "pageshow" | "freeze" | "resume" | "visibilitychange",
+    listener: (event: { readonly persisted?: boolean }) => void,
+  ): void;
   removeEventListener(
-    type: "pagehide" | "pageshow" | "freeze" | "resume",
+    type: "pagehide" | "pageshow" | "freeze" | "resume" | "visibilitychange",
     listener: (event: { readonly persisted?: boolean }) => void,
   ): void;
 }
@@ -89,8 +93,11 @@ export function browserOpfsPage(): OpfsPageLike | undefined {
   const doc = typeof document !== "undefined" && typeof document.addEventListener === "function" ? document : undefined;
   const wrappedListeners = new WeakMap<(event: { readonly persisted?: boolean }) => void, EventListener>();
   return {
+    get hidden() {
+      return doc?.visibilityState === "hidden";
+    },
     addEventListener: (type, listener) => {
-      if (type === "freeze" || type === "resume") {
+      if (type === "freeze" || type === "resume" || type === "visibilitychange") {
         let wrapped = wrappedListeners.get(listener);
         if (!wrapped) {
           wrapped = () => listener({});
@@ -102,7 +109,7 @@ export function browserOpfsPage(): OpfsPageLike | undefined {
       }
     },
     removeEventListener: (type, listener) => {
-      if (type === "freeze" || type === "resume") {
+      if (type === "freeze" || type === "resume" || type === "visibilitychange") {
         const wrapped = wrappedListeners.get(listener);
         if (wrapped) doc?.removeEventListener(type, wrapped);
       } else {
@@ -169,12 +176,14 @@ export class OpfsRecordDb implements PagedRecordDb {
   private knownLeader: string | undefined;
   private heard: ((kind: "leader" | "starting" | "failed", message?: string) => void) | undefined;
   private nextReqId = 1;
+  private suspending: Promise<void> | undefined;
   private closingWorker: Promise<void> | undefined;
   private readonly onBusMsg: (event: MessageEvent) => void;
   private readonly onPageHide: (event: { readonly persisted?: boolean }) => void;
   private readonly onPageShow: (event: { readonly persisted?: boolean }) => void;
   private readonly onFreeze: () => void;
   private readonly onResume: () => void;
+  private readonly onVisibility: () => void;
 
   constructor(name: string, env: OpfsEnv = {}) {
     this.name = name;
@@ -211,12 +220,27 @@ export class OpfsRecordDb implements PagedRecordDb {
       this.suspend();
     };
     this.onResume = () => {
-      if (this.phase === "suspended") this.started = this.elect();
+      if (this.phase === "suspended") {
+        this.started = this.elect();
+        this.started.catch(() => undefined);
+      }
+    };
+    this.onVisibility = () => {
+      if (this.isClosed()) return;
+      if (this.page?.hidden === true) {
+        this.suspend();
+        return;
+      }
+      if (this.phase === "suspended") {
+        this.started = this.elect();
+        this.started.catch(() => undefined);
+      }
     };
     this.page?.addEventListener("pagehide", this.onPageHide);
     this.page?.addEventListener("pageshow", this.onPageShow);
     this.page?.addEventListener("freeze", this.onFreeze);
     this.page?.addEventListener("resume", this.onResume);
+    this.page?.addEventListener("visibilitychange", this.onVisibility);
 
     this.started = this.elect();
     this.started.catch(() => undefined);
@@ -235,6 +259,8 @@ export class OpfsRecordDb implements PagedRecordDb {
   private async elect(): Promise<void> {
     this.phase = "electing";
     this.knownLeader = undefined;
+    if (this.suspending) await this.suspending;
+    if (this.isClosed() || this.isSuspended()) return;
     if (!this.locks) {
       await this.startLeaderWorker();
       return;
@@ -569,6 +595,7 @@ export class OpfsRecordDb implements PagedRecordDb {
       const done = (): void => {
         this.page?.removeEventListener("pageshow", shown);
         this.page?.removeEventListener("resume", resumed);
+        this.page?.removeEventListener("visibilitychange", visible);
         void this.started.then(resolve, resolve);
       };
       const shown = (event: { readonly persisted?: boolean }): void => {
@@ -578,13 +605,22 @@ export class OpfsRecordDb implements PagedRecordDb {
       const resumed = (): void => {
         done();
       };
+      const visible = (): void => {
+        if (this.page?.hidden === true) return;
+        done();
+      };
       this.page?.addEventListener("pageshow", shown);
       this.page?.addEventListener("resume", resumed);
+      this.page?.addEventListener("visibilitychange", visible);
     });
   }
 
   private isClosed(): boolean {
     return this.phase === "closed";
+  }
+
+  private isSuspended(): boolean {
+    return this.phase === "suspended";
   }
 
   private notifyPeers(cids: readonly string[], removed?: readonly (readonly [string, StoredRecord])[]): void {
@@ -886,7 +922,10 @@ export class OpfsRecordDb implements PagedRecordDb {
     this.leadsCell.set(false);
     this.standby?.abort();
     this.standby = undefined;
-    void this.stopWorker();
+    const work = this.stopWorker().finally(() => {
+      if (this.suspending === work) this.suspending = undefined;
+    });
+    this.suspending = work;
   }
 
   private stopWorker(): Promise<void> {
@@ -944,6 +983,7 @@ export class OpfsRecordDb implements PagedRecordDb {
     this.page?.removeEventListener("pageshow", this.onPageShow);
     this.page?.removeEventListener("freeze", this.onFreeze);
     this.page?.removeEventListener("resume", this.onResume);
+    this.page?.removeEventListener("visibilitychange", this.onVisibility);
     this.busChannel?.removeEventListener("message", this.onBusMsg);
     this.busChannel?.close();
     this.watchChannel?.close();

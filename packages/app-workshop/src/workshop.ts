@@ -499,6 +499,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   const reread = (): void => void read(false);
 
   ctx.on("apps/carried", () => void read(true));
+  ctx.on("link/state", (state) => {
+    if (state === "up" && shippedCell.getSnapshot().unreachable) void read(true);
+  });
   ctx.on("keys/loaded", () => {
     meCell.set(me());
     if (market.getSnapshot().read) reread();

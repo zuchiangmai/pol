@@ -2,9 +2,13 @@
   "name": "城",
   "short_name": "城",
   "description": "身份、所在的城、活动与记录，均由本人签名",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
   "background_color": "#F7F6F2",
   "theme_color": "#F7F6F2",
   "lang": "zh-Hans",

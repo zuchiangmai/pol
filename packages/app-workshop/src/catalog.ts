@@ -53,6 +53,9 @@ export async function readShipped(address: string): Promise<Shipped> {
   if (!address) return { listings: [], defaults: new Set() };
   const index = new URL(address, globalThis.location?.href);
   const res = await fetch(index, { cache: "no-store" });
+  if (res.status >= 500 || res.status === 408 || res.status === 429) {
+    throw new Error(`workshop catalog answered ${res.status}`);
+  }
   const entries: unknown = res.ok ? await res.json() : [];
   if (!Array.isArray(entries)) return { listings: [], defaults: new Set() };
   const catalogued = res.ok

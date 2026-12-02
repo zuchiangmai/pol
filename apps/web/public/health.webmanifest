@@ -2,9 +2,13 @@
   "name": "健康",
   "short_name": "健康",
   "description": "记录健康数据，导入 Apple 健康，加密存于本机",
+  "id": "/health",
   "start_url": "/health",
   "scope": "/health",
   "display": "standalone",
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
   "background_color": "#F7F6F2",
   "theme_color": "#F7F6F2",
   "lang": "zh-Hans",
