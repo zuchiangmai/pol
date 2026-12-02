@@ -382,9 +382,7 @@ describe("the day", () => {
     expect(pop()?.classList.contains("ev-sheet")).toBe(true);
     const links = [...(pop()?.querySelectorAll("a") ?? [])];
     expect(links.map((x) => x.textContent?.trim())).toEqual(["实时字幕", "录音"]);
-    expect(
-      pop()?.querySelector(`a[href^="${MANAGE}/guests"], a[href^="${MANAGE}/settings"], a[href^="/events/read/edit"]`),
-    ).toBeNull();
+    expect(pop()?.querySelector(`a[href^="${MANAGE}/guests"], a[href^="${MANAGE}/settings"], a[href^="/events/read/edit"]`)).toBeNull();
     expect(pop()?.querySelector("[role=menuitem]")).toBeNull();
     await act(async () => links[0]?.focus());
     page.put(day({ capabilities: on("zutalk"), plan: 30 }));

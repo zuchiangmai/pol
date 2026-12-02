@@ -269,11 +269,7 @@ export function Editor(props: EditorProps): ReactNode {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the editor's keys work while focus is anywhere inside it
     <div className="frame pc-editor" onKeyDown={onKey} data-pane={pane} tabIndex={-1} ref={rootRef}>
-      {renderFactorySlot(
-        "city.bar",
-        { title: epTitle, picture: PODCAST_PICTURE, goBack, actions: editorActions },
-        { fallback: plainBar },
-      )}
+      {renderFactorySlot("city.bar", { title: epTitle, picture: PODCAST_PICTURE, goBack, actions: editorActions }, { fallback: plainBar })}
       {renderFactorySlot("city.line", {})}
       <nav className="pc-panes" aria-label={t("剪辑器")}>
         {(

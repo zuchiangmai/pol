@@ -21,7 +21,6 @@ import {
   type Created,
   type Ev,
   type EvAgendaPart,
-  type EvCity,
   type EventSlotOwner,
   type EvFields,
   type Scope,

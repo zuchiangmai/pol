@@ -204,7 +204,9 @@ test("an event's page is one shelf of its materials, newest first, rows on a pho
   expect(wallOf(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO, data.DOC, data.AUDIO, data.HIDDEN]);
   expect(box.querySelectorAll(".ar-list > a.ar-li")).toHaveLength(7);
   expect(box.querySelector(".ar-lh")).toBeNull();
-  expect(box.querySelector(`[data-block="${data.AUDIO}"]`)?.getAttribute("href")).toBe(`/archive/c/${short(data.EVENT)}/b/${short(data.AUDIO)}`);
+  expect(box.querySelector(`[data-block="${data.AUDIO}"]`)?.getAttribute("href")).toBe(
+    `/archive/c/${short(data.EVENT)}/b/${short(data.AUDIO)}`,
+  );
   expect(box.querySelector(`[data-block="${data.TEXT}"] .unsent`)).not.toBeNull();
   expect(box.querySelector(`[data-block="${data.HIDDEN}"] .ar-hid`)?.textContent).toBe("已隐藏");
   expect(box.querySelector(`[data-block="${data.PHOTO}"] .ar-li-sub`)?.textContent).toBe("图片 · 4 × 3 · 昨天 5:00");
