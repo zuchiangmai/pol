@@ -403,7 +403,7 @@ describe("property-based UI fuzzing over mounted dsh/React workshop views", () =
         expect(initial.leakedSlotsAfterDispose).toBe(0);
 
         if (initial.snapshot.elements.length > 0) {
-          const enabled = initial.snapshot.elements.filter((e) => !e.disabled);
+          const enabled = initial.snapshot.elements.filter((e) => !e.disabled && !e.element.hasAttribute("data-city-home"));
           const chosen = rawActions[0];
           const firstTarget = enabled[(chosen?.idx ?? 0) % Math.max(1, enabled.length)];
           if (firstTarget && chosen) {

@@ -56,12 +56,12 @@ export function apply(ctx: Context): void {
   });
   const store = logStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "app-log", locale: "log", store, inject: face }, LogPage));
-  const tLog = domain("log");
+  const tVault = domain("pol-vault");
   ctx.layout.page({
     key: "app-log",
     exact: ["/settings/log"],
     prefixes: ["/settings/log/"],
-    title: () => tLog("签名记录", LOG_TITLE_CTX),
+    title: () => tVault("签名记录"),
     wide: true,
     draws: (at) => [{ key: "app-log", sub: decodedRest(at.rest) }],
   });
