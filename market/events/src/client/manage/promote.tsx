@@ -44,9 +44,6 @@ export function PromoteSheet({ k, e, close }: { readonly k: Kit; readonly e: Ev;
             {t("分享")}
           </button>
         ) : null}
-        <button type="button" className="ev-sbtn" onClick={() => void copyFeedbackLink(k, e)}>
-          {t("复制反馈链接")}
-        </button>
       </div>
       <div className="ev-promote-slot">{k.renderSlot("events.promote", owner)}</div>
       <PostHint k={k} e={e} owner={owner} />

@@ -32,7 +32,7 @@ function Rejected(props: PageProps): ReactNode {
 }
 
 function Before(props: PageProps): ReactNode {
-  const { k, e, m } = props;
+  const { k, e, m, run } = props;
   const { t } = k;
   const n = tally(e);
   const home = manageHome(e);
@@ -77,6 +77,12 @@ function Before(props: PageProps): ReactNode {
           title={t("编辑活动内容")}
           sub={t("封面、时间地点、介绍与议程")}
           href={withFrom(`/events/${e.id}/edit`, home)}
+        />
+        <Row
+          icon={<Link2 aria-hidden />}
+          title={t("复制反馈链接")}
+          sub={t("复制活动后反馈表地址")}
+          onClick={run(() => copyFeedbackLink(k, e))}
         />
       </Panel>
       {live ? (

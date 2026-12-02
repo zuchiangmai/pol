@@ -9108,7 +9108,7 @@
   "29yi7w2p207": "Awaiting approval",
   "1160b2724d4": "Space approval",
   "28vjks3dl8b": "Decline the space booking",
-  "0coprsdm9sa": "Decline",
+  "0coprsdm9sa": "Confirm Decline",
   "0osbjev5tab": "Reason for declining",
   "0r30hamlx6t": "{n, plural, one {# space booking awaits approval} other {# space bookings await approval}}",
   "020b67wbao6": "Choose approve or decline.",
@@ -9117,7 +9117,8 @@
   "2aizcxjiaod": "The reason is too long.",
   "2bky49l6stf": "Not saved. Please try again.",
   "2083khvf1si": "None",
-  "17446lgn7y9": "Podcast compliance screening (default)"
+  "17446lgn7y9": "Podcast compliance screening (default)",
+  "10navui6eit": "Reason for declining (optional)"
  },
  "podcast-r2": {
   "0lnsj12lpqy": "Podcast Hosting",

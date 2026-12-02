@@ -3,6 +3,7 @@ import {
   type CityHold,
   canManageSpaces,
   cell,
+  cleanLine,
   DAY_MS,
   derive,
   type FoldedFormEntry,
@@ -64,6 +65,8 @@ function reviewOf(input: unknown): ActionOutcome<{ readonly ok: boolean; readonl
   if (!isRecord(input)) return refused("invalid", ERR_HOLD_MISSING, "holdId");
   const raw = input;
   if (typeof raw.holdId !== "string" || raw.holdId === "") return refused("invalid", ERR_HOLD_MISSING, "holdId");
+  const unsaid = raw.reason === undefined || (typeof raw.reason === "string" && cleanLine(raw.reason) === "");
+  if (raw.decision === "decline" && unsaid) return { ok: true, data: { ok: false } };
   return reviewDecisionOf(raw, REVIEW_WHY_MAX);
 }
 

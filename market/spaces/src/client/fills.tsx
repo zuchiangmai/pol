@@ -67,11 +67,12 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
       {declining ? (
         <ReasonSheet
           title={t("驳回空间预订")}
-          label={t("驳回理由")}
+          label={t("驳回说明（选填）")}
           placeholder={t("简短说明原因")}
           submitLabel={t("确认驳回")}
           closeLabel={t("关闭")}
           maxLength={REVIEW_WHY_MAX}
+          optional
           onClose={() => setDeclining(false)}
           onSubmit={async (reason) => {
             try {

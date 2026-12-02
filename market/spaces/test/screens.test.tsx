@@ -287,7 +287,7 @@ test("review list expands screening details, supports rejection reason, detail s
 
   const rejectBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === t("驳回")) as HTMLButtonElement;
   await act(async () => rejectBtn.click());
-  const reasonInput = box.querySelector(`input[aria-label="${t("驳回理由")}"]`) as HTMLInputElement;
+  const reasonInput = box.querySelector(`input[aria-label="${t("驳回说明（选填）")}"]`) as HTMLInputElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(reasonInput, "请附录音大纲");
     reasonInput.dispatchEvent(new Event("input", { bubbles: true }));

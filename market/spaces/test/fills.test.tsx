@@ -155,17 +155,17 @@ test("an officer approves the waiting hold in place with no reason", async () =>
   expect(toasts).toEqual(["已通过"]);
 });
 
-test("an officer declines only with a reason, written in a sheet that Escape closes", async () => {
+test("an officer declines in a sheet that Escape closes, saying why if they wish", async () => {
   const { box, said } = await banner(board(true), owner("curator"));
   await press([...box.querySelectorAll("button")].find((b) => b.textContent === "驳回"));
   const sheet = document.querySelector(".ui-sheet");
   if (!sheet) throw new Error("the decline sheet opens");
   const confirm = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "确认驳回");
-  expect(confirm?.disabled).toBe(true);
+  expect(confirm?.disabled).toBe(false);
   const area = sheet.querySelector<HTMLTextAreaElement>(".ui-field textarea");
   if (!area) throw new Error("the reason box is there");
-  expect(area.required).toBe(true);
-  expect(area.labels?.[0]?.textContent).toBe("驳回理由");
+  expect(area.required).toBe(false);
+  expect(area.labels?.[0]?.textContent).toBe("驳回说明（选填）");
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "那天已借给市集");
     area.dispatchEvent(new Event("input", { bubbles: true }));

@@ -156,10 +156,10 @@ export type ReviewEventInput =
   | Readonly<{ key: EventKey; decision: "approve"; reason?: never }>
   | Readonly<{ key: EventKey; decision: "decline"; reason: string }>;
 
-/** A space officer's word on a hold: approving takes no reason, declining needs one. */
+/** A space officer's word on a hold: approving takes no reason, declining may say why. */
 export type ReviewHoldInput =
   | Readonly<{ city: string; holdId: string; decision: "approve"; reason?: never }>
-  | Readonly<{ city: string; holdId: string; decision: "decline"; reason: string }>;
+  | Readonly<{ city: string; holdId: string; decision: "decline"; reason?: string }>;
 
 /** The attendance list's query. */
 export interface AttendanceQuery {

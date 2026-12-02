@@ -255,7 +255,12 @@ test("/events/host-apply submits host application and shows live office review s
     },
   });
   await settle();
-  const copyFeedbackBtn = [...pastHost.box.querySelectorAll(".ev-banner button")].find((b) => b.textContent?.includes("复制反馈链接"));
+  const pastBanner = pastHost.box.querySelector(".ev-past-feedback-bar");
+  expect(pastBanner).not.toBeNull();
+  expect(pastBanner?.textContent).toContain("活动已结束");
+  const copyFeedbackBtn = [...pastHost.box.querySelectorAll(".ev-past-feedback-bar button")].find((b) =>
+    b.textContent?.includes("复制反馈链接"),
+  );
   expect(copyFeedbackBtn).toBeDefined();
   await act(async () => (copyFeedbackBtn as HTMLButtonElement).click());
   await settle();
@@ -264,7 +269,7 @@ test("/events/host-apply submits host application and shows live office review s
 
   const pastGuest = await open(EV_ID, { me: VISITOR, now: pastNow });
   await settle();
-  expect(pastGuest.box.textContent).not.toContain("复制反馈链接");
+  expect(pastGuest.box.querySelector(".ev-past-feedback-bar")).toBeNull();
 });
 
 test("new event page gates unverified external hosts with inline vetting once and skips it once verified or for residents", async () => {

@@ -129,7 +129,7 @@ describe("L1 frozen contracts", () => {
     expect([both, bare, odd, narrow, wide].length).toBe(5);
   });
 
-  test("reviews: approving takes no reason, declining needs one", () => {
+  test("reviews: approving takes no reason, declining an event needs one, declining a hold may give one", () => {
     const ok: ReviewEventInput = { key, decision: "approve" };
     const no: ReviewEventInput = { key, decision: "decline", reason: "地点不清楚" };
     // @ts-expect-error approving with a reason
@@ -139,7 +139,6 @@ describe("L1 frozen contracts", () => {
     // @ts-expect-error an unknown decision
     const maybe: ReviewEventInput = { key, decision: "maybe" };
     const hold: ReviewHoldInput = { city: key.city, holdId: "h1", decision: "decline", reason: "维修中" };
-    // @ts-expect-error a hold review without a reason
     const holdNo: ReviewHoldInput = { city: key.city, holdId: "h1", decision: "decline" };
     // @ts-expect-error a hold approval with a reason
     const holdOk: ReviewHoldInput = { city: key.city, holdId: "h1", decision: "approve", reason: "x" };

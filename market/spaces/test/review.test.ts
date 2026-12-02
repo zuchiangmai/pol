@@ -83,19 +83,16 @@ describe("who may review a space hold", () => {
 });
 
 describe("what a review takes", () => {
-  test("approving takes no reason and declining needs one, in the types", () => {
+  test("approving takes no reason and declining may give one, in the types", () => {
     expectTypeOf<{ city: string; holdId: string; decision: "approve" }>().toMatchTypeOf<ReviewHoldInput>();
     expectTypeOf<{ city: string; holdId: string; decision: "decline"; reason: string }>().toMatchTypeOf<ReviewHoldInput>();
+    expectTypeOf<{ city: string; holdId: string; decision: "decline" }>().toMatchTypeOf<ReviewHoldInput>();
     expectTypeOf<{ city: string; holdId: string; decision: "approve"; reason: string }>().not.toMatchTypeOf<ReviewHoldInput>();
-    expectTypeOf<{ city: string; holdId: string; decision: "decline" }>().not.toMatchTypeOf<ReviewHoldInput>();
   });
 
   test.each([
     ["approving with a reason", { city: CITY, holdId: HOLD, decision: "approve", reason: "挺好" }, "reason"],
     ["approving with an empty reason", { city: CITY, holdId: HOLD, decision: "approve", reason: "" }, "reason"],
-    ["declining without a reason", { city: CITY, holdId: HOLD, decision: "decline" }, "reason"],
-    ["declining with only spaces", { city: CITY, holdId: HOLD, decision: "decline", reason: " \n\t " }, "reason"],
-    ["declining with control characters only", { city: CITY, holdId: HOLD, decision: "decline", reason: "\u0000\u0007" }, "reason"],
     ["declining with a reason that is not text", { city: CITY, holdId: HOLD, decision: "decline", reason: 7 }, "reason"],
     ["declining at length", { city: CITY, holdId: HOLD, decision: "decline", reason: "久".repeat(401) }, "reason"],
     ["an unknown decision", { city: CITY, holdId: HOLD, decision: "maybe" }, "decision"],
@@ -107,6 +104,20 @@ describe("what a review takes", () => {
     const out = await modelOf(d).reviewHold(input as ReviewHoldInput);
     expect(out).toMatchObject({ ok: false, error: { code: "invalid", field, retryable: false } });
     expect(d.records("space/review")).toEqual([]);
+  });
+
+  test.each([
+    ["without a reason", undefined],
+    ["with only spaces", " \n\t "],
+    ["with control characters only", "\u0000\u0007"],
+  ])("declining %s is taken and keeps no reason", async (_what, reason) => {
+    const d = device(ADA, ["coordinator"]);
+    await d.settle();
+    const input: ReviewHoldInput = reason === undefined ? { city: CITY, holdId: HOLD, decision: "decline" } : decline(reason);
+    expect(await modelOf(d).reviewHold(input)).toEqual({ ok: true, data: undefined });
+    await d.settle();
+    expect(holdOf(d)?.standing).toBe("no");
+    expect(holdOf(d)?.why ?? "").toBe("");
   });
 
   test("a reason of the longest length is kept, trimmed and cleaned", async () => {

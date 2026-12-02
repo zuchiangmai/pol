@@ -10065,6 +10065,10 @@
       "en": "Status"
     },
     {
+      "s": "驳回说明（选填）",
+      "en": "Reason for declining (optional)"
+    },
+    {
       "s": "简短说明原因",
       "en": "Briefly explain why"
     },
@@ -10162,11 +10166,7 @@
     },
     {
       "s": "确认驳回",
-      "en": "Decline"
-    },
-    {
-      "s": "驳回理由",
-      "en": "Reason for declining"
+      "en": "Confirm Decline"
     },
     {
       "s": "{n} 条空间预订待审批",

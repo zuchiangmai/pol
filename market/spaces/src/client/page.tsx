@@ -725,8 +725,7 @@ function HolderRow({
               value={rejectWhy}
               maxLength={REVIEW_WHY_MAX}
               dir="auto"
-              required
-              aria-label={t("驳回理由")}
+              aria-label={t("驳回说明（选填）")}
               placeholder={t("简短说明原因")}
               onChange={(e) => setRejectWhy(e.target.value)}
             />
@@ -734,12 +733,7 @@ function HolderRow({
               <button type="button" className="btn" disabled={busy} onClick={() => setRejectOpen(false)}>
                 {t("取消")}
               </button>
-              <button
-                type="button"
-                className="btn sp-danger"
-                disabled={busy || rejectWhy.trim() === ""}
-                onClick={() => onDecision(h.id, false, rejectWhy)}
-              >
+              <button type="button" className="btn sp-danger" disabled={busy} onClick={() => onDecision(h.id, false, rejectWhy)}>
                 {t("确认驳回")}
               </button>
             </div>
@@ -1116,7 +1110,7 @@ function HoldDetailSheet({
               <button
                 type="button"
                 className="btn"
-                disabled={busy || why.trim() === ""}
+                disabled={busy}
                 onClick={() => act(() => decided(t, reviewHold({ city, holdId: hold.id, decision: "decline", reason: why })), t("已驳回"))}
               >
                 {t("驳回")}
@@ -1178,7 +1172,7 @@ function HoldDetailSheet({
 
       {canReview ? (
         <label className="sp-field sp-mt">
-          <span>{t("驳回理由")}</span>
+          <span>{t("驳回说明（选填）")}</span>
           <input
             type="text"
             value={why}

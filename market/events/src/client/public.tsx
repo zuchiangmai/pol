@@ -11,7 +11,6 @@ import type { PageProps } from "./event.tsx";
 import { CAL, Raw } from "./icons.tsx";
 import { cityOf, coverOf, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
 import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
-import { copyFeedbackLink } from "./manage/promote.tsx";
 import { StatusBadge } from "./manage/ui.tsx";
 import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Unheld, WhenWhere } from "./parts.tsx";
 
@@ -38,8 +37,23 @@ export function PublicPage(props: PageProps): ReactNode {
   }
   const strip = (): ReactNode => k.renderSlot("events.strip", slotOwner);
   const hosting = hostsEvent(view.role);
+  const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;
+  const copyFeedbackLink = run(async () => {
+    const url = k.a.publicUrl(`/events/${e.id}/feedback`);
+    if (await k.a.copyText(url)) k.toast(t("已复制"));
+    else k.toast(t("复制失败"), true);
+  });
   return (
     <div className="ev-pub">
+      {showPastFeedbackBar ? (
+        <div className="ev-past-feedback-bar">
+          <span className="ev-past-feedback-txt">{t("活动已结束")}</span>
+          <button type="button" className="ev-past-feedback-btn" onClick={copyFeedbackLink}>
+            <Link2 aria-hidden />
+            <span>{t("复制反馈链接")}</span>
+          </button>
+        </div>
+      ) : null}
       <RoleBanner
         view={view}
         own={view.access.canEdit || view.role === "crew" ? <BannerMe k={k} e={e} m={m} view={view} /> : undefined}
@@ -359,12 +373,6 @@ function BannerMe({ k, e, m, view }: { readonly k: Kit; readonly e: Ev; readonly
           ) : e.checkin === "self" ? (
             <button type="button" className="btn sm" onClick={() => k.open({ kind: "checkin-qr", e })}>
               {t("现场签到码")}
-            </button>
-          ) : null}
-          {view.phase === "after" && view.role === "host" && !e.archived ? (
-            <button type="button" className="btn sm" onClick={() => void copyFeedbackLink(k, e)}>
-              <Link2 aria-hidden />
-              {t("复制反馈链接")}
             </button>
           ) : null}
           <a className="btn sm primary" href={`/events/${e.id}/manage`}>

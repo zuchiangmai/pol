@@ -4,7 +4,10 @@ import { Sheet } from "./sheet.tsx";
 import { Textarea } from "./textarea.tsx";
 import type { Tone } from "./tone.ts";
 
-/** A sheet that asks for a required reason before a refusal is sent; `onSubmit` resolves to "" when the reason was taken, or to the error to show. */
+/**
+ * A sheet that asks for a reason before a refusal is sent, required unless `optional`; `onSubmit` resolves to "" when the
+ * reason was taken, or to the error to show.
+ */
 export type ReasonSheetProps = {
   title: string;
   label: string;
@@ -12,6 +15,7 @@ export type ReasonSheetProps = {
   submitLabel: string;
   closeLabel: string;
   maxLength: number;
+  optional?: boolean;
   className?: string;
   tone?: Tone | undefined;
   onClose: () => void;
@@ -25,6 +29,7 @@ export function ReasonSheet({
   submitLabel,
   closeLabel,
   maxLength,
+  optional = false,
   className,
   tone,
   onClose,
@@ -55,14 +60,14 @@ export function ReasonSheet({
       {...(className ? { className } : {})}
       {...(error ? { error } : {})}
       actions={
-        <Button variant="primary" disabled={busy || why.trim() === ""} onClick={() => void send()}>
+        <Button variant="primary" disabled={busy || (!optional && why.trim() === "")} onClick={() => void send()}>
           {submitLabel}
         </Button>
       }
     >
       <Textarea
         label={label}
-        required
+        required={!optional}
         rows={3}
         value={why}
         maxLength={maxLength}
