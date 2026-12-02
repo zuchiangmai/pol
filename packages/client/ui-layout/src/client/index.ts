@@ -30,17 +30,51 @@ function keysIn(ctx: Context): ReadonlySet<string> {
 }
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((key) => b.has(key));
+const APP_MOUNT_CAP_MS = 600;
+const EMPTY_MOUNT_CAP_MS = 4000;
+
+function hasRenderedMainContent(pageEl: HTMLElement | null): boolean {
+  if (pageEl === null) return true;
+  const slot = pageEl.querySelector("[data-slot='main']");
+  return slot ? slot.firstElementChild !== null : pageEl.firstElementChild !== null;
+}
+
+function isEmbeddedWindow(win: { readonly self: unknown; readonly top: unknown } | undefined = globalThis.window): boolean {
+  if (!win) return false;
+  try {
+    return win.self !== win.top;
+  } catch {
+    return true;
+  }
+}
 
 function occupy(ctx: Context, config: LayoutConfig): void {
   const layout = ctx.layout;
   const pages = cell<ReadonlySet<string>>(new Set());
   let first = true;
   let waitingReady = false;
+  let cancelReadyWait: (() => void) | undefined;
   const markReady = (): void => {
     if (!first) return;
     first = false;
     ready();
   };
+  ctx.effect(() => () => cancelReadyWait?.(), "ui-layout.ready-wait");
+  const embedded =
+    config.standalone && isEmbeddedWindow()
+      ? {
+          href: () => globalThis.location?.href ?? "/",
+          copy: async (text: string): Promise<boolean> => {
+            try {
+              if (!globalThis.navigator?.clipboard?.writeText) return false;
+              await globalThis.navigator.clipboard.writeText(text);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+        }
+      : undefined;
   const face: FrameFace = {
     hooks: { pages, landing: layout.landing },
     entriesAt: (info) => layout.entriesAt(info),
@@ -51,20 +85,20 @@ function occupy(ctx: Context, config: LayoutConfig): void {
     named: (title) => {
       if (document.title !== title) document.title = title;
     },
-    arrived: (y) => {
+    ...(embedded === undefined ? {} : { embedded }),
+    arrived: (y, pageEl) => {
       window.scrollTo(0, y);
       if (!first || waitingReady) return;
       const snap = layout.panelInfo.getSnapshot();
       const waitingMissingApp = snap.missing?.kind === "app" && pages.getSnapshot().has(OPENING_PAGE);
       const waitingMountedApp =
         snap.missing === null && snap.app !== null && snap.activePanelId !== null && !pages.getSnapshot().has(snap.activePanelId);
-      if (waitingMissingApp || waitingMountedApp) {
+      const waitingEmptySlot = config.standalone === true && embedded === undefined && !hasRenderedMainContent(pageEl);
+      if (waitingMissingApp || waitingMountedApp || waitingEmptySlot) {
         waitingReady = true;
         const finish = (): void => {
-          clearTimeout(cap);
-          offAt();
-          offPages();
-          offSettled();
+          cancelReadyWait?.();
+          cancelReadyWait = undefined;
           setTimeout(markReady, 0);
         };
         const checkDone = (): void => {
@@ -72,7 +106,8 @@ function occupy(ctx: Context, config: LayoutConfig): void {
           const stillMissing = cur.missing?.kind === "app";
           const stillMounting =
             cur.missing === null && cur.app !== null && cur.activePanelId !== null && !pages.getSnapshot().has(cur.activePanelId);
-          if (!stillMissing && !stillMounting) finish();
+          const stillEmpty = config.standalone === true && embedded === undefined && !hasRenderedMainContent(pageEl);
+          if (!stillMissing && !stillMounting && !stillEmpty) finish();
         };
         const offAt = layout.panelInfo.subscribe(checkDone);
         const offPages = ctx.slots.subscribe("main", () => {
@@ -80,7 +115,19 @@ function occupy(ctx: Context, config: LayoutConfig): void {
           checkDone();
         });
         const offSettled = layout.settled.subscribe(finish);
-        const cap = setTimeout(finish, 600);
+        let observer: MutationObserver | undefined;
+        if (pageEl !== null && typeof MutationObserver !== "undefined") {
+          observer = new MutationObserver(() => checkDone());
+          observer.observe(pageEl, { childList: true, subtree: true });
+        }
+        const cap = setTimeout(finish, waitingEmptySlot ? EMPTY_MOUNT_CAP_MS : APP_MOUNT_CAP_MS);
+        cancelReadyWait = () => {
+          clearTimeout(cap);
+          offAt();
+          offPages();
+          offSettled();
+          observer?.disconnect();
+        };
         return;
       }
       markReady();

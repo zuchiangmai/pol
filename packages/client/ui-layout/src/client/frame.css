@@ -7,3 +7,67 @@
 .pol-layer {
   display: contents;
 }
+.pol-embed-gate {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: var(--ui-space-6) var(--ui-space-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+}
+.pol-embed-card {
+  box-sizing: border-box;
+  width: min(100%, 26rem);
+  min-width: 0;
+  padding: var(--ui-space-6);
+  border-radius: var(--ui-radius-lg);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  text-align: center;
+}
+.pol-embed-card h1 {
+  margin: 0;
+  font-size: var(--ui-text-xl);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.pol-embed-help {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: var(--ui-leading);
+  overflow-wrap: anywhere;
+}
+.pol-embed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-2);
+  min-width: 0;
+}
+.pol-embed-open {
+  box-sizing: border-box;
+  min-height: var(--ui-control-h);
+  padding: 0 var(--ui-space-4);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pol-embed-url {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

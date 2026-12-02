@@ -71,6 +71,14 @@ export function siteOf(endpoint: string | undefined): string | undefined {
   }
 }
 
+const FRAMEABLE_STANDALONE_PATH = /^\/health(?:\/|$)/;
+const DOT_OR_ENCODED_SLASH = /(?:^|\/)\.\.?(?:\/|$)|%(?:2e|2f|5c)/i;
+
+/** Whether `path` omits anti-framing response headers so its standalone shell gate can offer opening in a browser tab. */
+export function allowsFraming(path: string | undefined): boolean {
+  return path !== undefined && FRAMEABLE_STANDALONE_PATH.test(path) && !DOT_OR_ENCODED_SLASH.test(path);
+}
+
 /**
  * The path of the address the page was asked at, from what nginx passes (X-Original-URI, its $request_uri): up to
  * the query. Undefined when nothing was passed, or when it is not a path of printable ASCII, as a request line is.

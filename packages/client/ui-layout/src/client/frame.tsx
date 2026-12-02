@@ -1,5 +1,6 @@
 import { homeTitle } from "@pol/contract/routes";
 import type { EntryProps, Source, SourceHook } from "@pol/ui";
+import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Drawn, PanelInfo } from "../index.ts";
 import { documentTitle } from "../routes.ts";
@@ -7,6 +8,11 @@ import "@pol/ui-kit/kiln.css";
 import "./base.css";
 import "./shell.css";
 import "./frame.css";
+
+interface EmbeddedGate {
+  readonly href: () => string;
+  readonly copy: (text: string) => Promise<boolean>;
+}
 
 /** What the layout row hands its frame (client/index.ts). */
 export interface FrameFace {
@@ -29,10 +35,41 @@ export interface FrameFace {
   /** Puts the page's name in the tab. */
   readonly named: (title: string) => void;
   /** A move's page has drawn: scroll to `y`; the first time, the loading page is told the page is there. */
-  readonly arrived: (y: number) => void;
+  readonly arrived: (y: number, pageEl: HTMLElement | null) => void;
+  readonly embedded?: EmbeddedGate;
 }
 
 type FrameProps = EntryProps<"root", FrameFace, "main" | "shell.overlay", "pol-shell">;
+
+function EmbeddedPageGate({
+  title,
+  embedded,
+  t,
+}: {
+  readonly title: string;
+  readonly embedded: EmbeddedGate;
+  readonly t: FrameProps["t"];
+}): ReactNode {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const href = embedded.href();
+  return (
+    <div className="pol-embed-gate">
+      <section className="pol-embed-card">
+        <h1>{title}</h1>
+        <p className="pol-embed-help">{t("此页面不在内嵌窗口中运行，请在浏览器新标签页中打开。")}</p>
+        <div className="pol-embed-actions">
+          <a className="pol-embed-open" href={href} target="_blank" rel="noopener noreferrer">
+            {t("在浏览器中打开")}
+          </a>
+          <Button variant="secondary" onClick={() => void embedded.copy(href).then(setCopied)}>
+            {copied === true ? t("已复制链接") : t("复制链接")}
+          </Button>
+        </div>
+        {copied === false ? <p className="mono pol-embed-url">{href}</p> : null}
+      </section>
+    </div>
+  );
+}
 
 export function Frame({
   usePanelInfo,
@@ -47,6 +84,7 @@ export function Frame({
   site,
   named,
   arrived,
+  embedded,
   t,
 }: FrameProps): ReactNode {
   const info = usePanelInfo((value) => value);
@@ -63,7 +101,11 @@ export function Frame({
   return (
     <>
       <div ref={page} className="pol-page" data-wide={wideAt(info) || undefined} tabIndex={-1}>
-        {renderSlot("main", { sub: shown.sub }, { entryKey: shown.key })}
+        {embedded ? (
+          <EmbeddedPageGate title={titleOf(info) || site.name || t("本城")} embedded={embedded} t={t} />
+        ) : (
+          renderSlot("main", { sub: shown.sub }, { entryKey: shown.key })
+        )}
       </div>
       <Arrival
         usePanelInfo={usePanelInfo}
@@ -134,7 +176,7 @@ function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arri
   useEffect(() => {
     if (landing !== info.move || handled.current === info.move) return;
     handled.current = info.move;
-    arrived(info.y);
+    arrived(info.y, page.current);
     if (!info.moved) return;
     page.current?.focus({ preventScroll: true });
     setSaid("");

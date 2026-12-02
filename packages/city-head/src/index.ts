@@ -6,7 +6,20 @@ import { CORS, problem } from "@pol/boot/http";
 import { iconTypeOf } from "@pol/contract/logo";
 import type { CardBody } from "@pol/host/cities";
 import type { Context } from "cordis";
-import { type Card, fillPage, hasHead, headOf, isIndexed, type Logo, logoOf, pathOf, robotsTxt, sitemapXml, siteOf } from "./head.ts";
+import {
+  allowsFraming,
+  type Card,
+  fillPage,
+  hasHead,
+  headOf,
+  isIndexed,
+  type Logo,
+  logoOf,
+  pathOf,
+  robotsTxt,
+  sitemapXml,
+  siteOf,
+} from "./head.ts";
 
 export const name = "city-head";
 export const inject = ["http", "cities"];
@@ -78,10 +91,15 @@ export function apply(ctx: Context, config: Config): void {
       switch (rest) {
         case "page": {
           const logo = body?.logo === undefined ? undefined : look(body.logo).at;
-          const head = headOf(card, { site, path: pathOf(req.headers.get("x-original-uri")), logo, noindex: config.noindex });
+          const reqPath = pathOf(req.headers.get("x-original-uri"));
+          const head = headOf(card, { site, path: reqPath, logo, noindex: config.noindex });
           return text(fillPage(page, head), "text/html; charset=utf-8", {
-            "content-security-policy": "frame-ancestors 'none'",
-            "x-frame-options": "DENY",
+            ...(allowsFraming(reqPath)
+              ? {}
+              : {
+                  "content-security-policy": "frame-ancestors 'none'",
+                  "x-frame-options": "DENY",
+                }),
             ...(head.indexed ? {} : { "x-robots-tag": "noindex" }),
           });
         }

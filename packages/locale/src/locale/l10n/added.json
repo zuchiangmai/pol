@@ -11220,6 +11220,22 @@
     {
       "s": "此个人花园尚未安装阅读器或不存在。",
       "en": "This personal garden does not exist or its reader is unavailable."
+    },
+    {
+      "s": "此页面不在内嵌窗口中运行，请在浏览器新标签页中打开。",
+      "en": "This page does not run in an embedded frame. Open it in a new browser tab."
+    },
+    {
+      "s": "在浏览器中打开",
+      "en": "Open in Browser"
+    },
+    {
+      "s": "复制链接",
+      "en": "Copy Link"
+    },
+    {
+      "s": "已复制链接",
+      "en": "Link Copied"
     }
   ],
   "pol-passport": [

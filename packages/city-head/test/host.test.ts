@@ -232,3 +232,22 @@ test("a tagline on the card titles the home page, and follows the card; other pa
   expect(await titleOf("/")).toBe("测试城");
   expect(await text(page("/"))).not.toContain("pol:tagline");
 });
+
+test("standalone /health omits anti-framing headers while all city and traversal paths keep them", async () => {
+  await start({ page: BUILT });
+  for (const allowed of ["/health", "/health/", "/health/more?via=escape"]) {
+    const res = await page(allowed);
+    expect(res.status, allowed).toBe(200);
+    expect(res.headers.get("content-security-policy"), allowed).toBeNull();
+    expect(res.headers.get("x-frame-options"), allowed).toBeNull();
+  }
+  for (const denied of ["/", "/login", "/health-desk", "/@logan", "/health/../login", "/health/%2e%2e/login"]) {
+    const res = await page(denied);
+    expect(res.status, denied).toBe(200);
+    expect(res.headers.get("content-security-policy"), denied).toBe("frame-ancestors 'none'");
+    expect(res.headers.get("x-frame-options"), denied).toBe("DENY");
+  }
+  const missingUri = await fetch(`${origin}/.well-known/pol-head/page`);
+  expect(missingUri.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+  expect(missingUri.headers.get("x-frame-options")).toBe("DENY");
+});
