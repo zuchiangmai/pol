@@ -1,5 +1,20 @@
 import { join } from "node:path";
+import type { Item, RecordType } from "@pol/app-kit";
+import {
+  capabilityKey,
+  Edits,
+  EventCapabilities,
+  Events,
+  HostLists,
+  type HostsBody,
+  isAccountHost,
+  liveRoomOpen,
+  parseHeld,
+  parseRef,
+  Trash,
+} from "@pol/app-kit/kinds";
 import { field, fields } from "@pol/boot/config";
+import type { HeldRecord } from "@pol/contract/records";
 import { description } from "@pol/contract/svc/live";
 import type { Stat, Storage } from "@pol/host";
 import { Allowance, isWho, operatedCity, type Provider, provider, StateFile, SvcFailure, ward } from "@pol/svc-kit";
@@ -127,13 +142,7 @@ export function memoryBlindPassStore(pair = blindKeyPair()): BlindPassStore {
   };
 }
 
-function bodyMapOf(
-  storage: Storage,
-  by: string,
-  type: string,
-  key: string,
-  to: string,
-): { readonly at: number; readonly body: Record<string, unknown> } | undefined {
+function heldOf(storage: Storage, by: string, type: string, key: string, to: string): HeldRecord | undefined {
   const store = storage.existing(by);
   if (!store) return undefined;
   const top = resolvePath(store.atPath(type, key), storage.lookup).refersTo;
@@ -142,49 +151,41 @@ function bodyMapOf(
   if (!bytes) return undefined;
   const decoded = decode(bytes);
   if (decoded === null || typeof decoded !== "object" || Array.isArray(decoded) || decoded instanceof Uint8Array) return undefined;
-  return { at: Number(top.header.at), body: decoded as Record<string, unknown> };
+  return { cid: top.cid, header: top.header, body: decoded as ValueMap };
 }
 
-/** Checks whether `eventRef` exists in `storage` for `city` and currently has its Live room enabled and uncancelled. */
+/**
+ * Whether the live room of `eventRef` is open in `city`, from the records at the event's own paths in `storage`, folded
+ * by liveRoomOpen as every device folds them. `reviewers` are the city's curators and coordinators.
+ */
 export function eventLiveInStorage(storage: Storage, city: string, eventRef: string, reviewers: ReadonlySet<string>): boolean {
-  const tilde = eventRef.indexOf("~");
-  if (tilde <= 0 || tilde >= eventRef.length - 1) return false;
-  const host = eventRef.slice(0, tilde);
-  const key = eventRef.slice(tilde + 1);
-  const base = bodyMapOf(storage, host, "ev/event", key, city);
-  if (!base) return false;
-
-  const allowed = new Set<string>([host, ...reviewers]);
-  const hostsRec = bodyMapOf(storage, host, "ev/hosts", eventRef, city);
-  if (hostsRec && Array.isArray(hostsRec.body.hosts)) {
-    for (const h of hostsRec.body.hosts) if (typeof h === "string") allowed.add(h);
+  const at = parseRef(eventRef);
+  if (!at) return false;
+  const read = <T>(kind: RecordType<T>, by: string, key: string): Item<T>[] => {
+    const held = heldOf(storage, by, kind.type, key, city);
+    return held ? parseHeld([held], kind, city) : [];
+  };
+  const event = read(Events, at.by, at.key)[0];
+  if (!event) return false;
+  const signers = new Set<string>([at.by, ...reviewers]);
+  const hosts: Item<HostsBody>[] = [];
+  for (const who of signers) {
+    for (const list of read(HostLists, who, eventRef)) {
+      hosts.push(list);
+      for (const named of list.body.hosts) if (isAccountHost(named.trim())) signers.add(named.trim());
+    }
   }
-  if (Array.isArray(base.body.mods)) {
-    for (const m of base.body.mods) if (typeof m === "string") allowed.add(m);
-  }
-
-  for (const who of allowed) {
-    const trash = bodyMapOf(storage, who, "ev/trash", eventRef, city);
-    if (trash && trash.body.on !== false) return false;
-  }
-
-  let live = base.body.live === true;
-  let state = typeof base.body.state === "string" ? base.body.state : "";
-  let cancelled = base.body.cancelled === true;
-
-  const edits: { readonly at: number; readonly body: Record<string, unknown> }[] = [];
-  for (const who of allowed) {
-    const edit = bodyMapOf(storage, who, "ev/edit", eventRef, city);
-    if (edit) edits.push(edit);
-  }
-  edits.sort((a, b) => a.at - b.at);
-  for (const edit of edits) {
-    if (typeof edit.body.live === "boolean") live = edit.body.live;
-    if (typeof edit.body.state === "string") state = edit.body.state;
-    if (typeof edit.body.cancelled === "boolean") cancelled = edit.body.cancelled;
-  }
-
-  return live && !cancelled && state !== "cancelled" && state !== "removed";
+  const all = <T>(kind: RecordType<T>, key: string): Item<T>[] => [...signers].flatMap((who) => read(kind, who, key));
+  return liveRoomOpen(
+    {
+      event,
+      hosts,
+      edits: all(Edits, eventRef),
+      trash: all(Trash, eventRef),
+      capabilities: all(EventCapabilities, capabilityKey(eventRef, "live")),
+    },
+    reviewers,
+  );
 }
 
 export interface LiveServiceOptions {
@@ -364,7 +365,7 @@ export function apply(ctx: Context, config: Config): void {
         }
         return eventLiveInStorage(ctx.records.storage, city, eventRef, reviewers);
       },
-      readCityRecord: (type, key) => bodyMapOf(ctx.records.storage, city, type, key, city)?.body,
+      readCityRecord: (type, key) => heldOf(ctx.records.storage, city, type, key, city)?.body,
       putCityRecord: (type, key, body) => ctx.cities.put(type, key, body),
     }),
   );
