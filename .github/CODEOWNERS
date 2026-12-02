@@ -1,0 +1,5 @@
+# Protect deployment pipelines and machine configurations from unreviewed changes.
+# Requires "Require review from Code Owners" in the Protect main ruleset.
+/.github/CODEOWNERS @0xErnest @Zuddev
+/.github/workflows/ @0xErnest @Zuddev
+/deploy/ @0xErnest @Zuddev

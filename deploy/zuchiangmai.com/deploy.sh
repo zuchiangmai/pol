@@ -3,13 +3,19 @@
 # operator, from their own machine, with SSH access to the production machine
 # (RUNBOOK.md says when, and with which flags).
 #
-#   deploy.sh [--dry-run] [--first] [--create-city]
+#   deploy.sh [--dry-run] [--first] [--create-city] [--commit <40-hex>] [--skip-verify] [--auto-rollback]
 #   deploy.sh [--dry-run] --fresh --create-city
 #   deploy.sh [--dry-run] --layer-only
 #   deploy.sh [--dry-run] --import-dry-run
 #
 #   --dry-run      every step on the machine (and every upload) is printed
 #                  instead of run; the local gates and the build still run
+#   --commit <sha> deploy this exact 40-char commit SHA reachable from
+#                  origin/main (for CI promotion of a preview-verified commit)
+#   --skip-verify  skip local `npm run verify` when CI has already verified the
+#                  commit (intended for GitHub Actions after scripts/prod-gate.ts)
+#   --auto-rollback when a post-switch live or public check fails (non-first),
+#                  run rollback.sh automatically and still exit non-zero
 #   --first        the release that replaces V0.2: before the switch V0.2's
 #                  services are stopped and disabled and its data directory is
 #                  backed up (backup.sh); V0.2's data is only read
@@ -37,12 +43,12 @@
 # them. Nothing secret is in it: the city's keys are made on the machine.
 #
 # In order, and it stops at the first thing that fails:
-#   1. gates: the tree is clean (untracked files too), on main, and pushed
-#      (HEAD is origin/main)
+#   1. gates: the tree is clean (untracked files too), on main and pushed
+#      (HEAD is origin/main), or at the exact --commit reachable from origin/main
 #   2. the layers (production, side port, city creation) and the units (pol,
 #      pol-iroh-relay) are rendered; a placeholder left anywhere stops it
-#   3. the full verification (npm run verify) passes for this commit; then it
-#      is built once, here: the workshop's apps and the page
+#   3. the full verification (npm run verify) passes for this commit (unless
+#      --skip-verify); then it is built once, here: the workshop's apps and page
 #   4. uploaded to a new release directory, /srv/pol-releases/<commit>
 #   5. on the machine: Node, nginx, iroh-relay and the shot row's browser
 #      (with what it needs) when missing, the browser started once, the
@@ -63,25 +69,38 @@
 #      V0.2's (--first), which listened on the same port, was stopped; the
 #      daily snapshot of the data (pol-backup.timer) put in place
 #  10. the smoke check on the live port, the relay running and its pass
-#      refusing an endpoint nobody holds, then the public address
+#      refusing an endpoint nobody holds, then the public address (with
+#      --auto-rollback, switches back to /srv/pol-previous if live checks fail)
 set -euo pipefail
 
-dry=0 first=0 fresh=0 create=0 layer_only=0 import_dry=0
-for arg in "$@"; do
-  case "$arg" in
+dry=0 first=0 fresh=0 create=0 layer_only=0 import_dry=0 skip_verify=0 auto_rollback=0 target_commit=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
   --dry-run) dry=1 ;;
   --first) first=1 ;;
   --fresh) fresh=1 ;;
   --create-city) create=1 ;;
   --layer-only) layer_only=1 ;;
   --import-dry-run) import_dry=1 ;;
+  --skip-verify) skip_verify=1 ;;
+  --auto-rollback) auto_rollback=1 ;;
+  --commit)
+    [ "$#" -ge 2 ] || { echo "deploy: --commit needs a 40-char commit SHA" >&2; exit 2; }
+    target_commit=$2
+    shift
+    ;;
   *)
-    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] | [--dry-run] --fresh --create-city | [--dry-run] --layer-only | [--dry-run] --import-dry-run" >&2
+    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] [--commit <40-hex>] [--skip-verify] [--auto-rollback] | [--dry-run] --fresh --create-city | [--dry-run] --layer-only | [--dry-run] --import-dry-run" >&2
     exit 2
     ;;
   esac
+  shift
 done
 
+if [ -n "$target_commit" ] && ! [[ "$target_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "deploy: --commit must be a 40-char lowercase hex commit SHA" >&2
+  exit 2
+fi
 if [ "$first$fresh" = 11 ]; then
   echo "deploy: --first replaces V0.2, --fresh is a machine without it; not both" >&2
   exit 2
@@ -197,9 +216,15 @@ fi
 
 cd "$root"
 [ -z "$(git status --porcelain)" ] || die "the tree is not clean (uncommitted or untracked files); only a pushed commit is released"
-[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
 git fetch --quiet origin main
-[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "HEAD is not origin/main: push it, or pull, first"
+if [ -n "$target_commit" ]; then
+  [ "$(git rev-parse HEAD)" = "$target_commit" ] || die "HEAD ($(git rev-parse HEAD)) does not match --commit $target_commit"
+  git merge-base --is-ancestor "$target_commit" origin/main || die "$target_commit is not reachable from origin/main"
+else
+  [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "HEAD is not origin/main: push it, or pull, first"
+fi
+full_sha=$(git rev-parse HEAD)
 sha=$(git rev-parse --short=12 HEAD)
 release=/srv/pol-releases/$sha
 echo "== release $sha ($(git log -1 --format=%s))"
@@ -223,6 +248,7 @@ done
 # The values a step on the machine reads, quoted for the remote shell.
 remote_env=(
   "RELEASE=$(printf %q "$release")"
+  "FULL_SHA=$(printf %q "$full_sha")"
   "HANDLE_DOMAIN=$(printf %q "$HANDLE_DOMAIN")"
   "SERVICE_USER=$(printf %q "$SERVICE_USER")"
   "DID_DIRECTORY=$(printf %q "$DID_DIRECTORY")"
@@ -361,8 +387,12 @@ REMOTE
   exit 0
 fi
 
-echo "== the full verification of $sha"
-npm run verify
+if [ "$skip_verify" = 1 ]; then
+  echo "== skipping local npm run verify (--skip-verify; already verified by CI)"
+else
+  echo "== the full verification of $sha"
+  npm run verify
+fi
 
 # ---- 3. build once (after the verification) -------------------------------------
 
@@ -673,7 +703,7 @@ sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --work
 # Up to 15 minutes: a catalog of an older layout is filled from every store first.
 wait_host 4190 pol-smoke 900
 cd "$RELEASE"
-node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade} || {
+node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers --head --commit "$FULL_SHA" ${UPGRADE:+--upgrade} || {
   sudo journalctl -u pol-smoke --no-pager -n 40
   exit 1
 }
@@ -752,9 +782,22 @@ REMOTE
 
 rollback_hint="deploy/zuchiangmai.com/rollback.sh"
 [ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
-on_machine "smoke check on the live port" <<'REMOTE' || die "the live check failed; RUNBOOK.md \"Rollback\": $rollback_hint"
+fail_after_switch() {
+  local reason=$1
+  if [ "$auto_rollback" = 1 ] && [ "$first" = 0 ] && [ "$fresh" = 0 ] && [ "$dry" = 0 ]; then
+    echo "deploy: $reason; attempting automatic rollback to /srv/pol-previous" >&2
+    if POL_VALUES="$values" bash "$here/rollback.sh"; then
+      die "$reason; automatically rolled back to /srv/pol-previous"
+    else
+      die "$reason; automatic rollback FAILED — intervene immediately ($rollback_hint)"
+    fi
+  fi
+  die "$reason; RUNBOOK.md \"Rollback\": $rollback_hint"
+}
+
+on_machine "smoke check on the live port" <<'REMOTE' || fail_after_switch "the live check failed"
 cd /srv/pol
-node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade}
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head --commit "$FULL_SHA" ${UPGRADE:+--upgrade}
 # The iroh relay: running, answering on 127.0.0.1:3340, and the host's pass
 # for it says no to an endpoint nobody holds.
 for _ in $(seq 1 30); do curl -sS -o /dev/null http://127.0.0.1:3340/ 2>/dev/null && break; sleep 1; done
@@ -772,6 +815,30 @@ if [ "$dry" = 1 ]; then
   echo "dry run: nothing was sent to the machine"
   exit 0
 fi
-curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/" || die "$SITE/ does not answer; RUNBOOK.md \"Rollback\": $rollback_hint"
-curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc" || die "$SITE/.well-known/zu-svc does not answer; RUNBOOK.md \"Rollback\": $rollback_hint"
+curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/" || fail_after_switch "$SITE/ does not answer"
+curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc" || fail_after_switch "$SITE/.well-known/zu-svc does not answer"
+
+# Keep the five newest release directories (always keeping live and previous) so
+# fast rollbacks stay available without filling the disk.
+on_machine "retain recent releases" <<'REMOTE'
+live=$(readlink -e /srv/pol 2>/dev/null || true)
+prev=$(readlink -e /srv/pol-previous 2>/dev/null || true)
+node -e '
+  const fs = require("fs"), path = require("path");
+  const [root, live, prev] = process.argv.slice(1);
+  const dirs = fs.readdirSync(root, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && /^[0-9a-f]{12}$/.test(e.name))
+    .map((e) => {
+      const full = path.join(root, e.name);
+      return { full, mtime: fs.statSync(full).mtimeMs };
+    })
+    .sort((a, b) => b.mtime - a.mtime);
+  const keep = new Set(dirs.slice(0, 5).map((d) => d.full));
+  if (live) keep.add(live);
+  if (prev) keep.add(prev);
+  for (const d of dirs) {
+    if (!keep.has(d.full)) fs.rmSync(d.full, { recursive: true, force: true });
+  }
+' /srv/pol-releases "$live" "$prev"
+REMOTE
 echo "== $sha is live at $SITE; the previous release stays for: $rollback_hint"

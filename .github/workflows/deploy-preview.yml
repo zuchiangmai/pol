@@ -26,6 +26,9 @@ jobs:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
     runs-on: polis-preview
     timeout-minutes: 30
+    environment:
+      name: preview
+      url: https://polis.exe.xyz
     permissions:
       contents: read
       actions: write
@@ -99,6 +102,9 @@ jobs:
     if: ${{ !cancelled() && needs.look.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: polis-preview
     timeout-minutes: 30
+    environment:
+      name: preview
+      url: https://polis.exe.xyz
     permissions:
       contents: read
       actions: write

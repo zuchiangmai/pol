@@ -2,15 +2,17 @@
 # Takes https://zuchiangmai.com back one step, leaving all data where it is.
 # Run by the operator, from their own machine (RUNBOOK.md "Rollback").
 #
-#   rollback.sh [--dry-run]            back to the previous pol release
-#   rollback.sh [--dry-run] --to-v02   back to V0.2 (after deploy.sh --first)
+#   rollback.sh [--dry-run]                      back to the previous pol release
+#   rollback.sh [--dry-run] --release <12-hex>   switch to a kept release in /srv/pol-releases/<12-hex>
+#   rollback.sh [--dry-run] --to-v02             back to V0.2 (after deploy.sh --first)
 #
-# Back to the previous release: /srv/pol is pointed at /srv/pol-previous (one
-# symlink, renamed into place), and /srv/pol-previous at the release rolled
-# back from, so running it twice goes forward again. The host and the iroh
-# relay (pol-iroh-relay, which reads its config from the live release) are
-# restarted, nginx reloaded (each release carries its own locations), and the
-# live port checked. /srv/pol-data is not touched.
+# Back to the previous release (or a kept release): /srv/pol is pointed at
+# /srv/pol-previous (or /srv/pol-releases/<12-hex>) via one symlink renamed
+# into place, and /srv/pol-previous at the release rolled back from, so running
+# it twice goes forward again. The host and the iroh relay (pol-iroh-relay,
+# which reads its config from the live release) are restarted, nginx reloaded
+# (each release carries its own locations), and the live port checked.
+# /srv/pol-data is not touched.
 #
 # Back to V0.2: pol, its iroh relay and its nginx site are stopped and
 # disabled, and V0.2's services (V02_UNITS, its own iroh-relay.service on the
@@ -24,17 +26,32 @@
 # --to-v02 V02_UNITS.
 set -euo pipefail
 
-dry=0 to_v02=0
-for arg in "$@"; do
-  case "$arg" in
+dry=0 to_v02=0 target_release=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
   --dry-run) dry=1 ;;
   --to-v02) to_v02=1 ;;
+  --release)
+    [ "$#" -ge 2 ] || { echo "rollback: --release needs a 12-char hex release name" >&2; exit 2; }
+    target_release=$2
+    shift
+    ;;
   *)
-    echo "usage: rollback.sh [--dry-run] [--to-v02]" >&2
+    echo "usage: rollback.sh [--dry-run] [--release <12-hex> | --to-v02]" >&2
     exit 2
     ;;
   esac
+  shift
 done
+
+if [ "$to_v02" = 1 ] && [ -n "$target_release" ]; then
+  echo "rollback: --to-v02 and --release cannot be combined" >&2
+  exit 2
+fi
+if [ -n "$target_release" ] && ! [[ "$target_release" =~ ^[0-9a-f]{12}$ ]]; then
+  echo "rollback: --release must be a 12-char lowercase hex commit prefix" >&2
+  exit 2
+fi
 
 values=${POL_VALUES:-$HOME/.config/pol/zuchiangmai.com.env}
 
@@ -64,7 +81,11 @@ if [ "$to_v02" = 1 ]; then
   [[ "$V02_UNITS" =~ ^[A-Za-z0-9@._-]+(\ [A-Za-z0-9@._-]+)*$ ]] || die "--to-v02 needs V02_UNITS"
 fi
 
-remote_env=("DID_DIRECTORY=$(printf %q "$DID_DIRECTORY")" "V02_UNITS=$(printf %q "$V02_UNITS")")
+remote_env=(
+  "DID_DIRECTORY=$(printf %q "$DID_DIRECTORY")"
+  "V02_UNITS=$(printf %q "$V02_UNITS")"
+  "TARGET_RELEASE=$(printf %q "$target_release")"
+)
 ssh_opts=(-o ControlMaster=no -o ControlPath=none)
 ssh_cmd="ssh -o ControlMaster=no -o ControlPath=none"
 
@@ -101,17 +122,24 @@ curl -fsS -o /dev/null -w "V0.2 page %{http_code}\n" http://127.0.0.1:8000/
 curl -fsS -o /dev/null -w "V0.2 /_node %{http_code}\n" http://127.0.0.1:8000/_node
 REMOTE
 else
-  on_machine "back to the previous release" <<'REMOTE'
+  what="back to the previous release"
+  [ -n "$target_release" ] && what="switch to kept release $target_release"
+  on_machine "$what" <<'REMOTE'
 current=$(readlink -e /srv/pol 2>/dev/null || true)
-previous=$(readlink -e /srv/pol-previous 2>/dev/null || true)
-[ -n "$previous" ] && [ -d "$previous" ] || { echo "no previous release (/srv/pol-previous)" >&2; exit 1; }
-[ "$previous" != "$current" ] || { echo "the previous release is the live one" >&2; exit 1; }
-echo "from $current to $previous"
+if [ -n "$TARGET_RELEASE" ]; then
+  target=$(readlink -e "/srv/pol-releases/$TARGET_RELEASE" 2>/dev/null || true)
+  [ -n "$target" ] && [ -d "$target" ] || { echo "no kept release at /srv/pol-releases/$TARGET_RELEASE" >&2; exit 1; }
+else
+  target=$(readlink -e /srv/pol-previous 2>/dev/null || true)
+  [ -n "$target" ] && [ -d "$target" ] || { echo "no previous release (/srv/pol-previous)" >&2; exit 1; }
+fi
+[ "$target" != "$current" ] || { echo "the target release ($target) is already live" >&2; exit 1; }
+echo "from $current to $target"
 # One symlink, made beside and renamed over /srv/pol.
-sudo ln -sfn "$previous" /srv/pol.new
+sudo ln -sfn "$target" /srv/pol.new
 sudo mv -Tf /srv/pol.new /srv/pol
 # The release rolled back from becomes the previous one: running this again goes forward.
-sudo ln -sfn "$current" /srv/pol-previous
+if [ -n "$current" ]; then sudo ln -sfn "$current" /srv/pol-previous; fi
 sudo cp /srv/pol/deploy/zuchiangmai.com/pol.service /etc/systemd/system/pol.service
 # The iroh relay as that release has it; a release from before it had none.
 relay=/srv/pol/deploy/zuchiangmai.com/pol-iroh-relay.service

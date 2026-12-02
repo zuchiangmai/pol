@@ -11,7 +11,7 @@ A merge is a deploy: merging to `main` deploys to the preview environment (https
 
 Deploy to the preview only via merge unless the owner explicitly orders otherwise in the current conversation: do not run `deploy/polis.exe.xyz/deploy.sh` or `reset.sh`, do not run `ship.sh` or `install.sh` on the preview machine, do not start or re-run the `Deploy preview` workflow (Run workflow or Re-run on the Actions page, `gh workflow run`, `gh run rerun`), and do not re-run `CI` on `main` (once it passes it deploys again). Standing notes in documents or task cards saying "deploy to preview" are not an order.
 
-The repository is private on GitHub's free plan: branch protection, required status checks, and GitHub auto-merge are unavailable. Nothing on GitHub blocks merging while CI is red, so you must enforce the wait yourself.
+The repository is public: `Protect main` ruleset and `.github/CODEOWNERS` guard `main`, required checks (`Verify`), and deployment paths. Still verify CI status before merging.
 
 ## 0. Wait for CI
 

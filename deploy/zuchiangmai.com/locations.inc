@@ -138,6 +138,13 @@ location = /sw.js {
 location = /precache.json {
     add_header Cache-Control "no-cache";
 }
+# The version document says which commit the page here is built from
+# (scripts/version.ts): asked again every time, like the page. A release
+# built without one answers 404 here, not the page.
+location = /version.json {
+    try_files $uri =404;
+    add_header Cache-Control "no-cache" always;
+}
 # nginx's own type list has no .webmanifest; without this it is sent as
 # application/octet-stream.
 location = /manifest.webmanifest {
