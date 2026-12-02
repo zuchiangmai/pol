@@ -1056,7 +1056,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (!activeDraft) return;
     if (account.broken) {
       if (account.owner === "city" && isCoordinator) {
-        go(cityDid ? `/embassy/${cityDid}/foundations` : "/embassy");
+        go("/embassy/foundations");
         return;
       }
       openConnect(account.platform);
@@ -3334,7 +3334,7 @@ function ConnectPlatformSheet({
               className="ps-conn-share"
               onClick={() => {
                 onClose();
-                go(cityDid ? `/embassy/${cityDid}/foundations` : "/embassy");
+                go("/embassy/foundations");
               }}
             >
               {t("去大使馆管理")}
@@ -3500,7 +3500,7 @@ function ConnectPlatformSheet({
                 className="ps-ext-link"
                 onClick={() => {
                   onClose();
-                  go(cityDid ? `/embassy/${cityDid}/foundations` : "/embassy");
+                  go("/embassy/foundations");
                 }}
               >
                 {t("去大使馆管理 ↗")}

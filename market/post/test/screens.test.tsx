@@ -766,7 +766,7 @@ test("a coordinator's sheet manages personal grants in Post while delegating cit
 
   const embassyBtn = [...document.body.querySelectorAll(".ps-conn-row")][1]?.querySelector(".ps-conn-share") as HTMLButtonElement;
   await act(async () => embassyBtn.click());
-  expect(went).toEqual(["/embassy/did:zu:city/foundations"]);
+  expect(went).toEqual(["/embassy/foundations"]);
   act(() => root.unmount());
 });
 

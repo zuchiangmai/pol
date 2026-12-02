@@ -10,7 +10,6 @@ import { embassyUnit } from "./units.ts";
 const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
 export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.sola"] as const;
 const APPS = { x: "svc.x", ins: "svc.ins", fb: "svc.fb", farcaster: "svc.farcaster" } as const;
-export const APP_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.farcaster"] as const;
 const SOCIAL_BRIDGES = {
   x: "svc.x",
   ins: "svc.ins",

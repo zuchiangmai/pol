@@ -1,7 +1,7 @@
 import type { Source } from "@pol/app-kit/source";
 import type { SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 
-export type { SocialGrantRole, SocialPlatform };
+export type { SocialPlatform };
 
 declare module "cordis" {
   interface Context {
@@ -212,8 +212,7 @@ export interface EmbassySocialAuthOut {
   readonly publicKey?: string;
 }
 
-/** Credential payload submitted by a coordinator to bind a Bluesky or Farcaster account to the city. */
-export interface EmbassySocialLoginIn {
+interface EmbassySocialLoginIn {
   readonly handle?: string;
   readonly secret: string;
   readonly pds?: string;
@@ -221,8 +220,7 @@ export interface EmbassySocialLoginIn {
   readonly apiKey?: string;
 }
 
-/** Permission assignment written by a coordinator for one city social account. */
-export interface EmbassySocialGrantIn {
+interface EmbassySocialGrantIn {
   readonly platform: SocialPlatform;
   readonly account: string;
   readonly handle?: string;

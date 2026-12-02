@@ -776,7 +776,7 @@ test("with no way to the city, the switches keep what the city's records here sa
 
 test("a coordinator manages city social accounts in Embassy: one-time Connect Link, credential login, offline-capable grants, and disconnect", async () => {
   const asked: [string, string, unknown][] = [];
-  const cityAccounts: Record<string, { id: string; handle: string; name: string; broken: boolean }[]> = {
+  const cityAccounts: Record<"x" | "bsky", { id: string; handle: string; name: string; broken: boolean }[]> = {
     x: [{ id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai", broken: false }],
     bsky: [],
   };
