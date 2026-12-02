@@ -95,7 +95,6 @@ async function draw(over: { market?: Market; device?: Device; path?: string; cit
       move={(path) => calls.push(`move ${path}`)}
       select={(path) => calls.push(`select ${path}`)}
       useKeys={hookOf(sources.keys)}
-      back={(lists) => calls.push(`back ${lists.join("|")}`)}
       visit={said("visit")}
       install={said("install")}
       uninstall={said("uninstall")}

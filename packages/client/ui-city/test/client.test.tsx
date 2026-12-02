@@ -360,6 +360,10 @@ test("parent address goBack steps up without loops and splitAt keeps root capsul
   expect(document.querySelector(".city-capsule.sub")).toBeNull();
   expect(document.querySelector(".city-switch-title")?.textContent).toBe("工坊");
 
+  root.layout.go("/workshop");
+  root.layout.go("/test");
+  await vi.waitFor(() => expect(document.querySelector(".city-capsule.sub [data-city-back]")).not.toBeNull());
+
   Object.defineProperty(window, "innerWidth", { value: 375, configurable: true, writable: true });
   window.dispatchEvent(new Event("resize"));
   await vi.waitFor(() => expect(document.querySelector(".city-capsule.sub [data-city-back]")).not.toBeNull());

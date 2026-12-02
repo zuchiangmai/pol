@@ -28,7 +28,16 @@ export function PushPage(props: PushProps): ReactNode {
     screen.kind === "list" ? "/workshop" : () => actions.open(screen.kind === "edit" ? { kind: "app", id: screen.id } : { kind: "list" });
   const subTitle = screen.kind === "new" ? t("新应用") : screen.kind === "edit" && activeApp ? activeApp.latest.title : undefined;
   const title = t("出品");
-  const plain = <PageBar title={subTitle ?? title} picture={null} back={{ label: words.os("返回"), go: () => go("/workshop") }} />;
+  const plain = (
+    <PageBar
+      title={subTitle ?? title}
+      picture={null}
+      back={{
+        label: words.os("返回"),
+        go: () => (typeof stepBack === "string" ? (props.up ? props.up(stepBack) : go(stepBack)) : stepBack()),
+      }}
+    />
+  );
   const bar = renderFactorySlot(
     "city.bar",
     { title, ...(subTitle ? { subTitle } : {}), picture: { art: "stoa", ground: "kiln" }, goBack: stepBack },

@@ -138,7 +138,6 @@ const page =
       move={() => {}}
       select={() => {}}
       useKeys={hookOf(cell({ n: 0, key: "" as const }))}
-      back={() => {}}
       visit={model.visit}
       install={model.install}
       uninstall={model.uninstall}

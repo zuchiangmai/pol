@@ -30,7 +30,6 @@ export function WorkshopPage({
   t,
   move,
   select,
-  back,
   visit,
   install,
   uninstall,
@@ -38,6 +37,7 @@ export function WorkshopPage({
   update,
   renderFactorySlot,
   go,
+  up,
 }: WorkshopProps): ReactNode {
   const shown = useCities((c) => c.shown);
   const path = useAt((at) => inWorkshop(at.path) ?? "");
@@ -53,7 +53,6 @@ export function WorkshopPage({
     go,
     move,
     select,
-    back,
     visit,
     install,
     uninstall,
@@ -61,14 +60,6 @@ export function WorkshopPage({
     update,
   };
   const title = say("kiln")("工坊");
-  const plain = (
-    <PageBar
-      title={title}
-      picture={<Picture art="stoa" ground="kiln" title={title} />}
-      named={false}
-      back={{ label: say("os")("返回桌面"), go: () => go("/") }}
-    />
-  );
   const place = placeOf(path);
   const isSubRoute = path !== "" && path !== "installed";
   const parentAddress =
@@ -77,6 +68,18 @@ export function WorkshopPage({
       : place.kind === "system" || lastTab === "installed"
         ? "/workshop/installed"
         : "/workshop";
+  const plain = (
+    <PageBar
+      title={title}
+      picture={<Picture art="stoa" ground="kiln" title={title} />}
+      named={false}
+      back={
+        isSubRoute
+          ? { label: say("os")("返回"), go: () => (up ? up(parentAddress) : go(parentAddress)) }
+          : { label: say("os")("返回桌面"), go: () => go("/") }
+      }
+    />
+  );
   return (
     <div className="ws-page">
       {renderFactorySlot(

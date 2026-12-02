@@ -149,9 +149,13 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
     t,
   } = props;
   const note = <ClosedNote useCity={useCity} t={t} />;
-  const fromShell = usePanelInfo((info) => info.from !== undefined);
+  const from = usePanelInfo((info) => info.from);
+  const path = usePanelInfo((info) => info.path);
+  const fromShell = from !== undefined;
+  const appKeyOf = (p: string): string => (p.startsWith("/app/") ? p.split(/[/?#]/).slice(1, 3).join("/") : (p.split(/[/?#]/)[1] ?? ""));
+  const crossAppCaller = from !== undefined && appKeyOf(from) !== "" && appKeyOf(from) !== appKeyOf(path);
   const vw = useViewportWidth((w) => w);
-  const splitActive = splitAt !== undefined && vw >= splitAt;
+  const splitActive = splitAt !== undefined && vw >= splitAt && !crossAppCaller;
   const stepped = !splitActive && pageBack !== undefined && pageBack !== false;
   const desktopFallback = pageBack === undefined || pageBack === false || pageBack === true || pageBack === "/";
   const backLabel =

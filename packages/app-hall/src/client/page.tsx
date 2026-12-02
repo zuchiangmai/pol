@@ -116,19 +116,23 @@ export function HallPage(props: HallProps): ReactNode {
       renderSlot("hall.section", paneOwner)
     ) : null;
   const title = words.kiln("设置");
+  const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
+  const parentAddress = inner ? innerParent : "/settings";
   const plain = (
     <PageBar
-      title={title}
+      title={at !== "" ? (names[shown] ?? title) : title}
       picture={
         <span className="dot app" style={{ "--c": "#2e6fa6", "--l": "#eaf3fb" } as CSSProperties}>
           <Icon name={MARK.icon} />
         </span>
       }
-      back={{ label: t("返回桌面"), go: () => go("/") }}
+      back={
+        at !== ""
+          ? { label: words.os("返回"), go: () => (props.up ? props.up(parentAddress) : go(parentAddress)) }
+          : { label: t("返回桌面"), go: () => go("/") }
+      }
     />
   );
-  const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
-  const parentAddress = inner ? innerParent : "/settings";
   return (
     <div className="ui-root">
       <div className="frame hl-frame" ref={frame}>

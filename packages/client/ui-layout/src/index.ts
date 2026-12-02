@@ -201,7 +201,7 @@ export class LayoutService extends Service {
     }
     this.update(0, false, 0);
 
-    const go = (address: string, options?: GoOptions): void => this.go(address, options);
+    const go = (address: string, options?: GoOptions): void => (options !== undefined ? this.go(address, options) : this.go(address));
     const up = (fallback?: string): void => this.up(fallback);
     const toast = (text: string, bad = false): void => this.toast(text, bad);
     ctx.effect(() => {
@@ -225,7 +225,9 @@ export class LayoutService extends Service {
         if (!keepsInShell(href, new URL(location.href), click)) return;
         if (cityInPath(href.pathname) && `/${firstOf(href.pathname)}` !== m.prefix) return;
         event.preventDefault();
-        go(href.pathname + href.search + href.hash, link.hasAttribute("data-replace") ? { replace: true } : undefined);
+        const target = href.pathname + href.search + href.hash;
+        if (link.hasAttribute("data-replace")) go(target, { replace: true });
+        else go(target);
       };
       addEventListener("popstate", onPop);
       document.addEventListener("click", onClick, true);

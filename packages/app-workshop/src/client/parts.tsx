@@ -26,8 +26,6 @@ export interface WorkshopFace {
   readonly move: (path: string) => void;
   /** Moves to another app's page in place of the one shown (↑ and ↓ in the list): no step in history for each. */
   readonly select: (path: string) => void;
-  /** Back to one of `lists`: a step back in history when the page was opened from one, so it is as it was left; else to the first. */
-  readonly back: (lists: readonly string[]) => void;
   readonly visit: WorkshopModel["visit"];
   readonly install: WorkshopModel["install"];
   readonly uninstall: WorkshopModel["uninstall"];
@@ -55,7 +53,6 @@ export interface Parts {
   readonly go: WorkshopProps["go"];
   readonly move: WorkshopFace["move"];
   readonly select: WorkshopFace["select"];
-  readonly back: WorkshopFace["back"];
   readonly visit: WorkshopFace["visit"];
   readonly install: WorkshopFace["install"];
   readonly uninstall: WorkshopFace["uninstall"];
