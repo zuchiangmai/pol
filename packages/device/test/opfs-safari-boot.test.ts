@@ -333,10 +333,13 @@ test("openKeyringKv mirrors OPFS mutations to IndexedDB for frozen-tab failover 
     const degraded = openKeyringKv("auto", dbName, {
       opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
     });
+    expect(degraded.degraded()).toBe(false);
     const curOnFallback = await degraded.get("current");
+    expect(degraded.degraded()).toBe(true);
     expect(curOnFallback ? decode(curOnFallback) : undefined).toBe(ernestDid);
     const accOnFallback = await degraded.get(`account:${ernestDid}`);
     expect(accOnFallback ? decodeHeld(accOnFallback) : undefined).toEqual(ernestHeld);
+    expect(await degraded.get("idb_dirty")).toBeUndefined();
 
     await degraded.batch?.(
       [
@@ -345,16 +348,71 @@ test("openKeyringKv mirrors OPFS mutations to IndexedDB for frozen-tab failover 
       ],
       [],
     );
+    expect((await degraded.entries()).map(([k]) => k)).toEqual([`account:${bobDid}`, `account:${ernestDid}`, "current"].sort());
     await degraded.closeAsync();
     releaseFrozen();
     await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
 
     const recovered = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
     const curAfterRecover = await recovered.get("current");
+    expect(recovered.degraded()).toBe(false);
     expect(curAfterRecover ? decode(curAfterRecover) : undefined).toBe(bobDid);
     const entriesAfterRecover = await recovered.entries();
     expect(entriesAfterRecover.map(([k]) => k)).toEqual([`account:${bobDid}`, `account:${ernestDid}`, "current"].sort());
     await recovered.closeAsync();
+
+    let releaseFrozen2!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen2 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(true));
+    const degradedSignOut = openKeyringKv("auto", dbName, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    await degradedSignOut.delete("current");
+    expect(degradedSignOut.degraded()).toBe(true);
+    await degradedSignOut.closeAsync();
+    releaseFrozen2();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
+
+    const recoveredSignedOut = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    expect(await recoveredSignedOut.get("current")).toBeUndefined();
+    expect((await recoveredSignedOut.entries()).map(([k]) => k)).toEqual([`account:${bobDid}`, `account:${ernestDid}`].sort());
+    await recoveredSignedOut.closeAsync();
+
+    world.unsupported = true;
+    const permUnsupported = openKeyringKv("auto", `${dbName}-unsupported`, { opfs: world.auxEnv(new Page()) });
+    expect(await permUnsupported.get("current")).toBeUndefined();
+    expect(permUnsupported.degraded()).toBe(false);
+    await permUnsupported.closeAsync();
+
+    world.unsupported = false;
+    const secBase = world.auxEnv(new Page());
+    const permSecurity = openKeyringKv("auto", `${dbName}-security`, {
+      opfs: {
+        ...secBase,
+        createWorker: () => ({
+          onmessage: null,
+          onerror: null,
+          postMessage() {
+            queueMicrotask(() => {
+              this.onmessage?.({
+                data: { kind: "init-error", reason: "failed", message: "SecurityError: The operation is insecure." },
+              } as MessageEvent);
+            });
+          },
+          terminate() {},
+        }),
+      },
+    });
+    expect(await permSecurity.get("current")).toBeUndefined();
+    expect(permSecurity.degraded()).toBe(false);
+    await permSecurity.closeAsync();
   } finally {
     world.dispose();
   }

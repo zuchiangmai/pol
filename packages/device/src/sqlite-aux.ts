@@ -14,6 +14,14 @@ export const KEYRING_DB = "pol-keys";
 /** Legacy IndexedDB database name holding the `"keys"` object store. */
 export const LEGACY_KEYRING_IDB = "pol";
 
+/** Key in the IndexedDB `"keys"` fallback store marking un-reconciled degraded writes (`"1"`). */
+export const IDB_DIRTY_KEY = "idb_dirty";
+
+/** Maps an OPFS keyring `dbName` to its sibling IndexedDB fallback/mirror database name. */
+export function idbKeyringName(dbName: string): string {
+  return dbName === KEYRING_DB ? LEGACY_KEYRING_IDB : `${LEGACY_KEYRING_IDB}:${dbName}`;
+}
+
 /** Retention window in milliseconds before stale cached DID resolutions are pruned on open. */
 export const DID_DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
@@ -481,6 +489,20 @@ export class SqliteKeysCore {
     });
   }
 
+  replaceAllBatch(entries: readonly (readonly [string, Uint8Array])[]): number {
+    return this.sql.tx(() => {
+      this.sql.stmt("delete from kv").run();
+      const ins = this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v");
+      let copied = 0;
+      for (const [k, v] of entries) {
+        ins.run(k, v);
+        copied += 1;
+      }
+      this.setMeta(MOVED_KEY, MOVED_TEXT);
+      return copied;
+    });
+  }
+
   close(): void {
     this.sql.close();
   }
@@ -607,6 +629,14 @@ function idbDone<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+function idbTxComplete(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
   });
 }
 
@@ -827,63 +857,78 @@ export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, opt
     return copied;
   }
 
-  if (store.core.getMeta(MOVED_KEY) === MOVED_TEXT) return 0;
+  const idbName = idbKeyringName(init.dbName);
+  const alreadyMoved = store.core.getMeta(MOVED_KEY) === MOVED_TEXT;
   if (!options.idb) {
-    store.core.setMeta(MOVED_KEY, MOVED_TEXT);
+    if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_TEXT);
     return 0;
   }
-  const db = await openExistingIdb(options.idb, LEGACY_KEYRING_IDB, "keys");
+  const db = await openExistingIdb(options.idb, idbName, "keys");
   if (!db) {
-    store.core.setMeta(MOVED_KEY, MOVED_TEXT);
+    if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_TEXT);
     return 0;
   }
-  let rawKeys: IDBValidKey[];
-  let rawValues: unknown[];
   try {
+    let dirty = false;
+    if (alreadyMoved) {
+      const flag = await idbDone<unknown>(db.transaction("keys", "readonly").objectStore("keys").get(IDB_DIRTY_KEY));
+      if (flag !== "1") return 0;
+      dirty = true;
+    }
     const s = db.transaction("keys", "readonly").objectStore("keys");
-    [rawKeys, rawValues] = await Promise.all([idbDone<IDBValidKey[]>(s.getAllKeys()), idbDone<unknown[]>(s.getAll())]);
+    const [rawKeys, rawValues] = await Promise.all([idbDone<IDBValidKey[]>(s.getAllKeys()), idbDone<unknown[]>(s.getAll())]);
+    const accounts = new Map<string, Held>();
+    let current: string | undefined;
+    let legacyMe: Held | undefined;
+    const passthrough: [string, Uint8Array][] = [];
+    for (let i = 0; i < rawKeys.length; i++) {
+      const k = rawKeys[i];
+      const v = rawValues[i];
+      if (typeof k !== "string") continue;
+      if (k === IDB_DIRTY_KEY) {
+        if (v === "1") dirty = true;
+        continue;
+      }
+      if (k === "current") {
+        if (typeof v === "string" && v !== "") {
+          current = v;
+        } else if (v instanceof Uint8Array) {
+          try {
+            const decoded = decode(v);
+            if (typeof decoded === "string" && decoded !== "") current = decoded;
+          } catch {}
+        }
+      } else if (k === "me") {
+        legacyMe = v instanceof Uint8Array ? decodeHeld(v) : normalizeHeld(v);
+      } else if (k.startsWith("account:")) {
+        const held = v instanceof Uint8Array ? decodeHeld(v) : normalizeHeld(v);
+        if (held) accounts.set(held.did, held);
+      } else if (v instanceof Uint8Array) {
+        passthrough.push([k, new Uint8Array(v)]);
+      }
+    }
+    if (legacyMe) {
+      const prev = accounts.get(legacyMe.did);
+      accounts.set(legacyMe.did, mergeHeld(prev, legacyMe, legacyMe.used ?? options.now));
+      if (!current) current = legacyMe.did;
+    }
+    const toInsert: [string, Uint8Array][] = [...passthrough];
+    for (const [did, held] of accounts) {
+      toInsert.push([`account:${did}`, encodeHeld(held)]);
+    }
+    if (current) {
+      toInsert.push(["current", encode(current)]);
+    }
+    const copied = alreadyMoved ? store.core.replaceAllBatch(toInsert) : store.core.putMigratedBatch(toInsert);
+    if (dirty) {
+      const wtx = db.transaction("keys", "readwrite");
+      const wdone = idbTxComplete(wtx);
+      wtx.objectStore("keys").delete(IDB_DIRTY_KEY);
+      await wdone;
+    }
+    if (copied > 0) options.progress?.(copied);
+    return copied;
   } finally {
     db.close();
   }
-  const accounts = new Map<string, Held>();
-  let current: string | undefined;
-  let legacyMe: Held | undefined;
-  const passthrough: [string, Uint8Array][] = [];
-  for (let i = 0; i < rawKeys.length; i++) {
-    const k = rawKeys[i];
-    const v = rawValues[i];
-    if (typeof k !== "string") continue;
-    if (k === "current") {
-      if (typeof v === "string" && v !== "") {
-        current = v;
-      } else if (v instanceof Uint8Array) {
-        try {
-          const decoded = decode(v);
-          if (typeof decoded === "string" && decoded !== "") current = decoded;
-        } catch {}
-      }
-    } else if (k === "me") {
-      legacyMe = v instanceof Uint8Array ? decodeHeld(v) : normalizeHeld(v);
-    } else if (k.startsWith("account:")) {
-      const held = v instanceof Uint8Array ? decodeHeld(v) : normalizeHeld(v);
-      if (held) accounts.set(held.did, held);
-    } else if (v instanceof Uint8Array) {
-      passthrough.push([k, new Uint8Array(v)]);
-    }
-  }
-  if (legacyMe) {
-    const prev = accounts.get(legacyMe.did);
-    accounts.set(legacyMe.did, mergeHeld(prev, legacyMe, legacyMe.used ?? options.now));
-    if (!current) current = legacyMe.did;
-  }
-  const toInsert: [string, Uint8Array][] = [...passthrough];
-  for (const [did, held] of accounts) {
-    toInsert.push([`account:${did}`, encodeHeld(held)]);
-  }
-  if (current) {
-    toInsert.push(["current", encode(current)]);
-  }
-  const copied = store.core.putMigratedBatch(toInsert);
-  if (copied > 0) options.progress?.(copied);
-  return copied;
 }

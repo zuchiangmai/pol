@@ -629,13 +629,46 @@ test("upgrade keep persists pod anchor and poisoned empty hint self-heals on boo
     await root.fiber.dispose();
     document.body.replaceChildren();
 
+    history.replaceState(null, "", "/");
     globalThis.localStorage.setItem("pol.keyring.hint", "empty");
     const poisonedBoot = await page({ upgrade: true, keyring: sharedKv });
     expect(poisonedBoot.at().path).toBe("/");
     expect(poisonedBoot.identity().person.person.getSnapshot()?.did).toBe(me.did);
     expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
   } finally {
+    history.replaceState(null, "", "/");
     globalThis.localStorage.removeItem("pol.keyring.hint");
     globalThis.localStorage.removeItem(`pol.pod.anchor:${me.did}`);
+  }
+});
+
+test("signed-out home boot skips reading KeyringKv on / until navigating to an identity page like /receive", async () => {
+  let kvReads = 0;
+  const countedKv: KeyringKv = {
+    get: async () => {
+      kvReads += 1;
+      return undefined;
+    },
+    entries: async () => {
+      kvReads += 1;
+      return [];
+    },
+    put: async () => {},
+    delete: async () => {},
+    close: () => {},
+  };
+  try {
+    history.replaceState(null, "", "/");
+    globalThis.localStorage.setItem("pol.keyring.hint", "signed-out");
+    const visitor = await page({ keyring: countedKv });
+    expect(visitor.at().path).toBe("/");
+    expect(visitor.identity().canSkipBootKeyRead()).toBe(true);
+    expect(kvReads).toBe(0);
+
+    visitor.go("/receive");
+    await vi.waitFor(() => expect(kvReads).toBeGreaterThan(0));
+  } finally {
+    history.replaceState(null, "", "/");
+    globalThis.localStorage.removeItem("pol.keyring.hint");
   }
 });

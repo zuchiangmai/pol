@@ -8,7 +8,9 @@ import {
   migrateAccountStorage,
   migrateHealthToDevice,
   purgeAccountStorage,
+  readExplicitKeyringHint,
   type WebStorage,
+  writeKeyringHint,
 } from "../src/start.ts";
 
 function memStorage(initial: Record<string, string> = {}): WebStorage & { readonly map: Map<string, string> } {
@@ -589,6 +591,21 @@ test("activeAccount never poisons keyring hint on transient errors or degraded f
   };
   const v02Storage = memStorage({ "sibian-os:langs": '["zh-Hans"]' });
   expect(await activeAccount({ storage: v02Storage, kv: degradedEmptyKv })).toBeUndefined();
+  expect(v02Storage.getItem("pol.keyring.hint")).toBeNull();
   degradedFlag = false;
   expect(await activeAccount({ storage: v02Storage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+
+  const barePoisonedStorage = memStorage({ "pol.keyring.hint": "empty" });
+  expect(await activeAccount({ storage: barePoisonedStorage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+  expect(barePoisonedStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  const v02NoneStorage = memStorage({ "sibian-os:langs": '["zh-Hans"]' });
+  writeKeyringHint(v02NoneStorage, "empty");
+  expect(v02NoneStorage.getItem("pol.keyring.hint")).toBe("none");
+  expect(readExplicitKeyringHint(v02NoneStorage)).toBe("empty");
+
+  const poisonedNoneWithV03 = memStorage({ "pol.keyring.hint": "none", "pol.pod.anchor:did:zu:ernest": "did:zu:city" });
+  expect(readExplicitKeyringHint(poisonedNoneWithV03)).toBeUndefined();
+  expect(await activeAccount({ storage: poisonedNoneWithV03, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+  expect(poisonedNoneWithV03.getItem("pol.keyring.hint")).toBe("active");
 });
