@@ -515,6 +515,14 @@
     {
       "s": "已提交 {n} 件，主办收录后公开",
       "en": "Sent {n}. They’ll be public once the host approves them."
+    },
+    {
+      "s": "清除活动筛选",
+      "en": "Clear event filter"
+    },
+    {
+      "s": "这场活动还没有资料",
+      "en": "No materials from this event yet"
     }
   ],
   "bulletin": [

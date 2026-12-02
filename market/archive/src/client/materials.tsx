@@ -9,7 +9,7 @@ import { cityFor } from "./ai.ts";
 import { named, sharerName } from "./block.tsx";
 import type { ArchiveFace, Names, T } from "./face.ts";
 import { KindIcon, kindsName } from "./home.tsx";
-import { chanHref, chanHrefById } from "./lib/routes.ts";
+import { chanHrefById, eventMatsHref } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
@@ -128,7 +128,8 @@ function Adding({
       }}
       onSee={(to) => {
         close();
-        go(chanHrefById(w, to));
+        const x = w.chans.get(to);
+        go(x?.kind === "event" ? eventMatsHref(w, x) : chanHrefById(w, to));
       }}
       footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
       t={t}
@@ -166,7 +167,7 @@ function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: H
   return (
     <div className={wide ? "arc-mat wide" : "arc-mat"}>
       {items.length || waiting ? (
-        <a className="arc-mat-see" href={chanHref(w, c)} title={kinds}>
+        <a className="arc-mat-see" href={eventMatsHref(w, c)} title={kinds}>
           <Peek items={items} useFile={useFile} />
           <span className="arc-mat-t">
             <span className="arc-mat-n">
@@ -199,8 +200,8 @@ const onStrip = ({ phase, surface }: MaterialsProps): boolean =>
   (phase === "after" && surface === "public");
 
 /**
- * The event's way into what was shared there, in its strip: one capsule opens the event's channel in 档案馆, where its
- * materials are laid out, and 传资料 beside it adds to it in place. Nothing for those who may not add until something is shared.
+ * The event's way into what was shared there, in its strip: one capsule opens 档案馆's materials narrowed to the event,
+ * and 传资料 beside it adds to it in place. Nothing for those who may not add until something is shared.
  */
 export function ArchiveStrip(p: MaterialsProps): ReactNode {
   const here = useHere(p);

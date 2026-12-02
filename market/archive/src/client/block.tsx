@@ -11,7 +11,7 @@ import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
-import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, personHrefOf } from "./lib/routes.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
 import { bars, clock, locate, speaker } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { LiveReportView } from "./live-report.tsx";
@@ -368,7 +368,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                     {events.map((c, i) => (
                       <Fragment key={c.id}>
                         {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
-                        <a href={chanHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
+                        <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("未命名")}</a>
                         {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
                       </Fragment>
                     ))}

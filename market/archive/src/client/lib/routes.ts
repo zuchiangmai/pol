@@ -17,6 +17,10 @@ export function chanHrefById(w: Pick<Archive, "chans">, chanId: string, codes?: 
   return c ? chanHref(w, c, codes) : `/archive/c/${recordSlug(chanId, "", codes ?? chanCodesOf(w))}`;
 }
 
+/** The city's materials, narrowed to those of one event: where the event's own ways into the archive lead. */
+export const eventMatsHref = (w: Pick<Archive, "chans">, c: Pick<Chan, "id" | "title">, codes?: ReadonlyMap<string, string>): string =>
+  `/archive/e/${chanSlug(w, c, codes)}`;
+
 const blockSlug = (w: Pick<Archive, "blocks">, b: Pick<Block, "id" | "title">, codes?: ReadonlyMap<string, string>): string =>
   recordSlug(b.id, b.title, codes ?? blockCodesOf(w));
 

@@ -20,6 +20,7 @@ import {
   chanHref,
   chanHrefById,
   eventHrefOf,
+  eventMatsHref,
   personHrefOf,
   resolveArchivePerson,
   resolveBlockId,
@@ -62,7 +63,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const kind = rawInChan ? "b" : (parts[0] ?? "");
   const rawTarget = rawInChan ? (parts[3] ?? "") : (parts[1] ?? "");
   const id =
-    kind === "c"
+    kind === "c" || kind === "e"
       ? resolveChanId(w, rawTarget, chanCodes)
       : kind === "b"
         ? resolveBlockId(w, rawTarget, blockCodes)
@@ -171,7 +172,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const c = w.here;
   const onNew = (): void => ask({ kind: "channel" });
   const mine = kind === "u" && w.me !== "" && id === w.me;
-  const space = root ? spaceOf(pref, w.me, c) : mine ? "me" : null;
+  const byEvent = kind === "e" ? id : "";
+  const space = root ? spaceOf(pref, w.me, c) : byEvent ? "city" : mine ? "me" : null;
   const pickSpace = (to: "me" | "city"): void => {
     void props.setPref("space", to).catch(() => undefined);
     if (!root && to !== space) go("/archive");
@@ -179,6 +181,11 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const tabs: SpaceTabs | null = c && w.me !== "" && space ? { on: space, city: c.name, label: title, pick: pickSpace } : null;
   const blockNow = kind !== "b" || measured !== null;
   const who = under === "u" ? id : space === "me" ? w.me : null;
+  const pickEvent = (to: string): void => {
+    const e = to ? w.chans.get(to) : undefined;
+    if (e) go(eventMatsHref(w, e, chanCodes));
+    else if (byEvent) go("/archive");
+  };
   const coldSyncing = !w.read;
   const page = coldSyncing ? (
     <PageSkeleton />
@@ -224,6 +231,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       w={w}
       who={who}
       tabs={wide ? null : tabs}
+      event={byEvent}
+      pickEvent={pickEvent}
       canNew={!closed && (who !== null ? who === w.me : !c || !!c.member)}
       onNew={onNew}
       loadTapes={props.loadTapes}
@@ -238,7 +247,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       t={t}
     />
   );
-  const chan = under === "c" ? w.chans.get(underId) : undefined;
+  const chan = under === "c" || byEvent ? w.chans.get(underId) : undefined;
   const addHere = chan?.may.add ? chan.id : undefined;
   const canAddSome = w.dests.some((d) => d.open);
   const add =
@@ -288,7 +297,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     ) : null;
   const subTitle = root
     ? undefined
-    : under === "c"
+    : under === "c" || byEvent
       ? chan?.title || undefined
       : under === "u"
         ? names.of(id) || undefined

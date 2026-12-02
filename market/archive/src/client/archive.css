@@ -353,6 +353,13 @@ span.ar-sheet-meta { margin: 0; }
 .ar-cal-has .ui-cal-b { position: relative; font-weight: 600; }
 .ar-cal-has .ui-cal-b::after { content: ""; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--ui-accent, var(--accent)); }
 
+/* 从活动进来的素材页：顶上一行说只看这场活动，点叉回到全部素材 */
+.ar-ev-on { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; height: 30px; margin: 0 0 12px; padding: 0 4px 0 12px; border: 1px solid var(--ui-accent, var(--accent)); border-radius: 999px; background: color-mix(in srgb, var(--ui-accent, var(--accent)) 10%, transparent); color: var(--ui-accent, var(--accent)); font-size: 13px; }
+.ar-ev-on-k { flex: none; opacity: .75; }
+.ar-ev-on > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-ev-on-x { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+.ar-ev-on-x:hover { background: color-mix(in srgb, var(--ui-accent, var(--accent)) 18%, transparent); }
+
 /* 素材页侧栏顶上一行：左边是在哪个频道里，右边是在这个频道里翻上一件、下一件 */
 .ar-bnav { justify-content: space-between; flex-wrap: nowrap; }
 .ar-bnav > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
