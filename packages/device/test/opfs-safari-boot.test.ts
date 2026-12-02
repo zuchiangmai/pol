@@ -1,3 +1,5 @@
+import { decodeHeld, encodeHeld } from "@pol/contract/identity";
+import { decode, encode, randomSecretKey } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
 import { keyServiceWithKeyring } from "../src/keys.ts";
@@ -292,6 +294,67 @@ test("rapid freeze followed by resume waits for worker teardown before re-electi
     expect(db.leads()).toBe(true);
     expect((await db.open()).sets).toEqual([]);
     await db.closeAsync();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("openKeyringKv mirrors OPFS mutations to IndexedDB for frozen-tab failover and reconciles degraded writes back to OPFS", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const dbName = "pol-keys-mirror";
+    const ernestDid = "did:zu:ernest";
+    const bobDid = "did:zu:bob";
+    const ernestHeld = { did: ernestDid, secret: randomSecretKey(), saved: 100, used: 100 };
+    const bobHeld = { did: bobDid, secret: randomSecretKey(), saved: 200, used: 200 };
+
+    const primary = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    await primary.batch?.(
+      [
+        [`account:${ernestDid}`, encodeHeld(ernestHeld)],
+        ["current", encode(ernestDid)],
+      ],
+      [],
+    );
+    await primary.closeAsync();
+
+    let releaseFrozen!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(true));
+
+    const degraded = openKeyringKv("auto", dbName, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const curOnFallback = await degraded.get("current");
+    expect(curOnFallback ? decode(curOnFallback) : undefined).toBe(ernestDid);
+    const accOnFallback = await degraded.get(`account:${ernestDid}`);
+    expect(accOnFallback ? decodeHeld(accOnFallback) : undefined).toEqual(ernestHeld);
+
+    await degraded.batch?.(
+      [
+        [`account:${bobDid}`, encodeHeld(bobHeld)],
+        ["current", encode(bobDid)],
+      ],
+      [],
+    );
+    await degraded.closeAsync();
+    releaseFrozen();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
+
+    const recovered = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    const curAfterRecover = await recovered.get("current");
+    expect(curAfterRecover ? decode(curAfterRecover) : undefined).toBe(bobDid);
+    const entriesAfterRecover = await recovered.entries();
+    expect(entriesAfterRecover.map(([k]) => k)).toEqual([`account:${bobDid}`, `account:${ernestDid}`, "current"].sort());
+    await recovered.closeAsync();
   } finally {
     world.dispose();
   }

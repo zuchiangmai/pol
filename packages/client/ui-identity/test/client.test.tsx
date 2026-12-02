@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { KeyringKv } from "@pol/contract/identity";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
@@ -45,8 +46,12 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function page(over: { upgrade?: boolean } = {}) {
+async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKeep?: (fn: (h: unknown) => Promise<void>) => void } = {}) {
   root = new Context();
+  if (over.keyring) {
+    const kv = over.keyring;
+    root.on("identity/keyring", () => kv);
+  }
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
@@ -56,7 +61,13 @@ async function page(over: { upgrade?: boolean } = {}) {
   root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
   if (over.upgrade) {
     root.provide("upgrade");
-    root.set("upgrade", { listOld: async () => olds.list, model: () => undefined } as never);
+    root.set("upgrade", {
+      listOld: async () => olds.list,
+      model: (side: { keep: (h: unknown) => Promise<void> }) => {
+        over.onUpgradeKeep?.(side.keep);
+        return undefined;
+      },
+    } as never);
     root.slots.register({ name: "main", key: "upgrade" }, () => createElement("p", { id: "upgrade" }, "升级"));
   }
   root.slots.register(
@@ -546,4 +557,85 @@ test("pod/anchor updates Held.homeCity and giver uses updated or unanchored Sync
   const opened2 = await unsealKey(code2, secondBytes);
   if (!opened2) throw new Error("failed to unseal second payload");
   expect(readKeyMessage(opened2)?.home).toBeUndefined();
+});
+
+test("signed-out devices with V0.2 sibian-os-keys stay on the desktop instead of mis-redirecting to /upgrade", async () => {
+  const kvMap = new Map<string, Uint8Array>();
+  const slowKv: KeyringKv = {
+    get: async (k) => {
+      await new Promise<void>((r) => setTimeout(r, 20));
+      return kvMap.get(k);
+    },
+    entries: async () => {
+      await new Promise<void>((r) => setTimeout(r, 20));
+      return [...kvMap.entries()];
+    },
+    put: async (k, v) => void kvMap.set(k, new Uint8Array(v)),
+    delete: async (k) => void kvMap.delete(k),
+    close: () => {},
+  };
+
+  const me = { ...held(true), saved: 100 };
+  try {
+    olds.list = [{ id: "old-ernest" }];
+    const first = await page({ upgrade: true, keyring: slowKv });
+    const internalKeys = first.identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+    await internalKeys.m.keys.save(me);
+    await first.identity().person.refresh();
+    await first.identity().person.signOut();
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("signed-out");
+    await root.fiber.dispose();
+    document.body.replaceChildren();
+
+    const signedOutBoot = await page({ upgrade: true, keyring: slowKv });
+    expect(signedOutBoot.at().path).toBe("/");
+    expect(signedOutBoot.box.querySelector("#desk")).not.toBeNull();
+    signedOutBoot.go("/receive");
+    await vi.waitFor(() => expect(signedOutBoot.at().path).toBe("/receive"));
+    signedOutBoot.go("/");
+    await new Promise<void>((r) => setTimeout(r, 40));
+    expect(signedOutBoot.at().path).toBe("/");
+  } finally {
+    globalThis.localStorage.removeItem("pol.keyring.hint");
+    globalThis.localStorage.removeItem(`pol.pod.anchor:${me.did}`);
+  }
+});
+
+test("upgrade keep persists pod anchor and poisoned empty hint self-heals on boot without showing /upgrade", async () => {
+  const kvMap = new Map<string, Uint8Array>();
+  const sharedKv: KeyringKv = {
+    get: async (k) => kvMap.get(k),
+    entries: async () => [...kvMap.entries()],
+    put: async (k, v) => void kvMap.set(k, new Uint8Array(v)),
+    delete: async (k) => void kvMap.delete(k),
+    close: () => {},
+  };
+
+  const me = { ...held(true), saved: 100 };
+  try {
+    olds.list = [{ id: "old-ernest" }];
+    let upgradeKeep: ((h: unknown) => Promise<void>) | undefined;
+    await page({
+      upgrade: true,
+      keyring: sharedKv,
+      onUpgradeKeep: (fn) => {
+        upgradeKeep = fn;
+      },
+    });
+    expect(upgradeKeep).toBeDefined();
+    await upgradeKeep?.(me);
+    expect(globalThis.localStorage.getItem(`pol.pod.anchor:${me.did}`)).toBe(CITY);
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+    await root.fiber.dispose();
+    document.body.replaceChildren();
+
+    globalThis.localStorage.setItem("pol.keyring.hint", "empty");
+    const poisonedBoot = await page({ upgrade: true, keyring: sharedKv });
+    expect(poisonedBoot.at().path).toBe("/");
+    expect(poisonedBoot.identity().person.person.getSnapshot()?.did).toBe(me.did);
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+  } finally {
+    globalThis.localStorage.removeItem("pol.keyring.hint");
+    globalThis.localStorage.removeItem(`pol.pod.anchor:${me.did}`);
+  }
 });

@@ -540,3 +540,55 @@ test("activeAccount skips touching KeyringKv on fresh browser storage or signed-
   expect(kvReads).toBeGreaterThan(0);
   expect(upgradingStorage.getItem("pol.keyring.hint")).toBe("active");
 });
+
+test("activeAccount never poisons keyring hint on transient errors or degraded fallback, and self-heals legacy empty hints", async () => {
+  const heldRecord = encodeHeld({
+    did: "did:zu:ernest",
+    secret: randomSecretKey(),
+    saved: 100,
+    used: 100,
+  });
+  const kvMap = new Map<string, Uint8Array>([
+    ["current", encode("did:zu:ernest")],
+    ["account:did:zu:ernest", heldRecord],
+  ]);
+
+  let failing = true;
+  const flakyKv: KeyringKv = {
+    get: async (k: string) => {
+      if (failing) throw new Error("OPFS SQLite Worker closed");
+      return kvMap.get(k);
+    },
+    entries: async () => {
+      if (failing) throw new Error("OPFS SQLite Worker closed");
+      return [...kvMap.entries()];
+    },
+    put: async (k: string, v: Uint8Array) => void kvMap.set(k, v),
+    delete: async (k: string) => void kvMap.delete(k),
+    close: () => {},
+  };
+
+  const activeStorage = memStorage({ "pol.keyring.hint": "active", "sibian-os:langs": '["zh-Hans"]' });
+  expect(await activeAccount({ storage: activeStorage, kv: flakyKv })).toBeUndefined();
+  failing = false;
+  expect(await activeAccount({ storage: activeStorage, kv: flakyKv })).toBe("did:zu:ernest");
+  expect(activeStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  const poisonedStorage = memStorage({ "pol.keyring.hint": "empty", "sibian-os:langs": '["zh-Hans"]' });
+  expect(await activeAccount({ storage: poisonedStorage, kv: flakyKv })).toBe("did:zu:ernest");
+  expect(poisonedStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  let degradedFlag = true;
+  const degradedEmptyKv: KeyringKv & { degraded(): boolean } = {
+    degraded: () => degradedFlag,
+    get: async (k: string) => (degradedFlag ? undefined : kvMap.get(k)),
+    entries: async () => (degradedFlag ? [] : [...kvMap.entries()]),
+    put: async () => {},
+    delete: async () => {},
+    close: () => {},
+  };
+  const v02Storage = memStorage({ "sibian-os:langs": '["zh-Hans"]' });
+  expect(await activeAccount({ storage: v02Storage, kv: degradedEmptyKv })).toBeUndefined();
+  degradedFlag = false;
+  expect(await activeAccount({ storage: v02Storage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+});
