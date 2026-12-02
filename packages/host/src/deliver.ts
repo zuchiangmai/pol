@@ -173,7 +173,7 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
         stat[id] = "ok";
         continue;
       }
-      if (isNew && storage.isRemovedAfterActive(store, cid, h, nowInt)) discardBodiesAndBlobs(storage, store, [cid]);
+      if (isNew && storage.isSupersededAfterActive(store, cid, h, nowInt)) discardBodiesAndBlobs(storage, store, [cid]);
       else if (!store.hasBody(h.body) && !store.isGone(cid) && inline !== undefined && bodyMatches(h, inline))
         store.putBody(h.body, inline);
       stat[id] = store.hasBody(h.body) || store.isGone(cid) ? "ok" : "want";

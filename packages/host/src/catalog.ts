@@ -15,7 +15,7 @@ import {
   toHex,
 } from "@pol/zu";
 
-const LAYOUT = "1";
+const LAYOUT = "2";
 const ITER_STEP = 500;
 
 const TRUTH_SCHEMA = `
@@ -98,6 +98,28 @@ const DERIVED_SCHEMA = `
   create index if not exists current_by_type on current(by_did, type, at desc, cid desc);
   create index if not exists current_by_cls on current(by_did, cls, at desc, cid desc);
   create index if not exists current_by_recent on current(by_did, at desc, cid desc);
+
+  create table if not exists frontier (
+    by_did   text not null,
+    type     text not null,
+    key      text not null,
+    cid      blob not null,
+    to_did   text,
+    cls      text not null,
+    at       integer not null,
+    body_cid blob,
+    is_held  integer not null default 0,
+    header   blob not null,
+    primary key (by_did, type, key, cid)
+  ) strict;
+  create index if not exists frontier_to_type on frontier(to_did, type, at desc, cid desc);
+  create index if not exists frontier_to_cls on frontier(to_did, cls, at desc, cid desc);
+  create index if not exists frontier_type on frontier(type, at desc, cid desc);
+  create index if not exists frontier_cls on frontier(cls, at desc, cid desc);
+  create index if not exists frontier_type_key on frontier(type, key, at desc, cid desc);
+  create index if not exists frontier_by_type on frontier(by_did, type, at desc, cid desc);
+  create index if not exists frontier_by_cls on frontier(by_did, cls, at desc, cid desc);
+  create index if not exists frontier_by_recent on frontier(by_did, at desc, cid desc);
 
   create table if not exists held_back_paths (
     by_did     text not null,
@@ -211,11 +233,13 @@ export class Catalog {
     this.stmt("insert into meta (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(k, v);
   }
 
-  /** Rebuilds derived `prev_refs`, `current`, and `held_back_paths` tables from `heads` in one transaction. */
+  /** Rebuilds derived `prev_refs`, `current`, `frontier`, and `held_back_paths` tables from `heads` in one transaction. */
   rebuildDerived(nowMs = Date.now()): void {
     this.stmts.clear();
     const run = (): void => {
-      this.db.exec("drop table if exists prev_refs; drop table if exists current; drop table if exists held_back_paths;");
+      this.db.exec(
+        "drop table if exists prev_refs; drop table if exists current; drop table if exists frontier; drop table if exists held_back_paths;",
+      );
       this.db.exec(DERIVED_SCHEMA);
       const addPrev = this.stmt(
         `insert into prev_refs (prev_cid, child_cid, by_did, type, key)
@@ -355,40 +379,78 @@ export class Catalog {
     return true;
   }
 
-  /** Re-evaluates `resolvePath` for `(by, type, key)` at `nowMs` and updates `current` and `held_back_paths`. */
-  syncCurrentPath(by: string, type: string, key: string, lookup: Lookup, nowMs = Date.now()): void {
+  /** Re-evaluates `resolvePath` for `(by, type, key)` at `nowMs`, updates `current`, `frontier`, and `held_back_paths`, and returns newly replaced active CIDs whose bodies are still present. */
+  syncCurrentPath(by: string, type: string, key: string, lookup: Lookup, nowMs = Date.now()): Cid[] {
     const nowInt = Math.trunc(nowMs);
-    const s = this.stmt("select cid, at, header from heads where by_did = ? and type = ? and key = ?");
+    const s = this.stmt("select cid, at, is_gone, header from heads where by_did = ? and type = ? and key = ?");
     s.setReadBigInts(true);
     const rows = s.all(by, type, key);
     const byId = new Map<string, Uint8Array>();
+    const goneIds = new Set<string>();
     const held: Held[] = [];
+    const heldBack: { cid: Cid; header: Header; bytes: Uint8Array }[] = [];
     let minFutureAt: bigint | undefined;
     for (const row of rows) {
       const rowAt = row.at as bigint;
-      if (isHeldBack(rowAt, nowInt)) {
-        if (minFutureAt === undefined || rowAt < minFutureAt) minFutureAt = rowAt;
-        continue;
-      }
       const cid = Cid.fromBytes(row.cid as Uint8Array);
       const bytes = row.header as Uint8Array;
-      byId.set(cid.toString(), bytes);
-      held.push({ cid, header: parseHeader(bytes) });
+      const header = parseHeader(bytes);
+      if (isHeldBack(rowAt, nowInt)) {
+        if (minFutureAt === undefined || rowAt < minFutureAt) minFutureAt = rowAt;
+        heldBack.push({ cid, header, bytes });
+        continue;
+      }
+      const id = cid.toString();
+      byId.set(id, bytes);
+      if (Number(row.is_gone) === 1) goneIds.add(id);
+      held.push({ cid, header });
     }
     this.setHeldBackPath(by, type, key, minFutureAt !== undefined ? minFutureAt - BigInt(HOLD_BACK_MS) : undefined);
     const activeLookup: Lookup = (id) => {
       const h = lookup(id);
       return h && !isHeldBack(h.at, nowInt) ? h : undefined;
     };
-    const { refersTo } = resolvePath(held, activeLookup);
+    const { current, refersTo } = resolvePath(held, activeLookup);
+    const currentIds = new Set(current.map((r) => r.cid.toString()));
+    this.setFrontier(by, type, key, current, byId, heldBack);
     if (refersTo && refersTo.header.body !== null) {
       const bytes = byId.get(refersTo.cid.toString());
-      if (bytes) {
-        this.setCurrent(by, type, key, { cid: refersTo.cid, header: refersTo.header, bytes });
-        return;
-      }
+      if (bytes) this.setCurrent(by, type, key, { cid: refersTo.cid, header: refersTo.header, bytes });
+      else this.setCurrent(by, type, key, undefined);
+    } else {
+      this.setCurrent(by, type, key, undefined);
     }
-    this.setCurrent(by, type, key, undefined);
+    const replaced: Cid[] = [];
+    for (const r of held) {
+      const id = r.cid.toString();
+      if (!currentIds.has(id) && r.header.body !== null && !goneIds.has(id)) replaced.push(r.cid);
+    }
+    return replaced;
+  }
+
+  private setFrontier(
+    by: string,
+    type: string,
+    key: string,
+    current: readonly Held[],
+    byId: ReadonlyMap<string, Uint8Array>,
+    heldBack: readonly { cid: Cid; header: Header; bytes: Uint8Array }[],
+  ): void {
+    this.stmt("delete from frontier where by_did = ? and type = ? and key = ?").run(by, type, key);
+    if (current.length === 0 && heldBack.length === 0) return;
+    const cls = classOf(type);
+    const ins = this.stmt(
+      `insert into frontier (by_did, type, key, cid, to_did, cls, at, body_cid, is_held, header)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const r of current) {
+      const bytes = byId.get(r.cid.toString());
+      if (!bytes) continue;
+      ins.run(by, type, key, r.cid.bytes, r.header.to ?? null, cls, BigInt(r.header.at), r.header.body?.bytes ?? null, 0, bytes);
+    }
+    for (const hb of heldBack) {
+      ins.run(by, type, key, hb.cid.bytes, hb.header.to ?? null, cls, BigInt(hb.header.at), hb.header.body?.bytes ?? null, 1, hb.bytes);
+    }
   }
 
   /** Updates or deletes the single winning live row for `(by, type, key)` in `current`. */
@@ -466,7 +528,7 @@ export class Catalog {
     const ownedBodies = this.stmt("select body_cid from body_owners where by_did = ?")
       .all(by)
       .map((r) => r.body_cid as Uint8Array);
-    for (const table of ["blob_refs", "body_owners", "current", "held_back_paths", "heads"]) {
+    for (const table of ["blob_refs", "body_owners", "current", "frontier", "held_back_paths", "heads"]) {
       this.stmt(`delete from ${table} where by_did = ?`).run(by);
     }
     const dropBody = this.stmt("delete from bodies where cid = ? and not exists (select 1 from body_owners where body_cid = ?)");
@@ -769,15 +831,16 @@ export class Catalog {
   }
 
   private scanTable(
-    table: "heads" | "current",
+    table: "heads" | "current" | "frontier",
     f: CatalogFilter,
     n: number,
     from?: { at: bigint; cid: Uint8Array },
     maxAt?: bigint,
   ): CatalogRow[] {
-    const alias = table === "current" ? "c" : "h";
+    const alias = table === "current" ? "c" : table === "frontier" ? "f" : "h";
     const { sql, args } = this.where(f, alias);
     const clauses = [sql];
+    if (table === "frontier") clauses.push("f.is_held = 0");
     if (maxAt !== undefined) {
       if (from && from.at <= maxAt) {
         clauses.push(`(${alias}.at, ${alias}.cid) < (?, ?)`);
@@ -794,7 +857,9 @@ export class Catalog {
     const ownerJoin =
       table === "current"
         ? "left join body_owners o on o.by_did = c.by_did and o.body_cid = c.body_cid"
-        : "left join body_owners o on h.is_gone = 0 and o.by_did = h.by_did and o.body_cid = h.body_cid";
+        : table === "frontier"
+          ? "left join body_owners o on f.body_cid is not null and o.by_did = f.by_did and o.body_cid = f.body_cid"
+          : "left join body_owners o on h.is_gone = 0 and o.by_did = h.by_did and o.body_cid = h.body_cid";
     const s = this.stmt(
       `select ${alias}.cid, ${alias}.by_did, ${alias}.at, ${alias}.header, b.bytes as body
        from ${table} ${alias}
@@ -831,6 +896,24 @@ export class Catalog {
     return this.scanTable("current", f, n, from);
   }
 
+  /**
+   * Causal `frontier` scan (`?frontier`): active causal-maximal records (live winners, concurrent fork tips,
+   * and latest path tombstones), joined with their held bodies, most recent first (`at desc, cid desc`), at most `n`.
+   */
+  recentFrontier(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
+    return this.scanTable("frontier", f, n, from);
+  }
+
+  /** Paths matching `filterType` that currently hold more than one un-discarded body in `heads`. */
+  prunableMultiVersionPaths(filterType: (type: string) => boolean): { by: string; type: string; key: string }[] {
+    return this.stmt(
+      "select by_did, type, key from heads where is_gone = 0 and body_cid is not null group by by_did, type, key having count(*) > 1",
+    )
+      .all()
+      .filter((r) => filterType(r.type as string))
+      .map((r) => ({ by: r.by_did as string, type: r.type as string, key: r.key as string }));
+  }
+
   /** How many non-negative-timestamp headers match `f` and are not held back at `nowMs`. */
   activeCount(f: CatalogFilter, nowMs = Date.now()): number {
     const { sql, args } = this.where(f);
@@ -842,6 +925,14 @@ export class Catalog {
   items(f: CatalogFilter): { timestamp: bigint; id: Uint8Array }[] {
     const { sql, args } = this.where(f);
     const s = this.stmt(`select at, cid from heads where ${sql} and at >= 0`);
+    s.setReadBigInts(true);
+    return s.all(...args).map((r) => ({ timestamp: r.at as bigint, id: (r.cid as Uint8Array).subarray(4) }));
+  }
+
+  /** The Negentropy items on the causal `frontier` matching `f`: active maximal tips, tombstones, and held-back arrivals (`at >= 0`). */
+  frontierItems(f: CatalogFilter): { timestamp: bigint; id: Uint8Array }[] {
+    const { sql, args } = this.where(f);
+    const s = this.stmt(`select at, cid from frontier where ${sql} and at >= 0`);
     s.setReadBigInts(true);
     return s.all(...args).map((r) => ({ timestamp: r.at as bigint, id: (r.cid as Uint8Array).subarray(4) }));
   }
@@ -914,5 +1005,16 @@ export class Catalog {
       at: r.at as bigint,
       id: (r.cid as Uint8Array).subarray(4),
     }));
+  }
+
+  /** Decoded `{ row, cid, header }` entries added after `after` in `rowid` arrival order, at most `n`. */
+  addedRecordsAfter(after: number, n: number): { row: number; cid: Cid; header: Header }[] {
+    return this.stmt("select rowid as row, cid, header from heads where rowid > ? order by rowid limit ?")
+      .all(after, n)
+      .map((r) => ({
+        row: Number(r.row),
+        cid: Cid.fromBytes(r.cid as Uint8Array),
+        header: parseHeader(r.header as Uint8Array),
+      }));
   }
 }

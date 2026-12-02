@@ -7,6 +7,7 @@ interface Kept {
   readonly to: string | undefined;
   readonly type: string | undefined;
   readonly includePrivate: boolean;
+  readonly frontier: boolean;
   readonly index: NegentropyIndex;
 }
 
@@ -47,7 +48,8 @@ export class DiffSets {
   view(filter: Filter): NegentropyView {
     this.catchUp();
     const includePrivate = filter.includePrivate === true;
-    const key = `${filter.by ?? ""}|${filter.to ?? ""}|${filter.type ?? ""}|${includePrivate ? "1" : "0"}`;
+    const frontier = filter.frontier === true;
+    const key = `${filter.by ?? ""}|${filter.to ?? ""}|${filter.type ?? ""}|${includePrivate ? "1" : "0"}|${frontier ? "1" : "0"}`;
     let set = this.kept.get(key);
     if (set) {
       this.kept.delete(key);
@@ -58,7 +60,8 @@ export class DiffSets {
         to: filter.to,
         type: filter.type,
         includePrivate,
-        index: NegentropyIndex.of(this.read({ by: filter.by, to: filter.to, type: filter.type, includePrivate })),
+        frontier,
+        index: NegentropyIndex.of(this.read({ by: filter.by, to: filter.to, type: filter.type, includePrivate, frontier })),
       };
       if (set.index.size <= this.maxItems) {
         this.kept.set(key, set);
@@ -74,13 +77,15 @@ export class DiffSets {
     to: string | undefined;
     type: string | undefined;
     includePrivate: boolean;
+    frontier: boolean;
   }): { timestamp: bigint; id: Uint8Array }[] {
-    return this.storage.catalog.items({
+    const query = {
       ...(f.by === undefined ? {} : { by: f.by }),
       ...(f.to === undefined ? {} : { to: f.to }),
       ...(f.type === undefined ? {} : { type: f.type }),
       ...(f.includePrivate ? { includePrivate: true } : {}),
-    });
+    };
+    return f.frontier ? this.storage.catalog.frontierItems(query) : this.storage.catalog.items(query);
   }
 
   private catchUp(): void {
@@ -98,8 +103,14 @@ export class DiffSets {
       if (rows.length === 0) break;
       for (const row of rows) {
         if (row.at < 0n) continue;
-        for (const set of this.kept.values()) {
-          if (holds(set, row) && set.index.insert({ timestamp: row.at, id: row.id })) this.items++;
+        for (const [setKey, set] of [...this.kept]) {
+          if (!holds(set, row)) continue;
+          if (set.frontier) {
+            this.kept.delete(setKey);
+            this.items -= set.index.size;
+          } else if (set.index.insert({ timestamp: row.at, id: row.id })) {
+            this.items++;
+          }
         }
       }
       this.applied = (rows.at(-1) as { row: number }).row;

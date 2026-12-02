@@ -22,6 +22,10 @@ const NOT_A_SET = ["key", "from", "n"];
 /** The filter of a comparison: `by`, `to`, `type`, and optional `[since, until)`, checked as in a query (specs/query.md). */
 export function parseDiffFilter(params: URLSearchParams): Filter {
   for (const name of NOT_A_SET) if (params.has(name)) throw new BadRequest(`${name} does not name a set to compare`);
+  const modes = params.getAll("mode");
+  if (modes.length > 1) throw new BadRequest("mode given more than once");
+  const mode = modes[0];
+  if (mode !== undefined && mode !== "frontier" && mode !== "all") throw new BadRequest("mode must be frontier or all");
   const named = new URLSearchParams();
   for (const [name, value] of params) {
     if (name === "by" || name === "to" || name === "type" || name === "since" || name === "until") named.append(name, value);
@@ -37,15 +41,16 @@ export function parseDiffFilter(params: URLSearchParams): Filter {
     ...(type !== undefined ? { type } : {}),
     ...(since !== undefined ? { since } : {}),
     ...(until !== undefined ? { until } : {}),
+    ...(mode === "frontier" ? { frontier: true } : {}),
   };
 }
 
 /**
- * The host's side of a comparison: every record it holds that matches, including those replaced or
- * removed and those held back because their `at` is ahead of its clock (specs/sync.md "The Set").
+ * The host's side of a comparison: every record it holds that matches (or causal frontier items when `filter.frontier`
+ * is set), including held-back arrivals (specs/sync.md "The Set").
  */
 export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
-  return NegentropyStorage.of(storage.catalog.items(filter));
+  return NegentropyStorage.of(filter.frontier ? storage.catalog.frontierItems(filter) : storage.catalog.items(filter));
 }
 
 export const diff: Endpoint<
