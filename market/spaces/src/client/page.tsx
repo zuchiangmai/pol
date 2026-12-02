@@ -17,7 +17,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { SpaceSchedulePanel } from "@pol/ui-kit/space-schedule";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { ActionOutcome } from "@pol-market/events";
-import { type FormEvent, type ReactNode, useId, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
   type CityHold,
   type CitySpace,
@@ -155,6 +155,14 @@ export function SpacesPage({
   const filter = useStore((s) => s.filter);
   const [modal, setModal] = useState<ModalState>(null);
 
+  const tab = tabFromSub(sub, board.canManage);
+  const expectedSub = tab === "schedule" ? "" : tab;
+  useEffect(() => {
+    if (cityReady && board.loaded && board.city && (sub || "") !== expectedSub) {
+      go(expectedSub ? `/spaces/${expectedSub}` : "/spaces", { replace: true });
+    }
+  }, [cityReady, board.loaded, board.city, sub, expectedSub, go]);
+
   if (!cityReady || !board.loaded) {
     return (
       <div className="frame sp-frame">
@@ -179,7 +187,6 @@ export function SpacesPage({
     );
   }
 
-  const tab = tabFromSub(sub, board.canManage);
   const cut = cutOf(closedAt, board.zone);
   const baseFrom = board.todayFrom || board.now;
   const viewFrom = baseFrom + dayOffset * DAY_MS;
@@ -199,7 +206,7 @@ export function SpacesPage({
   };
 
   const switchTab = (next: TabKey): void => {
-    go(next === "schedule" ? "/spaces" : `/spaces/${next}`);
+    go(next === "schedule" ? "/spaces" : `/spaces/${next}`, { replace: true });
   };
 
   return (

@@ -160,7 +160,7 @@ export function CuratePage(props: CurateProps): ReactNode {
           : 0;
   const fromMore = nav !== MORE && !tabs.some((s) => s.key === nav);
   const isItemOpen = item !== "" && nav !== "sola" && nav !== MORE;
-  const sectionLabel = sections.find((s) => s.key === nav)?.label ?? title;
+  const sectionLabel = nav === "sola" ? "Social Layer" : (sections.find((s) => s.key === nav)?.label ?? title);
   const subBack = isItemOpen ? `${base}/${section}` : fromMore ? `${base}/${MORE}` : undefined;
   const subSplitAt = isItemOpen ? 1060 : fromMore ? 720 : undefined;
   const plain = (

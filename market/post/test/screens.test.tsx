@@ -956,7 +956,7 @@ test("in a closed city drafts and posts stay but nothing is published, scheduled
   act(() => city.set(open));
   expect(buttons(box)).toContain("撤下");
   expect(box.textContent).not.toContain("这座城已关闭");
-  await act(async () => (box.querySelector(".ps-back-pill") as HTMLButtonElement).click());
+  await act(async () => (box.querySelector('[aria-label="返回写作"]') as HTMLButtonElement).click());
   expect(box.querySelector(".ps-btn-pub")).not.toBeNull();
   expect(box.querySelector(".ps-btn-sched")).not.toBeNull();
   expect(buttons(box)).toContain("立即发出");

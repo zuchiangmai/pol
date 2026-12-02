@@ -163,7 +163,8 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
   const onBack = typeof pageBack === "function" ? pageBack : typeof pageBack === "string" ? () => (up ? up(pageBack) : go(pageBack)) : back;
   const homeLabel = words.os("返回桌面");
   const heading = subTitle ?? title;
-  const showSubHeading = stepped && (subTitle !== undefined || named);
+  const wideSelfNamed = !named && splitAt !== undefined && vw >= splitAt;
+  const showSubHeading = stepped && !wideSelfNamed && (subTitle !== undefined || named);
 
   if (flow) {
     return (

@@ -106,10 +106,11 @@ export function Drawer({
         <a
           className="cu-ib cu-dclose"
           href={close}
+          data-up=""
           aria-label={t("关闭")}
           title={t("关闭")}
           onClick={(ev) => {
-            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
             ev.preventDefault();
             if (k.up) k.up(close);
             else k.go(close);

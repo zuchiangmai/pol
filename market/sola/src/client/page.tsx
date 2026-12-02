@@ -48,28 +48,22 @@ export function SolaPage({
   const closed = useCity((c) => c.closed !== undefined);
   const title = useApps((apps) => apps.find((a) => a.name === "sola")?.title ?? "sola");
   const plain = (
-    <PageBar
-      title={title}
-      named={false}
-      picture={<Picture art="layers" title={title} />}
-      back={{ label: t("返回桌面"), go: () => go("/") }}
-    />
+    <PageBar title={title} picture={<Picture art="layers" title={title} />} back={{ label: t("返回桌面"), go: () => go("/") }} />
   );
-  const bar = renderFactorySlot("city.bar", { title, named: false, picture: { art: "layers" } }, { fallback: plain });
+  const bar = renderFactorySlot("city.bar", { title, picture: { art: "layers" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   return (
     <div className="frame sl-frame">
       {bar}
       {line}
       <div className="sl-page">
-        <header className="sl-top">
-          <h1>{title}</h1>
-          {city ? (
+        {city ? (
+          <header className="sl-top">
             <span className="sl-city" dir="auto">
               {city}
             </span>
-          ) : null}
-        </header>
+          </header>
+        ) : null}
         <main className="sl-main">
           {!may && ready ? (
             <EmptyState title={t("仅协调者和策展人可设置发送")} action={<Button onClick={() => go("/")}>{t("返回桌面")}</Button>} />

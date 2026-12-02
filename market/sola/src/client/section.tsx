@@ -28,7 +28,7 @@ export function Section(props: SolaPageProps & SectionOwner): ReactNode {
   const href = `${base}/sola`;
   if (place === "nav")
     return (
-      <a href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+      <a href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined} {...(sub === "more" ? {} : { "data-replace": "" })}>
         <Mark size={20} />
         <span className="grow">Social Layer</span>
         {bad ? <i className="cu-badge">{bad}</i> : null}
@@ -54,7 +54,7 @@ export function Section(props: SolaPageProps & SectionOwner): ReactNode {
     );
   if (place === "tab")
     return (
-      <a href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+      <a href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined} data-replace="">
         <span className="cu-ti">
           <Mark size={24} />
           {bad ? <i className="cu-badge">{bad}</i> : null}
@@ -187,6 +187,10 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
       return "";
     }
   })();
+  const selectTab = (next: "out" | "in" | "who"): void => {
+    actions.setTab(next);
+    if (props.base) props.go(next === "out" ? `${props.base}/sola` : `${props.base}/sola/${next}`, { replace: true });
+  };
   return (
     <>
       <header className="cu-head">
@@ -250,17 +254,11 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           role="tab"
           aria-selected={tab === "out"}
           className={tab === "out" ? "on" : ""}
-          onClick={() => actions.setTab("out")}
+          onClick={() => selectTab("out")}
         >
           {t("已发送的活动")}
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "in"}
-          className={tab === "in" ? "on" : ""}
-          onClick={() => actions.setTab("in")}
-        >
+        <button type="button" role="tab" aria-selected={tab === "in"} className={tab === "in" ? "on" : ""} onClick={() => selectTab("in")}>
           {t("收入", { $ctx: "分页：从 Social Layer 收入活动" })}
         </button>
         <button
@@ -268,7 +266,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
           role="tab"
           aria-selected={tab === "who"}
           className={tab === "who" ? "on" : ""}
-          onClick={() => actions.setTab("who")}
+          onClick={() => selectTab("who")}
         >
           {t("发起人账号")}
         </button>

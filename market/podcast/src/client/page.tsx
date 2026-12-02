@@ -25,29 +25,63 @@ export function PodcastPage(props: PodcastProps): ReactNode {
   if (sub.startsWith("from-event/")) return <FromEvent {...props} event={sub.slice("from-event/".length)} from={from} />;
   const parts = (sub || "").split("/");
   if (parts[0] === "e" && parts[1]) {
-    const draft = snap.drafts.find((d) => d.id === parts[1]) ?? snap.binned.find((d) => d.id === parts[1]);
-    if (draft) return <Editor {...props} draft={draft} snap={snap} />;
-    if (!snap.loaded) {
-      const plainEp = <PageBar title={title} picture={null} back={{ label: t("返回单集列表"), go: () => go("/podcast") }} />;
-      return (
-        <div className="frame pc-page">
-          {renderFactorySlot("city.bar", { title, picture: PODCAST_PICTURE, goBack: () => go("/podcast") }, { fallback: plainEp })}
-          {renderFactorySlot("city.line", {})}
+    const draft = snap.drafts.find((d) => d.id === parts[1]);
+    const binnedDraft = draft ? undefined : snap.binned.find((d) => d.id === parts[1]);
+    const found = draft ?? binnedDraft;
+    if (found) return <Editor {...props} draft={found} isBinned={Boolean(binnedDraft)} snap={snap} />;
+    const epBack = from === "/" ? "/podcast" : from;
+    const plainEp = (
+      <PageBar title={title} picture={null} back={{ label: t("返回单集列表"), go: () => (props.up ? props.up(epBack) : go(epBack)) }} />
+    );
+    return (
+      <div className="frame pc-page">
+        {renderFactorySlot(
+          "city.bar",
+          { title, picture: PODCAST_PICTURE, goBack: epBack, backLabel: t("返回单集列表") },
+          { fallback: plainEp },
+        )}
+        {renderFactorySlot("city.line", {})}
+        {!snap.loaded ? (
           <PageSkeleton variant="workbench" label={t("正在打开")} />
-        </div>
-      );
-    }
+        ) : (
+          <EmptyState
+            title={t("还没有单集")}
+            action={
+              <Button variant="primary" onClick={() => (props.up ? props.up(epBack) : go(epBack))}>
+                {t("返回单集列表")}
+              </Button>
+            }
+          />
+        )}
+      </div>
+    );
   }
-  const goBack = (): void => go(from);
-  const plain = <PageBar title={title} picture={null} back={{ label: from === "/" ? t("返回桌面") : t("返回"), go: goBack }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: PODCAST_PICTURE, ...(from === "/" ? {} : { goBack }) }, { fallback: plain });
-  const line = renderFactorySlot("city.line", {});
   const inBin = parts[0] === "bin";
+  const goBack = (): void => (from === "/" || !props.up ? go(from) : props.up(from));
+  const plain = (
+    <PageBar
+      title={inBin ? t("回收站") : title}
+      picture={null}
+      back={
+        inBin
+          ? { label: t("返回单集列表"), go: () => (props.up ? props.up("/podcast") : go("/podcast")) }
+          : { label: from === "/" ? t("返回桌面") : t("返回"), go: goBack }
+      }
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      ...(inBin ? { subTitle: t("回收站"), goBack: "/podcast", backLabel: t("返回单集列表") } : from === "/" ? {} : { goBack: from }),
+      picture: PODCAST_PICTURE,
+    },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
   return (
     <div className="frame pc-page">
-      {inBin
-        ? renderFactorySlot("city.bar", { title: t("回收站"), picture: PODCAST_PICTURE, goBack: () => go("/podcast") }, { fallback: plain })
-        : bar}
+      {bar}
       {line}
       {!snap.loaded ? <PageSkeleton label={t("正在打开")} /> : inBin ? <Bin {...props} snap={snap} /> : <Home {...props} snap={snap} />}
     </div>

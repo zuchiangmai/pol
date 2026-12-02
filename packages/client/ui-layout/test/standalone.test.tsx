@@ -90,3 +90,35 @@ test("Frame renders and updates document title when useCity is absent", async ()
     await root.fiber.dispose();
   }
 });
+
+test("capture-phase click handler routes a[data-up] through layout.up once without double-firing bubble handlers", async () => {
+  history.replaceState({ from: "/events" }, "", "/@ada");
+  const backSpy = vi.spyOn(history, "back").mockImplementation(() => undefined);
+  const pushSpy = vi.spyOn(history, "pushState");
+
+  const root = new Context();
+  try {
+    await root.plugin(ViewService);
+    await root.plugin(renderer);
+    await root.plugin(locale);
+    await root.plugin(LayoutService, { prefix: "" });
+
+    let bubbleRan = 0;
+    const link = document.createElement("a");
+    link.href = "/events";
+    link.setAttribute("data-up", "/garden");
+    link.addEventListener("click", (ev) => {
+      if (ev.defaultPrevented) return;
+      bubbleRan++;
+      root.layout.up("/garden");
+    });
+    document.body.append(link);
+
+    link.click();
+    expect(backSpy).toHaveBeenCalledTimes(1);
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(bubbleRan).toBe(0);
+  } finally {
+    await root.fiber.dispose();
+  }
+});

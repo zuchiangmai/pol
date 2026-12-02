@@ -142,6 +142,7 @@ export function PlazaPage({
   actions,
   renderFactorySlot,
   go,
+  up,
   sub,
   show,
   pin,
@@ -165,8 +166,28 @@ export function PlazaPage({
   const coordinator = useCity((c) => c.roles.includes("coordinator"));
   const title = useApps((apps) => apps.find((a) => a.name === "plaza")?.title ?? "plaza");
 
-  const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-orchestra", color: "blue" } } }, { fallback: plain });
+  const picking = mine && sub === "pick";
+  const closePick = (): void => (up ? up("/plaza") : go("/plaza"));
+  useEffect(() => {
+    if (sub === "pick" && ready && plazaLoaded && !mine) go("/plaza", { replace: true });
+  }, [sub, ready, plazaLoaded, mine, go]);
+
+  const plain = (
+    <PageBar
+      title={picking ? t("配置广场") : title}
+      picture={null}
+      back={picking ? { label: t("返回"), go: closePick } : { label: t("返回桌面"), go: () => go("/") }}
+    />
+  );
+  const bar = renderFactorySlot(
+    "city.bar",
+    {
+      title,
+      ...(picking ? { subTitle: t("配置广场"), goBack: "/plaza" } : {}),
+      picture: { app: { icon: "p-orchestra", color: "blue" } },
+    },
+    { fallback: plain },
+  );
   const line = renderFactorySlot("city.line", {});
 
   const [viewer, setViewer] = useState<ViewerState | null>(null);
@@ -174,7 +195,6 @@ export function PlazaPage({
   const topicFilter = useStore((s) => s.topicFilter);
   const [scenesShown, setScenesShown] = useState({ for: "all", n: SCENES_PAGE });
   const [chroniclesShown, setChroniclesShown] = useState(CHRONICLES_PAGE);
-  const picking = mine && sub === "pick";
 
   const rules = useMemo(() => rulesOf(config), [config]);
   const { heroes, scenes, chronicles, shownCount } = useMemo(() => splitShowcase(events, rules, now), [events, rules, now]);
@@ -458,7 +478,7 @@ export function PlazaPage({
           movePin={movePin}
           setCover={setCover}
           configure={configure}
-          close={() => go("/plaza")}
+          close={closePick}
           onEscape={onEscape}
           useFile={useFile}
           useStore={useStore}

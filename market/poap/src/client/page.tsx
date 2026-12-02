@@ -125,17 +125,34 @@ export function PoapPage(props: PoapProps): ReactNode {
     [rawEvent, snap.events, evCodes],
   );
   const isClaim = routeKind === "claim" && Boolean(routeArg);
+  const isSubRoute = isClaim || routeKind === "new" || (routeKind === "studio" && Boolean(routeArg));
+  const subTitle = isClaim
+    ? resolvedDrop?.title || t("领取纪念章")
+    : routeKind === "new"
+      ? t("新建纪念章")
+      : routeKind === "studio" && routeArg
+        ? resolvedDrop?.title || t("发行")
+        : undefined;
 
   const plain = (
     <PageBar
-      title={title}
+      title={subTitle ?? title}
       picture={null}
-      back={isClaim ? { label: t("返回桌面"), go: () => go("/poap") } : { label: t("返回桌面"), go: () => go("/") }}
+      back={
+        isSubRoute
+          ? { label: t("返回"), go: () => (props.up ? props.up("/poap") : go("/poap")) }
+          : { label: t("返回桌面"), go: () => go("/") }
+      }
     />
   );
   const bar = renderFactorySlot(
     "city.bar",
-    { title, picture: { app: { icon: "p-seal", color: "clay" } }, ...(isClaim ? { goBack: () => go("/poap") } : {}) },
+    {
+      title,
+      ...(subTitle ? { subTitle } : {}),
+      picture: { app: { icon: "p-seal", color: "clay" } },
+      ...(isSubRoute ? { goBack: "/poap" } : {}),
+    },
     { fallback: plain },
   );
   const line = renderFactorySlot("city.line", {});
@@ -189,9 +206,6 @@ function ClaimView({
     return (
       <section className="poap-panel">
         <h2>{t("找不到这枚纪念章")}</h2>
-        <div className="poap-actions">
-          <Button onClick={() => go("/poap")}>{t("返回纪念章列表")}</Button>
-        </div>
       </section>
     );
   }
@@ -228,7 +242,6 @@ function ClaimView({
       {drop.owned ? (
         <div className="poap-actions">
           <span className="poap-pill ok">{t("你已持有这枚纪念章")}</span>
-          <Button onClick={() => go("/poap")}>{t("查看我的纪念章")}</Button>
         </div>
       ) : drop.mode === "secret" ? (
         <div className="poap-claim-row">
@@ -295,7 +308,10 @@ function Workbench({
               role="tab"
               aria-selected={tab === key}
               className={`poap-tab${tab === key ? " on" : ""}`}
-              onClick={() => actions.setTab(key)}
+              onClick={() => {
+                actions.setTab(key);
+                if (key !== "studio" && props.sub) props.go("/poap", { replace: true });
+              }}
             >
               {label}
             </button>

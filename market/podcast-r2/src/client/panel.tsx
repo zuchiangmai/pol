@@ -181,15 +181,17 @@ function R2ConfigCard({
 
   return (
     <div className="pod-r2-box">
-      <div className="pod-r2-hd">
-        <span className="pod-r2-title">
-          <i className={`pod-r2-dot ${ready ? "ready" : ""}`} />
-          <span>{t("R2 订阅源")}</span>
-        </span>
-        <button type="button" className="pod-r2-btn" onClick={openConfigSheet}>
-          {t("设置")}
-        </button>
-      </div>
+      {owner ? (
+        <div className="pod-r2-hd">
+          <span className="pod-r2-title">
+            <i className={`pod-r2-dot ${ready ? "ready" : ""}`} />
+            <span>{t("R2 订阅源")}</span>
+          </span>
+          <button type="button" className="pod-r2-btn" onClick={openConfigSheet}>
+            {t("设置")}
+          </button>
+        </div>
+      ) : null}
 
       {feedUrl ? (
         <div className="pod-r2-url">

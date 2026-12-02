@@ -214,9 +214,10 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
         <a
           className="em-x"
           href={`${base}/people`}
+          data-up=""
           aria-label={t("关闭")}
           onClick={(ev) => {
-            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
             ev.preventDefault();
             if (props.up) props.up(`${base}/people`);
             else props.go(`${base}/people`);
