@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { RenderSlotOf } from "@pol/ui";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -43,6 +44,7 @@ interface ReadProps {
   readonly versionParam?: () => string;
   readonly replace?: (address: string) => void;
   readonly go?: (path: string) => void;
+  readonly renderSlot?: RenderSlotOf<"garden.card"> | (() => ReactNode);
   readonly t: T;
 }
 
@@ -59,6 +61,7 @@ export function ReadPage({
   versionParam,
   replace,
   go,
+  renderSlot,
   t,
 }: ReadProps): ReactNode {
   const [name = "", page = ""] = String(sub || "")
@@ -261,7 +264,7 @@ export function ReadPage({
   if (site.off) return fallback(t("已取消发布"));
   return (
     <>
-      <Site site={site} name={name} page={page} useFile={useFile} t={t} />
+      <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} />
       {strollPill}
     </>
   );
@@ -272,12 +275,14 @@ function Site({
   name,
   page,
   useFile,
+  renderSlot,
   t,
 }: {
   readonly site: Published;
   readonly name: string;
   readonly page: string;
   readonly useFile: ReadProps["useFile"];
+  readonly renderSlot?: ReadProps["renderSlot"];
   readonly t: T;
 }): ReactNode {
   const base = `/@${name}`;
@@ -290,10 +295,12 @@ function Site({
     mimeOf: (cid) => site.files[`/media/${cid}`]?.mime ?? "application/octet-stream",
     t,
   };
+  const cardBar = (renderSlot as RenderSlotOf<"garden.card"> | undefined)?.("garden.card", { did: site.by });
   return (
     <div className="dr-read-page dr-read-frame" {...styleProps(site.style)}>
       <div className="dr-read">
         <Crumbs site={site} pageId={id} href={href} t={t} />
+        {cardBar}
         <article className="dr-article">
           <SitePage pageId={id} ctx={ctx} />
         </article>

@@ -276,6 +276,16 @@
 .jr-field > span {
   color: var(--muted);
 }
+.jr-field.jr-nick {
+  gap: 10px;
+}
+.jr-field-tag {
+  flex: none;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
 .jr-field input {
   flex: 1;
   min-width: 0;

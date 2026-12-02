@@ -38,6 +38,7 @@ const PLACES = [
   "events.curate",
   "events.out",
   "events.new",
+  "events.person",
 ];
 
 function modelOf(): EventsModel {
@@ -158,4 +159,25 @@ test("the address given to others is the city's, as its door last told this devi
   expect(face.ours("https://old.example/events/x")).toBe(true);
   expect(face.ours(`${location.origin}/events/x`)).toBe(true);
   expect(face.ours("https://elsewhere.example/events/x")).toBe(false);
+});
+
+test("events injects organizer event count into card.sections and cleans up on dispose", async () => {
+  const { app, frame } = await up(modelOf());
+  const slots = root?.slots as unknown as AnyPlace;
+  slots.register(
+    {
+      name: "main",
+      key: "CardHost",
+      children: { "card.sections": { kind: "list", scope: "root" } },
+      inject: () => ({}),
+    },
+    ({ renderSlot }: { readonly renderSlot: (name: "card.sections", owner: { readonly did: string }) => ReactNode }) =>
+      createElement("div", { className: "card-foot-test" }, renderSlot("card.sections", { did: data.ANN })),
+  );
+  await vi.waitFor(() => expect(slots.entriesOfSlot("card.sections").map((e) => e.options.id)).toEqual(["events"]));
+  frame.open("CardHost");
+  await vi.waitFor(() => expect(frame.box.querySelector(".cd-footprint")?.textContent).toMatch(/Hosted \d+ events? in this city/));
+
+  await app.dispose();
+  await vi.waitFor(() => expect(slots.entriesOfSlot("card.sections")).toEqual([]));
 });

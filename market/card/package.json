@@ -1,0 +1,35 @@
+{
+  "name": "@pol-market/card",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Person namecards in a city (site/card): public bio, openable links, and copyable contact handles.",
+  "pol": {
+    "name": "card",
+    "title": "名片",
+    "summary": "你在城里的公开简介与联系方式，供各应用展示与打通",
+    "default": true,
+    "desk": false,
+    "category": "工具",
+    "icon": "p-symbolon",
+    "color": "blue"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/locale": "*",
+    "@pol/names": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-city": "*",
+    "@pol/ui-identity": "*",
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

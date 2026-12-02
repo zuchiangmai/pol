@@ -98,13 +98,14 @@ export function PublicPage(props: PageProps): ReactNode {
               if (isAccountHost(h) && !isStandIn(h)) {
                 const handle = handleOf(k, h);
                 const addr = handle ? `/@${handle}` : `/@${h}`;
-                return (
-                  <a key={h} className="ev-who ev-who-link" href={addr}>
+                const fallback = (
+                  <a className="ev-who ev-who-link" href={addr}>
                     <Mark who={h} size={28} />
                     <span>{k.nameOf(h)}</span>
                     <span className="ev-handle">@{handle ?? shortName(h)}</span>
                   </a>
                 );
+                return <Fragment key={h}>{k.renderSlot("events.person", { did: h, variant: "host" }, { fallback }) ?? fallback}</Fragment>;
               }
               return (
                 <div key={h} className="ev-who">
@@ -113,13 +114,27 @@ export function PublicPage(props: PageProps): ReactNode {
                 </div>
               );
             })}
-        {speakers.map((x) => (
-          <div key={x.by || x.who} className="ev-who">
-            {x.by ? <Mark who={x.by} size={28} /> : <span className="ev-who-ph" aria-hidden="true" />}
-            <span>{x.by ? k.nameOf(x.by, x.who) : x.who}</span>
-            <span className="m">{x.title}</span>
-          </div>
-        ))}
+        {speakers.map((x) => {
+          const fallback = (
+            <div className="ev-who">
+              {x.by ? <Mark who={x.by} size={28} /> : <span className="ev-who-ph" aria-hidden="true" />}
+              <span>{x.by ? k.nameOf(x.by, x.who) : x.who}</span>
+              <span className="m">{x.title}</span>
+            </div>
+          );
+          if (x.by && isAccountHost(x.by) && !isStandIn(x.by)) {
+            return (
+              <Fragment key={x.by}>
+                {k.renderSlot(
+                  "events.person",
+                  { did: x.by, variant: "speaker", ...(x.title ? { subtitle: x.title } : {}) },
+                  { fallback },
+                ) ?? fallback}
+              </Fragment>
+            );
+          }
+          return <Fragment key={x.by || x.who}>{fallback}</Fragment>;
+        })}
       </div>
       {bottomAfter.some(Boolean) ? <div className="ev-after">{bottomAfter}</div> : null}
       <div className="ev-foot">

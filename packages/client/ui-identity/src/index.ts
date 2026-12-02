@@ -37,7 +37,7 @@ import {
   waitForSealed,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { type CreateModel, createModel, unlockWith } from "./create.ts";
+import { CARD_TYPE, type CreateModel, cleanNickname, createModel, unlockWith } from "./create.ts";
 import { claimHandle } from "./handle.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
 import { type Giver, giver, normalizeLoginCode, type Receiver, receiver } from "./link.ts";
@@ -600,6 +600,30 @@ export class UiIdentityService extends Service {
   /** The account DID the page's stores were booted for (undefined when booted as a signed-out visitor). */
   bootedDid(): string | undefined {
     return this.m.bootDid;
+  }
+
+  /** Saves or updates the active account's display nickname (`site/card`) in this city without dropping existing card fields. */
+  async saveNickname(rawNickname: string): Promise<void> {
+    const nick = cleanNickname(rawNickname);
+    if (nick === "") return;
+    const held = await this.m.keys.load();
+    const city = this.m.cityDid;
+    if (!held || !city) return;
+    const store = this.ctx.get("store") as RecordClient | undefined;
+    const post = this.m.postRecords;
+    if (this.m.bootDid !== undefined && this.m.bootDid !== held.did && post) {
+      const body: ValueMap = { name: nick, bio: "", links: [] };
+      const bCid = bodyCid(body);
+      const header = await signRecord(
+        { by: held.did, to: city, type: CARD_TYPE, key: "card", at: Date.now(), body: bCid },
+        secretKeySigner(held.secret),
+      );
+      await post(encode({ recs: [header], blocks: { [bCid.toString()]: body } }).slice()).catch(() => undefined);
+    } else if (store && this.ctx.get("keys")?.did() === held.did) {
+      await this.profile.saveNickname(nick).catch(() => undefined);
+      return;
+    }
+    await this.person.refresh();
   }
 
   /** How the active keyring account stands in this city when `ctx.keys` still holds an earlier booted account. */

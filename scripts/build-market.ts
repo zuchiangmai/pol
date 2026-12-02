@@ -114,7 +114,7 @@ async function readClientFills(dir: string): Promise<readonly string[]> {
     const owners = new Set<string>();
     for (const match of src.matchAll(/slots\.inject\(\s*["']([a-z0-9-]+)\.[a-z0-9.-]+["']/g)) {
       const owner = match[1];
-      if (owner && owner !== "main") owners.add(owner);
+      if (owner && owner !== "main" && owner !== "shell") owners.add(owner);
     }
     return [...owners].sort();
   } catch {

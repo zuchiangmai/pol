@@ -17,6 +17,7 @@ export interface RecoverFace extends Chrome, Net {
   /** The text of the QR code in a 恢复单 picture the person chose; undefined when it holds none. */
   readonly readSheet: (file: Blob) => Promise<string | undefined>;
   readonly enter?: (address?: string) => void;
+  readonly saveNickname?: (nickname: string) => Promise<void>;
 }
 
 export type RecoverProps = MainProps<RecoverFace, "pol-identity">;

@@ -1,3 +1,4 @@
+import { isStandIn } from "@pol/app-kit";
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -10,7 +11,7 @@ import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { type Ev, type Person, WHY_MAX } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
-import { evSlug, type Kit, type T } from "../kit.ts";
+import { evSlug, isAccountHost, type Kit, type T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
@@ -386,6 +387,7 @@ function Guest({
           <X aria-hidden />
         </Button>
       </div>
+      {isAccountHost(p.who) && !isStandIn(p.who) ? k.renderSlot("events.person", { did: p.who, variant: "host" }) : null}
       {how.length ? <p className="m ev-guest-how">{how.join(" · ")}</p> : null}
       <ul className="plain ev-guest-log">
         {p.log.map((x) => (
