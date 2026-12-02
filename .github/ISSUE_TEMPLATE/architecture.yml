@@ -1,0 +1,39 @@
+name: Architecture
+description: 内核、契约、记录形状、沙箱边界或跨包机制重构（开工前与合并前须经负责人确认）
+type: Architecture
+projects: ["zuchiangmai/1"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 现行结构卡在哪里
+      description: 现在的包边界、契约、投影或存储哪里阻碍演进或制造隐患；列出涉及的路径。
+    validations:
+      required: true
+  - type: textarea
+    id: boundary
+    attributes:
+      label: 目标边界与不变量
+      description: 改完后的职责划分、接口或记录形状，以及哪些协议/签名/离线不变量不能破（有关联 zumind 决策请注明编号）。
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: 迁移与兼容方案
+      description: 已有签名记录、本机离线未同步数据、旧版工坊应用如何兼容；是否属于「不可逆」改动，能否单次 revert 回退。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收与门禁
+      description: 怎么证明新结构成立，能否写成 check-* 静态门禁或 checkUnit 属性测试卡住。
+      placeholder: |
+        - [ ] ……
+        - [ ] 断网/旧记录兼容：……
+  - type: input
+    id: source
+    attributes:
+      label: 来源
+      description: zumind 决策编号、走查复盘报告或相关讨论链接。
