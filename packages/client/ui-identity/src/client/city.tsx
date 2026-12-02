@@ -14,6 +14,7 @@ export interface CityLoginFace extends Chrome, Net {
   readonly open: () => void;
   readonly backToEnter: () => void;
   readonly enter?: (address?: string) => void;
+  readonly saveNickname?: (nickname: string) => Promise<void>;
 }
 
 export type CityLoginProps = MainProps<CityLoginFace, "pol-identity">;

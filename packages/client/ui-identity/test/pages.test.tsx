@@ -22,7 +22,8 @@ const { KeyPage } = await import("../src/client/key.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
 const { VerifyCard } = await import("../src/client/verify.tsx");
 const { CreatePage } = await import("../src/client/create.tsx");
-const { JoinPage } = await import("../src/client/join.tsx");
+const { DonePage, JoinPage } = await import("../src/client/join.tsx");
+const { CityLoginPage } = await import("../src/client/city.tsx");
 const { ReceivePage } = await import("../src/client/receive.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
@@ -875,4 +876,87 @@ test("入城 (/new/join) adapts to held invitations, open cities, manual-review 
   expect(joinBtn.textContent).toContain("要联网");
   await press(offline, "先逛逛，以后再加入");
   expect(went.at(-1)).toBe("/new/done");
+});
+
+test("registration and login onboarding capture display nickname alongside @handle and route to /card from done", async () => {
+  const madeCalls: { readonly name: string; readonly adding: boolean; readonly nickname: string | undefined }[] = [];
+  const createBox = await draw(
+    <CreatePage
+      {...standardKit({ useCity: hookOf({ did: "did:zu:city", name: "祖城", loaded: true, resident: false, roles: [] }) })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf(undefined)}
+      useReady={hookOf(true)}
+      isHandle={(name: string) => /^[a-z0-9]{2,32}$/.test(name)}
+      check={async () => "free"}
+      make={async (name: string, _progress?: (phase: MakePhase) => void, adding = false, nickname?: string) => {
+        madeCalls.push({ name, adding, nickname });
+        return "/new/key";
+      }}
+      t={t}
+    />,
+  );
+  const handleInput = createBox.querySelector<HTMLInputElement>("#new-handle") as HTMLInputElement;
+  const nickInput = createBox.querySelector<HTMLInputElement>("#new-nickname") as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(handleInput, "mochen");
+  await act(async () => void handleInput.dispatchEvent(new Event("input", { bubbles: true })));
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(nickInput, "陈默");
+  await act(async () => void nickInput.dispatchEvent(new Event("input", { bubbles: true })));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  await flush();
+  expect(createBox.querySelector(".jr-name")?.textContent).toBe("陈默");
+  expect(createBox.querySelector(".jr-sub")?.textContent).toBe("@mochen");
+  await submit(createBox);
+  expect(madeCalls).toEqual([{ name: "mochen", adding: false, nickname: "陈默" }]);
+
+  const leftTo: (string | undefined)[] = [];
+  const doneBox = await draw(
+    <DonePage
+      {...standardKit({ useCity: hookOf({ did: "did:zu:city", name: "祖城", loaded: true, resident: true, roles: [] }) })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf({ ...unsaved, name: "陈默", recovery: "kept" })}
+      useReady={hookOf(true)}
+      useStanding={hookOf("resident")}
+      useHeldInvite={hookOf(null)}
+      useAdmitMode={hookOf("open")}
+      ask={async () => "resident"}
+      invite="/passport"
+      leave={(address?: string) => void leftTo.push(address)}
+      t={t}
+    />,
+  );
+  expect(doneBox.textContent).toContain("欢迎，陈默");
+  await press(doneBox, "完善个人名片");
+  expect(leftTo).toEqual(["/card"]);
+
+  const savedNicks: string[] = [];
+  const entered: (string | undefined)[] = [];
+  const welcomeBox = await draw(
+    <CityLoginPage
+      {...standardKit({ useCity: hookOf({ did: "did:zu:city", name: "祖城", loaded: true, resident: true, roles: [] }) })}
+      {...chrome}
+      sub=""
+      useSame={hookOf({
+        step: "done" as const,
+        did: DID,
+        city: { did: "did:zu:other", origin: "https://other.test", site: "other.test", name: "他城" },
+      })}
+      useSaid={hookOf("")}
+      find={async () => {}}
+      open={() => {}}
+      backToEnter={() => {}}
+      enter={(address?: string) => void entered.push(address)}
+      saveNickname={async (nick: string) => void savedNicks.push(nick)}
+      t={t}
+    />,
+  );
+  const welcomeNick = welcomeBox.querySelector<HTMLInputElement>("#welcome-nickname") as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(welcomeNick, "陈默");
+  await act(async () => void welcomeNick.dispatchEvent(new Event("input", { bubbles: true })));
+  await press(welcomeBox, "进入桌面");
+  expect(savedNicks).toEqual(["陈默"]);
+  expect(entered).toEqual(["/"]);
 });

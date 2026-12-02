@@ -18,13 +18,19 @@ import {
   signRecord,
   submitOperation,
   toMultikey,
+  type ValueMap,
 } from "@pol/zu";
 import type { Held } from "./keys.ts";
 import type { IdentityConfig, MakeFailure, NameCheck } from "./model.ts";
 import type { PersonModel } from "./person.ts";
 
-/** 新建身份 takes the person's name in the city (garden/name), a type its row is granted alone (packages/bundle-page). */
+/** 新建身份 takes the person's name in the city (garden/name), a type its row is granted (packages/bundle-page). */
 export const NAME_TYPE = "garden/name";
+/** 新建身份 writes the person's initial display nickname to their city card (site/card) when filled in. */
+export const CARD_TYPE = "site/card";
+
+const MAX_NICKNAME = 40;
+export const cleanNickname = (raw: string | undefined): string => (raw ?? "").trim().replace(/\s+/g, " ").slice(0, MAX_NICKNAME);
 
 const tId = domain("pol-identity");
 
@@ -46,7 +52,7 @@ export interface CreateEnv {
     | undefined;
   /** Writes a record and waits for the host's word (ctx.store); undefined without a store. */
   readonly write: () =>
-    | ((record: { type: string; key: string; to: string; body: Record<string, never>; confirmed: true }) => Promise<unknown>)
+    | ((record: { type: string; key: string; to: string; body: ValueMap; confirmed: true }) => Promise<unknown>)
     | undefined;
   /**
    * Direct HTTP delivery to the city's zu-recs when adding a second account while another account's store is mounted,
@@ -79,7 +85,7 @@ export interface CreateModel {
    * Makes a new identity (or finishes naming an unnamed unsaved identity left here part-way), takes the name and waits
    * for the city's word on it; returns where to go next ("/new/key" while the recovery key is unsaved, else "/").
    */
-  make(name: string, progress?: (phase: MakePhase) => void, adding?: boolean): Promise<string>;
+  make(name: string, progress?: (phase: MakePhase) => void, adding?: boolean, nickname?: string): Promise<string>;
 }
 
 /** Whether a handle has the form of one: 2 to 32 lower-case letters, digits and -, not starting or ending with -. */
@@ -106,17 +112,28 @@ export function createModel(env: CreateEnv): CreateModel {
     return named?.name ? undefined : held;
   }
 
-  async function deliverDirect(me: Held, name: string): Promise<void> {
+  async function deliverDirect(me: Held, name: string, nick: string): Promise<void> {
     const post = env.postRecords;
     if (!post) throw new Error(tId("无法取名字"));
-    const empty: Record<string, never> = {};
-    const bCid = bodyCid(empty);
-    const header = await signRecord(
-      { by: me.did, to: env.city, type: NAME_TYPE, key: name, at: Date.now(), body: bCid },
-      secretKeySigner(me.secret),
-    );
-    const cid = recordCid(header).toString();
-    const raw = await post(encode({ recs: [header], blocks: { [bCid.toString()]: empty } }).slice());
+    const signer = secretKeySigner(me.secret);
+    const empty: ValueMap = {};
+    const nameBodyCid = bodyCid(empty);
+    const at = Date.now();
+    const nameHeader = await signRecord({ by: me.did, to: env.city, type: NAME_TYPE, key: name, at, body: nameBodyCid }, signer);
+    const recs = [nameHeader];
+    const blocks: Record<string, ValueMap> = { [nameBodyCid.toString()]: empty };
+    if (nick !== "") {
+      const cardBody: ValueMap = { name: nick, bio: "", links: [] };
+      const cardBodyCid = bodyCid(cardBody);
+      const cardHeader = await signRecord(
+        { by: me.did, to: env.city, type: CARD_TYPE, key: "card", at: at + 1, body: cardBodyCid },
+        signer,
+      );
+      recs.push(cardHeader);
+      blocks[cardBodyCid.toString()] = cardBody;
+    }
+    const cid = recordCid(nameHeader).toString();
+    const raw = await post(encode({ recs, blocks }).slice());
     const answer = decode(raw);
     const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[cid] : undefined;
     if (stat !== "ok" && stat !== "want") {
@@ -167,8 +184,9 @@ export function createModel(env: CreateEnv): CreateModel {
       return holder !== undefined && holder !== unnamed?.did ? "taken" : "free";
     },
 
-    async make(name, progress, adding = false) {
+    async make(name, progress, adding = false, nickname) {
       const { directory, dev, host } = env.config;
+      const nick = cleanNickname(nickname);
       let createdDid: string | undefined;
       try {
         let me = await currentUnnamed(adding);
@@ -210,11 +228,20 @@ export function createModel(env: CreateEnv): CreateModel {
         progress?.("name");
         const booted = env.bootedDid?.();
         if (booted !== undefined && booted !== me.did && env.postRecords) {
-          await deliverDirect(me, name);
+          await deliverDirect(me, name, nick);
         } else {
           const write = env.write();
           if (!write) throw new Error(tId("无法取名字"));
           await write({ type: NAME_TYPE, key: name, to: env.city, body: {}, confirmed: true });
+          if (nick !== "") {
+            await write({
+              type: CARD_TYPE,
+              key: "card",
+              to: env.city,
+              body: { name: nick, bio: "", links: [] },
+              confirmed: true,
+            });
+          }
         }
         await nameHeld(name, me.did);
         await env.save({

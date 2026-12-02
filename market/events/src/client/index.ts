@@ -4,6 +4,7 @@ import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
+import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
 
@@ -20,6 +21,7 @@ const PLACES = {
   "events.curate": { kind: "list", scope: "root" },
   "events.out": { kind: "list", scope: "root" },
   "events.new": { kind: "list", scope: "root" },
+  "events.person": { kind: "list", scope: "root" },
 } as const;
 
 function minute(ctx: Context): Source<number> {
@@ -248,5 +250,12 @@ export function apply(ctx: Context): void {
   const store = eventsUiStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "events", locale: "events", store, children: PLACES, inject: () => face }, EventsPage),
+  );
+  const footprintFace: CardFootprintFace = { hooks: { events: model.sources.events } };
+  ctx.slots.inject("card.sections", () =>
+    ctx.slots.register(
+      { name: "card.sections", id: "events", order: 0, locale: "events", inject: () => footprintFace },
+      CardEventFootprint,
+    ),
   );
 }

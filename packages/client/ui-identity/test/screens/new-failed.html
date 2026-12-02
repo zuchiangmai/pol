@@ -29,13 +29,17 @@
 </ol>
 </div>
 <h2 class="jr-in" style="--jr-i: 0;">取一个名字</h2>
-<p class="muted jr-in" style="--jr-i: 1;">别人用 @名字 找到你，也是你在本城的网址（入城后还可在花园填写昵称）。</p>
+<p class="muted jr-in" style="--jr-i: 1;">别人用 @名字 找到你，也是你在本城的网址；昵称是大家平时看到的称呼。</p>
 <div class="jr-field jr-in" style="--jr-i: 2;">
 <span>@</span>
 <input id="new-handle" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="例如 lin" aria-label="名字" type="text" value="lin" name="username">
 </div>
 <p class="jr-said warn" aria-live="polite">没有建成：Failed to fetch</p>
-<div class="jr-card jr-in" style="--jr-i: 3;">
+<div class="jr-field jr-nick jr-in" style="--jr-i: 3;">
+<label class="jr-field-tag" for="new-nickname">昵称</label>
+<input id="new-nickname" autocomplete="nickname" maxlength="40" placeholder="选填，默认 lin" aria-label="昵称" type="text" value="" name="nickname">
+</div>
+<div class="jr-card jr-in" style="--jr-i: 4;">
 <div class="jr-who">
 <span class="jr-mark">
 <svg class="sigil" viewBox="-1 -1 7 7" width="52" height="52" aria-hidden="true">
@@ -67,7 +71,7 @@
 </span>
 <div class="jr-who-text">
 <div class="jr-name">lin</div>
-<div class="jr-sub">别人看到的你</div>
+<div class="jr-sub">@lin</div>
 </div>
 </div>
 </div>

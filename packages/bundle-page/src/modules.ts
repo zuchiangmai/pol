@@ -22,6 +22,7 @@ export const pageModules = {
   "@pol/ui-tree/client": () => import("@pol/ui-tree/client"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
+  "@pol-market/card/client": () => import("@pol-market/card/client"),
   "@pol-market/clock/client": () => import("@pol-market/clock/client"),
   "@pol-market/curate/client": () => import("@pol-market/curate/client"),
   "@pol-market/echo/client": () => import("@pol-market/echo/client"),

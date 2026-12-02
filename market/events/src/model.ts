@@ -1,4 +1,15 @@
-import type { CheckinMode, CityHold, CitySpace, FoldedFormEntry, OsRecord, ResolvedFormDef, Source, Tile } from "@pol/app-kit";
+import type {
+  CardSectionOwner,
+  CheckinMode,
+  CityHold,
+  CitySpace,
+  EventPersonOwner,
+  FoldedFormEntry,
+  OsRecord,
+  ResolvedFormDef,
+  Source,
+  Tile,
+} from "@pol/app-kit";
 
 export type { CheckinMode, OsRecord };
 
@@ -17,6 +28,7 @@ interface EventsPlaces {
   readonly "events.curate": { readonly sub: string };
   readonly "events.out": { readonly sub: string };
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
+  readonly "events.person": EventPersonOwner;
 }
 
 /** The names of the places 活动 leaves. */
@@ -32,6 +44,8 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "events.curate": { kind: "list"; scope: "root"; owner: EventsPlaces["events.curate"] };
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };
+    "events.person": { kind: "list"; scope: "root"; owner: EventsPlaces["events.person"] };
+    "card.sections": { kind: "list"; scope: "root"; owner: CardSectionOwner };
   }
 }
 

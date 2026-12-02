@@ -160,6 +160,7 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
 /** The apps pol ships at a path of their own (/<name>/…): V0.2's plus pol's own additions in market/. */
 export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ...V02_APPS,
+  ["card", "名片"],
   ["health", "PhysiMind"],
   ["poap", "纪念章"],
   ["podcast", "播客"],
@@ -181,6 +182,7 @@ export interface KnownListing {
  */
 export const V02_DEFAULTS: ReadonlySet<string> = new Set([
   "archive",
+  "card",
   "curate",
   "echo",
   "embassy",

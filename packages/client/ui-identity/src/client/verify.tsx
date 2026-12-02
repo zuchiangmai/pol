@@ -1,3 +1,4 @@
+import { SITE_NAME } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Sigil } from "@pol/ui-kit/figures";
@@ -83,7 +84,11 @@ function Card(props: VerifyProps & { readonly person: Person }): ReactNode {
 
 function Who({ person, site }: { readonly person: Person; readonly site: string }): ReactNode {
   const title = person.handle ?? person.name ?? `…${person.did.slice(-6)}`;
-  const line = person.handle ? `zu://${person.handle}` : person.name ? `${site}/@${person.name}` : person.did;
+  const line = person.handle
+    ? `zu://${person.handle}`
+    : person.name && SITE_NAME.test(person.name)
+      ? `${site}/@${person.name}`
+      : person.did;
   return (
     <div className="verify-who">
       <Sigil value={person.did} size={32} />

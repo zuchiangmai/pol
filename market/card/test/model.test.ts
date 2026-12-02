@@ -1,0 +1,101 @@
+import { start } from "@pol/app-kit/testing";
+import { expect, test } from "vitest";
+import * as app from "../src/index.ts";
+import type { CardModel } from "../src/model.ts";
+
+const CITY = "did:zu:city";
+const ADA = "did:zu:ada";
+const BOB = "did:zu:bob";
+const CHARLIE = "did:zu:charlie";
+
+test("card model is ready offline while host hangs, derives roles and contacts, and writes pending site/card locally", async () => {
+  const device = start(app, {
+    me: ADA,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [ADA, BOB],
+    offline: true,
+    hangHost: true,
+  });
+  device.seed(CITY, {
+    type: "city/role",
+    key: "role-coord",
+    to: CITY,
+    body: { who: ADA, kind: "coordinator", ok: true },
+  });
+  device.seed(CITY, {
+    type: "city/role",
+    key: "role-res",
+    to: CITY,
+    body: { who: BOB, kind: "resident", ok: true },
+  });
+  device.seed(ADA, { type: "garden/name", key: "ada", to: CITY, body: {} });
+  device.seed(BOB, {
+    type: "site/card",
+    key: "card",
+    to: CITY,
+    body: {
+      name: "鲍勃",
+      bio: "研究分布式协作",
+      links: [{ kind: "wechat", label: "微信", url: "", value: "bob_wx" }],
+      direction: "vertical",
+    },
+  });
+  device.seed(CHARLIE, {
+    type: "site/card",
+    key: "card",
+    to: "did:zu:other-city",
+    body: { name: "错误城邦", bio: "", links: [] },
+  });
+
+  await device.settle();
+  const handed = device.allShown().find((s) => s.view === "card");
+  expect(handed).toBeDefined();
+  const model = handed?.api as CardModel;
+
+  const initial = model.sources.cards.getSnapshot();
+  expect(initial.me).toBe(ADA);
+  expect(initial.city).toBe(CITY);
+  expect(initial.people[ADA]).toMatchObject({
+    name: "ada",
+    handle: "ada",
+    role: "coordinator",
+    hasGarden: false,
+  });
+  expect(initial.people[BOB]).toMatchObject({
+    name: "鲍勃",
+    bio: "研究分布式协作",
+    role: "resident",
+    contacts: [{ mode: "copy", kind: "wechat", label: "微信", value: "bob_wx" }],
+  });
+  expect(initial.people[CHARLIE]).toBeUndefined();
+
+  await model.saveCard({
+    name: "阿达",
+    bio: "周四夜话主理人",
+    contacts: [
+      { kind: "telegram", value: "@ada_chiangmai" },
+      { kind: "wechat", value: "ada_wx_2026" },
+      { kind: "email", value: "ada@zuzalu.org" },
+    ],
+    avatar: { bytes: new Uint8Array([137, 80, 78, 71]), mime: "image/png" },
+  });
+
+  const updated = model.sources.cards.getSnapshot();
+  expect(updated.people[ADA]).toMatchObject({
+    name: "阿达",
+    handle: "ada",
+    bio: "周四夜话主理人",
+    pending: true,
+    contacts: [
+      { mode: "open", kind: "telegram", display: "@ada_chiangmai", href: "https://t.me/ada_chiangmai" },
+      { mode: "copy", kind: "wechat", value: "ada_wx_2026" },
+      { mode: "email", kind: "email", email: "ada@zuzalu.org", href: "mailto:ada@zuzalu.org" },
+    ],
+  });
+  expect(updated.people[ADA]?.avatar && "file" in updated.people[ADA].avatar).toBe(true);
+  expect(device.records("site/card").some((r) => r.pending === true)).toBe(true);
+
+  device.dispose();
+  expect(device.activeUnits()).toBe(0);
+});

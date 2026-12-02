@@ -1,0 +1,501 @@
+import type { RenderSlotOf } from "@pol/ui";
+import { Sigil } from "@pol/ui-kit/figures";
+import { Sheet } from "@pol/ui-kit/sheet";
+import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useState } from "react";
+import type { CardAvatar, CardLink, CardSnap, ContactKind, ResolvedContact, SaveCardAvatarInput, SaveCardInput } from "../model.ts";
+import {
+  CONTACT_ORDER,
+  channelLabel,
+  channelPlaceholder,
+  channelShortLabel,
+  isCopyFirstChannel,
+  type Names,
+  roleBadgeText,
+  type T,
+} from "./face.ts";
+
+/** Renders a person's uploaded `site/card` avatar image or falls back to their deterministic `Sigil`. */
+export function CardAvatarView({
+  did,
+  avatar,
+  size,
+  useFile,
+}: {
+  readonly did: string;
+  readonly avatar: CardAvatar | undefined;
+  readonly size: number;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+}): ReactNode {
+  const file = avatar && "file" in avatar ? avatar.file : undefined;
+  const url = useFile(file?.hash ?? "", file?.mime ?? "");
+  if (file && url) {
+    return (
+      <span className="cd-avatar" style={{ width: `${size}px`, height: `${size}px` }}>
+        <img className="cd-avatar-img" src={url} alt="" width={size} height={size} />
+      </span>
+    );
+  }
+  return (
+    <span className="cd-avatar" style={{ width: `${size}px`, height: `${size}px` }}>
+      <Sigil value={did} size={size} />
+    </span>
+  );
+}
+
+function ChannelMark({ kind, t }: { readonly kind: ContactKind; readonly t: T }): ReactNode {
+  return (
+    <span className="cd-chan-mark" data-kind={kind} aria-hidden="true">
+      {channelShortLabel(kind, t)}
+    </span>
+  );
+}
+
+/** Reusable four-layer Namecard body rendered inside `PersonCardSheet` and `/card` preview. */
+export function PersonCardBody({
+  did,
+  snap,
+  names,
+  useFile,
+  copyText,
+  toast,
+  go,
+  renderSlot,
+  onClose,
+  onEdit,
+  t,
+}: {
+  readonly did: string;
+  readonly snap: CardSnap;
+  readonly names: Names;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly copyText: (text: string) => Promise<boolean>;
+  readonly toast: (text: string, bad?: boolean) => void;
+  readonly go: (address: string) => void;
+  readonly renderSlot?: RenderSlotOf<"card.sections"> | undefined;
+  readonly onClose?: (() => void) | undefined;
+  readonly onEdit?: (() => void) | undefined;
+  readonly t: T;
+}): ReactNode {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (copiedKey === null) return;
+    const timer = setTimeout(() => setCopiedKey(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedKey]);
+
+  const profile = snap.people[did];
+  const isMe = snap.me !== "" && snap.me === did;
+  const fallbackName = names.of(did);
+  const fallbackTail = `…${did.slice(-6)}`;
+  const displayName = (profile?.name && profile.name !== "" ? profile.name : fallbackName) || fallbackTail;
+  const handle = profile?.handle || names.handle(did) || "";
+  const subHandle = handle !== "" ? `@${handle}` : displayName !== fallbackTail ? fallbackTail : "";
+  const badge = profile ? roleBadgeText(profile.role, t) : "";
+  const bio = profile?.bio ?? "";
+  const contacts = profile?.contacts ?? [];
+
+  const copyContact = async (key: string, label: string, value: string): Promise<void> => {
+    const ok = await copyText(value);
+    if (ok) {
+      setCopiedKey(key);
+      toast(t("已复制{label}：{value}", { label, value }));
+    } else {
+      toast(t("复制失败，请手动复制"), true);
+    }
+  };
+
+  const renderContactRow = (contact: ResolvedContact, index: number): ReactNode => {
+    const key = `${contact.kind}-${index}`;
+    const label = contact.kind === "other" && contact.label !== "" ? contact.label : channelLabel(contact.kind, t);
+    const copied = copiedKey === key;
+
+    if (contact.mode === "open") {
+      return (
+        <li key={key} className="cd-contact-item">
+          <a className="cd-contact" href={contact.href} target="_blank" rel="noopener noreferrer">
+            <ChannelMark kind={contact.kind} t={t} />
+            <span className="cd-contact-body">
+              <span className="cd-contact-label">{label}</span>
+              <span className="cd-contact-val">{contact.display}</span>
+            </span>
+            <span className="cd-afford open">
+              {t("打开")} <span aria-hidden="true">↗</span>
+            </span>
+          </a>
+        </li>
+      );
+    }
+
+    if (contact.mode === "email") {
+      return (
+        <li key={key} className={copied ? "cd-contact-item cd-email-group copied" : "cd-contact-item cd-email-group"}>
+          <button type="button" className="cd-contact cd-contact-main" onClick={() => void copyContact(key, label, contact.email)}>
+            <ChannelMark kind="email" t={t} />
+            <span className="cd-contact-body">
+              <span className="cd-contact-label">{label}</span>
+              <span className="cd-contact-val">{contact.email}</span>
+            </span>
+            <span className={copied ? "cd-afford ok" : "cd-afford"}>{copied ? t("✓ 已复制") : t("复制")}</span>
+          </button>
+          <a className="cd-mail-open" href={contact.href} aria-label={t("发送邮件")} title={t("发送邮件")}>
+            ↗
+          </a>
+        </li>
+      );
+    }
+
+    return (
+      <li key={key} className="cd-contact-item">
+        <button
+          type="button"
+          className={copied ? "cd-contact copied" : "cd-contact"}
+          onClick={() => void copyContact(key, label, contact.value)}
+        >
+          <ChannelMark kind={contact.kind} t={t} />
+          <span className="cd-contact-body">
+            <span className="cd-contact-label">{label}</span>
+            <span className="cd-contact-val">{contact.value}</span>
+          </span>
+          <span className={copied ? "cd-afford ok" : "cd-afford"}>{copied ? t("✓ 已复制") : t("复制")}</span>
+        </button>
+      </li>
+    );
+  };
+
+  const footprint = renderSlot?.("card.sections", { did });
+  const hasGardenLink = Boolean(profile?.hasGarden && handle !== "");
+
+  return (
+    <div className="cd-card">
+      <div className="cd-head">
+        <CardAvatarView did={did} avatar={profile?.avatar} size={60} useFile={useFile} />
+        <div className="cd-who">
+          <div className="cd-name-row">
+            <strong className="cd-name" dir="auto">
+              {displayName}
+            </strong>
+            {badge !== "" ? <span className="cd-role">{badge}</span> : null}
+          </div>
+          {subHandle !== "" ? (
+            <div className="cd-sub">
+              <span className="cd-handle">{subHandle}</span>
+            </div>
+          ) : null}
+        </div>
+        {isMe && !snap.closed && onEdit ? (
+          <button type="button" className="btn cd-edit-trigger" onClick={onEdit}>
+            {t("编辑")}
+          </button>
+        ) : null}
+      </div>
+
+      {bio !== "" ? (
+        <p className="cd-bio" dir="auto">
+          {bio}
+        </p>
+      ) : null}
+
+      {contacts.length > 0 ? (
+        <div className="cd-contacts-wrap">
+          <div className="cd-sec-label">{t("联系方式")}</div>
+          <ul className="cd-contacts">{contacts.map((c, idx) => renderContactRow(c, idx))}</ul>
+        </div>
+      ) : bio === "" ? (
+        <div className="cd-empty-box">
+          <p className="cd-empty">{isMe ? t("还没有填写简介与联系方式") : t("暂未公开简介或联系方式")}</p>
+          {isMe && !snap.closed && onEdit ? (
+            <button type="button" className="btn primary cd-empty-btn" onClick={onEdit}>
+              {t("完善我的名片")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {footprint || hasGardenLink ? (
+        <div className="cd-foot">
+          {footprint}
+          {hasGardenLink ? (
+            <a
+              className="cd-garden-link"
+              href={`/@${handle}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onClose?.();
+                go(`/@${handle}`);
+              }}
+            >
+              <span>{t("个人花园")}</span>
+              <span className="cd-garden-path">{`/@${handle} ↗`}</span>
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Overlay sheet presenting a person's Namecard without leaving the current page. */
+export function PersonCardSheet({
+  open,
+  onOpenChange,
+  did,
+  snap,
+  names,
+  useFile,
+  copyText,
+  toast,
+  go,
+  renderSlot,
+  onEdit,
+  t,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly did: string;
+  readonly snap: CardSnap;
+  readonly names: Names;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly copyText: (text: string) => Promise<boolean>;
+  readonly toast: (text: string, bad?: boolean) => void;
+  readonly go: (address: string) => void;
+  readonly renderSlot?: RenderSlotOf<"card.sections"> | undefined;
+  readonly onEdit?: (() => void) | undefined;
+  readonly t: T;
+}): ReactNode {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("个人名片")} closeLabel={t("关闭")} className="cd-sheet">
+      {open ? (
+        <PersonCardBody
+          did={did}
+          snap={snap}
+          names={names}
+          useFile={useFile}
+          copyText={copyText}
+          toast={toast}
+          go={go}
+          renderSlot={renderSlot}
+          onClose={() => onOpenChange(false)}
+          onEdit={onEdit}
+          t={t}
+        />
+      ) : null}
+    </Sheet>
+  );
+}
+
+interface DraftRow {
+  readonly id: number;
+  readonly kind: ContactKind;
+  readonly value: string;
+}
+
+function initialDraftRows(links: readonly CardLink[] | undefined): DraftRow[] {
+  if (!links || links.length === 0) return [{ id: 1, kind: "telegram", value: "" }];
+  return links.slice(0, 6).map((link, idx) => ({
+    id: idx + 1,
+    kind: link.kind ?? "other",
+    value: link.value && link.value.trim() !== "" ? link.value : link.url,
+  }));
+}
+
+/** Sheet for editing the signed-in person's own Namecard (`site/card`). */
+export function PersonCardEditSheet({
+  open,
+  onOpenChange,
+  snap,
+  names,
+  useFile,
+  saveCard,
+  readAvatar,
+  toast,
+  t,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly snap: CardSnap;
+  readonly names: Names;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly saveCard: (input: SaveCardInput) => Promise<boolean>;
+  readonly readAvatar: (file: File) => Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
+  readonly toast: (text: string, bad?: boolean) => void;
+  readonly t: T;
+}): ReactNode {
+  const me = snap.me;
+  const profile = me !== "" ? snap.people[me] : undefined;
+  const defaultName = profile?.cardName || profile?.name || (me !== "" ? names.of(me) : "");
+
+  const [name, setName] = useState(defaultName);
+  const [bio, setBio] = useState(profile?.bio ?? "");
+  const [rows, setRows] = useState<DraftRow[]>(() => initialDraftRows(profile?.links));
+  const [nextId, setNextId] = useState(10);
+  const [avatarChoice, setAvatarChoice] = useState<SaveCardAvatarInput | "keep" | "clear">("keep");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(profile?.cardName || profile?.name || (me !== "" ? names.of(me) : ""));
+    setBio(profile?.bio ?? "");
+    setRows(initialDraftRows(profile?.links));
+    setAvatarChoice("keep");
+    setSaving(false);
+  }, [open, me, profile, names]);
+
+  const onPickAvatar = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const read = await readAvatar(file);
+      setAvatarChoice(read);
+    } catch {
+      toast(t("无法读取这张图片"), true);
+    }
+  };
+
+  const updateRow = (id: number, patch: Partial<Omit<DraftRow, "id">>): void => {
+    setRows((list) => list.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  };
+
+  const removeRow = (id: number): void => {
+    setRows((list) => (list.length <= 1 ? [{ id, kind: "telegram", value: "" }] : list.filter((row) => row.id !== id)));
+  };
+
+  const addRow = (): void => {
+    if (rows.length >= 6) return;
+    const used = new Set(rows.map((r) => r.kind));
+    const pick = CONTACT_ORDER.find((k) => !used.has(k)) ?? "other";
+    setRows((list) => [...list, { id: nextId, kind: pick, value: "" }]);
+    setNextId((n) => n + 1);
+  };
+
+  const onSubmit = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (saving || me === "") return;
+    setSaving(true);
+    try {
+      const ok = await saveCard({
+        name,
+        bio,
+        contacts: rows
+          .filter((r) => r.value.trim() !== "")
+          .map((r) => ({ kind: r.kind, value: r.value.trim(), label: channelLabel(r.kind, t) })),
+        avatar: avatarChoice,
+      });
+      if (ok) {
+        toast(t("名片已保存"));
+        onOpenChange(false);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const hasExistingAvatar = Boolean(profile?.avatar && avatarChoice !== "clear") || typeof avatarChoice === "object";
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("编辑名片")} closeLabel={t("关闭")} className="cd-edit-sheet">
+      <form className="cd-form" onSubmit={(e) => void onSubmit(e)}>
+        <div className="cd-avatar-edit">
+          <CardAvatarView
+            did={me || "did:zu:me"}
+            avatar={avatarChoice === "clear" ? undefined : profile?.avatar}
+            size={56}
+            useFile={useFile}
+          />
+          <div className="cd-avatar-acts">
+            <label className="btn cd-file-label">
+              {typeof avatarChoice === "object" ? t("已选新头像") : t("更换头像")}
+              <input type="file" accept="image/*" hidden onChange={(e) => void onPickAvatar(e)} />
+            </label>
+            {hasExistingAvatar ? (
+              <button type="button" className="link" onClick={() => setAvatarChoice("clear")}>
+                {t("移除头像")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <label className="cd-field">
+          <span className="cd-label">{t("昵称")}</span>
+          <input
+            type="text"
+            className="cd-input"
+            maxLength={40}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={profile?.handle ? `@${profile.handle}` : t("大家看到的称呼")}
+          />
+        </label>
+
+        <label className="cd-field">
+          <span className="cd-label-row">
+            <span className="cd-label">{t("一句话简介")}</span>
+            <span className="cd-count">{`${bio.length}/160`}</span>
+          </span>
+          <textarea
+            className="cd-textarea"
+            rows={2}
+            maxLength={160}
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            placeholder={t("你在做什么、关注什么话题，方便活动伙伴认识你")}
+          />
+        </label>
+
+        <div className="cd-field">
+          <span className="cd-label-row">
+            <span className="cd-label">{t("联系方式")}</span>
+            <span className="cd-hint">{t("链接直接打开，微信号等一键复制")}</span>
+          </span>
+          <div className="cd-edit-rows">
+            {rows.map((row) => (
+              <div key={row.id} className="cd-edit-row">
+                <select
+                  className="cd-select"
+                  aria-label={t("渠道")}
+                  value={row.kind}
+                  onChange={(e) => updateRow(row.id, { kind: e.target.value as ContactKind })}
+                >
+                  {CONTACT_ORDER.map((k) => (
+                    <option key={k} value={k}>
+                      {channelLabel(k, t)}
+                    </option>
+                  ))}
+                </select>
+                <div className="cd-edit-input-wrap">
+                  <input
+                    type="text"
+                    className="cd-input"
+                    maxLength={160}
+                    value={row.value}
+                    onChange={(e) => updateRow(row.id, { value: e.target.value })}
+                    placeholder={channelPlaceholder(row.kind, t)}
+                    aria-label={channelLabel(row.kind, t)}
+                  />
+                  <span className="cd-mode-tag">{isCopyFirstChannel(row.kind) ? t("复制") : t("打开")}</span>
+                </div>
+                <button type="button" className="cd-row-del" aria-label={t("删除")} onClick={() => removeRow(row.id)}>
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+          {rows.length < 6 ? (
+            <button type="button" className="link cd-add-row" onClick={addRow}>
+              {t("+ 添加联系方式")}
+            </button>
+          ) : null}
+        </div>
+
+        <div className="cd-form-acts">
+          <button type="button" className="btn" onClick={() => onOpenChange(false)}>
+            {t("取消")}
+          </button>
+          <button type="submit" className="btn primary" disabled={saving}>
+            {saving ? t("正在保存…") : t("保存名片")}
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}

@@ -255,6 +255,7 @@ export interface ScanFace extends Chrome {
   readonly yes: () => Promise<boolean>;
   readonly no: () => void;
   readonly enter?: (address?: string) => void;
+  readonly saveNickname?: (nickname: string) => Promise<void>;
   readonly copy: (text: string) => Promise<boolean>;
   readonly now: () => number;
 }
@@ -449,28 +450,58 @@ export interface WelcomeProps {
   readonly useName: ScanProps["useName"];
   readonly go: (address: string) => void;
   readonly enter?: (address?: string) => void;
+  readonly saveNickname?: (nickname: string) => Promise<void>;
   readonly t: Say;
 }
 
-export function Welcome({ did, rows, note, useCity, useName, go, enter: enterDesk, t }: WelcomeProps): ReactNode {
+export function Welcome({ did, rows, note, useCity, useName, go, enter: enterDesk, saveNickname, t }: WelcomeProps): ReactNode {
   const city = useCity((c) => c.did);
   const loaded = useCity((c) => c.loaded);
   const standing = useCity((c) => standingWord(c, t));
   const resident = useCity((c) => c.resident);
   const name = useName(did, (n) => (n === shortName(did) ? "" : n));
+  const [nickname, setNickname] = useState("");
+  const [saving, setSaving] = useState(false);
   const all: Row[] = [
     ...rows,
     loaded
       ? { id: "city", label: t("本城"), state: resident ? "done" : "wait", text: standing }
       : { id: "city", label: t("本城"), state: "doing", text: t("正在读取") },
   ];
+  const finish = async (): Promise<void> => {
+    const clean = nickname.trim();
+    if (clean !== "" && saveNickname) {
+      setSaving(true);
+      await saveNickname(clean).catch(() => undefined);
+    }
+    if (enterDesk) enterDesk("/");
+    else go("/");
+  };
   return (
     <div className="jr">
       <DoneHead city={city} title={name ? t("欢迎回来，{name}", { name }) : t("欢迎回来")} />
       <Rows rows={all} label={t("登录进度")} i={2} />
+      {loaded && name === "" ? (
+        <div className="jr-field jr-nick">
+          <label className="jr-field-tag" htmlFor="welcome-nickname">
+            {t("昵称")}
+          </label>
+          <input
+            id="welcome-nickname"
+            type="text"
+            name="nickname"
+            autoComplete="nickname"
+            maxLength={40}
+            placeholder={t("在本城的昵称（选填）")}
+            aria-label={t("昵称")}
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+          />
+        </div>
+      ) : null}
       {note ? <p className="muted">{note}</p> : null}
       <div className="jr-acts">
-        <button className="btn primary" type="button" onClick={() => (enterDesk ? enterDesk("/") : go("/"))}>
+        <button className="btn primary" type="button" disabled={saving} onClick={() => void finish()}>
           {t("进入桌面")}
         </button>
       </div>
