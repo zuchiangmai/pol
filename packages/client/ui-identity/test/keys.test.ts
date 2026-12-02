@@ -608,4 +608,20 @@ test("activeAccount never poisons keyring hint on transient errors or degraded f
   expect(readExplicitKeyringHint(poisonedNoneWithV03)).toBeUndefined();
   expect(await activeAccount({ storage: poisonedNoneWithV03, kv: degradedEmptyKv })).toBe("did:zu:ernest");
   expect(poisonedNoneWithV03.getItem("pol.keyring.hint")).toBe("active");
+
+  failing = true;
+  const transientEmptyStorage = memStorage({ "pol.keyring.hint": "empty", "pol.city": '{"did":"did:zu:city"}' });
+  expect(await activeAccount({ storage: transientEmptyStorage, kv: flakyKv })).toBeUndefined();
+  expect(transientEmptyStorage.getItem("pol.keyring.hint")).toBe("empty");
+  failing = false;
+  expect(await activeAccount({ storage: transientEmptyStorage, kv: flakyKv })).toBe("did:zu:ernest");
+  expect(transientEmptyStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  degradedFlag = true;
+  const degradedBareStorage = memStorage({ "pol.keyring.hint": "empty" });
+  expect(await activeAccount({ storage: degradedBareStorage, kv: degradedEmptyKv })).toBeUndefined();
+  expect(degradedBareStorage.getItem("pol.keyring.hint")).toBe("empty");
+  degradedFlag = false;
+  expect(await activeAccount({ storage: degradedBareStorage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+  expect(degradedBareStorage.getItem("pol.keyring.hint")).toBe("active");
 });

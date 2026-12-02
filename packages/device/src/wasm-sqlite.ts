@@ -51,9 +51,11 @@ const PERMANENT_OPFS_ERROR_NAMES: ReadonlySet<string> = new Set([
   "SyntaxError",
 ]);
 
-const PERMANENT_OPFS_ERROR_TEXT = /Missing required OPFS APIs|too old for opfs-sahpool|not allowed|permission|security|insecure/i;
+const PERMANENT_OPFS_ERROR_TEXT =
+  /\(unsupported\)|OpfsUnsupported|SecurityError|NotAllowedError|NotSupportedError|QuotaExceededError|Missing required OPFS APIs|too old for opfs-sahpool|not allowed|permission|security|insecure/i;
 
-function isPermanentOpfsError(err: unknown): boolean {
+/** True when `err` indicates a permanent OPFS capability or permission failure rather than transient lock contention. */
+export function isPermanentOpfsError(err: unknown): boolean {
   if (err instanceof OpfsUnsupported) return true;
   if (err !== null && typeof err === "object" && "name" in err && typeof err.name === "string") {
     if (PERMANENT_OPFS_ERROR_NAMES.has(err.name)) return true;

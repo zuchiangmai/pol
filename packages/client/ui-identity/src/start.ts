@@ -121,7 +121,7 @@ function isEnumerableStorage(storage: WebStorage): storage is WebStorage & Enume
 }
 
 const ACCOUNT_KEY_PREFIXES = [POD_ANCHOR_PREFIX, "pol.apps", "pol.places", "sibian-os:"] as const;
-const V03_ACCOUNT_KEY_PREFIXES = [POD_ANCHOR_PREFIX, "pol.apps:", "pol.places:", "pol.apps.carried:"] as const;
+const V03_ACCOUNT_KEY_PREFIXES = [`${POD_ANCHOR_PREFIX}did:`, "pol.apps:did:", "pol.places:did:", "pol.apps.carried:did:"] as const;
 
 type MaybeDegradedKv = KeyringKv & { readonly degraded?: () => boolean };
 
@@ -146,11 +146,6 @@ export function readExplicitKeyringHint(storage: WebStorage | undefined): Keyrin
       }
       return "empty";
     }
-    if (raw === "empty") {
-      try {
-        storage.removeItem(KEYRING_HINT);
-      } catch {}
-    }
     return undefined;
   } catch {
     return undefined;
@@ -159,15 +154,13 @@ export function readExplicitKeyringHint(storage: WebStorage | undefined): Keyrin
 
 /** Reads the cached keyring hint; returns `"empty"` for fresh browser storage with no account keys, or `undefined` when unknown. */
 export function readKeyringHint(storage: WebStorage | undefined): KeyringHint | undefined {
-  let wasLegacyEmpty = false;
-  if (storage) {
-    try {
-      wasLegacyEmpty = storage.getItem(KEYRING_HINT) === "empty";
-    } catch {}
-  }
+  if (!storage) return undefined;
+  try {
+    const raw = storage.getItem(KEYRING_HINT);
+    if (raw === "empty" || raw === "reconcile") return undefined;
+  } catch {}
   const explicit = readExplicitKeyringHint(storage);
   if (explicit !== undefined) return explicit;
-  if (wasLegacyEmpty || !storage) return undefined;
   try {
     if (!isEnumerableStorage(storage)) return undefined;
     for (let i = 0; i < storage.length; i++) {
@@ -185,6 +178,14 @@ export function writeKeyringHint(storage: WebStorage | undefined, hint: KeyringH
   if (!storage) return;
   try {
     storage.setItem(KEYRING_HINT, hint === "empty" ? "none" : hint);
+  } catch {}
+}
+
+/** Marks `pol.keyring.hint` to probe and reconcile OPFS on the next boot after a degraded empty-keyring write. */
+export function writeKeyringReconcileHint(storage: WebStorage | undefined): void {
+  if (!storage) return;
+  try {
+    storage.setItem(KEYRING_HINT, "reconcile");
   } catch {}
 }
 

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 
-import type { KeyringKv } from "@pol/contract/identity";
+import { encodeHeld, type KeyringKv } from "@pol/contract/identity";
+import { broadcastPodAccountChange } from "@pol/contract/pod";
+import { type AuxWorkerResponse, openKeyringKv } from "@pol/device";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
@@ -9,6 +11,8 @@ import { ViewService } from "@pol/views";
 import {
   createGenesis,
   createVaultKeyring,
+  decode,
+  encode,
   encodeVaultKeyring,
   keyMessage,
   loginRequest,
@@ -27,8 +31,11 @@ import {
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { opfsWorld, Page } from "../../../device/test/opfs-world.ts";
 import * as client from "../src/client/index.ts";
 import type { UiIdentityService } from "../src/index.ts";
+import { keysHere } from "../src/keys.ts";
+import { activeAccount, readExplicitKeyringHint, readKeyringHint, type WebStorage } from "../src/start.ts";
 
 const olds = vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
@@ -38,13 +45,30 @@ vi.mock("@pol/qr", () => ({ lens: () => () => {} }));
 
 const CITY = "did:zu:citycitycitycitycity";
 
-let root: Context;
+let root: Context | undefined;
 afterEach(async () => {
   olds.list = [];
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  await root.fiber.dispose();
+  if (root) {
+    await root.fiber.dispose();
+    root = undefined;
+  }
   document.body.replaceChildren();
 });
+
+function memStorage(initial: Record<string, string> = {}): WebStorage {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    get length() {
+      return map.size;
+    },
+    key: (i) => [...map.keys()][i] ?? null,
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+    removeItem: (k) => void map.delete(k),
+  };
+}
 
 async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKeep?: (fn: (h: unknown) => Promise<void>) => void } = {}) {
   root = new Context();
@@ -81,11 +105,12 @@ async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKee
   );
   const row = root.plugin(client, { directory: "https://directory.test", dev: false, host: "https://city.test" });
   await row;
-  const identity = (): UiIdentityService => root.uiIdentity;
-  const go = (address: string) => root.layout.go(address);
-  const at = () => root.layout.panelInfo.getSnapshot();
+  const activeRoot = root;
+  const identity = (): UiIdentityService => activeRoot.uiIdentity;
+  const go = (address: string) => activeRoot.layout.go(address);
+  const at = () => activeRoot.layout.panelInfo.getSnapshot();
   const title = () => frame.box.querySelector(".v2bar h1")?.textContent;
-  return { frame, row, identity, go, at, title, box: frame.box };
+  return { root: activeRoot, frame, row, identity, go, at, title, box: frame.box };
 }
 
 const held = (rotation = true) => ({
@@ -115,9 +140,9 @@ test("each page is at its address in main, under its name, and goes with the row
 
   await row.dispose();
   await vi.waitFor(() => expect(box.querySelector(".v2page")).toBeNull());
-  expect(root.slots.entriesOfSlot("main").some((e) => String(e.options.key).startsWith("shell.new"))).toBe(false);
-  expect(root.layout.pages().some((p) => p.key === "shell.receive")).toBe(false);
-  expect(root.slots.entriesOfSlot("shell.overlay").some((e) => String(e.options.id).startsWith("identity."))).toBe(false);
+  expect(root?.slots.entriesOfSlot("main").some((e) => String(e.options.key).startsWith("shell.new"))).toBe(false);
+  expect(root?.layout.pages().some((p) => p.key === "shell.receive")).toBe(false);
+  expect(root?.slots.entriesOfSlot("shell.overlay").some((e) => String(e.options.id).startsWith("identity."))).toBe(false);
 });
 
 test("pages with nothing to do lead on: /give and /new/key with no identity go to the desktop; /new with a named one to the recovery key", async () => {
@@ -399,8 +424,8 @@ test("/receive/city verifies the other Pol city in PLC, opens its popup, exchang
 
 test("注册 opened from another page (a write there asked for an identity) goes straight on to 欢迎 once the key is verified, and ends back on that page", async () => {
   const { go, at, identity, box } = await page();
-  root.layout.page({ key: "test.event", exact: ["/event"], title: () => "活动" });
-  root.slots.register({ name: "main", key: "test.event" }, () => createElement("p", { id: "event" }, "活动"));
+  root?.layout.page({ key: "test.event", exact: ["/event"], title: () => "活动" });
+  root?.slots.register({ name: "main", key: "test.event" }, () => createElement("p", { id: "event" }, "活动"));
   const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
   await keys.m.keys.save(held(true));
   go("/event");
@@ -504,6 +529,7 @@ test("pod/anchor updates Held.homeCity and giver uses updated or unanchored Sync
     m: { keys: { save(h: unknown): Promise<void>; load(): Promise<{ homeCity?: string } | undefined> } };
   };
   await keys.m.keys.save({ ...me, homeCity: CITY });
+  if (!root) throw new Error("missing root");
   root.provide("keys");
   root.set("keys", { did: () => me.did } as never);
 
@@ -584,7 +610,8 @@ test("signed-out devices with V0.2 sibian-os-keys stay on the desktop instead of
     await first.identity().person.refresh();
     await first.identity().person.signOut();
     expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("signed-out");
-    await root.fiber.dispose();
+    await root?.fiber.dispose();
+    root = undefined;
     document.body.replaceChildren();
 
     const signedOutBoot = await page({ upgrade: true, keyring: slowKv });
@@ -626,7 +653,8 @@ test("upgrade keep persists pod anchor and poisoned empty hint self-heals on boo
     await upgradeKeep?.(me);
     expect(globalThis.localStorage.getItem(`pol.pod.anchor:${me.did}`)).toBe(CITY);
     expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
-    await root.fiber.dispose();
+    await root?.fiber.dispose();
+    root = undefined;
     document.body.replaceChildren();
 
     history.replaceState(null, "", "/");
@@ -670,5 +698,324 @@ test("signed-out home boot skips reading KeyringKv on / until navigating to an i
   } finally {
     history.replaceState(null, "", "/");
     globalThis.localStorage.removeItem("pol.keyring.hint");
+  }
+});
+
+test("poisoned 'empty' hint + degraded boot 1 keeps probing and recovers account on boot 2", async () => {
+  const ernestDid = "did:zu:ernest";
+  const kvMap = new Map<string, Uint8Array>([
+    ["current", encode(ernestDid)],
+    ["account:did:zu:ernest", encodeHeld({ did: ernestDid, secret: randomSecretKey(), saved: 100, used: 100 })],
+  ]);
+
+  let degraded = true;
+  let kvReads = 0;
+  const kv: KeyringKv & { degraded(): boolean } = {
+    degraded: () => degraded,
+    get: async (k) => {
+      kvReads += 1;
+      return degraded ? undefined : kvMap.get(k);
+    },
+    entries: async () => {
+      kvReads += 1;
+      return degraded ? [] : [...kvMap.entries()];
+    },
+    put: async () => {},
+    delete: async () => {},
+    close: () => {},
+  };
+
+  const prevStorage = Object.entries(globalThis.localStorage);
+  globalThis.localStorage.clear();
+  try {
+    globalThis.localStorage.setItem("pol.keyring.hint", "empty");
+    const boot1 = await activeAccount({ storage: globalThis.localStorage, kv });
+    expect(boot1).toBeUndefined();
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("empty");
+
+    degraded = false;
+    kvReads = 0;
+
+    const boot2 = await activeAccount({ storage: globalThis.localStorage, kv });
+    expect({ boot2, kvReads, hint: globalThis.localStorage.getItem("pol.keyring.hint") }).toEqual({
+      boot2: ernestDid,
+      kvReads: 2,
+      hint: "active",
+    });
+  } finally {
+    globalThis.localStorage.clear();
+    for (const [k, v] of prevStorage) globalThis.localStorage.setItem(k, v);
+  }
+});
+
+test("watchPodAccountChanges reloads on cross-tab sign-out after in-SPA visitor upgrade and on cross-tab switch back to bootDid", async () => {
+  const reloads = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  vi.stubGlobal("indexedDB", {});
+
+  const kvMap1 = new Map<string, Uint8Array>();
+  const kv1: KeyringKv = {
+    get: async (k) => kvMap1.get(k),
+    entries: async () => [...kvMap1.entries()],
+    put: async (k, v) => void kvMap1.set(k, new Uint8Array(v)),
+    delete: async (k) => void kvMap1.delete(k),
+    close: () => {},
+  };
+
+  const ernestHeld = {
+    did: "did:zu:ernest",
+    secret: randomSecretKey(),
+    rotation: { curve: "p256" as const, secret: randomRotationSecret("p256") },
+    saved: 100,
+  };
+  try {
+    olds.list = [{ id: "old-ernest" }];
+    let upgradeKeep: ((h: unknown) => Promise<void>) | undefined;
+    const visitor = await page({
+      upgrade: true,
+      keyring: kv1,
+      onUpgradeKeep: (fn) => {
+        upgradeKeep = fn;
+      },
+    });
+    expect(visitor.identity().bootedDid()).toBeUndefined();
+
+    await upgradeKeep?.(ernestHeld);
+    expect(visitor.identity().person.person.getSnapshot()?.did).toBe(ernestHeld.did);
+
+    broadcastPodAccountChange({ activeDid: null, purgedDid: ernestHeld.did });
+    await vi.waitFor(() => expect(reloads).toHaveBeenCalledTimes(1));
+
+    await root?.fiber.dispose();
+    root = undefined;
+    document.body.replaceChildren();
+    reloads.mockClear();
+
+    const alice = { did: "did:zu:alice", secret: randomSecretKey(), saved: 100, used: 100 };
+    const bob = { did: "did:zu:bob", secret: randomSecretKey(), saved: 200, used: 200 };
+    const kvMap2 = new Map<string, Uint8Array>([
+      ["current", encode(alice.did)],
+      [`account:${alice.did}`, encodeHeld(alice)],
+    ]);
+    const kv2: KeyringKv = {
+      get: async (k) => kvMap2.get(k),
+      entries: async () => [...kvMap2.entries()],
+      put: async (k, v) => void kvMap2.set(k, new Uint8Array(v)),
+      delete: async (k) => void kvMap2.delete(k),
+      close: () => {},
+    };
+
+    const booted = await page({ keyring: kv2 });
+    expect(booted.identity().bootedDid()).toBe(alice.did);
+    await keysHere(kv2).save(bob);
+    await booted.identity().person.readKeys();
+    expect(booted.identity().person.person.getSnapshot()?.did).toBe(bob.did);
+
+    broadcastPodAccountChange({ activeDid: alice.did });
+    await vi.waitFor(() => expect(reloads).toHaveBeenCalledTimes(1));
+  } finally {
+    history.replaceState(null, "", "/");
+    globalThis.localStorage.removeItem("pol.keyring.hint");
+    globalThis.localStorage.removeItem(`pol.pod.anchor:${ernestHeld.did}`);
+    globalThis.localStorage.removeItem("pol.pod.anchor:did:zu:alice");
+  }
+});
+
+test("permanent Safari OPFS error ('too old for opfs-sahpool') redirects V0.2 device to /upgrade with 1 worker across 2 boots", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    let workerSpawns = 0;
+    const base = world.auxEnv(new Page());
+    const makePermFailKv = () =>
+      openKeyringKv("auto", "pol-keys-perm", {
+        opfs: {
+          ...base,
+          createWorker: () => {
+            workerSpawns += 1;
+            return {
+              onmessage: null,
+              onerror: null,
+              postMessage() {
+                queueMicrotask(() => {
+                  this.onmessage?.(
+                    new MessageEvent<AuxWorkerResponse>("message", {
+                      data: {
+                        kind: "init-error",
+                        reason: "failed",
+                        message: "Error: The local OPFS API is too old for opfs-sahpool",
+                      },
+                    }),
+                  );
+                });
+              },
+              terminate() {},
+            };
+          },
+        },
+      });
+
+    const prevStorage = Object.entries(globalThis.localStorage);
+    globalThis.localStorage.clear();
+    globalThis.localStorage.setItem("sibian-os:langs", '["zh-Hans"]');
+    olds.list = [{ id: "old-ernest" }];
+    history.replaceState(null, "", "/");
+
+    try {
+      const kv1 = makePermFailKv();
+      await activeAccount({ storage: globalThis.localStorage, kv: kv1 });
+      const boot1 = await page({ upgrade: true, keyring: kv1 });
+      const pathAfterBoot1 = boot1.at().path;
+      const hintAfterBoot1 = globalThis.localStorage.getItem("pol.keyring.hint");
+      const degradedAfterBoot1 = kv1.degraded();
+      await kv1.closeAsync();
+
+      const kv2 = makePermFailKv();
+      await activeAccount({ storage: globalThis.localStorage, kv: kv2 });
+      await kv2.closeAsync();
+
+      expect({
+        degradedAfterBoot1,
+        hintAfterBoot1,
+        pathAfterBoot1,
+        workerSpawnsAfterTwoBoots: workerSpawns,
+      }).toEqual({
+        degradedAfterBoot1: false,
+        hintAfterBoot1: "none",
+        pathAfterBoot1: "/upgrade",
+        workerSpawnsAfterTwoBoots: 1,
+      });
+    } finally {
+      globalThis.localStorage.clear();
+      for (const [k, v] of prevStorage) globalThis.localStorage.setItem(k, v);
+    }
+  } finally {
+    history.replaceState(null, "", "/");
+    world.dispose();
+  }
+});
+
+test("removing last V0.3 account while signed out and degraded writes reconcile hint so recovery boot clears OPFS", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const ernestDid = "did:zu:ernest";
+    const ernestHeld = { did: ernestDid, secret: randomSecretKey(), saved: 100, used: 100 };
+
+    const primary = openKeyringKv("auto", "pol-keys", { opfs: world.auxEnv(new Page()) });
+    await primary.batch?.([[`account:${ernestDid}`, encodeHeld(ernestHeld)]], []);
+    await primary.closeAsync();
+
+    let releaseFrozen!: () => void;
+    void world.locks.request(
+      "pol-opfs-lock:pol-keys",
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-keys")).toBe(true));
+
+    const prevStorage = Object.entries(globalThis.localStorage);
+    globalThis.localStorage.clear();
+    globalThis.localStorage.setItem("sibian-os:langs", '["zh-Hans"]');
+    try {
+      const degradedKv = openKeyringKv("auto", "pol-keys", {
+        opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+      });
+
+      globalThis.localStorage.setItem("pol.keyring.hint", "signed-out");
+      const signedOut = await page({ keyring: degradedKv });
+      await signedOut.identity().person.readKeys();
+      await signedOut.identity().person.removeAccount(ernestDid, true);
+      expect(signedOut.identity().person.accounts.getSnapshot()).toEqual([]);
+
+      const hintAfterRemove = globalThis.localStorage.getItem("pol.keyring.hint");
+      await root?.fiber.dispose();
+      root = undefined;
+      await degradedKv.closeAsync();
+      releaseFrozen();
+      await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-keys")).toBe(false));
+
+      const recoveredKv = openKeyringKv("auto", "pol-keys", { opfs: world.auxEnv(new Page()) });
+      await activeAccount({ storage: globalThis.localStorage, kv: recoveredKv });
+      const keysInRecoveredOpfs = (await recoveredKv.entries()).map(([k]) => k);
+      const hintAfterRecover = globalThis.localStorage.getItem("pol.keyring.hint");
+      await recoveredKv.closeAsync();
+
+      expect({ hintAfterRemove, hintAfterRecover, keysInRecoveredOpfs }).toEqual({
+        hintAfterRemove: "reconcile",
+        hintAfterRecover: "none",
+        keysInRecoveredOpfs: [],
+      });
+    } finally {
+      globalThis.localStorage.clear();
+      for (const [k, v] of prevStorage) globalThis.localStorage.setItem(k, v);
+    }
+  } finally {
+    history.replaceState(null, "", "/");
+    globalThis.localStorage.removeItem("pol.keyring.hint");
+    world.dispose();
+  }
+});
+
+test("pol.apps:device legacy visitor key does not prevent 0-OPFS-worker boot when pol.keyring.hint is 'none'", () => {
+  const storage = memStorage({ "pol.keyring.hint": "none", "pol.apps:device": '{"apps":["health"]}' });
+  expect({
+    explicit: readExplicitKeyringHint(storage),
+    hint: readKeyringHint(storage),
+  }).toEqual({
+    explicit: "empty",
+    hint: "empty",
+  });
+});
+
+test("stale OPFS leader unfreezing after degraded write reconciles idb_dirty instead of clobbering IDB", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const dbName = "pol-keys-stale";
+    const ernestDid = "did:zu:ernest";
+    const bobDid = "did:zu:bob";
+    const ernestHeld = { did: ernestDid, secret: randomSecretKey(), saved: 100, used: 100 };
+    const bobHeld = { did: bobDid, secret: randomSecretKey(), saved: 200, used: 200 };
+
+    const tab1Page = new Page();
+    const tab1 = openKeyringKv("auto", dbName, { opfs: world.auxEnv(tab1Page) });
+    await tab1.batch?.(
+      [
+        [`account:${ernestDid}`, encodeHeld(ernestHeld)],
+        ["current", encode(ernestDid)],
+      ],
+      [],
+    );
+
+    tab1Page.hidden = true;
+    const tab2 = openKeyringKv("auto", dbName, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const seenByTab2 = await tab2.get("current");
+    expect(seenByTab2 ? decode(seenByTab2) : undefined).toBe(ernestDid);
+    expect(tab2.degraded()).toBe(true);
+
+    await tab2.batch?.(
+      [
+        [`account:${bobDid}`, encodeHeld(bobHeld)],
+        ["current", encode(bobDid)],
+      ],
+      [],
+    );
+    await tab2.closeAsync();
+
+    tab1Page.hidden = false;
+    await tab1.put(`account:${ernestDid}`, encodeHeld({ ...ernestHeld, used: 300 }));
+    await tab1.closeAsync();
+
+    const check = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    const cur = await check.get("current");
+    await check.closeAsync();
+    expect(cur ? decode(cur) : undefined).toBe(bobDid);
+  } finally {
+    world.dispose();
   }
 });

@@ -54,7 +54,15 @@ import {
   sameGiver,
   sameReceiver,
 } from "./same.ts";
-import { isDegradedKv, type KeyringHint, markQuietBoot, purgeAccountStorage, readExplicitKeyringHint, writeKeyringHint } from "./start.ts";
+import {
+  isDegradedKv,
+  type KeyringHint,
+  markQuietBoot,
+  purgeAccountStorage,
+  readExplicitKeyringHint,
+  writeKeyringHint,
+  writeKeyringReconcileHint,
+} from "./start.ts";
 import { VERSION } from "./version.ts";
 import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
@@ -171,8 +179,15 @@ export class UiIdentityService extends Service {
           return;
         }
         const saved = await list();
-        if (saved.length > 0) this.writeHint("signed-out");
-        else if (!isDegradedKv(keyring)) this.writeHint("empty");
+        if (saved.length > 0) {
+          this.writeHint("signed-out");
+        } else if (!isDegradedKv(keyring)) {
+          this.writeHint("empty");
+        } else {
+          this.m.keyringHint = undefined;
+          this.m.keysReady = true;
+          if (this.m.persistentKeyring) writeKeyringReconcileHint(this.localStore());
+        }
       } catch {}
     };
     const save: Keys["save"] = async (held, activateAccount) => {
@@ -507,9 +522,12 @@ export class UiIdentityService extends Service {
     ctx.effect(
       () =>
         watchPodAccountChanges((ev) => {
-          const booted = this.m.bootDid ?? null;
-          const current = this.ctx.get("keys")?.did() ?? this.person.person.getSnapshot()?.did ?? null;
-          if (ev.activeDid !== booted && ev.activeDid !== current && typeof indexedDB !== "undefined" && globalThis.location) {
+          const effective = this.person.person.getSnapshot()?.did ?? this.ctx.get("keys")?.did() ?? this.m.bootDid ?? null;
+          if (
+            (ev.activeDid !== effective || (ev.purgedDid !== undefined && ev.purgedDid === this.m.bootDid)) &&
+            typeof indexedDB !== "undefined" &&
+            globalThis.location
+          ) {
             markQuietBoot();
             globalThis.location.reload();
           }
