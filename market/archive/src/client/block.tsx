@@ -273,12 +273,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     <div className={`ar-bpage k-${b.kind}`}>
       <div className="ar-bview">{content}</div>
       <aside className="ar-bside">
-        {!layered && home ? (
+        {!layered && seq.length > 1 ? (
           <nav className="ar-up ar-bnav">
-            <a href={chanHref(w, home, chanCodes)} className={`vis-${visOf(home)}`}>
-              <Chevron />
-              {home.title || t("未命名")}
-            </a>
             <Pager at={at} total={seq.length} step={step} t={t} />
           </nav>
         ) : null}
@@ -293,9 +289,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             max={120}
             t={t}
           />
-        ) : b.title ? (
+        ) : (
           <h2 className="ar-btitle">{lp ? lp.main : nameOf(b, home, t)}</h2>
-        ) : null}
+        )}
         {b.kind === "text" || b.kind === "audio" ? null : mine ? (
           <Editable
             as="p"

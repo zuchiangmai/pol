@@ -82,7 +82,7 @@ function Screens({
     case "customer":
       return <CustomerScreen k={k} qr={screen.qr} who={screen.who} />;
     case "running":
-      return <RunningScreen k={k} session={screen.session} />;
+      return <RunningScreen k={k} qr={screen.qr} session={screen.session} />;
     case "checkin":
       return <CheckInScreen k={k} qr={screen.qr} uid={screen.uid} {...(screen.room ? { room: screen.room } : {})} />;
     case "submit":

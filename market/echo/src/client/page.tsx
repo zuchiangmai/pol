@@ -39,16 +39,30 @@ export function EchoPage(props: EchoProps): ReactNode {
   }, [kind, id]);
 
   const isDirectReport = (kind === "e" || kind === "w") && Boolean(id);
+  const subTitle = useEcho((s) => {
+    if (!isDirectReport) return undefined;
+    const codes = echoCodeMap(s);
+    return s.watches.find((w) => w.id === id || w.eventRef === id || recordSlug(w.id, w.title, codes) === id)?.title;
+  });
   const plain = (
     <PageBar
-      title={title}
+      title={subTitle ?? title}
       picture={null}
-      back={isDirectReport ? { label: t("返回桌面"), go: () => go("/echo") } : { label: t("返回桌面"), go: () => go("/") }}
+      back={
+        isDirectReport
+          ? { label: t("返回"), go: () => (props.up ? props.up("/echo") : go("/echo")) }
+          : { label: t("返回桌面"), go: () => go("/") }
+      }
     />
   );
   const bar = renderFactorySlot(
     "city.bar",
-    { title, picture: { app: { icon: "p-echo", color: "ink" } }, ...(isDirectReport ? { goBack: () => go("/echo") } : {}) },
+    {
+      title,
+      ...(subTitle ? { subTitle } : {}),
+      picture: { app: { icon: "p-echo", color: "ink" } },
+      ...(isDirectReport ? { goBack: "/echo" } : {}),
+    },
     { fallback: plain },
   );
   const line = renderFactorySlot("city.line", {});
@@ -72,10 +86,10 @@ export function EchoPage(props: EchoProps): ReactNode {
       {city && !isDirectReport ? (
         <header className="ec-topbar no-print">
           <nav className="ec-topnav" aria-label={t("视图切换")}>
-            <a className={`ec-nav-pill${kind !== "pulse" ? " on" : ""}`} href="/echo">
+            <a className={`ec-nav-pill${kind !== "pulse" ? " on" : ""}`} href="/echo" data-replace="">
               {t("追踪单")}
             </a>
-            <a className={`ec-nav-pill${kind === "pulse" ? " on" : ""}`} href="/echo/pulse">
+            <a className={`ec-nav-pill${kind === "pulse" ? " on" : ""}`} href="/echo/pulse" data-replace="">
               {t("周期脉搏")}
             </a>
           </nav>

@@ -62,6 +62,7 @@ export function GardenPage(props: GardenProps): ReactNode {
     closed,
     t,
     go,
+    ...(props.up ? { up: props.up } : {}),
     toast,
     ask,
     useFile,

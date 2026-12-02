@@ -214,6 +214,7 @@ export interface Env {
   readonly closed: boolean;
   readonly t: T;
   readonly go: GardenProps["go"];
+  readonly up?: GardenProps["up"];
   readonly toast: GardenProps["toast"];
   readonly ask: Ask;
   readonly useFile: GardenProps["useFile"];

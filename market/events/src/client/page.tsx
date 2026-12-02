@@ -15,19 +15,24 @@ import "./events.css";
 const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 const RESERVED = new Set(["", "new", "host-apply", PEEK]);
 
-function backOf(k: Kit, e: Ev | undefined, page: string, from: string, id: string): string {
+function backOf(k: Kit, e: Ev | undefined, page: string, spage: string, from: string, id: string): string {
   if (id === "host-apply") return "events";
-  if (e && page === "feedback") {
-    const slug = evSlug(k, e);
-    if (from === "manage") {
-      const role = partOf(e, k.me);
-      if (role === "host" || role === "steward") return `events/${slug}/manage`;
+  if (id === "new" && page === "copy" && spage) {
+    const copyEv = resolveEv(k, spage);
+    if (copyEv) {
+      const role = partOf(copyEv, k.me);
+      if (role === "host" || role === "steward") return `events/${evSlug(k, copyEv)}/manage`;
     }
-    return `events/${slug}`;
+    return "events";
   }
-  if (from === "manage" && e && ["checkin", "edit"].includes(page)) {
+  if (e) {
+    const slug = evSlug(k, e);
     const role = partOf(e, k.me);
-    if (role === "host" || role === "steward") return `events/${evSlug(k, e)}/manage`;
+    const canManage = role === "host" || role === "steward";
+    if (page === "feedback") return from === "manage" && canManage ? `events/${slug}/manage` : `events/${slug}`;
+    if (page === "edit") return canManage ? `events/${slug}/manage` : `events/${slug}`;
+    if (page === "checkin") return from === "manage" && canManage ? `events/${slug}/manage` : `events/${slug}`;
+    if (page === "self-checkin" || page === "ticket" || page === "manage") return `events/${slug}`;
   }
   return /^curate\/[\w/-]+$/.test(from) && e && curates(k, cityOf(k, e)) ? from : "events";
 }
@@ -83,19 +88,23 @@ export function EventsPage(props: EventsProps): ReactNode {
   const peekRest = peekSub ? (sub || "").slice(PEEK.length + 1 + sid.length) : "";
   const resolvedSub = peekSub ? `${peekHit ? evSlug(k, peekHit) : sid}${peekRest}` : sub || "";
   useLayoutEffect(() => {
-    if (movedSlug) go(`/events/${movedSlug}${tail}`);
-    else if (peekSub) go(`/events/${resolvedSub}`);
+    if (movedSlug) go(`/events/${movedSlug}${tail}`, { replace: true });
+    else if (peekSub) go(`/events/${resolvedSub}`, { replace: true });
   }, [movedSlug, tail, peekSub, resolvedSub, go]);
   const looking = peekSub ? peekId : !RESERVED.has(id) ? (hit?.id ?? id) : "";
   const peek = !peekSub && id === PEEK && sid !== "" ? peekId : "";
   const hostApply = id === "host-apply";
   const one = looking || hostApply || (id === "new" && closed === undefined);
-  const back = backOf(k, world.get(looking), sid, props.query("from"), id);
+  const back = backOf(k, world.get(looking), sid, spage, props.query("from"), id);
+  const backAddress = `/${back}`;
 
   useLayoutEffect(() => {
     void props.look(looking || peek).catch(() => undefined);
   }, [looking, peek, props.look]);
-  useEffect(() => (looking ? props.onEscape(() => go(`/${back}`)) : undefined), [looking, back, go, props.onEscape]);
+  useEffect(
+    () => (looking ? props.onEscape(() => (props.up ? props.up(backAddress) : go(backAddress))) : undefined),
+    [looking, backAddress, go, props.up, props.onEscape],
+  );
   const frame = useRef<HTMLDivElement>(null);
   const kept = useRef(0);
   const at = (sub || "").split("/").slice(0, 3).join("/");
@@ -118,6 +127,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   };
   const newLabel = t("新建活动");
   const open = looking ? world.get(looking) : undefined;
+  const subTitle = id === "new" ? newLabel : hostApply ? t("申请发起活动") : open && sid !== "" ? open.title || appName : undefined;
   const backLabel = one
     ? back.endsWith("/manage")
       ? t("返回管理")
@@ -125,10 +135,10 @@ export function EventsPage(props: EventsProps): ReactNode {
         ? t("返回活动")
         : t("返回策展")
     : t("返回桌面");
-  const onBack = one ? () => go(`/${back}`) : () => go("/");
+  const onBack = one ? () => (props.up ? props.up(backAddress) : go(backAddress)) : () => go("/");
   const barActions = (
     <>
-      {open ? (
+      {open && sid === "" ? (
         <button
           type="button"
           className="ev-ico"
@@ -139,31 +149,36 @@ export function EventsPage(props: EventsProps): ReactNode {
           <Raw>{SHARE}</Raw>
         </button>
       ) : null}
-      <button type="button" className="ev-ico" aria-label={t("扫码")} onClick={() => setSheet({ kind: "scan" })}>
-        <Raw>{SCAN}</Raw>
-      </button>
-      {id === "new" || closed !== undefined ? null : (
-        <button
-          type="button"
-          className="ev-new"
-          data-long={[...newLabel].length > 5 ? "" : undefined}
-          aria-label={newLabel}
-          onClick={() => go("/events/new")}
-        >
-          <Raw>{PLUS}</Raw>
-          <span>{newLabel}</span>
-        </button>
-      )}
+      {!one ? (
+        <>
+          <button type="button" className="ev-ico" aria-label={t("扫码")} onClick={() => setSheet({ kind: "scan" })}>
+            <Raw>{SCAN}</Raw>
+          </button>
+          {closed !== undefined ? null : (
+            <button
+              type="button"
+              className="ev-new"
+              data-long={[...newLabel].length > 5 ? "" : undefined}
+              aria-label={newLabel}
+              onClick={() => go("/events/new")}
+            >
+              <Raw>{PLUS}</Raw>
+              <span>{newLabel}</span>
+            </button>
+          )}
+        </>
+      ) : null}
     </>
   );
-  const plain = <PageBar title={appName} picture={null} back={{ label: backLabel, go: onBack }} actions={barActions} />;
+  const plain = <PageBar title={subTitle ?? appName} picture={null} back={{ label: backLabel, go: onBack }} actions={barActions} />;
   const bar =
     props.renderFactorySlot(
       "city.bar",
       {
         title: appName,
+        ...(subTitle ? { subTitle } : {}),
         picture: PICTURE,
-        ...(one ? { goBack: () => go(`/${back}`) } : {}),
+        ...(one ? { goBack: backAddress, backLabel } : {}),
         actions: barActions,
       },
       { fallback: plain },

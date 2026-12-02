@@ -11,7 +11,7 @@ import { fmt } from "@pol/ui/helpers";
 import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import type { ReactNode } from "react";
 import type { PageProps } from "./event.tsx";
-import { evSlug, type Kit, type T } from "./kit.ts";
+import type { Kit, T } from "./kit.ts";
 import { faceName, facesOf, type Run } from "./parts.tsx";
 
 const REVIEW_LABEL = (t: T, status: FoldedFormEntry["status"]): { text: string; tone: string } => {
@@ -28,7 +28,7 @@ const formatContact = (val: unknown): string => {
 };
 
 /** Standalone feedback route (`/events/<id>/feedback`) accessible to both members and visitors (#4). */
-export function FeedbackPage({ k, e, m }: PageProps): ReactNode {
+export function FeedbackPage({ k, e }: PageProps): ReactNode {
   const { t } = k;
   const baseDef = defaultEventFeedbackDef(e.id, e.title || t("未命名"));
   const storedDef = k.forms.defs.get(baseDef.id);
@@ -81,12 +81,6 @@ export function FeedbackPage({ k, e, m }: PageProps): ReactNode {
           }}
         />
       </div>
-
-      <p className="ev-form-back">
-        <a className="link" href={`/events/${evSlug(k, e)}`}>
-          {m === "after" ? t("查看活动回顾") : t("返回活动详情")}
-        </a>
-      </p>
     </section>
   );
 }
