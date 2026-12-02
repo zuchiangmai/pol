@@ -1,10 +1,8 @@
-import { domain } from "@pol/locale/words";
-import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";
 import { type LiveHandlers, openLive } from "./bike-flow.ts";
 import { BikeRoom, RoomGuard } from "./bike-room.tsx";
-import { envOf, osOf } from "./env.ts";
+import { envOf, isFramed, osOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import { appPageOf, latestApk, sentToApp, stayOnWeb, staysOnWeb, webPageOf } from "./get-app.ts";
@@ -12,12 +10,11 @@ import { GetApp } from "./get-app-page.tsx";
 import "./health.css";
 import { writeClip } from "./lib/clip.ts";
 import { net } from "./lib/net.ts";
+import { HealthLoadFailed, HealthOpeningFallback } from "./opening.tsx";
 import { LiveCtx } from "./parts.tsx";
 import { keepLive, keepScreen, restartSoon } from "./room-live.ts";
 import { DEVICE, roomDeviceOf } from "./self-flow.ts";
 import { savedSpeed, saveSpeed, speedUnitOf } from "./speed.ts";
-
-const t = domain("health");
 
 const roomLive = (device: string, on: LiveHandlers): (() => void) => keepLive((h) => openLive(net, device, h), on);
 
@@ -26,7 +23,7 @@ const standalone = (): boolean =>
   (navigator as { standalone?: boolean }).standalone === true;
 
 export function HealthPage(p: HealthProps): ReactNode {
-  const env = useMemo(() => envOf(navigator.userAgent, { standalone: standalone(), search: location.search }), []);
+  const env = useMemo(() => envOf(navigator.userAgent, { standalone: standalone(), search: location.search, framed: isFramed() }), []);
   const sub = p.sub ?? "";
   const toApp = sentToApp(sub, location.search, navigator.userAgent, staysOnWeb());
   useEffect(() => {
@@ -62,7 +59,7 @@ export function HealthPage(p: HealthProps): ReactNode {
       </div>
     );
   }
-  if (env.kind === "inapp")
+  if (env.kind === "inapp" || env.kind === "framed")
     return (
       <div className="ui-root v02">
         <InAppGate env={env} href={location.href} leave={(url) => location.assign(url)} copy={writeClip} />
@@ -100,7 +97,6 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     }),
     [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, switcher],
   );
-  let body: ReactNode;
   const retry = () => {
     if (tried) location.reload();
     else {
@@ -109,23 +105,13 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     }
   };
   if (wiring.k === "ready")
-    body = (
-      <LiveCtx.Provider value={live}>
-        <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} />
-      </LiveCtx.Provider>
-    );
-  else
-    body = (
-      <div className="frame health">
-        {wiring.k === "failed" ? (
-          <div className="h-gate">
-            <p className="h-note">{t("打开失败，请检查网络后重试")}</p>
-            <Button onClick={retry}>{t("重试")}</Button>
-          </div>
-        ) : (
-          <p className="h-note">{t("正在打开…")}</p>
-        )}
+    return (
+      <div className="ui-root v02">
+        <LiveCtx.Provider value={live}>
+          <HealthApp sub={p.sub ?? ""} deps={wiring.deps} live={live} take={p.take} />
+        </LiveCtx.Provider>
       </div>
     );
-  return <div className="ui-root v02">{body}</div>;
+  if (wiring.k === "failed") return <HealthLoadFailed onRetry={retry} />;
+  return <HealthOpeningFallback switcher={switcher} />;
 }

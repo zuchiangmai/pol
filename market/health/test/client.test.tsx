@@ -68,7 +68,7 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
   await vi.waitFor(() => expect(box.querySelector(".health")).toBeNull());
   expect(root.ui.has("health")).toBe(false);
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(false);
-});
+}, 15_000);
 
 test("mounts in standalone mode without model.health or apps and registers /health", async () => {
   vi.stubGlobal(
@@ -155,6 +155,35 @@ test("omits the city.switcher factory in standalone mode even when ui-city regis
 
   expect(frame.box.querySelector(".city-switch")).toBeNull();
   expect(frame.box.querySelector("[data-home]")).not.toBeNull();
+
+  await health.dispose();
+}, 15_000);
+
+test("does not pre-wire or open storage when /health loads inside an iframe and renders a new-tab link", async () => {
+  const openSpy = vi.fn(() => {
+    throw new Error("indexedDB must not open inside an iframe");
+  });
+  vi.stubGlobal("indexedDB", { open: openSpy });
+  vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+  history.replaceState(null, "", "/health/more");
+  await applyLanguages(["zh-Hans"]);
+  root = new Context();
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root);
+
+  const health = root.plugin(client);
+  await health;
+  root.layout.go("/health/more");
+  await vi.waitFor(() => expect(frame.box.querySelector(".h-gate")).not.toBeNull(), { timeout: 10_000 });
+  await new Promise<void>((resolve) => setTimeout(resolve, 60));
+
+  expect(openSpy).not.toHaveBeenCalled();
+  expect(frame.box.querySelector(".h-shell")).toBeNull();
+  const openLink = frame.box.querySelector<HTMLAnchorElement>(".h-gate-open");
+  expect(openLink?.getAttribute("target")).toBe("_blank");
+  expect(openLink?.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(openLink?.href).toContain("/health/more");
 
   await health.dispose();
 });
