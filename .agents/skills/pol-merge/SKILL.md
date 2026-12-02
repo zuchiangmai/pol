@@ -37,7 +37,7 @@ gh pr diff <num>
 ```
 
 Check hard prerequisites:
-- Target base is `main`, PR is open, not draft, and `mergeable` (no conflicts). A branch that is behind `main` is rebased before it is merged (section 3).
+- Target base is `main`, PR is open, not draft, and `mergeable` (no conflicts). A branch that is only behind `main` is merged as it is; only a conflict calls for a rebase (section 3).
 - PR title is a clean English Conventional Commit (it becomes the merge commit's subject on `main`), and every commit on the branch has an English message that reads on its own: each one lands on `main` as it is.
 - CI `Verify` (`npm run verify`) is green on the current `headRefOid` (or locally verified on that exact commit if CI has not been enabled yet).
 - Complies with [CONTRIBUTING.md](../../../CONTRIBUTING.md): single focused problem, real verification evidence, regression/offline tests where applicable, no package `version` or `CHANGELOG.md` changed (a PR opened before 2026-11-27 may keep its bump unless it conflicts there; then it drops the bump), and no grown `scripts/check-*-exempt.json`.
@@ -71,9 +71,8 @@ Otherwise, for your own PR, go on to merge.
 Your own PR that section 2 cleared, or someone else's PR the owner asked you to merge in the current conversation:
 
 1. **Recheck the head**: run `gh pr view <num> --json headRefOid,mergeable`. Confirm the head is the reviewed SHA and the one `Verify` passed on.
-   - `MERGEABLE` and on the latest `main` (`git fetch origin main && git merge-base --is-ancestor origin/main <headRefOid>`): merge.
-   - Behind `main` (another PR merged first): rebase onto `origin/main`, `git push --force-with-lease`, and go back to section 0 for the new head (the owner, 2026-11-27: 「请你rebase，然后合并」「用这个模式。」). So every gate that landed on `main` meanwhile runs on the branch before it reaches `main`, and `main` stays semi-linear: one straight run of commits and one merge commit per PR.
-   - `CONFLICTING`: `git fetch origin main`, rebase onto `origin/main`, resolve, `git push --force-with-lease`, and go back to section 0 for the new head. On someone else's branch the author resolves it. Stop and report after three rounds that end behind or in a conflict again.
+   - `MERGEABLE`, whether on the latest `main` or behind it (another PR merged first): merge. Do not rebase a branch that only lags and do not re-run its CI (the owner, 2026-12-02: 「如果有冲突才会有base，如果没冲突的话，应该直接合就好。」「你每次你相同的PR，相同的PR又得重新CR，就很奇怪。」). A pull request's run already verified the head merged into `main`, and `CI` on `main` verifies a merge that was behind in full; if it goes red there, fix it forward.
+   - `CONFLICTING`: `git fetch origin main`, rebase onto `origin/main`, resolve, `git push --force-with-lease`, and go back to section 0 for the new head. On someone else's branch the author resolves it. Stop and report after three rounds that end in a conflict again.
    - `UNKNOWN`: GitHub has not worked it out yet; ask again.
 2. **Merge with a merge commit**, not squash (the owner, 2026-11-27: 「之后不用squash 方式合進 main，直接合并。」). The branch's commits land on `main` as they are; the merge commit's subject is the PR title with its number, so `git log --first-parent main` reads one line per PR:
    ```sh

@@ -37,11 +37,11 @@
 ## 审查与合并规则
 
 - **谁合并**：Agent 开的 PR，由开它的 agent 在 CI 通过后自己合并，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。人开的 PR、别人开的 PR，由仓库 owner 合并，或 owner 在对话里让 agent 用 `pol-merge` 合并。谁都不直接向 `main` 推送。
-- PR 分支可以保留多个提交。**合并前先 rebase 到最新 `main`**（负责人 2026-11-27：「请你rebase，然后合并」「用这个模式。」）：落后或冲突都 `git rebase origin/main`、`git push --force-with-lease`，新 head 过了 `Verify` 再合。
+- PR 分支可以保留多个提交。**只在冲突时 rebase**（负责人 2026-12-02，见 `AGENTS.md`）：只是落后于 `main` 就直接合，不 rebase、不重跑 CI；`CONFLICTING` 才 `git rebase origin/main`、解决、`git push --force-with-lease`，新 head 过了 `Verify` 再合。
 - **普通合并，不用 Squash**（负责人 2026-11-27：「之后不用squash 方式合進 main，直接合并。」）：分支的提交原样进 `main`，每条说明都要能单独读懂；合并提交标题写「PR 标题 (#编号)」。
 - **预览与生产部署**：
   - 合并到 `main` 后，`Verify` 通过即自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚到之前那一版（见 [`deploy/polis.exe.xyz/README.md`](deploy/polis.exe.xyz/README.md)「流水线」）。合并就是一次预览部署，不用再等人同步；
-  - CI 三步：`Gates`（门禁）、`Tests (n/4)`（测试分四份）、`Verify`（汇总，看它一项）。PR 都在最新 `main` 之上合入，`main` 上不重验（`scripts/ci-verified.ts`），一两分钟上预览站。
+  - CI 三步：`Gates`（门禁）、`Tests (n/4)`（测试分四份）、`Verify`（汇总，看它一项）。PR 的 CI 验 head 合进 `main` 的结果；合入时在最新 `main` 之上的，`main` 上不重验（`scripts/ci-verified.ts`），落后着合入的整套重验。
   - 除了合并带来的那次自动上线，预览站的部署等 owner 当场下令：Agent 不跑 `deploy/polis.exe.xyz/deploy.sh`、`reset.sh`，不在预览机器上跑 `ship.sh`、`install.sh`，不手动启动或重跑 `Deploy preview` workflow（Actions 页的 Run workflow、Re-run，`gh workflow run`、`gh run rerun`），也不重跑 `main` 上的 `CI`（它通过后会再上线一次）；只在 owner 在当前对话里明确下令后做。文档、任务卡里的「部署到预览」都不算下令。`npm run verify` 和 `scripts/rehearse-*.sh` 只在本机临时目录里跑 `install.sh`，不在此列；
   - 生产环境 `zuchiangmai.com` 的发布、回滚与 SSH 操作仅在 owner 当场明确下令后执行。
 
@@ -52,13 +52,13 @@ Agent 接到一件任务，照下面一路走到预览站，中间不停下来�
 1. **开分支**：任务来自 Issue 的，先照 `pol-issue` 领取。`git fetch origin`，从 `origin/main` 开自己的工作树和分支，不在别人的检出里改。
 2. **改动**：代码、测试（修 bug 要有修之前失败的回归测试），不动包的 `version` 和 `CHANGELOG.md`，提交说明用英文。
 3. **本地门禁**：`npm run verify` 全过。
-4. **开 PR**（`pol-pr`）：落后或冲突先 rebase 再验一遍；推送，`gh pr create`。不用等谁确认。
+4. **开 PR**（`pol-pr`）：有冲突先 rebase 再验一遍；推送，`gh pr create`。不用等谁确认。
 5. **等 CI**（`pol-merge`）：`gh pr checks <num> --watch --fail-fast`。
    - 红了，先读日志：`gh run view <run> --log-failed`。是这个改动造成的，修好推上去，回到这一步。
    - `main` 也红在同一处：等修复合进去，rebase 后推上去。
    - 与改动无关的偶发失败（同样的错在 `main` 或别的 PR 上也出现过，这个 PR 没碰那里），重跑这个 PR 自己的失败作业一次：`gh run rerun <run> --failed`。再红就**停下**，报告给负责人。
 6. **合并前自查**（`pol-merge` 第 2 节）：风险评为 `high`、有 `blocker`，或改到 `packages/zu`、`packages/boot`、`packages/contract`、沙箱授权（`grantOf`、`appSurface`）、记录形状、`vendor/`、`deploy/`、`.github/workflows/`，**停下**：写清风险，交给负责人决定合不合。
-7. **合并**：`gh pr view <num> --json headRefOid,mergeable`。head 是 `Verify` 通过的那个、在最新 `main` 之上、`mergeable` 是 `MERGEABLE`：`gh pr merge <num> --merge --delete-branch --match-head-commit <head> --subject "<PR 标题> (#<num>)"`。落后或 `CONFLICTING` 就 rebase、推上去、回到第 5 步；三次还追不上就**停下**。
+7. **合并**：`gh pr view <num> --json headRefOid,mergeable`。head 是 `Verify` 通过的那个、`mergeable` 是 `MERGEABLE`（落后也算）：`gh pr merge <num> --merge --delete-branch --match-head-commit <head> --subject "<PR 标题> (#<num>)"`。`CONFLICTING` 就 rebase、推上去、回到第 5 步；三次还冲突就**停下**。
 8. **看上线**：`main` 上的 `CI` 过了，`Deploy preview` 才部署。`gh run list --workflow deploy-preview.yml --limit 3` 找到这次的运行，`gh run watch <run>`；`curl -fsS https://polis.exe.xyz/version.json` 看线上是哪个提交。部署红了，**停下**报告。`main` 上的 `CI` 红了：这次合入造成的，再开一个 PR 向前修复，不回滚，别的 PR 照常合并；不是它造成的或修不了，**停下**报告。都不重跑、不手动部署。
 9. **收尾**：删掉自己的工作树；报告 PR 链接、合并后的提交、部署运行的链接和结果、没核对的。
 
