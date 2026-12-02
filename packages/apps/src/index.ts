@@ -306,6 +306,7 @@ export class AppsService extends Service {
   private readonly companionTimers = new Set<ReturnType<typeof setTimeout>>();
   private idleCancel: (() => void) | undefined;
   private warmingBundles = false;
+  private warmAgain = false;
   private disposed = false;
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
@@ -327,6 +328,7 @@ export class AppsService extends Service {
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
     yield () => {
       this.disposed = true;
+      this.warmAgain = false;
       for (const stop of this.preparedWorkers.values()) void stop();
       this.preparedWorkers.clear();
       if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
@@ -353,7 +355,10 @@ export class AppsService extends Service {
         this.scheduleBundleWarm();
         return () => off?.();
       }, "apps.route");
-      sub.on("keys/loaded", () => this.scheduleTileWarm());
+      sub.on("keys/loaded", () => {
+        this.scheduleTileWarm();
+        this.scheduleBundleWarm();
+      });
       sub.on("link/state", (state) => {
         if (state === "up") {
           void this.syncRoute();
@@ -365,10 +370,13 @@ export class AppsService extends Service {
     const starting = this.roster.apps.filter((app) => app.enabled !== false && !this.isLazyCatalogApp(app));
     if (starting.length > 0) {
       this.ctx.inject(["apps"], () => {
-        void Promise.all(starting.map((app) => this.add(app, !this.defersClientOnBoot(app)))).then(() =>
-          loader.await().then(() => {
-            if (!this.disposed) {
-              for (const app of starting) void this.collect(app);
+        const bootEntries = starting.map((app) => ({ app, withClient: !this.defersClientOnBoot(app) }));
+        void Promise.all(bootEntries.map(({ app, withClient }) => this.add(app, withClient))).then(() =>
+          loader.await().then(async () => {
+            if (this.disposed) return;
+            await Promise.all(bootEntries.map(({ app, withClient }) => this.collect(app, withClient)));
+            if (!this.disposed && bootEntries.some(({ app }) => this.errors.has(app.id))) {
+              this.changed();
             }
           }),
         );
@@ -966,9 +974,14 @@ export class AppsService extends Service {
   }
 
   private scheduleBundleWarm(delay = BUNDLE_WARM_MS): void {
-    if (this.disposed || this.bundleTimer !== undefined || this.idleCancel !== undefined || this.warmingBundles || !bundleCaches()) return;
+    if (this.disposed || !bundleCaches()) return;
     const link = this.ctx.get("link", false) as LinkMirror | undefined;
     if (link?.state === "down") return;
+    if (this.warmingBundles) {
+      this.warmAgain = true;
+      return;
+    }
+    if (this.bundleTimer !== undefined || this.idleCancel !== undefined) return;
     if (!this.roster.apps.some((app) => this.needsWarm(app))) return;
     this.bundleTimer = setTimeout(() => {
       this.bundleTimer = undefined;
@@ -1026,6 +1039,10 @@ export class AppsService extends Service {
       await Promise.all(pool);
     } finally {
       this.warmingBundles = false;
+      if (this.warmAgain && !this.disposed) {
+        this.warmAgain = false;
+        this.scheduleBundleWarm(0);
+      }
     }
   }
 
@@ -1122,19 +1139,22 @@ export class AppsService extends Service {
     const client = clientOf(current.name);
     const clientEntry = this.loader?.store[clientRowId(current.id)];
     const hasClient = Boolean(clientEntry);
-    const clientBroken = withClient && hasClient && !clientEntry?.innerFiber;
+    const modelReady = Boolean(this.ctx.get(`model.${current.name}`, false));
+    const clientBroken =
+      withClient && hasClient && (!clientEntry?.outerFiber || (modelReady && !clientEntry?.innerFiber) || this.errors.has(current.id));
     const needsClient = withClient && current.publisher === POL && (this.loader?.has(client) ?? false) && (!hasClient || clientBroken);
     if (hasRow && !rowBroken && !needsClient) return;
     const run = (async () => {
       const prevError = this.errors.get(current.id);
       if (rowBroken || clientBroken) await this.unmount(current.id);
-      if (!(await this.add(current, withClient))) {
-        if (this.errors.get(current.id) !== prevError) this.changed();
+      const added = await this.add(current, withClient);
+      if (!added.ok) {
+        if (added.cleared || this.errors.get(current.id) !== prevError) this.changed();
         return;
       }
       await this.loader?.await();
-      await this.collect(current);
-      if (this.errors.get(current.id) !== prevError) this.changed();
+      await this.collect(current, withClient);
+      if (added.cleared || this.errors.get(current.id) !== prevError) this.changed();
     })();
     this.mounting.set(current.id, run);
     try {
@@ -1149,37 +1169,64 @@ export class AppsService extends Service {
     await this.ensureMounted(app, withClient);
   }
 
-  private async add(app: Installed, withClient = true): Promise<boolean> {
+  private async add(app: Installed, withClient = true): Promise<{ ok: boolean; cleared: boolean }> {
     const loader = this.loader;
-    if (!loader) return false;
-    this.errors.delete(app.id);
+    if (!loader) return { ok: false, cleared: false };
+    const cleared = this.errors.delete(app.id);
     try {
-      const creating: Promise<unknown>[] = [];
+      const tasks: Promise<unknown>[] = [];
       if (!loader.store[rowId(app.id)]) {
         const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants } };
-        creating.push(loader.create(row));
+        tasks.push(loader.create(row));
       }
       const client = clientOf(app.name);
       if (withClient && app.publisher === POL && loader.has(client) && !loader.store[clientRowId(app.id)]) {
         const ui = { id: clientRowId(app.id), name: client, inject: [`model.${app.name}`] };
-        creating.push(loader.create(ui));
+        tasks.push(loader.import(client).then(() => loader.create(ui)));
       }
-      if (creating.length > 0) await Promise.all(creating);
-      return true;
+      if (tasks.length > 0) {
+        const settled = await Promise.allSettled(tasks);
+        const rejected = settled.find((item): item is PromiseRejectedResult => item.status === "rejected");
+        if (rejected) throw rejected.reason;
+      }
+      return { ok: true, cleared };
     } catch (err) {
       this.errors.set(app.id, err instanceof Error ? err.message : String(err));
-      return false;
+      return { ok: false, cleared };
     }
   }
 
-  private async collect(app: Installed): Promise<void> {
+  private async collect(app: Installed, withClient = false): Promise<void> {
     const entry = this.loader?.store[rowId(app.id)];
     const failed: unknown = await entry?.innerFiber?.await().then(
       () => undefined,
       (err: unknown) => err,
     );
-    if (failed) this.errors.set(app.id, failed instanceof Error ? failed.message : String(failed));
-    else if (!entry?.innerFiber && !this.errors.has(app.id)) this.errors.set(app.id, "did not load");
+    if (failed) {
+      this.errors.set(app.id, failed instanceof Error ? failed.message : String(failed));
+      return;
+    }
+    if (!entry?.innerFiber) {
+      if (!this.errors.has(app.id)) this.errors.set(app.id, "did not load");
+      return;
+    }
+    if (!withClient || app.publisher !== POL || !this.loader?.has(clientOf(app.name))) return;
+    const clientEntry = this.loader.store[clientRowId(app.id)];
+    const outerFailed: unknown = await clientEntry?.outerFiber?.await().then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    const innerFailed: unknown =
+      outerFailed ??
+      (await clientEntry?.innerFiber?.await().then(
+        () => undefined,
+        (err: unknown) => err,
+      ));
+    if (innerFailed) {
+      this.errors.set(app.id, innerFailed instanceof Error ? innerFailed.message : String(innerFailed));
+    } else if (!clientEntry?.outerFiber && !clientEntry?.innerFiber && !this.errors.has(app.id)) {
+      this.errors.set(app.id, "did not load");
+    }
   }
 
   private unmount(id: string): Promise<void> {
