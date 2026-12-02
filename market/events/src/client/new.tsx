@@ -69,6 +69,7 @@ import { buildDraftSpaceSlots, effectiveSpaceEnd, findSpaceConflict, matchCitySp
 import { Options, type Opts } from "./options.tsx";
 
 const SCOPE_KEYS: readonly Scope[] = ["public", "polis", "link"];
+const ABOUT_MAX = 4000;
 const scopeOf = (s: string): Scope => SCOPE_KEYS.find((x) => x === s) ?? "public";
 
 function initialDraft(like?: Ev): Draft {
@@ -583,14 +584,16 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           <div className="ev-about-card-h">
             <AlignLeft className="ev-opt-i" aria-hidden />
             <span>{t("活动介绍")}</span>
-            <span className="ev-about-count">{d.about.length}/4000</span>
+            <span className={d.about.length >= ABOUT_MAX - 200 ? "ev-about-count near" : "ev-about-count"}>
+              {d.about.length}/{ABOUT_MAX}
+            </span>
           </div>
           <Textarea
             className="ev-about-inline"
             aria-label={t("活动介绍")}
             placeholder={t("添加活动介绍（选填）")}
-            maxLength={4000}
-            rows={3}
+            maxLength={ABOUT_MAX}
+            rows={8}
             value={d.about}
             onChange={(x) => setD((prev) => ({ ...prev, about: x.target.value }))}
           />

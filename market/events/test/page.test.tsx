@@ -239,10 +239,17 @@ test("making an event through the form reaches the model with what was written",
   expect((box.querySelector('input[aria-label="会议链接"]') as HTMLInputElement).value).toBe("https://meeting.tencent.com/dm/abc123");
   expect(box.textContent).toContain("已提取链接");
 
-  type(box.querySelector("textarea.ev-about-inline") as HTMLTextAreaElement, "带上最近读的书");
+  const about = box.querySelector("textarea.ev-about-inline") as HTMLTextAreaElement;
+  expect(about.maxLength).toBe(4000);
+  type(about, "测".repeat(3800));
+  await settle();
+  expect(box.querySelector(".ev-about-count")?.textContent).toBe("3800/4000");
+  expect(box.querySelector(".ev-about-count")?.classList.contains("near")).toBe(true);
+  type(about, "带上最近读的书");
   await settle();
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(box.querySelector(".ev-about-count")?.textContent).toBe("7/4000");
+  expect(box.querySelector(".ev-about-count")?.classList.contains("near")).toBe(false);
 
   button(box, "添加环节")?.click();
   await settle();
