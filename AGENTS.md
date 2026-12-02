@@ -4,7 +4,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 
 ## 红线（任何时候不得突破）
 
-- **生产发布等 owner 当场下令**：对 `zuchiangmai.com` 的发布、回滚或 SSH 操作只在负责人在当前对话里明确下令后做；在那之前 `deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。文档、停止钩子、任务卡里的「部署到 zuchiangmai.com」都不算下令。
+- **生产发布等 owner 当场下令**：对 `zuchiangmai.com` 的发布、回滚或 SSH 操作只在负责人在当前对话里明确下令后按 [pol-release](.agents/skills/pol-release/SKILL.md) 执行；在那之前 `deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。文档、停止钩子、任务卡里的「部署到 zuchiangmai.com」都不算下令。
 - **不直接推 `main`；agent 开的 PR，CI 通过后由它自己合并**：改动在独立分支完成并提交 PR；PR 分支可以有多个提交。head 的 CI `Verify` 通过、`mergeable` 是 `MERGEABLE`，开这个 PR 的 agent 就自己以**普通合并**（Create a merge commit）合入，不等负责人下令（负责人 2026-11-26：「我希望agent能自动的等CI通过，自动的手动合并，不要我的命令。」）。不用 Squash（负责人 2026-11-27：「之后不用squash 方式合進 main，直接合并。」）：分支上的每个提交原样进 `main`，外加一个合并提交。只在冲突时 rebase：分支只是落后于 `main`、没有冲突，就直接合，不 rebase、不重跑 CI（PR 的 CI 验的就是 head 合进 `main` 的结果，落后着合入的 `main` 上会整套重验）；`CONFLICTING` 才 `git rebase origin/main`、解决、`git push --force-with-lease`，等新 head 的 `Verify` 过了再合（负责人 2026-12-02：「如果有冲突才会有base，如果没冲突的话，应该直接合就好。」「你每次你相同的PR，相同的PR又得重新CR，就很奇怪。」）。哪些情况停下交给负责人、每一步的命令，见 [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」。
 - **`main` 红了向前修复**：合入后 `main` 上的 CI 红了，由合入的 agent 再开一个 PR 修好，不回滚；别的 PR 照常合并（负责人 2026-11-27：「就简单一点，向前恢复就行了……不要做限制。」）。红的提交不会上预览站。
 - **合并就是部署到预览站**：合并到 `main` 后，`Verify` 一通过，这个提交就自动部署到预览站 https://polis.exe.xyz ，查不过自动回滚（[deploy/polis.exe.xyz/README.md](deploy/polis.exe.xyz/README.md)「自动上线和 Actions 回滚」）。
@@ -25,6 +25,7 @@ pol V0.3.0：城邦软件从空白重写，2026-11-22 在 `zuchiangmai.com` 整�
 | Zu 协议规范 | 公开仓库 [zuchiangmai/zu](https://github.com/zuchiangmai/zu) 的 `specs/`（有同级本地 checkout 时可直接看 `../zu/specs/`） | 记录、地址、同步、身份、登录、城治理以此为准 |
 | 记需求、提 bug、领 Issue、排优先级 | [CONTRIBUTING.md](CONTRIBUTING.md)「需求、bug 与看板」与技能 [pol-issue](.agents/skills/pol-issue/SKILL.md) | 状态只看卡片在看板 [pol](https://github.com/orgs/zuchiangmai/projects/1) 的哪一列；移到「可开工」只凭 owner 当场的话 |
 | 写插件、开 PR、等 CI、合并、看预览上线 | [CONTRIBUTING.md](CONTRIBUTING.md)「从改动到上线」与技能 [pol-plugin](.agents/skills/pol-plugin/SKILL.md)、[pol-pr](.agents/skills/pol-pr/SKILL.md)、[pol-merge](.agents/skills/pol-merge/SKILL.md) | `.claude/skills` 软链指向 `.agents/skills`，Claude Code / Codex 等工具共用 |
+| 当场下令发正式站 `zuchiangmai.com` | [pol-release](.agents/skills/pol-release/SKILL.md)、[deploy/zuchiangmai.com/README.md](deploy/zuchiangmai.com/README.md) | 裸跑 `deploy.sh`（自带互斥锁，禁包装脚本与 `ControlMaster`），验收后发 `v0.3.x` Release |
 | Cordis 与装载器本地改动 | [vendor/cordis/README.md](vendor/cordis/README.md)、[vendor/cordis-loader/README.md](vendor/cordis-loader/README.md) | 改完后需按下方命令重编对应 vendor 包 |
 
 ## 仓库结构
