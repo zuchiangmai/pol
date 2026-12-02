@@ -752,3 +752,163 @@ export function fileSocialAuditLog(root: string, city: string, warn?: (msg: stri
     },
   };
 }
+
+/** How long completed immediate publish and reply receipts stay valid on the host. */
+export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
+
+/** Maximum completed receipts retained per social platform. */
+export const IDEMPOTENCY_MAX_PER_PLATFORM = 500;
+
+/** Stored receipt for a completed or partially completed `publish` call. */
+export interface SocialPublishReceipt {
+  readonly kind: "publish";
+  readonly platform: SocialPlatform;
+  readonly by: string;
+  readonly id: string;
+  readonly items: readonly SentItem[];
+  readonly error?: string;
+  readonly at: number;
+}
+
+/** Stored receipt for a completed `reply` call. */
+export interface SocialReplyReceipt {
+  readonly kind: "reply";
+  readonly platform: SocialPlatform;
+  readonly by: string;
+  readonly id: string;
+  readonly item: SentItem;
+  readonly at: number;
+}
+
+/** Stored idempotency receipt on a social host. */
+export type SocialIdempotencyReceipt = SocialPublishReceipt | SocialReplyReceipt;
+
+/** Bounded store of completed publish and reply receipts so client retries never double-post. */
+export interface SocialIdempotencyStore {
+  readPublish(platform: SocialPlatform, by: string, id: string, now: number): SocialPublishReceipt | undefined;
+  writePublish(receipt: SocialPublishReceipt, now: number): void;
+  readReply(platform: SocialPlatform, by: string, id: string, now: number): SocialReplyReceipt | undefined;
+  writeReply(receipt: SocialReplyReceipt, now: number): void;
+}
+
+function isSentItem(v: unknown): v is SentItem {
+  return typeof v === "object" && v !== null && "id" in v && typeof v.id === "string" && "url" in v && typeof v.url === "string";
+}
+
+function isIdempotencyReceipt(v: unknown): v is SocialIdempotencyReceipt {
+  if (typeof v !== "object" || v === null) return false;
+  if (!("kind" in v) || !("platform" in v) || !("by" in v) || !("id" in v) || !("at" in v)) return false;
+  if (typeof v.platform !== "string" || !(SOCIAL_PLATFORMS as readonly string[]).includes(v.platform)) return false;
+  if (typeof v.by !== "string" || typeof v.id !== "string" || typeof v.at !== "number") return false;
+  if (v.kind === "publish") {
+    if (!("items" in v) || !Array.isArray(v.items) || !v.items.every(isSentItem)) return false;
+    if ("error" in v && v.error !== undefined && typeof v.error !== "string") return false;
+    return true;
+  }
+  if (v.kind === "reply") {
+    return "item" in v && isSentItem(v.item);
+  }
+  return false;
+}
+
+function pruneIdempotencyReceipts(list: readonly SocialIdempotencyReceipt[], now: number): SocialIdempotencyReceipt[] {
+  const fresh = list.filter((r) => now - r.at <= IDEMPOTENCY_TTL_MS);
+  fresh.sort((a, b) => b.at - a.at);
+  const perPlatform = new Map<SocialPlatform, number>();
+  const out: SocialIdempotencyReceipt[] = [];
+  for (const r of fresh) {
+    const used = perPlatform.get(r.platform) ?? 0;
+    if (used >= IDEMPOTENCY_MAX_PER_PLATFORM) continue;
+    perPlatform.set(r.platform, used + 1);
+    out.push(r);
+  }
+  return out;
+}
+
+function upsertIdempotencyReceipt(
+  list: readonly SocialIdempotencyReceipt[],
+  entry: SocialIdempotencyReceipt,
+  now: number,
+): SocialIdempotencyReceipt[] {
+  const withoutSame = list.filter(
+    (r) => !(r.kind === entry.kind && r.platform === entry.platform && r.by === entry.by && r.id === entry.id),
+  );
+  return pruneIdempotencyReceipts([entry, ...withoutSame], now);
+}
+
+/** In-memory idempotency receipt store for single-process providers and unit tests. */
+export function memorySocialIdempotencyStore(): SocialIdempotencyStore {
+  let entries: SocialIdempotencyReceipt[] = [];
+  return {
+    readPublish(platform, by, id, now) {
+      const hit = entries.find(
+        (r): r is SocialPublishReceipt =>
+          r.kind === "publish" && r.platform === platform && r.by === by && r.id === id && now - r.at <= IDEMPOTENCY_TTL_MS,
+      );
+      return hit;
+    },
+    writePublish(receipt, now) {
+      entries = upsertIdempotencyReceipt(entries, receipt, now);
+    },
+    readReply(platform, by, id, now) {
+      const hit = entries.find(
+        (r): r is SocialReplyReceipt =>
+          r.kind === "reply" && r.platform === platform && r.by === by && r.id === id && now - r.at <= IDEMPOTENCY_TTL_MS,
+      );
+      return hit;
+    },
+    writeReply(receipt, now) {
+      entries = upsertIdempotencyReceipt(entries, receipt, now);
+    },
+  };
+}
+
+/** Disk-backed idempotency receipt store at `<root>/social/<city>/idempotency.json`, mode 0600. */
+export function fileSocialIdempotencyStore(root: string, city: string, warn?: (message: string) => void): SocialIdempotencyStore {
+  const dir = join(root, "social", safeName(city));
+  const path = join(dir, "idempotency.json");
+  const file = new StateFile<SocialIdempotencyReceipt[]>(path, {
+    read: (v) => (Array.isArray(v) && v.every(isIdempotencyReceipt) ? v : undefined),
+    empty: () => [],
+    ...(warn ? { warn } : {}),
+  });
+
+  const load = (): SocialIdempotencyReceipt[] => {
+    if (!existsSync(path) && !existsSync(`${path}.bak`)) return [];
+    try {
+      return file.load();
+    } catch (err) {
+      warn?.(err instanceof Error ? err.message : String(err));
+      return [];
+    }
+  };
+
+  const save = (next: SocialIdempotencyReceipt[]): void => {
+    try {
+      file.save(next);
+    } catch (err) {
+      warn?.(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return {
+    readPublish(platform, by, id, now) {
+      return load().find(
+        (r): r is SocialPublishReceipt =>
+          r.kind === "publish" && r.platform === platform && r.by === by && r.id === id && now - r.at <= IDEMPOTENCY_TTL_MS,
+      );
+    },
+    writePublish(receipt, now) {
+      save(upsertIdempotencyReceipt(load(), receipt, now));
+    },
+    readReply(platform, by, id, now) {
+      return load().find(
+        (r): r is SocialReplyReceipt =>
+          r.kind === "reply" && r.platform === platform && r.by === by && r.id === id && now - r.at <= IDEMPOTENCY_TTL_MS,
+      );
+    },
+    writeReply(receipt, now) {
+      save(upsertIdempotencyReceipt(load(), receipt, now));
+    },
+  };
+}

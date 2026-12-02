@@ -208,6 +208,11 @@ const REPLY_OUT = {
 
 const REFUSED = { refused: "The external platform did not accept the request; text says why." } as const;
 
+const REQUEST_ID = {
+  type: "string",
+  doc: "Optional client idempotency key so retries after a dropped response never double-post.",
+} as const satisfies FieldShape;
+
 const APP_KEY = {
   type: "map",
   req: ["name", "key", "from"],
@@ -316,6 +321,7 @@ const SOCIAL_CALLS = {
       type: "map",
       req: ["posts"],
       fields: {
+        id: REQUEST_ID,
         posts: { type: "list", items: POST_IN },
         channel: { type: "string", doc: "Optional channel identifier (e.g. Farcaster channel)." },
         caption: { type: "string", doc: "Merged caption for Instagram carousel posts." },
@@ -402,6 +408,7 @@ const SOCIAL_CALLS = {
       type: "map",
       req: ["replyToId", "text"],
       fields: {
+        id: REQUEST_ID,
         replyToId: { type: "string" },
         postId: { type: "string" },
         text: { type: "string" },
