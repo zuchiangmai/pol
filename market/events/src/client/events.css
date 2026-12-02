@@ -763,8 +763,9 @@ ul.plain.ev-guest-log li { display: grid; grid-template-columns: minmax(0, 1fr) 
 .ev-about-card:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
 .ev-about-card-h { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .ev-about-count { margin-inline-start: auto; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ev-about-count.near { color: var(--danger); }
 .ev-about-card .ui-field { gap: 0; }
-textarea.ui-field-box.ev-about-inline { min-height: 76px; padding: 0; border: 0; border-radius: 0; background: transparent; resize: vertical; field-sizing: content; max-height: 360px; font-size: 15px; line-height: 1.55; }
+textarea.ui-field-box.ev-about-inline { height: calc(8 * 1.55em); min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; resize: none; overflow-y: auto; overscroll-behavior: contain; font-size: 15px; line-height: 1.55; }
 textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
 
 /* 快捷标签行 */
