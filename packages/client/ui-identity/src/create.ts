@@ -94,9 +94,15 @@ export const isHandle = (name: string): boolean => SITE_NAME.test(name);
 const isUnsavedNew = (held: Held | undefined): held is Held =>
   held !== undefined && held.rotation !== undefined && held.saved === undefined;
 
+interface PendingGenesis {
+  readonly secret: Uint8Array;
+  readonly rotationSecret: Uint8Array;
+}
+
 export function createModel(env: CreateEnv): CreateModel {
   const wait = env.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let pendingAddDid: string | undefined;
+  let pendingGenesis: PendingGenesis | undefined;
 
   const next = (): string => (env.person.person.getSnapshot()?.recovery === "unsaved" ? "/new/key" : "/");
 
@@ -158,6 +164,7 @@ export function createModel(env: CreateEnv): CreateModel {
     async opening(adding = false) {
       if (adding) {
         pendingAddDid = undefined;
+        pendingGenesis = undefined;
         return undefined;
       }
       const held = await env.load();
@@ -192,8 +199,11 @@ export function createModel(env: CreateEnv): CreateModel {
         let me = await currentUnnamed(adding);
         if (!me) {
           progress?.("keys");
-          const secret = randomSecretKey();
-          const rotationSecret = randomRotationSecret("p256");
+          pendingGenesis ??= {
+            secret: randomSecretKey(),
+            rotationSecret: randomRotationSecret("p256"),
+          };
+          const { secret, rotationSecret } = pendingGenesis;
           const devHandle = `${name}.localhost`;
           const { did, op } = await createGenesis({
             rotation: rotationKey("p256", rotationSecret),
@@ -201,7 +211,7 @@ export function createModel(env: CreateEnv): CreateModel {
             handles: dev ? [devHandle] : [],
           });
           progress?.("directory");
-          await submitOperation(directory, did, op);
+          await submitOperation(directory, did, op, env.fetch);
           if (dev) {
             const url = `${host}/.well-known/dev-handle`;
             await (env.fetch ?? fetch)(url, {
@@ -221,6 +231,7 @@ export function createModel(env: CreateEnv): CreateModel {
           createdDid = did;
           if (adding) pendingAddDid = did;
           await env.save(me);
+          pendingGenesis = undefined;
           const booted = env.bootedDid?.();
           if (booted === undefined || booted === did) env.unlock(did, secret, vault);
           await env.person.readKeys();

@@ -602,3 +602,35 @@ test("app-passport stays dormant on boot without calling store.want or registeri
     await root.fiber.dispose();
   }
 });
+
+test("passport.ask skips signing a second city/role record when a pending join for this city is already queued in local store", async () => {
+  const root = new Context();
+  let writes = 0;
+  try {
+    root.provide("keys");
+    root.set("keys", { did: () => "did:zu:ada" });
+    root.provide("store");
+    root.set("store", {
+      want: async () => {},
+      query: async () => [],
+      localQuery: async () => [],
+      pending: () => [
+        {
+          id: "bafyreipending",
+          header: { by: "did:zu:ada", to: "did:zu:city1", type: ROLE_TYPE, key: "join-1", at: 1, prev: [], body: null },
+        },
+      ],
+      write: async () => {
+        writes += 1;
+      },
+      remove: async () => {},
+      verify: async () => true,
+    });
+
+    await root.plugin(passportPlugin, { city: "did:zu:city1", label: "本城", heldKey: "" });
+    expect(await root.get("passport")?.ask("hello")).toBe("waiting");
+    expect(writes).toBe(0);
+  } finally {
+    await root.fiber.dispose();
+  }
+});

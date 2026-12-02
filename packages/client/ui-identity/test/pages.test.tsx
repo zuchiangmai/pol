@@ -465,6 +465,53 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
   expect(button().textContent).toBe("继续");
 });
 
+test("CreatePage shows an explicit offline notice while disconnected and re-checks the typed handle automatically once link returns up", async () => {
+  const { cell } = await import("@pol/app-kit/source");
+  const linkCell = cell<"up" | "retrying" | "down">("down");
+
+  const checked: string[] = [];
+  const box = await draw(
+    <CreatePage
+      {...standardKit({ useLink: hookOf(linkCell) })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf(undefined)}
+      useReady={hookOf(true)}
+      isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
+      check={async (name: string) => {
+        checked.push(name);
+        return linkCell.getSnapshot() === "down" ? "unknown" : "free";
+      }}
+      make={async () => "/new/key"}
+      t={t}
+    />,
+  );
+  const field = box.querySelector("input") as HTMLInputElement;
+  const button = box.querySelector('button[type="submit"]') as HTMLButtonElement;
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "vis01");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+  await flush();
+
+  expect(button.disabled).toBe(true);
+  expect(button.textContent).toBe("继续 · 要联网");
+  expect(box.textContent).toContain("暂时连不上本城，联网后将自动检查");
+
+  await act(async () => {
+    linkCell.set("up");
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
+  await flush();
+
+  expect(checked).toContain("vis01");
+  expect(box.textContent).toContain("可以使用");
+  expect(button.disabled).toBe(false);
+  expect(button.textContent).toBe("继续");
+});
+
 test("用恢复密钥登录 says what is missing before it asks anything, shows whose identity it is with what happens to the other devices, and ends with 欢迎回来", async () => {
   const calls: string[] = [];
   const went: string[] = [];

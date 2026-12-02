@@ -21,6 +21,7 @@ const { RecoverPage } = await import("../src/client/recover.tsx");
 const { GivePage } = await import("../src/client/give.tsx");
 const { LoginPage } = await import("../src/client/login.tsx");
 const { CityLoginPage } = await import("../src/client/city.tsx");
+const { CreatePage } = await import("../src/client/create.tsx");
 const { MeSheet } = await import("../src/client/me.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
 
@@ -260,7 +261,37 @@ test("a person who reads English gets the identity pages in English", async () =
   expect(section).toContain("Reset");
   expect(section).toContain("Change");
 
-  for (const text of [card, recover, give, loginAsked, loginRefused, cityEnter, cityReady, me, section])
+  const createOffline = await (async () => {
+    const box = document.createElement("div");
+    document.body.append(box);
+    const root = createRoot(box);
+    await act(async () =>
+      root.render(
+        <CreatePage
+          {...standardKit({ useLink: hookOf("down" as const) })}
+          {...chrome}
+          sub=""
+          usePerson={hookOf(undefined)}
+          useReady={hookOf(true)}
+          isHandle={() => true}
+          check={async () => "unknown"}
+          make={async () => "/new/key"}
+          t={t}
+        />,
+      ),
+    );
+    const input = box.querySelector("input") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "vis01");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const text = `${box.textContent ?? ""} ${input.placeholder}`;
+    act(() => root.unmount());
+    return text;
+  })();
+  expect(createOffline).toContain("Cannot reach this city right now; will check automatically once back online");
+
+  for (const text of [card, recover, give, loginAsked, loginRefused, cityEnter, cityReady, me, section, createOffline])
     expect(text.replace(/did:zu:\w+/g, "")).not.toMatch(/\p{Script=Han}/u);
   expect(document.documentElement.lang).toBe("en");
 });

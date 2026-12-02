@@ -503,12 +503,17 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
+  const hasPendingJoin = (did: string, city: string): boolean =>
+    did !== "" &&
+    typeof ctx.store.pending === "function" &&
+    ctx.store.pending().some((e) => e.header.by === did && e.header.to === city && e.header.type === ROLE_TYPE);
+
   async function join(city: string, inv: Invitation | undefined, note?: string): Promise<void> {
     const cleanNote = inv ? "" : (note?.trim().slice(0, 200) ?? "");
     for (let attempt = 0; attempt < 2; attempt++) {
       const town = await townOf(city, attempt > 0);
       const did = me() ?? "";
-      if (town.state.residents.has(did) || (!inv && waitsIn(town, did))) return;
+      if (town.state.residents.has(did) || (!inv && (waitsIn(town, did) || hasPendingJoin(did, city)))) return;
       const latest = town.chain.at(-1)?.cid;
       const prev = [...(latest ? [latest] : []), ...(inv ? [Cid.parse(inv.cid)] : [])];
       const body: ValueMap = {
@@ -542,7 +547,7 @@ export function apply(ctx: Context, config: Config): void {
 
   function standingIn(town: City, did: string): Standing {
     if (town.state.residents.has(did)) return "resident";
-    return waitsIn(town, did) ? "waiting" : "visitor";
+    return waitsIn(town, did) || hasPendingJoin(did, town.did) ? "waiting" : "visitor";
   }
 
   async function standing(): Promise<Standing> {

@@ -7933,7 +7933,8 @@
   "10jzbmfaw6x": "Optional, defaults to {name}",
   "1mefuxgwosr": "e.g. Alex Chen (optional)",
   "0bcgi64i7aw": "Set up profile card",
-  "101chdqqjlt": "Nickname in this city (optional)"
+  "101chdqqjlt": "Nickname in this city (optional)",
+  "14qu1tems7y": "Cannot reach this city right now; will check automatically once back online"
  },
  "pol-passport": {
   "0zf750b83uw": "This code has expired.",

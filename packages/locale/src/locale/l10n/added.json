@@ -8119,6 +8119,10 @@
       "en": "Checking…"
     },
     {
+      "s": "暂时连不上本城，联网后将自动检查",
+      "en": "Cannot reach this city right now; will check automatically once back online"
+    },
+    {
       "s": "正在创建…",
       "en": "Creating…"
     },

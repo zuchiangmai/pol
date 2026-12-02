@@ -117,6 +117,16 @@ export class UiIdentityService extends Service {
     handedCode?: string | undefined;
     postRecords?: ((body: Uint8Array) => Promise<Uint8Array>) | undefined;
     cityDid?: string | undefined;
+    pendingJoin?:
+      | {
+          readonly did: string;
+          readonly city: string;
+          readonly note: string;
+          readonly latest: string | undefined;
+          readonly cid: string;
+          readonly packet: Uint8Array;
+        }
+      | undefined;
   };
 
   constructor(ctx: Context, config: IdentityConfig) {
@@ -278,7 +288,7 @@ export class UiIdentityService extends Service {
         const res = await link.request(
           "/.well-known/zu-recs",
           { method: "POST", headers: { "content-type": "application/cbor" }, body: body.slice() },
-          { retry: false, always: true },
+          { retry: true, always: true },
         );
         return new Uint8Array(await res.arrayBuffer());
       }
@@ -626,6 +636,16 @@ export class UiIdentityService extends Service {
     await this.person.refresh();
   }
 
+  private standingInTown(town: City | undefined, did: string): "visitor" | "waiting" | "resident" {
+    if (!town) return "visitor";
+    if (town.state.residents.has(did)) return "resident";
+    for (const r of [...town.chain].reverse()) {
+      if (r.header.type !== ROLE_TYPE || r.body?.who !== did || r.body.kind !== "resident") continue;
+      return r.header.by === did && r.body.ok === true ? "waiting" : "visitor";
+    }
+    return "visitor";
+  }
+
   /** How the active keyring account stands in this city when `ctx.keys` still holds an earlier booted account. */
   async standingDirect(): Promise<"none" | "visitor" | "waiting" | "resident"> {
     const held = await this.m.keys.load();
@@ -633,13 +653,7 @@ export class UiIdentityService extends Service {
     const city = this.m.cityDid;
     if (!held || !store || !city) return "visitor";
     try {
-      const town: City = await readCity(store, city);
-      if (town.state.residents.has(held.did)) return "resident";
-      for (const r of [...town.chain].reverse()) {
-        if (r.header.type !== ROLE_TYPE || r.body?.who !== held.did || r.body.kind !== "resident") continue;
-        return r.header.by === held.did && r.body.ok === true ? "waiting" : "visitor";
-      }
-      return "visitor";
+      return this.standingInTown(await readCity(store, city), held.did);
     } catch {
       return "visitor";
     }
@@ -652,37 +666,66 @@ export class UiIdentityService extends Service {
     const post = this.m.postRecords;
     const city = this.m.cityDid;
     if (!held || !post || !city) return "none";
-    const town = store ? await readCity(store, city).catch(() => undefined) : undefined;
-    if (town?.state.residents.has(held.did)) return "resident";
-    const latest = town?.chain.at(-1)?.cid;
     const cleanNote = note?.trim().slice(0, 200) ?? "";
-    const body: ValueMap = {
-      who: held.did,
-      kind: "resident",
-      ok: true,
-      ...(cleanNote !== "" ? { note: cleanNote } : {}),
-    };
-    const bCid = bodyCid(body);
-    const header = await signRecord(
-      {
-        by: held.did,
-        to: city,
-        type: ROLE_TYPE,
-        key: `join-${Date.now()}`,
-        at: Date.now(),
-        body: bCid,
-        ...(latest ? { prev: [latest] } : {}),
-      },
-      secretKeySigner(held.secret),
-    );
-    const cid = recordCid(header).toString();
-    const raw = await post(encode({ recs: [header], blocks: { [bCid.toString()]: body } }).slice());
-    const answer = decode(raw);
-    const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[cid] : undefined;
-    if (stat !== "ok" && stat !== "want") {
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await this.ctx
+          .get("sync")
+          ?.now({ to: city, type: "city/*" })
+          .catch(() => undefined);
+      }
+      const town = store ? await readCity(store, city).catch(() => undefined) : undefined;
+      const currentStanding = this.standingInTown(town, held.did);
+      if (currentStanding === "resident" || currentStanding === "waiting") {
+        this.m.pendingJoin = undefined;
+        return currentStanding;
+      }
+      const latestCid = town?.chain.at(-1)?.cid;
+      const latestStr = latestCid?.toString();
+      let pending = this.m.pendingJoin;
+      if (!pending || pending.did !== held.did || pending.city !== city || pending.note !== cleanNote || pending.latest !== latestStr) {
+        const body: ValueMap = {
+          who: held.did,
+          kind: "resident",
+          ok: true,
+          ...(cleanNote !== "" ? { note: cleanNote } : {}),
+        };
+        const bCid = bodyCid(body);
+        const header = await signRecord(
+          {
+            by: held.did,
+            to: city,
+            type: ROLE_TYPE,
+            key: `join-${Date.now()}`,
+            at: Date.now(),
+            body: bCid,
+            ...(latestCid ? { prev: [latestCid] } : {}),
+          },
+          secretKeySigner(held.secret),
+        );
+        pending = {
+          did: held.did,
+          city,
+          note: cleanNote,
+          latest: latestStr,
+          cid: recordCid(header).toString(),
+          packet: encode({ recs: [header], blocks: { [bCid.toString()]: body } }).slice(),
+        };
+        this.m.pendingJoin = pending;
+      }
+      const raw = await post(pending.packet.slice());
+      const answer = decode(raw);
+      const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[pending.cid] : undefined;
+      if (stat === "ok" || stat === "want") {
+        this.m.pendingJoin = undefined;
+        return admitMode === "open" ? "resident" : "waiting";
+      }
+      this.m.pendingJoin = undefined;
+      if (stat === "stale" && attempt === 0) continue;
       throw new Error(typeof stat === "string" ? stat : "join refused");
     }
-    return admitMode === "open" ? "resident" : "waiting";
+    throw new Error("join refused");
   }
 
   /** Takes someone to 登录 (/receive). */

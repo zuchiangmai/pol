@@ -158,8 +158,11 @@ export async function recover(did: string, key: Rotation, env: RecoverEnv): Prom
 
   const secret = (env.newSecret ?? randomSecretKey)();
   const nextMultikey = toMultikey(publicKeyOf(secret));
-  const op = await updateOperation(latest, { zuKeys: appendedZuKeys(latest, nextMultikey) }, signer);
-  await env.submit(did, op);
+  const alreadyPresent = Object.values(latest.verificationMethods).includes(`did:key:${nextMultikey}`);
+  if (!alreadyPresent) {
+    const op = await updateOperation(latest, { zuKeys: appendedZuKeys(latest, nextMultikey) }, signer);
+    await env.submit(did, op);
+  }
   const vault = await deriveInitialVault(did, key.secret);
   const recoveryAge = deriveRecoveryAgeIdentity(did, key.secret);
   return { did, secret, vault, recoveryAge };

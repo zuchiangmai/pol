@@ -319,3 +319,44 @@ test("用恢复密钥登录 reads the account as the password manager filed it, 
   expect(accountOf("@Lin")).toBe("lin");
   expect(accountOf("lin")).toBe("lin");
 });
+
+test("retrying recovery after a dropped directory response reuses the pending device key without appending ghost keys or evicting existing devices", async () => {
+  const { recoverModel } = await import("../src/recover.ts");
+  const initialSecrets = Array.from({ length: 10 }, () => randomSecretKey());
+  const initialPubs = initialSecrets.map((s) => secretKeySigner(s).pub);
+  const { did, op } = await createGenesis({
+    rotation: rotationKey("p256", rotation.secret),
+    zuKeys: initialPubs,
+  });
+  await submitOperation(directory, did, op);
+
+  let submits = 0;
+  let kept: { did: string; secret: Uint8Array } | undefined;
+  const model = recoverModel({
+    log: env.log,
+    submit: async (targetDid, nextOp) => {
+      submits += 1;
+      await env.submit(targetDid, nextOp);
+      if (submits === 1) throw new TypeError("response dropped after directory accepted update");
+    },
+    resolveName: async () => did,
+    keep: async (held) => {
+      kept = held;
+    },
+  });
+
+  const keyText = recoveryText(rotation);
+  await expect(model.recover("vis01", keyText)).rejects.toThrow("response dropped");
+  expect(kept).toBeUndefined();
+
+  await model.recover("vis01", keyText);
+  expect(kept?.did).toBe(did);
+  expect(submits).toBe(1);
+
+  const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
+  expect(await resolver.isCurrentKey(did, initialPubs[0] as string)).toBe(false);
+  for (const pub of initialPubs.slice(1)) {
+    expect(await resolver.isCurrentKey(did, pub)).toBe(true);
+  }
+  expect(await resolver.isCurrentKey(did, secretKeySigner((kept as { secret: Uint8Array }).secret).pub)).toBe(true);
+});
