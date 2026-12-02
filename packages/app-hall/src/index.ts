@@ -209,6 +209,7 @@ export function apply(ctx: Context): void {
       return {
         did: p.did,
         name: p.name || p.handle || `…${p.did.slice(-6)}`,
+        ...(p.handle !== undefined && p.handle.includes(".") ? { handle: p.handle } : {}),
         ...(p.about === undefined ? {} : { about: p.about }),
         ...(p.host === undefined ? {} : { host: p.host }),
         ...(p.standing === undefined ? {} : { standing: p.standing }),

@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import type { PageProps } from "../event.tsx";
-import type { T } from "../kit.ts";
+import { evSlug, type T } from "../kit.ts";
 import { phase, tally } from "../lib/ev.ts";
 import { Count, kickerOf, rejected } from "../parts.tsx";
 import { Guests } from "./guests.tsx";
@@ -32,10 +32,11 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
   const p = phase(e, now);
   const kicker = ["cancelled", "ended", "past"].includes(p) ? "" : kickerOf(t, p, m, e);
   const pending = tally(e).pending;
+  const slug = evSlug(k, e);
   const hrefOf = (key: string): string => {
     const seg = key === defaultTab ? "" : `/${key}`;
     const tail = key === "guests" && pending ? "/pending" : "";
-    return `/events/${e.id}/manage${seg}${tail}`;
+    return `/events/${slug}/manage${seg}${tail}`;
   };
   return (
     <div className="ev-manage">
@@ -46,7 +47,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
         </div>
         <div className="ev-manage-title">
           <h1 className="ev-title">{e.title || t("未命名")}</h1>
-          <LinkButton href={`/events/${e.id}`} variant="secondary">
+          <LinkButton href={`/events/${slug}`} variant="secondary">
             <ExternalLink aria-hidden />
             {t("公开页")}
           </LinkButton>

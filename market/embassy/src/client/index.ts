@@ -71,12 +71,15 @@ export function apply(ctx: Context): void {
     of: (did) => nameService()?.of(did) ?? shortName(did),
     handle(did) {
       if (did === "") return undefined;
+      const fromNames = nameService()?.handle(did);
+      if (fromNames !== undefined) return fromNames;
       if (!handles.has(did)) {
         handles.set(did, null);
         lookUpHandle(did, handleRound);
       }
       return handles.get(did) ?? undefined;
     },
+    didOfHandle: (handle) => nameService()?.didOfHandle(handle),
   });
   const names = cell<Names>(namesNow());
   ctx.on("names/changed", () => {

@@ -220,7 +220,7 @@ test("renders ZuChiangMai masthead metrics, 3-frame Hero Bento, Live Scenes grid
   expect(box.querySelector(".pz-curate")).toBeNull();
   expect(box.querySelector(".pz-card-ops")).toBeNull();
   const residentsLink = [...box.querySelectorAll(".pz-also .pz-btn")].find((a) => a.textContent === "居民");
-  expect(residentsLink?.getAttribute("href")).toBe("/embassy/did:zu:city/people");
+  expect(residentsLink?.getAttribute("href")).toBe("/embassy/people");
 });
 
 test("clicking a Hero frame opens the in-place Lightbox, steps across photos, and closes on Escape", () => {

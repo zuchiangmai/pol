@@ -1,4 +1,4 @@
-import { formatLivePackForMinutes, formatLiveReportSummary } from "@pol/app-kit";
+import { formatLivePackForMinutes, formatLiveReportSummary, recordSlug } from "@pol/app-kit";
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -71,7 +71,7 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
     try {
       const id = await face.newChannel(name, set);
       close();
-      go(`/archive/c/${id}`);
+      go(`/archive/c/${recordSlug(id, name, [...w.chans.keys(), id])}`);
     } catch (x) {
       setErr(said(x));
     }

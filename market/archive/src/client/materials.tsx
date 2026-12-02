@@ -8,6 +8,7 @@ import { cityFor } from "./ai.ts";
 import { named, sharerName } from "./block.tsx";
 import type { ArchiveFace, Names, T } from "./face.ts";
 import { linkParts } from "./lib/link.ts";
+import { blockHrefOf, chanHref, chanHrefById } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { clock } from "./lib/tape.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
@@ -39,17 +40,19 @@ const chanOf = (w: Archive, sub: string): Chan | undefined =>
   w.chans.get(sub) ?? [...w.chans.values()].find((c) => c.kind === "event" && c.ref === sub);
 
 function Thumb({
+  w,
   c,
   b,
   useFile,
   t,
 }: {
+  readonly w: Archive;
   readonly c: Chan;
   readonly b: Block;
   readonly useFile: MaterialsProps["useFile"];
   readonly t: T;
 }): ReactNode {
-  const href = `/archive/c/${c.id}/b/${b.id}`;
+  const href = blockHrefOf(w, b.id, c.id);
   const unsent = b.pending ? (
     <span className="arm-unsent">
       <Unsent pending />
@@ -130,10 +133,10 @@ function Thumb({
   );
 }
 
-function LinkLine({ c, b }: { readonly c: Chan; readonly b: Block }): ReactNode {
+function LinkLine({ w, c, b }: { readonly w: Archive; readonly c: Chan; readonly b: Block }): ReactNode {
   const lp = linkParts(b);
   return (
-    <a className="arm-lk" href={`/archive/c/${c.id}/b/${b.id}`}>
+    <a className="arm-lk" href={blockHrefOf(w, b.id, c.id)}>
       <div className="arm-lk-t">
         <b>{lp.main}</b>
         <Unsent pending={!!b.pending} />
@@ -234,7 +237,7 @@ export function Materials(props: MaterialsProps): ReactNode {
         }}
         onSee={(to) => {
           setAdding(0);
-          go(`/archive/c/${to}`);
+          go(chanHrefById(w, to));
         }}
         footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
         t={t}
@@ -246,14 +249,14 @@ export function Materials(props: MaterialsProps): ReactNode {
       {thumbs.length ? (
         <div className="arm-g">
           {thumbs.map((b) => (
-            <Thumb key={b.id} c={c} b={b} useFile={useFile} t={t} />
+            <Thumb key={b.id} w={w} c={c} b={b} useFile={useFile} t={t} />
           ))}
         </div>
       ) : null}
       {links.length ? (
         <div className="arm-lks">
           {links.map((b) => (
-            <LinkLine key={b.id} c={c} b={b} />
+            <LinkLine key={b.id} w={w} c={c} b={b} />
           ))}
         </div>
       ) : null}
@@ -269,7 +272,7 @@ export function Materials(props: MaterialsProps): ReactNode {
           </div>
           <div className="arm-acts">
             {items.length ? (
-              <a className="arm-all" href={`/archive/c/${c.id}`}>
+              <a className="arm-all" href={chanHref(w, c)}>
                 {t("全部 {n}", { n: items.length })}
               </a>
             ) : null}
@@ -304,7 +307,7 @@ export function Materials(props: MaterialsProps): ReactNode {
             </button>
           ) : null}
           {items.length ? (
-            <a className="arm-all" href={`/archive/c/${c.id}`}>
+            <a className="arm-all" href={chanHref(w, c)}>
               {t("全部 {n}", { n: items.length })}
             </a>
           ) : null}

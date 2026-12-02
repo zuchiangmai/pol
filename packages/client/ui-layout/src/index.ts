@@ -151,7 +151,7 @@ export class LayoutService extends Service {
   readonly settled: Source<number>;
 
   private readonly m: {
-    readonly prefix: string;
+    prefix: string;
     readonly standalone: boolean;
     /** The registered pages, in the order they came. */
     readonly pages: PageSpec[];
@@ -192,8 +192,13 @@ export class LayoutService extends Service {
     if (typeof location === "undefined") return;
     history.scrollRestoration = "manual";
 
-    const named = m.prefix === "" ? cityInPath(location.pathname) : undefined;
-    if (named) history.replaceState(history.state, "", named.rest + location.search + location.hash);
+    if (m.prefix === "") {
+      const named = cityInPath(location.pathname);
+      if (named) history.replaceState(history.state, "", named.rest + location.search + location.hash);
+    } else if (!location.pathname.startsWith(`${m.prefix}/`) && location.pathname !== m.prefix) {
+      const named = cityInPath(location.pathname);
+      if (named) history.replaceState(history.state, "", pathOut(m.prefix, named.rest) + location.search + location.hash);
+    }
     this.update(0, false, 0);
 
     const go = (address: string): void => this.go(address);
@@ -343,6 +348,21 @@ export class LayoutService extends Service {
   /** Whether a short name is someone else's: reserved for good (RESERVED_NAMES), or a registered page's (zumind 0151). */
   reserved(name: string): boolean {
     return RESERVED_NAMES.has(name) || this.names().has(name);
+  }
+
+  /** Updates the shown foreign city's URL prefix in place (for example when its domain handle is confirmed). */
+  setPrefix(nextPrefix: string): void {
+    const { m } = this;
+    const clean = nextPrefix === "" || nextPrefix.startsWith("/") ? nextPrefix : `/${nextPrefix}`;
+    if (m.prefix === "" || clean === "" || clean === m.prefix) return;
+    if (typeof location === "undefined") {
+      m.prefix = clean;
+      return;
+    }
+    const inner = pathIn(m.prefix, location.pathname);
+    m.prefix = clean;
+    history.replaceState(history.state, "", pathOut(clean, inner) + location.search + location.hash);
+    this.again();
   }
 
   /** Moves to an address of the shell, a path with its search and #, with or without the shown city's prefix. */

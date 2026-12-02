@@ -9294,6 +9294,10 @@
     {
       "s": "此码应由发起人扫描",
       "en": "This code is for a host to scan."
+    },
+    {
+      "s": "无法连接到这座城，请联网后再试。",
+      "en": "Could not reach this city. Connect to the internet and try again."
     }
   ],
   "local": [

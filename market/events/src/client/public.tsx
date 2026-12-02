@@ -6,7 +6,7 @@ import { Fragment, type ReactNode } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, DOOR, Raw } from "./icons.tsx";
-import { cityOf, coverOf, handleOf, isAccountHost, type T } from "./kit.ts";
+import { cityOf, coverOf, evSlug, handleOf, isAccountHost, type T } from "./kit.ts";
 import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Tile, Unheld, WhenWhere } from "./parts.tsx";
@@ -44,7 +44,7 @@ export function PublicPage(props: PageProps): ReactNode {
     m === "after" ? [] : m === "day" ? placesOf(["events.live"]) : placesOf(["events.live", "events.poap", "events.materials"]);
   const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;
   const copyFeedbackLink = run(async () => {
-    const url = k.a.publicUrl(`/events/${e.id}/feedback`);
+    const url = k.a.publicUrl(`/events/${evSlug(k, e)}/feedback`);
     if (await k.a.copyText(url)) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   });
@@ -124,7 +124,7 @@ export function PublicPage(props: PageProps): ReactNode {
       {bottomAfter.some(Boolean) ? <div className="ev-after">{bottomAfter}</div> : null}
       <div className="ev-foot">
         {city ? (
-          <a className="ev-foot-c" href={`/passport/${city.id}`}>
+          <a className="ev-foot-c" href="/passport">
             <Raw>
               <Sigil value={city.id} size={18} />
             </Raw>
@@ -161,7 +161,7 @@ function Doors({ k, e, m, role }: PageProps): ReactNode {
   if (!liveDoor(e, m, status, mod) || unheld(e, k.closed)) return null;
   return (
     <div className="ev-tiles">
-      <Tile kind="stage" icon={DOOR} name={t("进入现场")} href={`/live/${e.id}`} />
+      <Tile kind="stage" icon={DOOR} name={t("进入现场")} href={`/live/${evSlug(k, e)}`} />
     </div>
   );
 }
@@ -189,11 +189,12 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
   const { t } = k;
   if (m === "cancelled") return null;
   if (k.closed !== undefined && (role === "host" || m !== "after" || unheld(e, k.closed))) return <Closed k={k} e={e} m={m} role={role} />;
+  const slug = evSlug(k, e);
   if (role === "host") {
     return (
       <Box head={t("你是发起人")} right={m === "after" ? null : <StatusBadge t={t} e={e} m={m} />}>
         <Why t={t} e={e} />
-        <a className="btn primary wide" href={`/events/${e.id}/manage`}>
+        <a className="btn primary wide" href={`/events/${slug}/manage`}>
           {t("管理", { $ctx: "链接：去这一场的管理页" })}
         </a>
       </Box>
@@ -230,7 +231,7 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
           {e.going.has(k.me) ? leave : null}
         </div>
         {e.checkin === "host" ? (
-          <a className="btn primary wide" href={`/events/${e.id}/ticket`}>
+          <a className="btn primary wide" href={`/events/${slug}/ticket`}>
             {t("门票", { $ctx: "链接：去看自己这一场的门票（二维码）" })}
           </a>
         ) : e.checkin === "self" && status !== "checked" ? (
@@ -298,22 +299,23 @@ function saveIcs(k: PageProps["k"], e: Ev): void {
     .replace(/[\\/:*?"<>|]+/g, " ")
     .trim()
     .slice(0, 60)}.ics`;
-  const dump = k.a.save(name, ics(e, k.a.publicUrl(`/events/${e.id}`), k.now), "text/calendar");
+  const dump = k.a.save(name, ics(e, k.a.publicUrl(`/events/${evSlug(k, e)}`), k.now), "text/calendar");
   if (dump) k.open({ kind: "dump", dump });
 }
 
 export function Steward({ k, e, m }: Pick<PageProps, "k" | "e" | "m">): ReactNode {
   const { t } = k;
+  const slug = evSlug(k, e);
   return (
     <p className="ev-steward">
       <span className="m">{t("本场由本城代管")}</span>
       {k.closed !== undefined ? null : (
-        <a className="link" href={`/events/${e.id}/manage`}>
+        <a className="link" href={`/events/${slug}/manage`}>
           {t("管理", { $ctx: "链接：去这一场的管理页" })}
         </a>
       )}
       {m === "cancelled" || k.closed !== undefined ? null : e.checkin === "host" ? (
-        <a className="link" href={`/events/${e.id}/checkin`}>
+        <a className="link" href={`/events/${slug}/checkin`}>
           {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
         </a>
       ) : e.checkin === "self" ? (

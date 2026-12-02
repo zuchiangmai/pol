@@ -5,7 +5,7 @@ import { HostsPicker } from "./create-parts.tsx";
 import type { PageProps } from "./event.tsx";
 import { checkDraft, type Draft, draftOf, draftRange, Fields, hintsOf, Layout, Pills, whenWhy } from "./form.tsx";
 import { NEXT, Raw } from "./icons.tsx";
-import { cityOf, coverOf, hostCandidates } from "./kit.ts";
+import { cityOf, coverOf, evSlug, hostCandidates } from "./kit.ts";
 import { cleanTags } from "./lib/ev.ts";
 import { findSpaceConflict, matchCitySpace } from "./lib/space.ts";
 import { Options, type Opts } from "./options.tsx";
@@ -125,7 +125,7 @@ export function EditPage({ k, e, run, owner }: PageProps): ReactNode {
   const said = err.check ? (typeof still === "string" && still === err.msg ? err.msg : "") : err.msg;
   return (
     <div className="ev-edit">
-      <a className="link" href={`/events/${e.id}/manage`}>
+      <a className="link" href={`/events/${evSlug(k, e)}/manage`}>
         {t("管理", { $ctx: "链接：去这一场的管理页" })}
       </a>
       <Layout cover={cover}>

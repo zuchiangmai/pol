@@ -63,9 +63,15 @@ export function CuratePage(props: CurateProps): ReactNode {
   const evs = useMemo(() => cityEvents(world), [world]);
   const bin = useMemo(() => binned(world), [world]);
   useEffect(() => {
+    if (cid && c && cid === c.id) {
+      if (typeof location !== "undefined" && (location.pathname.includes(cid) || location.pathname.includes(encodeURIComponent(cid)))) {
+        go(`/curate${section0 ? `/${section0}` : ""}${item ? `/${item}` : ""}`);
+      }
+      return;
+    }
     if (cid && c && cid !== c.id) go("/curate");
     else if (cid && !c && !opening) go("/curate");
-  }, [cid, c, opening, go]);
+  }, [cid, c, opening, section0, item, go]);
   useEffect(() => {
     void c?.id;
     void section0;
@@ -98,7 +104,7 @@ export function CuratePage(props: CurateProps): ReactNode {
   const pendingApps = forms.applications.filter((a) => a.status === "wait").length;
   const rawSection = section0 === "applications" ? "hosts" : section0;
   const section = rawSection || (wait.length ? "inbox" : pendingApps ? "hosts" : "calendar");
-  const base = `/curate/${c.id}`;
+  const base = "/curate";
   const nav = section === "returned" || section === "passed" ? "inbox" : section;
   const badge = (key: string): number => (key === "inbox" ? wait.length : key === "hosts" ? pendingApps : 0);
   const owner = <O extends object>(key: string, make: () => O): O => {

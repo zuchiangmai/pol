@@ -1,6 +1,7 @@
 import { cell, derive, keepFields, LINK_TYPE, readSite, type Source, sameData } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCityCardLocal, readCityLocal } from "@pol/contract/city";
+import { didOfRef } from "@pol/contract/places";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { domain } from "@pol/locale/words";
@@ -610,17 +611,41 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
+  function resolveInviteCityLocal(ref: string): string | undefined {
+    if (ref.startsWith("did:")) return ref;
+    const places = ctx.get("places") as { list(): readonly { readonly did: string; readonly handle?: string }[] } | undefined;
+    const kept = places?.list().find((p) => p.handle?.toLowerCase() === ref.toLowerCase())?.did;
+    if (kept) return kept;
+    if (config.city !== "" && typeof location !== "undefined" && location.hostname.toLowerCase() === ref.toLowerCase()) {
+      return config.city;
+    }
+    return undefined;
+  }
+
+  async function resolveInviteCity(ref: string): Promise<string | undefined> {
+    const local = resolveInviteCityLocal(ref);
+    if (local) return local;
+    return didOfRef(ref, { dev: false });
+  }
+
   function typed(city: string, text: string): Invitation | undefined {
     if (text === "") return undefined;
     const inv = readInvitation(text, city);
     if ("why" in inv) throw new Error(whyNot(inv.why));
-    if (inv.city !== city) throw new Error(tPol("这是另一座城的邀请"));
-    return inv;
+    const resolved = resolveInviteCityLocal(inv.city) ?? inv.city;
+    const matchesTarget =
+      resolved === city ||
+      (!inv.city.startsWith("did:") && ctx.get("places")?.get?.(city)?.handle?.toLowerCase() === inv.city.toLowerCase());
+    if (!matchesTarget) throw new Error(tPol("这是另一座城的邀请"));
+    return { ...inv, city };
   }
 
   async function joinWith(text: string): Promise<Taken> {
-    const inv = readInvitation(text, config.city);
-    if ("why" in inv) return { error: whyNot(inv.why) };
+    const raw = readInvitation(text, config.city);
+    if ("why" in raw) return { error: whyNot(raw.why) };
+    const resolvedCity = await resolveInviteCity(raw.city);
+    if (!resolvedCity) return { error: tPol("无法连接到这座城，请联网后再试。") };
+    const inv: Invitation = { ...raw, city: resolvedCity };
     wake();
     add(inv.city);
     held.set(inv.city, inv);

@@ -3,7 +3,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type CoverChoice, CREW_MAX, type Ev, GUESTS_MAX, MODS_MAX } from "../model.ts";
 import { COPY, OUT } from "./icons.tsx";
-import { cityOf, coverOf, type Dump, type Kit, residents } from "./kit.ts";
+import { cityOf, coverOf, type Dump, evSlug, type Kit, residents } from "./kit.ts";
 import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS } from "./lib/ev.ts";
 import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { Mark } from "./parts.tsx";
@@ -78,7 +78,7 @@ function Paper({
 
 function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   const { t } = k;
-  const url = k.a.publicUrl(`/events/${e.id}`);
+  const url = k.a.publicUrl(`/events/${evSlug(k, e)}`);
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(url)) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
@@ -109,7 +109,7 @@ function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
 
 function CheckinQrSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   const { t } = k;
-  const url = k.a.publicUrl(`/events/${e.id}/self-checkin?k=${encodeURIComponent(e.checkinCode)}`);
+  const url = k.a.publicUrl(`/events/${evSlug(k, e)}/self-checkin?k=${encodeURIComponent(e.checkinCode)}`);
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(url)) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
@@ -148,7 +148,7 @@ function Scan({ k, close }: Props): ReactNode {
       return false;
     }
     const path = u.pathname.replace(/\/+$/, "");
-    const join = /^\/(?:passport\/)?join\/([0-9a-f]{16})$/.exec(path);
+    const join = /^\/(?:passport\/)?join\/([^/\s?#]+)$/.exec(path);
     if (!/^https?:$/.test(u.protocol) || !(join || APP_LINK.test(path))) return false;
     if (k.a.ours(u.href)) k.go(join ? `/passport/join/${join[1]}${u.hash}` : path + u.search);
     else k.a.openOutside(u.href);
@@ -156,9 +156,9 @@ function Scan({ k, close }: Props): ReactNode {
   };
   const took = (s: string): true | string => {
     if (openLink(s)) return true;
-    const link = /\/events\/([^/\s?#]+~[^/\s?#]+)/.exec(s);
+    const link = /\/events\/([^?\s#]+)(\?[^\s#]*)?/.exec(s);
     if (link?.[1]) {
-      k.go(`/events/${decodeURIComponent(link[1])}`);
+      k.go(`/events/${decodeURIComponent(link[1])}${link[2] ?? ""}`);
       return true;
     }
     if (s.startsWith(TICKET)) return t("此码应由发起人扫描");

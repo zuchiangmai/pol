@@ -237,7 +237,8 @@ function Cities(props: HallProps & { readonly inner: string }): ReactNode {
   const list = useHall((h) => h.cities);
   const syncCity = useHall((h) => h.syncCity);
   const me = useMe((m) => m.did);
-  const one = inner ? list.find((c) => c.did === decoded(inner)) : undefined;
+  const target = decoded(inner);
+  const one = inner ? list.find((c) => c.did === target || c.handle === target) : undefined;
   if (one) return <City {...props} c={one} />;
   const unaffiliated = Boolean(me) && (syncCity === "" || !list.some(isSyncCandidate));
   return (
@@ -247,7 +248,7 @@ function Cities(props: HallProps & { readonly inner: string }): ReactNode {
         <ul className="plain set hl-rows hl-cities">
           {list.map((c) => (
             <li key={c.did}>
-              <a className="hl-city" href={`${HOME}/cities/${encodeURIComponent(c.did)}`}>
+              <a className="hl-city" href={`${HOME}/cities/${c.handle ?? encodeURIComponent(c.did)}`}>
                 <span className="hl-sig">
                   <Sigil value={c.did} size={28} />
                 </span>

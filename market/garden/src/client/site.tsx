@@ -1,3 +1,4 @@
+import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { sha256, toHex } from "@pol/zu";
 import { Fragment, type ReactNode } from "react";
@@ -24,8 +25,8 @@ export interface SiteCtx {
   readonly mimeOf?: (cid: string) => string;
   /** Small, as a theme's card draws the home page: no player, no original picture. */
   readonly lite?: boolean;
-  readonly eventHref?: (id: string) => string;
-  readonly channelHref?: (id: string) => string;
+  readonly eventHref?: (id: string, title?: string) => string;
+  readonly channelHref?: (id: string, title?: string) => string;
   readonly t: T;
 }
 
@@ -206,23 +207,25 @@ export function Proof({
   type,
   proofs: given,
   t,
-  eventHref = (e) => `/events/${e}`,
-  channelHref = (c) => `/archive/c/${c}`,
+  eventHref,
+  channelHref,
 }: {
   readonly type: string;
   readonly proofs: Proofs | undefined;
   readonly t: T;
-  readonly eventHref?: (id: string) => string;
-  readonly channelHref?: (id: string) => string;
+  readonly eventHref?: (id: string, title?: string) => string;
+  readonly channelHref?: (id: string, title?: string) => string;
 }): ReactNode {
   const proofs: Proofs = { stamps: [], cities: [], channels: [], programs: [], ...given };
   if (type === "stamps") {
     if (!proofs.stamps.length) return null;
+    const stampCodes = recordCodeMap(proofs.stamps.map((s) => s.id));
+    const toEvent = eventHref ?? ((id: string, title = "") => `/events/${recordSlug(id, title, stampCodes)}`);
     return (
       <ul className="dr-proof">
         {proofs.stamps.map((s) => (
           <li key={s.id}>
-            <a {...linkAttrs(eventHref(s.id))}>{s.title}</a>
+            <a {...linkAttrs(toEvent(s.id, s.title))}>{s.title}</a>
             <span>
               {dayOf(s.start, s.tz)}
               {s.hostName ? ` · ${t("发起人 {name}", { name: s.hostName })}` : ""}
@@ -259,11 +262,13 @@ export function Proof({
     );
   }
   if (!proofs.channels.length) return null;
+  const chanCodes = recordCodeMap(proofs.channels.map((c) => c.id));
+  const toChannel = channelHref ?? ((id: string, title = "") => `/archive/c/${recordSlug(id, title, chanCodes)}`);
   return (
     <ul className="dr-proof">
       {proofs.channels.map((c) => (
         <li key={c.id}>
-          <a {...linkAttrs(channelHref(c.id))}>{c.title}</a>
+          <a {...linkAttrs(toChannel(c.id, c.title))}>{c.title}</a>
         </li>
       ))}
     </ul>

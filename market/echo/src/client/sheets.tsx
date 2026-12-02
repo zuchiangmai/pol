@@ -1,3 +1,4 @@
+import { recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
@@ -949,7 +950,7 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
         }
         actions.selectWatch(newId);
         toast(startDiscovery && canStartDiscoveryNow ? t("已创建追踪单并启动首轮调研") : t("已创建追踪单"));
-        go(`/echo/w/${encodeURIComponent(newId)}`);
+        go(`/echo/w/${recordSlug(newId, cleanTitle)}`);
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));

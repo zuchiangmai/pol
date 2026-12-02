@@ -60,7 +60,7 @@ export async function shownCity(path: string, own: string, options: WhereOptions
     : (kept.find((c) => c.handle === named.ref)?.did ??
       (await didOfRef(named.ref, { dev: options.dev, ...(options.fetch ? { fetch: options.fetch } : {}) })));
   if (did === undefined || did === own) return undefined;
-  const prefix = `/${path.split("/")[1] ?? ""}`;
+  const rawPrefix = `/${path.split("/")[1] ?? ""}`;
   const before = kept.find((c) => c.did === did);
   const lookup = () =>
     findCity(did, {
@@ -72,6 +72,7 @@ export async function shownCity(path: string, own: string, options: WhereOptions
 
   if (before?.host !== undefined && before.host !== "") {
     const prevHost = before.host;
+    const immediatePrefix = before.handle !== undefined && before.handle !== "" ? `/${before.handle}` : rawPrefix;
     void lookup().then((found) => {
       if (!found) return;
       updateKeptPlace(options.storage, key, did, found);
@@ -85,7 +86,7 @@ export async function shownCity(path: string, own: string, options: WhereOptions
           ...(name === undefined ? {} : { name }),
           ...(about === undefined ? {} : { about }),
           ...(handle === undefined ? {} : { handle }),
-          prefix,
+          prefix: handle !== undefined && handle !== "" ? `/${handle}` : immediatePrefix,
         });
       }
     });
@@ -95,7 +96,7 @@ export async function shownCity(path: string, own: string, options: WhereOptions
       ...(before.name === undefined ? {} : { name: before.name }),
       ...(before.about === undefined ? {} : { about: before.about }),
       ...(before.handle === undefined ? {} : { handle: before.handle }),
-      prefix,
+      prefix: immediatePrefix,
     };
   }
 
@@ -113,7 +114,7 @@ export async function shownCity(path: string, own: string, options: WhereOptions
     ...(name === undefined ? {} : { name }),
     ...(about === undefined ? {} : { about }),
     ...(handle === undefined ? {} : { handle }),
-    prefix,
+    prefix: handle !== undefined && handle !== "" ? `/${handle}` : rawPrefix,
   };
 }
 

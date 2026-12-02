@@ -1,4 +1,4 @@
-import { CONTACT_CHANNELS, defaultHostApplyDef, isStandIn, validateFormAnswers, verifiedHostsOf } from "@pol/app-kit";
+import { CONTACT_CHANNELS, defaultHostApplyDef, isStandIn, recordSlug, validateFormAnswers, verifiedHostsOf } from "@pol/app-kit";
 import { shortName } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { FormRenderer } from "@pol/ui-kit/form-renderer";
@@ -281,7 +281,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       if (activeDates.length <= 1) {
         const id = like ? await a.copy(like, baseBody, file) : await a.create(baseBody, file);
         await saveVetting(id);
-        k.go(`/events/${id}`);
+        k.go(`/events/${recordSlug(id, baseBody.title ?? "", [...k.world.keys(), id])}`);
         return;
       }
       const seriesId = `s-${w.start.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -290,6 +290,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
       const eTime = d.end.split("T")[1] ?? "21:00";
       const spanDays = Math.max(0, Math.round((Date.parse(`${eDay}T00:00Z`) - Date.parse(`${sDay}T00:00Z`)) / (24 * HOUR)));
       let firstId = "";
+      const createdIds: string[] = [];
       for (const occDay of activeDates) {
         const occStart = d.allDay ? zoned(`${occDay}T00:00`, d.tz) : zoned(`${occDay}T${sTime}`, d.tz);
         const occEndDay = spanDays > 0 ? shiftDay(occDay, spanDays) : occDay;
@@ -304,11 +305,12 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ...(occAgenda.length > 0 ? { agenda: occAgenda } : {}),
         };
         const createdId = like && !firstId ? await a.copy(like, occBody, null) : await a.create(occBody, null);
+        createdIds.push(createdId);
         if (!firstId) firstId = createdId;
       }
       await saveVetting(firstId);
       k.toast(t("已创建 {n} 场系列活动", { n: activeDates.length }));
-      k.go(`/events/${firstId}`);
+      k.go(`/events/${recordSlug(firstId, baseBody.title ?? "", [...k.world.keys(), ...createdIds])}`);
     } catch (x) {
       going.current = false;
       setBusy(false);

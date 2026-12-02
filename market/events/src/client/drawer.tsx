@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
-import { coverOf, type Kit } from "./kit.ts";
+import { coverOf, evSlug, type Kit } from "./kit.ts";
 import { moment, partOf, phase, unheld } from "./lib/ev.ts";
 import {
   Box,
@@ -37,13 +37,17 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
   const i = ids.indexOf(id);
   const prev = i > 0 ? (ids[i - 1] ?? "") : "";
   const next = i >= 0 && i < ids.length - 1 ? (ids[i + 1] ?? "") : "";
+  const slug = e ? evSlug(k, e) : id;
   const close = (): void => {
     if (!k.a.leavePeek()) k.go("/events");
   };
-  const to = (x: string) => () => k.go(`/events/${PEEK}/${x}`);
+  const to = (x: string) => () => {
+    const target = k.world.get(x);
+    k.go(`/events/${PEEK}/${target ? evSlug(k, target) : x}`);
+  };
   useEffect(() => k.a.onEscape(close));
   const copy = async (): Promise<void> => {
-    if (await k.a.copyText(k.a.publicUrl(`/events/${id}`))) k.toast(t("已复制"));
+    if (await k.a.copyText(k.a.publicUrl(`/events/${slug}`))) k.toast(t("已复制"));
     else k.toast(t("复制失败"), true);
   };
   const head = t("活动详情", { $ctx: "首页右边抽屉的无障碍名：点开的一场活动" });
@@ -54,7 +58,7 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
           <Link2 aria-hidden />
           {t("复制链接")}
         </button>
-        <a className="ev-dbtn" href={`/events/${id}`}>
+        <a className="ev-dbtn" href={`/events/${slug}`}>
           {t("活动页面", { $ctx: "按钮：从首页的抽屉去这一场完整的活动页" })}
           <ExternalLink aria-hidden />
         </a>
@@ -104,7 +108,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
   const hosts = e.hosts.length ? e.hosts : [e.host];
-  const go = `/events/${e.id}`;
+  const go = `/events/${evSlug(k, e)}`;
   const faces = e.src ? facesOf(e) : [];
   const only = faces.length === 1 ? faces[0] : undefined;
   const byline = t("{name} 发起", { name: fmt.list(faces.map((f) => faceName(k, f))) });

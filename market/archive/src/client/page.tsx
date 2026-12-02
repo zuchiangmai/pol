@@ -15,6 +15,17 @@ import { withCityName } from "./lib/city-name.ts";
 import { hourOf, mdLabel, wall, weekday, zoneOk } from "./lib/ev.ts";
 import { addFiles, addPaste, type IntakeItem } from "./lib/intake.ts";
 import { canSelect } from "./lib/pick.ts";
+import {
+  blockCodesOf,
+  chanCodesOf,
+  chanHref,
+  chanHrefById,
+  eventHrefOf,
+  personHrefOf,
+  resolveArchivePerson,
+  resolveBlockId,
+  resolveChanId,
+} from "./lib/routes.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { countsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
@@ -43,11 +54,22 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   }, [read, closed, shellName, thisCity]);
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const title = useApps((apps) => apps.find((a) => a.name === "archive")?.title ?? "archive");
   const parts = (sub || "").split("/");
-  const inChan = parts[0] === "c" && parts[2] === "b" && ID.test(parts[1] ?? "") ? (parts[1] ?? "") : "";
-  const kind = inChan ? "b" : (parts[0] ?? "");
-  const id = inChan ? (parts[3] ?? "") : (parts[1] ?? "");
+  const rawInChan = parts[0] === "c" && parts[2] === "b" && (parts[1] ?? "") !== "" ? (parts[1] ?? "") : "";
+  const inChan = rawInChan ? resolveChanId(w, rawInChan, chanCodes) : "";
+  const kind = rawInChan ? "b" : (parts[0] ?? "");
+  const rawTarget = rawInChan ? (parts[3] ?? "") : (parts[1] ?? "");
+  const id =
+    kind === "c"
+      ? resolveChanId(w, rawTarget, chanCodes)
+      : kind === "b"
+        ? resolveBlockId(w, rawTarget, blockCodes)
+        : kind === "u"
+          ? resolveArchivePerson(w, names, rawTarget)
+          : rawTarget;
   const root = !kind;
   const frame = useRef<HTMLDivElement | null>(null);
   const [measured, setMeasured] = useState<boolean | null>(null);
@@ -87,8 +109,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
 
   const back = (): void => {
     if (layered) {
-      const wallAt = `/archive/c/${inChan}`;
-      if (props.came() === wallAt) props.back();
+      const wallAt = chanHrefById(w, inChan, chanCodes);
+      const came = props.came();
+      if (came === wallAt || came === `/archive/c/${inChan}`) props.back();
       else props.replace(wallAt);
       return;
     }
@@ -97,7 +120,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       return;
     }
     const first = kind === "b" ? w.blocks.get(id)?.in[0]?.chan : "";
-    props.replace(inChan ? `/archive/c/${inChan}` : first ? `/archive/c/${first}` : "/archive");
+    props.replace(inChan ? chanHrefById(w, inChan, chanCodes) : first ? chanHrefById(w, first, chanCodes) : "/archive");
   };
   const backRef = useRef(back);
   backRef.current = back;
@@ -401,7 +424,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             onClose={() => setAdding(null)}
             onSee={(to) => {
               setAdding(null);
-              go(`/archive/c/${to}`);
+              go(chanHrefById(w, to, chanCodes));
             }}
             footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
             t={t}
@@ -467,6 +490,7 @@ function Channel({
   const view = viewOf(chosen, counts);
   const shown = useMemo(() => shownOf(cells, view), [cells, view]);
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const select = useSelecting(order, wide, setPicking);
   if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
@@ -494,7 +518,7 @@ function Channel({
   const sel = select.sel;
   const hidden = cells.filter((x) => x.b.state === "hide").length;
   const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
-  const owner = <a href={`/archive/u/${c.by}`}>{names.of(c.by)}</a>;
+  const owner = <a href={personHrefOf(w, names, c.by)}>{names.of(c.by)}</a>;
   const whose = e ? (w.cities.get(c.city)?.name ?? "") : owner;
   const title = mine ? (
     <Editable
@@ -563,7 +587,7 @@ function Channel({
           </h2>
           <div className="ar-wh-act">
             {e ? (
-              <a className="btn" href={`/events/${c.id}`}>
+              <a className="btn" href={eventHrefOf(w, e)}>
                 {t("活动页面")}
               </a>
             ) : null}
@@ -591,7 +615,7 @@ function Channel({
               {inSets.map((s, i) => (
                 <Fragment key={s.id}>
                   {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
-                  <a href={`/archive/c/${s.id}`}>{s.title}</a>
+                  <a href={chanHref(w, s, chanCodes)}>{s.title}</a>
                 </Fragment>
               ))}
             </div>
@@ -609,7 +633,7 @@ function Channel({
               <ul className="ar-wh-in">
                 {inSets.map((s) => (
                   <li key={s.id}>
-                    <a href={`/archive/c/${s.id}`}>{s.title}</a>
+                    <a href={chanHref(w, s, chanCodes)}>{s.title}</a>
                   </li>
                 ))}
               </ul>
@@ -624,6 +648,7 @@ function Channel({
         </div>
       </header>
       <Wall
+        w={w}
         cells={shown}
         c={c}
         tapes={w.tapes}

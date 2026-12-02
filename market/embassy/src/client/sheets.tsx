@@ -32,6 +32,7 @@ export type Open =
 interface SheetProps {
   readonly props: EmbassyProps;
   readonly c: EmbassyCity;
+  readonly cityHandle?: string;
   readonly me: string;
   readonly names: Names;
   readonly t: T;
@@ -41,7 +42,10 @@ interface SheetProps {
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-const inviteLink = (origin: string, cityId: string, code: string): string => `${origin}/join/${encodeURIComponent(cityId)}#${code}`;
+const inviteLink = (origin: string, cityId: string, code: string, handle?: string): string => {
+  const ref = handle !== undefined && handle !== "" && handle.includes(".") ? handle.toLowerCase() : encodeURIComponent(cityId);
+  return `${origin}/join/${ref}#${code}`;
+};
 
 export const terms = (t: T, inv: EmbassyInvite): string =>
   inv.used.length
@@ -51,12 +55,20 @@ export const terms = (t: T, inv: EmbassyInvite): string =>
       : t("尚未使用", { $ctx: "邀请链接的状态：还没有人凭它入城" });
 
 /** An invitation opened now, its link shown at once; one at a time. */
-export async function openInvite(s: Pick<SheetProps, "props" | "c" | "t" | "open">, busy: { current: boolean }): Promise<void> {
+export async function openInvite(
+  s: Pick<SheetProps, "props" | "c" | "cityHandle" | "t" | "open">,
+  busy: { current: boolean },
+): Promise<void> {
   if (busy.current) return;
   busy.current = true;
   try {
     const opened = await s.props.invite();
-    s.open({ kind: "link", title: s.t("邀请链接"), url: inviteLink(s.props.origin(), s.c.id, opened.code), key: opened.key });
+    s.open({
+      kind: "link",
+      title: s.t("邀请链接"),
+      url: inviteLink(s.props.origin(), s.c.id, opened.code, s.cityHandle),
+      key: opened.key,
+    });
   } catch (err) {
     s.props.toast(said(err), true);
   } finally {
@@ -65,10 +77,10 @@ export async function openInvite(s: Pick<SheetProps, "props" | "c" | "t" | "open
 }
 
 /** An invitation's link again: only on the device that opened it, where its secret is kept. */
-export async function showInvite(s: Pick<SheetProps, "props" | "c" | "t" | "open">, inv: EmbassyInvite): Promise<void> {
+export async function showInvite(s: Pick<SheetProps, "props" | "c" | "cityHandle" | "t" | "open">, inv: EmbassyInvite): Promise<void> {
   const code = await s.props.codeOf(inv);
   if (!code) return s.props.toast(s.t("链接未保存在本机"), true);
-  s.open({ kind: "link", title: s.t("邀请链接"), url: inviteLink(s.props.origin(), s.c.id, code), key: inv.key });
+  s.open({ kind: "link", title: s.t("邀请链接"), url: inviteLink(s.props.origin(), s.c.id, code, s.cityHandle), key: inv.key });
 }
 
 /** The person's offices in a city, as the switcher and the city's sheet say them. */

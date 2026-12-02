@@ -34,7 +34,7 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
         </div>
         <div className="acts">
           {coordinator && !closed ? (
-            <a className="btn ghost more" href={`/embassy/${shown}/apps`}>
+            <a className="btn ghost more" href="/embassy/apps">
               {t("在大使馆管理")}
             </a>
           ) : null}

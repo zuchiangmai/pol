@@ -112,20 +112,26 @@ export class UiCityService extends Service {
     ctx.slots.installScope("session", adapter);
 
     const tagline = (): { readonly tagline?: string } => (m.tagline === undefined ? {} : { tagline: m.tagline });
+    const handleNow = (): { readonly handle?: string } => {
+      const target = cityNow()?.did ?? city;
+      const h = target !== "" ? places()?.get(target)?.handle : undefined;
+      return h !== undefined && h !== "" ? { handle: h } : {};
+    };
     this.city = sourceOf(ctx, (): CityNow => {
       const now = cityNow();
       return now
         ? {
             did: now.did,
             name: m.shown,
+            ...handleNow(),
             ...tagline(),
             loaded: now.loaded,
             resident: now.resident,
             roles: now.roles,
             ...(now.closed === undefined ? {} : { closed: now.closed }),
           }
-        : { did: city, name: m.shown, ...tagline(), loaded: true, resident: false, roles: [] };
-    }, ["city/changed", "keys/loaded", "ui-city/named"]);
+        : { did: city, name: m.shown, ...handleNow(), ...tagline(), loaded: true, resident: false, roles: [] };
+    }, ["city/changed", "keys/loaded", "ui-city/named", "places/changed"]);
     ctx.slots.provideRoot({ hooks: { city: this.city } });
 
     const waitsHere = (): boolean => m.standing === "waiting" && cityNow()?.resident !== true;
@@ -163,7 +169,21 @@ export class UiCityService extends Service {
       },
       search: (q) => searchCities(config.index, q),
       pick: (found) => {
-        places()?.add({ did: found.did, host: found.origin, name: found.name });
+        let confirmedHandle: string | undefined;
+        if (found.handle !== undefined && found.handle !== "") {
+          try {
+            if (new URL(found.origin).hostname.toLowerCase() === found.handle.toLowerCase()) {
+              confirmedHandle = found.handle.toLowerCase();
+            }
+          } catch {}
+        }
+        places()?.add({
+          did: found.did,
+          host: found.origin,
+          name: found.name,
+          ...(found.about === undefined ? {} : { about: found.about }),
+          ...(confirmedHandle === undefined ? {} : { handle: confirmedHandle }),
+        });
         showCity(found.did);
       },
       forget: (did) => void places()?.remove(did),
@@ -191,6 +211,13 @@ export class UiCityService extends Service {
     for (const event of ["sync/status", "link/state", "places/changed", "city/changed", "keys/loaded", "locale/change"] as const) {
       ctx.on(event, () => model.again());
     }
+    const syncForeignPrefix = (): void => {
+      if (!config.other || city === "") return;
+      const confirmed = places()?.get(city)?.handle;
+      if (confirmed !== undefined && confirmed !== "") ctx.layout.setPrefix(`/${confirmed}`);
+    };
+    syncForeignPrefix();
+    ctx.on("places/changed", syncForeignPrefix);
     const linked = (): void => {
       if (typeof document === "undefined") return;
       const status = (ctx.get("sync") as SyncService | undefined)?.status();

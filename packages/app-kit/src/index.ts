@@ -1,3 +1,5 @@
+export { personSlug, type ResolvePersonOptions, resolvePersonSlug, shortName } from "@pol/contract/names";
+export { recordCodeMap, recordSlug, resolveRecordSlug, shortCodeOfId, titleSlug } from "@pol/contract/routes";
 export * from "./context.ts";
 export * from "./keep.ts";
 export * from "./kinds/index.ts";

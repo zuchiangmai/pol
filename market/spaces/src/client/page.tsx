@@ -3,6 +3,8 @@ import {
   findSpaceConflict,
   formatFormAnswer,
   isHttpUrl,
+  recordCodeMap,
+  recordSlug,
   resolveSpaceScreenDef,
   validateFormAnswers,
 } from "@pol/app-kit";
@@ -564,6 +566,7 @@ function MineSection({
   return (
     <section className="sp-list" aria-label={t("我的")}>
       {mine.map((h) => {
+        const holdCodes = recordCodeMap(board.holds.flatMap((x) => (x.eventHold && x.ref ? [x.ref] : [])));
         const sp = spaceMap.get(h.space);
         const off = notHeld(h, cut);
         const statusText = off
@@ -609,7 +612,7 @@ function MineSection({
               )
             ) : h.eventHold && h.ref ? (
               <div className="acts">
-                <a className="btn" href={`/events/${h.ref}`}>
+                <a className="btn" href={`/events/${recordSlug(h.ref, h.title, holdCodes)}`}>
                   {t("查看活动")}
                 </a>
               </div>
@@ -1082,8 +1085,9 @@ function HoldDetailSheet({
               type="button"
               className="btn"
               onClick={() => {
+                const holdCodes = recordCodeMap(board.holds.flatMap((x) => (x.eventHold && x.ref ? [x.ref] : [])));
                 onClose();
-                go(`/events/${hold.ref}`);
+                go(`/events/${recordSlug(hold.ref ?? "", hold.title, holdCodes)}`);
               }}
             >
               {t("查看活动")}

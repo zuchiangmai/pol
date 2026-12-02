@@ -81,20 +81,20 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await app;
   await vi.waitFor(() => expect(root?.ui.has("embassy")).toBe(true));
   const { box } = frame;
-  frame.open("embassy", `${data.CITY}/grants`);
+  frame.open("embassy", "grants");
   await vi.waitFor(() => expect(box.querySelector(".em-grant")).not.toBeNull(), { timeout: 5000 });
   (box.querySelector(".em-grant .em-rows li button") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).not.toBe(""));
   expect(box.querySelector("#toast")?.textContent).not.toMatch(/[一-鿿]/);
 
-  frame.open("embassy", `${data.CITY}/people`);
+  frame.open("embassy", "people");
   await vi.waitFor(() => expect(box.querySelector(".em-search input")).not.toBeNull());
   const search = box.querySelector(".em-search input") as HTMLInputElement;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "Ada");
   search.dispatchEvent(new Event("input", { bubbles: true }));
   frame.open("shell.home");
   await vi.waitFor(() => expect(box.querySelector(".em")).toBeNull());
-  frame.open("embassy", `${data.CITY}/people`);
+  frame.open("embassy", "people");
   await vi.waitFor(() => expect((box.querySelector(".em-search input") as HTMLInputElement | null)?.value).toBe("Ada"));
 
   await app.dispose();
@@ -119,7 +119,7 @@ test("城的资料 previews the search result at the public address the plugin k
   await app;
   await vi.waitFor(() => expect(root?.ui.has("embassy")).toBe(true));
   const { box } = frame;
-  frame.open("embassy", `${data.CITY}/profile`);
+  frame.open("embassy", "profile");
   await vi.waitFor(() => expect(box.querySelector(".em-serp")).not.toBeNull(), { timeout: 5000 });
   const said = (selector: string): string[] => [...box.querySelectorAll(selector)].map((n) => n.textContent ?? "");
   expect(said(".em-serp-card h3")).toEqual(["Search Result Preview"]);

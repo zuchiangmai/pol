@@ -5,18 +5,17 @@ import type { T } from "./face.ts";
 import { pctText } from "./parts.tsx";
 
 export function TurnoutAndCitySection({
-  eventId,
+  eventSlug,
   turnout,
   city,
   t,
 }: {
-  readonly eventId: string;
+  readonly eventSlug: string;
   readonly turnout: EchoTurnout;
   readonly city: EchoCityRipples;
   readonly t: T;
 }): ReactNode {
   const maxReg = Math.max(1, turnout.registered);
-  const encodedId = encodeURIComponent(eventId);
   const showTurnout = turnout.came > 0 || turnout.registered > 0;
   const showCity = city.total > 0;
   if (!showTurnout && !showCity) return null;
@@ -81,7 +80,7 @@ export function TurnoutAndCitySection({
           </div>
 
           <div className="ec-backlinks">
-            <a className="ec-backlink-card" href={`/live/${encodedId}`}>
+            <a className="ec-backlink-card" href={`/live/${eventSlug}`}>
               <div className="ec-backlink-top">
                 <strong>{t("现场互动")}</strong>
                 <span>
@@ -98,7 +97,7 @@ export function TurnoutAndCitySection({
               )}
             </a>
 
-            <a className="ec-backlink-card" href={`/events/${encodedId}`}>
+            <a className="ec-backlink-card" href={`/events/${eventSlug}`}>
               <div className="ec-backlink-top">
                 <strong>{t("录音与转写")}</strong>
                 <span>
@@ -146,7 +145,7 @@ export function TurnoutAndCitySection({
                 </div>
                 <div className="ec-essay-links">
                   {city.garden.essays.slice(0, 3).map((es) => (
-                    <a key={es.ref} href={es.handle ? `/@${es.handle}/${es.slug}` : `/events/${encodedId}`} className="ec-essay-link">
+                    <a key={es.ref} href={es.handle ? `/@${es.handle}/${es.slug}` : `/events/${eventSlug}`} className="ec-essay-link">
                       {es.title || es.slug}
                     </a>
                   ))}

@@ -1,7 +1,8 @@
+import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { PoapDrop, PoapModel, PoapSnap } from "../model.ts";
 import { Keepsake, poapHue, stampDate } from "./keepsake.tsx";
 import "./poap.css";
@@ -51,6 +52,9 @@ export function EventPoapSlot({ sub, variant = "public", usePoap, useFile, claim
   const [codes, setCodes] = useState<Readonly<Record<string, string>>>({});
   const [busyId, setBusyId] = useState("");
 
+  const dropCodes = useMemo(() => recordCodeMap(snap.drops.map((d) => d.id)), [snap.drops]);
+  const evCodes = useMemo(() => recordCodeMap(snap.events.map((e) => e.id)), [snap.events]);
+
   if (!snap.loaded) return null;
   const cityName = snap.city?.name ?? "";
   const drops = snap.drops.filter((d) => d.event === sub);
@@ -58,11 +62,12 @@ export function EventPoapSlot({ sub, variant = "public", usePoap, useFile, claim
 
   if (variant === "manage") {
     if (!ev?.canManage && !drops.some((d) => d.canManage)) return null;
+    const evParam = recordSlug(sub, ev?.title ?? "", evCodes);
     return (
       <section className="poap-slot-card" aria-label={t("活动纪念章（POAP）")}>
         <div className="poap-slot-head">
           <h4>{t("活动纪念章（POAP）")}</h4>
-          <Button onClick={() => go(`/poap/new?event=${encodeURIComponent(sub)}`)}>
+          <Button onClick={() => go(`/poap/new?event=${encodeURIComponent(evParam)}`)}>
             {drops.length ? t("新增一枚") : t("发行活动纪念章")}
           </Button>
         </div>
@@ -78,7 +83,7 @@ export function EventPoapSlot({ sub, variant = "public", usePoap, useFile, claim
                   {t("已发放 {n} 枚", { n: drop.holders.length })}
                 </p>
                 <div className="poap-actions">
-                  <Button variant="ghost" onClick={() => go(`/poap/studio/${encodeURIComponent(drop.id)}`)}>
+                  <Button variant="ghost" onClick={() => go(`/poap/studio/${recordSlug(drop.id, drop.title, dropCodes)}`)}>
                     {t("打开纪念章工作台")}
                   </Button>
                 </div>

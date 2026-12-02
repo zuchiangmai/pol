@@ -10,7 +10,7 @@ import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { type Ev, type Person, WHY_MAX } from "../../model.ts";
 import type { PageProps } from "../event.tsx";
-import type { Kit, T } from "../kit.ts";
+import { evSlug, type Kit, type T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
 import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
@@ -81,7 +81,7 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const status = STATE(t);
   const next = NEXT(t);
   const on = filters.some((f) => f.k === part) ? part : "";
-  const go = (key: string): void => k.go(`/events/${e.id}/manage/guests${key ? `/${key}` : ""}`);
+  const go = (key: string): void => k.go(`/events/${evSlug(k, e)}/manage/guests${key ? `/${key}` : ""}`);
   const [sel, setSel] = useState<Set<string>>(() => new Set());
   const [open, setOpen] = useState("");
   const [no, setNo] = useState<string[]>([]);

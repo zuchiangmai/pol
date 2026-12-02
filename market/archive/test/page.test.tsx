@@ -43,10 +43,11 @@ const headOf = (box: HTMLElement) => [box.querySelector(".ar-sp-head h2")?.textC
 const rowsOf = (box: HTMLElement) => [...box.querySelectorAll(".ar-rows > .ar-row")].map((r) => r.getAttribute("href"));
 const blocksView = (box: HTMLElement): void => click(box, ".ar-sp-tools .ar-seg button:nth-child(2)");
 const wallOf = (box: HTMLElement) => [...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"));
+const short = (id: string): string => id.slice(0, 10);
 
 test("the home is the city's space: its rows lead to their pages, the latest updated first, in no months", async () => {
   const box = await page("");
-  expect(rowsOf(box)).toEqual([`/archive/c/${data.EVENT}`, `/archive/c/${data.TOPIC}`]);
+  expect(rowsOf(box)).toEqual([`/archive/c/${short(data.EVENT)}`, `/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-month, .ar-month > h2")).toBeNull();
   expect(headOf(box)).toEqual(["测试城", "活动 1 场·专题 1 个·素材 10 件"]);
   const [event, topic] = [...box.querySelectorAll(".ar-row")];
@@ -94,7 +95,7 @@ test("remembered, 我的 is the person's own space: their topics, the materials 
   expect(headOf(box)).toEqual(["小明", "专题 1 个·素材 5 件"]);
   expect(box.querySelector(".ar-sp-head .btn")?.textContent).toBe("你的花园");
   expect(box.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe(`/@${data.ME}`);
-  expect(rowsOf(box)).toEqual([`/archive/c/${data.TOPIC}`]);
+  expect(rowsOf(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-row-by")).toBeNull();
   expect(box.querySelector(".ar-row-m")?.textContent).toBe("所有人可添加·2 件·5 天前更新");
   expect(box.querySelector(".ar-sp-tools .ar-new-t")).not.toBeNull();
@@ -155,7 +156,7 @@ test("the city's 素材 is one wall of every material, newest first, those in no
     data.KEPT,
   ]);
   expect(box.querySelector(".ar-wall > .wide")).toBeNull();
-  expect(box.querySelector(`[data-block="${data.LOOSE}"]`)?.getAttribute("href")).toBe(`/archive/b/${data.LOOSE}`);
+  expect(box.querySelector(`[data-block="${data.LOOSE}"]`)?.getAttribute("href")).toBe(`/archive/b/${short(data.LOOSE)}`);
   const choices = () => [...box.querySelectorAll(".ar-look button")];
   expect(choices().map((b) => b.textContent)).toEqual(["全部10", "纪要1", "录音1", "图片2", "文件1", "链接2", "文字3"]);
   await act(async () => (choices()[3] as HTMLElement).click());
@@ -203,7 +204,7 @@ test("an event's page is one wall: recordings and minutes first and wide, each c
     data.HIDDEN,
   ]);
   expect(cells.map((x) => x.classList.contains("wide"))).toEqual([true, true, false, false, false, false, false]);
-  expect(cells[0]?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}/b/${data.AUDIO}`);
+  expect(cells[0]?.getAttribute("href")).toBe(`/archive/c/${short(data.EVENT)}/b/${short(data.AUDIO)}`);
   expect(box.querySelector(".ar-sec")).toBeNull();
   expect(box.querySelector(`[data-block="${data.TEXT}"] .unsent`)).not.toBeNull();
   expect(box.querySelector(`[data-block="${data.HIDDEN}"] .ar-hid`)?.textContent).toBe("已隐藏");
@@ -298,7 +299,7 @@ test("on a block of her own: hide it, comment on it, delete it after asking, and
   await settle();
   expect(asked.slice(-2)).toEqual([
     ["mark", data.TEXT, "drop"],
-    ["replace", `/archive/c/${data.EVENT}`],
+    ["replace", `/archive/c/${short(data.EVENT)}`],
   ]);
   expect(document.querySelector(".ui-sheet")).toBeNull();
 });
@@ -314,7 +315,7 @@ test("a new topic is made from the person's page, and the page moves to it", asy
   await act(async () => click(sheet, "[data-yes]"));
   await settle();
   expect(asked.at(-1)).toEqual(["newChannel", "读书", false]);
-  expect(went).toEqual([`/archive/c/${data.TOPIC}`]);
+  expect(went).toEqual([`/archive/c/${short(data.TOPIC)}`]);
 });
 
 test("a block opened from an event goes back to the event when the page was not opened from another, in its place in history", async () => {
@@ -322,7 +323,7 @@ test("a block opened from an event goes back to the event when the page was not 
   const asked: unknown[][] = [];
   const box = await page(`c/${data.EVENT}/b/${data.LINK}`, {}, undefined, asked, { go: (to: string) => void went.push(to) });
   await act(async () => click(box, ".ar-bar .home"));
-  expect(asked.filter((a) => a[0] === "replace")).toEqual([["replace", `/archive/c/${data.EVENT}`]]);
+  expect(asked.filter((a) => a[0] === "replace")).toEqual([["replace", `/archive/c/${short(data.EVENT)}`]]);
   expect(went).toEqual([]);
 });
 
@@ -378,24 +379,24 @@ test("活动 names the event a block came from first, then the events it was pla
   const row = rowOf(box, "活动");
   expect(row?.querySelector("dd")?.textContent).toBe("城邦夜谈：身份怎么带走 · 11月16日、读书会 · 11月13日");
   expect([...(row?.querySelectorAll("a") ?? [])].map((x) => x.getAttribute("href"))).toEqual([
-    `/archive/c/${data.EVENT}`,
-    `/archive/c/${data.QUIET}`,
+    `/archive/c/${short(data.EVENT)}`,
+    `/archive/c/${short(data.QUIET)}`,
   ]);
   expect(headings(box)).toContain("所在专题1");
-  expect(topicsOn(box)).toEqual([`/archive/c/${data.TOPIC}`]);
+  expect(topicsOn(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
 });
 
 test("a block of no event has no 活动, one placed into an event later lists that event, and 所在专题 says when there is none", async () => {
   const note = await page(`c/${data.TOPIC}/b/${data.NOTE}`);
   expect(rowOf(note, "活动")).toBeUndefined();
-  expect(topicsOn(note)).toEqual([`/archive/c/${data.TOPIC}`]);
+  expect(topicsOn(note)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   await unmount();
 
   const later = await drawWith(`c/${data.TOPIC}/b/${data.NOTE}`, data.NOTE, {
     in: [placed(data.TOPIC, data.NOTE), placed(data.EVENT, data.NOTE)],
   });
   expect(rowOf(later, "活动")?.querySelector("dd")?.textContent).toBe("城邦夜谈：身份怎么带走 · 11月16日");
-  expect(topicsOn(later)).toEqual([`/archive/c/${data.TOPIC}`]);
+  expect(topicsOn(later)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   await unmount();
 
   const text = await page(`c/${data.EVENT}/b/${data.TEXT}`);
@@ -488,19 +489,19 @@ test("on a wide screen a block opened in an event is a modal layer over its wall
   expect(frame.hasAttribute("inert")).toBe(true);
   expect(dialog.closest(".ar-frame")).toBeNull();
   const top = dialog.querySelector(".ar-lnav") as HTMLElement;
-  expect(top.querySelector("a")?.getAttribute("href")).toBe(`/archive/c/${data.EVENT}`);
+  expect(top.querySelector("a")?.getAttribute("href")).toBe(`/archive/c/${short(data.EVENT)}`);
   expect(top.querySelector(".ar-pager-n")?.textContent).toBe("5 / 7");
   expect([...top.querySelectorAll("button")].map((x) => x.getAttribute("aria-label"))).toEqual(["上一件", "下一件", "关闭"]);
   expect(dialog.querySelector(".ar-bside .ar-bnav")).toBeNull();
 
   await act(async () => click(top, ".nx"));
-  expect(replaced().at(-1)).toBe(`/archive/c/${data.EVENT}/b/${data.DOC}`);
+  expect(replaced().at(-1)).toBe(`/archive/c/${short(data.EVENT)}/b/${short(data.DOC)}`);
   await act(async () => press("ArrowLeft"));
-  expect(replaced().at(-1)).toBe(`/archive/c/${data.EVENT}/b/${data.LINK}`);
+  expect(replaced().at(-1)).toBe(`/archive/c/${short(data.EVENT)}/b/${short(data.LINK)}`);
   await act(async () => press("Escape"));
-  expect(replaced().at(-1)).toBe(`/archive/c/${data.EVENT}`);
+  expect(replaced().at(-1)).toBe(`/archive/c/${short(data.EVENT)}`);
   await act(async () => click(top, ".ar-x"));
-  expect(replaced().at(-1)).toBe(`/archive/c/${data.EVENT}`);
+  expect(replaced().at(-1)).toBe(`/archive/c/${short(data.EVENT)}`);
   expect(went).toEqual([]);
 
   await moveTo(`c/${data.EVENT}`);
@@ -557,16 +558,16 @@ function historyAt(...entries: { at: string; from?: string }[]) {
 
 test("after any number of steps a layer closes to its wall once, and going back from the wall opens no block again", async () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
-  const wallAt = `/archive/c/${data.EVENT}`;
+  const wallAt = `/archive/c/${short(data.EVENT)}`;
   const h = historyAt({ at: "/" }, { at: wallAt, from: "/" });
   const box = await page(h.sub(), {}, undefined, [], h.over);
-  h.over.go(`${wallAt}/b/${data.PHOTO}`);
+  h.over.go(`${wallAt}/b/${short(data.PHOTO)}`);
   await moveTo(h.sub());
   for (const way of [".nx", ".nx", ".pv"]) {
     await act(async () => click(box, `.ar-lnav ${way}`));
     await moveTo(h.sub());
   }
-  expect(h.list.map((x) => x.at)).toEqual(["/", wallAt, `${wallAt}/b/${data.DOC}`]);
+  expect(h.list.map((x) => x.at)).toEqual(["/", wallAt, `${wallAt}/b/${short(data.DOC)}`]);
   await act(async () => click(box, ".ar-lnav .ar-x"));
   await moveTo(h.sub());
   expect(h.now().at).toBe(wallAt);
@@ -657,8 +658,8 @@ test("a set's 「活动和专题」 after its wall are the space page's rows, ea
   };
   const box = await page(`c/${SET}`, {}, undefined, [], { useArchive: hookOf(cell({ ...a, chans: new Map(a.chans).set(SET, set) })) });
   expect([...box.querySelectorAll(".ar-sec .ar-rows > .ar-row")].map((r) => r.getAttribute("href"))).toEqual([
-    `/archive/c/${data.EVENT}`,
-    `/archive/c/${data.TOPIC}`,
+    `/archive/c/${short(data.EVENT)}`,
+    `/archive/c/${short(data.TOPIC)}`,
   ]);
   expect(box.querySelector(".ar-sec h3")?.textContent).toBe("活动和专题2");
 });
@@ -987,4 +988,46 @@ test("space 素材 wall filters blocks by event tags and resets cleanly", async 
   const allChip = tagChips.find((c) => c.textContent === "全部标签");
   await act(async () => allChip?.click());
   expect(wallOf(box)).toContain(data.LOOSE);
+});
+
+test("channels, blocks, and contributor pages use readable slugs and @handles while surviving title renames", async () => {
+  const base = archiveOf({});
+  const topic = base.chans.get(data.TOPIC) as Chan;
+  const doc = base.blocks.get(data.DOC) as Block;
+  const world: Archive = {
+    ...base,
+    chans: new Map(base.chans).set(data.TOPIC, { ...topic, title: "Townhall Notes" }),
+    blocks: new Map(base.blocks).set(data.DOC, { ...doc, title: "Slide Deck" }),
+  };
+  const useNames = hookOf({
+    of: data.nameOf,
+    handle: (did: string) => (did === data.ADA ? "ada" : undefined),
+    didOfHandle: (h: string) => (h === "ada" ? data.ADA : undefined),
+  });
+  const home = await page("", {}, undefined, [], { useArchive: hookOf(cell(world)), useNames });
+  expect(rowsOf(home)).toContain(`/archive/c/townhall-notes-${short(data.TOPIC)}`);
+  await unmount();
+
+  const renamedWorld: Archive = {
+    ...world,
+    chans: new Map(world.chans).set(data.TOPIC, { ...topic, title: "Renamed Collection" }),
+    blocks: new Map(world.blocks).set(data.DOC, { ...doc, title: "Updated Slides" }),
+  };
+  const chanBox = await page(`c/townhall-notes-${short(data.TOPIC)}`, {}, undefined, [], {
+    useArchive: hookOf(cell(renamedWorld)),
+    useNames,
+  });
+  expect(chanBox.querySelector(".ar-title")?.textContent).toContain("Renamed Collection");
+  await unmount();
+
+  const blockBox = await page(`c/townhall-notes-${short(data.TOPIC)}/b/slide-deck-${short(data.DOC)}`, {}, undefined, [], {
+    useArchive: hookOf(cell(renamedWorld)),
+    useNames,
+  });
+  expect(blockBox.querySelector(".ar-btitle")?.textContent).toContain("Updated Slides");
+  await unmount();
+
+  const adaBox = await page("u/@ada", {}, undefined, [], { useArchive: hookOf(cell(world)), useNames });
+  expect(headOf(adaBox)[0]).toBe("阿达");
+  expect(adaBox.querySelector(".ar-sp-head .btn")?.getAttribute("href")).toBe("/@ada");
 });

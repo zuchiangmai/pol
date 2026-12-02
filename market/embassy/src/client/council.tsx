@@ -2,7 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { Embassy, EmbassyCity } from "../model.ts";
-import type { Desk, T } from "./face.ts";
+import { type Desk, personSegment, type T } from "./face.ts";
 import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "./lib/polis.ts";
 import { APP_KEYS, Card, CITY_SVC, daysLeft, Face, Head, Ico, KEYS, keyMark, logText, motionTitle, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
@@ -157,7 +157,7 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
             return (
               <li key={who}>
                 <Face id={who} size={36} />
-                <a className="grow em-plain" href={`${base}/people/${who}`}>
+                <a className="grow em-plain" href={`${base}/people/${personSegment(c, names, who)}`}>
                   <b>
                     {names.of(who)}
                     {who === me ? <i className="em-tag light">{t("本人")}</i> : null}

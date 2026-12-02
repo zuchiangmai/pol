@@ -1,3 +1,4 @@
+import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoPeriodSummary, EchoSortKey } from "../model.ts";
@@ -77,12 +78,14 @@ export function PeriodPulseBar({
 
 export function EchoTable({
   reports,
+  codes,
   sort,
   onSort,
   showPending,
   t,
 }: {
   readonly reports: readonly EchoEventReport[];
+  readonly codes?: ReadonlyMap<string, string>;
   readonly sort: EchoSortKey;
   readonly onSort: (k: EchoSortKey) => void;
   readonly showPending: boolean;
@@ -132,12 +135,12 @@ export function EchoTable({
         </thead>
         <tbody>
           {sorted.map((r) => {
-            const encoded = encodeURIComponent(r.event.id);
+            const slug = recordSlug(r.event.id, r.event.title, codes ?? recordCodeMap(sorted.map((x) => x.event.id)));
             return (
               <tr key={r.event.id}>
                 <td>
                   <div className="ec-row-main">
-                    <a className="ec-row-title" href={`/echo/e/${encoded}`}>
+                    <a className="ec-row-title" href={`/echo/e/${slug}`}>
                       {r.event.title || t("未命名")}
                     </a>
                     <div className="ec-row-meta">
@@ -145,7 +148,7 @@ export function EchoTable({
                       {r.seed.cat ? <span className="ec-cat-pill">{r.seed.cat}</span> : null}
                       {r.event.selfHosted ? <span className="ec-self-pill">{t("居民自发")}</span> : null}
                       {showPending && r.outward.unsure > 0 ? (
-                        <a className="ec-tag warn" href={`/echo/e/${encoded}/check`}>
+                        <a className="ec-tag warn" href={`/echo/e/${slug}/check`}>
                           {t("待确认 {n}", { n: r.outward.unsure })}
                         </a>
                       ) : null}

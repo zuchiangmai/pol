@@ -1,7 +1,8 @@
+import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { type LiveEvent, type Room, type RoomView, SAY_MAX } from "../model.ts";
 import type { LivePageProps, LiveProps, T } from "./face.ts";
 import { going, isHost, listed, moderates, over } from "./lib/ev.ts";
@@ -10,22 +11,36 @@ import { Back, Mini, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
-const ID = /^[^/~]+~[^/]+$/;
 const hhmm = (e: LiveEvent, at: number): string => fmt.clock(at, e.tz);
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 export function LivePage(props: LivePageProps): ReactNode {
   const { sub, useLive, follow, t } = props;
   const [head = "", rest] = (sub ?? "").split("/");
-  const id = ID.test(head) ? head : "";
   const all = rest === "all" || rest === "where";
-  const e = useLive((l) => (id ? l.events.get(id) : undefined));
-  const room = useLive((l) => (id ? l.rooms.get(id) : undefined));
+  const events = useLive((l) => l.events);
+  const codes = useMemo(() => recordCodeMap(events.keys()), [events]);
+  const e = useMemo(
+    () =>
+      head
+        ? (events.get(head) ??
+          resolveRecordSlug(
+            head,
+            events.values(),
+            (x) => x.id,
+            (x) => x.title,
+            codes,
+          ))
+        : undefined,
+    [head, events, codes],
+  );
+  const room = useLive((l) => (e ? l.rooms.get(e.id) : head ? l.rooms.get(head) : undefined));
   const read = useLive((l) => l.read);
   const shown = e?.live ? e.id : "";
+  const slug = e ? recordSlug(e.id, e.title, codes) : head;
   useEffect(() => (shown ? follow(shown) : undefined), [shown, follow]);
   let body: ReactNode;
-  if (!id) body = <Picker {...props} />;
+  if (!head) body = <Picker {...props} />;
   else if (!e || !room)
     body = (
       <div className="lv">
@@ -39,12 +54,12 @@ export function LivePage(props: LivePageProps): ReactNode {
     body = (
       <div className="lv">
         <header className="lv-bar">
-          <Back href={`/events/${e.id}`} t={t} />
+          <Back href={`/events/${slug}`} t={t} />
         </header>
         <p className="lv-empty">{t("本场活动未开启现场")}</p>
       </div>
     );
-  else body = all ? <All {...props} e={e} room={room} /> : <Write {...props} e={e} room={room} />;
+  else body = all ? <All {...props} e={e} room={room} slug={slug} /> : <Write {...props} e={e} room={room} slug={slug} />;
   return <div className="frame lv-frame">{body}</div>;
 }
 
@@ -53,6 +68,7 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const events = useLive((l) => l.events);
+  const codes = useMemo(() => recordCodeMap(events.keys()), [events]);
   const settled = useLive((l) => l.settled);
   const title = useApps((apps) => apps.find((a) => a.name === "live")?.title ?? "live");
   const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
@@ -76,7 +92,7 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
       <div className="lv-list">
         {list.length ? (
           list.map((e) => (
-            <a key={e.id} className="lv-card" href={`/live/${e.id}`}>
+            <a key={e.id} className="lv-card" href={`/live/${recordSlug(e.id, e.title, codes)}`}>
               <span className="lv-card-t">
                 <b>{e.title || t("未命名")}</b>
                 <span>
@@ -96,12 +112,12 @@ function Picker({ useLive, useNow, useApps, renderFactorySlot, go, t }: LiveProp
   );
 }
 
-type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room };
+type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room; readonly slug: string };
 
 const PAGE = 100;
 
 function Write(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
+  const { e, room, slug, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
   const me = useLive((l) => l.me);
   const resident = useLive((l) => l.city.resident);
   const closed = useCity((c) => c.closed !== undefined);
@@ -115,9 +131,9 @@ function Write(props: RoomProps): ReactNode {
   return (
     <div className="lv lv-p1">
       <header className="lv-bar">
-        <Back href={`/events/${e.id}`} t={t} />
+        <Back href={`/events/${slug}`} t={t} />
         <span className="lv-sp" />
-        <a className="lv-btn lv-all" href={`/live/${e.id}/all`}>
+        <a className="lv-btn lv-all" href={`/live/${slug}/all`}>
           {room.view ? <Mini placed={room.placed} /> : null}
           {t("全场")}
           <ChevronRight size={18} aria-hidden="true" />
@@ -344,7 +360,7 @@ function ViewCard({
 }
 
 function All(props: RoomProps): ReactNode {
-  const { e, room, useLive, useNow, useCity, useName, like, hide, toast, t } = props;
+  const { e, room, slug, useLive, useNow, useCity, useName, like, hide, toast, t } = props;
   const me = useLive((l) => l.me);
   const city = useLive((l) => l.city);
   const ai = useLive((l) => l.ai);
@@ -356,7 +372,7 @@ function All(props: RoomProps): ReactNode {
   return (
     <div className="lv lv-p2">
       <header className="lv-bar">
-        <Back href={`/live/${e.id}`} t={t} />
+        <Back href={`/live/${slug}`} t={t} />
         <span className="lv-tt">
           <b>{t("全场")}</b>
           <span>{t("{n} 人在场", { n: placed.total })}</span>

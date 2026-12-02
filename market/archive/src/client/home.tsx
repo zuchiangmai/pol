@@ -5,6 +5,7 @@ import type { Archive, ArcTape, Block, Chan } from "../model.ts";
 import type { ArchiveProps, T } from "./face.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { linkParts } from "./lib/link.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { type Doc, type Hit, type LineHit, niceTitle, poolOf, type Row, searchItems, searchLines } from "./lib/shelf.ts";
 import { bars, clock as lengthOf } from "./lib/tape.ts";
 import { Pic } from "./parts.tsx";
@@ -65,7 +66,6 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   if (b.kind === "text") return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("未命名");
   return b.kind === "image" ? t("图片") : kindName(b.kind, t);
 }
-export const blockHref = (id: string, chan?: string): string => (chan ? `/archive/c/${chan}/b/${id}` : `/archive/b/${id}`);
 const pagesOf = (n: number | undefined, t: T): string => t("{n} 页", { n: n || 0 });
 
 export function Wave({ tapes, b, n }: { readonly tapes: Tapes; readonly b: Block; readonly n: number }): ReactNode {
@@ -111,7 +111,16 @@ export function Square({ b, useFile }: { readonly b: Block; readonly useFile: Us
 const whenOf = (c: Chan, t: T): string => (c.ev ? mdLabel(wall(c.ev.start, c.ev.tz)) : t("专题", { $ctx: "种类：这一个是专题" }));
 const LIMIT = 100;
 
-export function Results({ rows, q, tapes, useFile, t }: Shared & { readonly rows: readonly Row[]; readonly q: string }): ReactNode {
+export function Results({
+  w,
+  rows,
+  q,
+  tapes,
+  useFile,
+  t,
+}: Shared & { readonly w: Archive; readonly rows: readonly Row[]; readonly q: string }): ReactNode {
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const pool: Doc[] = useMemo(() => poolOf(rows, (b, c) => nameOf(b, c, t)), [rows, t]);
   const segs = useMemo(
     () =>
@@ -145,7 +154,11 @@ export function Results({ rows, q, tapes, useFile, t }: Shared & { readonly rows
             <span className="n">{fmt.number(lines.length)}</span>
           </h3>
           {(more.lines ? lines : lines.slice(0, LIMIT)).map((l) => (
-            <a key={`${l.block.id}:${l.t}`} className="ar-hit tr" href={`${blockHref(l.block.id, l.chan.id)}?t=${l.t / 1000}`}>
+            <a
+              key={`${l.block.id}:${l.t}`}
+              className="ar-hit tr"
+              href={`${blockHrefOf(w, l.block.id, l.chan.id, chanCodes, blockCodes)}?t=${l.t / 1000}`}
+            >
               <span className="ar-tm">{lengthOf(l.t)}</span>
               <span className="ar-hit-m">
                 <b>
@@ -171,7 +184,7 @@ export function Results({ rows, q, tapes, useFile, t }: Shared & { readonly rows
             <span className="n">{fmt.number(items.length)}</span>
           </h3>
           {(more.items ? items : items.slice(0, LIMIT)).map((x) => (
-            <a key={x.block.id} className="ar-hit" href={blockHref(x.block.id, x.chan.id)}>
+            <a key={x.block.id} className="ar-hit" href={blockHrefOf(w, x.block.id, x.chan.id, chanCodes, blockCodes)}>
               <Square b={x.block} useFile={useFile} />
               <span className="ar-hit-m">
                 <b>
