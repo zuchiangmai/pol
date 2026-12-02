@@ -1,4 +1,7 @@
 import type { Source } from "@pol/app-kit/source";
+import type { SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
+
+export type { SocialGrantRole, SocialPlatform };
 
 declare module "cordis" {
   interface Context {
@@ -175,6 +178,59 @@ export interface EmbassySwitch {
   readonly at?: number;
 }
 
+/** One organization social account held by the city on its host. */
+export interface EmbassySocialAccount {
+  readonly platform: SocialPlatform;
+  readonly id: string;
+  readonly handle: string;
+  readonly name: string;
+  readonly avatar?: string;
+  readonly broken: boolean;
+}
+
+/** Active permission record (`social/grant`) signed by a coordinator for a city social account. */
+export interface EmbassySocialGrant {
+  readonly key: string;
+  readonly cid: string;
+  readonly by: string;
+  readonly at: number;
+  readonly pending: boolean;
+  readonly platform: SocialPlatform;
+  readonly account: string;
+  readonly handle?: string;
+  readonly name?: string;
+  readonly shared: boolean;
+  readonly members: readonly string[];
+  readonly roles: readonly SocialGrantRole[];
+}
+
+/** Result of starting an OAuth or credential authorization flow for a city social account. */
+export interface EmbassySocialAuthOut {
+  readonly kind: string;
+  readonly url?: string;
+  readonly state?: string;
+  readonly publicKey?: string;
+}
+
+/** Credential payload submitted by a coordinator to bind a Bluesky or Farcaster account to the city. */
+export interface EmbassySocialLoginIn {
+  readonly handle?: string;
+  readonly secret: string;
+  readonly pds?: string;
+  readonly fid?: string;
+  readonly apiKey?: string;
+}
+
+/** Permission assignment written by a coordinator for one city social account. */
+export interface EmbassySocialGrantIn {
+  readonly platform: SocialPlatform;
+  readonly account: string;
+  readonly handle?: string;
+  readonly name?: string;
+  readonly members: readonly string[];
+  readonly roles: readonly SocialGrantRole[];
+}
+
 /** 大使馆 as the app last read it from the records on this device. A part that did not change keeps its reference. */
 export interface Embassy {
   /** The person on this device; empty while no identity is unlocked. */
@@ -207,6 +263,10 @@ export interface Embassy {
    * say since (zumind 0182); empty when the host offers none, and for anyone who is not a coordinator.
    */
   readonly switches?: readonly EmbassySwitch[];
+  /** Organization social accounts held by the city on its host, as read by a coordinator; optional on older bundles. */
+  readonly socialAccounts?: readonly EmbassySocialAccount[];
+  /** Active organization social account grants signed by coordinators (`social/grant`); optional on older bundles. */
+  readonly socialGrants?: readonly EmbassySocialGrant[];
 }
 
 interface Opened {
@@ -251,6 +311,18 @@ export interface EmbassyModel {
   setAppKeys(platform: string, values: Readonly<Record<string, string>>): Promise<void>;
   /** A coordinator turns one of the rows the operator offers on or off; the city signs the choice and its host follows it. */
   setService(id: string, on: boolean): Promise<void>;
+  /** Reloads the city's bound organization social accounts from the host. */
+  refreshSocialAccounts(): Promise<void>;
+  /** Starts an OAuth sign-in flow on a platform for binding a city social account. */
+  startSocialAuth(platform: SocialPlatform, returnTo: string): Promise<EmbassySocialAuthOut>;
+  /** Creates a one-time handoff Connect Link URL so an external account owner can bind a city social account. */
+  createSocialConnectLink(platform: SocialPlatform, origin: string): Promise<{ readonly url: string; readonly state: string }>;
+  /** Binds a Bluesky or Farcaster account to the city using an app password or approved signer. */
+  connectSocialAccount(platform: SocialPlatform, input: EmbassySocialLoginIn): Promise<void>;
+  /** Disconnects a bound city social account on the host and revokes any active sharing grant for it. */
+  disconnectSocialAccount(platform: SocialPlatform, account: string): Promise<void>;
+  /** Signs or clears a `social/grant` record authorizing roles and members to post from a city social account. */
+  setSocialGrant(input: EmbassySocialGrantIn): Promise<void>;
 
   /** Declines a join, with a reason. */
   decline(join: EmbassyRecord, why: string): Promise<never>;

@@ -1,4 +1,13 @@
-import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyKey, EmbassyRecord, LogEntry } from "../../src/model.ts";
+import type {
+  Embassy,
+  EmbassyCity,
+  EmbassyInvite,
+  EmbassyKey,
+  EmbassyRecord,
+  EmbassySocialAccount,
+  EmbassySocialGrant,
+  LogEntry,
+} from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 20, 10, 0);
 const DAY = 86_400_000;
@@ -227,6 +236,8 @@ export function embassy(
   services: readonly string[] = Object.keys(keys).length > 0 ? SERVICES : [],
   apps: NonNullable<Embassy["apps"]> = Object.keys(keys).length > 0 ? APPS : {},
   switches: NonNullable<Embassy["switches"]> = Object.keys(keys).length > 0 ? SWITCHES : [],
+  socialAccounts: readonly EmbassySocialAccount[] = [],
+  socialGrants: readonly EmbassySocialGrant[] = [],
 ): Embassy {
   const coordinator = !!c?.coords.has(me);
   const resident = !!c?.members.has(me);
@@ -241,5 +252,7 @@ export function embassy(
     apps: coordinator ? apps : {},
     services: settled ? services : [],
     switches: coordinator && settled ? switches : [],
+    socialAccounts: coordinator && settled ? socialAccounts : [],
+    socialGrants: coordinator && settled ? socialGrants : [],
   };
 }

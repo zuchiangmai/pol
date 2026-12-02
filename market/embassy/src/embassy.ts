@@ -1,8 +1,9 @@
 import { type AppContext, cell, derive, type KeyedService, localReady, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
+import { grantKey, SOCIAL_GRANT_ROLES, SOCIAL_GRANT_TYPE, SOCIAL_PLATFORMS, type SocialGrantRole } from "@pol/contract/svc/social";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
-import type { Embassy, EmbassyAppKey, EmbassyKey, EmbassyModel, EmbassySwitch } from "./model.ts";
+import type { Embassy, EmbassyAppKey, EmbassyKey, EmbassyModel, EmbassySocialAccount, EmbassySwitch } from "./model.ts";
 import { type Act, admit, appoint, mayInvite, readTown, resign, type Town, vote } from "./town.ts";
 import { embassyUnit } from "./units.ts";
 
@@ -10,11 +11,21 @@ const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } a
 export const CITY_SERVICES = ["svc.ai", "svc.stt", "svc.art", "svc.link", "svc.shot", "svc.geo", "svc.sola"] as const;
 const APPS = { x: "svc.x", ins: "svc.ins", fb: "svc.fb", farcaster: "svc.farcaster" } as const;
 export const APP_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.farcaster"] as const;
+const SOCIAL_BRIDGES = {
+  x: "svc.x",
+  ins: "svc.ins",
+  fb: "svc.fb",
+  bsky: "svc.bsky",
+  farcaster: "svc.farcaster",
+} as const;
+export const SOCIAL_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.bsky", "svc.farcaster"] as const;
 /** The switches of the host's rows the operator hands the city (zumind 0182). */
 export const SWITCH_SERVICE = "svc.switch";
 const NO_BROWSER = "这台服务器上没有可用于网页截图的浏览器，需由服务器运营者安装后才能开启";
 const NOT_STARTED = "这项服务在这台服务器上没能启动，需由服务器运营者处理后才能开启";
-type Optional = (typeof CITY_SERVICES)[number] | (typeof APP_SERVICES)[number] | typeof SWITCH_SERVICE;
+const DID_REF = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
+const HANDOFF_RETURN = "/.well-known/pol-social/handoff";
+type Optional = (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", Optional>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
@@ -98,6 +109,8 @@ const EMPTY: Embassy = {
   apps: {},
   services: [],
   switches: [],
+  socialAccounts: [],
+  socialGrants: [],
 };
 
 const text = (value: unknown): string =>
@@ -116,6 +129,8 @@ function kept(was: Embassy, next: Embassy): Embassy {
     ...(next.apps !== undefined ? { apps: keep(was.apps ?? {}, next.apps) } : {}),
     ...(next.services !== undefined ? { services: keep(was.services ?? [], next.services) } : {}),
     ...(next.switches !== undefined ? { switches: keep(was.switches ?? [], next.switches) } : {}),
+    ...(next.socialAccounts !== undefined ? { socialAccounts: keep(was.socialAccounts ?? [], next.socialAccounts) } : {}),
+    ...(next.socialGrants !== undefined ? { socialGrants: keep(was.socialGrants ?? [], next.socialGrants) } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -126,6 +141,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const keysCell = cell<Record<string, EmbassyKey>>({});
   const appsCell = cell<Record<string, readonly EmbassyAppKey[]>>({});
   const switchCell = cell<readonly EmbassySwitch[]>([]);
+  const socialAccountsCell = cell<readonly EmbassySocialAccount[]>([]);
   let keysAsked = false;
 
   const cityDid = ctx.city.now().did;
@@ -135,13 +151,13 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
   const servicesNow = (): string[] => [
     ...CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4)),
-    ...(APP_SERVICES.some((name) => ctx[name] !== undefined) ? ["social"] : []),
+    ...(SOCIAL_SERVICES.some((name) => ctx[name] !== undefined) ? ["social"] : []),
   ];
   const servicesCell = cell<readonly string[]>(servicesNow());
 
   const embassy = derive(
-    [slice, slice.status, ctx.city.source, keysCell, appsCell, servicesCell, switchCell],
-    (data, status, view, keyInfo, appInfo, present, told): Embassy => {
+    [slice, slice.status, ctx.city.source, keysCell, appsCell, servicesCell, switchCell, socialAccountsCell],
+    (data, status, view, keyInfo, appInfo, present, told, citySocial): Embassy => {
       if (!status.ready) return lastEmbassy;
       read =
         view.did === ""
@@ -164,6 +180,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         apps: coordinator ? appInfo : {},
         services: coordinator ? present : [],
         switches: coordinator ? switchesNow(told, data.switches) : [],
+        socialAccounts: coordinator ? citySocial : [],
+        socialGrants: coordinator ? data.socialGrants : [],
       };
       lastEmbassy = kept(lastEmbassy, next);
       return lastEmbassy;
@@ -229,6 +247,39 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     } catch {}
   };
 
+  const readSocialAccounts = async (): Promise<void> => {
+    if (!standing().coordinator) return;
+    const out: EmbassySocialAccount[] = [];
+    await Promise.all(
+      SOCIAL_PLATFORMS.map(async (platform) => {
+        const bridge = ctx[SOCIAL_BRIDGES[platform]];
+        if (!bridge) return;
+        try {
+          const got = await bridge.call("state", {});
+          if (!Array.isArray(got.accounts)) return;
+          for (const a of got.accounts) {
+            if (a.owner !== "city") continue;
+            out.push({
+              platform,
+              id: a.id,
+              handle: a.handle,
+              name: a.name,
+              ...(a.avatar ? { avatar: a.avatar } : {}),
+              broken: Boolean(a.broken),
+            });
+          }
+        } catch {}
+      }),
+    );
+    out.sort(
+      (a, b) =>
+        SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform) ||
+        a.handle.localeCompare(b.handle) ||
+        a.id.localeCompare(b.id),
+    );
+    socialAccountsCell.set(out);
+  };
+
   const maybeReadKeys = (): void => {
     if (keysAsked) return;
     if (!slice.status.getSnapshot().ready) return;
@@ -237,14 +288,17 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     void readKeys().catch(() => undefined);
     void readApps().catch(() => undefined);
     void readSwitches().catch(() => undefined);
+    void readSocialAccounts().catch(() => undefined);
   };
   const keyed: ReadonlySet<string> = new Set(Object.values(KINDS).map((s) => s.slice(4)));
   const platforms: ReadonlySet<string> = new Set(Object.values(APPS).map((s) => s.slice(4)));
+  const socialNames: ReadonlySet<string> = new Set(Object.keys(SOCIAL_BRIDGES));
   const stopHearing = ctx.on?.("services/changed", (name) => {
     servicesCell.set(servicesNow());
     if (!keysAsked) return;
     if (keyed.has(name)) void readKeys().catch(() => undefined);
     if (platforms.has(name)) void readApps().catch(() => undefined);
+    if (socialNames.has(name)) void readSocialAccounts().catch(() => undefined);
     if (name === SWITCH_SERVICE.slice(4)) void readSwitches().catch(() => undefined);
   });
   if (stopHearing) ctx.effect(() => stopHearing, "embassy.services");
@@ -358,6 +412,95 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         next = { state: "unreachable", at: 0, from: prev[kind]?.from ?? "" };
       }
       keysCell.set({ ...prev, [kind]: next });
+    },
+    async refreshSocialAccounts() {
+      await readSocialAccounts();
+    },
+    async startSocialAuth(platform, returnTo) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      if (!bridge) throw new Error("此主机未提供该服务");
+      const got = await bridge.call("auth", { owner: "city", returnTo });
+      return {
+        kind: got.kind,
+        ...(got.url ? { url: got.url } : {}),
+        ...(got.state ? { state: got.state } : {}),
+        ...(got.publicKey ? { publicKey: got.publicKey } : {}),
+      };
+    },
+    async createSocialConnectLink(platform, origin) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      if (!bridge) throw new Error("此主机未提供该服务");
+      const got = await bridge.call("auth", { owner: "city", returnTo: HANDOFF_RETURN });
+      if (!got.state) throw new Error("请先在「API 密钥」中配置该平台的应用密钥");
+      return {
+        state: got.state,
+        url: `${origin.replace(/\/+$/, "")}/.well-known/pol-social/connect/${platform}/${encodeURIComponent(got.state)}`,
+      };
+    },
+    async connectSocialAccount(platform, input) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      if (!bridge) throw new Error("此主机未提供该服务");
+      await bridge.call("login", {
+        kind: platform === "farcaster" ? "signer" : "password",
+        owner: "city",
+        ...(input.handle ? { handle: input.handle.trim().replace(/^@/, "") } : {}),
+        secret: input.secret.trim(),
+        ...(input.pds ? { pds: input.pds.trim() } : {}),
+        ...(input.fid ? { fid: input.fid.trim() } : {}),
+        ...(input.apiKey ? { apiKey: input.apiKey.trim() } : {}),
+      });
+      await readSocialAccounts();
+    },
+    async disconnectSocialAccount(platform, account) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      if (!bridge) throw new Error("此主机未提供该服务");
+      await bridge.call("logout", { owner: "city", account });
+      const { did } = ctx.city.source.getSnapshot();
+      const hasGrant = (await localReady(slice)).socialGrants.some((g) => g.platform === platform && g.account === account);
+      if (did && hasGrant) {
+        await ctx.store.write({
+          type: SOCIAL_GRANT_TYPE,
+          key: grantKey(platform, did, account),
+          to: did,
+          body: { platform, holder: did, account, shared: false, members: [], roles: [] },
+        });
+      }
+      await Promise.all([readSocialAccounts(), load()]);
+    },
+    async setSocialGrant(input) {
+      if (!standing().coordinator) throw new Error("仅协调者可管理城邦社交账号");
+      const { did } = ctx.city.source.getSnapshot();
+      if (!did) throw new Error("未选择城邦");
+      const members: string[] = [];
+      for (const raw of input.members) {
+        const d = raw.trim();
+        if (DID_REF.test(d) && d.length <= 256 && !members.includes(d)) members.push(d);
+      }
+      const roles: SocialGrantRole[] = [];
+      for (const r of input.roles) {
+        if ((SOCIAL_GRANT_ROLES as readonly string[]).includes(r) && !roles.includes(r)) roles.push(r);
+      }
+      const shared = members.length > 0 || roles.length > 0;
+      await ctx.store.write({
+        type: SOCIAL_GRANT_TYPE,
+        key: grantKey(input.platform, did, input.account),
+        to: did,
+        body: {
+          platform: input.platform,
+          holder: did,
+          account: input.account,
+          ...(input.handle ? { handle: input.handle } : {}),
+          ...(input.name ? { name: input.name } : {}),
+          shared,
+          members,
+          roles,
+        },
+      });
+      await load();
     },
 
     decline: async () => {
