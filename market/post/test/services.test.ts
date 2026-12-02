@@ -88,3 +88,25 @@ test("an app that unloads stops hearing which services changed", async () => {
   expect(device.calls).toEqual([]);
   expect(platform(model, "x")).toMatchObject({ available: false });
 });
+
+test("refreshConnections forces city refresh when social bridges are absent so late-allowed services appear", async () => {
+  const device = start(postApp, { me: ADA, now: NOW, services: {} });
+  const model = device.model<PostModel>("post");
+  await device.settle();
+  expect(platform(model, "x")).toMatchObject({ available: false });
+
+  let forced = 0;
+  const origRefresh = device.ctx.city.refresh.bind(device.ctx.city);
+  device.ctx.city.refresh = async (opts) => {
+    if (opts?.force) {
+      forced += 1;
+      device.serve("x", x);
+    }
+    return origRefresh(opts);
+  };
+
+  await model.refreshConnections();
+  await device.settle();
+  expect(forced).toBe(1);
+  expect(platform(model, "x")).toMatchObject({ available: true, known: true, authKind: "oauth" });
+});
