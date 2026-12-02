@@ -8,7 +8,9 @@ import {
   migrateAccountStorage,
   migrateHealthToDevice,
   purgeAccountStorage,
+  readExplicitKeyringHint,
   type WebStorage,
+  writeKeyringHint,
 } from "../src/start.ts";
 
 function memStorage(initial: Record<string, string> = {}): WebStorage & { readonly map: Map<string, string> } {
@@ -539,4 +541,87 @@ test("activeAccount skips touching KeyringKv on fresh browser storage or signed-
   expect(await activeAccount({ storage: upgradingStorage, kv: countedKv })).toBe("did:zu:alice");
   expect(kvReads).toBeGreaterThan(0);
   expect(upgradingStorage.getItem("pol.keyring.hint")).toBe("active");
+});
+
+test("activeAccount never poisons keyring hint on transient errors or degraded fallback, and self-heals legacy empty hints", async () => {
+  const heldRecord = encodeHeld({
+    did: "did:zu:ernest",
+    secret: randomSecretKey(),
+    saved: 100,
+    used: 100,
+  });
+  const kvMap = new Map<string, Uint8Array>([
+    ["current", encode("did:zu:ernest")],
+    ["account:did:zu:ernest", heldRecord],
+  ]);
+
+  let failing = true;
+  const flakyKv: KeyringKv = {
+    get: async (k: string) => {
+      if (failing) throw new Error("OPFS SQLite Worker closed");
+      return kvMap.get(k);
+    },
+    entries: async () => {
+      if (failing) throw new Error("OPFS SQLite Worker closed");
+      return [...kvMap.entries()];
+    },
+    put: async (k: string, v: Uint8Array) => void kvMap.set(k, v),
+    delete: async (k: string) => void kvMap.delete(k),
+    close: () => {},
+  };
+
+  const activeStorage = memStorage({ "pol.keyring.hint": "active", "sibian-os:langs": '["zh-Hans"]' });
+  expect(await activeAccount({ storage: activeStorage, kv: flakyKv })).toBeUndefined();
+  failing = false;
+  expect(await activeAccount({ storage: activeStorage, kv: flakyKv })).toBe("did:zu:ernest");
+  expect(activeStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  const poisonedStorage = memStorage({ "pol.keyring.hint": "empty", "sibian-os:langs": '["zh-Hans"]' });
+  expect(await activeAccount({ storage: poisonedStorage, kv: flakyKv })).toBe("did:zu:ernest");
+  expect(poisonedStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  let degradedFlag = true;
+  const degradedEmptyKv: KeyringKv & { degraded(): boolean } = {
+    degraded: () => degradedFlag,
+    get: async (k: string) => (degradedFlag ? undefined : kvMap.get(k)),
+    entries: async () => (degradedFlag ? [] : [...kvMap.entries()]),
+    put: async () => {},
+    delete: async () => {},
+    close: () => {},
+  };
+  const v02Storage = memStorage({ "sibian-os:langs": '["zh-Hans"]' });
+  expect(await activeAccount({ storage: v02Storage, kv: degradedEmptyKv })).toBeUndefined();
+  expect(v02Storage.getItem("pol.keyring.hint")).toBeNull();
+  degradedFlag = false;
+  expect(await activeAccount({ storage: v02Storage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+
+  const barePoisonedStorage = memStorage({ "pol.keyring.hint": "empty" });
+  expect(await activeAccount({ storage: barePoisonedStorage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+  expect(barePoisonedStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  const v02NoneStorage = memStorage({ "sibian-os:langs": '["zh-Hans"]' });
+  writeKeyringHint(v02NoneStorage, "empty");
+  expect(v02NoneStorage.getItem("pol.keyring.hint")).toBe("none");
+  expect(readExplicitKeyringHint(v02NoneStorage)).toBe("empty");
+
+  const poisonedNoneWithV03 = memStorage({ "pol.keyring.hint": "none", "pol.pod.anchor:did:zu:ernest": "did:zu:city" });
+  expect(readExplicitKeyringHint(poisonedNoneWithV03)).toBeUndefined();
+  expect(await activeAccount({ storage: poisonedNoneWithV03, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+  expect(poisonedNoneWithV03.getItem("pol.keyring.hint")).toBe("active");
+
+  failing = true;
+  const transientEmptyStorage = memStorage({ "pol.keyring.hint": "empty", "pol.city": '{"did":"did:zu:city"}' });
+  expect(await activeAccount({ storage: transientEmptyStorage, kv: flakyKv })).toBeUndefined();
+  expect(transientEmptyStorage.getItem("pol.keyring.hint")).toBe("empty");
+  failing = false;
+  expect(await activeAccount({ storage: transientEmptyStorage, kv: flakyKv })).toBe("did:zu:ernest");
+  expect(transientEmptyStorage.getItem("pol.keyring.hint")).toBe("active");
+
+  degradedFlag = true;
+  const degradedBareStorage = memStorage({ "pol.keyring.hint": "empty" });
+  expect(await activeAccount({ storage: degradedBareStorage, kv: degradedEmptyKv })).toBeUndefined();
+  expect(degradedBareStorage.getItem("pol.keyring.hint")).toBe("empty");
+  degradedFlag = false;
+  expect(await activeAccount({ storage: degradedBareStorage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
+  expect(degradedBareStorage.getItem("pol.keyring.hint")).toBe("active");
 });

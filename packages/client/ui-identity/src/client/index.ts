@@ -168,11 +168,18 @@ function register(ctx: Context): void {
 
   let open: (() => void) | undefined;
   let seen = "";
+  let active = true;
+  ctx.effect(
+    () => () => {
+      active = false;
+    },
+    "ui-identity.alive",
+  );
   const keeper = storageKeeper(globalThis.navigator?.storage);
 
   const arrive = (): void => {
     const at = layout.panelInfo.getSnapshot();
-    identity.toUpgrade();
+    if (identity.toUpgrade()) return;
     const visit = `${at.move} ${at.activePanelId} ${at.search}`;
     if (visit === seen) return;
     seen = visit;
@@ -182,8 +189,17 @@ function register(ctx: Context): void {
     };
     open?.();
     open = undefined;
-    const keysRead = person.readKeys();
-    void keysRead.then(() => keeper.held(person.person.getSnapshot() !== undefined || person.accounts.getSnapshot().length > 0));
+    const skipKeysRead = at.activePanelId === HOME && identity.canSkipBootKeyRead();
+    const keysRead = skipKeysRead
+      ? Promise.resolve()
+      : person.readKeys().then(
+          () => {
+            if (!active) return;
+            keeper.held(person.person.getSnapshot() !== undefined || person.accounts.getSnapshot().length > 0);
+            identity.toUpgrade();
+          },
+          () => undefined,
+        );
     switch (at.activePanelId) {
       case PAGES.new: {
         const adding = new URLSearchParams(at.search).get("add") === "1";

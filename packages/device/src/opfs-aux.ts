@@ -1,6 +1,5 @@
-import { decodeHeld, encodeHeld, type KeyringKv, mergeHeld, normalizeHeld } from "@pol/contract/identity";
+import { type KeyringKv, mergeHeld, normalizeHeld } from "@pol/contract/identity";
 import { onPodAccountPurge, POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
-import { decode, encode } from "@pol/zu";
 import { browserOpfsPage, mayKeepOpfs, type OpfsChannelLike, type OpfsLockManagerLike, type OpfsPageLike } from "./opfs-db.ts";
 import { OpfsUnsupported } from "./opfs-serve.ts";
 import {
@@ -9,12 +8,19 @@ import {
   accountOwnerOfDb,
   belongsToAccount,
   collectAuxTransfers,
+  decodeForLegacyIdb,
+  encodeLegacyKeyringValue,
   executeAuxRpc,
+  IDB_DIRTY_KEY,
+  idbKeyringName,
   KEYRING_DB,
   LEGACY_KEYRING_IDB,
   moveAuxIndexedDb,
+  normalizeIdbKeyringEntries,
+  openExistingIdb,
   type SqliteAuxStore,
 } from "./sqlite-aux.ts";
+import { isPermanentOpfsError } from "./wasm-sqlite.ts";
 
 /** Message sent from the main thread to the auxiliary OPFS SQLite Worker. */
 export type AuxWorkerRequest =
@@ -767,42 +773,102 @@ function idbTx(tx: IDBTransaction): Promise<void> {
   });
 }
 
-function encodeLegacyKeyringValue(key: string, val: unknown): Uint8Array | undefined {
-  if (val instanceof Uint8Array) return new Uint8Array(val);
-  if (key === "current") {
-    return typeof val === "string" && val !== "" ? encode(val) : undefined;
-  }
-  if (key.startsWith("account:")) {
-    const held = normalizeHeld(val);
-    return held ? encodeHeld(held) : undefined;
-  }
-  return undefined;
-}
-
-function decodeForLegacyIdb(key: string, value: Uint8Array): unknown {
-  if (key === "current") {
-    const d = decode(value);
-    return typeof d === "string" ? d : value;
-  }
-  if (key.startsWith("account:")) {
-    return decodeHeld(value) ?? value;
-  }
-  return new Uint8Array(value);
+/** Options configuring `IndexedKeyringKv` fallback behavior. */
+export interface IndexedKeyringOptions {
+  readonly dirtyOnWrite?: boolean | undefined;
 }
 
 /** IndexedDB `KeyringKv` fallback reading and writing the legacy `"pol"` `"keys"` object store. */
 export class IndexedKeyringKv implements KeyringKv {
   private readonly idb: IDBFactory;
+  private readonly dbName: string;
+  private readonly dirtyOnWrite: boolean;
   private dbPromise: Promise<IDBDatabase> | undefined;
+  private existingPromise: Promise<IDBDatabase | undefined> | undefined;
   private migrated = false;
+  private epoch = 0;
 
-  constructor(idb: IDBFactory = indexedDB) {
+  constructor(idb: IDBFactory = indexedDB, dbName = LEGACY_KEYRING_IDB, options: IndexedKeyringOptions = {}) {
     this.idb = idb;
+    this.dbName = dbName;
+    this.dirtyOnWrite = options.dirtyOnWrite === true;
+  }
+
+  private attachDbHandlers(db: IDBDatabase): void {
+    db.onversionchange = () => {
+      db.close();
+      this.dbPromise = undefined;
+    };
+    db.onclose = () => {
+      this.dbPromise = undefined;
+    };
+  }
+
+  private async migrateLegacyIfNeeded(db: IDBDatabase): Promise<void> {
+    if (this.migrated) return;
+    this.migrated = true;
+    try {
+      const rtx = db.transaction("keys", "readonly");
+      const rdone = idbTx(rtx);
+      const s = rtx.objectStore("keys");
+      const [legacyRaw, curRaw] = await Promise.all([idbReq<unknown>(s.get("me")), idbReq<unknown>(s.get("current"))]);
+      await rdone;
+      const legacy = normalizeHeld(legacyRaw);
+      if (!legacy) return;
+      const wtx = db.transaction("keys", "readwrite");
+      const wdone = idbTx(wtx);
+      const ws = wtx.objectStore("keys");
+      const existing = normalizeHeld(await idbReq<unknown>(ws.get(`account:${legacy.did}`)));
+      ws.put(mergeHeld(existing, legacy, legacy.used ?? Date.now()), `account:${legacy.did}`);
+      if (typeof curRaw !== "string" || curRaw === "") ws.put(legacy.did, "current");
+      ws.delete("me");
+      await wdone;
+    } catch (err) {
+      this.migrated = false;
+      throw err;
+    }
+  }
+
+  private getExistingDb(): Promise<IDBDatabase | undefined> {
+    if (this.dbPromise) return this.dbPromise;
+    if (this.existingPromise) return this.existingPromise;
+    const opEpoch = this.epoch;
+    const p = (async () => {
+      const db = await openExistingIdb(this.idb, this.dbName, "keys");
+      if (!db) {
+        if (opEpoch === this.epoch && this.dbPromise) return this.dbPromise;
+        return undefined;
+      }
+      if (opEpoch !== this.epoch) {
+        db.close();
+        return undefined;
+      }
+      if (this.dbPromise) {
+        db.close();
+        return this.dbPromise;
+      }
+      this.attachDbHandlers(db);
+      await this.migrateLegacyIfNeeded(db);
+      if (opEpoch !== this.epoch) {
+        db.close();
+        return undefined;
+      }
+      if (this.dbPromise) {
+        db.close();
+        return this.dbPromise;
+      }
+      this.dbPromise = Promise.resolve(db);
+      return db;
+    })().finally(() => {
+      if (this.existingPromise === p) this.existingPromise = undefined;
+    });
+    this.existingPromise = p;
+    return p;
   }
 
   private getDb(): Promise<IDBDatabase> {
     this.dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const req = this.idb.open(LEGACY_KEYRING_IDB, 1);
+      const req = this.idb.open(this.dbName, 1);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains("keys")) req.result.createObjectStore("keys");
       };
@@ -810,32 +876,8 @@ export class IndexedKeyringKv implements KeyringKv {
       req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
     })
       .then(async (db) => {
-        db.onversionchange = () => {
-          db.close();
-          this.dbPromise = undefined;
-        };
-        db.onclose = () => {
-          this.dbPromise = undefined;
-        };
-        if (!this.migrated) {
-          this.migrated = true;
-          const rtx = db.transaction("keys", "readonly");
-          const rdone = idbTx(rtx);
-          const s = rtx.objectStore("keys");
-          const [legacyRaw, curRaw] = await Promise.all([idbReq<unknown>(s.get("me")), idbReq<unknown>(s.get("current"))]);
-          await rdone;
-          const legacy = normalizeHeld(legacyRaw);
-          if (legacy) {
-            const wtx = db.transaction("keys", "readwrite");
-            const wdone = idbTx(wtx);
-            const ws = wtx.objectStore("keys");
-            const existing = normalizeHeld(await idbReq<unknown>(ws.get(`account:${legacy.did}`)));
-            ws.put(mergeHeld(existing, legacy, legacy.used ?? Date.now()), `account:${legacy.did}`);
-            if (typeof curRaw !== "string" || curRaw === "") ws.put(legacy.did, "current");
-            ws.delete("me");
-            await wdone;
-          }
-        }
+        this.attachDbHandlers(db);
+        await this.migrateLegacyIfNeeded(db);
         return db;
       })
       .catch((err) => {
@@ -846,7 +888,8 @@ export class IndexedKeyringKv implements KeyringKv {
   }
 
   async get(key: string): Promise<Uint8Array | undefined> {
-    const db = await this.getDb();
+    const db = await this.getExistingDb();
+    if (!db) return undefined;
     const tx = db.transaction("keys", "readonly");
     const done = idbTx(tx);
     const raw = await idbReq<unknown>(tx.objectStore("keys").get(key));
@@ -855,7 +898,8 @@ export class IndexedKeyringKv implements KeyringKv {
   }
 
   async entries(): Promise<readonly (readonly [string, Uint8Array])[]> {
-    const db = await this.getDb();
+    const db = await this.getExistingDb();
+    if (!db) return [];
     const tx = db.transaction("keys", "readonly");
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
@@ -875,7 +919,9 @@ export class IndexedKeyringKv implements KeyringKv {
     const db = await this.getDb();
     const tx = db.transaction("keys", "readwrite");
     const done = idbTx(tx);
-    tx.objectStore("keys").put(decodeForLegacyIdb(key, value), key);
+    const s = tx.objectStore("keys");
+    s.put(decodeForLegacyIdb(key, value), key);
+    if (this.dirtyOnWrite) s.put("1", IDB_DIRTY_KEY);
     await done;
   }
 
@@ -883,7 +929,9 @@ export class IndexedKeyringKv implements KeyringKv {
     const db = await this.getDb();
     const tx = db.transaction("keys", "readwrite");
     const done = idbTx(tx);
-    tx.objectStore("keys").delete(key);
+    const s = tx.objectStore("keys");
+    s.delete(key);
+    if (this.dirtyOnWrite) s.put("1", IDB_DIRTY_KEY);
     await done;
   }
 
@@ -894,10 +942,62 @@ export class IndexedKeyringKv implements KeyringKv {
     const s = tx.objectStore("keys");
     for (const k of deletes) s.delete(k);
     for (const [k, v] of puts) s.put(decodeForLegacyIdb(k, v), k);
+    if (this.dirtyOnWrite) s.put("1", IDB_DIRTY_KEY);
     await done;
   }
 
+  /** Atomically reads and clears dirty degraded entries from IndexedDB if `idb_dirty === "1"`, returning normalized OPFS entries. */
+  async takeDirtyIfPresent(): Promise<readonly (readonly [string, Uint8Array])[] | undefined> {
+    const db = await this.getExistingDb();
+    if (!db) return undefined;
+    const rtx = db.transaction("keys", "readonly");
+    const rdone = idbTx(rtx);
+    const flag = await idbReq<unknown>(rtx.objectStore("keys").get(IDB_DIRTY_KEY));
+    await rdone;
+    if (flag !== "1") return undefined;
+    const wtx = db.transaction("keys", "readwrite");
+    const wdone = idbTx(wtx);
+    const ws = wtx.objectStore("keys");
+    const [recheck, rawKeys, rawValues] = await Promise.all([
+      idbReq<unknown>(ws.get(IDB_DIRTY_KEY)),
+      idbReq<IDBValidKey[]>(ws.getAllKeys()),
+      idbReq<unknown[]>(ws.getAll()),
+    ]);
+    if (recheck !== "1") {
+      await wdone;
+      return undefined;
+    }
+    const normalized = normalizeIdbKeyringEntries(rawKeys, rawValues, Date.now());
+    ws.delete(IDB_DIRTY_KEY);
+    await wdone;
+    return normalized;
+  }
+
+  /** Applies an incremental OPFS mutation to the IndexedDB mirror unless `idb_dirty === "1"` marks newer degraded writes. */
+  async mirrorMutation(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<{ readonly dirty: boolean }> {
+    if (puts.length === 0 && deletes.length === 0) return { dirty: false };
+    const db = puts.length > 0 ? await this.getDb() : await this.getExistingDb();
+    if (!db) return { dirty: false };
+    const tx = db.transaction("keys", "readwrite");
+    const done = idbTx(tx);
+    const s = tx.objectStore("keys");
+    const flag = await idbReq<unknown>(s.get(IDB_DIRTY_KEY));
+    if (flag === "1") {
+      await done;
+      return { dirty: true };
+    }
+    for (const k of deletes) {
+      if (k !== IDB_DIRTY_KEY) s.delete(k);
+    }
+    for (const [k, v] of puts) {
+      if (k !== IDB_DIRTY_KEY) s.put(decodeForLegacyIdb(k, v), k);
+    }
+    await done;
+    return { dirty: false };
+  }
+
   close(): void {
+    this.epoch += 1;
     const p = this.dbPromise;
     this.dbPromise = undefined;
     void p?.then(
@@ -947,6 +1047,14 @@ export class OpfsKeyringKv implements KeyringKv {
     );
   }
 
+  /** Atomically replaces all OPFS keyring rows with `entries`. */
+  replace(entries: readonly (readonly [string, Uint8Array])[]): Promise<void> {
+    return this.client.call(
+      "keys.replace",
+      entries.map(([k, v]) => [k, v.slice()] as const),
+    );
+  }
+
   closeAsync(): Promise<void> {
     return this.client.closeAsync();
   }
@@ -967,8 +1075,9 @@ export function openKeyringKv(
   keep = "auto",
   name = KEYRING_DB,
   options: OpenKeyringOptions = {},
-): KeyringKv & { closeAsync(): Promise<void> } {
+): KeyringKv & { closeAsync(): Promise<void>; degraded(): boolean } {
   const idb = options.idb ?? (typeof indexedDB === "undefined" ? undefined : indexedDB);
+  const mirrorName = idbKeyringName(name);
   if (keep === "memory") {
     const mem = new MemoryKeyringKv();
     return {
@@ -979,11 +1088,12 @@ export function openKeyringKv(
       batch: (p, d) => mem.batch(p, d),
       close: () => mem.close(),
       closeAsync: async () => mem.close(),
+      degraded: () => false,
     };
   }
   if (keep === "indexeddb") {
     if (!idb) throw new RangeError("this page has no IndexedDB to keep keys in");
-    const fallback = new IndexedKeyringKv(idb);
+    const fallback = new IndexedKeyringKv(idb, mirrorName);
     return {
       get: (k) => fallback.get(k),
       entries: () => fallback.entries(),
@@ -992,6 +1102,7 @@ export function openKeyringKv(
       batch: (p, d) => fallback.batch(p, d),
       close: () => fallback.close(),
       closeAsync: async () => fallback.close(),
+      degraded: () => false,
     };
   }
   if (keep !== "opfs" && keep !== "auto") {
@@ -1000,7 +1111,7 @@ export function openKeyringKv(
   const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
   if (!canTryOpfs) {
     if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep keys in");
-    const fallback: KeyringKv = idb ? new IndexedKeyringKv(idb) : new MemoryKeyringKv();
+    const fallback: KeyringKv = idb ? new IndexedKeyringKv(idb, mirrorName) : new MemoryKeyringKv();
     return {
       get: (k) => fallback.get(k),
       entries: () => fallback.entries(),
@@ -1009,12 +1120,18 @@ export function openKeyringKv(
       ...(fallback.batch ? { batch: (p, d) => (fallback.batch as NonNullable<KeyringKv["batch"]>)(p, d) } : {}),
       close: () => fallback.close(),
       closeAsync: async () => fallback.close(),
+      degraded: () => false,
     };
   }
 
   let closed = false;
+  let isDegraded = false;
   let activeOpfs: OpfsKeyringKv | undefined;
+  let mirror: IndexedKeyringKv | undefined;
   let chosen: Promise<KeyringKv> | undefined;
+  let closing: Promise<void> | undefined;
+  const pendingOps = new Set<Promise<unknown>>();
+  let opChain: Promise<unknown> = Promise.resolve();
 
   const ensure = (): Promise<KeyringKv> => {
     if (closed) return Promise.reject(new Error("KeyringKv is closed"));
@@ -1024,18 +1141,23 @@ export function openKeyringKv(
         activeOpfs = opfs;
         try {
           await opfs.ready();
-          if (closed) {
-            await opfs.closeAsync();
-            throw new Error("KeyringKv is closed");
-          }
+          if (closed) throw new Error("KeyringKv is closed");
+          if (idb) mirror = new IndexedKeyringKv(idb, mirrorName);
           return opfs;
         } catch (err) {
           activeOpfs = undefined;
+          const m = mirror;
+          mirror = undefined;
+          m?.close();
           await opfs.closeAsync();
           if (closed) throw err;
           const why = err instanceof Error ? err.message : String(err);
           if (keep === "opfs") throw new RangeError(`this page cannot keep keys in OPFS: ${why}`);
-          return idb ? new IndexedKeyringKv(idb) : new MemoryKeyringKv();
+          if (idb) {
+            isDegraded = !isPermanentOpfsError(err);
+            return new IndexedKeyringKv(idb, mirrorName, { dirtyOnWrite: true });
+          }
+          return new MemoryKeyringKv();
         }
       })();
       chosen.catch(() => undefined);
@@ -1043,35 +1165,89 @@ export function openKeyringKv(
     return chosen;
   };
 
-  const closeAsync = async (): Promise<void> => {
-    closed = true;
-    if (activeOpfs) {
-      const target = activeOpfs;
-      activeOpfs = undefined;
-      await target.closeAsync();
-      return;
-    }
-    if (!chosen) return;
-    const resolved = await chosen.catch(() => undefined);
-    if (resolved instanceof OpfsKeyringKv) await resolved.closeAsync();
-    else resolved?.close();
+  const runOp = <T>(fn: (store: KeyringKv) => Promise<T>): Promise<T> => {
+    const task = opChain.then(async () => {
+      if (closed) throw new Error("KeyringKv is closed");
+      const store = await ensure();
+      if (closed) throw new Error("KeyringKv is closed");
+      if (store === activeOpfs && mirror) {
+        const dirtyEntries = await mirror.takeDirtyIfPresent().catch(() => undefined);
+        if (dirtyEntries) {
+          if (closed) throw new Error("KeyringKv is closed");
+          await activeOpfs.replace(dirtyEntries);
+        }
+      }
+      if (closed) throw new Error("KeyringKv is closed");
+      return await fn(store);
+    });
+    opChain = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    pendingOps.add(task);
+    void task.then(
+      () => pendingOps.delete(task),
+      () => pendingOps.delete(task),
+    );
+    return task;
+  };
+
+  const closeAsync = (): Promise<void> => {
+    if (closing) return closing;
+    closing = (async () => {
+      closed = true;
+      if (chosen) await chosen.catch(() => undefined);
+      while (pendingOps.size > 0) {
+        await Promise.allSettled([...pendingOps]);
+      }
+      const m = mirror;
+      mirror = undefined;
+      m?.close();
+      if (activeOpfs) {
+        const target = activeOpfs;
+        activeOpfs = undefined;
+        await target.closeAsync();
+        return;
+      }
+      if (!chosen) return;
+      const resolved = await chosen.catch(() => undefined);
+      if (resolved instanceof OpfsKeyringKv) await resolved.closeAsync();
+      else resolved?.close();
+    })();
+    return closing;
   };
 
   return {
-    get: async (k) => (await ensure()).get(k),
-    entries: async () => (await ensure()).entries(),
-    put: async (k, v) => (await ensure()).put(k, v),
-    delete: async (k) => (await ensure()).delete(k),
-    batch: async (puts, deletes) => {
-      const store = await ensure();
-      if (store.batch) {
-        await store.batch(puts, deletes);
-        return;
-      }
-      for (const k of deletes) await store.delete(k);
-      for (const [k, v] of puts) await store.put(k, v);
-    },
+    get: (k) => runOp((store) => store.get(k)),
+    entries: () => runOp((store) => store.entries()),
+    put: (k, v) =>
+      runOp(async (store) => {
+        await store.put(k, v);
+        if (store === activeOpfs && mirror) {
+          await mirror.mirrorMutation([[k, v]], []).catch(() => undefined);
+        }
+      }),
+    delete: (k) =>
+      runOp(async (store) => {
+        await store.delete(k);
+        if (store === activeOpfs && mirror) {
+          await mirror.mirrorMutation([], [k]).catch(() => undefined);
+        }
+      }),
+    batch: (puts, deletes) =>
+      runOp(async (store) => {
+        if (store.batch) {
+          await store.batch(puts, deletes);
+        } else {
+          for (const k of deletes) await store.delete(k);
+          for (const [k, v] of puts) await store.put(k, v);
+        }
+        if (store === activeOpfs && mirror) {
+          await mirror.mirrorMutation(puts, deletes).catch(() => undefined);
+        }
+      }),
     close: () => void closeAsync(),
     closeAsync,
+    degraded: () => isDegraded,
   };
 }

@@ -1,5 +1,5 @@
 import { decodeHeld, encodeHeld, type Held, mergeHeld, normalizeHeld } from "@pol/contract/identity";
-import { decode, encode, type KeptDid, utf8 } from "@pol/zu";
+import { decode, encode, equalBytes, type KeptDid, utf8 } from "@pol/zu";
 import type { Sealed } from "./data-db.ts";
 import type { StoredFile } from "./file-db.ts";
 import { opfsRecordSubdir, purgeOpfsRecordDb } from "./idb-migrate.ts";
@@ -13,6 +13,14 @@ export const KEYRING_DB = "pol-keys";
 
 /** Legacy IndexedDB database name holding the `"keys"` object store. */
 export const LEGACY_KEYRING_IDB = "pol";
+
+/** Key in the IndexedDB `"keys"` fallback store marking un-reconciled degraded writes (`"1"`). */
+export const IDB_DIRTY_KEY = "idb_dirty";
+
+/** Maps an OPFS keyring `dbName` to its sibling IndexedDB fallback/mirror database name. */
+export function idbKeyringName(dbName: string): string {
+  return dbName === KEYRING_DB ? LEGACY_KEYRING_IDB : `${LEGACY_KEYRING_IDB}:${dbName}`;
+}
 
 /** Retention window in milliseconds before stale cached DID resolutions are pruned on open. */
 export const DID_DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
@@ -50,7 +58,8 @@ export type AuxOp =
   | "keys.entries"
   | "keys.put"
   | "keys.delete"
-  | "keys.batch";
+  | "keys.batch"
+  | "keys.replace";
 
 function asBytes(val: unknown): Uint8Array {
   if (val instanceof Uint8Array) return new Uint8Array(val);
@@ -295,7 +304,7 @@ export class SqliteDataCore {
     const fresh = (makeRandom32 ?? (() => globalThis.crypto.getRandomValues(new Uint8Array(32))))();
     this.sql.stmt("insert or ignore into meta (k, v) values ('aes_key', ?)").run(fresh);
     const kept = this.getMeta("aes_key");
-    if (!kept || kept.byteLength !== 32) throw new Error("failed to persist 256-bit AES key in SQLite");
+    if (kept?.byteLength !== 32) throw new Error("failed to persist 256-bit AES key in SQLite");
     return kept;
   }
 
@@ -481,6 +490,20 @@ export class SqliteKeysCore {
     });
   }
 
+  replaceAllBatch(entries: readonly (readonly [string, Uint8Array])[]): number {
+    return this.sql.tx(() => {
+      this.sql.stmt("delete from kv").run();
+      const ins = this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v");
+      let copied = 0;
+      for (const [k, v] of entries) {
+        ins.run(k, v);
+        copied += 1;
+      }
+      this.setMeta(MOVED_KEY, MOVED_TEXT);
+      return copied;
+    });
+  }
+
   close(): void {
     this.sql.close();
   }
@@ -570,6 +593,10 @@ export function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly u
       if (store.kind !== "keys") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       store.core.batch(args[0] as readonly (readonly [string, Uint8Array])[], args[1] as readonly string[]);
       return undefined;
+    case "keys.replace":
+      if (store.kind !== "keys") throw new Error(`wrong store kind ${store.kind} for ${op}`);
+      store.core.replaceAllBatch(args[0] as readonly (readonly [string, Uint8Array])[]);
+      return undefined;
   }
 }
 
@@ -610,6 +637,14 @@ function idbDone<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+function idbTxComplete(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+  });
+}
+
 function idbDelete(factory: IDBFactory, name: string): Promise<boolean> {
   return new Promise((resolve) => {
     try {
@@ -623,7 +658,8 @@ function idbDelete(factory: IDBFactory, name: string): Promise<boolean> {
   });
 }
 
-async function openExistingIdb(idb: IDBFactory, name: string, requiredStore: string): Promise<IDBDatabase | undefined> {
+/** Opens an existing IndexedDB database containing `requiredStore`, or returns `undefined` without leaving an empty database. */
+export async function openExistingIdb(idb: IDBFactory, name: string, requiredStore: string): Promise<IDBDatabase | undefined> {
   if (typeof idb.databases === "function") {
     try {
       const listed = await idb.databases();
@@ -633,15 +669,180 @@ async function openExistingIdb(idb: IDBFactory, name: string, requiredStore: str
   let made = false;
   const open = idb.open(name);
   open.onupgradeneeded = (event) => {
-    if (event.oldVersion === 0) made = true;
+    if (event.oldVersion === 0) {
+      made = true;
+      try {
+        open.transaction?.abort();
+      } catch {}
+    }
   };
-  const db = await idbDone(open);
+  let db: IDBDatabase;
+  try {
+    db = await idbDone(open);
+  } catch (err) {
+    if (made) {
+      await idbDelete(idb, name);
+      return undefined;
+    }
+    throw err;
+  }
   if (made || !db.objectStoreNames.contains(requiredStore)) {
     db.close();
     if (made) await idbDelete(idb, name);
     return undefined;
   }
   return db;
+}
+
+/** Encodes a legacy IndexedDB keyring value (`string`, `Held`, or bytes) into canonical OPFS bytes. */
+export function encodeLegacyKeyringValue(key: string, val: unknown): Uint8Array | undefined {
+  if (key === IDB_DIRTY_KEY) return undefined;
+  const bytes = asOptionalBytes(val);
+  if (bytes) return bytes;
+  if (key === "current") {
+    return typeof val === "string" && val !== "" ? encode(val) : undefined;
+  }
+  if (key.startsWith("account:")) {
+    const held = normalizeHeld(val);
+    return held ? encodeHeld(held) : undefined;
+  }
+  return undefined;
+}
+
+/** Decodes canonical OPFS keyring bytes into legacy IndexedDB representation when lossless, otherwise keeps raw bytes. */
+export function decodeForLegacyIdb(key: string, value: Uint8Array): unknown {
+  if (key === "current") {
+    try {
+      const d = decode(value);
+      if (typeof d === "string" && d !== "" && equalBytes(encode(d), value)) return d;
+    } catch {}
+    return new Uint8Array(value);
+  }
+  if (key.startsWith("account:")) {
+    const held = decodeHeld(value);
+    if (held && key === `account:${held.did}` && equalBytes(encodeHeld(held), value)) return held;
+    return new Uint8Array(value);
+  }
+  return new Uint8Array(value);
+}
+
+/** Normalizes raw IndexedDB `"keys"` entries (including legacy `"me"` and passthrough bytes) into sorted OPFS entries. */
+export function normalizeIdbKeyringEntries(
+  rawKeys: readonly IDBValidKey[],
+  rawValues: readonly unknown[],
+  now: number,
+): [string, Uint8Array][] {
+  const accounts = new Map<string, Held>();
+  let currentBytes: Uint8Array | undefined;
+  let legacyMe: Held | undefined;
+  const passthrough: [string, Uint8Array][] = [];
+  for (let i = 0; i < rawKeys.length; i++) {
+    const k = rawKeys[i];
+    const v = rawValues[i];
+    if (typeof k !== "string" || k === IDB_DIRTY_KEY) continue;
+    if (k === "current") {
+      if (typeof v === "string" && v !== "") {
+        currentBytes = encode(v);
+      } else {
+        const bytes = asOptionalBytes(v);
+        if (bytes) currentBytes = bytes;
+      }
+    } else if (k === "me") {
+      const bytes = asOptionalBytes(v);
+      legacyMe = bytes ? decodeHeld(bytes) : normalizeHeld(v);
+    } else if (k.startsWith("account:")) {
+      const bytes = asOptionalBytes(v);
+      const held = bytes ? decodeHeld(bytes) : normalizeHeld(v);
+      if (held && k === `account:${held.did}` && (!bytes || equalBytes(encodeHeld(held), bytes))) {
+        accounts.set(held.did, held);
+      } else if (bytes) {
+        passthrough.push([k, bytes]);
+      }
+    } else {
+      const bytes = asOptionalBytes(v);
+      if (bytes) passthrough.push([k, bytes]);
+    }
+  }
+  if (legacyMe) {
+    const prev = accounts.get(legacyMe.did);
+    accounts.set(legacyMe.did, mergeHeld(prev, legacyMe, legacyMe.used ?? now));
+    if (!currentBytes) currentBytes = encode(legacyMe.did);
+  }
+  const out: [string, Uint8Array][] = [...passthrough];
+  for (const [did, held] of accounts) {
+    out.push([`account:${did}`, encodeHeld(held)]);
+  }
+  if (currentBytes) {
+    out.push(["current", currentBytes]);
+  }
+  return out.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+function openOrCreateKeyringIdb(idb: IDBFactory, name: string): Promise<IDBDatabase> {
+  const open = idb.open(name, 1);
+  open.onupgradeneeded = () => {
+    if (!open.result.objectStoreNames.contains("keys")) open.result.createObjectStore("keys");
+  };
+  return idbDone(open);
+}
+
+function rewriteIdbKeysStore(
+  store: IDBObjectStore,
+  existingKeys: readonly IDBValidKey[],
+  entries: readonly (readonly [string, Uint8Array])[],
+): void {
+  for (const k of existingKeys) {
+    store.delete(k);
+  }
+  for (const [k, v] of entries) {
+    if (k !== IDB_DIRTY_KEY) store.put(decodeForLegacyIdb(k, v), k);
+  }
+}
+
+async function reconcileKeyringIdb(
+  db: IDBDatabase,
+  core: SqliteKeysCore,
+  alreadyMoved: boolean,
+  opfsEntries: readonly (readonly [string, Uint8Array])[],
+  options: AuxMoveOptions,
+): Promise<number> {
+  const tx = db.transaction("keys", "readwrite");
+  const done = idbTxComplete(tx);
+  const s = tx.objectStore("keys");
+  if (alreadyMoved) {
+    const [flag, rawKeys, rawValues] = await Promise.all([
+      idbDone<unknown>(s.get(IDB_DIRTY_KEY)),
+      idbDone<IDBValidKey[]>(s.getAllKeys()),
+      idbDone<unknown[]>(s.getAll()),
+    ]);
+    if (flag === "1") {
+      const toInsert = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
+      s.delete(IDB_DIRTY_KEY);
+      await done;
+      const copied = core.replaceAllBatch(toInsert);
+      if (copied > 0) options.progress?.(copied);
+      return copied;
+    }
+    rewriteIdbKeysStore(s, rawKeys, opfsEntries);
+    await done;
+    return 0;
+  }
+  const [rawKeys, rawValues] = await Promise.all([idbDone<IDBValidKey[]>(s.getAllKeys()), idbDone<unknown[]>(s.getAll())]);
+  const toInsert = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
+  let copied: number;
+  try {
+    copied = core.putMigratedBatch(toInsert);
+    rewriteIdbKeysStore(s, rawKeys, core.entries());
+  } catch (err) {
+    try {
+      tx.abort();
+    } catch {}
+    await done.catch(() => undefined);
+    throw err;
+  }
+  await done;
+  if (copied > 0) options.progress?.(copied);
+  return copied;
 }
 
 function normalizeStoredFile(raw: unknown): StoredFile | undefined {
@@ -708,14 +909,14 @@ function normalizeKeptDid(raw: unknown, cutoff: number): KeptDid | undefined {
   };
 }
 
-/** Options passed to `moveAuxIndexedDb` when migrating legacy IndexedDB data into SQLite on first open. */
+/** Options passed to `moveAuxIndexedDb` for one-time `files`/`data`/`did` migration and ongoing `keys` reconciliation. */
 export interface AuxMoveOptions {
   readonly idb: IDBFactory | undefined;
   readonly now: number;
   readonly progress?: ((copied: number) => void) | undefined;
 }
 
-/** Performs one-time lossless migration from legacy IndexedDB into `store` before marking `idb_moved`. */
+/** Migrates legacy IndexedDB `files`, `data`, and `did` stores once, and reconciles `keys` with its IndexedDB mirror/fallback. */
 export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, options: AuxMoveOptions): Promise<number> {
   if (store.kind === "files") {
     if (store.core.getMeta(MOVED_KEY) === MOVED_TEXT) return 0;
@@ -763,7 +964,7 @@ export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, opt
       return 0;
     }
     const db = await openExistingIdb(options.idb, init.dbName, "items");
-    if (!db || !db.objectStoreNames.contains("meta")) {
+    if (!db?.objectStoreNames.contains("meta")) {
       db?.close();
       store.core.setMeta(MOVED_KEY, MOVED_BLOB);
       return 0;
@@ -827,63 +1028,29 @@ export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, opt
     return copied;
   }
 
-  if (store.core.getMeta(MOVED_KEY) === MOVED_TEXT) return 0;
+  const idbName = idbKeyringName(init.dbName);
+  const alreadyMoved = store.core.getMeta(MOVED_KEY) === MOVED_TEXT;
   if (!options.idb) {
-    store.core.setMeta(MOVED_KEY, MOVED_TEXT);
+    if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_TEXT);
     return 0;
   }
-  const db = await openExistingIdb(options.idb, LEGACY_KEYRING_IDB, "keys");
-  if (!db) {
-    store.core.setMeta(MOVED_KEY, MOVED_TEXT);
-    return 0;
-  }
-  let rawKeys: IDBValidKey[];
-  let rawValues: unknown[];
-  try {
-    const s = db.transaction("keys", "readonly").objectStore("keys");
-    [rawKeys, rawValues] = await Promise.all([idbDone<IDBValidKey[]>(s.getAllKeys()), idbDone<unknown[]>(s.getAll())]);
-  } finally {
-    db.close();
-  }
-  const accounts = new Map<string, Held>();
-  let current: string | undefined;
-  let legacyMe: Held | undefined;
-  const passthrough: [string, Uint8Array][] = [];
-  for (let i = 0; i < rawKeys.length; i++) {
-    const k = rawKeys[i];
-    const v = rawValues[i];
-    if (typeof k !== "string") continue;
-    if (k === "current") {
-      if (typeof v === "string" && v !== "") {
-        current = v;
-      } else if (v instanceof Uint8Array) {
-        try {
-          const decoded = decode(v);
-          if (typeof decoded === "string" && decoded !== "") current = decoded;
-        } catch {}
-      }
-    } else if (k === "me") {
-      legacyMe = v instanceof Uint8Array ? decodeHeld(v) : normalizeHeld(v);
-    } else if (k.startsWith("account:")) {
-      const held = v instanceof Uint8Array ? decodeHeld(v) : normalizeHeld(v);
-      if (held) accounts.set(held.did, held);
-    } else if (v instanceof Uint8Array) {
-      passthrough.push([k, new Uint8Array(v)]);
+  const opfsEntries = store.core.entries();
+  const existingDb = await openExistingIdb(options.idb, idbName, "keys");
+  if (!existingDb) {
+    if (opfsEntries.length === 0) {
+      if (!alreadyMoved) store.core.setMeta(MOVED_KEY, MOVED_TEXT);
+      return 0;
+    }
+    const db = await openOrCreateKeyringIdb(options.idb, idbName);
+    try {
+      return await reconcileKeyringIdb(db, store.core, alreadyMoved, opfsEntries, options);
+    } finally {
+      db.close();
     }
   }
-  if (legacyMe) {
-    const prev = accounts.get(legacyMe.did);
-    accounts.set(legacyMe.did, mergeHeld(prev, legacyMe, legacyMe.used ?? options.now));
-    if (!current) current = legacyMe.did;
+  try {
+    return await reconcileKeyringIdb(existingDb, store.core, alreadyMoved, opfsEntries, options);
+  } finally {
+    existingDb.close();
   }
-  const toInsert: [string, Uint8Array][] = [...passthrough];
-  for (const [did, held] of accounts) {
-    toInsert.push([`account:${did}`, encodeHeld(held)]);
-  }
-  if (current) {
-    toInsert.push(["current", encode(current)]);
-  }
-  const copied = store.core.putMigratedBatch(toInsert);
-  if (copied > 0) options.progress?.(copied);
-  return copied;
 }

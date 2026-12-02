@@ -1,13 +1,50 @@
+import { decodeHeld, encodeHeld } from "@pol/contract/identity";
+import { decode, encode, randomSecretKey } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
 import { keyServiceWithKeyring } from "../src/keys.ts";
-import { OpfsAuxClient, openKeyringKv } from "../src/opfs-aux.ts";
+import { type AuxWorkerResponse, OpfsAuxClient, openKeyringKv } from "../src/opfs-aux.ts";
 import { OpfsRecordDb } from "../src/opfs-db.ts";
 import { OpfsUnsupported } from "../src/opfs-serve.ts";
 import { chooseRecordDb } from "../src/record-db.ts";
 import { KEYRING_DB } from "../src/sqlite-aux.ts";
 import { installOpfsSahPool, type WasmOpfsPool, type WasmSqlite3Module } from "../src/wasm-sqlite.ts";
+import type { FakeIndexedDb } from "./fake-idb.ts";
 import { opfsWorld, Page } from "./opfs-world.ts";
+
+interface FakeTxHandle {
+  oncomplete: (() => void) | null;
+  onabort: (() => void) | null;
+}
+
+interface FakeDbHandle {
+  readonly version: number;
+  readonly objectStoreNames: { contains(name: string): boolean };
+  createObjectStore(name: string, options?: IDBObjectStoreParameters): void;
+  transaction(stores: string | string[], mode?: IDBTransactionMode): FakeTxHandle;
+  close(): void;
+}
+
+function isFakeDbHandle(val: unknown): val is FakeDbHandle {
+  return (
+    val !== null && typeof val === "object" && "transaction" in val && typeof val.transaction === "function" && "objectStoreNames" in val
+  );
+}
+
+function wrapFakeOpen(
+  idb: FakeIndexedDb,
+  intercept: (
+    name: string,
+    version: number | undefined,
+    orig: () => ReturnType<FakeIndexedDb["open"]>,
+  ) => ReturnType<FakeIndexedDb["open"]>,
+): () => void {
+  const orig = idb.open.bind(idb);
+  const spy = vi
+    .spyOn(idb, "open")
+    .mockImplementation((name: string, version?: number) => intercept(name, version, () => orig(name, version)));
+  return () => spy.mockRestore();
+}
 
 test("keyServiceWithKeyring reuses a pre-opened KeyringKv without spawning a second OPFS worker and closes it on dispose", async () => {
   const world = await opfsWorld();
@@ -293,6 +330,569 @@ test("rapid freeze followed by resume waits for worker teardown before re-electi
     expect((await db.open()).sets).toEqual([]);
     await db.closeAsync();
   } finally {
+    world.dispose();
+  }
+});
+
+test("openKeyringKv mirrors OPFS mutations to IndexedDB for frozen-tab failover and reconciles degraded writes back to OPFS", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const dbName = "pol-keys-mirror";
+    const ernestDid = "did:zu:ernest";
+    const bobDid = "did:zu:bob";
+    const ernestHeld = { did: ernestDid, secret: randomSecretKey(), saved: 100, used: 100 };
+    const bobHeld = { did: bobDid, secret: randomSecretKey(), saved: 200, used: 200 };
+
+    const primary = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    await primary.batch?.(
+      [
+        [`account:${ernestDid}`, encodeHeld(ernestHeld)],
+        ["current", encode(ernestDid)],
+      ],
+      [],
+    );
+    await primary.closeAsync();
+
+    let releaseFrozen!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(true));
+
+    const degraded = openKeyringKv("auto", dbName, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    expect(degraded.degraded()).toBe(false);
+    const curOnFallback = await degraded.get("current");
+    expect(degraded.degraded()).toBe(true);
+    expect(curOnFallback ? decode(curOnFallback) : undefined).toBe(ernestDid);
+    const accOnFallback = await degraded.get(`account:${ernestDid}`);
+    expect(accOnFallback ? decodeHeld(accOnFallback) : undefined).toEqual(ernestHeld);
+    expect(await degraded.get("idb_dirty")).toBeUndefined();
+
+    await degraded.batch?.(
+      [
+        [`account:${bobDid}`, encodeHeld(bobHeld)],
+        ["current", encode(bobDid)],
+      ],
+      [],
+    );
+    expect((await degraded.entries()).map(([k]) => k)).toEqual([`account:${bobDid}`, `account:${ernestDid}`, "current"].sort());
+    await degraded.closeAsync();
+    releaseFrozen();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
+
+    const recovered = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    const curAfterRecover = await recovered.get("current");
+    expect(recovered.degraded()).toBe(false);
+    expect(curAfterRecover ? decode(curAfterRecover) : undefined).toBe(bobDid);
+    const entriesAfterRecover = await recovered.entries();
+    expect(entriesAfterRecover.map(([k]) => k)).toEqual([`account:${bobDid}`, `account:${ernestDid}`, "current"].sort());
+    await recovered.closeAsync();
+
+    let releaseFrozen2!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen2 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(true));
+    const degradedSignOut = openKeyringKv("auto", dbName, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    await degradedSignOut.delete("current");
+    expect(degradedSignOut.degraded()).toBe(true);
+    await degradedSignOut.closeAsync();
+    releaseFrozen2();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbName}`)).toBe(false));
+
+    const recoveredSignedOut = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    expect(await recoveredSignedOut.get("current")).toBeUndefined();
+    expect((await recoveredSignedOut.entries()).map(([k]) => k)).toEqual([`account:${bobDid}`, `account:${ernestDid}`].sort());
+    await recoveredSignedOut.closeAsync();
+
+    world.unsupported = true;
+    const permUnsupported = openKeyringKv("auto", `${dbName}-unsupported`, { opfs: world.auxEnv(new Page()) });
+    expect(await permUnsupported.get("current")).toBeUndefined();
+    expect(permUnsupported.degraded()).toBe(false);
+    await permUnsupported.closeAsync();
+
+    world.unsupported = false;
+    const secBase = world.auxEnv(new Page());
+    for (const permMessage of [
+      "SecurityError: The operation is insecure.",
+      "Error: The local OPFS API is too old for opfs-sahpool",
+      "NotSupportedError: OPFS unsupported",
+      "QuotaExceededError: disk quota exceeded",
+    ]) {
+      const permWorker = openKeyringKv("auto", `${dbName}-${permMessage.slice(0, 8)}`, {
+        opfs: {
+          ...secBase,
+          createWorker: () => ({
+            onmessage: null,
+            onerror: null,
+            postMessage() {
+              queueMicrotask(() => {
+                this.onmessage?.(
+                  new MessageEvent<AuxWorkerResponse>("message", {
+                    data: { kind: "init-error", reason: "failed", message: permMessage },
+                  }),
+                );
+              });
+            },
+            terminate() {},
+          }),
+        },
+      });
+      expect(await permWorker.get("current")).toBeUndefined();
+      expect(permWorker.degraded()).toBe(false);
+      await permWorker.closeAsync();
+    }
+  } finally {
+    world.dispose();
+  }
+});
+
+test("recovery boot does not clobber concurrent degraded IndexedDB writes or stale follower snapshots", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const alice = "did:zu:alice";
+    const bob = "did:zu:bob";
+
+    const dbRaceDegraded = "pol-keys-race-degraded";
+    const primary = openKeyringKv("auto", dbRaceDegraded, { opfs: world.auxEnv(new Page()) });
+    await primary.batch?.(
+      [
+        [`account:${alice}`, encodeHeld({ did: alice, secret: randomSecretKey(), saved: 100, used: 100 })],
+        ["current", encode(alice)],
+      ],
+      [],
+    );
+    await primary.closeAsync();
+
+    let releaseFrozen1!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbRaceDegraded}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen1 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbRaceDegraded}`)).toBe(true));
+
+    const degraded1 = openKeyringKv("auto", dbRaceDegraded, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const degraded1Cur = await degraded1.get("current");
+    expect(degraded1Cur ? decode(degraded1Cur) : undefined).toBe(alice);
+    expect(degraded1.degraded()).toBe(true);
+
+    releaseFrozen1();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbRaceDegraded}`)).toBe(false));
+
+    let injected1 = false;
+    const restore1 = wrapFakeOpen(world.idb, (name, _version, orig) => {
+      if (!injected1 && name === `pol:${dbRaceDegraded}`) {
+        injected1 = true;
+        void degraded1.batch?.(
+          [
+            [`account:${bob}`, encodeHeld({ did: bob, secret: randomSecretKey(), saved: 200, used: 200 })],
+            ["current", encode(bob)],
+          ],
+          [],
+        );
+      }
+      return orig();
+    });
+
+    const recovering1 = openKeyringKv("auto", dbRaceDegraded, { opfs: world.auxEnv(new Page()) });
+    await recovering1.get("current");
+    restore1();
+    await recovering1.closeAsync();
+    await degraded1.closeAsync();
+
+    const check1 = openKeyringKv("auto", dbRaceDegraded, { opfs: world.auxEnv(new Page()) });
+    const currentAfter1 = await check1.get("current");
+    await check1.closeAsync();
+    expect(currentAfter1 ? decode(currentAfter1) : undefined).toBe(bob);
+
+    const dbFollower = "pol-keys-race-follower";
+    const seed = openKeyringKv("auto", dbFollower, { opfs: world.auxEnv(new Page()) });
+    await seed.batch?.(
+      [
+        [`account:${alice}`, encodeHeld({ did: alice, secret: randomSecretKey(), saved: 100, used: 100 })],
+        ["current", encode(alice)],
+      ],
+      [],
+    );
+    await seed.closeAsync();
+
+    let delayedLeaderOpen = false;
+    const restoreFollower = wrapFakeOpen(world.idb, (name, _version, orig) => {
+      const req = orig();
+      if (name === `pol:${dbFollower}` && !delayedLeaderOpen) {
+        delayedLeaderOpen = true;
+        let onSuccess: (() => void) | null = null;
+        Object.defineProperty(req, "onsuccess", {
+          get: () => onSuccess,
+          set(fn: (() => void) | null) {
+            onSuccess = fn
+              ? () => {
+                  setTimeout(() => fn(), 40);
+                }
+              : null;
+          },
+          configurable: true,
+        });
+      }
+      return req;
+    });
+
+    const leader = openKeyringKv("auto", dbFollower, { opfs: world.auxEnv(new Page()) });
+    const follower = openKeyringKv("auto", dbFollower, { opfs: world.auxEnv(new Page()) });
+    const leaderRead = leader.get("current");
+    await follower.put("current", encode(bob));
+    await leaderRead;
+    restoreFollower();
+    await leader.closeAsync();
+    await follower.closeAsync();
+
+    let releaseFrozen2!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbFollower}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen2 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbFollower}`)).toBe(true));
+    const failover = openKeyringKv("auto", dbFollower, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const failoverCur = await failover.get("current");
+    await failover.closeAsync();
+    releaseFrozen2();
+    expect(failoverCur ? decode(failoverCur) : undefined).toBe(bob);
+
+    const dbMoveRace = "pol-keys-move-race";
+    const seedMove = openKeyringKv("auto", dbMoveRace, { opfs: world.auxEnv(new Page()) });
+    await seedMove.batch?.(
+      [
+        [`account:${alice}`, encodeHeld({ did: alice, secret: randomSecretKey(), saved: 100, used: 100 })],
+        ["current", encode(alice)],
+      ],
+      [],
+    );
+    await seedMove.closeAsync();
+
+    let releaseFrozen3!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbMoveRace}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen3 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbMoveRace}`)).toBe(true));
+
+    const degradedMove = openKeyringKv("auto", dbMoveRace, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    await degradedMove.put("current", encode(alice));
+    releaseFrozen3();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbMoveRace}`)).toBe(false));
+
+    let injectedConcurrentWrite = false;
+    let readonlyCountDuringMove = 0;
+    let moveOpenCalls = 0;
+    const restoreMove = wrapFakeOpen(world.idb, (name, _version, orig) => {
+      const req = orig();
+      if (name === `pol:${dbMoveRace}` && ++moveOpenCalls === 1 && isFakeDbHandle(req.result)) {
+        const db = req.result;
+        const origTx = db.transaction.bind(db);
+        db.transaction = (stores, mode) => {
+          if (mode === "readonly") readonlyCountDuringMove += 1;
+          if (mode === "readwrite" && !injectedConcurrentWrite) {
+            injectedConcurrentWrite = true;
+            void degradedMove.batch?.(
+              [
+                [`account:${bob}`, encodeHeld({ did: bob, secret: randomSecretKey(), saved: 200, used: 200 })],
+                ["current", encode(bob)],
+              ],
+              [],
+            );
+          }
+          return origTx(stores, mode);
+        };
+      }
+      return req;
+    });
+
+    const recoveringMove = openKeyringKv("auto", dbMoveRace, { opfs: world.auxEnv(new Page()) });
+    await recoveringMove.get("current");
+    restoreMove();
+    await recoveringMove.closeAsync();
+    await degradedMove.closeAsync();
+    expect(readonlyCountDuringMove).toBe(0);
+
+    const checkMove = openKeyringKv("auto", dbMoveRace, { opfs: world.auxEnv(new Page()) });
+    const curMove = await checkMove.get("current");
+    await checkMove.closeAsync();
+    expect(curMove ? decode(curMove) : undefined).toBe(bob);
+  } finally {
+    vi.unstubAllGlobals();
+    world.dispose();
+  }
+});
+
+test("unfrozen Safari leader reconciles idb_dirty before mutating and empty visitor sessions never create IndexedDB", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    expect(world.idb.has("pol")).toBe(false);
+    const kvOpfsEmpty = openKeyringKv("auto", KEYRING_DB, { opfs: world.auxEnv(new Page()) });
+    expect(await kvOpfsEmpty.get("current")).toBeUndefined();
+    expect(await kvOpfsEmpty.entries()).toEqual([]);
+    await kvOpfsEmpty.closeAsync();
+    expect(world.idb.has("pol")).toBe(false);
+
+    world.unsupported = true;
+    const kvUnsupported = openKeyringKv("auto", KEYRING_DB, { opfs: world.auxEnv(new Page()) });
+    expect(await kvUnsupported.get("current")).toBeUndefined();
+    expect(await kvUnsupported.entries()).toEqual([]);
+    await kvUnsupported.closeAsync();
+    expect(world.idb.has("pol")).toBe(false);
+    world.unsupported = false;
+
+    const dbUnfreeze = "pol-keys-safari-unfreeze";
+    const alice = "did:zu:alice";
+    const bob = "did:zu:bob";
+    const aliceHeld = { did: alice, secret: randomSecretKey(), saved: 100, used: 100 };
+    const bobHeld = { did: bob, secret: randomSecretKey(), saved: 200, used: 200 };
+
+    const tab1Page = new Page();
+    const tab1 = openKeyringKv("auto", dbUnfreeze, { opfs: world.auxEnv(tab1Page) });
+    await tab1.batch?.(
+      [
+        [`account:${alice}`, encodeHeld(aliceHeld)],
+        ["current", encode(alice)],
+      ],
+      [],
+    );
+
+    tab1Page.hidden = true;
+    const tab2 = openKeyringKv("auto", dbUnfreeze, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    await tab2.batch?.(
+      [
+        [`account:${bob}`, encodeHeld(bobHeld)],
+        ["current", encode(bob)],
+      ],
+      [],
+    );
+    expect(tab2.degraded()).toBe(true);
+    await tab2.closeAsync();
+
+    tab1Page.hidden = false;
+    await tab1.put(`account:${alice}`, encodeHeld({ ...aliceHeld, name: "alice" }));
+    const curAfterTab1Write = await tab1.get("current");
+    await tab1.closeAsync();
+
+    const tab3 = openKeyringKv("auto", dbUnfreeze, { opfs: world.auxEnv(new Page()) });
+    const curAfterRecover = await tab3.get("current");
+    await tab3.closeAsync();
+
+    expect(curAfterTab1Write ? decode(curAfterTab1Write) : undefined).toBe(bob);
+    expect(curAfterRecover ? decode(curAfterRecover) : undefined).toBe(bob);
+  } finally {
+    vi.unstubAllGlobals();
+    world.dispose();
+  }
+});
+
+test("passthrough cleanup, raw non-DRISL bytes at 'current', and closeAsync draining of IDB transactions", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const dbPassthrough = "pol-keys-passthrough";
+    const kv1 = openKeyringKv("auto", dbPassthrough, { opfs: world.auxEnv(new Page()) });
+    await kv1.put("probe", new Uint8Array([9, 8, 7]));
+    await kv1.closeAsync();
+
+    const store = world.auxStore(dbPassthrough);
+    expect(store?.kind).toBe("keys");
+    if (store?.kind === "keys") store.core.delete("probe");
+
+    const kv2 = openKeyringKv("auto", dbPassthrough, { opfs: world.auxEnv(new Page()) });
+    expect(await kv2.get("probe")).toBeUndefined();
+    await kv2.closeAsync();
+
+    let releaseFrozen1!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbPassthrough}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen1 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbPassthrough}`)).toBe(true));
+
+    const degradedPass = openKeyringKv("auto", dbPassthrough, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    await degradedPass.put("current", encode("did:zu:alice"));
+    await degradedPass.closeAsync();
+    releaseFrozen1();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbPassthrough}`)).toBe(false));
+
+    const kv3 = openKeyringKv("auto", dbPassthrough, { opfs: world.auxEnv(new Page()) });
+    expect(await kv3.get("probe")).toBeUndefined();
+    await kv3.closeAsync();
+
+    const dbRaw = "pol-keys-raw-current";
+    const kvRaw = openKeyringKv("auto", dbRaw, { opfs: world.auxEnv(new Page()) });
+    await kvRaw.put("current", new Uint8Array([1, 2, 3]));
+    await kvRaw.closeAsync();
+
+    let releaseFrozen2!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbRaw}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen2 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbRaw}`)).toBe(true));
+
+    const degradedRaw = openKeyringKv("auto", dbRaw, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    expect(await degradedRaw.get("current")).toEqual(new Uint8Array([1, 2, 3]));
+    await degradedRaw.closeAsync();
+    releaseFrozen2();
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbRaw}`)).toBe(false));
+
+    const dbCloseRace = "pol-keys-close-race";
+    const alice = "did:zu:alice";
+    const bob = "did:zu:bob";
+    const seedClose = openKeyringKv("auto", dbCloseRace, { opfs: world.auxEnv(new Page()) });
+    await seedClose.put("current", encode(alice));
+    await seedClose.closeAsync();
+
+    let idbTxStarted = 0;
+    let idbTxFinished = 0;
+    const restoreClose = wrapFakeOpen(world.idb, (name, _version, orig) => {
+      const req = orig();
+      if (name === `pol:${dbCloseRace}` && isFakeDbHandle(req.result)) {
+        const db = req.result;
+        const origTx = db.transaction.bind(db);
+        db.transaction = (stores, mode) => {
+          idbTxStarted += 1;
+          const tx = origTx(stores, mode);
+          let cb: (() => void) | null = null;
+          Object.defineProperty(tx, "oncomplete", {
+            get: () => cb,
+            set(fn: (() => void) | null) {
+              cb = fn
+                ? () => {
+                    setTimeout(() => {
+                      idbTxFinished += 1;
+                      fn();
+                    }, 50);
+                  }
+                : null;
+            },
+            configurable: true,
+          });
+          return tx;
+        };
+      }
+      return req;
+    });
+
+    const kvClose = openKeyringKv("auto", dbCloseRace, { opfs: world.auxEnv(new Page()) });
+    const getP = kvClose.get("current").catch(() => undefined);
+    await vi.waitFor(() => expect(idbTxStarted).toBeGreaterThan(0));
+    await kvClose.closeAsync();
+    const finishedAtCloseReturn = idbTxFinished;
+    restoreClose();
+    await getP;
+    await new Promise<void>((r) => setTimeout(r, 80));
+    expect(finishedAtCloseReturn).toBe(idbTxStarted);
+
+    const dbPutRace = "pol-keys-close-put-race";
+    const baseEnv = world.auxEnv(new Page());
+    const makeBaseWorker = baseEnv.createWorker;
+    if (!makeBaseWorker) throw new Error("missing worker factory");
+    let closePromise: Promise<void> | undefined;
+    let watchNextPut = false;
+    const kvPutRace = openKeyringKv("auto", dbPutRace, {
+      opfs: {
+        ...baseEnv,
+        createWorker: () => {
+          const w = makeBaseWorker();
+          const origPost = w.postMessage.bind(w);
+          w.postMessage = (msg) => {
+            if (watchNextPut && msg.kind === "rpc" && msg.op === "keys.put") {
+              const prevOnMsg = w.onmessage;
+              w.onmessage = (ev) => {
+                prevOnMsg?.(ev);
+                if (ev.data?.kind === "reply" && !closePromise) {
+                  closePromise = kvPutRace.closeAsync();
+                }
+              };
+            }
+            origPost(msg);
+          };
+          return w;
+        },
+      },
+    });
+    await kvPutRace.put("current", encode(alice));
+
+    watchNextPut = true;
+    await kvPutRace.put("current", encode(bob));
+    await closePromise;
+
+    let releaseFrozen3!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${dbPutRace}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFrozen3 = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held(`pol-opfs-lock:${dbPutRace}`)).toBe(true));
+    const degradedPut = openKeyringKv("auto", dbPutRace, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    const idbVal = await degradedPut.get("current");
+    await degradedPut.closeAsync();
+    releaseFrozen3();
+
+    const opfsStore = world.auxStore(dbPutRace);
+    const opfsVal = opfsStore?.kind === "keys" ? opfsStore.core.get("current") : undefined;
+    expect(opfsVal ? decode(opfsVal) : undefined).toBe(bob);
+    expect(idbVal ? decode(idbVal) : undefined).toBe(bob);
+  } finally {
+    vi.unstubAllGlobals();
     world.dispose();
   }
 });

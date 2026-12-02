@@ -10,7 +10,7 @@ import {
   writePodAnchor,
 } from "@pol/contract/pod";
 import { decode, encode, utf8, type ValueMap } from "@pol/zu";
-import { keysHere } from "./keys.ts";
+import { type Held, keysHere } from "./keys.ts";
 
 const OPFS_RECORDS_ROOT = "pol-records";
 const OPFS_AUX_ROOT = "pol-sqlite";
@@ -121,13 +121,32 @@ function isEnumerableStorage(storage: WebStorage): storage is WebStorage & Enume
 }
 
 const ACCOUNT_KEY_PREFIXES = [POD_ANCHOR_PREFIX, "pol.apps", "pol.places", "sibian-os:"] as const;
+const V03_ACCOUNT_KEY_PREFIXES = [`${POD_ANCHOR_PREFIX}did:`, "pol.apps:did:", "pol.places:did:", "pol.apps.carried:did:"] as const;
 
-/** Reads only an explicitly persisted keyring hint (`pol.keyring.hint`), returning `undefined` when unset. */
+type MaybeDegradedKv = KeyringKv & { readonly degraded?: () => boolean };
+
+/** True when `kv` is currently operating on a transient fallback store instead of authoritative OPFS storage. */
+export function isDegradedKv(kv: KeyringKv | undefined): boolean {
+  const candidate: MaybeDegradedKv | undefined = kv;
+  return typeof candidate?.degraded === "function" && candidate.degraded() === true;
+}
+
+/** Reads only an explicitly persisted keyring hint (`pol.keyring.hint`), returning `undefined` when unset or invalid. */
 export function readExplicitKeyringHint(storage: WebStorage | undefined): KeyringHint | undefined {
   if (!storage) return undefined;
   try {
     const raw = storage.getItem(KEYRING_HINT);
-    return raw === "active" || raw === "signed-out" || raw === "empty" ? raw : undefined;
+    if (raw === "active" || raw === "signed-out") return raw;
+    if (raw === "none") {
+      if (isEnumerableStorage(storage)) {
+        for (let i = 0; i < storage.length; i++) {
+          const k = storage.key(i);
+          if (k !== null && V03_ACCOUNT_KEY_PREFIXES.some((prefix) => k.startsWith(prefix))) return undefined;
+        }
+      }
+      return "empty";
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -135,9 +154,13 @@ export function readExplicitKeyringHint(storage: WebStorage | undefined): Keyrin
 
 /** Reads the cached keyring hint; returns `"empty"` for fresh browser storage with no account keys, or `undefined` when unknown. */
 export function readKeyringHint(storage: WebStorage | undefined): KeyringHint | undefined {
+  if (!storage) return undefined;
+  try {
+    const raw = storage.getItem(KEYRING_HINT);
+    if (raw === "empty" || raw === "reconcile") return undefined;
+  } catch {}
   const explicit = readExplicitKeyringHint(storage);
   if (explicit !== undefined) return explicit;
-  if (!storage) return undefined;
   try {
     if (!isEnumerableStorage(storage)) return undefined;
     for (let i = 0; i < storage.length; i++) {
@@ -154,7 +177,15 @@ export function readKeyringHint(storage: WebStorage | undefined): KeyringHint | 
 export function writeKeyringHint(storage: WebStorage | undefined, hint: KeyringHint): void {
   if (!storage) return;
   try {
-    storage.setItem(KEYRING_HINT, hint);
+    storage.setItem(KEYRING_HINT, hint === "empty" ? "none" : hint);
+  } catch {}
+}
+
+/** Marks `pol.keyring.hint` to probe and reconcile OPFS on the next boot after a degraded empty-keyring write. */
+export function writeKeyringReconcileHint(storage: WebStorage | undefined): void {
+  if (!storage) return;
+  try {
+    storage.setItem(KEYRING_HINT, "reconcile");
   } catch {}
 }
 
@@ -456,7 +487,12 @@ export async function activeAccount(
     return undefined;
   }
   const keys = options.kv ? keysHere(options.kv) : keysHere(options.idb);
-  const held = await keys.load().catch(() => undefined);
+  let held: Held | undefined;
+  try {
+    held = await keys.load();
+  } catch {
+    return undefined;
+  }
   if (held?.did) {
     writeKeyringHint(options.storage, "active");
     migrateAccountStorage(held.did, options.storage);
@@ -474,8 +510,17 @@ export async function activeAccount(
       }
     }
   } else if (options.storage) {
-    const saved = await keys.list().catch(() => []);
-    writeKeyringHint(options.storage, saved.length > 0 ? "signed-out" : "empty");
+    let saved: Held[];
+    try {
+      saved = await keys.list();
+    } catch {
+      return undefined;
+    }
+    if (saved.length > 0) {
+      writeKeyringHint(options.storage, "signed-out");
+    } else if (!isDegradedKv(options.kv)) {
+      writeKeyringHint(options.storage, "empty");
+    }
   }
   return held?.did;
 }
