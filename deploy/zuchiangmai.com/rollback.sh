@@ -65,17 +65,19 @@ if [ "$to_v02" = 1 ]; then
 fi
 
 remote_env=("DID_DIRECTORY=$(printf %q "$DID_DIRECTORY")" "V02_UNITS=$(printf %q "$V02_UNITS")")
+ssh_opts=(-o ControlMaster=no -o ControlPath=none)
+ssh_cmd="ssh -o ControlMaster=no -o ControlPath=none"
 
 on_machine() {
   local what=$1 script
   script=$(cat)
   if [ "$dry" = 1 ]; then
-    printf '\n# --- on the machine: %s\nssh %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
-      "$what" "$HOST" "${remote_env[*]}" "$script"
+    printf '\n# --- on the machine: %s\n%s %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
+      "$what" "$ssh_cmd" "$HOST" "${remote_env[*]}" "$script"
     return 0
   fi
   echo "== on the machine: $what"
-  ssh "$HOST" env "${remote_env[@]}" bash -s <<<"set -euo pipefail
+  ssh "${ssh_opts[@]}" "$HOST" env "${remote_env[@]}" bash -s <<<"set -euo pipefail
 $script"
 }
 

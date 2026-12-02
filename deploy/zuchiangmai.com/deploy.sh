@@ -122,6 +122,27 @@ die() {
   exit 1
 }
 
+# Only one deploy.sh runs on this machine at once: two runs together fight over
+# local CPU and reset each other's SSH sessions through the tunnel.
+lockdir=${POL_DEPLOY_LOCK:-/tmp/pol-deploy-zuchiangmai.lock}
+if ! mkdir "$lockdir" 2>/dev/null; then
+  holder=$(cat "$lockdir/pid" 2>/dev/null || true)
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+    die "another deploy.sh (pid $holder) is already running; wait for it to finish"
+  fi
+  rm -rf "$lockdir"
+  mkdir "$lockdir" || die "could not acquire deploy lock at $lockdir"
+fi
+printf '%s\n' "$$" >"$lockdir/pid"
+stage=
+cleanup_local() {
+  [ -z "$stage" ] || rm -rf "$stage"
+  if [ "$(cat "$lockdir/pid" 2>/dev/null || true)" = "$$" ]; then
+    rm -rf "$lockdir"
+  fi
+}
+trap cleanup_local EXIT
+
 # ---- the operator's values -------------------------------------------------
 
 [ -f "$values" ] || die "no values file at $values (README.md: 运营者要填的值)"
@@ -185,9 +206,8 @@ echo "== release $sha ($(git log -1 --format=%s))"
 
 # ---- 2. rendered layers and unit (first: a wrong value stops it before the long steps) ----
 
+# Only this run's staging directory (removed by cleanup_local on EXIT): the built page and the rendered files.
 stage=$(mktemp -d "${TMPDIR:-/tmp}/pol-deploy.XXXXXX")
-# Only this run's staging directory: the built page and the rendered files.
-trap 'rm -rf "$stage"' EXIT
 render() { node scripts/render-layer.ts "$here/layer.json" "$values" --site "$SITE" "$@"; }
 render >"$stage/layer.rendered.json"
 render --port 4190 --data /srv/pol-smoke --origin http://127.0.0.1:8090 >"$stage/layer.smoke.json"
@@ -250,27 +270,36 @@ prelude='wait_host() {
   echo "$unit answers on $port after $waited s"
 }'
 
+# Ignore any ControlMaster / ControlPath in ~/.ssh/config: tool runners that
+# reap background helpers between steps leave dead sockets that hang the next
+# connection, and long local verification steps outlive idle masters.
+ssh_opts=(-o ControlMaster=no -o ControlPath=none)
+ssh_cmd="ssh -o ControlMaster=no -o ControlPath=none"
+
 # Runs the script on stdin on the machine; with --dry-run, prints it.
 on_machine() {
   local what=$1 script
   script="$prelude
 $(cat)"
   if [ "$dry" = 1 ]; then
-    printf '\n# --- on the machine: %s\nssh %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
-      "$what" "$HOST" "${remote_env[*]}" "$script"
+    printf '\n# --- on the machine: %s\n%s %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
+      "$what" "$ssh_cmd" "$HOST" "${remote_env[*]}" "$script"
     return 0
   fi
   echo "== on the machine: $what"
-  ssh "$HOST" env "${remote_env[@]}" bash -s <<<"set -euo pipefail
+  ssh "${ssh_opts[@]}" "$HOST" env "${remote_env[@]}" bash -s <<<"set -euo pipefail
 $script"
 }
 
 # Runs a command here that sends something to the machine; with --dry-run, prints it.
 send() {
+  local what=$1
+  shift
   if [ "$dry" = 1 ]; then
-    printf '\n# --- upload\n%s\n' "$*"
+    printf '\n# --- upload: %s\n%s\n' "$what" "$*"
     return 0
   fi
+  echo "== upload: $what"
   bash -c "set -euo pipefail; $*"
 }
 
@@ -280,7 +309,7 @@ if [ "$import_dry" = 1 ]; then
   for name in V02_IMPORT_KEEP V02_CITY V02_ROSTER; do
     [ -n "$(value "$name")" ] || die "--import-dry-run needs $name in $values (RUNBOOK.md 「导入 V0.2 的数据」)"
   done
-  send "scp -q $(printf %q "$stage/layer.smoke.json") $(printf %q "$HOST:/tmp/pol-layer.import.json")"
+  send "import layer" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.smoke.json") $(printf %q "$HOST:/tmp/pol-layer.import.json")"
   on_machine "the import of V0.2's data, on a copy of the data" <<'REMOTE'
 [ "$(readlink -f /srv/pol)" = "$RELEASE" ] || { echo "$RELEASE is not the live release" >&2; exit 1; }
 cleanup() {
@@ -304,8 +333,8 @@ echo
 REMOTE
   if [ "$dry" = 0 ]; then
     out="$(dirname "$values")/upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
-    ssh "$HOST" cat /tmp/pol-upgrade-report.json >"$out"
-    ssh "$HOST" rm -f /tmp/pol-upgrade-report.json
+    ssh "${ssh_opts[@]}" "$HOST" cat /tmp/pol-upgrade-report.json >"$out"
+    ssh "${ssh_opts[@]}" "$HOST" rm -f /tmp/pol-upgrade-report.json
     echo "== the import's report is in $out: read it before the real import (RUNBOOK.md)"
   else
     echo && echo "dry run: nothing was sent to the machine"
@@ -316,7 +345,7 @@ fi
 # ---- --layer-only: the live release's layer, rendered again --------------------------------
 
 if [ "$layer_only" = 1 ]; then
-  send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$HOST:/tmp/pol-layer.rendered.json")"
+  send "rendered layer for $sha" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.rendered.json") $(printf %q "$HOST:/tmp/pol-layer.rendered.json")"
   on_machine "a new layer for the live release $sha" <<'REMOTE'
 [ "$(readlink -f /srv/pol)" = "$RELEASE" ] || { echo "$RELEASE is not the live release: a new commit is a full release" >&2; exit 1; }
 layer="$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"
@@ -386,9 +415,9 @@ rm -rf "$RELEASE"
 mkdir -p "$RELEASE"
 REMOTE
 
-send "git -C $(printf %q "$root") archive --format=tar $sha | ssh $(printf %q "$HOST") tar -x -C $(printf %q "$release")"
-send "rsync -az --delete $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
-send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$stage/pol-backup.service") $(printf %q "$stage/pol-backup.timer") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
+send "source archive for $sha" "git -C $(printf %q "$root") archive --format=tar $sha | $ssh_cmd $(printf %q "$HOST") tar -x -C $(printf %q "$release")"
+send "built site assets for $sha (may take 10-25 min over VPN)" "rsync -az --delete -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
+send "rendered layers and systemd units for $sha" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$stage/pol-backup.service") $(printf %q "$stage/pol-backup.timer") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
 
 # ---- 5. set up the release ------------------------------------------------------------
 
