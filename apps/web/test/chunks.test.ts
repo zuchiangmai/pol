@@ -195,3 +195,8 @@ test("chunks find one another through the page's import map, never by another ch
   });
   expect(lost).toEqual([]);
 }, 30_000);
+
+test("built sw.js carries a deterministic release stamp so browser update checks detect every release", () => {
+  const builtSw = readFileSync(join(out, "sw.js"), "utf8");
+  expect(builtSw).toMatch(/^self\.__POL_RELEASE__ = "[0-9a-f]{16}";\n/);
+});

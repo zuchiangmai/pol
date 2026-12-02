@@ -544,3 +544,25 @@ test("unconfirmed pending writes stay out of compare diff and do not double-deli
   expect(count("POST zu-recs") - postsBefore).toBe(1);
   expect(count("POST zu-diff") - diffsBefore).toBeGreaterThanOrEqual(1);
 });
+
+test("status().syncedAt ignores declined sets instead of pinning the watermark at an old timestamp or undefined", async () => {
+  let refuseLegacy = false;
+  r = await rig({
+    intercept: async (call, url) => {
+      if (refuseLegacy && (call === "GET zu-recs" || call === "POST zu-diff") && url.searchParams.get("type") === "ev/legacy") {
+        return new Response("denied", { status: 403 });
+      }
+      return undefined;
+    },
+  });
+  await r.hostGets(await post("p1", T + 1, "one"));
+  await r.device.store.query({ to: CITY, type: POST });
+  await vi.waitFor(() => expect(r.device.sync.status().syncedAt).toBeDefined());
+  const firstSyncedAt = r.device.sync.status().syncedAt as number;
+
+  refuseLegacy = true;
+  await r.device.store.query({ to: CITY, type: "ev/legacy" });
+  await sleep(50);
+
+  expect(r.device.sync.status().syncedAt).toBeGreaterThanOrEqual(firstSyncedAt);
+});

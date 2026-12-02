@@ -52,6 +52,7 @@ const DEFERRED_ROUTE = /^\/assets\/routes\//;
 const PRECACHE_CONCURRENCY = 4;
 const IDLE_ROUTE_CONCURRENCY = 2;
 const NAVIGATION_KEEP_DELAY_MS = 1200;
+const REFRESH_SHELL_MS = 10000;
 const inflightFiles = new Map();
 
 async function addInBatches(cache, paths, concurrency = PRECACHE_CONCURRENCY) {
@@ -124,9 +125,20 @@ async function runKeepRelease(pageFresh) {
     (path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path) && (!held.has(here(path)) || (hasNewRelease && !HASHED.test(path))),
   );
   await addInBatches(cache, eager, PRECACHE_CONCURRENCY);
+  if (pageFresh && hasNewRelease && self.clients?.matchAll) {
+    for (const client of await self.clients.matchAll({ type: "window" })) {
+      try {
+        client.postMessage?.({ type: "pol:stale" });
+      } catch {}
+    }
+  }
   if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
   const wanted = new Set(["/", ...files].map(here));
-  for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+  for (const request of await cache.keys()) {
+    if (wanted.has(request.url)) continue;
+    if (pageFresh && HASHED.test(new URL(request.url, self.location.origin).pathname)) continue;
+    await cache.delete(request);
+  }
 }
 
 async function runKeepDeferredRoutes() {
@@ -195,6 +207,14 @@ self.addEventListener("message", (event) => {
     const releaseWork = scheduledRelease ?? keeping;
     const work = releaseWork ? releaseWork.catch(() => undefined).then(() => keepDeferredRoutes()) : keepDeferredRoutes();
     if (typeof event.waitUntil === "function") event.waitUntil(work);
+    return;
+  }
+  if (event?.data?.type === "pol:refresh") {
+    const work = caches
+      .open(KEPT)
+      .then((cache) => cache.add(new Request("/", { cache: "reload" })).catch(() => undefined))
+      .then(() => keepRelease(true));
+    if (typeof event.waitUntil === "function") event.waitUntil(work);
   }
 });
 
@@ -238,10 +258,10 @@ function within(ms, work) {
 }
 
 async function refreshShell(cache, request) {
-  let res = await within(3000, fetch(request));
+  let res = await within(REFRESH_SHELL_MS, fetch(request));
   const url = new URL(request.url);
   if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
-    res = await within(3000, fetch(new Request(request.url, { cache: "reload" })));
+    res = await within(REFRESH_SHELL_MS, fetch(new Request(request.url, { cache: "reload" })));
   }
   if (res.ok && isHtml(res)) {
     await cache.put("/", res.clone());
@@ -253,7 +273,8 @@ async function refreshShell(cache, request) {
 
 async function page(event) {
   const cache = await caches.open(KEPT);
-  const kept = await cache.match("/", ANY);
+  const forceNetwork = event.request.cache === "reload" || event.request.cache === "no-store";
+  const kept = forceNetwork ? undefined : await cache.match("/", ANY);
   if (kept) {
     event.waitUntil(refreshShell(cache, event.request).catch(() => undefined));
     return kept;

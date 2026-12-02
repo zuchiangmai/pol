@@ -59,7 +59,8 @@ export interface SyncInspectSnapshot {
 type SyncBusMessage =
   | { readonly kind: "want"; readonly query: RecordQuery }
   | { readonly kind: "now"; readonly query?: RecordQuery }
-  | { readonly kind: "kick" };
+  | { readonly kind: "kick" }
+  | { readonly kind: "synced"; readonly id: string; readonly syncedAt: number; readonly from?: string };
 
 declare module "cordis" {
   interface Context {
@@ -314,6 +315,11 @@ export class SyncService extends Service {
     }
   }
 
+  private isPageHidden(env?: MultiTabCoordEnv): boolean {
+    if (env?.page?.hidden !== undefined) return env.page.hidden;
+    return (globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden";
+  }
+
   private async startSyncCoordination(env: MultiTabCoordEnv | undefined): Promise<void> {
     if (!env?.locks || this.s.stopped) {
       this.s.syncLeader = true;
@@ -325,9 +331,20 @@ export class SyncService extends Service {
     const bus = env.createChannel(`pol-sync-bus:${scope}`);
     this.s.syncBus = bus;
     const onBus = (event: MessageEvent): void => {
-      if (this.s.stopped || !this.leads()) return;
+      if (this.s.stopped) return;
       const msg = event.data as Partial<SyncBusMessage> | null;
       if (!msg || typeof msg.kind !== "string") return;
+      if (msg.kind === "synced" && typeof msg.id === "string" && typeof msg.syncedAt === "number") {
+        if (this.leads()) return;
+        const run = this.s.runs.get(msg.id);
+        if (run) {
+          run.from = typeof msg.from === "string" ? msg.from : undefined;
+          run.syncedAt = run.from === undefined ? msg.syncedAt : undefined;
+          this.home.emit("sync/status");
+        }
+        return;
+      }
+      if (!this.leads()) return;
       if (msg.kind === "want" && msg.query && typeof msg.query === "object") {
         void this.want(msg.query);
       } else if (msg.kind === "now") {
@@ -357,10 +374,22 @@ export class SyncService extends Service {
         void this.electSyncLock(env, lockKey);
       }
     };
+    const onVisibility = (): void => {
+      if (this.s.stopped) return;
+      if (this.isPageHidden(env)) {
+        this.suspendSyncLeadership();
+        return;
+      }
+      if (this.s.syncSuspended) {
+        this.s.syncSuspended = false;
+        void this.electSyncLock(env, lockKey);
+      }
+    };
     env.page?.addEventListener("pagehide", onPageHide);
     env.page?.addEventListener("pageshow", onPageShow);
     env.page?.addEventListener("freeze", onFreeze);
     env.page?.addEventListener("resume", onResume);
+    env.page?.addEventListener("visibilitychange", onVisibility);
     this.s.syncCoordStop = () => {
       bus?.removeEventListener("message", onBus);
       bus?.close();
@@ -368,8 +397,14 @@ export class SyncService extends Service {
       env.page?.removeEventListener("pageshow", onPageShow);
       env.page?.removeEventListener("freeze", onFreeze);
       env.page?.removeEventListener("resume", onResume);
+      env.page?.removeEventListener("visibilitychange", onVisibility);
     };
 
+    if (this.isPageHidden(env)) {
+      this.s.syncSuspended = true;
+      this.s.syncLeader = false;
+      return;
+    }
     await this.electSyncLock(env, lockKey);
   }
 
@@ -576,8 +611,8 @@ export class SyncService extends Service {
       live: [...this.s.streams.values()].some((stream) => stream.open),
       syncing: runs.some((run) => run.running !== undefined),
       syncedAt:
-        runs.length > 0 && runs.every((run) => run.syncedAt !== undefined)
-          ? Math.min(...runs.map((run) => run.syncedAt as number))
+        asked.length > 0 && asked.every((run) => run.syncedAt !== undefined)
+          ? Math.min(...asked.map((run) => run.syncedAt as number))
           : undefined,
       pending: store.pending().filter((e) => this.carries(e.header.to, true)).length,
       held: this.held(),
@@ -705,13 +740,22 @@ export class SyncService extends Service {
     await this.keep(run);
   }
 
-  private keep(run: Run): Promise<void> {
-    return this.home.store.markSynced({
+  private async keep(run: Run): Promise<void> {
+    const syncedAt = run.syncedAt ?? Date.now();
+    await this.home.store.markSynced({
       id: run.id,
       ...run.set,
-      syncedAt: run.syncedAt ?? Date.now(),
+      syncedAt,
       ...(run.from === undefined ? {} : { from: run.from }),
     });
+    if (this.leads()) {
+      this.postSyncBus({
+        kind: "synced",
+        id: run.id,
+        syncedAt,
+        ...(run.from === undefined ? {} : { from: run.from }),
+      });
+    }
   }
 
   private report(run: Run, err: unknown): void {

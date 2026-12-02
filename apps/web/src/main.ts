@@ -29,7 +29,7 @@ const registerSw = (sendIdle = true): void => {
   if (swRegistered || DEV || !("serviceWorker" in navigator)) return;
   swRegistered = true;
   void navigator.serviceWorker
-    .register("/sw.js")
+    .register("/sw.js", { updateViaCache: "none" })
     .then(() => {
       if (sendIdle) notifySwIdle();
     })
@@ -45,18 +45,23 @@ const failed = (err: unknown): never => {
 };
 const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";
 const isCurrentRelease = async (): Promise<boolean> => {
-  if (!buildCommit) return false;
   const res = await fetch("/version.json", { cache: "no-store" });
-  if (!res.ok) return false;
+  if (!res.ok) throw new Error(`version.json ${res.status}`);
   const live: unknown = await res.json();
-  if (typeof live !== "object" || live === null) return false;
+  if (typeof live !== "object" || live === null) return true;
   const commit = "commit" in live ? live.commit : undefined;
   const dirty = "dirty" in live ? live.dirty : undefined;
-  return dirty !== true && commit === buildCommit;
+  if (typeof commit !== "string" || commit === "" || dirty === true) return true;
+  return commit === buildCommit;
 };
 
 if (!DEV && "serviceWorker" in navigator) {
-  keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload(), isCurrent: isCurrentRelease });
+  keepFresh({
+    sw: navigator.serviceWorker,
+    doc: document,
+    reload: () => location.reload(),
+    ...(buildCommit ? { isCurrent: isCurrentRelease } : {}),
+  });
 }
 
 const storage = ((): Storage | undefined => {

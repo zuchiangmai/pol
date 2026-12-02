@@ -123,6 +123,7 @@ export class LinkService extends Service {
     state: LinkState;
     failedSince: number | undefined;
     probing: boolean;
+    woken: boolean;
     stopped: boolean;
     naps: Set<Nap>;
     /** The host's clock minus this device's, from the Date of the host's latest answer; undefined before one. */
@@ -140,6 +141,7 @@ export class LinkService extends Service {
       state: browserOffline() ? "down" : "up",
       failedSince: undefined,
       probing: false,
+      woken: false,
       stopped: false,
       naps: new Set(),
       ahead: undefined,
@@ -147,17 +149,33 @@ export class LinkService extends Service {
     };
     ctx.effect(() => {
       const offline = (): void => this.fail(true);
-      const online = (): void => this.wake();
+      const resume = (): void => {
+        if (this.s.stopped) return;
+        this.s.woken = true;
+        this.wake();
+        if (this.s.state !== "up") this.probe();
+      };
+      const onVisible = (): void => {
+        if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden") return;
+        resume();
+      };
       const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
+      const doc = (
+        globalThis as { document?: { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener } }
+      ).document;
       target.addEventListener?.("offline", offline);
-      target.addEventListener?.("online", online);
+      target.addEventListener?.("online", resume);
+      target.addEventListener?.("pageshow", resume);
+      doc?.addEventListener?.("visibilitychange", onVisible);
       if (this.s.state !== "up") this.probe();
       return () => {
         this.s.stopped = true;
         clearTimeout(this.s.patience);
         this.wake();
         target.removeEventListener?.("offline", offline);
-        target.removeEventListener?.("online", online);
+        target.removeEventListener?.("online", resume);
+        target.removeEventListener?.("pageshow", resume);
+        doc?.removeEventListener?.("visibilitychange", onVisible);
       };
     }, "link");
   }
@@ -290,11 +308,16 @@ export class LinkService extends Service {
     void (async () => {
       let wait = this.config.retryBaseMs;
       while (!this.s.stopped && this.s.state !== "up") {
-        await this.sleep(spread(wait));
-        wait = Math.min(wait * 2, this.config.retryMaxMs);
+        if (this.s.woken) {
+          this.s.woken = false;
+          wait = this.config.retryBaseMs;
+        } else {
+          await this.sleep(spread(wait));
+          wait = this.s.woken ? this.config.retryBaseMs : Math.min(wait * 2, this.config.retryMaxMs);
+          this.s.woken = false;
+        }
         if (this.s.stopped) break;
-        if (browserOffline()) continue;
-        await this.carry(new URL(this.config.probe, this.origin), undefined, this.config.deadlineMs).catch(() => undefined);
+        await this.carry(new URL(this.config.probe, this.origin), { cache: "no-store" }, this.config.deadlineMs).catch(() => undefined);
       }
       this.s.probing = false;
     })();

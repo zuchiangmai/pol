@@ -293,10 +293,23 @@ describe("Part 1: Multi-tab OPFS Worker direct bus, DeltaEnvelope, freeze handov
 
       expect(tabA2.ctx.sync.inspect().openStreams).toBe(0);
       expect(tabB2.ctx.sync.inspect().openStreams).toBe(0);
+      await vi.waitFor(() => expect(tabA2.ctx.sync.status().syncedAt).toBeDefined(), { timeout: 1_500 });
 
-      tabA1.page.freeze();
+      tabA1.page.background();
+      tabA2.page.foreground();
       await vi.waitFor(() => expect(tabA2.ctx.sync.inspect().leader).toBe(true), { timeout: 1_500 });
       expect(tabA1.ctx.sync.inspect().leader).toBe(false);
+
+      let written!: Promise<unknown>;
+      await tabA2.ctx.intercept("keys", { types: [POST] }).plugin({
+        name: "pwa-writer",
+        inject: ["store"],
+        apply(c: Context) {
+          written = c.store.write({ type: POST, key: "pwa-1", to: CITY, at: T + 5, body: { text: "from-pwa" } });
+        },
+      });
+      await written;
+      await vi.waitFor(() => expect(tabA2.ctx.sync.status().pending).toBe(0), { timeout: 2_000 });
     } finally {
       for (const ctx of contexts) await ctx.fiber.dispose();
       hostA.close();

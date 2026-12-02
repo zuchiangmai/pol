@@ -47,14 +47,6 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
   let touched = false;
   let changeSeq = 0;
 
-  const check = (): void => {
-    if (now() - checked < CHECK_GAP) return;
-    checked = now();
-    Promise.resolve(sw.getRegistration?.())
-      .then((reg) => reg?.update())
-      .catch(() => {});
-  };
-
   const ONBOARDING_PATH = /^\/(?:new|receive|recover|give|link|upgrade)(?:\/|$)/;
 
   const busy = (): boolean => {
@@ -72,8 +64,39 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
 
   const maybe = (): void => {
     if (!stale || busy() || now() - reloaded < RELOAD_GAP) return;
+    stale = false;
     reloaded = now();
     reload();
+  };
+
+  const markStale = (): void => {
+    stale = true;
+    if (doc.visibilityState === "hidden" || (now() - shown < FRESH && !touched)) maybe();
+  };
+
+  const verifyLive = (fallbackOnError: boolean, notifySw: boolean): void => {
+    if (!isCurrent || stale) return;
+    const seq = ++changeSeq;
+    void isCurrent()
+      .catch(() => fallbackOnError)
+      .then((current) => {
+        if (seq !== changeSeq || current || stale) return;
+        if (notifySw) {
+          try {
+            sw.controller?.postMessage({ type: "pol:refresh" });
+          } catch {}
+        }
+        markStale();
+      });
+  };
+
+  const check = (): void => {
+    if (now() - checked < CHECK_GAP) return;
+    checked = now();
+    Promise.resolve(sw.getRegistration?.())
+      .then((reg) => reg?.update())
+      .catch(() => {});
+    verifyLive(true, true);
   };
 
   for (const type of ["pointerdown", "keydown"]) {
@@ -90,18 +113,19 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
     ctl = sw.controller;
     if (!hadController) return;
     if (!isCurrent) {
-      stale = true;
-      if (doc.visibilityState === "hidden" || (now() - shown < FRESH && !touched)) maybe();
+      markStale();
       return;
     }
-    const seq = ++changeSeq;
-    void isCurrent()
-      .catch(() => false)
-      .then((current) => {
-        if (seq !== changeSeq || current) return;
-        stale = true;
-        if (doc.visibilityState === "hidden" || (now() - shown < FRESH && !touched)) maybe();
-      });
+    verifyLive(false, false);
+  });
+  sw.addEventListener?.("message", (event: Event) => {
+    const data: unknown = "data" in event ? event.data : undefined;
+    if (typeof data !== "object" || data === null || !("type" in data) || data.type !== "pol:stale") return;
+    if (!isCurrent) {
+      markStale();
+      return;
+    }
+    verifyLive(false, false);
   });
   doc.addEventListener("visibilitychange", () => {
     if (doc.visibilityState === "hidden") {

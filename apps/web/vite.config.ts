@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
@@ -50,7 +51,20 @@ function precacheList(): Plugin {
       // /version.json says which release answers now: it is asked of the network each time, never kept.
       const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json"]);
       const listed = files.filter((file) => !skipped.has(file)).sort();
-      writeFileSync(join(out, "precache.json"), JSON.stringify(listed));
+      const listedJson = JSON.stringify(listed);
+      writeFileSync(join(out, "precache.json"), listedJson);
+      const swPath = join(out, "sw.js");
+      const htmlPath = join(out, "index.html");
+      if (existsSync(swPath)) {
+        const releaseHash = createHash("sha256")
+          .update(listedJson)
+          .update("\n")
+          .update(existsSync(htmlPath) ? await readFile(htmlPath) : "")
+          .digest("hex")
+          .slice(0, 16);
+        const rawSw = await readFile(swPath, "utf8");
+        await writeFile(swPath, `self.__POL_RELEASE__ = "${releaseHash}";\n${rawSw}`);
+      }
       const squeeze = promisify(gzip);
       await Promise.all(
         listed

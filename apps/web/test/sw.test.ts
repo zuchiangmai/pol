@@ -838,3 +838,171 @@ test("fresh() bypasses cached /market/ files on ?cid= or no-store/reload and run
   expect(stored.has(`${origin}/market/events.js`)).toBe(false);
   expect(addedPaths).toContainEqual({ path: "/market/index.json", cache: "reload" });
 });
+
+test("reload navigation fetches fresh HTML on first reload while background refresh keeps active hashed chunks and notifies clients", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const posted: unknown[] = [];
+  const makeRes = (body: string, type = "application/javascript") => ({
+    ok: true,
+    status: 200,
+    headers: {
+      get: (name: string) => (name.toLowerCase() === "content-type" ? type : null),
+    },
+    clone() {
+      return makeRes(body, type);
+    },
+    body,
+    json: async () => JSON.parse(body),
+  });
+  const stored = new Map<string, ReturnType<typeof makeRes>>([
+    ["/", makeRes("<!doctype html><title>Old Shell</title>", "text/html; charset=utf-8")],
+    [`${origin}/assets/routes/old-route-AbCd1234.js`, makeRes("export const oldRoute = 1;")],
+  ]);
+  const cache = {
+    add: async (req: SwRequest | string) => {
+      const request = typeof req === "string" ? new SwRequest(`${origin}${req}`) : req;
+      const pathname = new URL(request.url, origin).pathname;
+      if (pathname === "/precache.json") return;
+      stored.set(`${origin}${pathname}`, makeRes(`fresh-${pathname}`));
+    },
+    put: async (key: SwRequest | string, res: ReturnType<typeof makeRes>) => {
+      const url = typeof key === "string" ? key : key.url;
+      stored.set(url, res);
+    },
+    delete: async (key: SwRequest | string) => {
+      const url = typeof key === "string" ? key : key.url;
+      return stored.delete(url);
+    },
+    keys: async () => [...stored.keys()].map((url) => ({ url: url.startsWith("http") ? url : `${origin}${url}` })),
+    match: async (req: SwRequest | string) => {
+      const raw = typeof req === "string" ? req : req.url;
+      return stored.get(raw);
+    },
+  };
+  class SwRequest {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    readonly cache: RequestCache;
+    constructor(input: string, init?: { mode?: string; cache?: RequestCache }) {
+      this.url = new URL(input, origin).href;
+      this.mode = init?.mode ?? "cors";
+      this.cache = init?.cache ?? "default";
+    }
+  }
+  let shellDelayMs = 3_400;
+  let online = true;
+  let timers: { ms: number; fn: () => void; real?: ReturnType<typeof setTimeout> }[] = [];
+  const fakeSetTimeout = (fn: () => void, ms = 0) => {
+    const entry: { ms: number; fn: () => void; real?: ReturnType<typeof setTimeout> } = { ms, fn };
+    if (ms < 3_000) {
+      entry.real = setTimeout(() => {
+        timers = timers.filter((t) => t !== entry);
+        fn();
+      }, 5);
+    }
+    timers.push(entry);
+    return entry;
+  };
+  const fakeClearTimeout = (handle: unknown) => {
+    const found = timers.find((t) => t === handle);
+    if (found?.real !== undefined) clearTimeout(found.real);
+    timers = timers.filter((t) => t !== handle);
+  };
+  runInNewContext(SOURCE, {
+    self: {
+      addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+      skipWaiting: async () => {},
+      clients: {
+        claim: async () => {},
+        matchAll: async () => [{ url: `${origin}/`, postMessage: (msg: unknown) => void posted.push(msg) }],
+      },
+      location: { origin },
+    },
+    caches: {
+      keys: async () => ["pol-page-v1"],
+      open: async () => cache,
+      delete: async () => false,
+    },
+    fetch: async (input: SwRequest | string) => {
+      if (!online) throw new TypeError("offline");
+      const url = typeof input === "string" ? input : input.url;
+      const u = new URL(url, origin);
+      if (u.pathname === "/precache.json") {
+        return makeRes(JSON.stringify(["/assets/boot-NewHash99.js", "/assets/routes/new-route-EfGh5678.js"]), "application/json");
+      }
+      if (u.pathname === "/") {
+        await Promise.resolve();
+        for (const t of [...timers]) if (t.ms > 0 && t.ms <= shellDelayMs) t.fn();
+        return makeRes("<!doctype html><title>New Shell</title>", "text/html; charset=utf-8");
+      }
+      return makeRes(`fresh-${u.pathname}`);
+    },
+    Request: SwRequest,
+    Response: { error: () => ({ ok: false }) },
+    URL,
+    Promise,
+    Set,
+    Map,
+    Math,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+  });
+
+  const bgWaits: Promise<unknown>[] = [];
+  let coldAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/`, { mode: "navigate", cache: "default" }),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      coldAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => bgWaits.push(w),
+  });
+  expect((await coldAnswer).body).toContain("Old Shell");
+  await new Promise<void>((r) => queueMicrotask(() => queueMicrotask(r)));
+  for (const t of [...timers]) if (t.ms === 1200) t.fn();
+  await Promise.all(bgWaits.splice(0));
+
+  expect(stored.get("/")?.body).toContain("New Shell");
+  expect(stored.has(`${origin}/assets/routes/old-route-AbCd1234.js`)).toBe(true);
+  expect(posted).toContainEqual({ type: "pol:stale" });
+
+  stored.set("/", makeRes("<!doctype html><title>Stale Again</title>", "text/html; charset=utf-8"));
+  shellDelayMs = 100;
+  let reloadAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/`, { mode: "navigate", cache: "reload" }),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      reloadAnswer = p;
+    },
+    waitUntil: (w: Promise<unknown>) => bgWaits.push(w),
+  });
+  expect((await reloadAnswer).body).toContain("New Shell");
+
+  online = false;
+  let offlineReload: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/`, { mode: "navigate", cache: "reload" }),
+    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
+      offlineReload = p;
+    },
+    waitUntil: () => {},
+  });
+  expect((await offlineReload).body).toContain("New Shell");
+});
+
+test("standalone web manifests declare stable app ids and navigate-existing launch_handler so captured links reuse the PWA window", () => {
+  const mainManifest = JSON.parse(readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8")) as {
+    id?: string;
+    launch_handler?: { client_mode?: string | string[] };
+  };
+  const healthManifest = JSON.parse(readFileSync(new URL("../public/health.webmanifest", import.meta.url), "utf8")) as {
+    id?: string;
+    launch_handler?: { client_mode?: string | string[] };
+  };
+  expect(mainManifest.id).toBe("/");
+  expect(mainManifest.launch_handler).toEqual({ client_mode: ["navigate-existing", "auto"] });
+  expect(healthManifest.id).toBe("/health");
+  expect(healthManifest.launch_handler).toEqual({ client_mode: ["navigate-existing", "auto"] });
+});
