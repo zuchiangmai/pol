@@ -283,6 +283,32 @@ export function capabilitiesOf(input: {
   return { ...CAPABILITIES_OFF, ...out };
 }
 
+/** The records about one event that decide whether its live room is open (liveRoomOpen). */
+export interface LiveRoomRecords {
+  readonly event: Item<EventBody>;
+  readonly hosts: readonly Item<HostsBody>[];
+  readonly edits: readonly Item<EventBody>[];
+  readonly trash: readonly Item<TrashBody>[];
+  readonly capabilities: readonly Item<EventCapabilityBody>[];
+}
+
+/**
+ * Whether the live room of one event is open, folded from that event's own records as the calendar and
+ * capabilitiesFromHeld fold them: its hosts' newest `ev/capability`, else its own live switch; shut once a reviewer
+ * binned it or its hosts removed or cancelled it. It reads only the event's own paths, so the host relaying anonymous
+ * thoughts can answer it; the room's history (CapabilityProof) is left out, as it only opens rooms of events from
+ * before `ev/capability`, which held their thoughts while they ran.
+ */
+export function liveRoomOpen(r: LiveRoomRecords, reviewers: ReadonlySet<string>): boolean {
+  const id = ref(r.event.by, r.event.key);
+  const turns = hostsOf(r.event, r.hosts, reviewers);
+  const { body } = bodyOf(r.event, r.edits, turns);
+  if (body.state === "removed" || body.state === "cancelled" || body.cancelled === true) return false;
+  if (binnedOf(r.trash, reviewers).has(id)) return false;
+  const caps = capabilitiesOf({ event: id, creator: r.event.by, turns, records: r.capabilities, proofs: [], live: body.live === true });
+  return caps.live.enabled;
+}
+
 /** How long an event with no end runs. */
 export const EVENT_SPAN_MS = 3 * 3_600_000;
 

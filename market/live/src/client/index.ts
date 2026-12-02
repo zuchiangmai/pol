@@ -2,7 +2,7 @@ import { backTo, cell } from "@pol/app-kit";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { LiveModel } from "../model.ts";
-import { LiveNext, LiveRecap, LiveReview, LiveStrip, LiveTools } from "./boxes.tsx";
+import { LiveNext, LiveRecap, LiveReview, LiveStrip } from "./boxes.tsx";
 import type { LiveFace } from "./face.ts";
 import { LivePage } from "./page.tsx";
 import { liveStore } from "./store.ts";
@@ -69,7 +69,6 @@ export function apply(ctx: Context): void {
       restore: model.restore,
       mark: model.mark,
       unmark: model.unmark,
-      seed: model.seed,
       seal: model.seal,
       draftAbout: model.draftAbout,
     },
@@ -99,7 +98,6 @@ export function apply(ctx: Context): void {
   const store = liveStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "live", locale: "live", store, inject: () => face }, LivePage));
   const places = [
-    ["events.toolbox", LiveTools],
     ["events.strip", LiveStrip],
     ["events.next", LiveNext],
     ["events.recap", LiveRecap],

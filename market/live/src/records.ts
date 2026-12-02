@@ -7,7 +7,6 @@ const SayBody = s.object({
   anon: s.optional(s.boolean()),
   seat: s.optional(s.string(128)),
   named: s.optional(s.boolean()),
-  seed: s.optional(s.boolean()),
 });
 export type Say = Infer<typeof SayBody>;
 export const Says = record("live/say", SayBody);

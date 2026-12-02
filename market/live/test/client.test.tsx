@@ -50,7 +50,6 @@ function modelOf(shape: data.Shape = {}) {
     restore: note("restore"),
     mark: note("mark"),
     unmark: note("unmark"),
-    seed: note("seed"),
     seal: note("seal"),
     draftAbout: async () => "",
     ask: note("ask"),
@@ -113,7 +112,6 @@ function TestEventPage({ renderSlot }: { readonly renderSlot: (name: string, own
   return createElement(
     "div",
     { className: "ev" },
-    renderSlot("events.toolbox", ownerOf(data.SEEDED.id, "before", "settings")),
     renderSlot("events.strip", ownerOf(data.TALK.id, "day", "public", "attendee")),
     renderSlot("events.next", ownerOf(data.PAST.id, "after", "recap")),
     renderSlot("events.recap", ownerOf(data.PAST.id, "after", "public", "visitor")),
@@ -125,7 +123,7 @@ test("现场's parts go into the places an event's page leaves, draw there, and 
   const { model } = modelOf();
   const { app, frame } = await up(model, "zh-Hans");
   const slots = root?.slots as unknown as AnyPlace;
-  const PLACES = ["events.toolbox", "events.strip", "events.next", "events.recap", "curate.review"] as const;
+  const PLACES = ["events.strip", "events.next", "events.recap", "curate.review"] as const;
   slots.register(
     {
       name: "main",
@@ -142,12 +140,11 @@ test("现场's parts go into the places an event's page leaves, draw there, and 
     timeout: 5000,
   });
   expect(box.querySelector(".ev .lv-pill")?.getAttribute("href")).toMatch(/^\/live\/talk\?from=/);
-  expect([...box.querySelectorAll(".ev .lv-tool li span")].map((s) => s.textContent)).toEqual(["预算先公开草案", "每一项都写清楚谁来花"]);
   expect(box.querySelector(".ev .lv-cu-a")?.getAttribute("href")).toBe("/live/talk/all");
 
   await app.dispose();
   for (const place of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(place)).toEqual([]));
-  expect(box.querySelector(".lv-recap, .lv-seeds, .lv-cu, .lv-pill, .lv-next")).toBeNull();
+  expect(box.querySelector(".lv-recap, .lv-cu, .lv-pill, .lv-next")).toBeNull();
   expect(box.querySelector(".ev a[href^='/live']")).toBeNull();
 });
 

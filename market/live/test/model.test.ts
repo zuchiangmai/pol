@@ -150,7 +150,7 @@ test("someone checked in with a sign-up that stands writes under their name and 
   expect(device.records("live/say")).toHaveLength(2);
 });
 
-test("a host hides, restores and seeds; no one else can; another host's hide stays until they take it back", async () => {
+test("a host hides and restores; no one else can; another host's hide stays until they take it back", async () => {
   const { device, model } = room();
   device.office("curator", ["did:zu:curator"]);
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "这段可以更短" } });
@@ -169,9 +169,6 @@ test("a host hides, restores and seeds; no one else can; another host's hide sta
   await arrive(device);
   await expect(model.restore(EVENT, id)).rejects.toThrow(REFUSED.mine);
   expect(device.records("live/hide").map((r) => r.header.by)).toEqual(["did:zu:curator"]);
-
-  await model.seed(EVENT, "会前先想想");
-  expect(device.records("live/say").some((r) => r.header.by === HOST)).toBe(true);
 
   device.as(GUEST, []);
   await expect(model.hide(EVENT, id)).rejects.toThrow(REFUSED.host);
@@ -426,7 +423,7 @@ test("the room follows the event's live capability: an explicit off closes it to
   await arrive(device);
   expect(now(model).events.get(EVENT)?.live).toBeUndefined();
   expect(roomOf(model).open.map((x) => x.text)).toEqual(["先讲问题"]);
-  await expect(model.seed(EVENT, "再加一条")).rejects.toThrow(REFUSED.off);
+  await expect(model.say(EVENT, "再加一条")).rejects.toThrow(REFUSED.off);
   await expect(model.like(EVENT, ref(GUEST, "s1"), true)).rejects.toThrow(REFUSED.off);
 
   device.seed(GUEST, capability(NOW, true));
@@ -632,7 +629,7 @@ test("a thought is written only once the event has started, or a host started it
   ]);
 });
 
-test("a host seeds topics before the event; no one else seeds, and no one writes in the room before it starts", async () => {
+test("no one writes in the room before the event starts, its host included", async () => {
   const { device, model } = room(HOST, []);
   const SOON = ref(HOST, "soon");
   device.seed(HOST, {
@@ -642,15 +639,11 @@ test("a host seeds topics before the event; no one else seeds, and no one writes
     body: { title: "晚场", start: NOW + 6 * HOUR, end: NOW + 7 * HOUR, place: "", about: "", live: true },
   });
   await device.settle();
-  await model.seed(SOON, "先想想预算");
-  expect(roomOf(model, SOON).flow.map((x) => [x.text, x.pending])).toEqual([["先想想预算", false]]);
-  await expect(model.say(SOON, "主持人也要等开始")).rejects.toThrow(REFUSED.early);
+  await expect(model.say(SOON, "主持人也要等开始", { named: true })).rejects.toThrow(REFUSED.early);
   device.as(GUEST, []);
-  await expect(model.seed(SOON, "我也想预置")).rejects.toThrow(REFUSED.host);
-  device.office("curator", ["did:zu:curator"]);
-  device.as("did:zu:curator", ["curator"]);
-  await expect(model.seed(SOON, "策展人不预置")).rejects.toThrow(REFUSED.host);
-  expect(device.records("live/say")).toHaveLength(1);
+  await expect(model.say(SOON, "我也想先说", { named: true })).rejects.toThrow(REFUSED.early);
+  expect(device.records("live/say")).toHaveLength(0);
+  expect(roomOf(model, SOON).flow).toEqual([]);
 });
 
 test("only hosts and those checked in with a sign-up that stands write and like; the room counts no one else's thoughts or likes", async () => {
@@ -1288,7 +1281,8 @@ test("blind-signature anonymity: defaults to anonymous via POPRF pass, optional 
   device.seed(HOST, { type: "live/say", key: "h-seed", to: CITY, body: { event: EVENT, text: "会前引子", seed: true } });
   await arrive(device);
   const hostThought = roomOf(model).open.find((x) => x.text === "会前引子");
-  expect(hostThought).toMatchObject({ anon: false, seed: true, mine: false });
+  expect(hostThought).toMatchObject({ anon: false, own: false, mine: false, by: HOST });
+  expect(hostThought).not.toHaveProperty("seed");
   if (!hostThought || !mySeat) throw new Error("missing thought or seat");
 
   await model.like(EVENT, hostThought.id, true);

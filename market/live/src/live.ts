@@ -291,9 +291,8 @@ function fold(
     const mark = markOf(e, index.marks.get(id));
     if (mark) marked.set(id, mark.body);
     const by = cityAnon ? seat : say.by;
-    const isSeed = !cityAnon && say.body.seed === true;
     const isNamed = !cityAnon && say.body.named === true;
-    const own = cityAnon || (!isSeed && !isNamed && !isHost(e, say.by));
+    const own = cityAnon || (!isNamed && !isHost(e, say.by));
     const mine = cityAnon ? mySeat !== "" && seat === mySeat : me !== "" && say.by === me;
     out.set(id, {
       id,
@@ -305,7 +304,6 @@ function fold(
       state: hidden ? "hide" : "open",
       own,
       anon: cityAnon,
-      ...(isSeed ? { seed: true } : {}),
       mine,
       liked: (me !== "" && liked.has(me)) || (mySeat !== "" && liked.has(mySeat)),
       pending: say.pending,
@@ -386,7 +384,6 @@ const sameThought = (a: Thought, b: Thought): boolean =>
   a.state === b.state &&
   a.own === b.own &&
   a.anon === b.anon &&
-  a.seed === b.seed &&
   a.mine === b.mine &&
   a.liked === b.liked &&
   a.pending === b.pending &&
@@ -680,11 +677,7 @@ export function liveOf(ctx: Ctx): LiveModel {
   const notClosed = (): void => {
     if (ctx.city.source.getSnapshot().closed !== undefined) throw new Error(REFUSED.closed);
   };
-  const write = async (
-    text: string,
-    e: LiveEvent,
-    extra: { readonly named?: boolean; readonly seed?: boolean; readonly re?: string } = {},
-  ): Promise<void> => {
+  const write = async (text: string, e: LiveEvent, extra: { readonly named?: boolean; readonly re?: string } = {}): Promise<void> => {
     const tx = text.trim().slice(0, SAY_MAX);
     if (tx === "") return;
     const body: Say = {
@@ -692,7 +685,6 @@ export function liveOf(ctx: Ctx): LiveModel {
       text: tx,
       ...(extra.re === undefined ? {} : { re: extra.re }),
       ...(extra.named ? { named: true } : {}),
-      ...(extra.seed ? { seed: true } : {}),
     };
     await Says.put(ctx.store, { key: newKey(ctx.clock.now(), tx), to: city(), body });
     await localReady(slice);
@@ -921,14 +913,6 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (holders.includes(by)) await Marks.remove(ctx.store, { key: thought, to: city() });
       await localReady(slice);
       if (holders.some((who) => who !== by)) throw new Error(REFUSED.marked);
-    },
-    async seed(id, text) {
-      const e = await eventAt(id);
-      if (!e) return;
-      if (!isHost(e, me())) throw new Error(REFUSED.host);
-      if (!e.live) throw new Error(REFUSED.off);
-      if (stage(e, ctx.clock.now()) === "over") throw new Error(REFUSED.late);
-      await write(text, e, { seed: true });
     },
     async seal(id, input) {
       notClosed();

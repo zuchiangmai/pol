@@ -8,6 +8,7 @@
     ".": "./src/live.ts"
   },
   "dependencies": {
+    "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/host": "*",

@@ -16,7 +16,6 @@ export interface LiveFace {
   readonly restore: LiveModel["restore"];
   readonly mark: LiveModel["mark"];
   readonly unmark: LiveModel["unmark"];
-  readonly seed: LiveModel["seed"];
   readonly seal: LiveModel["seal"];
   readonly draftAbout: LiveModel["draftAbout"];
 
