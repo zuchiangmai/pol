@@ -6,12 +6,13 @@ import type { NameService } from "@pol/names";
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
-import type { ArcNewItem, ArcSharer } from "../model.ts";
+import type { ArcNewItem, ArcSharer, ArcTapePart } from "../model.ts";
 import type { ArchiveFace, DropHeard, Names } from "./face.ts";
 import { openDeck } from "./lib/deck.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
+import { audioPartFileName, cleanDownloadStem, encodeWav16 } from "./lib/tape.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
 import { ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
@@ -337,6 +338,101 @@ export function apply(ctx: Context): void {
       a.download = name;
       a.click();
     },
+    saveText(text, name) {
+      if (typeof URL.createObjectURL !== "function") return;
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL?.(url), 0);
+    },
+    async saveRecording(parts: readonly ArcTapePart[], title: string, merged: boolean, totalParts?: number, partIndex?: number) {
+      if (parts.length === 0 || typeof URL.createObjectURL !== "function") return false;
+      const chunks: { part: ArcTapePart; bytes: Uint8Array; index: number }[] = [];
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        if (!p) continue;
+        const bytes = await model.readFile(p.file);
+        if (!bytes) return false;
+        chunks.push({ part: p, bytes, index: partIndex ?? i });
+      }
+      const toBlob = (bytes: Uint8Array, type: string): Blob => {
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        return new Blob([copy], { type });
+      };
+      const triggerDownload = (blob: Blob, name: string): void => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL?.(url), 0);
+      };
+      const count = totalParts ?? chunks.length;
+      if (merged && chunks.length > 1 && typeof AudioContext !== "undefined") {
+        const ctxAudio = new AudioContext();
+        try {
+          const decoded: AudioBuffer[] = [];
+          for (const item of chunks) {
+            const copy = new Uint8Array(item.bytes.byteLength);
+            copy.set(item.bytes);
+            decoded.push(await ctxAudio.decodeAudioData(copy.buffer));
+          }
+          const first = decoded[0];
+          if (first) {
+            const rate = first.sampleRate;
+            const channelCount = Math.max(1, ...decoded.map((b) => b.numberOfChannels));
+            const normalized: AudioBuffer[] = [];
+            for (const buf of decoded) {
+              if (buf.sampleRate === rate || typeof OfflineAudioContext === "undefined") {
+                normalized.push(buf);
+              } else {
+                const frames = Math.max(1, Math.round(buf.duration * rate));
+                const offline = new OfflineAudioContext(channelCount, frames, rate);
+                const src = offline.createBufferSource();
+                src.buffer = buf;
+                src.connect(offline.destination);
+                src.start(0);
+                normalized.push(await offline.startRendering());
+              }
+            }
+            const totalFrames = normalized.reduce((sum, b) => sum + b.length, 0);
+            const channels: Float32Array[] = Array.from({ length: channelCount }, () => new Float32Array(totalFrames));
+            let offset = 0;
+            for (const buf of normalized) {
+              for (let ch = 0; ch < channelCount; ch++) {
+                const srcChan = buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1));
+                channels[ch]?.set(srcChan, offset);
+              }
+              offset += buf.length;
+            }
+            const wav = encodeWav16(channels, rate);
+            triggerDownload(toBlob(wav, "audio/wav"), `${cleanDownloadStem(title, "recording")}.wav`);
+            return true;
+          }
+        } catch {
+          for (const item of chunks) {
+            triggerDownload(
+              toBlob(item.bytes, item.part.mime || "application/octet-stream"),
+              audioPartFileName(title, item.part, count, item.index),
+            );
+          }
+          return true;
+        } finally {
+          void ctxAudio.close().catch(() => undefined);
+        }
+      }
+      for (const item of chunks) {
+        triggerDownload(
+          toBlob(item.bytes, item.part.mime || "application/octet-stream"),
+          audioPartFileName(title, item.part, count, item.index),
+        );
+      }
+      return true;
+    },
+    online: () => (typeof navigator === "undefined" ? true : navigator.onLine !== false),
     keys(heard) {
       document.addEventListener("keydown", heard);
       return () => document.removeEventListener("keydown", heard);

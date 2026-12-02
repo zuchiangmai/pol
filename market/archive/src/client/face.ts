@@ -1,5 +1,5 @@
 import type { MainProps, Source } from "@pol/ui";
-import type { Archive, ArchiveModel, ArchivePref, ArcSharer, Block } from "../model.ts";
+import type { Archive, ArchiveModel, ArchivePref, ArcSharer, ArcTapePart, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { TidyItem, TidyResult } from "./lib/tidy.ts";
@@ -75,6 +75,12 @@ export interface ArchiveFace {
   unpreview(url: string): void;
   /** Saves what a canvas shows as a PNG file named `name`. */
   savePng(canvas: HTMLCanvasElement, name: string): void;
+  /** Saves UTF-8 plain text as a local `.txt` download named `name`. */
+  saveText(text: string, name: string): void;
+  /** Saves one or all recording parts locally (merging into a single WAV file when `merged` is true); false when bytes are unavailable. */
+  saveRecording(parts: readonly ArcTapePart[], title: string, merged: boolean, totalParts?: number, partIndex?: number): Promise<boolean>;
+  /** Whether the browser currently reports network connectivity. */
+  online(): boolean;
 
   /** Hears the page's keys (Esc, the arrows) until what it returns is called. */
   keys(heard: (e: KeyboardEvent) => void): () => void;

@@ -12,7 +12,7 @@ import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
-import { bars, clock, locate, speaker } from "./lib/tape.ts";
+import { audioFormatLabel, audioPartFileName, bars, clock, formatTranscriptText, locate, speaker, transcriptFileName } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { LiveReportView } from "./live-report.tsx";
 import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
@@ -100,7 +100,20 @@ interface BlockProps {
   readonly closed: boolean;
   readonly face: Pick<
     ArchiveFace,
-    "edit" | "comment" | "mark" | "fillCard" | "loadTapes" | "loadReports" | "keys" | "missing" | "openDeck" | "at" | "replace"
+    | "edit"
+    | "comment"
+    | "mark"
+    | "fillCard"
+    | "loadTapes"
+    | "loadReports"
+    | "keys"
+    | "missing"
+    | "openDeck"
+    | "saveText"
+    | "saveRecording"
+    | "online"
+    | "at"
+    | "replace"
   > &
     Pick<ArchiveProps, "useStore" | "actions">;
   readonly toast: ArchiveProps["toast"];
@@ -204,6 +217,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     </span>
   );
   const lp = b.kind === "link" ? linkParts(b) : null;
+  const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
+  const blockTitle = lp ? lp.main : nameOf(b, home, t);
   const content =
     b.kind === "image" ? (
       <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
@@ -222,7 +237,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         </a>
       </div>
     ) : b.kind === "audio" ? (
-      <Player b={b} w={w} face={face} useFile={useFile} t={t} />
+      <Player b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
     ) : b.kind === "report" ? (
       <LiveReportView b={b} w={w} inChan={inChan ?? ""} names={names} t={t} />
     ) : b.kind === "video" ? (
@@ -244,7 +259,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : (
       <div className="ar-text big">{b.body}</div>
     );
-  const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
   const minutesIn = (b.in.find((x) => w.chans.get(x.chan)?.kind === "event") || b.in[0])?.chan;
   const now: ArcMarkTo = b.private ? "mine" : b.state === "hide" ? "hide" : "open";
   const markItem = (what: ArcMarkTo, label: string): MenuItem => ({
@@ -456,16 +470,23 @@ function Tick({ on, t }: { readonly on: boolean; readonly t: T }): ReactNode {
   );
 }
 
+const sizeOf = (n: number): string =>
+  n >= 1048576 ? `${fmt.number(Math.round(n / 104857.6) / 10)} MB` : `${fmt.number(Math.max(1, Math.round(n / 1024)))} KB`;
+
 function Player({
   b,
   w,
+  title,
   face,
+  toast,
   useFile,
   t,
 }: {
   readonly b: Block;
   readonly w: Archive;
+  readonly title: string;
   readonly face: BlockProps["face"];
+  readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
@@ -476,25 +497,26 @@ function Player({
   const [cur, setCur] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
+  const [savingAudio, setSavingAudio] = useState(false);
   const shown = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const url = useFile(shown?.file ?? "", shown?.mime || "application/octet-stream");
-  const [missing, setMissing] = useState(false);
+  const [missingParts, setMissingParts] = useState<ReadonlySet<number>>(() => new Set());
+  const partsList = tp?.parts ?? [];
   useEffect(() => {
-    setMissing(false);
-    if (!shown?.file) return undefined;
+    setMissingParts(new Set());
+    if (partsList.length === 0) return undefined;
     let gone = false;
-    face.missing(shown.file, shown.mime || "application/octet-stream").then(
-      (no) => {
-        if (!gone) setMissing(no);
-      },
-      () => {
-        if (!gone) setMissing(true);
-      },
-    );
+    Promise.all(
+      partsList.map(async (p) => [p.n, await face.missing(p.file, p.mime || "application/octet-stream").catch(() => true)] as const),
+    ).then((entries) => {
+      if (gone) return;
+      setMissingParts(new Set(entries.filter(([, no]) => no).map(([partNum]) => partNum)));
+    });
     return () => {
       gone = true;
     };
-  }, [face, shown?.file, shown?.mime]);
+  }, [face, partsList]);
+  const missing = shown ? missingParts.has(shown.n) : false;
   const want = useRef(face.at() * 1000 || 0);
   const jump = useRef(0);
   const onLine = useRef<HTMLLIElement | null>(null);
@@ -526,10 +548,52 @@ function Player({
   const lines = useMemo(() => tp?.segs ?? [], [tp]);
   if (!tp) return <p className="ar-none">{t("录音尚未同步")}</p>;
   const part = shown;
+  const firstPart = tp.parts[0];
   const total = Math.max(tp.dur, b.dur);
+  const totalSize = tp.parts.reduce((sum, p) => sum + p.size, 0);
   const mine = tp.by === w.me;
   const wave = bars(tp, 140);
   const at = total ? cur / total : 0;
+  const allAudioMissing = tp.parts.length > 0 && tp.parts.every((p) => missingParts.has(p.n));
+  const anyAudioMissing = tp.parts.some((p) => missingParts.has(p.n));
+  const offline = !face.online();
+  const trHeading = tp.tr ? t("译文 · {lang}", { lang: fmt.language(tp.tr, lang()) }) : "";
+  const runAudioSave = (targetParts: typeof tp.parts, merged: boolean, partIndex?: number): void => {
+    if (savingAudio) return;
+    setSavingAudio(true);
+    face
+      .saveRecording(targetParts, title, merged, tp.parts.length, partIndex)
+      .then(
+        (ok) => {
+          if (!ok) toast(offline ? t("录音文件尚未同步") : t("无法读取此文件"), true);
+        },
+        (err: unknown) => toast(said(err), true),
+      )
+      .finally(() => setSavingAudio(false));
+  };
+  const partMenuItems: MenuItem[] =
+    tp.parts.length > 1
+      ? [
+          {
+            label: t("完整下载（WAV）"),
+            disabled: anyAudioMissing || savingAudio,
+            onSelect: () => runAudioSave(tp.parts, true),
+          },
+          ...tp.parts.map((p, idx) => ({
+            label: t("第 {n} 段（{at} · {size}）", { n: fmt.number(idx + 1), at: clock(p.t0), size: sizeOf(p.size) }),
+            disabled: missingParts.has(p.n) || savingAudio,
+            onSelect: () => runAudioSave([p], false, idx),
+          })),
+        ]
+      : [];
+  const metaText = [
+    part ? audioFormatLabel(part.mime) : "",
+    total ? clock(total) : "",
+    totalSize > 0 ? sizeOf(totalSize) : "",
+    tp.parts.length > 1 ? t("共 {n} 段", { n: fmt.number(tp.parts.length) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const seek = (ms: number, play = true): void => {
     const L = locate(tp, ms);
     if (!L || !part) return;
@@ -575,6 +639,48 @@ function Player({
   const now = tp.segs.reduce((k, s, i) => (s.t <= cur ? i : k), -1);
   return (
     <div className="ar-tape">
+      {tp.parts.length > 0 || tp.segs.length > 0 ? (
+        <div className="ar-ftop">
+          <span className="ar-fmeta">{metaText}</span>
+          <div className="ar-fbtns">
+            {tp.parts.length === 1 && firstPart ? (
+              allAudioMissing || !url ? (
+                <button type="button" className="btn" disabled>
+                  {t("下载录音")}
+                </button>
+              ) : (
+                <a className="btn" download={audioPartFileName(title, firstPart, 1, 0)} href={url}>
+                  {t("下载录音")}
+                </a>
+              )
+            ) : tp.parts.length > 1 ? (
+              allAudioMissing ? (
+                <button type="button" className="btn" disabled>
+                  {t("下载录音")}
+                </button>
+              ) : (
+                <Menu
+                  trigger={
+                    <button type="button" className="btn" disabled={savingAudio}>
+                      {t("下载录音")}
+                    </button>
+                  }
+                  items={partMenuItems}
+                />
+              )
+            ) : null}
+            {tp.segs.length > 0 ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => face.saveText(formatTranscriptText(tp, title, t, trHeading), transcriptFileName(title))}
+              >
+                {t("下载文字稿")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       <div className="ar-wave-top">
         {tp.marks
           .map((m, pos) => ({ key: `m${pos}-${m}`, m }))
@@ -627,7 +733,11 @@ function Player({
           onTimeUpdate={(ev) => setCur(part.t0 + ev.currentTarget.currentTime * 1000)}
         />
       ) : null}
-      {part && missing ? <p className="ar-none-s">{t("这段录音的文件没有保留下来，转写稿照常可读。")}</p> : null}
+      {part && missing ? (
+        <p className="ar-none-s">
+          {offline ? t("录音文件尚未同步，转写稿照常可读和下载。") : t("这段录音的文件没有保留下来，转写稿照常可读。")}
+        </p>
+      ) : null}
       {tp.segs.length ? (
         <div className="ar-script-h">
           <h3 className="ar-side-h">{t("转写稿")}</h3>
@@ -740,9 +850,6 @@ function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number
     </div>
   );
 }
-
-const sizeOf = (n: number): string =>
-  n >= 1048576 ? `${fmt.number(Math.round(n / 104857.6) / 10)} MB` : `${fmt.number(Math.max(1, Math.round(n / 1024)))} KB`;
 
 function VideoRead({
   b,

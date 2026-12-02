@@ -436,7 +436,14 @@
   "0ogywfmhx0c": "Approve",
   "2edgbcs808d": "Decline",
   "1d2yu356fc9": "Clear event filter",
-  "197ihz0gqr6": "No materials from this event yet"
+  "197ihz0gqr6": "No materials from this event yet",
+  "1ps6471l51g": "Download audio",
+  "0dyljmj44y2": "Download transcript",
+  "1xeme03cial": "Full recording (WAV)",
+  "24lo10gvlrd": "Part {n} ({at} · {size})",
+  "067in5jsico": "{n} parts",
+  "1y14gi4gnk8": "This recording file hasn’t synced yet.",
+  "0gp101k3lyh": "This recording file hasn’t synced yet. You can still read and download the transcript."
  },
  "beam": {
   "0g6lw8imbol": "Beam",
