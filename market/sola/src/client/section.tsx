@@ -145,7 +145,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
     return (
       <>
         <header className="cu-head">
-          <h1>Social Layer</h1>
+          <h2>Social Layer</h2>
         </header>
         <div className="cu-card sl-empty">
           <p className="cu-quiet">
@@ -190,7 +190,7 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
   return (
     <>
       <header className="cu-head">
-        <h1>Social Layer</h1>
+        <h2>Social Layer</h2>
       </header>
       <section className="cu-card sl-head">
         <div className="sl-row">

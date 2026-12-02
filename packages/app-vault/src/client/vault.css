@@ -9,17 +9,24 @@
   flex-direction: column;
 }
 
-.ui-root .vault-frame > .v2bar {
+#app:has(.vault-frame) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vault-frame > .v2bar {
   max-width: 980px;
   width: 100%;
   margin: 0 auto;
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 12px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px;
 }
 
-.ui-root .vault-frame > .city-line {
-  max-width: 940px;
-  width: calc(100% - 40px);
-  margin: -10px auto -4px;
+.vault-frame > .city-line {
+  max-width: 980px;
+  width: 100%;
+  margin: -12px auto 4px;
+  padding-inline: 16px;
 }
 
 .vault-page {

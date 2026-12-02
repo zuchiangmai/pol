@@ -127,8 +127,8 @@ test("on a wide screen the choice of space and 添加素材 are at the top bar's
   await unmount();
 
   const mine = await page(`u/${data.ME}`);
-  const bar = mine.querySelector(".ar-bar") as HTMLElement;
-  expect([...bar.children].slice(-2).map((x) => x.className)).toEqual(["ar-seg ar-tabs", "ar-add-b"]);
+  const mineActs = mine.querySelector(".ar-frame > .v2bar > .v2bar-acts") as HTMLElement;
+  expect([...mineActs.children].map((x) => x.className)).toEqual(["ar-seg ar-tabs", "ar-add-b"]);
   expect(mine.querySelector(".ar-space > .ar-tabs")).toBeNull();
   expect(
     [...(mine.querySelector(".ar-sp-head")?.children ?? [])].map((x) => x.className || x.firstElementChild?.getAttribute("class")),
@@ -322,7 +322,7 @@ test("a block opened from an event goes back to the event when the page was not 
   const went: string[] = [];
   const asked: unknown[][] = [];
   const box = await page(`c/${data.EVENT}/b/${data.LINK}`, {}, undefined, asked, { go: (to: string) => void went.push(to) });
-  await act(async () => click(box, ".ar-bar .home"));
+  await act(async () => click(box, ".v2bar > button, .v2bar [data-city-back]"));
   expect(asked.filter((a) => a[0] === "replace")).toEqual([["replace", `/archive/c/${short(data.EVENT)}`]]);
   expect(went).toEqual([]);
 });

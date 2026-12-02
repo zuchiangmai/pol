@@ -128,10 +128,12 @@ export function HallPage(props: HallProps): ReactNode {
       back={{ label: t("返回桌面"), go: () => go("/") }}
     />
   );
+  const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
+  const subBack = at !== "" ? () => go(inner ? innerParent : HOME) : undefined;
   return (
     <div className="ui-root">
       <div className="frame hl-frame" ref={frame}>
-        {renderFactorySlot("city.bar", { title, picture: { app: MARK } }, { fallback: plain })}
+        {renderFactorySlot("city.bar", { title, picture: { app: MARK }, ...(subBack ? { goBack: subBack } : {}) }, { fallback: plain })}
         {renderFactorySlot("city.line", {})}
         <div className="hl" data-at={at}>
           <aside className="hl-side">
@@ -139,7 +141,7 @@ export function HallPage(props: HallProps): ReactNode {
           </aside>
           <main className="hl-main" ref={main}>
             <header className={`hl-head${inner ? " deep" : ""}`}>
-              <a className="home ghost" href={inner ? `${HOME}/${shown}` : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
+              <a className="home ghost" href={inner ? innerParent : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
                 <Chevron />
               </a>
               <h2>{names[shown]}</h2>

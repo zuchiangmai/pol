@@ -8,8 +8,6 @@
 
 .upg {
   width: 100%;
-  max-width: 460px;
-  margin-inline: auto;
   --upg-brand: #0a7c66;
   --upg-track: color-mix(in srgb, var(--ui-ink) 10%, transparent);
   /* A spring, for what arrives (a status, the tick), and a softer one for what travels (a row, the person's mark). */
@@ -17,6 +15,9 @@
   --upg-spring-dur: 620ms;
   --upg-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --upg-soft-dur: 700ms;
+}
+.upg > .body {
+  width: min(460px, 100% - 32px);
 }
 /* Where the browser takes linear(), the two springs themselves: a damped oscillation, sampled (stiffness 170,
    damping 19; and 120, 20, which does not overshoot). */

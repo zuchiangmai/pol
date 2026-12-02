@@ -65,7 +65,7 @@ export function Head({
 }): ReactNode {
   return (
     <header className="cu-head">
-      <h1>{title}</h1>
+      <h2>{title}</h2>
       {sub ? <span className="cu-sub">{sub}</span> : null}
       <span className="grow" />
       {children}

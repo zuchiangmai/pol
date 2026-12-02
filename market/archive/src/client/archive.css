@@ -17,28 +17,13 @@
 .vis-event { --vc: var(--ar-event); }
 .vis-set { --vc: var(--ar-set); }
 
-/* ---------- 顶栏：和活动一样，粘在上面，底下的东西透过一层毛玻璃 ---------- */
-.ar-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, calc((100% - 1240px) / 2 + 20px)) 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-/* The home's bar (the shell's city.bar): its ends over the page's column, as the bar of the pages inside; heavier than
-   ui-city's rule for a bar in a column (:not(.v2page) > .v2bar), which it is not */
 .frame.ar-frame > .v2bar { padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, calc((100% - 1240px) / 2 + 20px)) 10px; }
-.ar-bar h1 { flex: 0 1 auto; min-width: 0; margin: 0 0 0 2px; font-size: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ar-bar h1 a { color: inherit; text-decoration: none; }
-/* What is after it goes to the bar's right: the archive's own rule (no other sheet's .grow is counted on) */
-.ar-bar > .grow { flex: 1 1 auto; min-width: 0; }
-.ar-city { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 34%; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--soft); font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ar-city .sigil { border-radius: 50%; flex: none; }
+.frame.ar-frame > .city-line { margin-inline: max(16px, calc((100% - 1240px) / 2 + 20px)); }
 /* 右边「添加素材」：强调色的主按钮 */
 .ar-add-b { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px 0 12px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 700; white-space: nowrap; }
 .ar-add-b svg { width: 18px; height: 18px; flex: none; }
-/* 放不下（page.tsx 量出来的）：只留加号，名字还在读屏里 */
-.ar-bar.tight .ar-add-b { width: 40px; padding: 0; justify-content: center; }
-/* 「〈城名〉 | 我的」 in a bar on a wide screen (the home's, the shell's city.bar with its .v2bar-acts; a person's own
-   page's, .ar-bar), before 添加素材: as tall as the bar's buttons, a long city name cut short */
-:is(.v2bar, .ar-bar) .ar-seg.ar-tabs { flex: 0 1 auto; min-width: 0; }
-:is(.v2bar, .ar-bar) .ar-seg.ar-tabs > button { display: inline-block; height: 34px; max-width: 14em; padding: 0 14px; overflow: hidden; font-size: 14px; line-height: 34px; text-overflow: ellipsis; }
-.ar-bar.tight .ar-add-b span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ar-bar.measure > * { flex-shrink: 0; max-width: none; }
+.v2bar .ar-seg.ar-tabs { flex: 0 1 auto; min-width: 0; }
+.v2bar .ar-seg.ar-tabs > button { display: inline-block; height: 34px; max-width: 14em; padding: 0 14px; overflow: hidden; font-size: 14px; line-height: 34px; text-overflow: ellipsis; }
 
 /* ---------- 这一页 ---------- */
 .ar { max-width: 1240px; margin: 0 auto; padding: 0 20px calc(72px + env(safe-area-inset-bottom, 0px)); }
@@ -319,7 +304,6 @@ span.ar-sheet-meta { margin: 0; }
 
 /* ---------- 窄（手机，或者右边开着日志的时候）：格子两列，页头叠起来，素材的信息栏排到内容下面 ---------- */
 @container app (max-width: 699px) {
-  .ar-bar h1 { font-size: 20px; }
   .ar { padding: 0 16px calc(64px + env(safe-area-inset-bottom, 0px)); }
   .ar-seg > a, .ar-seg > button { padding: 0 11px; }
   .ar-title { font-size: 26px; }
@@ -651,9 +635,7 @@ button.ar-pick.picking { -webkit-user-select: none; user-select: none; }
 
 /* ---------- 窄（手机、长的语言）：日子窄一点，小格换到名称底下；「添加素材」粘在底边 ---------- */
 @container app (max-width: 699px) {
-  .ar-bar .ar-add-b { display: none; }
-  /* pol: with 添加素材 at the bottom, the bar has room for the city's whole name. */
-  .ar-city { max-width: none; }
+  .v2bar .ar-add-b { display: none; }
   .ar-fab { display: block; position: sticky; bottom: 0; z-index: 4; margin: 12px -16px calc(-64px - env(safe-area-inset-bottom, 0px)); padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--bg) 42%); }
   /* 内容不满一屏时「添加素材」也贴着底边：这一页竖着排，它排在最后、上面留白 */
   .ar.has-fab { display: flex; flex-direction: column; min-height: calc(100% - 64px - env(safe-area-inset-top, 0px)); }

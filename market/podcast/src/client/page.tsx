@@ -14,7 +14,7 @@ import { ShowSheet } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./podcast.css";
 
-const PICTURE = { app: { icon: "a-wave", color: "clay" } } as const;
+export const PODCAST_PICTURE = { app: { icon: "a-wave", color: "clay" } } as const;
 
 export function PodcastPage(props: PodcastProps): ReactNode {
   const { useStudio, useApps, renderFactorySlot, go, sub, t } = props;
@@ -24,16 +24,25 @@ export function PodcastPage(props: PodcastProps): ReactNode {
   if (parts[0] === "e" && parts[1]) {
     const draft = snap.drafts.find((d) => d.id === parts[1]) ?? snap.binned.find((d) => d.id === parts[1]);
     if (draft) return <Editor {...props} draft={draft} snap={snap} />;
-    if (!snap.loaded) return <PageSkeleton variant="workbench" label={t("正在打开")} />;
+    if (!snap.loaded) {
+      const plainEp = <PageBar title={title} picture={null} back={{ label: t("返回单集列表"), go: () => go("/podcast") }} />;
+      return (
+        <div className="frame pc-page">
+          {renderFactorySlot("city.bar", { title, picture: PODCAST_PICTURE, goBack: () => go("/podcast") }, { fallback: plainEp })}
+          {renderFactorySlot("city.line", {})}
+          <PageSkeleton variant="workbench" label={t("正在打开")} />
+        </div>
+      );
+    }
   }
   const plain = <PageBar title={title} picture={null} back={{ label: t("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: PICTURE }, { fallback: plain });
+  const bar = renderFactorySlot("city.bar", { title, picture: PODCAST_PICTURE }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
   const inBin = parts[0] === "bin";
   return (
-    <div className="pc-page">
+    <div className="frame pc-page">
       {inBin
-        ? renderFactorySlot("city.bar", { title: t("回收站"), picture: PICTURE, goBack: () => go("/podcast") }, { fallback: plain })
+        ? renderFactorySlot("city.bar", { title: t("回收站"), picture: PODCAST_PICTURE, goBack: () => go("/podcast") }, { fallback: plain })
         : bar}
       {line}
       {!snap.loaded ? <PageSkeleton label={t("正在打开")} /> : inBin ? <Bin {...props} snap={snap} /> : <Home {...props} snap={snap} />}
@@ -76,7 +85,7 @@ function Home(props: PodcastProps & { readonly snap: PodcastSnapshot }): ReactNo
           {(show?.title || t("播客")).slice(0, 1)}
         </span>
         <div>
-          <h1 className="pc-show-title">{show?.title || t("我的播客")}</h1>
+          <h2 className="pc-show-title">{show?.title || t("我的播客")}</h2>
           {show?.about && show.about !== show.title ? <p className="pc-muted">{show.about}</p> : null}
           {show?.author ? <p className="pc-muted pc-small">{show.author}</p> : null}
         </div>

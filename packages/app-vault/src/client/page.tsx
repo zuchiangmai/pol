@@ -2,6 +2,7 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
+import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import {
   Activity,
@@ -340,216 +341,239 @@ export function VaultPage(props: VaultProps): ReactNode {
       {renderFactorySlot("city.bar", {
         title: t("数据舱"),
         picture: { art: "seal" },
-        goBack: fromAddress !== undefined ? true : () => go("/settings"),
+        goBack:
+          mobileIn && !isEmpty
+            ? () => {
+                if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 759px)").matches) {
+                  actions.backToIndex();
+                  return;
+                }
+                go(fromAddress ?? "/settings");
+              }
+            : fromAddress !== undefined
+              ? true
+              : () => go("/settings"),
       })}
       {renderFactorySlot("city.line", {})}
 
       <div className="vault-page">
-        <header className="vault-top" data-mobile-hide={mobileIn && !isEmpty ? "true" : "false"}>
-          <div className="vault-top-row">
-            <div className="vault-summary">
-              <span className="vault-summary-main vault-num">
-                {isEmpty ? t("0 项") : `${t("{n} 项", { n: totalItems })} · ${fmt.bytes(totalBytes)}`}
-              </span>
-              {snap.me !== "" ? (
-                <button type="button" className="vault-did-btn" title={snap.me} aria-label={t("复制 DID")} onClick={() => void onCopyDid()}>
-                  {shortDid(snap.me)}
-                </button>
-              ) : null}
-            </div>
-
-            <div className="vault-actions">
-              {folder.supported ? (
-                <button type="button" className="vault-btn" onClick={() => setDiskOpen(true)}>
-                  <i className={diskDotClass} aria-hidden="true" />
-                  <span>{t("本机磁盘")}</span>
-                </button>
-              ) : null}
-              <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
-                {t("导入")}
-              </button>
-              <button type="button" className="vault-btn primary" disabled={isEmpty} onClick={() => setExportOpen(true)}>
-                {t("导出")}
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".car,.json,application/octet-stream,application/json"
-                hidden
-                onChange={onPickFile}
-              />
-            </div>
-          </div>
-
-          {!isEmpty && totalBytes > 0 ? (
-            <div className="vault-meter">
-              <div className="vault-meter-track" role="img" aria-label={t("存储占用")}>
-                {mediaBytes > 0 ? <i className="vault-seg seg-1" style={{ flexGrow: Math.max(1, mediaBytes) }} /> : null}
-                {recordBytes > 0 ? <i className="vault-seg seg-2" style={{ flexGrow: Math.max(1, recordBytes) }} /> : null}
-                {deviceBytes > 0 ? <i className="vault-seg seg-3" style={{ flexGrow: Math.max(1, deviceBytes) }} /> : null}
-              </div>
-              <div className="vault-meter-legend vault-num">
-                <span>
-                  <b className="vault-leg-dot seg-1" />
-                  {t("文件与媒体")} {fmt.bytes(mediaBytes)}
-                </span>
-                <span>
-                  <b className="vault-leg-dot seg-2" />
-                  {t("记录")} {fmt.bytes(recordBytes)}
-                </span>
-                <span>
-                  <b className="vault-leg-dot seg-3" />
-                  {t("仅此设备")} {fmt.bytes(deviceBytes)}
-                </span>
-              </div>
-            </div>
-          ) : null}
-        </header>
-
-        {isEmpty ? (
-          <div className="vault-empty">
-            <div className="vault-empty-label">{t("暂无数据")}</div>
-            <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
-              {t("导入")}
-            </button>
-          </div>
+        {!snap.settled && isEmpty ? (
+          <PageSkeleton />
         ) : (
-          <div className="vault-split" data-mobile-in={mobileIn ? "true" : "false"}>
-            <aside className="vault-master">
-              <nav className="vault-side" aria-label={t("数据舱")}>
-                <div className="vault-side-sec">
-                  <SideRow
-                    active={activeNav === "all"}
-                    icon={<LayoutGrid size={16} aria-hidden="true" />}
-                    label={t("全部")}
-                    count={totalItems}
-                    tag=""
-                    onClick={() => actions.pickNav("all")}
-                  />
-                  <SideRow
-                    active={activeNav === "media"}
-                    icon={<ImageIcon size={16} aria-hidden="true" />}
-                    label={t("文件与媒体")}
-                    count={snap.media.items.length}
-                    tag=""
-                    onClick={() => actions.pickNav("media")}
-                  />
-                </div>
-
-                {snap.groups.length > 0 ? (
-                  <div className="vault-side-sec divided">
-                    {snap.groups.map((g) => (
-                      <SideRow
-                        key={g.id}
-                        active={activeNav === g.id}
-                        icon={<GroupGlyph icon={g.icon} />}
-                        label={translateGroupName(g, t)}
-                        count={g.count}
-                        tag={groupBadgeLabel(g.badge, t)}
-                        onClick={() => actions.pickNav(g.id)}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-
-                {cityNavRows.length > 0 ? (
-                  <div className="vault-side-sec divided">
-                    {cityNavRows.map((c) => (
-                      <SideRow
-                        key={c.id}
-                        active={activeNav === c.id}
-                        icon={<MapPin size={16} aria-hidden="true" />}
-                        label={c.name}
-                        count={c.count}
-                        tag={c.localOnly ? t("仅此设备") : ""}
-                        onClick={() => actions.pickNav(c.id)}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="vault-side-foot divided">
-                  <button type="button" className="vault-log-link" onClick={() => go("/settings/log")}>
-                    {t("签名记录")} ›
-                  </button>
-                </div>
-              </nav>
-            </aside>
-
-            <section className="vault-detail">
-              <div className="vault-mobile-head">
-                <button type="button" className="vault-back-btn" onClick={() => actions.backToIndex()}>
-                  <ChevronLeft size={15} aria-hidden="true" />
-                  <span>{t("数据舱")}</span>
-                </button>
-                <span className="vault-mobile-title">{activeNavTitle}</span>
-                <span className="vault-mobile-spacer" aria-hidden="true" />
-              </div>
-
-              {activeCityRow && activeCityRow.cachedOthers > 0 ? (
-                <div className="vault-missing-bar vault-cache-bar">
-                  <span>{t("含 {n} 条他人公开记录缓存", { n: activeCityRow.cachedOthers })}</span>
-                  <button
-                    type="button"
-                    className="vault-inline-act"
-                    disabled={busyClearCity === activeCityRow.did}
-                    onClick={() => void onClearCityCache(activeCityRow.did)}
-                  >
-                    {t("清理缓存")}
-                  </button>
-                </div>
-              ) : null}
-
-              {activeNav === "media" ? (
-                <MediaGrid
-                  items={snap.media.items}
-                  missingCount={snap.media.missingCount}
-                  offline={offline}
-                  busy={busyPin}
-                  useFile={useFile}
-                  onPinMissing={onPinMissing}
-                  onOpenEntry={(entryId) => void openEntry(entryId)}
-                  t={t}
-                />
-              ) : filteredEntries.length > 0 ? (
-                <div className="vault-list-box">
-                  {visibleEntries.map((item) => {
-                    const tag = entryBadgeLabel(item, t);
-                    const date = shortDate(item.at);
-                    return (
-                      <button key={item.id} type="button" className="vault-row-btn" onClick={() => void openEntry(item.id)}>
-                        <div className="vault-row-top">
-                          <div className="vault-row-title-wrap">
-                            <span className="vault-row-title">{item.title}</span>
-                            {tag ? <span className="vault-tag">{tag}</span> : null}
-                            <Unsent pending={item.pending} />
-                          </div>
-                          {date ? <span className="vault-row-date vault-num">{date}</span> : null}
-                        </div>
-                        <div className="vault-row-sub">{translateEntrySub(item.sub, t)}</div>
-                      </button>
-                    );
-                  })}
-                  {hiddenEntryCount > 0 ? (
+          <>
+            <header className="vault-top" data-mobile-hide={mobileIn && !isEmpty ? "true" : "false"}>
+              <div className="vault-top-row">
+                <div className="vault-summary">
+                  <span className="vault-summary-main vault-num">
+                    {isEmpty ? t("0 项") : `${t("{n} 项", { n: totalItems })} · ${fmt.bytes(totalBytes)}`}
+                  </span>
+                  {snap.me !== "" ? (
                     <button
                       type="button"
-                      className="vault-more-btn"
-                      onClick={() =>
-                        setPageState((prev) => ({
-                          nav: activeNav,
-                          count: (prev.nav === activeNav ? prev.count : VAULT_PAGE_SIZE) + VAULT_PAGE_SIZE,
-                        }))
-                      }
+                      className="vault-did-btn"
+                      title={snap.me}
+                      aria-label={t("复制 DID")}
+                      onClick={() => void onCopyDid()}
                     >
-                      {`+ ${t("{n} 项", { n: hiddenEntryCount })}`}
+                      {shortDid(snap.me)}
                     </button>
                   ) : null}
                 </div>
-              ) : (
-                <div className="vault-pane-empty">{t("暂无数据")}</div>
-              )}
-            </section>
-          </div>
+
+                <div className="vault-actions">
+                  {folder.supported ? (
+                    <button type="button" className="vault-btn" onClick={() => setDiskOpen(true)}>
+                      <i className={diskDotClass} aria-hidden="true" />
+                      <span>{t("本机磁盘")}</span>
+                    </button>
+                  ) : null}
+                  <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
+                    {t("导入")}
+                  </button>
+                  <button type="button" className="vault-btn primary" disabled={isEmpty} onClick={() => setExportOpen(true)}>
+                    {t("导出")}
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".car,.json,application/octet-stream,application/json"
+                    hidden
+                    onChange={onPickFile}
+                  />
+                </div>
+              </div>
+
+              {!isEmpty && totalBytes > 0 ? (
+                <div className="vault-meter">
+                  <div className="vault-meter-track" role="img" aria-label={t("存储占用")}>
+                    {mediaBytes > 0 ? <i className="vault-seg seg-1" style={{ flexGrow: Math.max(1, mediaBytes) }} /> : null}
+                    {recordBytes > 0 ? <i className="vault-seg seg-2" style={{ flexGrow: Math.max(1, recordBytes) }} /> : null}
+                    {deviceBytes > 0 ? <i className="vault-seg seg-3" style={{ flexGrow: Math.max(1, deviceBytes) }} /> : null}
+                  </div>
+                  <div className="vault-meter-legend vault-num">
+                    <span>
+                      <b className="vault-leg-dot seg-1" />
+                      {t("文件与媒体")} {fmt.bytes(mediaBytes)}
+                    </span>
+                    <span>
+                      <b className="vault-leg-dot seg-2" />
+                      {t("记录")} {fmt.bytes(recordBytes)}
+                    </span>
+                    <span>
+                      <b className="vault-leg-dot seg-3" />
+                      {t("仅此设备")} {fmt.bytes(deviceBytes)}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+            </header>
+
+            {isEmpty ? (
+              <div className="vault-empty">
+                <div className="vault-empty-label">{t("暂无数据")}</div>
+                <button type="button" className="vault-btn" onClick={() => fileInputRef.current?.click()}>
+                  {t("导入")}
+                </button>
+              </div>
+            ) : (
+              <div className="vault-split" data-mobile-in={mobileIn ? "true" : "false"}>
+                <aside className="vault-master">
+                  <nav className="vault-side" aria-label={t("数据舱")}>
+                    <div className="vault-side-sec">
+                      <SideRow
+                        active={activeNav === "all"}
+                        icon={<LayoutGrid size={16} aria-hidden="true" />}
+                        label={t("全部")}
+                        count={totalItems}
+                        tag=""
+                        onClick={() => actions.pickNav("all")}
+                      />
+                      <SideRow
+                        active={activeNav === "media"}
+                        icon={<ImageIcon size={16} aria-hidden="true" />}
+                        label={t("文件与媒体")}
+                        count={snap.media.items.length}
+                        tag=""
+                        onClick={() => actions.pickNav("media")}
+                      />
+                    </div>
+
+                    {snap.groups.length > 0 ? (
+                      <div className="vault-side-sec divided">
+                        {snap.groups.map((g) => (
+                          <SideRow
+                            key={g.id}
+                            active={activeNav === g.id}
+                            icon={<GroupGlyph icon={g.icon} />}
+                            label={translateGroupName(g, t)}
+                            count={g.count}
+                            tag={groupBadgeLabel(g.badge, t)}
+                            onClick={() => actions.pickNav(g.id)}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {cityNavRows.length > 0 ? (
+                      <div className="vault-side-sec divided">
+                        {cityNavRows.map((c) => (
+                          <SideRow
+                            key={c.id}
+                            active={activeNav === c.id}
+                            icon={<MapPin size={16} aria-hidden="true" />}
+                            label={c.name}
+                            count={c.count}
+                            tag={c.localOnly ? t("仅此设备") : ""}
+                            onClick={() => actions.pickNav(c.id)}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="vault-side-foot divided">
+                      <button type="button" className="vault-log-link" onClick={() => go("/settings/log")}>
+                        {t("签名记录")} ›
+                      </button>
+                    </div>
+                  </nav>
+                </aside>
+
+                <section className="vault-detail">
+                  <div className="vault-mobile-head">
+                    <button type="button" className="vault-back-btn" onClick={() => actions.backToIndex()}>
+                      <ChevronLeft size={15} aria-hidden="true" />
+                      <span>{t("数据舱")}</span>
+                    </button>
+                    <span className="vault-mobile-title">{activeNavTitle}</span>
+                    <span className="vault-mobile-spacer" aria-hidden="true" />
+                  </div>
+
+                  {activeCityRow && activeCityRow.cachedOthers > 0 ? (
+                    <div className="vault-missing-bar vault-cache-bar">
+                      <span>{t("含 {n} 条他人公开记录缓存", { n: activeCityRow.cachedOthers })}</span>
+                      <button
+                        type="button"
+                        className="vault-inline-act"
+                        disabled={busyClearCity === activeCityRow.did}
+                        onClick={() => void onClearCityCache(activeCityRow.did)}
+                      >
+                        {t("清理缓存")}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {activeNav === "media" ? (
+                    <MediaGrid
+                      items={snap.media.items}
+                      missingCount={snap.media.missingCount}
+                      offline={offline}
+                      busy={busyPin}
+                      useFile={useFile}
+                      onPinMissing={onPinMissing}
+                      onOpenEntry={(entryId) => void openEntry(entryId)}
+                      t={t}
+                    />
+                  ) : filteredEntries.length > 0 ? (
+                    <div className="vault-list-box">
+                      {visibleEntries.map((item) => {
+                        const tag = entryBadgeLabel(item, t);
+                        const date = shortDate(item.at);
+                        return (
+                          <button key={item.id} type="button" className="vault-row-btn" onClick={() => void openEntry(item.id)}>
+                            <div className="vault-row-top">
+                              <div className="vault-row-title-wrap">
+                                <span className="vault-row-title">{item.title}</span>
+                                {tag ? <span className="vault-tag">{tag}</span> : null}
+                                <Unsent pending={item.pending} />
+                              </div>
+                              {date ? <span className="vault-row-date vault-num">{date}</span> : null}
+                            </div>
+                            <div className="vault-row-sub">{translateEntrySub(item.sub, t)}</div>
+                          </button>
+                        );
+                      })}
+                      {hiddenEntryCount > 0 ? (
+                        <button
+                          type="button"
+                          className="vault-more-btn"
+                          onClick={() =>
+                            setPageState((prev) => ({
+                              nav: activeNav,
+                              count: (prev.nav === activeNav ? prev.count : VAULT_PAGE_SIZE) + VAULT_PAGE_SIZE,
+                            }))
+                          }
+                        >
+                          {`+ ${t("{n} 项", { n: hiddenEntryCount })}`}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="vault-pane-empty">{t("暂无数据")}</div>
+                  )}
+                </section>
+              </div>
+            )}
+          </>
         )}
       </div>
 

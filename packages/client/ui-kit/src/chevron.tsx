@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** The chevron of a page's way back: `<button type="button" className="home" data-home><Chevron /></button>`. */
+/** Left chevron icon used inside back controls. */
 export function Chevron(): ReactNode {
   return (
     <span style={{ display: "contents" }}>

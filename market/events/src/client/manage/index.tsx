@@ -46,7 +46,7 @@ export function Manage({ part = "", tab, ...props }: PageProps & { readonly tab:
           {kicker ? <span className="ev-kicker">{kicker}</span> : null}
         </div>
         <div className="ev-manage-title">
-          <h1 className="ev-title">{e.title || t("未命名")}</h1>
+          <h2 className="ev-title">{e.title || t("未命名")}</h2>
           <LinkButton href={`/events/${slug}`} variant="secondary">
             <ExternalLink aria-hidden />
             {t("公开页")}

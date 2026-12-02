@@ -3,6 +3,14 @@
    一条丝带夹在「现在」：它左边是离开了的城。本子和页上的长度都乘 --pf-u（页宽的一份），本子放大时字和章跟着放大。
    每一个类名都带 pf-：外壳和 V0.2 的底样式里有同名的类（sheet、card、mark、seg……）。
    封皮上的徽在本目录的 zuzalu-emblem.png（它取自 GPL-3.0 的 Zupass，能不能留在 pol 里等负责人定，定了再换或留）。 */
+#app:has(.ppf) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+body:has(.ppf) {
+  padding-inline: 0;
+}
 .ppf {
   --pf-scr: #eceae4;
   --pf-surface: #ffffff;

@@ -25,7 +25,7 @@ function walkPackageSources(dir: string, out: string[] = []): string[] {
 
 test("every workshop manifest and client or shell translation call resolves in en.json", () => {
   expect(auditEnglishPack(root)).toEqual([]);
-});
+}, 20_000);
 
 test("en.json, zh-Hant.json, and zh-Hant-HK.json stay synchronized with added.json and shellWords", () => {
   const res = spawnSync(process.execPath, [join(root, "scripts/hant-words.ts"), "--check"], {

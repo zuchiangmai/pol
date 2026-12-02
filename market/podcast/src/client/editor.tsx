@@ -1,7 +1,7 @@
 import { Button } from "@pol/ui-kit/button";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { MaterialPicker } from "@pol/ui-kit/material-picker";
 import { Menu } from "@pol/ui-kit/menu";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chapterTimes, cutPoints, isUsed } from "../edit.ts";
@@ -10,7 +10,7 @@ import { findPauses, PAUSE_RULE, type PauseSuggestion, pauseKey, suggestionsOf }
 import { type PodcastProps, stamp, type T } from "./face.ts";
 import { barsOf, type Lane, lanesOf, mutesOf, piecesOf, seamsOf, timelineLength } from "./lanes.ts";
 import { noiseKey } from "./noise.ts";
-import { draftTitle } from "./page.tsx";
+import { draftTitle, PODCAST_PICTURE } from "./page.tsx";
 import { WAVE_RATE } from "./player.ts";
 import { AddSheets, type Ask, ExportSheet, podcastPickerLabels } from "./sheets.tsx";
 import { Suggest } from "./suggest.tsx";
@@ -242,30 +242,30 @@ export function Editor(props: EditorProps): ReactNode {
   const musicAssets = draft.assets.filter((a) => a.kind === "music");
   const lanesHeight = lanes.length * (LANE_H + 1);
 
-  const back = (
-    <button type="button" className="pc-icon pc-back" aria-label={t("返回单集列表")} onClick={() => go("/podcast")}>
-      <Chevron />
-    </button>
+  const epTitle = draftTitle(draft, t);
+  const editorActions = (
+    <>
+      <span className="pc-muted pc-small pc-bar-sub">
+        {[draft.episodeNumber > 0 ? t("第 {n} 期", { n: draft.episodeNumber }) : "", t("草稿")].filter(Boolean).join(" · ")}
+      </span>
+      <span className="pc-muted pc-small pc-saved">{t("已保存在这台设备上")}</span>
+      <Button variant="primary" onClick={() => setExportOpen(true)} disabled={draft.clips.length === 0 && draft.music.length === 0}>
+        {t("导出")}
+      </Button>
+    </>
+  );
+  const plainBar = (
+    <PageBar title={epTitle} picture={null} back={{ label: t("返回单集列表"), go: () => go("/podcast") }} actions={editorActions} />
   );
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the editor's keys work while focus is anywhere inside it
     <div className="frame pc-editor" onKeyDown={onKey} data-pane={pane} tabIndex={-1} ref={rootRef}>
-      <header className="pc-bar">
-        {back}
-        <span className="pc-tile" aria-hidden="true">
-          ♪
-        </span>
-        <h1 className="pc-bar-title">{draftTitle(draft, t)}</h1>
-        <span className="pc-muted pc-small pc-bar-sub">
-          {[draft.episodeNumber > 0 ? t("第 {n} 期", { n: draft.episodeNumber }) : "", t("草稿")].filter(Boolean).join(" · ")}
-        </span>
-        <span className="pc-grow" />
-        <span className="pc-muted pc-small pc-saved">{t("已保存在这台设备上")}</span>
-        <Button variant="primary" onClick={() => setExportOpen(true)} disabled={draft.clips.length === 0 && draft.music.length === 0}>
-          {t("导出")}
-        </Button>
-      </header>
+      {renderFactorySlot(
+        "city.bar",
+        { title: epTitle, picture: PODCAST_PICTURE, goBack: () => go("/podcast"), actions: editorActions },
+        { fallback: plainBar },
+      )}
       {renderFactorySlot("city.line", {})}
       <nav className="pc-panes" aria-label={t("剪辑器")}>
         {(

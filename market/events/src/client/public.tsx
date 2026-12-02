@@ -63,9 +63,9 @@ export function PublicPage(props: PageProps): ReactNode {
         <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       </div>
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
-      <h1 className="ev-title" data-len={long}>
+      <h2 className="ev-title" data-len={long}>
         {e.title || t("未命名")}
-      </h1>
+      </h2>
       <WhenWhere k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
       <Join {...props} />

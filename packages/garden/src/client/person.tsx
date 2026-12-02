@@ -63,6 +63,6 @@ export function PersonPage({
 }
 
 /** The line for a name no app here draws, as a tree the kernel draws (a page titled @name, with one empty line). */
-export function noGarden(name: string, line: string): View {
-  return ui.page({ title: `@${name}` }, ui.empty(line));
+export function noGarden(name: string, line: string, home?: { readonly label: string; readonly go: () => void }): View {
+  return ui.page({ title: `@${name}` }, ui.empty(line, home ? ui.button(home.label, home.go, { tone: "accent" }) : undefined));
 }

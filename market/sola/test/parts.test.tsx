@@ -96,7 +96,7 @@ test("策展's row tag and the section's list of sent events say where each stan
     base: `/curate/${data.CITY.id}`,
     item: "",
   });
-  expect(box.querySelector(".cu-head h1")?.textContent).toBe("Social Layer");
+  expect(box.querySelector(".cu-head h2")?.textContent).toBe("Social Layer");
   expect(box.querySelector(".sl-head b")?.textContent).toBe("Our City");
   expect(box.querySelector(".sl-head .cu-tag")?.textContent).toBe("已连接");
   expect(texts(box, ".cu-rows b")).toEqual(["城墙散步", "夜谈", "上周的课"]);
@@ -197,7 +197,8 @@ test("the page saves the group and says a refusal; someone out of office reads o
   expect(box.querySelector(".sl-bind .say.bad")?.textContent).toBe("仅协调者和策展人可设置发送");
   await unmount();
   const out = await draw(C(SolaPage), faceOf({}, { may: false, served: true, read: null }), {});
-  expect(out.querySelector(".sl-main")?.textContent).toBe("仅协调者和策展人可设置发送");
+  expect(out.querySelector(".sl-main .ui-empty-title")?.textContent).toBe("仅协调者和策展人可设置发送");
+  expect(out.querySelector(".sl-main .ui-empty-acts button")?.textContent).toBe("返回桌面");
   expect(out.querySelector("form")).toBeNull();
 });
 

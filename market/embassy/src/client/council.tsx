@@ -418,7 +418,7 @@ export function Charter({ c, t }: { readonly c: EmbassyCity; readonly t: T }): R
     <article className="em-charter">
       <header>
         <span className="em-tag light">{t("全城可见")}</span>
-        <h1 className="em-serif">{t("{city} · 城规", { city: c.name })}</h1>
+        <h2 className="em-serif">{t("{city} · 城规", { city: c.name })}</h2>
       </header>
       {list.map((x, i) => (
         <section key={x.title} className="em-art">

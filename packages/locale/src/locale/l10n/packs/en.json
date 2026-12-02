@@ -7821,7 +7821,17 @@
   "0yfm5nxiyj7": "Sign",
   "053cv2wa6a3": "Cancel",
   "0hzcioo1uv0": "Don’t Sign",
-  "1c5yw7dphv9": "“{plugin}” wants to sign a {type} record as you."
+  "1c5yw7dphv9": "“{plugin}” wants to sign a {type} record as you.",
+  "1ahgir86m1u": "Vault",
+  "1e1p3r4ywlw": "Signed Records",
+  "0esmf0ckaf0": "Quick Jump",
+  "0gkaaue0iuq": "Search or jump to…",
+  "0vuanezao7e": "Search apps or pages…",
+  "2dhvbixq9eg": "No matching apps or pages",
+  "00gke3dq5i5": "Current",
+  "1wim4s8z0wu": "↑↓ Navigate · ↵ Open · Esc Close",
+  "0esk8lfjob9": "Garden Not Found",
+  "293ujooqq3q": "This personal garden does not exist or its reader is unavailable."
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",

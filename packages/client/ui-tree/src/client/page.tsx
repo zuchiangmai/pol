@@ -1,6 +1,7 @@
 import type { Source } from "@pol/app-kit/source";
 import type { View } from "@pol/contract/view";
 import type { EntryProps, ShellFactories } from "@pol/ui";
+import { ShellPage } from "@pol/ui-kit/page-bar";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import { TreeView } from "@pol/ui-kit/tree";
 import type { PanelInfo } from "@pol/ui-layout";
@@ -33,9 +34,7 @@ export function TreePage({
   useWords((n) => n);
   const barProps = head(info);
   return (
-    <>
-      {renderFactorySlot("city.bar", barProps)}
-      {renderFactorySlot("city.line", {})}
+    <ShellPage bar={renderFactorySlot("city.bar", barProps)} line={renderFactorySlot("city.line", {})}>
       {state.kind === "loading" ? (
         <PageSkeleton label={barProps.title} />
       ) : (
@@ -46,6 +45,6 @@ export function TreePage({
           ))}
         </div>
       )}
-    </>
+    </ShellPage>
   );
 }

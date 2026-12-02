@@ -1,6 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { ChevronLeft, ThumbsUp } from "lucide-react";
+import { ThumbsUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { type LiveCity, type LiveEvent, type Placed, type Thought, UNDECIDED, type ViewDoc } from "../model.ts";
 import type { LiveProps, T } from "./face.ts";
@@ -13,19 +13,6 @@ export const runner =
   (act) =>
   () =>
     void act().catch((x: unknown) => toast(x instanceof Error ? x.message : String(x), true));
-
-/** The way back: to the desktop, or to an address of the page. */
-export function Back({ href, t }: { readonly href?: string; readonly t: T }): ReactNode {
-  return href === undefined ? (
-    <button type="button" className="lv-ib" data-home="" aria-label={t("返回桌面")}>
-      <ChevronLeft size={18} aria-hidden="true" />
-    </button>
-  ) : (
-    <a className="lv-ib" href={href} aria-label={t("返回")}>
-      <ChevronLeft size={18} aria-hidden="true" />
-    </a>
-  );
-}
 
 /** The seats as one dot a person, each block in its view's colour; `ring` circles the person's own seat. */
 export function SeatsSvg({

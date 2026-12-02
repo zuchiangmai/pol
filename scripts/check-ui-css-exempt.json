@@ -2,7 +2,7 @@
   {
     "file": "packages/client/ui-city/src/client/city.css",
     "rule": "raw-css-color",
-    "max": 13
+    "max": 7
   },
   {
     "file": "packages/client/ui-desk/src/client/desk.css",
@@ -136,13 +136,8 @@
   },
   {
     "file": "market/garden/src/client/read.css",
-    "rule": "undefined-ui-var",
-    "max": 4
-  },
-  {
-    "file": "market/garden/src/client/read.css",
     "rule": "raw-css-color",
-    "max": 72
+    "max": 64
   },
   {
     "file": "market/garden/src/client/themes.css",
@@ -177,7 +172,7 @@
   {
     "file": "market/podcast/src/client/podcast.css",
     "rule": "raw-css-color",
-    "max": 3
+    "max": 2
   },
   {
     "file": "market/podcast-r2/src/client/r2.css",

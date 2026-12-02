@@ -270,6 +270,21 @@
 .ws-page > .empty {
   padding: 12px 26px;
 }
+@media (max-width: 640px) {
+  .ws-page > .v2bar {
+    padding-inline: 0;
+  }
+  .ws-page > .city-line {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .ws-page > div.app {
+    padding-inline: 0;
+  }
+  .ws-page > .empty {
+    padding-inline: 0;
+  }
+}
 h1.apptitle {
   margin: 0;
 }

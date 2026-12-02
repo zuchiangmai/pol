@@ -5,6 +5,7 @@ import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGa
 import { Hall } from "./hall.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { Sheets } from "./sheets.tsx";
+import { StudioBar } from "./studio-bar.tsx";
 import { Upload } from "./upload.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./read.css";
@@ -96,7 +97,8 @@ function View({
   if (a === "upload") return <Upload env={env} openCard={openCard} />;
   if (!env.g.read && d.rev === 0) {
     return (
-      <div className="dr-read-page dr-read-frame">
+      <div className="frame dr-studio">
+        <StudioBar env={env} mode="write" right={null} />
         <div className="dr-read">
           <PageSkeleton variant="reader" label={env.appTitle} />
         </div>

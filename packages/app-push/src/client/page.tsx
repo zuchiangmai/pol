@@ -18,13 +18,20 @@ export type { PushFace, PushProps } from "./face.ts";
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function PushPage(props: PushProps): ReactNode {
-  const { usePush, useMe, useCity, renderFactorySlot, go, t, words } = props;
+  const { usePush, useMe, useCity, useStore, actions, renderFactorySlot, go, t, words } = props;
   const push = usePush((p) => p);
   const me = useMe((m) => m.did);
   const closed = useCity((c) => c.closed !== undefined);
+  const screen = useStore((s) => s.screen);
+  const subBack =
+    screen.kind !== "list" ? () => actions.open(screen.kind === "edit" ? { kind: "app", id: screen.id } : { kind: "list" }) : undefined;
   const title = t("出品");
   const plain = <PageBar title={title} picture={null} back={{ label: words.os("返回桌面"), go: () => go("/") }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" } }, { fallback: plain });
+  const bar = renderFactorySlot(
+    "city.bar",
+    { title, picture: { art: "stoa", ground: "kiln" }, ...(subBack ? { goBack: subBack } : {}) },
+    { fallback: plain },
+  );
   const line = renderFactorySlot("city.line", {});
   return (
     <div className="app push">
