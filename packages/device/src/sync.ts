@@ -116,6 +116,9 @@ export class SyncService extends Service {
     keeping: false,
     fetching: new Map<string, Promise<boolean | "none">>(),
     draining: false,
+    syncingCells: undefined as Promise<void> | undefined,
+    cellsAgain: false,
+    cellsUnsupported: false,
     lot: 1,
     stopped: false,
     liveAfter: 0,
@@ -170,8 +173,12 @@ export class SyncService extends Service {
         }
       }
       if (reopened) this.kick();
+      if (this.leads()) void this.syncCells();
     });
     ctx.on("store/batch", (headers) => this.changed(headers));
+    ctx.on("store/cell", () => {
+      if (this.leads() && this.home.link.state !== "down") void this.syncCells();
+    });
     ctx.effect(() => {
       const timer = setInterval(() => this.kick(), config.tickMs);
       const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
@@ -642,7 +649,7 @@ export class SyncService extends Service {
     const set = q && setOf(q);
     const runs = [...this.s.runs.values()].filter((run) => !set || setsOverlap(run.set, set));
     this.drain();
-    await Promise.all(runs.map((run) => this.run(run)));
+    await Promise.all([...runs.map((run) => this.run(run)), this.syncCells(true)]);
   }
 
   /** Puts a refused record back in the queue: the person tries again (after making room, say). */
@@ -688,6 +695,7 @@ export class SyncService extends Service {
       return;
     }
     this.drain();
+    void this.syncCells();
     for (const stream of this.s.streams.values()) {
       if (stream.open && Date.now() - stream.heardAt >= this.config.liveQuietMs) {
         stream.quiet = true;
@@ -1148,7 +1156,12 @@ export class SyncService extends Service {
     };
     void (async () => {
       try {
-        const events = liveEvents(liveUrl(link.origin, filter), stream.ctrl.signal, opening, { carry: this.config.liveCarry });
+        const events = liveEvents(liveUrl(link.origin, filter), stream.ctrl.signal, opening, {
+          carry: this.config.liveCarry,
+          onCell: () => {
+            void this.syncCells();
+          },
+        });
         for await (const event of events) this.heard(event);
       } catch {}
       const was = stream.open;
@@ -1420,6 +1433,91 @@ export class SyncService extends Service {
 
   private release(word: string): void {
     for (const answer of this.s.waiting.values()) answer(word);
+  }
+
+  /** Pushes pending local `StateCell`s and pulls owner delta cells from `/.well-known/zu-cells`. */
+  syncCells(force = false): Promise<void> {
+    if (this.s.stopped || this.s.cellsUnsupported || !this.leads() || !this.home.store.cellsActive()) {
+      return Promise.resolve();
+    }
+    if (!force && this.home.link.state === "down") {
+      return Promise.resolve();
+    }
+    if (this.s.syncingCells) {
+      this.s.cellsAgain = true;
+      return this.s.syncingCells;
+    }
+    const work = this.runSyncCells(force).finally(() => {
+      this.s.syncingCells = undefined;
+      if (this.s.cellsAgain && !this.s.stopped) {
+        this.s.cellsAgain = false;
+        void this.syncCells();
+      }
+    });
+    this.s.syncingCells = work;
+    return work;
+  }
+
+  private async runSyncCells(force: boolean): Promise<void> {
+    const keys = this.home.get("keys");
+    const did = keys?.did();
+    if (!keys || did === undefined || !this.carries(undefined, false)) return;
+
+    const send = async (path: string, init: RequestInit): Promise<Response> => {
+      if (force) {
+        const res = await this.home.link.fetch(new URL(path, this.home.link.origin), init);
+        if (!res.ok) throw new LinkError(wordOfStatus(res.status), res.status, `${init.method ?? "GET"} ${path}: ${res.status}`);
+        return res;
+      }
+      return this.home.link.request(path, init, { retry: false });
+    };
+
+    const pending = this.home.store.pendingCells(did);
+    if (pending.length > 0) {
+      try {
+        const res = await send("/.well-known/zu-cells", {
+          method: "POST",
+          headers: { "content-type": "application/cbor" },
+          body: encode({ cells: pending.map((p) => p.raw) }).slice(),
+        });
+        const answer = decode(new Uint8Array(await res.arrayBuffer()));
+        const stat = isMap(answer) && isMap(answer.stat) ? answer.stat : {};
+        for (const item of pending) {
+          const word = stat[item.id];
+          if (word === "ok" || word === "dominated") {
+            this.home.store.markCellSettled(item.id);
+          }
+        }
+      } catch (err) {
+        if (err instanceof LinkError && (err.status === 404 || err.status === 405)) {
+          this.s.cellsUnsupported = true;
+          return;
+        }
+        return;
+      }
+    }
+
+    const after = this.home.store.cellSeq(did);
+    const path = `/.well-known/zu-cells?by=${encodeURIComponent(did)}&after=${after}`;
+    const auth = await keys.authorize(new URL(path, this.home.link.origin).toString());
+    if (!auth) return;
+    try {
+      const res = await send(path, { method: "GET", headers: { authorization: auth } });
+      const answer = decode(new Uint8Array(await res.arrayBuffer()));
+      if (!isMap(answer)) return;
+      const list = Array.isArray(answer.cells) ? answer.cells : [];
+      for (const raw of list) {
+        if (raw instanceof Uint8Array) await this.home.store.takeCell(raw);
+      }
+      const nextSeq = typeof answer.seq === "bigint" ? Number(answer.seq) : typeof answer.seq === "number" ? answer.seq : after;
+      if (Number.isSafeInteger(nextSeq) && nextSeq > after) {
+        this.home.store.setCellSeq(did, nextSeq);
+      }
+    } catch (err) {
+      if (err instanceof LinkError && (err.status === 404 || err.status === 405)) {
+        this.s.cellsUnsupported = true;
+      }
+    }
   }
 }
 
